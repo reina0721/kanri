@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "id": "integrations.protocolprobe",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.protocolprobe.run",
+      "register": "Register",
+      "requires": [
+        {
+          "name": "outboundhttp.client",
+          "range": {
+            "major": 1,
+            "minMinor": 0,
+            "maxMinor": 0
+          }
+        },
+        {
+          "name": "media.image-upload",
+          "range": {
+            "major": 1,
+            "minMinor": 0,
+            "maxMinor": 0
+          }
+        },
+        {
+          "name": "media.resumable-upload",
+          "range": {
+            "major": 2,
+            "minMinor": 0,
+            "maxMinor": 0
+          }
+        },
+        {
+          "name": "video-search.candidates",
+          "range": {
+            "major": 1,
+            "minMinor": 0,
+            "maxMinor": 0
+          }
+        },
+        {
+          "name": "video-search.projection",
+          "range": {
+            "major": 1,
+            "minMinor": 0,
+            "maxMinor": 0
+          }
+        }
+      ]
+    }
+  ]
+}

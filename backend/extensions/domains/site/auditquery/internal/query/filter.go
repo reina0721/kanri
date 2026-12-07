@@ -1,0 +1,487 @@
+// Package query implements vendor-neutral audit log filter normalization,
+// time-window validation, paginated compliance export collection, RFC 4180 CSV
+// encoding with spreadsheet formula neutralization, and SHA-256 digest calculation.
+package query
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/csv"
+	"encoding/hex"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/extensions/domains/site/auditquery/internal/policy"
+)
+
+const (
+	FormatNDJSON = "ndjson"
+	FormatCSV    = "csv"
+
+	maxFilterLength = 160
+	maxReasonRunes  = 500
+	defaultPageSize = 50
+)
+
+var (
+	ErrStoreUnavailable  = errors.New("auditquery: audit reader unavailable")
+	ErrInvalidFilter     = errors.New("auditquery: invalid filter")
+	ErrInvalidActor      = errors.New("auditquery: invalid actor filter")
+	ErrInvalidOutcome    = errors.New("auditquery: invalid outcome filter")
+	ErrInvalidTimeRange  = errors.New("auditquery: invalid time range")
+	ErrWindowTooLarge    = errors.New("auditquery: requested time window exceeds maximum")
+	ErrInvalidPagination = errors.New("auditquery: invalid pagination")
+	ErrUnsupportedFormat = errors.New("auditquery: unsupported export format")
+)
+
+// FilterInput carries raw filter values before validation and normalization.
+type FilterInput struct {
+	Action  string
+	Actor   string
+	Object  string
+	Outcome string
+	FromRaw string
+	ToRaw   string
+}
+
+// ExportInput specifies parameters for a compliance export job.
+type ExportInput struct {
+	Filter     FilterInput
+	Format     string
+	MaxRecords int
+	Reason     string
+}
+
+// ExportOutput holds the formatted compliance export payload and integrity metadata.
+type ExportOutput struct {
+	Format      string
+	ContentType string
+	Extension   string
+	Payload     []byte
+	Count       int
+	SHA256Hex   string
+}
+
+// NormalizeFilter validates and translates raw filter parameters into a typed audit.QueryFilter.
+func NormalizeFilter(in FilterInput, cfg policy.Config, now time.Time) (audit.QueryFilter, error) {
+	action := strings.TrimSpace(in.Action)
+	if len(action) > maxFilterLength {
+		return audit.QueryFilter{}, ErrInvalidFilter
+	}
+
+	actor, err := ResolveReference(in.Actor)
+	if err != nil {
+		return audit.QueryFilter{}, ErrInvalidActor
+	}
+
+	object, err := ResolveReference(in.Object)
+	if err != nil {
+		return audit.QueryFilter{}, ErrInvalidFilter
+	}
+
+	outcome, err := NormalizeOutcome(in.Outcome)
+	if err != nil {
+		return audit.QueryFilter{}, err
+	}
+
+	from, to, err := ResolveTimeWindow(in.FromRaw, in.ToRaw, cfg, now)
+	if err != nil {
+		return audit.QueryFilter{}, err
+	}
+
+	return audit.QueryFilter{
+		Action:  action,
+		Actor:   actor,
+		Object:  object,
+		Outcome: outcome,
+		From:    &from,
+		To:      &to,
+	}, nil
+}
+
+// ResolveReference normalizes an actor or object reference filter.
+//
+// Supported forms:
+//   - Empty string -> "" (no filter)
+//   - Already-hashed stored reference (<kind>:<64 lowercase hex>) -> returned verbatim
+//   - Raw "uid:<non-negative int64>" helper -> hashed via audit.UID(n)
+//   - Raw "uuid:<id>" helper -> hashed via audit.UUID(id)
+//   - Any other exact stored reference value (up to 160 chars) -> returned verbatim
+func ResolveReference(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if len(trimmed) > maxFilterLength {
+		return "", ErrInvalidActor
+	}
+	if IsHashedReference(trimmed) {
+		return trimmed, nil
+	}
+	if suffix, ok := strings.CutPrefix(trimmed, "uid:"); ok {
+		suffix = strings.TrimSpace(suffix)
+		if suffix == "" {
+			return "", ErrInvalidActor
+		}
+		uid, err := strconv.ParseInt(suffix, 10, 64)
+		if err != nil || uid < 0 {
+			return "", ErrInvalidActor
+		}
+		return audit.UID(uid).String(), nil
+	}
+	if suffix, ok := strings.CutPrefix(trimmed, "uuid:"); ok {
+		suffix = strings.TrimSpace(suffix)
+		if suffix == "" {
+			return "", ErrInvalidActor
+		}
+		return audit.UUID(suffix).String(), nil
+	}
+	return trimmed, nil
+}
+
+// IsHashedReference reports whether value matches a stored audit.Ref format "<kind>:<64-lower-hex>".
+func IsHashedReference(value string) bool {
+	kind, digest, ok := strings.Cut(value, ":")
+	if !ok || !validRefKind(kind) || len(digest) != 64 {
+		return false
+	}
+	for i := range len(digest) {
+		c := digest[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func validRefKind(s string) bool {
+	if len(s) == 0 || len(s) > 40 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// NormalizeOutcome validates an optional outcome string against contracts/infra/audit.Outcome values.
+func NormalizeOutcome(raw string) (string, error) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "" {
+		return "", nil
+	}
+	switch audit.Outcome(v) {
+	case audit.Allowed, audit.Succeeded, audit.Denied, audit.Failed, audit.Unchanged, audit.Unconfirmed:
+		return v, nil
+	default:
+		return "", ErrInvalidOutcome
+	}
+}
+
+// ParseTimestamp accepts RFC3339 (including fractional seconds) or positive Unix milliseconds.
+func ParseTimestamp(raw string) (time.Time, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return time.Time{}, ErrInvalidTimeRange
+	}
+	if t, err := time.Parse(time.RFC3339Nano, trimmed); err == nil {
+		return t.UTC(), nil
+	}
+	if t, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		return t.UTC(), nil
+	}
+	if millis, err := strconv.ParseInt(trimmed, 10, 64); err == nil && millis >= 0 {
+		return time.UnixMilli(millis).UTC(), nil
+	}
+	return time.Time{}, ErrInvalidTimeRange
+}
+
+// ResolveTimeWindow parses optional from/to strings, applies defaultWindowDays when omitted,
+// and verifies from <= to and window <= maxWindowDays.
+func ResolveTimeWindow(fromRaw, toRaw string, cfg policy.Config, now time.Time) (time.Time, time.Time, error) {
+	nowUTC := now.UTC()
+	defaultDur := time.Duration(cfg.DefaultWindowDays) * 24 * time.Hour
+	maxDur := time.Duration(cfg.MaxWindowDays) * 24 * time.Hour
+
+	hasFrom := strings.TrimSpace(fromRaw) != ""
+	hasTo := strings.TrimSpace(toRaw) != ""
+
+	var (
+		from time.Time
+		to   time.Time
+		err  error
+	)
+	if hasFrom {
+		from, err = ParseTimestamp(fromRaw)
+		if err != nil {
+			return time.Time{}, time.Time{}, ErrInvalidTimeRange
+		}
+	}
+	if hasTo {
+		to, err = ParseTimestamp(toRaw)
+		if err != nil {
+			return time.Time{}, time.Time{}, ErrInvalidTimeRange
+		}
+	}
+
+	switch {
+	case !hasFrom && !hasTo:
+		to = nowUTC
+		from = to.Add(-defaultDur)
+	case hasFrom && !hasTo:
+		to = nowUTC
+	case !hasFrom && hasTo:
+		from = to.Add(-defaultDur)
+	}
+
+	if from.After(to) {
+		return time.Time{}, time.Time{}, ErrInvalidTimeRange
+	}
+	if to.Sub(from) > maxDur {
+		return time.Time{}, time.Time{}, ErrWindowTooLarge
+	}
+	return from, to, nil
+}
+
+// ParsePagination validates page and pageSize query strings, clamping pageSize <= cfg.MaxPageSize.
+func ParsePagination(pageRaw, pageSizeRaw string, cfg policy.Config) (int, int, error) {
+	page := 1
+	if trimmed := strings.TrimSpace(pageRaw); trimmed != "" {
+		n, err := strconv.Atoi(trimmed)
+		if err != nil || n < 1 {
+			return 0, 0, ErrInvalidPagination
+		}
+		page = n
+	}
+
+	pageSize := min(defaultPageSize, cfg.MaxPageSize)
+	if pageSize < 1 {
+		pageSize = 1
+	}
+	if trimmed := strings.TrimSpace(pageSizeRaw); trimmed != "" {
+		n, err := strconv.Atoi(trimmed)
+		if err != nil || n < 1 {
+			return 0, 0, ErrInvalidPagination
+		}
+		if n > cfg.MaxPageSize {
+			n = cfg.MaxPageSize
+		}
+		pageSize = n
+	}
+	return page, pageSize, nil
+}
+
+// NormalizeExportFormat validates and canonicalizes export format ("ndjson" or "csv").
+func NormalizeExportFormat(raw string) (string, error) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "" {
+		return FormatNDJSON, nil
+	}
+	switch v {
+	case FormatNDJSON, FormatCSV:
+		return v, nil
+	default:
+		return "", ErrUnsupportedFormat
+	}
+}
+
+// ValidateReason bounds optional export reason text.
+func ValidateReason(reason string) (string, error) {
+	trimmed := strings.TrimSpace(reason)
+	if len([]rune(trimmed)) > maxReasonRunes {
+		return "", ErrInvalidFilter
+	}
+	return trimmed, nil
+}
+
+// NeutralizeCSVCell guards spreadsheet applications against CSV formula injection (DDE/macros)
+// by prefixing a single quote when a cell starts with '=', '+', '-', '@', tab, or carriage return
+// (including when preceded by leading ASCII whitespace).
+func NeutralizeCSVCell(cell string) string {
+	if cell == "" {
+		return ""
+	}
+	if isFormulaTrigger(cell[0]) {
+		return "'" + cell
+	}
+	trimmedLeft := strings.TrimLeftFunc(cell, unicode.IsSpace)
+	if trimmedLeft != "" && isFormulaTrigger(trimmedLeft[0]) {
+		return "'" + cell
+	}
+	return cell
+}
+
+func isFormulaTrigger(b byte) bool {
+	switch b {
+	case '=', '+', '-', '@', '\t', '\r':
+		return true
+	default:
+		return false
+	}
+}
+
+// EncodeCSV formats immutable audit facts as RFC 4180 CSV (CRLF endings) with formula neutralization.
+func EncodeCSV(facts []audit.Fact) ([]byte, error) {
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	w.UseCRLF = true
+	if err := w.Write([]string{
+		"id",
+		"correlationId",
+		"action",
+		"actor",
+		"object",
+		"outcome",
+		"occurredAt",
+	}); err != nil {
+		return nil, err
+	}
+	for _, f := range facts {
+		occurred := ""
+		if !f.OccurredAt.IsZero() {
+			occurred = f.OccurredAt.UTC().Format(time.RFC3339Nano)
+		}
+		row := []string{
+			NeutralizeCSVCell(f.ID),
+			NeutralizeCSVCell(f.CorrelationID),
+			NeutralizeCSVCell(f.Action),
+			NeutralizeCSVCell(f.Actor),
+			NeutralizeCSVCell(f.Object),
+			NeutralizeCSVCell(f.Outcome),
+			NeutralizeCSVCell(occurred),
+		}
+		if err := w.Write(row); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// CollectExport iterates paginated audit.Reader.Query calls up to maxRecords, encodes
+// facts using the selected format (using encodeNDJSONLine for NDJSON), and computes
+// the SHA-256 integrity digest of the exported byte stream.
+func CollectExport(
+	ctx context.Context,
+	reader audit.Reader,
+	in ExportInput,
+	cfg policy.Config,
+	now time.Time,
+	encodeNDJSONLine func(audit.Fact) ([]byte, error),
+) (ExportOutput, error) {
+	if reader == nil {
+		return ExportOutput{}, ErrStoreUnavailable
+	}
+	format, err := NormalizeExportFormat(in.Format)
+	if err != nil {
+		return ExportOutput{}, err
+	}
+	if in.MaxRecords < 0 {
+		return ExportOutput{}, ErrInvalidFilter
+	}
+	if _, err := ValidateReason(in.Reason); err != nil {
+		return ExportOutput{}, err
+	}
+	filter, err := NormalizeFilter(in.Filter, cfg, now)
+	if err != nil {
+		return ExportOutput{}, err
+	}
+
+	limit := cfg.MaxExportRecords
+	if in.MaxRecords > 0 && in.MaxRecords < limit {
+		limit = in.MaxRecords
+	}
+
+	batchSize := cfg.MaxPageSize
+	if batchSize <= 0 {
+		batchSize = defaultPageSize
+	}
+
+	collected := make([]audit.Fact, 0, min(limit, batchSize))
+	page := 1
+	for len(collected) < limit {
+		if err := ctx.Err(); err != nil {
+			return ExportOutput{}, err
+		}
+		reqSize := batchSize
+		if remaining := limit - len(collected); remaining < reqSize {
+			reqSize = remaining
+		}
+		pageFilter := filter
+		pageFilter.Page = page
+		pageFilter.PageSize = reqSize
+
+		res, err := reader.Query(ctx, pageFilter)
+		if err != nil {
+			if errors.Is(err, audit.ErrDisabled) {
+				return ExportOutput{}, ErrStoreUnavailable
+			}
+			return ExportOutput{}, err
+		}
+		if len(res.Items) == 0 {
+			break
+		}
+		remaining := limit - len(collected)
+		if len(res.Items) > remaining {
+			collected = append(collected, res.Items[:remaining]...)
+			break
+		}
+		collected = append(collected, res.Items...)
+		if int64(page*reqSize) >= res.Total || len(res.Items) < reqSize {
+			break
+		}
+		page++
+	}
+
+	var (
+		payload     []byte
+		contentType string
+		ext         string
+	)
+	switch format {
+	case FormatCSV:
+		payload, err = EncodeCSV(collected)
+		if err != nil {
+			return ExportOutput{}, err
+		}
+		contentType = "text/csv; charset=utf-8"
+		ext = "csv"
+	case FormatNDJSON:
+		if encodeNDJSONLine == nil {
+			return ExportOutput{}, ErrUnsupportedFormat
+		}
+		var buf bytes.Buffer
+		for _, fact := range collected {
+			line, encErr := encodeNDJSONLine(fact)
+			if encErr != nil {
+				return ExportOutput{}, encErr
+			}
+			buf.Write(line)
+			buf.WriteByte('\n')
+		}
+		payload = buf.Bytes()
+		contentType = "application/x-ndjson; charset=utf-8"
+		ext = "ndjson"
+	}
+
+	sum := sha256.Sum256(payload)
+	return ExportOutput{
+		Format:      format,
+		ContentType: contentType,
+		Extension:   ext,
+		Payload:     payload,
+		Count:       len(collected),
+		SHA256Hex:   hex.EncodeToString(sum[:]),
+	}, nil
+}

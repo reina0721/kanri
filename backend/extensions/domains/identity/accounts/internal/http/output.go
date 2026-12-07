@@ -1,0 +1,160 @@
+package http
+
+import (
+	stdhttp "net/http"
+	"time"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/access"
+	"github.com/reina0721/kanri/backend/contracts/transport"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/locales"
+)
+
+type Guard interface {
+	Optional(func(stdhttp.ResponseWriter, *stdhttp.Request, *access.Principal)) stdhttp.HandlerFunc
+	RequireSession(func(stdhttp.ResponseWriter, *stdhttp.Request, access.Principal)) stdhttp.HandlerFunc
+	RequirePermission(string, func(stdhttp.ResponseWriter, *stdhttp.Request, access.Principal)) stdhttp.HandlerFunc
+}
+
+type CookiePolicy interface {
+	SetSession(w stdhttp.ResponseWriter, rawToken string, ttl time.Duration)
+	ClearSession(w stdhttp.ResponseWriter)
+}
+
+type AuthSessionData struct {
+	AccountID string `json:"accountId"`
+	UID       int64  `json:"uid"`
+	SessionID string `json:"sessionId"`
+	Factor    string `json:"factor,omitempty"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
+type AdminCreatedUserData struct {
+	AccountID string   `json:"accountId"`
+	UID       int64    `json:"uid"`
+	Email     string   `json:"email"`
+	Username  string   `json:"username"`
+	Roles     []string `json:"roles"`
+	CreatedAt string   `json:"createdAt"`
+}
+
+type SessionStatusData struct {
+	Authenticated bool   `json:"authenticated"`
+	AccountID     string `json:"accountId,omitempty"`
+	UID           *int64 `json:"uid,omitempty"`
+	SessionID     string `json:"sessionId,omitempty"`
+	AuthMethod    string `json:"authMethod,omitempty"`
+}
+
+type ActiveSessionData struct {
+	SessionID  string  `json:"sessionId"`
+	UserAgent  string  `json:"userAgent,omitempty"`
+	MaskedIP   string  `json:"maskedIp,omitempty"`
+	GeoCountry string  `json:"geoCountry,omitempty"`
+	GeoRegion  string  `json:"geoRegion,omitempty"`
+	GeoCity    string  `json:"geoCity,omitempty"`
+	Trusted    bool    `json:"trusted"`
+	TrustedAt  *string `json:"trustedAt,omitempty"`
+	CreatedAt  string  `json:"createdAt"`
+	LastSeenAt string  `json:"lastSeenAt"`
+	ExpiresAt  string  `json:"expiresAt"`
+	Current    bool    `json:"current"`
+}
+
+type SessionTrustData struct {
+	SessionID string `json:"sessionId"`
+	Trusted   bool   `json:"trusted"`
+}
+
+type RegistrationPolicyData struct {
+	Mode      string `json:"mode"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
+}
+
+type PublicQuizQuestionData struct {
+	QuestionID string   `json:"questionId"`
+	Prompt     string   `json:"prompt"`
+	Options    []string `json:"options"`
+}
+
+type EntranceQuizData struct {
+	Questions any `json:"questions"`
+}
+
+type EntranceQuizSubmitData struct {
+	Passed        bool   `json:"passed"`
+	Score         int    `json:"score"`
+	Correct       int    `json:"correct"`
+	Total         int    `json:"total"`
+	QuizPassToken string `json:"quizPassToken,omitempty"`
+	ExpiresAt     string `json:"expiresAt,omitempty"`
+}
+
+type DeactivationData struct {
+	AccountID               string `json:"accountId"`
+	UID                     int64  `json:"uid"`
+	LifecycleState          string `json:"lifecycleState"`
+	DeactivationRequestedAt string `json:"deactivationRequestedAt"`
+	CoolingOffDays          int    `json:"coolingOffDays"`
+	ScheduledDeletionAt     string `json:"scheduledDeletionAt"`
+}
+
+type MemorialData struct {
+	AccountID             string  `json:"accountId"`
+	UID                   int64   `json:"uid"`
+	LifecycleState        string  `json:"lifecycleState"`
+	MemorializedAt        *string `json:"memorializedAt,omitempty"`
+	MemorialReason        string  `json:"memorialReason,omitempty"`
+	MemorialCommentPolicy string  `json:"memorialCommentPolicy,omitempty"`
+}
+
+type RestrictionData struct {
+	AccountID         string  `json:"accountId"`
+	UID               int64   `json:"uid"`
+	RestrictionState  string  `json:"restrictionState"`
+	MutedUntil        *string `json:"mutedUntil,omitempty"`
+	BannedUntil       *string `json:"bannedUntil,omitempty"`
+	RestrictionReason string  `json:"restrictionReason,omitempty"`
+	RestrictedAt      *string `json:"restrictedAt,omitempty"`
+}
+
+type AvailabilityData struct {
+	Email     string `json:"email"`
+	Available bool   `json:"available"`
+}
+
+type EmailUpdatedData struct {
+	Email string `json:"email"`
+}
+
+type PasswordUpdatedData struct {
+	Updated bool `json:"updated"`
+}
+
+type PasswordResetData struct {
+	Reset bool `json:"reset"`
+}
+
+func formatRFC3339Millis(ms int64) string {
+	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
+}
+
+func formatOptionalMillis(ms *int64) *string {
+	if ms == nil || *ms <= 0 {
+		return nil
+	}
+	s := formatRFC3339Millis(*ms)
+	return &s
+}
+
+func (e endpoints) writeError(w stdhttp.ResponseWriter, r *stdhttp.Request, status int, code string, params map[string]any) {
+	w.Header().Set("Cache-Control", "no-store")
+	transport.WriteError(e.responder, w, r, locales.Catalog(), status, code, params)
+}
+
+func (e endpoints) writeRateLimited(w stdhttp.ResponseWriter, r *stdhttp.Request, retryAfterSeconds int) {
+	if retryAfterSeconds < 1 {
+		retryAfterSeconds = 1
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	transport.WriteRetryAfterError(e.responder, w, r, locales.Catalog(), stdhttp.StatusTooManyRequests, retryAfterSeconds, "accounts.rate_limited", nil)
+}

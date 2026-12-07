@@ -1,0 +1,17 @@
+{
+  "verification.invalid_input": "認証リクエストのパラメータが無効です。",
+  "verification.origin_denied": "このリクエスト元は許可されていません。",
+  "verification.account_not_found": "指定されたアカウントが見つかりません。",
+  "verification.factor_already_enabled": "このアカウントでは既に二要素認証が有効になっています。",
+  "verification.factor_not_enabled": "指定された二要素認証方式は有効になっていません。",
+  "verification.email_missing": "メール二要素認証を有効にするにはメールアドレスの登録が必要です。",
+  "verification.invalid_password": "パスワードが正しくありません。",
+  "verification.invalid_code": "認証コードが無効、期限切れ、または試行回数の上限に達しています。",
+  "verification.other_factor_active": "このアカウントでは別の二要素認証方式が有効になっています。",
+  "verification.cooldown_active": "新しい認証コードをリクエストするまでしばらくお待ちください。",
+  "verification.daily_send_limit": "認証メールの1日の送信上限に達しました。",
+  "verification.daily_verify_limit": "認証試行の1日の上限回数に達しました。",
+  "verification.rate_limited": "認証リクエストが多すぎます。しばらくしてから再試行してください。",
+  "verification.delivery_failed": "認証メールの送信に失敗しました。しばらくしてから再試行してください。",
+  "verification.service_unavailable": "認証サービスは一時的に利用できません。しばらくしてから再試行してください。"
+}

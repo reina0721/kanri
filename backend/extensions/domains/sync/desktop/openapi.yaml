@@ -1,0 +1,144 @@
+paths:
+  /api/v1/sync/clients/register:
+    post:
+      operationId: syncRegisterClient
+      summary: Register or refresh a desktop sync client device
+      responses:
+        '200':
+          description: Registered desktop sync client
+  /api/v1/sync/clients:
+    get:
+      operationId: syncListMyClients
+      summary: List caller registered desktop sync clients
+      responses:
+        '200':
+          description: Desktop sync client list
+  /api/v1/sync/clients/{clientId}:
+    delete:
+      operationId: syncRevokeMyClient
+      summary: Unlink and remotely revoke a desktop sync client
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Client revoked
+  /api/v1/sync/clients/{clientId}/cursor:
+    put:
+      operationId: syncUpdateClientCursor
+      summary: Save per-space sync checkpoint revision and ACL epoch
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated sync client cursor
+  /api/v1/admin/sync/clients:
+    get:
+      operationId: syncAdminListClients
+      summary: List all desktop sync devices across the organization
+      responses:
+        '200':
+          description: Paginated sync client list
+  /api/v1/admin/sync/clients/{clientId}:
+    delete:
+      operationId: syncAdminRevokeClient
+      summary: Remotely revoke any employee desktop sync device
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Client revoked
+  /api/v1/spaces/{spaceId}/sync/manifest:
+    get:
+      operationId: syncGetManifest
+      summary: Fetch paginated ACL-filtered clean tree manifest for initial pull or resync
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated manifest page
+  /api/v1/spaces/{spaceId}/sync/changes:
+    get:
+      operationId: syncGetChanges
+      summary: Pull incremental revisions and ACL epoch change notifications
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Incremental changes delta
+  /api/v1/spaces/{spaceId}/sync/plan:
+    post:
+      operationId: syncPlanPush
+      summary: Dry-run local folder changes for CAS deduplication, ACL validation, and conflict detection
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Sync plan with missing blob upload grants, conflicts, and denied operations
+  /api/v1/spaces/{spaceId}/sync/commit:
+    post:
+      operationId: syncCommitPush
+      summary: Atomically commit synced directory changes into one clean space revision
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Committed sync batch result
+  /api/v1/spaces/{spaceId}/sync/batches:
+    get:
+      operationId: syncListBatches
+      summary: List historical desktop sync commit batches for a space
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated sync batch history
+  /api/v1/spaces/{spaceId}/sync/batches/{batchId}/rollback:
+    post:
+      operationId: syncRollbackBatch
+      summary: Non-destructively roll back a previous desktop sync batch into a new revision
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: batchId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Batch rolled back

@@ -1,0 +1,156 @@
+{
+  "format": 2,
+  "id": "domains.invitations",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.invitations.setup",
+      "register": "RegisterSetups",
+      "contributes": [
+        {
+          "to": "in.Setups",
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "invitations"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.invitations.claim",
+      "register": "BindClaim",
+      "requires": [
+        {
+          "to": "db",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "provides": [
+        {
+          "from": "claims",
+          "name": "invitations.claim",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.invitations.repository",
+      "register": "BindRepository",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Transactions",
+          "name": "transaction.within",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Issuer",
+          "name": "accounts.issuer",
+          "range": "1.0"
+        }
+      ],
+      "provides": [
+        {
+          "name": "invitations.repository",
+          "version": "1.0.0",
+          "from": "result"
+        }
+      ]
+    },
+    {
+      "id": "domains.invitations.http",
+      "register": "BindSources",
+      "requires": [
+        {
+          "name": "invitations.repository",
+          "range": "1.0",
+          "to": "in.Repository"
+        },
+        {
+          "to": "in.Decisions",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.Random",
+          "name": "random.strings",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "POST /api/v1/me/invitations",
+            "GET /api/v1/me/invitations",
+            "GET /api/v1/invitations/{code}/availability",
+            "GET /api/v1/admin/invitations/{code}",
+            "DELETE /api/v1/admin/invitations/{code}"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.invitations.index-inspections",
+      "register": "RegisterIndexInspections",
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "invitations"
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "in.Connection"
+        }
+      ]
+    }
+  ]
+}

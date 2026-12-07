@@ -1,0 +1,532 @@
+// Package api exposes knowledge space, tree, versioning, trash, sharing,
+// and desktop sync engine contracts.
+package api
+
+import (
+	"context"
+	"errors"
+)
+
+var (
+	ErrNotFound          = errors.New("space or node not found")
+	ErrForbidden         = errors.New("permission denied")
+	ErrConflict          = errors.New("version or name conflict")
+	ErrSlugTaken         = errors.New("space slug already exists")
+	ErrInvalidInput      = errors.New("invalid space or node input")
+	ErrInvalidName       = errors.New("filename violates cross-platform naming rules")
+	ErrNotAFolder        = errors.New("target node is not a folder")
+	ErrNotAFile          = errors.New("target node is not a file")
+	ErrMoveIntoSelf      = errors.New("cannot move folder into itself or a descendant")
+	ErrContentTooLarge   = errors.New("file exceeds inline text size limit")
+	ErrBlobMissing       = errors.New("referenced content blob does not exist")
+	ErrShareUnauthorized = errors.New("share password required or invalid")
+	ErrShareExpired      = errors.New("share link has expired or reached its limit")
+)
+
+const (
+	NodeKindFolder = "folder"
+	NodeKindFile   = "file"
+
+	SourceWebUpload   = "web_upload"
+	SourceWebEdit     = "web_edit"
+	SourceWebOrganize = "web_organize"
+	SourceDesktopSync = "desktop_sync"
+	SourceRestore     = "restore"
+	SourceAPI         = "api"
+
+	ShareModePreviewOnly  = "preview_only"
+	ShareModePreviewAndDL = "preview_and_download"
+
+	ShareScopeInternal = "internal"
+	ShareScopePublic   = "public"
+
+	SyncOpMkdir      = "mkdir"
+	SyncOpUpsertFile = "upsert_file"
+	SyncOpMove       = "move"
+	SyncOpDelete     = "delete"
+
+	ConflictAbort      = "abort"
+	ConflictSkip       = "skip_conflicts"
+	ConflictOverwrite  = "overwrite_remote"
+	ConflictKeepRename = "keep_renamed"
+)
+
+// NodeMeta is the unnamed struct alias exposed via spaces.node-lookup@1 for access/acl.
+type NodeMeta = struct {
+	Exists      bool
+	SpaceID     string
+	NodeID      string
+	Kind        string
+	AncestorIDs []string
+}
+
+type NodeLookup interface {
+	LookupSpace(ctx context.Context, spaceID string) (exists bool, err error)
+	LookupNode(ctx context.Context, spaceID, nodeID string) (NodeMeta, error)
+}
+
+type MaintenanceOps interface {
+	ReferencedBlobHashes(ctx context.Context) (map[string]struct{}, error)
+	PurgeExpiredTrash(ctx context.Context, now int64) (int64, error)
+}
+
+type Space struct {
+	SpaceID            string
+	Slug               string
+	Name               string
+	Description        string
+	Icon               string
+	HeadRevision       int64
+	ACLEpoch           int64
+	TrashRetentionDays int
+	MaxFileSizeBytes   int64
+	WatermarkEnabled   bool
+	WatermarkTemplate  string
+	OwnerAccountID     string
+	ArchivedAt         *int64
+	CreatedAt          int64
+	UpdatedAt          int64
+	EffectiveCaps      []string
+}
+
+type Node struct {
+	NodeID           string
+	SpaceID          string
+	ParentID         string
+	AncestorIDs      []string
+	Name             string
+	Kind             string
+	CurrentVersionNo int64
+	BlobHash         string
+	SizeBytes        int64
+	MIMEType         string
+	PreviewKind      string
+	ETag             string
+	Tags             []string
+	CreatedBy        string
+	CreatedAt        int64
+	UpdatedBy        string
+	UpdatedAt        int64
+	DeletedAt        *int64
+	DeletedBy        string
+	OriginalParentID string
+	OriginalPath     string
+	TraverseOnly     bool
+	EffectiveCaps    []string
+}
+
+type Breadcrumb struct {
+	NodeID       string
+	Name         string
+	TraverseOnly bool
+}
+
+type NodeVersion struct {
+	VersionID      string
+	SpaceID        string
+	NodeID         string
+	VersionNo      int64
+	RevisionNo     int64
+	BlobHash       string
+	SizeBytes      int64
+	MIMEType       string
+	ActorAccountID string
+	Source         string
+	ChangeNote     string
+	CreatedAt      int64
+}
+
+type DiffLine struct {
+	Op      string // equal | insert | delete
+	Text    string
+	OldLine int
+	NewLine int
+}
+
+type VersionDiff struct {
+	NodeID      string
+	FromVersion int64
+	ToVersion   int64
+	Lines       []DiffLine
+}
+
+type RevisionChange = struct {
+	Op          string
+	NodeID      string
+	Kind        string
+	Path        string
+	OldPath     string
+	ParentID    string
+	OldParentID string
+	VersionNo   int64
+	OldBlobHash string
+	NewBlobHash string
+	SizeBytes   int64
+}
+
+type SpaceRevision struct {
+	SpaceID        string
+	RevisionNo     int64
+	ActorAccountID string
+	Source         string
+	ClientID       string
+	Summary        string
+	Changes        []RevisionChange
+	CreatedAt      int64
+}
+
+type PreviewSession struct {
+	NodeID           string
+	VersionNo        int64
+	Filename         string
+	MIMEType         string
+	PreviewKind      string
+	SizeBytes        int64
+	StreamURL        string
+	ExpiresAt        int64
+	WatermarkEnabled bool
+	WatermarkText    string
+	CanDownload      bool
+}
+
+type DownloadSession struct {
+	NodeID      string
+	VersionNo   int64
+	Filename    string
+	MIMEType    string
+	SHA256      string
+	SizeBytes   int64
+	DownloadURL string
+	ExpiresAt   int64
+}
+
+type TextContent struct {
+	NodeID      string
+	VersionNo   int64
+	Name        string
+	MIMEType    string
+	PreviewKind string
+	SizeBytes   int64
+	Content     string
+	CanEdit     bool
+	CanDownload bool
+}
+
+type ShareLink struct {
+	ShareID     string
+	SpaceID     string
+	NodeID      string
+	Mode        string
+	AccessScope string
+	HasPassword bool
+	ExpiresAt   *int64
+	MaxViews    int64
+	ViewCount   int64
+	CreatedBy   string
+	CreatedAt   int64
+	RevokedAt   *int64
+}
+
+type ShareAccessResult struct {
+	ShareID     string
+	SpaceID     string
+	NodeID      string
+	Name        string
+	Kind        string
+	Mode        string
+	MIMEType    string
+	PreviewKind string
+	SizeBytes   int64
+	PreviewURL  string
+	DownloadURL string
+	ExpiresAt   int64
+}
+
+type Bookmark struct {
+	AccountID string
+	SpaceID   string
+	NodeID    string
+	NodeName  string
+	NodeKind  string
+	CreatedAt int64
+}
+
+type Actor struct {
+	AccountID  string
+	SuperAdmin bool
+	Watermark  string
+	HasScope   func(string) bool
+}
+
+func (a Actor) ScopeAllowed(scope string) bool {
+	if a.HasScope == nil {
+		return true
+	}
+	return a.HasScope(scope)
+}
+
+type CreateSpaceInput struct {
+	Slug               string
+	Name               string
+	Description        string
+	Icon               string
+	TrashRetentionDays int
+	MaxFileSizeBytes   int64
+	WatermarkEnabled   bool
+	WatermarkTemplate  string
+	Actor              Actor
+	Now                int64
+}
+
+type UpdateSpaceInput struct {
+	SpaceID            string
+	Name               *string
+	Description        *string
+	Icon               *string
+	TrashRetentionDays *int
+	MaxFileSizeBytes   *int64
+	WatermarkEnabled   *bool
+	WatermarkTemplate  *string
+	Actor              Actor
+	Now                int64
+}
+
+type CreateFolderInput struct {
+	SpaceID  string
+	ParentID string
+	Name     string
+	Actor    Actor
+	Now      int64
+}
+
+type CreateFileInput struct {
+	SpaceID    string
+	ParentID   string
+	Name       string
+	BlobHash   string
+	InlineText *string
+	MIMEType   string
+	ChangeNote string
+	Tags       []string
+	Actor      Actor
+	Now        int64
+}
+
+type UpdateFileContentInput struct {
+	SpaceID       string
+	NodeID        string
+	BaseVersionNo int64
+	BlobHash      string
+	InlineText    *string
+	MIMEType      string
+	ChangeNote    string
+	Actor         Actor
+	Now           int64
+}
+
+type UpdateNodeInput struct {
+	SpaceID         string
+	NodeID          string
+	Name            *string
+	TargetParentID  *string
+	MoveToRoot      bool
+	Tags            []string
+	HasTags         bool
+	Actor           Actor
+	Now             int64
+}
+
+type CopyNodeInput struct {
+	SpaceID        string
+	NodeID         string
+	TargetParentID string
+	NewName        string
+	Actor          Actor
+	Now            int64
+}
+
+type CreateShareInput struct {
+	SpaceID     string
+	NodeID      string
+	Mode        string
+	AccessScope string
+	Password    string
+	ExpiresAt   *int64
+	MaxViews    int64
+	Actor       Actor
+	Now         int64
+}
+
+type ConflictError struct {
+	Reason           string
+	CurrentVersionNo int64
+	CurrentBlobHash  string
+	CurrentPath      string
+}
+
+func (e ConflictError) Error() string { return "conflict: " + e.Reason }
+func (e ConflictError) Is(target error) bool {
+	return target == ErrConflict
+}
+
+// --- Desktop Sync Engine Narrow Contracts (unnamed struct aliases for zero cross-leaf import!) ---
+
+type SyncManifestItem = struct {
+	NodeID    string
+	Path      string
+	Kind      string
+	VersionNo int64
+	BlobHash  string
+	SizeBytes int64
+	MIMEType  string
+	UpdatedAt int64
+}
+
+type SyncManifestPage = struct {
+	SpaceID      string
+	HeadRevision int64
+	ACLEpoch     int64
+	Items        []SyncManifestItem
+	NextCursor   string
+	HasMore      bool
+}
+
+type SyncChangeItem = struct {
+	RevisionNo int64
+	Op         string
+	NodeID     string
+	Kind       string
+	Path       string
+	OldPath    string
+	VersionNo  int64
+	BlobHash   string
+	SizeBytes  int64
+	MIMEType   string
+	UpdatedAt  int64
+}
+
+type SyncChangesResult = struct {
+	SpaceID            string
+	FromRevision       int64
+	HeadRevision       int64
+	ACLEpoch           int64
+	ACLChanged         bool
+	FullResyncRequired bool
+	Changes            []SyncChangeItem
+}
+
+type SyncPushOp = struct {
+	Op            string
+	Path          string
+	OldPath       string
+	NodeID        string
+	BaseVersionNo int64
+	BlobHash      string
+	SizeBytes     int64
+	MIMEType      string
+}
+
+type SyncConflict = struct {
+	Op               string
+	Path             string
+	Reason           string
+	RemoteNodeID     string
+	RemoteVersionNo  int64
+	RemoteBlobHash   string
+}
+
+type SyncDenied = struct {
+	Op     string
+	Path   string
+	Reason string
+}
+
+type SyncPlanInput = struct {
+	SpaceID      string
+	AccountID    string
+	SuperAdmin   bool
+	BaseRevision int64
+	Operations   []SyncPushOp
+}
+
+type SyncPlanResult = struct {
+	SpaceID       string
+	HeadRevision  int64
+	ACLEpoch      int64
+	AcceptedOps   []SyncPushOp
+	MissingHashes []string
+	Conflicts     []SyncConflict
+	DeniedOps     []SyncDenied
+}
+
+type SyncCommitInput = struct {
+	SpaceID        string
+	AccountID      string
+	SuperAdmin     bool
+	ClientID       string
+	Summary        string
+	ConflictPolicy string
+	Operations     []SyncPushOp
+	Now            int64
+}
+
+type SyncCommitResult = struct {
+	SpaceID        string
+	RevisionNo     int64
+	ACLEpoch       int64
+	AddedCount     int
+	ModifiedCount  int
+	MovedCount     int
+	DeletedCount   int
+	SkippedCount   int
+	RenamedPaths   map[string]string
+	Conflicts      []SyncConflict
+	DeniedOps      []SyncDenied
+}
+
+// SyncEngine is exposed as spaces.sync-engine@1 exclusively for domains/sync/desktop.
+type SyncEngine interface {
+	GetSyncManifest(ctx context.Context, spaceID, accountID string, superAdmin bool, cursor string, limit int) (SyncManifestPage, error)
+	GetSyncChanges(ctx context.Context, spaceID, accountID string, superAdmin bool, sinceRevision, clientACLEpoch int64, limit int) (SyncChangesResult, error)
+	PlanSyncPush(ctx context.Context, in SyncPlanInput) (SyncPlanResult, error)
+	CommitSyncPush(ctx context.Context, in SyncCommitInput) (SyncCommitResult, error)
+	RollbackSyncRevision(ctx context.Context, spaceID string, revisionNo int64, accountID string, superAdmin bool, now int64) (int64, error)
+}
+
+type Store interface {
+	NodeLookup
+	SyncEngine
+	ListSpaces(ctx context.Context, actor Actor, includeArchived bool, page, pageSize int) ([]Space, int64, error)
+	AdminListSpaces(ctx context.Context, includeArchived bool, page, pageSize int) ([]Space, int64, error)
+	CreateSpace(ctx context.Context, in CreateSpaceInput) (Space, error)
+	GetSpace(ctx context.Context, spaceID string, actor Actor) (Space, error)
+	UpdateSpace(ctx context.Context, in UpdateSpaceInput) (Space, error)
+	ArchiveSpace(ctx context.Context, spaceID string, actor Actor, now int64) error
+	ListTree(ctx context.Context, spaceID, parentID, relPath string, actor Actor, page, pageSize int) ([]Node, int64, error)
+	GetNode(ctx context.Context, spaceID, nodeID string, actor Actor) (Node, error)
+	GetBreadcrumbs(ctx context.Context, spaceID, nodeID string, actor Actor) ([]Breadcrumb, error)
+	CreatePreviewSession(ctx context.Context, spaceID, nodeID string, versionNo *int64, actor Actor) (PreviewSession, error)
+	ReadTextContent(ctx context.Context, spaceID, nodeID string, versionNo *int64, actor Actor) (TextContent, error)
+	CreateDownloadSession(ctx context.Context, spaceID, nodeID string, versionNo *int64, actor Actor) (DownloadSession, error)
+	CreateFolder(ctx context.Context, in CreateFolderInput) (Node, error)
+	CreateFile(ctx context.Context, in CreateFileInput) (Node, error)
+	UpdateFileContent(ctx context.Context, in UpdateFileContentInput) (Node, error)
+	UpdateNode(ctx context.Context, in UpdateNodeInput) (Node, error)
+	CopyNode(ctx context.Context, in CopyNodeInput) (Node, error)
+	DeleteNode(ctx context.Context, spaceID, nodeID string, actor Actor, now int64) error
+	ListNodeVersions(ctx context.Context, spaceID, nodeID string, actor Actor, page, pageSize int) ([]NodeVersion, int64, error)
+	DiffNodeVersions(ctx context.Context, spaceID, nodeID string, fromVersion, toVersion int64, actor Actor) (VersionDiff, error)
+	RestoreNodeVersion(ctx context.Context, spaceID, nodeID string, versionNo int64, actor Actor, now int64) (Node, error)
+	ListRevisions(ctx context.Context, spaceID string, actor Actor, page, pageSize int) ([]SpaceRevision, int64, error)
+	ListTrash(ctx context.Context, spaceID string, actor Actor, page, pageSize int) ([]Node, int64, error)
+	RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetParentID, newName string, actor Actor, now int64) (Node, error)
+	PurgeTrashNode(ctx context.Context, spaceID, nodeID string, actor Actor, now int64) error
+	CreateShare(ctx context.Context, in CreateShareInput) (ShareLink, string, error)
+	ListShares(ctx context.Context, spaceID string, actor Actor) ([]ShareLink, error)
+	RevokeShare(ctx context.Context, spaceID, shareID string, actor Actor, now int64) error
+	AccessShare(ctx context.Context, rawToken, password string, authenticatedAccountID string, now int64) (ShareAccessResult, error)
+	SearchNodes(ctx context.Context, spaceID, query, kind string, actor Actor, page, pageSize int) ([]Node, int64, error)
+	ListBookmarks(ctx context.Context, accountID string) ([]Bookmark, error)
+	AddBookmark(ctx context.Context, accountID, spaceID, nodeID string, actor Actor, now int64) error
+	RemoveBookmark(ctx context.Context, accountID, spaceID, nodeID string) error
+}

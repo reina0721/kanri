@@ -1,0 +1,96 @@
+#!/bin/sh
+# Unified POSIX entrypoint for Kanri backend Go commands and tasks.
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+backend_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
+
+os_name=$(uname -s | tr '[:upper:]' '[:lower:]')
+arch_name=$(uname -m)
+case "$arch_name" in
+    x86_64|amd64) arch_name="amd64" ;;
+    aarch64|arm64) arch_name="arm64" ;;
+esac
+
+bin="$backend_dir/.cache/tools/devgo-${os_name}-${arch_name}"
+if [ -x "$bin" ]; then
+    exec "$bin" "$@"
+fi
+
+resolve_main_backend() {
+    if command -v git >/dev/null 2>&1; then
+        common=$(git -C "$backend_dir" rev-parse --git-common-dir 2>/dev/null || true)
+        if [ -n "$common" ]; then
+            case "$common" in
+                /*) ;;
+                *) common="$backend_dir/$common" ;;
+            esac
+            common_abs=$(CDPATH= cd -- "$common" 2>/dev/null && pwd || true)
+            if [ -n "$common_abs" ] && [ "$(basename -- "$common_abs")" = ".git" ]; then
+                printf '%s\n' "$(dirname -- "$common_abs")/backend"
+                return 0
+            fi
+        fi
+    fi
+    return 0
+}
+
+find_go() {
+    if [ -n "${GO:-}" ] && [ -x "${GO}" ]; then
+        printf '%s\n' "$GO"
+        return 0
+    fi
+    old_ifs=$IFS
+    IFS=:
+    for dir in ${PATH:-}; do
+        [ -z "$dir" ] && continue
+        cand_dir=$(CDPATH= cd -- "$dir" 2>/dev/null && pwd || printf '%s' "$dir")
+        [ "$cand_dir" = "$script_dir" ] && continue
+        if [ -x "$dir/go" ] && [ ! -d "$dir/go" ]; then
+            IFS=$old_ifs
+            printf '%s\n' "$dir/go"
+            return 0
+        fi
+    done
+    IFS=$old_ifs
+
+    for root_cand in "$backend_dir" "$(resolve_main_backend)"; do
+        [ -z "$root_cand" ] && continue
+        for cached in "$root_cand"/.cache/tools/go*/bin/go; do
+            if [ -x "$cached" ] && [ ! -d "$cached" ]; then
+                printf '%s\n' "$cached"
+                return 0
+            fi
+        done
+    done
+
+    for std in /usr/local/go/bin/go /opt/homebrew/bin/go /usr/bin/go "${HOME:-}/.local/bin/go"; do
+        if [ -x "$std" ] && [ ! -d "$std" ]; then
+            printf '%s\n' "$std"
+            return 0
+        fi
+    done
+    return 1
+}
+
+go_exe=$(find_go || true)
+if [ -z "$go_exe" ]; then
+    echo "Go toolchain not found: install Go 1.27.4+, add go to PATH, or set GO=/path/to/go" >&2
+    exit 1
+fi
+
+mkdir -p "$backend_dir/.cache/tools" "$backend_dir/.cache/tmp"
+tmp_bin="$backend_dir/.cache/tools/.devgo-build.$$"
+trap 'rm -f "$tmp_bin"' EXIT INT TERM
+
+(
+    cd "$backend_dir"
+    GOWORK=off CGO_ENABLED=0 \
+    GOCACHE="$backend_dir/.cache/build" \
+    GOMODCACHE="$backend_dir/.cache/modules" \
+    GOTMPDIR="$backend_dir/.cache/tmp" \
+    "$go_exe" build -o "$tmp_bin" ./tools/devgo
+)
+mv -f "$tmp_bin" "$bin"
+trap - EXIT INT TERM
+exec "$bin" "$@"

@@ -1,0 +1,17 @@
+{
+  "spaces.blob_missing": "未找到对应的文件内容对象，请先完成文件上传。",
+  "spaces.conflict": "该文件刚被他人更新，或同目录下已存在同名文件/文件夹，请刷新确认后重试。",
+  "spaces.content_too_large": "文件体积超出当前操作允许的大小上限。",
+  "spaces.forbidden": "您没有权限在此处执行该操作。",
+  "spaces.invalid_input": "提交的请求参数或查询条件无效。",
+  "spaces.invalid_name": "文件或文件夹名称包含跨平台不允许的字符、尾随点号或系统保留名。",
+  "spaces.move_into_self": "不能将文件夹移动到自身或其子目录中。",
+  "spaces.not_a_file": "该操作仅适用于文件。",
+  "spaces.not_a_folder": "指定的目标位置必须是文件夹。",
+  "spaces.not_found": "未找到指定的资料空间、目录、文件或历史版本。",
+  "spaces.rate_limited": "资料库操作过于频繁，请稍后再试。",
+  "spaces.share_expired": "该分享链接已过期、已被撤回或已达到访问次数上限。",
+  "spaces.share_unauthorized": "访问该分享链接需要先登录或输入正确的提取密码。",
+  "spaces.slug_taken": "该资料空间唯一标识已被占用。",
+  "spaces.unavailable": "资料空间服务暂时不可用。"
+}

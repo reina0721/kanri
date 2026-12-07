@@ -1,0 +1,12 @@
+{
+  "teams.forbidden": "このチームのメンバーを管理する権限がありません。",
+  "teams.has_children": "サブチームが存在するため、このチームを削除できません。",
+  "teams.hierarchy_cycle": "親チームの変更により循環階層が発生するため拒否されました。",
+  "teams.invalid_input": "送信されたチームまたはメンバーの入力が無効です。",
+  "teams.member_not_found": "指定されたユーザーはこのチームのメンバーではありません。",
+  "teams.not_found": "指定されたチームが見つかりません。",
+  "teams.parent_not_found": "指定された親チームが見つかりません。",
+  "teams.rate_limited": "チーム操作が多すぎます。しばらくしてから再試行してください。",
+  "teams.slug_taken": "このチーム識別子はすでに使用されています。",
+  "teams.unavailable": "チームサービスは一時的に利用できません。"
+}

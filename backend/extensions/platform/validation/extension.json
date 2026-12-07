@@ -1,0 +1,48 @@
+{
+  "format": 2,
+  "id": "platform.validation",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "settings": "in.Settings",
+      "loadMode": "section",
+      "id": "platform.validation.dto",
+      "register": "Bind",
+      "load": "Load",
+      "config": ["VALIDATION_DTO_OBSERVE_BUDGET"],
+      "requires": [
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "accepts": [
+        {
+          "to": "in.Rules",
+          "slot": "validation.rules",
+          "major": 1,
+          "afterContributors": true,
+          "factory": "NewRules",
+          "method": "AddRule",
+          "identity": "RuleID"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "validation.dto",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}
+

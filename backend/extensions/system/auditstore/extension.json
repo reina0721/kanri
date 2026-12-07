@@ -1,0 +1,62 @@
+{
+  "format": 2,
+  "id": "system.auditstore",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [
+    {
+      "id": "system.auditstore.sink",
+      "register": "BindClock",
+      "load": "Load",
+      "config": [
+        "AUDIT_DATABASE",
+        "AUDIT_READER_USER",
+        "AUDIT_READER_ROLE",
+        "AUDIT_RETENTION_DAYS",
+        "AUDIT_JOURNAL_PATH",
+        "AUDIT_JOURNAL_CAPACITY"
+      ],
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "in.Connection"
+        },
+        {
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "to": "in.Logger"
+        },
+        {
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Observer"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Clock"
+        }
+      ],
+      "provides": [
+        {
+          "name": "audit.sink",
+          "version": "1.0.0",
+          "from": "out.Sink"
+        },
+        {
+          "name": "audit.reader",
+          "version": "1.0.0",
+          "from": "out.Reader"
+        }
+      ],
+      "unitSink": "in.Units",
+      "settings": "in.Settings",
+      "loadMode": "section"
+    }
+  ]
+}

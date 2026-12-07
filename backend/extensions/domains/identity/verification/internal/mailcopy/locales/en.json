@@ -1,0 +1,53 @@
+{
+  "notice": "This code expires in 30 minutes. Keep it private. If you did not request it, you can ignore this email.",
+  "expiryV2": {
+    "notice": "This code expires in {duration}. Keep it private. If you did not request it, you can ignore this email.",
+    "minute": "minute",
+    "second": "second",
+    "millisecond": "millisecond",
+    "separator": " ",
+    "pluralSuffix": "s"
+  },
+  "messages": {
+    "SendRegistrationVerificationCode": {
+      "subject": "Confirm your registration",
+      "instruction": "Enter this code to finish creating your Kanri account."
+    },
+    "SendChangeEmailVerificationCode": {
+      "subject": "Confirm your email change",
+      "instruction": "Enter this code to confirm the change of email address for your account."
+    },
+    "SendChangePasswordVerificationCode": {
+      "subject": "Confirm your password change",
+      "instruction": "Enter this code to confirm your password change."
+    },
+    "SendResetPasswordVerificationCode": {
+      "subject": "Reset your password",
+      "instruction": "Enter this code to set a new password for your account."
+    },
+    "SendLoginVerificationCode": {
+      "subject": "Confirm your sign-in",
+      "instruction": "Enter this code to sign in to Kanri."
+    },
+    "SendDisableUserEmail2FAVerificationCode": {
+      "subject": "Turn off email two-factor authentication",
+      "instruction": "Enter this code to confirm that you want to turn off email two-factor authentication."
+    },
+    "SendGeneral2FAEmailVerificationCode": {
+      "subject": "Two-factor authentication code",
+      "instruction": "Enter this code to complete the additional verification for your account."
+    },
+    "SendGeneralEmailVerificationCode": {
+      "subject": "Verify your email address",
+      "instruction": "Enter this code to verify this email address."
+    },
+    "magic_login": {
+      "subject": "Sign in to Kanri",
+      "instruction": "Open this one-time link to sign in to your Kanri account."
+    },
+    "login_alert": {
+      "subject": "New sign-in detected",
+      "instruction": "We detected a sign-in to your Kanri account from a new device or location. If this was not you, revoke your sessions and change your password immediately."
+    }
+  }
+}

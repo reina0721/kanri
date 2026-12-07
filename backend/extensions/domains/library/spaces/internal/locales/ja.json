@@ -1,0 +1,17 @@
+{
+  "spaces.blob_missing": "指定されたファイルコンテンツが見つかりません。先にアップロードを完了してください。",
+  "spaces.conflict": "他のユーザーによりファイルが更新されたか、同名の項目がすでに存在します。",
+  "spaces.content_too_large": "ファイルサイズがこの操作の許可上限を超えています。",
+  "spaces.forbidden": "この操作を実行する権限がありません。",
+  "spaces.invalid_input": "リクエストパラメータまたは入力内容が無効です。",
+  "spaces.invalid_name": "ファイルまたはフォルダ名にクロスプラットフォームで使用できない文字や予約名が含まれています。",
+  "spaces.move_into_self": "フォルダを自身またはそのサブフォルダへ移動することはできません。",
+  "spaces.not_a_file": "この操作はファイルにのみ実行できます。",
+  "spaces.not_a_folder": "対象はフォルダである必要があります。",
+  "spaces.not_found": "指定されたスペース、フォルダ、ファイル、またはバージョンが見つかりません。",
+  "spaces.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
+  "spaces.share_expired": "この共有リンクは期限切れ、取り消し済み、または閲覧上限に達しています。",
+  "spaces.share_unauthorized": "この共有リンクを開くにはログインまたは正しいパスワードが必要です。",
+  "spaces.slug_taken": "このスペース識別子はすでに使用されています。",
+  "spaces.unavailable": "資料スペースサービスは一時的に利用できません。"
+}

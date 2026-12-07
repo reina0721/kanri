@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "id": "domains.digest",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.digest",
+      "register": "Register",
+      "requires": [
+        {
+          "name": "archive.input",
+          "range": {
+            "major": 1,
+            "minMinor": 0,
+            "maxMinor": 0
+          }
+        },
+        {
+          "name": "archive.report",
+          "range": {
+            "major": 1,
+            "minMinor": 0,
+            "maxMinor": 0
+          }
+        }
+      ],
+      "provides": [
+        {
+          "name": "archive.check",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,215 @@
+{
+  "format": 2,
+  "id": "domains.acl",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.acl.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Setups",
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "acl"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.acl.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Transactions",
+          "name": "transaction.within",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Teams",
+          "name": "teams.membership",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Cache",
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Realtime",
+          "name": "realtime.publish",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Store",
+          "name": "acl.store",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.Evaluator",
+          "name": "acl.evaluator",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.Lifecycle",
+          "name": "acl.space-lifecycle",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.acl.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "acl.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Evaluator",
+          "name": "acl.evaluator",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.NodeLookup",
+          "name": "spaces.node-lookup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/acl/capabilities",
+            "GET /api/v1/acl/presets",
+            "POST /api/v1/admin/acl/presets",
+            "PATCH /api/v1/admin/acl/presets/{presetId}",
+            "DELETE /api/v1/admin/acl/presets/{presetId}",
+            "GET /api/v1/spaces/{spaceId}/acl",
+            "POST /api/v1/spaces/{spaceId}/acl/rules",
+            "PATCH /api/v1/spaces/{spaceId}/acl/rules/{ruleId}",
+            "DELETE /api/v1/spaces/{spaceId}/acl/rules/{ruleId}",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl",
+            "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/inheritance",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/rules",
+            "GET /api/v1/spaces/{spaceId}/acl/effective",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/effective",
+            "GET /api/v1/admin/users/{accountId}/acl-audit",
+            "DELETE /api/v1/admin/users/{accountId}/acl-audit"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.acl.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Connection",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "acl"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.acl.cleanup",
+      "register": "RegisterCleanup",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "acl.store",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "accounts.cleanup",
+          "major": 1,
+          "ids": [
+            "acl"
+          ]
+        }
+      ]
+    }
+  ]
+}

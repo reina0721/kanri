@@ -1,0 +1,12 @@
+{
+  "auditquery.invalid_actor": "행위자 필터가 올바르지 않습니다. 해시된 참조 또는 원시 uid:<id> / uuid:<id> 형식을 사용하세요.",
+  "auditquery.invalid_filter": "하나 이상의 감사 로그 조회 필터가 올바르지 않습니다.",
+  "auditquery.invalid_outcome": "감사 결과 필터가 올바르지 않습니다. 허용 값: allowed, succeeded, denied, failed, unchanged, unconfirmed.",
+  "auditquery.invalid_pagination": "감사 로그 page와 pageSize는 양의 정수여야 합니다.",
+  "auditquery.invalid_time_range": "시간 범위가 올바르지 않습니다. from <= to 조건을 만족하는 RFC3339 또는 Unix 밀리초를 사용하세요.",
+  "auditquery.query_failed": "영구 감사 로그 조회에 실패했습니다.",
+  "auditquery.rate_limited": "감사 로그 조회 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  "auditquery.store_unavailable": "영구 감사 로그 저장소를 현재 사용할 수 없습니다.",
+  "auditquery.unsupported_format": "지원되지 않는 내보내기 형식입니다. 허용 값: ndjson, csv.",
+  "auditquery.window_too_large": "요청한 감사 로그 시간 범위가 최대 허용 기간인 {maxDays}일을 초과합니다."
+}

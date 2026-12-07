@@ -1,0 +1,46 @@
+{
+  "format": 2,
+  "id": "integrations.mediafixture",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.mediafixture.ports",
+      "register": "Bind",
+      "load": "Load",
+      "loadMode": "section",
+      "settings": "in.Endpoint",
+      "config": [
+        "MEDIA_FIXTURE_ENDPOINT"
+      ],
+      "requires": [
+        {
+          "name": "outboundhttp.client",
+          "range": "1.0",
+          "to": "in.Client"
+        }
+      ],
+      "provides": [
+        {
+          "name": "media.resumable-upload",
+          "version": "2.0.0",
+          "from": "ports.Upload"
+        },
+        {
+          "name": "video-search.candidates",
+          "version": "1.0.0",
+          "from": "ports.Candidates"
+        },
+        {
+          "name": "video-search.projection",
+          "version": "1.0.0",
+          "from": "ports.Projection"
+        }
+      ]
+    }
+  ]
+}

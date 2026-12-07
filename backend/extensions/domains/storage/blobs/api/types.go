@@ -1,0 +1,122 @@
+// Package api exposes content-addressable blob storage and controlled
+// preview/download grant contracts.
+package api
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+var (
+	ErrNotFound          = errors.New("blob or upload session not found")
+	ErrInvalidHash       = errors.New("invalid sha256 digest")
+	ErrHashMismatch      = errors.New("uploaded content sha256 or size mismatch")
+	ErrSizeExceeded      = errors.New("file size exceeds configured limit")
+	ErrInvalidInput      = errors.New("invalid storage input")
+	ErrOwnershipMismatch = errors.New("upload session does not belong to caller")
+	ErrSessionClosed     = errors.New("upload session already closed or expired")
+	ErrInvalidToken      = errors.New("invalid or expired stream token")
+	ErrContentTooLarge   = errors.New("blob exceeds inline text read limit")
+	ErrUnavailable       = errors.New("storage backend unavailable")
+)
+
+const (
+	UploadModeSingle    = "single"
+	UploadModeMultipart = "multipart"
+
+	StreamActionPreview  = "preview"
+	StreamActionDownload = "download"
+)
+
+// BlobInfo is an unnamed struct alias exposed across leaves without Go imports.
+type BlobInfo = struct {
+	SHA256    string
+	ObjectKey string
+	SizeBytes int64
+	MIMEType  string
+	CreatedAt int64
+}
+
+// PresignedGrant is an unnamed struct alias for upload/preview/download grants.
+type PresignedGrant = struct {
+	URL       string
+	Method    string
+	Headers   map[string]string
+	Token     string
+	ExpiresAt int64
+}
+
+// CompletedPart identifies one uploaded multipart chunk.
+type CompletedPart = struct {
+	PartNumber int32
+	ETag       string
+}
+
+// CreateUploadInput opens a CAS upload session for a single file or multipart upload.
+type CreateUploadInput = struct {
+	AccountID      string
+	ExpectedSHA256 string
+	SizeBytes      int64
+	MIMEType       string
+	Multipart      bool
+	Now            int64
+}
+
+// UploadSessionOut reports either an instant-dedup hit or an open upload session.
+type UploadSessionOut = struct {
+	AlreadyExists bool
+	Blob          *BlobInfo
+	UploadID      string
+	Mode          string
+	UploadGrant   *PresignedGrant
+	ExpiresAt     int64
+}
+
+// StreamGrantInput mints a short-lived controlled preview or download token.
+type StreamGrantInput = struct {
+	SHA256        string
+	Filename      string
+	MIMEType      string
+	AccountID     string
+	WatermarkText string
+	TTL           time.Duration
+}
+
+// StreamClaims represents a verified preview or download token.
+type StreamClaims = struct {
+	Action        string
+	SHA256        string
+	Filename      string
+	MIMEType      string
+	AccountID     string
+	WatermarkText string
+	ExpiresAt     int64
+}
+
+// GCSweepResult summarizes one two-phase orphan garbage collection pass.
+type GCSweepResult = struct {
+	MarkedPending int64
+	Restored      int64
+	Deleted       int64
+}
+
+// Store is the core CAS blob & upload session port ("blobs.store@1").
+type Store interface {
+	StatBlobs(ctx context.Context, hashes []string) (map[string]BlobInfo, error)
+	GetBlob(ctx context.Context, sha256 string) (BlobInfo, bool, error)
+	PutBytes(ctx context.Context, data []byte, mimeType, actorID string, now int64) (BlobInfo, error)
+	ReadBounded(ctx context.Context, sha256 string, maxBytes int64) ([]byte, BlobInfo, error)
+	CreateUploadSession(ctx context.Context, in CreateUploadInput) (UploadSessionOut, error)
+	PresignUploadPart(ctx context.Context, accountID, uploadID string, partNumber int32, now int64) (PresignedGrant, error)
+	CompleteUploadSession(ctx context.Context, accountID, uploadID string, parts []CompletedPart, now int64) (BlobInfo, error)
+	AbortUploadSession(ctx context.Context, accountID, uploadID string, now int64) error
+	RunGCSweep(ctx context.Context, referenced map[string]struct{}, grace time.Duration, now int64) (GCSweepResult, error)
+}
+
+// Grants mints and verifies physically isolated preview vs download tokens ("blobs.grants@1").
+type Grants interface {
+	IssuePreviewGrant(ctx context.Context, in StreamGrantInput) (PresignedGrant, error)
+	IssueDownloadGrant(ctx context.Context, in StreamGrantInput) (PresignedGrant, error)
+	VerifyStreamToken(token string, expectedAction string, now time.Time) (StreamClaims, error)
+}

@@ -1,0 +1,17 @@
+{
+  "verification.invalid_input": "인증 요청이 올바르지 않습니다.",
+  "verification.origin_denied": "허용되지 않은 요청 출처입니다.",
+  "verification.account_not_found": "요청하신 계정을 찾을 수 없습니다.",
+  "verification.factor_already_enabled": "이 계정에는 이미 2단계 인증이 활성화되어 있습니다.",
+  "verification.factor_not_enabled": "지정된 2단계 인증 방식이 활성화되어 있지 않습니다.",
+  "verification.email_missing": "이메일 2단계 인증을 활성화하려면 이메일 주소가 필요합니다.",
+  "verification.invalid_password": "비밀번호가 올바르지 않습니다.",
+  "verification.invalid_code": "인증 코드가 올바르지 않거나 만료되었거나 시도 횟수를 초과했습니다.",
+  "verification.other_factor_active": "이 계정에는 다른 2단계 인증 방식이 이미 활성화되어 있습니다.",
+  "verification.cooldown_active": "새 인증 코드를 요청하기 전에 잠시 기다려 주세요.",
+  "verification.daily_send_limit": "일일 인증 이메일 발송 한도에 도달했습니다.",
+  "verification.daily_verify_limit": "일일 인증 시도 횟수 한도에 도달했습니다.",
+  "verification.rate_limited": "인증 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  "verification.delivery_failed": "인증 이메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+  "verification.service_unavailable": "인증 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."
+}

@@ -1,0 +1,73 @@
+{
+  "format": 2,
+  "id": "integrations.objectstorage",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.objectstorage.store",
+      "register": "Bind",
+      "load": "Load",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "unitSink": "in.Units",
+      "config": [
+        "OBJECT_STORAGE_DRIVER",
+        "OBJECT_STORAGE_ENDPOINT",
+        "OBJECT_STORAGE_BUCKET",
+        "OBJECT_STORAGE_REGION",
+        "OBJECT_STORAGE_ACCESS_KEY_ID",
+        "OBJECT_STORAGE_SECRET_ACCESS_KEY",
+        "OBJECT_STORAGE_PATH_STYLE",
+        "OBJECT_STORAGE_LOCAL_ROOT",
+        "OBJECT_STORAGE_PUBLIC_BASE_URL",
+        "OBJECT_STORAGE_SIGNING_SECRET",
+        "OBJECT_STORAGE_DEPENDENCY_POLICY"
+      ],
+      "requires": [
+        {
+          "name": "outboundhttp.client",
+          "range": "1.0",
+          "to": "in.HTTP"
+        },
+        {
+          "name": "dependency.gates",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Gates"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Clock"
+        },
+        {
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Random"
+        }
+      ],
+      "provides": [
+        {
+          "name": "storage.objects",
+          "version": "1.0.0",
+          "from": "ports.Store"
+        },
+        {
+          "name": "storage.local-tokens",
+          "version": "1.0.0",
+          "from": "ports.LocalTokens"
+        }
+      ]
+    }
+  ]
+}

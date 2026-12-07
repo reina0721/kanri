@@ -1,0 +1,332 @@
+paths:
+  /api/v1/auth/bootstrap:
+    post:
+      operationId: bootstrapInitialAdmin
+      summary: Initialize the very first super_admin account when no accounts exist
+      tags: [identity, auth]
+      responses:
+        "201":
+          description: Initial administrator created and signed in
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users:
+    post:
+      operationId: adminCreateUserAccount
+      summary: Directly provision a company employee account as an administrator
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Employee account created
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/auth/register:
+    post:
+      operationId: registerAccount
+      summary: Register a new user account with email verification and invitation code
+      tags: [identity, auth]
+      responses:
+        "201":
+          description: Account registered and session cookie issued
+  /api/v1/auth/login:
+    post:
+      operationId: loginAccount
+      summary: Authenticate with email, password, and optional 2FA factor
+      tags: [identity, auth]
+      responses:
+        "200":
+          description: Authenticated session issued
+  /api/v1/auth/logout:
+    post:
+      operationId: logoutAccount
+      summary: Revoke current session and clear session cookie
+      tags: [identity, auth]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Session revoked
+  /api/v1/auth/logout-all:
+    post:
+      operationId: logoutAllSessions
+      summary: Revoke all active device sessions for the authenticated user
+      tags: [identity, auth]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: keepCurrent
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "204":
+          description: Active sessions revoked
+  /api/v1/auth/session:
+    get:
+      operationId: getCurrentSession
+      summary: Inspect current authentication session status
+      tags: [identity, auth]
+      responses:
+        "200":
+          description: Session state
+  /api/v1/me/sessions:
+    get:
+      operationId: listMySessions
+      summary: List active device sessions for the authenticated user
+      tags: [identity, accounts]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Active sessions list
+  /api/v1/me/sessions/{sessionId}:
+    delete:
+      operationId: revokeMySession
+      summary: Revoke one active device session owned by the authenticated user
+      tags: [identity, accounts]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Session revoked
+  /api/v1/admin/users/{uid}/restriction:
+    put:
+      operationId: setUserRestriction
+      summary: Apply a timed or permanent mute or ban restriction to a user account
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Account restriction updated
+    delete:
+      operationId: clearUserRestriction
+      summary: Lift an active mute or ban restriction from a user account
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Account restriction cleared
+  /api/v1/accounts/availability:
+    get:
+      operationId: checkEmailAvailability
+      summary: Check whether an email address is available for registration
+      tags: [identity, accounts]
+      parameters:
+        - name: email
+          in: query
+          required: true
+          schema:
+            type: string
+            format: email
+      responses:
+        "200":
+          description: Email availability status
+  /api/v1/me/email:
+    patch:
+      operationId: updateMyEmail
+      summary: Update the authenticated user's email address
+      tags: [identity, accounts]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Email updated
+  /api/v1/me/password:
+    patch:
+      operationId: updateMyPassword
+      summary: Update password and revoke all other active sessions
+      tags: [identity, accounts]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Password updated
+  /api/v1/auth/password-reset:
+    post:
+      operationId: resetForgottenPassword
+      summary: Reset password using email verification proof and revoke all active sessions
+      tags: [identity, auth]
+      responses:
+        "200":
+          description: Password reset completed
+  /api/v1/auth/registration-policy:
+    get:
+      operationId: getRegistrationPolicy
+      summary: Read the current public registration admission mode
+      tags: [identity, auth]
+      responses:
+        "200":
+          description: Current registration admission mode
+  /api/v1/admin/auth/registration-policy:
+    put:
+      operationId: updateRegistrationPolicy
+      summary: Update the platform registration admission mode
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Registration admission mode updated
+  /api/v1/auth/entrance-quiz:
+    get:
+      operationId: getEntranceQuiz
+      summary: Fetch randomized active entrance quiz questions without answers
+      tags: [identity, auth]
+      responses:
+        "200":
+          description: Active entrance quiz questions
+  /api/v1/auth/entrance-quiz/submit:
+    post:
+      operationId: submitEntranceQuiz
+      summary: Grade entrance quiz answers and issue a one-time registration pass when score is at least 80 percent
+      tags: [identity, auth]
+      responses:
+        "200":
+          description: Quiz grading outcome and optional quiz pass token
+  /api/v1/admin/auth/entrance-quiz:
+    put:
+      operationId: updateEntranceQuizBank
+      summary: Replace the configurable entrance quiz question bank
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Entrance quiz question bank updated
+  /api/v1/auth/magic-link/verify:
+    post:
+      operationId: verifyMagicLoginLink
+      summary: Consume a single-use email magic login token and issue an authenticated session
+      tags: [identity, auth]
+      responses:
+        "200":
+          description: Authenticated session issued via magic link
+  /api/v1/me/sessions/{sessionId}/trust:
+    put:
+      operationId: trustMySession
+      summary: Mark an active device session owned by the authenticated user as trusted
+      tags: [identity, accounts]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Session marked as trusted
+    delete:
+      operationId: untrustMySession
+      summary: Remove the trusted-device mark from an active session owned by the authenticated user
+      tags: [identity, accounts]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Session trust cleared
+  /api/v1/me/deactivation:
+    post:
+      operationId: requestMyDeactivation
+      summary: Freeze the authenticated account into a cooling-off period before automatic anonymization
+      tags: [identity, accounts]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Account deactivation scheduled and all sessions revoked
+  /api/v1/auth/deactivation/cancel:
+    post:
+      operationId: cancelAccountDeactivation
+      summary: Cancel an in-progress cooling-off deactivation using credentials and issue a fresh session
+      tags: [identity, auth]
+      responses:
+        "200":
+          description: Account restored to active and authenticated session issued
+  /api/v1/admin/users/{uid}/memorialize:
+    post:
+      operationId: memorializeUserAccount
+      summary: Place a user account into permanent memorial protection state and revoke all sessions
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Account transitioned to memorialized state
+    delete:
+      operationId: unmemorializeUserAccount
+      summary: Restore a memorialized user account back to active state
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Account restored to active state

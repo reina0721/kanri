@@ -1,0 +1,53 @@
+{
+  "notice": "Ce code est valable 30 minutes. Gardez-le pour vous. Si vous n’avez pas fait cette demande, vous pouvez ignorer ce message.",
+  "expiryV2": {
+    "notice": "Ce code est valable {duration}. Gardez-le pour vous. Si vous n’avez pas fait cette demande, vous pouvez ignorer ce message.",
+    "minute": "minute",
+    "second": "seconde",
+    "millisecond": "milliseconde",
+    "separator": " ",
+    "pluralSuffix": "s"
+  },
+  "messages": {
+    "SendRegistrationVerificationCode": {
+      "subject": "Confirmez votre inscription",
+      "instruction": "Saisissez ce code pour terminer la création de votre compte Kanri."
+    },
+    "SendChangeEmailVerificationCode": {
+      "subject": "Confirmez votre changement d’adresse e-mail",
+      "instruction": "Saisissez ce code pour confirmer la modification de l’adresse e-mail de votre compte."
+    },
+    "SendChangePasswordVerificationCode": {
+      "subject": "Confirmez votre changement de mot de passe",
+      "instruction": "Saisissez ce code pour confirmer la modification de votre mot de passe."
+    },
+    "SendResetPasswordVerificationCode": {
+      "subject": "Réinitialisez votre mot de passe",
+      "instruction": "Saisissez ce code pour définir un nouveau mot de passe pour votre compte."
+    },
+    "SendLoginVerificationCode": {
+      "subject": "Confirmez votre connexion",
+      "instruction": "Saisissez ce code pour vous connecter à Kanri."
+    },
+    "SendDisableUserEmail2FAVerificationCode": {
+      "subject": "Désactivez l’authentification à deux facteurs par e-mail",
+      "instruction": "Saisissez ce code pour confirmer la désactivation de l’authentification à deux facteurs par e-mail."
+    },
+    "SendGeneral2FAEmailVerificationCode": {
+      "subject": "Code d’authentification à deux facteurs",
+      "instruction": "Saisissez ce code pour terminer la vérification supplémentaire de votre compte."
+    },
+    "SendGeneralEmailVerificationCode": {
+      "subject": "Vérifiez votre adresse e-mail",
+      "instruction": "Saisissez ce code pour vérifier cette adresse e-mail."
+    },
+    "magic_login": {
+      "subject": "Connexion à Kanri",
+      "instruction": "Ouvrez ce lien à usage unique pour vous connecter à votre compte Kanri."
+    },
+    "login_alert": {
+      "subject": "Nouvelle connexion détectée",
+      "instruction": "Une connexion à votre compte Kanri depuis un nouvel appareil ou lieu a été détectée. Si ce n’était pas vous, révoquez vos sessions et modifiez immédiatement votre mot de passe."
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "id": "domains.digest",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [{
+    "id": "domains.digest",
+    "register": "Bind",
+    "requires": [
+      {"name": "archive.report", "range": "1.0", "to": "in.Report"},
+      {"name": "archive.input", "range": "1.0", "to": "in.Input"}
+    ],
+    "provides": [{"name": "archive.check", "version": "1.0.0", "from": "check"}]
+  }]
+}

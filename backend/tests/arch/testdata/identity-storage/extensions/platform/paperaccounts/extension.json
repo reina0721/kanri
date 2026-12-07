@@ -1,0 +1,81 @@
+{
+  "format": 2,
+  "id": "platform.paperaccounts",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "platform.paperaccounts.store",
+      "register": "Bind",
+      "provides": [
+        {
+          "name": "accounts.credentials",
+          "version": "1.0.0",
+          "from": "out.Accounts"
+        },
+        {
+          "name": "transaction.within",
+          "version": "1.0.0",
+          "from": "out.Tx"
+        },
+        {
+          "name": "invitations.claim",
+          "version": "1.0.0",
+          "from": "out.Claims"
+        },
+        {
+          "name": "profiles.seed",
+          "version": "1.0.0",
+          "from": "out.Profiles"
+        },
+        {
+          "name": "verification.factor-storage",
+          "version": "1.0.0",
+          "from": "out.Factors"
+        },
+        {
+          "name": "invitations.repository",
+          "version": "1.0.0",
+          "from": "out.Invites"
+        },
+        {
+          "name": "accounts.subject",
+          "version": "1.0.0",
+          "from": "out.Sessions"
+        },
+        {
+          "name": "sessionguard.decisions",
+          "version": "1.0.0",
+          "from": "out.Guard"
+        }
+      ]
+    },
+    {
+      "id": "platform.paperaccounts.exercise",
+      "register": "Exercise",
+      "unitSink": "in.Units",
+      "requires": [
+        {
+          "name": "verification.proof",
+          "range": "2.0",
+          "to": "in.Proofs"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "transport.http.routes",
+          "major": 1,
+          "factory": "NewRoutes",
+          "method": "AddRoute",
+          "identity": "Identity",
+          "afterContributors": true,
+          "to": "in.Routes"
+        }
+      ]
+    }
+  ]
+}

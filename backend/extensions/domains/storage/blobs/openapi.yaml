@@ -1,0 +1,133 @@
+paths:
+  /api/v1/storage/blobs/check:
+    post:
+      operationId: checkBlobsExistence
+      tags: [storage, blobs]
+      summary: Batch-check SHA-256 hashes for instant deduplication before uploading
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Partition of existing and missing blob digests
+  /api/v1/storage/uploads:
+    post:
+      operationId: createBlobUploadSession
+      tags: [storage, blobs]
+      summary: Open a single-shot or multipart CAS upload session (or instant-dedup hit)
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Upload session opened or existing blob matched
+  /api/v1/storage/uploads/{uploadId}/parts:
+    post:
+      operationId: presignBlobUploadPart
+      tags: [storage, blobs]
+      summary: Mint a short-lived upload grant for one multipart chunk
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uploadId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Presigned part upload grant
+  /api/v1/storage/uploads/{uploadId}/complete:
+    post:
+      operationId: completeBlobUploadSession
+      tags: [storage, blobs]
+      summary: Verify SHA-256 integrity and promote uploaded object into immutable CAS storage
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uploadId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Immutable CAS blob metadata
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/storage/uploads/{uploadId}:
+    delete:
+      operationId: abortBlobUploadSession
+      tags: [storage, blobs]
+      summary: Abort and clean up an open upload session
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uploadId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Upload session aborted
+  /api/v1/storage/direct/{token}:
+    put:
+      operationId: directUploadLocalBlob
+      tags: [storage, blobs]
+      summary: Streaming direct upload endpoint for local disk object storage driver
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Uploaded object ETag and written byte count
+  /api/v1/storage/objects/{token}:
+    get:
+      operationId: streamLocalObject
+      tags: [storage, blobs]
+      summary: Streaming direct object download for local disk storage driver tokens
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Raw object stream
+  /api/v1/storage/preview/{token}:
+    get:
+      operationId: streamControlledPreview
+      tags: [storage, blobs]
+      summary: Controlled inline-only preview stream (rejects download tokens)
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Inline preview stream
+        "206":
+          description: Partial range preview stream
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/storage/download/{token}:
+    get:
+      operationId: streamControlledDownload
+      tags: [storage, blobs]
+      summary: Controlled attachment download stream for authorized download and desktop sync pull
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Attachment download stream
+        "206":
+          description: Partial range download stream
+        "403":
+          $ref: "#/components/responses/Error"

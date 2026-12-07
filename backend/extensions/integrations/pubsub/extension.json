@@ -1,0 +1,43 @@
+{
+  "format": 2,
+  "id": "integrations.pubsub",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.pubsub.broker",
+      "register": "Bind",
+      "load": "Load",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "unitSink": "in.Units",
+      "config": [
+        "PUBSUB_DRIVER",
+        "PUBSUB_ADDR",
+        "PUBSUB_PASSWORD",
+        "PUBSUB_DB",
+        "PUBSUB_CHANNEL_PREFIX"
+      ],
+      "requires": [
+        {
+          "name": "dependency.gates",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Gates"
+        }
+      ],
+      "provides": [
+        {
+          "name": "realtime.broker",
+          "version": "1.0.0",
+          "from": "broker"
+        }
+      ]
+    }
+  ]
+}

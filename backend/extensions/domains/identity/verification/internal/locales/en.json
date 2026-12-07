@@ -1,0 +1,17 @@
+{
+  "verification.invalid_input": "The verification request is invalid.",
+  "verification.origin_denied": "This request origin is not permitted.",
+  "verification.account_not_found": "The requested account could not be found.",
+  "verification.factor_already_enabled": "Two-factor authentication is already enabled on this account.",
+  "verification.factor_not_enabled": "The specified two-factor authentication method is not enabled.",
+  "verification.email_missing": "An email address is required to enable email two-factor authentication.",
+  "verification.invalid_password": "The password is incorrect.",
+  "verification.invalid_code": "The verification code is invalid, expired, or has exceeded attempts.",
+  "verification.other_factor_active": "Another two-factor authentication method is active on this account.",
+  "verification.cooldown_active": "Please wait before requesting another verification code.",
+  "verification.daily_send_limit": "You have reached the daily limit for verification emails.",
+  "verification.daily_verify_limit": "You have reached the daily limit for verification attempts.",
+  "verification.rate_limited": "Too many verification requests. Please try again later.",
+  "verification.delivery_failed": "Failed to send the verification email. Please try again later.",
+  "verification.service_unavailable": "Verification service is temporarily unavailable. Please try again later."
+}

@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "id": "platform.identityfixture",
+  "version": "1.0.0",
+  "spi": {
+    "maxMinor": 0,
+    "major": 1,
+    "minMinor": 0
+  },
+  "units": [
+    {
+      "register": "Register",
+      "id": "platform.identityfixture.providers",
+      "provides": [
+        {
+          "name": "accounts.subject",
+          "version": "1.0.0"
+        },
+        {
+          "name": "profiles.names",
+          "version": "1.0.0"
+        },
+        {
+          "name": "verification.proof",
+          "version": "2.0.0"
+        },
+        {
+          "name": "identityfixture.instances",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "requires": [
+        {
+          "name": "accounts.subject",
+          "range": {
+            "maxMinor": 0,
+            "major": 1,
+            "minMinor": 0
+          }
+        },
+        {
+          "name": "profiles.names",
+          "range": {
+            "maxMinor": 0,
+            "major": 1,
+            "minMinor": 0
+          }
+        },
+        {
+          "name": "verification.proof",
+          "range": {
+            "maxMinor": 0,
+            "major": 2,
+            "minMinor": 0
+          }
+        },
+        {
+          "name": "identityfixture.instances",
+          "range": {
+            "maxMinor": 0,
+            "major": 1,
+            "minMinor": 0
+          }
+        }
+      ],
+      "contributes": [
+        {
+          "ids": [
+            "GET /identity-replacement/observed"
+          ],
+          "slot": "transport.http.routes",
+          "major": 1
+        }
+      ],
+      "register": "RegisterObserver",
+      "id": "platform.identityfixture.observer"
+    }
+  ]
+}

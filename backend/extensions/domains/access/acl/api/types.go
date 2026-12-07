@@ -1,0 +1,233 @@
+// Package api exposes fine-grained space/directory/file ACL evaluation,
+// permission presets, and lifecycle synchronization contracts.
+package api
+
+import (
+	"context"
+	"errors"
+)
+
+var (
+	ErrNotFound         = errors.New("acl rule or preset not found")
+	ErrPresetKeyTaken   = errors.New("acl preset key already exists")
+	ErrBuiltinProtected = errors.New("built-in preset cannot be deleted")
+	ErrInvalidInput     = errors.New("invalid acl input")
+	ErrForbidden        = errors.New("acl management permission required")
+)
+
+const (
+	TargetSpace = "space"
+	TargetNode  = "node"
+
+	PrincipalUser     = "user"
+	PrincipalTeam     = "team"
+	PrincipalAllUsers = "all_users"
+
+	EffectAllow = "allow"
+	EffectDeny  = "deny"
+
+	CapBrowse         = "browse"
+	CapPreview        = "preview"
+	CapDownload       = "download"
+	CapCreate         = "create"
+	CapEdit           = "edit"
+	CapRenameMove     = "rename_move"
+	CapDelete         = "delete"
+	CapHistoryView    = "history_view"
+	CapHistoryRestore = "history_restore"
+	CapSyncPush       = "sync_push"
+	CapShare          = "share"
+	CapManageACL      = "manage_acl"
+)
+
+// AllCapabilities returns the canonical ordered list of 12 atomic capabilities.
+func AllCapabilities() []string {
+	return []string{
+		CapBrowse,
+		CapPreview,
+		CapDownload,
+		CapCreate,
+		CapEdit,
+		CapRenameMove,
+		CapDelete,
+		CapHistoryView,
+		CapHistoryRestore,
+		CapSyncPush,
+		CapShare,
+		CapManageACL,
+	}
+}
+
+// NodeTarget identifies one node (or space root when NodeID == "") and its
+// ordered ancestor node IDs (outermost folder to immediate parent).
+type NodeTarget = struct {
+	NodeID      string
+	AncestorIDs []string
+}
+
+// Decision is an unnamed struct alias returned across leaves by acl.evaluator@1.
+type Decision = struct {
+	Capabilities []string
+	TraverseOnly bool
+}
+
+// EvaluateInput asks for effective capabilities of one account on one space/node.
+type EvaluateInput = struct {
+	SpaceID     string
+	NodeID      string
+	AncestorIDs []string
+	AccountID   string
+	SuperAdmin  bool
+}
+
+// RuleMatch records one rule's role during Explain evaluation.
+type RuleMatch = struct {
+	RuleID            string
+	TargetKind        string
+	TargetID          string
+	PrincipalKind     string
+	PrincipalID       string
+	Effect            string
+	Capabilities      []string
+	PresetKey         string
+	InheritToChildren bool
+	BlockedByNodeID   string
+}
+
+// ExplainResult gives administrators full visibility into why capabilities were granted or denied.
+type ExplainResult = struct {
+	SpaceID              string
+	NodeID               string
+	AccountID            string
+	Effective            []string
+	TraverseOnly         bool
+	InheritParent        bool
+	InheritanceBrokenAt  string
+	MatchedAllowRules    []RuleMatch
+	MatchedDenyRules     []RuleMatch
+	BlockedAncestorRules []RuleMatch
+}
+
+// Evaluator is exposed as acl.evaluator@1 for library/spaces and sync/desktop.
+type Evaluator interface {
+	Evaluate(ctx context.Context, in EvaluateInput) (Decision, error)
+	EvaluateBatch(ctx context.Context, spaceID, accountID string, superAdmin bool, targets []NodeTarget) (map[string]Decision, error)
+	AccessibleSpaceIDs(ctx context.Context, accountID string) ([]string, error)
+	SpaceACLEpoch(ctx context.Context, spaceID string) (int64, error)
+	Explain(ctx context.Context, in EvaluateInput) (ExplainResult, error)
+}
+
+// SpaceLifecycle is exposed as acl.space-lifecycle@1 for library/spaces.
+type SpaceLifecycle interface {
+	InitSpaceOwner(ctx context.Context, spaceID, ownerAccountID string, now int64) error
+	SyncNodeAncestors(ctx context.Context, spaceID string, nodeAncestors map[string][]string, now int64) error
+	PurgeNodeRules(ctx context.Context, spaceID string, nodeIDs []string, now int64) error
+	PurgeSpaceRules(ctx context.Context, spaceID string) error
+}
+
+type Rule struct {
+	RuleID            string
+	SpaceID           string
+	TargetKind        string
+	TargetID          string
+	TargetAncestorIDs []string
+	PrincipalKind     string
+	PrincipalID       string
+	Effect            string
+	Capabilities      []string
+	PresetKey         string
+	InheritToChildren bool
+	ExpiresAt         *int64
+	Note              string
+	CreatedBy         string
+	CreatedAt         int64
+	UpdatedAt         int64
+}
+
+type NodePolicy struct {
+	SpaceID       string
+	NodeID        string
+	InheritParent bool
+	UpdatedBy     string
+	UpdatedAt     int64
+}
+
+type Preset struct {
+	PresetID          string
+	Key               string
+	Name              string
+	Description       string
+	Builtin           bool
+	AllowCapabilities []string
+	DenyCapabilities  []string
+	CreatedAt         int64
+	UpdatedAt         int64
+}
+
+type CreateRuleInput struct {
+	SpaceID           string
+	TargetKind        string
+	TargetID          string
+	TargetAncestorIDs []string
+	PrincipalKind     string
+	PrincipalID       string
+	Effect            string
+	Capabilities      []string
+	PresetKey         string
+	InheritToChildren bool
+	ExpiresAt         *int64
+	Note              string
+	ActorID           string
+	Now               int64
+}
+
+type UpdateRuleInput struct {
+	SpaceID           string
+	RuleID            string
+	Effect            *string
+	Capabilities      []string
+	HasCapabilities   bool
+	InheritToChildren *bool
+	ExpiresAt         *int64
+	ClearExpiry       bool
+	Note              *string
+	Now               int64
+}
+
+type CreatePresetInput struct {
+	Key               string
+	Name              string
+	Description       string
+	AllowCapabilities []string
+	DenyCapabilities  []string
+	Now               int64
+}
+
+type UpdatePresetInput struct {
+	PresetID          string
+	Name              *string
+	Description       *string
+	AllowCapabilities []string
+	HasAllow          bool
+	DenyCapabilities  []string
+	HasDeny           bool
+	Now               int64
+}
+
+type Store interface {
+	Evaluator
+	SpaceLifecycle
+	ListPresets(ctx context.Context) ([]Preset, error)
+	GetPresetByKey(ctx context.Context, key string) (Preset, error)
+	CreatePreset(ctx context.Context, in CreatePresetInput) (Preset, error)
+	UpdatePreset(ctx context.Context, in UpdatePresetInput) (Preset, error)
+	DeletePreset(ctx context.Context, presetID string) error
+	ListTargetRules(ctx context.Context, spaceID, targetKind, targetID string) ([]Rule, bool, error)
+	GetRule(ctx context.Context, spaceID, ruleID string) (Rule, error)
+	CreateRules(ctx context.Context, inputs []CreateRuleInput) ([]Rule, error)
+	UpdateRule(ctx context.Context, in UpdateRuleInput) (Rule, error)
+	DeleteRule(ctx context.Context, spaceID, ruleID string, now int64) error
+	SetNodeInheritance(ctx context.Context, spaceID, nodeID string, inheritParent bool, actorID string, now int64) (NodePolicy, error)
+	ListDirectRulesForAccount(ctx context.Context, accountID string) ([]Rule, error)
+	RevokeDirectRulesForAccount(ctx context.Context, accountID string, now int64) (int64, error)
+}

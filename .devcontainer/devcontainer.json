@@ -1,0 +1,36 @@
+{
+  "name": "Kanri Linux Development Environment",
+  "dockerComposeFile": [
+    "../backend/compose.dev.yaml",
+    "compose.devcontainer.yaml"
+  ],
+  "service": "devcontainer",
+  "workspaceFolder": "/workspace",
+  "postCreateCommand": "cd backend && make prepare",
+  "containerEnv": {
+    "KANRI_TEST_MONGODB_URI": "mongodb://127.0.0.1:27017/?replicaSet=kanri-test",
+    "MONGODB_URI": "mongodb://127.0.0.1:27017/?replicaSet=kanri-test"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "golang.go",
+        "redhat.vscode-yaml",
+        "editorconfig.editorconfig"
+      ],
+      "settings": {
+        "files.eol": "\n",
+        "go.toolsEnvVars": {
+          "GOWORK": "${workspaceFolder}/backend/.cache/go.work",
+          "GOMODCACHE": "${workspaceFolder}/backend/.cache/modules"
+        },
+        "gopls": {
+          "env": {
+            "GOWORK": "${workspaceFolder}/backend/.cache/go.work",
+            "GOMODCACHE": "${workspaceFolder}/backend/.cache/modules"
+          }
+        }
+      }
+    }
+  }
+}

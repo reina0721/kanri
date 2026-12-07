@@ -1,0 +1,12 @@
+{
+  "http.bad_request": "リクエストボディが無効または形式不正です。",
+  "http.payload_too_large": "リクエストボディが許可された最大サイズを超えています。",
+  "http.not_found": "要求されたリソースが見つかりません。",
+  "http.method_not_allowed": "このエンドポイントでは HTTP {method} メソッドは許可されていません。",
+  "http.not_implemented": "要求された HTTP メソッドは実装されていません。",
+  "http.internal_error": "サーバー内部エラーが発生しました。しばらくしてから再試行してください。",
+  "http.service_unavailable": "サービスは一時的に利用できません。しばらくしてから再試行してください。",
+  "http.forbidden": "このリクエスト元は許可されていません。",
+  "admission.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
+  "admission.origin_forbidden": "このクロスオリジンリクエストは許可されていません。"
+}

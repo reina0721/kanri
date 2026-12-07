@@ -1,0 +1,324 @@
+paths:
+  /api/v1/spaces:
+    get:
+      operationId: listAccessibleSpaces
+      tags: [library, spaces]
+      summary: List knowledge spaces visible to the authenticated user
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Paginated spaces list }
+    post:
+      operationId: createSpace
+      tags: [library, spaces]
+      summary: Create a new knowledge space and grant initial manager permissions to its creator
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "201": { description: Space created }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}:
+    get:
+      operationId: getSpace
+      tags: [library, spaces]
+      summary: Get knowledge space details and caller's effective capabilities
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Space metadata }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateSpace
+      tags: [library, spaces]
+      summary: Update space settings (name, retention days, watermark policy, max file size)
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Updated space metadata }
+    delete:
+      operationId: archiveSpace
+      tags: [library, spaces]
+      summary: Archive a knowledge space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Space archived }
+  /api/v1/admin/spaces:
+    get:
+      operationId: adminListSpaces
+      tags: [library, admin]
+      summary: List all spaces across the organization for administrators
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Organization-wide space inventory }
+  /api/v1/spaces/{spaceId}/tree:
+    get:
+      operationId: listSpaceTree
+      tags: [library, spaces]
+      summary: Browse directory children filtered by fine-grained ACLs with implicit path traversal
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: ACL-filtered directory listing }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}:
+    get:
+      operationId: getSpaceNode
+      tags: [library, spaces]
+      summary: Get folder or file metadata with caller's effective capabilities
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Node metadata }
+    patch:
+      operationId: renameOrMoveNode
+      tags: [library, spaces]
+      summary: Rename, move, or update tags on a folder or file while preserving nodeId, ACLs, and history
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Updated node }
+    delete:
+      operationId: deleteNodeToTrash
+      tags: [library, spaces]
+      summary: Soft-delete a file or folder subtree into the space trash
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Moved to trash }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/breadcrumbs:
+    get:
+      operationId: getNodeBreadcrumbs
+      tags: [library, spaces]
+      summary: Resolve ancestor breadcrumbs from space root to target node
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Ordered breadcrumb trail }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview-session:
+    post:
+      operationId: createNodePreviewSession
+      tags: [library, spaces]
+      summary: Issue an inline-only preview session (permitted even when download is denied)
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "201": { description: Controlled inline preview session }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/content:
+    get:
+      operationId: readNodeTextContent
+      tags: [library, spaces]
+      summary: Read bounded UTF-8 text content for online document/Markdown/code viewing and editing
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: UTF-8 text content and version metadata }
+    put:
+      operationId: updateFileContent
+      tags: [library, spaces]
+      summary: Edit a text document online or replace file content with optimistic concurrency locking
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: New file version committed }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/download-session:
+    post:
+      operationId: createNodeDownloadSession
+      tags: [library, spaces]
+      summary: Issue a controlled download link (strictly requires download capability)
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "201": { description: Download grant }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/folders:
+    post:
+      operationId: createFolder
+      tags: [library, spaces]
+      summary: Create a new folder inside a space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "201": { description: Folder created }
+  /api/v1/spaces/{spaceId}/files:
+    post:
+      operationId: createFile
+      tags: [library, spaces]
+      summary: Create a new file from inline text or an uploaded CAS blob (never overwrites existing files)
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "201": { description: File created }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/copy:
+    post:
+      operationId: copyFileNode
+      tags: [library, spaces]
+      summary: Instant zero-byte CAS copy of a file into a destination folder
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "201": { description: File copied }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/versions:
+    get:
+      operationId: listNodeVersions
+      tags: [library, spaces]
+      summary: List immutable historical versions of a file
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Paginated file version timeline }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/versions/diff:
+    get:
+      operationId: diffNodeVersions
+      tags: [library, spaces]
+      summary: Compute line-oriented text diff between two historical versions
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Line diff output }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/versions/{versionNo}/restore:
+    post:
+      operationId: restoreNodeVersion
+      tags: [library, spaces]
+      summary: Non-destructively restore a file back to an older version as a new latest version
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: versionNo, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200": { description: Restored file node }
+  /api/v1/spaces/{spaceId}/revisions:
+    get:
+      operationId: listSpaceRevisions
+      tags: [library, spaces]
+      summary: List space-level atomic activity revisions
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Paginated revision timeline }
+  /api/v1/spaces/{spaceId}/trash:
+    get:
+      operationId: listSpaceTrash
+      tags: [library, spaces]
+      summary: List deleted files and folders recoverable from space trash
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Trash items }
+  /api/v1/spaces/{spaceId}/trash/{nodeId}/restore:
+    post:
+      operationId: restoreTrashNode
+      tags: [library, spaces]
+      summary: Recover a deleted file or folder subtree from trash
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Recovered node }
+  /api/v1/spaces/{spaceId}/trash/{nodeId}:
+    delete:
+      operationId: purgeTrashNode
+      tags: [library, spaces]
+      summary: Permanently purge a trashed node and its versions
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Permanently purged }
+  /api/v1/spaces/{spaceId}/shares:
+    post:
+      operationId: createShareLink
+      tags: [library, spaces]
+      summary: Create a controlled preview-only or preview-and-download share link
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "201": { description: Share link created returning plaintext token once }
+    get:
+      operationId: listShareLinks
+      tags: [library, spaces]
+      summary: List active share links in a space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Active share links }
+  /api/v1/spaces/{spaceId}/shares/{shareId}:
+    delete:
+      operationId: revokeShareLink
+      tags: [library, spaces]
+      summary: Immediately revoke an active share link
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: shareId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Share link revoked }
+  /api/v1/shares/{token}/access:
+    post:
+      operationId: accessShareLink
+      tags: [library, spaces]
+      summary: Resolve a share link (with optional password) and mint controlled stream grants
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Resolved shared file metadata and stream URLs }
+  /api/v1/search:
+    get:
+      operationId: searchLibraryNodes
+      tags: [library, spaces]
+      summary: Search filenames and tags across accessible spaces with ACL filtering
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Matching visible nodes }
+  /api/v1/me/bookmarks:
+    get:
+      operationId: listMyBookmarks
+      tags: [library, spaces]
+      summary: List the authenticated user's starred files and folders
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Bookmarked nodes }
+  /api/v1/me/bookmarks/{spaceId}/{nodeId}:
+    put:
+      operationId: addBookmark
+      tags: [library, spaces]
+      summary: Star a file or folder for quick access
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Bookmarked }
+    delete:
+      operationId: removeBookmark
+      tags: [library, spaces]
+      summary: Remove a bookmark
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Bookmark removed }

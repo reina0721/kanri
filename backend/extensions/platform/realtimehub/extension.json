@@ -1,0 +1,75 @@
+{
+  "format": 2,
+  "id": "platform.realtimehub",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "platform.realtimehub.hub",
+      "register": "BindHub",
+      "load": "LoadSettings",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "unitSink": "in.Units",
+      "config": [
+        "REALTIME_MAX_CONNS_PER_ACCOUNT"
+      ],
+      "requires": [
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Logger",
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result.Hub",
+          "name": "realtime.hub",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.Publisher",
+          "name": "realtime.publish",
+          "version": "1.0.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Drain",
+          "slot": "realtime.drain",
+          "major": 1,
+          "ids": [
+            "realtimehub"
+          ]
+        }
+      ]
+    }
+  ]
+}

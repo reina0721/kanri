@@ -1,0 +1,19 @@
+paths:
+  /healthz:
+    get:
+      operationId: getLivenessProbe
+      summary: Process liveness probe
+      tags: [site, probes]
+      responses:
+        "200":
+          description: Process is alive
+  /readyz:
+    get:
+      operationId: getReadinessProbe
+      summary: Service readiness probe verifying storage and host readiness
+      tags: [site, probes]
+      responses:
+        "200":
+          description: Service is ready to accept traffic
+        "503":
+          description: Service or backing storage is unavailable

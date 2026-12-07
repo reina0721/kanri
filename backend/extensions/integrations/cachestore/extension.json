@@ -1,0 +1,42 @@
+{
+  "format": 2,
+  "id": "integrations.cachestore",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.cachestore.remote",
+      "register": "Bind",
+      "load": "Load",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "unitSink": "in.Units",
+      "config": [
+        "CACHESTORE_ADDR",
+        "CACHESTORE_PASSWORD",
+        "CACHESTORE_DB",
+        "CACHESTORE_KEY_PREFIX"
+      ],
+      "requires": [
+        {
+          "name": "dependency.gates",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Gates"
+        }
+      ],
+      "provides": [
+        {
+          "name": "cache.remote",
+          "version": "1.0.0",
+          "from": "store"
+        }
+      ]
+    }
+  ]
+}

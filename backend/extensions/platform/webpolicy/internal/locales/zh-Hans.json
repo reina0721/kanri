@@ -1,0 +1,12 @@
+{
+  "http.bad_request": "请求体格式无效或包含未声明的字段。",
+  "http.payload_too_large": "请求体大小超过允许上限。",
+  "http.not_found": "请求的资源不存在。",
+  "http.method_not_allowed": "当前接口不支持 {method} 方法。",
+  "http.not_implemented": "当前服务器未实现该 HTTP 方法。",
+  "http.internal_error": "服务器内部发生错误，请稍后重试。",
+  "http.service_unavailable": "服务暂时繁忙或不可用，请稍后重试。",
+  "http.forbidden": "当前请求来源不被允许。",
+  "admission.rate_limited": "请求过于频繁，请稍后再试。",
+  "admission.origin_forbidden": "不允许该跨站来源请求。"
+}

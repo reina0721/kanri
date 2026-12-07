@@ -1,0 +1,7 @@
+{
+  "profiles.invalid_input": "送信されたプロフィールまたは設定の内容が無効です。",
+  "profiles.not_found": "指定されたユーザープロフィールが見つかりません。",
+  "profiles.rate_limited": "プロフィール操作が多すぎます。しばらくしてから再試行してください。",
+  "profiles.unavailable": "プロフィールサービスは一時的に利用できません。",
+  "profiles.username_taken": "このユーザー名はすでに使用されています。"
+}

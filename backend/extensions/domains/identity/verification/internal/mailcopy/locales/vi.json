@@ -1,0 +1,53 @@
+{
+  "notice": "Mã có hiệu lực trong 30 phút. Đừng chia sẻ mã với bất kỳ ai. Nếu bạn không gửi yêu cầu này, hãy bỏ qua email.",
+  "expiryV2": {
+    "notice": "Mã có hiệu lực trong {duration}. Đừng chia sẻ mã với bất kỳ ai. Nếu bạn không gửi yêu cầu này, hãy bỏ qua email.",
+    "minute": "phút",
+    "second": "giây",
+    "millisecond": "mili giây",
+    "separator": " ",
+    "pluralSuffix": ""
+  },
+  "messages": {
+    "SendRegistrationVerificationCode": {
+      "subject": "Xác nhận đăng ký",
+      "instruction": "Nhập mã sau để hoàn tất đăng ký tài khoản Kanri."
+    },
+    "SendChangeEmailVerificationCode": {
+      "subject": "Xác nhận thay đổi địa chỉ email",
+      "instruction": "Nhập mã sau để xác nhận thay đổi địa chỉ email của tài khoản."
+    },
+    "SendChangePasswordVerificationCode": {
+      "subject": "Xác nhận thay đổi mật khẩu",
+      "instruction": "Nhập mã sau để xác nhận thay đổi mật khẩu của bạn."
+    },
+    "SendResetPasswordVerificationCode": {
+      "subject": "Đặt lại mật khẩu",
+      "instruction": "Nhập mã sau để đặt mật khẩu mới cho tài khoản."
+    },
+    "SendLoginVerificationCode": {
+      "subject": "Xác nhận đăng nhập",
+      "instruction": "Nhập mã sau để đăng nhập vào Kanri."
+    },
+    "SendDisableUserEmail2FAVerificationCode": {
+      "subject": "Tắt xác thực hai yếu tố qua email",
+      "instruction": "Nhập mã sau để xác nhận bạn muốn tắt xác thực hai yếu tố qua email."
+    },
+    "SendGeneral2FAEmailVerificationCode": {
+      "subject": "Mã xác thực hai yếu tố",
+      "instruction": "Nhập mã sau để hoàn tất bước xác thực bổ sung cho tài khoản."
+    },
+    "SendGeneralEmailVerificationCode": {
+      "subject": "Xác minh địa chỉ email",
+      "instruction": "Nhập mã sau để xác minh địa chỉ email này."
+    },
+    "magic_login": {
+      "subject": "Đăng nhập Kanri",
+      "instruction": "Mở liên kết dùng một lần dưới đây để đăng nhập vào tài khoản Kanri của bạn."
+    },
+    "login_alert": {
+      "subject": "Phát hiện đăng nhập mới",
+      "instruction": "Chúng tôi phát hiện lượt đăng nhập vào tài khoản Kanri của bạn từ thiết bị hoặc vị trí mới. Nếu không phải bạn, hãy thu hồi các phiên và đổi mật khẩu ngay."
+    }
+  }
+}

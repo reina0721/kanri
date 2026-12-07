@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "platform.validation",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "platform.validation.dto",
+      "register": "Register",
+      "accepts": [
+        {
+          "slot": "validation.rules",
+          "major": 1,
+          "afterContributors": true,
+          "factory": "NewRules",
+          "method": "AddRule",
+          "identity": "RuleID"
+        }
+      ],
+      "provides": [
+        {
+          "name": "validation.dto",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

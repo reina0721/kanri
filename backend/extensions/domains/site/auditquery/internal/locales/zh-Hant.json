@@ -1,0 +1,12 @@
+{
+  "auditquery.invalid_actor": "操作者篩選條件無效，請提供已雜湊參照或原始 uid:<id> / uuid:<id>。",
+  "auditquery.invalid_filter": "一個或多個稽核日誌篩選條件無效。",
+  "auditquery.invalid_outcome": "稽核結果篩選值無效，允許的值為：allowed、succeeded、denied、failed、unchanged、unconfirmed。",
+  "auditquery.invalid_pagination": "稽核日誌分頁參數 page 與 pageSize 必須為正整數。",
+  "auditquery.invalid_time_range": "時間範圍無效，請使用 RFC3339 時間戳或 Unix 毫秒時間戳，且滿足 from <= to。",
+  "auditquery.query_failed": "查詢持久化稽核日誌失敗。",
+  "auditquery.rate_limited": "稽核日誌查詢請求過於頻繁，請稍後再試。",
+  "auditquery.store_unavailable": "持久化稽核日誌儲存目前無法使用。",
+  "auditquery.unsupported_format": "不支援的匯出格式，允許的值為：ndjson、csv。",
+  "auditquery.window_too_large": "請求的稽核日誌時間視窗超過了允許的最大 {maxDays} 天限制。"
+}

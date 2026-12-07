@@ -1,0 +1,46 @@
+{
+  "format": 2,
+  "id": "integrations.maildelivery",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [
+    {
+      "id": "integrations.maildelivery.delivery",
+      "register": "BindChannels",
+      "load": "Load",
+      "requires": [
+        {
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Observer"
+        },
+        {
+          "name": "dependency.gates",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Gates"
+        }
+      ],
+      "config": [
+        "EMAIL_DELIVERY_DEPENDENCY_POLICY",
+        "MAIL_DELIVERY_HOST",
+        "MAIL_DELIVERY_PORT",
+        "MAIL_DELIVERY_USER",
+        "MAIL_DELIVERY_PASSWORD",
+        "MAIL_FROM_ADDRESS"
+      ],
+      "provides": [
+        {
+          "name": "mail.delivery",
+          "version": "2.0.0",
+          "from": "sender"
+        }
+      ],
+      "settings": "in.Settings",
+      "loadMode": "section"
+    }
+  ]
+}

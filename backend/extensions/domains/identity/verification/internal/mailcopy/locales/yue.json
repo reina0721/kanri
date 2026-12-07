@@ -1,0 +1,53 @@
+{
+  "notice": "呢個驗證碼喺 30 分鐘內有效，唔好話畀其他人知。如果唔係你提出呢個要求，可以唔使理呢封電郵。",
+  "expiryV2": {
+    "notice": "呢個驗證碼喺 {duration}內有效，唔好話畀其他人知。如果唔係你提出呢個要求，可以唔使理呢封電郵。",
+    "minute": "分鐘",
+    "second": "秒",
+    "millisecond": "毫秒",
+    "separator": " ",
+    "pluralSuffix": ""
+  },
+  "messages": {
+    "SendRegistrationVerificationCode": {
+      "subject": "確認註冊",
+      "instruction": "請輸入下面嘅驗證碼，完成 Kanri 帳戶註冊。"
+    },
+    "SendChangeEmailVerificationCode": {
+      "subject": "確認更改電郵地址",
+      "instruction": "請輸入下面嘅驗證碼，確認更改帳戶嘅電郵地址。"
+    },
+    "SendChangePasswordVerificationCode": {
+      "subject": "確認更改密碼",
+      "instruction": "請輸入下面嘅驗證碼，確認更改帳戶密碼。"
+    },
+    "SendResetPasswordVerificationCode": {
+      "subject": "重設密碼",
+      "instruction": "請輸入下面嘅驗證碼，幫帳戶設定新密碼。"
+    },
+    "SendLoginVerificationCode": {
+      "subject": "確認登入",
+      "instruction": "請輸入下面嘅驗證碼，登入 Kanri。"
+    },
+    "SendDisableUserEmail2FAVerificationCode": {
+      "subject": "關閉電郵雙重認證",
+      "instruction": "請輸入下面嘅驗證碼，確認關閉電郵雙重認證。"
+    },
+    "SendGeneral2FAEmailVerificationCode": {
+      "subject": "雙重認證驗證碼",
+      "instruction": "請輸入下面嘅驗證碼，完成帳戶嘅雙重認證。"
+    },
+    "SendGeneralEmailVerificationCode": {
+      "subject": "驗證電郵地址",
+      "instruction": "請輸入下面嘅驗證碼，驗證呢個電郵地址。"
+    },
+    "magic_login": {
+      "subject": "登入 Kanri",
+      "instruction": "請開啟下面嘅一次性安全連結登入你嘅 Kanri 帳戶。"
+    },
+    "login_alert": {
+      "subject": "偵測到新裝置或異地登入",
+      "instruction": "我哋偵測到你嘅 Kanri 帳戶喺新裝置或新地區登入。如果唔係你本人操作，請立即撤銷工作階段並更改密碼。"
+    }
+  }
+}

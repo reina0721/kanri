@@ -1,0 +1,10 @@
+{
+  "gateway.draining": "실시간 게이트웨이가 종료 중입니다. 잠시 후 다시 연결해 주세요.",
+  "gateway.invalid_channel": "요청한 실시간 채널이 올바르지 않거나 권한이 없습니다.",
+  "gateway.invalid_ticket": "실시간 인증 티켓이 유효하지 않거나 만료되었거나 이미 사용되었습니다.",
+  "gateway.origin_denied": "요청 출처는 실시간 연결이 허용되지 않습니다.",
+  "gateway.rate_limited": "실시간 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  "gateway.service_unavailable": "실시간 게이트웨이 서비스를 일시적으로 사용할 수 없습니다.",
+  "gateway.too_many_channels": "채널 구독 한도를 초과했습니다.",
+  "gateway.upgrade_failed": "실시간 스트림 연결을 설정하지 못했습니다."
+}

@@ -1,0 +1,7 @@
+{
+  "profiles.invalid_input": "提交的个人资料或设置参数无效。",
+  "profiles.not_found": "未找到指定的用户资料。",
+  "profiles.rate_limited": "个人资料操作过于频繁，请稍后再试。",
+  "profiles.unavailable": "个人资料服务暂时不可用。",
+  "profiles.username_taken": "该用户名已被占用。"
+}

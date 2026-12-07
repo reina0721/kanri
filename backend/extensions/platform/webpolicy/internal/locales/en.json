@@ -1,0 +1,12 @@
+{
+  "http.bad_request": "The request body is invalid or malformed.",
+  "http.payload_too_large": "The request body exceeds the maximum allowed size.",
+  "http.not_found": "The requested resource was not found.",
+  "http.method_not_allowed": "The HTTP method {method} is not allowed for this endpoint.",
+  "http.not_implemented": "The requested HTTP method is not implemented.",
+  "http.internal_error": "An internal server error occurred.",
+  "http.service_unavailable": "The service is temporarily unavailable. Please try again later.",
+  "http.forbidden": "This request origin is not permitted.",
+  "admission.rate_limited": "Too many requests. Please slow down and try again.",
+  "admission.origin_forbidden": "This cross-origin request is not allowed."
+}

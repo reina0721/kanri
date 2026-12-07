@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "system.recorder",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "system.recorder.client",
+      "register": "Register",
+      "provides": [
+        {
+          "name": "outboundhttp.client",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

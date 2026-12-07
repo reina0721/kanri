@@ -1,0 +1,53 @@
+{
+  "notice": "验证码 30 分钟内有效，请勿转告他人。如果你没有发起此操作，可以忽略这封邮件。",
+  "expiryV2": {
+    "notice": "验证码 {duration}内有效，请勿转告他人。如果你没有发起此操作，可以忽略这封邮件。",
+    "minute": "分钟",
+    "second": "秒",
+    "millisecond": "毫秒",
+    "separator": " ",
+    "pluralSuffix": ""
+  },
+  "messages": {
+    "SendRegistrationVerificationCode": {
+      "subject": "确认注册",
+      "instruction": "请输入以下验证码，完成 Kanri 账户注册。"
+    },
+    "SendChangeEmailVerificationCode": {
+      "subject": "确认更改邮箱",
+      "instruction": "请输入以下验证码，确认更改账户的邮箱地址。"
+    },
+    "SendChangePasswordVerificationCode": {
+      "subject": "确认修改密码",
+      "instruction": "请输入以下验证码，确认修改账户密码。"
+    },
+    "SendResetPasswordVerificationCode": {
+      "subject": "重置密码",
+      "instruction": "请输入以下验证码，为账户设置新密码。"
+    },
+    "SendLoginVerificationCode": {
+      "subject": "确认登录",
+      "instruction": "请输入以下验证码，登录 Kanri。"
+    },
+    "SendDisableUserEmail2FAVerificationCode": {
+      "subject": "关闭邮箱双重验证",
+      "instruction": "请输入以下验证码，确认关闭邮箱双重验证。"
+    },
+    "SendGeneral2FAEmailVerificationCode": {
+      "subject": "双重验证码",
+      "instruction": "请输入以下验证码，完成账户的双重验证。"
+    },
+    "SendGeneralEmailVerificationCode": {
+      "subject": "验证邮箱地址",
+      "instruction": "请输入以下验证码，验证此邮箱地址。"
+    },
+    "magic_login": {
+      "subject": "登录 Kanri",
+      "instruction": "请打开以下一次性安全链接登录你的 Kanri 账户。"
+    },
+    "login_alert": {
+      "subject": "检测到新设备或异地登录",
+      "instruction": "我们检测到你的 Kanri 账户在新设备或新地区登录。如果这不是你本人操作，请立即撤销会话并修改密码。"
+    }
+  }
+}

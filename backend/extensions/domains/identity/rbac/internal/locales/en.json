@@ -1,0 +1,13 @@
+{
+  "rbac.invalid_input": "The RBAC request parameters are invalid.",
+  "rbac.invalid_pagination": "The pagination parameters are invalid.",
+  "rbac.invalid_uid": "The user ID is invalid.",
+  "rbac.permission_exists": "A permission with this code already exists.",
+  "rbac.permission_not_found": "The specified permission was not found.",
+  "rbac.permission_assigned": "The permission is currently assigned to one or more roles and cannot be deleted.",
+  "rbac.role_exists": "A role with this name already exists.",
+  "rbac.role_not_found": "The specified role was not found.",
+  "rbac.reference_not_found": "One or more referenced permissions or roles do not exist.",
+  "rbac.user_not_found": "The specified user account was not found.",
+  "rbac.service_unavailable": "RBAC service is temporarily unavailable. Please try again later."
+}

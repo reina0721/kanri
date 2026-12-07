@@ -1,0 +1,7 @@
+Kanri
+
+{{.Instruction}}
+
+{{.Code}}
+
+{{template "notice" .}}

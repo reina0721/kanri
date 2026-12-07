@@ -1,0 +1,612 @@
+import { TooltipWrapper } from '@/components/TooltipWrapper'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { mapApiError } from '@/lib/api/errors'
+import * as nodesAPI from '@/lib/api/nodes'
+import type { SpaceNode } from '@/lib/api/types'
+import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
+import { cn } from '@/lib/utils'
+import { validateWindowsFilename } from '@/lib/windowsFilename'
+import { useDrawersStore } from '@/stores/drawers'
+import { useSpacesStore } from '@/stores/spaces'
+import { ROOT_KEY, useTreeStore } from '@/stores/tree'
+import {
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  File,
+  FilePlus2,
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  History,
+  Loader2,
+  Lock,
+  MoreHorizontal,
+  Move,
+  Pencil,
+  RefreshCw,
+  Share2,
+  Shield,
+  Trash2,
+} from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useNavigate, useParams } from 'react-router'
+import { toast } from 'sonner'
+
+type ModalAction =
+  | null
+  | { kind: 'create-folder'; parentId?: string }
+  | { kind: 'create-doc'; parentId?: string }
+  | { kind: 'rename'; node: SpaceNode }
+  | { kind: 'move'; node: SpaceNode }
+
+export function TreePanel() {
+  const { t } = useTranslation('kanri')
+  const { nodeId: activeNodeId } = useParams()
+  const navigate = useNavigate()
+
+  const activeSpaceId = useSpacesStore((s) => s.activeSpaceId)
+  const activeSpace = useSpacesStore(
+    (s) => s.spaces.find((sp) => sp.spaceId === s.activeSpaceId) ?? null,
+  )
+
+  const childrenByParent = useTreeStore((s) => s.childrenByParent)
+  const nodesById = useTreeStore((s) => s.nodesById)
+  const expandedIds = useTreeStore((s) => s.expandedIds)
+  const loadingParents = useTreeStore((s) => s.loadingParents)
+  const setSpace = useTreeStore((s) => s.setSpace)
+  const loadChildren = useTreeStore((s) => s.loadChildren)
+  const toggleExpand = useTreeStore((s) => s.toggleExpand)
+  const upsertNode = useTreeStore((s) => s.upsertNode)
+  const removeNode = useTreeStore((s) => s.removeNode)
+  const reloadAllLoaded = useTreeStore((s) => s.reloadAllLoaded)
+
+  const openAcl = useDrawersStore((s) => s.openAcl)
+  const openHistory = useDrawersStore((s) => s.openHistory)
+  const openShare = useDrawersStore((s) => s.openShare)
+
+  const [modal, setModal] = useState<ModalAction>(null)
+  const [inputValue, setInputValue] = useState('')
+  const [targetParentId, setTargetParentId] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [draggedNodeId, setDraggedNodeId] = useState<string | null>(null)
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!activeSpaceId) return
+    setSpace(activeSpaceId)
+    void loadChildren(activeSpaceId)
+  }, [activeSpaceId, setSpace, loadChildren])
+
+  if (!activeSpaceId || !activeSpace) {
+    return (
+      <div className="p-4 text-center text-xs text-muted-foreground">
+        {t('nav.noSpaces')}
+      </div>
+    )
+  }
+
+  const rootItems = childrenByParent[ROOT_KEY] ?? []
+  const isRootLoading = Boolean(loadingParents[ROOT_KEY])
+
+  const canCreateFolderAtRoot = hasCapability(activeSpace.effectiveCapabilities, 'create')
+  const canCreateFileAtRoot = hasCapability(activeSpace.effectiveCapabilities, 'create')
+
+  const openCreateModal = (kind: 'create-folder' | 'create-doc', parentId?: string) => {
+    setInputValue(kind === 'create-doc' ? '' : '')
+    setModal({ kind, parentId })
+  }
+
+  const openRenameModal = (node: SpaceNode) => {
+    setInputValue(node.name)
+    setModal({ kind: 'rename', node })
+  }
+
+  const openMoveModal = (node: SpaceNode) => {
+    setTargetParentId(node.parentId || '')
+    setModal({ kind: 'move', node })
+  }
+
+  const handleCopyNode = async (node: SpaceNode) => {
+    try {
+      const extIdx = node.name.lastIndexOf('.')
+      const copyName =
+        extIdx > 0
+          ? `${node.name.slice(0, extIdx)}-copy${node.name.slice(extIdx)}`
+          : `${node.name}-copy`
+      const copied = await nodesAPI.copyFileNode(activeSpaceId, node.nodeId, {
+        targetParentId: node.parentId || undefined,
+        name: copyName,
+      })
+      upsertNode(copied)
+      toast.success(t('common.copy'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
+  const handleDeleteNode = async (node: SpaceNode) => {
+    try {
+      await nodesAPI.deleteNodeToTrash(activeSpaceId, node.nodeId)
+      removeNode(node.nodeId)
+      toast.success(t('tree.moveToTrash'))
+      if (activeNodeId === node.nodeId) {
+        navigate(`/s/${activeSpaceId}`)
+      }
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
+  const handleDropIntoFolder = async (sourceNodeId: string, destFolderId: string) => {
+    if (!sourceNodeId || sourceNodeId === destFolderId) return
+    const src = nodesById[sourceNodeId]
+    if (!src || src.parentId === destFolderId) return
+    try {
+      await nodesAPI.updateNode(activeSpaceId, sourceNodeId, {
+        parentId: destFolderId,
+      })
+      await reloadAllLoaded(activeSpaceId)
+      toast.success(t('common.move'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
+  const handleModalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!modal) return
+
+    if (modal.kind !== 'move') {
+      const candidate =
+        modal.kind === 'create-doc' && !inputValue.trim().includes('.')
+          ? `${inputValue.trim()}.md`
+          : inputValue.trim()
+      const errCode = validateWindowsFilename(candidate)
+      if (errCode) {
+        toast.error(t(`tree.filenameError.${errCode}`))
+        return
+      }
+      setSubmitting(true)
+      try {
+        if (modal.kind === 'create-folder') {
+          const created = await nodesAPI.createFolder(activeSpaceId, {
+            parentId: modal.parentId || undefined,
+            name: candidate,
+          })
+          upsertNode(created)
+          if (modal.parentId && !expandedIds.includes(modal.parentId)) {
+            await toggleExpand(activeSpaceId, modal.parentId)
+          }
+          navigate(`/s/${activeSpaceId}/node/${created.nodeId}`)
+        } else if (modal.kind === 'create-doc') {
+          const titleHeading = candidate.replace(/\.(md|markdown|txt)$/i, '')
+          const created = await nodesAPI.createFile(activeSpaceId, {
+            parentId: modal.parentId || undefined,
+            name: candidate,
+            content: `# ${titleHeading}\n\n`,
+            mimeType: candidate.toLowerCase().endsWith('.md') ? 'text/markdown' : 'text/plain',
+            changeNote: 'Created document',
+          })
+          upsertNode(created)
+          if (modal.parentId && !expandedIds.includes(modal.parentId)) {
+            await toggleExpand(activeSpaceId, modal.parentId)
+          }
+          navigate(`/s/${activeSpaceId}/node/${created.nodeId}?mode=edit`)
+        } else if (modal.kind === 'rename') {
+          const updated = await nodesAPI.updateNode(activeSpaceId, modal.node.nodeId, {
+            name: candidate,
+          })
+          upsertNode(updated)
+          toast.success(t('common.rename'))
+        }
+        setModal(null)
+      } catch (err) {
+        toast.error(mapApiError(err, t('common.unknownError')).message)
+      } finally {
+        setSubmitting(false)
+      }
+    } else {
+      setSubmitting(true)
+      try {
+        await nodesAPI.updateNode(activeSpaceId, modal.node.nodeId, {
+          parentId: targetParentId,
+        })
+        await reloadAllLoaded(activeSpaceId)
+        toast.success(t('common.move'))
+        setModal(null)
+      } catch (err) {
+        toast.error(mapApiError(err, t('common.unknownError')).message)
+      } finally {
+        setSubmitting(false)
+      }
+    }
+  }
+
+  const availableFolders = Object.values(nodesById).filter(
+    (n) =>
+      n.kind === 'folder' &&
+      !n.traverseOnly &&
+      (modal?.kind !== 'move' ||
+        (n.nodeId !== modal.node.nodeId && !n.ancestorIds.includes(modal.node.nodeId))),
+  )
+
+  const renderNode = (node: SpaceNode, depth: number) => {
+    const isFolder = node.kind === 'folder'
+    const isExpanded = expandedIds.includes(node.nodeId)
+    const isActive = activeNodeId === node.nodeId
+    const isLoadingChild = Boolean(loadingParents[node.nodeId])
+    const children = childrenByParent[node.nodeId] ?? []
+
+    const caps = node.effectiveCapabilities
+    const canCreateChildFolder = isFolder && !node.traverseOnly && hasCapability(caps, 'create')
+    const canCreateChildFile = isFolder && !node.traverseOnly && hasCapability(caps, 'create')
+    const canRenameMove = !node.traverseOnly && hasCapability(caps, 'rename_move')
+    const canCopy = !isFolder && !node.traverseOnly && hasCapability(caps, 'create')
+    const canDelete = !node.traverseOnly && hasCapability(caps, 'delete')
+    const canHistory = !isFolder && !node.traverseOnly && hasCapability(caps, 'history_view')
+    const canShare = !node.traverseOnly && hasCapability(caps, 'share')
+    const canManageAcl = !node.traverseOnly && hasCapability(caps, 'manage_acl')
+
+    const hasAnyMenuAction =
+      canCreateChildFolder ||
+      canCreateChildFile ||
+      canRenameMove ||
+      canCopy ||
+      canDelete ||
+      canHistory ||
+      canShare ||
+      canManageAcl
+
+    return (
+      <div key={node.nodeId}>
+        <div
+          draggable={canRenameMove}
+          onDragStart={(e) => {
+            if (!canRenameMove) return
+            setDraggedNodeId(node.nodeId)
+            e.dataTransfer.setData('text/plain', node.nodeId)
+          }}
+          onDragOver={(e) => {
+            if (!isFolder || !draggedNodeId || draggedNodeId === node.nodeId) return
+            e.preventDefault()
+            setDragOverFolderId(node.nodeId)
+          }}
+          onDragLeave={() => {
+            if (dragOverFolderId === node.nodeId) setDragOverFolderId(null)
+          }}
+          onDrop={(e) => {
+            e.preventDefault()
+            const srcId = draggedNodeId || e.dataTransfer.getData('text/plain')
+            setDraggedNodeId(null)
+            setDragOverFolderId(null)
+            if (isFolder && srcId) {
+              void handleDropIntoFolder(srcId, node.nodeId)
+            }
+          }}
+          className={cn(
+            'group flex items-center gap-1 rounded-md px-1.5 py-1 text-sm transition-colors',
+            isActive
+              ? 'bg-primary/10 font-medium text-primary'
+              : 'text-foreground/90 hover:bg-muted-surface/70',
+            dragOverFolderId === node.nodeId && 'ring-2 ring-primary/60 bg-primary/5',
+          )}
+          style={{ paddingLeft: `${depth * 14 + 6}px` }}
+          data-testid={`tree-node-${node.name}`}
+        >
+          {isFolder ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                void toggleExpand(activeSpaceId, node.nodeId)
+              }}
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-muted-surface"
+              aria-label="Toggle folder"
+            >
+              {isLoadingChild ? (
+                <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
+              ) : isExpanded ? (
+                <ChevronDown className="size-3.5 text-muted-foreground" />
+              ) : (
+                <ChevronRight className="size-3.5 text-muted-foreground" />
+              )}
+            </button>
+          ) : (
+            <span className="w-5 shrink-0" />
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              if (isFolder && node.traverseOnly) {
+                void toggleExpand(activeSpaceId, node.nodeId)
+              } else {
+                navigate(`/s/${activeSpaceId}/node/${node.nodeId}`)
+              }
+            }}
+            className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left"
+          >
+            {isFolder ? (
+              isExpanded ? (
+                <FolderOpen className="size-4 shrink-0 text-amber-500" />
+              ) : (
+                <Folder className="size-4 shrink-0 text-amber-500" />
+              )
+            ) : isMarkdownFile(node.name, node.mimeType) ? (
+              <FileText className="size-4 shrink-0 text-primary" />
+            ) : (
+              <File className="size-4 shrink-0 text-muted-foreground" />
+            )}
+            <span className="truncate">{node.name}</span>
+            {node.traverseOnly && (
+              <TooltipWrapper label={t('tree.traverseOnlyTip')}>
+                <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-muted-surface px-1 py-0.5 text-[10px] text-muted-foreground">
+                  <Lock className="size-2.5" />
+                  {t('tree.traverseOnlyBadge')}
+                </span>
+              </TooltipWrapper>
+            )}
+          </button>
+
+          {hasAnyMenuAction && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-muted-surface group-hover:opacity-100 data-[state=open]:opacity-100"
+                  data-testid={`tree-node-menu-${node.name}`}
+                >
+                  <MoreHorizontal className="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                {canCreateChildDoc(canCreateChildFile) && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => openCreateModal('create-doc', node.nodeId)}
+                  >
+                    <FilePlus2 className="size-3.5" />
+                    <span>{t('tree.newDoc')}</span>
+                  </DropdownMenuItem>
+                )}
+                {canCreateChildFolder && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => openCreateModal('create-folder', node.nodeId)}
+                  >
+                    <FolderPlus className="size-3.5" />
+                    <span>{t('tree.newFolder')}</span>
+                  </DropdownMenuItem>
+                )}
+                {(canCreateChildFile || canCreateChildFolder) && <DropdownMenuSeparator />}
+                {canRenameMove && (
+                  <>
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      onClick={() => openRenameModal(node)}
+                    >
+                      <Pencil className="size-3.5" />
+                      <span>{t('tree.renameNode')}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      onClick={() => openMoveModal(node)}
+                    >
+                      <Move className="size-3.5" />
+                      <span>{t('tree.moveNode')}</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+                {canCopy && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => void handleCopyNode(node)}
+                  >
+                    <Copy className="size-3.5" />
+                    <span>{t('tree.copyNode')}</span>
+                  </DropdownMenuItem>
+                )}
+                {canHistory && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => openHistory(activeSpaceId, node, 'versions')}
+                  >
+                    <History className="size-3.5" />
+                    <span>{t('tree.history')}</span>
+                  </DropdownMenuItem>
+                )}
+                {canShare && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => openShare(activeSpaceId, node)}
+                  >
+                    <Share2 className="size-3.5" />
+                    <span>{t('tree.share')}</span>
+                  </DropdownMenuItem>
+                )}
+                {canManageAcl && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => openAcl(activeSpaceId, node)}
+                  >
+                    <Shield className="size-3.5" />
+                    <span>{t('tree.permissions')}</span>
+                  </DropdownMenuItem>
+                )}
+                {canDelete && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                      onClick={() => void handleDeleteNode(node)}
+                    >
+                      <Trash2 className="size-3.5" />
+                      <span>{t('tree.moveToTrash')}</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+
+        {isFolder && isExpanded && (
+          <div>
+            {children.length === 0 && !isLoadingChild ? (
+              <div
+                className="py-1 text-xs text-muted-foreground"
+                style={{ paddingLeft: `${(depth + 1) * 14 + 26}px` }}
+              >
+                {t('tree.emptyFolder')}
+              </div>
+            ) : (
+              children.map((child) => renderNode(child, depth + 1))
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-1 p-2">
+      <div className="mb-1 flex items-center justify-between px-1">
+        <button
+          type="button"
+          onClick={() => navigate(`/s/${activeSpaceId}`)}
+          className="text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+        >
+          {t('tree.moveToRoot')}
+        </button>
+        <div className="flex items-center gap-0.5">
+          {canCreateFileAtRoot && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              title={t('tree.newDoc')}
+              onClick={() => openCreateModal('create-doc')}
+              data-testid="tree-new-doc-root"
+            >
+              <FilePlus2 className="size-3.5" />
+            </Button>
+          )}
+          {canCreateFolderAtRoot && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              title={t('tree.newFolder')}
+              onClick={() => openCreateModal('create-folder')}
+              data-testid="tree-new-folder-root"
+            >
+              <FolderPlus className="size-3.5" />
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6"
+            title={t('common.refresh')}
+            onClick={() => void reloadAllLoaded(activeSpaceId)}
+          >
+            <RefreshCw className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      {isRootLoading && rootItems.length === 0 ? (
+        <div className="flex items-center justify-center py-8 text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+        </div>
+      ) : rootItems.length === 0 ? (
+        <div className="px-2 py-6 text-center text-xs text-muted-foreground">
+          {t('tree.emptyFolder')}
+        </div>
+      ) : (
+        <div className="space-y-0.5">{rootItems.map((node) => renderNode(node, 0))}</div>
+      )}
+
+      <Dialog open={modal !== null} onOpenChange={(open) => !open && setModal(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {modal?.kind === 'create-folder' && t('tree.newFolder')}
+              {modal?.kind === 'create-doc' && t('tree.newDoc')}
+              {modal?.kind === 'rename' && t('tree.renameNode')}
+              {modal?.kind === 'move' && t('tree.moveNode')}
+            </DialogTitle>
+          </DialogHeader>
+
+          <form onSubmit={(e) => void handleModalSubmit(e)} className="space-y-4">
+            {modal?.kind === 'move' ? (
+              <div className="space-y-1.5">
+                <Label>{t('tree.moveNode')}</Label>
+                <select
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
+                  value={targetParentId}
+                  onChange={(e) => setTargetParentId(e.target.value)}
+                >
+                  <option value="">{t('tree.moveToRoot')}</option>
+                  {availableFolders.map((f) => (
+                    <option key={f.nodeId} value={f.nodeId}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <Input
+                  value={inputValue}
+                  onChange={(e) => setInputValue(e.target.value)}
+                  placeholder={
+                    modal?.kind === 'create-doc'
+                      ? t('tree.docNamePlaceholder')
+                      : t('tree.folderNamePlaceholder')
+                  }
+                  autoFocus
+                  required
+                  data-testid="tree-modal-input"
+                />
+              </div>
+            )}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setModal(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" disabled={submitting} data-testid="tree-modal-submit">
+                {submitting ? t('common.saving') : t('common.confirm')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+function canCreateChildDoc(flag: boolean): boolean {
+  return flag
+}

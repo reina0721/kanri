@@ -1,0 +1,12 @@
+{
+  "desktop.already_rolled_back": "本次同步更新已经撤回，无需重复操作。",
+  "desktop.blob_missing": "部分变更文件尚未上传完成，请先上传缺失文件后再完成同步。",
+  "desktop.client_revoked": "该桌面同步设备已被解绑或吊销，请重新登录授权。",
+  "desktop.conflict": "部分文件在上次同步后已在其他位置被修改，请选择冲突处理方式。",
+  "desktop.forbidden": "您没有权限执行该同步操作。",
+  "desktop.invalid_input": "同步请求参数无效。",
+  "desktop.not_found": "未找到对应的同步设备、计划、批次或资料空间。",
+  "desktop.plan_expired": "该同步计划已过期或已提交，请重新扫描后再同步。",
+  "desktop.rate_limited": "同步请求过于频繁，请稍后再试。",
+  "desktop.unavailable": "桌面同步服务暂时不可用。"
+}

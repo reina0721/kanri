@@ -1,0 +1,12 @@
+{
+  "http.bad_request": "요청 본문이 올바르지 않거나 형식이 잘못되었습니다.",
+  "http.payload_too_large": "요청 본문 크기가 최대 허용 한도를 초과했습니다.",
+  "http.not_found": "요청하신 리소스를 찾을 수 없습니다.",
+  "http.method_not_allowed": "이 엔드포인트에서는 HTTP {method} 메서드가 허용되지 않습니다.",
+  "http.not_implemented": "요청하신 HTTP 메서드는 구현되지 않았습니다.",
+  "http.internal_error": "내부 서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+  "http.service_unavailable": "서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+  "http.forbidden": "허용되지 않은 요청 출처입니다.",
+  "admission.rate_limited": "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  "admission.origin_forbidden": "허용되지 않은 교차 출처 요청입니다."
+}

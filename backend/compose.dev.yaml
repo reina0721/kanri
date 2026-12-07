@@ -1,0 +1,31 @@
+# Local single-node MongoDB 8.0 replica set for Kanri development and L3 verification.
+# Start: make dev-db-up
+# Stop:  make dev-db-down
+services:
+  mongodb:
+    image: mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4
+    container_name: kanri-dev-mongo
+    command: ["--bind_ip_all", "--replSet", "kanri-test"]
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - ./.cache/dev-mongo:/data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - |
+          try {
+            if (!rs.status().ok) {
+              rs.initiate({_id: "kanri-test", members: [{_id: 0, host: "127.0.0.1:27017"}]});
+            }
+          } catch (e) {
+            rs.initiate({_id: "kanri-test", members: [{_id: 0, host: "127.0.0.1:27017"}]});
+          }
+          quit(db.hello().isWritablePrimary ? 0 : 1);
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 3s

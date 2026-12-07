@@ -1,0 +1,58 @@
+paths:
+  /api/v1/realtime/tickets:
+    post:
+      operationId: issueRealtimeTicket
+      summary: Issue a short-lived single-use ticket for cross-origin WebSocket or SSE authentication
+      tags: [realtime]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RealtimeTicketRequest'
+      responses:
+        "201":
+          description: Single-use realtime ticket issued (valid for 30 seconds)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RealtimeTicketGrant'
+        "401":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+        "429":
+          $ref: '#/components/responses/Error'
+        "503":
+          $ref: '#/components/responses/Error'
+
+components:
+  schemas:
+    RealtimeTicketRequest:
+      type: object
+      properties:
+        channels:
+          type: array
+          maxItems: 16
+          items:
+            type: string
+    RealtimeTicketGrant:
+      type: object
+      required: [ticket, expiresAt]
+      properties:
+        ticket:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        channels:
+          type: array
+          items:
+            type: string

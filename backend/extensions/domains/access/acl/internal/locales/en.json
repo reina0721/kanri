@@ -1,0 +1,21 @@
+{
+  "acl.builtin_protected": "Built-in permission presets cannot be deleted.",
+  "acl.cap_browse": "See the folder or file in listings and search results.",
+  "acl.cap_create": "Create subfolders and upload new files without modifying existing files.",
+  "acl.cap_delete": "Move files or folders into trash.",
+  "acl.cap_download": "Download original files and pull bytes to the desktop sync client.",
+  "acl.cap_edit": "Edit documents online and overwrite existing files with new versions.",
+  "acl.cap_history_restore": "Restore previous file versions and recover items from trash.",
+  "acl.cap_history_view": "Inspect historical versions and compare text revisions.",
+  "acl.cap_manage_acl": "Configure fine-grained permissions and inheritance rules on this target.",
+  "acl.cap_preview": "View and preview documents online without granting raw file download.",
+  "acl.cap_rename_move": "Rename and reorganize folders or files within the space.",
+  "acl.cap_share": "Create controlled internal or external share links.",
+  "acl.cap_sync_push": "Push local folder edits from the desktop sync client into the latest version.",
+  "acl.forbidden": "You do not have permission to manage access rules here.",
+  "acl.invalid_input": "The submitted permission rule or preset payload is invalid.",
+  "acl.not_found": "The requested target, permission rule, or preset was not found.",
+  "acl.preset_key_taken": "This permission preset key is already in use.",
+  "acl.rate_limited": "Too many permission updates. Please try again later.",
+  "acl.unavailable": "Permission service is temporarily unavailable."
+}

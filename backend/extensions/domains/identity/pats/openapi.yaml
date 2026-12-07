@@ -1,0 +1,61 @@
+paths:
+  /api/v1/me/tokens:
+    get:
+      operationId: listMyPersonalAccessTokens
+      tags: [identity, pats]
+      summary: List the authenticated user's Personal Access Tokens without hashes or secrets
+      responses:
+        "200":
+          description: User Personal Access Token list
+        "401":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createPersonalAccessToken
+      tags: [identity, pats]
+      summary: Create a scoped Personal Access Token returning the plaintext secret once
+      responses:
+        "201":
+          description: Personal Access Token created
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/me/tokens/{tokenId}:
+    delete:
+      operationId: revokePersonalAccessToken
+      tags: [identity, pats]
+      summary: Revoke a Personal Access Token and immediately evict its lookup cache entry
+      parameters:
+        - name: tokenId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Personal Access Token revoked
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/pats/scopes:
+    get:
+      operationId: listPersonalAccessTokenScopes
+      tags: [identity, pats]
+      summary: List allowed Personal Access Token scopes and localized descriptions
+      responses:
+        "200":
+          description: Allowed PAT scope catalog

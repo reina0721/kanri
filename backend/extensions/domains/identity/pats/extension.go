@@ -1,0 +1,169 @@
+// Package pats binds the Personal Access Token (PAT) identity domain extension leaf,
+// providing fine-grained scoped API tokens, sessionguard.pat-resolver@1 verification,
+// throttled async lastUsedAt tracking, data export, and account cleanup.
+package pats
+
+import (
+	"errors"
+	"io"
+	"log/slog"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/access"
+	"github.com/reina0721/kanri/backend/contracts/infra/admission"
+	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/content"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/spi"
+	"github.com/reina0721/kanri/backend/contracts/transport"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/config"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/contributions"
+	httpapi "github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/http"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/resolver"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/store"
+	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
+)
+
+type Guard = httpapi.Guard
+type AccountDirectory = api.AccountDirectory
+type AccountLifecycle = api.AccountLifecycle
+
+// PATResolverSink structurally matches the sessionguard.pat-resolver@1 contribution sink.
+type PATResolverSink interface {
+	AddPATResolver(access.PATResolver) error
+}
+
+type SetupInputs struct {
+	Setups dbconn.Preparations
+}
+
+func RegisterSetup(in SetupInputs) error {
+	if in.Setups == nil {
+		return errors.New("domains.pats.setup requires database setup receiver")
+	}
+	return in.Setups.AddSetup(store.Preparation())
+}
+
+type SchemaInputs struct {
+	Schemas runtimecfg.SchemaSink
+}
+
+func RegisterSchema(in SchemaInputs) error {
+	if in.Schemas == nil {
+		return errors.New("domains.pats.schema requires runtimecfg schema sink")
+	}
+	return in.Schemas.AddSchema(config.SchemaSpec())
+}
+
+type StoreInputs struct {
+	Database  dbconn.Connection
+	HotCache  hotcache.Factory
+	Accounts  AccountDirectory
+	Lifecycle AccountLifecycle
+	Clock     clock.Source
+	Random    io.Reader
+}
+
+type StoreOutputs struct {
+	Store api.Store
+}
+
+func BindStore(in StoreInputs) (out StoreOutputs, err error) {
+	st, err := store.NewPATStore(in.Database, in.HotCache, in.Accounts, in.Lifecycle, in.Clock, in.Random)
+	if err != nil {
+		return StoreOutputs{}, err
+	}
+	return StoreOutputs{Store: st}, nil
+}
+
+type ResolverInputs struct {
+	Units        spi.UnitSink
+	Store        api.Store
+	HotCache     hotcache.Factory
+	RuntimeCfg   runtimecfg.Reader
+	Clock        clock.Source
+	Logger       *slog.Logger
+	PATResolvers PATResolverSink
+}
+
+type ResolverOutputs struct {
+	Invalidator api.CacheInvalidator
+}
+
+func RegisterResolver(in ResolverInputs) (out ResolverOutputs, err error) {
+	res, err := resolver.New(resolver.Options{
+		Store:      in.Store,
+		HotCache:   in.HotCache,
+		RuntimeCfg: in.RuntimeCfg,
+		Clock:      in.Clock,
+		Logger:     in.Logger,
+	})
+	if err != nil {
+		return ResolverOutputs{}, err
+	}
+	if in.Units != nil {
+		if err := in.Units.Add(res.Unit("domains.pats.resolver")); err != nil {
+			return ResolverOutputs{}, err
+		}
+	}
+	if in.PATResolvers != nil {
+		if err := in.PATResolvers.AddPATResolver(res.ResolverFunc()); err != nil {
+			return ResolverOutputs{}, err
+		}
+	}
+	return ResolverOutputs{Invalidator: res}, nil
+}
+
+type RouteInputs struct {
+	Routes      transport.Routes
+	Store       api.Store
+	Invalidator api.CacheInvalidator
+	RuntimeCfg  runtimecfg.Reader
+	Guard       Guard
+	Responder   transport.Responder
+	Audit       audit.Recorder
+	Admission   admission.Policy
+	Clock       clock.Source
+	Random      io.Reader
+}
+
+func RegisterHTTP(in RouteInputs) error {
+	return httpapi.Handlers{
+		Store:       in.Store,
+		Invalidator: in.Invalidator,
+		RuntimeCfg:  in.RuntimeCfg,
+		Guard:       in.Guard,
+		Responder:   in.Responder,
+		Audit:       in.Audit,
+		Admission:   in.Admission,
+		Clock:       in.Clock,
+		Random:      in.Random,
+	}.Register(in.Routes)
+}
+
+type ExportInputs struct {
+	Store   api.Store
+	Sources content.ExportSink
+}
+
+func RegisterExport(in ExportInputs) error {
+	if in.Sources == nil {
+		return errors.New("domains.pats.export requires export source sink")
+	}
+	return in.Sources.AddExportSource(contributions.NewExportSource(in.Store))
+}
+
+type CleanupInputs struct {
+	Store       api.Store
+	Invalidator api.CacheInvalidator
+	Hooks       content.CleanupSink
+}
+
+func RegisterCleanup(in CleanupInputs) error {
+	if in.Hooks == nil {
+		return errors.New("domains.pats.cleanup requires account cleanup sink")
+	}
+	return in.Hooks.AddCleanupHook(contributions.NewCleanupHook(in.Store, in.Invalidator))
+}

@@ -1,0 +1,10 @@
+{
+  "gateway.draining": "Realtime gateway is shutting down; please reconnect shortly.",
+  "gateway.invalid_channel": "Requested realtime channel is invalid or unauthorized.",
+  "gateway.invalid_ticket": "Realtime authentication ticket is invalid, expired, or already used.",
+  "gateway.origin_denied": "Request origin is not permitted for realtime connections.",
+  "gateway.rate_limited": "Too many realtime requests; please retry shortly.",
+  "gateway.service_unavailable": "Realtime gateway is temporarily unavailable.",
+  "gateway.too_many_channels": "Channel subscription limit exceeded.",
+  "gateway.upgrade_failed": "Failed to establish realtime stream connection."
+}

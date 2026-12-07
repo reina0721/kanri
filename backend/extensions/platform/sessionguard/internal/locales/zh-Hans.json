@@ -1,0 +1,22 @@
+{
+  "auth.unauthenticated": "访问此资源需要身份认证。",
+  "auth.bearer_required": "该接口仅接受 Bearer 令牌认证，不接受浏览器 Cookie。",
+  "auth.forbidden": "你没有执行此操作的权限。",
+  "auth.origin_forbidden": "当前请求来源不被允许执行基于 Cookie 的写操作。",
+  "auth.unavailable": "身份认证服务暂时不可用，请稍后重试。",
+  "auth.account_banned": "该账号已被封禁。",
+  "auth.account_banned_until": "该账号已被封禁，解封时间：{until}。",
+  "auth.account_muted": "该账号处于禁言状态，无法执行此操作。",
+  "auth.account_muted_until": "该账号处于禁言状态，解禁时间：{until}。",
+  "auth.account_deactivating": "该账号当前处于注销冷静期冻结状态，请通过撤销注销流程恢复使用。",
+  "auth.account_memorialized": "该账号处于逝者纪念保护状态，已永久锁定登录与变更操作。",
+  "auth.age_restricted": "访问该分级内容需要完成成年人实名核验。",
+  "auth.youth_curfew": "当前处于青少年模式夜间宵禁时段，暂不可访问。",
+  "auth.youth_quota_exceeded": "今日青少年模式使用时长已达上限。",
+  "auth.youth_pool_only": "青少年模式下仅可访问已入选青少年内容池的作品。",
+  "auth.scope_forbidden": "当前访问令牌未包含所需权限范围（{scope}）。",
+  "auth.capability_restricted": "当前账号暂被限制使用 {capability} 功能。",
+  "auth.captcha_required": "执行此操作前需要完成人机验证。",
+  "auth.level_insufficient": "执行此操作需要社区等级达到 Lv.{requiredLevel}（当前 Lv.{currentLevel}）。",
+  "auth.openapi_rate_limited": "开放 API 请求配额已达上限，请在 {retryAfter} 秒后重试。"
+}

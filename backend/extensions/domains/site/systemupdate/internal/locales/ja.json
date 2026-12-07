@@ -1,0 +1,20 @@
+{
+  "systemupdate.action_direction_mismatch": "指定された操作はバージョンの移行方向と一致しません。",
+  "systemupdate.already_on_version": "サーバーは既にこのバージョンで稼働しています。",
+  "systemupdate.blocked_address": "更新フィードのURLが制限された内部またはローカルアドレスに解決されました。",
+  "systemupdate.feed_expired": "リモートの更新チャンネルインデックスは有効期限切れです。",
+  "systemupdate.feed_unavailable": "リモートの更新フィードに現在接続できません。",
+  "systemupdate.host_not_managed": "読み取り専用またはコンテナ実行環境ではセルフアップデート切り替えが無効です。",
+  "systemupdate.invalid_contract": "リモートサーバーの応答が Kanri Update Feed v1 仕様に準拠していません。",
+  "systemupdate.invalid_pagination": "ページネーションパラメータが無効です。",
+  "systemupdate.invalid_source": "更新ソースの設定が無効です。",
+  "systemupdate.invalid_version": "対象バージョンは有効なセマンティックバージョンで指定してください。",
+  "systemupdate.operation_busy": "別のシステム更新または切り替え処理が既に進行中です。",
+  "systemupdate.rollback_blocked_by_schema": "不可逆なスキーマ変更があるため、{minRollbackVersion} より前のバージョンへのロールバックはできません。",
+  "systemupdate.service_unavailable": "システム更新サービスは一時的に利用できません。",
+  "systemupdate.source_not_configured": "有効な更新フィードURLが設定されていません。",
+  "systemupdate.target_missing": "プラットフォーム {target} 向けのリリースバイナリがありません。",
+  "systemupdate.untrusted_signature": "信頼済み公開鍵によるリリース署名の検証に失敗しました。",
+  "systemupdate.upgrade_base_too_old": "このリリースへアップグレードするには、先にバージョン {minVersion} 以上で稼働している必要があります。",
+  "systemupdate.version_not_found": "現在の更新チャンネルにバージョン {version} が見つかりません。"
+}

@@ -1,0 +1,12 @@
+{
+  "auditquery.invalid_actor": "操作者筛选条件无效，请提供已哈希引用或原始 uid:<id> / uuid:<id>。",
+  "auditquery.invalid_filter": "一个或多个审计日志筛选条件无效。",
+  "auditquery.invalid_outcome": "审计结果筛选值无效，允许的值为：allowed、succeeded、denied、failed、unchanged、unconfirmed。",
+  "auditquery.invalid_pagination": "审计日志分页参数 page 与 pageSize 必须为正整数。",
+  "auditquery.invalid_time_range": "时间范围无效，请使用 RFC3339 时间戳或 Unix 毫秒时间戳，且满足 from <= to。",
+  "auditquery.query_failed": "查询持久化审计日志失败。",
+  "auditquery.rate_limited": "审计日志查询请求过于频繁，请稍后再试。",
+  "auditquery.store_unavailable": "持久化审计日志存储当前不可用。",
+  "auditquery.unsupported_format": "不支持的导出格式，允许的值为：ndjson、csv。",
+  "auditquery.window_too_large": "请求的审计日志时间窗口超过了允许的最大 {maxDays} 天限制。"
+}

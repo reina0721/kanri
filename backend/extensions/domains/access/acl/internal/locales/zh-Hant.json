@@ -1,0 +1,21 @@
+{
+  "acl.builtin_protected": "系統內建權限範本不允許刪除。",
+  "acl.cap_browse": "可見並瀏覽目錄、檔案清單與搜尋結果。",
+  "acl.cap_create": "建立子目錄或上傳新資料，不可修改或刪除既有檔案。",
+  "acl.cap_delete": "刪除檔案或目錄至空間資源回收桶。",
+  "acl.cap_download": "下載原始檔案或透過桌面用戶端拉取至本機資料夾。",
+  "acl.cap_edit": "線上編輯文件或覆寫更新既有檔案至最新版。",
+  "acl.cap_history_restore": "將檔案回溯至歷史版本或從資源回收桶一鍵還原。",
+  "acl.cap_history_view": "檢視檔案歷史版本紀錄與文字差異對比。",
+  "acl.cap_manage_acl": "設定該空間、目錄或單一檔案的精細權限與繼承規則。",
+  "acl.cap_preview": "僅線上瀏覽與預覽檔案內容，不授予原始檔案下載。",
+  "acl.cap_rename_move": "重新命名或移動整理目錄與檔案位置。",
+  "acl.cap_share": "建立受控的內部分享或外部瀏覽/下載連結。",
+  "acl.cap_sync_push": "允許透過桌面同步用戶端將本機變更直接推送至最新版。",
+  "acl.forbidden": "您沒有權限管理此處的存取控制規則。",
+  "acl.invalid_input": "提交的權限規則或範本參數無效。",
+  "acl.not_found": "找不到對應的目標資源、權限規則或範本。",
+  "acl.preset_key_taken": "該權限範本識別碼已被佔用。",
+  "acl.rate_limited": "權限變更過於頻繁，請稍後再試。",
+  "acl.unavailable": "權限服務暫時無法使用。"
+}

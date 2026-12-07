@@ -1,0 +1,287 @@
+{
+  "format": 2,
+  "id": "domains.spaces",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.spaces.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Setups",
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "spaces"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.spaces.node-lookup",
+      "register": "BindNodeLookup",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "spaces.node-lookup",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.spaces.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Transactions",
+          "name": "transaction.within",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Blobs",
+          "name": "blobs.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.BlobGrants",
+          "name": "blobs.grants",
+          "range": "1.0"
+        },
+        {
+          "to": "in.ACL",
+          "name": "acl.evaluator",
+          "range": "1.0"
+        },
+        {
+          "to": "in.ACLLifecycle",
+          "name": "acl.space-lifecycle",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Realtime",
+          "name": "realtime.publish",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Store",
+          "name": "spaces.store",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.SyncEngine",
+          "name": "spaces.sync-engine",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.spaces.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "spaces.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/spaces",
+            "POST /api/v1/spaces",
+            "GET /api/v1/spaces/{spaceId}",
+            "PATCH /api/v1/spaces/{spaceId}",
+            "DELETE /api/v1/spaces/{spaceId}",
+            "GET /api/v1/admin/spaces",
+            "GET /api/v1/spaces/{spaceId}/tree",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/breadcrumbs",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview-session",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/content",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/download-session",
+            "POST /api/v1/spaces/{spaceId}/folders",
+            "POST /api/v1/spaces/{spaceId}/files",
+            "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/content",
+            "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/copy",
+            "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/versions",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/versions/diff",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/versions/{versionNo}/restore",
+            "GET /api/v1/spaces/{spaceId}/revisions",
+            "GET /api/v1/spaces/{spaceId}/trash",
+            "POST /api/v1/spaces/{spaceId}/trash/{nodeId}/restore",
+            "DELETE /api/v1/spaces/{spaceId}/trash/{nodeId}",
+            "POST /api/v1/spaces/{spaceId}/shares",
+            "GET /api/v1/spaces/{spaceId}/shares",
+            "DELETE /api/v1/spaces/{spaceId}/shares/{shareId}",
+            "POST /api/v1/shares/{token}/access",
+            "GET /api/v1/search",
+            "GET /api/v1/me/bookmarks",
+            "PUT /api/v1/me/bookmarks/{spaceId}/{nodeId}",
+            "DELETE /api/v1/me/bookmarks/{spaceId}/{nodeId}"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.spaces.maintenance-ops",
+      "register": "BindMaintenanceOps",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.ACLLifecycle",
+          "name": "acl.space-lifecycle",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "spaces.maintenance-ops",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.spaces.worker",
+      "register": "RegisterWorker",
+      "requires": [
+        {
+          "to": "in.Ops",
+          "name": "spaces.maintenance-ops",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.BlobUses",
+          "slot": "blobs.uses",
+          "major": 1,
+          "ids": [
+            "spaces"
+          ]
+        },
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.heavy-handlers",
+          "major": 1,
+          "ids": [
+            "spaces.trash-purge"
+          ]
+        },
+        {
+          "to": "in.Schedules",
+          "slot": "jobs.heavy-schedules",
+          "major": 1,
+          "ids": [
+            "spaces.trash-purge-schedule"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.spaces.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Connection",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "spaces"
+          ]
+        }
+      ]
+    }
+  ]
+}

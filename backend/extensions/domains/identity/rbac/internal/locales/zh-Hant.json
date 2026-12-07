@@ -1,0 +1,13 @@
+{
+  "rbac.invalid_input": "RBAC 請求參數無效。",
+  "rbac.invalid_pagination": "分頁參數無效。",
+  "rbac.invalid_uid": "使用者編號無效。",
+  "rbac.permission_exists": "此權限碼已存在。",
+  "rbac.permission_not_found": "找不到指定的權限。",
+  "rbac.permission_assigned": "此權限目前正指派給一或多個角色，無法刪除。",
+  "rbac.role_exists": "此角色名稱已存在。",
+  "rbac.role_not_found": "找不到指定的角色。",
+  "rbac.reference_not_found": "引用的一或多個權限或角色不存在。",
+  "rbac.user_not_found": "找不到指定的使用者帳號。",
+  "rbac.service_unavailable": "權限管理服務暫時無法使用，請稍後再試。"
+}

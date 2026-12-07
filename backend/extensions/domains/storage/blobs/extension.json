@@ -1,0 +1,212 @@
+{
+  "format": 2,
+  "id": "domains.blobs",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.blobs.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Setups",
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "blobs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.blobs.store",
+      "register": "BindStore",
+      "load": "LoadSettings",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "config": [
+        "STORAGE_SIGNING_SECRET",
+        "STORAGE_MAX_FILE_BYTES",
+        "SERVER_ROOT_URL"
+      ],
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Objects",
+          "name": "storage.objects",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.Random",
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Store",
+          "name": "blobs.store",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.Grants",
+          "name": "blobs.grants",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.blobs.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "blobs.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Grants",
+          "name": "blobs.grants",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Objects",
+          "name": "storage.objects",
+          "range": "1.0"
+        },
+        {
+          "to": "in.LocalTokens",
+          "name": "storage.local-tokens",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "POST /api/v1/storage/blobs/check",
+            "POST /api/v1/storage/uploads",
+            "POST /api/v1/storage/uploads/{uploadId}/parts",
+            "POST /api/v1/storage/uploads/{uploadId}/complete",
+            "DELETE /api/v1/storage/uploads/{uploadId}",
+            "PUT /api/v1/storage/direct/{token}",
+            "GET /api/v1/storage/objects/{token}",
+            "GET /api/v1/storage/preview/{token}",
+            "GET /api/v1/storage/download/{token}"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.blobs.gc-worker",
+      "register": "RegisterGCWorker",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "blobs.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "blobs.uses",
+          "major": 1,
+          "factory": "NewUsageScanners",
+          "method": "AddBlobUsageScanner",
+          "identity": "ScannerID",
+          "afterContributors": true,
+          "to": "in.Scanners"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.heavy-handlers",
+          "major": 1,
+          "ids": [
+            "blobs.gc-sweep"
+          ]
+        },
+        {
+          "to": "in.Schedules",
+          "slot": "jobs.heavy-schedules",
+          "major": 1,
+          "ids": [
+            "blobs.gc-schedule"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.blobs.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Connection",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "blobs"
+          ]
+        }
+      ]
+    }
+  ]
+}

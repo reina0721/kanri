@@ -1,0 +1,639 @@
+paths:
+  /api/v1/admin/runtime-config/schemas:
+    get:
+      operationId: listRuntimeConfigSchemas
+      summary: List all registered dynamic configuration namespace schemas
+      tags: [admin, runtime-config]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Registered runtime configuration schemas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RuntimeConfigSchema'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/runtime-config/{namespace}:
+    get:
+      operationId: getRuntimeConfigNamespace
+      summary: Read effective configuration values, defaults, and schema for a namespace
+      tags: [admin, runtime-config]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Effective runtime configuration namespace view
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RuntimeConfigNamespaceView'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: putRuntimeConfigNamespace
+      summary: Validate and update a runtime configuration namespace and append an immutable revision
+      tags: [admin, runtime-config]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutRuntimeConfigRequest'
+      responses:
+        "200":
+          description: Updated runtime configuration namespace view
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RuntimeConfigNamespaceView'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+        "429":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/runtime-config/{namespace}/revisions:
+    get:
+      operationId: listRuntimeConfigRevisions
+      summary: List immutable historical revisions for a runtime configuration namespace
+      tags: [admin, runtime-config]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Paginated namespace revision history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RuntimeConfigRevision'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/runtime-config/{namespace}/rollback:
+    post:
+      operationId: rollbackRuntimeConfigNamespace
+      summary: Roll back a runtime configuration namespace to a previous immutable revision
+      tags: [admin, runtime-config]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: namespace
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackRuntimeConfigRequest'
+      responses:
+        "200":
+          description: Rolled-back runtime configuration namespace view
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RuntimeConfigNamespaceView'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/feature-flags:
+    get:
+      operationId: listFeatureFlags
+      summary: List all runtime feature flags with pagination
+      tags: [admin, feature-flags]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Paginated feature flags
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FeatureFlag'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createFeatureFlag
+      summary: Create a new runtime feature flag
+      tags: [admin, feature-flags]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFeatureFlagRequest'
+      responses:
+        "201":
+          description: Created feature flag
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeatureFlag'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "409":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/feature-flags/{key}:
+    patch:
+      operationId: patchFeatureFlag
+      summary: Update rollout percentage, targeting lists, or enabled state of a feature flag
+      tags: [admin, feature-flags]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchFeatureFlagRequest'
+      responses:
+        "200":
+          description: Updated feature flag
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeatureFlag'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteFeatureFlag
+      summary: Delete a feature flag and record an immutable deletion revision
+      tags: [admin, feature-flags]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Feature flag deleted
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/feature-flags/{key}/kill-switch:
+    post:
+      operationId: setFeatureFlagKillSwitch
+      summary: Activate or deactivate the emergency kill-switch for a feature flag
+      tags: [admin, feature-flags]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeatureFlagKillSwitchRequest'
+      responses:
+        "200":
+          description: Feature flag kill-switch updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeatureFlag'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/feature-flags/evaluate:
+    get:
+      operationId: evaluateFeatureFlags
+      summary: Deterministically evaluate a batch of feature flags for the current public or authenticated caller
+      tags: [feature-flags]
+      parameters:
+        - name: keys
+          in: query
+          description: Comma-separated list of up to 50 feature flag keys
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Batch flag evaluation decisions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeatureFlagEvaluationBatch'
+        "422":
+          $ref: '#/components/responses/Error'
+        "429":
+          $ref: '#/components/responses/Error'
+
+components:
+  schemas:
+    RuntimeConfigFieldSpec:
+      type: object
+      required: [key, type, hotReload]
+      properties:
+        key:
+          type: string
+        type:
+          type: string
+          enum: [bool, int, float, string, duration, string_list, json]
+        default: {}
+        min:
+          type: number
+        max:
+          type: number
+        enum:
+          type: array
+          items:
+            type: string
+        sensitive:
+          type: boolean
+        hotReload:
+          type: boolean
+        descriptionKey:
+          type: string
+    RuntimeConfigSchema:
+      type: object
+      required: [namespace, owner, fields]
+      properties:
+        namespace:
+          type: string
+        owner:
+          type: string
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/RuntimeConfigFieldSpec'
+    RuntimeConfigNamespaceView:
+      type: object
+      required: [namespace, version, values, defaults, schema]
+      properties:
+        namespace:
+          type: string
+        version:
+          type: integer
+          format: int64
+        values:
+          type: object
+          additionalProperties: true
+        defaults:
+          type: object
+          additionalProperties: true
+        schema:
+          $ref: '#/components/schemas/RuntimeConfigSchema'
+        updatedBy:
+          type: string
+        changeNote:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+    RuntimeConfigRevision:
+      type: object
+      required: [namespace, version, values, action, createdAt]
+      properties:
+        namespace:
+          type: string
+        version:
+          type: integer
+          format: int64
+        values:
+          type: object
+          additionalProperties: true
+        actorAccountId:
+          type: string
+        changeNote:
+          type: string
+        action:
+          type: string
+          enum: [update, rollback]
+        restoredFrom:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+    PutRuntimeConfigRequest:
+      type: object
+      required: [values]
+      properties:
+        values:
+          type: object
+          additionalProperties: true
+        changeNote:
+          type: string
+    RollbackRuntimeConfigRequest:
+      type: object
+      required: [targetVersion]
+      properties:
+        targetVersion:
+          type: integer
+          format: int64
+          minimum: 1
+        changeNote:
+          type: string
+    FeatureFlag:
+      type: object
+      required: [key, enabled, killSwitch, rolloutPercent, version, createdAt, updatedAt]
+      properties:
+        key:
+          type: string
+        description:
+          type: string
+        enabled:
+          type: boolean
+        killSwitch:
+          type: boolean
+        rolloutPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        allowRoles:
+          type: array
+          items:
+            type: string
+        allowUids:
+          type: array
+          items:
+            type: integer
+            format: int64
+        denyUids:
+          type: array
+          items:
+            type: integer
+            format: int64
+        variant:
+          type: string
+        version:
+          type: integer
+          format: int64
+        updatedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CreateFeatureFlagRequest:
+      type: object
+      required: [key]
+      properties:
+        key:
+          type: string
+        description:
+          type: string
+        enabled:
+          type: boolean
+        killSwitch:
+          type: boolean
+        rolloutPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        allowRoles:
+          type: array
+          items:
+            type: string
+        allowUids:
+          type: array
+          items:
+            type: integer
+            format: int64
+        denyUids:
+          type: array
+          items:
+            type: integer
+            format: int64
+        variant:
+          type: string
+        reason:
+          type: string
+    PatchFeatureFlagRequest:
+      type: object
+      properties:
+        description:
+          type: string
+        enabled:
+          type: boolean
+        killSwitch:
+          type: boolean
+        rolloutPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        allowRoles:
+          type: array
+          items:
+            type: string
+        allowUids:
+          type: array
+          items:
+            type: integer
+            format: int64
+        denyUids:
+          type: array
+          items:
+            type: integer
+            format: int64
+        variant:
+          type: string
+        reason:
+          type: string
+    FeatureFlagKillSwitchRequest:
+      type: object
+      required: [active]
+      properties:
+        active:
+          type: boolean
+        reason:
+          type: string
+    FeatureFlagEvaluationResult:
+      type: object
+      required: [key, enabled, reason]
+      properties:
+        key:
+          type: string
+        enabled:
+          type: boolean
+        reason:
+          type: string
+        killSwitched:
+          type: boolean
+        variant:
+          type: string
+    FeatureFlagEvaluationBatch:
+      type: object
+      required: [flags]
+      properties:
+        flags:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/FeatureFlagEvaluationResult'

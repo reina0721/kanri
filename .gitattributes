@@ -1,0 +1,4 @@
+# Keep repository sources, scripts, and embedded assets reproducible with LF line endings.
+* text=auto eol=lf
+/backend/** text=auto eol=lf
+/backend/tools/go text eol=lf

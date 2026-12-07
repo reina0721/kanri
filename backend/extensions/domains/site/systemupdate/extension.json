@@ -1,0 +1,139 @@
+{
+  "format": 2,
+  "id": "domains.systemupdate",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.systemupdate.setup",
+      "register": "RegisterSetups",
+      "contributes": [
+        {
+          "to": "in.Setups",
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "system-update"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.systemupdate.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Connection",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "system-update"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.systemupdate.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "db",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "systemupdate.store",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.systemupdate.http",
+      "register": "Register",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "systemupdate.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Feed",
+          "name": "releasefeed.client",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Host",
+          "name": "releasehost.agent",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Secrets",
+          "name": "secrets.read",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Random",
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/admin/system-update/status",
+            "GET /api/v1/admin/system-update/source",
+            "PUT /api/v1/admin/system-update/source",
+            "POST /api/v1/admin/system-update/source/verify",
+            "POST /api/v1/admin/system-update/check",
+            "POST /api/v1/admin/system-update/stage",
+            "POST /api/v1/admin/system-update/apply",
+            "GET /api/v1/admin/system-update/operations"
+          ]
+        }
+      ]
+    }
+  ]
+}

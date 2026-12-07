@@ -1,0 +1,14 @@
+{
+  "runtimeconfig.flag_already_exists": "A feature flag with this key already exists.",
+  "runtimeconfig.flag_not_found": "Feature flag was not found.",
+  "runtimeconfig.invalid_flag": "Feature flag parameters are invalid.",
+  "runtimeconfig.invalid_namespace": "Configuration namespace identifier is invalid.",
+  "runtimeconfig.invalid_pagination": "Pagination parameters are invalid.",
+  "runtimeconfig.invalid_rollback": "Rollback target version must be a positive integer.",
+  "runtimeconfig.invalid_values": "One or more configuration values violate the namespace schema.",
+  "runtimeconfig.namespace_not_found": "Configuration namespace is not registered.",
+  "runtimeconfig.rate_limited": "Too many requests; please retry shortly.",
+  "runtimeconfig.revision_not_found": "Requested configuration revision was not found.",
+  "runtimeconfig.service_unavailable": "Runtime configuration service is temporarily unavailable.",
+  "runtimeconfig.too_many_keys": "At most {max} feature flag keys may be evaluated per request."
+}

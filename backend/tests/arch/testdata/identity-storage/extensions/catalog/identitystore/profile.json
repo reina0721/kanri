@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "identitystore",
+  "selected": [
+    "domains.accounts.http",
+    "domains.accounts.registration",
+    "domains.invitations.http",
+    "domains.verification.proof",
+    "domains.verification.runtime",
+    "platform.paperaccounts.exercise",
+    "platform.paperaccounts.store",
+    "platform.sessionguard.cookies",
+    "platform.webpolicy.json",
+    "system.config.source"
+  ]
+}

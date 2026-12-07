@@ -1,0 +1,12 @@
+{
+  "format": 2,
+  "id": "system.localrepair",
+  "version": "1.0.0",
+  "spi": {"major":1,"minMinor":0,"maxMinor":0},
+  "units": [{
+    "id": "system.localrepair",
+    "register": "Register",
+    "provides": [{"name":"maintenance.repair-runner","version":"1.0.0","from":"runner"}],
+    "contributes": [{"slot":"maintenance.repair","major":1,"ids":["fixture.rows"],"to":"out"}]
+  }]
+}

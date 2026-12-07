@@ -1,0 +1,224 @@
+{
+  "format": 2,
+  "id": "domains.rbac",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.rbac.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Setups",
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "rbac"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.rbac.effective-paths",
+      "register": "OpenPath",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Accounts",
+          "name": "accounts.directory",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cache",
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "name": "rbac.effective-paths",
+          "version": "1.0.0",
+          "from": "result"
+        }
+      ]
+    },
+    {
+      "id": "domains.rbac.path",
+      "register": "RegisterDecision",
+      "requires": [
+        {
+          "name": "rbac.effective-paths",
+          "range": "1.0",
+          "to": "in.Paths"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "rbac.path",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.rbac.repository",
+      "register": "BindRepository",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Transactions",
+          "name": "transaction.within",
+          "range": "1.0"
+        },
+        {
+          "to": "in.RoleWriter",
+          "name": "accounts.roles",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Accounts",
+          "name": "accounts.directory",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Cache",
+          "name": "rbac.effective-paths",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "rbac.repository",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.rbac.http",
+      "register": "RegisterRoutes",
+      "requires": [
+        {
+          "to": "in.Repository",
+          "name": "rbac.repository",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Decisions",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/admin/rbac/permissions",
+            "POST /api/v1/admin/rbac/permissions",
+            "DELETE /api/v1/admin/rbac/permissions/{permissionId}",
+            "GET /api/v1/admin/rbac/roles",
+            "POST /api/v1/admin/rbac/roles",
+            "DELETE /api/v1/admin/rbac/roles/{roleId}",
+            "PUT /api/v1/admin/rbac/roles/{roleId}/permissions",
+            "GET /api/v1/admin/users/{uid}/roles",
+            "PUT /api/v1/admin/users/{uid}/roles"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.rbac.index-inspections",
+      "register": "RegisterIndexInspections",
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "rbac"
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "in.Connection"
+        }
+      ]
+    },
+    {
+      "id": "domains.rbac.path-proof",
+      "register": "ContributePath",
+      "requires": [
+        {
+          "name": "rbac.path",
+          "range": "1.0",
+          "to": "in.Source"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "sessionguard.permission-check",
+          "major": 1,
+          "ids": [
+            "permission-check"
+          ],
+          "to": "in.PermissionChecks"
+        },
+        {
+          "slot": "sessionguard.direct-permission-check",
+          "major": 1,
+          "ids": [
+            "direct-permission-check"
+          ],
+          "to": "in.DirectPermissionChecks"
+        }
+      ]
+    }
+  ]
+}

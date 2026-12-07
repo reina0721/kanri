@@ -1,0 +1,155 @@
+{
+  "format": 2,
+  "id": "domains.gateway",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.gateway.engine",
+      "register": "BindEngine",
+      "load": "LoadSettings",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "config": [
+        "REALTIME_ALLOWED_ORIGINS"
+      ],
+      "requires": [
+        {
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Broker"
+        },
+        {
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.HotCache"
+        },
+        {
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.RuntimeCfg"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
+        },
+        {
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Random"
+        },
+        {
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Logger"
+        }
+      ],
+      "provides": [
+        {
+          "name": "gateway.engine",
+          "version": "1.0.0",
+          "from": "out"
+        }
+      ]
+    },
+    {
+      "id": "domains.gateway.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "name": "gateway.engine",
+          "range": "1.0",
+          "to": "in.Engine"
+        },
+        {
+          "name": "sessionguard.decisions",
+          "range": "1.0",
+          "to": "in.Guard"
+        },
+        {
+          "name": "webpolicy.responder",
+          "range": "1.0",
+          "to": "in.Responder"
+        },
+        {
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Admission"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "POST /api/v1/realtime/tickets"
+          ],
+          "to": "in.Routes"
+        }
+      ]
+    },
+    {
+      "id": "domains.gateway.stream",
+      "register": "RegisterStream",
+      "requires": [
+        {
+          "name": "gateway.engine",
+          "range": "1.0",
+          "to": "in.Engine"
+        },
+        {
+          "name": "webpolicy.responder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Responder"
+        },
+        {
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Admission"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "transport.stream.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/realtime/ws",
+            "GET /api/v1/realtime/sse"
+          ],
+          "to": "in.Routes"
+        },
+        {
+          "slot": "realtime.drain",
+          "major": 1,
+          "ids": [
+            "realtime-gateway"
+          ],
+          "to": "in.Drains"
+        }
+      ]
+    }
+  ]
+}

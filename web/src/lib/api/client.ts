@@ -1,0 +1,161 @@
+export interface PageMeta {
+  page: number
+  pageSize: number
+  total: number
+  hasMore: boolean
+  nextCursor?: string
+}
+
+export interface ApiEnvelope<T> {
+  data: T
+  meta?: {
+    page?: PageMeta
+  }
+}
+
+export interface ApiErrorBody {
+  error?: {
+    code?: string
+    message?: string
+    params?: Record<string, unknown>
+    details?: Array<{ field?: string; message?: string; code?: string }>
+    requestId?: string
+  }
+}
+
+export class KanriApiError extends Error {
+  status: number
+  code: string
+  params?: Record<string, unknown>
+  details?: Array<{ field?: string; message?: string; code?: string }>
+  requestId?: string
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    params?: Record<string, unknown>,
+    details?: Array<{ field?: string; message?: string; code?: string }>,
+    requestId?: string,
+  ) {
+    super(message)
+    this.name = 'KanriApiError'
+    this.status = status
+    this.code = code
+    this.params = params
+    this.details = details
+    this.requestId = requestId
+  }
+}
+
+export interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  body?: unknown
+  signal?: AbortSignal
+  headers?: Record<string, string>
+  query?: Record<string, string | number | boolean | undefined | null>
+}
+
+export function getActiveLocale(): string {
+  if (typeof window === 'undefined') return 'zh-Hans'
+  const stored = window.localStorage.getItem('kanri-locale')
+  if (stored) return stored
+  const docLang = document.documentElement.lang
+  return docLang || 'zh-Hans'
+}
+
+function buildUrl(
+  path: string,
+  query?: Record<string, string | number | boolean | undefined | null>,
+): string {
+  if (!query) return path
+  const params = new URLSearchParams()
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined && v !== null && v !== '') {
+      params.set(k, String(v))
+    }
+  }
+  const qs = params.toString()
+  if (!qs) return path
+  return path.includes('?') ? `${path}&${qs}` : `${path}?${qs}`
+}
+
+export async function apiRequestWithMeta<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<{ data: T; page?: PageMeta }> {
+  const { method = 'GET', body, signal, headers = {}, query } = options
+  const url = buildUrl(path, query)
+
+  const reqHeaders: Record<string, string> = {
+    Accept: 'application/json',
+    'Accept-Language': getActiveLocale(),
+    ...headers,
+  }
+  let reqBody: BodyInit | undefined
+  if (body !== undefined) {
+    if (body instanceof FormData || body instanceof Blob || body instanceof ArrayBuffer) {
+      reqBody = body
+    } else {
+      reqHeaders['Content-Type'] = 'application/json'
+      reqBody = JSON.stringify(body)
+    }
+  }
+
+  const res = await fetch(url, {
+    method,
+    credentials: 'include',
+    headers: reqHeaders,
+    body: reqBody,
+    signal,
+  })
+
+  if (res.status === 204) {
+    return { data: undefined as T }
+  }
+
+  const text = await res.text()
+  let parsed: unknown = null
+  if (text) {
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      parsed = text
+    }
+  }
+
+  if (!res.ok) {
+    const errBody = (parsed && typeof parsed === 'object' ? parsed : {}) as ApiErrorBody
+    const err = errBody.error
+    throw new KanriApiError(
+      res.status,
+      err?.code || `http.${res.status}`,
+      err?.message || res.statusText || `Request failed (${res.status})`,
+      err?.params,
+      err?.details,
+      err?.requestId,
+    )
+  }
+
+  if (parsed && typeof parsed === 'object' && 'data' in parsed) {
+    const env = parsed as ApiEnvelope<T>
+    return { data: env.data, page: env.meta?.page }
+  }
+
+  return { data: parsed as T }
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  const { data } = await apiRequestWithMeta<T>(path, options)
+  return data
+}
+
+export function unwrapList<T>(payload: T[] | { items?: T[] } | null | undefined): T[] {
+  if (!payload) return []
+  if (Array.isArray(payload)) return payload
+  if (Array.isArray(payload.items)) return payload.items
+  return []
+}

@@ -1,0 +1,221 @@
+paths:
+  /api/v1/admin/audit-logs:
+    get:
+      operationId: queryAdminAuditLogs
+      summary: Search durable audit logs with multi-dimensional filters and offset pagination (Bearer-only)
+      description: |
+        Requires non-cookie Authorization: Bearer authentication and RBAC permission `admin.audit.read`
+        evaluated directly against primary storage (bypassing L1 caches).
+        Actor and object filters accept already-hashed stored references (`<kind>:<64-hex>`),
+        raw helper prefixes `uid:<id>` or `uuid:<id>` (hashed automatically via `audit.UID` / `audit.UUID`),
+        or an exact stored reference string.
+      tags: [admin, auditquery]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          description: Exact audit action identifier (for example `account.login` or `auditquery.logs.export`).
+          schema:
+            type: string
+            maxLength: 160
+        - name: actor
+          in: query
+          description: Stored hashed actor reference or raw `uid:<id>` / `uuid:<id>` helper expression.
+          schema:
+            type: string
+            maxLength: 160
+        - name: object
+          in: query
+          description: Stored hashed object reference or raw `uid:<id>` / `uuid:<id>` helper expression.
+          schema:
+            type: string
+            maxLength: 160
+        - name: outcome
+          in: query
+          schema:
+            type: string
+            enum: [allowed, succeeded, denied, failed, unchanged, unconfirmed]
+        - name: from
+          in: query
+          description: Inclusive start timestamp in RFC3339 format or Unix milliseconds.
+          schema:
+            type: string
+        - name: to
+          in: query
+          description: Inclusive end timestamp in RFC3339 format or Unix milliseconds.
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          description: Page size clamped to runtimecfg `auditquery.maxPageSize`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+      responses:
+        "200":
+          description: Paginated list of immutable durable audit facts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AuditLogsPagePayload'
+                  meta:
+                    type: object
+                    properties:
+                      page:
+                        $ref: '#/components/schemas/AuditQueryPageMeta'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+        "429":
+          $ref: '#/components/responses/Error'
+        "503":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/audit-logs/export:
+    post:
+      operationId: exportAdminAuditLogs
+      summary: Export filtered audit logs as NDJSON or RFC 4180 CSV with SHA-256 digest and compliance self-audit (Bearer-only)
+      description: |
+        Requires non-cookie Authorization: Bearer authentication and RBAC permission `admin.audit.read`.
+        CSV exports enforce RFC 4180 formatting and neutralize leading spreadsheet formula triggers (`=`, `+`, `-`, `@`).
+        Every export emits a durable compliance self-audit event (`auditquery.logs.export`).
+      tags: [admin, auditquery]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditLogExportRequest'
+      responses:
+        "200":
+          description: Exported audit log stream in NDJSON or CSV format
+          headers:
+            Content-Disposition:
+              description: Attachment filename for download.
+              schema:
+                type: string
+            X-Export-SHA256:
+              description: Lowercase hex SHA-256 digest of the exported payload bytes.
+              schema:
+                type: string
+            X-Export-Count:
+              description: Number of audit log facts included in the exported file.
+              schema:
+                type: integer
+          content:
+            application/x-ndjson:
+              schema:
+                type: string
+            text/csv:
+              schema:
+                type: string
+        "400":
+          $ref: '#/components/responses/Error'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+        "429":
+          $ref: '#/components/responses/Error'
+        "503":
+          $ref: '#/components/responses/Error'
+
+components:
+  schemas:
+    AuditFactRecord:
+      type: object
+      required: [id, correlationId, action, actor, object, outcome, occurredAt]
+      properties:
+        id:
+          type: string
+        correlationId:
+          type: string
+        action:
+          type: string
+        actor:
+          type: string
+        object:
+          type: string
+        outcome:
+          type: string
+          enum: [allowed, succeeded, denied, failed, unchanged, unconfirmed]
+        occurredAt:
+          type: string
+          format: date-time
+    AuditLogsPagePayload:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditFactRecord'
+    AuditQueryPageMeta:
+      type: object
+      required: [page, pageSize, total, hasMore]
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+          format: int64
+        hasMore:
+          type: boolean
+    AuditLogExportRequest:
+      type: object
+      properties:
+        format:
+          type: string
+          enum: [ndjson, csv]
+          default: ndjson
+        action:
+          type: string
+          maxLength: 160
+        actor:
+          type: string
+          maxLength: 160
+        object:
+          type: string
+          maxLength: 160
+        outcome:
+          type: string
+          enum: [allowed, succeeded, denied, failed, unchanged, unconfirmed]
+        from:
+          oneOf:
+            - type: string
+            - type: integer
+              format: int64
+        to:
+          oneOf:
+            - type: string
+            - type: integer
+              format: int64
+        maxRecords:
+          type: integer
+          minimum: 1
+          maximum: 100000
+        reason:
+          type: string
+          maxLength: 500

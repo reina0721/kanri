@@ -1,0 +1,83 @@
+paths:
+  /api/v1/me/invitations:
+    post:
+      operationId: createMyInvitation
+      summary: Generate a new invitation code subject to account age and weekly cooldown
+      tags: [identity, invitations]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Invitation code created
+        "429":
+          description: Cooldown active (with Retry-After header)
+    get:
+      operationId: listMyInvitations
+      summary: List invitation codes created by the authenticated user
+      tags: [identity, invitations]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Paginated invitation list
+  /api/v1/invitations/{code}/availability:
+    get:
+      operationId: checkInvitationAvailability
+      summary: Check whether an invitation code is available for registration
+      tags: [identity, invitations]
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Availability result
+  /api/v1/admin/invitations/{code}:
+    get:
+      operationId: adminInspectInvitation
+      summary: Inspect invitation code assignee details
+      tags: [identity, invitations, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Assignee summary
+    delete:
+      operationId: adminDisableInvitation
+      summary: Disable an invitation code so it can no longer be claimed
+      tags: [identity, invitations, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Invitation code disabled

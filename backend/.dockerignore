@@ -1,0 +1,15 @@
+**
+!go.mod
+!go.sum
+!tools/
+!tools/**
+!kernel/
+!kernel/**
+!contracts/
+!contracts/**
+!extensions/
+!extensions/**
+!cmd/
+!cmd/**
+**/.env
+**/.env.*

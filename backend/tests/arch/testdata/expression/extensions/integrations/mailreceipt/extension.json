@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "id": "integrations.mailreceipt",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [{
+    "id": "integrations.mailreceipt.delivery",
+    "register": "Register",
+    "provides": [{"name": "mail.delivery", "version": "2.0.0"}]
+  }]
+}

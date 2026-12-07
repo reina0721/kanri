@@ -1,0 +1,1114 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/access"
+	"github.com/reina0721/kanri/backend/contracts/infra/admission"
+	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/transport"
+	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/locales"
+)
+
+var (
+	auditSpaceCreate  = audit.Define("spaces.create")
+	auditSpaceArchive = audit.Define("spaces.archive")
+	auditNodeDelete   = audit.Define("spaces.node.delete")
+	auditNodePurge    = audit.Define("spaces.node.purge")
+	auditShareCreate  = audit.Define("spaces.share.create")
+	auditShareRevoke  = audit.Define("spaces.share.revoke")
+)
+
+type Guard interface {
+	Optional(func(http.ResponseWriter, *http.Request, *access.Principal)) http.HandlerFunc
+	RequireSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+	RequireActiveSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+	RequirePermission(string, func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+}
+
+type PlatformPermCheck interface {
+	AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error)
+}
+
+type Handlers struct {
+	Store     api.Store
+	PermCheck PlatformPermCheck
+	Guard     Guard
+	Responder transport.Responder
+	Audit     audit.Recorder
+	Admission admission.Policy
+	Clock     clock.Source
+}
+
+func (h Handlers) Register(routes transport.Routes) error {
+	for _, rt := range []transport.Route{
+		{Method: http.MethodGet, Path: "/api/v1/spaces", Handle: h.Guard.RequireSession(h.listSpaces)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces", Handle: h.Guard.RequireActiveSession(h.createSpace)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireSession(h.getSpace)},
+		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.updateSpace)},
+		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.archiveSpace)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminListSpaces)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/tree", Handle: h.Guard.RequireSession(h.listTree)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}", Handle: h.Guard.RequireSession(h.getNode)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/breadcrumbs", Handle: h.Guard.RequireSession(h.getBreadcrumbs)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview-session", Handle: h.Guard.RequireSession(h.createPreviewSession)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/content", Handle: h.Guard.RequireSession(h.readTextContent)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/download-session", Handle: h.Guard.RequireSession(h.createDownloadSession)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/folders", Handle: h.Guard.RequireActiveSession(h.createFolder)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/files", Handle: h.Guard.RequireActiveSession(h.createFile)},
+		{Method: http.MethodPut, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/content", Handle: h.Guard.RequireActiveSession(h.updateFileContent)},
+		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}", Handle: h.Guard.RequireActiveSession(h.updateNode)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/copy", Handle: h.Guard.RequireActiveSession(h.copyNode)},
+		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}", Handle: h.Guard.RequireActiveSession(h.deleteNode)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/versions", Handle: h.Guard.RequireSession(h.listNodeVersions)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/versions/diff", Handle: h.Guard.RequireSession(h.diffNodeVersions)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/versions/{versionNo}/restore", Handle: h.Guard.RequireActiveSession(h.restoreNodeVersion)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/revisions", Handle: h.Guard.RequireSession(h.listRevisions)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/trash", Handle: h.Guard.RequireSession(h.listTrash)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/trash/{nodeId}/restore", Handle: h.Guard.RequireActiveSession(h.restoreTrashNode)},
+		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/trash/{nodeId}", Handle: h.Guard.RequireActiveSession(h.purgeTrashNode)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/shares", Handle: h.Guard.RequireActiveSession(h.createShare)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/shares", Handle: h.Guard.RequireSession(h.listShares)},
+		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/shares/{shareId}", Handle: h.Guard.RequireActiveSession(h.revokeShare)},
+		{Method: http.MethodPost, Path: "/api/v1/shares/{token}/access", Handle: h.Guard.Optional(h.accessShare)},
+		{Method: http.MethodGet, Path: "/api/v1/search", Handle: h.Guard.RequireSession(h.searchNodes)},
+		{Method: http.MethodGet, Path: "/api/v1/me/bookmarks", Handle: h.Guard.RequireSession(h.listBookmarks)},
+		{Method: http.MethodPut, Path: "/api/v1/me/bookmarks/{spaceId}/{nodeId}", Handle: h.Guard.RequireActiveSession(h.addBookmark)},
+		{Method: http.MethodDelete, Path: "/api/v1/me/bookmarks/{spaceId}/{nodeId}", Handle: h.Guard.RequireActiveSession(h.removeBookmark)},
+	} {
+		rt.ID = rt.Method + " " + rt.Path
+		rt.OperationOwner = "spaces"
+		rt.OperationName = rt.ID
+		if err := routes.AddRoute(rt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h Handlers) actorFor(ctx context.Context, p access.Principal) api.Actor {
+	super := false
+	if h.PermCheck != nil && p.AccountID != "" && p.AuthMethod != access.AuthPAT {
+		if ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.override-acl"); err == nil && ok {
+			super = true
+		}
+	}
+	wm := fmt.Sprintf("uid:%d", p.UID)
+	return api.Actor{
+		AccountID:  p.AccountID,
+		SuperAdmin: super,
+		Watermark:  wm,
+		HasScope:   p.HasScope,
+	}
+}
+
+func fmtTime(ms int64) string {
+	if ms <= 0 {
+		return ""
+	}
+	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
+}
+
+func fmtOptTime(ms *int64) *string {
+	if ms == nil || *ms <= 0 {
+		return nil
+	}
+	s := fmtTime(*ms)
+	return &s
+}
+
+func (h Handlers) writeErr(w http.ResponseWriter, r *http.Request, status int, code string, params map[string]any) {
+	transport.WriteError(h.Responder, w, r, locales.Catalog(), status, code, params)
+}
+
+func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
+	var ce api.ConflictError
+	if errors.As(err, &ce) {
+		params := map[string]any{"reason": ce.Reason}
+		if ce.CurrentVersionNo > 0 {
+			params["currentVersionNo"] = ce.CurrentVersionNo
+		}
+		if ce.CurrentBlobHash != "" {
+			params["currentBlobHash"] = ce.CurrentBlobHash
+		}
+		if ce.CurrentPath != "" {
+			params["currentPath"] = ce.CurrentPath
+		}
+		h.writeErr(w, r, http.StatusConflict, "spaces.conflict", params)
+		return
+	}
+	switch {
+	case errors.Is(err, api.ErrInvalidInput):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+	case errors.Is(err, api.ErrInvalidName):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_name", nil)
+	case errors.Is(err, api.ErrNotFound):
+		h.writeErr(w, r, http.StatusNotFound, "spaces.not_found", nil)
+	case errors.Is(err, api.ErrForbidden):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.forbidden", nil)
+	case errors.Is(err, api.ErrSlugTaken):
+		h.writeErr(w, r, http.StatusConflict, "spaces.slug_taken", nil)
+	case errors.Is(err, api.ErrConflict):
+		h.writeErr(w, r, http.StatusConflict, "spaces.conflict", nil)
+	case errors.Is(err, api.ErrNotAFolder):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.not_a_folder", nil)
+	case errors.Is(err, api.ErrNotAFile):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.not_a_file", nil)
+	case errors.Is(err, api.ErrMoveIntoSelf):
+		h.writeErr(w, r, http.StatusConflict, "spaces.move_into_self", nil)
+	case errors.Is(err, api.ErrContentTooLarge):
+		h.writeErr(w, r, http.StatusRequestEntityTooLarge, "spaces.content_too_large", nil)
+	case errors.Is(err, api.ErrBlobMissing):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.blob_missing", nil)
+	case errors.Is(err, api.ErrShareUnauthorized):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.share_unauthorized", nil)
+	case errors.Is(err, api.ErrShareExpired):
+		h.writeErr(w, r, http.StatusGone, "spaces.share_expired", nil)
+	default:
+		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
+	}
+}
+
+func (h Handlers) admitWrite(w http.ResponseWriter, r *http.Request, accountID string) (func(), bool) {
+	release, allowed, retrySec := admission.BeginWithRetry(r.Context(), h.Admission, admission.Interaction, admission.VerifiedUUID(accountID))
+	if !allowed {
+		transport.WriteRetryAfterError(h.Responder, w, r, locales.Catalog(), http.StatusTooManyRequests, retrySec, "spaces.rate_limited", nil)
+		return nil, false
+	}
+	return release, true
+}
+
+// --- DTOs ---
+
+type spaceDTO struct {
+	SpaceID            string   `json:"spaceId"`
+	Slug               string   `json:"slug"`
+	Name               string   `json:"name"`
+	Description        string   `json:"description,omitempty"`
+	Icon               string   `json:"icon,omitempty"`
+	HeadRevision       int64    `json:"headRevision"`
+	ACLEpoch           int64    `json:"aclEpoch"`
+	TrashRetentionDays int      `json:"trashRetentionDays"`
+	MaxFileSizeBytes   int64    `json:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled   bool     `json:"watermarkEnabled"`
+	WatermarkTemplate  string   `json:"watermarkTemplate,omitempty"`
+	OwnerAccountID     string   `json:"ownerAccountId"`
+	ArchivedAt         *string  `json:"archivedAt,omitempty"`
+	CreatedAt          string   `json:"createdAt"`
+	UpdatedAt          string   `json:"updatedAt"`
+	EffectiveCaps      []string `json:"effectiveCapabilities"`
+}
+
+type nodeDTO struct {
+	NodeID           string   `json:"nodeId"`
+	SpaceID          string   `json:"spaceId"`
+	ParentID         string   `json:"parentId,omitempty"`
+	AncestorIDs      []string `json:"ancestorIds"`
+	Name             string   `json:"name"`
+	Kind             string   `json:"kind"`
+	CurrentVersionNo int64    `json:"currentVersionNo,omitempty"`
+	BlobHash         string   `json:"blobHash,omitempty"`
+	SizeBytes        int64    `json:"sizeBytes,omitempty"`
+	MIMEType         string   `json:"mimeType,omitempty"`
+	PreviewKind      string   `json:"previewKind,omitempty"`
+	Tags             []string `json:"tags"`
+	CreatedBy        string   `json:"createdBy,omitempty"`
+	CreatedAt        string   `json:"createdAt"`
+	UpdatedBy        string   `json:"updatedBy,omitempty"`
+	UpdatedAt        string   `json:"updatedAt"`
+	DeletedAt        *string  `json:"deletedAt,omitempty"`
+	OriginalPath     string   `json:"originalPath,omitempty"`
+	TraverseOnly     bool     `json:"traverseOnly"`
+	EffectiveCaps    []string `json:"effectiveCapabilities"`
+}
+
+func toSpaceDTO(s api.Space) spaceDTO {
+	caps := s.EffectiveCaps
+	if caps == nil {
+		caps = []string{}
+	}
+	return spaceDTO{
+		SpaceID:            s.SpaceID,
+		Slug:               s.Slug,
+		Name:               s.Name,
+		Description:        s.Description,
+		Icon:               s.Icon,
+		HeadRevision:       s.HeadRevision,
+		ACLEpoch:           s.ACLEpoch,
+		TrashRetentionDays: s.TrashRetentionDays,
+		MaxFileSizeBytes:   s.MaxFileSizeBytes,
+		WatermarkEnabled:   s.WatermarkEnabled,
+		WatermarkTemplate:  s.WatermarkTemplate,
+		OwnerAccountID:     s.OwnerAccountID,
+		ArchivedAt:         fmtOptTime(s.ArchivedAt),
+		CreatedAt:          fmtTime(s.CreatedAt),
+		UpdatedAt:          fmtTime(s.UpdatedAt),
+		EffectiveCaps:      caps,
+	}
+}
+
+func toNodeDTO(n api.Node) nodeDTO {
+	anc := n.AncestorIDs
+	if anc == nil {
+		anc = []string{}
+	}
+	tags := n.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	caps := n.EffectiveCaps
+	if caps == nil {
+		caps = []string{}
+	}
+	dto := nodeDTO{
+		NodeID:        n.NodeID,
+		SpaceID:       n.SpaceID,
+		ParentID:      n.ParentID,
+		AncestorIDs:   anc,
+		Name:          n.Name,
+		Kind:          n.Kind,
+		Tags:          tags,
+		CreatedAt:     fmtTime(n.CreatedAt),
+		UpdatedAt:     fmtTime(n.UpdatedAt),
+		DeletedAt:     fmtOptTime(n.DeletedAt),
+		OriginalPath:  n.OriginalPath,
+		TraverseOnly:  n.TraverseOnly,
+		EffectiveCaps: caps,
+	}
+	if !n.TraverseOnly {
+		dto.CurrentVersionNo = n.CurrentVersionNo
+		dto.BlobHash = n.BlobHash
+		dto.SizeBytes = n.SizeBytes
+		dto.MIMEType = n.MIMEType
+		dto.PreviewKind = n.PreviewKind
+		dto.CreatedBy = n.CreatedBy
+		dto.UpdatedBy = n.UpdatedBy
+	}
+	return dto
+}
+
+// --- Handlers ---
+
+func (h Handlers) listSpaces(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 50, 100, []string{"name"}, "name", "asc")
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fieldErrs...)
+		return
+	}
+	incArch := r.URL.Query().Get("includeArchived") == "true"
+	items, total, err := h.Store.ListSpaces(r.Context(), h.actorFor(r.Context(), p), incArch, pq.Page, pq.PageSize)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]spaceDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, toSpaceDTO(it))
+	}
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
+func (h Handlers) adminListSpaces(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 50, 100, []string{"createdAt"}, "createdAt", "desc")
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fieldErrs...)
+		return
+	}
+	incArch := r.URL.Query().Get("includeArchived") == "true"
+	items, total, err := h.Store.AdminListSpaces(r.Context(), incArch, pq.Page, pq.PageSize)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]spaceDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, toSpaceDTO(it))
+	}
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
+type createSpaceRequest struct {
+	Slug               string `json:"slug"`
+	Name               string `json:"name"`
+	Description        string `json:"description,omitempty"`
+	Icon               string `json:"icon,omitempty"`
+	TrashRetentionDays int    `json:"trashRetentionDays,omitempty"`
+	MaxFileSizeBytes   int64  `json:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled   bool   `json:"watermarkEnabled,omitempty"`
+	WatermarkTemplate  string `json:"watermarkTemplate,omitempty"`
+}
+
+func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req createSpaceRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	created, err := h.Store.CreateSpace(r.Context(), api.CreateSpaceInput{
+		Slug:               req.Slug,
+		Name:               req.Name,
+		Description:        req.Description,
+		Icon:               req.Icon,
+		TrashRetentionDays: req.TrashRetentionDays,
+		MaxFileSizeBytes:   req.MaxFileSizeBytes,
+		WatermarkEnabled:   req.WatermarkEnabled,
+		WatermarkTemplate:  req.WatermarkTemplate,
+		Actor:              h.actorFor(r.Context(), p),
+		Now:                clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditSpaceCreate, Actor: audit.UUID(p.AccountID), Object: audit.Ref("space", created.SpaceID), Outcome: audit.Succeeded})
+	h.Responder.Created(w, r, toSpaceDTO(created))
+}
+
+func (h Handlers) getSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	sp, err := h.Store.GetSpace(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, toSpaceDTO(sp))
+}
+
+type updateSpaceRequest struct {
+	Name               *string `json:"name,omitempty"`
+	Description        *string `json:"description,omitempty"`
+	Icon               *string `json:"icon,omitempty"`
+	TrashRetentionDays *int    `json:"trashRetentionDays,omitempty"`
+	MaxFileSizeBytes   *int64  `json:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled   *bool   `json:"watermarkEnabled,omitempty"`
+	WatermarkTemplate  *string `json:"watermarkTemplate,omitempty"`
+}
+
+func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req updateSpaceRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	updated, err := h.Store.UpdateSpace(r.Context(), api.UpdateSpaceInput{
+		SpaceID:            strings.TrimSpace(r.PathValue("spaceId")),
+		Name:               req.Name,
+		Description:        req.Description,
+		Icon:               req.Icon,
+		TrashRetentionDays: req.TrashRetentionDays,
+		MaxFileSizeBytes:   req.MaxFileSizeBytes,
+		WatermarkEnabled:   req.WatermarkEnabled,
+		WatermarkTemplate:  req.WatermarkTemplate,
+		Actor:              h.actorFor(r.Context(), p),
+		Now:                clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, toSpaceDTO(updated))
+}
+
+func (h Handlers) archiveSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	if err := h.Store.ArchiveSpace(r.Context(), spaceID, h.actorFor(r.Context(), p), clock.Now(h.Clock).UnixMilli()); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditSpaceArchive, Actor: audit.UUID(p.AccountID), Object: audit.Ref("space", spaceID), Outcome: audit.Succeeded})
+	h.Responder.NoContent(w, r)
+}
+
+func (h Handlers) listTree(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 100, 100, []string{"name"}, "name", "asc")
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fieldErrs...)
+		return
+	}
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	parentID := strings.TrimSpace(r.URL.Query().Get("parentId"))
+	relPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	items, total, err := h.Store.ListTree(r.Context(), spaceID, parentID, relPath, h.actorFor(r.Context(), p), pq.Page, pq.PageSize)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]nodeDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, toNodeDTO(it))
+	}
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
+func (h Handlers) getNode(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	n, err := h.Store.GetNode(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, toNodeDTO(n))
+}
+
+func (h Handlers) getBreadcrumbs(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	crumbs, err := h.Store.GetBreadcrumbs(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(crumbs))
+	for _, c := range crumbs {
+		out = append(out, map[string]any{"nodeId": c.NodeID, "name": c.Name, "traverseOnly": c.TraverseOnly})
+	}
+	h.Responder.OK(w, r, out)
+}
+
+func parseOptVersion(r *http.Request) (*int64, bool) {
+	raw := strings.TrimSpace(r.URL.Query().Get("versionNo"))
+	if raw == "" {
+		return nil, true
+	}
+	v, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || v <= 0 {
+		return nil, false
+	}
+	return &v, true
+}
+
+func (h Handlers) createPreviewSession(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ver, ok := parseOptVersion(r)
+	if !ok {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+		return
+	}
+	ps, err := h.Store.CreatePreviewSession(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.Created(w, r, map[string]any{
+		"nodeId":           ps.NodeID,
+		"versionNo":        ps.VersionNo,
+		"filename":         ps.Filename,
+		"mimeType":         ps.MIMEType,
+		"previewKind":      ps.PreviewKind,
+		"sizeBytes":        ps.SizeBytes,
+		"streamUrl":        ps.StreamURL,
+		"expiresAt":        fmtTime(ps.ExpiresAt),
+		"watermarkEnabled": ps.WatermarkEnabled,
+		"watermarkText":    ps.WatermarkText,
+		"canDownload":      ps.CanDownload,
+	})
+}
+
+func (h Handlers) readTextContent(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	ver, ok := parseOptVersion(r)
+	if !ok {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+		return
+	}
+	tc, err := h.Store.ReadTextContent(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"nodeId":      tc.NodeID,
+		"versionNo":   tc.VersionNo,
+		"name":        tc.Name,
+		"mimeType":    tc.MIMEType,
+		"previewKind": tc.PreviewKind,
+		"sizeBytes":   tc.SizeBytes,
+		"content":     tc.Content,
+		"canEdit":     tc.CanEdit,
+		"canDownload": tc.CanDownload,
+	})
+}
+
+func (h Handlers) createDownloadSession(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ver, ok := parseOptVersion(r)
+	if !ok {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+		return
+	}
+	ds, err := h.Store.CreateDownloadSession(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.Created(w, r, map[string]any{
+		"nodeId":      ds.NodeID,
+		"versionNo":   ds.VersionNo,
+		"filename":    ds.Filename,
+		"mimeType":    ds.MIMEType,
+		"sha256":      ds.SHA256,
+		"sizeBytes":   ds.SizeBytes,
+		"downloadUrl": ds.DownloadURL,
+		"expiresAt":   fmtTime(ds.ExpiresAt),
+	})
+}
+
+type createFolderRequest struct {
+	ParentID string `json:"parentId,omitempty"`
+	Name     string `json:"name"`
+}
+
+func (h Handlers) createFolder(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req createFolderRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	n, err := h.Store.CreateFolder(r.Context(), api.CreateFolderInput{
+		SpaceID:  strings.TrimSpace(r.PathValue("spaceId")),
+		ParentID: req.ParentID,
+		Name:     req.Name,
+		Actor:    h.actorFor(r.Context(), p),
+		Now:      clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.Created(w, r, toNodeDTO(n))
+}
+
+type createFileRequest struct {
+	ParentID   string   `json:"parentId,omitempty"`
+	Name       string   `json:"name"`
+	BlobHash   string   `json:"blobHash,omitempty"`
+	Content    *string  `json:"content,omitempty"`
+	MIMEType   string   `json:"mimeType,omitempty"`
+	ChangeNote string   `json:"changeNote,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
+}
+
+func (h Handlers) createFile(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req createFileRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	n, err := h.Store.CreateFile(r.Context(), api.CreateFileInput{
+		SpaceID:    strings.TrimSpace(r.PathValue("spaceId")),
+		ParentID:   req.ParentID,
+		Name:       req.Name,
+		BlobHash:   req.BlobHash,
+		InlineText: req.Content,
+		MIMEType:   req.MIMEType,
+		ChangeNote: req.ChangeNote,
+		Tags:       req.Tags,
+		Actor:      h.actorFor(r.Context(), p),
+		Now:        clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.Created(w, r, toNodeDTO(n))
+}
+
+type updateFileContentRequest struct {
+	BaseVersionNo int64   `json:"baseVersionNo,omitempty"`
+	BlobHash      string  `json:"blobHash,omitempty"`
+	Content       *string `json:"content,omitempty"`
+	MIMEType      string  `json:"mimeType,omitempty"`
+	ChangeNote    string  `json:"changeNote,omitempty"`
+}
+
+func (h Handlers) updateFileContent(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req updateFileContentRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	n, err := h.Store.UpdateFileContent(r.Context(), api.UpdateFileContentInput{
+		SpaceID:       strings.TrimSpace(r.PathValue("spaceId")),
+		NodeID:        strings.TrimSpace(r.PathValue("nodeId")),
+		BaseVersionNo: req.BaseVersionNo,
+		BlobHash:      req.BlobHash,
+		InlineText:    req.Content,
+		MIMEType:      req.MIMEType,
+		ChangeNote:    req.ChangeNote,
+		Actor:         h.actorFor(r.Context(), p),
+		Now:           clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, toNodeDTO(n))
+}
+
+type updateNodeRequest struct {
+	Name           *string                    `json:"name,omitempty"`
+	TargetParentID transport.Optional[string] `json:"parentId,omitempty"`
+	Tags           []string                   `json:"tags,omitempty"`
+}
+
+func (h Handlers) updateNode(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req updateNodeRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	in := api.UpdateNodeInput{
+		SpaceID: strings.TrimSpace(r.PathValue("spaceId")),
+		NodeID:  strings.TrimSpace(r.PathValue("nodeId")),
+		Name:    req.Name,
+		Tags:    req.Tags,
+		HasTags: req.Tags != nil,
+		Actor:   h.actorFor(r.Context(), p),
+		Now:     clock.Now(h.Clock).UnixMilli(),
+	}
+	if req.TargetParentID.Set {
+		if req.TargetParentID.Null || strings.TrimSpace(req.TargetParentID.Value) == "" {
+			in.MoveToRoot = true
+		} else {
+			v := strings.TrimSpace(req.TargetParentID.Value)
+			in.TargetParentID = &v
+		}
+	}
+	n, err := h.Store.UpdateNode(r.Context(), in)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, toNodeDTO(n))
+}
+
+type copyNodeRequest struct {
+	TargetParentID string `json:"targetParentId,omitempty"`
+	Name           string `json:"name,omitempty"`
+}
+
+func (h Handlers) copyNode(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req copyNodeRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	n, err := h.Store.CopyNode(r.Context(), api.CopyNodeInput{
+		SpaceID:        strings.TrimSpace(r.PathValue("spaceId")),
+		NodeID:         strings.TrimSpace(r.PathValue("nodeId")),
+		TargetParentID: req.TargetParentID,
+		NewName:        req.Name,
+		Actor:          h.actorFor(r.Context(), p),
+		Now:            clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.Created(w, r, toNodeDTO(n))
+}
+
+func (h Handlers) deleteNode(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
+	if err := h.Store.DeleteNode(r.Context(), spaceID, nodeID, h.actorFor(r.Context(), p), clock.Now(h.Clock).UnixMilli()); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditNodeDelete, Actor: audit.UUID(p.AccountID), Object: audit.Ref("node", nodeID), Outcome: audit.Succeeded})
+	h.Responder.NoContent(w, r)
+}
+
+func (h Handlers) listNodeVersions(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 30, 100, []string{"versionNo"}, "versionNo", "desc")
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fieldErrs...)
+		return
+	}
+	list, total, err := h.Store.ListNodeVersions(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), h.actorFor(r.Context(), p), pq.Page, pq.PageSize)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, v := range list {
+		out = append(out, map[string]any{
+			"versionId":      v.VersionID,
+			"versionNo":      v.VersionNo,
+			"revisionNo":     v.RevisionNo,
+			"blobHash":       v.BlobHash,
+			"sizeBytes":      v.SizeBytes,
+			"mimeType":       v.MIMEType,
+			"actorAccountId": v.ActorAccountID,
+			"source":         v.Source,
+			"changeNote":     v.ChangeNote,
+			"createdAt":      fmtTime(v.CreatedAt),
+		})
+	}
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
+func (h Handlers) diffNodeVersions(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	fromV, err1 := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("from")), 10, 64)
+	toV, err2 := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("to")), 10, 64)
+	if err1 != nil || err2 != nil || fromV <= 0 || toV <= 0 {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+		return
+	}
+	diff, err := h.Store.DiffNodeVersions(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), fromV, toV, h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	lines := make([]map[string]any, 0, len(diff.Lines))
+	for _, l := range diff.Lines {
+		lines = append(lines, map[string]any{"op": l.Op, "text": l.Text, "oldLine": l.OldLine, "newLine": l.NewLine})
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"nodeId":      diff.NodeID,
+		"fromVersion": diff.FromVersion,
+		"toVersion":   diff.ToVersion,
+		"lines":       lines,
+	})
+}
+
+func (h Handlers) restoreNodeVersion(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	verNo, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("versionNo")), 10, 64)
+	if err != nil || verNo <= 0 {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+		return
+	}
+	n, err := h.Store.RestoreNodeVersion(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), verNo, h.actorFor(r.Context(), p), clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, toNodeDTO(n))
+}
+
+func (h Handlers) listRevisions(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 30, 100, []string{"revisionNo"}, "revisionNo", "desc")
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fieldErrs...)
+		return
+	}
+	list, total, err := h.Store.ListRevisions(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), h.actorFor(r.Context(), p), pq.Page, pq.PageSize)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, rev := range list {
+		out = append(out, map[string]any{
+			"spaceId":        rev.SpaceID,
+			"revisionNo":     rev.RevisionNo,
+			"actorAccountId": rev.ActorAccountID,
+			"source":         rev.Source,
+			"clientId":       rev.ClientID,
+			"summary":        rev.Summary,
+			"changes":        rev.Changes,
+			"createdAt":      fmtTime(rev.CreatedAt),
+		})
+	}
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
+func (h Handlers) listTrash(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 50, 100, []string{"deletedAt"}, "deletedAt", "desc")
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fieldErrs...)
+		return
+	}
+	items, total, err := h.Store.ListTrash(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), h.actorFor(r.Context(), p), pq.Page, pq.PageSize)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]nodeDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, toNodeDTO(it))
+	}
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
+type restoreTrashRequest struct {
+	TargetParentID string `json:"targetParentId,omitempty"`
+	NewName        string `json:"name,omitempty"`
+}
+
+func (h Handlers) restoreTrashNode(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req restoreTrashRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if !h.Responder.Decode(w, r, &req) {
+			return
+		}
+	}
+	n, err := h.Store.RestoreTrashNode(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), req.TargetParentID, req.NewName, h.actorFor(r.Context(), p), clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, toNodeDTO(n))
+}
+
+func (h Handlers) purgeTrashNode(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
+	if err := h.Store.PurgeTrashNode(r.Context(), spaceID, nodeID, h.actorFor(r.Context(), p), clock.Now(h.Clock).UnixMilli()); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditNodePurge, Actor: audit.UUID(p.AccountID), Object: audit.Ref("node", nodeID), Outcome: audit.Succeeded})
+	h.Responder.NoContent(w, r)
+}
+
+type createShareRequest struct {
+	NodeID      string  `json:"nodeId"`
+	Mode        string  `json:"mode,omitempty"`
+	AccessScope string  `json:"accessScope,omitempty"`
+	Password    string  `json:"password,omitempty"`
+	ExpiresAt   *string `json:"expiresAt,omitempty"`
+	MaxViews    int64   `json:"maxViews,omitempty"`
+}
+
+func (h Handlers) createShare(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req createShareRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	var expPtr *int64
+	if req.ExpiresAt != nil && strings.TrimSpace(*req.ExpiresAt) != "" {
+		t, err := time.Parse(time.RFC3339, strings.TrimSpace(*req.ExpiresAt))
+		if err != nil {
+			h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+			return
+		}
+		ms := t.UTC().UnixMilli()
+		expPtr = &ms
+	}
+	sh, rawToken, err := h.Store.CreateShare(r.Context(), api.CreateShareInput{
+		SpaceID:     strings.TrimSpace(r.PathValue("spaceId")),
+		NodeID:      strings.TrimSpace(req.NodeID),
+		Mode:        req.Mode,
+		AccessScope: req.AccessScope,
+		Password:    req.Password,
+		ExpiresAt:   expPtr,
+		MaxViews:    req.MaxViews,
+		Actor:       h.actorFor(r.Context(), p),
+		Now:         clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditShareCreate, Actor: audit.UUID(p.AccountID), Object: audit.Ref("share", sh.ShareID), Outcome: audit.Succeeded})
+	w.Header().Set("Cache-Control", "no-store")
+	h.Responder.Created(w, r, map[string]any{
+		"shareId":     sh.ShareID,
+		"token":       rawToken,
+		"spaceId":     sh.SpaceID,
+		"nodeId":      sh.NodeID,
+		"mode":        sh.Mode,
+		"accessScope": sh.AccessScope,
+		"hasPassword": sh.HasPassword,
+		"expiresAt":   fmtOptTime(sh.ExpiresAt),
+		"maxViews":    sh.MaxViews,
+		"createdAt":   fmtTime(sh.CreatedAt),
+	})
+}
+
+func (h Handlers) listShares(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	list, err := h.Store.ListShares(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, sh := range list {
+		out = append(out, map[string]any{
+			"shareId":     sh.ShareID,
+			"spaceId":     sh.SpaceID,
+			"nodeId":      sh.NodeID,
+			"mode":        sh.Mode,
+			"accessScope": sh.AccessScope,
+			"hasPassword": sh.HasPassword,
+			"expiresAt":   fmtOptTime(sh.ExpiresAt),
+			"maxViews":    sh.MaxViews,
+			"viewCount":   sh.ViewCount,
+			"createdBy":   sh.CreatedBy,
+			"createdAt":   fmtTime(sh.CreatedAt),
+		})
+	}
+	h.Responder.OK(w, r, out)
+}
+
+func (h Handlers) revokeShare(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	shareID := strings.TrimSpace(r.PathValue("shareId"))
+	if err := h.Store.RevokeShare(r.Context(), spaceID, shareID, h.actorFor(r.Context(), p), clock.Now(h.Clock).UnixMilli()); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditShareRevoke, Actor: audit.UUID(p.AccountID), Object: audit.Ref("share", shareID), Outcome: audit.Succeeded})
+	h.Responder.NoContent(w, r)
+}
+
+type accessShareRequest struct {
+	Password string `json:"password,omitempty"`
+}
+
+func (h Handlers) accessShare(w http.ResponseWriter, r *http.Request, p *access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	var req accessShareRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if !h.Responder.Decode(w, r, &req) {
+			return
+		}
+	}
+	var acctID string
+	if p != nil {
+		acctID = p.AccountID
+	}
+	res, err := h.Store.AccessShare(r.Context(), strings.TrimSpace(r.PathValue("token")), req.Password, acctID, clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"shareId":     res.ShareID,
+		"spaceId":     res.SpaceID,
+		"nodeId":      res.NodeID,
+		"name":        res.Name,
+		"kind":        res.Kind,
+		"mode":        res.Mode,
+		"mimeType":    res.MIMEType,
+		"previewKind": res.PreviewKind,
+		"sizeBytes":   res.SizeBytes,
+		"previewUrl":  res.PreviewURL,
+		"downloadUrl": res.DownloadURL,
+		"expiresAt":   fmtTime(res.ExpiresAt),
+	})
+}
+
+func (h Handlers) searchNodes(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 30, 100, []string{"updatedAt"}, "updatedAt", "desc")
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fieldErrs...)
+		return
+	}
+	items, total, err := h.Store.SearchNodes(
+		r.Context(),
+		strings.TrimSpace(r.URL.Query().Get("spaceId")),
+		strings.TrimSpace(r.URL.Query().Get("q")),
+		strings.TrimSpace(r.URL.Query().Get("kind")),
+		h.actorFor(r.Context(), p),
+		pq.Page,
+		pq.PageSize,
+	)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]nodeDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, toNodeDTO(it))
+	}
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
+func (h Handlers) listBookmarks(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	items, err := h.Store.ListBookmarks(r.Context(), p.AccountID)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, b := range items {
+		out = append(out, map[string]any{
+			"spaceId":   b.SpaceID,
+			"nodeId":    b.NodeID,
+			"nodeName":  b.NodeName,
+			"nodeKind":  b.NodeKind,
+			"createdAt": fmtTime(b.CreatedAt),
+		})
+	}
+	h.Responder.OK(w, r, out)
+}
+
+func (h Handlers) addBookmark(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	if err := h.Store.AddBookmark(r.Context(), p.AccountID, strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), h.actorFor(r.Context(), p), clock.Now(h.Clock).UnixMilli()); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.NoContent(w, r)
+}
+
+func (h Handlers) removeBookmark(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	if err := h.Store.RemoveBookmark(r.Context(), p.AccountID, strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId"))); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.NoContent(w, r)
+}

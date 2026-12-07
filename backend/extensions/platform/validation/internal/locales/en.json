@@ -1,0 +1,10 @@
+{
+  "validation.invalid_input": "One or more request fields are invalid.",
+  "validation.required": "Field {field} is required.",
+  "validation.invalid_format": "Field {field} has an invalid format.",
+  "validation.out_of_range": "Field {field} is out of the allowed range.",
+  "validation.invalid_integer": "Field {field} must be a valid integer.",
+  "validation.invalid_enum": "Field {field} contains an unsupported value.",
+  "validation.too_short": "Field {field} is too short.",
+  "validation.too_long": "Field {field} exceeds the maximum length."
+}

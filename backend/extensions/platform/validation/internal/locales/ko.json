@@ -1,0 +1,10 @@
+{
+  "validation.invalid_input": "하나 이상의 요청 필드가 올바르지 않습니다.",
+  "validation.required": "{field} 필드는 필수 항목입니다.",
+  "validation.invalid_format": "{field} 필드의 형식이 올바르지 않습니다.",
+  "validation.out_of_range": "{field} 필드가 허용 범위를 벗어났습니다.",
+  "validation.invalid_integer": "{field} 필드는 유효한 정수여야 합니다.",
+  "validation.invalid_enum": "{field} 필드에 지원되지 않는 값이 포함되어 있습니다.",
+  "validation.too_short": "{field} 필드의 길이가 너무 짧습니다.",
+  "validation.too_long": "{field} 필드가 최대 허용 길이를 초과했습니다."
+}

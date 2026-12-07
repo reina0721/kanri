@@ -1,0 +1,70 @@
+import { BookOpenCheck, ExternalLink } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { useLayout } from '@/context/layout-provider'
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+} from '@/components/ui/sidebar'
+import { useKanriNavGroups } from './data/sidebar-data'
+import { NavGroup } from './nav-group'
+import { NavUser } from './nav-user'
+
+const WEB_APP_URL =
+  (import.meta.env.VITE_WEB_URL as string | undefined) || 'http://localhost:5173'
+
+export function AppSidebar() {
+  const { t } = useTranslation()
+  const { collapsible, variant } = useLayout()
+  const navGroups = useKanriNavGroups()
+
+  return (
+    <Sidebar collapsible={collapsible} variant={variant}>
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size='lg' asChild>
+              <a href='/'>
+                <div className='flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground'>
+                  <BookOpenCheck className='size-4' />
+                </div>
+                <div className='grid flex-1 text-start text-sm leading-tight'>
+                  <span className='truncate font-semibold'>{t('brand')}</span>
+                  <span className='truncate text-xs text-muted-foreground'>
+                    {t('brandSub')}
+                  </span>
+                </div>
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+
+      <SidebarContent>
+        {navGroups.map((props) => (
+          <NavGroup key={props.title} {...props} />
+        ))}
+      </SidebarContent>
+
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip={t('nav.openWeb')}>
+              <a href={WEB_APP_URL} target='_blank' rel='noopener noreferrer'>
+                <ExternalLink className='size-4' />
+                <span>{t('nav.openWeb')}</span>
+              </a>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+        <NavUser />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
+}

@@ -1,0 +1,14 @@
+{
+  "runtimeconfig.flag_already_exists": "该功能开关标识已存在。",
+  "runtimeconfig.flag_not_found": "未找到指定的功能开关。",
+  "runtimeconfig.invalid_flag": "功能开关参数不合法。",
+  "runtimeconfig.invalid_namespace": "配置命名空间标识不合法。",
+  "runtimeconfig.invalid_pagination": "分页参数不合法。",
+  "runtimeconfig.invalid_rollback": "回滚目标版本号必须为正整数。",
+  "runtimeconfig.invalid_values": "一项或多项配置值不符合命名空间模式约束。",
+  "runtimeconfig.namespace_not_found": "配置命名空间未注册。",
+  "runtimeconfig.rate_limited": "请求过于频繁，请稍后重试。",
+  "runtimeconfig.revision_not_found": "未找到指定的配置历史版本。",
+  "runtimeconfig.service_unavailable": "运行时配置服务暂时不可用。",
+  "runtimeconfig.too_many_keys": "单次请求最多评估 {max} 个功能开关。"
+}

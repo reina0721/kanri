@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "id": "domains.accounts",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.accounts.identifier",
+      "register": "RegisterIdentifier",
+      "contributes": [
+        {
+          "slot": "validation.rules",
+          "major": 1,
+          "ids": [
+            "uid"
+          ]
+        }
+      ]
+    }
+  ]
+}

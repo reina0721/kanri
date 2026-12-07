@@ -1,0 +1,20 @@
+{
+  "systemupdate.action_direction_mismatch": "請求的操作類型與目標版本升降級方向不一致。",
+  "systemupdate.already_on_version": "伺服器目前已執行於此版本。",
+  "systemupdate.blocked_address": "更新源網址解析至受限的內部網路或本機位址。",
+  "systemupdate.feed_expired": "遠端更新通道索引已過期。",
+  "systemupdate.feed_unavailable": "目前無法連線至遠端更新源。",
+  "systemupdate.host_not_managed": "目前處於唯讀或容器執行環境，不支援自動切換更新。",
+  "systemupdate.invalid_contract": "遠端伺服器回應不符合 Kanri Update Feed v1 契約格式。",
+  "systemupdate.invalid_pagination": "分頁參數不合法。",
+  "systemupdate.invalid_source": "更新源設定參數無效。",
+  "systemupdate.invalid_version": "目標版本號必須為有效的語意化版本。",
+  "systemupdate.operation_busy": "目前已有另一項系統更新或版本切換作業正在進行中。",
+  "systemupdate.rollback_blocked_by_schema": "由於包含不可逆的結構描述變更，禁止回退至 {minRollbackVersion} 以下的版本。",
+  "systemupdate.service_unavailable": "系統更新服務暫時無法使用。",
+  "systemupdate.source_not_configured": "尚未設定生效的更新源網址。",
+  "systemupdate.target_missing": "目前沒有適用於 {target} 平台的發布套件。",
+  "systemupdate.untrusted_signature": "發布套件簽章未通過受信任公鑰驗證。",
+  "systemupdate.upgrade_base_too_old": "升級至此版本要求目前至少已執行版本 {minVersion}。",
+  "systemupdate.version_not_found": "目前更新通道中找不到版本 {version}。"
+}

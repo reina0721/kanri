@@ -1,0 +1,17 @@
+{
+  "verification.invalid_input": "提交的驗證請求參數無效。",
+  "verification.origin_denied": "不允許此請求來源。",
+  "verification.account_not_found": "找不到對應的使用者帳號。",
+  "verification.factor_already_enabled": "目前帳號已啟用雙重驗證。",
+  "verification.factor_not_enabled": "目前帳號未啟用指定的雙重驗證方式。",
+  "verification.email_missing": "啟用電子郵件雙重驗證前請先綁定電子郵件地址。",
+  "verification.invalid_password": "密碼不正確。",
+  "verification.invalid_code": "驗證碼無效、已過期或已達嘗試上限。",
+  "verification.other_factor_active": "目前帳號已啟用其他雙重驗證方式。",
+  "verification.cooldown_active": "請稍候再重新請求驗證碼。",
+  "verification.daily_send_limit": "今日驗證郵件發送次數已達上限。",
+  "verification.daily_verify_limit": "今日驗證碼驗證嘗試次數已達上限。",
+  "verification.rate_limited": "驗證請求過於頻繁，請稍後再試。",
+  "verification.delivery_failed": "驗證郵件發送失敗，請稍後再試。",
+  "verification.service_unavailable": "驗證服務暫時無法使用，請稍後再試。"
+}

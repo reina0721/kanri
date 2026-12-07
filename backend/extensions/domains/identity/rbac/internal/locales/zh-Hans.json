@@ -1,0 +1,13 @@
+{
+  "rbac.invalid_input": "RBAC 请求参数无效。",
+  "rbac.invalid_pagination": "分页参数无效。",
+  "rbac.invalid_uid": "用户编号无效。",
+  "rbac.permission_exists": "该权限码已存在。",
+  "rbac.permission_not_found": "未找到指定的权限。",
+  "rbac.permission_assigned": "该权限已分配给一个或多个角色，无法删除。",
+  "rbac.role_exists": "该角色名称已存在。",
+  "rbac.role_not_found": "未找到指定的角色。",
+  "rbac.reference_not_found": "引用的一个或多个权限或角色不存在。",
+  "rbac.user_not_found": "未找到指定的用户账号。",
+  "rbac.service_unavailable": "权限管理服务暂时不可用，请稍后重试。"
+}

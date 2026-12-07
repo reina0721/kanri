@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "serverfull",
+  "selected": [
+    "system.files",
+    "domains.digest",
+    "integrations.report",
+    "platform.driver",
+    "system.http",
+    "integrations.boundaries"
+  ]
+}

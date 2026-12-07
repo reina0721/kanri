@@ -1,0 +1,7 @@
+{
+  "profiles.invalid_input": "제출한 프로필 또는 설정 요청이 올바르지 않습니다.",
+  "profiles.not_found": "지정한 사용자 프로필을 찾을 수 없습니다.",
+  "profiles.rate_limited": "프로필 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  "profiles.unavailable": "프로필 서비스를 일시적으로 사용할 수 없습니다.",
+  "profiles.username_taken": "이미 사용 중인 사용자 이름입니다."
+}

@@ -1,0 +1,53 @@
+{
+  "notice": "이 코드는 30분 동안 유효합니다. 다른 사람에게 알려 주지 마세요. 직접 요청하지 않았다면 이 메일을 무시하셔도 됩니다.",
+  "expiryV2": {
+    "notice": "이 코드는 {duration} 동안 유효합니다. 다른 사람에게 알려 주지 마세요. 직접 요청하지 않았다면 이 메일을 무시하셔도 됩니다.",
+    "minute": "분",
+    "second": "초",
+    "millisecond": "밀리초",
+    "separator": "",
+    "pluralSuffix": ""
+  },
+  "messages": {
+    "SendRegistrationVerificationCode": {
+      "subject": "회원 가입 확인",
+      "instruction": "아래 코드를 입력해 Kanri 회원 가입을 완료하세요."
+    },
+    "SendChangeEmailVerificationCode": {
+      "subject": "이메일 주소 변경 확인",
+      "instruction": "아래 코드를 입력해 계정의 이메일 주소 변경을 확인하세요."
+    },
+    "SendChangePasswordVerificationCode": {
+      "subject": "비밀번호 변경 확인",
+      "instruction": "아래 코드를 입력해 비밀번호 변경을 확인하세요."
+    },
+    "SendResetPasswordVerificationCode": {
+      "subject": "비밀번호 재설정",
+      "instruction": "아래 코드를 입력해 계정에 새 비밀번호를 설정하세요."
+    },
+    "SendLoginVerificationCode": {
+      "subject": "로그인 확인",
+      "instruction": "아래 코드를 입력해 Kanri에 로그인하세요."
+    },
+    "SendDisableUserEmail2FAVerificationCode": {
+      "subject": "이메일 2단계 인증 해제",
+      "instruction": "이메일 2단계 인증을 해제하려면 아래 코드를 입력하세요."
+    },
+    "SendGeneral2FAEmailVerificationCode": {
+      "subject": "2단계 인증 코드",
+      "instruction": "아래 코드를 입력해 계정의 2단계 인증을 완료하세요."
+    },
+    "SendGeneralEmailVerificationCode": {
+      "subject": "이메일 주소 인증",
+      "instruction": "아래 코드를 입력해 이 이메일 주소를 인증하세요."
+    },
+    "magic_login": {
+      "subject": "Kanri 로그인",
+      "instruction": "아래 일회용 링크를 열어 Kanri 계정에 로그인하세요."
+    },
+    "login_alert": {
+      "subject": "새로운 로그인이 감지되었습니다",
+      "instruction": "새로운 기기 또는 지역에서 Kanri 계정 로그인이 감지되었습니다. 본인이 아니라면 즉시 세션을 해지하고 비밀번호를 변경하세요."
+    }
+  }
+}

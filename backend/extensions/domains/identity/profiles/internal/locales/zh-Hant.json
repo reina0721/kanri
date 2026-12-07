@@ -1,0 +1,7 @@
+{
+  "profiles.invalid_input": "提交的個人資料或設定參數無效。",
+  "profiles.not_found": "找不到指定的使用者資料。",
+  "profiles.rate_limited": "個人資料操作過於頻繁，請稍後再試。",
+  "profiles.unavailable": "個人資料服務暫時無法使用。",
+  "profiles.username_taken": "該使用者名稱已被佔用。"
+}

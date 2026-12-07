@@ -1,0 +1,132 @@
+paths:
+  /api/v1/admin/rbac/permissions:
+    get:
+      operationId: listRbacPermissions
+      summary: List logical RBAC permissions with safe filtering and offset pagination
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Paginated permission list
+    post:
+      operationId: createRbacPermission
+      summary: Register a new logical RBAC permission code
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Permission created
+  /api/v1/admin/rbac/permissions/{permissionId}:
+    delete:
+      operationId: deleteRbacPermission
+      summary: Delete an unassigned logical RBAC permission by UUIDv7
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: permissionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Permission deleted
+  /api/v1/admin/rbac/roles:
+    get:
+      operationId: listRbacRoles
+      summary: List RBAC roles with safe filtering and offset pagination
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Paginated role list
+    post:
+      operationId: createRbacRole
+      summary: Create a new RBAC role
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Role created
+  /api/v1/admin/rbac/roles/{roleId}:
+    delete:
+      operationId: deleteRbacRole
+      summary: Delete an RBAC role by UUIDv7
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: roleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Role deleted
+  /api/v1/admin/rbac/roles/{roleId}/permissions:
+    put:
+      operationId: setRbacRolePermissions
+      summary: Replace logical permission codes assigned to an RBAC role
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: roleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Role permissions updated
+  /api/v1/admin/users/{uid}/roles:
+    get:
+      operationId: getUserRbacRoles
+      summary: Get assigned RBAC roles for a user by UID
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: User role summary
+    put:
+      operationId: setUserRbacRoles
+      summary: Replace RBAC roles assigned to a user by UID
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: User roles updated

@@ -1,0 +1,14 @@
+{
+  "runtimeconfig.flag_already_exists": "このキーの機能フラグは既に存在します。",
+  "runtimeconfig.flag_not_found": "指定された機能フラグが見つかりません。",
+  "runtimeconfig.invalid_flag": "機能フラグのパラメータが無効です。",
+  "runtimeconfig.invalid_namespace": "設定名前空間の識別子が無効です。",
+  "runtimeconfig.invalid_pagination": "ページネーションパラメータが無効です。",
+  "runtimeconfig.invalid_rollback": "ロールバック先のバージョンは正の整数である必要があります。",
+  "runtimeconfig.invalid_values": "1つ以上の設定値が名前空間スキーマに違反しています。",
+  "runtimeconfig.namespace_not_found": "設定名前空間が登録されていません。",
+  "runtimeconfig.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
+  "runtimeconfig.revision_not_found": "指定された設定リビジョンが見つかりません。",
+  "runtimeconfig.service_unavailable": "ランタイム設定サービスは現在利用できません。",
+  "runtimeconfig.too_many_keys": "1回のリクエストで評価できる機能フラグは最大 {max} 件です。"
+}

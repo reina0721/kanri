@@ -1,0 +1,626 @@
+{
+  "format": 2,
+  "id": "domains.accounts",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.accounts.retention",
+      "register": "RegisterRetention",
+      "contributes": [
+        {
+          "to": "in.Reports",
+          "slot": "maintenance.retention",
+          "major": 1,
+          "ids": [
+            "accounts"
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "in.Connection"
+        }
+      ]
+    },
+    {
+      "settings": "in.Settings",
+      "loadMode": "section",
+      "id": "domains.accounts.passwords",
+      "register": "BindPasswords",
+      "load": "LoadPasswords",
+      "config": [
+        "ACCOUNTS_PASSWORD_MEMORY_KIB",
+        "ACCOUNTS_PASSWORD_TIME",
+        "ACCOUNTS_PASSWORD_THREADS",
+        "ACCOUNTS_PASSWORD_MAX_IN_FLIGHT"
+      ],
+      "requires": [
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "accounts.passwords",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.accounts.setup",
+      "register": "RegisterSetups",
+      "contributes": [
+        {
+          "to": "in.Setups",
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "accounts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.accounts.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Transactions",
+          "name": "transaction.within",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cache",
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.IDPolicy",
+          "name": "vanity.id-policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result.Credentials",
+          "name": "accounts.credentials",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.Directory",
+          "name": "accounts.directory",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.Lifecycle",
+          "name": "accounts.lifecycle",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.Restrictions",
+          "name": "accounts.restrictions",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.Factors",
+          "name": "account.factor",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.Roles",
+          "name": "accounts.roles",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.SessionLock",
+          "name": "accounts.session-lock",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.InvitationIssuer",
+          "name": "accounts.issuer",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.VanityUID",
+          "name": "accounts.vanity-uid",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.accounts.registration",
+      "register": "BindRegistrationSources",
+      "requires": [
+        {
+          "to": "in.Credentials",
+          "name": "accounts.credentials",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Transactions",
+          "name": "transaction.within",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Proofs",
+          "name": "verification.proof",
+          "range": "2.0"
+        },
+        {
+          "to": "in.Invitations",
+          "name": "invitations.claim",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Profiles",
+          "name": "profiles.seed",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Passwords",
+          "name": "accounts.passwords",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.Random",
+          "name": "random.strings",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "accounts.registration",
+          "version": "2.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.accounts.http",
+      "register": "BindHTTPSources",
+      "requires": [
+        {
+          "to": "in.Registration",
+          "name": "accounts.registration",
+          "range": "2.0"
+        },
+        {
+          "to": "in.Credentials",
+          "name": "accounts.credentials",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Proofs",
+          "name": "verification.proof",
+          "range": "2.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cookies",
+          "name": "sessionguard.cookies",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Passwords",
+          "name": "accounts.passwords",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.Random",
+          "name": "random.strings",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.PeerExtractor",
+          "name": "webpolicy.client-peer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.GeoIP",
+          "name": "geoip.lookup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.SecurityAlert",
+          "name": "verification.security-alert",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.UsernameLookup",
+          "name": "profiles.username-lookup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ActiveRegion",
+          "name": "profiles.ip-region",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Enqueuer",
+          "name": "jobs.enqueuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "POST /api/v1/auth/bootstrap",
+            "POST /api/v1/auth/register",
+            "POST /api/v1/auth/login",
+            "POST /api/v1/auth/logout",
+            "POST /api/v1/auth/logout-all",
+            "GET /api/v1/auth/session",
+            "GET /api/v1/me/sessions",
+            "DELETE /api/v1/me/sessions/{sessionId}",
+            "GET /api/v1/accounts/availability",
+            "PATCH /api/v1/me/email",
+            "PATCH /api/v1/me/password",
+            "POST /api/v1/auth/password-reset",
+            "POST /api/v1/admin/users",
+            "PUT /api/v1/admin/users/{uid}/restriction",
+            "DELETE /api/v1/admin/users/{uid}/restriction"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.accounts.security-http",
+      "register": "BindSecurityHTTP",
+      "requires": [
+        {
+          "to": "in.Credentials",
+          "name": "accounts.credentials",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cookies",
+          "name": "sessionguard.cookies",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Passwords",
+          "name": "accounts.passwords",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.Random",
+          "name": "random.strings",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.PeerExtractor",
+          "name": "webpolicy.client-peer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.GeoIP",
+          "name": "geoip.lookup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.MagicLink",
+          "name": "verification.magic-link",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.SecurityAlert",
+          "name": "verification.security-alert",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.UsernameLookup",
+          "name": "profiles.username-lookup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ActiveRegion",
+          "name": "profiles.ip-region",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Enqueuer",
+          "name": "jobs.enqueuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/auth/registration-policy",
+            "PUT /api/v1/admin/auth/registration-policy",
+            "GET /api/v1/auth/entrance-quiz",
+            "POST /api/v1/auth/entrance-quiz/submit",
+            "PUT /api/v1/admin/auth/entrance-quiz",
+            "POST /api/v1/auth/magic-link/verify",
+            "PUT /api/v1/me/sessions/{sessionId}/trust",
+            "DELETE /api/v1/me/sessions/{sessionId}/trust",
+            "POST /api/v1/me/deactivation",
+            "POST /api/v1/auth/deactivation/cancel",
+            "POST /api/v1/admin/users/{uid}/memorialize",
+            "DELETE /api/v1/admin/users/{uid}/memorialize"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.accounts.lifecycle-worker",
+      "register": "RegisterLifecycleWorker",
+      "requires": [
+        {
+          "to": "in.Credentials",
+          "name": "accounts.credentials",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "accounts.cleanup",
+          "major": 1,
+          "factory": "NewCleanupHooks",
+          "method": "AddCleanupHook",
+          "identity": "CleanupHookID",
+          "afterContributors": true,
+          "to": "in.CleanupHooks"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.handlers",
+          "major": 1,
+          "ids": [
+            "accounts.finalize-deactivation"
+          ]
+        },
+        {
+          "to": "in.Schedules",
+          "slot": "jobs.schedules",
+          "major": 1,
+          "ids": [
+            "accounts.deactivation-sweep"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.accounts.index-inspections",
+      "register": "RegisterIndexInspections",
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "accounts"
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "in.Connection"
+        }
+      ]
+    },
+    {
+      "id": "domains.accounts.repair",
+      "register": "RegisterRepair",
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "in.Connection"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.repair",
+          "major": 1,
+          "ids": [
+            "accounts.uid"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.accounts.session-proof",
+      "register": "ContributeSession",
+      "requires": [
+        {
+          "name": "accounts.credentials",
+          "range": "1.0",
+          "to": "in.Source"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "sessionguard.session-resolver",
+          "major": 1,
+          "ids": [
+            "session-resolver"
+          ],
+          "to": "in.Resolvers"
+        },
+        {
+          "slot": "sessionguard.direct-session-resolver",
+          "major": 1,
+          "ids": [
+            "direct-session-resolver"
+          ],
+          "to": "in.DirectResolvers"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+import * as spacesAPI from '@/lib/api/spaces'
+import type { Space } from '@/lib/api/types'
+import { create } from 'zustand'
+
+interface SpacesState {
+  spaces: Space[]
+  activeSpaceId: string | null
+  loading: boolean
+  error: string | null
+  loadSpaces: () => Promise<Space[]>
+  setActiveSpaceId: (spaceId: string | null) => void
+  upsertSpace: (space: Space) => void
+  reset: () => void
+}
+
+export const useSpacesStore = create<SpacesState>((set, get) => ({
+  spaces: [],
+  activeSpaceId: null,
+  loading: false,
+  error: null,
+
+  loadSpaces: async () => {
+    set({ loading: true, error: null })
+    try {
+      const { items } = await spacesAPI.listSpaces({ page: 1, pageSize: 100 })
+      const current = get().activeSpaceId
+      const validCurrent = items.some((s) => s.spaceId === current) ? current : null
+      set({
+        spaces: items,
+        activeSpaceId: validCurrent ?? items[0]?.spaceId ?? null,
+        loading: false,
+      })
+      return items
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load spaces'
+      set({ error: msg, loading: false })
+      return []
+    }
+  },
+
+  setActiveSpaceId: (spaceId) => set({ activeSpaceId: spaceId }),
+
+  upsertSpace: (space) =>
+    set((state) => {
+      const exists = state.spaces.some((s) => s.spaceId === space.spaceId)
+      const spaces = exists
+        ? state.spaces.map((s) => (s.spaceId === space.spaceId ? space : s))
+        : [...state.spaces, space]
+      return { spaces }
+    }),
+
+  reset: () => set({ spaces: [], activeSpaceId: null, loading: false, error: null }),
+}))

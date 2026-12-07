@@ -1,0 +1,12 @@
+{
+  "auditquery.invalid_actor": "Invalid actor filter. Provide a stored hashed reference or raw uid:<id> / uuid:<id>.",
+  "auditquery.invalid_filter": "One or more audit log query filters are invalid.",
+  "auditquery.invalid_outcome": "Invalid audit outcome filter. Allowed values: allowed, succeeded, denied, failed, unchanged, unconfirmed.",
+  "auditquery.invalid_pagination": "Audit log page and pageSize must be positive integers.",
+  "auditquery.invalid_time_range": "Invalid time range. Use RFC3339 timestamps or Unix milliseconds with from <= to.",
+  "auditquery.query_failed": "Failed to query durable audit log records.",
+  "auditquery.rate_limited": "Too many audit log query requests. Please try again later.",
+  "auditquery.store_unavailable": "Durable audit log store is currently unavailable.",
+  "auditquery.unsupported_format": "Unsupported export format. Allowed values: ndjson, csv.",
+  "auditquery.window_too_large": "Requested audit log time window exceeds the maximum allowed {maxDays} days."
+}

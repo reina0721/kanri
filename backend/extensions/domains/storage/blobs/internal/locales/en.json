@@ -1,0 +1,11 @@
+{
+  "blobs.forbidden": "You do not own this upload session.",
+  "blobs.hash_mismatch": "Uploaded file checksum or size did not match the declared digest.",
+  "blobs.invalid_input": "The storage request payload or digest is invalid.",
+  "blobs.invalid_token": "The upload, preview, or download link is invalid or has expired.",
+  "blobs.not_found": "The requested blob or upload session was not found.",
+  "blobs.rate_limited": "Too many storage requests. Please try again later.",
+  "blobs.session_closed": "This upload session is no longer open.",
+  "blobs.size_exceeded": "The file exceeds the maximum allowed upload size.",
+  "blobs.unavailable": "Storage service is temporarily unavailable."
+}

@@ -1,0 +1,47 @@
+{
+  "format": 2,
+  "id": "platform.cachecoord",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "platform.cachecoord.factory",
+      "register": "BindFactory",
+      "unitSink": "in.Units",
+      "requires": [
+        {
+          "to": "in.HotCache",
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Remote",
+          "name": "cache.remote",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result.Factory",
+          "name": "cache.tiered",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

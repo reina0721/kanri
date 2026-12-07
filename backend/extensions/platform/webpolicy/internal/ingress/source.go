@@ -1,0 +1,111 @@
+package ingress
+
+import (
+	"context"
+	"net/http"
+	"net/netip"
+	"strings"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/admission"
+	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
+)
+
+func (p *Policy) Context(r *http.Request) context.Context {
+	s := admission.Source{Origin: admission.AbsentOrigin, Peer: p.peer(r)}
+	origin := r.Header.Values("Origin")
+	switch {
+	case len(origin) != 0:
+		s.Origin = admission.CrossOrigin
+		if len(origin) == 1 && p.cfg.origins[originKey(origin[0])] {
+			s.Origin = admission.TrustedOrigin
+		}
+	default:
+		site := r.Header.Values("Sec-Fetch-Site")
+		if len(site) > 1 {
+			s.Origin = admission.CrossOrigin
+		} else if len(site) == 1 {
+			// Same-site includes sibling origins outside the deployment allowlist.
+			// An explicit foreign or malformed browser signal cannot attest to SSR.
+			switch strings.ToLower(strings.TrimSpace(site[0])) {
+			case "same-origin", "none":
+			default:
+				s.Origin = admission.CrossOrigin
+			}
+		}
+	}
+	return p.scope.Capture(r.Context(), s)
+}
+
+func (p *Policy) trusted(a netip.Addr) bool {
+	for _, prefix := range p.cfg.proxies {
+		if prefix.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Policy) peer(r *http.Request) netip.Addr {
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || ap.Addr().Zone() != "" {
+		return netip.Addr{}
+	}
+	peer := ap.Addr().Unmap()
+	if !p.trusted(peer) {
+		return peer
+	}
+	// Bound both parse work and retained memory. Invalid forwarding falls
+	// back to the real peer, including when an untrusted hop precedes it.
+	values := r.Header.Values("X-Forwarded-For")
+	var hops [16]netip.Addr
+	var n, size int
+	for _, line := range values {
+		size += len(line)
+		if size > 2048 {
+			return peer
+		}
+		for raw := range strings.SplitSeq(line, ",") {
+			if n == len(hops) {
+				return peer
+			}
+			a, err := netip.ParseAddr(strings.TrimSpace(raw))
+			if err != nil || a.Zone() != "" {
+				return peer
+			}
+			hops[n] = a.Unmap()
+			n++
+		}
+	}
+	nearest := peer
+	for n > 0 && p.trusted(nearest) {
+		n--
+		nearest = hops[n]
+	}
+	return nearest
+}
+
+func (p *Policy) source(ctx context.Context) admission.Source {
+	if s, ok := p.scope.From(ctx); ok {
+		return s
+	}
+	// An absent Origin is a fact established by this instance's ingress.
+	// A missing or foreign classifier cannot attest to an SSR request.
+	return admission.Source{Origin: admission.CrossOrigin}
+}
+
+// ClientIP returns the resolved client IP honoring ADMISSION_TRUSTED_PROXIES.
+func (p *Policy) ClientIP(r *http.Request) (netip.Addr, bool) {
+	if r == nil {
+		return netip.Addr{}, false
+	}
+	if s, ok := p.scope.From(r.Context()); ok && s.Peer.IsValid() {
+		return s.Peer, true
+	}
+	addr := p.peer(r)
+	return addr, addr.IsValid()
+}
+
+// SanitizeIP masks an IP address to a privacy-preserving prefix for session listings.
+func (p *Policy) SanitizeIP(addr netip.Addr) string {
+	return geoip.SanitizeAddr(addr)
+}

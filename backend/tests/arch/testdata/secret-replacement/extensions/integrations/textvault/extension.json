@@ -1,0 +1,29 @@
+{
+  "format": 2,
+  "id": "integrations.textvault",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.textvault.serve",
+      "register": "Bind",
+      "load": "Load",
+      "loadMode": "section",
+      "settings": "mode",
+      "config": [
+        "TEXT_VAULT_STATE"
+      ],
+      "provides": [
+        {
+          "name": "secrets.read",
+          "version": "1.0.0",
+          "from": "value"
+        }
+      ]
+    }
+  ]
+}

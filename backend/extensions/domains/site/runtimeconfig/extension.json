@@ -1,0 +1,170 @@
+{
+  "format": 2,
+  "id": "domains.runtimeconfig",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.runtimeconfig.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "runtimeconfig"
+          ],
+          "to": "in.Setups"
+        }
+      ]
+    },
+    {
+      "id": "domains.runtimeconfig.store",
+      "register": "BindStore",
+      "unitSink": "in.Units",
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "in.Database"
+        },
+        {
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.HotCache"
+        },
+        {
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Broker"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
+        }
+      ],
+      "provides": [
+        {
+          "name": "runtimecfg.reader",
+          "version": "1.0.0",
+          "from": "out.Reader"
+        },
+        {
+          "name": "runtimecfg.flags",
+          "version": "1.0.0",
+          "from": "out.Flags"
+        },
+        {
+          "name": "runtimecfg.store",
+          "version": "1.0.0",
+          "from": "out.Store"
+        }
+      ]
+    },
+    {
+      "id": "domains.runtimeconfig.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "name": "runtimecfg.store",
+          "range": "1.0",
+          "to": "in.Store"
+        },
+        {
+          "name": "sessionguard.decisions",
+          "range": "1.0",
+          "to": "in.Guard"
+        },
+        {
+          "name": "webpolicy.responder",
+          "range": "1.0",
+          "to": "in.Responder"
+        },
+        {
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Audit"
+        },
+        {
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Admission"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "factory": "NewSchemas",
+          "method": "AddSchema",
+          "identity": "Namespace",
+          "afterContributors": true,
+          "to": "in.Schemas"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/admin/runtime-config/schemas",
+            "GET /api/v1/admin/runtime-config/{namespace}",
+            "PUT /api/v1/admin/runtime-config/{namespace}",
+            "GET /api/v1/admin/runtime-config/{namespace}/revisions",
+            "POST /api/v1/admin/runtime-config/{namespace}/rollback",
+            "GET /api/v1/admin/feature-flags",
+            "POST /api/v1/admin/feature-flags",
+            "PATCH /api/v1/admin/feature-flags/{key}",
+            "DELETE /api/v1/admin/feature-flags/{key}",
+            "POST /api/v1/admin/feature-flags/{key}/kill-switch",
+            "GET /api/v1/feature-flags/evaluate"
+          ],
+          "to": "in.Routes"
+        }
+      ]
+    },
+    {
+      "id": "domains.runtimeconfig.security-headers",
+      "register": "RegisterSecurityHeaders",
+      "requires": [
+        {
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "to": "in.Reader"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "webpolicy.security-headers",
+          "major": 1,
+          "ids": [
+            "security-headers"
+          ],
+          "to": "in.Out"
+        }
+      ]
+    }
+  ]
+}

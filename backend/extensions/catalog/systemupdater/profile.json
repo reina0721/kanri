@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "systemupdater",
+  "selected": [
+    "system.config.source",
+    "system.primitives.clock",
+    "system.releasehost.supervisor"
+  ]
+}

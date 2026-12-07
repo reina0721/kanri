@@ -1,0 +1,34 @@
+package papertrail
+
+import (
+	"context"
+	"time"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+)
+
+type Inputs struct {
+	Checks  maintenance.InspectionSink
+	Reports maintenance.RetentionSink
+}
+
+func Register(in Inputs) error {
+	err := in.Checks.AddInspection(maintenance.Inspection{
+		ID: "papertrail", Version: 1,
+		Inspect: func(ctx context.Context) ([]maintenance.Finding, error) {
+			return []maintenance.Finding{{ID: "papertrail.gap", Class: "missing", Count: 2}}, ctx.Err()
+		},
+	})
+	if err != nil {
+		return err
+	}
+	return in.Reports.AddReport(maintenance.Retention{
+		ID: "papertrail", Version: 1,
+		Count: func(ctx context.Context, asOf time.Time) ([]maintenance.Tally, error) {
+			if asOf.IsZero() {
+				return nil, nil
+			}
+			return []maintenance.Tally{{Group: "receipts", Class: "closed", Count: 5}}, ctx.Err()
+		},
+	})
+}

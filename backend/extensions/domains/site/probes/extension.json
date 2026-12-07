@@ -1,0 +1,63 @@
+{
+  "format": 2,
+  "id": "domains.probes",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "unitSink": "in.Units",
+      "settings": "in.Settings",
+      "loadMode": "section",
+      "id": "domains.probes.http",
+      "register": "BindHTTP",
+      "load": "Load",
+      "config": ["PROBES_REQUIRE_HOST_READY"],
+      "requires": [
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /healthz",
+            "GET /readyz"
+          ]
+        }
+      ],
+      "accepts": [
+        {
+          "to": "in.Checks",
+          "slot": "transport.http.probes",
+          "major": 1,
+          "factory": "NewChecks",
+          "method": "AddProbe",
+          "ownedMethod": "AddOwnedProbe",
+          "identity": "ProbeID",
+          "afterContributors": true
+        }
+      ]
+    },
+    {
+      "id": "domains.probes.require-writer",
+      "register": "RequireWriter",
+      "requires": [
+        { "to": "in.Writable", "name": "storage.write-readiness", "range": "1.0" }
+      ],
+      "contributes": [
+        { "to": "in.Probes", "slot": "transport.http.probes", "major": 1, "ids": ["storage.write"] }
+      ]
+    }
+  ]
+}

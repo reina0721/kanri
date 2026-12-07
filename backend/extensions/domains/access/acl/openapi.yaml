@@ -1,0 +1,265 @@
+paths:
+  /api/v1/acl/capabilities:
+    get:
+      operationId: listACLCapabilities
+      tags: [access, acl]
+      summary: List all 12 atomic capabilities with localized descriptions
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Atomic capability catalog
+  /api/v1/acl/presets:
+    get:
+      operationId: listACLPresets
+      tags: [access, acl]
+      summary: List built-in and custom permission templates
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Permission presets list
+  /api/v1/admin/acl/presets:
+    post:
+      operationId: createACLPreset
+      tags: [access, admin]
+      summary: Create a custom reusable permission template
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Preset created
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/acl/presets/{presetId}:
+    patch:
+      operationId: updateACLPreset
+      tags: [access, admin]
+      summary: Update a permission template
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: presetId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Preset updated
+    delete:
+      operationId: deleteACLPreset
+      tags: [access, admin]
+      summary: Delete a custom permission template
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: presetId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Preset deleted
+  /api/v1/spaces/{spaceId}/acl:
+    get:
+      operationId: listSpaceACLRules
+      tags: [access, acl]
+      summary: List ACL rules bound directly to a space root
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Space ACL rules and epoch
+  /api/v1/spaces/{spaceId}/acl/rules:
+    post:
+      operationId: createSpaceACLRule
+      tags: [access, acl]
+      summary: Add an ACL rule or apply a preset on a space root
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "201":
+          description: ACL rule(s) created
+  /api/v1/spaces/{spaceId}/acl/rules/{ruleId}:
+    patch:
+      operationId: updateSpaceACLRule
+      tags: [access, acl]
+      summary: Update an existing ACL rule
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: ruleId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: ACL rule updated
+    delete:
+      operationId: deleteSpaceACLRule
+      tags: [access, acl]
+      summary: Remove an ACL rule
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: ruleId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: ACL rule deleted
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl:
+    get:
+      operationId: listNodeACLRules
+      tags: [access, acl]
+      summary: List ACL rules and inheritance policy on a specific folder or file
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Node ACL rules and inheritParent flag
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/inheritance:
+    put:
+      operationId: setNodeACLInheritance
+      tags: [access, acl]
+      summary: Enable or break parent permission inheritance on a folder or file
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Inheritance policy updated
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/rules:
+    post:
+      operationId: createNodeACLRule
+      tags: [access, acl]
+      summary: Add an ACL rule or apply a preset on a specific folder or file
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "201":
+          description: Node ACL rule(s) created
+  /api/v1/spaces/{spaceId}/acl/effective:
+    get:
+      operationId: explainSpaceEffectiveACL
+      tags: [access, acl]
+      summary: Explain effective permissions and matching rules on a space root
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Effective capability set and rule match explanation
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/effective:
+    get:
+      operationId: explainNodeEffectiveACL
+      tags: [access, acl]
+      summary: Explain effective permissions and inheritance chain on a specific folder or file
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Effective capability set and rule match explanation
+  /api/v1/admin/users/{accountId}/acl-audit:
+    get:
+      operationId: adminAuditUserAccess
+      tags: [access, admin]
+      summary: Panorama of all direct ACL grants and accessible spaces for one employee
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Employee cross-space ACL audit snapshot
+    delete:
+      operationId: adminRevokeAllUserDirectACL
+      tags: [access, admin]
+      summary: Immediately revoke all direct user ACL rules across all spaces (offboarding)
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Count of revoked direct rules

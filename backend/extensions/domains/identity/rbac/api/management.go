@@ -1,0 +1,66 @@
+package api
+
+import (
+	"context"
+	"errors"
+)
+
+type PermissionRecord struct {
+	PermissionID string
+	Code         string
+	Category     string
+	Color        string
+	Description  string
+	CreatorID    string
+	EditorID     string
+	CreatedAt    int64
+	EditedAt     int64
+	Assigned     bool
+}
+
+type RoleRecord struct {
+	RoleID      string
+	Name        string
+	Category    string
+	Color       string
+	Description string
+	Permissions []string
+	CreatorID   string
+	EditorID    string
+	CreatedAt   int64
+	EditedAt    int64
+}
+
+type UserRolesRecord struct {
+	AccountID string
+	UID       int64
+	Email     string
+	RoleNames []string
+	Roles     []RoleRecord
+}
+
+type SearchQuery struct {
+	Page     int
+	PageSize int
+	Query    string
+	Category string
+}
+
+var (
+	ErrDuplicate     = errors.New("RBAC resource already exists")
+	ErrRBACAssigned  = errors.New("RBAC permission is assigned")
+	ErrRBACReference = errors.New("RBAC reference does not exist")
+	ErrAbsent        = errors.New("RBAC resource is absent")
+)
+
+type Repository interface {
+	CreatePermission(context.Context, PermissionRecord) (PermissionRecord, error)
+	DeletePermission(ctx context.Context, permissionID string) error
+	ListPermissions(context.Context, SearchQuery) ([]PermissionRecord, int64, error)
+	CreateRole(context.Context, RoleRecord) (RoleRecord, error)
+	DeleteRole(ctx context.Context, roleID string) error
+	ListRoles(context.Context, SearchQuery) ([]RoleRecord, int64, error)
+	SetRolePermissions(ctx context.Context, roleID, actorID string, codes []string, now int64) (RoleRecord, error)
+	GetUserRoles(ctx context.Context, uid int64) (UserRolesRecord, error)
+	SetUserRoles(ctx context.Context, uid int64, roles []string, now int64) error
+}

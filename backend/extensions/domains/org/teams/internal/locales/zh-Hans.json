@@ -1,0 +1,12 @@
+{
+  "teams.forbidden": "您没有权限管理该团队的成员。",
+  "teams.has_children": "该部门下仍存在子部门，请先移除或迁移子部门后再删除。",
+  "teams.hierarchy_cycle": "调整上级部门会导致循环层级，操作已拒绝。",
+  "teams.invalid_input": "提交的团队或成员参数无效。",
+  "teams.member_not_found": "未在该团队中找到指定成员。",
+  "teams.not_found": "未找到指定的团队或部门。",
+  "teams.parent_not_found": "未找到指定的上级部门。",
+  "teams.rate_limited": "团队操作过于频繁，请稍后再试。",
+  "teams.slug_taken": "该团队唯一标识已被占用。",
+  "teams.unavailable": "团队服务暂时不可用。"
+}

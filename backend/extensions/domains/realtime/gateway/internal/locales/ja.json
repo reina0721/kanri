@@ -1,0 +1,10 @@
+{
+  "gateway.draining": "リアルタイムゲートウェイはシャットダウン中です。しばらくしてから再接続してください。",
+  "gateway.invalid_channel": "要求されたリアルタイムチャネルは無効か、権限がありません。",
+  "gateway.invalid_ticket": "リアルタイム認証チケットが無効、期限切れ、または使用済みです。",
+  "gateway.origin_denied": "このリクエストのオリジンはリアルタイム接続を許可されていません。",
+  "gateway.rate_limited": "リアルタイム接続リクエストが多すぎます。しばらくしてから再試行してください。",
+  "gateway.service_unavailable": "リアルタイムゲートウェイは現在利用できません。",
+  "gateway.too_many_channels": "チャネルの購読上限を超えました。",
+  "gateway.upgrade_failed": "リアルタイムストリーム接続の確立に失敗しました。"
+}

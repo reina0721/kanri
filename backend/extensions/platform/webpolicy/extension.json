@@ -1,0 +1,170 @@
+{
+  "format": 2,
+  "id": "platform.webpolicy",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "settings": "in.Settings",
+      "loadMode": "section",
+      "id": "platform.webpolicy",
+      "register": "BindAdmission",
+      "load": "Load",
+      "config": [
+        "SERVER_ENV",
+        "SERVER_ROOT_URL",
+        "CORS_ALLOWED_ORIGINS",
+        "SECURITY_HSTS_HEADER",
+        "SECURITY_FRAME_OPTIONS",
+        "SECURITY_REFERRER_POLICY",
+        "SECURITY_PERMISSIONS_POLICY"
+      ],
+      "requires": [
+        {
+          "to": "in.Logger",
+          "name": "telemetry.logger",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RequestSource",
+          "name": "webpolicy.request-source",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "webpolicy.security-headers",
+          "major": 1,
+          "afterContributors": true,
+          "cardinality": "0..1",
+          "factory": "NewSecurityHeaderProviders",
+          "method": "AddSecurityHeaderProvider",
+          "identity": "Identity",
+          "to": "in.SecurityHeaders"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Layers",
+          "slot": "transport.http.layers",
+          "major": 1,
+          "ids": [
+            "access-log",
+            "recovery",
+            "security-headers",
+            "cors",
+            "locale",
+            "head",
+            "request-timeout"
+          ]
+        },
+        {
+          "to": "in.ErrorHandlers",
+          "slot": "transport.http.error-handler",
+          "major": 1,
+          "ids": [
+            "webpolicy-json-errors"
+          ]
+        }
+      ]
+    },
+    {
+      "settings": "in.Settings",
+      "loadMode": "section",
+      "id": "platform.webpolicy.admission",
+      "register": "BindAdmissionClock",
+      "load": "LoadAdmission",
+      "config": [
+        "ADMISSION_DEFAULT_MODE",
+        "ADMISSION_LOGIN_POLICY",
+        "ADMISSION_REGISTER_POLICY",
+        "ADMISSION_MAIL_POLICY",
+        "ADMISSION_SIGNING_POLICY",
+        "ADMISSION_CREDENTIALS_POLICY",
+        "ADMISSION_GUARDED_POLICY",
+        "ADMISSION_INTERACTION_POLICY",
+        "ADMISSION_LOOKUP_POLICY",
+        "ADMISSION_OPENAPI_POLICY",
+        "ADMISSION_TRUSTED_PROXIES",
+        "ADMISSION_ALLOWED_ORIGINS",
+        "ADMISSION_ENFORCE_ORIGIN"
+      ],
+      "requires": [
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Distributed",
+          "name": "admission.store",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result.Policy",
+          "name": "admission.policy",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.RequestSource",
+          "name": "webpolicy.request-source",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.ClientPeer",
+          "name": "webpolicy.client-peer",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "platform.webpolicy.json",
+      "register": "BindBoundedJSON",
+      "load": "LoadListSettings",
+      "loadMode": "section",
+      "settings": "cfg",
+      "config": [
+        "WEBPOLICY_LIST_ACTIVE",
+        "WEBPOLICY_LIST_WAITING"
+      ],
+      "provides": [
+        {
+          "from": "result.Responder",
+          "name": "webpolicy.responder",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.Lists",
+          "name": "webpolicy.complete-list",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

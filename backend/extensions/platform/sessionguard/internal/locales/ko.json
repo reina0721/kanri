@@ -1,0 +1,22 @@
+{
+  "auth.unauthenticated": "이 리소스에 접근하려면 인증이 필요합니다.",
+  "auth.bearer_required": "이 엔드포인트는 Bearer 토큰 인증만 허용하며 브라우저 쿠키는 지원하지 않습니다.",
+  "auth.forbidden": "이 작업을 수행할 권한이 없습니다.",
+  "auth.origin_forbidden": "이 요청 출처에서는 쿠키 인증 기반 변경 작업이 허용되지 않습니다.",
+  "auth.unavailable": "인증 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+  "auth.account_banned": "이 계정은 정지되었습니다.",
+  "auth.account_banned_until": "이 계정은 {until}까지 정지되었습니다.",
+  "auth.account_muted": "이 계정은 현재 활동 제한 상태이므로 이 작업을 수행할 수 없습니다.",
+  "auth.account_muted_until": "이 계정은 {until}까지 활동이 제한되어 이 작업을 수행할 수 없습니다.",
+  "auth.account_deactivating": "이 계정은 삭제 예정으로 현재 동결되어 있습니다. 접근을 복원하려면 재활성화 옵션으로 로그인해 주세요.",
+  "auth.account_memorialized": "이 계정은 추모 보호 상태이며 로그인하거나 수정할 수 없습니다.",
+  "auth.age_restricted": "이 콘텐츠에 접근하려면 성인 실명 인증이 필요합니다.",
+  "auth.youth_curfew": "청소년 보호 모드 야간 이용 제한 시간에는 접근할 수 없습니다.",
+  "auth.youth_quota_exceeded": "오늘의 청소년 보호 모드 이용 시간 한도에 도달했습니다.",
+  "auth.youth_pool_only": "청소년 보호 모드가 활성화된 상태에서는 이 콘텐츠를 이용할 수 없습니다.",
+  "auth.scope_forbidden": "이 액세스 토큰에는 필요한 권한 범위({scope})가 포함되어 있지 않습니다.",
+  "auth.capability_restricted": "이 계정은 현재 {capability} 기능 사용이 제한되어 있습니다.",
+  "auth.captcha_required": "이 작업을 수행하기 전에 추가 본인 확인(CAPTCHA)이 필요합니다.",
+  "auth.level_insufficient": "이 작업에는 커뮤니티 레벨 Lv.{requiredLevel} 이상이 필요합니다(현재 레벨: Lv.{currentLevel}).",
+  "auth.openapi_rate_limited": "Open API 요청 할당량을 초과했습니다. {retryAfter}초 후에 다시 시도해 주세요."
+}

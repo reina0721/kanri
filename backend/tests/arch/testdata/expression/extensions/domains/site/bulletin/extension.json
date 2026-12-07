@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "domains.bulletin",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [
+    {
+      "id": "domains.bulletin.resources",
+      "register": "RegisterResources",
+      "contributes": [{"slot": "expression.resources", "major": 1, "ids": ["bulletin.status"]}]
+    },
+    {
+      "id": "domains.bulletin.display",
+      "register": "RegisterDisplay",
+      "requires": [{"name": "expression.renderer", "range": {"major": 1, "minMinor": 0, "maxMinor": 0}}]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "format": 2,
+  "id": "system.dependency",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [
+    {
+      "id": "system.dependency.channels",
+      "register": "Register",
+      "requires": [
+        {
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Observer"
+        }
+      ],
+      "provides": [
+        {
+          "name": "dependency.gates",
+          "version": "1.0.0",
+          "from": "available"
+        }
+      ]
+    }
+  ]
+}

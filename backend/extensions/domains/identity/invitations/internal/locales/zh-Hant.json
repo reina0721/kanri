@@ -1,0 +1,11 @@
+{
+  "invitations.invalid_code": "邀請碼格式無效。",
+  "invitations.origin_denied": "不允許此請求來源。",
+  "invitations.rate_limited": "邀請碼請求過於頻繁，請稍後再試。",
+  "invitations.new_account_cooldown": "新註冊帳號須等待冷卻期結束後才能產生邀請碼。",
+  "invitations.cooldown_active": "您近期已產生過邀請碼，請等待冷卻期結束後再試。",
+  "invitations.not_found": "找不到對應的邀請碼。",
+  "invitations.unassigned": "此邀請碼尚未被使用。",
+  "invitations.invalid_pagination": "分頁參數無效。",
+  "invitations.service_unavailable": "邀請碼服務暫時無法使用，請稍後再試。"
+}

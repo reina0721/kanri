@@ -1,0 +1,92 @@
+openapi: 3.1.0
+info:
+  title: Kanri Backend API
+  version: 1.0.0
+  description: |
+    Clean-slate modern HTTP API assembled dynamically from selected domain extension leaves.
+    Every success response returns a minimal {"data": ...} envelope (plus optional "meta").
+    Every error response returns a localized dual-track {"error": {"code", "message", "params"?, "details"?, "requestId"}} envelope
+    with Content-Language and Vary: Accept-Language headers (default fallback locale: en).
+servers:
+  - url: /
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: kanri_session
+      description: Single opaque HttpOnly Secure SameSite=Lax session cookie. Mutating requests enforce Origin/CSRF checks.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Opaque session bearer token. Required exclusively on non-cookie admin endpoints.
+  schemas:
+    FieldError:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+        params:
+          type: object
+          additionalProperties: true
+    ErrorBody:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        params:
+          type: object
+          additionalProperties: true
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+        requestId:
+          type: string
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorBody'
+    PageMeta:
+      type: object
+      required: [page, pageSize, total, totalPages, hasNext]
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+        hasNext:
+          type: boolean
+    UploadGrant:
+      type: object
+      required: [uploadUrl, expiresAt]
+      properties:
+        uploadUrl:
+          type: string
+          format: uri
+        assetKey:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+  responses:
+    Error:
+      description: Localized error response envelope
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'

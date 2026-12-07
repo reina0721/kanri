@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "minimal",
+  "selected": [
+    "system.memory",
+    "platform.memorycheck",
+    "integrations.report",
+    "platform.driver"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "system.files",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "system.files",
+      "register": "Register",
+      "load": "Load",
+      "config": [
+        "ARCHIVE_FILE"
+      ],
+      "provides": [
+        {
+          "name": "archive.input",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

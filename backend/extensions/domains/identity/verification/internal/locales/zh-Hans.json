@@ -1,0 +1,17 @@
+{
+  "verification.invalid_input": "提交的验证请求参数无效。",
+  "verification.origin_denied": "当前请求来源不被允许。",
+  "verification.account_not_found": "未找到对应的用户账号。",
+  "verification.factor_already_enabled": "当前账号已开启双重验证。",
+  "verification.factor_not_enabled": "当前账号未开启指定的双重验证方式。",
+  "verification.email_missing": "开启邮箱双重验证前请先绑定邮箱地址。",
+  "verification.invalid_password": "账号密码不正确。",
+  "verification.invalid_code": "验证码无效、已过期或已达到尝试上限。",
+  "verification.other_factor_active": "当前账号已开启其他双重验证方式。",
+  "verification.cooldown_active": "操作过于频繁，请稍后再重新获取验证码。",
+  "verification.daily_send_limit": "今日验证码邮件发送次数已达上限。",
+  "verification.daily_verify_limit": "今日验证码验证尝试次数已达上限。",
+  "verification.rate_limited": "验证请求过于频繁，请稍后重试。",
+  "verification.delivery_failed": "验证邮件发送失败，请稍后重试。",
+  "verification.service_unavailable": "验证服务暂时不可用，请稍后重试。"
+}

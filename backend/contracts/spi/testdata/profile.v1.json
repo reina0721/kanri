@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "id": "batch",
+  "selected": ["fixture.input.memory", "fixture.digest.task", "fixture.output.collect"],
+  "providers": {"fixture.input@1": "fixture.input.memory"}
+}

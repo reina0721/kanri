@@ -1,0 +1,109 @@
+paths:
+  /api/v1/auth/2fa/status:
+    get:
+      operationId: getTwoFactorStatusByEmail
+      summary: Check whether an account email has 2FA enabled
+      tags: [identity, verification]
+      parameters:
+        - name: email
+          in: query
+          required: true
+          schema:
+            type: string
+            format: email
+      responses:
+        "200":
+          description: Account 2FA status
+  /api/v1/me/2fa:
+    get:
+      operationId: getMyTwoFactorStatus
+      summary: Get current authenticated user's 2FA status
+      tags: [identity, verification]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Authenticated user 2FA status
+  /api/v1/me/2fa/totp:
+    post:
+      operationId: initiateTOTPSetup
+      summary: Provision a pending TOTP secret and otpauth URI
+      tags: [identity, verification]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Pending TOTP authenticator provisioned
+  /api/v1/me/2fa/totp/confirm:
+    post:
+      operationId: confirmTOTPSetup
+      summary: Confirm pending TOTP setup and return one-time backup and recovery codes
+      tags: [identity, verification]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: TOTP enabled and recovery credentials issued
+  /api/v1/me/2fa/totp/disable:
+    post:
+      operationId: disableTOTP
+      summary: Disable TOTP 2FA using password and TOTP or backup code
+      tags: [identity, verification]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: TOTP disabled
+  /api/v1/me/2fa/email:
+    post:
+      operationId: enableEmailTwoFactor
+      summary: Enable email-based 2FA for the authenticated user
+      tags: [identity, verification]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Email 2FA enabled
+  /api/v1/me/2fa/email/disable:
+    post:
+      operationId: disableEmailTwoFactor
+      summary: Disable email-based 2FA using password and verification code
+      tags: [identity, verification]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Email 2FA disabled
+  /api/v1/verification/email-codes:
+    post:
+      operationId: sendEmailVerificationCode
+      summary: Send a verification email for registration, login, email change, or password reset
+      tags: [identity, verification]
+      responses:
+        "200":
+          description: Verification email accepted for delivery
+  /api/v1/me/2fa/email-codes:
+    post:
+      operationId: sendMyTwoFactorEmailCode
+      summary: Send an account-bound 2FA verification email to the authenticated user
+      tags: [identity, verification]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Account-bound verification email accepted for delivery
+  /api/v1/auth/magic-link:
+    post:
+      operationId: requestMagicLoginLink
+      summary: Send a single-use passwordless email magic login link
+      tags: [identity, auth, verification]
+      responses:
+        "200":
+          description: Magic login link accepted for delivery

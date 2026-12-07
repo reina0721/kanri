@@ -1,0 +1,55 @@
+{
+  "format": 2,
+  "id": "integrations.releasefeed",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.releasefeed.fetch",
+      "register": "Bind",
+      "load": "Load",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "config": [
+        "UPDATE_FEED_DEPENDENCY_POLICY",
+        "UPDATE_DEFAULT_FEED_URL",
+        "UPDATE_TRUSTED_PUBLIC_KEYS",
+        "UPDATE_ALLOWED_PRIVATE_CIDRS",
+        "UPDATE_ALLOW_INSECURE_HTTP",
+        "UPDATE_MAX_BUNDLE_BYTES"
+      ],
+      "provides": [
+        {
+          "from": "feed",
+          "name": "releasefeed.client",
+          "version": "1.0.0"
+        }
+      ],
+      "requires": [
+        {
+          "name": "outboundhttp.client",
+          "range": "1.0",
+          "to": "in.Client"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Clock"
+        },
+        {
+          "name": "dependency.gates",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Gates"
+        }
+      ]
+    }
+  ]
+}

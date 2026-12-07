@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "integrations.report",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [{
+    "id": "integrations.report",
+    "register": "Bind",
+    "provides": [{"name": "archive.report", "version": "1.0.0", "from": "out"}]
+  }]
+}

@@ -1,0 +1,103 @@
+// Package api exposes narrow organizational team and membership contracts.
+package api
+
+import (
+	"context"
+	"errors"
+)
+
+var (
+	ErrNotFound         = errors.New("team not found")
+	ErrParentNotFound   = errors.New("parent team not found")
+	ErrSlugTaken        = errors.New("team slug already exists")
+	ErrHierarchyCycle   = errors.New("team hierarchy cycle detected")
+	ErrHasChildTeams    = errors.New("team still has child teams")
+	ErrMemberNotFound   = errors.New("team member not found")
+	ErrInvalidInput     = errors.New("invalid team input")
+	ErrPermissionDenied = errors.New("team management denied")
+)
+
+const (
+	KindDepartment = "department"
+	KindGroup      = "group"
+
+	RoleOwner   = "owner"
+	RoleManager = "manager"
+	RoleMember  = "member"
+)
+
+// TeamSummary is an unnamed struct alias exposed via teams.membership@1 so sibling
+// leaves (access/acl, library/spaces) read team metadata without cross-leaf imports.
+type TeamSummary = struct {
+	TeamID          string
+	Slug            string
+	Name            string
+	Kind            string
+	ParentTeamID    string
+	AncestorTeamIDs []string
+	MemberCount     int64
+}
+
+// Membership is the narrow cached read port exposed as teams.membership@1.
+type Membership interface {
+	ResolveAccountTeams(ctx context.Context, accountID string) (direct []string, effective []string, err error)
+	BatchTeamSummaries(ctx context.Context, teamIDs []string) (map[string]TeamSummary, error)
+	MembershipEpoch(ctx context.Context) (int64, error)
+}
+
+type Team struct {
+	TeamID          string
+	Slug            string
+	Name            string
+	Description     string
+	Kind            string
+	ParentTeamID    string
+	AncestorTeamIDs []string
+	MemberCount     int64
+	CreatedBy       string
+	CreatedAt       int64
+	UpdatedAt       int64
+}
+
+type Member struct {
+	TeamID    string
+	AccountID string
+	Role      string
+	AddedBy   string
+	AddedAt   int64
+}
+
+type CreateTeamInput struct {
+	Slug         string
+	Name         string
+	Description  string
+	Kind         string
+	ParentTeamID string
+	ActorID      string
+	Now          int64
+}
+
+type UpdateTeamInput struct {
+	TeamID           string
+	Name             *string
+	Description      *string
+	Kind             *string
+	ParentTeamID     *string
+	ClearParent      bool
+	Now              int64
+}
+
+type Store interface {
+	Membership
+	CreateTeam(ctx context.Context, in CreateTeamInput) (Team, error)
+	GetTeam(ctx context.Context, teamID string) (Team, error)
+	ListTeams(ctx context.Context, kind string, parentTeamID *string, page, pageSize int) ([]Team, int64, error)
+	UpdateTeam(ctx context.Context, in UpdateTeamInput) (Team, error)
+	DeleteTeam(ctx context.Context, teamID string, now int64) error
+	UpsertMember(ctx context.Context, teamID, accountID, role, actorID string, now int64) (Member, error)
+	RemoveMember(ctx context.Context, teamID, accountID string, now int64) error
+	ListMembers(ctx context.Context, teamID string, page, pageSize int) ([]Member, int64, error)
+	GetMemberRole(ctx context.Context, teamID, accountID string) (string, bool, error)
+	ListAccountTeams(ctx context.Context, accountID string) ([]Team, []Member, error)
+	CleanupAccount(ctx context.Context, accountID string, now int64) error
+}

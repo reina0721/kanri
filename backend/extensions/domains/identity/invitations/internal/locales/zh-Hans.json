@@ -1,0 +1,11 @@
+{
+  "invitations.invalid_code": "邀请码格式无效。",
+  "invitations.origin_denied": "当前请求来源不被允许。",
+  "invitations.rate_limited": "邀请码请求过于频繁，请稍后再试。",
+  "invitations.new_account_cooldown": "新注册账号需等待冷却期结束后才能生成邀请码。",
+  "invitations.cooldown_active": "您近期已生成过邀请码，请等待冷却期结束后再试。",
+  "invitations.not_found": "未找到对应的邀请码。",
+  "invitations.unassigned": "该邀请码尚未被使用。",
+  "invitations.invalid_pagination": "分页参数无效。",
+  "invitations.service_unavailable": "邀请码服务暂时不可用，请稍后重试。"
+}

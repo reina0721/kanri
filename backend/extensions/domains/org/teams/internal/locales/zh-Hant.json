@@ -1,0 +1,12 @@
+{
+  "teams.forbidden": "您沒有權限管理該團隊的成員。",
+  "teams.has_children": "該部門下仍存在子部門，請先移除或遷移子部門後再刪除。",
+  "teams.hierarchy_cycle": "調整上級部門會導致循環層級，操作已拒絕。",
+  "teams.invalid_input": "提交的團隊或成員參數無效。",
+  "teams.member_not_found": "未在該團隊中找到指定成員。",
+  "teams.not_found": "找不到指定的團隊或部門。",
+  "teams.parent_not_found": "找不到指定的上級部門。",
+  "teams.rate_limited": "團隊操作過於頻繁，請稍後再試。",
+  "teams.slug_taken": "該團隊唯一識別碼已被佔用。",
+  "teams.unavailable": "團隊服務暫時無法使用。"
+}

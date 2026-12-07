@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="{{.Locale}}">
+<head>
+  <meta charset="utf-8">
+</head>
+<body style="margin:0;background:#f6f5f3;color:#202022;font-family:Arial,sans-serif">
+  <main style="max-width:560px;margin:32px auto;padding:32px;background:#fff">
+    <p style="margin:0 0 24px;font-weight:bold">Kanri</p>
+    <p>{{.Instruction}}</p>
+    <p style="margin:24px 0;font:700 28px/1.4 monospace;letter-spacing:4px">{{.Code}}</p>
+    <p style="font-size:14px;line-height:1.6">{{template "notice" .}}</p>
+  </main>
+</body>
+</html>

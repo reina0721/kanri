@@ -1,0 +1,22 @@
+{
+  "auth.unauthenticated": "Authentication is required to access this resource.",
+  "auth.bearer_required": "This endpoint requires Bearer token authentication; browser cookies are not accepted.",
+  "auth.forbidden": "You do not have permission to perform this action.",
+  "auth.origin_forbidden": "This request origin is not permitted for cookie-authenticated mutations.",
+  "auth.unavailable": "Authentication service is temporarily unavailable.",
+  "auth.account_banned": "This account has been suspended.",
+  "auth.account_banned_until": "This account is suspended until {until}.",
+  "auth.account_muted": "This account is currently muted and cannot perform this action.",
+  "auth.account_muted_until": "This account is muted until {until} and cannot perform this action.",
+  "auth.account_deactivating": "This account is currently frozen pending scheduled deletion. Sign in with reactivation enabled to restore access.",
+  "auth.account_memorialized": "This account is in memorial protection mode and cannot sign in or be modified.",
+  "auth.age_restricted": "Verified adult status is required to access this content.",
+  "auth.youth_curfew": "Youth Mode restricts access during overnight curfew hours.",
+  "auth.youth_quota_exceeded": "Youth Mode daily usage limit has been reached.",
+  "auth.youth_pool_only": "This content is not available while Youth Mode is active.",
+  "auth.scope_forbidden": "This access token does not include the required scope ({scope}).",
+  "auth.capability_restricted": "This account is currently restricted from using the {capability} capability.",
+  "auth.captcha_required": "Additional human verification is required before performing this action.",
+  "auth.level_insufficient": "Community level {requiredLevel} is required for this action (current level: {currentLevel}).",
+  "auth.openapi_rate_limited": "Open API request quota exceeded. Please retry after {retryAfter} seconds."
+}

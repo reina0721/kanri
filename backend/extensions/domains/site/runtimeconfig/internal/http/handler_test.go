@@ -1,0 +1,391 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/access"
+	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/transport"
+	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/internal/locales"
+	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/internal/schemas"
+	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/internal/store"
+)
+
+type fakeResponder struct{}
+
+func (fakeResponder) OK(w http.ResponseWriter, _ *http.Request, data any, meta ...*transport.Meta) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	var m *transport.Meta
+	if len(meta) > 0 {
+		m = meta[0]
+	}
+	_ = json.NewEncoder(w).Encode(transport.Envelope[any]{Data: data, Meta: m})
+}
+
+func (fakeResponder) Created(w http.ResponseWriter, _ *http.Request, data any, meta ...*transport.Meta) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	var m *transport.Meta
+	if len(meta) > 0 {
+		m = meta[0]
+	}
+	_ = json.NewEncoder(w).Encode(transport.Envelope[any]{Data: data, Meta: m})
+}
+
+func (fakeResponder) NoContent(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (fakeResponder) Error(w http.ResponseWriter, _ *http.Request, spec transport.ErrorSpec) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(spec.Status)
+	_ = json.NewEncoder(w).Encode(transport.ErrorEnvelope{
+		Error: transport.ErrorBody{
+			Code:    spec.Code,
+			Message: spec.Message,
+			Params:  spec.Params,
+			Details: spec.Details,
+		},
+	})
+}
+
+func (fakeResponder) Decode(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+type fakeGuard struct {
+	principal *access.Principal
+	perms     map[string]bool
+}
+
+func (g *fakeGuard) Optional(next func(http.ResponseWriter, *http.Request, *access.Principal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		next(w, r, g.principal)
+	}
+}
+
+func (g *fakeGuard) RequirePermission(perm string, next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if g.principal == nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if !g.perms[perm] {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		next(w, r, *g.principal)
+	}
+}
+
+type auditRecorder struct {
+	mu     sync.Mutex
+	events []audit.Event
+}
+
+func (a *auditRecorder) Record(_ context.Context, ev audit.Event) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.events = append(a.events, ev)
+	return nil
+}
+
+type testMemBackend struct {
+	mu          sync.Mutex
+	namespaces  map[string]api.NamespaceRecord
+	nsRevisions map[string][]api.NamespaceRevision
+	flags       map[string]api.FeatureFlag
+}
+
+func newTestMemBackend() *testMemBackend {
+	return &testMemBackend{
+		namespaces:  map[string]api.NamespaceRecord{},
+		nsRevisions: map[string][]api.NamespaceRevision{},
+		flags:       map[string]api.FeatureFlag{},
+	}
+}
+
+func (m *testMemBackend) GetNamespace(_ context.Context, ns string) (api.NamespaceRecord, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.namespaces[ns]
+	return r, ok, nil
+}
+func (m *testMemBackend) SaveNamespace(_ context.Context, rec api.NamespaceRecord, rev api.NamespaceRevision) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.namespaces[rec.Namespace] = rec
+	m.nsRevisions[rev.Namespace] = append([]api.NamespaceRevision{rev}, m.nsRevisions[rev.Namespace]...)
+	return nil
+}
+func (m *testMemBackend) GetNamespaceRevision(_ context.Context, ns string, v int64) (api.NamespaceRevision, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.nsRevisions[ns] {
+		if r.Version == v {
+			return r, true, nil
+		}
+	}
+	return api.NamespaceRevision{}, false, nil
+}
+func (m *testMemBackend) ListNamespaceRevisions(_ context.Context, ns string, page, pageSize int) ([]api.NamespaceRevision, int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	all := m.nsRevisions[ns]
+	start := min((page-1)*pageSize, len(all))
+	end := min(start+pageSize, len(all))
+	return slices.Clone(all[start:end]), int64(len(all)), nil
+}
+func (m *testMemBackend) ListFlags(_ context.Context, page, pageSize int) ([]api.FeatureFlag, int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	all := make([]api.FeatureFlag, 0, len(m.flags))
+	for _, f := range m.flags {
+		all = append(all, f)
+	}
+	slices.SortFunc(all, func(a, b api.FeatureFlag) int { return strings.Compare(a.Key, b.Key) })
+	start := min((page-1)*pageSize, len(all))
+	end := min(start+pageSize, len(all))
+	return all[start:end], int64(len(all)), nil
+}
+func (m *testMemBackend) GetFlag(_ context.Context, key string) (api.FeatureFlag, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f, ok := m.flags[key]
+	return f, ok, nil
+}
+func (m *testMemBackend) InsertFlag(_ context.Context, flag api.FeatureFlag, _ api.FeatureFlagRevision) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.flags[flag.Key]; exists {
+		return api.ErrAlreadyExists
+	}
+	m.flags[flag.Key] = flag
+	return nil
+}
+func (m *testMemBackend) SaveFlag(_ context.Context, flag api.FeatureFlag, _ api.FeatureFlagRevision) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.flags[flag.Key]; !exists {
+		return api.ErrNotFound
+	}
+	m.flags[flag.Key] = flag
+	return nil
+}
+func (m *testMemBackend) DeleteFlag(_ context.Context, key string, _ api.FeatureFlagRevision) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.flags[key]; !exists {
+		return api.ErrNotFound
+	}
+	delete(m.flags, key)
+	return nil
+}
+
+type routeMux struct {
+	mux   *http.ServeMux
+	count int
+}
+
+func (r *routeMux) AddRoute(rt transport.Route) error {
+	r.count++
+	r.mux.Handle(rt.Method+" "+rt.Path, rt.Handle)
+	return nil
+}
+
+func TestLocalesCatalogValid(t *testing.T) {
+	keys, err := locales.Catalog().Validate()
+	if err != nil {
+		t.Fatalf("locale catalog invalid: %v", err)
+	}
+	if len(keys) == 0 {
+		t.Fatal("expected non-empty locale keys")
+	}
+}
+
+func TestHandlersRBACValidationLifecycleAndAudit(t *testing.T) {
+	svc, err := store.NewService(store.Options{Backend: newTestMemBackend()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := &fakeGuard{
+		principal: &access.Principal{AccountID: "admin-uuid-1", UID: 100},
+		perms: map[string]bool{
+			PermConfigRead:  true,
+			PermConfigWrite: true,
+			PermFlagsRead:   true,
+			PermFlagsWrite:  true,
+		},
+	}
+	aud := &auditRecorder{}
+	rm := &routeMux{mux: http.NewServeMux()}
+	if err := (Handlers{
+		Store:     svc,
+		Schemas:   schemas.NewSchemas(),
+		Guard:     guard,
+		Responder: fakeResponder{},
+		Audit:     aud,
+	}).Register(rm); err != nil {
+		t.Fatal(err)
+	}
+	if rm.count != 11 {
+		t.Fatalf("expected 11 routes registered, got %d", rm.count)
+	}
+
+	do := func(method, path string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		var buf bytes.Buffer
+		if body != nil {
+			if err := json.NewEncoder(&buf).Encode(body); err != nil {
+				t.Fatal(err)
+			}
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		rec := httptest.NewRecorder()
+		rm.mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. RBAC rejection when permission is revoked.
+	guard.perms[PermConfigWrite] = false
+	if rec := do(http.MethodPut, "/api/v1/admin/runtime-config/security.headers", map[string]any{"values": map[string]any{"enabled": false}}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without write permission, got %d", rec.Code)
+	}
+	guard.perms[PermConfigWrite] = true
+
+	// 2. List schemas includes security.headers default.
+	rec := do(http.MethodGet, "/api/v1/admin/runtime-config/schemas", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"security.headers"`) {
+		t.Fatalf("expected security.headers schema, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Invalid enum rejected with 422.
+	rec = do(http.MethodPut, "/api/v1/admin/runtime-config/security.headers", map[string]any{
+		"values": map[string]any{"frameOptions": "ALLOW-FROM-BAD"},
+	})
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "runtimeconfig.invalid_values") {
+		t.Fatalf("expected 422 invalid_values, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. Valid PUT creates revision 1, second PUT creates revision 2, rollback restores revision 1.
+	if rec = do(http.MethodPut, "/api/v1/admin/runtime-config/security.headers", map[string]any{
+		"values":     map[string]any{"enabled": true, "frameOptions": "DENY"},
+		"changeNote": "v1",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("put v1 failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = do(http.MethodPut, "/api/v1/admin/runtime-config/security.headers", map[string]any{
+		"values":     map[string]any{"enabled": true, "frameOptions": "SAMEORIGIN"},
+		"changeNote": "v2",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("put v2 failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = do(http.MethodPost, "/api/v1/admin/runtime-config/security.headers/rollback", map[string]any{
+		"targetVersion": 1,
+		"changeNote":    "back to v1",
+	}); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"DENY"`) {
+		t.Fatalf("rollback failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = do(http.MethodGet, "/api/v1/admin/runtime-config/security.headers/revisions", nil); rec.Code != http.StatusOK {
+		t.Fatalf("list revisions failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 5. Feature flag CRUD + kill-switch + batch evaluation.
+	if rec = do(http.MethodPost, "/api/v1/admin/feature-flags", map[string]any{
+		"key":            "live_danmaku",
+		"enabled":        true,
+		"rolloutPercent": 100,
+		"variant":        "ws",
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("create flag failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = do(http.MethodPost, "/api/v1/admin/feature-flags", map[string]any{
+		"key": "live_danmaku",
+	}); rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 duplicate flag, got %d", rec.Code)
+	}
+	if rec = do(http.MethodGet, "/api/v1/feature-flags/evaluate?keys=live_danmaku,missing_flag", nil); rec.Code != http.StatusOK {
+		t.Fatalf("evaluate failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var evalResp transport.Envelope[evaluateFlagsPayload]
+	if err := json.Unmarshal(rec.Body.Bytes(), &evalResp); err != nil {
+		t.Fatal(err)
+	}
+	if !evalResp.Data.Flags["live_danmaku"].Enabled || evalResp.Data.Flags["missing_flag"].Reason != "not_found" {
+		t.Fatalf("unexpected evaluate result: %+v", evalResp.Data.Flags)
+	}
+
+	// Activate kill switch -> evaluate immediately returns disabled & killSwitched=true.
+	if rec = do(http.MethodPost, "/api/v1/admin/feature-flags/live_danmaku/kill-switch", map[string]any{
+		"active": true,
+		"reason": "incident",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("kill-switch failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(http.MethodGet, "/api/v1/feature-flags/evaluate?keys=live_danmaku", nil)
+	evalResp = transport.Envelope[evaluateFlagsPayload]{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &evalResp); err != nil {
+		t.Fatal(err)
+	}
+	if evalResp.Data.Flags["live_danmaku"].Enabled || !evalResp.Data.Flags["live_danmaku"].KillSwitched {
+		t.Fatalf("expected kill-switched flag, got %+v", evalResp.Data.Flags["live_danmaku"])
+	}
+
+	// Patch + List + Delete.
+	rollout := 50
+	if rec = do(http.MethodPatch, "/api/v1/admin/feature-flags/live_danmaku", map[string]any{
+		"rolloutPercent": rollout,
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("patch failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = do(http.MethodGet, "/api/v1/admin/feature-flags", nil); rec.Code != http.StatusOK {
+		t.Fatalf("list flags failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = do(http.MethodDelete, "/api/v1/admin/feature-flags/live_danmaku", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify audit trail captured all 6 mutating audit action types.
+	seenActions := map[string]bool{}
+	for _, ev := range aud.events {
+		seenActions[ev.Action.String()] = true
+	}
+	for _, want := range []string{
+		"runtimeconfig.namespace.update",
+		"runtimeconfig.namespace.rollback",
+		"runtimeconfig.flag.create",
+		"runtimeconfig.flag.update",
+		"runtimeconfig.flag.delete",
+		"runtimeconfig.flag.kill_switch",
+	} {
+		if !seenActions[want] {
+			t.Errorf("missing expected audit action %q (got %v)", want, seenActions)
+		}
+	}
+
+	// Verify >50 keys rejected on evaluate.
+	many := make([]string, 51)
+	for i := range many {
+		many[i] = "k" + time.Duration(i).String()
+	}
+	if rec = do(http.MethodGet, "/api/v1/feature-flags/evaluate?keys="+strings.Join(many, ","), nil); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 too_many_keys, got %d %s", rec.Code, rec.Body.String())
+	}
+}

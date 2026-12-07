@@ -1,0 +1,135 @@
+{
+  "format": 2,
+  "id": "domains.feedfixture",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.feedfixture.sessions",
+      "register": "BindSubjects",
+      "provides": [
+        {
+          "name": "accounts.subject",
+          "version": "1.0.0",
+          "from": "ports.Sessions"
+        },
+        {
+          "name": "relationships.feed-authors",
+          "version": "1.0.0",
+          "from": "ports.Following"
+        },
+        {
+          "name": "feedgroups.authors",
+          "version": "1.0.0",
+          "from": "ports.Groups"
+        }
+      ]
+    },
+    {
+      "id": "domains.feedfixture.pages",
+      "register": "Bind",
+      "load": "Load",
+      "loadMode": "section",
+      "settings": "in.Path",
+      "config": [
+        "FEED_SNAPSHOT_FILE"
+      ],
+      "provides": [
+        {
+          "name": "feed.content-page",
+          "version": "1.0.0",
+          "from": "pages"
+        }
+      ]
+    },
+    {
+      "id": "domains.feedfixture.block-pages",
+      "register": "BindBlock",
+      "load": "Load",
+      "loadMode": "section",
+      "settings": "in.Path",
+      "config": [
+        "FEED_SNAPSHOT_FILE"
+      ],
+      "provides": [
+        {
+          "name": "blocking.list-page",
+          "version": "1.0.0",
+          "from": "reader"
+        }
+      ]
+    },
+    {
+      "id": "domains.feedfixture.view-support",
+      "register": "BindHelpers",
+      "provides": [
+        {
+          "name": "accounts.subject",
+          "version": "1.0.0",
+          "from": "ports.Accounts"
+        },
+        {
+          "name": "relationships.following",
+          "version": "1.0.0",
+          "from": "ports.Following"
+        },
+        {
+          "name": "blocking.relations",
+          "version": "1.0.0",
+          "from": "ports.Blocking"
+        },
+        {
+          "name": "history.watch",
+          "version": "1.0.0",
+          "from": "ports.History"
+        },
+        {
+          "name": "votes.summary",
+          "version": "1.0.0",
+          "from": "ports.Votes"
+        },
+        {
+          "name": "video-search.candidates",
+          "version": "1.0.0",
+          "from": "ports.Search"
+        },
+        {
+          "name": "sessionguard.decisions",
+          "version": "1.0.0",
+          "from": "ports.Guard"
+        },
+        {
+          "name": "time.clock",
+          "version": "1.0.0",
+          "from": "ports.Clock"
+        }
+      ]
+    },
+    {
+      "id": "domains.feedfixture.views",
+      "register": "BindViewData",
+      "load": "Load",
+      "loadMode": "section",
+      "settings": "in.Path",
+      "config": [
+        "FEED_SNAPSHOT_FILE"
+      ],
+      "provides": [
+        {
+          "name": "profiles.composite-views",
+          "version": "1.0.0",
+          "from": "ports.Profiles"
+        },
+        {
+          "name": "videos.card-views",
+          "version": "1.0.0",
+          "from": "ports.Videos"
+        }
+      ]
+    }
+  ]
+}

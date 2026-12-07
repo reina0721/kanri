@@ -1,0 +1,499 @@
+{
+  "format": 2,
+  "id": "domains.verification",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "settings": "in.Settings",
+      "loadMode": "section",
+      "id": "domains.verification.retention",
+      "register": "RegisterRetention",
+      "load": "LoadRetention",
+      "config": [
+        "GENERAL_EMAIL_VERIFICATION_CODE_TIMEOUT_MILLISECONDS",
+        "GENERAL_2FA_EMAIL_VERIFICATION_CODE_TIMEOUT_MILLISECONDS"
+      ],
+      "contributes": [
+        {
+          "to": "in.Reports",
+          "slot": "maintenance.retention",
+          "major": 1,
+          "ids": [
+            "verification"
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "in.Connection"
+        }
+      ]
+    },
+    {
+      "settings": "in.Settings",
+      "loadMode": "section",
+      "id": "domains.verification.runtime",
+      "register": "BindRuntimeClock",
+      "load": "Load",
+      "config": [
+        "GENERAL_EMAIL_VERIFICATION_CODE_DAILY_MAX_CREATE_ATTEMPTS",
+        "GENERAL_EMAIL_VERIFICATION_CODE_DAILY_MAX_VERIFIER_ATTEMPTS",
+        "GENERAL_EMAIL_VERIFICATION_CODE_COOLINGDOWN_SECONDS",
+        "GENERAL_EMAIL_VERIFICATION_CODE_TIMEOUT_MILLISECONDS",
+        "GENERAL_2FA_EMAIL_VERIFICATION_CODE_DAILY_MAX_CREATE_ATTEMPTS",
+        "GENERAL_2FA_EMAIL_VERIFICATION_CODE_DAILY_MAX_VERIFIER_ATTEMPTS",
+        "GENERAL_2FA_EMAIL_VERIFICATION_CODE_COOLINGDOWN_SECONDS",
+        "GENERAL_2FA_EMAIL_VERIFICATION_CODE_TIMEOUT_MILLISECONDS",
+        "GENERAL_2FA_TOTP_VERIFICATION_CODE_DAILY_MAX_VERIFIER_ATTEMPTS",
+        "TOTP_ADDITIONAL_WINDOWS",
+        "TOTP_MAX_ADDITIONAL_WINDOWS",
+        "GENERAL_2FA_TOTP_VERIFICATION_CODE_MAX_VERIFIER_COOLINGDOWN_MILLISECONDS"
+      ],
+      "requires": [
+        {
+          "name": "verification.factor-storage",
+          "range": "1.0",
+          "to": "in.Repository"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "verification.runtime",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.verification.proof",
+      "register": "RegisterProof",
+      "requires": [
+        {
+          "to": "r",
+          "name": "verification.runtime",
+          "range": "1.0"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "verification.proof",
+          "version": "2.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.verification.resources",
+      "register": "RegisterResources",
+      "contributes": [
+        {
+          "to": "out",
+          "slot": "expression.resources",
+          "major": 1,
+          "ids": [
+            "verification.mail"
+          ]
+        }
+      ]
+    },
+    {
+      "unitSink": "in.Units",
+      "id": "domains.verification.templates",
+      "register": "BindTemplates",
+      "requires": [
+        {
+          "to": "in.Renderer",
+          "name": "expression.renderer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "verification.templates",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "unitSink": "in.Units",
+      "id": "domains.verification.mail",
+      "register": "BindMailSender",
+      "requires": [
+        {
+          "name": "verification.committed-delivery",
+          "range": "1.0",
+          "to": "in.Storage"
+        },
+        {
+          "to": "in.Runtime",
+          "name": "verification.runtime",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Templates",
+          "name": "verification.templates",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Mailer",
+          "name": "mail.delivery",
+          "range": "2.0"
+        },
+        {
+          "to": "in.Logger",
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "silent"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "verification.mail",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.verification.http",
+      "register": "BindHTTPSources",
+      "requires": [
+        {
+          "to": "in.Proofs",
+          "name": "verification.proof",
+          "range": "2.0"
+        },
+        {
+          "to": "in.Runtime",
+          "name": "verification.runtime",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Sender",
+          "name": "verification.mail",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Passwords",
+          "name": "accounts.passwords",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Random",
+          "name": "random.strings",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.RandomBytes",
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/auth/2fa/status",
+            "GET /api/v1/me/2fa",
+            "POST /api/v1/me/2fa/totp",
+            "POST /api/v1/me/2fa/totp/confirm",
+            "POST /api/v1/me/2fa/totp/disable",
+            "POST /api/v1/me/2fa/email",
+            "POST /api/v1/me/2fa/email/disable",
+            "POST /api/v1/verification/email-codes",
+            "POST /api/v1/me/2fa/email-codes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.verification.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Setups",
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "factors"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.verification.index-inspections",
+      "register": "RegisterIndexInspections",
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "verification"
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "in.Connection"
+        }
+      ]
+    },
+    {
+      "id": "domains.verification.delivery-statements",
+      "register": "BindReceiptReview",
+      "requires": [
+        {
+          "to": "db",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "verification.delivery-statements",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "unitSink": "in.Units",
+      "settings": "in.Settings",
+      "loadMode": "section",
+      "id": "domains.verification.delivery-ops",
+      "register": "BindDeliveryOps",
+      "load": "LoadDeliveryOps",
+      "config": [
+        "VERIFICATION_DELIVERY_ACTION",
+        "VERIFICATION_DELIVERY_BEFORE",
+        "VERIFICATION_DELIVERY_ID",
+        "VERIFICATION_DELIVERY_REVISION"
+      ],
+      "requires": [
+        {
+          "to": "in.Statements",
+          "name": "verification.delivery-statements",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ]
+    },
+    {
+      "id": "domains.verification.factor-storage",
+      "register": "BindFactorStorage",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Transactions",
+          "name": "transaction.within",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Factors",
+          "name": "account.factor",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Waiter",
+          "name": "time.wait",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "name": "verification.factor-storage",
+          "version": "1.0.0",
+          "from": "repo"
+        }
+      ]
+    },
+    {
+      "id": "domains.verification.committed-delivery",
+      "register": "BindDeliveryStore",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Transactions",
+          "name": "transaction.within",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Waiter",
+          "name": "time.wait",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "name": "verification.committed-delivery",
+          "version": "1.0.0",
+          "from": "delivery"
+        }
+      ]
+    },
+    {
+      "id": "domains.verification.magic-link-storage",
+      "register": "BindMagicLinkStorage",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "provides": [
+        {
+          "from": "storage",
+          "name": "verification.magic-link-storage",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "settings": "in.Settings",
+      "loadMode": "section",
+      "id": "domains.verification.magic-link",
+      "register": "BindMagicLink",
+      "load": "LoadMagicLinkSettings",
+      "config": [
+        "SERVER_ROOT_URL"
+      ],
+      "requires": [
+        {
+          "to": "in.Storage",
+          "name": "verification.magic-link-storage",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Templates",
+          "name": "verification.templates",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Mailer",
+          "name": "mail.delivery",
+          "range": "2.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.RandomBytes",
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result.MagicLink",
+          "name": "verification.magic-link",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.SecurityAlert",
+          "name": "verification.security-alert",
+          "version": "1.0.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "POST /api/v1/auth/magic-link"
+          ]
+        }
+      ]
+    }
+  ]
+}

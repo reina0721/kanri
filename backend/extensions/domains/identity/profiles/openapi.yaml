@@ -1,0 +1,141 @@
+paths:
+  /api/v1/me:
+    get:
+      operationId: getMyProfileAndSettings
+      tags: [identity, profiles]
+      summary: Get the authenticated user's profile, roles, and workspace settings
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current user profile and settings
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/me/profile:
+    patch:
+      operationId: updateMyProfile
+      tags: [identity, profiles]
+      summary: Update the authenticated user's profile fields
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Updated user profile
+        "401":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/me/settings:
+    get:
+      operationId: getMySettings
+      tags: [identity, profiles]
+      summary: Get the authenticated user's UI and editor preferences
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: User settings
+        "401":
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateMySettings
+      tags: [identity, profiles]
+      summary: Update the authenticated user's UI and editor preferences
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Updated user settings
+        "401":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/users/{uid}:
+    get:
+      operationId: getUserProfileByUID
+      tags: [identity, profiles]
+      summary: Get a colleague's public directory profile by UID
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: User profile
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/users/availability:
+    get:
+      operationId: checkUsernameAvailability
+      tags: [identity, profiles]
+      summary: Check whether a username is valid and available
+      parameters:
+        - name: username
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Username availability result
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users:
+    get:
+      operationId: adminListUsers
+      tags: [identity, admin]
+      summary: Paginated employee directory listing for administrators
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Paginated employee directory
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/{uid}/profile:
+    patch:
+      operationId: adminUpdateUserProfile
+      tags: [identity, admin]
+      summary: Update an employee's display name, title, or department as an administrator
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Updated employee profile
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"

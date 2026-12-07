@@ -1,0 +1,46 @@
+{
+  "format": 2,
+  "id": "system.hotcache",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "system.hotcache.factory",
+      "register": "BindFactory",
+      "load": "LoadSettings",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "unitSink": "in.Units",
+      "config": [
+        "HOTCACHE_ENABLED"
+      ],
+      "requires": [
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result.Factory",
+          "name": "hotcache.factory",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

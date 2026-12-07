@@ -1,0 +1,11 @@
+{
+  "blobs.forbidden": "您无权操作他人的上传会话。",
+  "blobs.hash_mismatch": "上传文件的 SHA-256 校验值或大小与声明不符，已拒绝保存。",
+  "blobs.invalid_input": "存储请求参数或哈希格式无效。",
+  "blobs.invalid_token": "上传、在线预览或下载链接无效或已过期。",
+  "blobs.not_found": "未找到对应的文件对象或上传会话。",
+  "blobs.rate_limited": "文件存储请求过于频繁，请稍后再试。",
+  "blobs.session_closed": "该上传会话已关闭或过期。",
+  "blobs.size_exceeded": "文件体积超出系统允许的最大上限。",
+  "blobs.unavailable": "文件存储服务暂时不可用。"
+}

@@ -1,0 +1,17 @@
+{
+  "spaces.blob_missing": "找不到對應的檔案內容物件，請先完成檔案上傳。",
+  "spaces.conflict": "該檔案剛被他人更新，或同目錄下已存在同名檔案/資料夾，請重新整理後重試。",
+  "spaces.content_too_large": "檔案大小超出目前操作允許的上限。",
+  "spaces.forbidden": "您沒有權限在此處執行該操作。",
+  "spaces.invalid_input": "提交的請求參數或查詢條件無效。",
+  "spaces.invalid_name": "檔案或資料夾名稱包含跨平台不允許的字元、尾隨點號或系統保留名稱。",
+  "spaces.move_into_self": "無法將資料夾移動到自身或其子目錄中。",
+  "spaces.not_a_file": "該操作僅適用於檔案。",
+  "spaces.not_a_folder": "指定的目標位置必須是資料夾。",
+  "spaces.not_found": "找不到指定的資料空間、目錄、檔案或歷史版本。",
+  "spaces.rate_limited": "資料庫操作過於頻繁，請稍後再試。",
+  "spaces.share_expired": "該分享連結已過期、已被撤回或已達檢視次數上限。",
+  "spaces.share_unauthorized": "存取該分享連結需要先登入或輸入正確的密碼。",
+  "spaces.slug_taken": "該資料空間唯一識別碼已被佔用。",
+  "spaces.unavailable": "資料空間服務暫時無法使用。"
+}

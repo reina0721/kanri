@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "id": "domains.matrixextra",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [{
+    "id": "domains.matrixextra.http",
+    "register": "RegisterHTTP",
+    "contributes": [{"slot": "transport.http.routes", "major": 1, "ids": ["GET /matrix/ping"]}]
+  }]
+}

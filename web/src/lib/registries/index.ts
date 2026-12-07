@@ -1,0 +1,8 @@
+export const SIDEBAR_TREE_PANEL_ID = 'tree'
+export const SIDEBAR_SEARCH_PANEL_ID = 'search'
+export const DIALOG_IMAGE_PREVIEW = 'image-preview'
+export const DIALOG_LINK_INSERT = 'link-insert'
+export const DIALOG_ASSET_MANAGER = 'asset-manager'
+export const DIALOG_CREATE_PAGE_BY_PATH = 'create-page-by-path'
+export const DIALOG_WIKILINK_DISAMBIGUATION = 'wikilink-disambiguation'
+export const DIALOG_UNSAVED_CHANGES = 'unsaved-changes'

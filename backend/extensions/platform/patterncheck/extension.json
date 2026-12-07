@@ -1,0 +1,33 @@
+{
+  "format": 2,
+  "id": "platform.patterncheck",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "platform.patterncheck.classify",
+      "register": "Bind",
+      "requires": [
+        {
+          "to": "observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "patterncheck.classifier",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}
+

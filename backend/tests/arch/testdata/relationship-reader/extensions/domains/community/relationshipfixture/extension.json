@@ -1,0 +1,10 @@
+{
+  "format":2, "id":"domains.relationshipfixture","version":"1.0.0","spi":{"major":1,"minMinor":0,"maxMinor":0},
+  "units":[
+    {"id":"domains.relationshipfixture.subjects","register":"Subjects","provides":[
+      {"name":"accounts.subject","version":"1.0.0","from":"ports.Accounts"},
+      {"name":"profiles.relationship-privacy","version":"1.0.0","from":"ports.Privacy"}]},
+    {"id":"domains.relationshipfixture.pages","register":"Bind","load":"Load","loadMode":"section","settings":"source","config":["RELATIONSHIP_PAGES_FILE"],"provides":[
+      {"name":"relationships.pages","version":"1.0.0","from":"pages"}]}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "rbac.invalid_input": "RBACのリクエストパラメータが無効です。",
+  "rbac.invalid_pagination": "ページネーションパラメータが無効です。",
+  "rbac.invalid_uid": "ユーザーIDが無効です。",
+  "rbac.permission_exists": "この権限コードは既に存在します。",
+  "rbac.permission_not_found": "指定された権限が見つかりません。",
+  "rbac.permission_assigned": "この権限は1つ以上のロールに割り当てられているため削除できません。",
+  "rbac.role_exists": "このロール名は既に存在します。",
+  "rbac.role_not_found": "指定されたロールが見つかりません。",
+  "rbac.reference_not_found": "参照されている権限またはロールの一部が存在しません。",
+  "rbac.user_not_found": "指定されたユーザーアカウントが見つかりません。",
+  "rbac.service_unavailable": "RBACサービスは一時的に利用できません。しばらくしてから再試行してください。"
+}

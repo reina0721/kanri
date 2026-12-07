@@ -1,0 +1,10 @@
+{
+  "validation.invalid_input": "リクエスト項目の一部が無効です。入力内容をご確認ください。",
+  "validation.required": "項目 {field} は必須です。",
+  "validation.invalid_format": "項目 {field} の形式が無効です。",
+  "validation.out_of_range": "項目 {field} が許可範囲外です。",
+  "validation.invalid_integer": "項目 {field} は有効な整数で指定してください。",
+  "validation.invalid_enum": "項目 {field} にサポートされていない値が含まれています。",
+  "validation.too_short": "項目 {field} が短すぎます。",
+  "validation.too_long": "項目 {field} が最大文字数を超えています。"
+}

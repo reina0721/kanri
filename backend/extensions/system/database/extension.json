@@ -1,0 +1,103 @@
+{
+  "format": 2,
+  "id": "system.database",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "system.database.pool",
+      "register": "RegisterPool",
+      "load": "Load",
+      "requires": [
+        {
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Observer"
+        }
+      ],
+      "provides": [
+        {
+          "name": "database.connection",
+          "version": "1.0.0",
+          "from": "result.Connection"
+        },
+        {
+          "name": "transaction.within",
+          "version": "1.0.0",
+          "from": "result.Transactor"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "database.setup",
+          "major": 1,
+          "factory": "NewSetups",
+          "method": "AddSetup",
+          "identity": "Identity",
+          "to": "in.Setups"
+        }
+      ],
+      "config": [
+        "DATABASE_MAX_POOL_SIZE",
+        "DATABASE_NAME",
+        "DATABASE_PASSWORD",
+        "DATABASE_TIMEOUT",
+        "DATABASE_TLS_CA_BASE64",
+        "DATABASE_TLS_CERT_BASE64",
+        "DATABASE_TLS_KEY_BASE64",
+        "DATABASE_URI",
+        "DATABASE_USERNAME"
+      ],
+      "unitSink": "in.Units",
+      "settings": "in.Settings",
+      "loadMode": "section"
+    },
+    {
+      "id": "system.database.readiness",
+      "register": "RegisterWriteReadiness",
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "connection"
+        }
+      ],
+      "provides": [
+        {
+          "name": "storage.write-readiness",
+          "version": "1.0.0",
+          "from": "check"
+        }
+      ]
+    },
+    {
+      "id": "system.database.repair-runner",
+      "register": "BindRepairRunner",
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "in.Connection"
+        },
+        {
+          "name": "transaction.within",
+          "range": "1.0",
+          "to": "in.Transactor"
+        }
+      ],
+      "provides": [
+        {
+          "name": "maintenance.repair-runner",
+          "version": "1.0.0",
+          "from": "runner"
+        }
+      ]
+    }
+  ]
+}

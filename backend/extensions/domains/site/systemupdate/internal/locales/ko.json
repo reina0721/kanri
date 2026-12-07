@@ -1,0 +1,20 @@
+{
+  "systemupdate.action_direction_mismatch": "요청한 작업이 목표 버전 전환 방향과 일치하지 않습니다.",
+  "systemupdate.already_on_version": "서버가 이미 이 버전으로 실행 중입니다.",
+  "systemupdate.blocked_address": "업데이트 피드 URL이 제한된 내부 또는 로컬 네트워크 주소로 해석되었습니다.",
+  "systemupdate.feed_expired": "원격 업데이트 채널 인덱스가 만료되었습니다.",
+  "systemupdate.feed_unavailable": "원격 업데이트 피드에 현재 연결할 수 없습니다.",
+  "systemupdate.host_not_managed": "읽기 전용 또는 컨테이너 런타임 모드에서는 자체 업데이트 전환이 비활성화됩니다.",
+  "systemupdate.invalid_contract": "원격 서버 응답이 Kanri Update Feed v1 규격과 일치하지 않습니다.",
+  "systemupdate.invalid_pagination": "페이지네이션 매개변수가 올바르지 않습니다.",
+  "systemupdate.invalid_source": "업데이트 소스 설정이 올바르지 않습니다.",
+  "systemupdate.invalid_version": "목표 버전은 유효한 시맨틱 버전이어야 합니다.",
+  "systemupdate.operation_busy": "다른 시스템 업데이트 또는 버전 전환 작업이 이미 진행 중입니다.",
+  "systemupdate.rollback_blocked_by_schema": "되돌릴 수 없는 스키마 변경 사항으로 인해 {minRollbackVersion} 미만 버전으로의 롤백이 차단되었습니다.",
+  "systemupdate.service_unavailable": "시스템 업데이트 서비스를 일시적으로 사용할 수 없습니다.",
+  "systemupdate.source_not_configured": "활성화된 업데이트 피드 URL이 구성되어 있지 않습니다.",
+  "systemupdate.target_missing": "{target} 플랫폼에 사용할 수 있는 릴리스 패키지가 없습니다.",
+  "systemupdate.untrusted_signature": "신뢰할 수 있는 공개 키로 릴리스 서명 검증에 실패했습니다.",
+  "systemupdate.upgrade_base_too_old": "이 릴리스로 업그레이드하려면 먼저 최소 {minVersion} 버전 이상이 실행 중이어야 합니다.",
+  "systemupdate.version_not_found": "활성 업데이트 채널에서 버전 {version}을(를) 찾을 수 없습니다."
+}

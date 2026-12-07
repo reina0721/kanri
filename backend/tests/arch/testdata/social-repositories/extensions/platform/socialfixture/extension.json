@@ -1,0 +1,83 @@
+{
+  "format": 2,
+  "id": "platform.socialfixture",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "platform.socialfixture.providers",
+      "register": "Register",
+      "provides": [
+        {
+          "name": "comments.list",
+          "version": "1.0.0",
+          "from": "ports.CommentPage"
+        },
+        {
+          "name": "comments.write-store",
+          "version": "1.0.0",
+          "from": "ports.CommentWriter"
+        },
+        {
+          "name": "danmaku.list",
+          "version": "1.0.0",
+          "from": "ports.DanmakuPage"
+        },
+        {
+          "name": "danmaku.write-store",
+          "version": "1.0.0",
+          "from": "ports.DanmakuWriter"
+        },
+        {
+          "name": "votes.write-store",
+          "version": "1.0.0",
+          "from": "ports.Votes"
+        },
+        {
+          "name": "tags.repository",
+          "version": "1.0.0",
+          "from": "ports.Tags"
+        },
+        {
+          "name": "favorites.repository",
+          "version": "1.0.0",
+          "from": "ports.Favorites"
+        },
+        {
+          "name": "feedgroups.repository",
+          "version": "1.0.0",
+          "from": "ports.Groups"
+        },
+        {
+          "name": "accounts.subject",
+          "version": "1.0.0",
+          "from": "ports.Accounts"
+        },
+        {
+          "name": "sessionguard.decisions",
+          "version": "1.0.0",
+          "from": "ports.Guard"
+        },
+        {
+          "name": "videos.posting-author",
+          "version": "1.0.0",
+          "from": "ports.Posting"
+        },
+        {
+          "name": "blocking.relations",
+          "version": "1.0.0",
+          "from": "ports.Blocking"
+        },
+        {
+          "name": "assets.group-cover",
+          "version": "1.0.0",
+          "from": "ports.CoverIssuer"
+        }
+      ]
+    }
+  ]
+}

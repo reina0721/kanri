@@ -1,0 +1,50 @@
+{
+  "format": 2,
+  "id": "domains.rbacfixture",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.rbacfixture.file",
+      "register": "Open",
+      "load": "Load",
+      "loadMode": "section",
+      "settings": "file",
+      "config": [
+        "EFFECTIVE_PERMISSIONS_FILE"
+      ],
+      "provides": [
+        {
+          "name": "rbac.effective-paths",
+          "version": "1.0.0",
+          "from": "paths"
+        }
+      ]
+    },
+    {
+      "id": "domains.rbacfixture.access",
+      "register": "Access",
+      "provides": [
+        {
+          "name": "secrets.read",
+          "version": "1.0.0",
+          "from": "reader"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "sessionguard.sessions",
+          "major": 1,
+          "ids": [
+            "session"
+          ],
+          "to": "in.Sessions"
+        }
+      ]
+    }
+  ]
+}

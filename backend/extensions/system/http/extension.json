@@ -1,0 +1,177 @@
+{
+  "format": 2,
+  "id": "system.http",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [
+    {
+      "id": "system.http.accept",
+      "register": "Bind",
+      "load": "Load",
+      "config": [
+        "SERVER_ENV",
+        "SERVER_HOST",
+        "SERVER_PORT",
+        "SERVER_TLS_MODE",
+        "SSL_CERT",
+        "SSL_KEY"
+      ],
+      "requires": [
+        {
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "to": "in.Logger"
+        },
+        {
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Observer"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "transport.http.routes",
+          "major": 1,
+          "factory": "NewRoutes",
+          "method": "AddRoute",
+          "ownedMethod": "AddOwnedRoute",
+          "identity": "RouteID",
+          "afterContributors": true,
+          "to": "in.Routes"
+        },
+        {
+          "slot": "transport.http.layers",
+          "major": 1,
+          "factory": "NewLayers",
+          "method": "AddLayer",
+          "ownedMethod": "AddOwnedLayer",
+          "identity": "LayerID",
+          "afterContributors": true,
+          "to": "in.Layers"
+        },
+        {
+          "slot": "transport.http.error-handler",
+          "major": 1,
+          "cardinality": "0..1",
+          "factory": "NewErrorHandlers",
+          "method": "AddErrorHandler",
+          "identity": "ErrorHandlerID",
+          "afterContributors": true,
+          "to": "in.ErrorHandlers"
+        }
+      ],
+      "unitSink": "in.Units",
+      "settings": "in.Settings",
+      "loadMode": "section"
+    },
+    {
+      "id": "system.http.metrics",
+      "register": "RegisterMetrics",
+      "load": "LoadMetricsAddress",
+      "config": [
+        "TELEMETRY_METRICS_LISTEN"
+      ],
+      "requires": [
+        {
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "to": "in.Logger"
+        },
+        {
+          "name": "telemetry.metrics",
+          "range": "1.0",
+          "to": "in.Handler"
+        }
+      ],
+      "unitSink": "in.Units",
+      "settings": "in.Address",
+      "loadMode": "section"
+    },
+    {
+      "id": "system.http.log-control",
+      "register": "BindLogListener",
+      "load": "LoadLogControl",
+      "config": [
+        "LOG_CONTROL_LISTEN",
+        "LOG_CONTROL_SERVER_CERT",
+        "LOG_CONTROL_SERVER_KEY",
+        "LOG_CONTROL_CLIENT_CA"
+      ],
+      "requires": [
+        {
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "to": "in.Logger"
+        }
+      ],
+      "unitSink": "in.Units",
+      "settings": "in.Settings",
+      "loadMode": "section",
+      "accepts": [
+        {
+          "slot": "http.private.log-command",
+          "major": 1,
+          "afterContributors": true,
+          "cardinality": "0..1",
+          "factory": "NewCommands",
+          "method": "AddCommand",
+          "identity": "Identity",
+          "to": "in.Commands"
+        }
+      ]
+    },
+    {
+      "id": "system.http.stream",
+      "register": "BindStream",
+      "load": "LoadStream",
+      "config": [
+        "REALTIME_LISTEN_HOST",
+        "REALTIME_LISTEN_PORT",
+        "REALTIME_TLS_MODE",
+        "REALTIME_SSL_CERT",
+        "REALTIME_SSL_KEY",
+        "REALTIME_DRAIN_GRACE_SECONDS"
+      ],
+      "requires": [
+        {
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "to": "in.Logger"
+        },
+        {
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Observer"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "transport.stream.routes",
+          "major": 1,
+          "factory": "NewStreamRoutes",
+          "method": "AddStreamRoute",
+          "ownedMethod": "AddOwnedStreamRoute",
+          "identity": "StreamRouteID",
+          "afterContributors": true,
+          "to": "in.Routes"
+        },
+        {
+          "slot": "realtime.drain",
+          "major": 1,
+          "factory": "NewDrainHooks",
+          "method": "AddDrainHook",
+          "identity": "DrainHookID",
+          "afterContributors": true,
+          "to": "in.DrainHooks"
+        }
+      ],
+      "unitSink": "in.Units",
+      "settings": "in.Settings",
+      "loadMode": "section"
+    }
+  ]
+}

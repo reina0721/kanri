@@ -1,0 +1,22 @@
+{
+  "auth.unauthenticated": "このリソースにアクセスするには認証が必要です。",
+  "auth.bearer_required": "このエンドポイントは Bearer トークン認証のみを受け付けます。ブラウザ Cookie は利用できません。",
+  "auth.forbidden": "この操作を実行する権限がありません。",
+  "auth.origin_forbidden": "このリクエスト元からは Cookie 認証による変更操作を実行できません。",
+  "auth.unavailable": "認証サービスは一時的に利用できません。しばらくしてから再試行してください。",
+  "auth.account_banned": "このアカウントは停止されています。",
+  "auth.account_banned_until": "このアカウントは {until} まで停止されています。",
+  "auth.account_muted": "このアカウントは現在ミュートされているため、この操作を実行できません。",
+  "auth.account_muted_until": "このアカウントは {until} までミュートされているため、この操作を実行できません。",
+  "auth.account_deactivating": "このアカウントは削除予定のため現在凍結されています。アクセスを復元するには再有効化を有効にしてログインしてください。",
+  "auth.account_memorialized": "このアカウントは追悼保護モードのため、ログインおよび変更は永久にロックされています。",
+  "auth.age_restricted": "このコンテンツにアクセスするには成人の本人確認が必要です。",
+  "auth.youth_curfew": "青少年モードの夜間制限時間帯のため、現在アクセスできません。",
+  "auth.youth_quota_exceeded": "本日の青少年モード利用時間の上限に達しました。",
+  "auth.youth_pool_only": "青少年モード有効時はこのコンテンツを利用できません。",
+  "auth.scope_forbidden": "このアクセストークンには必要なスコープ（{scope}）が含まれていません。",
+  "auth.capability_restricted": "このアカウントでは現在 {capability} 機能の利用が制限されています。",
+  "auth.captcha_required": "この操作を実行する前に追加の人間確認（CAPTCHA）が必要です。",
+  "auth.level_insufficient": "この操作にはコミュニティレベル Lv.{requiredLevel} 以上が必要です（現在：Lv.{currentLevel}）。",
+  "auth.openapi_rate_limited": "Open API のリクエスト上限を超過しました。{retryAfter} 秒後に再試行してください。"
+}

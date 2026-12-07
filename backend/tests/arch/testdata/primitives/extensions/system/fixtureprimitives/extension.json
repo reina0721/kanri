@@ -1,0 +1,5 @@
+{
+ "format":1,"id":"system.fixtureprimitives","version":"1.0.0","spi":{"major":1,"minMinor":0,"maxMinor":0},
+ "units":[{"id":"system.fixtureprimitives.sources","register":"Register","load":"Load","config":["FIXTURE_WALL_TIME"],
+ "provides":[{"name":"time.clock","version":"1.0.0"},{"name":"time.wait","version":"1.0.0"},{"name":"random.strings","version":"1.0.0"},{"name":"random.bytes","version":"1.0.0"}]}]
+}

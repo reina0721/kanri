@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "realtimegateway",
+  "selected": [
+    "domains.gateway.engine",
+    "domains.gateway.stream",
+    "domains.runtimeconfig.setup",
+    "domains.runtimeconfig.store",
+    "integrations.pubsub.broker",
+    "platform.realtimehub.hub",
+    "platform.webpolicy.admission",
+    "platform.webpolicy.json",
+    "system.config.source",
+    "system.database.pool",
+    "system.hotcache.factory",
+    "system.http.stream",
+    "system.observability.runtime",
+    "system.primitives.clock",
+    "system.primitives.random",
+    "system.telemetry.logger"
+  ]
+}

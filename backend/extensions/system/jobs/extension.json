@@ -1,0 +1,224 @@
+{
+  "format": 2,
+  "id": "system.jobs",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "system.jobs.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Setups",
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "jobs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "system.jobs.enqueuer",
+      "register": "BindEnqueuer",
+      "requires": [
+        {
+          "to": "in.Connection",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "enqueuer",
+          "name": "jobs.enqueuer",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "system.jobs.general-worker",
+      "register": "BindGeneralWorker",
+      "load": "LoadGeneralSettings",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "unitSink": "in.Units",
+      "config": [
+        "JOBS_GENERAL_WORKER_ENABLED",
+        "JOBS_GENERAL_CONCURRENCY",
+        "JOBS_GENERAL_POLL_INTERVAL"
+      ],
+      "requires": [
+        {
+          "to": "in.Connection",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Logger",
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "jobs.handlers",
+          "major": 1,
+          "factory": "NewHandlers",
+          "method": "AddHandler",
+          "identity": "HandlerID",
+          "afterContributors": true,
+          "to": "in.Handlers"
+        },
+        {
+          "slot": "jobs.schedules",
+          "major": 1,
+          "factory": "NewSchedules",
+          "method": "AddSchedule",
+          "identity": "ScheduleID",
+          "afterContributors": true,
+          "to": "in.Schedules"
+        }
+      ]
+    },
+    {
+      "id": "system.jobs.media-worker",
+      "register": "BindMediaWorker",
+      "load": "LoadMediaSettings",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "unitSink": "in.Units",
+      "config": [
+        "JOBS_MEDIA_CONCURRENCY",
+        "JOBS_MEDIA_POLL_INTERVAL"
+      ],
+      "requires": [
+        {
+          "to": "in.Connection",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Logger",
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "jobs.handlers",
+          "major": 1,
+          "factory": "NewHandlers",
+          "method": "AddHandler",
+          "identity": "HandlerID",
+          "afterContributors": true,
+          "to": "in.Handlers"
+        }
+      ]
+    },
+    {
+      "id": "system.jobs.heavy-worker",
+      "register": "BindHeavyWorker",
+      "load": "LoadHeavySettings",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "unitSink": "in.Units",
+      "config": [
+        "JOBS_HEAVY_ENABLED",
+        "JOBS_HEAVY_CONCURRENCY",
+        "JOBS_HEAVY_POLL_INTERVAL"
+      ],
+      "requires": [
+        {
+          "to": "in.Connection",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Logger",
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "jobs.heavy-handlers",
+          "major": 1,
+          "factory": "NewHandlers",
+          "method": "AddHandler",
+          "identity": "HandlerID",
+          "afterContributors": true,
+          "to": "in.Handlers"
+        },
+        {
+          "slot": "jobs.heavy-schedules",
+          "major": 1,
+          "factory": "NewSchedules",
+          "method": "AddSchedule",
+          "identity": "ScheduleID",
+          "afterContributors": true,
+          "to": "in.Schedules"
+        }
+      ]
+    }
+  ]
+}

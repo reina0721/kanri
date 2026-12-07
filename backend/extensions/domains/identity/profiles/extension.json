@@ -1,0 +1,271 @@
+{
+  "format": 2,
+  "id": "domains.profiles",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.profiles.setup",
+      "register": "RegisterSetups",
+      "contributes": [
+        {
+          "to": "in.Setups",
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "profiles"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.profiles.seed",
+      "register": "RegisterSeed",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Seed",
+          "name": "profiles.seed",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.profiles.names",
+      "register": "RegisterNames",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Names",
+          "name": "profiles.names",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.UsernameLookup",
+          "name": "profiles.username-lookup",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.profiles.public",
+      "register": "BindPublic",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cache",
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Cards",
+          "name": "profiles.cards",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.Preferences",
+          "name": "profiles.preferences",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.CardInvalidator",
+          "name": "profiles.card-invalidation",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.profiles.operations",
+      "register": "BindOperations",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Accounts",
+          "name": "accounts.directory",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cards",
+          "name": "profiles.card-invalidation",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Operations",
+          "name": "profiles.operations",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.IPRegion",
+          "name": "profiles.ip-region",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.profiles.http",
+      "register": "BindRoutes",
+      "requires": [
+        {
+          "to": "in.Operations",
+          "name": "profiles.operations",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Names",
+          "name": "profiles.names",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Decisions",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/me",
+            "PATCH /api/v1/me/profile",
+            "GET /api/v1/me/settings",
+            "PATCH /api/v1/me/settings",
+            "GET /api/v1/users/{uid}",
+            "GET /api/v1/users/availability",
+            "GET /api/v1/admin/users",
+            "PATCH /api/v1/admin/users/{uid}/profile"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.profiles.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Connection",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "profiles"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.profiles.cleanup",
+      "register": "RegisterCleanup",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cards",
+          "name": "profiles.card-invalidation",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "accounts.cleanup",
+          "major": 1,
+          "ids": [
+            "profiles"
+          ]
+        }
+      ]
+    }
+  ]
+}

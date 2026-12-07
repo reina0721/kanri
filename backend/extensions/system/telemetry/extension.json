@@ -1,0 +1,31 @@
+{
+  "format": 2,
+  "id": "system.telemetry",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [
+    {
+      "id": "system.telemetry.logger",
+      "register": "BindManaged",
+      "load": "Load",
+      "config": [
+        "LOG_LEVEL"
+      ],
+      "provides": [
+        {
+          "name": "telemetry.logger",
+          "version": "1.0.0",
+          "from": "result.Logger"
+        },
+        {
+          "name": "telemetry.level-binding",
+          "version": "1.0.0",
+          "from": "result.LevelBinding"
+        }
+      ],
+      "unitSink": "in.Units",
+      "settings": "in.Level",
+      "loadMode": "section"
+    }
+  ]
+}

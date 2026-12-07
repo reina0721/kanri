@@ -1,0 +1,6 @@
+{
+  "scope": "fresh-loopback-replicas",
+  "rpo": "15m",
+  "rto": "30m",
+  "backupInterval": "4s"
+}

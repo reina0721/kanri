@@ -1,0 +1,10 @@
+{
+  "validation.invalid_input": "一或多個請求欄位無效，請檢查輸入內容。",
+  "validation.required": "欄位 {field} 為必填項目。",
+  "validation.invalid_format": "欄位 {field} 格式無效。",
+  "validation.out_of_range": "欄位 {field} 超出允許範圍。",
+  "validation.invalid_integer": "欄位 {field} 必須為有效的整數。",
+  "validation.invalid_enum": "欄位 {field} 包含不支援的值。",
+  "validation.too_short": "欄位 {field} 長度不足。",
+  "validation.too_long": "欄位 {field} 超過允許的最大長度。"
+}

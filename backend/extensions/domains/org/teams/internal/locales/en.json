@@ -1,0 +1,12 @@
+{
+  "teams.forbidden": "You do not have permission to manage members of this team.",
+  "teams.has_children": "Cannot delete a team that still contains sub-teams.",
+  "teams.hierarchy_cycle": "Moving this team would create a circular parent hierarchy.",
+  "teams.invalid_input": "The submitted team or membership payload is invalid.",
+  "teams.member_not_found": "The specified user is not a member of this team.",
+  "teams.not_found": "The requested team was not found.",
+  "teams.parent_not_found": "The specified parent team was not found.",
+  "teams.rate_limited": "Too many team management requests. Please try again later.",
+  "teams.slug_taken": "This team identifier is already in use.",
+  "teams.unavailable": "Team service is temporarily unavailable."
+}

@@ -1,0 +1,14 @@
+{
+  "runtimeconfig.flag_already_exists": "該功能開關識別碼已存在。",
+  "runtimeconfig.flag_not_found": "找不到指定的功能開關。",
+  "runtimeconfig.invalid_flag": "功能開關參數不合法。",
+  "runtimeconfig.invalid_namespace": "設定命名空間識別碼不合法。",
+  "runtimeconfig.invalid_pagination": "分頁參數不合法。",
+  "runtimeconfig.invalid_rollback": "回滾目標版本號必須為正整數。",
+  "runtimeconfig.invalid_values": "一項或多項設定值不符合命名空間結構約束。",
+  "runtimeconfig.namespace_not_found": "設定命名空間尚未註冊。",
+  "runtimeconfig.rate_limited": "請求過於頻繁，請稍後重試。",
+  "runtimeconfig.revision_not_found": "找不到指定的設定歷史版本。",
+  "runtimeconfig.service_unavailable": "執行期設定服務暫時不可用。",
+  "runtimeconfig.too_many_keys": "單次請求最多評估 {max} 個功能開關。"
+}

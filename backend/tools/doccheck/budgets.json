@@ -1,0 +1,5 @@
+{
+  "README.md": { "maxChars": 12000 },
+  "backend/README.md": { "maxChars": 10000 },
+  ".agents/templates/AGENTS.md": { "maxChars": 8000 }
+}

@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "platform.driver",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "platform.driver",
+      "register": "Register",
+      "requires": [
+        {
+          "name": "archive.check",
+          "range": {
+            "major": 1,
+            "minMinor": 0,
+            "maxMinor": 0
+          }
+        }
+      ]
+    }
+  ]
+}

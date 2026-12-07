@@ -1,0 +1,21 @@
+{
+  "format": 2,
+  "id": "fixture.named",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [{
+    "id": "fixture.named.bind",
+    "register": "Bind",
+    "load": "Load",
+    "unitSink": "inputs.Units",
+    "settings": "inputs.Config",
+    "loadMode": "section",
+    "provides": [
+      {"name":"clock.now","version":"1.0.0","from":"outputs.Now"},
+      {"name":"clock.wait","version":"1.0.0","from":"outputs.Wait"}
+    ],
+    "requires": [{"name":"input","range":{"major":1,"minMinor":0,"maxMinor":0},"to":"inputs.Source"}],
+    "contributes": [{"slot":"checks","major":1,"ids":["ready"],"to":"inputs.Checks"}],
+    "accepts": [{"slot":"routes","major":1,"factory":"NewRoutes","method":"Add","identity":"RouteID","to":"inputs.Routes"}]
+  }]
+}

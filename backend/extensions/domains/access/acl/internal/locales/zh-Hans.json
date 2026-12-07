@@ -1,0 +1,21 @@
+{
+  "acl.builtin_protected": "系统内置权限模板不允许删除。",
+  "acl.cap_browse": "可见并浏览目录、文件列表与搜索结果。",
+  "acl.cap_create": "新建子目录或上传新资料，不可修改或删除已有文件。",
+  "acl.cap_delete": "删除文件或目录至空间回收站。",
+  "acl.cap_download": "下载原文件或通过桌面客户端拉取到本地文件夹。",
+  "acl.cap_edit": "在线编辑文档或覆盖更新已有文件至最新版。",
+  "acl.cap_history_restore": "将文件回溯至历史版本或从回收站一键还原。",
+  "acl.cap_history_view": "查看文件历史版本记录与文本差异对比。",
+  "acl.cap_manage_acl": "配置该空间、目录或单文件的精细权限与继承规则。",
+  "acl.cap_preview": "仅在线浏览与预览文件内容，不授予原文件下载。",
+  "acl.cap_rename_move": "重命名或移动整理目录与文件位置。",
+  "acl.cap_share": "创建受控的内部分享或外部浏览/下载链接。",
+  "acl.cap_sync_push": "允许通过桌面同步客户端将本地更改直接推送到最新版。",
+  "acl.forbidden": "您没有权限管理此处的访问控制规则。",
+  "acl.invalid_input": "提交的权限规则或模板参数无效。",
+  "acl.not_found": "未找到对应的目标资源、权限规则或模板。",
+  "acl.preset_key_taken": "该权限模板标识已被占用。",
+  "acl.rate_limited": "权限变更过于频繁，请稍后再试。",
+  "acl.unavailable": "权限服务暂时不可用。"
+}

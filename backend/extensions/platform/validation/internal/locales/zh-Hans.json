@@ -1,0 +1,10 @@
+{
+  "validation.invalid_input": "请求参数校验失败，请检查输入字段。",
+  "validation.required": "字段 {field} 为必填项。",
+  "validation.invalid_format": "字段 {field} 格式无效。",
+  "validation.out_of_range": "字段 {field} 超出允许范围。",
+  "validation.invalid_integer": "字段 {field} 必须是有效的整数。",
+  "validation.invalid_enum": "字段 {field} 包含不支持的枚举值。",
+  "validation.too_short": "字段 {field} 长度不足。",
+  "validation.too_long": "字段 {field} 超过允许的最大长度。"
+}

@@ -1,0 +1,254 @@
+{
+  "format": 2,
+  "id": "domains.pats",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.pats.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "pats"
+          ],
+          "to": "in.Setups"
+        }
+      ]
+    },
+    {
+      "id": "domains.pats.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "pats"
+          ],
+          "to": "in.Schemas"
+        }
+      ]
+    },
+    {
+      "id": "domains.pats.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "name": "database.connection",
+          "range": "1.0",
+          "to": "in.Database"
+        },
+        {
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.HotCache"
+        },
+        {
+          "name": "accounts.directory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Accounts"
+        },
+        {
+          "name": "accounts.lifecycle",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Lifecycle"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
+        },
+        {
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Random"
+        }
+      ],
+      "provides": [
+        {
+          "name": "pats.store",
+          "version": "1.0.0",
+          "from": "out.Store"
+        }
+      ]
+    },
+    {
+      "id": "domains.pats.resolver",
+      "register": "RegisterResolver",
+      "unitSink": "in.Units",
+      "requires": [
+        {
+          "name": "pats.store",
+          "range": "1.0",
+          "to": "in.Store"
+        },
+        {
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.HotCache"
+        },
+        {
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.RuntimeCfg"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
+        },
+        {
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Logger"
+        }
+      ],
+      "provides": [
+        {
+          "name": "pats.invalidator",
+          "version": "1.0.0",
+          "from": "out.Invalidator"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "sessionguard.pat-resolver",
+          "major": 1,
+          "ids": [
+            "pat-resolver"
+          ],
+          "to": "in.PATResolvers"
+        }
+      ]
+    },
+    {
+      "id": "domains.pats.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "name": "pats.store",
+          "range": "1.0",
+          "to": "in.Store"
+        },
+        {
+          "name": "pats.invalidator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Invalidator"
+        },
+        {
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.RuntimeCfg"
+        },
+        {
+          "name": "sessionguard.decisions",
+          "range": "1.0",
+          "to": "in.Guard"
+        },
+        {
+          "name": "webpolicy.responder",
+          "range": "1.0",
+          "to": "in.Responder"
+        },
+        {
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Audit"
+        },
+        {
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Admission"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
+        },
+        {
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Random"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/me/tokens",
+            "POST /api/v1/me/tokens",
+            "DELETE /api/v1/me/tokens/{tokenId}",
+            "GET /api/v1/pats/scopes"
+          ],
+          "to": "in.Routes"
+        }
+      ]
+    },
+    {
+      "id": "domains.pats.cleanup",
+      "register": "RegisterCleanup",
+      "requires": [
+        {
+          "name": "pats.store",
+          "range": "1.0",
+          "to": "in.Store"
+        },
+        {
+          "name": "pats.invalidator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Invalidator"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "accounts.cleanup",
+          "major": 1,
+          "ids": [
+            "pats"
+          ],
+          "to": "in.Hooks"
+        }
+      ]
+    }
+  ]
+}

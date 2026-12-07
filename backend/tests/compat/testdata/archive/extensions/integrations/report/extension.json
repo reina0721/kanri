@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "integrations.report",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.report",
+      "register": "Register",
+      "provides": [
+        {
+          "name": "archive.report",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

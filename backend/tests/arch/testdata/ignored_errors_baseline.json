@@ -1,0 +1,7 @@
+[
+  "contracts/transport/httpclient.go#RoundTrip:Close",
+  "extensions/system/auditstore/internal/store/journal.go#openJournal:Close",
+  "extensions/system/auditstore/internal/store/journal.go#openJournal:Close",
+  "extensions/system/auditstore/internal/store/journal.go#openJournal:Close",
+  "tools/extcatalog/internal/emit/files.go#Lock:Close"
+]

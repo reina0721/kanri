@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "id": "asyncworker",
+  "selected": [
+    "domains.blobs.gc-worker",
+    "domains.blobs.setup",
+    "domains.blobs.store",
+    "domains.runtimeconfig.setup",
+    "domains.runtimeconfig.store",
+    "domains.spaces.maintenance-ops",
+    "domains.spaces.setup",
+    "domains.spaces.worker",
+    "integrations.maildelivery.delivery",
+    "integrations.objectstorage.store",
+    "integrations.pubsub.broker",
+    "system.config.source",
+    "system.database.pool",
+    "system.dependency.channels",
+    "system.hotcache.factory",
+    "system.jobs.enqueuer",
+    "system.jobs.heavy-worker",
+    "system.jobs.setup",
+    "system.outboundhttp.client",
+    "system.primitives.clock",
+    "system.primitives.random",
+    "system.telemetry.logger"
+  ]
+}

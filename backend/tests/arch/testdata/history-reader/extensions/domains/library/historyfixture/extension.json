@@ -1,0 +1,40 @@
+{
+  "format": 2,
+  "id": "domains.historyfixture",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.historyfixture.subject",
+      "register": "Subjects",
+      "provides": [
+        {
+          "name": "accounts.subject",
+          "from": "subject",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.historyfixture.search",
+      "register": "Open",
+      "load": "Load",
+      "loadMode": "section",
+      "settings": "source",
+      "config": [
+        "HISTORY_SEARCH_FILE"
+      ],
+      "provides": [
+        {
+          "name": "history.search",
+          "from": "reader",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

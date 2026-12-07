@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "system.memory",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "system.memory",
+      "register": "Register",
+      "provides": [
+        {
+          "name": "archive.input",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

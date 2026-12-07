@@ -1,0 +1,63 @@
+{
+  "format": 2,
+  "id": "system.maintenance",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "system.maintenance.run",
+      "register": "BindMaintenance",
+      "load": "Load",
+      "config": [
+        "MAINTENANCE_MODE",
+        "MAINTENANCE_REPAIR",
+        "MAINTENANCE_REPORT"
+      ],
+      "requires": [
+        {
+          "name": "maintenance.repair-runner",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Runner"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "factory": "NewInspections",
+          "method": "AddInspection",
+          "identity": "Identity",
+          "afterContributors": true,
+          "to": "in.Inspections"
+        },
+        {
+          "slot": "maintenance.repair",
+          "major": 1,
+          "factory": "NewRepairs",
+          "method": "AddRepair",
+          "identity": "Identity",
+          "afterContributors": true,
+          "to": "in.Repairs"
+        },
+        {
+          "slot": "maintenance.retention",
+          "major": 1,
+          "factory": "NewReports",
+          "method": "AddReport",
+          "identity": "Identity",
+          "afterContributors": true,
+          "to": "in.Reports"
+        }
+      ],
+      "unitSink": "in.Units",
+      "settings": "in.Settings",
+      "loadMode": "section"
+    }
+  ]
+}

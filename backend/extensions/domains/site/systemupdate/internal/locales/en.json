@@ -1,0 +1,20 @@
+{
+  "systemupdate.action_direction_mismatch": "The requested action does not match the version transition direction.",
+  "systemupdate.already_on_version": "The server is already running this version.",
+  "systemupdate.blocked_address": "The update feed URL resolved to a restricted internal or local network address.",
+  "systemupdate.feed_expired": "The remote update channel index has expired.",
+  "systemupdate.feed_unavailable": "The remote update feed is currently unreachable.",
+  "systemupdate.host_not_managed": "Self-update switching is disabled in read-only or container runtime mode.",
+  "systemupdate.invalid_contract": "The remote server response does not conform to the Kanri Update Feed v1 contract.",
+  "systemupdate.invalid_pagination": "Pagination parameters are invalid.",
+  "systemupdate.invalid_source": "Update source settings are invalid.",
+  "systemupdate.invalid_version": "Target version must be a valid semantic version.",
+  "systemupdate.operation_busy": "Another system update or switch operation is already in progress.",
+  "systemupdate.rollback_blocked_by_schema": "Rolling back below {minRollbackVersion} is blocked due to irreversible schema changes.",
+  "systemupdate.service_unavailable": "System update service is temporarily unavailable.",
+  "systemupdate.source_not_configured": "No active update feed URL is configured.",
+  "systemupdate.target_missing": "No release package is available for platform {target}.",
+  "systemupdate.untrusted_signature": "Release signature verification failed against trusted public keys.",
+  "systemupdate.upgrade_base_too_old": "Upgrading to this release requires running at least version {minVersion} first.",
+  "systemupdate.version_not_found": "Version {version} was not found in the active update channel."
+}

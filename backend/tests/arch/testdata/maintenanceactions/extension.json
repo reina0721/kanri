@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "id": "platform.papertrail",
+  "version": "1.0.0",
+  "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
+  "units": [
+    {
+      "id": "platform.papertrail.reads",
+      "register": "Register",
+      "contributes": [
+        {"slot":"maintenance.inspect","major":1,"ids":["papertrail"],"to":"in.Checks"},
+        {"slot":"maintenance.retention","major":1,"ids":["papertrail"],"to":"in.Reports"}
+      ]
+    }
+  ]
+}

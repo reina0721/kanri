@@ -1,0 +1,189 @@
+paths:
+  /api/v1/teams:
+    get:
+      operationId: listTeams
+      tags: [org, teams]
+      summary: List company departments and project teams
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Paginated list of teams
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/me/teams:
+    get:
+      operationId: listMyTeams
+      tags: [org, teams]
+      summary: List teams the authenticated user directly belongs to
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: User's team memberships
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/teams/{teamId}:
+    get:
+      operationId: getTeam
+      tags: [org, teams]
+      summary: Get details of a team or department
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Team details
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/teams/{teamId}/members:
+    get:
+      operationId: listTeamMembers
+      tags: [org, teams]
+      summary: List members of a team
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Paginated team members
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: teamManagerUpsertMember
+      tags: [org, teams]
+      summary: Add or update a team member as a team owner or manager
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Member added or updated
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/teams/{teamId}/members/{accountId}:
+    delete:
+      operationId: teamManagerRemoveMember
+      tags: [org, teams]
+      summary: Remove a member from a team as a team owner or manager
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Member removed
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/teams:
+    post:
+      operationId: adminCreateTeam
+      tags: [org, admin]
+      summary: Create a department or project team
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Team created
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/teams/{teamId}:
+    patch:
+      operationId: adminUpdateTeam
+      tags: [org, admin]
+      summary: Update a team's metadata or parent department
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Team updated
+        "409":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: adminDeleteTeam
+      tags: [org, admin]
+      summary: Delete a leaf team without child teams
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Team deleted
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/teams/{teamId}/members/{accountId}:
+    put:
+      operationId: adminUpsertTeamMember
+      tags: [org, admin]
+      summary: Add or update a team member as an administrator
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Team member updated
+    delete:
+      operationId: adminRemoveTeamMember
+      tags: [org, admin]
+      summary: Remove a team member as an administrator
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Team member removed

@@ -1,0 +1,172 @@
+{
+  "format": 2,
+  "id": "domains.teams",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.teams.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Setups",
+          "slot": "database.setup",
+          "major": 1,
+          "ids": [
+            "teams"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.teams.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "in.Database",
+          "name": "database.connection",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Transactions",
+          "name": "transaction.within",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cache",
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Store",
+          "name": "teams.store",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.Membership",
+          "name": "teams.membership",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.teams.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "teams.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/teams",
+            "GET /api/v1/me/teams",
+            "GET /api/v1/teams/{teamId}",
+            "GET /api/v1/teams/{teamId}/members",
+            "POST /api/v1/teams/{teamId}/members",
+            "DELETE /api/v1/teams/{teamId}/members/{accountId}",
+            "POST /api/v1/admin/teams",
+            "PATCH /api/v1/admin/teams/{teamId}",
+            "DELETE /api/v1/admin/teams/{teamId}",
+            "PUT /api/v1/admin/teams/{teamId}/members/{accountId}",
+            "DELETE /api/v1/admin/teams/{teamId}/members/{accountId}"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.teams.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Connection",
+          "name": "database.connection",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "teams"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.teams.cleanup",
+      "register": "RegisterCleanup",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "teams.store",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "accounts.cleanup",
+          "major": 1,
+          "ids": [
+            "teams"
+          ]
+        }
+      ]
+    }
+  ]
+}
