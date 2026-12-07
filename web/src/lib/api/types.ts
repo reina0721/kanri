@@ -261,8 +261,8 @@ export interface ShareLink {
   token?: string
   spaceId: string
   nodeId: string
-  mode: 'preview_only' | 'preview_download'
-  accessScope: 'authenticated' | 'public'
+  mode: 'preview_only' | 'preview_and_download'
+  accessScope: 'internal' | 'public'
   hasPassword: boolean
   expiresAt?: string | null
   maxViews?: number
@@ -276,7 +276,7 @@ export interface ShareAccessPayload {
   nodeId: string
   name: string
   kind: 'folder' | 'file'
-  mode: 'preview_only' | 'preview_download'
+  mode: 'preview_only' | 'preview_and_download'
   mimeType?: string
   previewKind?: string
   sizeBytes?: number

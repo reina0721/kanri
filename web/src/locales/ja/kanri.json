@@ -213,6 +213,15 @@
       "sync_push": "デスクトップ同期プッシュ",
       "share": "共有リンク作成",
       "manage_acl": "権限管理"
+    },
+    "presets": {
+      "hidden": "完全非表示",
+      "online_viewer": "オンライン閲覧のみ（DL禁止）",
+      "reader": "閲覧とダウンロード",
+      "contributor_append": "新規アップロード専用",
+      "editor": "オンライン編集者",
+      "sync_editor": "デスクトップ同期編集者",
+      "manager": "フォルダ管理者"
     }
   },
   "share": {
@@ -233,7 +242,8 @@
     "revoked": "共有リンクを無効化しました",
     "landingTitle": "共有ファイル",
     "passwordRequired": "パスワードを入力してください",
-    "unlockButton": "解除して閲覧"
+    "unlockButton": "解除して閲覧",
+    "viewsCount": "{{count}} 回閲覧"
   },
   "search": {
     "placeholder": "ファイル名・タグで検索（権限自動フィルタ）...",
@@ -262,7 +272,22 @@
     "currentDevice": "現在のセッション",
     "revokeSession": "解除",
     "patTitle": "個人アクセストークン（デスクトップ同期用）",
+    "patNameLabel": "トークン名",
     "patNamePlaceholder": "例：会社用 Windows PC",
+    "patExpiresLabel": "有効期限（日）",
+    "patScopesLabel": "付与する権限",
+    "patScopes": {
+      "profile:read": "プロフィール読み取り",
+      "spaces:read": "空間・フォルダの閲覧",
+      "files:preview": "オンラインプレビュー",
+      "files:download": "原本ファイルのダウンロード",
+      "files:write": "ファイルのアップロードと編集",
+      "files:delete": "ゴミ箱へ移動",
+      "history:restore": "履歴とゴミ箱からの復元",
+      "sync:pull": "デスクトップ同期プル",
+      "sync:push": "デスクトップ同期プッシュ",
+      "acl:manage": "詳細アクセス権限の管理"
+    },
     "patCreate": "トークン生成",
     "patTokenOnce": "今すぐコピーしてください（再表示されません）：",
     "patRevoke": "失効",

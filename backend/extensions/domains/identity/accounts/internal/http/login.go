@@ -22,6 +22,7 @@ type RegistrationAction = api.Registration
 
 type Sessions interface {
 	Login(context.Context, signin.Input) signin.Result
+	IssueElevatedBearer(context.Context, access.Principal, string, api.SessionMeta) session.ElevatedBearerOutcome
 	EmailExists(context.Context, string) security.SessionResult
 	Logout(context.Context, access.Principal) security.SessionResult
 	ListSessions(context.Context, string) ([]api.SessionInfo, error)
@@ -61,6 +62,7 @@ func Register(routes transport.Routes, s Actions, guard Guard, cookies CookiePol
 		{"POST", "/api/v1/auth/bootstrap", "", e.bootstrapAdmin()},
 		{"POST", "/api/v1/auth/register", "", e.register()},
 		{"POST", "/api/v1/auth/login", "", e.login()},
+		{"POST", "/api/v1/auth/elevated-bearer", "", guard.RequireSession(e.issueElevatedBearer)},
 		{"POST", "/api/v1/auth/logout", "", guard.RequireSession(e.logout)},
 		{"POST", "/api/v1/auth/logout-all", "", guard.RequireSession(e.logoutAll)},
 		{"GET", "/api/v1/auth/session", "", guard.Optional(e.sessionStatus)},
@@ -201,6 +203,34 @@ func (e endpoints) sessionStatus(w stdhttp.ResponseWriter, r *stdhttp.Request, p
 		SessionID:     principal.SessionID,
 		AuthMethod:    string(principal.AuthMethod),
 	})
+}
+
+func (e endpoints) issueElevatedBearer(w stdhttp.ResponseWriter, r *stdhttp.Request, principal access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	var in ElevatedBearerRequest
+	if !e.responder.Decode(w, r, &in) {
+		return
+	}
+	meta := extractSessionMeta(r, e.actions.PeerExtractor, e.actions.GeoIP, "")
+	out := e.actions.IssueElevatedBearer(r.Context(), principal, in.Password, meta)
+	switch out.Status {
+	case session.ElevatedBearerIssued:
+		e.responder.Created(w, r, ElevatedBearerData{
+			Token:     out.Token,
+			SessionID: out.SessionID,
+			ExpiresAt: formatRFC3339Millis(out.ExpiresAt),
+		})
+	case session.ElevatedBearerInvalidInput:
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+	case session.ElevatedBearerPasswordTooLong:
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_too_long", map[string]any{"maxBytes": credentials.MaxPasswordBytes})
+	case session.ElevatedBearerPasswordInvalid:
+		e.writeError(w, r, stdhttp.StatusUnauthorized, "accounts.old_password_invalid", nil)
+	case session.ElevatedBearerRateLimited:
+		e.writeRateLimited(w, r, out.RetryAfterSeconds)
+	default:
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+	}
 }
 
 func (e endpoints) logout(w stdhttp.ResponseWriter, r *stdhttp.Request, principal access.Principal) {

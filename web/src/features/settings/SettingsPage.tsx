@@ -307,40 +307,81 @@ export function SettingsPage() {
         <TabsContent value="tokens" className="space-y-5 rounded-xl border bg-card p-6">
           <h3 className="font-semibold">{t('settings.patTitle')}</h3>
 
-          <form onSubmit={(e) => void handleCreatePat(e)} className="space-y-3 rounded-lg border bg-muted-surface/20 p-4">
+          <form onSubmit={(e) => void handleCreatePat(e)} className="space-y-4 rounded-lg border bg-muted-surface/20 p-4">
             <div className="grid gap-3 sm:grid-cols-2">
-              <Input
-                value={patName}
-                onChange={(e) => setPatName(e.target.value)}
-                placeholder={t('settings.patNamePlaceholder')}
-                required
-              />
-              <Input
-                type="number"
-                min="1"
-                max="365"
-                value={patExpiresDays}
-                onChange={(e) => setPatExpiresDays(e.target.value)}
-              />
+              <div className="space-y-1.5">
+                <Label htmlFor="pat-name-input" className="text-xs">
+                  {t('settings.patNameLabel')}
+                </Label>
+                <Input
+                  id="pat-name-input"
+                  value={patName}
+                  onChange={(e) => setPatName(e.target.value)}
+                  placeholder={t('settings.patNamePlaceholder')}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="pat-expires-input" className="text-xs">
+                  {t('settings.patExpiresLabel')}
+                </Label>
+                <Input
+                  id="pat-expires-input"
+                  type="number"
+                  min="1"
+                  max="365"
+                  value={patExpiresDays}
+                  onChange={(e) => setPatExpiresDays(e.target.value)}
+                />
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              {scopes.map((sc) => (
-                <label key={sc.scope} className="flex cursor-pointer items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={patScopes.includes(sc.scope)}
-                    onChange={() =>
-                      setPatScopes((prev) =>
-                        prev.includes(sc.scope)
-                          ? prev.filter((x) => x !== sc.scope)
-                          : [...prev, sc.scope],
-                      )
-                    }
-                    className="accent-primary"
-                  />
-                  <span className="font-mono">{sc.scope}</span>
-                </label>
-              ))}
+            <div className="space-y-2">
+              <Label className="text-xs">{t('settings.patScopesLabel')}</Label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {scopes.map((sc) => {
+                  const scopeTitle = t(`settings.patScopes.${sc.scope}`, {
+                    defaultValue: sc.scope,
+                  })
+                  const checked = patScopes.includes(sc.scope)
+                  return (
+                    <label
+                      key={sc.scope}
+                      title={sc.scope}
+                      className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-xs transition-colors ${
+                        checked
+                          ? 'border-primary/40 bg-primary/5'
+                          : 'border-border/70 bg-background hover:bg-muted-surface/40'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setPatScopes((prev) =>
+                            prev.includes(sc.scope)
+                              ? prev.filter((x) => x !== sc.scope)
+                              : [...prev, sc.scope],
+                          )
+                        }
+                        className="mt-0.5 accent-primary"
+                      />
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-foreground">{scopeTitle}</span>
+                          <span className="rounded bg-muted-surface px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+                            {sc.scope}
+                          </span>
+                        </div>
+                        {sc.description && (
+                          <p className="text-[11px] leading-relaxed text-muted-foreground">
+                            {sc.description}
+                          </p>
+                        )}
+                      </div>
+                    </label>
+                  )
+                })}
+              </div>
             </div>
             <Button type="submit" size="sm" disabled={creatingPat}>
               {t('settings.patCreate')}
@@ -381,7 +422,17 @@ export function SettingsPage() {
                     {p.name}{' '}
                     <code className="ml-1 rounded bg-muted-surface px-1 text-xs">{p.tokenPrefix}...</code>
                   </p>
-                  <p className="text-xs text-muted-foreground">{p.scopes.join(', ')}</p>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {p.scopes.map((sc) => (
+                      <span
+                        key={sc}
+                        title={sc}
+                        className="rounded bg-muted-surface px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                      >
+                        {t(`settings.patScopes.${sc}`, { defaultValue: sc })}
+                      </span>
+                    ))}
+                  </div>
                 </div>
                 <Button
                   size="sm"

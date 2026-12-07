@@ -213,6 +213,15 @@
       "sync_push": "桌面用戶端同步推送",
       "share": "建立分享連結",
       "manage_acl": "管理權限設定"
+    },
+    "presets": {
+      "hidden": "完全不可見",
+      "online_viewer": "僅線上檢視（禁止下載）",
+      "reader": "瀏覽與下載",
+      "contributor_append": "僅可上傳新資料",
+      "editor": "線上協作編輯",
+      "sync_editor": "桌面同步編輯",
+      "manager": "目錄管理員"
     }
   },
   "share": {
@@ -233,7 +242,8 @@
     "revoked": "分享連結已失效",
     "landingTitle": "受控資料分享",
     "passwordRequired": "此分享需要密碼驗證",
-    "unlockButton": "驗證並檢視"
+    "unlockButton": "驗證並檢視",
+    "viewsCount": "{{count}} 次檢視"
   },
   "search": {
     "placeholder": "依檔名或標籤搜尋（自動依權限過濾）...",
@@ -262,7 +272,22 @@
     "currentDevice": "目前工作階段",
     "revokeSession": "登出此裝置",
     "patTitle": "個人存取權杖（供桌面同步用戶端使用）",
+    "patNameLabel": "權杖名稱",
     "patNamePlaceholder": "例如：我的 Windows 筆電",
+    "patExpiresLabel": "有效天數（天）",
+    "patScopesLabel": "授予的存取權限",
+    "patScopes": {
+      "profile:read": "讀取個人資料",
+      "spaces:read": "瀏覽資料空間與目錄",
+      "files:preview": "線上預覽檔案",
+      "files:download": "下載原始檔案",
+      "files:write": "上傳與編輯檔案",
+      "files:delete": "移至資源回收筒",
+      "history:restore": "還原歷史版本與回收筒",
+      "sync:pull": "桌面同步拉取更新",
+      "sync:push": "桌面同步推送變更",
+      "acl:manage": "管理精細權限"
+    },
     "patCreate": "產生權杖",
     "patTokenOnce": "請立即複製保存此權杖，關閉後將無法再次檢視：",
     "patRevoke": "撤銷",

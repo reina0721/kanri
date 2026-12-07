@@ -12,8 +12,8 @@ export async function createShareLink(
   spaceId: string,
   payload: {
     nodeId: string
-    mode?: 'preview_only' | 'preview_download'
-    accessScope?: 'authenticated' | 'public'
+    mode?: 'preview_only' | 'preview_and_download'
+    accessScope?: 'internal' | 'public'
     password?: string
     expiresAt?: string
     maxViews?: number

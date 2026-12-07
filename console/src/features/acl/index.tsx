@@ -4,6 +4,16 @@ import { Plus, SearchCheck, Shield, ShieldAlert, ShieldOff, Trash2 } from 'lucid
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
+import {
+  capabilityLabel,
+  effectLabel,
+  presetDescription,
+  presetKeyLabel,
+  presetLabel,
+  resolvePrincipalDisplay,
+  resolveSpaceDisplay,
+} from '@/lib/acl-i18n'
+import { parseAdminError } from '@/lib/api-client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -113,6 +123,7 @@ export function AclCenterPage() {
       setPresetDesc('')
       void qc.invalidateQueries({ queryKey: ['acl-presets'] })
     },
+    onError: (err) => toast.error(parseAdminError(err).message),
   })
 
   const addRuleMut = useMutation({
@@ -131,39 +142,60 @@ export function AclCenterPage() {
       setRuleNote('')
       void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
     },
+    onError: (err) => toast.error(parseAdminError(err).message),
   })
 
   const handleToggleInheritance = async (inheritParent: boolean) => {
     if (!activeSpaceId || !nodeId) return
-    await adminAPI.setNodeACLInheritance(activeSpaceId, nodeId, inheritParent)
-    toast.success(t('common.success'))
-    void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
+    try {
+      await adminAPI.setNodeACLInheritance(activeSpaceId, nodeId, inheritParent)
+      toast.success(t('common.success'))
+      void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    }
   }
 
   const handleDeleteRule = async (ruleId: string) => {
     if (!activeSpaceId) return
-    await adminAPI.deleteACLRule(activeSpaceId, ruleId)
-    toast.success(t('common.success'))
-    void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
+    try {
+      await adminAPI.deleteACLRule(activeSpaceId, ruleId)
+      toast.success(t('common.success'))
+      void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    }
   }
 
   const handleRunExplain = async () => {
     if (!activeSpaceId) return
-    const res = await adminAPI.explainACL(activeSpaceId, nodeId || null, explainUserId || undefined)
-    setExplainRes(res)
+    try {
+      const res = await adminAPI.explainACL(activeSpaceId, nodeId || null, explainUserId || undefined)
+      setExplainRes(res)
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    }
   }
 
   const handleLoadAudit = async () => {
     if (!auditAccountId) return
-    const res = await adminAPI.auditUserACL(auditAccountId)
-    setAuditRes(res)
+    try {
+      const res = await adminAPI.auditUserACL(auditAccountId)
+      setAuditRes(res)
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    }
   }
 
   const handleRevokeAllDirect = async () => {
     if (!auditAccountId) return
-    const res = await adminAPI.revokeAllUserDirectACL(auditAccountId)
-    toast.success(`Revoked ${res.revokedCount} direct rules`)
-    await handleLoadAudit()
+    try {
+      const res = await adminAPI.revokeAllUserDirectACL(auditAccountId)
+      toast.success(t('acl.revokedDirectToast', { count: res.revokedCount }))
+      await handleLoadAudit()
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    }
   }
 
   const presets = presetsQ.data ?? []
@@ -231,7 +263,8 @@ export function AclCenterPage() {
                     <option value=''>{t('acl.spaceRoot')}</option>
                     {(rootNodesQ.data ?? []).map((nd) => (
                       <option key={nd.nodeId} value={nd.nodeId}>
-                        [{nd.kind}] {nd.name}
+                        [{nd.kind === 'folder' ? t('acl.nodeKindFolder') : t('acl.nodeKindFile')}]{' '}
+                        {nd.name}
                       </option>
                     ))}
                   </select>
@@ -256,7 +289,7 @@ export function AclCenterPage() {
               <Card className='lg:col-span-7'>
                 <CardHeader>
                   <CardTitle className='text-base'>
-                    {t('acl.addRule')} & Active Rules ({rules.length})
+                    {t('acl.rulesPanelTitle', { count: rules.length })}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className='space-y-4'>
@@ -277,9 +310,11 @@ export function AclCenterPage() {
                         className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
                         data-testid='console-acl-principal-kind'
                       >
-                        <option value='user'>Employee (user)</option>
-                        <option value='team'>Team / Department (team)</option>
-                        <option value='authenticated'>All Employees (authenticated)</option>
+                        <option value='user'>{t('acl.principalKinds.user')}</option>
+                        <option value='team'>{t('acl.principalKinds.team')}</option>
+                        <option value='authenticated'>
+                          {t('acl.principalKinds.authenticated')}
+                        </option>
                       </select>
 
                       {principalKind === 'user' && (
@@ -307,10 +342,11 @@ export function AclCenterPage() {
                           required
                           data-testid='console-acl-principal-team'
                         >
-                          <option value=''>Select Team</option>
+                          <option value=''>{t('acl.selectTeam')}</option>
                           {teams.map((tm) => (
                             <option key={tm.teamId} value={tm.teamId}>
-                              {tm.name} ({tm.kind})
+                              {tm.name} (
+                              {tm.kind === 'department' ? t('teams.department') : t('teams.group')})
                             </option>
                           ))}
                         </select>
@@ -324,7 +360,7 @@ export function AclCenterPage() {
                         variant={ruleMode === 'preset' ? 'default' : 'outline'}
                         onClick={() => setRuleMode('preset')}
                       >
-                        Preset
+                        {t('acl.modePreset')}
                       </Button>
                       <Button
                         type='button'
@@ -332,7 +368,7 @@ export function AclCenterPage() {
                         variant={ruleMode === 'custom' ? 'default' : 'outline'}
                         onClick={() => setRuleMode('custom')}
                       >
-                        Custom 12 Capabilities
+                        {t('acl.modeCustom')}
                       </Button>
                     </div>
 
@@ -343,35 +379,43 @@ export function AclCenterPage() {
                         className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
                         data-testid='console-acl-preset-select'
                       >
-                        {presets.map((p) => (
-                          <option key={p.key} value={p.key}>
-                            {p.name} ({p.key})
-                          </option>
-                        ))}
+                        {presets.map((p) => {
+                          const label = presetLabel(t, p)
+                          const desc = presetDescription(t, p)
+                          return (
+                            <option key={p.key} value={p.key}>
+                              {desc ? `${label} — ${desc}` : label}
+                            </option>
+                          )
+                        })}
                       </select>
                     ) : (
                       <div className='space-y-2'>
                         <div className='flex gap-4 text-xs'>
-                          <label className='flex items-center gap-1'>
+                          <label className='flex cursor-pointer items-center gap-1'>
                             <input
                               type='radio'
                               checked={ruleEffect === 'allow'}
                               onChange={() => setRuleEffect('allow')}
                             />
-                            Allow
+                            <span>{t('acl.effects.allowOption')}</span>
                           </label>
-                          <label className='flex items-center gap-1 text-destructive'>
+                          <label className='flex cursor-pointer items-center gap-1 text-destructive'>
                             <input
                               type='radio'
                               checked={ruleEffect === 'deny'}
                               onChange={() => setRuleEffect('deny')}
                             />
-                            Deny (overrides Allow)
+                            <span>{t('acl.effects.denyOption')}</span>
                           </label>
                         </div>
                         <div className='grid grid-cols-2 gap-1.5 sm:grid-cols-3'>
                           {adminAPI.ALL_CAPABILITIES.map((cap) => (
-                            <label key={cap} className='flex items-center gap-1.5 text-xs'>
+                            <label
+                              key={cap}
+                              title={cap}
+                              className='flex cursor-pointer items-center gap-1.5 rounded border bg-background px-2 py-1 text-xs'
+                            >
                               <input
                                 type='checkbox'
                                 checked={ruleCaps.includes(cap)}
@@ -383,7 +427,7 @@ export function AclCenterPage() {
                                   )
                                 }
                               />
-                              <span className='font-mono'>{cap}</span>
+                              <span>{capabilityLabel(t, cap)}</span>
                             </label>
                           ))}
                         </div>
@@ -394,7 +438,7 @@ export function AclCenterPage() {
                       <Input
                         value={ruleNote}
                         onChange={(e) => setRuleNote(e.target.value)}
-                        placeholder='Note (optional)'
+                        placeholder={t('acl.notePlaceholder')}
                         className='flex-1 text-xs'
                       />
                       <Button
@@ -420,23 +464,41 @@ export function AclCenterPage() {
                           key={r.ruleId}
                           className='flex items-start justify-between gap-2 rounded-lg border p-3 text-xs'
                         >
-                          <div className='space-y-1'>
+                          <div className='space-y-1.5'>
                             <div className='flex flex-wrap items-center gap-1.5'>
                               <Badge variant={r.effect === 'deny' ? 'destructive' : 'secondary'}>
-                                {r.effect}
+                                {effectLabel(t, r.effect)}
                               </Badge>
-                              <span className='font-medium'>
-                                {r.principalKind}: {r.principalId || 'all'}
+                              <span
+                                className='font-medium'
+                                title={r.principalId ? `${r.principalKind}: ${r.principalId}` : undefined}
+                              >
+                                {resolvePrincipalDisplay(
+                                  t,
+                                  r.principalKind,
+                                  r.principalId,
+                                  users,
+                                  teams,
+                                )}
                               </span>
-                              {r.presetKey && <Badge variant='outline'>{r.presetKey}</Badge>}
+                              {r.presetKey && (
+                                <Badge variant='outline' title={r.presetKey}>
+                                  {presetKeyLabel(t, r.presetKey, presets)}
+                                </Badge>
+                              )}
                             </div>
                             <div className='flex flex-wrap gap-1'>
                               {r.capabilities.map((c) => (
-                                <span key={c} className='rounded bg-muted px-1.5 py-0.5 font-mono'>
-                                  {c}
+                                <span
+                                  key={c}
+                                  title={c}
+                                  className='rounded bg-muted px-1.5 py-0.5 text-[11px]'
+                                >
+                                  {capabilityLabel(t, c)}
                                 </span>
                               ))}
                             </div>
+                            {r.note && <p className='text-muted-foreground'>{r.note}</p>}
                           </div>
                           <Button
                             size='icon'
@@ -468,7 +530,7 @@ export function AclCenterPage() {
                       className='flex h-9 flex-1 rounded-md border border-input bg-background px-3 text-sm'
                       data-testid='console-acl-explain-user'
                     >
-                      <option value=''>Current Admin (self)</option>
+                      <option value=''>{t('acl.explainCurrentAdmin')}</option>
                       {users.map((u) => (
                         <option key={u.accountId} value={u.accountId}>
                           {u.nickname || u.username} ({u.email})
@@ -485,18 +547,23 @@ export function AclCenterPage() {
                   </div>
 
                   {explainRes && (
-                    <div className='space-y-3 rounded-lg border p-3 text-xs' data-testid='console-acl-explain-result'>
+                    <div
+                      className='space-y-3 rounded-lg border p-3 text-xs'
+                      data-testid='console-acl-explain-result'
+                    >
                       <div>
-                        <p className='mb-1.5 font-semibold'>Effective Capabilities:</p>
+                        <p className='mb-1.5 font-semibold'>{t('acl.explainEffectiveCaps')}</p>
                         <div className='flex flex-wrap gap-1'>
                           {explainRes.effective.length === 0 ? (
                             <Badge variant='destructive'>
-                              {explainRes.traverseOnly ? 'traverse_only' : 'NO ACCESS'}
+                              {explainRes.traverseOnly
+                                ? t('acl.explainTraverseOnly')
+                                : t('acl.explainNoAccess')}
                             </Badge>
                           ) : (
                             explainRes.effective.map((c) => (
-                              <Badge key={c} variant='secondary' className='font-mono'>
-                                {c}
+                              <Badge key={c} variant='secondary' title={c}>
+                                {capabilityLabel(t, c)}
                               </Badge>
                             ))
                           )}
@@ -506,13 +573,16 @@ export function AclCenterPage() {
                         <div className='border-t pt-2'>
                           <p className='flex items-center gap-1 font-semibold text-destructive'>
                             <ShieldAlert className='size-3.5' />
-                            Matched Deny Rules ({explainRes.matchedDenyRules.length})
+                            {t('acl.explainMatchedDeny', {
+                              count: explainRes.matchedDenyRules.length,
+                            })}
                           </p>
                           {explainRes.matchedDenyRules.map((raw, idx) => {
                             const r = readExplainRule(raw, idx)
                             return (
-                              <div key={r.id} className='mt-1 rounded bg-destructive/10 p-1.5 font-mono'>
-                                {r.pKind}:{r.pId || 'all'} → {r.caps.join(', ')}
+                              <div key={r.id} className='mt-1 rounded bg-destructive/10 p-1.5'>
+                                {resolvePrincipalDisplay(t, r.pKind, r.pId, users, teams)} →{' '}
+                                {r.caps.map((c) => capabilityLabel(t, c)).join('、')}
                               </div>
                             )
                           })}
@@ -521,13 +591,16 @@ export function AclCenterPage() {
                       {explainRes.matchedAllowRules?.length > 0 && (
                         <div className='border-t pt-2'>
                           <p className='font-semibold text-muted-foreground'>
-                            Matched Allow Rules ({explainRes.matchedAllowRules.length})
+                            {t('acl.explainMatchedAllow', {
+                              count: explainRes.matchedAllowRules.length,
+                            })}
                           </p>
                           {explainRes.matchedAllowRules.map((raw, idx) => {
                             const r = readExplainRule(raw, idx)
                             return (
-                              <div key={r.id} className='mt-1 rounded bg-muted/60 p-1.5 font-mono'>
-                                {r.pKind}:{r.pId || 'all'} → {r.caps.join(', ')}
+                              <div key={r.id} className='mt-1 rounded bg-muted/60 p-1.5'>
+                                {resolvePrincipalDisplay(t, r.pKind, r.pId, users, teams)} →{' '}
+                                {r.caps.map((c) => capabilityLabel(t, c)).join('、')}
                               </div>
                             )
                           })}
@@ -537,7 +610,9 @@ export function AclCenterPage() {
                         <div className='border-t pt-2'>
                           <p className='flex items-center gap-1 font-semibold text-amber-600'>
                             <ShieldOff className='size-3.5' />
-                            Blocked Ancestor Rules ({explainRes.blockedAncestorRules.length})
+                            {t('acl.explainBlockedAncestors', {
+                              count: explainRes.blockedAncestorRules.length,
+                            })}
                           </p>
                         </div>
                       )}
@@ -557,52 +632,60 @@ export function AclCenterPage() {
             </div>
 
             <div className='grid gap-3 md:grid-cols-2'>
-              {presets.map((p) => (
-                <Card key={p.presetId}>
-                  <CardHeader className='flex flex-row items-start justify-between space-y-0 pb-2'>
-                    <div>
-                      <CardTitle className='flex items-center gap-2 text-base'>
-                        <Shield className='size-4 text-primary' />
-                        <span>{p.name}</span>
-                      </CardTitle>
-                      <p className='font-mono text-xs text-muted-foreground'>{p.key}</p>
-                    </div>
-                    <div className='flex items-center gap-1'>
-                      <Badge variant={p.builtin ? 'secondary' : 'outline'}>
-                        {p.builtin ? t('acl.builtinBadge') : t('acl.customBadge')}
-                      </Badge>
-                      {!p.builtin && (
-                        <Button
-                          size='icon'
-                          variant='ghost'
-                          className='h-7 w-7 text-destructive'
-                          onClick={async () => {
-                            await adminAPI.deleteACLPreset(p.presetId)
-                            void qc.invalidateQueries({ queryKey: ['acl-presets'] })
-                          }}
-                        >
-                          <Trash2 className='size-3.5' />
-                        </Button>
-                      )}
-                    </div>
-                  </CardHeader>
-                  <CardContent className='space-y-2 text-xs'>
-                    {p.description && <p className='text-muted-foreground'>{p.description}</p>}
-                    <div className='flex flex-wrap gap-1'>
-                      {p.allowCapabilities.map((c) => (
-                        <Badge key={c} variant='secondary' className='font-mono text-[11px]'>
-                          +{c}
+              {presets.map((p) => {
+                const desc = presetDescription(t, p)
+                return (
+                  <Card key={p.presetId}>
+                    <CardHeader className='flex flex-row items-start justify-between space-y-0 pb-2'>
+                      <div>
+                        <CardTitle className='flex items-center gap-2 text-base'>
+                          <Shield className='size-4 text-primary' />
+                          <span>{presetLabel(t, p)}</span>
+                        </CardTitle>
+                        <p className='font-mono text-xs text-muted-foreground'>{p.key}</p>
+                      </div>
+                      <div className='flex items-center gap-1'>
+                        <Badge variant={p.builtin ? 'secondary' : 'outline'}>
+                          {p.builtin ? t('acl.builtinBadge') : t('acl.customBadge')}
                         </Badge>
-                      ))}
-                      {p.denyCapabilities.map((c) => (
-                        <Badge key={c} variant='destructive' className='font-mono text-[11px]'>
-                          -{c}
-                        </Badge>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+                        {!p.builtin && (
+                          <Button
+                            size='icon'
+                            variant='ghost'
+                            className='h-7 w-7 text-destructive'
+                            onClick={async () => {
+                              try {
+                                await adminAPI.deleteACLPreset(p.presetId)
+                                toast.success(t('common.success'))
+                                void qc.invalidateQueries({ queryKey: ['acl-presets'] })
+                              } catch (err) {
+                                toast.error(parseAdminError(err).message)
+                              }
+                            }}
+                          >
+                            <Trash2 className='size-3.5' />
+                          </Button>
+                        )}
+                      </div>
+                    </CardHeader>
+                    <CardContent className='space-y-2 text-xs'>
+                      {desc && <p className='text-muted-foreground'>{desc}</p>}
+                      <div className='flex flex-wrap gap-1'>
+                        {p.allowCapabilities.map((c) => (
+                          <Badge key={c} variant='secondary' title={c} className='text-[11px]'>
+                            + {capabilityLabel(t, c)}
+                          </Badge>
+                        ))}
+                        {p.denyCapabilities.map((c) => (
+                          <Badge key={c} variant='destructive' title={c} className='text-[11px]'>
+                            - {capabilityLabel(t, c)}
+                          </Badge>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })}
             </div>
           </TabsContent>
 
@@ -641,12 +724,16 @@ export function AclCenterPage() {
                       {t('acl.accessibleSpaces')} ({auditRes.accessibleSpaceIds.length})
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className='space-y-1 text-xs font-mono'>
-                    {auditRes.accessibleSpaceIds.map((id) => (
-                      <div key={id} className='rounded border px-2.5 py-1.5'>
-                        {id}
-                      </div>
-                    ))}
+                  <CardContent className='space-y-1 text-xs'>
+                    {auditRes.accessibleSpaceIds.length === 0 ? (
+                      <p className='text-muted-foreground'>{t('common.empty')}</p>
+                    ) : (
+                      auditRes.accessibleSpaceIds.map((id) => (
+                        <div key={id} title={id} className='rounded border px-2.5 py-1.5'>
+                          {resolveSpaceDisplay(id, spaces)}
+                        </div>
+                      ))
+                    )}
                   </CardContent>
                 </Card>
                 <Card>
@@ -656,12 +743,31 @@ export function AclCenterPage() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className='space-y-2 text-xs'>
-                    {auditRes.directRules.map((r) => (
-                      <div key={r.ruleId} className='rounded border p-2'>
-                        <span className='font-semibold'>[{r.effect}]</span> {r.targetKind}:{' '}
-                        {r.targetId} → {r.capabilities.join(', ')}
-                      </div>
-                    ))}
+                    {auditRes.directRules.length === 0 ? (
+                      <p className='text-muted-foreground'>{t('common.empty')}</p>
+                    ) : (
+                      auditRes.directRules.map((r) => (
+                        <div key={r.ruleId} className='space-y-1 rounded border p-2'>
+                          <div className='flex flex-wrap items-center gap-1.5'>
+                            <Badge variant={r.effect === 'deny' ? 'destructive' : 'secondary'}>
+                              {effectLabel(t, r.effect)}
+                            </Badge>
+                            <span className='font-medium'>
+                              {r.targetKind === 'space'
+                                ? resolveSpaceDisplay(r.targetId, spaces)
+                                : `${t('acl.targetNodeLabel')}: ${r.targetId}`}
+                            </span>
+                          </div>
+                          <div className='flex flex-wrap gap-1'>
+                            {r.capabilities.map((c) => (
+                              <span key={c} title={c} className='rounded bg-muted px-1.5 py-0.5'>
+                                {capabilityLabel(t, c)}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </CardContent>
                 </Card>
               </div>
@@ -710,7 +816,11 @@ export function AclCenterPage() {
                 <Label>{t('acl.allowCaps')}</Label>
                 <div className='grid grid-cols-2 gap-1.5 sm:grid-cols-3'>
                   {adminAPI.ALL_CAPABILITIES.map((cap) => (
-                    <label key={cap} className='flex items-center gap-1.5 text-xs'>
+                    <label
+                      key={cap}
+                      title={cap}
+                      className='flex cursor-pointer items-center gap-1.5 text-xs'
+                    >
                       <input
                         type='checkbox'
                         checked={presetAllow.includes(cap)}
@@ -720,7 +830,7 @@ export function AclCenterPage() {
                           )
                         }
                       />
-                      <span className='font-mono'>{cap}</span>
+                      <span>{capabilityLabel(t, cap)}</span>
                     </label>
                   ))}
                 </div>
@@ -729,7 +839,11 @@ export function AclCenterPage() {
                 <Label>{t('acl.denyCaps')}</Label>
                 <div className='grid grid-cols-2 gap-1.5 sm:grid-cols-3'>
                   {adminAPI.ALL_CAPABILITIES.map((cap) => (
-                    <label key={cap} className='flex items-center gap-1.5 text-xs text-destructive'>
+                    <label
+                      key={cap}
+                      title={cap}
+                      className='flex cursor-pointer items-center gap-1.5 text-xs text-destructive'
+                    >
                       <input
                         type='checkbox'
                         checked={presetDeny.includes(cap)}
@@ -739,7 +853,7 @@ export function AclCenterPage() {
                           )
                         }
                       />
-                      <span className='font-mono'>{cap}</span>
+                      <span>{capabilityLabel(t, cap)}</span>
                     </label>
                   ))}
                 </div>

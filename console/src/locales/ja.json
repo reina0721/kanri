@@ -100,7 +100,9 @@
     "addMember": "メンバー追加",
     "selectUser": "社員を選択",
     "removeMember": "削除",
-    "selectTeamHint": "左側から部署またはチームを選択してください"
+    "selectTeamHint": "左側から部署またはチームを選択してください",
+    "department": "部署",
+    "group": "グループ"
   },
   "spaces": {
     "title": "資料空間ガバナンス",
@@ -142,7 +144,79 @@
     "auditRun": "権限一覧を取得",
     "revokeAllDirect": "直接権限を一括剥奪",
     "accessibleSpaces": "アクセス可能な空間",
-    "directRules": "直接付与されたACLルール"
+    "directRules": "直接付与されたACLルール",
+    "rulesPanelTitle": "アクセス権限ルールと有効ルール ({{count}})",
+    "nodeKindFolder": "フォルダ",
+    "nodeKindFile": "ファイル",
+    "selectTeam": "部署・グループを選択",
+    "modePreset": "プリセット",
+    "modeCustom": "12 原子権限を個別設定",
+    "notePlaceholder": "メモ（任意）",
+    "allPrincipals": "全員",
+    "targetNodeLabel": "ノード",
+    "revokedDirectToast": "{{count}} 件の直接 ACL ルールを取り消しました",
+    "explainCurrentAdmin": "現在の管理者（自分）",
+    "explainEffectiveCaps": "最終有効権限：",
+    "explainTraverseOnly": "パス通過のみ許可（子項目へ到達可能）",
+    "explainNoAccess": "アクセス権なし",
+    "explainMatchedDeny": "一致した拒否ルール（{{count}} 件・明示拒否優先）",
+    "explainMatchedAllow": "一致した許可ルール（{{count}} 件）",
+    "explainBlockedAncestors": "継承遮断によりブロックされた上位ルール（{{count}} 件）",
+    "principalKinds": {
+      "user": "特定ユーザー",
+      "team": "部署 / グループ",
+      "authenticated": "全ログイン社員"
+    },
+    "effects": {
+      "allow": "許可",
+      "deny": "拒否",
+      "allowOption": "許可（選択した権限を付与）",
+      "denyOption": "明示拒否（上位の許可を上書き）"
+    },
+    "caps": {
+      "browse": "一覧・閲覧",
+      "preview": "オンラインプレビュー",
+      "download": "原本ダウンロード",
+      "create": "フォルダ作成・新規アップロード",
+      "edit": "オンライン編集・上書き",
+      "rename_move": "名前変更・移動",
+      "delete": "ゴミ箱へ削除",
+      "history_view": "履歴閲覧",
+      "history_restore": "履歴・ゴミ箱復元",
+      "sync_push": "デスクトップ同期プッシュ",
+      "share": "共有リンク作成",
+      "manage_acl": "詳細権限管理"
+    },
+    "presets": {
+      "hidden": {
+        "name": "完全非表示",
+        "desc": "全 12 権限を明示拒否し対象を非表示にします"
+      },
+      "online_viewer": {
+        "name": "オンライン閲覧のみ（DL禁止）",
+        "desc": "透かし付きオンライン閲覧のみ許可しダウンロードを拒否"
+      },
+      "reader": {
+        "name": "閲覧とダウンロード",
+        "desc": "閲覧・プレビュー・ダウンロード・履歴閲覧を許可"
+      },
+      "contributor_append": {
+        "name": "新規アップロード専用",
+        "desc": "既存ファイルを変更せず新規追加のみ許可"
+      },
+      "editor": {
+        "name": "オンライン編集者",
+        "desc": "作成・編集・整理・バージョン復元に対応"
+      },
+      "sync_editor": {
+        "name": "デスクトップ同期編集者",
+        "desc": "編集権限に加え削除とデスクトップ同期プッシュを許可"
+      },
+      "manager": {
+        "name": "フォルダ管理者",
+        "desc": "共有・権限管理を含む全 12 原子権限を付与"
+      }
+    }
   },
   "syncClients": {
     "title": "デスクトップ同期端末フリート",
@@ -164,12 +238,60 @@
     "roleName": "ロール名",
     "permCode": "権限コード",
     "category": "カテゴリ",
-    "description": "説明"
+    "description": "説明",
+    "configurePerms": "権限設定",
+    "configurePermsTitle": "ロール「{{role}}」の管理権限設定",
+    "configurePermsDesc": "このロールに付与する管理 API 権限をモジュール別に選択します。保存後すぐに反映されます。",
+    "builtinProtected": "組み込み特権管理者",
+    "superAdminAllPerms": "super_admin はすべての管理権限を自動的に保持します",
+    "noPermsBound": "権限が未設定です（「権限設定」から割り当ててください）",
+    "permsSaved": "ロール権限を保存しました",
+    "selectGroup": "グループ全選択",
+    "unselectGroup": "選択解除",
+    "groups": {
+      "users": "社員アカウント・招待",
+      "teams": "部署・チーム",
+      "spaces": "資料空間・ACL テンプレート",
+      "sync": "デスクトップ同期端末",
+      "rbac": "管理ロール・RBAC",
+      "audit": "コンプライアンス監査ログ",
+      "system": "システム設定・更新・シークレット",
+      "other": "その他カスタム権限"
+    },
+    "permLabels": {
+      "admin_users_read": "社員一覧・詳細の閲覧",
+      "admin_users_create": "社員アカウントの新規発行",
+      "admin_users_write": "社員情報の編集",
+      "admin_accounts_moderate": "アカウント凍結・制限管理",
+      "admin_invitations_read": "招待コード照会",
+      "admin_invitations_write": "招待コード管理・無効化",
+      "admin_teams_write": "部署ツリー・メンバー管理",
+      "admin_spaces_read": "全空間の閲覧",
+      "admin_spaces_write": "空間の作成・編集・アーカイブ",
+      "admin_spaces_override_acl": "全空間 ACL 監査・上書き",
+      "admin_acl_presets_write": "カスタム ACL プリセット管理",
+      "admin_sync_clients_read": "同期デバイス一覧の閲覧",
+      "admin_sync_clients_write": "同期デバイスの遠隔失効",
+      "admin_rbac_roles_read": "管理ロール一覧の閲覧",
+      "admin_rbac_roles_write": "ロール管理と権限割り当て",
+      "admin_rbac_permissions_read": "権限コード一覧の閲覧",
+      "admin_rbac_permissions_write": "カスタム権限コード管理",
+      "admin_rbac_users_read": "ユーザーのロール確認",
+      "admin_rbac_users_write": "ユーザーへのロール付与・解除",
+      "admin_audit_read": "監査ログ照会・エクスポート",
+      "admin_runtimeconfig_read": "ランタイム設定・インフラ閲覧",
+      "admin_runtimeconfig_write": "設定変更・ロールバック・インフラ再設定",
+      "admin_featureflags_read": "機能フラグ一覧の閲覧",
+      "admin_featureflags_write": "機能フラグの作成・編集・緊急遮断",
+      "admin_system_update_read": "更新状態・ソース確認と更新チェック",
+      "admin_system_update_manage": "更新ソース設定・検証・ステージ・適用",
+      "admin_secrets_read": "管理シークレット状態の閲覧"
+    }
   },
   "auditLogs": {
     "title": "コンプライアンス監査ログ",
     "subtitle": "改ざん耐性のあるセキュリティ監査証跡を検索します",
-    "bearerNotice": "セキュリティポリシーにより監査ログ照会には Bearer トークンが必要です。1日有効な監査トークンを発行できます。",
+    "bearerNotice": "監査ログ照会には特権運用 Bearer セッションが必要です（Cookie のみ・PAT は不可）。上のボタンからパスワード再認証で 15 分間の認証を解除してください。",
     "mintToken": "1日監査トークン発行",
     "tokenPlaceholder": "kr_pat_... トークン",
     "queryBtn": "ログを検索",
@@ -188,7 +310,145 @@
     "createFlag": "フラグ作成",
     "killSwitch": "緊急停止",
     "inspectCode": "コード照会",
-    "disableCode": "無効化"
+    "disableCode": "無効化",
+    "secretsTab": "シークレット",
+    "runtime": {
+      "namespacesTitle": "設定名前空間",
+      "namespacesDesc": "モジュールを選択してスキーマ検証済みのランタイム設定を編集します",
+      "selectNamespace": "名前空間を選択してください",
+      "selectNamespaceHint": "左側の名前空間を選択するとフォームと変更履歴が表示されます",
+      "currentVersion": "現在のリビジョン：v{{version}}",
+      "formView": "フォーム表示",
+      "jsonView": "JSON 表示",
+      "hotReloadBadge": "即時反映",
+      "hotReloadYes": "再起動なしで即時反映",
+      "hotReloadNo": "反映には再起動が必要",
+      "emptyOption": "（空 / 無効）",
+      "defaultChangeNote": "コンソールから更新",
+      "revisionsTitle": "変更履歴とロールバック",
+      "restoredFromBadge": "v{{version}} から復元",
+      "rollbackBtn": "この版へ戻す",
+      "rollbackNote": "コンソールから v{{version}} へロールバック",
+      "rollbackDone": "リビジョン v{{version}} へ復元しました"
+    },
+    "flags": {
+      "descPlaceholder": "説明（任意）",
+      "killSwitchedBadge": "緊急遮断中",
+      "offBadge": "無効",
+      "editTitle": "機能フラグ編集：{{key}}",
+      "enabledLabel": "有効化",
+      "rolloutLabel": "ロールアウト率（0 – 100%）"
+    },
+    "secrets": {
+      "elevatedDesc": "シークレット参照には特権運用 Bearer セッションと admin.secrets.read 権限が必要です。",
+      "title": "管理シークレット参照",
+      "desc": "許可リスト内のシークレットリソースを名前で照会します（値は既定でマスク表示）。",
+      "resourcePlaceholder": "許可リストのリソース名（例：staging）",
+      "inspectBtn": "照会",
+      "keyCount": "{{count}} 件のキー"
+    },
+    "infra": {
+      "reconfigBtn": "インフラ再設定",
+      "dialogTitle": "インフラ再設定（DB / キャッシュ / ストレージ）",
+      "dialogDesc": "すべての接続テスト通過後に config.json へ原子保存されます（空欄のパスワードは既存値を保持）。",
+      "elevatedDesc": "インフラ接続テストと保存には特権運用 Bearer セッションが必要です。",
+      "migrationWarning": "注意：データベース切替では既存データの自動移行は行われません。保存後はバックエンドプロセスを再起動してください。",
+      "envOverridesWarning": "以下の環境変数が有効なため、再起動後も config.json より優先されます：",
+      "restartRequiredBanner": "config.json を保存しました。反映するには Kanri バックエンドを再起動してください。",
+      "secretPreservedHint": "空欄の場合は既存のシークレットを保持",
+      "pathStyleLabel": "パススタイル強制（MinIO / 自前 S3 向け）",
+      "saveBtn": "接続確認して保存",
+      "savedRestartToast": "インフラ設定を保存しました（要再起動）"
+    },
+    "update": {
+      "elevatedDesc": "更新ソースの変更・署名検証・ステージング・適用には特権運用 Bearer セッションが必要です。",
+      "statusTitle": "インスタンスと更新エンジン状態",
+      "statusDesc": "稼働バージョン・ホスト管理モード・更新フェーズ・キャッシュ済み版を確認します",
+      "modeLabel": "ホスト管理モード",
+      "activeVersionLabel": "稼働中バージョン",
+      "phaseLabel": "更新フェーズ",
+      "runtimeLabel": "実行プラットフォーム",
+      "advisoryGuide": "現在 advisory モード（直接起動）です。更新ソース設定と新バージョン確認は可能ですが、無停止切替・自動ロールバックには cmd/system-updater 経由（managed モード）での起動が必要です。",
+      "disabledGuide": "このインスタンスでは更新エンジンが無効化されています。",
+      "lastFailure": "直近の失敗理由",
+      "cachedVersions": "キャッシュ済みバージョン",
+      "sourceTitle": "カスタム更新ソースとチャネル",
+      "sourceDesc": "公式フィード・社内プライベートフィード URL・または無効化を選択できます",
+      "sourceModeLabel": "ソースモード",
+      "channelLabel": "リリースチャネル",
+      "authModeLabel": "認証方式",
+      "customUrlLabel": "カスタム Feed URL (HTTPS)",
+      "bearerTokenLabel": "フィード Bearer トークン",
+      "bearerTokenPlaceholder": "プライベートフィード用トークンを入力",
+      "credentialsPreservedHint": "認証情報保存済み（空欄で維持）",
+      "secretResourceLabel": "シークレット参照名 (secret_ref)",
+      "effectiveUrl": "有効 Feed URL",
+      "verifyBtn": "ソース検証",
+      "saveSourceBtn": "ソース保存",
+      "verifySuccess": "署名検証に成功しました（最新：{{version}}）",
+      "verifySummary": "検証済：最新 {{version}}・{{count}} 件・{{platform}}・鍵 {{keyId}}",
+      "platformReady": "対象プラットフォーム利用可",
+      "platformMissing": "対象プラットフォームなし",
+      "releasesTitle": "バージョン確認・ステージ・適用/ロールバック",
+      "releasesDesc": "署名済みフィードから候補バージョンとリリースノートを取得します",
+      "checkBtn": "更新を確認",
+      "checkDone": "{{count}} 件のリリースを取得しました",
+      "checkPrompt": "「更新を確認」を押して利用可能なリリース一覧を取得してください",
+      "cachedBadge": "取得済み",
+      "migrationNotice": "移行に関する注意",
+      "stageBtn": "事前取得",
+      "stageDone": "{{version}} をダウンロード・検証しました",
+      "applyUpgradeBtn": "アップグレード",
+      "applyRollbackBtn": "ロールバック",
+      "advisoryApplyDisabled": "advisory モードでは適用不可（managed モードが必要）",
+      "applyQueued": "{{version}} への切替を要求しました",
+      "confirmUpgradeTitle": "アップグレードの確認",
+      "confirmRollbackTitle": "ロールバックの確認",
+      "confirmApplyDesc": "ホストスーパーバイザへ {{version}} への切替とヘルス検証を指示します。続行しますか？",
+      "operationsTitle": "更新・ロールバック履歴",
+      "opTimeCol": "実行日時",
+      "opActionCol": "操作",
+      "opVersionsCol": "バージョン変更",
+      "opStatusCol": "状態",
+      "opDetailCol": "詳細 / 失敗理由",
+      "modes": {
+        "managed": "管理モード (managed)",
+        "advisory": "通知のみ (advisory)",
+        "disabled": "無効"
+      },
+      "phases": {
+        "idle": "待機中",
+        "staging": "ダウンロード中",
+        "pending_switch": "切替待ち",
+        "switching": "切替中",
+        "verifying_health": "ヘルス確認中",
+        "succeeded": "完了",
+        "rolled_back": "ロールバック済",
+        "failed": "失敗"
+      },
+      "sourceModes": {
+        "default": "公式デフォルト",
+        "custom": "カスタムプライベート源",
+        "disabled": "無効"
+      },
+      "authModes": {
+        "none": "認証なし",
+        "bearer": "Bearer トークン",
+        "secret_ref": "シークレット参照 (secret_ref)"
+      },
+      "actions": {
+        "upgrade": "アップグレード",
+        "rollback": "ロールバック",
+        "current": "現行版"
+      },
+      "opStatuses": {
+        "pending": "待機中",
+        "running": "実行中",
+        "succeeded": "成功",
+        "rolled_back": "ロールバック済",
+        "failed": "失敗"
+      }
+    }
   },
   "setup": {
     "wizardTitle": "Kanri 初期セットアップウィザード",
@@ -227,6 +487,11 @@
     "tokenPlaceholder": "バックエンド端末に表示された 32 文字のトークン",
     "tokenHelp": "サーバー起動時の端末ログに出力された使い捨て Setup Token を入力してください。",
     "confirmPassword": "パスワード（確認）",
+    "passwordHint": "8 文字以上",
+    "passwordTooShort": "パスワードは 8 文字以上で入力してください",
+    "usernameTooShort": "ユーザー名は 2 文字以上で入力してください",
+    "invalidEmail": "有効なメールアドレスを入力してください",
+    "tokenRequired": "バックエンド端末に表示された Setup Token を入力してください",
     "passwordMismatch": "パスワードが一致しません",
     "fillRequired": "必須項目をすべて入力してください",
     "prevStep": "戻る",
@@ -240,5 +505,27 @@
     "unreachableDesc": "管理コンソールからバックエンド API（既定 127.0.0.1:30000）へ到達できません。",
     "retryButton": "再接続",
     "infraOverviewTitle": "現在のインフラ稼働状況（読み取り専用）"
+  },
+  "elevated": {
+    "statusUnlocked": "特権運用セッション有効",
+    "statusLocked": "特権運用セッション未解除",
+    "remaining": "残り {{time}}",
+    "manualBadge": "外部トークン",
+    "defaultDesc": "高権限の更新・監査操作にはパスワード再認証で発行される 15 分限定の Bearer セッションが必要です。",
+    "unlockBtn": "パスワードで解除",
+    "renewBtn": "有効期限を延長",
+    "lockBtn": "今すぐロック",
+    "dialogTitle": "管理者パスワード再確認",
+    "dialogDesc": "現在のパスワードを入力し、15 分間有効な特権 Bearer セッションを発行します（Cookie には保存されません）。",
+    "passwordLabel": "現在の管理者パスワード",
+    "passwordPlaceholder": "現在のパスワードを入力",
+    "manualTokenLabel": "外部 Bearer セッショントークン",
+    "manualTokenPlaceholder": "発行済みトークンを貼り付け",
+    "useManualMode": "Bearer トークンを手動入力する",
+    "usePasswordMode": "パスワード再確認に戻る",
+    "confirmUnlock": "認証して解除",
+    "unlockedToast": "15 分間の特権運用セッションを解除しました",
+    "lockedToast": "特権運用セッションをロックしました",
+    "unlockRequired": "先に「パスワードで解除」から特権運用セッションを有効にしてください"
   }
 }

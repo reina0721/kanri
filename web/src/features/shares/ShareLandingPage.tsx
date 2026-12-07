@@ -96,7 +96,7 @@ export default function ShareLandingPage() {
                   {data.sizeBytes !== undefined ? formatBytes(data.sizeBytes) : ''}
                 </p>
               </div>
-              {data.downloadUrl && data.mode === 'preview_download' && (
+              {data.downloadUrl && data.mode === 'preview_and_download' && (
                 <Button asChild size="sm" className="gap-1.5">
                   <a href={data.downloadUrl} target="_blank" rel="noopener noreferrer">
                     <Download className="size-4" />

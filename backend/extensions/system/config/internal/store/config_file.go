@@ -353,3 +353,240 @@ func (f *FileStore) Rollback(ctx context.Context) error {
 	}
 	return err
 }
+
+var trackedInfraEnvKeys = []string{
+	"DATABASE_MODE",
+	"DATABASE_URI",
+	"DATABASE_EMBEDDED_PATH",
+	"DATABASE_NAME",
+	"DATABASE_USERNAME",
+	"DATABASE_PASSWORD",
+	"CACHESTORE_ADDR",
+	"CACHESTORE_PASSWORD",
+	"OBJECT_STORAGE_DRIVER",
+	"OBJECT_STORAGE_LOCAL_ROOT",
+	"OBJECT_STORAGE_ENDPOINT",
+	"OBJECT_STORAGE_BUCKET",
+	"OBJECT_STORAGE_REGION",
+	"OBJECT_STORAGE_ACCESS_KEY_ID",
+	"OBJECT_STORAGE_SECRET_ACCESS_KEY",
+}
+
+func detectEnvOverrides() []string {
+	overrides := make([]string, 0)
+	for _, key := range trackedInfraEnvKeys {
+		if v, ok := os.LookupEnv(key); ok && strings.TrimSpace(v) != "" {
+			overrides = append(overrides, key)
+		}
+	}
+	return overrides
+}
+
+func mergePreservingSecrets(existing *setup.ConfigDocument, patch setup.ConfigDocument) setup.ConfigDocument {
+	merged := patch
+	if existing != nil {
+		if merged.Version < existing.Version {
+			merged.Version = existing.Version
+		}
+		if merged.SigningSecret == "" {
+			merged.SigningSecret = existing.SigningSecret
+		}
+		if merged.Database.Password == "" && existing.Database.Password != "" {
+			merged.Database.Password = existing.Database.Password
+		}
+		if merged.Database.TLSCABase64 == "" && existing.Database.TLSCABase64 != "" {
+			merged.Database.TLSCABase64 = existing.Database.TLSCABase64
+		}
+		if merged.Database.TLSCertBase64 == "" && existing.Database.TLSCertBase64 != "" {
+			merged.Database.TLSCertBase64 = existing.Database.TLSCertBase64
+		}
+		if merged.Database.TLSKeyBase64 == "" && existing.Database.TLSKeyBase64 != "" {
+			merged.Database.TLSKeyBase64 = existing.Database.TLSKeyBase64
+		}
+		if merged.Cache.Password == "" && existing.Cache.Password != "" {
+			merged.Cache.Password = existing.Cache.Password
+		}
+		if merged.ObjectStorage.SecretAccessKey == "" && existing.ObjectStorage.SecretAccessKey != "" {
+			merged.ObjectStorage.SecretAccessKey = existing.ObjectStorage.SecretAccessKey
+		}
+	}
+	if merged.Version < 1 {
+		merged.Version = 1
+	}
+	return merged
+}
+
+func redactConfigDocument(doc *setup.ConfigDocument, defaults setup.Defaults, envMap map[string]string) setup.RedactedInfrastructureConfig {
+	res := setup.RedactedInfrastructureConfig{
+		Version:      1,
+		ConfigPath:   defaults.ConfigPath,
+		EnvOverrides: detectEnvOverrides(),
+		Database: setup.RedactedDatabaseConfig{
+			Mode:         defaults.DBMode,
+			EmbeddedPath: defaults.EmbeddedPath,
+			Name:         defaults.DBName,
+		},
+		Cache: setup.RedactedCacheConfig{
+			Mode: defaults.CacheMode,
+		},
+		ObjectStorage: setup.RedactedObjectStorageConfig{
+			Driver:    defaults.StorageDriver,
+			LocalRoot: defaults.LocalRoot,
+		},
+	}
+	if doc != nil {
+		res.Version = doc.Version
+		res.ConfiguredAt = doc.ConfiguredAt
+		dbMode := strings.ToLower(strings.TrimSpace(doc.Database.Mode))
+		if dbMode == setup.DBModeExternal {
+			dbMode = "mongodb"
+		}
+		if dbMode != "" {
+			res.Database.Mode = dbMode
+		}
+		if doc.Database.EmbeddedPath != "" {
+			res.Database.EmbeddedPath = doc.Database.EmbeddedPath
+		}
+		res.Database.URI = doc.Database.URI
+		if doc.Database.Name != "" {
+			res.Database.Name = doc.Database.Name
+		}
+		res.Database.Username = doc.Database.Username
+		res.Database.HasPassword = doc.Database.Password != ""
+		res.Database.HasTLS = strings.TrimSpace(doc.Database.TLSCABase64) != "" ||
+			strings.TrimSpace(doc.Database.TLSCertBase64) != "" ||
+			strings.TrimSpace(doc.Database.TLSKeyBase64) != ""
+
+		cacheMode := strings.ToLower(strings.TrimSpace(doc.Cache.Mode))
+		if cacheMode == setup.CacheModeRemote {
+			cacheMode = "redis"
+		}
+		if cacheMode != "" {
+			res.Cache.Mode = cacheMode
+		}
+		res.Cache.Addr = doc.Cache.Addr
+		res.Cache.DB = doc.Cache.DB
+		res.Cache.KeyPrefix = doc.Cache.KeyPrefix
+		res.Cache.HasPassword = doc.Cache.Password != ""
+
+		driver := strings.ToLower(strings.TrimSpace(doc.ObjectStorage.Driver))
+		if driver != "" {
+			res.ObjectStorage.Driver = driver
+		}
+		if doc.ObjectStorage.LocalRoot != "" {
+			res.ObjectStorage.LocalRoot = doc.ObjectStorage.LocalRoot
+		}
+		res.ObjectStorage.Endpoint = doc.ObjectStorage.Endpoint
+		res.ObjectStorage.Bucket = doc.ObjectStorage.Bucket
+		res.ObjectStorage.Region = doc.ObjectStorage.Region
+		res.ObjectStorage.AccessKeyID = doc.ObjectStorage.AccessKeyID
+		res.ObjectStorage.HasSecretAccessKey = doc.ObjectStorage.SecretAccessKey != ""
+		res.ObjectStorage.PathStyle = doc.ObjectStorage.PathStyle
+		res.ObjectStorage.PublicBaseURL = doc.ObjectStorage.PublicBaseURL
+		return res
+	}
+	// When booted solely from env/.env without config.json, reflect non-sensitive effective fields.
+	if envMap != nil {
+		if v := strings.ToLower(strings.TrimSpace(envMap["DATABASE_MODE"])); v != "" {
+			if v == setup.DBModeExternal {
+				v = "mongodb"
+			}
+			res.Database.Mode = v
+		} else if strings.TrimSpace(envMap["DATABASE_URI"]) != "" {
+			res.Database.Mode = "mongodb"
+		}
+		if v := strings.TrimSpace(envMap["DATABASE_EMBEDDED_PATH"]); v != "" {
+			res.Database.EmbeddedPath = v
+		}
+		if v := strings.TrimSpace(envMap["DATABASE_URI"]); v != "" {
+			res.Database.URI = v
+		}
+		if v := strings.TrimSpace(envMap["DATABASE_NAME"]); v != "" {
+			res.Database.Name = v
+		}
+		if v := strings.TrimSpace(envMap["DATABASE_USERNAME"]); v != "" {
+			res.Database.Username = v
+		}
+		res.Database.HasPassword = envMap["DATABASE_PASSWORD"] != ""
+		if v := strings.TrimSpace(envMap["CACHESTORE_ADDR"]); v != "" {
+			res.Cache.Mode = "redis"
+			res.Cache.Addr = v
+		}
+		res.Cache.HasPassword = envMap["CACHESTORE_PASSWORD"] != ""
+		if v := strings.ToLower(strings.TrimSpace(envMap["OBJECT_STORAGE_DRIVER"])); v != "" {
+			res.ObjectStorage.Driver = v
+		}
+		if v := strings.TrimSpace(envMap["OBJECT_STORAGE_LOCAL_ROOT"]); v != "" {
+			res.ObjectStorage.LocalRoot = v
+		}
+		if v := strings.TrimSpace(envMap["OBJECT_STORAGE_ENDPOINT"]); v != "" {
+			res.ObjectStorage.Endpoint = v
+		}
+		if v := strings.TrimSpace(envMap["OBJECT_STORAGE_BUCKET"]); v != "" {
+			res.ObjectStorage.Bucket = v
+		}
+		if v := strings.TrimSpace(envMap["OBJECT_STORAGE_REGION"]); v != "" {
+			res.ObjectStorage.Region = v
+		}
+		if v := strings.TrimSpace(envMap["OBJECT_STORAGE_ACCESS_KEY_ID"]); v != "" {
+			res.ObjectStorage.AccessKeyID = v
+		}
+		res.ObjectStorage.HasSecretAccessKey = envMap["OBJECT_STORAGE_SECRET_ACCESS_KEY"] != ""
+	}
+	return res
+}
+
+func (f *FileStore) LoadRedacted(ctx context.Context) (setup.RedactedInfrastructureConfig, error) {
+	if err := ctx.Err(); err != nil {
+		return setup.RedactedInfrastructureConfig{}, err
+	}
+	envMap, err := f.readEnv(ctx)
+	if err != nil {
+		return setup.RedactedInfrastructureConfig{}, err
+	}
+	dir := ResolveDataDir(envMap)
+	defaults := BuildDefaults(dir, envMap["KANRI_CONSOLE_URL"])
+	doc, err := ReadConfigFile(dir)
+	if err != nil {
+		return setup.RedactedInfrastructureConfig{}, err
+	}
+	return redactConfigDocument(doc, defaults, envMap), nil
+}
+
+func (f *FileStore) ResolveForProbe(ctx context.Context, patch setup.ConfigDocument) (setup.ConfigDocument, error) {
+	if err := ctx.Err(); err != nil {
+		return setup.ConfigDocument{}, err
+	}
+	envMap, err := f.readEnv(ctx)
+	if err != nil {
+		return setup.ConfigDocument{}, err
+	}
+	dir := ResolveDataDir(envMap)
+	existing, err := ReadConfigFile(dir)
+	if err != nil {
+		return setup.ConfigDocument{}, err
+	}
+	return mergePreservingSecrets(existing, patch), nil
+}
+
+func (f *FileStore) UpdatePreservingSecrets(ctx context.Context, patch setup.ConfigDocument) (setup.RedactedInfrastructureConfig, error) {
+	if err := ctx.Err(); err != nil {
+		return setup.RedactedInfrastructureConfig{}, err
+	}
+	envMap, err := f.readEnv(ctx)
+	if err != nil {
+		return setup.RedactedInfrastructureConfig{}, err
+	}
+	dir := ResolveDataDir(envMap)
+	defaults := BuildDefaults(dir, envMap["KANRI_CONSOLE_URL"])
+	existing, err := ReadConfigFile(dir)
+	if err != nil {
+		return setup.RedactedInfrastructureConfig{}, err
+	}
+	merged := mergePreservingSecrets(existing, patch)
+	merged.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
+	if err := f.Save(ctx, merged); err != nil {
+		return setup.RedactedInfrastructureConfig{}, err
+	}
+	return redactConfigDocument(&merged, defaults, envMap), nil
+}

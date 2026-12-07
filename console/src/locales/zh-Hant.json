@@ -100,7 +100,9 @@
     "addMember": "加入成員",
     "selectUser": "選擇員工",
     "removeMember": "移除",
-    "selectTeamHint": "請在左側選擇部門或團隊以管理成員"
+    "selectTeamHint": "請在左側選擇部門或團隊以管理成員",
+    "department": "部門",
+    "group": "群組"
   },
   "spaces": {
     "title": "資料空間治理",
@@ -142,7 +144,79 @@
     "auditRun": "查詢權限全景",
     "revokeAllDirect": "一鍵撤銷該員工全部直授權限",
     "accessibleSpaces": "可存取資料空間",
-    "directRules": "直接授予的 ACL 規則"
+    "directRules": "直接授予的 ACL 規則",
+    "rulesPanelTitle": "權限規則設定與已生效規則 ({{count}})",
+    "nodeKindFolder": "資料夾",
+    "nodeKindFile": "檔案",
+    "selectTeam": "選擇部門或團隊",
+    "modePreset": "快捷權限範本",
+    "modeCustom": "自訂 12 項原子權限",
+    "notePlaceholder": "備註說明（選填）",
+    "allPrincipals": "全員",
+    "targetNodeLabel": "節點",
+    "revokedDirectToast": "已撤銷該員工 {{count}} 條直授權限規則",
+    "explainCurrentAdmin": "目前登入管理員（本人）",
+    "explainEffectiveCaps": "最終生效權限：",
+    "explainTraverseOnly": "僅路徑穿透可見（可進入授權子項，不可見同級）",
+    "explainNoAccess": "無任何存取權限",
+    "explainMatchedDeny": "命中的拒絕規則（{{count}} 條 · 明確拒絕優先）",
+    "explainMatchedAllow": "命中的允許規則（{{count}} 條）",
+    "explainBlockedAncestors": "被「斷開繼承」阻斷的上級規則（{{count}} 條）",
+    "principalKinds": {
+      "user": "指定員工",
+      "team": "部門 / 專案組",
+      "authenticated": "全體已登入員工"
+    },
+    "effects": {
+      "allow": "允許",
+      "deny": "拒絕",
+      "allowOption": "允許（授予勾選權限）",
+      "denyOption": "明確拒絕（優先權最高，覆寫上級允許）"
+    },
+    "caps": {
+      "browse": "可見與瀏覽目錄",
+      "preview": "線上預覽內容",
+      "download": "下載原始檔案",
+      "create": "新建資料夾與上傳新檔案",
+      "edit": "線上編輯與覆寫更新",
+      "rename_move": "重新命名與移動",
+      "delete": "刪除至資源回收筒",
+      "history_view": "檢視歷史版本",
+      "history_restore": "還原歷史版本與回收筒",
+      "sync_push": "桌面用戶端同步推送",
+      "share": "建立分享連結",
+      "manage_acl": "管理精細權限"
+    },
+    "presets": {
+      "hidden": {
+        "name": "完全不可見",
+        "desc": "明確拒絕全部 12 項權限，對目標完全隱藏"
+      },
+      "online_viewer": {
+        "name": "僅線上檢視（禁止下載）",
+        "desc": "僅可瀏覽與浮水印線上預覽，禁止下載與同步"
+      },
+      "reader": {
+        "name": "瀏覽與下載",
+        "desc": "可瀏覽、預覽、下載原檔並檢視歷史版本"
+      },
+      "contributor_append": {
+        "name": "僅可上傳新資料",
+        "desc": "可瀏覽預覽並上傳新檔，不可修改或刪除既有項目"
+      },
+      "editor": {
+        "name": "線上協作編輯",
+        "desc": "支援網頁端瀏覽、下載、新建、編輯、整理與版本還原"
+      },
+      "sync_editor": {
+        "name": "桌面同步編輯",
+        "desc": "包含線上編輯與刪除、桌面雙向同步推送"
+      },
+      "manager": {
+        "name": "目錄管理員",
+        "desc": "擁有全部 12 項原子權限，含分享與精細權限分配"
+      }
+    }
   },
   "syncClients": {
     "title": "桌面同步用戶端監控",
@@ -164,12 +238,60 @@
     "roleName": "角色名稱",
     "permCode": "權限編碼",
     "category": "分類",
-    "description": "說明"
+    "description": "說明",
+    "configurePerms": "設定權限",
+    "configurePermsTitle": "為角色「{{role}}」設定後台權限",
+    "configurePermsDesc": "依模組勾選該角色允許存取的控制台 API 權限，儲存後立即生效。",
+    "builtinProtected": "內建超級管理員",
+    "superAdminAllPerms": "內建超級管理員自動擁有全平台所有後台權限",
+    "noPermsBound": "尚未綁定任何權限（請點擊「設定權限」分配）",
+    "permsSaved": "角色權限已儲存並立即生效",
+    "selectGroup": "全選本組",
+    "unselectGroup": "取消本組",
+    "groups": {
+      "users": "員工帳號與邀請碼",
+      "teams": "組織與部門團隊",
+      "spaces": "資料空間與權限範本",
+      "sync": "桌面同步用戶端",
+      "rbac": "後台角色與 RBAC",
+      "audit": "合規稽核日誌",
+      "system": "系統設定、更新與金鑰",
+      "other": "其他自訂權限"
+    },
+    "permLabels": {
+      "admin_users_read": "檢視員工清單與詳情",
+      "admin_users_create": "直接開通員工帳號",
+      "admin_users_write": "編輯員工資料與狀態",
+      "admin_accounts_moderate": "封禁/解封與帳號治理",
+      "admin_invitations_read": "查詢邀請碼狀態",
+      "admin_invitations_write": "簽發與停用邀請碼",
+      "admin_teams_write": "管理部門樹與團隊成員",
+      "admin_spaces_read": "檢視全公司資料空間",
+      "admin_spaces_write": "新建、編輯與封存資料空間",
+      "admin_spaces_override_acl": "超管跨空間 ACL 稽核與覆寫",
+      "admin_acl_presets_write": "管理自訂權限範本",
+      "admin_sync_clients_read": "檢視已連結桌面同步裝置",
+      "admin_sync_clients_write": "遠端撤銷桌面同步裝置",
+      "admin_rbac_roles_read": "檢視後台角色清單",
+      "admin_rbac_roles_write": "新建/刪除角色並分配權限",
+      "admin_rbac_permissions_read": "檢視後台權限編碼目錄",
+      "admin_rbac_permissions_write": "新建與刪除自訂權限碼",
+      "admin_rbac_users_read": "檢視員工綁定的後台角色",
+      "admin_rbac_users_write": "為員工分配/回收後台角色",
+      "admin_audit_read": "查詢與匯出合規稽核日誌",
+      "admin_runtimeconfig_read": "檢視運行時設定與基礎設施狀態",
+      "admin_runtimeconfig_write": "修改/回滾運行時設定與重設基礎設施",
+      "admin_featureflags_read": "檢視功能開關清單",
+      "admin_featureflags_write": "建立/編輯/熔斷與刪除功能開關",
+      "admin_system_update_read": "檢視系統更新狀態、來源與檢查新版本",
+      "admin_system_update_manage": "自訂更新來源、驗證、預下載與升級回滾",
+      "admin_secrets_read": "檢視託管金鑰資源狀態"
+    }
   },
   "auditLogs": {
     "title": "合規稽核日誌",
     "subtitle": "查詢不可竄改的安全稽核記錄",
-    "bearerNotice": "合規政策要求查詢稽核日誌必須攜帶 Bearer 存取權杖。點擊按鈕可自動為目前工作階段簽發 1 天臨時稽核權杖。",
+    "bearerNotice": "合規安全策略要求查詢稽核日誌時攜帶高危維運 Bearer 工作階段憑證（拒絕僅 Cookie 與 PAT 權杖）。請先透過上方按鈕二次驗證密碼解鎖 15 分鐘臨時憑證。",
     "mintToken": "簽發臨時稽核權杖",
     "tokenPlaceholder": "輸入或自動簽發 kr_pat_... 權杖",
     "queryBtn": "查詢日誌",
@@ -188,7 +310,145 @@
     "createFlag": "新增功能開關",
     "killSwitch": "緊急熔斷",
     "inspectCode": "查詢邀請碼",
-    "disableCode": "停用邀請碼"
+    "disableCode": "停用邀請碼",
+    "secretsTab": "金鑰狀態",
+    "runtime": {
+      "namespacesTitle": "設定命名空間",
+      "namespacesDesc": "選擇模組以檢視其受 Schema 驗證的運行時熱設定",
+      "selectNamespace": "請選擇左側命名空間",
+      "selectNamespaceHint": "點擊左側任意命名空間以載入表單與歷史修訂記錄",
+      "currentVersion": "目前生效版本：v{{version}}",
+      "formView": "視覺化表單",
+      "jsonView": "JSON 進階檢視",
+      "hotReloadBadge": "熱生效",
+      "hotReloadYes": "儲存後立即生效，無需重啟",
+      "hotReloadNo": "儲存後需重啟程序生效",
+      "emptyOption": "（空 / 停用）",
+      "defaultChangeNote": "控制台更新設定",
+      "revisionsTitle": "設定修訂歷史與回滾",
+      "restoredFromBadge": "回滾自 v{{version}}",
+      "rollbackBtn": "還原至此版",
+      "rollbackNote": "由控制台回滾至 v{{version}}",
+      "rollbackDone": "已回滾至設定版本 v{{version}}"
+    },
+    "flags": {
+      "descPlaceholder": "開關用途說明（選填）",
+      "killSwitchedBadge": "已緊急熔斷",
+      "offBadge": "已關閉",
+      "editTitle": "編輯功能開關：{{key}}",
+      "enabledLabel": "啟用開關",
+      "rolloutLabel": "灰度放量百分比（0 – 100%）"
+    },
+    "secrets": {
+      "elevatedDesc": "檢視託管金鑰資源需要解鎖高危維運 Bearer 憑證，並具備 admin.secrets.read 權限。",
+      "title": "託管金鑰資源巡檢",
+      "desc": "依後端白名單資源名稱查詢金鑰鍵位狀態，數值預設遮罩保護。",
+      "resourcePlaceholder": "輸入白名單金鑰資源名稱（如 staging）",
+      "inspectBtn": "查詢金鑰",
+      "keyCount": "共 {{count}} 項鍵值"
+    },
+    "infra": {
+      "reconfigBtn": "重新設定基礎設施",
+      "dialogTitle": "重新設定基礎設施（資料庫 / 快取 / 物件儲存）",
+      "dialogDesc": "修改前將執行全量連線預檢，全部通過後原子寫入 config.json（留空密碼將保留既有金鑰）。",
+      "elevatedDesc": "測試連線與儲存基礎設施變更需要解鎖高危維運 Bearer 憑證。",
+      "migrationWarning": "注意：切換資料庫模式僅更改連線目標，不會自動搬遷嵌入式庫中的既有資料；儲存後需重啟後端程序生效。",
+      "envOverridesWarning": "偵測到以下環境變數生效中，重啟後將優先覆寫 config.json 對應項目：",
+      "restartRequiredBanner": "新設定已寫入 config.json！請重啟 Kanri 後端程序以套用變更。",
+      "secretPreservedHint": "留空將保留已儲存的金鑰/密碼",
+      "pathStyleLabel": "強制路徑風格（MinIO / 自建 S3 開啟）",
+      "saveBtn": "驗證並儲存設定",
+      "savedRestartToast": "基礎設施設定已儲存，請重啟後端生效"
+    },
+    "update": {
+      "elevatedDesc": "自訂更新來源、驗證簽章、預下載安裝包與執行升級回滾需要解鎖高危維運 Bearer 憑證。",
+      "statusTitle": "目前實例與更新引擎狀態",
+      "statusDesc": "檢視目前運行版本、宿主託管模式、更新階段與本機快取版本",
+      "modeLabel": "宿主託管模式",
+      "activeVersionLabel": "目前運行版本",
+      "phaseLabel": "更新引擎階段",
+      "runtimeLabel": "目標運行平台",
+      "advisoryGuide": "目前以僅提示模式 (advisory) 運行，可設定自訂更新來源與檢查新版本；如需一鍵熱升級與回滾，請透過 cmd/system-updater 守護程序啟動（managed 模式）。",
+      "disabledGuide": "目前實例已停用系統更新引擎。",
+      "lastFailure": "最近一次失敗原因",
+      "cachedVersions": "本機已快取版本",
+      "sourceTitle": "自訂更新來源與發布通道",
+      "sourceDesc": "支援官方預設來源、企業私有鏡像/自訂 Feed URL 或停用線上更新",
+      "sourceModeLabel": "更新來源模式",
+      "channelLabel": "發布通道",
+      "authModeLabel": "來源驗證方式",
+      "customUrlLabel": "自訂 Feed 網址 (HTTPS)",
+      "bearerTokenLabel": "來源 Bearer Token",
+      "bearerTokenPlaceholder": "輸入私有更新來源所需的 Token",
+      "credentialsPreservedHint": "已儲存憑證，留空則沿用原憑證",
+      "secretResourceLabel": "託管金鑰資源名稱 (secret_ref)",
+      "effectiveUrl": "目前生效 Feed 網址",
+      "verifyBtn": "驗證更新來源",
+      "saveSourceBtn": "儲存更新來源",
+      "verifySuccess": "更新來源簽章驗證通過，最新版本：{{version}}",
+      "verifySummary": "驗證通過：最新 {{version}} · 共 {{count}} 個發行版 · 平台 {{platform}} · 金鑰 {{keyId}}",
+      "platformReady": "目前平台安裝包可用",
+      "platformMissing": "缺少目前平台安裝包",
+      "releasesTitle": "版本檢查、預下載與升級/回滾",
+      "releasesDesc": "從更新來源拉取已簽章版本清單並檢視變更說明",
+      "checkBtn": "立即檢查更新",
+      "checkDone": "檢查完成，共發現 {{count}} 筆發行記錄",
+      "checkPrompt": "點擊「立即檢查更新」拉取可用版本清單",
+      "cachedBadge": "已預下載",
+      "migrationNotice": "遷移提示",
+      "stageBtn": "預下載",
+      "stageDone": "版本 {{version}} 已下載並通過雜湊校驗",
+      "applyUpgradeBtn": "執行升級",
+      "applyRollbackBtn": "執行回滾",
+      "advisoryApplyDisabled": "advisory 非託管模式不支援線上熱切換",
+      "applyQueued": "已提交版本 {{version}} 切換指令，請稍候重新整理狀態",
+      "confirmUpgradeTitle": "確認升級至目標版本",
+      "confirmRollbackTitle": "確認回滾至歷史版本",
+      "confirmApplyDesc": "將通知宿主守護程序原子切換至版本 {{version}} 並執行健康檢查，確定繼續？",
+      "operationsTitle": "歷史升級與回滾操作記錄",
+      "opTimeCol": "發起時間",
+      "opActionCol": "操作類型",
+      "opVersionsCol": "版本變更",
+      "opStatusCol": "執行狀態",
+      "opDetailCol": "失敗原因 / 備註",
+      "modes": {
+        "managed": "託管自動更新",
+        "advisory": "僅檢測提示",
+        "disabled": "已停用"
+      },
+      "phases": {
+        "idle": "閒置",
+        "staging": "下載校驗中",
+        "pending_switch": "等待切換",
+        "switching": "切換中",
+        "verifying_health": "健康巡檢中",
+        "succeeded": "已完成",
+        "rolled_back": "已自動回滾",
+        "failed": "失敗"
+      },
+      "sourceModes": {
+        "default": "官方預設來源",
+        "custom": "自訂私有來源",
+        "disabled": "停用線上更新來源"
+      },
+      "authModes": {
+        "none": "無需驗證",
+        "bearer": "Bearer 權杖",
+        "secret_ref": "託管金鑰 (secret_ref)"
+      },
+      "actions": {
+        "upgrade": "升級",
+        "rollback": "回滾",
+        "current": "目前版本"
+      },
+      "opStatuses": {
+        "pending": "等待中",
+        "running": "執行中",
+        "succeeded": "成功",
+        "rolled_back": "已回滾",
+        "failed": "失敗"
+      }
+    }
   },
   "setup": {
     "wizardTitle": "Kanri 首次初始化精靈",
@@ -227,6 +487,11 @@
     "tokenPlaceholder": "貼上後端終端列印的 32 位元 Setup Token",
     "tokenHelp": "為防止外部未授權初始化，請從後端啟動終端日誌複製一次性 Setup Token。",
     "confirmPassword": "確認密碼",
+    "passwordHint": "至少 8 個字元",
+    "passwordTooShort": "密碼長度至少需要 8 個字元",
+    "usernameTooShort": "使用者名稱至少需要 2 個字元",
+    "invalidEmail": "請輸入有效的企業電子郵件地址",
+    "tokenRequired": "請先填寫後端終端列印的 Setup Token",
     "passwordMismatch": "兩次輸入的密碼不一致",
     "fillRequired": "請先完整填寫目前步驟的必填項目",
     "prevStep": "上一步",
@@ -240,5 +505,27 @@
     "unreachableDesc": "管理後台暫時無法存取後端 API（預設 127.0.0.1:30000）。請確認後端已啟動後重試。",
     "retryButton": "重新連線",
     "infraOverviewTitle": "目前基礎設施運行態（唯讀脫敏）"
+  },
+  "elevated": {
+    "statusUnlocked": "高危維運憑證已解鎖",
+    "statusLocked": "高危維運憑證未解鎖",
+    "remaining": "剩餘 {{time}}",
+    "manualBadge": "外部權杖",
+    "defaultDesc": "此區域的高危寫入與合規查詢需輸入目前密碼簽發 15 分鐘短時高危 Bearer 憑證。",
+    "unlockBtn": "驗證密碼解鎖",
+    "renewBtn": "續期憑證",
+    "lockBtn": "立即鎖定",
+    "dialogTitle": "高危維運身分二次驗證",
+    "dialogDesc": "請輸入目前管理員密碼，簽發有效期 15 分鐘的短時高危 Bearer 工作階段憑證（僅存於目前分頁記憶體）。",
+    "passwordLabel": "目前管理員密碼",
+    "passwordPlaceholder": "請輸入目前帳號密碼",
+    "manualTokenLabel": "外部 Bearer 工作階段權杖",
+    "manualTokenPlaceholder": "貼上已簽發的管理員工作階段權杖",
+    "useManualMode": "改用手動貼上 Bearer 權杖",
+    "usePasswordMode": "返回密碼二次驗證",
+    "confirmUnlock": "驗證並解鎖",
+    "unlockedToast": "已解鎖 15 分鐘高危維運憑證",
+    "lockedToast": "已鎖定並清除高危憑證",
+    "unlockRequired": "請先點擊「驗證密碼解鎖」取得高危維運憑證後再操作"
   }
 }

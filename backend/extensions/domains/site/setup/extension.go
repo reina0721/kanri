@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	setupport "github.com/reina0721/kanri/backend/contracts/infra/setup"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/setup/internal/httpapi"
@@ -83,4 +84,64 @@ func Register(in Inputs) error {
 			return nil
 		},
 	})
+}
+
+type AdminInputs struct {
+	Routes         transport.Routes
+	ConfigStore    setupport.ConfigStore
+	DatabaseTester setupport.DatabaseTester
+	CacheTester    setupport.CacheTester
+	StorageTester  setupport.StorageTester
+	Guard          httpapi.AdminGuard
+	Responder      transport.Responder
+	Audit          audit.Recorder
+}
+
+// RegisterAdmin mounts post-setup administrative infrastructure reconfiguration routes
+// exclusively in Running Mode (not part of the Setup Mode unit subset).
+func RegisterAdmin(in AdminInputs) error {
+	if in.Routes == nil || in.ConfigStore == nil ||
+		in.DatabaseTester == nil || in.CacheTester == nil ||
+		in.StorageTester == nil || in.Guard == nil ||
+		in.Responder == nil || in.Audit == nil {
+		return errors.New("domains.setup.admin-http requires routes, config store, testers, guard, responder, and audit recorder")
+	}
+
+	h := httpapi.NewAdmin(httpapi.AdminDependencies{
+		ConfigStore:    in.ConfigStore,
+		DatabaseTester: in.DatabaseTester,
+		CacheTester:    in.CacheTester,
+		StorageTester:  in.StorageTester,
+		Guard:          in.Guard,
+		Responder:      in.Responder,
+		Audit:          in.Audit,
+	})
+
+	routes := []struct {
+		method string
+		path   string
+		perm   string
+		fn     http.HandlerFunc
+	}{
+		{http.MethodGet, "/api/v1/admin/system/infrastructure", httpapi.PermInfraRead, h.GetInfrastructure()},
+		{http.MethodPost, "/api/v1/admin/system/infrastructure/test-database", httpapi.PermInfraWrite, h.TestDatabase()},
+		{http.MethodPost, "/api/v1/admin/system/infrastructure/test-cache", httpapi.PermInfraWrite, h.TestCache()},
+		{http.MethodPost, "/api/v1/admin/system/infrastructure/test-storage", httpapi.PermInfraWrite, h.TestStorage()},
+		{http.MethodPut, "/api/v1/admin/system/infrastructure", httpapi.PermInfraWrite, h.UpdateInfrastructure()},
+	}
+	for _, r := range routes {
+		id := r.method + " " + r.path
+		if err := in.Routes.AddRoute(transport.Route{
+			ID:             id,
+			Method:         r.method,
+			Path:           r.path,
+			Permission:     r.perm,
+			OperationOwner: "setup",
+			OperationName:  id,
+			Handle:         r.fn,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

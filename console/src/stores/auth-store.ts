@@ -9,11 +9,13 @@ interface AuthState {
   backendUnreachable: boolean
   profile: adminAPI.UserProfile | null
   bearerToken: string
+  bearerExpiresAt: string | null
   auth: {
     user: adminAPI.UserProfile | null
     bootstrap: () => Promise<void>
     refresh: () => Promise<void>
-    setBearerToken: (token: string) => void
+    setBearerToken: (token: string, expiresAt?: string | null) => void
+    clearBearerSession: () => void
     logout: () => Promise<void>
     reset: () => void
   }
@@ -26,6 +28,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
   backendUnreachable: false,
   profile: null,
   bearerToken: '',
+  bearerExpiresAt: null,
   auth: {
     user: null,
     bootstrap: async () => {
@@ -96,13 +99,16 @@ export const useAuthStore = create<AuthState>()((set) => ({
         auth: { ...s.auth, user: me.profile },
       }))
     },
-    setBearerToken: (token) => set({ bearerToken: token }),
+    setBearerToken: (token, expiresAt = null) =>
+      set({ bearerToken: token, bearerExpiresAt: expiresAt }),
+    clearBearerSession: () => set({ bearerToken: '', bearerExpiresAt: null }),
     logout: async () => {
       await adminAPI.logout().catch(() => {})
       set((s) => ({
         initialized: true,
         profile: null,
         bearerToken: '',
+        bearerExpiresAt: null,
         auth: { ...s.auth, user: null },
       }))
     },
@@ -111,6 +117,7 @@ export const useAuthStore = create<AuthState>()((set) => ({
         initialized: true,
         profile: null,
         bearerToken: '',
+        bearerExpiresAt: null,
         auth: { ...s.auth, user: null },
       })),
   },

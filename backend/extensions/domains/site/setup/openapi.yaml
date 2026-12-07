@@ -319,3 +319,101 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/system/infrastructure:
+    get:
+      summary: Read redacted active infrastructure configuration and environment overrides
+      operationId: getAdminInfrastructure
+      tags: [System, Setup]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Redacted infrastructure configuration
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "403":
+          description: Missing admin.runtimeconfig.read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    put:
+      summary: Probe and atomically update persisted infrastructure config.json (restart required)
+      operationId: updateAdminInfrastructure
+      tags: [System, Setup]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Configuration saved atomically with secret preservation
+        "401":
+          description: Elevated Bearer session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "403":
+          description: Missing admin.runtimeconfig.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Preflight probe failed; configuration was not modified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/system/infrastructure/test-database:
+    post:
+      summary: Probe database connectivity in Running Mode with secret preservation
+      operationId: testAdminInfrastructureDatabase
+      tags: [System, Setup]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Database connectivity probe result
+        "401":
+          description: Elevated Bearer session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/system/infrastructure/test-cache:
+    post:
+      summary: Probe cache connectivity in Running Mode with secret preservation
+      operationId: testAdminInfrastructureCache
+      tags: [System, Setup]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Cache connectivity probe result
+        "401":
+          description: Elevated Bearer session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/system/infrastructure/test-storage:
+    post:
+      summary: Probe object storage connectivity in Running Mode with secret preservation
+      operationId: testAdminInfrastructureStorage
+      tags: [System, Setup]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Object storage connectivity probe result
+        "401":
+          description: Elevated Bearer session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'

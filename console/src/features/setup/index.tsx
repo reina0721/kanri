@@ -256,12 +256,29 @@ export function SetupWizardPage() {
   }
 
   const handleNext = () => {
-    if (!canProceedFromStep()) {
-      if (step === 2 && adminPassword !== adminPasswordConfirm) {
-        toast.error(t('setup.passwordMismatch'))
-      } else {
-        toast.error(t('setup.fillRequired'))
+    if (step === 2) {
+      if (status?.requiresSetupToken && setupToken.trim().length === 0) {
+        toast.error(t('setup.tokenRequired'))
+        return
       }
+      if (!adminEmail.trim().includes('@')) {
+        toast.error(t('setup.invalidEmail'))
+        return
+      }
+      if (adminUsername.trim().length < 2) {
+        toast.error(t('setup.usernameTooShort'))
+        return
+      }
+      if (adminPassword.length < 8) {
+        toast.error(t('setup.passwordTooShort'))
+        return
+      }
+      if (adminPassword !== adminPasswordConfirm) {
+        toast.error(t('setup.passwordMismatch'))
+        return
+      }
+    } else if (!canProceedFromStep()) {
+      toast.error(t('setup.fillRequired'))
       return
     }
     setStep((s) => Math.min(3, s + 1) as StepIndex)
@@ -770,10 +787,12 @@ export function SetupWizardPage() {
                       type='password'
                       value={adminPassword}
                       onChange={(e) => setAdminPassword(e.target.value)}
+                      placeholder={t('setup.passwordHint')}
                       minLength={8}
                       required
                       data-testid='setup-admin-password'
                     />
+                    <p className='text-xs text-muted-foreground'>{t('setup.passwordHint')}</p>
                   </div>
                   <div className='space-y-1.5'>
                     <Label htmlFor='setup-admin-confirm'>{t('setup.confirmPassword')}</Label>
@@ -782,6 +801,7 @@ export function SetupWizardPage() {
                       type='password'
                       value={adminPasswordConfirm}
                       onChange={(e) => setAdminPasswordConfirm(e.target.value)}
+                      placeholder={t('setup.passwordHint')}
                       minLength={8}
                       required
                       data-testid='setup-admin-confirm'

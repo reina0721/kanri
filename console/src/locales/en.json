@@ -100,7 +100,9 @@
     "addMember": "Add Member",
     "selectUser": "Select Employee",
     "removeMember": "Remove",
-    "selectTeamHint": "Select a department or team on the left to manage its members"
+    "selectTeamHint": "Select a department or team on the left to manage its members",
+    "department": "Department",
+    "group": "Group"
   },
   "spaces": {
     "title": "Knowledge Spaces Governance",
@@ -142,7 +144,79 @@
     "auditRun": "Load Access Panorama",
     "revokeAllDirect": "Revoke All Direct ACL Rules",
     "accessibleSpaces": "Accessible Spaces",
-    "directRules": "Direct ACL Grants"
+    "directRules": "Direct ACL Grants",
+    "rulesPanelTitle": "Access Rules & Active Entries ({{count}})",
+    "nodeKindFolder": "Folder",
+    "nodeKindFile": "File",
+    "selectTeam": "Select team or department",
+    "modePreset": "Permission Preset",
+    "modeCustom": "Custom 12 Capabilities",
+    "notePlaceholder": "Note (optional, e.g. Allow interns to upload only)",
+    "allPrincipals": "All",
+    "targetNodeLabel": "Node",
+    "revokedDirectToast": "Revoked {{count}} direct ACL rules for this employee",
+    "explainCurrentAdmin": "Current Administrator (Self)",
+    "explainEffectiveCaps": "Effective Capabilities:",
+    "explainTraverseOnly": "Traverse-only (path visible to reach authorized children)",
+    "explainNoAccess": "No Access",
+    "explainMatchedDeny": "Matched Deny Rules ({{count}} · Explicit Deny Wins)",
+    "explainMatchedAllow": "Matched Allow Rules ({{count}})",
+    "explainBlockedAncestors": "Blocked Ancestor Rules ({{count}} · Inheritance Broken)",
+    "principalKinds": {
+      "user": "Employee",
+      "team": "Department / Group",
+      "authenticated": "All Signed-in Employees"
+    },
+    "effects": {
+      "allow": "Allow",
+      "deny": "Deny",
+      "allowOption": "Allow (grant selected capabilities)",
+      "denyOption": "Explicit Deny (overrides inherited allows)"
+    },
+    "caps": {
+      "browse": "Browse & List",
+      "preview": "Online Preview",
+      "download": "Download Original",
+      "create": "Create & Upload",
+      "edit": "Online Edit & Overwrite",
+      "rename_move": "Rename & Move",
+      "delete": "Delete to Trash",
+      "history_view": "View Version History",
+      "history_restore": "Restore Versions & Trash",
+      "sync_push": "Desktop Sync Push",
+      "share": "Create Share Links",
+      "manage_acl": "Manage Permissions"
+    },
+    "presets": {
+      "hidden": {
+        "name": "Hidden (No Access)",
+        "desc": "Explicitly denies all 12 capabilities and hides the target"
+      },
+      "online_viewer": {
+        "name": "Online Viewer (No Download)",
+        "desc": "Allows browsing and watermarked online preview while explicitly denying downloads"
+      },
+      "reader": {
+        "name": "Reader (Preview & Download)",
+        "desc": "Browse, preview, download originals, and inspect version history"
+      },
+      "contributor_append": {
+        "name": "Contributor (Upload Only)",
+        "desc": "Browse, preview, and upload new files without modifying or deleting existing items"
+      },
+      "editor": {
+        "name": "Online Editor",
+        "desc": "Full web collaboration including create, edit, organize, and version restore"
+      },
+      "sync_editor": {
+        "name": "Desktop Sync Editor",
+        "desc": "Online editor capabilities plus delete and desktop two-way sync push"
+      },
+      "manager": {
+        "name": "Folder Manager",
+        "desc": "All 12 atomic capabilities including sharing and fine-grained ACL governance"
+      }
+    }
   },
   "syncClients": {
     "title": "Desktop Sync Client Fleet",
@@ -164,12 +238,60 @@
     "roleName": "Role Name",
     "permCode": "Permission Code",
     "category": "Category",
-    "description": "Description"
+    "description": "Description",
+    "configurePerms": "Configure Permissions",
+    "configurePermsTitle": "Configure Console Permissions for \"{{role}}\"",
+    "configurePermsDesc": "Select the console API permissions granted to this role. Changes take effect immediately.",
+    "builtinProtected": "Built-in Super Admin",
+    "superAdminAllPerms": "Built-in super_admin implicitly holds all platform permissions",
+    "noPermsBound": "No permissions assigned yet (click Configure Permissions)",
+    "permsSaved": "Role permissions updated",
+    "selectGroup": "Select All",
+    "unselectGroup": "Clear Group",
+    "groups": {
+      "users": "Employees & Invitations",
+      "teams": "Departments & Teams",
+      "spaces": "Spaces & ACL Presets",
+      "sync": "Desktop Sync Clients",
+      "rbac": "Console Roles & RBAC",
+      "audit": "Compliance Audit Logs",
+      "system": "System Config, Updates & Secrets",
+      "other": "Other Custom Permissions"
+    },
+    "permLabels": {
+      "admin_users_read": "View Employees",
+      "admin_users_create": "Provision Employee Accounts",
+      "admin_users_write": "Edit Employee Accounts",
+      "admin_accounts_moderate": "Restrict / Moderate Accounts",
+      "admin_invitations_read": "Inspect Invitation Codes",
+      "admin_invitations_write": "Manage Invitation Codes",
+      "admin_teams_write": "Manage Departments & Members",
+      "admin_spaces_read": "View All Spaces",
+      "admin_spaces_write": "Create, Update & Archive Spaces",
+      "admin_spaces_override_acl": "Cross-Space ACL Audit & Override",
+      "admin_acl_presets_write": "Manage Custom ACL Presets",
+      "admin_sync_clients_read": "View Desktop Sync Devices",
+      "admin_sync_clients_write": "Revoke Desktop Sync Devices",
+      "admin_rbac_roles_read": "View Console Roles",
+      "admin_rbac_roles_write": "Manage Roles & Role Permissions",
+      "admin_rbac_permissions_read": "View Permission Catalog",
+      "admin_rbac_permissions_write": "Manage Custom Permissions",
+      "admin_rbac_users_read": "View User Role Assignments",
+      "admin_rbac_users_write": "Assign / Revoke User Roles",
+      "admin_audit_read": "Query & Export Audit Logs",
+      "admin_runtimeconfig_read": "View Runtime Config & Infrastructure",
+      "admin_runtimeconfig_write": "Edit / Rollback Config & Reconfigure Infra",
+      "admin_featureflags_read": "View Feature Flags",
+      "admin_featureflags_write": "Create, Edit, Kill-Switch & Delete Flags",
+      "admin_system_update_read": "View Update Status, Source & Check Releases",
+      "admin_system_update_manage": "Configure Update Source, Stage & Apply Releases",
+      "admin_secrets_read": "Inspect Allowlisted Deployment Secrets"
+    }
   },
   "auditLogs": {
     "title": "Compliance Audit Logs",
     "subtitle": "Inspect tamper-evident security audit facts across authentication, ACL, and storage operations",
-    "bearerNotice": "Compliance policy enforces Bearer token authentication (non-cookie) for audit log queries. Mint a 1-day session audit token or paste an admin PAT below.",
+    "bearerNotice": "Compliance endpoints require an Elevated Administrative Bearer Session (cookie-only and PAT tokens are rejected, and permissions bypass L1 caches). Re-verify your password above to unlock a 15-minute session.",
     "mintToken": "Mint 1-Day Audit Token",
     "tokenPlaceholder": "Paste or mint kr_pat_... token",
     "queryBtn": "Search Logs",
@@ -188,7 +310,145 @@
     "createFlag": "New Feature Flag",
     "killSwitch": "Kill Switch",
     "inspectCode": "Inspect Code",
-    "disableCode": "Disable Code"
+    "disableCode": "Disable Code",
+    "secretsTab": "Secrets",
+    "runtime": {
+      "namespacesTitle": "Configuration Namespaces",
+      "namespacesDesc": "Select a module to inspect and edit its schema-validated runtime settings",
+      "selectNamespace": "Select a namespace",
+      "selectNamespaceHint": "Choose a namespace on the left to load its structured form and revision history",
+      "currentVersion": "Active revision: v{{version}}",
+      "formView": "Form View",
+      "jsonView": "JSON View",
+      "hotReloadBadge": "Hot Reload",
+      "hotReloadYes": "Applied immediately without restart",
+      "hotReloadNo": "Requires process restart to take effect",
+      "emptyOption": "(Empty / Disabled)",
+      "defaultChangeNote": "Console update",
+      "revisionsTitle": "Revision History & Rollback",
+      "restoredFromBadge": "Restored from v{{version}}",
+      "rollbackBtn": "Rollback to Here",
+      "rollbackNote": "Rollback to v{{version}} from Console",
+      "rollbackDone": "Rolled back to revision v{{version}}"
+    },
+    "flags": {
+      "descPlaceholder": "Description (optional)",
+      "killSwitchedBadge": "KILL-SWITCHED",
+      "offBadge": "OFF",
+      "editTitle": "Edit Feature Flag: {{key}}",
+      "enabledLabel": "Enabled",
+      "rolloutLabel": "Rollout Percentage (0 - 100%)"
+    },
+    "secrets": {
+      "elevatedDesc": "Reading allowlisted deployment secrets requires an Elevated Ops Bearer session and admin.secrets.read permission.",
+      "title": "Managed Secret Resource Inspector",
+      "desc": "Inspect allowlisted secret resources by name. Values remain masked by default.",
+      "resourcePlaceholder": "Allowlisted secret resource name (e.g. staging)",
+      "inspectBtn": "Inspect Secret",
+      "keyCount": "{{count}} keys"
+    },
+    "infra": {
+      "reconfigBtn": "Reconfigure Infrastructure",
+      "dialogTitle": "Reconfigure Infrastructure (Database / Cache / Storage)",
+      "dialogDesc": "All targets are verified before writing config.json atomically. Blank password fields preserve existing stored secrets.",
+      "elevatedDesc": "Probing and updating infrastructure settings requires an Elevated Ops Bearer session.",
+      "migrationWarning": "Warning: Switching database modes or URIs only updates the connection target and does not migrate existing embedded data automatically. Restart the Kanri backend process after saving.",
+      "envOverridesWarning": "The following active environment variables will take precedence over config.json after restart:",
+      "restartRequiredBanner": "Configuration saved to config.json. Restart the Kanri backend process for changes to take effect.",
+      "secretPreservedHint": "Leave blank to keep existing stored secret",
+      "pathStyleLabel": "Force Path Style (enable for MinIO / self-hosted S3)",
+      "saveBtn": "Probe & Save Configuration",
+      "savedRestartToast": "Infrastructure config saved; restart backend to apply"
+    },
+    "update": {
+      "elevatedDesc": "Configuring custom update feeds, verifying signatures, staging releases, and applying upgrades/rollbacks require an Elevated Ops Bearer session.",
+      "statusTitle": "Runtime & Update Engine Status",
+      "statusDesc": "Inspect active version, host supervision mode, update phase, and locally cached releases",
+      "modeLabel": "Host Supervision Mode",
+      "activeVersionLabel": "Active Version",
+      "phaseLabel": "Update Phase",
+      "runtimeLabel": "Target Platform",
+      "advisoryGuide": "Running in advisory mode (direct server process). You can configure custom feeds, verify signatures, and check for releases; to enable one-click atomic upgrades and automatic rollback, run under the cmd/system-updater supervisor (managed mode).",
+      "disabledGuide": "System update checks are disabled in this instance configuration.",
+      "lastFailure": "Last Failure Reason",
+      "cachedVersions": "Cached Versions",
+      "sourceTitle": "Custom Update Source & Channel",
+      "sourceDesc": "Use the official default feed, point to a private mirror/custom feed URL, or disable checks",
+      "sourceModeLabel": "Source Mode",
+      "channelLabel": "Release Channel",
+      "authModeLabel": "Feed Authentication",
+      "customUrlLabel": "Custom Feed URL (HTTPS)",
+      "bearerTokenLabel": "Feed Bearer Token",
+      "bearerTokenPlaceholder": "Bearer token for private update feed",
+      "credentialsPreservedHint": "Credentials stored; leave blank to keep existing",
+      "secretResourceLabel": "Secret Resource Ref (secret_ref)",
+      "effectiveUrl": "Effective Feed URL",
+      "verifyBtn": "Verify Feed",
+      "saveSourceBtn": "Save Source",
+      "verifySuccess": "Feed signature verified. Latest version: {{version}}",
+      "verifySummary": "Verified: latest {{version}} · {{count}} releases · platform {{platform}} · key {{keyId}}",
+      "platformReady": "Platform binary available",
+      "platformMissing": "Platform binary missing",
+      "releasesTitle": "Release Check, Stage & Upgrade / Rollback",
+      "releasesDesc": "Fetch the signed feed manifest to inspect candidate versions, release notes, and eligibility",
+      "checkBtn": "Check for Updates",
+      "checkDone": "Check complete: {{count}} releases found",
+      "checkPrompt": "Click \"Check for Updates\" to query available releases from the configured feed",
+      "cachedBadge": "Staged Locally",
+      "migrationNotice": "Migration Notice",
+      "stageBtn": "Stage",
+      "stageDone": "Release {{version}} staged and SHA-256 verified",
+      "applyUpgradeBtn": "Upgrade",
+      "applyRollbackBtn": "Rollback",
+      "advisoryApplyDisabled": "Unavailable in advisory mode; requires cmd/system-updater managed mode",
+      "applyQueued": "Switch to {{version}} requested; refresh status shortly",
+      "confirmUpgradeTitle": "Confirm System Upgrade",
+      "confirmRollbackTitle": "Confirm System Rollback",
+      "confirmApplyDesc": "The host supervisor will atomically switch the Kanri backend to version {{version}} with automated health verification. Continue?",
+      "operationsTitle": "Upgrade & Rollback History",
+      "opTimeCol": "Created",
+      "opActionCol": "Action",
+      "opVersionsCol": "Version Change",
+      "opStatusCol": "Status",
+      "opDetailCol": "Details / Failure Reason",
+      "modes": {
+        "managed": "Managed (Supervised)",
+        "advisory": "Advisory Only",
+        "disabled": "Disabled"
+      },
+      "phases": {
+        "idle": "Idle",
+        "staging": "Staging",
+        "pending_switch": "Pending Switch",
+        "switching": "Switching",
+        "verifying_health": "Verifying Health",
+        "succeeded": "Succeeded",
+        "rolled_back": "Rolled Back",
+        "failed": "Failed"
+      },
+      "sourceModes": {
+        "default": "Official Default Feed",
+        "custom": "Custom Private Feed",
+        "disabled": "Disabled"
+      },
+      "authModes": {
+        "none": "No Auth",
+        "bearer": "Bearer Token",
+        "secret_ref": "Managed Secret (secret_ref)"
+      },
+      "actions": {
+        "upgrade": "Upgrade",
+        "rollback": "Rollback",
+        "current": "Current"
+      },
+      "opStatuses": {
+        "pending": "Pending",
+        "running": "Running",
+        "succeeded": "Succeeded",
+        "rolled_back": "Rolled Back",
+        "failed": "Failed"
+      }
+    }
   },
   "setup": {
     "wizardTitle": "Kanri Initial Setup Wizard",
@@ -227,6 +487,11 @@
     "tokenPlaceholder": "Paste the 32-char Setup Token from backend logs",
     "tokenHelp": "Copy the one-time Setup Token printed in the Kanri backend terminal output.",
     "confirmPassword": "Confirm Password",
+    "passwordHint": "At least 8 characters",
+    "passwordTooShort": "Password must be at least 8 characters",
+    "usernameTooShort": "Username must be at least 2 characters",
+    "invalidEmail": "Please enter a valid email address",
+    "tokenRequired": "Please enter the Setup Token printed in backend logs",
     "passwordMismatch": "Passwords do not match",
     "fillRequired": "Please complete all required fields for this step",
     "prevStep": "Back",
@@ -240,5 +505,27 @@
     "unreachableDesc": "The console could not reach the backend API (default 127.0.0.1:30000). Start the backend and retry.",
     "retryButton": "Retry Connection",
     "infraOverviewTitle": "Active Infrastructure Runtime (Read-only)"
+  },
+  "elevated": {
+    "statusUnlocked": "Elevated Ops Session Active",
+    "statusLocked": "Elevated Ops Session Locked",
+    "remaining": "{{time}} left",
+    "manualBadge": "Manual Token",
+    "defaultDesc": "High-privilege mutations and compliance reads require a short-lived (15m) Bearer session verified directly against primary storage.",
+    "unlockBtn": "Unlock with Password",
+    "renewBtn": "Renew Session",
+    "lockBtn": "Lock Now",
+    "dialogTitle": "Re-verify Administrator Password",
+    "dialogDesc": "Enter your current password to mint a 15-minute Elevated Bearer token (stored only in tab memory, never written to cookies).",
+    "passwordLabel": "Current Password",
+    "passwordPlaceholder": "Enter your current password",
+    "manualTokenLabel": "External Bearer Session Token",
+    "manualTokenPlaceholder": "Paste an existing admin Bearer session token",
+    "useManualMode": "Paste an external Bearer token instead",
+    "usePasswordMode": "Back to password verification",
+    "confirmUnlock": "Verify & Unlock",
+    "unlockedToast": "Elevated ops session unlocked for 15 minutes",
+    "lockedToast": "Elevated ops session locked and cleared",
+    "unlockRequired": "Unlock your Elevated Ops Session first before performing this action"
   }
 }

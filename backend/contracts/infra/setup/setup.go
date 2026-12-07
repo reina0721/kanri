@@ -130,6 +130,55 @@ type ConfigStore interface {
 	Rollback(ctx context.Context) error
 }
 
+type RedactedDatabaseConfig struct {
+	Mode         string `json:"mode"`
+	EmbeddedPath string `json:"embeddedPath,omitempty"`
+	URI          string `json:"uri,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Username     string `json:"username,omitempty"`
+	HasPassword  bool   `json:"hasPassword"`
+	HasTLS       bool   `json:"hasTls"`
+}
+
+type RedactedCacheConfig struct {
+	Mode        string `json:"mode"`
+	Addr        string `json:"addr,omitempty"`
+	DB          int    `json:"db,omitempty"`
+	KeyPrefix   string `json:"keyPrefix,omitempty"`
+	HasPassword bool   `json:"hasPassword"`
+}
+
+type RedactedObjectStorageConfig struct {
+	Driver             string `json:"driver"`
+	LocalRoot          string `json:"localRoot,omitempty"`
+	Endpoint           string `json:"endpoint,omitempty"`
+	Bucket             string `json:"bucket,omitempty"`
+	Region             string `json:"region,omitempty"`
+	AccessKeyID        string `json:"accessKeyId,omitempty"`
+	HasSecretAccessKey bool   `json:"hasSecretAccessKey"`
+	PathStyle          bool   `json:"pathStyle,omitempty"`
+	PublicBaseURL      string `json:"publicBaseUrl,omitempty"`
+}
+
+type RedactedInfrastructureConfig struct {
+	Version       int                         `json:"version"`
+	ConfiguredAt  string                      `json:"configuredAt,omitempty"`
+	ConfigPath    string                      `json:"configPath"`
+	EnvOverrides  []string                    `json:"envOverrides"`
+	Database      RedactedDatabaseConfig      `json:"database"`
+	Cache         RedactedCacheConfig         `json:"cache"`
+	ObjectStorage RedactedObjectStorageConfig `json:"objectStorage"`
+}
+
+// InfrastructureConfigStore extends ConfigStore with secret-redacted reads,
+// secret-preserving probe resolution, and atomic reconfiguration writes for Running Mode.
+type InfrastructureConfigStore interface {
+	ConfigStore
+	LoadRedacted(ctx context.Context) (RedactedInfrastructureConfig, error)
+	ResolveForProbe(ctx context.Context, patch ConfigDocument) (ConfigDocument, error)
+	UpdatePreservingSecrets(ctx context.Context, patch ConfigDocument) (RedactedInfrastructureConfig, error)
+}
+
 // DatabaseTester validates embedded or external MongoDB targets before applying.
 type DatabaseTester interface {
 	TestDatabase(ctx context.Context, cfg DatabaseConfig) ProbeResult

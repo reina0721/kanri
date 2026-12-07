@@ -19,6 +19,7 @@
    - Available scopes: `profile:read`, `spaces:read`, `files:preview`, `files:download`, `files:write`, `files:delete`, `history:restore`, `sync:pull`, `sync:push`, `acl:manage`.
    - Security boundary: PAT principals NEVER inherit platform super-admin ACL override privileges (`admin.spaces.override-acl`), ensuring compromised desktop tokens remain bounded strictly by explicit ACLs and PAT scopes.
 3. **First-Run Bootstrap**: When the database has zero accounts, `POST /api/v1/auth/bootstrap` creates the initial `super_admin` account and signs it in. Subsequent calls permanently return `409 Conflict`.
+4. **Elevated Administrative Bearer Session (`POST /api/v1/auth/elevated-bearer`)**: High-privilege operations (`system-update` mutations, `audit-logs`, `secrets`, runtime infrastructure reconfiguration) enforce `RequireBearerOnly`, rejecting ambient cookies and PAT tokens and resolving tokens directly against primary session storage (`ResolveSessionDirect`) with uncached RBAC permission checks. An authenticated interactive session mints a short-lived (15-minute) opaque session Bearer token by re-verifying the current password; the token is returned once with `Cache-Control: no-store` and never written to cookies.
 
 ## 3. Physically Isolated Preview vs. Download Gates
 

@@ -46,6 +46,23 @@ paths:
       responses:
         "200":
           description: Authenticated session issued
+  /api/v1/auth/elevated-bearer:
+    post:
+      operationId: issueElevatedBearerSession
+      summary: Re-verify current password and mint a short-lived (15m) Bearer session token for RequireBearerOnly ops endpoints
+      tags: [identity, auth]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Short-lived elevated Bearer session token minted (returned once, no cookie set)
+        "401":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
   /api/v1/auth/logout:
     post:
       operationId: logoutAccount

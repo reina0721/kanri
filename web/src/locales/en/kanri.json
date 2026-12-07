@@ -213,6 +213,15 @@
       "sync_push": "Desktop Sync Push",
       "share": "Create Share Links",
       "manage_acl": "Manage Permissions"
+    },
+    "presets": {
+      "hidden": "Hidden (No Access)",
+      "online_viewer": "Online Viewer (No Download)",
+      "reader": "Reader (Preview & Download)",
+      "contributor_append": "Contributor (Upload Only)",
+      "editor": "Online Editor",
+      "sync_editor": "Desktop Sync Editor",
+      "manager": "Folder Manager"
     }
   },
   "share": {
@@ -233,7 +242,8 @@
     "revoked": "Share link revoked",
     "landingTitle": "Controlled Shared File",
     "passwordRequired": "This share link is password protected",
-    "unlockButton": "Unlock & View"
+    "unlockButton": "Unlock & View",
+    "viewsCount": "{{count}} views"
   },
   "search": {
     "placeholder": "Search by filename or tag (ACL-filtered)...",
@@ -262,7 +272,22 @@
     "currentDevice": "Current session",
     "revokeSession": "Sign out",
     "patTitle": "Personal Access Tokens (for desktop sync & automation)",
+    "patNameLabel": "Token Name",
     "patNamePlaceholder": "e.g. Work Windows Laptop",
+    "patExpiresLabel": "Expires in (days)",
+    "patScopesLabel": "Granted Permissions",
+    "patScopes": {
+      "profile:read": "Read Profile",
+      "spaces:read": "Browse Spaces & Folders",
+      "files:preview": "Online File Preview",
+      "files:download": "Download Original Files",
+      "files:write": "Upload & Edit Files",
+      "files:delete": "Move Files to Trash",
+      "history:restore": "Restore Versions & Trash",
+      "sync:pull": "Desktop Sync Pull",
+      "sync:push": "Desktop Sync Push",
+      "acl:manage": "Manage Access Permissions"
+    },
     "patCreate": "Generate Token",
     "patTokenOnce": "Copy this token now — it will never be shown again:",
     "patRevoke": "Revoke",

@@ -13,6 +13,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/security"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/session"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/signin"
 )
 
@@ -103,6 +104,17 @@ func (f fakeActions) Register(context.Context, api.RegistrationInput) api.Regist
 	return f.regResult
 }
 func (f fakeActions) Login(context.Context, signin.Input) signin.Result { return f.loginResult }
+func (f fakeActions) IssueElevatedBearer(_ context.Context, _ access.Principal, pw string, _ api.SessionMeta) session.ElevatedBearerOutcome {
+	if pw != "correct-pw" {
+		return session.ElevatedBearerOutcome{Status: session.ElevatedBearerPasswordInvalid}
+	}
+	return session.ElevatedBearerOutcome{
+		Status:    session.ElevatedBearerIssued,
+		SessionID: "elev-sess-1",
+		Token:     "elev-raw-token",
+		ExpiresAt: time.Date(2026, 12, 31, 0, 15, 0, 0, time.UTC).UnixMilli(),
+	}
+}
 func (f fakeActions) EmailExists(context.Context, string) security.SessionResult {
 	return f.existsResult
 }
@@ -156,8 +168,8 @@ func TestAccountsModernHTTPEnvelopesAndI18n(t *testing.T) {
 	if err := Register(routes, Actions{RegistrationAction: acts, Sessions: acts, Changes: acts}, fakeGuard{principal: &p}, cookies, stubResponder{}); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 15 {
-		t.Fatalf("expected 15 modern accounts routes, got %d", len(routes))
+	if len(routes) != 16 {
+		t.Fatalf("expected 16 modern accounts routes, got %d", len(routes))
 	}
 
 	// 1. Register -> 201 Created, single cookie set, minimal data envelope (no raw token leak)
@@ -205,5 +217,24 @@ func TestAccountsModernHTTPEnvelopesAndI18n(t *testing.T) {
 	routes["GET /api/v1/accounts/availability"].ServeHTTP(rec, req)
 	if rec.Code != stdhttp.StatusOK || !strings.Contains(rec.Body.String(), `"available":true`) {
 		t.Fatalf("unexpected availability: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 6. Elevated Bearer with wrong password -> 401 accounts.old_password_invalid
+	cookies.setToken = ""
+	req = httptest.NewRequest(stdhttp.MethodPost, "/api/v1/auth/elevated-bearer", strings.NewReader(`{"password":"wrong"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	routes["POST /api/v1/auth/elevated-bearer"].ServeHTTP(rec, req)
+	if rec.Code != stdhttp.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"accounts.old_password_invalid"`) {
+		t.Fatalf("expected 401 old_password_invalid, got status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 7. Elevated Bearer with valid password -> 201 Created, Cache-Control: no-store, returns raw token, does not mutate cookie
+	req = httptest.NewRequest(stdhttp.MethodPost, "/api/v1/auth/elevated-bearer", strings.NewReader(`{"password":"correct-pw"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	routes["POST /api/v1/auth/elevated-bearer"].ServeHTTP(rec, req)
+	if rec.Code != stdhttp.StatusCreated || cookies.setToken != "" || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), `"elev-raw-token"`) {
+		t.Fatalf("unexpected elevated-bearer response: status=%d cookie=%q cc=%q body=%s", rec.Code, cookies.setToken, rec.Header().Get("Cache-Control"), rec.Body.String())
 	}
 }

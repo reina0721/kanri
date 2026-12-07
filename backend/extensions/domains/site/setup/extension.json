@@ -73,6 +73,61 @@
           ]
         }
       ]
+    },
+    {
+      "id": "domains.setup.admin-http",
+      "register": "RegisterAdmin",
+      "requires": [
+        {
+          "to": "in.ConfigStore",
+          "name": "setup.config-store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.DatabaseTester",
+          "name": "setup.database-tester",
+          "range": "1.0"
+        },
+        {
+          "to": "in.CacheTester",
+          "name": "setup.cache-tester",
+          "range": "1.0"
+        },
+        {
+          "to": "in.StorageTester",
+          "name": "setup.storage-tester",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/admin/system/infrastructure",
+            "POST /api/v1/admin/system/infrastructure/test-database",
+            "POST /api/v1/admin/system/infrastructure/test-cache",
+            "POST /api/v1/admin/system/infrastructure/test-storage",
+            "PUT /api/v1/admin/system/infrastructure"
+          ]
+        }
+      ]
     }
   ]
 }

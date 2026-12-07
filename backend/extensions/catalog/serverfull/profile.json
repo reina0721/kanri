@@ -53,6 +53,7 @@
     "domains.runtimeconfig.setup",
     "domains.runtimeconfig.store",
     "domains.secrets.http",
+    "domains.setup.admin-http",
     "domains.setup.http",
     "domains.spaces.http",
     "domains.spaces.maintenance-ops",

@@ -192,17 +192,23 @@ export interface AuditFact {
   occurredAt: string
 }
 
+export interface RuntimeConfigFieldSchema {
+  key: string
+  type: string
+  default?: unknown
+  enum?: string[]
+  min?: number
+  max?: number
+  required?: boolean
+  sensitive?: boolean
+  hotReload: boolean
+  descriptionKey?: string
+}
+
 export interface RuntimeConfigSchema {
   namespace: string
   owner: string
-  fields: Array<{
-    key: string
-    type: string
-    default?: unknown
-    sensitive?: boolean
-    hotReload: boolean
-    descriptionKey?: string
-  }>
+  fields: RuntimeConfigFieldSchema[]
 }
 
 export interface RuntimeConfigNamespaceView {
@@ -214,6 +220,17 @@ export interface RuntimeConfigNamespaceView {
   updatedBy?: string
   changeNote?: string
   updatedAt?: string
+}
+
+export interface RuntimeConfigRevision {
+  namespace: string
+  version: number
+  values: Record<string, unknown>
+  actorAccountId?: string
+  changeNote?: string
+  action: string
+  restoredFrom?: number
+  createdAt: string
 }
 
 export interface FeatureFlag {
@@ -231,7 +248,14 @@ export interface FeatureFlag {
 export interface SystemUpdateStatus {
   mode: string
   activeVersion: string
+  activeMinRollback?: string
+  previousVersion?: string
   phase: string
+  pendingVersion?: string
+  pendingOperationId?: string
+  lastTransitionAt?: string
+  lastRolledBackFrom?: string
+  lastFailureReason?: string
   cachedVersions: string[]
   stamp?: {
     version: string
@@ -239,6 +263,121 @@ export interface SystemUpdateStatus {
     os: string
     arch: string
     goVersion: string
+  }
+}
+
+export interface SystemUpdateSource {
+  mode: 'default' | 'custom' | 'disabled' | string
+  effectiveUrl?: string
+  customFeedUrl?: string
+  channel: string
+  authMode: 'none' | 'bearer' | 'secret_ref' | string
+  secretResource?: string
+  hasCredentials: boolean
+  trustedKeyIds: string[]
+  lastSequence: number
+  updatedAt?: string
+}
+
+export interface SaveSystemUpdateSourceInput {
+  mode: 'default' | 'custom' | 'disabled'
+  customFeedUrl?: string
+  channel: string
+  authMode: 'none' | 'bearer' | 'secret_ref'
+  bearerToken?: string
+  secretResource?: string
+}
+
+export interface VerifySystemUpdateSourceResult {
+  channel: string
+  sequence: number
+  latestVersion: string
+  matchedKeyId: string
+  targetPlatform: string
+  targetPresent: boolean
+  releaseCount: number
+}
+
+export interface SystemUpdateCandidate {
+  version: string
+  publishedAt: string
+  action: 'upgrade' | 'rollback' | 'current' | string
+  allowed: boolean
+  blockReason?: string
+  minUpgradeFrom?: string
+  minRollbackVersion?: string
+  migrationNotice?: string
+  releaseNote?: string
+  targetAvailable: boolean
+  locallyCached: boolean
+}
+
+export interface SystemUpdateCheckResult {
+  channel: string
+  sequence: number
+  latestVersion: string
+  activeVersion: string
+  targetPlatform: string
+  releases: SystemUpdateCandidate[]
+}
+
+export interface SystemUpdateStageResult {
+  version: string
+  channel: string
+  targetPlatform: string
+  archiveSha256: string
+  archiveBytes: number
+  binaryCount: number
+}
+
+export interface SystemUpdateOperation {
+  operationId: string
+  action: string
+  fromVersion: string
+  targetVersion: string
+  status: string
+  failureReason?: string
+  actorAccountId: string
+  createdAt: string
+  completedAt?: string
+}
+
+export interface AdminSecretPayload {
+  resource: string
+  values: Record<string, unknown>
+}
+
+export interface RedactedInfrastructureConfig {
+  version: number
+  configuredAt?: string
+  configPath: string
+  envOverrides: string[]
+  database: {
+    mode: 'embedded' | 'mongodb' | string
+    embeddedPath?: string
+    uri?: string
+    name?: string
+    username?: string
+    hasPassword: boolean
+    hasTls: boolean
+  }
+  cache: {
+    mode: 'memory' | 'redis' | string
+    addr?: string
+    db?: number
+    keyPrefix?: string
+    hasPassword: boolean
+  }
+  objectStorage: {
+    driver: 'local' | 's3' | string
+    localRoot?: string
+    endpoint?: string
+    bucket?: string
+    region?: string
+    accessKeyId?: string
+    hasSecretAccessKey: boolean
+    pathStyle?: boolean
+    publicBaseUrl?: string
   }
 }
 
@@ -667,16 +806,19 @@ export async function queryAuditLogs(
   return { items: unwrapList(res.data), page: res.page }
 }
 
-// Helper to mint a short-lived admin PAT for Bearer-only compliance queries right from session
-export const createCompliancePAT = (name: string) =>
-  apiRequest<{ item: { id: string }; token: string }>({
+// Re-verify current password (Sudo Mode) to mint a short-lived (15m) session Bearer token
+// for RequireBearerOnly compliance/ops endpoints (audit logs, system update writes, secrets, infra).
+export interface ElevatedBearerResponse {
+  token: string
+  sessionId: string
+  expiresAt: string
+}
+
+export const issueElevatedBearer = (password: string) =>
+  apiRequest<ElevatedBearerResponse>({
     method: 'POST',
-    url: '/api/v1/me/tokens',
-    data: {
-      name,
-      scopes: ['admin:read', 'admin:write'],
-      expiresInDays: 1,
-    },
+    url: '/api/v1/auth/elevated-bearer',
+    data: { password },
   })
 
 // --- Runtime Config & Feature Flags & System Update ---
@@ -705,6 +847,30 @@ export const putRuntimeConfigNamespace = (
     data: { values, changeNote },
   })
 
+export async function listRuntimeConfigRevisions(
+  namespace: string,
+  page = 1,
+  pageSize = 20,
+): Promise<{ items: RuntimeConfigRevision[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<RuntimeConfigRevision[] | { items?: RuntimeConfigRevision[] }>({
+    method: 'GET',
+    url: `/api/v1/admin/runtime-config/${encodeURIComponent(namespace)}/revisions`,
+    params: { page, pageSize },
+  })
+  return { items: unwrapList(res.data), page: res.page }
+}
+
+export const rollbackRuntimeConfigNamespace = (
+  namespace: string,
+  targetVersion: number,
+  changeNote: string,
+) =>
+  apiRequest<RuntimeConfigNamespaceView>({
+    method: 'POST',
+    url: `/api/v1/admin/runtime-config/${encodeURIComponent(namespace)}/rollback`,
+    data: { targetVersion, changeNote },
+  })
+
 export async function listFeatureFlags(): Promise<FeatureFlag[]> {
   const data = await apiRequest<FeatureFlag[]>({
     method: 'GET',
@@ -727,6 +893,21 @@ export const createFeatureFlag = (body: {
     data: body,
   })
 
+export const patchFeatureFlag = (
+  key: string,
+  body: {
+    description?: string
+    enabled?: boolean
+    rolloutPercent?: number
+    reason?: string
+  },
+) =>
+  apiRequest<FeatureFlag>({
+    method: 'PATCH',
+    url: `/api/v1/admin/feature-flags/${encodeURIComponent(key)}`,
+    data: body,
+  })
+
 export const toggleFeatureFlagKillSwitch = (key: string, active: boolean, reason: string) =>
   apiRequest<FeatureFlag>({
     method: 'POST',
@@ -744,6 +925,139 @@ export const getSystemUpdateStatus = () =>
   apiRequest<SystemUpdateStatus>({
     method: 'GET',
     url: '/api/v1/admin/system-update/status',
+  })
+
+export const getSystemUpdateSource = () =>
+  apiRequest<SystemUpdateSource>({
+    method: 'GET',
+    url: '/api/v1/admin/system-update/source',
+  })
+
+export const saveSystemUpdateSource = (
+  bearerToken: string,
+  body: SaveSystemUpdateSourceInput,
+) =>
+  apiRequest<SystemUpdateSource>({
+    method: 'PUT',
+    url: '/api/v1/admin/system-update/source',
+    bearerToken,
+    data: body,
+  })
+
+export const verifySystemUpdateSource = (
+  bearerToken: string,
+  body: SaveSystemUpdateSourceInput,
+) =>
+  apiRequest<VerifySystemUpdateSourceResult>({
+    method: 'POST',
+    url: '/api/v1/admin/system-update/source/verify',
+    bearerToken,
+    data: body,
+  })
+
+export const checkSystemUpdates = () =>
+  apiRequest<SystemUpdateCheckResult>({
+    method: 'POST',
+    url: '/api/v1/admin/system-update/check',
+  })
+
+export const stageSystemUpdate = (bearerToken: string, version: string) =>
+  apiRequest<SystemUpdateStageResult>({
+    method: 'POST',
+    url: '/api/v1/admin/system-update/stage',
+    bearerToken,
+    data: { version },
+  })
+
+export const applySystemUpdate = (
+  bearerToken: string,
+  action: 'upgrade' | 'rollback',
+  version: string,
+) =>
+  apiRequest<SystemUpdateOperation>({
+    method: 'POST',
+    url: '/api/v1/admin/system-update/apply',
+    bearerToken,
+    data: { action, version },
+  })
+
+export async function listSystemUpdateOperations(
+  page = 1,
+  pageSize = 20,
+): Promise<{ items: SystemUpdateOperation[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<
+    SystemUpdateOperation[] | { items?: SystemUpdateOperation[] }
+  >({
+    method: 'GET',
+    url: '/api/v1/admin/system-update/operations',
+    params: { page, pageSize },
+  })
+  return { items: unwrapList(res.data), page: res.page }
+}
+
+export const getAdminSecret = (bearerToken: string, resource: string) =>
+  apiRequest<AdminSecretPayload>({
+    method: 'GET',
+    url: `/api/v1/admin/secrets/${encodeURIComponent(resource)}`,
+    bearerToken,
+  })
+
+export const getAdminInfrastructure = () =>
+  apiRequest<RedactedInfrastructureConfig>({
+    method: 'GET',
+    url: '/api/v1/admin/system/infrastructure',
+  })
+
+export const testAdminInfrastructureDatabase = (
+  bearerToken: string,
+  database: SetupDatabaseConfig,
+) =>
+  apiRequest<SetupProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/system/infrastructure/test-database',
+    bearerToken,
+    data: { database },
+  })
+
+export const testAdminInfrastructureCache = (
+  bearerToken: string,
+  cache: SetupCacheConfig,
+) =>
+  apiRequest<SetupProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/system/infrastructure/test-cache',
+    bearerToken,
+    data: { cache },
+  })
+
+export const testAdminInfrastructureStorage = (
+  bearerToken: string,
+  objectStorage: SetupObjectStorageConfig,
+) =>
+  apiRequest<SetupProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/system/infrastructure/test-storage',
+    bearerToken,
+    data: { objectStorage },
+  })
+
+export const updateAdminInfrastructure = (
+  bearerToken: string,
+  payload: {
+    database: SetupDatabaseConfig
+    cache: SetupCacheConfig
+    objectStorage: SetupObjectStorageConfig
+  },
+) =>
+  apiRequest<{
+    saved: boolean
+    requiresRestart: boolean
+    config: RedactedInfrastructureConfig
+  }>({
+    method: 'PUT',
+    url: '/api/v1/admin/system/infrastructure',
+    bearerToken,
+    data: payload,
   })
 
 export const inspectInvitation = (code: string) =>

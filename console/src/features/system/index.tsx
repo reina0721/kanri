@@ -1,6 +1,15 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertOctagon, Database, HardDrive, Plus, Server, Trash2 } from 'lucide-react'
+import {
+  AlertOctagon,
+  Database,
+  HardDrive,
+  Pencil,
+  Plus,
+  Server,
+  Settings2,
+  Trash2,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
@@ -8,71 +17,52 @@ import { parseAdminError } from '@/lib/api-client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { InfraReconfigDialog } from './infra-reconfig-dialog'
+import { RuntimeConfigPanel } from './runtime-config-panel'
+import { SecretsPanel } from './secrets-panel'
+import { SystemUpdatePanel } from './system-update-panel'
 
 export function SystemOpsPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
-  // Runtime config
-  const [selectedNs, setSelectedNs] = useState('')
-  const [jsonEditor, setJsonEditor] = useState('')
-  const [changeNote, setChangeNote] = useState('')
-
   // Feature flags
   const [flagKey, setFlagKey] = useState('')
   const [flagDesc, setFlagDesc] = useState('')
+  const [editingFlag, setEditingFlag] = useState<adminAPI.FeatureFlag | null>(null)
+  const [editEnabled, setEditEnabled] = useState(true)
+  const [editRollout, setEditRollout] = useState(100)
+  const [editDesc, setEditDesc] = useState('')
 
   // Invitations
   const [inviteCode, setInviteCode] = useState('')
   const [inviteInfo, setInviteInfo] = useState<Record<string, unknown> | null>(null)
 
-  const schemasQ = useQuery({
-    queryKey: ['rc-schemas'],
-    queryFn: () => adminAPI.listRuntimeConfigSchemas(),
-  })
+  // Infrastructure reconfiguration modal
+  const [infraOpen, setInfraOpen] = useState(false)
 
   const flagsQ = useQuery({
     queryKey: ['feature-flags'],
     queryFn: () => adminAPI.listFeatureFlags(),
   })
 
-  const updateStatusQ = useQuery({
-    queryKey: ['system-update-status'],
-    queryFn: () => adminAPI.getSystemUpdateStatus(),
-  })
-
   const runtimeInfraQ = useQuery({
     queryKey: ['setup-runtime-status'],
     queryFn: () => adminAPI.getSetupStatus(),
   })
-
-  const handleSelectNamespace = async (ns: string) => {
-    setSelectedNs(ns)
-    try {
-      const view = await adminAPI.getRuntimeConfigNamespace(ns)
-      setJsonEditor(JSON.stringify(view.values, null, 2))
-    } catch (err) {
-      toast.error(parseAdminError(err).message)
-    }
-  }
-
-  const handleSaveNamespace = async () => {
-    if (!selectedNs) return
-    try {
-      const parsed = JSON.parse(jsonEditor) as Record<string, unknown>
-      await adminAPI.putRuntimeConfigNamespace(selectedNs, parsed, changeNote || 'Console update')
-      toast.success(t('common.success'))
-      setChangeNote('')
-    } catch (err) {
-      toast.error(parseAdminError(err).message)
-    }
-  }
 
   const createFlagMut = useMutation({
     mutationFn: adminAPI.createFeatureFlag,
@@ -82,7 +72,31 @@ export function SystemOpsPage() {
       setFlagDesc('')
       void qc.invalidateQueries({ queryKey: ['feature-flags'] })
     },
+    onError: (err) => toast.error(parseAdminError(err).message),
   })
+
+  const patchFlagMut = useMutation({
+    mutationFn: ({
+      key,
+      body,
+    }: {
+      key: string
+      body: { description?: string; enabled?: boolean; rolloutPercent?: number; reason?: string }
+    }) => adminAPI.patchFeatureFlag(key, body),
+    onSuccess: () => {
+      toast.success(t('common.success'))
+      setEditingFlag(null)
+      void qc.invalidateQueries({ queryKey: ['feature-flags'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const openEditFlag = (flag: adminAPI.FeatureFlag) => {
+    setEditingFlag(flag)
+    setEditEnabled(flag.enabled)
+    setEditRollout(flag.rolloutPercent)
+    setEditDesc(flag.description || '')
+  }
 
   return (
     <>
@@ -95,10 +109,19 @@ export function SystemOpsPage() {
 
         {runtimeInfraQ.data && (
           <Card>
-            <CardHeader className='pb-3'>
+            <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-2 pb-3'>
               <CardTitle className='text-base'>{t('setup.infraOverviewTitle')}</CardTitle>
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={() => setInfraOpen(true)}
+                data-testid='open-infra-reconfig-btn'
+              >
+                <Settings2 className='mr-1.5 size-3.5' />
+                {t('system.infra.reconfigBtn')}
+              </Button>
             </CardHeader>
-            <CardContent className='grid gap-4 sm:grid-cols-3 text-sm'>
+            <CardContent className='grid gap-4 text-sm sm:grid-cols-3'>
               <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
                 <span className='flex items-center gap-2 text-muted-foreground'>
                   <Database className='size-4' />
@@ -137,65 +160,16 @@ export function SystemOpsPage() {
         )}
 
         <Tabs defaultValue='runtime' className='space-y-4'>
-          <TabsList>
+          <TabsList className='flex-wrap'>
             <TabsTrigger value='runtime'>{t('system.runtimeTab')}</TabsTrigger>
             <TabsTrigger value='flags'>{t('system.flagsTab')}</TabsTrigger>
+            <TabsTrigger value='secrets'>{t('system.secretsTab')}</TabsTrigger>
             <TabsTrigger value='invitations'>{t('system.invitationsTab')}</TabsTrigger>
             <TabsTrigger value='update'>{t('system.updateTab')}</TabsTrigger>
           </TabsList>
 
-          <TabsContent value='runtime' className='grid gap-4 lg:grid-cols-12'>
-            <Card className='lg:col-span-4'>
-              <CardHeader>
-                <CardTitle className='text-base'>Namespaces</CardTitle>
-              </CardHeader>
-              <CardContent className='space-y-1'>
-                {(schemasQ.data ?? []).map((sc) => (
-                  <button
-                    key={sc.namespace}
-                    type='button'
-                    onClick={() => void handleSelectNamespace(sc.namespace)}
-                    className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm ${
-                      selectedNs === sc.namespace ? 'bg-primary/10 font-medium text-primary' : 'hover:bg-muted'
-                    }`}
-                  >
-                    <span className='font-mono'>{sc.namespace}</span>
-                    <Badge variant='outline' className='text-[10px]'>
-                      {sc.fields.length}
-                    </Badge>
-                  </button>
-                ))}
-              </CardContent>
-            </Card>
-            <Card className='lg:col-span-8'>
-              <CardHeader>
-                <CardTitle className='font-mono text-base'>
-                  {selectedNs || 'Select a namespace'}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className='space-y-3'>
-                {selectedNs && (
-                  <>
-                    <Textarea
-                      value={jsonEditor}
-                      onChange={(e) => setJsonEditor(e.target.value)}
-                      rows={12}
-                      className='font-mono text-xs'
-                    />
-                    <div className='flex gap-2'>
-                      <Input
-                        value={changeNote}
-                        onChange={(e) => setChangeNote(e.target.value)}
-                        placeholder={t('system.changeNote')}
-                      />
-                      <Button onClick={() => void handleSaveNamespace()}>
-                        {t('system.saveNamespace')}
-                      </Button>
-                    </div>
-                  </>
-                )}
-              </CardContent>
-            </Card>
+          <TabsContent value='runtime'>
+            <RuntimeConfigPanel />
           </TabsContent>
 
           <TabsContent value='flags' className='space-y-4'>
@@ -222,10 +196,10 @@ export function SystemOpsPage() {
               <Input
                 value={flagDesc}
                 onChange={(e) => setFlagDesc(e.target.value)}
-                placeholder='Description'
+                placeholder={t('system.flags.descPlaceholder')}
                 className='max-w-sm'
               />
-              <Button type='submit' className='gap-1'>
+              <Button type='submit' className='gap-1' disabled={createFlagMut.isPending}>
                 <Plus className='size-4' />
                 <span>{t('system.createFlag')}</span>
               </Button>
@@ -240,8 +214,16 @@ export function SystemOpsPage() {
                   <div>
                     <div className='flex items-center gap-2'>
                       <span className='font-mono font-medium'>{f.key}</span>
-                      <Badge variant={f.killSwitch ? 'destructive' : f.enabled ? 'secondary' : 'outline'}>
-                        {f.killSwitch ? 'KILL-SWITCHED' : f.enabled ? `${f.rolloutPercent}%` : 'OFF'}
+                      <Badge
+                        variant={
+                          f.killSwitch ? 'destructive' : f.enabled ? 'secondary' : 'outline'
+                        }
+                      >
+                        {f.killSwitch
+                          ? t('system.flags.killSwitchedBadge')
+                          : f.enabled
+                            ? `${f.rolloutPercent}%`
+                            : t('system.flags.offBadge')}
                       </Badge>
                     </div>
                     <p className='text-xs text-muted-foreground'>{f.description || '—'}</p>
@@ -249,15 +231,28 @@ export function SystemOpsPage() {
                   <div className='flex gap-1.5'>
                     <Button
                       size='sm'
+                      variant='outline'
+                      className='h-7 gap-1 text-xs'
+                      onClick={() => openEditFlag(f)}
+                    >
+                      <Pencil className='size-3.5' />
+                      <span>{t('common.edit')}</span>
+                    </Button>
+                    <Button
+                      size='sm'
                       variant={f.killSwitch ? 'outline' : 'destructive'}
                       className='h-7 gap-1 text-xs'
                       onClick={async () => {
-                        await adminAPI.toggleFeatureFlagKillSwitch(
-                          f.key,
-                          !f.killSwitch,
-                          'Console toggle',
-                        )
-                        void qc.invalidateQueries({ queryKey: ['feature-flags'] })
+                        try {
+                          await adminAPI.toggleFeatureFlagKillSwitch(
+                            f.key,
+                            !f.killSwitch,
+                            'Console toggle',
+                          )
+                          void qc.invalidateQueries({ queryKey: ['feature-flags'] })
+                        } catch (err) {
+                          toast.error(parseAdminError(err).message)
+                        }
                       }}
                     >
                       <AlertOctagon className='size-3.5' />
@@ -268,8 +263,12 @@ export function SystemOpsPage() {
                       variant='ghost'
                       className='h-7 w-7 text-destructive'
                       onClick={async () => {
-                        await adminAPI.deleteFeatureFlag(f.key)
-                        void qc.invalidateQueries({ queryKey: ['feature-flags'] })
+                        try {
+                          await adminAPI.deleteFeatureFlag(f.key)
+                          void qc.invalidateQueries({ queryKey: ['feature-flags'] })
+                        } catch (err) {
+                          toast.error(parseAdminError(err).message)
+                        }
                       }}
                     >
                       <Trash2 className='size-3.5' />
@@ -278,6 +277,10 @@ export function SystemOpsPage() {
                 </div>
               ))}
             </div>
+          </TabsContent>
+
+          <TabsContent value='secrets'>
+            <SecretsPanel />
           </TabsContent>
 
           <TabsContent value='invitations'>
@@ -327,41 +330,66 @@ export function SystemOpsPage() {
           </TabsContent>
 
           <TabsContent value='update'>
-            <Card>
-              <CardHeader>
-                <CardTitle className='text-base'>{t('system.updateTab')}</CardTitle>
-              </CardHeader>
-              <CardContent className='space-y-2 text-sm'>
-                {updateStatusQ.data ? (
-                  <div className='grid gap-3 sm:grid-cols-2'>
-                    <div className='rounded-lg border p-3'>
-                      <Label className='text-xs text-muted-foreground'>Mode</Label>
-                      <p className='font-mono font-medium'>{updateStatusQ.data.mode}</p>
-                    </div>
-                    <div className='rounded-lg border p-3'>
-                      <Label className='text-xs text-muted-foreground'>Active Version</Label>
-                      <p className='font-mono font-medium'>{updateStatusQ.data.activeVersion}</p>
-                    </div>
-                    <div className='rounded-lg border p-3'>
-                      <Label className='text-xs text-muted-foreground'>Phase</Label>
-                      <p className='font-mono font-medium'>{updateStatusQ.data.phase}</p>
-                    </div>
-                    <div className='rounded-lg border p-3'>
-                      <Label className='text-xs text-muted-foreground'>Runtime</Label>
-                      <p className='font-mono text-xs'>
-                        {updateStatusQ.data.stamp
-                          ? `${updateStatusQ.data.stamp.os}/${updateStatusQ.data.stamp.arch} (${updateStatusQ.data.stamp.goVersion})`
-                          : '—'}
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <p className='text-xs text-muted-foreground'>{t('common.empty')}</p>
-                )}
-              </CardContent>
-            </Card>
+            <SystemUpdatePanel />
           </TabsContent>
         </Tabs>
+
+        <Dialog open={Boolean(editingFlag)} onOpenChange={(v) => !v && setEditingFlag(null)}>
+          <DialogContent className='sm:max-w-md'>
+            <DialogHeader>
+              <DialogTitle>
+                {t('system.flags.editTitle', { key: editingFlag?.key ?? '' })}
+              </DialogTitle>
+            </DialogHeader>
+            <div className='space-y-4 py-2'>
+              <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
+                <Label>{t('system.flags.enabledLabel')}</Label>
+                <Switch checked={editEnabled} onCheckedChange={setEditEnabled} />
+              </div>
+              <div className='space-y-1.5'>
+                <Label>{t('system.flags.rolloutLabel')}</Label>
+                <Input
+                  type='number'
+                  min={0}
+                  max={100}
+                  value={editRollout}
+                  onChange={(e) =>
+                    setEditRollout(Math.min(100, Math.max(0, Number(e.target.value) || 0)))
+                  }
+                />
+              </div>
+              <div className='space-y-1.5'>
+                <Label>{t('system.flags.descPlaceholder')}</Label>
+                <Input value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type='button' variant='outline' onClick={() => setEditingFlag(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type='button'
+                disabled={patchFlagMut.isPending || !editingFlag}
+                onClick={() => {
+                  if (!editingFlag) return
+                  patchFlagMut.mutate({
+                    key: editingFlag.key,
+                    body: {
+                      enabled: editEnabled,
+                      rolloutPercent: editRollout,
+                      description: editDesc.trim(),
+                      reason: 'Console update',
+                    },
+                  })
+                }}
+              >
+                {t('common.save')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <InfraReconfigDialog open={infraOpen} onOpenChange={setInfraOpen} />
       </Main>
     </>
   )

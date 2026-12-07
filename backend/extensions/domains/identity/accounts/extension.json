@@ -350,6 +350,7 @@
             "POST /api/v1/auth/bootstrap",
             "POST /api/v1/auth/register",
             "POST /api/v1/auth/login",
+            "POST /api/v1/auth/elevated-bearer",
             "POST /api/v1/auth/logout",
             "POST /api/v1/auth/logout-all",
             "GET /api/v1/auth/session",

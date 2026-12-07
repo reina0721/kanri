@@ -38,6 +38,10 @@ type LoginRequest struct {
 	DeviceFingerprint  string `json:"deviceFingerprint,omitempty"`
 }
 
+type ElevatedBearerRequest struct {
+	Password string `json:"password"`
+}
+
 type MagicLinkVerifyRequest struct {
 	Token              string `json:"token"`
 	CancelDeactivation bool   `json:"cancelDeactivation,omitempty"`

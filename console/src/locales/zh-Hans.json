@@ -100,7 +100,9 @@
     "addMember": "添加成员",
     "selectUser": "选择员工",
     "removeMember": "移出",
-    "selectTeamHint": "请在左侧选择一个部门或团队查看并管理成员"
+    "selectTeamHint": "请在左侧选择一个部门或团队查看并管理成员",
+    "department": "部门",
+    "group": "群组"
   },
   "spaces": {
     "title": "资料空间治理",
@@ -142,7 +144,79 @@
     "auditRun": "查询权限全景",
     "revokeAllDirect": "一键吊销该员工全部直授权限",
     "accessibleSpaces": "可访问资料空间",
-    "directRules": "直接授予的 ACL 规则"
+    "directRules": "直接授予的 ACL 规则",
+    "rulesPanelTitle": "权限规则配置与已生效规则 ({{count}})",
+    "nodeKindFolder": "文件夹",
+    "nodeKindFile": "文件",
+    "selectTeam": "选择部门或团队",
+    "modePreset": "快捷权限模板",
+    "modeCustom": "自定义 12 项原子权限",
+    "notePlaceholder": "备注说明（选填，例如：仅允许实习生上传资料）",
+    "allPrincipals": "全员",
+    "targetNodeLabel": "节点",
+    "revokedDirectToast": "已吊销该员工 {{count}} 条直授权限规则",
+    "explainCurrentAdmin": "当前登录管理员（本人）",
+    "explainEffectiveCaps": "最终生效权限：",
+    "explainTraverseOnly": "仅路径穿透可见（可进入目标子项，不可见同级）",
+    "explainNoAccess": "无任何访问权限",
+    "explainMatchedDeny": "命中的拒绝规则（{{count}} 条 · 显式拒绝优先）",
+    "explainMatchedAllow": "命中的允许规则（{{count}} 条）",
+    "explainBlockedAncestors": "被「断开继承」阻断的上级规则（{{count}} 条）",
+    "principalKinds": {
+      "user": "指定员工",
+      "team": "部门 / 项目组",
+      "authenticated": "全体已登录员工"
+    },
+    "effects": {
+      "allow": "允许",
+      "deny": "拒绝",
+      "allowOption": "允许（授予勾选权限）",
+      "denyOption": "显式拒绝（优先级最高，覆盖上级允许）"
+    },
+    "caps": {
+      "browse": "可见与浏览目录",
+      "preview": "在线预览内容",
+      "download": "下载原文件",
+      "create": "新建文件夹与上传新文件",
+      "edit": "在线编辑与覆盖更新",
+      "rename_move": "重命名与移动",
+      "delete": "删除到回收站",
+      "history_view": "查看历史版本",
+      "history_restore": "恢复历史版本与回收站",
+      "sync_push": "桌面客户端同步推送",
+      "share": "创建分享链接",
+      "manage_acl": "管理精细权限"
+    },
+    "presets": {
+      "hidden": {
+        "name": "完全不可见",
+        "desc": "显式拒绝全部 12 项权限，对目标完全隐藏"
+      },
+      "online_viewer": {
+        "name": "仅在线查看（禁止下载）",
+        "desc": "仅可浏览目录并带水印在线预览，明确禁止下载与桌面同步"
+      },
+      "reader": {
+        "name": "浏览与下载",
+        "desc": "可浏览、在线预览、下载原文件并查看历史版本"
+      },
+      "contributor_append": {
+        "name": "仅可上传新资料",
+        "desc": "可浏览预览并上传新文件或建目录，不可修改或删除已有文件"
+      },
+      "editor": {
+        "name": "在线协作编辑",
+        "desc": "支持网页端浏览、下载、新建、编辑、整理与版本恢复"
+      },
+      "sync_editor": {
+        "name": "桌面同步编辑",
+        "desc": "在在线协作编辑基础上，允许删除及桌面客户端双向同步推送"
+      },
+      "manager": {
+        "name": "目录管理员",
+        "desc": "拥有全部 12 项原子权限，含对外分享与精细权限分配"
+      }
+    }
   },
   "syncClients": {
     "title": "桌面同步客户端监控",
@@ -164,12 +238,60 @@
     "roleName": "角色名称",
     "permCode": "权限编码",
     "category": "分类",
-    "description": "描述"
+    "description": "描述",
+    "configurePerms": "配置权限",
+    "configurePermsTitle": "为角色「{{role}}」配置后台权限",
+    "configurePermsDesc": "按模块勾选该角色允许访问的控制台接口权限。保存后立即对拥有该角色的管理员生效。",
+    "builtinProtected": "内置超级管理员",
+    "superAdminAllPerms": "内置超级管理员自动拥有全平台所有后台权限",
+    "noPermsBound": "尚未绑定任何权限（点击右上角「配置权限」分配）",
+    "permsSaved": "角色权限已保存并立即生效",
+    "selectGroup": "全选本组",
+    "unselectGroup": "取消本组",
+    "groups": {
+      "users": "员工账号与邀请码",
+      "teams": "组织与部门团队",
+      "spaces": "资料空间与权限模板",
+      "sync": "桌面同步客户端",
+      "rbac": "后台角色与 RBAC",
+      "audit": "合规审计日志",
+      "system": "系统配置、更新与密钥",
+      "other": "其他自定义权限"
+    },
+    "permLabels": {
+      "admin_users_read": "查看员工列表与详情",
+      "admin_users_create": "直接开通员工账号",
+      "admin_users_write": "编辑员工资料与状态",
+      "admin_accounts_moderate": "封禁/解封与账号合规治理",
+      "admin_invitations_read": "查询注册邀请码状态",
+      "admin_invitations_write": "签发与禁用邀请码",
+      "admin_teams_write": "管理部门树与团队成员",
+      "admin_spaces_read": "查看全公司资料空间",
+      "admin_spaces_write": "新建、编辑与归档资料空间",
+      "admin_spaces_override_acl": "超管跨空间 ACL 审计与覆盖",
+      "admin_acl_presets_write": "管理自定义权限模板",
+      "admin_sync_clients_read": "查看已关联桌面同步设备",
+      "admin_sync_clients_write": "远程吊销桌面同步设备",
+      "admin_rbac_roles_read": "查看后台角色列表",
+      "admin_rbac_roles_write": "新建/删除角色并分配权限",
+      "admin_rbac_permissions_read": "查看后台权限编码目录",
+      "admin_rbac_permissions_write": "新建与删除自定义权限码",
+      "admin_rbac_users_read": "查看员工绑定的后台角色",
+      "admin_rbac_users_write": "为员工分配/回收后台角色",
+      "admin_audit_read": "查询与导出合规审计日志",
+      "admin_runtimeconfig_read": "查看运行时配置与基础设施状态",
+      "admin_runtimeconfig_write": "修改/回滚运行时配置与重配基础设施",
+      "admin_featureflags_read": "查看功能开关列表",
+      "admin_featureflags_write": "创建/编辑/熔断与删除功能开关",
+      "admin_system_update_read": "查看系统更新状态、源与检查新版本",
+      "admin_system_update_manage": "自定义更新源、验证、预下载与执行升级回滚",
+      "admin_secrets_read": "查看托管密钥资源状态"
+    }
   },
   "auditLogs": {
     "title": "合规审计日志",
     "subtitle": "查询不可篡改的安全审计事实（登录、ACL 变更、文件下载、离职回收等）",
-    "bearerNotice": "合规安全策略要求查询审计日志时携带 Bearer 访问令牌（不接受仅 Cookie 请求）。您可以点击右侧按钮自动为当前会话签发临时 1 天审计令牌，或手动粘贴管理员 PAT。",
+    "bearerNotice": "合规安全策略要求查询审计日志时携带高危运维 Bearer 会话凭证（拒绝仅 Cookie 与 PAT 令牌，且实时绕缓存核验权限）。请先通过上方按钮二次验证密码解锁 15 分钟临时凭证。",
     "mintToken": "签发临时审计令牌",
     "tokenPlaceholder": "输入或自动签发 kr_pat_... 令牌",
     "queryBtn": "查询日志",
@@ -188,7 +310,145 @@
     "createFlag": "新建功能开关",
     "killSwitch": "紧急熔断",
     "inspectCode": "查询邀请码",
-    "disableCode": "禁用此邀请码"
+    "disableCode": "禁用此邀请码",
+    "secretsTab": "密钥状态",
+    "runtime": {
+      "namespacesTitle": "配置命名空间",
+      "namespacesDesc": "选择一个模块查看其受 Schema 校验的运行时热配置",
+      "selectNamespace": "请选择左侧命名空间",
+      "selectNamespaceHint": "点击左侧任意配置命名空间以加载结构化表单与历史修订记录",
+      "currentVersion": "当前生效版本：v{{version}}",
+      "formView": "可视化表单",
+      "jsonView": "JSON 高级视图",
+      "hotReloadBadge": "热生效",
+      "hotReloadYes": "保存后立即热生效，无需重启",
+      "hotReloadNo": "保存后需重启进程生效",
+      "emptyOption": "（空 / 关闭）",
+      "defaultChangeNote": "控制台更新配置",
+      "revisionsTitle": "配置修订历史与回滚",
+      "restoredFromBadge": "回滚自 v{{version}}",
+      "rollbackBtn": "恢复到此版",
+      "rollbackNote": "从控制台回滚至 v{{version}}",
+      "rollbackDone": "已回滚至配置版本 v{{version}}"
+    },
+    "flags": {
+      "descPlaceholder": "开关用途说明（选填）",
+      "killSwitchedBadge": "已紧急熔断",
+      "offBadge": "已关闭",
+      "editTitle": "编辑功能开关：{{key}}",
+      "enabledLabel": "启用开关",
+      "rolloutLabel": "灰度放量百分比（0 – 100%）"
+    },
+    "secrets": {
+      "elevatedDesc": "查看托管密钥资源需要解锁高危运维 Bearer 凭证，且具备 admin.secrets.read 权限。",
+      "title": "托管密钥资源巡检",
+      "desc": "按后端白名单资源名查询密钥键位状态，值默认脱敏掩码保护。",
+      "resourcePlaceholder": "输入白名单密钥资源名（如 staging）",
+      "inspectBtn": "查询密钥",
+      "keyCount": "共 {{count}} 项键值"
+    },
+    "infra": {
+      "reconfigBtn": "重新配置基础设施",
+      "dialogTitle": "重新配置基础设施（数据库 / 缓存 / 对象存储）",
+      "dialogDesc": "修改将先执行全量连通性预检，全部通过后原子落盘至 config.json（留空密码字段将自动保留已有密匙）。",
+      "elevatedDesc": "测试连接与保存基础设施变更需要解锁高危运维 Bearer 凭证。",
+      "migrationWarning": "注意：切换数据库模式或地址仅修改连接目标，不会自动迁移嵌入式库中的存量数据；保存成功后必须重启 Kanri 后端进程方可生效。",
+      "envOverridesWarning": "检测到以下进程环境变量处于生效状态，重启后它们将优先覆盖 config.json 中的对应项：",
+      "restartRequiredBanner": "新配置已安全写入 config.json！请重启 Kanri 后端进程以使新的基础设施配置正式生效。",
+      "secretPreservedHint": "留空将保留已保存的现有密钥/密码",
+      "pathStyleLabel": "强制路径风格（MinIO / 自建 S3 兼容存储开启）",
+      "saveBtn": "校验并保存配置",
+      "savedRestartToast": "基础设施配置已保存，请重启后端进程生效"
+    },
+    "update": {
+      "elevatedDesc": "自定义更新源、验证签名、预下载安装包以及触发升级/回滚操作需要解锁高危运维 Bearer 凭证。",
+      "statusTitle": "当前实例与更新引擎状态",
+      "statusDesc": "查看当前运行版本、宿主托管模式、更新阶段与本地已缓存发行包",
+      "modeLabel": "宿主托管模式",
+      "activeVersionLabel": "当前运行版本",
+      "phaseLabel": "更新引擎阶段",
+      "runtimeLabel": "目标运行平台",
+      "advisoryGuide": "当前后端以「仅提示模式 (advisory)」直接运行，可正常配置自定义更新源、验证签名并检查新版本；如需在控制台一键执行原子热升级与自动回滚，请通过 cmd/system-updater 宿主守护进程托管启动（managed 模式）。",
+      "disabledGuide": "当前实例已通过配置关闭系统更新引擎。",
+      "lastFailure": "最近一次失败原因",
+      "cachedVersions": "本地已缓存版本",
+      "sourceTitle": "自定义更新源与发布通道",
+      "sourceDesc": "支持官方默认源、企业内网私有镜像/自定义 Feed URL 或停用在线更新",
+      "sourceModeLabel": "更新源模式",
+      "channelLabel": "发布通道 (Channel)",
+      "authModeLabel": "源站鉴权方式",
+      "customUrlLabel": "自定义 Feed 地址 (HTTPS)",
+      "bearerTokenLabel": "源站 Bearer Token",
+      "bearerTokenPlaceholder": "输入访问私有更新源所需的 Token",
+      "credentialsPreservedHint": "已保存凭据，留空则沿用原凭据",
+      "secretResourceLabel": "托管密钥资源名 (secret_ref)",
+      "effectiveUrl": "当前生效 Feed 地址",
+      "verifyBtn": "验证更新源",
+      "saveSourceBtn": "保存更新源配置",
+      "verifySuccess": "更新源签名验证通过，最新版本：{{version}}",
+      "verifySummary": "验证通过：最新 {{version}} · 共 {{count}} 个发行版 · 平台 {{platform}} · 签名密钥 {{keyId}}",
+      "platformReady": "当前平台包可用",
+      "platformMissing": "缺少当前平台包",
+      "releasesTitle": "版本检查、预下载与升级/回滚",
+      "releasesDesc": "从当前更新源拉取已签名版本清单，查看升级前置条件与变更说明",
+      "checkBtn": "立即检查更新",
+      "checkDone": "检查完成，发现 {{count}} 条发行记录",
+      "checkPrompt": "点击右上角「立即检查更新」拉取当前更新源的可用版本列表",
+      "cachedBadge": "已预下载",
+      "migrationNotice": "迁移提示",
+      "stageBtn": "预下载",
+      "stageDone": "版本 {{version}} 已下载并通过哈希校验",
+      "applyUpgradeBtn": "执行升级",
+      "applyRollbackBtn": "执行回滚",
+      "advisoryApplyDisabled": "当前为 advisory 非托管模式，仅支持检测提示，无法在线热切换",
+      "applyQueued": "已提交版本 {{version}} 切换指令，请稍候刷新状态",
+      "confirmUpgradeTitle": "确认升级到目标版本",
+      "confirmRollbackTitle": "确认回滚到历史版本",
+      "confirmApplyDesc": "将通知宿主守护进程把 Kanri 后端原子切换至版本 {{version}} 并执行健康自检，确认继续？",
+      "operationsTitle": "历史升级与回滚操作记录",
+      "opTimeCol": "发起时间",
+      "opActionCol": "操作类型",
+      "opVersionsCol": "版本变更",
+      "opStatusCol": "执行状态",
+      "opDetailCol": "失败原因 / 备注",
+      "modes": {
+        "managed": "托管自动更新",
+        "advisory": "仅检测提示",
+        "disabled": "已停用"
+      },
+      "phases": {
+        "idle": "空闲",
+        "staging": "下载校验中",
+        "pending_switch": "等待宿主切换",
+        "switching": "切换中",
+        "verifying_health": "健康巡检中",
+        "succeeded": "已完成",
+        "rolled_back": "已自动回滚",
+        "failed": "失败"
+      },
+      "sourceModes": {
+        "default": "官方默认更新源",
+        "custom": "自定义私有更新源",
+        "disabled": "停用在线更新源"
+      },
+      "authModes": {
+        "none": "无需鉴权",
+        "bearer": "Bearer 令牌鉴权",
+        "secret_ref": "引用托管密钥 (secret_ref)"
+      },
+      "actions": {
+        "upgrade": "升级",
+        "rollback": "回滚",
+        "current": "当前版本"
+      },
+      "opStatuses": {
+        "pending": "等待中",
+        "running": "执行中",
+        "succeeded": "成功",
+        "rolled_back": "已回滚",
+        "failed": "失败"
+      }
+    }
   },
   "setup": {
     "wizardTitle": "Kanri 首次初始化向导",
@@ -227,6 +487,11 @@
     "tokenPlaceholder": "粘贴后端终端打印的 32 位 Setup Token",
     "tokenHelp": "为防止公网或局域网未经授权初始化，请从后端启动终端日志复制一次性 Setup Token。",
     "confirmPassword": "确认密码",
+    "passwordHint": "至少 8 位字符",
+    "passwordTooShort": "密码长度至少需要 8 位字符",
+    "usernameTooShort": "用户名至少需要 2 个字符",
+    "invalidEmail": "请输入有效的企业邮箱地址",
+    "tokenRequired": "请先填写后端终端打印的 Setup Token",
     "passwordMismatch": "两次输入的密码不一致",
     "fillRequired": "请先完整填写当前步骤的必填项",
     "prevStep": "上一步",
@@ -240,5 +505,27 @@
     "unreachableDesc": "管理后台暂时无法访问后端 API（默认 127.0.0.1:30000）。请确认后端已启动后重试。",
     "retryButton": "重新连接",
     "infraOverviewTitle": "当前基础设施运行态（只读脱敏）"
+  },
+  "elevated": {
+    "statusUnlocked": "高危运维凭证已解锁",
+    "statusLocked": "高危运维凭证未解锁",
+    "remaining": "剩余 {{time}}",
+    "manualBadge": "外部令牌",
+    "defaultDesc": "该区域的写操作与合规接口受实时主库鉴权保护，需输入当前密码签发 15 分钟短时高危 Bearer 凭证。",
+    "unlockBtn": "验证密码解锁",
+    "renewBtn": "续期凭证",
+    "lockBtn": "立即锁定",
+    "dialogTitle": "高危运维身份二次验证",
+    "dialogDesc": "请输入当前管理员密码，签发一个有效期 15 分钟的短时高危 Bearer 会话凭证（不写入 Cookie，仅保存在当前标签页内存中）。",
+    "passwordLabel": "当前管理员密码",
+    "passwordPlaceholder": "请输入当前账号密码",
+    "manualTokenLabel": "外部 Bearer 会话令牌",
+    "manualTokenPlaceholder": "粘贴已签发的管理员会话令牌",
+    "useManualMode": "改用手动粘贴 Bearer 令牌",
+    "usePasswordMode": "返回密码二次验证",
+    "confirmUnlock": "验证并解锁",
+    "unlockedToast": "已解锁 15 分钟高危运维凭证",
+    "lockedToast": "已锁定并清除当前高危凭证",
+    "unlockRequired": "请先点击「验证密码解锁」获取高危运维凭证后再执行此操作"
   }
 }

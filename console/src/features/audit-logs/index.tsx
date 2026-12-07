@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { KeyRound, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
@@ -18,37 +18,28 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConsoleHeader } from '@/components/console-header'
+import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import { Main } from '@/components/layout/main'
 
 export function AuditLogsPage() {
   const { t } = useTranslation()
   const bearerToken = useAuthStore((s) => s.bearerToken)
-  const setBearerToken = useAuthStore((s) => s.auth.setBearerToken)
 
   const [action, setAction] = useState('')
   const [outcome, setOutcome] = useState('')
   const [loading, setLoading] = useState(false)
   const [logs, setLogs] = useState<adminAPI.AuditFact[]>([])
 
-  const handleMintToken = async () => {
-    try {
-      const res = await adminAPI.createCompliancePAT(`console-audit-${Date.now()}`)
-      setBearerToken(res.token)
-      toast.success(t('common.success'))
-    } catch (err) {
-      toast.error(parseAdminError(err).message)
-    }
-  }
-
-  const handleSearch = async (e?: React.FormEvent) => {
+  const handleSearch = async (e?: React.FormEvent, overrideToken?: string) => {
     e?.preventDefault()
-    if (!bearerToken.trim()) {
-      toast.error(t('auditLogs.tokenPlaceholder'))
+    const token = (overrideToken ?? bearerToken).trim()
+    if (!token) {
+      toast.error(t('elevated.unlockRequired'))
       return
     }
     setLoading(true)
     try {
-      const res = await adminAPI.queryAuditLogs(bearerToken.trim(), {
+      const res = await adminAPI.queryAuditLogs(token, {
         action: action.trim() || undefined,
         outcome: outcome || undefined,
         page: 1,
@@ -71,23 +62,14 @@ export function AuditLogsPage() {
           <p className='text-sm text-muted-foreground'>{t('auditLogs.subtitle')}</p>
         </div>
 
+        <ElevatedBearerBar
+          description={t('auditLogs.bearerNotice')}
+          onUnlocked={(token) => void handleSearch(undefined, token)}
+        />
+
         <Card>
-          <CardContent className='space-y-3 pt-6'>
-            <p className='text-xs text-muted-foreground'>{t('auditLogs.bearerNotice')}</p>
-            <div className='flex flex-wrap gap-2'>
-              <Input
-                type='password'
-                value={bearerToken}
-                onChange={(e) => setBearerToken(e.target.value)}
-                placeholder={t('auditLogs.tokenPlaceholder')}
-                className='max-w-md font-mono text-xs'
-              />
-              <Button variant='outline' onClick={() => void handleMintToken()} className='gap-1.5'>
-                <KeyRound className='size-4' />
-                <span>{t('auditLogs.mintToken')}</span>
-              </Button>
-            </div>
-            <form onSubmit={(e) => void handleSearch(e)} className='flex flex-wrap gap-2 pt-2'>
+          <CardContent className='pt-6'>
+            <form onSubmit={(e) => void handleSearch(e)} className='flex flex-wrap gap-2'>
               <Input
                 value={action}
                 onChange={(e) => setAction(e.target.value)}

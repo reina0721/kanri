@@ -25,8 +25,8 @@ interface ShareModalProps {
 export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
   const { t } = useTranslation('kanri')
 
-  const [mode, setMode] = useState<'preview_only' | 'preview_download'>('preview_only')
-  const [accessScope, setAccessScope] = useState<'authenticated' | 'public'>('authenticated')
+  const [mode, setMode] = useState<'preview_only' | 'preview_and_download'>('preview_only')
+  const [accessScope, setAccessScope] = useState<'internal' | 'public'>('internal')
   const [password, setPassword] = useState('')
   const [maxViews, setMaxViews] = useState('0')
   const [creating, setCreating] = useState(false)
@@ -110,21 +110,21 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
               <Label className="text-xs">{t('share.modeLabel')}</Label>
               <select
                 value={mode}
-                onChange={(e) => setMode(e.target.value as 'preview_only' | 'preview_download')}
+                onChange={(e) => setMode(e.target.value as 'preview_only' | 'preview_and_download')}
                 className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
               >
                 <option value="preview_only">{t('share.modePreviewOnly')}</option>
-                <option value="preview_download">{t('share.modePreviewDownload')}</option>
+                <option value="preview_and_download">{t('share.modePreviewDownload')}</option>
               </select>
             </div>
             <div className="space-y-1">
               <Label className="text-xs">{t('share.scopeLabel')}</Label>
               <select
                 value={accessScope}
-                onChange={(e) => setAccessScope(e.target.value as 'authenticated' | 'public')}
+                onChange={(e) => setAccessScope(e.target.value as 'internal' | 'public')}
                 className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
               >
-                <option value="authenticated">{t('share.scopeAuthenticated')}</option>
+                <option value="internal">{t('share.scopeAuthenticated')}</option>
                 <option value="public">{t('share.scopePublic')}</option>
               </select>
             </div>
@@ -195,7 +195,11 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
                         : t('share.modePreviewDownload')}
                     </span>
                     <span className="ml-2 text-muted-foreground">
-                      ({link.accessScope} · {link.viewCount ?? 0} views)
+                      (
+                      {link.accessScope === 'public'
+                        ? t('share.scopePublic')
+                        : t('share.scopeAuthenticated')}{' '}
+                      · {t('share.viewsCount', { count: link.viewCount ?? 0 })})
                     </span>
                   </div>
                   <Button

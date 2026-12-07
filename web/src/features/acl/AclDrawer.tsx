@@ -261,22 +261,27 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase ${
+                              className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
                                 rule.effect === 'deny'
                                   ? 'bg-destructive/15 text-destructive'
                                   : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                               }`}
                             >
-                              {rule.effect}
+                              {rule.effect === 'deny' ? t('acl.effectDeny') : t('acl.effectAllow')}
                             </span>
                             <span className="font-medium">
                               {rule.principalKind === 'authenticated'
                                 ? t('acl.principalAuthenticated')
-                                : `${rule.principalKind}: ${rule.principalId}`}
+                                : `${rule.principalKind === 'team' ? t('acl.principalTeam') : t('acl.principalUser')}: ${rule.principalId}`}
                             </span>
                             {rule.presetKey && (
-                              <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary">
-                                {rule.presetKey}
+                              <span
+                                title={rule.presetKey}
+                                className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary"
+                              >
+                                {t(`acl.presets.${rule.presetKey}`, {
+                                  defaultValue: rule.presetKey,
+                                })}
                               </span>
                             )}
                           </div>
@@ -400,7 +405,9 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                       >
                         {presets.map((p) => (
                           <option key={p.key} value={p.key}>
-                            {p.name} ({p.key})
+                            {p.builtin
+                              ? t(`acl.presets.${p.key}`, { defaultValue: p.name })
+                              : p.name}
                           </option>
                         ))}
                       </select>

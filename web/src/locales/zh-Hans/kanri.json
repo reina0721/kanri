@@ -213,6 +213,15 @@
       "sync_push": "桌面客户端同步推送",
       "share": "创建分享链接",
       "manage_acl": "管理权限设置"
+    },
+    "presets": {
+      "hidden": "完全不可见",
+      "online_viewer": "仅在线查看（禁止下载）",
+      "reader": "浏览与下载",
+      "contributor_append": "仅可上传新资料",
+      "editor": "在线协作编辑",
+      "sync_editor": "桌面同步编辑",
+      "manager": "目录管理员"
     }
   },
   "share": {
@@ -233,7 +242,8 @@
     "revoked": "分享链接已失效",
     "landingTitle": "受控资料分享",
     "passwordRequired": "该分享已加密，请输入提取密码",
-    "unlockButton": "验证并查看"
+    "unlockButton": "验证并查看",
+    "viewsCount": "{{count}} 次查看"
   },
   "search": {
     "placeholder": "按文件名或标签搜索（自动按权限过滤）...",
@@ -262,7 +272,22 @@
     "currentDevice": "本机当前会话",
     "revokeSession": "下线",
     "patTitle": "个人访问令牌（供桌面同步客户端与自动化使用）",
+    "patNameLabel": "令牌名称",
     "patNamePlaceholder": "例如：我的公司 Windows 笔记本",
+    "patExpiresLabel": "有效期（天）",
+    "patScopesLabel": "授予的访问权限",
+    "patScopes": {
+      "profile:read": "读取个人资料",
+      "spaces:read": "浏览资料空间与目录",
+      "files:preview": "在线预览文件",
+      "files:download": "下载原文件",
+      "files:write": "上传与编辑文件",
+      "files:delete": "删除文件到回收站",
+      "history:restore": "恢复历史版本与回收站",
+      "sync:pull": "桌面同步拉取更新",
+      "sync:push": "桌面同步推送更改",
+      "acl:manage": "管理精细权限"
+    },
     "patCreate": "生成新令牌",
     "patTokenOnce": "请立即复制保存以下令牌，关闭后将不再显示明文：",
     "patRevoke": "吊销",

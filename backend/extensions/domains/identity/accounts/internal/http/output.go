@@ -28,6 +28,12 @@ type AuthSessionData struct {
 	ExpiresAt string `json:"expiresAt"`
 }
 
+type ElevatedBearerData struct {
+	Token     string `json:"token"`
+	SessionID string `json:"sessionId"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
 type AdminCreatedUserData struct {
 	AccountID string   `json:"accountId"`
 	UID       int64    `json:"uid"`
