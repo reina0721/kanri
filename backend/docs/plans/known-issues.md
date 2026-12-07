@@ -20,6 +20,10 @@
 | [ISS-002](#iss-002-console-精细权限治理中心未完全接入-i18n大量暴露技术命名) | `P2` | `i18n` / `ux` | `console`, `backend` | `open` | Console 精细权限中心大量控件、12 项原子权限与内置预设暴露英文/原始技术键 |
 | [ISS-003](#iss-003-web-端个人访问令牌pat权限分配直接展示原始作用域字符串) | `P2` | `i18n` / `ux` | `web` | `open` | Web 端个人访问令牌（PAT）权限勾选仅展示原始 scope 字符串，未展示人类可读说明 |
 | [ISS-004](#iss-004-console-首次初始化向导密码不足-8-位时校验提示不明确) | `P3` | `ux` / `validation` | `console` | `open` | Console 首次初始化向导超级管理员步骤密码不足 8 位时误报「请先完整填写必填项」 |
+| [ISS-005](#iss-005-console-调用-requirebeareronly-高危运维审计接口存在鉴权断层) | `P1` | `auth` / `bug` | `console`, `backend` | `open` | 高危系统更新与审计接口强制 Bearer 鉴权，但默认 PAT 白名单不含 `admin:*` 导致 Console 无法签发有效令牌 |
+| [ISS-006](#iss-006-console-系统更新控制面未开放后端已实现的自定义更新源与升级回滚能力) | `P1` | `feature-gap` / `ux` | `console` | `open` | Console 系统更新页仅展示 4 个只读字段，后端已实现的 7 个自定义源、校验、检查、预下载与升级回滚接口全部未接入 |
+| [ISS-007](#iss-007-console-系统配置管理未完全开放基础设施初始化后只读运行时配置缺表单与回滚) | `P2` | `feature-gap` / `ux` | `console`, `backend` | `open` | 基础设施初始化后彻底只读无重配入口；运行时配置仅裸 JSON 且缺少修订历史/回滚、开关编辑与密钥状态页 |
+| [ISS-008](#iss-008-console-后台-rbac-页面缺失角色权限绑定界面无法授权自定义运维角色) | `P2` | `feature-gap` / `rbac` | `console` | `open` | 后端与前端 API 已支持 `PUT /admin/rbac/roles/{id}/permissions`，但 RBAC 页面未提供角色勾选/绑定权限 UI |
 
 ---
 
@@ -111,3 +115,87 @@
   - [ ] 密码输入框通过 placeholder 或 helper text 明确提示「至少 8 位」。
   - [ ] `handleNext()` 针对邮箱格式无效、用户名少于 2 位、密码少于 8 位、两次密码不一致、缺少 Setup Token 分别给出精确的本地化错误提示。
   - [ ] 5 语种 locale 同步新增对应校验提示文案，并补齐向导组件单元测试。
+
+---
+
+### ISS-005 Console 调用 `RequireBearerOnly` 高危运维/审计接口存在鉴权断层
+
+- **状态**：`open`
+- **级别**：`P1`（高危运维功能阻断 / 鉴权断层）
+- **影响端**：`console`、`backend`
+- **提出日期**：2026-12-07
+- **复现现象**：
+  - 后端将系统更新写操作（`PUT /source`、`POST /source/verify`、`POST /stage`、`POST /apply`）与合规审计日志接口保护在 `RequireBearerOnly` 门禁下，显式拒绝浏览器 Cookie 会话。
+  - Console 在合规审计页通过 `createCompliancePAT` 尝试从当前登录会话自动签发临时 Bearer PAT（请求 `scopes: ['admin:read', 'admin:write']`），但在默认运行时配置下后端直接返回 `pats.invalid_scope`，导致 Console 无法通过默认流程获取合法 Bearer Token 调用审计日志或系统更新写接口。
+- **根因定位**：
+  - [backend/extensions/domains/site/systemupdate/internal/httpapi/handler.go](../../extensions/domains/site/systemupdate/internal/httpapi/handler.go#L169-L322) 对 4 个系统更新管理接口强制使用 `guard.RequireBearerOnly("admin.system_update.manage", ...)`。
+  - [console/src/lib/admin-api.ts](../../../console/src/lib/admin-api.ts#L670-L680) 与 [console/src/features/audit-logs/index.tsx](../../../console/src/features/audit-logs/index.tsx#L33-L41) 申请的 PAT scope 为 `['admin:read', 'admin:write']`。
+  - [backend/extensions/domains/identity/pats/internal/config/config.go](../../extensions/domains/identity/pats/internal/config/config.go#L16-L28) 中 `DefaultAllowedScopes` 仅包含员工资料库相关作用域（`profile:read`、`spaces:read`、`files:*`、`sync:*`、`acl:manage`），并不包含 `admin:read` / `admin:write`。
+- **验收标准**：
+  - [ ] 明确并统一 Console 调用 `RequireBearerOnly` 接口的官方鉴权机制（例如：支持管理员专用短时 Bearer Token 签发端点 / 将受 RBAC 守卫的 `admin:*` scope 纳入合规签发策略 / 或在安全前提下允许带 CSRF 校验与二次确认的高危运维调用）。
+  - [ ] 具备对应 RBAC 权限的管理员在默认部署下可在 Console 顺利调用审计查询与系统更新管理接口，不再被 `pats.invalid_scope` 或 `auth.bearer_required` 阻断。
+  - [ ] 补充前后端联调与权限边界测试（验证无 RBAC 权限者即使持有 PAT 仍被 403 拒绝）。
+
+---
+
+### ISS-006 Console 系统更新控制面未开放后端已实现的自定义更新源与升级/回滚能力
+
+- **状态**：`open`
+- **级别**：`P1`（核心运维能力未接入）
+- **影响端**：`console`
+- **提出日期**：2026-12-07
+- **复现现象**：
+  - 在 Console「系统配置与更新 → 系统更新状态」（`/system`）中，仅展示 `Mode`、`Active Version`、`Phase`、`Runtime` 4 个英文只读字段，没有任何操作入口；管理员无法自定义更新源、验证更新源、检测新版本、预下载安装包、触发升级/回滚或查看操作历史，也看不到 `advisory` 与 `managed` 运行模式的中文解释。
+- **根因定位**：
+  - 后端 [backend/extensions/domains/site/systemupdate/internal/httpapi/handler.go](../../extensions/domains/site/systemupdate/internal/httpapi/handler.go#L125-L340) 与 [service.go](../../extensions/domains/site/systemupdate/internal/control/service.go#L67-L160) 已完整提供 8 个接口（`status`、`GET/PUT source`、`source/verify`、`check`、`stage`、`apply`、`operations`）。
+  - [console/src/lib/admin-api.ts](../../../console/src/lib/admin-api.ts#L743-L747) 仅封装了 `GET /api/v1/admin/system-update/status`，其余 7 个接口均未封装。
+  - [console/src/features/system/index.tsx](../../../console/src/features/system/index.tsx#L329-L363) 仅渲染了 4 个静态英文卡片，未说明 [agent.go](../../extensions/system/releasehost/internal/hostmgr/agent.go#L35-L52) 中 `advisory`（仅检测提示，非 `cmd/system-updater` 托管）与 `managed`（支持原子热切换与回滚）的区别。
+- **验收标准**：
+  - [ ] 在 `admin-api.ts` 补齐全部 7 个缺失的系统更新接口封装（接入 ISS-005 打通后的 Bearer 鉴权）。
+  - [ ] 在 `/system`「系统更新」页签开放完整控制面：
+    - 当前状态卡片中文化，并对 `disabled` / `advisory` / `managed` 模式给出清晰中文说明与托管部署引导；
+    - 更新源配置表单：支持切换 `default` / `custom` / `disabled`、自定义 Feed URL、发布通道（`channel`）、鉴权模式（`none` / `bearer` / `secret_ref`）及一键「验证更新源」；
+    - 版本检测与操作区：支持「检查更新」、展示候选版本及变更说明/阻断原因、支持「预下载（Stage）」与（`managed` 模式下）带二次确认的「升级 / 回滚」；
+    - 展示升级与回滚历史操作记录列表。
+
+---
+
+### ISS-007 Console 系统配置管理未完全开放（基础设施初始化后只读、运行时配置缺表单与回滚）
+
+- **状态**：`open`
+- **级别**：`P2`（运维能力不完整 / 交互体验）
+- **影响端**：`console`、`backend`
+- **提出日期**：2026-12-07
+- **复现现象**：
+  - `/system` 顶部的「当前基础设施运行态 (只读脱敏)」卡片在完成首次初始化后永久只读，无法在控制台重新配置或切换数据库（嵌入式 → MongoDB 副本集）、缓存（内存 → Redis）或对象存储（本地磁盘 → S3/R2/MinIO）。
+  - 「运行时配置」页签仅展示裸 JSON `<Textarea>`，且未接入修订历史与回滚；「功能开关」无法编辑已创建开关的启用状态与灰度百分比；后端已有的密钥状态接口未在控制台展示；此外英文标题 `Namespaces`、`Select a namespace`、`Description` 等未接入 i18n。
+- **根因定位**：
+  - 基础设施重配：后端 [setup/internal/httpapi/handler.go](../../extensions/domains/site/setup/internal/httpapi/handler.go#L155-L243) 所有连通性测试与写入接口均被 `ensureSetupMode()` 限制为仅首次启动可用，进入 `running` 后无面向超级管理员的基础设施重配接口（已同步记入 [backend-features-unimplemented.md](backend-features-unimplemented.md) 演进项）。
+  - 已有后端接口未接入 Console：
+    - `GET /api/v1/admin/runtime-config/{namespace}/revisions` 与 `POST /api/v1/admin/runtime-config/{namespace}/rollback`（[runtimeconfig/extension.json](../../extensions/domains/site/runtimeconfig/extension.json#L132-L143)）；
+    - `PATCH /api/v1/admin/feature-flags/{key}`（灰度与启停编辑）；
+    - `GET /api/v1/admin/secrets/{resource}`（[secrets/extension.json](../../extensions/domains/site/secrets/extension.json#L36-L45)）。
+  - [console/src/features/system/index.tsx](../../../console/src/features/system/index.tsx#L147-L281) 仅实现 JSON 文本框写入与功能开关的创建/熔断/删除，未基于 `schemas` 元数据渲染可视化表单，也未接入上述修订历史、回滚与密钥状态视图。
+- **验收标准**：
+  - [ ] 「运行时配置」页签基于后端 `schemas` 渲染结构化表单（保留 JSON 高级视图切换），并接入修订历史列表与一键回滚。
+  - [ ] 「功能开关」支持在线修改启用开关与灰度百分比，补齐相关 i18n 文案。
+  - [ ] 接入「密钥状态」只读巡检面板（`GET /api/v1/admin/secrets/{resource}`）。
+  - [ ] 后端补齐受超级管理员 + 二次确认保护的运行态基础设施重配与连通性测试接口后，在 `/system` 开放数据库/缓存/对象存储的受控变更与重启生效引导。
+
+---
+
+### ISS-008 Console 后台 RBAC 页面缺失角色权限绑定界面，无法授权自定义运维角色
+
+- **状态**：`open`
+- **级别**：`P2`（权限管理闭环缺失）
+- **影响端**：`console`
+- **提出日期**：2026-12-07
+- **复现现象**：
+  - 在 Console「后台角色与 RBAC」（`/rbac`）中，管理员可以创建新角色（如「运维发布员」「安全审计员」）以及查看/新建权限码（如 `admin.system_update.manage`、`admin.runtime_config.write`），但页面上没有任何按钮或抽屉可以为角色勾选、绑定或解绑权限，导致新建的自定义后台角色始终是空权限角色，无法实际分权。
+- **根因定位**：
+  - 后端 [rbac/extension.json](../../extensions/domains/identity/rbac/extension.json#L159-L169) 已完整提供 `PUT /api/v1/admin/rbac/roles/{roleId}/permissions`、`GET/PUT /api/v1/admin/users/{uid}/roles`。
+  - 前端 [console/src/lib/admin-api.ts](../../../console/src/lib/admin-api.ts#L602-L626) 也已封装了角色权限更新调用，但 [console/src/features/rbac/index.tsx](../../../console/src/features/rbac/index.tsx#L75-L190) 从未调用该接口，角色卡片上只有删除按钮而无「配置权限」入口。
+- **验收标准**：
+  - [ ] 角色卡片新增「配置权限」弹窗/抽屉，按模块分组（系统更新、运行时配置、审计日志、员工与团队、资料空间、精细权限、RBAC 等）展示人类可读的权限中文说明并支持勾选保存（对接 `PUT /api/v1/admin/rbac/roles/{roleId}/permissions`）。
+  - [ ] 权限码列表支持本地化友好名称展示，同时保护内置 `super_admin` 角色防止误删或误清空权限。
+  - [ ] 补齐自定义角色分配 `admin.system_update.manage` 后在系统更新页生效的端到端验收测试。
