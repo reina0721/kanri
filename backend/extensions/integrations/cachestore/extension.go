@@ -8,7 +8,9 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/cache"
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/dependency"
+	"github.com/reina0721/kanri/backend/contracts/infra/setup"
 	"github.com/reina0721/kanri/backend/contracts/spi"
+	"github.com/reina0721/kanri/backend/extensions/integrations/cachestore/internal/probe"
 	storeimpl "github.com/reina0721/kanri/backend/extensions/integrations/cachestore/internal/store"
 	"github.com/reina0721/kanri/backend/kernel/host"
 )
@@ -51,4 +53,9 @@ func Bind(in Inputs) (store cache.RemoteStore, err error) {
 		}
 	}
 	return st, nil
+}
+
+// RegisterSetupProbe provides the cache connectivity tester used during Setup Mode.
+func RegisterSetupProbe() (tester setup.CacheTester, err error) {
+	return probe.New(), nil
 }

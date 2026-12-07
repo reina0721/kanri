@@ -1,9 +1,12 @@
 import { create } from 'zustand'
 import * as adminAPI from '@/lib/admin-api'
+import { KanriAdminError } from '@/lib/api-client'
 
 interface AuthState {
   initialized: boolean
   loading: boolean
+  setupStatus: adminAPI.SetupStatus | null
+  backendUnreachable: boolean
   profile: adminAPI.UserProfile | null
   bearerToken: string
   auth: {
@@ -19,12 +22,42 @@ interface AuthState {
 export const useAuthStore = create<AuthState>()((set) => ({
   initialized: false,
   loading: false,
+  setupStatus: null,
+  backendUnreachable: false,
   profile: null,
   bearerToken: '',
   auth: {
     user: null,
     bootstrap: async () => {
       set({ loading: true })
+      try {
+        const setupStatus = await adminAPI.getSetupStatus()
+        if (!setupStatus.configured) {
+          set((s) => ({
+            initialized: true,
+            loading: false,
+            setupStatus,
+            backendUnreachable: false,
+            profile: null,
+            auth: { ...s.auth, user: null },
+          }))
+          return
+        }
+        set({ setupStatus, backendUnreachable: false })
+      } catch (err) {
+        const unreachable =
+          err instanceof KanriAdminError ? err.status === 0 || err.status >= 500 : true
+        set((s) => ({
+          initialized: true,
+          loading: false,
+          setupStatus: null,
+          backendUnreachable: unreachable,
+          profile: null,
+          auth: { ...s.auth, user: null },
+        }))
+        return
+      }
+
       try {
         const status = await adminAPI.getSessionStatus()
         if (!status.authenticated) {
@@ -53,9 +86,12 @@ export const useAuthStore = create<AuthState>()((set) => ({
       }
     },
     refresh: async () => {
+      const setupStatus = await adminAPI.getSetupStatus().catch(() => null)
       const me = await adminAPI.getMe()
       set((s) => ({
         initialized: true,
+        backendUnreachable: false,
+        setupStatus: setupStatus ?? s.setupStatus,
         profile: me.profile,
         auth: { ...s.auth, user: me.profile },
       }))

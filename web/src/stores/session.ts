@@ -1,10 +1,16 @@
 import * as authAPI from '@/lib/api/auth'
+import { KanriApiError } from '@/lib/api/client'
+import * as setupAPI from '@/lib/api/setup'
 import type { UserProfile, UserSettings } from '@/lib/api/types'
 import { create } from 'zustand'
+
+export type SystemState = 'checking' | 'ready' | 'unconfigured' | 'unreachable'
 
 interface SessionState {
   initialized: boolean
   isLoading: boolean
+  systemState: SystemState
+  consoleUrlHint: string
   profile: UserProfile | null
   settings: UserSettings | null
   bootstrap: () => Promise<void>
@@ -14,14 +20,50 @@ interface SessionState {
   logout: () => Promise<void>
 }
 
+const DEFAULT_CONSOLE_URL =
+  import.meta.env.VITE_CONSOLE_URL || 'http://localhost:5174/setup'
+
 export const useSessionStore = create<SessionState>((set) => ({
   initialized: false,
   isLoading: false,
+  systemState: 'checking',
+  consoleUrlHint: DEFAULT_CONSOLE_URL,
   profile: null,
   settings: null,
 
   bootstrap: async () => {
     set({ isLoading: true })
+    try {
+      const setupStatus = await setupAPI.getSetupStatus()
+      if (!setupStatus.configured) {
+        set({
+          systemState: 'unconfigured',
+          consoleUrlHint:
+            import.meta.env.VITE_CONSOLE_URL ||
+            setupStatus.defaults?.consoleUrlHint ||
+            DEFAULT_CONSOLE_URL,
+          profile: null,
+          settings: null,
+          initialized: true,
+          isLoading: false,
+        })
+        return
+      }
+      set({ systemState: 'ready' })
+    } catch (err) {
+      // Distinguish unreachable / proxy gateway errors from structured responses.
+      const isGatewayError =
+        err instanceof KanriApiError ? err.status >= 500 : true
+      set({
+        systemState: isGatewayError ? 'unreachable' : 'unconfigured',
+        profile: null,
+        settings: null,
+        initialized: true,
+        isLoading: false,
+      })
+      return
+    }
+
     try {
       const status = await authAPI.getSessionStatus()
       if (!status.authenticated) {

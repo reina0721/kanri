@@ -271,5 +271,21 @@
     "devicesRevoke": "远程解绑",
     "devicesRevoked": "已远程解绑该同步设备",
     "devicesHint": "在 Windows 电脑安装 Kanri 桌面同步客户端并登录后，本地文件夹改动可自动增量同步到最新资料库。"
+  },
+  "setup": {
+    "unconfiguredBadge": "等待初始化",
+    "unreachableBadge": "服务未连接",
+    "unconfiguredTitle": "Kanri 尚未完成初始化配置",
+    "unconfiguredDesc": "当前实例已启动但尚未配置存储与初始管理员。请先在管理后台完成首次配置向导，完成后刷新本页即可正常登录使用。",
+    "unreachableTitle": "无法连接到 Kanri 后端服务",
+    "unreachableDesc": "前端暂时无法访问后端 API（默认地址 127.0.0.1:30000）。请确认后端服务已启动，然后重试连接。",
+    "nextStepsTitle": "首次启动步骤",
+    "stepOpenConsole": "点击下方按钮打开管理后台配置向导（/setup）。",
+    "stepCompleteWizard": "选择单机嵌入式默认模式（免装 MongoDB）或外部数据库，并创建首位超级管理员。",
+    "stepRefreshWeb": "保存激活后回到本页，点击「重新检测状态」即可进入登录页。",
+    "devHintTitle": "本地开发启动命令",
+    "openConsoleButton": "前往管理后台完成配置",
+    "recheckButton": "重新检测状态",
+    "retryButton": "重试连接"
   }
 }

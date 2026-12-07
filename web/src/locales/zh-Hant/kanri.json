@@ -271,5 +271,21 @@
     "devicesRevoke": "遠端解除連結",
     "devicesRevoked": "已遠端解除該裝置連結",
     "devicesHint": "在 Windows 電腦安裝 Kanri 桌面同步用戶端後，本機資料夾變更將自動同步至最新版資料庫。"
+  },
+  "setup": {
+    "unconfiguredBadge": "等待初始化",
+    "unreachableBadge": "服務未連線",
+    "unconfiguredTitle": "Kanri 尚未完成初始化設定",
+    "unconfiguredDesc": "目前實例已啟動但尚未設定儲存與初始管理員。請先於管理後台完成首次設定精靈，完成後重新整理本頁即可登入使用。",
+    "unreachableTitle": "無法連線至 Kanri 後端服務",
+    "unreachableDesc": "前端暫時無法存取後端 API（預設位址 127.0.0.1:30000）。請確認後端服務已啟動，然後重試連線。",
+    "nextStepsTitle": "首次啟動步驟",
+    "stepOpenConsole": "點擊下方按鈕開啟管理後台設定精靈（/setup）。",
+    "stepCompleteWizard": "選擇單機嵌入式預設模式（免裝 MongoDB）或外部資料庫，並建立首位超級管理員。",
+    "stepRefreshWeb": "儲存啟用後回到本頁，點擊「重新檢測狀態」即可進入登入頁。",
+    "devHintTitle": "本機開發啟動指令",
+    "openConsoleButton": "前往管理後台完成設定",
+    "recheckButton": "重新檢測狀態",
+    "retryButton": "重試連線"
   }
 }

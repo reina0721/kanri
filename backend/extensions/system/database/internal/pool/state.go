@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
+	"github.com/reina0721/kanri/backend/extensions/system/database/internal/embedded"
 	"github.com/reina0721/kanri/backend/extensions/system/database/internal/session"
 	"github.com/reina0721/kanri/backend/extensions/system/database/internal/setup"
 	"github.com/reina0721/kanri/backend/kernel/host"
@@ -94,20 +95,40 @@ func (p *Pool) Init(ctx context.Context, resources host.ResourceScope, _ host.Ta
 	entries := p.setups.Freeze()
 	startup, cancel := context.WithTimeout(p.sourceContext(ctx, "startup"), budget)
 	defer cancel()
-	client, err := mongo.Connect(p.options())
+	opts := p.options()
+	var embeddedEngine *embedded.Engine
+	if p.config.Mode == ModeEmbedded {
+		eng, openErr := embedded.Open(p.config.EmbeddedPath)
+		if openErr != nil {
+			return openErr
+		}
+		embeddedEngine = eng
+		opts.SetDialer(eng.Dialer())
+	}
+	client, err := mongo.Connect(opts)
 	if err != nil {
+		if embeddedEngine != nil {
+			_ = embeddedEngine.Close(context.WithoutCancel(ctx)) // primary connect error is returned
+		}
 		return p.config.endpointError()
 	}
 	transferred := false
 	defer func() {
 		if !transferred {
 			err = errors.Join(err, disconnect(context.WithoutCancel(ctx), client))
+			if embeddedEngine != nil {
+				err = errors.Join(err, embeddedEngine.Close(context.WithoutCancel(ctx)))
+			}
 		}
 	}()
 	db := client.Database(p.config.Name)
 	if err := resources.Defer("client", func(stop context.Context) error {
 		p.ready.CompareAndSwap(db, nil)
-		return disconnect(stop, client)
+		closeErr := disconnect(stop, client)
+		if embeddedEngine != nil {
+			closeErr = errors.Join(closeErr, embeddedEngine.Close(stop))
+		}
+		return closeErr
 	}); err != nil {
 		return err
 	}

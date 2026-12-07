@@ -1,0 +1,78 @@
+{
+  "format": 2,
+  "id": "domains.setup",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.setup.http",
+      "register": "Register",
+      "requires": [
+        {
+          "to": "in.Coordinator",
+          "name": "setup.coordinator",
+          "range": "1.0"
+        },
+        {
+          "to": "in.ConfigStore",
+          "name": "setup.config-store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.DatabaseTester",
+          "name": "setup.database-tester",
+          "range": "1.0"
+        },
+        {
+          "to": "in.CacheTester",
+          "name": "setup.cache-tester",
+          "range": "1.0"
+        },
+        {
+          "to": "in.StorageTester",
+          "name": "setup.storage-tester",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/system/setup/status",
+            "POST /api/v1/system/setup/test-database",
+            "POST /api/v1/system/setup/test-cache",
+            "POST /api/v1/system/setup/test-storage",
+            "POST /api/v1/system/setup/apply"
+          ]
+        },
+        {
+          "to": "in.Layers",
+          "slot": "transport.http.layers",
+          "major": 1,
+          "ids": [
+            "setup-mode-gate"
+          ]
+        },
+        {
+          "to": "in.Probes",
+          "slot": "transport.http.probes",
+          "major": 1,
+          "ids": [
+            "bootstrap.configured"
+          ]
+        }
+      ]
+    }
+  ]
+}

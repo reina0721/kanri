@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertOctagon, Plus, Trash2 } from 'lucide-react'
+import { AlertOctagon, Database, HardDrive, Plus, Server, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
@@ -47,6 +47,11 @@ export function SystemOpsPage() {
     queryFn: () => adminAPI.getSystemUpdateStatus(),
   })
 
+  const runtimeInfraQ = useQuery({
+    queryKey: ['setup-runtime-status'],
+    queryFn: () => adminAPI.getSetupStatus(),
+  })
+
   const handleSelectNamespace = async (ns: string) => {
     setSelectedNs(ns)
     try {
@@ -87,6 +92,49 @@ export function SystemOpsPage() {
           <h1 className='text-2xl font-bold tracking-tight'>{t('system.title')}</h1>
           <p className='text-sm text-muted-foreground'>{t('system.subtitle')}</p>
         </div>
+
+        {runtimeInfraQ.data && (
+          <Card>
+            <CardHeader className='pb-3'>
+              <CardTitle className='text-base'>{t('setup.infraOverviewTitle')}</CardTitle>
+            </CardHeader>
+            <CardContent className='grid gap-4 sm:grid-cols-3 text-sm'>
+              <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
+                <span className='flex items-center gap-2 text-muted-foreground'>
+                  <Database className='size-4' />
+                  {t('setup.stepDb')}
+                </span>
+                <Badge variant='secondary'>
+                  {runtimeInfraQ.data.dbMode === 'embedded'
+                    ? t('setup.dbEmbeddedTitle')
+                    : 'MongoDB'}
+                </Badge>
+              </div>
+              <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
+                <span className='flex items-center gap-2 text-muted-foreground'>
+                  <Server className='size-4' />
+                  {t('setup.cacheSection')}
+                </span>
+                <Badge variant='secondary'>
+                  {runtimeInfraQ.data.cacheMode === 'redis'
+                    ? 'Redis'
+                    : t('setup.cacheMemory')}
+                </Badge>
+              </div>
+              <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
+                <span className='flex items-center gap-2 text-muted-foreground'>
+                  <HardDrive className='size-4' />
+                  {t('setup.storageSection')}
+                </span>
+                <Badge variant='secondary'>
+                  {runtimeInfraQ.data.storageDriver === 's3'
+                    ? 'S3'
+                    : t('setup.storageLocal')}
+                </Badge>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <Tabs defaultValue='runtime' className='space-y-4'>
           <TabsList>

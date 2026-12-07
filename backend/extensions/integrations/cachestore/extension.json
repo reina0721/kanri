@@ -37,6 +37,17 @@
           "from": "store"
         }
       ]
+    },
+    {
+      "id": "integrations.cachestore.setup-probe",
+      "register": "RegisterSetupProbe",
+      "provides": [
+        {
+          "name": "setup.cache-tester",
+          "version": "1.0.0",
+          "from": "tester"
+        }
+      ]
     }
   ]
 }

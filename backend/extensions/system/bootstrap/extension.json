@@ -1,0 +1,23 @@
+{
+  "format": 2,
+  "id": "system.bootstrap",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "system.bootstrap.coordinator",
+      "register": "Register",
+      "provides": [
+        {
+          "name": "setup.coordinator",
+          "version": "1.0.0",
+          "from": "coordinator"
+        }
+      ]
+    }
+  ]
+}

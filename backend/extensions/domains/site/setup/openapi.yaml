@@ -1,0 +1,321 @@
+paths:
+  /api/v1/system/setup/status:
+    get:
+      operationId: getSystemSetupStatus
+      summary: Read current initialization and runtime configuration status
+      tags: [system, setup]
+      responses:
+        "200":
+          description: Current setup or running mode status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [configured, mode, isLoopbackRequest, requiresSetupToken]
+                    properties:
+                      configured:
+                        type: boolean
+                      mode:
+                        type: string
+                        enum: [setup, running]
+                      isLoopbackRequest:
+                        type: boolean
+                      requiresSetupToken:
+                        type: boolean
+                      dbMode:
+                        type: string
+                      cacheMode:
+                        type: string
+                      storageDriver:
+                        type: string
+                      configuredAt:
+                        type: string
+                      defaults:
+                        type: object
+                        additionalProperties: true
+        "503":
+          description: Setup status unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/system/setup/test-database:
+    post:
+      operationId: testSystemSetupDatabase
+      summary: Test embedded path or external MongoDB connectivity during Setup Mode
+      tags: [system, setup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [database]
+              properties:
+                setupToken:
+                  type: string
+                database:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "200":
+          description: Connectivity probe result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [ok, code, message, latencyMs]
+                    properties:
+                      ok:
+                        type: boolean
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      latencyMs:
+                        type: integer
+                      details:
+                        type: object
+                        additionalProperties: true
+        "403":
+          description: Setup token missing or invalid for non-local request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: System already configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "429":
+          description: Too many invalid Setup Token attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/system/setup/test-cache:
+    post:
+      operationId: testSystemSetupCache
+      summary: Test memory or Redis cache connectivity during Setup Mode
+      tags: [system, setup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cache]
+              properties:
+                setupToken:
+                  type: string
+                cache:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "200":
+          description: Cache probe result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [ok, code, message, latencyMs]
+                    properties:
+                      ok:
+                        type: boolean
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      latencyMs:
+                        type: integer
+                      details:
+                        type: object
+                        additionalProperties: true
+        "403":
+          description: Setup token missing or invalid for non-local request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: System already configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "429":
+          description: Too many invalid Setup Token attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/system/setup/test-storage:
+    post:
+      operationId: testSystemSetupStorage
+      summary: Test local disk or S3-compatible object storage during Setup Mode
+      tags: [system, setup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [objectStorage]
+              properties:
+                setupToken:
+                  type: string
+                objectStorage:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "200":
+          description: Object storage probe result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [ok, code, message, latencyMs]
+                    properties:
+                      ok:
+                        type: boolean
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      latencyMs:
+                        type: integer
+                      details:
+                        type: object
+                        additionalProperties: true
+        "403":
+          description: Setup token missing or invalid for non-local request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: System already configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "429":
+          description: Too many invalid Setup Token attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/system/setup/apply:
+    post:
+      operationId: applySystemSetup
+      summary: Persist initial configuration, bootstrap first super admin, and hot-switch into Running Mode
+      tags: [system, setup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [database, cache, objectStorage, admin]
+              properties:
+                setupToken:
+                  type: string
+                database:
+                  type: object
+                  additionalProperties: true
+                cache:
+                  type: object
+                  additionalProperties: true
+                objectStorage:
+                  type: object
+                  additionalProperties: true
+                admin:
+                  type: object
+                  required: [email, username, password]
+                  properties:
+                    email:
+                      type: string
+                    username:
+                      type: string
+                    password:
+                      type: string
+                    nickname:
+                      type: string
+      responses:
+        "200":
+          description: Configuration persisted and server hot-switched to Running Mode
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [applied, mode, adminCreated, alreadyBootstrapped]
+                    properties:
+                      applied:
+                        type: boolean
+                      mode:
+                        type: string
+                        enum: [running]
+                      adminCreated:
+                        type: boolean
+                      alreadyBootstrapped:
+                        type: boolean
+                      accountId:
+                        type: string
+                      uid:
+                        type: integer
+                      sessionId:
+                        type: string
+                      expiresAt:
+                        type: string
+        "403":
+          description: Setup token missing or invalid for non-local request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: System already configured or activation already in progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Validation or preflight connectivity check failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "429":
+          description: Too many invalid Setup Token attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "500":
+          description: Activation failed and changes were rolled back
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'

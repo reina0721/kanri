@@ -12,9 +12,11 @@ import (
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/dependency"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/setup"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/extensions/integrations/objectstorage/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/integrations/objectstorage/internal/factory"
+	"github.com/reina0721/kanri/backend/extensions/integrations/objectstorage/internal/probe"
 	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
@@ -85,4 +87,13 @@ func Bind(in Inputs) (ports Outputs, err error) {
 		Store:       bundle.Store,
 		LocalTokens: bundle.LocalTokens,
 	}, nil
+}
+
+type ProbeInputs struct {
+	HTTP *http.Client
+}
+
+// RegisterSetupProbe provides the object storage connectivity tester used during Setup Mode.
+func RegisterSetupProbe(in ProbeInputs) (tester setup.StorageTester, err error) {
+	return probe.New(in.HTTP), nil
 }

@@ -1,0 +1,11 @@
+{
+  "setup.not_configured": "Kanri はまだ初期設定されていません。管理コンソールから初期セットアップを完了してください。",
+  "setup.already_configured": "Kanri はすでに設定済みで稼働中です。初期セットアップエンドポイントは永久にロックされています。",
+  "setup.token_required": "ローカル以外からのセットアップ操作には、サーバー端末に表示された Setup Token が必要です。",
+  "setup.token_rate_limited": "Setup Token の試行回数が上限を超えました。1 分ほど待ってから再試行してください。",
+  "setup.invalid_request": "送信された設定内容または管理者情報が無効です。入力内容をご確認ください。",
+  "setup.in_progress": "別のセットアップ適用処理が実行中です。完了までお待ちください。",
+  "setup.probe_failed": "{target} の接続事前チェックに失敗しました。設定を見直して再テストしてください。",
+  "setup.apply_failed": "設定の有効化に失敗しました。変更は自動的にロールバックされました。",
+  "setup.unavailable": "セットアップ状態を一時的に取得できません。"
+}

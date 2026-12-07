@@ -757,3 +757,134 @@ export const disableInvitation = (code: string) =>
     method: 'DELETE',
     url: `/api/v1/admin/invitations/${encodeURIComponent(code)}`,
   })
+
+// ---------- Initial Setup & Runtime Overview ----------
+export interface SetupDefaults {
+  dataDir: string
+  configPath: string
+  dbMode: 'embedded' | 'mongodb'
+  embeddedPath: string
+  dbName: string
+  cacheMode: 'memory' | 'redis'
+  storageDriver: 'local' | 's3'
+  localRoot: string
+  consoleUrlHint?: string
+}
+
+export interface SetupStatus {
+  configured: boolean
+  mode: 'setup' | 'running'
+  isLoopbackRequest: boolean
+  requiresSetupToken: boolean
+  dbMode?: string
+  cacheMode?: string
+  storageDriver?: string
+  configuredAt?: string
+  defaults?: SetupDefaults
+}
+
+export interface SetupProbeResult {
+  ok: boolean
+  code: string
+  message: string
+  latencyMs: number
+  details?: Record<string, unknown>
+}
+
+export interface SetupDatabaseConfig {
+  mode: 'embedded' | 'mongodb'
+  embeddedPath?: string
+  uri?: string
+  name?: string
+  username?: string
+  password?: string
+  tlsCaBase64?: string
+  tlsCertBase64?: string
+  tlsKeyBase64?: string
+}
+
+export interface SetupCacheConfig {
+  mode: 'memory' | 'redis'
+  addr?: string
+  password?: string
+  db?: number
+  keyPrefix?: string
+}
+
+export interface SetupObjectStorageConfig {
+  driver: 'local' | 's3'
+  localRoot?: string
+  endpoint?: string
+  bucket?: string
+  region?: string
+  accessKeyId?: string
+  secretAccessKey?: string
+  pathStyle?: boolean
+  publicBaseUrl?: string
+}
+
+export interface SetupApplyPayload {
+  database: SetupDatabaseConfig
+  cache: SetupCacheConfig
+  objectStorage: SetupObjectStorageConfig
+  admin: {
+    email: string
+    username: string
+    password: string
+    nickname?: string
+  }
+}
+
+export interface SetupApplyResult {
+  applied: boolean
+  mode: 'running'
+  adminCreated: boolean
+  alreadyBootstrapped: boolean
+  accountId?: string
+  uid?: number
+  sessionId?: string
+  expiresAt?: string
+}
+
+function setupHeaders(setupToken?: string): Record<string, string> | undefined {
+  const trimmed = setupToken?.trim()
+  return trimmed ? { 'X-Kanri-Setup-Token': trimmed } : undefined
+}
+
+export const getSetupStatus = () =>
+  apiRequest<SetupStatus>({
+    method: 'GET',
+    url: '/api/v1/system/setup/status',
+  })
+
+export const testSetupDatabase = (database: SetupDatabaseConfig, setupToken?: string) =>
+  apiRequest<SetupProbeResult>({
+    method: 'POST',
+    url: '/api/v1/system/setup/test-database',
+    headers: setupHeaders(setupToken),
+    data: { database },
+  })
+
+export const testSetupCache = (cache: SetupCacheConfig, setupToken?: string) =>
+  apiRequest<SetupProbeResult>({
+    method: 'POST',
+    url: '/api/v1/system/setup/test-cache',
+    headers: setupHeaders(setupToken),
+    data: { cache },
+  })
+
+export const testSetupStorage = (objectStorage: SetupObjectStorageConfig, setupToken?: string) =>
+  apiRequest<SetupProbeResult>({
+    method: 'POST',
+    url: '/api/v1/system/setup/test-storage',
+    headers: setupHeaders(setupToken),
+    data: { objectStorage },
+  })
+
+export const applySetup = (payload: SetupApplyPayload, setupToken?: string) =>
+  apiRequest<SetupApplyResult>({
+    method: 'POST',
+    url: '/api/v1/system/setup/apply',
+    headers: setupHeaders(setupToken),
+    data: payload,
+  })

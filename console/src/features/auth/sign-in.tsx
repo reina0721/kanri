@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { BookOpenCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -23,7 +23,22 @@ import { ThemeSwitch } from '@/components/theme-switch'
 export function SignInPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const initialized = useAuthStore((s) => s.initialized)
+  const setupStatus = useAuthStore((s) => s.setupStatus)
+  const bootstrap = useAuthStore((s) => s.auth.bootstrap)
   const refresh = useAuthStore((s) => s.auth.refresh)
+
+  useEffect(() => {
+    if (!initialized) {
+      void bootstrap()
+    }
+  }, [initialized, bootstrap])
+
+  useEffect(() => {
+    if (initialized && setupStatus && !setupStatus.configured) {
+      void navigate({ to: '/setup', replace: true })
+    }
+  }, [initialized, setupStatus, navigate])
 
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')

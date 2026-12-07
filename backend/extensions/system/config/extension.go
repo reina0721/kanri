@@ -3,10 +3,13 @@ package config
 import (
 	"context"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/setup"
 	"github.com/reina0721/kanri/backend/extensions/system/config/internal/source"
+	configstore "github.com/reina0721/kanri/backend/extensions/system/config/internal/store"
 )
 
-// Source samples the environment once and returns only the selected owners' keys.
+// Source samples the environment, .env, persisted config.json, and safe local dev defaults once
+// and returns only the selected owners' keys.
 func Source(ctx context.Context, keys []string) (map[string]string, error) {
 	values, err := source.Read(ctx)
 	if err != nil {
@@ -22,3 +25,8 @@ func Source(ctx context.Context, keys []string) (map[string]string, error) {
 }
 
 func Register() error { return nil }
+
+// RegisterSetupStore provides the local config.json persistence port for Setup Mode.
+func RegisterSetupStore() (store setup.ConfigStore, err error) {
+	return configstore.NewFileStore(source.Read), nil
+}

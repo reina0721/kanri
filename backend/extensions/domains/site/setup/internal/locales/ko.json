@@ -1,0 +1,11 @@
+{
+  "setup.not_configured": "Kanri 초기 설정이 아직 완료되지 않았습니다. 관리자 콘솔에서 초기 설정 마법사를 완료해 주세요.",
+  "setup.already_configured": "Kanri가 이미 설정되어 실행 중입니다. 초기 설정 엔드포인트는 영구 잠금되었습니다.",
+  "setup.token_required": "로컬 외 환경에서 초기 설정을 진행하려면 서버 터미널에 출력된 Setup Token이 필요합니다.",
+  "setup.token_rate_limited": "잘못된 Setup Token 시도가 너무 많습니다. 1분 후 다시 시도해 주세요.",
+  "setup.invalid_request": "제출된 설정 정보 또는 초기 관리자 정보가 올바르지 않습니다.",
+  "setup.in_progress": "다른 초기 설정 적용 작업이 이미 진행 중입니다. 잠시 기다려 주세요.",
+  "setup.probe_failed": "{target} 연결 사전 점검에 실패했습니다. 설정을 확인하고 다시 테스트해 주세요.",
+  "setup.apply_failed": "설정 활성화에 실패했습니다. 변경 사항이 안전하게 롤백되었습니다.",
+  "setup.unavailable": "초기 설정 상태를 일시적으로 불러올 수 없습니다."
+}

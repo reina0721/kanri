@@ -44,7 +44,9 @@
         }
       ],
       "config": [
+        "DATABASE_EMBEDDED_PATH",
         "DATABASE_MAX_POOL_SIZE",
+        "DATABASE_MODE",
         "DATABASE_NAME",
         "DATABASE_PASSWORD",
         "DATABASE_TIMEOUT",
@@ -96,6 +98,17 @@
           "name": "maintenance.repair-runner",
           "version": "1.0.0",
           "from": "runner"
+        }
+      ]
+    },
+    {
+      "id": "system.database.setup-probe",
+      "register": "RegisterSetupProbe",
+      "provides": [
+        {
+          "name": "setup.database-tester",
+          "version": "1.0.0",
+          "from": "tester"
         }
       ]
     }

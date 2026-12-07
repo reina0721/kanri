@@ -271,5 +271,21 @@
     "devicesRevoke": "連携解除",
     "devicesRevoked": "デバイスの連携を解除しました",
     "devicesHint": "Windows用クライアントを使うと、ローカルフォルダの変更を自動的に最新版へ同期できます。"
+  },
+  "setup": {
+    "unconfiguredBadge": "初期設定待ち",
+    "unreachableBadge": "接続不可",
+    "unconfiguredTitle": "Kanri はまだ初期設定されていません",
+    "unconfiguredDesc": "バックエンドは初期セットアップモードで起動しています。管理コンソールで初期設定ウィザードを完了してから、このページを再読み込みしてください。",
+    "unreachableTitle": "Kanri バックエンドに接続できません",
+    "unreachableDesc": "バックエンド API（既定 127.0.0.1:30000）へ到達できません。バックエンドサーバーが起動していることを確認し、再試行してください。",
+    "nextStepsTitle": "初期セットアップ手順",
+    "stepOpenConsole": "下のボタンから管理コンソールの設定ウィザード（/setup）を開きます。",
+    "stepCompleteWizard": "組み込みスタンドアロンモード（MongoDB 不要・既定）または外部 MongoDB を選び、最初のスーパー管理者を作成します。",
+    "stepRefreshWeb": "適用後にこの画面へ戻り、「状態を再確認」をクリックするとログインできます。",
+    "devHintTitle": "ローカル開発起動コマンド",
+    "openConsoleButton": "管理コンソールで設定する",
+    "recheckButton": "状態を再確認",
+    "retryButton": "再接続"
   }
 }

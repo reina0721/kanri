@@ -28,6 +28,13 @@
           "optional": true,
           "fallback": "empty",
           "to": "in.Observer"
+        },
+        {
+          "name": "setup.coordinator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Coordinator"
         }
       ],
       "accepts": [

@@ -1,0 +1,11 @@
+{
+  "setup.not_configured": "Kanri 尚未完成初始化設定，請先於管理後台完成首次設定精靈。",
+  "setup.already_configured": "Kanri 已完成設定並進入運行狀態，初始化介面已永久鎖定。",
+  "setup.token_required": "非本機存取初始化介面必須提供後端終端輸出的一次性 Setup Token。",
+  "setup.token_rate_limited": "Setup Token 驗證失敗次數過多，請稍候一分鐘後再試。",
+  "setup.invalid_request": "提交的初始化設定或初始管理員資訊格式無效，請檢查後重試。",
+  "setup.in_progress": "已有初始化啟用作業正在執行，請稍候。",
+  "setup.probe_failed": "{target} 連線預檢未通過，請核對設定並重新測試。",
+  "setup.apply_failed": "儲存並啟用設定失敗，系統已自動復原至未設定狀態。",
+  "setup.unavailable": "暫時無法讀取初始化狀態。"
+}

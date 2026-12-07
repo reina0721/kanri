@@ -14,10 +14,17 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
+	"github.com/reina0721/kanri/backend/extensions/system/database/internal/embedded"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
 )
 
+const (
+	ModeMongoDB  = "mongodb"
+	ModeEmbedded = "embedded"
+)
+
 type Config struct {
+	Mode, EmbeddedPath                     string
 	URI, Name, Username, Password, AppName string
 	TLS                                    *tls.Config
 	MaxPoolSize                            uint64
@@ -29,10 +36,61 @@ func Parse(ctx context.Context, section configport.Section) (Config, error) {
 		return Config{}, err
 	}
 	values := make(map[string]string)
-	for _, name := range []string{"DATABASE_URI", "DATABASE_NAME", "DATABASE_USERNAME", "DATABASE_PASSWORD", "DATABASE_MAX_POOL_SIZE", "DATABASE_TIMEOUT", "DATABASE_TLS_CA_BASE64", "DATABASE_TLS_CERT_BASE64", "DATABASE_TLS_KEY_BASE64"} {
+	for _, name := range []string{"DATABASE_MODE", "DATABASE_EMBEDDED_PATH", "DATABASE_URI", "DATABASE_NAME", "DATABASE_USERNAME", "DATABASE_PASSWORD", "DATABASE_MAX_POOL_SIZE", "DATABASE_TIMEOUT", "DATABASE_TLS_CA_BASE64", "DATABASE_TLS_CERT_BASE64", "DATABASE_TLS_KEY_BASE64"} {
 		if v, ok := section.Lookup(name); ok {
 			values[name] = v
 		}
+	}
+	mode := strings.ToLower(strings.TrimSpace(values["DATABASE_MODE"]))
+	if mode == "" {
+		mode = ModeMongoDB
+	}
+	if mode != ModeMongoDB && mode != ModeEmbedded {
+		return Config{}, &configport.FieldError{Field: "DATABASE_MODE"}
+	}
+	if mode == ModeEmbedded {
+		type embeddedSettings struct {
+			EmbeddedPath string        `env:"DATABASE_EMBEDDED_PATH,notEmpty"`
+			Name         string        `env:"DATABASE_NAME" envDefault:"kanri"`
+			MaxPoolSize  uint64        `env:"DATABASE_MAX_POOL_SIZE" envDefault:"100"`
+			Timeout      time.Duration `env:"DATABASE_TIMEOUT" envDefault:"8s"`
+		}
+		input, err := env.ParseAsWithOptions[embeddedSettings](env.Options{Environment: values})
+		if err != nil {
+			if missing, ok := errors.AsType[env.EmptyVarError](err); ok {
+				return Config{}, &configport.FieldError{Field: missing.Key}
+			}
+			if field, ok := errors.AsType[env.ParseError](err); ok {
+				if definition, found := reflect.TypeFor[embeddedSettings]().FieldByName(field.Name); found {
+					if key, _, _ := strings.Cut(definition.Tag.Get("env"), ","); key != "" && key != "-" {
+						return Config{}, &configport.FieldError{Field: key}
+					}
+				}
+			}
+			return Config{}, errors.New("invalid environment configuration")
+		}
+		if strings.TrimSpace(input.Name) == "" {
+			return Config{}, &configport.FieldError{Field: "DATABASE_NAME"}
+		}
+		if strings.ContainsRune(input.EmbeddedPath, '\x00') {
+			return Config{}, &configport.FieldError{Field: "DATABASE_EMBEDDED_PATH"}
+		}
+		c := Config{
+			Mode:         ModeEmbedded,
+			EmbeddedPath: strings.TrimSpace(input.EmbeddedPath),
+			URI:          embedded.VirtualURI,
+			Name:         strings.TrimSpace(input.Name),
+			MaxPoolSize:  input.MaxPoolSize,
+			Timeout:      input.Timeout,
+			AppName:      "Kanri",
+		}
+		if c.MaxPoolSize == 0 || c.MaxPoolSize > math.MaxUint32 {
+			return Config{}, &configport.FieldError{Field: "DATABASE_MAX_POOL_SIZE"}
+		}
+		if _, err := c.initBudget(); err != nil {
+			return Config{}, err
+		}
+		return c, nil
 	}
 	type settings struct {
 		URI         string        `env:"DATABASE_URI,notEmpty"`
@@ -57,7 +115,8 @@ func Parse(ctx context.Context, section configport.Section) (Config, error) {
 		return Config{}, errors.New("invalid environment configuration")
 	}
 	c := Config{
-		URI: input.URI, Name: input.Name,
+		Mode: ModeMongoDB,
+		URI:  input.URI, Name: input.Name,
 		Username: input.Username, Password: input.Password,
 		MaxPoolSize: input.MaxPoolSize, Timeout: input.Timeout, AppName: "Kanri",
 	}

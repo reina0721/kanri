@@ -9,6 +9,8 @@ node_modules/
 .zed/
 
 # Local configuration and credentials
+.data/
+backend/.data/
 .env
 .env.*
 !.env.example

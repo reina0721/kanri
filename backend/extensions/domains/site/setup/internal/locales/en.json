@@ -1,0 +1,11 @@
+{
+  "setup.not_configured": "Kanri is not configured yet. Complete the initial setup wizard in the Admin Console.",
+  "setup.already_configured": "Kanri is already configured and running. Initial setup endpoints are permanently locked.",
+  "setup.token_required": "A valid Setup Token from the server console output is required for non-local setup requests.",
+  "setup.token_rate_limited": "Too many invalid Setup Token attempts. Please wait a minute and try again.",
+  "setup.invalid_request": "The submitted setup configuration or administrator details are invalid.",
+  "setup.in_progress": "Another setup activation is already in progress. Please wait.",
+  "setup.probe_failed": "Connectivity preflight failed for {target}. Please verify your settings and test again.",
+  "setup.apply_failed": "Failed to activate the submitted configuration. Changes were rolled back cleanly.",
+  "setup.unavailable": "Setup status is temporarily unavailable."
+}

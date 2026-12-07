@@ -6,19 +6,21 @@ import (
 	"errors"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/config"
+	"github.com/reina0721/kanri/backend/contracts/infra/setup"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 	"github.com/reina0721/kanri/backend/extensions/system/database/internal/pool"
-	"github.com/reina0721/kanri/backend/extensions/system/database/internal/setup"
+	"github.com/reina0721/kanri/backend/extensions/system/database/internal/probe"
+	dbsetup "github.com/reina0721/kanri/backend/extensions/system/database/internal/setup"
 	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
 type Connection = dbconn.Connection
 type Preparation = dbconn.Preparation
 
-type Setups struct{ collection setup.Collection }
+type Setups struct{ collection dbsetup.Collection }
 
 func NewSetups() *Setups                           { return &Setups{} }
 func (s *Setups) AddSetup(item Preparation) error  { return s.collection.AddSetup(item) }
@@ -69,4 +71,9 @@ func RegisterWriteReadiness(connection Connection) (check func(context.Context) 
 		return nil, errors.New("missing database connection")
 	}
 	return pool.PrimaryProbe(connection), nil
+}
+
+// RegisterSetupProbe provides the database connectivity tester used during Setup Mode.
+func RegisterSetupProbe() (tester setup.DatabaseTester, err error) {
+	return probe.New(), nil
 }

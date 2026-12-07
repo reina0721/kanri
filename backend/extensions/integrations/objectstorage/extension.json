@@ -68,6 +68,26 @@
           "from": "ports.LocalTokens"
         }
       ]
+    },
+    {
+      "id": "integrations.objectstorage.setup-probe",
+      "register": "RegisterSetupProbe",
+      "requires": [
+        {
+          "name": "outboundhttp.client",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.HTTP"
+        }
+      ],
+      "provides": [
+        {
+          "name": "setup.storage-tester",
+          "version": "1.0.0",
+          "from": "tester"
+        }
+      ]
     }
   ]
 }

@@ -8,6 +8,17 @@
       "id": "system.config.source",
       "register": "Register",
       "configSource": "Source"
+    },
+    {
+      "id": "system.config.setup-store",
+      "register": "RegisterSetupStore",
+      "provides": [
+        {
+          "name": "setup.config-store",
+          "version": "1.0.0",
+          "from": "store"
+        }
+      ]
     }
   ]
 }

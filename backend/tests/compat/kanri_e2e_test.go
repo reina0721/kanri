@@ -144,6 +144,20 @@ func TestKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t *testing.T) {
 		"OBJECT_STORAGE_LOCAL_ROOT": blobDir,
 		"STORAGE_SIGNING_SECRET":    "kanri-e2e-test-signing-secret-0123456789abcdef",
 	})
+	runKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t, srv)
+}
+
+func TestKanriEndToEndEmbeddedStandalone(t *testing.T) {
+	blobDir := t.TempDir()
+	embeddedPath := t.TempDir() + "/kanri.embedded.db"
+	srv := fixtures.StartEmbedded(t, "dev", embeddedPath, map[string]string{
+		"OBJECT_STORAGE_LOCAL_ROOT": blobDir,
+		"STORAGE_SIGNING_SECRET":    "kanri-e2e-test-signing-secret-0123456789abcdef",
+	})
+	runKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t, srv)
+}
+
+func runKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t *testing.T, srv *fixtures.Server) {
 
 	// -------------------------------------------------------------------------
 	// 1. First-run Bootstrap & Employee Provisioning

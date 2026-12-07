@@ -1,11 +1,14 @@
 import { useEffect } from 'react'
 import { Outlet, useNavigate } from '@tanstack/react-router'
-import { Loader2 } from 'lucide-react'
+import { Loader2, RefreshCw, ServerOff } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { getCookie } from '@/lib/cookies'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { LayoutProvider } from '@/context/layout-provider'
 import { SearchProvider } from '@/context/search-provider'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { SkipToMain } from '@/components/skip-to-main'
@@ -15,9 +18,13 @@ type AuthenticatedLayoutProps = {
 }
 
 export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
+  const { t } = useTranslation()
   const defaultOpen = getCookie('sidebar_state') !== 'false'
   const navigate = useNavigate()
   const initialized = useAuthStore((s) => s.initialized)
+  const loading = useAuthStore((s) => s.loading)
+  const setupStatus = useAuthStore((s) => s.setupStatus)
+  const backendUnreachable = useAuthStore((s) => s.backendUnreachable)
   const profile = useAuthStore((s) => s.profile)
   const bootstrap = useAuthStore((s) => s.auth.bootstrap)
 
@@ -28,12 +35,46 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   }, [initialized, bootstrap])
 
   useEffect(() => {
-    if (initialized && !profile) {
+    if (!initialized || backendUnreachable) return
+    if (setupStatus && !setupStatus.configured) {
+      void navigate({ to: '/setup', replace: true })
+      return
+    }
+    if (!profile) {
       void navigate({ to: '/sign-in', replace: true })
     }
-  }, [initialized, profile, navigate])
+  }, [initialized, backendUnreachable, setupStatus, profile, navigate])
 
-  if (!initialized || !profile) {
+  if (initialized && backendUnreachable) {
+    return (
+      <div className='flex min-h-screen items-center justify-center bg-background p-4'>
+        <Card className='w-full max-w-md'>
+          <CardHeader className='text-center space-y-2'>
+            <div className='mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-destructive/10 text-destructive'>
+              <ServerOff className='size-6' />
+            </div>
+            <CardTitle>{t('setup.unreachableTitle')}</CardTitle>
+            <CardDescription>{t('setup.unreachableDesc')}</CardDescription>
+          </CardHeader>
+          <CardContent className='space-y-4'>
+            <code className='block rounded-md border bg-muted/50 px-3 py-2 text-xs font-mono'>
+              cd backend &amp;&amp; make run
+            </code>
+            <Button
+              className='w-full'
+              onClick={() => void bootstrap()}
+              disabled={loading}
+            >
+              <RefreshCw className={cn('mr-2 size-4', loading && 'animate-spin')} />
+              {t('setup.retryButton')}
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
+  if (!initialized || !profile || (setupStatus && !setupStatus.configured)) {
     return (
       <div className='flex h-screen items-center justify-center'>
         <Loader2 className='size-6 animate-spin text-muted-foreground' />

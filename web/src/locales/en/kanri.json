@@ -271,5 +271,21 @@
     "devicesRevoke": "Unlink Device",
     "devicesRevoked": "Device unlinked",
     "devicesHint": "Install the Kanri Windows desktop client to keep local folders cleanly synchronized with the latest space version."
+  },
+  "setup": {
+    "unconfiguredBadge": "Pending Setup",
+    "unreachableBadge": "Backend Offline",
+    "unconfiguredTitle": "Kanri is not configured yet",
+    "unconfiguredDesc": "The backend server is running in initial Setup Mode. Complete the first-run wizard in the Admin Console, then return here to sign in.",
+    "unreachableTitle": "Cannot reach the Kanri backend",
+    "unreachableDesc": "The web app could not connect to the backend API (default 127.0.0.1:30000). Make sure the backend server is running and try again.",
+    "nextStepsTitle": "Getting started",
+    "stepOpenConsole": "Open the Admin Console setup wizard (/setup) using the button below.",
+    "stepCompleteWizard": "Choose Embedded Standalone (default, no MongoDB required) or external MongoDB, and create the first Super Admin.",
+    "stepRefreshWeb": "Return here and click Re-check Status to enter the sign-in page.",
+    "devHintTitle": "Local development command",
+    "openConsoleButton": "Open Admin Console Setup",
+    "recheckButton": "Re-check Status",
+    "retryButton": "Retry Connection"
   }
 }

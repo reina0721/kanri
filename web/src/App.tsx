@@ -3,6 +3,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import LoginForm from '@/features/auth/LoginForm'
 import RequireAuth from '@/features/auth/RequireAuth'
 import { SettingsPage } from '@/features/settings/SettingsPage'
+import { SystemUnconfiguredView } from '@/features/setup/SystemUnconfiguredView'
 import ShareLandingPage from '@/features/shares/ShareLandingPage'
 import { TrashPage } from '@/features/trash/TrashPage'
 import { NodeWorkspaceView, SpaceHomeView } from '@/features/workspace/NodeWorkspaceView'
@@ -13,6 +14,7 @@ import { useSessionStore } from '@/stores/session'
 import { useSpacesStore } from '@/stores/spaces'
 import { useUserSettingsStore } from '@/stores/userSettings'
 import useApplyDesignMode from '@/useApplyDesignMode'
+import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import { Toaster } from 'sonner'
@@ -30,6 +32,7 @@ export default function App() {
   useApplyDesignMode()
 
   const bootstrap = useSessionStore((s) => s.bootstrap)
+  const systemState = useSessionStore((s) => s.systemState)
   const profile = useSessionStore((s) => s.profile)
   const settings = useSessionStore((s) => s.settings)
 
@@ -113,7 +116,15 @@ export default function App() {
     <TooltipProvider delayDuration={300}>
       <Toaster richColors position="bottom-right" />
       <ErrorBoundary>
-        <RouterProvider router={router} />
+        {systemState === 'checking' ? (
+          <div className="min-h-screen flex items-center justify-center bg-background">
+            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+          </div>
+        ) : systemState === 'unconfigured' || systemState === 'unreachable' ? (
+          <SystemUnconfiguredView mode={systemState} />
+        ) : (
+          <RouterProvider router={router} />
+        )}
       </ErrorBoundary>
     </TooltipProvider>
   )

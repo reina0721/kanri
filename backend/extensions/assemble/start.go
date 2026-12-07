@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
+	"github.com/reina0721/kanri/backend/contracts/infra/setup"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/kernel/bind"
 	"github.com/reina0721/kanri/backend/kernel/host"
@@ -176,6 +177,67 @@ func configurationFailure(owner string, keys []string, err error) (safe error) {
 // Build validates all selected declarations and generated signatures, loads
 // configuration, then performs pure bindings. It never starts the host.
 func Build(ctx context.Context, c Catalog, load LoadConfig) (host.Plan, error) {
+	return BuildWithCoordinator(ctx, c, load, nil)
+}
+
+// SetupSubset returns a shallow copy of c narrowed to the given selected unit IDs
+// so two-phase Setup Mode boots only the stateless setup sub-graph from the same
+// generated catalog without requiring a separate release profile.
+func SetupSubset(c Catalog, selected []string) Catalog {
+	allowed := make(map[string]bool, len(selected))
+	for _, id := range selected {
+		allowed[id] = true
+	}
+	prune := func(target *Catalog) {
+		for k := range target.Bindings {
+			if !allowed[k] {
+				delete(target.Bindings, k)
+			}
+		}
+		for k := range target.Loaders {
+			if !allowed[k] {
+				delete(target.Loaders, k)
+			}
+		}
+		for k := range target.SectionLoaders {
+			if !allowed[k] {
+				delete(target.SectionLoaders, k)
+			}
+		}
+		for k := range target.Signatures {
+			if !allowed[k] {
+				delete(target.Signatures, k)
+			}
+		}
+	}
+	sub := c
+	sub.Profile = c.Profile
+	sub.Profile.Selected = slices.Clone(selected)
+	sub.Bindings = maps.Clone(c.Bindings)
+	sub.Loaders = maps.Clone(c.Loaders)
+	sub.SectionLoaders = maps.Clone(c.SectionLoaders)
+	prune(&sub)
+	origNewBindings := c.NewBindings
+	sub.NewBindings = func(target *Catalog) {
+		if origNewBindings != nil {
+			origNewBindings(target)
+		}
+		prune(target)
+	}
+	prunedSigs := make(map[string][]bind.Slot, len(selected))
+	for k, v := range c.Signatures {
+		if allowed[k] {
+			prunedSigs[k] = v
+		}
+	}
+	sub.Signatures = prunedSigs
+	return sub
+}
+
+// BuildWithCoordinator behaves like Build and, when coord is non-nil and
+// system.bootstrap.coordinator is selected, injects that process-local coordinator
+// instance instead of the default read-only Running Mode coordinator.
+func BuildWithCoordinator(ctx context.Context, c Catalog, load LoadConfig, coord *setup.Coordinator) (host.Plan, error) {
 	if len(c.Diagnostics) > 0 {
 		declared := make(map[string]bool)
 		for _, m := range c.Manifests {
@@ -207,6 +269,17 @@ func Build(ctx context.Context, c Catalog, load LoadConfig) (host.Plan, error) {
 		}
 		if _, err := invoke(func() (struct{}, error) { c.NewBindings(&c); return struct{}{}, nil }); err != nil {
 			return host.Plan{}, fmt.Errorf("profile %q install bindings: %w", c.Profile.ID, err)
+		}
+	}
+	if coord != nil {
+		if _, selected := r.Units["system.bootstrap.coordinator"]; selected {
+			c.Bindings = maps.Clone(c.Bindings)
+			if c.Bindings == nil {
+				c.Bindings = map[string]Register{}
+			}
+			c.Bindings["system.bootstrap.coordinator"] = func(s *Scope) error {
+				return Provide(s, "setup.coordinator", 1, coord)
+			}
 		}
 	}
 	plan, err := build(ctx, c, r, load)
