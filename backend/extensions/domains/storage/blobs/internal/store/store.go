@@ -12,19 +12,18 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/blobs"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 const (
-	colBlobs          = "storage_blobs"
-	colUploadSessions = "storage_upload_sessions"
+	OwnerID = "domains.blobs"
+
+	BlobsCollection          = "storage_blobs"
+	UploadSessionsCollection = "storage_upload_sessions"
 
 	defaultMaxFileBytes = int64(2) << 30 // 2 GiB default max file size
 	defaultUploadTTL    = 2 * time.Hour
@@ -32,29 +31,29 @@ const (
 )
 
 type blobDoc struct {
-	SHA256     string `bson:"sha256"`
-	ObjectKey  string `bson:"objectKey"`
-	SizeBytes  int64  `bson:"sizeBytes"`
-	MIMEType   string `bson:"mimeType"`
-	Status     string `bson:"status"` // ready | gc_pending
-	GCMarkedAt *int64 `bson:"gcMarkedAt,omitempty"`
-	CreatedBy  string `bson:"createdBy,omitempty"`
-	CreatedAt  int64  `bson:"createdAt"`
-	UpdatedAt  int64  `bson:"updatedAt"`
+	SHA256     string `json:"sha256"`
+	ObjectKey  string `json:"objectKey"`
+	SizeBytes  int64  `json:"sizeBytes"`
+	MIMEType   string `json:"mimeType"`
+	Status     string `json:"status"` // ready | gc_pending
+	GCMarkedAt *int64 `json:"gcMarkedAt,omitempty"`
+	CreatedBy  string `json:"createdBy,omitempty"`
+	CreatedAt  int64  `json:"createdAt"`
+	UpdatedAt  int64  `json:"updatedAt"`
 }
 
 type uploadSessionDoc struct {
-	UploadID          string `bson:"uploadId"`
-	AccountID         string `bson:"accountId"`
-	ExpectedSHA256    string `bson:"expectedSha256,omitempty"`
-	ExpectedSizeBytes int64  `bson:"expectedSizeBytes"`
-	MIMEType          string `bson:"mimeType"`
-	Mode              string `bson:"mode"`
-	ProviderUploadID  string `bson:"providerUploadId,omitempty"`
-	StagingKey        string `bson:"stagingKey"`
-	Status            string `bson:"status"` // open | completed | aborted
-	CreatedAt         int64  `bson:"createdAt"`
-	ExpiresAt         int64  `bson:"expiresAt"`
+	UploadID          string `json:"uploadId"`
+	AccountID         string `json:"accountId"`
+	ExpectedSHA256    string `json:"expectedSha256,omitempty"`
+	ExpectedSizeBytes int64  `json:"expectedSizeBytes"`
+	MIMEType          string `json:"mimeType"`
+	Mode              string `json:"mode"`
+	ProviderUploadID  string `json:"providerUploadId,omitempty"`
+	StagingKey        string `json:"stagingKey"`
+	Status            string `json:"status"` // open | completed | aborted
+	CreatedAt         int64  `json:"createdAt"`
+	ExpiresAt         int64  `json:"expiresAt"`
 }
 
 func toBlobInfo(d blobDoc) api.BlobInfo {
@@ -67,56 +66,129 @@ func toBlobInfo(d blobDoc) api.BlobInfo {
 	}
 }
 
-func Preparation() dbconn.Preparation {
-	return dbconn.Preparation{
-		ID:       "blobs",
-		Order:    42,
-		Suborder: 0,
-		Ensure: func(ctx context.Context, conn dbconn.Connection) error {
-			db := dbconn.Database(conn)
-			if _, err := db.Collection(colBlobs).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "sha256", Value: 1}}, Options: options.Index().SetUnique(true)},
-				{Keys: bson.D{{Key: "status", Value: 1}, {Key: "gcMarkedAt", Value: 1}}},
-			}); err != nil {
-				return err
+// Schemas declares all collections and indexes owned exclusively by domains.blobs.
+func Schemas() []datastore.SchemaSpec {
+	return []datastore.SchemaSpec{
+		{
+			Collection: BlobsCollection,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "sha256_1",
+					Keys:   []datastore.IndexKey{{Field: "sha256"}},
+					Unique: true,
+				},
+				{
+					Name: "status_1_gcMarkedAt_1",
+					Keys: []datastore.IndexKey{{Field: "status"}, {Field: "gcMarkedAt"}},
+				},
+			},
+		},
+		{
+			Collection: UploadSessionsCollection,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "uploadId_1",
+					Keys:   []datastore.IndexKey{{Field: "uploadId"}},
+					Unique: true,
+				},
+				{
+					Name: "accountId_1_status_1",
+					Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "status"}},
+				},
+				{
+					Name: "expiresAt_1",
+					Keys: []datastore.IndexKey{{Field: "expiresAt"}},
+				},
+			},
+		},
+	}
+}
+
+// Descriptor returns the multi-store domain descriptor contributed to storage.descriptors@1.
+func Descriptor() storage.DomainDescriptor {
+	return storage.DomainDescriptor{
+		OwnerID:     OwnerID,
+		Group:       "storage",
+		DefaultRole: storage.RoleData,
+		Needs:       []storage.StoreKind{storage.KindDatastore, storage.KindBlob},
+		Collections: []string{BlobsCollection, UploadSessionsCollection},
+		Order:       42,
+		Prepare: func(ctx context.Context, ds datastore.Store) error {
+			for _, spec := range Schemas() {
+				if err := ds.EnsureSchema(ctx, spec); err != nil {
+					return err
+				}
 			}
-			_, err := db.Collection(colUploadSessions).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "uploadId", Value: 1}}, Options: options.Index().SetUnique(true)},
-				{Keys: bson.D{{Key: "accountId", Value: 1}, {Key: "status", Value: 1}}},
-				{Keys: bson.D{{Key: "expiresAt", Value: 1}}},
-			})
-			return err
+			return nil
+		},
+		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
+			specs := Schemas()
+			out := make([]datastore.SchemaReport, 0, len(specs))
+			for _, spec := range specs {
+				rep, err := ds.InspectSchema(ctx, spec)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, rep)
+			}
+			return out, nil
 		},
 	}
 }
 
 type Store struct {
-	db           dbconn.Connection
-	objects      objectstore.Store
+	handle       datastore.Handle
+	blobRouter   objectstore.Router
 	signer       *blobs.TokenSigner
 	clock        clock.Source
 	maxFileBytes int64
 }
 
-func New(db dbconn.Connection, objects objectstore.Store, signer *blobs.TokenSigner, clk clock.Source, maxFileBytes int64) *Store {
+func New(handle datastore.Handle, blobRouter objectstore.Router, signer *blobs.TokenSigner, clk clock.Source, maxFileBytes int64) *Store {
 	if maxFileBytes <= 0 {
 		maxFileBytes = defaultMaxFileBytes
 	}
 	return &Store{
-		db:           db,
-		objects:      objects,
+		handle:       handle,
+		blobRouter:   blobRouter,
 		signer:       signer,
 		clock:        clk,
 		maxFileBytes: maxFileBytes,
 	}
 }
 
-func (s *Store) blobsCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colBlobs, options.Collection().SetReadPreference(readpref.Primary()))
+func (s *Store) store() (datastore.Store, error) {
+	if s == nil || s.handle == nil {
+		return nil, api.ErrUnavailable
+	}
+	st, err := s.handle.Store()
+	if err != nil {
+		if errors.Is(err, datastore.ErrUnavailable) {
+			return nil, api.ErrUnavailable
+		}
+		return nil, err
+	}
+	if st == nil {
+		return nil, api.ErrUnavailable
+	}
+	return st, nil
 }
 
-func (s *Store) sessionsCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colUploadSessions, options.Collection().SetReadPreference(readpref.Primary()))
+func (s *Store) objectStore() (objectstore.Store, error) {
+	if s == nil || s.blobRouter == nil {
+		return nil, api.ErrUnavailable
+	}
+	st, err := s.blobRouter.For(OwnerID)
+	if err != nil {
+		if errors.Is(err, objectstore.ErrUnavailable) {
+			return nil, api.ErrUnavailable
+		}
+		return nil, err
+	}
+	if st == nil {
+		return nil, api.ErrUnavailable
+	}
+	return st, nil
 }
 
 func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.BlobInfo, error) {
@@ -134,19 +206,18 @@ func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.
 	if len(uniq) == 0 {
 		return out, nil
 	}
-	cur, err := s.blobsCol().Find(ctx, bson.M{"sha256": bson.M{"$in": uniq}})
+	st, err := s.store()
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	for cur.Next(ctx) {
-		var d blobDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, err
-		}
+	docs, err := datastore.FindAll[blobDoc](ctx, st.Collection(BlobsCollection), datastore.In("sha256", uniq...), datastore.WithPrimaryRead())
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range docs {
 		out[d.SHA256] = toBlobInfo(d)
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 func (s *Store) GetBlob(ctx context.Context, hash string) (api.BlobInfo, bool, error) {
@@ -154,13 +225,17 @@ func (s *Store) GetBlob(ctx context.Context, hash string) (api.BlobInfo, bool, e
 	if !ok {
 		return api.BlobInfo{}, false, api.ErrInvalidHash
 	}
-	var d blobDoc
-	err := s.blobsCol().FindOne(ctx, bson.M{"sha256": norm}).Decode(&d)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.BlobInfo{}, false, nil
-	}
+	st, err := s.store()
 	if err != nil {
 		return api.BlobInfo{}, false, err
+	}
+	var d blobDoc
+	found, err := st.Collection(BlobsCollection).FindOne(ctx, datastore.Eq("sha256", norm), &d, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return api.BlobInfo{}, false, err
+	}
+	if !found {
+		return api.BlobInfo{}, false, nil
 	}
 	return toBlobInfo(d), true, nil
 }
@@ -169,29 +244,29 @@ func (s *Store) upsertReadyBlob(ctx context.Context, hash, key string, size int6
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
+	st, err := s.store()
+	if err != nil {
+		return api.BlobInfo{}, err
+	}
+	upd := datastore.NewUpdate().
+		Set("status", "ready").
+		Set("updatedAt", now).
+		Unset("gcMarkedAt").
+		SetOnInsert("sha256", hash).
+		SetOnInsert("objectKey", key).
+		SetOnInsert("sizeBytes", size).
+		SetOnInsert("mimeType", mimeType).
+		SetOnInsert("createdBy", actorID).
+		SetOnInsert("createdAt", now)
 	var updated blobDoc
-	err := s.blobsCol().FindOneAndUpdate(
+	_, err = st.Collection(BlobsCollection).FindOneAndUpdate(
 		ctx,
-		bson.M{"sha256": hash},
-		bson.M{
-			"$set": bson.M{
-				"status":    "ready",
-				"updatedAt": now,
-			},
-			"$unset": bson.M{
-				"gcMarkedAt": "",
-			},
-			"$setOnInsert": bson.M{
-				"sha256":    hash,
-				"objectKey": key,
-				"sizeBytes": size,
-				"mimeType":  mimeType,
-				"createdBy": actorID,
-				"createdAt": now,
-			},
-		},
-		options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After),
-	).Decode(&updated)
+		datastore.Eq("sha256", hash),
+		upd,
+		&updated,
+		datastore.WithFAUUpsert(true),
+		datastore.WithReturnAfter(true),
+	)
 	if err != nil {
 		return api.BlobInfo{}, err
 	}
@@ -202,8 +277,9 @@ func (s *Store) PutBytes(ctx context.Context, data []byte, mimeType, actorID str
 	if int64(len(data)) > s.maxFileBytes {
 		return api.BlobInfo{}, api.ErrSizeExceeded
 	}
-	if s.objects == nil {
-		return api.BlobInfo{}, api.ErrUnavailable
+	objects, err := s.objectStore()
+	if err != nil {
+		return api.BlobInfo{}, err
 	}
 	hash := blobs.DigestBytes(data)
 	key := blobs.ObjectKeyForHash(hash)
@@ -216,7 +292,7 @@ func (s *Store) PutBytes(ctx context.Context, data []byte, mimeType, actorID str
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
-	if _, err := s.objects.PutObject(ctx, objectstore.PutInput{
+	if _, err := objects.PutObject(ctx, objectstore.PutInput{
 		Key:         key,
 		Body:        bytes.NewReader(data),
 		Size:        int64(len(data)),
@@ -238,10 +314,11 @@ func (s *Store) ReadBounded(ctx context.Context, hash string, maxBytes int64) ([
 	if maxBytes > 0 && info.SizeBytes > maxBytes {
 		return nil, info, api.ErrContentTooLarge
 	}
-	if s.objects == nil {
-		return nil, api.BlobInfo{}, api.ErrUnavailable
+	objects, err := s.objectStore()
+	if err != nil {
+		return nil, api.BlobInfo{}, err
 	}
-	out, err := s.objects.GetObject(ctx, objectstore.GetInput{Key: info.ObjectKey})
+	out, err := objects.GetObject(ctx, objectstore.GetInput{Key: info.ObjectKey})
 	if err != nil {
 		if errors.Is(err, objectstore.ErrNotFound) {
 			return nil, api.BlobInfo{}, api.ErrNotFound
@@ -264,8 +341,9 @@ func (s *Store) ReadBounded(ctx context.Context, hash string, maxBytes int64) ([
 }
 
 func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInput) (api.UploadSessionOut, error) {
-	if s.objects == nil {
-		return api.UploadSessionOut{}, api.ErrUnavailable
+	objects, err := s.objectStore()
+	if err != nil {
+		return api.UploadSessionOut{}, err
 	}
 	if in.SizeBytes < 0 || in.SizeBytes > s.maxFileBytes {
 		return api.UploadSessionOut{}, api.ErrSizeExceeded
@@ -297,6 +375,10 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 			Blob:          &info,
 		}, nil
 	}
+	st, err := s.store()
+	if err != nil {
+		return api.UploadSessionOut{}, err
+	}
 	uploadID, err := blobs.NewUploadID(time.UnixMilli(in.Now))
 	if err != nil {
 		return api.UploadSessionOut{}, err
@@ -315,13 +397,13 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 	var providerUploadID string
 	var uploadGrant *api.PresignedGrant
 	if in.Multipart {
-		initOut, err := s.objects.InitMultipart(ctx, stagingKey, mimeType)
+		initOut, err := objects.InitMultipart(ctx, stagingKey, mimeType)
 		if err != nil {
 			return api.UploadSessionOut{}, err
 		}
 		providerUploadID = initOut.UploadID
 	} else {
-		grant, err := s.objects.PresignPut(ctx, objectstore.PresignInput{
+		grant, err := objects.PresignPut(ctx, objectstore.PresignInput{
 			Key:         stagingKey,
 			Expires:     defaultUploadTTL,
 			ContentType: mimeType,
@@ -351,9 +433,9 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 		CreatedAt:         in.Now,
 		ExpiresAt:         expiresAt,
 	}
-	if _, err := s.sessionsCol().InsertOne(ctx, doc); err != nil {
+	if err := st.Collection(UploadSessionsCollection).Insert(ctx, doc); err != nil {
 		if in.Multipart && providerUploadID != "" {
-			_ = s.objects.AbortMultipart(ctx, stagingKey, providerUploadID)
+			_ = objects.AbortMultipart(ctx, stagingKey, providerUploadID)
 		}
 		return api.UploadSessionOut{}, err
 	}
@@ -370,12 +452,21 @@ func (s *Store) PresignUploadPart(ctx context.Context, accountID, uploadID strin
 	if partNumber < 1 || partNumber > 10000 {
 		return api.PresignedGrant{}, api.ErrInvalidInput
 	}
-	var doc uploadSessionDoc
-	if err := s.sessionsCol().FindOne(ctx, bson.M{"uploadId": uploadID}).Decode(&doc); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.PresignedGrant{}, api.ErrNotFound
-		}
+	st, err := s.store()
+	if err != nil {
 		return api.PresignedGrant{}, err
+	}
+	objects, err := s.objectStore()
+	if err != nil {
+		return api.PresignedGrant{}, err
+	}
+	var doc uploadSessionDoc
+	found, err := st.Collection(UploadSessionsCollection).FindOne(ctx, datastore.Eq("uploadId", uploadID), &doc, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return api.PresignedGrant{}, err
+	}
+	if !found {
+		return api.PresignedGrant{}, api.ErrNotFound
 	}
 	if doc.AccountID != accountID {
 		return api.PresignedGrant{}, api.ErrOwnershipMismatch
@@ -383,7 +474,7 @@ func (s *Store) PresignUploadPart(ctx context.Context, accountID, uploadID strin
 	if doc.Status != "open" || doc.ExpiresAt <= now || doc.Mode != api.UploadModeMultipart {
 		return api.PresignedGrant{}, api.ErrSessionClosed
 	}
-	grant, err := s.objects.PresignUploadPart(ctx, doc.StagingKey, doc.ProviderUploadID, partNumber, defaultPartURLTTL)
+	grant, err := objects.PresignUploadPart(ctx, doc.StagingKey, doc.ProviderUploadID, partNumber, defaultPartURLTTL)
 	if err != nil {
 		return api.PresignedGrant{}, err
 	}
@@ -396,15 +487,22 @@ func (s *Store) PresignUploadPart(ctx context.Context, accountID, uploadID strin
 }
 
 func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID string, parts []api.CompletedPart, now int64) (api.BlobInfo, error) {
-	if s.objects == nil {
-		return api.BlobInfo{}, api.ErrUnavailable
-	}
-	var doc uploadSessionDoc
-	if err := s.sessionsCol().FindOne(ctx, bson.M{"uploadId": uploadID}).Decode(&doc); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.BlobInfo{}, api.ErrNotFound
-		}
+	objects, err := s.objectStore()
+	if err != nil {
 		return api.BlobInfo{}, err
+	}
+	st, err := s.store()
+	if err != nil {
+		return api.BlobInfo{}, err
+	}
+	sessionsCol := st.Collection(UploadSessionsCollection)
+	var doc uploadSessionDoc
+	found, err := sessionsCol.FindOne(ctx, datastore.Eq("uploadId", uploadID), &doc, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return api.BlobInfo{}, err
+	}
+	if !found {
+		return api.BlobInfo{}, api.ErrNotFound
 	}
 	if doc.AccountID != accountID {
 		return api.BlobInfo{}, api.ErrOwnershipMismatch
@@ -417,13 +515,13 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 		for _, p := range parts {
 			osParts = append(osParts, objectstore.CompletedPart{PartNumber: p.PartNumber, ETag: p.ETag})
 		}
-		if _, err := s.objects.CompleteMultipart(ctx, doc.StagingKey, doc.ProviderUploadID, osParts); err != nil {
+		if _, err := objects.CompleteMultipart(ctx, doc.StagingKey, doc.ProviderUploadID, osParts); err != nil {
 			return api.BlobInfo{}, err
 		}
 	}
 
 	// Stream the staging object to verify exact size & SHA-256 hash.
-	obj, err := s.objects.GetObject(ctx, objectstore.GetInput{Key: doc.StagingKey})
+	obj, err := objects.GetObject(ctx, objectstore.GetInput{Key: doc.StagingKey})
 	if err != nil {
 		if errors.Is(err, objectstore.ErrNotFound) {
 			return api.BlobInfo{}, api.ErrNotFound
@@ -438,22 +536,22 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 	}
 	actualHash := hex.EncodeToString(hasher.Sum(nil))
 	if n > s.maxFileBytes {
-		_ = s.objects.DeleteObject(ctx, doc.StagingKey)
+		_ = objects.DeleteObject(ctx, doc.StagingKey)
 		return api.BlobInfo{}, api.ErrSizeExceeded
 	}
 	if (doc.ExpectedSizeBytes > 0 && n != doc.ExpectedSizeBytes) || (doc.ExpectedSHA256 != "" && actualHash != doc.ExpectedSHA256) {
-		_ = s.objects.DeleteObject(ctx, doc.StagingKey)
+		_ = objects.DeleteObject(ctx, doc.StagingKey)
 		return api.BlobInfo{}, api.ErrHashMismatch
 	}
 
 	finalKey := blobs.ObjectKeyForHash(actualHash)
 	// Write immutable CAS object if not already present.
-	if _, headErr := s.objects.HeadObject(ctx, finalKey); headErr != nil {
-		stageRead, readErr := s.objects.GetObject(ctx, objectstore.GetInput{Key: doc.StagingKey})
+	if _, headErr := objects.HeadObject(ctx, finalKey); headErr != nil {
+		stageRead, readErr := objects.GetObject(ctx, objectstore.GetInput{Key: doc.StagingKey})
 		if readErr != nil {
 			return api.BlobInfo{}, readErr
 		}
-		_, putErr := s.objects.PutObject(ctx, objectstore.PutInput{
+		_, putErr := objects.PutObject(ctx, objectstore.PutInput{
 			Key:         finalKey,
 			Body:        stageRead.Body,
 			Size:        n,
@@ -464,32 +562,40 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 			return api.BlobInfo{}, putErr
 		}
 	}
-	_ = s.objects.DeleteObject(ctx, doc.StagingKey)
+	_ = objects.DeleteObject(ctx, doc.StagingKey)
 
 	info, err := s.upsertReadyBlob(ctx, actualHash, finalKey, n, doc.MIMEType, doc.AccountID, now)
 	if err != nil {
 		return api.BlobInfo{}, err
 	}
-	_, _ = s.sessionsCol().UpdateOne(ctx, bson.M{"uploadId": uploadID}, bson.M{"$set": bson.M{"status": "completed"}})
+	_, _ = sessionsCol.UpdateOne(ctx, datastore.Eq("uploadId", uploadID), datastore.NewUpdate().Set("status", "completed"))
 	return info, nil
 }
 
 func (s *Store) AbortUploadSession(ctx context.Context, accountID, uploadID string, _ int64) error {
-	var doc uploadSessionDoc
-	if err := s.sessionsCol().FindOne(ctx, bson.M{"uploadId": uploadID}).Decode(&doc); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.ErrNotFound
-		}
+	st, err := s.store()
+	if err != nil {
 		return err
+	}
+	sessionsCol := st.Collection(UploadSessionsCollection)
+	var doc uploadSessionDoc
+	found, err := sessionsCol.FindOne(ctx, datastore.Eq("uploadId", uploadID), &doc, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return err
+	}
+	if !found {
+		return api.ErrNotFound
 	}
 	if doc.AccountID != accountID {
 		return api.ErrOwnershipMismatch
 	}
-	if doc.Mode == api.UploadModeMultipart && doc.ProviderUploadID != "" {
-		_ = s.objects.AbortMultipart(ctx, doc.StagingKey, doc.ProviderUploadID)
+	if objects, objErr := s.objectStore(); objErr == nil {
+		if doc.Mode == api.UploadModeMultipart && doc.ProviderUploadID != "" {
+			_ = objects.AbortMultipart(ctx, doc.StagingKey, doc.ProviderUploadID)
+		}
+		_ = objects.DeleteObject(ctx, doc.StagingKey)
 	}
-	_ = s.objects.DeleteObject(ctx, doc.StagingKey)
-	_, err := s.sessionsCol().UpdateOne(ctx, bson.M{"uploadId": uploadID}, bson.M{"$set": bson.M{"status": "aborted"}})
+	_, err = sessionsCol.UpdateOne(ctx, datastore.Eq("uploadId", uploadID), datastore.NewUpdate().Set("status", "aborted"))
 	return err
 }
 
@@ -497,26 +603,28 @@ func (s *Store) RunGCSweep(ctx context.Context, referenced map[string]struct{}, 
 	if grace <= 0 {
 		grace = 24 * time.Hour
 	}
-	cutoff := now - grace.Milliseconds()
-	cur, err := s.blobsCol().Find(ctx, bson.M{})
+	st, err := s.store()
 	if err != nil {
 		return api.GCSweepResult{}, err
 	}
-	defer cur.Close(ctx)
+	blobsCol := st.Collection(BlobsCollection)
+	cutoff := now - grace.Milliseconds()
+	docs, err := datastore.FindAll[blobDoc](ctx, blobsCol, datastore.All(), datastore.WithPrimaryRead())
+	if err != nil {
+		return api.GCSweepResult{}, err
+	}
 
+	objects, _ := s.objectStore()
 	var res api.GCSweepResult
-	for cur.Next(ctx) {
-		var d blobDoc
-		if err := cur.Decode(&d); err != nil {
-			return res, err
-		}
+	for _, d := range docs {
 		_, isRef := referenced[d.SHA256]
 		if isRef {
 			if d.Status == "gc_pending" {
-				if _, err := s.blobsCol().UpdateOne(ctx, bson.M{"sha256": d.SHA256}, bson.M{
-					"$set":   bson.M{"status": "ready", "updatedAt": now},
-					"$unset": bson.M{"gcMarkedAt": ""},
-				}); err != nil {
+				if _, err := blobsCol.UpdateOne(
+					ctx,
+					datastore.Eq("sha256", d.SHA256),
+					datastore.NewUpdate().Set("status", "ready").Set("updatedAt", now).Unset("gcMarkedAt"),
+				); err != nil {
 					return res, err
 				}
 				res.Restored++
@@ -528,25 +636,27 @@ func (s *Store) RunGCSweep(ctx context.Context, referenced map[string]struct{}, 
 			if d.CreatedAt > cutoff {
 				continue
 			}
-			if _, err := s.blobsCol().UpdateOne(ctx, bson.M{"sha256": d.SHA256}, bson.M{
-				"$set": bson.M{"status": "gc_pending", "gcMarkedAt": now, "updatedAt": now},
-			}); err != nil {
+			if _, err := blobsCol.UpdateOne(
+				ctx,
+				datastore.Eq("sha256", d.SHA256),
+				datastore.NewUpdate().Set("status", "gc_pending").Set("gcMarkedAt", now).Set("updatedAt", now),
+			); err != nil {
 				return res, err
 			}
 			res.MarkedPending++
 			continue
 		}
 		if d.GCMarkedAt != nil && *d.GCMarkedAt <= cutoff {
-			if s.objects != nil {
-				_ = s.objects.DeleteObject(ctx, d.ObjectKey)
+			if objects != nil {
+				_ = objects.DeleteObject(ctx, d.ObjectKey)
 			}
-			if _, err := s.blobsCol().DeleteOne(ctx, bson.M{"sha256": d.SHA256, "status": "gc_pending"}); err != nil {
+			if _, err := blobsCol.DeleteOne(ctx, datastore.And(datastore.Eq("sha256", d.SHA256), datastore.Eq("status", "gc_pending"))); err != nil {
 				return res, err
 			}
 			res.Deleted++
 		}
 	}
-	return res, cur.Err()
+	return res, nil
 }
 
 func (s *Store) IssuePreviewGrant(_ context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {

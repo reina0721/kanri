@@ -31,6 +31,12 @@ func ownsSDK(pkg, dep string) bool {
 		return private && (owner == "extensions/integrations/imageupload" || owner == "extensions/integrations/videoupload")
 	case under(dep, "github.com/elastic/elastic-transport-go"), under(dep, "github.com/elastic/go-elasticsearch"):
 		return private && owner == "extensions/integrations/videosearch"
+	case under(dep, "modernc.org/sqlite"), dep == "database/sql":
+		return private && owner == "extensions/integrations/datastoreembedded"
+	case under(dep, "github.com/jackc/pgx"):
+		return private && owner == "extensions/integrations/datastoresql"
+	case under(dep, "go.mongodb.org/mongo-driver"):
+		return private && owner == "extensions/integrations/datastoredoc"
 	case under(dep, "github.com/redis/go-redis"), under(dep, "github.com/gomodule/redigo"), under(dep, "github.com/rueian/rueidis"), under(dep, "github.com/nats-io"):
 		return private && strings.HasPrefix(owner, "extensions/integrations/")
 	}
@@ -182,7 +188,11 @@ func TestCapabilityBoundaryExamples(t *testing.T) {
 	}{
 		{"extensions/domains/video/comments/internal/httpapi", "database/sql", false},
 		{"extensions/domains/video/comments/internal/httpapi", "database/sql/driver", true},
-		{"extensions/domains/video/comments/internal/store", "go.mongodb.org/mongo-driver/v2/bson", true},
+		{"extensions/domains/video/comments/internal/store", "go.mongodb.org/mongo-driver/v2/bson", false},
+		{"extensions/integrations/datastoredoc/internal/mongodriver", "go.mongodb.org/mongo-driver/v2/bson", true},
+		{"extensions/integrations/datastoreembedded/internal/sqlitedriver", "modernc.org/sqlite", true},
+		{"extensions/integrations/datastoreembedded/internal/sqlitedriver", "database/sql", true},
+		{"extensions/integrations/datastoresql/internal/pgdriver", "github.com/jackc/pgx/v5/pgxpool", true},
 		{"extensions/integrations/maildelivery/internal/client", "go.mongodb.org/mongo-driver/v2/bson", false},
 		{"extensions/domains/video/comments/internal/store", "net/smtp", false},
 		{"extensions/integrations/maildelivery/internal/client", "net/smtp", true},
@@ -193,7 +203,7 @@ func TestCapabilityBoundaryExamples(t *testing.T) {
 		{"extensions/integrations/realtimebus/internal/client", "github.com/nats-io/nats.go", true},
 		{"extensions/integrations/objectstorage/internal/s3driver", "github.com/aws/aws-sdk-go-v2/service/s3", true},
 		{"extensions/domains/library/assets/internal/store", "github.com/aws/aws-sdk-go-v2/service/s3", false},
-		{"extensions/system/jobs/internal/store", "go.mongodb.org/mongo-driver/v2/bson", true},
+		{"extensions/system/jobs/internal/store", "go.mongodb.org/mongo-driver/v2/bson", false},
 		{"extensions/domains/video/videos/internal/viewcount", "container/list", false},
 		{"extensions/domains/video/videos/internal/store", "container/ring", false},
 		{"extensions/domains/video/videos/internal/store", "golang.org/x/sync/singleflight", false},
@@ -204,26 +214,11 @@ func TestCapabilityBoundaryExamples(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		pkg, symbol, operation string
-		ok                     bool
-	}{
-		{"extensions/domains/video/comments", "Bind", "Connection", true},
-		{"extensions/domains/video/comments", "Bind", "Database", false},
-		{"extensions/platform/audit/internal/service", "Write", "Database", false},
-		{"extensions/domains/video/comments/internal/store", "Find", "Database", true},
-		{"extensions/domains/video/comments/internal/store", "Find", "New", false},
-		{"extensions/system/database", "RegisterPool", "New", true},
-	} {
-		if allowedConnectionUse(product+"/"+tc.pkg, tc.symbol, tc.operation) != tc.ok {
-			t.Errorf("%s.%s access to %s", tc.pkg, tc.symbol, tc.operation)
-		}
-	}
-	for _, tc := range []struct {
 		file, tag string
 		ok        bool
 	}{
 		{"extensions/domains/video/comments/extension.go", "//go:build linux || kanri_independent_store", false},
-		{"extensions/system/database/extension.go", "// +build alternate_adapter", false},
+		{"extensions/system/storage/extension.go", "// +build alternate_adapter", false},
 		{"extensions/catalog/serverfull/catalog_gen.go", "//go:build windows", false},
 		{"extensions/catalog/serverfull/catalog_1234_gen.go", "", false},
 		{"extensions/integrations/smtp/extension.go", "", false},

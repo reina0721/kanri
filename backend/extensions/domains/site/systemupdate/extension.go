@@ -7,6 +7,7 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/release"
 	secretport "github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/transport"
@@ -14,14 +15,15 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/site/systemupdate/internal/control"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/systemupdate/internal/httpapi"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/systemupdate/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 )
 
 type Guard = httpapi.Guard
-type Connection = dbconn.Connection
 
-func BindStore(db Connection) (out api.Store, err error) {
-	return store.NewRepository(db), nil
+func BindStore(router datastore.Router) (out api.Store, err error) {
+	if router == nil {
+		return nil, errors.New("domains.systemupdate.store requires datastore router")
+	}
+	return store.NewRepository(router.For(store.OwnerID)), nil
 }
 
 type Inputs struct {

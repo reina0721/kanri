@@ -13,11 +13,11 @@
       "register": "RegisterSetup",
       "contributes": [
         {
-          "to": "in.Setups",
-          "slot": "database.setup",
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
           "major": 1,
           "ids": [
-            "rbac"
+            "domains.rbac"
           ]
         }
       ]
@@ -27,8 +27,8 @@
       "register": "OpenPath",
       "requires": [
         {
-          "to": "in.Database",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         },
         {
@@ -75,13 +75,8 @@
       "register": "BindRepository",
       "requires": [
         {
-          "to": "in.Database",
-          "name": "database.connection",
-          "range": "1.0"
-        },
-        {
-          "to": "in.Transactions",
-          "name": "transaction.within",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         },
         {
@@ -185,9 +180,9 @@
       ],
       "requires": [
         {
-          "name": "database.connection",
+          "name": "datastore.router",
           "range": "1.0",
-          "to": "in.Connection"
+          "to": "in.Router"
         }
       ]
     },

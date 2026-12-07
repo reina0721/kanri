@@ -23,18 +23,13 @@
           "range": "1.0"
         },
         {
-          "to": "in.DatabaseTester",
-          "name": "setup.database-tester",
+          "to": "in.TopologyStore",
+          "name": "storage.topology-store",
           "range": "1.0"
         },
         {
-          "to": "in.CacheTester",
-          "name": "setup.cache-tester",
-          "range": "1.0"
-        },
-        {
-          "to": "in.StorageTester",
-          "name": "setup.storage-tester",
+          "to": "in.DriverCatalog",
+          "name": "storage.driver-catalog",
           "range": "1.0"
         },
         {
@@ -50,6 +45,8 @@
           "major": 1,
           "ids": [
             "GET /api/v1/system/setup/status",
+            "GET /api/v1/system/setup/drivers",
+            "POST /api/v1/system/setup/probe-store",
             "POST /api/v1/system/setup/test-database",
             "POST /api/v1/system/setup/test-cache",
             "POST /api/v1/system/setup/test-storage",
@@ -84,18 +81,13 @@
           "range": "1.0"
         },
         {
-          "to": "in.DatabaseTester",
-          "name": "setup.database-tester",
+          "to": "in.TopologyStore",
+          "name": "storage.topology-store",
           "range": "1.0"
         },
         {
-          "to": "in.CacheTester",
-          "name": "setup.cache-tester",
-          "range": "1.0"
-        },
-        {
-          "to": "in.StorageTester",
-          "name": "setup.storage-tester",
+          "to": "in.DriverCatalog",
+          "name": "storage.driver-catalog",
           "range": "1.0"
         },
         {

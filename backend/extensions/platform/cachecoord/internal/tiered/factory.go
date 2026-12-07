@@ -18,10 +18,11 @@ import (
 
 // Options configures a tiered cache Factory.
 type Options struct {
-	L1     hotcache.Factory
-	Remote cache.RemoteStore
-	Broker realtime.Broker
-	NodeID string
+	L1          hotcache.Factory
+	CacheRouter cache.Router
+	Remote      cache.RemoteStore
+	Broker      realtime.Broker
+	NodeID      string
 }
 
 type invalidationMessage struct {
@@ -31,10 +32,11 @@ type invalidationMessage struct {
 
 // Factory implements contracts/infra/cache.TieredFactory.
 type Factory struct {
-	nodeID string
-	l1     hotcache.Factory
-	remote cache.RemoteStore
-	broker realtime.Broker
+	nodeID      string
+	l1          hotcache.Factory
+	cacheRouter cache.Router
+	remote      cache.RemoteStore
+	broker      realtime.Broker
 
 	subCtx    context.Context
 	subCancel context.CancelFunc
@@ -52,12 +54,13 @@ func NewFactory(opts Options) *Factory {
 	}
 	subCtx, subCancel := context.WithCancel(context.Background())
 	return &Factory{
-		nodeID:    nodeID,
-		l1:        opts.L1,
-		remote:    opts.Remote,
-		broker:    opts.Broker,
-		subCtx:    subCtx,
-		subCancel: subCancel,
+		nodeID:      nodeID,
+		l1:          opts.L1,
+		cacheRouter: opts.CacheRouter,
+		remote:      opts.Remote,
+		broker:      opts.Broker,
+		subCtx:      subCtx,
+		subCancel:   subCancel,
 	}
 }
 
@@ -92,12 +95,13 @@ func (f *Factory) Namespace(name string, maxEntries int, defaultTTL time.Duratio
 	}
 
 	ns := &namespace{
-		name:       name,
-		nodeID:     f.nodeID,
-		defaultTTL: defaultTTL,
-		l1:         l1NS,
-		remote:     f.remote,
-		broker:     f.broker,
+		name:        name,
+		nodeID:      f.nodeID,
+		defaultTTL:  defaultTTL,
+		l1:          l1NS,
+		cacheRouter: f.cacheRouter,
+		remote:      f.remote,
+		broker:      f.broker,
 	}
 
 	if f.broker != nil && l1NS != nil {
@@ -136,12 +140,25 @@ func (f *Factory) Close(_ context.Context) error {
 }
 
 type namespace struct {
-	name       string
-	nodeID     string
-	defaultTTL time.Duration
-	l1         hotcache.Namespace
-	remote     cache.RemoteStore
-	broker     realtime.Broker
+	name        string
+	nodeID      string
+	defaultTTL  time.Duration
+	l1          hotcache.Namespace
+	cacheRouter cache.Router
+	remote      cache.RemoteStore
+	broker      realtime.Broker
+}
+
+func (n *namespace) resolveRemote() cache.RemoteStore {
+	if n.cacheRouter != nil {
+		if st := n.cacheRouter.For(n.name); st != nil {
+			return st
+		}
+		if st := n.cacheRouter.For(""); st != nil {
+			return st
+		}
+	}
+	return n.remote
 }
 
 func (n *namespace) remoteKey(key string) string {
@@ -166,8 +183,9 @@ func (n *namespace) GetOrLoad(ctx context.Context, key string, load func(context
 }
 
 func (n *namespace) loadFromL2OrOrigin(ctx context.Context, key string, load func(context.Context) ([]byte, time.Duration, error)) ([]byte, time.Duration, error) {
-	if n.remote != nil {
-		if val, hit, err := n.remote.Get(ctx, n.remoteKey(key)); err == nil && hit {
+	remote := n.resolveRemote()
+	if remote != nil {
+		if val, hit, err := remote.Get(ctx, n.remoteKey(key)); err == nil && hit {
 			return bytes.Clone(val), n.defaultTTL, nil
 		}
 	}
@@ -180,9 +198,9 @@ func (n *namespace) loadFromL2OrOrigin(ctx context.Context, key string, load fun
 	if effTTL == 0 {
 		effTTL = n.defaultTTL
 	}
-	if n.remote != nil && effTTL > 0 {
+	if remote != nil && effTTL > 0 {
 		// Remote backfill failure is non-fatal; L1 and the current caller still succeed.
-		_ = n.remote.Set(ctx, n.remoteKey(key), cloned, effTTL)
+		_ = remote.Set(ctx, n.remoteKey(key), cloned, effTTL)
 	}
 	return cloned, ttl, nil
 }
@@ -197,12 +215,12 @@ func (n *namespace) Invalidate(ctx context.Context, keys ...string) error {
 		}
 	}
 	var errs []error
-	if n.remote != nil {
+	if remote := n.resolveRemote(); remote != nil {
 		rKeys := make([]string, len(keys))
 		for i, k := range keys {
 			rKeys[i] = n.remoteKey(k)
 		}
-		if err := n.remote.Delete(ctx, rKeys...); err != nil {
+		if err := remote.Delete(ctx, rKeys...); err != nil {
 			errs = append(errs, err)
 		}
 	}

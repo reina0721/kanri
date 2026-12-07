@@ -5,15 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/api"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // Backend abstracts raw durable persistence so business logic, caching, invalidation,
-// and revision rollback can be tested deterministically without an external database.
+// and revision rollback remain completely independent of any specific database engine.
 type Backend interface {
 	GetNamespace(ctx context.Context, namespace string) (api.NamespaceRecord, bool, error)
 	SaveNamespace(ctx context.Context, rec api.NamespaceRecord, rev api.NamespaceRevision) error
@@ -28,84 +25,84 @@ type Backend interface {
 }
 
 type settingDoc struct {
-	Namespace      string `bson:"namespace"`
-	Version        int64  `bson:"version"`
-	RawJSON        string `bson:"rawJson"`
-	UpdatedBy      string `bson:"updatedBy,omitempty"`
-	ChangeNote     string `bson:"changeNote,omitempty"`
-	UpdatedAtMilli int64  `bson:"updatedAt"`
+	Namespace      string `ds:"namespace"`
+	Version        int64  `ds:"version"`
+	RawJSON        string `ds:"rawJson"`
+	UpdatedBy      string `ds:"updatedBy,omitempty"`
+	ChangeNote     string `ds:"changeNote,omitempty"`
+	UpdatedAtMilli int64  `ds:"updatedAt"`
 }
 
 type settingRevisionDoc struct {
-	Namespace      string `bson:"namespace"`
-	Version        int64  `bson:"version"`
-	RawJSON        string `bson:"rawJson"`
-	ActorAccountID string `bson:"actorAccountId,omitempty"`
-	ChangeNote     string `bson:"changeNote,omitempty"`
-	Action         string `bson:"action"`
-	RestoredFrom   int64  `bson:"restoredFrom,omitempty"`
-	CreatedAtMilli int64  `bson:"createdAt"`
+	Namespace      string `ds:"namespace"`
+	Version        int64  `ds:"version"`
+	RawJSON        string `ds:"rawJson"`
+	ActorAccountID string `ds:"actorAccountId,omitempty"`
+	ChangeNote     string `ds:"changeNote,omitempty"`
+	Action         string `ds:"action"`
+	RestoredFrom   int64  `ds:"restoredFrom,omitempty"`
+	CreatedAtMilli int64  `ds:"createdAt"`
 }
 
 type flagDoc struct {
-	Key            string   `bson:"key"`
-	Description    string   `bson:"description,omitempty"`
-	Enabled        bool     `bson:"enabled"`
-	KillSwitch     bool     `bson:"killSwitch"`
-	RolloutPercent int      `bson:"rolloutPercent"`
-	AllowRoles     []string `bson:"allowRoles,omitempty"`
-	AllowUIDs      []int64  `bson:"allowUids,omitempty"`
-	DenyUIDs       []int64  `bson:"denyUids,omitempty"`
-	Variant        string   `bson:"variant,omitempty"`
-	Version        int64    `bson:"version"`
-	UpdatedBy      string   `bson:"updatedBy,omitempty"`
-	CreatedAtMilli int64    `bson:"createdAt"`
-	UpdatedAtMilli int64    `bson:"updatedAt"`
+	Key            string   `ds:"key"`
+	Description    string   `ds:"description,omitempty"`
+	Enabled        bool     `ds:"enabled"`
+	KillSwitch     bool     `ds:"killSwitch"`
+	RolloutPercent int      `ds:"rolloutPercent"`
+	AllowRoles     []string `ds:"allowRoles,omitempty"`
+	AllowUIDs      []int64  `ds:"allowUids,omitempty"`
+	DenyUIDs       []int64  `ds:"denyUids,omitempty"`
+	Variant        string   `ds:"variant,omitempty"`
+	Version        int64    `ds:"version"`
+	UpdatedBy      string   `ds:"updatedBy,omitempty"`
+	CreatedAtMilli int64    `ds:"createdAt"`
+	UpdatedAtMilli int64    `ds:"updatedAt"`
 }
 
 type flagRevisionDoc struct {
-	Key            string  `bson:"key"`
-	Version        int64   `bson:"version"`
-	Snapshot       flagDoc `bson:"snapshot"`
-	ActorAccountID string  `bson:"actorAccountId,omitempty"`
-	Action         string  `bson:"action"`
-	Reason         string  `bson:"reason,omitempty"`
-	CreatedAtMilli int64   `bson:"createdAt"`
+	Key            string  `ds:"key"`
+	Version        int64   `ds:"version"`
+	Snapshot       flagDoc `ds:"snapshot"`
+	ActorAccountID string  `ds:"actorAccountId,omitempty"`
+	Action         string  `ds:"action"`
+	Reason         string  `ds:"reason,omitempty"`
+	CreatedAtMilli int64   `ds:"createdAt"`
 }
 
-// MongoBackend implements Backend over the host's MongoDB database connection.
-type MongoBackend struct {
-	conn dbconn.Connection
+// DatastoreBackend implements Backend over any datastore.Handle (SQLite, PostgreSQL, MongoDB).
+type DatastoreBackend struct {
+	handle datastore.Handle
 }
 
-// NewMongoBackend binds MongoBackend to conn.
-func NewMongoBackend(conn dbconn.Connection) *MongoBackend {
-	return &MongoBackend{conn: conn}
+// NewDatastoreBackend binds DatastoreBackend to handle.
+func NewDatastoreBackend(handle datastore.Handle) *DatastoreBackend {
+	return &DatastoreBackend{handle: handle}
 }
 
-func (m *MongoBackend) database() (*mongo.Database, error) {
-	if m == nil || m.conn == nil {
+func (b *DatastoreBackend) store() (datastore.Store, error) {
+	if b == nil || b.handle == nil {
 		return nil, api.ErrUnavailable
 	}
-	db := dbconn.Database(m.conn)
-	if db == nil {
+	st, err := b.handle.Store()
+	if err != nil {
 		return nil, api.ErrUnavailable
 	}
-	return db, nil
+	return st, nil
 }
 
-func (m *MongoBackend) GetNamespace(ctx context.Context, namespace string) (api.NamespaceRecord, bool, error) {
-	db, err := m.database()
+func (b *DatastoreBackend) GetNamespace(ctx context.Context, namespace string) (api.NamespaceRecord, bool, error) {
+	st, err := b.store()
 	if err != nil {
 		return api.NamespaceRecord{}, false, err
 	}
 	var doc settingDoc
-	err = db.Collection(SettingsCollection).FindOne(ctx, bson.M{"namespace": namespace}).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.NamespaceRecord{}, false, nil
-	}
+	found, err := st.Collection(SettingsCollection).FindOne(ctx, datastore.Eq("namespace", namespace), &doc)
 	if err != nil {
 		return api.NamespaceRecord{}, false, err
+	}
+	if !found {
+		return api.NamespaceRecord{}, false, nil
 	}
 	rec, err := decodeSettingDoc(doc)
 	if err != nil {
@@ -114,8 +111,8 @@ func (m *MongoBackend) GetNamespace(ctx context.Context, namespace string) (api.
 	return rec, true, nil
 }
 
-func (m *MongoBackend) SaveNamespace(ctx context.Context, rec api.NamespaceRecord, rev api.NamespaceRevision) error {
-	db, err := m.database()
+func (b *DatastoreBackend) SaveNamespace(ctx context.Context, rec api.NamespaceRecord, rev api.NamespaceRevision) error {
+	st, err := b.store()
 	if err != nil {
 		return err
 	}
@@ -127,14 +124,6 @@ func (m *MongoBackend) SaveNamespace(ctx context.Context, rec api.NamespaceRecor
 		ChangeNote:     rec.ChangeNote,
 		UpdatedAtMilli: rec.UpdatedAtMilli,
 	}
-	if _, err := db.Collection(SettingsCollection).ReplaceOne(
-		ctx,
-		bson.M{"namespace": rec.Namespace},
-		sDoc,
-		options.Replace().SetUpsert(true),
-	); err != nil {
-		return err
-	}
 	rDoc := settingRevisionDoc{
 		Namespace:      rev.Namespace,
 		Version:        rev.Version,
@@ -145,25 +134,29 @@ func (m *MongoBackend) SaveNamespace(ctx context.Context, rec api.NamespaceRecor
 		RestoredFrom:   rev.RestoredFrom,
 		CreatedAtMilli: rev.CreatedAtMilli,
 	}
-	_, err = db.Collection(SettingRevisionsCollection).InsertOne(ctx, rDoc)
-	return err
+	return st.WithinTx(ctx, func(txCtx context.Context) error {
+		if _, err := st.Collection(SettingsCollection).Replace(txCtx, datastore.Eq("namespace", rec.Namespace), sDoc, datastore.WithUpsert(true)); err != nil {
+			return err
+		}
+		return st.Collection(SettingRevisionsCollection).Insert(txCtx, rDoc)
+	})
 }
 
-func (m *MongoBackend) GetNamespaceRevision(ctx context.Context, namespace string, version int64) (api.NamespaceRevision, bool, error) {
-	db, err := m.database()
+func (b *DatastoreBackend) GetNamespaceRevision(ctx context.Context, namespace string, version int64) (api.NamespaceRevision, bool, error) {
+	st, err := b.store()
 	if err != nil {
 		return api.NamespaceRevision{}, false, err
 	}
 	var doc settingRevisionDoc
-	err = db.Collection(SettingRevisionsCollection).FindOne(ctx, bson.M{
-		"namespace": namespace,
-		"version":   version,
-	}).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.NamespaceRevision{}, false, nil
-	}
+	found, err := st.Collection(SettingRevisionsCollection).FindOne(ctx, datastore.And(
+		datastore.Eq("namespace", namespace),
+		datastore.Eq("version", version),
+	), &doc)
 	if err != nil {
 		return api.NamespaceRevision{}, false, err
+	}
+	if !found {
+		return api.NamespaceRevision{}, false, nil
 	}
 	rev, err := decodeSettingRevisionDoc(doc)
 	if err != nil {
@@ -172,152 +165,127 @@ func (m *MongoBackend) GetNamespaceRevision(ctx context.Context, namespace strin
 	return rev, true, nil
 }
 
-func (m *MongoBackend) ListNamespaceRevisions(ctx context.Context, namespace string, page, pageSize int) ([]api.NamespaceRevision, int64, error) {
-	db, err := m.database()
+func (b *DatastoreBackend) ListNamespaceRevisions(ctx context.Context, namespace string, page, pageSize int) ([]api.NamespaceRevision, int64, error) {
+	st, err := b.store()
 	if err != nil {
 		return nil, 0, err
 	}
-	col := db.Collection(SettingRevisionsCollection)
-	filter := bson.M{"namespace": namespace}
-	total, err := col.CountDocuments(ctx, filter)
+	col := st.Collection(SettingRevisionsCollection)
+	filter := datastore.Eq("namespace", namespace)
+	total, err := col.Count(ctx, filter)
 	if err != nil {
 		return nil, 0, err
 	}
 	skip := int64(page-1) * int64(pageSize)
-	cur, err := col.Find(
-		ctx,
-		filter,
-		options.Find().
-			SetSort(bson.D{{Key: "version", Value: -1}}).
-			SetSkip(skip).
-			SetLimit(int64(pageSize)),
+	docs, err := datastore.FindAll[settingRevisionDoc](ctx, col, filter,
+		datastore.WithSort(datastore.Desc("version")),
+		datastore.WithSkip(skip),
+		datastore.WithLimit(int64(pageSize)),
 	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer func() {
-		// Cursor close errors do not invalidate already decoded revision rows.
-		_ = cur.Close(ctx)
-	}()
-	items := make([]api.NamespaceRevision, 0, pageSize)
-	for cur.Next(ctx) {
-		var doc settingRevisionDoc
-		if err := cur.Decode(&doc); err != nil {
-			return nil, 0, err
-		}
+	items := make([]api.NamespaceRevision, 0, len(docs))
+	for _, doc := range docs {
 		rev, err := decodeSettingRevisionDoc(doc)
 		if err != nil {
 			return nil, 0, err
 		}
 		items = append(items, rev)
 	}
-	if err := cur.Err(); err != nil {
-		return nil, 0, err
-	}
 	return items, total, nil
 }
 
-func (m *MongoBackend) ListFlags(ctx context.Context, page, pageSize int) ([]api.FeatureFlag, int64, error) {
-	db, err := m.database()
+func (b *DatastoreBackend) ListFlags(ctx context.Context, page, pageSize int) ([]api.FeatureFlag, int64, error) {
+	st, err := b.store()
 	if err != nil {
 		return nil, 0, err
 	}
-	col := db.Collection(FlagsCollection)
-	total, err := col.CountDocuments(ctx, bson.M{})
+	col := st.Collection(FlagsCollection)
+	total, err := col.Count(ctx, datastore.All())
 	if err != nil {
 		return nil, 0, err
 	}
 	skip := int64(page-1) * int64(pageSize)
-	cur, err := col.Find(
-		ctx,
-		bson.M{},
-		options.Find().
-			SetSort(bson.D{{Key: "key", Value: 1}}).
-			SetSkip(skip).
-			SetLimit(int64(pageSize)),
+	docs, err := datastore.FindAll[flagDoc](ctx, col, datastore.All(),
+		datastore.WithSort(datastore.Asc("key")),
+		datastore.WithSkip(skip),
+		datastore.WithLimit(int64(pageSize)),
 	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer func() {
-		// Cursor close errors do not invalidate already decoded feature flag rows.
-		_ = cur.Close(ctx)
-	}()
-	items := make([]api.FeatureFlag, 0, pageSize)
-	for cur.Next(ctx) {
-		var doc flagDoc
-		if err := cur.Decode(&doc); err != nil {
-			return nil, 0, err
-		}
+	items := make([]api.FeatureFlag, 0, len(docs))
+	for _, doc := range docs {
 		items = append(items, toAPIFlag(doc))
-	}
-	if err := cur.Err(); err != nil {
-		return nil, 0, err
 	}
 	return items, total, nil
 }
 
-func (m *MongoBackend) GetFlag(ctx context.Context, key string) (api.FeatureFlag, bool, error) {
-	db, err := m.database()
+func (b *DatastoreBackend) GetFlag(ctx context.Context, key string) (api.FeatureFlag, bool, error) {
+	st, err := b.store()
 	if err != nil {
 		return api.FeatureFlag{}, false, err
 	}
 	var doc flagDoc
-	err = db.Collection(FlagsCollection).FindOne(ctx, bson.M{"key": key}).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.FeatureFlag{}, false, nil
-	}
+	found, err := st.Collection(FlagsCollection).FindOne(ctx, datastore.Eq("key", key), &doc)
 	if err != nil {
 		return api.FeatureFlag{}, false, err
+	}
+	if !found {
+		return api.FeatureFlag{}, false, nil
 	}
 	return toAPIFlag(doc), true, nil
 }
 
-func (m *MongoBackend) InsertFlag(ctx context.Context, flag api.FeatureFlag, rev api.FeatureFlagRevision) error {
-	db, err := m.database()
+func (b *DatastoreBackend) InsertFlag(ctx context.Context, flag api.FeatureFlag, rev api.FeatureFlagRevision) error {
+	st, err := b.store()
 	if err != nil {
 		return err
 	}
-	if _, err := db.Collection(FlagsCollection).InsertOne(ctx, toFlagDoc(flag)); err != nil {
-		if mongo.IsDuplicateKeyError(err) {
-			return api.ErrAlreadyExists
+	return st.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := st.Collection(FlagsCollection).Insert(txCtx, toFlagDoc(flag)); err != nil {
+			if errors.Is(err, datastore.ErrDuplicateKey) {
+				return api.ErrAlreadyExists
+			}
+			return err
 		}
-		return err
-	}
-	_, err = db.Collection(FlagRevisionsCollection).InsertOne(ctx, toFlagRevisionDoc(rev))
-	return err
+		return st.Collection(FlagRevisionsCollection).Insert(txCtx, toFlagRevisionDoc(rev))
+	})
 }
 
-func (m *MongoBackend) SaveFlag(ctx context.Context, flag api.FeatureFlag, rev api.FeatureFlagRevision) error {
-	db, err := m.database()
+func (b *DatastoreBackend) SaveFlag(ctx context.Context, flag api.FeatureFlag, rev api.FeatureFlagRevision) error {
+	st, err := b.store()
 	if err != nil {
 		return err
 	}
-	res, err := db.Collection(FlagsCollection).ReplaceOne(ctx, bson.M{"key": flag.Key}, toFlagDoc(flag))
-	if err != nil {
-		return err
-	}
-	if res.MatchedCount == 0 {
-		return api.ErrNotFound
-	}
-	_, err = db.Collection(FlagRevisionsCollection).InsertOne(ctx, toFlagRevisionDoc(rev))
-	return err
+	return st.WithinTx(ctx, func(txCtx context.Context) error {
+		matched, err := st.Collection(FlagsCollection).Replace(txCtx, datastore.Eq("key", flag.Key), toFlagDoc(flag))
+		if err != nil {
+			return err
+		}
+		if matched == 0 {
+			return api.ErrNotFound
+		}
+		return st.Collection(FlagRevisionsCollection).Insert(txCtx, toFlagRevisionDoc(rev))
+	})
 }
 
-func (m *MongoBackend) DeleteFlag(ctx context.Context, key string, rev api.FeatureFlagRevision) error {
-	db, err := m.database()
+func (b *DatastoreBackend) DeleteFlag(ctx context.Context, key string, rev api.FeatureFlagRevision) error {
+	st, err := b.store()
 	if err != nil {
 		return err
 	}
-	res, err := db.Collection(FlagsCollection).DeleteOne(ctx, bson.M{"key": key})
-	if err != nil {
-		return err
-	}
-	if res.DeletedCount == 0 {
-		return api.ErrNotFound
-	}
-	_, err = db.Collection(FlagRevisionsCollection).InsertOne(ctx, toFlagRevisionDoc(rev))
-	return err
+	return st.WithinTx(ctx, func(txCtx context.Context) error {
+		deleted, err := st.Collection(FlagsCollection).DeleteOne(txCtx, datastore.Eq("key", key))
+		if err != nil {
+			return err
+		}
+		if deleted == 0 {
+			return api.ErrNotFound
+		}
+		return st.Collection(FlagRevisionsCollection).Insert(txCtx, toFlagRevisionDoc(rev))
+	})
 }
 
 func decodeSettingDoc(doc settingDoc) (api.NamespaceRecord, error) {

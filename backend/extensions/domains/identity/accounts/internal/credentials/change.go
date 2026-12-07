@@ -2,17 +2,26 @@ package credentials
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/fault"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/identifier"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/security"
 )
+
+func writeFailureOutcome(err error) audit.Outcome {
+	if errors.Is(err, datastore.ErrCommitUnconfirmed) {
+		return audit.Unconfirmed
+	}
+	return writeFailureOutcome(err)
+}
 
 type Proofs interface {
 	VerifyAccount(context.Context, string, string, string, string) error
@@ -86,7 +95,7 @@ func (s *Accounts) ChangeEmail(ctx context.Context, accountID string, in securit
 	}
 	event.Outcome = audit.Unconfirmed
 	if err = s.Store.SetEmail(ctx, record, in.New, clock.Now(s.Clock).UnixMilli()); err != nil {
-		event.Outcome = audit.WriteFailure(err)
+		event.Outcome = writeFailureOutcome(err)
 		return storeFailure(security.EmailWriteFailed, err)
 	}
 	return security.Change{Code: security.EmailChanged}
@@ -146,11 +155,11 @@ func (s *Accounts) ChangePassword(ctx context.Context, accountID, currentSession
 	event.Outcome = audit.Unconfirmed
 	now := clock.Now(s.Clock).UnixMilli()
 	if err = s.rotatePassword(ctx, passwords, account, in.New, now); err != nil {
-		event.Outcome = audit.WriteFailure(err)
+		event.Outcome = writeFailureOutcome(err)
 		return storeFailure(security.PasswordWriteFailed, err)
 	}
 	if err = s.Store.RevokeAllSessions(ctx, account.UUID, currentSessionID, now); err != nil {
-		event.Outcome = audit.WriteFailure(err)
+		event.Outcome = writeFailureOutcome(err)
 		return storeFailure(security.PasswordWriteFailed, err)
 	}
 	return security.Change{Code: security.PasswordChanged}
@@ -206,7 +215,7 @@ func (s *Accounts) RecoverPassword(ctx context.Context, in security.PasswordReco
 			lookup = s.Store.RevokeAllSessions(ctx, account.UUID, "", now)
 		}
 		if lookup != nil {
-			event.Outcome = audit.WriteFailure(lookup)
+			event.Outcome = writeFailureOutcome(lookup)
 		}
 	}
 	if lookup != nil {

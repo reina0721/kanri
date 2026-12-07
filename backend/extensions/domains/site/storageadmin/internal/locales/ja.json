@@ -1,0 +1,11 @@
+{
+  "storageadmin.unavailable": "ストレージトポロジマネージャーが利用できません",
+  "storageadmin.invalid_store_id": "無効なストア識別子です（1〜48文字の小文字英数字、ハイフン、アンダースコアを使用してください）",
+  "storageadmin.unknown_driver": "未対応のストレージ種別またはエンジンドライバーです",
+  "storageadmin.store_not_found": "指定されたストレージインスタンスが見つかりません",
+  "storageadmin.store_in_use": "ロールまたはドメインにバインド中のストレージインスタンスは削除できません",
+  "storageadmin.key_locked": "このトポロジ設定は localKeys または環境変数によりロックされています",
+  "storageadmin.probe_failed": "対象ストレージへの接続テストに失敗しました",
+  "storageadmin.binding_blocked": "ストレージバインドの変更が検証またはロック制約により拒否されました",
+  "storageadmin.apply_failed": "ストレージトポロジの変更適用に失敗しました"
+}

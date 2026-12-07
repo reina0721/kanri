@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 )
 
 const (
@@ -73,12 +75,13 @@ type AdminInitInput struct {
 }
 
 type ConfigDocument struct {
-	Version       int                 `json:"version"`
-	ConfiguredAt  string              `json:"configuredAt"`
-	Database      DatabaseConfig      `json:"database"`
-	Cache         CacheConfig         `json:"cache"`
-	ObjectStorage ObjectStorageConfig `json:"objectStorage"`
-	SigningSecret string              `json:"signingSecret"`
+	Version       int                       `json:"version"`
+	ConfiguredAt  string                    `json:"configuredAt"`
+	Database      DatabaseConfig            `json:"database"`
+	Cache         CacheConfig               `json:"cache"`
+	ObjectStorage ObjectStorageConfig       `json:"objectStorage"`
+	Topology      *storage.TopologyDocument `json:"topology,omitempty"`
+	SigningSecret string                    `json:"signingSecret"`
 }
 
 type Defaults struct {
@@ -94,13 +97,15 @@ type Defaults struct {
 }
 
 type RuntimeSummary struct {
-	Configured    bool      `json:"configured"`
-	Mode          string    `json:"mode"`
-	DBMode        string    `json:"dbMode,omitempty"`
-	CacheMode     string    `json:"cacheMode,omitempty"`
-	StorageDriver string    `json:"storageDriver,omitempty"`
-	ConfiguredAt  string    `json:"configuredAt,omitempty"`
-	Defaults      *Defaults `json:"defaults,omitempty"`
+	Configured    bool                  `json:"configured"`
+	Mode          string                `json:"mode"`
+	DBMode        string                `json:"dbMode,omitempty"`
+	CacheMode     string                `json:"cacheMode,omitempty"`
+	StorageDriver string                `json:"storageDriver,omitempty"`
+	ConfiguredAt  string                `json:"configuredAt,omitempty"`
+	StoreCount    int                   `json:"storeCount,omitempty"`
+	Roles         *storage.RoleBindings `json:"roles,omitempty"`
+	Defaults      *Defaults             `json:"defaults,omitempty"`
 }
 
 type ProbeResult struct {
@@ -128,6 +133,14 @@ type ConfigStore interface {
 	Defaults(ctx context.Context) (Defaults, error)
 	Save(ctx context.Context, doc ConfigDocument) error
 	Rollback(ctx context.Context) error
+}
+
+// LegacyConfigAdapter maps simple three-slot setup forms onto vendor-neutral multi-store specs.
+type LegacyConfigAdapter interface {
+	SpecForDatabase(cfg DatabaseConfig) storage.StoreSpec
+	SpecForCache(cfg CacheConfig) storage.StoreSpec
+	SpecForObjectStorage(cfg ObjectStorageConfig) storage.StoreSpec
+	TopologyFromSimpleConfigs(ctx context.Context, db DatabaseConfig, cache CacheConfig, obj ObjectStorageConfig) (storage.TopologyDocument, error)
 }
 
 type RedactedDatabaseConfig struct {

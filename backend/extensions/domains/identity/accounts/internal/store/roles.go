@@ -6,42 +6,56 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-// SetRoles updates an account's RBAC roles inside the caller's transaction.
+// SetRoles updates an account's RBAC roles atomically.
 // Always invalidates session cache; force-revokes all active sessions whenever any
 // previously granted role is removed (demotion / role revocation).
 func (s *Store) SetRoles(ctx context.Context, accountID string, roles []string, now int64) error {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {
-		return absentAccount{mongo.ErrNoDocuments}
+		return absentAccount{datastore.ErrNotFound}
 	}
-	if err := s.requireTransaction(ctx); err != nil {
-		return err
-	}
-	var prev struct {
-		Roles []string `bson:"roles"`
-	}
-	err := s.accounts().FindOneAndUpdate(ctx,
-		bson.M{"UUID": accountID},
-		bson.M{"$set": bson.M{"roles": roles, "editDateTime": now}},
-		options.FindOneAndUpdate().SetReturnDocument(options.Before).SetProjection(bson.M{"_id": 0, "roles": 1}),
-	).Decode(&prev)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return absentAccount{mongo.ErrNoDocuments}
-	}
+	st, err := s.store()
 	if err != nil {
 		return err
 	}
-	if roleRevoked(prev.Roles, roles) {
-		if err := s.RevokeAllSessions(ctx, accountID, "", now); err != nil {
+	var revoked bool
+	write := func(opCtx context.Context) error {
+		col := st.Collection(ColUserAuths)
+		var prev struct {
+			Roles []string `json:"roles"`
+		}
+		found, err := col.FindOneAndUpdate(opCtx,
+			datastore.Eq("UUID", accountID),
+			datastore.NewUpdate().Set("roles", roles).Set("editDateTime", now),
+			&prev,
+			datastore.WithReturnAfter(false),
+		)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return absentAccount{datastore.ErrNotFound}
+		}
+		revoked = roleRevoked(prev.Roles, roles)
+		if revoked {
+			return s.RevokeAllSessions(opCtx, accountID, "", now)
+		}
+		return nil
+	}
+	if st.InTx(ctx) {
+		if err := write(ctx); err != nil {
 			return err
 		}
 	} else {
+		if err := st.WithinTx(ctx, write); err != nil {
+			return err
+		}
+	}
+	if !revoked {
 		s.invalidateAccountSessions(ctx, accountID)
 	}
 	return nil
@@ -63,44 +77,43 @@ func (s *Store) SetRestriction(ctx context.Context, uid int64, state string, unt
 	if uid <= 0 || (state != "muted" && state != "banned") {
 		return api.RestrictedAccount{}, errors.New("invalid restriction input")
 	}
-	setFields := bson.M{
-		"restrictionState":  state,
-		"restrictionReason": strings.TrimSpace(reason),
-		"restrictedAt":      now,
-		"restrictedBy":      actorID,
-		"editDateTime":      now,
-	}
-	unsetFields := bson.M{}
-	if state == "banned" {
-		if until != nil && *until > 0 {
-			setFields["bannedUntil"] = *until
-		} else {
-			setFields["bannedUntil"] = int64(0)
-		}
-		unsetFields["mutedUntil"] = ""
-	} else {
-		if until != nil && *until > 0 {
-			setFields["mutedUntil"] = *until
-		} else {
-			setFields["mutedUntil"] = int64(0)
-		}
-		unsetFields["bannedUntil"] = ""
-	}
-	update := bson.M{"$set": setFields}
-	if len(unsetFields) > 0 {
-		update["$unset"] = unsetFields
-	}
-	var updated document
-	err := s.accounts().FindOneAndUpdate(ctx,
-		bson.M{"uid": uid},
-		update,
-		options.FindOneAndUpdate().SetReturnDocument(options.After),
-	).Decode(&updated)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.RestrictedAccount{}, absentAccount{mongo.ErrNoDocuments}
-	}
+	col, err := s.col(ColUserAuths)
 	if err != nil {
 		return api.RestrictedAccount{}, err
+	}
+	upd := datastore.NewUpdate().
+		Set("restrictionState", state).
+		Set("restrictionReason", strings.TrimSpace(reason)).
+		Set("restrictedAt", now).
+		Set("restrictedBy", actorID).
+		Set("editDateTime", now)
+	if state == "banned" {
+		if until != nil && *until > 0 {
+			upd = upd.Set("bannedUntil", *until)
+		} else {
+			upd = upd.Set("bannedUntil", int64(0))
+		}
+		upd = upd.Unset("mutedUntil")
+	} else {
+		if until != nil && *until > 0 {
+			upd = upd.Set("mutedUntil", *until)
+		} else {
+			upd = upd.Set("mutedUntil", int64(0))
+		}
+		upd = upd.Unset("bannedUntil")
+	}
+	var updated document
+	found, err := col.FindOneAndUpdate(ctx,
+		datastore.Eq("uid", uid),
+		upd,
+		&updated,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
+		return api.RestrictedAccount{}, err
+	}
+	if !found {
+		return api.RestrictedAccount{}, absentAccount{datastore.ErrNotFound}
 	}
 	if state == "banned" {
 		if err := s.RevokeAllSessions(ctx, updated.UUID, "", now); err != nil {
@@ -117,29 +130,29 @@ func (s *Store) ClearRestriction(ctx context.Context, uid int64, actorID string,
 	if uid <= 0 {
 		return api.RestrictedAccount{}, errors.New("invalid uid")
 	}
-	var updated document
-	err := s.accounts().FindOneAndUpdate(ctx,
-		bson.M{"uid": uid},
-		bson.M{
-			"$set": bson.M{
-				"restrictionState": "active",
-				"restrictedBy":     actorID,
-				"editDateTime":     now,
-			},
-			"$unset": bson.M{
-				"mutedUntil":        "",
-				"bannedUntil":       "",
-				"restrictionReason": "",
-				"restrictedAt":      "",
-			},
-		},
-		options.FindOneAndUpdate().SetReturnDocument(options.After),
-	).Decode(&updated)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.RestrictedAccount{}, absentAccount{mongo.ErrNoDocuments}
-	}
+	col, err := s.col(ColUserAuths)
 	if err != nil {
 		return api.RestrictedAccount{}, err
+	}
+	var updated document
+	found, err := col.FindOneAndUpdate(ctx,
+		datastore.Eq("uid", uid),
+		datastore.NewUpdate().
+			Set("restrictionState", "active").
+			Set("restrictedBy", actorID).
+			Set("editDateTime", now).
+			Unset("mutedUntil").
+			Unset("bannedUntil").
+			Unset("restrictionReason").
+			Unset("restrictedAt"),
+		&updated,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
+		return api.RestrictedAccount{}, err
+	}
+	if !found {
+		return api.RestrictedAccount{}, absentAccount{datastore.ErrNotFound}
 	}
 	s.invalidateAccountSessions(ctx, updated.UUID)
 	return toRestrictedAccount(updated), nil
@@ -153,57 +166,55 @@ func (s *Store) ListRestricted(ctx context.Context, state string, page, pageSize
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
-	activeBan := bson.M{
-		"restrictionState": "banned",
-		"$or": bson.A{
-			bson.M{"bannedUntil": nil},
-			bson.M{"bannedUntil": bson.M{"$lte": int64(0)}},
-			bson.M{"bannedUntil": bson.M{"$gt": now}},
-		},
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return nil, 0, err
 	}
-	activeMute := bson.M{
-		"restrictionState": "muted",
-		"$or": bson.A{
-			bson.M{"mutedUntil": nil},
-			bson.M{"mutedUntil": bson.M{"$lte": int64(0)}},
-			bson.M{"mutedUntil": bson.M{"$gt": now}},
-		},
-	}
-	var filter bson.M
+	activeBan := datastore.And(
+		datastore.Eq("restrictionState", "banned"),
+		datastore.Or(
+			datastore.Eq("bannedUntil", nil),
+			datastore.Lte("bannedUntil", int64(0)),
+			datastore.Gt("bannedUntil", now),
+		),
+	)
+	activeMute := datastore.And(
+		datastore.Eq("restrictionState", "muted"),
+		datastore.Or(
+			datastore.Eq("mutedUntil", nil),
+			datastore.Lte("mutedUntil", int64(0)),
+			datastore.Gt("mutedUntil", now),
+		),
+	)
+	var filter datastore.Filter
 	switch state {
 	case "banned":
 		filter = activeBan
 	case "muted":
 		filter = activeMute
 	default:
-		filter = bson.M{"$or": bson.A{activeBan, activeMute}}
+		filter = datastore.Or(activeBan, activeMute)
 	}
-	total, err := s.accounts().CountDocuments(ctx, filter)
+	total, err := col.Count(ctx, filter)
 	if err != nil {
 		return nil, 0, err
 	}
 	if total == 0 {
 		return []api.RestrictedAccount{}, 0, nil
 	}
-	cur, err := s.accounts().Find(ctx, filter,
-		options.Find().
-			SetSort(bson.D{{Key: "restrictedAt", Value: -1}, {Key: "uid", Value: 1}}).
-			SetSkip(int64(page-1)*int64(pageSize)).
-			SetLimit(int64(pageSize)),
+	rows, err := datastore.FindAll[document](ctx, col, filter,
+		datastore.WithSort(datastore.Desc("restrictedAt"), datastore.Asc("uid")),
+		datastore.WithSkip(int64(page-1)*int64(pageSize)),
+		datastore.WithLimit(int64(pageSize)),
 	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.RestrictedAccount, 0, pageSize)
-	for cur.Next(ctx) {
-		var row document
-		if err := cur.Decode(&row); err != nil {
-			return nil, 0, err
-		}
+	out := make([]api.RestrictedAccount, 0, len(rows))
+	for _, row := range rows {
 		out = append(out, toRestrictedAccount(row))
 	}
-	return out, total, cur.Err()
+	return out, total, nil
 }
 
 func toRestrictedAccount(d document) api.RestrictedAccount {

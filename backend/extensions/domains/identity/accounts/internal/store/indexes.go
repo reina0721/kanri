@@ -3,67 +3,107 @@ package store
 import (
 	"context"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 )
 
-type UniqueIndexes interface {
-	EnsureUniqueFields(context.Context, *mongo.Collection, ...string) error
+const (
+	OwnerID                 = "domains.accounts"
+	ColUserAuths            = "user-auths"
+	ColUserSessions         = "user_sessions"
+	ColSequenceValues       = "sequence-values"
+	ColRegistrationPolicies = "registration-policies"
+	ColEntranceQuizBank     = "entrance-quiz-bank"
+	ColEntranceQuizPasses   = "entrance-quiz-passes"
+)
+
+func Schemas() []datastore.SchemaSpec {
+	return []datastore.SchemaSpec{
+		{
+			Collection: ColUserAuths,
+			Indexes: []datastore.IndexSpec{
+				{Name: "UUID_1", Keys: []datastore.IndexKey{{Field: "UUID"}}, Unique: true},
+				{Name: "uid_1", Keys: []datastore.IndexKey{{Field: "uid"}}, Unique: true},
+				{Name: "email_1", Keys: []datastore.IndexKey{{Field: "email"}}, Unique: true},
+				{Name: "emailLowerCase_1", Keys: []datastore.IndexKey{{Field: "emailLowerCase"}}, Unique: true},
+				{
+					Name: "account_restriction_state",
+					Keys: []datastore.IndexKey{
+						{Field: "restrictionState"},
+						{Field: "restrictedAt", Desc: true},
+						{Field: "uid"},
+					},
+				},
+				{
+					Name: "account_lifecycle_scheduled_deletion",
+					Keys: []datastore.IndexKey{
+						{Field: "lifecycleState"},
+						{Field: "scheduledDeletionAt"},
+					},
+				},
+			},
+		},
+		{
+			Collection: ColUserSessions,
+			Indexes: []datastore.IndexSpec{
+				{Name: "sessionId_1", Keys: []datastore.IndexKey{{Field: "sessionId"}}, Unique: true},
+				{Name: "tokenHash_1", Keys: []datastore.IndexKey{{Field: "tokenHash"}}, Unique: true},
+				{
+					Name: "account_active_sessions",
+					Keys: []datastore.IndexKey{
+						{Field: "accountId"},
+						{Field: "revokedAt"},
+					},
+				},
+				{
+					Name:        "session_expires_ttl",
+					Keys:        []datastore.IndexKey{{Field: "expiresAtDate"}},
+					TTL:         true,
+					ExpireAfter: 0,
+				},
+			},
+		},
+		{
+			Collection: ColSequenceValues,
+		},
+		{
+			Collection: ColRegistrationPolicies,
+		},
+		{
+			Collection: ColEntranceQuizBank,
+			Indexes: []datastore.IndexSpec{
+				{Name: "questionId_1", Keys: []datastore.IndexKey{{Field: "questionId"}}, Unique: true},
+				{
+					Name: "entrance_quiz_active_order",
+					Keys: []datastore.IndexKey{
+						{Field: "active"},
+						{Field: "order"},
+					},
+				},
+			},
+		},
+		{
+			Collection: ColEntranceQuizPasses,
+			Indexes: []datastore.IndexSpec{
+				{Name: "tokenHash_1", Keys: []datastore.IndexKey{{Field: "tokenHash"}}, Unique: true},
+				{
+					Name:        "entrance_quiz_pass_expires_ttl",
+					Keys:        []datastore.IndexKey{{Field: "expiresAtDate"}},
+					TTL:         true,
+					ExpireAfter: 0,
+				},
+			},
+		},
+	}
 }
 
-func Ensure(ctx context.Context, db *mongo.Database, indexes UniqueIndexes) error {
-	auths := db.Collection("user-auths")
-	if err := indexes.EnsureUniqueFields(ctx, auths, "UUID", "uid", "email", "emailLowerCase"); err != nil {
-		return err
+func Ensure(ctx context.Context, ds datastore.Store) error {
+	if ds == nil {
+		return datastore.ErrUnavailable
 	}
-	if _, err := auths.Indexes().CreateMany(ctx, []mongo.IndexModel{
-		{
-			Keys:    bson.D{{Key: "restrictionState", Value: 1}, {Key: "restrictedAt", Value: -1}, {Key: "uid", Value: 1}},
-			Options: options.Index().SetName("account_restriction_state"),
-		},
-		{
-			Keys:    bson.D{{Key: "lifecycleState", Value: 1}, {Key: "scheduledDeletionAt", Value: 1}},
-			Options: options.Index().SetName("account_lifecycle_scheduled_deletion"),
-		},
-	}); err != nil {
-		return err
-	}
-	sess := db.Collection("user_sessions")
-	if err := indexes.EnsureUniqueFields(ctx, sess, "sessionId", "tokenHash"); err != nil {
-		return err
-	}
-	if _, err := sess.Indexes().CreateMany(ctx, []mongo.IndexModel{
-		{
-			Keys:    bson.D{{Key: "accountId", Value: 1}, {Key: "revokedAt", Value: 1}},
-			Options: options.Index().SetName("account_active_sessions"),
-		},
-		{
-			Keys:    bson.D{{Key: "expiresAtDate", Value: 1}},
-			Options: options.Index().SetName("session_expires_ttl").SetExpireAfterSeconds(0),
-		},
-	}); err != nil {
-		return err
-	}
-	quizBank := db.Collection("entrance-quiz-bank")
-	if err := indexes.EnsureUniqueFields(ctx, quizBank, "questionId"); err != nil {
-		return err
-	}
-	if _, err := quizBank.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys:    bson.D{{Key: "active", Value: 1}, {Key: "order", Value: 1}},
-		Options: options.Index().SetName("entrance_quiz_active_order"),
-	}); err != nil {
-		return err
-	}
-	quizPasses := db.Collection("entrance-quiz-passes")
-	if err := indexes.EnsureUniqueFields(ctx, quizPasses, "tokenHash"); err != nil {
-		return err
-	}
-	if _, err := quizPasses.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys:    bson.D{{Key: "expiresAtDate", Value: 1}},
-		Options: options.Index().SetName("entrance_quiz_pass_expires_ttl").SetExpireAfterSeconds(0),
-	}); err != nil {
-		return err
+	for _, spec := range Schemas() {
+		if err := ds.EnsureSchema(ctx, spec); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -21,6 +21,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.CacheRouter",
+          "name": "cache.router",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Remote",
           "name": "cache.remote",
           "range": "1.0",

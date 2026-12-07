@@ -12,6 +12,7 @@
     "security": "安全與系統維運",
     "rbac": "後台角色與 RBAC",
     "auditLogs": "合規稽核日誌",
+    "storage": "儲存拓撲管理",
     "system": "系統設定與更新",
     "openWeb": "前往使用者資料空間"
   },
@@ -255,6 +256,7 @@
       "sync": "桌面同步用戶端",
       "rbac": "後台角色與 RBAC",
       "audit": "合規稽核日誌",
+      "storage": "儲存拓撲管理",
       "system": "系統設定、更新與金鑰",
       "other": "其他自訂權限"
     },
@@ -279,6 +281,8 @@
       "admin_rbac_users_read": "檢視員工綁定的後台角色",
       "admin_rbac_users_write": "為員工分配/回收後台角色",
       "admin_audit_read": "查詢與匯出合規稽核日誌",
+      "admin_storage_read": "檢視儲存拓撲、實例池與域繫結",
+      "admin_storage_write": "管理實體儲存實例與線上切換域繫結",
       "admin_runtimeconfig_read": "檢視運行時設定與基礎設施狀態",
       "admin_runtimeconfig_write": "修改/回滾運行時設定與重設基礎設施",
       "admin_featureflags_read": "檢視功能開關清單",
@@ -348,6 +352,9 @@
       "keyCount": "共 {{count}} 項鍵值"
     },
     "infra": {
+      "manageTopologyBtn": "管理儲存拓撲",
+      "storeCountBadge": "共 {{count}} 個儲存實例",
+      "rolesOverviewLabel": "目前角色繫結總覽",
       "reconfigBtn": "重新設定基礎設施",
       "dialogTitle": "重新設定基礎設施（資料庫 / 快取 / 物件儲存）",
       "dialogDesc": "修改前將執行全量連線預檢，全部通過後原子寫入 config.json（留空密碼將保留既有金鑰）。",
@@ -504,7 +511,200 @@
     "unreachableTitle": "無法連線至 Kanri 後端服務",
     "unreachableDesc": "管理後台暫時無法存取後端 API（預設 127.0.0.1:30000）。請確認後端已啟動後重試。",
     "retryButton": "重新連線",
-    "infraOverviewTitle": "目前基礎設施運行態（唯讀脫敏）"
+    "infraOverviewTitle": "目前基礎設施運行態（唯讀脫敏）",
+    "topology": {
+      "recommendedTitle": "推薦：本機實體隔離模式",
+      "recommendedDesc": "控制面設定、業務資料與稽核日誌分庫儲存（config.db / data.db / audit.db），搭配本機物件儲存與行程內快取及事件匯流排，零外部依賴開箱即用。",
+      "customTitle": "自訂多引擎拓撲",
+      "customDesc": "為設定庫、業務庫、稽核庫、快取、物件儲存與即時匯流排自由選擇 SQLite、PostgreSQL、MongoDB、Redis、S3 / R2 / MinIO 或 NATS。",
+      "isolatedPreviewTitle": "預設實體分庫配置（推薦拓撲）",
+      "recommendedRuntimeHint": "本機物件儲存、行程內快取與事件匯流排已預先設定就緒。",
+      "switchToCustomBtn": "改為自訂引擎",
+      "selectedModeLabel": "已選儲存拓撲模式",
+      "verifyAllSuccess": "所有本機隔離儲存路徑檢查通過",
+      "verifySomeFailed": "部分儲存探針檢查失敗，請檢視下方詳情",
+      "applyNote": "拓撲清單將原子安全寫入 topology.json（權限 0600），啟用成功後初始化介面將永久鎖定。",
+      "slot": {
+        "config": "控制面設定庫 (Config)",
+        "data": "業務主資料庫 (Data)",
+        "audit": "合規稽核日誌庫 (Audit)",
+        "cache": "快取引擎 (Cache)",
+        "blob": "檔案物件儲存 (Blob)",
+        "pubsub": "即時事件匯流排 (Pub/Sub)"
+      },
+      "slotDesc": {
+        "config": "承載 RBAC 權限、執行時熱設定、功能開關與系統中繼資料。",
+        "data": "承載員工、部門、資料空間、精細 ACL、同步用戶端與背景任務。",
+        "audit": "專用於高寫入合規稽核事實日誌，與業務庫解耦隔離。",
+        "cache": "分散式二級快取與原子限流儲存。",
+        "blob": "資料檔案內容與歷史版本物件儲存。",
+        "pubsub": "多節點即時推播與 L1 快取失效廣播通道。"
+      }
+    }
+  },
+  "storage": {
+    "title": "儲存拓撲管理",
+    "subtitle": "統一管理實體儲存實例池、全域預設角色映射、按域精細覆寫與線上無停機熱切換",
+    "elevatedDesc": "連線探針測試、新增/編輯/刪除實體儲存實例以及預覽或執行域繫結切換均需解鎖高危維運 Bearer 憑證。",
+    "loadFailed": "載入儲存拓撲快照失敗",
+    "lockedBadge": "已鎖定",
+    "kpi": {
+      "totalStores": "實體儲存實例",
+      "healthyStores": "健康就緒實例",
+      "domainsBound": "已註冊業務域",
+      "customOverrides": "自訂域覆寫"
+    },
+    "banners": {
+      "localKeysTitle": "已啟用本機設定鎖 (localKeys)",
+      "localKeysDesc": "以下拓撲路徑受本機 topology.json 或宿主環境變數鎖定，控制台禁止遠端修改或刪除：",
+      "envOverridesTitle": "偵測到生效中的宿主環境變數覆寫：",
+      "restartRequired": "涉及控制面或事件匯流排的繫結變更已原子儲存至 topology.json，請重啟 Kanri 後端程序使其生效。"
+    },
+    "tabs": {
+      "stores": "儲存實例池",
+      "bindings": "角色與域繫結",
+      "topology": "視覺化拓撲"
+    },
+    "kinds": {
+      "datastore": "資料庫",
+      "cache": "快取",
+      "blob": "物件儲存",
+      "pubsub": "事件匯流排"
+    },
+    "health": {
+      "ready": "就緒",
+      "degraded": "降級",
+      "idle": "閒置",
+      "error": "異常"
+    },
+    "roles": {
+      "config": "控制面設定、RBAC 角色、功能開關與系統中繼資料",
+      "data": "預設業務主庫（資料空間、帳號、組織、ACL 與同步）",
+      "audit": "不可竄改合規稽核事實日誌專用庫",
+      "jobs": "背景非同步任務佇列（留空時自動回退至 data 角色）",
+      "cache": "預設分散式快取與限流儲存",
+      "blob": "預設檔案與附件物件儲存",
+      "pubsub": "即時訊息與跨節點快取失效廣播匯流排"
+    },
+    "domainGroups": {
+      "control": "控制平面",
+      "identity": "身分與帳號",
+      "org": "組織與團隊",
+      "library": "資料空間與權限",
+      "storage": "物件與檔案儲存",
+      "sync": "桌面同步",
+      "system": "系統與維運",
+      "other": "外掛與擴充"
+    },
+    "consistency": {
+      "nativeAcid": "原生 ACID",
+      "splitSaga": "跨庫 Saga",
+      "splitSagaTooltip": "此域與其交易協作夥伴繫結於不同的實體資料庫實例，跨域流程將自動採用補償式 Saga 協定執行。",
+      "splitPartnersList": "跨庫協作夥伴：{{partners}}",
+      "standalone": "獨立域"
+    },
+    "stores": {
+      "filterLabel": "依類型篩選儲存實例",
+      "filterAll": "全部",
+      "addBtn": "新增儲存實例",
+      "addTitle": "新增實體儲存實例",
+      "addDesc": "註冊新的實體資料庫、快取、物件儲存或事件匯流排實例；儲存前將自動執行連線探測。",
+      "editTitle": "編輯儲存實例：{{id}}",
+      "editDesc": "修改儲存連線參數；敏感金鑰欄位留空將自動保留既有儲存的憑證。",
+      "idLabel": "實例識別碼 (Store ID)",
+      "idHint": "小寫字母、數字、'-' 或 '_'（1-48 字元，須以字母或數字開頭）",
+      "invalidStoreId": "實例 ID 格式無效（須為 1-48 字元小寫字母、數字、'-' 或 '_'，且以字母或數字開頭）",
+      "labelField": "顯示名稱",
+      "labelPlaceholder": "例如：主業務 PostgreSQL 叢集",
+      "kindField": "儲存分類",
+      "driverField": "儲存引擎驅動",
+      "driverConfigHeading": "引擎連線參數",
+      "noConfigFields": "此驅動無需額外設定參數。",
+      "secretStoredBadge": "已存金鑰",
+      "secretPreservedHint": "留空將保留已儲存的既有金鑰/密碼",
+      "testConnection": "測試連線",
+      "createBtn": "探測並建立實例",
+      "saveEditBtn": "探測並儲存變更",
+      "createdToast": "儲存實例「{{id}}」探測通過並已建立",
+      "updatedToast": "儲存實例「{{id}}」探測通過並已更新",
+      "deletedToast": "儲存實例「{{id}}」已刪除",
+      "usedByRole": "角色:{{role}}",
+      "unusedBadge": "未繫結 / 閒置",
+      "lockedTooltip": "此實例已被 localKeys 鎖定，無法修改或刪除",
+      "inUseTooltip": "此實例正被角色或業務域引用，請先解除繫結後再刪除",
+      "deleteConfirmTitle": "刪除實體儲存實例",
+      "deleteConfirmDesc": "確定從 topology.json 移除實例「{{id}}」？此操作不會刪除底層本機檔案或外部資料庫資料。"
+    },
+    "bindings": {
+      "rolesTitle": "全域預設角色繫結",
+      "rolesDesc": "將邏輯角色映射至實體儲存實例；未單獨覆寫的業務域將自動繼承對應角色。",
+      "roleSelectAria": "為角色 {{role}} 選擇儲存實例",
+      "fallbackToData": "跟隨 data 角色（{{store}}）",
+      "restartNoticeBadge": "需重啟生效",
+      "controlPlaneRestartHint": "修改 config 或 pubsub 角色將寫入 topology.json，需重啟後端程序生效。",
+      "domainsTitle": "按域 / 外掛覆寫矩陣",
+      "domainsDesc": "檢視各業務域獨佔集合、一致性模式，並按需將特定域獨立路由至專用儲存實例。",
+      "searchDomainsPlaceholder": "搜尋域識別碼或集合名稱...",
+      "domainGroupCount": "{{count}} 個域",
+      "domainCol": "業務域 Owner",
+      "collectionsCol": "所屬集合 / 資料表",
+      "effectiveCol": "目前生效繫結",
+      "consistencyCol": "一致性模式",
+      "overrideCol": "獨立儲存覆寫",
+      "defaultRoleMeta": "預設角色：{{role}}",
+      "overrideBadge": "獨立覆寫",
+      "inheritedBadge": "繼承 ({{role}})",
+      "overrideSelectAria": "為 {{owner}} 選擇 {{kind}} 儲存實例",
+      "inheritDefaultOption": "繼承預設角色 ({{role}}: {{store}})",
+      "pendingChanges": "有 {{count}} 項待提交的繫結變更",
+      "resetBtn": "重設變更",
+      "previewApplyBtn": "預覽影響並套用"
+    },
+    "preview": {
+      "title": "繫結切換影響預覽與確認",
+      "desc": "提交前核對目標實例連線、目標集合存量資料檢測、一致性降級提示與重啟影響。",
+      "loading": "正在探測目標實例並巡檢目標集合資料...",
+      "blockedHeading": "切換已被阻止",
+      "modeRestartTitle": "儲存後需要重啟程序",
+      "modeRestartDesc": "本次變更涉及控制面或事件匯流排角色，設定將原子寫入 topology.json，重啟 Kanri 後端後生效。",
+      "modeHotSwapTitle": "支援線上無停機熱切換",
+      "modeHotSwapDesc": "系統將先於目標庫就緒結構與索引，再原子切換運行態控制代碼並清空 L1 快取，無需重啟程序。",
+      "noDomainImpacts": "未偵測到生效的業務域路由變更。",
+      "impactsCount": "受影響的業務域繫結（共 {{count}} 項）",
+      "requiresRestartBadge": "需重啟",
+      "hotSwapBadge": "線上熱切換",
+      "probeOk": "探針通過",
+      "probeFail": "探針失敗",
+      "targetPopulatedWarning": "目標庫對應集合已存在歷史記錄 — 切換繫結不會自動搬遷原庫資料，請確認目標庫資料正確",
+      "targetEmptyInfo": "目標庫對應集合為空，已就緒自動建立結構與索引",
+      "acidToSagaWarning": "一致性降級提醒：原生 ACID -> 跨庫 Saga（跨實例操作將改採補償交易）",
+      "sagaToAcidNotice": "一致性提升：跨庫 Saga -> 原生 ACID（與協作夥伴恢復同庫原生交易）",
+      "confirmApplyBtn": "確認並熱切換",
+      "confirmRestartBtn": "確認儲存（重啟生效）",
+      "appliedHotSwapToast": "繫結已線上熱切換完成（更新了 {{count}} 個業務域）",
+      "appliedRestartToast": "繫結變更已儲存至 topology.json，請重啟後端程序生效"
+    },
+    "topology": {
+      "hoverHint": "懸停或點擊任意業務域、邏輯角色或實體儲存卡片，高亮追蹤即時路由鏈路。",
+      "clearPin": "取消鎖定高亮",
+      "focusType": {
+        "domain": "業務域",
+        "role": "邏輯角色",
+        "store": "實體實例"
+      },
+      "focusSummary": "{{domains}} 個域 · {{roles}} 個角色 · {{stores}} 個實例",
+      "directOverrideActive": "含獨立覆寫直連",
+      "colDomains": "業務域與外掛",
+      "colRoles": "邏輯角色層",
+      "colStores": "實體儲存實例池",
+      "buckets": {
+        "control": "控制平面",
+        "business": "核心業務域",
+        "system": "系統與合規"
+      },
+      "inheritedCount": "{{count}} 域繼承",
+      "storeUsageSummary": "{{roles}} 角色 · {{domains}} 域"
+    }
   },
   "elevated": {
     "statusUnlocked": "高危維運憑證已解鎖",

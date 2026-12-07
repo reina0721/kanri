@@ -187,14 +187,18 @@ func executionViolation(f *types.Func, owner string) string {
 	}
 	p, name := f.Pkg().Path(), f.Name()
 	switch {
-	case p == "context" && (name == "WithValue" || name == "Value"):
+	case p == "context" && (name == "WithValue" || name == "Value") && !slices.Contains([]string{
+		"extensions/integrations/datastoreembedded",
+		"extensions/integrations/datastoresql",
+		"extensions/integrations/datastoredoc",
+	}, owner):
 		return "use immutable operation identity in backend/kernel/operation and inject services explicitly"
 	case p == "os" && slices.Contains([]string{"Getenv", "LookupEnv", "Environ"}, name) && owner != "extensions/system/config":
 		return "load the declared configuration section through backend/extensions/system/config"
 	case (p == "net" && strings.HasPrefix(name, "Listen") || p == "net/http" && slices.Contains([]string{"ListenAndServe", "ListenAndServeTLS", "NewServeMux", "Handle", "HandleFunc"}, name)) && owner != "extensions/system/http":
 		return "submit a transport contribution and use the listener/router in backend/extensions/system/http"
-	case p == "go.mongodb.org/mongo-driver/v2/mongo" && name == "Connect" && owner != "extensions/system/database":
-		return "inject the database opened by backend/extensions/system/database"
+	case p == "go.mongodb.org/mongo-driver/v2/mongo" && name == "Connect" && owner != "extensions/integrations/datastoredoc":
+		return "inject the datastore router from backend/extensions/system/storage"
 	case p == "net/http" && slices.Contains([]string{"Get", "Post", "PostForm", "Head"}, name) && f.Signature().Recv() == nil:
 		return "inject the HTTP client provided by backend/extensions/system/outboundhttp"
 	}

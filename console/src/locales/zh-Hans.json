@@ -12,6 +12,7 @@
     "security": "安全与系统运维",
     "rbac": "后台角色与 RBAC",
     "auditLogs": "合规审计日志",
+    "storage": "存储拓扑管理",
     "system": "系统配置与更新",
     "openWeb": "前往用户资料空间"
   },
@@ -255,6 +256,7 @@
       "sync": "桌面同步客户端",
       "rbac": "后台角色与 RBAC",
       "audit": "合规审计日志",
+      "storage": "存储拓扑管理",
       "system": "系统配置、更新与密钥",
       "other": "其他自定义权限"
     },
@@ -279,6 +281,8 @@
       "admin_rbac_users_read": "查看员工绑定的后台角色",
       "admin_rbac_users_write": "为员工分配/回收后台角色",
       "admin_audit_read": "查询与导出合规审计日志",
+      "admin_storage_read": "查看存储拓扑、实例池与域绑定",
+      "admin_storage_write": "管理物理存储实例与在线切换域绑定",
       "admin_runtimeconfig_read": "查看运行时配置与基础设施状态",
       "admin_runtimeconfig_write": "修改/回滚运行时配置与重配基础设施",
       "admin_featureflags_read": "查看功能开关列表",
@@ -348,6 +352,9 @@
       "keyCount": "共 {{count}} 项键值"
     },
     "infra": {
+      "manageTopologyBtn": "管理存储拓扑",
+      "storeCountBadge": "共 {{count}} 个存储实例",
+      "rolesOverviewLabel": "当前角色绑定总览",
       "reconfigBtn": "重新配置基础设施",
       "dialogTitle": "重新配置基础设施（数据库 / 缓存 / 对象存储）",
       "dialogDesc": "修改将先执行全量连通性预检，全部通过后原子落盘至 config.json（留空密码字段将自动保留已有密匙）。",
@@ -504,7 +511,200 @@
     "unreachableTitle": "无法连接到 Kanri 后端服务",
     "unreachableDesc": "管理后台暂时无法访问后端 API（默认 127.0.0.1:30000）。请确认后端已启动后重试。",
     "retryButton": "重新连接",
-    "infraOverviewTitle": "当前基础设施运行态（只读脱敏）"
+    "infraOverviewTitle": "当前基础设施运行态（只读脱敏）",
+    "topology": {
+      "recommendedTitle": "推荐：本地物理隔离模式",
+      "recommendedDesc": "控制面配置、业务数据与审计日志物理分库存储（config.db / data.db / audit.db），搭配本地对象存储与进程内缓存/事件总线，零外部依赖开箱即用。",
+      "customTitle": "自定义多引擎拓扑",
+      "customDesc": "为配置库、业务库、审计库、缓存、对象存储与实时总线分别自由选择 SQLite、PostgreSQL、MongoDB、Redis、S3 / R2 / MinIO 或 NATS。",
+      "isolatedPreviewTitle": "默认物理分库布局（推荐拓扑）",
+      "recommendedRuntimeHint": "本地文件对象存储、进程内缓存与实时事件总线已预配置就绪。",
+      "switchToCustomBtn": "改为自定义引擎",
+      "selectedModeLabel": "已选存储拓扑模式",
+      "verifyAllSuccess": "所有本地隔离存储路径检查通过",
+      "verifySomeFailed": "部分存储探针检查失败，请查看下方详情",
+      "applyNote": "拓扑清单将原子安全写入 topology.json（权限 0600），激活成功后初始化接口将永久锁定。",
+      "slot": {
+        "config": "控制面配置库 (Config)",
+        "data": "业务主数据库 (Data)",
+        "audit": "合规审计日志库 (Audit)",
+        "cache": "缓存引擎 (Cache)",
+        "blob": "文件对象存储 (Blob)",
+        "pubsub": "实时事件总线 (Pub/Sub)"
+      },
+      "slotDesc": {
+        "config": "承载 RBAC 权限、运行时热配置、功能开关与系统元数据。",
+        "data": "承载员工、部门、资料空间、精细 ACL、同步客户端与后台任务。",
+        "audit": "专用于高写入合规审计事实日志，与业务库解耦隔离。",
+        "cache": "分布式二级缓存与原子限流存储。",
+        "blob": "资料文件正文与历史版本对象存储。",
+        "pubsub": "多节点实时推送与 L1 缓存失效广播通道。"
+      }
+    }
+  },
+  "storage": {
+    "title": "存储拓扑管理",
+    "subtitle": "统一管理物理存储实例池、全局默认角色映射、按域精细覆盖与在线无停机热切换",
+    "elevatedDesc": "连通性探针测试、新增/编辑/删除物理存储实例以及预览或执行域绑定切换均需解锁高危运维 Bearer 凭证。",
+    "loadFailed": "加载存储拓扑快照失败",
+    "lockedBadge": "已锁定",
+    "kpi": {
+      "totalStores": "物理存储实例",
+      "healthyStores": "健康就绪实例",
+      "domainsBound": "已注册业务域",
+      "customOverrides": "自定义域覆盖"
+    },
+    "banners": {
+      "localKeysTitle": "已启用本地配置锁 (localKeys)",
+      "localKeysDesc": "以下拓扑路径受本地 topology.json 或宿主机环境变量锁定，控制台禁止远程修改或删除：",
+      "envOverridesTitle": "检测到生效中的宿主机环境变量覆盖：",
+      "restartRequired": "涉及控制面或事件总线的绑定变更已原子保存至 topology.json，请重启 Kanri 后端进程使其生效。"
+    },
+    "tabs": {
+      "stores": "存储实例池",
+      "bindings": "角色与域绑定",
+      "topology": "可视化拓扑"
+    },
+    "kinds": {
+      "datastore": "数据库",
+      "cache": "缓存",
+      "blob": "对象存储",
+      "pubsub": "事件总线"
+    },
+    "health": {
+      "ready": "就绪",
+      "degraded": "降级",
+      "idle": "空闲",
+      "error": "异常"
+    },
+    "roles": {
+      "config": "控制面配置、RBAC 角色、功能开关与系统元数据",
+      "data": "默认业务主库（资料空间、账号、组织、ACL 与同步）",
+      "audit": "不可篡改合规审计事实日志专用库",
+      "jobs": "后台异步任务队列（留空时自动回退至 data 角色）",
+      "cache": "默认分布式缓存与限流存储",
+      "blob": "默认文件与附件对象存储",
+      "pubsub": "实时消息与跨节点缓存失效广播总线"
+    },
+    "domainGroups": {
+      "control": "控制平面",
+      "identity": "身份与账号",
+      "org": "组织与团队",
+      "library": "资料空间与权限",
+      "storage": "对象与文件存储",
+      "sync": "桌面同步",
+      "system": "系统与运维",
+      "other": "插件与扩展"
+    },
+    "consistency": {
+      "nativeAcid": "原生 ACID",
+      "splitSaga": "跨库 Saga",
+      "splitSagaTooltip": "该域与其事务协作伙伴绑定在不同的物理数据库实例上，跨域流程将自动采用补偿式 Saga 协议执行。",
+      "splitPartnersList": "跨库协作伙伴：{{partners}}",
+      "standalone": "独立域"
+    },
+    "stores": {
+      "filterLabel": "按类型筛选存储实例",
+      "filterAll": "全部",
+      "addBtn": "新增存储实例",
+      "addTitle": "新增物理存储实例",
+      "addDesc": "注册新的物理数据库、缓存、对象存储或事件总线实例；保存前将自动执行连通性探测。",
+      "editTitle": "编辑存储实例：{{id}}",
+      "editDesc": "修改存储连接参数；敏感密钥字段留空将自动保留已有存储的凭据。",
+      "idLabel": "实例标识 (Store ID)",
+      "idHint": "小写字母、数字、'-' 或 '_'（1-48 位，必须以字母或数字开头）",
+      "invalidStoreId": "实例 ID 格式无效（需 1-48 位小写字母、数字、'-' 或 '_'，且以字母或数字开头）",
+      "labelField": "显示名称",
+      "labelPlaceholder": "例如：主业务 PostgreSQL 集群",
+      "kindField": "存储分类",
+      "driverField": "存储引擎驱动",
+      "driverConfigHeading": "引擎连接参数",
+      "noConfigFields": "该驱动无需额外配置参数。",
+      "secretStoredBadge": "已存密钥",
+      "secretPreservedHint": "留空将保留已保存的现有密钥/密码",
+      "testConnection": "测试连接",
+      "createBtn": "探测并创建实例",
+      "saveEditBtn": "探测并保存更改",
+      "createdToast": "存储实例「{{id}}」探测通过并已创建",
+      "updatedToast": "存储实例「{{id}}」探测通过并已更新",
+      "deletedToast": "存储实例「{{id}}」已删除",
+      "usedByRole": "角色:{{role}}",
+      "unusedBadge": "未绑定 / 空闲",
+      "lockedTooltip": "该实例已被 localKeys 锁定，无法修改或删除",
+      "inUseTooltip": "该实例正被角色或业务域引用，请先解绑后再删除",
+      "deleteConfirmTitle": "删除物理存储实例",
+      "deleteConfirmDesc": "确认从 topology.json 中移除实例「{{id}}」？此操作不会删除底层本地文件或外部数据库数据。"
+    },
+    "bindings": {
+      "rolesTitle": "全局默认角色绑定",
+      "rolesDesc": "将逻辑角色映射至物理存储实例；未单独覆盖的业务域将自动继承对应角色。",
+      "roleSelectAria": "为角色 {{role}} 选择存储实例",
+      "fallbackToData": "跟随 data 角色（{{store}}）",
+      "restartNoticeBadge": "需重启生效",
+      "controlPlaneRestartHint": "修改 config 或 pubsub 角色将写入 topology.json，需重启后端进程生效。",
+      "domainsTitle": "按域 / 插件覆盖矩阵",
+      "domainsDesc": "查看各业务域独占集合、一致性模式，并按需将特定域独立路由至专用存储实例。",
+      "searchDomainsPlaceholder": "搜索域标识或集合名称...",
+      "domainGroupCount": "{{count}} 个域",
+      "domainCol": "业务域 Owner",
+      "collectionsCol": "所属集合 / 表",
+      "effectiveCol": "当前生效绑定",
+      "consistencyCol": "一致性模式",
+      "overrideCol": "独立存储覆盖",
+      "defaultRoleMeta": "默认角色：{{role}}",
+      "overrideBadge": "独立覆盖",
+      "inheritedBadge": "继承 ({{role}})",
+      "overrideSelectAria": "为 {{owner}} 选择 {{kind}} 存储实例",
+      "inheritDefaultOption": "继承默认角色 ({{role}}: {{store}})",
+      "pendingChanges": "有 {{count}} 项待提交的绑定变更",
+      "resetBtn": "重置变更",
+      "previewApplyBtn": "预览影响并应用"
+    },
+    "preview": {
+      "title": "绑定切换影响预览与确认",
+      "desc": "提交前核对目标实例连通性、目标集合存量数据检测、一致性降级提示及重启影响。",
+      "loading": "正在探测目标实例并巡检目标集合数据...",
+      "blockedHeading": "切换被阻止",
+      "modeRestartTitle": "保存后需要重启进程",
+      "modeRestartDesc": "本次变更涉及控制面或事件总线角色，配置将原子写入 topology.json，重启 Kanri 后端后生效。",
+      "modeHotSwapTitle": "支持在线无停机热切换",
+      "modeHotSwapDesc": "系统将先在目标库就绪表结构与索引，再原子切换运行态句柄并清空 L1 缓存，无需重启进程。",
+      "noDomainImpacts": "未检测到生效的业务域路由变更。",
+      "impactsCount": "受影响的业务域绑定（共 {{count}} 项）",
+      "requiresRestartBadge": "需重启",
+      "hotSwapBadge": "在线热切换",
+      "probeOk": "探针通过",
+      "probeFail": "探针失败",
+      "targetPopulatedWarning": "目标库对应集合已存在历史记录 — 切换绑定不会自动迁移原库数据，请确认目标库数据正确",
+      "targetEmptyInfo": "目标库对应集合为空，已就绪自动建表与索引准备",
+      "acidToSagaWarning": "一致性降级提醒：原生 ACID -> 跨库 Saga（跨实例操作将改用补偿事务）",
+      "sagaToAcidNotice": "一致性提升：跨库 Saga -> 原生 ACID（与协作伙伴恢复同库原生事务）",
+      "confirmApplyBtn": "确认并热切换",
+      "confirmRestartBtn": "确认保存（重启生效）",
+      "appliedHotSwapToast": "绑定已在线热切换完成（更新了 {{count}} 个业务域）",
+      "appliedRestartToast": "绑定变更已保存至 topology.json，请重启后端进程生效"
+    },
+    "topology": {
+      "hoverHint": "悬停或点击任意业务域、逻辑角色或物理存储卡片，高亮追踪实时路由链路。",
+      "clearPin": "取消锁定高亮",
+      "focusType": {
+        "domain": "业务域",
+        "role": "逻辑角色",
+        "store": "物理实例"
+      },
+      "focusSummary": "{{domains}} 个域 · {{roles}} 个角色 · {{stores}} 个实例",
+      "directOverrideActive": "含独立覆盖直连",
+      "colDomains": "业务域与插件",
+      "colRoles": "逻辑角色层",
+      "colStores": "物理存储实例池",
+      "buckets": {
+        "control": "控制平面",
+        "business": "核心业务域",
+        "system": "系统与合规"
+      },
+      "inheritedCount": "{{count}} 域继承",
+      "storeUsageSummary": "{{roles}} 角色 · {{domains}} 域"
+    }
   },
   "elevated": {
     "statusUnlocked": "高危运维凭证已解锁",

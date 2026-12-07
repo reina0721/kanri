@@ -2,70 +2,83 @@ package store
 
 import (
 	"context"
-	"errors"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/api"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 type magicLinkDoc struct {
-	TokenHash      string     `bson:"tokenHash"`
-	AccountID      string     `bson:"accountId,omitempty"`
-	EmailLowerCase string     `bson:"emailLowerCase"`
-	CreatedAt      time.Time  `bson:"createdAt"`
-	ExpiresAt      time.Time  `bson:"expiresAt"`
-	UsedAt         *time.Time `bson:"usedAt,omitempty"`
+	TokenHash      string     `json:"tokenHash"`
+	AccountID      string     `json:"accountId,omitempty"`
+	EmailLowerCase string     `json:"emailLowerCase"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	ExpiresAt      time.Time  `json:"expiresAt"`
+	UsedAt         *time.Time `json:"usedAt,omitempty"`
 }
 
 type MagicLinkStore struct {
-	db dbconn.Connection
+	handle datastore.Handle
 }
 
-func NewMagicLinkStore(db dbconn.Connection) *MagicLinkStore {
-	return &MagicLinkStore{db: db}
+func NewMagicLinkStore(handle datastore.Handle) *MagicLinkStore {
+	return &MagicLinkStore{handle: handle}
 }
 
-func (s *MagicLinkStore) collection() *mongo.Collection {
-	return dbconn.Database(s.db).Collection("magic-login-tokens", options.Collection().SetReadPreference(readpref.Primary()))
+func (s *MagicLinkStore) col() (datastore.Collection, error) {
+	if s == nil || s.handle == nil {
+		return nil, datastore.ErrUnavailable
+	}
+	st, err := s.handle.Store()
+	if err != nil {
+		return nil, err
+	}
+	return st.Collection(ColMagicLink), nil
 }
 
 func (s *MagicLinkStore) InsertMagicLink(ctx context.Context, record api.MagicLinkTokenRecord) error {
+	col, err := s.col()
+	if err != nil {
+		return err
+	}
 	doc := magicLinkDoc{
 		TokenHash:      record.TokenHash,
 		AccountID:      record.AccountID,
 		EmailLowerCase: record.EmailLowerCase,
-		CreatedAt:      record.CreatedAt,
-		ExpiresAt:      record.ExpiresAt,
+		CreatedAt:      record.CreatedAt.UTC(),
+		ExpiresAt:      record.ExpiresAt.UTC(),
 	}
-	_, err := s.collection().InsertOne(ctx, doc)
-	return err
+	return col.Insert(ctx, doc)
 }
 
 func (s *MagicLinkStore) DeleteUnusedMagicLink(ctx context.Context, tokenHash string) error {
-	_, err := s.collection().DeleteOne(ctx, bson.M{"tokenHash": tokenHash, "usedAt": nil})
+	col, err := s.col()
+	if err != nil {
+		return err
+	}
+	_, err = col.DeleteOne(ctx, datastore.And(datastore.Eq("tokenHash", tokenHash), datastore.Eq("usedAt", nil)))
 	return err
 }
 
 func (s *MagicLinkStore) ConsumeMagicLink(ctx context.Context, tokenHash string, now time.Time) (api.MagicLinkResult, bool, error) {
-	var doc magicLinkDoc
-	err := s.collection().FindOneAndUpdate(ctx,
-		bson.M{
-			"tokenHash": tokenHash,
-			"usedAt":    nil,
-			"expiresAt": bson.M{"$gt": now},
-		},
-		bson.M{"$set": bson.M{"usedAt": now}},
-		options.FindOneAndUpdate().SetReturnDocument(options.Before),
-	).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.MagicLinkResult{}, false, nil
-	}
+	col, err := s.col()
 	if err != nil {
+		return api.MagicLinkResult{}, false, err
+	}
+	nowUTC := now.UTC()
+	var doc magicLinkDoc
+	found, err := col.FindOneAndUpdate(
+		ctx,
+		datastore.And(
+			datastore.Eq("tokenHash", tokenHash),
+			datastore.Eq("usedAt", nil),
+			datastore.Gt("expiresAt", nowUTC),
+		),
+		datastore.NewUpdate().Set("usedAt", nowUTC),
+		&doc,
+		datastore.WithReturnAfter(false),
+	)
+	if err != nil || !found {
 		return api.MagicLinkResult{}, false, err
 	}
 	return api.MagicLinkResult{

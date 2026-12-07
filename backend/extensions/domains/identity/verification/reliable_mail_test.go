@@ -13,18 +13,16 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/testdata/memds"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/testdata/verificationtest"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"github.com/reina0721/kanri/backend/tests/support/mongotest"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-const statementCollection = "verification-delivery-statements"
+const statementCollection = store.ColDeliveryStatements
 
 type receiptRoutes map[string]http.Handler
 
@@ -79,7 +77,8 @@ func (m stagedMail) SendVerificationResult(ctx context.Context, to, subject, bod
 }
 
 type receiptFixture struct {
-	db      *mongo.Database
+	st      *memds.Store
+	router  *memds.Router
 	routes  receiptRoutes
 	millis  atomic.Int64
 	runtime *Runtime
@@ -87,14 +86,20 @@ type receiptFixture struct {
 
 func newReceiptFixture(t *testing.T, reliable bool, mailer api.Mailer) *receiptFixture {
 	t.Helper()
-	_, db := mongotest.MongoDatabase(t, 0)
-	f := &receiptFixture{db: db, routes: receiptRoutes{}}
-	adapter := mongoadapters.ForDatabase(db)
-	if err := store.EnsureUserFactorIndexes(t.Context(), db, adapter); err != nil {
-		t.Fatal(err)
+	st := memds.NewStore("receipt")
+	// Only ensure non-statement schemas initially so !reliable can verify statement collection isn't created.
+	for _, spec := range store.Schemas() {
+		if spec.Collection == statementCollection {
+			continue
+		}
+		if err := st.EnsureSchema(t.Context(), spec); err != nil {
+			t.Fatal(err)
+		}
 	}
+	router := memds.NewRouter(st)
+	f := &receiptFixture{st: st, router: router, routes: receiptRoutes{}}
 	account := &verificationtest.Account{UUID: "bound-owner", Token: "verified-session", Email: "bound@example.test", Method: "email"}
-	factors, err := BindFactorStorage(FactorStorageInputs{Database: adapter.Connection(), Transactions: adapter, Factors: account})
+	factors, err := BindFactorStorage(FactorStorageInputs{Router: router, Factors: account})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +120,7 @@ func newReceiptFixture(t *testing.T, reliable bool, mailer api.Mailer) *receiptF
 	}
 	var sender *Sender
 	if reliable {
-		delivery, err := BindDeliveryStore(MailStorageInputs{Database: adapter.Connection(), Transactions: adapter})
+		delivery, err := BindDeliveryStore(MailStorageInputs{Router: router})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,9 +185,9 @@ func requireMailWire(t *testing.T, w *httptest.ResponseRecorder, _, success, coo
 	}
 }
 
-func requireReceiptCount(t *testing.T, db *mongo.Database, coll string, filter bson.M, want int64) {
+func requireReceiptCount(t *testing.T, st *memds.Store, coll string, filter datastore.Filter, want int64) {
 	t.Helper()
-	n, err := db.Collection(coll).CountDocuments(t.Context(), filter)
+	n, err := st.Collection(coll).Count(t.Context(), filter)
 	if err != nil || n != want {
 		t.Errorf("collection %s count=%d want=%d err=%v", coll, n, want, err)
 	}
@@ -201,13 +206,18 @@ func TestDeliveryStatementsPreserveBothMailRoutes(t *testing.T) {
 					t.Error("unexpected recipient or subject")
 				}
 				var reserved struct {
-					Code string `bson:"verificationCode"`
+					Code string `json:"verificationCode"`
 				}
-				if err := f.db.Collection(coll).FindOne(t.Context(), bson.M{"used": false}).Decode(&reserved); err != nil || len(reserved.Code) != 6 || !strings.Contains(body, ">"+reserved.Code+"<") {
+				found, err := f.st.Collection(coll).FindOne(t.Context(), datastore.Eq("used", false), &reserved)
+				if err != nil || !found || len(reserved.Code) != 6 || !strings.Contains(body, ">"+reserved.Code+"<") {
 					t.Error("delivery did not see its committed challenge and rendered code", err)
 				}
 				if reliable {
-					requireReceiptCount(t, f.db, statementCollection, bson.M{"kind": kind, "outcome": "reserved", "restoration": "pending"}, 1)
+					requireReceiptCount(t, f.st, statementCollection, datastore.And(
+						datastore.Eq("kind", kind),
+						datastore.Eq("outcome", "reserved"),
+						datastore.Eq("restoration", "pending"),
+					), 1)
 				}
 				return result
 			}
@@ -217,10 +227,10 @@ func TestDeliveryStatementsPreserveBothMailRoutes(t *testing.T) {
 			}}
 			f = newReceiptFixture(t, reliable, mailer)
 			for _, bound := range []bool{false, true} {
-				kind, coll, recipient = "general", "general-email-verification-codes", "wire@example.test"
+				kind, coll, recipient = "general", store.ColGeneralEmail, "wire@example.test"
 				body := verificationBody
 				if bound {
-					kind, coll, recipient = "factor", "general-2fa-email-verification-codes", "bound@example.test"
+					kind, coll, recipient = "factor", store.ColFactorEmail, "bound@example.test"
 					body = boundVerificationBody
 				}
 				for _, state := range []string{"pre_send", "rejected", "unknown", "accepted"} {
@@ -241,13 +251,18 @@ func TestDeliveryStatementsPreserveBothMailRoutes(t *testing.T) {
 						t.Fatal("wrong SMTP method or count")
 					}
 					if reliable {
-						requireReceiptCount(t, f.db, statementCollection, bson.M{"kind": kind, "outcome": state, "restoration": restoration, "open": state == "unknown"}, 1)
+						requireReceiptCount(t, f.st, statementCollection, datastore.And(
+							datastore.Eq("kind", kind),
+							datastore.Eq("outcome", state),
+							datastore.Eq("restoration", restoration),
+							datastore.Eq("open", state == "unknown"),
+						), 1)
 					}
 					var challenges int64
 					if success {
 						challenges = 1
 					}
-					requireReceiptCount(t, f.db, coll, bson.M{"used": false, "totalCreateTimesToday": 1}, challenges)
+					requireReceiptCount(t, f.st, coll, datastore.And(datastore.Eq("used", false), datastore.Eq("totalCreateTimesToday", 1)), challenges)
 				}
 				before := oldCalls + newCalls
 				requireMailWire(t, f.post(t.Context(), bound, body), bound, false, true, "")
@@ -256,14 +271,11 @@ func TestDeliveryStatementsPreserveBothMailRoutes(t *testing.T) {
 					t.Fatal("cooldown or missing template sent mail")
 				}
 				if reliable {
-					requireReceiptCount(t, f.db, statementCollection, bson.M{"kind": kind}, 4)
+					requireReceiptCount(t, f.st, statementCollection, datastore.Eq("kind", kind), 4)
 				}
 			}
-			if !reliable {
-				names, err := f.db.ListCollectionNames(t.Context(), bson.M{"name": statementCollection})
-				if err != nil || len(names) != 0 {
-					t.Fatal("old binding created a delivery store", err)
-				}
+			if !reliable && f.st.HasCollection(statementCollection) {
+				t.Fatal("old binding created a delivery store")
 			}
 		})
 	}
@@ -308,7 +320,7 @@ func TestDeliveryStatementOldSenderCannotUndoNewGeneration(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("first send did not reach SMTP")
 	}
-	requireReceiptCount(t, f.db, statementCollection, bson.M{"outcome": "reserved"}, 1)
+	requireReceiptCount(t, f.st, statementCollection, datastore.Eq("outcome", "reserved"), 1)
 	cancel()
 	f.millis.Add(time.Minute.Milliseconds())
 	requireMailWire(t, f.post(t.Context(), false, verificationBody), false, true, false, "成功")
@@ -320,19 +332,11 @@ func TestDeliveryStatementOldSenderCannotUndoNewGeneration(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("canceled sender did not complete")
 	}
-	requireReceiptCount(t, f.db, statementCollection, bson.M{"outcome": "accepted", "restoration": "none"}, 1)
-	requireReceiptCount(t, f.db, statementCollection, bson.M{"outcome": "unknown", "restoration": "superseded"}, 1)
-	requireReceiptCount(t, f.db, "general-email-verification-codes", bson.M{"verificationCode": "000002", "used": false, "totalCreateTimesToday": 2}, 1)
+	requireReceiptCount(t, f.st, statementCollection, datastore.And(datastore.Eq("outcome", "accepted"), datastore.Eq("restoration", "none")), 1)
+	requireReceiptCount(t, f.st, statementCollection, datastore.And(datastore.Eq("outcome", "unknown"), datastore.Eq("restoration", "superseded")), 1)
+	requireReceiptCount(t, f.st, store.ColGeneralEmail, datastore.And(datastore.Eq("verificationCode", "000002"), datastore.Eq("used", false), datastore.Eq("totalCreateTimesToday", 2)), 1)
 	if calls.Load() != 2 {
 		t.Fatal("superseded request triggered another delivery")
-	}
-}
-
-func setReceiptValidator(t *testing.T, db *mongo.Database, collection string, validator bson.M) {
-	t.Helper()
-	cmd := bson.D{{Key: "collMod", Value: collection}, {Key: "validator", Value: validator}}
-	if err := db.RunCommand(t.Context(), cmd).Err(); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -347,15 +351,18 @@ func TestStatementWriteFailurePreservesLiveReturnAndCompensation(t *testing.T) {
 		return nil
 	})
 	f := newReceiptFixture(t, true, mailer)
-	// Only the reserved fact can be written. Both final projections fail in
-	// Mongo, exactly as they can when the serving role loses update privileges.
-	setReceiptValidator(t, f.db, statementCollection, bson.M{"outcome": "reserved"})
+	f.st.SetValidator(statementCollection, func(doc map[string]any) error {
+		if doc["outcome"] != "reserved" {
+			return errors.New("statement update forbidden")
+		}
+		return nil
+	})
 	requireMailWire(t, f.post(t.Context(), false, verificationBody), false, false, false, "失败，邮件发送失败")
-	requireReceiptCount(t, f.db, "general-email-verification-codes", bson.M{}, 0)
+	requireReceiptCount(t, f.st, store.ColGeneralEmail, datastore.All(), 0)
 	accepted = true
 	requireMailWire(t, f.post(t.Context(), false, verificationBody), false, true, false, "成功")
-	requireReceiptCount(t, f.db, "general-email-verification-codes", bson.M{"used": false, "totalCreateTimesToday": 1}, 1)
-	requireReceiptCount(t, f.db, statementCollection, bson.M{"outcome": "reserved", "restoration": "pending", "open": true}, 2)
+	requireReceiptCount(t, f.st, store.ColGeneralEmail, datastore.And(datastore.Eq("used", false), datastore.Eq("totalCreateTimesToday", 1)), 1)
+	requireReceiptCount(t, f.st, statementCollection, datastore.And(datastore.Eq("outcome", "reserved"), datastore.Eq("restoration", "pending"), datastore.Eq("open", true)), 2)
 	if calls != 2 {
 		t.Fatal("failed journal writes repeated delivery")
 	}
@@ -371,9 +378,12 @@ func TestDeliveryAndRestorationFailureRetainDistinctWireMessage(t *testing.T) {
 			if calls == 1 {
 				return "accepted", nil
 			}
-			// New generation was valid at commit. Restoring the old BSON now
-			// provably fails, rather than returning a harmless CAS miss.
-			setReceiptValidator(t, f.db, "general-email-verification-codes", bson.M{"verificationCode": bson.M{"$ne": "000001"}})
+			f.st.SetValidator(store.ColGeneralEmail, func(doc map[string]any) error {
+				if doc["verificationCode"] == "000001" {
+					return errors.New("restore write rejected")
+				}
+				return nil
+			})
 			return "rejected", errors.New("synthetic relay refusal")
 		},
 	}
@@ -381,8 +391,8 @@ func TestDeliveryAndRestorationFailureRetainDistinctWireMessage(t *testing.T) {
 	requireMailWire(t, f.post(t.Context(), false, verificationBody), false, true, false, "成功")
 	f.millis.Add(time.Minute.Milliseconds())
 	requireMailWire(t, f.post(t.Context(), false, verificationBody), false, false, false, "失败，邮件发送和状态恢复失败")
-	requireReceiptCount(t, f.db, statementCollection, bson.M{"outcome": "rejected", "restoration": "failed", "open": true}, 1)
-	requireReceiptCount(t, f.db, "general-email-verification-codes", bson.M{"verificationCode": "000002", "totalCreateTimesToday": 2}, 1)
+	requireReceiptCount(t, f.st, statementCollection, datastore.And(datastore.Eq("outcome", "rejected"), datastore.Eq("restoration", "failed"), datastore.Eq("open", true)), 1)
+	requireReceiptCount(t, f.st, store.ColGeneralEmail, datastore.And(datastore.Eq("verificationCode", "000002"), datastore.Eq("totalCreateTimesToday", 2)), 1)
 	if calls != 2 {
 		t.Fatal("restore failure triggered another delivery")
 	}
@@ -391,7 +401,12 @@ func TestDeliveryAndRestorationFailureRetainDistinctWireMessage(t *testing.T) {
 func TestDeliveryStatementReservationFailureDoesNotSend(t *testing.T) {
 	calls := 0
 	f := newReceiptFixture(t, true, receiptMail(func(context.Context, string, string, string) error { calls++; return nil }))
-	setReceiptValidator(t, f.db, statementCollection, bson.M{"outcome": "accepted"})
+	f.st.SetValidator(statementCollection, func(doc map[string]any) error {
+		if doc["outcome"] != "accepted" {
+			return errors.New("statement reserve rejected")
+		}
+		return nil
+	})
 	for _, bound := range []bool{false, true} {
 		body := verificationBody
 		if bound {
@@ -399,8 +414,8 @@ func TestDeliveryStatementReservationFailureDoesNotSend(t *testing.T) {
 		}
 		requireMailWire(t, f.post(t.Context(), bound, body), bound, false, false, "")
 	}
-	for _, coll := range []string{"general-email-verification-codes", "general-2fa-email-verification-codes", statementCollection} {
-		requireReceiptCount(t, f.db, coll, bson.M{}, 0)
+	for _, coll := range []string{store.ColGeneralEmail, store.ColFactorEmail, statementCollection} {
+		requireReceiptCount(t, f.st, coll, datastore.All(), 0)
 	}
 	if calls != 0 {
 		t.Fatal("mail escaped an aborted reservation")
@@ -410,13 +425,12 @@ func TestDeliveryStatementReservationFailureDoesNotSend(t *testing.T) {
 func TestReliableMailRejectsUncommittedCallerTransaction(t *testing.T) {
 	calls := 0
 	f := newReceiptFixture(t, true, receiptMail(func(context.Context, string, string, string) error { calls++; return nil }))
-	adapter := mongoadapters.ForDatabase(f.db)
 	for _, bound := range []bool{false, true} {
 		body := verificationBody
 		if bound {
 			body = boundVerificationBody
 		}
-		err := adapter.Within(t.Context(), func(tx context.Context) error {
+		err := f.st.WithinTx(t.Context(), func(tx context.Context) error {
 			requireMailWire(t, f.post(tx, bound, body), bound, false, false, "")
 			return nil
 		})
@@ -424,8 +438,8 @@ func TestReliableMailRejectsUncommittedCallerTransaction(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, coll := range []string{"general-email-verification-codes", "general-2fa-email-verification-codes", statementCollection} {
-		requireReceiptCount(t, f.db, coll, bson.M{}, 0)
+	for _, coll := range []string{store.ColGeneralEmail, store.ColFactorEmail, statementCollection} {
+		requireReceiptCount(t, f.st, coll, datastore.All(), 0)
 	}
 	if calls != 0 {
 		t.Fatal("mail escaped the calling transaction")
@@ -443,14 +457,12 @@ func TestUnrecognizedSenderStageBecomesUnknown(t *testing.T) {
 	}}
 	f := newReceiptFixture(t, true, mailer)
 	requireMailWire(t, f.post(t.Context(), false, verificationBody), false, false, false, "失败，邮件发送失败")
-	requireReceiptCount(t, f.db, statementCollection, bson.M{"outcome": "unknown", "restoration": "restored", "open": true}, 1)
+	requireReceiptCount(t, f.st, statementCollection, datastore.And(datastore.Eq("outcome", "unknown"), datastore.Eq("restoration", "restored"), datastore.Eq("open", true)), 1)
 	if calls != 1 {
 		t.Fatal("unexpected delivery count")
 	}
 }
 
-// Each live sender restores its own before-image. If A fails after B's
-// reservation, and B subsequently fails, that before-image is A.
 func TestTwoLiveMailFailuresRestoreSecondReservationsBeforeImage(t *testing.T) {
 	for _, reliable := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reliable=%t", reliable), func(t *testing.T) {
@@ -489,10 +501,16 @@ func TestTwoLiveMailFailuresRestoreSecondReservationsBeforeImage(t *testing.T) {
 					t.Fatal("no synchronous failure")
 				}
 			}
-			requireReceiptCount(t, f.db, "general-email-verification-codes", bson.M{"verificationCode": "000001", "verificationCreatedDate": at, "used": false, "totalCreateTimesToday": 1, "totalVerifierTimesToday": 0}, 1)
+			requireReceiptCount(t, f.st, store.ColGeneralEmail, datastore.And(
+				datastore.Eq("verificationCode", "000001"),
+				datastore.Eq("verificationCreatedDate", at),
+				datastore.Eq("used", false),
+				datastore.Eq("totalCreateTimesToday", 1),
+				datastore.Eq("totalVerifierTimesToday", 0),
+			), 1)
 			if reliable {
 				for _, r := range []string{"superseded", "restored"} {
-					requireReceiptCount(t, f.db, statementCollection, bson.M{"outcome": "unknown", "restoration": r}, 1)
+					requireReceiptCount(t, f.st, statementCollection, datastore.And(datastore.Eq("outcome", "unknown"), datastore.Eq("restoration", r)), 1)
 				}
 			}
 			if calls.Load() != 2 || f.runtime.use.VerifyEmail(t.Context(), "wire@example.test", "000001", "login") != nil || f.runtime.use.VerifyEmail(t.Context(), "wire@example.test", "000001", "login") == nil {

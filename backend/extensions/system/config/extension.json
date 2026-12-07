@@ -19,6 +19,17 @@
           "from": "store"
         }
       ]
+    },
+    {
+      "id": "system.config.topology-store",
+      "register": "RegisterTopologyStore",
+      "provides": [
+        {
+          "name": "storage.topology-store",
+          "version": "1.0.0",
+          "from": "store"
+        }
+      ]
     }
   ]
 }

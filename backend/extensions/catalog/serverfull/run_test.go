@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/extensions/assemble"
+	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
 func TestCommandReportsOneSafeConfigurationFailure(t *testing.T) {
@@ -61,26 +62,26 @@ func TestTerminalReportDoesNotFormatExternalFailures(t *testing.T) {
 }
 
 func TestFullStartupUsesConfiguredPreparationWindow(t *testing.T) {
-	for _, tc := range []struct {
-		setting string
-		want    time.Duration
-	}{{"", 39 * time.Second}, {"600ms", 16800 * time.Millisecond}, {time.Duration(math.MaxInt64 / 3).String(), time.Duration(math.MaxInt64)}} {
-		c := Catalog()
-		values := map[string]string{"DATABASE_URI": "mongodb://127.0.0.1:1", "DATABASE_NAME": "test", "DATABASE_TIMEOUT": tc.setting, "SERVER_TLS_MODE": "proxy"}
-		plan, err := assemble.Build(t.Context(), c, func(_ context.Context, keys []string) (map[string]string, error) {
-			out := make(map[string]string, len(keys))
-			for _, k := range keys {
-				if v, ok := values[k]; ok {
-					out[k] = v
-				}
+	c := Catalog()
+	values := map[string]string{"SERVER_TLS_MODE": "proxy"}
+	plan, err := assemble.Build(t.Context(), c, func(_ context.Context, keys []string) (map[string]string, error) {
+		out := make(map[string]string, len(keys))
+		for _, k := range keys {
+			if v, ok := values[k]; ok {
+				out[k] = v
 			}
-			return out, nil
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
-		if got := startupTimeout(plan); got != tc.want {
-			t.Errorf("DATABASE_TIMEOUT=%q gave startup window %v, want %v", tc.setting, got, tc.want)
-		}
+		return out, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Base 15s site reserve + 25s multi-store registry InitBudget = 40s.
+	if got := startupTimeout(plan); got != 40*time.Second {
+		t.Errorf("serverfull startup window = %v, want 40s", got)
+	}
+	overflow := host.Plan{Units: []host.Unit{{ID: "huge", InitBudget: time.Duration(math.MaxInt64 - int64(time.Second))}}}
+	if got := startupTimeout(overflow); got != time.Duration(math.MaxInt64) {
+		t.Errorf("overflow startup window = %v, want MaxInt64", got)
 	}
 }

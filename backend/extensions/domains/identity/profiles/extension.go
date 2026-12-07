@@ -3,30 +3,36 @@
 package profiles
 
 import (
+	"errors"
+
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/content"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/internal/httpapi"
 	pmaint "github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 )
 
 type SetupInputs struct {
-	Setups dbconn.Preparations
+	Descriptors storage.DescriptorSink
 }
 
 func RegisterSetups(in SetupInputs) error {
-	return in.Setups.AddSetup(store.Preparation())
+	if in.Descriptors == nil {
+		return errors.New("domains.profiles.setup requires storage descriptor receiver")
+	}
+	return in.Descriptors.AddDescriptor(store.Descriptor())
 }
 
 type SeedInputs struct {
-	Database dbconn.Connection
+	Router datastore.Router
 }
 
 type SeedOutputs struct {
@@ -34,11 +40,14 @@ type SeedOutputs struct {
 }
 
 func RegisterSeed(in SeedInputs) (out SeedOutputs, err error) {
-	return SeedOutputs{Seed: store.Registration{Database: in.Database}}, nil
+	if in.Router == nil {
+		return SeedOutputs{}, errors.New("domains.profiles.seed requires datastore router")
+	}
+	return SeedOutputs{Seed: store.Registration{Handle: in.Router.For(store.OwnerID)}}, nil
 }
 
 type NamesInputs struct {
-	Database dbconn.Connection
+	Router datastore.Router
 }
 
 type NamesOutputs struct {
@@ -47,14 +56,17 @@ type NamesOutputs struct {
 }
 
 func RegisterNames(in NamesInputs) (out NamesOutputs, err error) {
-	ns := store.NameStore{Database: in.Database}
+	if in.Router == nil {
+		return NamesOutputs{}, errors.New("domains.profiles.names requires datastore router")
+	}
+	ns := store.NameStore{Handle: in.Router.For(store.OwnerID)}
 	return NamesOutputs{Names: ns, UsernameLookup: ns}, nil
 }
 
 type PublicInputs struct {
-	Database dbconn.Connection
-	Cache    hotcache.Factory
-	Clock    clock.Source
+	Router datastore.Router
+	Cache  hotcache.Factory
+	Clock  clock.Source
 }
 
 type PublicOutputs struct {
@@ -64,15 +76,20 @@ type PublicOutputs struct {
 }
 
 func BindPublic(in PublicInputs) (out PublicOutputs, err error) {
-	ps, err := store.NewPublicStore(in.Database, in.Cache, in.Clock)
+	if in.Router == nil {
+		return PublicOutputs{}, errors.New("domains.profiles.public requires datastore router")
+	}
+	handle := in.Router.For(store.OwnerID)
+	ps, err := store.NewPublicStore(handle, in.Cache, in.Clock)
 	if err != nil {
 		return PublicOutputs{}, err
 	}
+	handle.OnSwitch(ps.PurgeCaches)
 	return PublicOutputs{Cards: ps, Preferences: ps, CardInvalidator: ps}, nil
 }
 
 type OperationsInputs struct {
-	Database dbconn.Connection
+	Router   datastore.Router
 	Accounts store.AccountsDirectory
 	Cards    api.CardInvalidator
 	Clock    clock.Source
@@ -84,8 +101,11 @@ type OperationsOutputs struct {
 }
 
 func BindOperations(in OperationsInputs) (out OperationsOutputs, err error) {
+	if in.Router == nil {
+		return OperationsOutputs{}, errors.New("domains.profiles.operations requires datastore router")
+	}
 	ops := &store.OperationsStore{
-		Database:    in.Database,
+		Handle:      in.Router.For(store.OwnerID),
 		Accounts:    in.Accounts,
 		Invalidator: in.Cards,
 		Clock:       in.Clock,
@@ -117,24 +137,30 @@ func BindRoutes(in HTTPInputs) error {
 }
 
 type IndexInspectionInputs struct {
-	Connection dbconn.Connection
-	Out        maintenance.InspectionSink
+	Router datastore.Router
+	Out    maintenance.InspectionSink
 }
 
 func RegisterIndexInspections(in IndexInspectionInputs) error {
-	return in.Out.AddInspection(pmaint.Inspection(in.Connection))
+	if in.Router == nil {
+		return errors.New("domains.profiles.index-inspections requires datastore router")
+	}
+	return in.Out.AddInspection(pmaint.Inspection(in.Router.For(store.OwnerID)))
 }
 
 type CleanupInputs struct {
-	Database dbconn.Connection
-	Cards    api.CardInvalidator
-	Clock    clock.Source
-	Out      content.CleanupSink
+	Router datastore.Router
+	Cards  api.CardInvalidator
+	Clock  clock.Source
+	Out    content.CleanupSink
 }
 
 func RegisterCleanup(in CleanupInputs) error {
+	if in.Router == nil {
+		return errors.New("domains.profiles.cleanup requires datastore router")
+	}
 	hook := store.CleanupHook{
-		Database:    in.Database,
+		Handle:      in.Router.For(store.OwnerID),
 		Invalidator: in.Cards,
 		Clock:       in.Clock,
 	}

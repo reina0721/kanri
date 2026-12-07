@@ -12,6 +12,7 @@ const KNOWN_GROUPS: Array<{ groupKey: string; prefixes: string[] }> = [
   { groupKey: 'sync', prefixes: ['admin.sync.'] },
   { groupKey: 'rbac', prefixes: ['admin.rbac.'] },
   { groupKey: 'audit', prefixes: ['admin.audit.'] },
+  { groupKey: 'storage', prefixes: ['admin.storage.'] },
   {
     groupKey: 'system',
     prefixes: [

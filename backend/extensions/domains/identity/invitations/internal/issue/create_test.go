@@ -6,11 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/invitations/internal/store"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"github.com/reina0721/kanri/backend/tests/support/mongotest"
-	"go.mongodb.org/mongo-driver/v2/bson"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/invitations/internal/testdata/memds"
 )
 
 func TestIssueRejectsMalformedIdentityBeforeQuota(t *testing.T) {
@@ -38,11 +37,12 @@ func (s *invitationIssuer) LockIssuer(context.Context, int64, string) (string, i
 }
 
 func TestInvitationGenerationUsesNeutralFormatAndWeeklyBoundary(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 0)
-	native := mongoadapters.ForDatabase(db)
+	ctx := t.Context()
+	st := memds.NewStore("inv")
+	router := memds.NewRouter(st)
 	w := invitationWall{time.Unix(1780000000, 0)}
 	issuer := &invitationIssuer{created: w.at.Add(-7 * 24 * time.Hour).UnixMilli()}
-	s := Accounts{Store: &store.Store{Database: native.Connection(), Tx: native, Issuer: issuer}, Clock: w}
+	s := Accounts{Store: &store.Store{Router: router, Handle: router.For(store.OwnerID), Issuer: issuer}, Clock: w}
 	fail := true
 	draws := 0
 	s.Random = entropy.GenerateFunc(func(alphabet string, n int) (string, error) {
@@ -63,10 +63,13 @@ func TestInvitationGenerationUsesNeutralFormatAndWeeklyBoundary(t *testing.T) {
 	if s.CreateInvitation(ctx, 3).State != Issued || issuer.locks != 1 {
 		t.Fatal("exact-week invitation rejected")
 	}
-	row := db.Collection("user-invitation-codes")
-	n, err := row.CountDocuments(ctx, bson.M{"generationDateTime": w.at.UnixMilli(), "createDateTime": w.at.UnixMilli(), "invitationCode": "A00A-B00B-C00C"})
+	n, err := st.Collection("user-invitation-codes").Count(ctx, datastore.And(
+		datastore.Eq("generationDateTime", w.at.UnixMilli()),
+		datastore.Eq("createDateTime", w.at.UnixMilli()),
+		datastore.Eq("invitationCode", "A00A-B00B-C00C"),
+	))
 	if n != 1 || err != nil {
-		t.Fatal("unexpected stored invitation")
+		t.Fatalf("unexpected stored invitation: n=%d err=%v", n, err)
 	}
 	s.Clock = invitationWall{w.at.Add(-time.Millisecond)}
 	r := s.CreateInvitation(ctx, 3)

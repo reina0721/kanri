@@ -1,0 +1,11 @@
+{
+  "storageadmin.unavailable": "Storage topology manager is unavailable",
+  "storageadmin.invalid_store_id": "Invalid store identifier (use 1-48 lowercase letters, digits, hyphens, or underscores)",
+  "storageadmin.unknown_driver": "Unsupported storage kind or engine driver",
+  "storageadmin.store_not_found": "Storage instance not found",
+  "storageadmin.store_in_use": "Cannot delete storage instance while bound to an active role or domain",
+  "storageadmin.key_locked": "This topology entry is locked by localKeys or environment overrides",
+  "storageadmin.probe_failed": "Target storage connectivity probe failed",
+  "storageadmin.binding_blocked": "Storage binding change was blocked by validation or lock constraints",
+  "storageadmin.apply_failed": "Failed to apply storage topology change"
+}

@@ -13,12 +13,12 @@
       "register": "RegisterSetup",
       "contributes": [
         {
-          "slot": "database.setup",
+          "slot": "storage.descriptors",
           "major": 1,
           "ids": [
-            "runtimeconfig"
+            "domains.runtimeconfig"
           ],
-          "to": "in.Setups"
+          "to": "in.Descriptors"
         }
       ]
     },
@@ -28,9 +28,9 @@
       "unitSink": "in.Units",
       "requires": [
         {
-          "name": "database.connection",
+          "name": "datastore.router",
           "range": "1.0",
-          "to": "in.Database"
+          "to": "in.Router"
         },
         {
           "name": "hotcache.factory",

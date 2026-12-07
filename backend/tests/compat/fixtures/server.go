@@ -8,15 +8,18 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/assemble"
 	"github.com/reina0721/kanri/backend/extensions/catalog/serverfull"
 	"github.com/reina0721/kanri/backend/kernel/host"
@@ -99,17 +102,17 @@ func OpenEmbedded(t testing.TB, environment string, embeddedPath string, integra
 	if err := socket.Close(); err != nil {
 		t.Fatal(err)
 	}
+	dataDir := filepath.Dir(embeddedPath)
+	t.Setenv("KANRI_DATA_DIR", dataDir)
 	cert, key, roots := certificate(t)
 	inputs := map[string]string{
-		"SERVER_ENV":             environment,
-		"SERVER_HOST":            address.IP.String(),
-		"SERVER_PORT":            strconv.Itoa(address.Port),
-		"SERVER_TLS_MODE":        "direct",
-		"SSL_CERT":               cert,
-		"SSL_KEY":                key,
-		"DATABASE_MODE":          "embedded",
-		"DATABASE_EMBEDDED_PATH": embeddedPath,
-		"DATABASE_NAME":          "kanri",
+		"SERVER_ENV":      environment,
+		"SERVER_HOST":     address.IP.String(),
+		"SERVER_PORT":     strconv.Itoa(address.Port),
+		"SERVER_TLS_MODE": "direct",
+		"SSL_CERT":        cert,
+		"SSL_KEY":         key,
+		"KANRI_DATA_DIR":  dataDir,
 	}
 	for k, value := range integration {
 		if _, local := inputs[k]; local {
@@ -165,8 +168,40 @@ func OpenWithURI(t testing.TB, environment string, db *mongo.Database, uri strin
 	if err := socket.Close(); err != nil {
 		t.Fatal(err)
 	}
+	dataDir := t.TempDir()
+	topo := storage.TopologyDocument{
+		Version: storage.TopologyVersion,
+		Stores: map[string]storage.StoreSpec{
+			"primary-doc": {
+				Kind:   storage.KindDatastore,
+				Driver: "mongodb",
+				Config: map[string]any{"uri": uri, "database": db.Name()},
+			},
+			"mem-cache":   {Kind: storage.KindCache, Driver: "memory"},
+			"local-blobs": {Kind: storage.KindBlob, Driver: "local", Config: map[string]any{"root": filepath.Join(dataDir, "blobs")}},
+			"mem-pubsub":  {Kind: storage.KindPubSub, Driver: "memory"},
+		},
+		Roles: storage.RoleBindings{
+			Config: "primary-doc",
+			Data:   "primary-doc",
+			Audit:  "primary-doc",
+			Jobs:   "primary-doc",
+			Cache:  "mem-cache",
+			Blob:   "local-blobs",
+			PubSub: "mem-pubsub",
+		},
+		Bindings: map[string]storage.DomainBinding{},
+	}
+	rawTopo, err := json.Marshal(topo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "topology.json"), rawTopo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KANRI_DATA_DIR", dataDir)
 	cert, key, roots := certificate(t)
-	inputs := map[string]string{"SERVER_ENV": environment, "SERVER_HOST": address.IP.String(), "SERVER_PORT": strconv.Itoa(address.Port), "SERVER_TLS_MODE": "direct", "SSL_CERT": cert, "SSL_KEY": key, "DATABASE_URI": uri, "DATABASE_NAME": db.Name()}
+	inputs := map[string]string{"SERVER_ENV": environment, "SERVER_HOST": address.IP.String(), "SERVER_PORT": strconv.Itoa(address.Port), "SERVER_TLS_MODE": "direct", "SSL_CERT": cert, "SSL_KEY": key, "KANRI_DATA_DIR": dataDir}
 	for key, value := range integration {
 		if _, local := inputs[key]; local {
 			t.Fatalf("integration setting conflicts with fixture setting %s", key)

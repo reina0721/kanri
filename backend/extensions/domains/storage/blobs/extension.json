@@ -13,11 +13,11 @@
       "register": "RegisterSetup",
       "contributes": [
         {
-          "to": "in.Setups",
-          "slot": "database.setup",
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
           "major": 1,
           "ids": [
-            "blobs"
+            "domains.blobs"
           ]
         }
       ]
@@ -35,13 +35,13 @@
       ],
       "requires": [
         {
-          "to": "in.Database",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         },
         {
-          "to": "in.Objects",
-          "name": "storage.objects",
+          "to": "in.BlobRouter",
+          "name": "objectstore.router",
           "range": "1.0"
         },
         {
@@ -87,13 +87,8 @@
           "range": "1.0"
         },
         {
-          "to": "in.Objects",
-          "name": "storage.objects",
-          "range": "1.0"
-        },
-        {
-          "to": "in.LocalTokens",
-          "name": "storage.local-tokens",
+          "to": "in.BlobRouter",
+          "name": "objectstore.router",
           "range": "1.0"
         },
         {
@@ -192,8 +187,8 @@
       "register": "RegisterIndexInspections",
       "requires": [
         {
-          "to": "in.Connection",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         }
       ],

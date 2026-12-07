@@ -1,4 +1,5 @@
 import {
+  Database,
   FileText,
   FolderKanban,
   KeyRound,
@@ -32,6 +33,7 @@ export function useKanriNavGroups(): NavGroup[] {
       items: [
         { title: t('nav.rbac'), url: '/rbac', icon: KeyRound },
         { title: t('nav.auditLogs'), url: '/audit-logs', icon: FileText },
+        { title: t('nav.storage'), url: '/storage', icon: Database },
         { title: t('nav.system'), url: '/system', icon: Settings2 },
       ],
     },
@@ -56,6 +58,7 @@ export const sidebarData = {
       items: [
         { title: 'RBAC', url: '/rbac' as const, icon: KeyRound },
         { title: 'Audit Logs', url: '/audit-logs' as const, icon: FileText },
+        { title: 'Storage Topology', url: '/storage' as const, icon: Database },
         { title: 'System Ops', url: '/system' as const, icon: Settings2 },
       ],
     },

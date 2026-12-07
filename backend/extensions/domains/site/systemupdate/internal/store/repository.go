@@ -2,71 +2,62 @@ package store
 
 import (
 	"context"
-	"errors"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/systemupdate/internal/control"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 const primaryConfigKey = "site"
 
 type configDocument struct {
-	ConfigKey          string    `bson:"configKey"`
-	Mode               string    `bson:"mode"`
-	CustomFeedURL      string    `bson:"customFeedUrl,omitempty"`
-	Channel            string    `bson:"channel"`
-	AuthMode           string    `bson:"authMode"`
-	BearerToken        string    `bson:"bearerToken,omitempty"`
-	SecretResource     string    `bson:"secretResource,omitempty"`
-	LastSequence       uint64    `bson:"lastSequence"`
-	UpdatedByAccountID string    `bson:"updatedByAccountId,omitempty"`
-	UpdatedAt          time.Time `bson:"updatedAt"`
+	ConfigKey          string    `json:"configKey"`
+	Mode               string    `json:"mode"`
+	CustomFeedURL      string    `json:"customFeedUrl,omitempty"`
+	Channel            string    `json:"channel"`
+	AuthMode           string    `json:"authMode"`
+	BearerToken        string    `json:"bearerToken,omitempty"`
+	SecretResource     string    `json:"secretResource,omitempty"`
+	LastSequence       uint64    `json:"lastSequence"`
+	UpdatedByAccountID string    `json:"updatedByAccountId,omitempty"`
+	UpdatedAt          time.Time `json:"updatedAt"`
 }
 
 type operationDocument struct {
-	OperationID    string     `bson:"operationId"`
-	Action         string     `bson:"action"`
-	FromVersion    string     `bson:"fromVersion"`
-	TargetVersion  string     `bson:"targetVersion"`
-	Status         string     `bson:"status"`
-	FailureReason  string     `bson:"failureReason,omitempty"`
-	ActorAccountID string     `bson:"actorAccountId"`
-	CreatedAt      time.Time  `bson:"createdAt"`
-	CompletedAt    *time.Time `bson:"completedAt,omitempty"`
+	OperationID    string     `json:"operationId"`
+	Action         string     `json:"action"`
+	FromVersion    string     `json:"fromVersion"`
+	TargetVersion  string     `json:"targetVersion"`
+	Status         string     `json:"status"`
+	FailureReason  string     `json:"failureReason,omitempty"`
+	ActorAccountID string     `json:"actorAccountId"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	CompletedAt    *time.Time `json:"completedAt,omitempty"`
 }
 
 type Repository struct {
-	conn dbconn.Connection
+	handle datastore.Handle
 }
 
-func NewRepository(conn dbconn.Connection) *Repository {
-	return &Repository{conn: conn}
+func NewRepository(handle datastore.Handle) *Repository {
+	return &Repository{handle: handle}
 }
 
-func (r *Repository) primaryCollection(name string) (*mongo.Collection, error) {
-	db := dbconn.Database(r.conn)
-	if db == nil {
-		return nil, errors.New("database unavailable")
+func (r *Repository) store() (datastore.Store, error) {
+	if r == nil || r.handle == nil {
+		return nil, datastore.ErrUnavailable
 	}
-	return db.Collection(name, options.Collection().SetReadPreference(readpref.Primary())), nil
+	return r.handle.Store()
 }
 
 func (r *Repository) LoadConfig(ctx context.Context) (control.SourceRecord, bool, error) {
-	col, err := r.primaryCollection(ConfigCollection)
+	st, err := r.store()
 	if err != nil {
 		return control.SourceRecord{}, false, err
 	}
 	var doc configDocument
-	err = col.FindOne(ctx, bson.D{{Key: "configKey", Value: primaryConfigKey}}).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return control.SourceRecord{}, false, nil
-	}
-	if err != nil {
+	found, err := st.Collection(ConfigCollection).FindOne(ctx, datastore.Eq("configKey", primaryConfigKey), &doc, datastore.WithOnePrimaryRead())
+	if err != nil || !found {
 		return control.SourceRecord{}, false, err
 	}
 	return control.SourceRecord{
@@ -83,7 +74,7 @@ func (r *Repository) LoadConfig(ctx context.Context) (control.SourceRecord, bool
 }
 
 func (r *Repository) SaveConfig(ctx context.Context, rec control.SourceRecord) error {
-	col, err := r.primaryCollection(ConfigCollection)
+	st, err := r.store()
 	if err != nil {
 		return err
 	}
@@ -99,12 +90,7 @@ func (r *Repository) SaveConfig(ctx context.Context, rec control.SourceRecord) e
 		UpdatedByAccountID: rec.UpdatedByAccountID,
 		UpdatedAt:          rec.UpdatedAt,
 	}
-	_, err = col.ReplaceOne(
-		ctx,
-		bson.D{{Key: "configKey", Value: primaryConfigKey}},
-		doc,
-		options.Replace().SetUpsert(true),
-	)
+	_, err = st.Collection(ConfigCollection).Replace(ctx, datastore.Eq("configKey", primaryConfigKey), doc, datastore.WithUpsert(true))
 	return err
 }
 
@@ -112,24 +98,24 @@ func (r *Repository) AdvanceSequenceWatermark(ctx context.Context, seq uint64) e
 	if seq == 0 {
 		return nil
 	}
-	col, err := r.primaryCollection(ConfigCollection)
+	st, err := r.store()
 	if err != nil {
 		return nil
 	}
-	_, err = col.UpdateOne(
+	_, err = st.Collection(ConfigCollection).UpdateOne(
 		ctx,
-		bson.D{{Key: "configKey", Value: primaryConfigKey}, {Key: "lastSequence", Value: bson.D{{Key: "$lt", Value: seq}}}},
-		bson.D{{Key: "$set", Value: bson.D{{Key: "lastSequence", Value: seq}}}},
+		datastore.And(datastore.Eq("configKey", primaryConfigKey), datastore.Lt("lastSequence", int64(seq))),
+		datastore.NewUpdate().Set("lastSequence", int64(seq)),
 	)
 	return err
 }
 
 func (r *Repository) CreateOperation(ctx context.Context, op control.OperationRecord) error {
-	col, err := r.primaryCollection(OperationsCollection)
+	st, err := r.store()
 	if err != nil {
 		return err
 	}
-	doc := operationDocument{
+	return st.Collection(OperationsCollection).Insert(ctx, operationDocument{
 		OperationID:    op.OperationID,
 		Action:         op.Action,
 		FromVersion:    op.FromVersion,
@@ -139,24 +125,17 @@ func (r *Repository) CreateOperation(ctx context.Context, op control.OperationRe
 		ActorAccountID: op.ActorAccountID,
 		CreatedAt:      op.CreatedAt,
 		CompletedAt:    op.CompletedAt,
-	}
-	_, err = col.InsertOne(ctx, doc)
-	return err
+	})
 }
 
 func (r *Repository) ReconcilePendingOperations(ctx context.Context, activeVersion, rolledBackFrom, failureReason string, transitionAt time.Time) error {
-	col, err := r.primaryCollection(OperationsCollection)
+	st, err := r.store()
 	if err != nil {
 		return nil
 	}
-	cur, err := col.Find(ctx, bson.D{{Key: "status", Value: "switching"}}, options.Find().SetLimit(20))
+	col := st.Collection(OperationsCollection)
+	pending, err := datastore.FindAll[operationDocument](ctx, col, datastore.Eq("status", "switching"), datastore.WithLimit(20), datastore.WithPrimaryRead())
 	if err != nil {
-		return err
-	}
-	defer cur.Close(ctx)
-
-	var pending []operationDocument
-	if err := cur.All(ctx, &pending); err != nil {
 		return err
 	}
 	if transitionAt.IsZero() {
@@ -175,24 +154,20 @@ func (r *Repository) ReconcilePendingOperations(ctx context.Context, activeVersi
 		}
 		_, _ = col.UpdateOne(
 			ctx,
-			bson.D{{Key: "operationId", Value: op.OperationID}, {Key: "status", Value: "switching"}},
-			bson.D{{Key: "$set", Value: bson.D{
-				{Key: "status", Value: nextStatus},
-				{Key: "failureReason", Value: nextReason},
-				{Key: "completedAt", Value: transitionAt},
-			}}},
+			datastore.And(datastore.Eq("operationId", op.OperationID), datastore.Eq("status", "switching")),
+			datastore.NewUpdate().Set("status", nextStatus).Set("failureReason", nextReason).Set("completedAt", transitionAt),
 		)
 	}
 	return nil
 }
 
 func (r *Repository) ListOperations(ctx context.Context, page, pageSize int) ([]control.OperationRecord, int64, error) {
-	db := dbconn.Database(r.conn)
-	if db == nil {
-		return nil, 0, errors.New("database unavailable")
+	st, err := r.store()
+	if err != nil {
+		return nil, 0, err
 	}
-	col := db.Collection(OperationsCollection)
-	total, err := col.CountDocuments(ctx, bson.D{})
+	col := st.Collection(OperationsCollection)
+	total, err := col.Count(ctx, datastore.All())
 	if err != nil {
 		return nil, 0, err
 	}
@@ -200,18 +175,12 @@ func (r *Repository) ListOperations(ctx context.Context, page, pageSize int) ([]
 		return []control.OperationRecord{}, 0, nil
 	}
 	skip := int64((page - 1) * pageSize)
-	opts := options.Find().
-		SetSort(bson.D{{Key: "createdAt", Value: -1}, {Key: "operationId", Value: -1}}).
-		SetSkip(skip).
-		SetLimit(int64(pageSize))
-	cur, err := col.Find(ctx, bson.D{}, opts)
+	docs, err := datastore.FindAll[operationDocument](ctx, col, datastore.All(),
+		datastore.WithSort(datastore.Desc("createdAt"), datastore.Desc("operationId")),
+		datastore.WithSkip(skip),
+		datastore.WithLimit(int64(pageSize)),
+	)
 	if err != nil {
-		return nil, 0, err
-	}
-	defer cur.Close(ctx)
-
-	var docs []operationDocument
-	if err := cur.All(ctx, &docs); err != nil {
 		return nil, 0, err
 	}
 	out := make([]control.OperationRecord, 0, len(docs))

@@ -22,7 +22,6 @@ func TestNeutralPortExamples(t *testing.T) {
 import(
  "context"
  "database/sql"
- private "` + product + `/extensions/internal/dbconn"
  native "go.mongodb.org/mongo-driver/v2/mongo"
  doc "go.mongodb.org/mongo-driver/v2/bson"
 )
@@ -35,8 +34,6 @@ func (Facade) Open() *native.Database {return nil}
 type FacadeAlias=Facade
 type ExternalNested = Wrapper[CrossAlias]
 type Repository interface{ Parent; Values(context.Context)(Nested,error) }
-func EscapedAccessor() any {return private.Database}
-func SafeConnection(conn private.Connection)private.Connection{return conn}
 type SQLStore interface {Begin(context.Context)(*sql.Tx,error)}
 type Tagged struct{ Name string ` + "`bson:\"name\"`" + ` }
 func PrivateWire()string{return "Tus-Resumable"}
@@ -71,7 +68,7 @@ func pass(input string) string {return input}
 		t.Fatal(err)
 	}
 	input := []*ast.File{f, helpers}
-	data := goOutput(t, projectRoot(t), "list", "-deps", "-export", "-json=ImportPath,Export", "context", "database/sql", product+"/extensions/internal/dbconn", "go.mongodb.org/mongo-driver/v2/mongo", "go.mongodb.org/mongo-driver/v2/bson")
+	data := goOutput(t, projectRoot(t), "list", "-deps", "-export", "-json=ImportPath,Export", "context", "database/sql", "go.mongodb.org/mongo-driver/v2/mongo", "go.mongodb.org/mongo-driver/v2/bson")
 	var pkgs []listedPackage
 	dec := json.NewDecoder(bytes.NewReader(data))
 	for dec.More() {
@@ -100,7 +97,7 @@ func pass(input string) string {return input}
 			fn := directCall(info, decl.Name)
 			pkg, private := neutral, false
 			if fn.Name() == "Raw" {
-				pkg = product + "/" + owner + "/internal/store"
+				pkg = product + "/extensions/integrations/datastoredoc/internal/mongodriver"
 				private = nativeAdapter(pkg)
 			}
 			portDeclaration(all, owner, pkg, filename, fn.Name(), fn.Type(), decl, info, flow, private)
@@ -142,8 +139,7 @@ func pass(input string) string {return input}
 	check("Tagged", "native serialization tag", "bson", true)
 	check("PrivateWire", "provider wire protocol", "Tus-Resumable", true)
 	check("DriverError", "driver error label", "UnknownTransactionCommitResult", true)
-	check("EscapedAccessor", "private connection operation", "Database", true)
-	for _, safe := range []string{"Raw", "SafeConnection", "Safe", "Input", "AuditAction"} {
+	for _, safe := range []string{"Raw", "Safe", "Input", "AuditAction"} {
 		check(safe, "", "", false)
 	}
 }

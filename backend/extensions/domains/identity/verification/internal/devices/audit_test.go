@@ -11,7 +11,6 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/devices"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/proof"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/testdata/verificationtest"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
 )
 
 type auditCapture struct{ events []audit.Event }
@@ -22,7 +21,7 @@ func (c *auditCapture) Record(_ context.Context, e audit.Event) error {
 }
 
 func TestAuthenticatorAuditAttributesOnlyTheVerifiedSession(t *testing.T) {
-	f, _ := verificationtest.New(t, mongoadapters.ForDatabase)
+	f, _ := verificationtest.New(t)
 	capture := new(auditCapture)
 	f.Audit = capture
 	f.Account.UUID, f.Account.Token, f.Account.Email, f.Account.Method = "verified", "session", "fixture@example.test", "none"

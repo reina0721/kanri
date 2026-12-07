@@ -2,19 +2,14 @@ package store
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/identifier"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 const (
@@ -23,34 +18,30 @@ const (
 )
 
 type sessionDoc struct {
-	SessionID         string    `bson:"sessionId"`
-	AccountID         string    `bson:"accountId"`
-	UID               int64     `bson:"uid"`
-	TokenHash         string    `bson:"tokenHash"`
-	UserAgent         string    `bson:"userAgent,omitempty"`
-	MaskedIP          string    `bson:"maskedIp,omitempty"`
-	IPHash            string    `bson:"ipHash,omitempty"`
-	GeoCountry        string    `bson:"geoCountry,omitempty"`
-	GeoRegion         string    `bson:"geoRegion,omitempty"`
-	GeoCity           string    `bson:"geoCity,omitempty"`
-	DeviceFingerprint string    `bson:"deviceFingerprint,omitempty"`
-	Trusted           bool      `bson:"trusted,omitempty"`
-	TrustedAt         *int64    `bson:"trustedAt,omitempty"`
-	CreatedAt         int64     `bson:"createdAt"`
-	LastSeenAt        int64     `bson:"lastSeenAt"`
-	ExpiresAt         int64     `bson:"expiresAt"`
-	ExpiresAtDate     time.Time `bson:"expiresAtDate,omitempty"`
-	RevokedAt         *int64    `bson:"revokedAt,omitempty"`
+	SessionID         string    `json:"sessionId"`
+	AccountID         string    `json:"accountId"`
+	UID               int64     `json:"uid"`
+	TokenHash         string    `json:"tokenHash"`
+	UserAgent         string    `json:"userAgent,omitempty"`
+	MaskedIP          string    `json:"maskedIp,omitempty"`
+	IPHash            string    `json:"ipHash,omitempty"`
+	GeoCountry        string    `json:"geoCountry,omitempty"`
+	GeoRegion         string    `json:"geoRegion,omitempty"`
+	GeoCity           string    `json:"geoCity,omitempty"`
+	DeviceFingerprint string    `json:"deviceFingerprint,omitempty"`
+	Trusted           bool      `json:"trusted,omitempty"`
+	TrustedAt         *int64    `json:"trustedAt,omitempty"`
+	CreatedAt         int64     `json:"createdAt"`
+	LastSeenAt        int64     `json:"lastSeenAt"`
+	ExpiresAt         int64     `json:"expiresAt"`
+	ExpiresAtDate     time.Time `json:"expiresAtDate,omitempty"`
+	RevokedAt         *int64    `json:"revokedAt,omitempty"`
 }
 
 type cachedSession struct {
 	found     bool
 	principal access.Principal
 	expiresAt int64
-}
-
-func (s *Store) sessions() *mongo.Collection {
-	return dbconn.Database(s.db).Collection("user_sessions", options.Collection().SetReadPreference(readpref.Primary()))
 }
 
 // CreateSession stores a hashed multi-device session row and returns its UUIDv7 sessionId.
@@ -61,6 +52,10 @@ func (s *Store) CreateSession(ctx context.Context, accountID string, uid int64, 
 // CreateSessionWithMeta stores a hashed multi-device session row with masked IP, offline GeoIP,
 // and device fingerprint metadata, returning its UUIDv7 sessionId.
 func (s *Store) CreateSessionWithMeta(ctx context.Context, accountID string, uid int64, rawToken string, meta api.SessionMeta, now, expiresAt int64) (string, error) {
+	col, err := s.col(ColUserSessions)
+	if err != nil {
+		return "", err
+	}
 	sessionID, err := identifier.NewAccountID()
 	if err != nil {
 		return "", err
@@ -82,7 +77,7 @@ func (s *Store) CreateSessionWithMeta(ctx context.Context, accountID string, uid
 		ExpiresAt:         expiresAt,
 		ExpiresAtDate:     time.UnixMilli(expiresAt).UTC(),
 	}
-	if _, err := s.sessions().InsertOne(ctx, doc); err != nil {
+	if err := col.Insert(ctx, doc); err != nil {
 		return "", err
 	}
 	return sessionID, nil
@@ -137,35 +132,31 @@ func (s *Store) ResolveSessionDirect(ctx context.Context, rawToken string) (acce
 }
 
 func (s *Store) loadSessionPrimary(ctx context.Context, tokenHash string, now int64) (access.Principal, int64, bool, error) {
-	var doc sessionDoc
-	err := s.sessions().FindOne(ctx, bson.M{
-		"tokenHash": tokenHash,
-		"revokedAt": nil,
-		"expiresAt": bson.M{"$gt": now},
-	}).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return access.Principal{}, 0, false, nil
-	}
+	st, err := s.store()
 	if err != nil {
+		return access.Principal{}, 0, false, err
+	}
+	sessionsCol := st.Collection(ColUserSessions)
+	var doc sessionDoc
+	found, err := sessionsCol.FindOne(ctx, datastore.And(
+		datastore.Eq("tokenHash", tokenHash),
+		datastore.Eq("revokedAt", nil),
+		datastore.Gt("expiresAt", now),
+	), &doc)
+	if err != nil || !found {
 		return access.Principal{}, 0, false, err
 	}
 
 	// Hydrate current UID, restriction state (mutedUntil / bannedUntil), and lifecycle state from user-auths.
 	var acct struct {
-		UID              *int64 `bson:"uid"`
-		RestrictionState string `bson:"restrictionState"`
-		MutedUntil       *int64 `bson:"mutedUntil"`
-		BannedUntil      *int64 `bson:"bannedUntil"`
-		LifecycleState   string `bson:"lifecycleState"`
+		UID              *int64 `json:"uid"`
+		RestrictionState string `json:"restrictionState"`
+		MutedUntil       *int64 `json:"mutedUntil"`
+		BannedUntil      *int64 `json:"bannedUntil"`
+		LifecycleState   string `json:"lifecycleState"`
 	}
-	acctErr := s.accounts().FindOne(ctx,
-		bson.M{"UUID": doc.AccountID},
-		options.FindOne().SetProjection(bson.M{"_id": 0, "uid": 1, "restrictionState": 1, "mutedUntil": 1, "bannedUntil": 1, "lifecycleState": 1}),
-	).Decode(&acct)
-	if errors.Is(acctErr, mongo.ErrNoDocuments) {
-		return access.Principal{}, 0, false, nil
-	}
-	if acctErr != nil {
+	acctFound, acctErr := st.Collection(ColUserAuths).FindOne(ctx, datastore.Eq("UUID", doc.AccountID), &acct)
+	if acctErr != nil || !acctFound {
 		return access.Principal{}, 0, false, acctErr
 	}
 	effectiveUID := doc.UID
@@ -195,7 +186,10 @@ func (s *Store) loadSessionPrimary(ctx context.Context, tokenHash string, now in
 
 	// Throttled best-effort lastSeenAt touch (at most once per 5 minutes per session).
 	if now-doc.LastSeenAt >= lastSeenThrottleMillis {
-		_, _ = s.sessions().UpdateOne(ctx, bson.M{"sessionId": doc.SessionID, "revokedAt": nil}, bson.M{"$set": bson.M{"lastSeenAt": now}}) // best-effort activity timestamp does not affect authentication validity
+		_, _ = sessionsCol.UpdateOne(ctx,
+			datastore.And(datastore.Eq("sessionId", doc.SessionID), datastore.Eq("revokedAt", nil)),
+			datastore.NewUpdate().Set("lastSeenAt", now),
+		) // best-effort activity timestamp does not affect authentication validity
 	}
 
 	return access.Principal{
@@ -213,20 +207,24 @@ func (s *Store) ListActiveSessions(ctx context.Context, accountID string, now in
 	if accountID == "" {
 		return []api.SessionInfo{}, nil
 	}
-	cur, err := s.sessions().Find(ctx,
-		bson.M{"accountId": accountID, "revokedAt": nil, "expiresAt": bson.M{"$gt": now}},
-		options.Find().SetSort(bson.D{{Key: "lastSeenAt", Value: -1}, {Key: "createdAt", Value: -1}}).SetLimit(100),
+	col, err := s.col(ColUserSessions)
+	if err != nil {
+		return nil, err
+	}
+	docs, err := datastore.FindAll[sessionDoc](ctx, col,
+		datastore.And(
+			datastore.Eq("accountId", accountID),
+			datastore.Eq("revokedAt", nil),
+			datastore.Gt("expiresAt", now),
+		),
+		datastore.WithSort(datastore.Desc("lastSeenAt"), datastore.Desc("createdAt")),
+		datastore.WithLimit(100),
 	)
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	out := []api.SessionInfo{}
-	for cur.Next(ctx) {
-		var doc sessionDoc
-		if err := cur.Decode(&doc); err != nil {
-			return nil, err
-		}
+	out := make([]api.SessionInfo, 0, len(docs))
+	for _, doc := range docs {
 		out = append(out, api.SessionInfo{
 			SessionID:         doc.SessionID,
 			UserAgent:         doc.UserAgent,
@@ -242,7 +240,7 @@ func (s *Store) ListActiveSessions(ctx context.Context, accountID string, now in
 			ExpiresAt:         doc.ExpiresAt,
 		})
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 // ListRecentSessionSignals returns prior login device and GeoIP signals for anomaly detection.
@@ -253,23 +251,20 @@ func (s *Store) ListRecentSessionSignals(ctx context.Context, accountID string, 
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	cur, err := s.sessions().Find(ctx,
-		bson.M{"accountId": accountID},
-		options.Find().
-			SetProjection(bson.M{"_id": 0, "deviceFingerprint": 1, "geoCountry": 1, "geoRegion": 1, "trusted": 1}).
-			SetSort(bson.D{{Key: "createdAt", Value: -1}}).
-			SetLimit(int64(limit)),
+	col, err := s.col(ColUserSessions)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[sessionDoc](ctx, col,
+		datastore.Eq("accountId", accountID),
+		datastore.WithSort(datastore.Desc("createdAt")),
+		datastore.WithLimit(int64(limit)),
 	)
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.SessionSignal, 0, 8)
-	for cur.Next(ctx) {
-		var row sessionDoc
-		if err := cur.Decode(&row); err != nil {
-			return nil, err
-		}
+	out := make([]api.SessionSignal, 0, len(rows))
+	for _, row := range rows {
 		out = append(out, api.SessionSignal{
 			DeviceFingerprint: row.DeviceFingerprint,
 			GeoCountry:        row.GeoCountry,
@@ -277,7 +272,7 @@ func (s *Store) ListRecentSessionSignals(ctx context.Context, accountID string, 
 			Trusted:           row.Trusted,
 		})
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 // SetSessionTrusted marks or unmarks an active owned device session as trusted.
@@ -285,20 +280,29 @@ func (s *Store) SetSessionTrusted(ctx context.Context, accountID, sessionID stri
 	if accountID == "" || sessionID == "" {
 		return false, nil
 	}
-	var update bson.M
-	if trusted {
-		update = bson.M{"$set": bson.M{"trusted": true, "trustedAt": now}}
-	} else {
-		update = bson.M{"$set": bson.M{"trusted": false}, "$unset": bson.M{"trustedAt": ""}}
+	col, err := s.col(ColUserSessions)
+	if err != nil {
+		return false, err
 	}
-	res, err := s.sessions().UpdateOne(ctx,
-		bson.M{"accountId": accountID, "sessionId": sessionID, "revokedAt": nil, "expiresAt": bson.M{"$gt": now}},
-		update,
+	var upd datastore.Update
+	if trusted {
+		upd = datastore.NewUpdate().Set("trusted", true).Set("trustedAt", now)
+	} else {
+		upd = datastore.NewUpdate().Set("trusted", false).Unset("trustedAt")
+	}
+	matched, err := col.UpdateOne(ctx,
+		datastore.And(
+			datastore.Eq("accountId", accountID),
+			datastore.Eq("sessionId", sessionID),
+			datastore.Eq("revokedAt", nil),
+			datastore.Gt("expiresAt", now),
+		),
+		upd,
 	)
 	if err != nil {
 		return false, err
 	}
-	return res.MatchedCount == 1, nil
+	return matched == 1, nil
 }
 
 // RevokeSession marks one device session revoked and invalidates its L1 cache entry.
@@ -306,16 +310,18 @@ func (s *Store) RevokeSession(ctx context.Context, sessionID string, now int64) 
 	if sessionID == "" {
 		return nil
 	}
-	var prev sessionDoc
-	err := s.sessions().FindOneAndUpdate(ctx,
-		bson.M{"sessionId": sessionID, "revokedAt": nil},
-		bson.M{"$set": bson.M{"revokedAt": now}},
-		options.FindOneAndUpdate().SetReturnDocument(options.Before).SetProjection(bson.M{"tokenHash": 1}),
-	).Decode(&prev)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil
-	}
+	col, err := s.col(ColUserSessions)
 	if err != nil {
+		return err
+	}
+	var prev sessionDoc
+	found, err := col.FindOneAndUpdate(ctx,
+		datastore.And(datastore.Eq("sessionId", sessionID), datastore.Eq("revokedAt", nil)),
+		datastore.NewUpdate().Set("revokedAt", now),
+		&prev,
+		datastore.WithReturnAfter(false),
+	)
+	if err != nil || !found {
 		return err
 	}
 	if s.sessionCache != nil && prev.TokenHash != "" {
@@ -329,16 +335,22 @@ func (s *Store) RevokeOwnedSession(ctx context.Context, accountID, sessionID str
 	if accountID == "" || sessionID == "" {
 		return false, nil
 	}
-	var prev sessionDoc
-	err := s.sessions().FindOneAndUpdate(ctx,
-		bson.M{"accountId": accountID, "sessionId": sessionID, "revokedAt": nil},
-		bson.M{"$set": bson.M{"revokedAt": now}},
-		options.FindOneAndUpdate().SetReturnDocument(options.Before).SetProjection(bson.M{"tokenHash": 1}),
-	).Decode(&prev)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return false, nil
-	}
+	col, err := s.col(ColUserSessions)
 	if err != nil {
+		return false, err
+	}
+	var prev sessionDoc
+	found, err := col.FindOneAndUpdate(ctx,
+		datastore.And(
+			datastore.Eq("accountId", accountID),
+			datastore.Eq("sessionId", sessionID),
+			datastore.Eq("revokedAt", nil),
+		),
+		datastore.NewUpdate().Set("revokedAt", now),
+		&prev,
+		datastore.WithReturnAfter(false),
+	)
+	if err != nil || !found {
 		return false, err
 	}
 	if s.sessionCache != nil && prev.TokenHash != "" {
@@ -353,16 +365,24 @@ func (s *Store) RevokeAllSessions(ctx context.Context, accountID, exceptSessionI
 	if accountID == "" {
 		return nil
 	}
-	filter := bson.M{"accountId": accountID, "revokedAt": nil}
-	if exceptSessionID != "" {
-		filter["sessionId"] = bson.M{"$ne": exceptSessionID}
+	col, err := s.col(ColUserSessions)
+	if err != nil {
+		return err
 	}
+	filters := []datastore.Filter{
+		datastore.Eq("accountId", accountID),
+		datastore.Eq("revokedAt", nil),
+	}
+	if exceptSessionID != "" {
+		filters = append(filters, datastore.Ne("sessionId", exceptSessionID))
+	}
+	filter := datastore.And(filters...)
 	var hashes []string
 	var purgeAll bool
 	if s.sessionCache != nil {
 		hashes, purgeAll = s.collectTokenHashes(ctx, filter)
 	}
-	if _, err := s.sessions().UpdateMany(ctx, filter, bson.M{"$set": bson.M{"revokedAt": now}}); err != nil {
+	if _, err := col.UpdateMany(ctx, filter, datastore.NewUpdate().Set("revokedAt", now)); err != nil {
 		return err
 	}
 	if s.sessionCache != nil {
@@ -381,7 +401,10 @@ func (s *Store) invalidateAccountSessions(ctx context.Context, accountID string)
 	if s.sessionCache == nil || accountID == "" {
 		return
 	}
-	hashes, purgeAll := s.collectTokenHashes(ctx, bson.M{"accountId": accountID, "revokedAt": nil})
+	hashes, purgeAll := s.collectTokenHashes(ctx, datastore.And(
+		datastore.Eq("accountId", accountID),
+		datastore.Eq("revokedAt", nil),
+	))
 	if purgeAll {
 		s.sessionCache.Purge()
 		return
@@ -391,30 +414,26 @@ func (s *Store) invalidateAccountSessions(ctx context.Context, accountID string)
 	}
 }
 
-func (s *Store) collectTokenHashes(ctx context.Context, filter bson.M) ([]string, bool) {
+func (s *Store) collectTokenHashes(ctx context.Context, filter datastore.Filter) ([]string, bool) {
 	const maxExact = 64
-	cur, err := s.sessions().Find(ctx, filter, options.Find().SetProjection(bson.M{"_id": 0, "tokenHash": 1}).SetLimit(maxExact+1))
+	col, err := s.col(ColUserSessions)
 	if err != nil {
 		return nil, true
 	}
-	defer cur.Close(ctx)
-	hashes := make([]string, 0, 8)
-	for cur.Next(ctx) {
-		var row struct {
-			TokenHash string `bson:"tokenHash"`
-		}
-		if err := cur.Decode(&row); err != nil {
-			return nil, true
-		}
+	rows, err := datastore.FindAll[struct {
+		TokenHash string `json:"tokenHash"`
+	}](ctx, col, filter, datastore.WithLimit(maxExact+1))
+	if err != nil {
+		return nil, true
+	}
+	if len(rows) > maxExact {
+		return nil, true
+	}
+	hashes := make([]string, 0, len(rows))
+	for _, row := range rows {
 		if row.TokenHash != "" {
 			hashes = append(hashes, row.TokenHash)
 		}
-		if len(hashes) > maxExact {
-			return nil, true
-		}
-	}
-	if cur.Err() != nil {
-		return nil, true
 	}
 	return hashes, false
 }

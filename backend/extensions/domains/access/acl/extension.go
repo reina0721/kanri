@@ -4,38 +4,41 @@ package acl
 
 import (
 	"context"
+	"errors"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/content"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/internal/httpapi"
 	amaint "github.com/reina0721/kanri/backend/extensions/domains/access/acl/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 )
 
 type SetupInputs struct {
-	Setups dbconn.Preparations
+	Descriptors storage.DescriptorSink
 }
 
 func RegisterSetup(in SetupInputs) error {
-	return in.Setups.AddSetup(store.Preparation())
+	if in.Descriptors == nil {
+		return errors.New("domains.acl.setup requires storage descriptor receiver")
+	}
+	return in.Descriptors.AddDescriptor(store.Descriptor())
 }
 
 type StoreInputs struct {
-	Database     dbconn.Connection
-	Transactions transaction.Transactor
-	Teams        store.TeamsMembership
-	Cache        hotcache.Factory
-	Realtime     realtime.Publisher
-	Clock        clock.Source
+	Router   datastore.Router
+	Teams    store.TeamsMembership
+	Cache    hotcache.Factory
+	Realtime realtime.Publisher
+	Clock    clock.Source
 }
 
 type StoreOutputs struct {
@@ -45,10 +48,15 @@ type StoreOutputs struct {
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
-	st, err := store.New(in.Database, in.Transactions, in.Teams, in.Cache, in.Realtime, in.Clock)
+	if in.Router == nil {
+		return StoreOutputs{}, errors.New("domains.acl.store requires datastore router")
+	}
+	handle := in.Router.For(store.OwnerID)
+	st, err := store.New(handle, in.Teams, in.Cache, in.Realtime, in.Clock)
 	if err != nil {
 		return StoreOutputs{}, err
 	}
+	handle.OnSwitch(st.PurgeCaches)
 	return StoreOutputs{Store: st, Evaluator: st, Lifecycle: st}, nil
 }
 
@@ -80,12 +88,15 @@ func RegisterHTTP(in HTTPInputs) error {
 }
 
 type IndexInspectionInputs struct {
-	Connection dbconn.Connection
-	Out        maintenance.InspectionSink
+	Router datastore.Router
+	Out    maintenance.InspectionSink
 }
 
 func RegisterIndexInspections(in IndexInspectionInputs) error {
-	return in.Out.AddInspection(amaint.Inspection(in.Connection))
+	if in.Router == nil || in.Out == nil {
+		return errors.New("domains.acl.index-inspections requires datastore router and inspection sink")
+	}
+	return in.Out.AddInspection(amaint.Inspection(in.Router.For(store.OwnerID)))
 }
 
 type CleanupInputs struct {

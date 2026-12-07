@@ -2,15 +2,16 @@ package registration
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/fault"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/identifier"
@@ -39,7 +40,14 @@ type Accounts struct {
 	Invitations Invitations
 	Profiles    Profiles
 	Proofs      Proof
-	Tx          transaction.Transactor
+	Router      datastore.Router
+}
+
+func writeFailureOutcome(err error) audit.Outcome {
+	if errors.Is(err, datastore.ErrCommitUnconfirmed) {
+		return audit.Unconfirmed
+	}
+	return audit.WriteFailure(err)
 }
 
 func (s *Accounts) Register(ctx context.Context, in api.RegistrationInput) api.RegistrationResult {
@@ -167,7 +175,7 @@ func (s *Accounts) Register(ctx context.Context, in api.RegistrationInput) api.R
 		return fail(api.QuizPassUnavailable, nil)
 	}
 	if err != nil {
-		event.Outcome = audit.WriteFailure(err)
+		event.Outcome = writeFailureOutcome(err)
 		return fail(api.RegistrationPersistFailed, err)
 	}
 	event.Outcome = audit.Succeeded

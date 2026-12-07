@@ -3,16 +3,15 @@ package store
 import (
 	"context"
 	"errors"
-	"github.com/reina0721/kanri/backend/contracts/infra/clock"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type Settings struct {
@@ -22,6 +21,10 @@ type Settings struct {
 
 type destination interface {
 	put(context.Context, audit.Fact) error
+}
+
+type txAwareDestination interface {
+	inTx(context.Context) bool
 }
 
 type Store struct {
@@ -43,6 +46,7 @@ type Store struct {
 func New(cfg Settings, log *slog.Logger, observer telemetry.Observer) *Store {
 	return NewWithClock(cfg, log, observer, nil)
 }
+
 func NewWithClock(cfg Settings, log *slog.Logger, observer telemetry.Observer, source clock.Source) *Store {
 	return &Store{clock: source, settings: cfg, log: log, observer: observer, wake: make(chan struct{}, 1), requests: make(chan journalRequest), admitted: make(chan struct{}, 32), closed: make(chan struct{})}
 }
@@ -50,8 +54,8 @@ func NewWithClock(cfg Settings, log *slog.Logger, observer telemetry.Observer, s
 // Enabled reports the instance's configured policy without allocating a fact.
 func (s *Store) Enabled() bool { return s.settings.Database != "" }
 
-func (s *Store) Open(ctx context.Context, connection dbconn.Connection) error {
-	dest, err := setup(ctx, dbconn.Database(connection), s.settings, s.clock)
+func (s *Store) Open(ctx context.Context, handle datastore.Handle) error {
+	dest, err := setupDatastore(ctx, handle, s.settings, s.clock)
 	if err != nil {
 		return err
 	}
@@ -64,6 +68,7 @@ func (s *Store) Open(ctx context.Context, connection dbconn.Connection) error {
 	s.mu.Unlock()
 	return nil
 }
+
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -98,8 +103,6 @@ func (s *Store) alarm(ctx context.Context, state uint32) {
 	}
 }
 
-// transactionFailure retains the driver's labeled cause for transaction retries.
-// An owning recorder can detect that an alarm has already been raised.
 type transactionFailure struct{ cause error }
 
 func (transactionFailure) Error() string        { return audit.ErrUnconfirmed.Error() }
@@ -132,15 +135,12 @@ func (s *Store) Store(ctx context.Context, f audit.Fact) error {
 		return audit.ErrUnconfirmed
 	}
 
-	// Strong callers own their transaction. A local receipt cannot confirm
-	// an audit write that must roll back with its business change.
-	if session := mongo.SessionFromContext(ctx); session != nil && session.TransactionRunning() {
+	if txa, ok := s.primary.(txAwareDestination); ok && txa.inTx(ctx) {
 		err := s.primary.put(ctx, f)
 		if err != nil {
 			s.alarm(ctx, 3)
 			return transactionFailure{err}
 		}
-		// The enclosing transaction owns commit. Never count a staged insert as confirmed.
 		outcome = "staged"
 		return nil
 	}
@@ -171,7 +171,6 @@ func (s *Store) Store(ctx context.Context, f audit.Fact) error {
 }
 
 func (s *Store) observe(ctx context.Context, sample telemetry.Sample) {
-	// Observation cannot revoke a durable receipt or stop the replay worker.
 	defer func() { _ = recover() }()
 	s.observer.Record(ctx, sample)
 }

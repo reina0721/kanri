@@ -3,11 +3,16 @@ package maintenance
 
 import (
 	"context"
+	"errors"
 	"os"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/config"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	storageport "github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/maintenance"
+	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/repairrunner"
 )
 
 type MaintenanceSettings = maintenance.Settings
@@ -23,6 +28,32 @@ type RepairRunner = maintenance.RepairRunner
 
 func Load(ctx context.Context, section config.Section) (MaintenanceSettings, error) {
 	return maintenance.Load(ctx, section)
+}
+
+type SetupInputs struct {
+	Descriptors storageport.DescriptorSink
+}
+
+func RegisterSetup(in SetupInputs) error {
+	if in.Descriptors == nil {
+		return errors.New("system.maintenance.setup requires storage descriptor receiver")
+	}
+	return in.Descriptors.AddDescriptor(repairrunner.Descriptor())
+}
+
+type RunnerInputs struct {
+	Router datastore.Router
+	Clock  clock.Source
+}
+
+func BindRepairRunner(in RunnerInputs) (runner RepairRunner, err error) {
+	if in.Router == nil {
+		return nil, errors.New("system.maintenance.repair-runner requires datastore router")
+	}
+	return repairrunner.Runner{
+		Handle: in.Router.For(repairrunner.OwnerID),
+		Clock:  in.Clock,
+	}, nil
 }
 
 type Inputs struct {

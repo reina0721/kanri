@@ -7,17 +7,11 @@ import (
 	"errors"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
-	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
-	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 )
 
-const Collection = "verification-delivery-statements"
+const Collection = store.ColDeliveryStatements
 
 var (
 	errUnavailable = errors.New("verification delivery statements unavailable")
@@ -25,52 +19,71 @@ var (
 	errConflict    = errors.New("verification delivery statement no longer matches")
 )
 
-type Ledger struct{ source store.Database }
-
-func New(db store.Database) *Ledger { return &Ledger{source: db} }
-
-func (l *Ledger) database() (*mongo.Database, error) {
-	if l == nil || l.source == nil {
-		return nil, errUnavailable
-	}
-	db := dbconn.Database(l.source)
-	if db == nil {
-		return nil, errUnavailable
-	}
-	return db.Client().Database(db.Name(), options.Database().SetReadConcern(readconcern.Majority()).SetReadPreference(readpref.Primary()).SetWriteConcern(writeconcern.Majority())), nil
+type statementDoc struct {
+	ID               string     `ds:"_id"`
+	Kind             string     `ds:"kind"`
+	ReservedAt       time.Time  `ds:"reservedAt"`
+	Outcome          string     `ds:"outcome"`
+	Restoration      string     `ds:"restoration"`
+	Revision         int64      `ds:"revision"`
+	Open             bool       `ds:"open"`
+	RecordedAt       *time.Time `ds:"recordedAt,omitempty"`
+	ReviewedRevision int64      `ds:"reviewedRevision,omitempty"`
+	ReviewedAt       *time.Time `ds:"reviewedAt,omitempty"`
 }
 
-// Reserve participates in the exact session and database which wrote the code.
+type Ledger struct{ handle datastore.Handle }
+
+func New(handle datastore.Handle) *Ledger { return &Ledger{handle: handle} }
+
+func (l *Ledger) store() (datastore.Store, error) {
+	if l == nil || l.handle == nil {
+		return nil, errUnavailable
+	}
+	st, err := l.handle.Store()
+	if err != nil || st == nil {
+		return nil, errUnavailable
+	}
+	return st, nil
+}
+
+// Reserve participates in the exact transaction and store which wrote the code.
 // No caller-supplied purpose, owner or mail data enters the statement.
-func (l *Ledger) Reserve(ctx context.Context, challengeDB *mongo.Database, id bson.ObjectID, bound bool, at time.Time) error {
-	db, err := l.database()
+func (l *Ledger) Reserve(ctx context.Context, challengeStore datastore.Store, id string, bound bool, at time.Time) error {
+	st, err := l.store()
 	if err != nil {
 		return err
 	}
-	s := mongo.SessionFromContext(ctx)
-	if challengeDB == nil || db.Client() != challengeDB.Client() || db.Name() != challengeDB.Name() || s == nil || s.Client() != db.Client() || !s.TransactionRunning() {
+	if challengeStore == nil || st.ID() != challengeStore.ID() || !st.InTx(ctx) {
 		return errUnavailable
+	}
+	if !store.ValidHexID(id) {
+		return errInvalid
 	}
 	kind := "general"
 	if bound {
 		kind = "factor"
 	}
-	_, err = db.Collection(Collection).InsertOne(ctx, bson.D{
-		{Key: "_id", Value: id}, {Key: "kind", Value: kind}, {Key: "reservedAt", Value: at.UTC()},
-		{Key: "outcome", Value: "reserved"}, {Key: "restoration", Value: "pending"},
-		{Key: "revision", Value: int64(1)}, {Key: "open", Value: true},
-	})
-	return err
+	doc := statementDoc{
+		ID:          id,
+		Kind:        kind,
+		ReservedAt:  at.UTC(),
+		Outcome:     "reserved",
+		Restoration: "pending",
+		Revision:    1,
+		Open:        true,
+	}
+	return st.Collection(Collection).Insert(ctx, doc)
 }
 
-func (l *Ledger) Accepted(ctx context.Context, id bson.ObjectID, outcome string) error {
+func (l *Ledger) Accepted(ctx context.Context, id string, outcome string) error {
 	if outcome != "accepted" {
 		return errInvalid
 	}
 	return l.record(ctx, id, outcome, "none", false)
 }
 
-func (l *Ledger) Rejected(ctx context.Context, id bson.ObjectID, outcome string, matched bool, restoreErr error) error {
+func (l *Ledger) Rejected(ctx context.Context, id string, outcome string, matched bool, restoreErr error) error {
 	switch outcome {
 	case "pre_send", "rejected", "unknown":
 	default:
@@ -85,25 +98,36 @@ func (l *Ledger) Rejected(ctx context.Context, id bson.ObjectID, outcome string,
 	return l.record(ctx, id, outcome, restoration, outcome == "unknown" || restoration == "failed")
 }
 
-func (l *Ledger) record(ctx context.Context, id bson.ObjectID, outcome, restoration string, open bool) error {
-	db, err := l.database()
+func (l *Ledger) record(ctx context.Context, id string, outcome, restoration string, open bool) error {
+	st, err := l.store()
 	if err != nil {
 		return err
 	}
-	c := db.Collection(Collection)
-	ctx = mongo.NewSessionContext(ctx, nil)
-	from := bson.A{bson.M{"outcome": "reserved"}}
+	if !store.ValidHexID(id) {
+		return errInvalid
+	}
+	c := st.Collection(Collection)
+	from := []datastore.Filter{datastore.Eq("outcome", "reserved")}
 	// A caller which retains the original in-memory CAS can report a later
 	// confirmed repair. A repeated result must not reopen an acknowledged row.
 	if restoration == "restored" || restoration == "superseded" {
-		from = append(from, bson.M{"outcome": outcome, "restoration": "failed"})
+		from = append(from, datastore.And(datastore.Eq("outcome", outcome), datastore.Eq("restoration", "failed")))
 	}
-	update := bson.M{"$set": bson.M{"outcome": outcome, "restoration": restoration, "open": open}, "$inc": bson.M{"revision": int64(1)}, "$currentDate": bson.M{"recordedAt": true}}
-	result, err := c.UpdateOne(ctx, bson.M{"_id": id, "$or": from}, update)
-	if err != nil || result.MatchedCount == 1 {
+	upd := datastore.NewUpdate().
+		Set("outcome", outcome).
+		Set("restoration", restoration).
+		Set("open", open).
+		Set("recordedAt", time.Now().UTC()).
+		Inc("revision", int64(1))
+	matched, err := c.UpdateOne(ctx, datastore.And(datastore.Eq("_id", id), datastore.Or(from...)), upd)
+	if err != nil || matched == 1 {
 		return err
 	}
-	n, err := c.CountDocuments(ctx, bson.M{"_id": id, "outcome": outcome, "restoration": restoration})
+	n, err := c.Count(ctx, datastore.And(
+		datastore.Eq("_id", id),
+		datastore.Eq("outcome", outcome),
+		datastore.Eq("restoration", restoration),
+	))
 	if err != nil || n == 1 {
 		return err
 	}

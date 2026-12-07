@@ -5,40 +5,108 @@ import (
 	"errors"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/fault"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/invitations/api"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 func (s *Store) CreateInvitation(ctx context.Context, uid int64, token, code string, now int64, allowed func() bool) (api.Invitation, error) {
+	st, err := s.store()
+	if err != nil {
+		return api.Invitation{}, err
+	}
 	id, err := entropy.UUIDv7(nil)
 	if err != nil {
 		return api.Invitation{}, err
 	}
+	cutoff := now - (7 * 24 * time.Hour).Milliseconds()
 	var invite Invitation
-	err = s.Tx.Within(ctx, func(tx context.Context) error {
-		issuer, created, restore, err := s.Issuer.LockIssuer(tx, uid, token)
+
+	// Co-located ACID path when invitations and accounts share the same physical datastore.
+	if s.Router != nil {
+		txErr := s.Router.WithinCoLocatedTx(ctx, []string{OwnerID, accountsOwnerID}, func(tx context.Context) error {
+			issuer, created, restore, err := s.Issuer.LockIssuer(tx, uid, token)
+			if err != nil {
+				return err
+			}
+			if allowed != nil && !allowed() {
+				return api.ErrOriginDenied
+			}
+			if created > cutoff {
+				return api.ErrNewAccountCooldown
+			}
+			found, err := st.Collection(invitations).FindOne(
+				tx,
+				datastore.And(datastore.Eq("creatorUid", uid), datastore.Gt("generationDateTime", cutoff)),
+				nil,
+				datastore.WithOnePrimaryRead(),
+			)
+			if err != nil {
+				return err
+			}
+			if found {
+				return api.ErrInvitationCooldown
+			}
+			invite = Invitation{
+				InvitationID: id,
+				CreatorUID:   uid,
+				CreatorUUID:  issuer,
+				Code:         code,
+				Generated:    now,
+				Edited:       now,
+				Created:      now,
+			}
+			if err := st.Collection(invitations).Insert(tx, invite); err != nil {
+				return err
+			}
+			if restore != nil {
+				return restore()
+			}
+			return nil
+		})
+		if txErr == nil {
+			return api.Invitation(invite), nil
+		}
+		if !errors.Is(txErr, datastore.ErrCrossStoreTx) {
+			return api.Invitation{}, issueError(txErr)
+		}
+	}
+
+	// Split-store path: validate issuer eligibility via accounts port and atomically insert in invitations store.
+	issuer, created, restore, err := s.Issuer.LockIssuer(ctx, uid, token)
+	if err != nil {
+		return api.Invitation{}, issueError(err)
+	}
+	if restore != nil {
+		defer func() { _ = restore() }()
+	}
+	if allowed != nil && !allowed() {
+		return api.Invitation{}, api.ErrOriginDenied
+	}
+	if created > cutoff {
+		return api.Invitation{}, api.ErrNewAccountCooldown
+	}
+
+	s.splitIssueMu.Lock()
+	defer s.splitIssueMu.Unlock()
+
+	err = st.WithinTx(ctx, func(tx context.Context) error {
+		col := st.Collection(invitations)
+		if err := col.LockForUpdate(tx, datastore.Eq("creatorUid", uid)); err != nil {
+			return err
+		}
+		found, err := col.FindOne(
+			tx,
+			datastore.And(datastore.Eq("creatorUid", uid), datastore.Gt("generationDateTime", cutoff)),
+			nil,
+			datastore.WithOnePrimaryRead(),
+		)
 		if err != nil {
 			return err
 		}
-		if allowed != nil && !allowed() {
-			return api.ErrOriginDenied
-		}
-		cutoff := now - (7 * 24 * time.Hour).Milliseconds()
-		if created > cutoff {
-			return api.ErrNewAccountCooldown
-		}
-		recent := dbconn.Database(s.Database).Collection(invitations).FindOne(tx, bson.M{"creatorUid": uid, "generationDateTime": bson.M{"$gt": cutoff}},
-			options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
-		if recent == nil {
+		if found {
 			return api.ErrInvitationCooldown
-		}
-		if !errors.Is(recent, mongo.ErrNoDocuments) {
-			return recent
 		}
 		invite = Invitation{
 			InvitationID: id,
@@ -49,10 +117,7 @@ func (s *Store) CreateInvitation(ctx context.Context, uid int64, token, code str
 			Edited:       now,
 			Created:      now,
 		}
-		if _, err = dbconn.Database(s.Database).Collection(invitations).InsertOne(tx, invite); err != nil {
-			return err
-		}
-		return restore()
+		return col.Insert(tx, invite)
 	})
 	return api.Invitation(invite), issueError(err)
 }
@@ -67,10 +132,10 @@ func issueError(err error) (classified error) {
 		error
 		AccountAbsent() bool
 	}](err)
-	if fault.Is(err, mongo.ErrNoDocuments) || (ok && absent.AccountAbsent()) {
+	if fault.Is(err, datastore.ErrNotFound) || (ok && absent.AccountAbsent()) {
 		return api.ErrNotFound
 	}
-	if mongo.IsDuplicateKeyError(err) {
+	if errors.Is(err, datastore.ErrDuplicateKey) {
 		return api.ErrCodeTaken
 	}
 	return err

@@ -5,42 +5,29 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store/statement"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type Challenges struct {
 	Statements *statement.Ledger
 	Waiter     clock.Waiter
-	DB         store.Database
-	Tx         transaction.Transactor
+	Handle     datastore.Handle
 }
 
-// claim increments the counter and returns the same document used to authorize the attempt.
-func Claim(ctx context.Context, c *mongo.Collection, where bson.M, countField, timeField string, reset bson.M, now int64, max int, out any) error {
-	return claimProjected(ctx, c, where, countField, timeField, reset, now, max, out, nil)
-}
-
-func claimProjected(ctx context.Context, c *mongo.Collection, where bson.M, countField, timeField string, reset bson.M, now int64, max int, out any, projection bson.M) error {
-	count := bson.M{"$cond": bson.A{reset, 0, bson.M{"$ifNull": bson.A{"$" + countField, 0}}}}
-	where["$expr"] = bson.M{"$lt": bson.A{count, max}}
-	updates := mongo.Pipeline{bson.D{{Key: "$set", Value: bson.M{countField: bson.M{"$add": bson.A{count, 1}}, timeField: now}}}}
-	opts := options.FindOneAndUpdate().SetReturnDocument(options.After)
-	if projection != nil {
-		opts.SetProjection(projection)
+func (s *Challenges) store() (datastore.Store, error) {
+	if s == nil || s.Handle == nil {
+		return nil, datastore.ErrUnavailable
 	}
-	return c.FindOneAndUpdate(ctx, where, updates, opts).Decode(out)
+	return s.Handle.Store()
 }
 
-func (s *Challenges) challenges(bound bool) (*mongo.Collection, string) {
+func (s *Challenges) challenges(st datastore.Store, bound bool) (datastore.Collection, string) {
 	if bound {
-		return store.Primary(s.DB, "general-2fa-email-verification-codes"), "uuid"
+		return st.Collection(store.ColFactorEmail), "uuid"
 	}
-	return store.Primary(s.DB, "general-email-verification-codes"), "emailLowerCase"
+	return st.Collection(store.ColGeneralEmail), "emailLowerCase"
 }
 
 func localDayStart(now time.Time) int64 {
@@ -48,14 +35,69 @@ func localDayStart(now time.Time) int64 {
 	return time.Date(y, m, d, 0, 0, 0, 0, now.Location()).UnixMilli()
 }
 
+// ClaimEmail atomically claims one verification attempt on an unexpired, unused email challenge,
+// resetting the daily attempt counter when the prior attempt was before localDayStart(now).
 func (s *Challenges) ClaimEmail(ctx context.Context, bound bool, owner, purpose string, now time.Time, max int, ttl time.Duration) (store.EmailChallenge, error) {
-	col, key := s.challenges(bound)
-	where := bson.M{key: owner, "exclusive": purpose, "used": false, "verificationCreatedDate": bson.M{"$gte": now.Add(-ttl).UnixMilli()}}
-	reset := bson.M{"$lt": bson.A{bson.M{"$ifNull": bson.A{"$lastVerifierAttemptDate", "$verificationCreatedDate"}}, localDayStart(now)}}
-	var challenge store.EmailChallenge
-	// Return only the existing proof DTO. The match excludes used or expired
-	// material before the driver receives any code or legacy document fields.
-	fields := bson.M{"_id": 1, "verificationCode": 1, "verificationCreatedDate": 1, "lastVerifierAttemptDate": 1, "totalCreateTimesToday": 1, "totalVerifierTimesToday": 1, "used": 1}
-	err := claimProjected(ctx, col, where, "totalVerifierTimesToday", "lastVerifierAttemptDate", reset, now.UnixMilli(), max, &challenge, fields)
-	return challenge, err
+	if max <= 0 {
+		return store.EmailChallenge{}, datastore.ErrNotFound
+	}
+	st, err := s.store()
+	if err != nil {
+		return store.EmailChallenge{}, err
+	}
+	col, key := s.challenges(st, bound)
+	nowMs := now.UnixMilli()
+	minCreated := now.Add(-ttl).UnixMilli()
+	dayStart := localDayStart(now)
+
+	base := datastore.And(
+		datastore.Eq(key, owner),
+		datastore.Eq("exclusive", purpose),
+		datastore.Eq("used", false),
+		datastore.Gte("verificationCreatedDate", minCreated),
+	)
+	resetPred := datastore.Or(
+		datastore.Lt("lastVerifierAttemptDate", dayStart),
+		datastore.And(datastore.Eq("lastVerifierAttemptDate", nil), datastore.Lt("verificationCreatedDate", dayStart)),
+	)
+	sameDayPred := datastore.Or(
+		datastore.Gte("lastVerifierAttemptDate", dayStart),
+		datastore.And(datastore.Eq("lastVerifierAttemptDate", nil), datastore.Gte("verificationCreatedDate", dayStart)),
+	)
+
+	var out store.EmailChallenge
+	// Case A: Prior attempt was before today -> reset daily count to 1.
+	found, err := col.FindOneAndUpdate(
+		ctx,
+		datastore.And(base, resetPred),
+		datastore.NewUpdate().Set("totalVerifierTimesToday", 1).Set("lastVerifierAttemptDate", nowMs),
+		&out,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
+		return store.EmailChallenge{}, err
+	}
+	if found {
+		return out, nil
+	}
+
+	// Case B: Same day -> increment count atomically while below max.
+	found, err = col.FindOneAndUpdate(
+		ctx,
+		datastore.And(
+			base,
+			sameDayPred,
+			datastore.Or(datastore.Eq("totalVerifierTimesToday", nil), datastore.Lt("totalVerifierTimesToday", max)),
+		),
+		datastore.NewUpdate().Inc("totalVerifierTimesToday", 1).Set("lastVerifierAttemptDate", nowMs),
+		&out,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
+		return store.EmailChallenge{}, err
+	}
+	if !found {
+		return store.EmailChallenge{}, datastore.ErrNotFound
+	}
+	return out, nil
 }

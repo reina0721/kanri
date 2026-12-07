@@ -90,6 +90,9 @@ func Require[T any](s *Scope, name string, major uint16) (value T, err error) {
 	err = s.with(func(b *bindingState) error {
 		provider := b.providers[key(name, major)]
 		if provider == "" {
+			if slices.ContainsFunc(b.decl.Requires, func(n spi.Need) bool { return n.Optional && n.Name == name && n.Range.Major == major }) {
+				return nil
+			}
 			return fmt.Errorf("no selected binding for %s", key(name, major))
 		}
 		var readErr error

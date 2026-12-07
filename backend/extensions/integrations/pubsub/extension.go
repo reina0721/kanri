@@ -8,6 +8,7 @@ import (
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/dependency"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	brokerimpl "github.com/reina0721/kanri/backend/extensions/integrations/pubsub/internal/broker"
 	"github.com/reina0721/kanri/backend/kernel/host"
@@ -52,4 +53,34 @@ func Bind(in Inputs) (broker realtime.Broker, err error) {
 		}
 	}
 	return b, nil
+}
+
+type MemoryDriverInputs struct {
+	Drivers storage.DriverSink
+}
+
+type DriverInputs struct {
+	Drivers storage.DriverSink
+	Gates   dependency.Factory
+}
+
+func RegisterMemoryDriver(in MemoryDriverInputs) error {
+	if in.Drivers == nil {
+		return errors.New("integrations.pubsub.driver-memory requires storage drivers receiver")
+	}
+	return in.Drivers.AddDriver(brokerimpl.NewDriverFactory(brokerimpl.DriverMemory, nil))
+}
+
+func RegisterRemoteDriver(in DriverInputs) error {
+	if in.Drivers == nil {
+		return errors.New("integrations.pubsub.driver-remote requires storage drivers receiver")
+	}
+	return in.Drivers.AddDriver(brokerimpl.NewDriverFactory(brokerimpl.DriverRedis, in.Gates))
+}
+
+func RegisterStreamDriver(in DriverInputs) error {
+	if in.Drivers == nil {
+		return errors.New("integrations.pubsub.driver-stream requires storage drivers receiver")
+	}
+	return in.Drivers.AddDriver(brokerimpl.NewDriverFactory(brokerimpl.DriverNATS, in.Gates))
 }

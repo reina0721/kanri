@@ -2,17 +2,14 @@ package store
 
 import (
 	"context"
-	"errors"
 	"path"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // GetSyncManifest returns a paginated, ACL-filtered clean tree baseline for desktop sync clients.
@@ -30,26 +27,25 @@ func (s *Store) GetSyncManifest(ctx context.Context, spaceID, accountID string, 
 	if err != nil {
 		return api.SyncManifestPage{}, err
 	}
-	filter := bson.M{"spaceId": spaceID, "deletedAt": bson.M{"$exists": false}}
-	cur, err := s.nodesCol().Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "nodeId", Value: 1}}))
+	st, err := s.store()
 	if err != nil {
 		return api.SyncManifestPage{}, err
 	}
-	defer cur.Close(ctx)
-	var all []nodeDoc
-	byID := make(map[string]nodeDoc)
-	targets := make([]ACLNodeTarget, 0)
-	for cur.Next(ctx) {
-		var d nodeDoc
-		if err := cur.Decode(&d); err != nil {
-			return api.SyncManifestPage{}, err
-		}
-		all = append(all, d)
+	all, err := datastore.FindAll[nodeDoc](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Exists("deletedAt", false)),
+		datastore.WithSort(datastore.Asc("nodeId")),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return api.SyncManifestPage{}, err
+	}
+	byID := make(map[string]nodeDoc, len(all))
+	targets := make([]ACLNodeTarget, 0, len(all))
+	for _, d := range all {
 		byID[d.NodeID] = d
 		targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
-	}
-	if err := cur.Err(); err != nil {
-		return api.SyncManifestPage{}, err
 	}
 	decisions, err := s.acl.EvaluateBatch(ctx, spaceID, accountID, superAdmin, targets)
 	if err != nil {
@@ -127,21 +123,24 @@ func (s *Store) GetSyncChanges(ctx context.Context, spaceID, accountID string, s
 	if err != nil {
 		return api.SyncChangesResult{}, err
 	}
-	aclChanged := clientACLEpoch > 0 && clientACLEpoch != aclEpoch
-	cur, err := s.revisionsCol().Find(ctx, bson.M{
-		"spaceId":    spaceID,
-		"revisionNo": bson.M{"$gt": sinceRevision},
-	}, options.Find().SetSort(bson.D{{Key: "revisionNo", Value: 1}}).SetLimit(int64(limit)))
+	st, err := s.store()
 	if err != nil {
 		return api.SyncChangesResult{}, err
 	}
-	defer cur.Close(ctx)
+	aclChanged := clientACLEpoch > 0 && clientACLEpoch != aclEpoch
+	revs, err := datastore.FindAll[revisionDoc](
+		ctx,
+		st.Collection(colRevisions),
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Gt("revisionNo", sinceRevision)),
+		datastore.WithSort(datastore.Asc("revisionNo")),
+		datastore.WithLimit(int64(limit)),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return api.SyncChangesResult{}, err
+	}
 	var out []api.SyncChangeItem
-	for cur.Next(ctx) {
-		var r revisionDoc
-		if err := cur.Decode(&r); err != nil {
-			return api.SyncChangesResult{}, err
-		}
+	for _, r := range revs {
 		for _, c := range r.Changes {
 			// Verify current node visibility before emitting non-delete content changes.
 			if c.Op != "delete" {
@@ -180,7 +179,7 @@ func (s *Store) GetSyncChanges(ctx context.Context, spaceID, accountID string, s
 		ACLChanged:         aclChanged,
 		FullResyncRequired: aclChanged,
 		Changes:            out,
-	}, cur.Err()
+	}, nil
 }
 
 // loadSpaceTreeIndex loads active nodes in memory for fast path-based sync planning.
@@ -190,26 +189,25 @@ type treeIndex struct {
 }
 
 func (s *Store) buildSpaceTreeIndex(ctx context.Context, spaceID string) (treeIndex, error) {
-	cur, err := s.nodesCol().Find(ctx, bson.M{"spaceId": spaceID, "deletedAt": bson.M{"$exists": false}})
+	st, err := s.store()
 	if err != nil {
 		return treeIndex{}, err
 	}
-	defer cur.Close(ctx)
-	idx := treeIndex{
-		byID:       make(map[string]nodeDoc),
-		byNormPath: make(map[string]nodeDoc),
-	}
-	var all []nodeDoc
-	for cur.Next(ctx) {
-		var d nodeDoc
-		if err := cur.Decode(&d); err != nil {
-			return treeIndex{}, err
-		}
-		idx.byID[d.NodeID] = d
-		all = append(all, d)
-	}
-	if err := cur.Err(); err != nil {
+	all, err := datastore.FindAll[nodeDoc](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Exists("deletedAt", false)),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
 		return treeIndex{}, err
+	}
+	idx := treeIndex{
+		byID:       make(map[string]nodeDoc, len(all)),
+		byNormPath: make(map[string]nodeDoc, len(all)),
+	}
+	for _, d := range all {
+		idx.byID[d.NodeID] = d
 	}
 	for _, d := range all {
 		parts := make([]string, 0, len(d.AncestorIDs)+1)
@@ -424,10 +422,11 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 }
 
 // ensureFolderPathTx creates any missing intermediate folders along segs inside the sync transaction.
-func (s *Store) ensureFolderPathTx(txCtx context.Context, spaceID string, segs []string, actorID string, now int64, changes *[]revisionChangeDoc) (string, []string, error) {
+func (s *Store) ensureFolderPathTx(txCtx context.Context, st datastore.Store, spaceID string, segs []string, actorID string, now int64, changes *[]revisionChangeDoc) (string, []string, error) {
 	parentID := ""
 	ancestors := []string{}
 	pathParts := make([]string, 0, len(segs))
+	nodesCol := st.Collection(colNodes)
 	for _, seg := range segs {
 		disp, norm, ok := spaces.ValidateNodeName(seg)
 		if !ok {
@@ -435,22 +434,27 @@ func (s *Store) ensureFolderPathTx(txCtx context.Context, spaceID string, segs [
 		}
 		pathParts = append(pathParts, disp)
 		var existing nodeDoc
-		err := s.nodesCol().FindOne(txCtx, bson.M{
-			"spaceId":        spaceID,
-			"parentId":       parentID,
-			"normalizedName": norm,
-			"deletedAt":      bson.M{"$exists": false},
-		}).Decode(&existing)
-		if err == nil {
+		found, err := nodesCol.FindOne(
+			txCtx,
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.Eq("parentId", parentID),
+				datastore.Eq("normalizedName", norm),
+				datastore.Exists("deletedAt", false),
+			),
+			&existing,
+			datastore.WithOnePrimaryRead(),
+		)
+		if err != nil {
+			return "", nil, err
+		}
+		if found {
 			if existing.Kind != api.NodeKindFolder {
 				return "", nil, api.ErrNotAFolder
 			}
 			parentID = existing.NodeID
 			ancestors = append(slices.Clone(existing.AncestorIDs), existing.NodeID)
 			continue
-		}
-		if !errors.Is(err, mongo.ErrNoDocuments) {
-			return "", nil, err
 		}
 		id, err := spaces.NewID(time.UnixMilli(now))
 		if err != nil {
@@ -470,7 +474,7 @@ func (s *Store) ensureFolderPathTx(txCtx context.Context, spaceID string, segs [
 			UpdatedBy:      actorID,
 			UpdatedAt:      now,
 		}
-		if _, err := s.nodesCol().InsertOne(txCtx, doc); err != nil {
+		if err := nodesCol.Insert(txCtx, doc); err != nil {
 			return "", nil, err
 		}
 		*changes = append(*changes, revisionChangeDoc{
@@ -486,8 +490,9 @@ func (s *Store) ensureFolderPathTx(txCtx context.Context, spaceID string, segs [
 	return parentID, ancestors, nil
 }
 
-// CommitSyncPush atomically applies a batch of desktop sync changes inside ONE MongoDB
-// Snapshot Transaction, producing a single clean spaceRevision (zero partial half-syncs!).
+// CommitSyncPush atomically applies a batch of desktop sync changes inside one datastore
+// transaction (co-located with domains.acl when sharing a physical store, or split-store
+// compensating sync when separated), producing a single clean spaceRevision.
 func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api.SyncCommitResult, error) {
 	policy := in.ConflictPolicy
 	if policy == "" {
@@ -573,9 +578,13 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 
 	// Pre-fetch blob metadata for all upsert ops.
 	var hashes []string
+	hasMoves := false
 	for _, op := range execOps {
 		if op.Op == api.SyncOpUpsertFile {
 			hashes = append(hashes, strings.ToLower(strings.TrimSpace(op.BlobHash)))
+		}
+		if op.Op == api.SyncOpMove {
+			hasMoves = true
 		}
 	}
 	blobMap, err := s.blobs.StatBlobs(ctx, hashes)
@@ -584,13 +593,19 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 	}
 
 	var revNo int64
-	err = s.tx.Within(ctx, func(txCtx context.Context) error {
+	var added, modified, moved, deleted int
+	var movedAncestors map[string][]string
+
+	spaceTx := func(txCtx context.Context, st datastore.Store) error {
+		nodesCol := st.Collection(colNodes)
+		versionsCol := st.Collection(colVersions)
 		var changes []revisionChangeDoc
-		movedAncestors := make(map[string][]string)
+		movedAncestors = make(map[string][]string)
+		added, modified, moved, deleted = 0, 0, 0, 0
 
 		// Pre-allocate next revision number once for the whole batch!
 		var revErr error
-		revNo, revErr = s.nextSpaceRevision(txCtx, in.SpaceID, in.Now)
+		revNo, revErr = s.nextSpaceRevision(txCtx, st, in.SpaceID, in.Now)
 		if revErr != nil {
 			return revErr
 		}
@@ -606,11 +621,11 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 
 			switch op.Op {
 			case api.SyncOpMkdir:
-				_, _, err := s.ensureFolderPathTx(txCtx, in.SpaceID, segs, in.AccountID, in.Now, &changes)
+				_, _, err := s.ensureFolderPathTx(txCtx, st, in.SpaceID, segs, in.AccountID, in.Now, &changes)
 				if err != nil {
 					return err
 				}
-				out.AddedCount++
+				added++
 
 			case api.SyncOpUpsertFile:
 				hash := strings.ToLower(strings.TrimSpace(op.BlobHash))
@@ -618,7 +633,7 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 				if !ok {
 					return api.ErrBlobMissing
 				}
-				parentID, anc, err := s.ensureFolderPathTx(txCtx, in.SpaceID, parentSegs, in.AccountID, in.Now, &changes)
+				parentID, anc, err := s.ensureFolderPathTx(txCtx, st, in.SpaceID, parentSegs, in.AccountID, in.Now, &changes)
 				if err != nil {
 					return err
 				}
@@ -630,14 +645,22 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 					mt = spaces.DefaultMIMEForName(dispLeaf)
 				}
 				var existing nodeDoc
-				findErr := s.nodesCol().FindOne(txCtx, bson.M{
-					"spaceId":        in.SpaceID,
-					"parentId":       parentID,
-					"normalizedName": normLeaf,
-					"deletedAt":      bson.M{"$exists": false},
-				}).Decode(&existing)
+				found, findErr := nodesCol.FindOne(
+					txCtx,
+					datastore.And(
+						datastore.Eq("spaceId", in.SpaceID),
+						datastore.Eq("parentId", parentID),
+						datastore.Eq("normalizedName", normLeaf),
+						datastore.Exists("deletedAt", false),
+					),
+					&existing,
+					datastore.WithOnePrimaryRead(),
+				)
+				if findErr != nil {
+					return findErr
+				}
 
-				if errors.Is(findErr, mongo.ErrNoDocuments) {
+				if !found {
 					nodeID, err := spaces.NewID(time.UnixMilli(in.Now))
 					if err != nil {
 						return err
@@ -666,10 +689,10 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 						UpdatedBy:        in.AccountID,
 						UpdatedAt:        in.Now,
 					}
-					if _, err := s.nodesCol().InsertOne(txCtx, doc); err != nil {
+					if err := nodesCol.Insert(txCtx, doc); err != nil {
 						return err
 					}
-					if _, err := s.versionsCol().InsertOne(txCtx, versionDoc{
+					if err := versionsCol.Insert(txCtx, versionDoc{
 						VersionID:      verID,
 						SpaceID:        in.SpaceID,
 						NodeID:         nodeID,
@@ -695,8 +718,8 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 						NewBlobHash: bInfo.SHA256,
 						SizeBytes:   bInfo.SizeBytes,
 					})
-					out.AddedCount++
-				} else if findErr == nil {
+					added++
+				} else {
 					if existing.BlobHash == bInfo.SHA256 {
 						continue
 					}
@@ -705,21 +728,22 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 					if err != nil {
 						return err
 					}
-					if _, err := s.nodesCol().UpdateOne(txCtx, bson.M{"spaceId": in.SpaceID, "nodeId": existing.NodeID}, bson.M{
-						"$set": bson.M{
-							"currentVersionNo": nextVer,
-							"blobHash":         bInfo.SHA256,
-							"sizeBytes":        bInfo.SizeBytes,
-							"mimeType":         mt,
-							"previewKind":      spaces.ClassifyPreviewKind(dispLeaf, mt),
-							"etag":             bInfo.SHA256,
-							"updatedBy":        in.AccountID,
-							"updatedAt":        in.Now,
-						},
-					}); err != nil {
+					if _, err := nodesCol.UpdateOne(
+						txCtx,
+						datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", existing.NodeID)),
+						datastore.NewUpdate().
+							Set("currentVersionNo", nextVer).
+							Set("blobHash", bInfo.SHA256).
+							Set("sizeBytes", bInfo.SizeBytes).
+							Set("mimeType", mt).
+							Set("previewKind", spaces.ClassifyPreviewKind(dispLeaf, mt)).
+							Set("etag", bInfo.SHA256).
+							Set("updatedBy", in.AccountID).
+							Set("updatedAt", in.Now),
+					); err != nil {
 						return err
 					}
-					if _, err := s.versionsCol().InsertOne(txCtx, versionDoc{
+					if err := versionsCol.Insert(txCtx, versionDoc{
 						VersionID:      verID,
 						SpaceID:        in.SpaceID,
 						NodeID:         existing.NodeID,
@@ -746,56 +770,50 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 						NewBlobHash: bInfo.SHA256,
 						SizeBytes:   bInfo.SizeBytes,
 					})
-					out.ModifiedCount++
-				} else {
-					return findErr
+					modified++
 				}
 
 			case api.SyncOpMove:
 				oldSegs, _ := spaces.SplitRelPath(op.OldPath)
-				src, found, err := s.resolvePathToParent(txCtx, in.SpaceID, op.OldPath)
+				src, found, err := s.resolvePathToParent(txCtx, st, in.SpaceID, op.OldPath)
 				if err != nil {
 					return err
 				}
 				if !found {
 					continue
 				}
-				dstPID, dstAnc, err := s.ensureFolderPathTx(txCtx, in.SpaceID, parentSegs, in.AccountID, in.Now, &changes)
+				dstPID, dstAnc, err := s.ensureFolderPathTx(txCtx, st, in.SpaceID, parentSegs, in.AccountID, in.Now, &changes)
 				if err != nil {
 					return err
 				}
-				if _, err := s.nodesCol().UpdateOne(txCtx, bson.M{"spaceId": in.SpaceID, "nodeId": src.NodeID}, bson.M{
-					"$set": bson.M{
-						"parentId":       dstPID,
-						"ancestorIds":    dstAnc,
-						"name":           dispLeaf,
-						"normalizedName": normLeaf,
-						"updatedBy":      in.AccountID,
-						"updatedAt":      in.Now,
-					},
-				}); err != nil {
+				if _, err := nodesCol.UpdateOne(
+					txCtx,
+					datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", src.NodeID)),
+					datastore.NewUpdate().
+						Set("parentId", dstPID).
+						Set("ancestorIds", dstAnc).
+						Set("name", dispLeaf).
+						Set("normalizedName", normLeaf).
+						Set("updatedBy", in.AccountID).
+						Set("updatedAt", in.Now),
+				); err != nil {
 					return err
 				}
 				movedAncestors[src.NodeID] = dstAnc
 				if src.Kind == api.NodeKindFolder {
-					descCur, dErr := s.nodesCol().Find(txCtx, bson.M{
-						"spaceId":     in.SpaceID,
-						"ancestorIds": src.NodeID,
-						"deletedAt":   bson.M{"$exists": false},
-					})
+					descs, dErr := datastore.FindAll[nodeDoc](
+						txCtx,
+						nodesCol,
+						datastore.And(
+							datastore.Eq("spaceId", in.SpaceID),
+							datastore.ArrayContains("ancestorIds", src.NodeID),
+							datastore.Exists("deletedAt", false),
+						),
+						datastore.WithPrimaryRead(),
+					)
 					if dErr != nil {
 						return dErr
 					}
-					var descs []nodeDoc
-					for descCur.Next(txCtx) {
-						var d nodeDoc
-						if err := descCur.Decode(&d); err != nil {
-							_ = descCur.Close(txCtx) // best-effort release after read completes or aborts
-							return err
-						}
-						descs = append(descs, d)
-					}
-					_ = descCur.Close(txCtx) // best-effort release after read completes or aborts
 					for _, d := range descs {
 						pos := slices.Index(d.AncestorIDs, src.NodeID)
 						if pos < 0 {
@@ -804,9 +822,11 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 						newDescAnc := make([]string, 0, len(dstAnc)+len(d.AncestorIDs)-pos)
 						newDescAnc = append(newDescAnc, dstAnc...)
 						newDescAnc = append(newDescAnc, d.AncestorIDs[pos:]...)
-						if _, err := s.nodesCol().UpdateOne(txCtx, bson.M{"spaceId": in.SpaceID, "nodeId": d.NodeID}, bson.M{
-							"$set": bson.M{"ancestorIds": newDescAnc, "updatedAt": in.Now},
-						}); err != nil {
+						if _, err := nodesCol.UpdateOne(
+							txCtx,
+							datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", d.NodeID)),
+							datastore.NewUpdate().Set("ancestorIds", newDescAnc).Set("updatedAt", in.Now),
+						); err != nil {
 							return err
 						}
 						movedAncestors[d.NodeID] = newDescAnc
@@ -824,10 +844,10 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 					NewBlobHash: src.BlobHash,
 					SizeBytes:   src.SizeBytes,
 				})
-				out.MovedCount++
+				moved++
 
 			case api.SyncOpDelete:
-				target, found, err := s.resolvePathToParent(txCtx, in.SpaceID, op.Path)
+				target, found, err := s.resolvePathToParent(txCtx, st, in.SpaceID, op.Path)
 				if err != nil {
 					return err
 				}
@@ -835,24 +855,37 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 					continue
 				}
 				batchID, _ := spaces.NewID(time.UnixMilli(in.Now))
-				if _, err := s.nodesCol().UpdateOne(txCtx, bson.M{"spaceId": in.SpaceID, "nodeId": target.NodeID}, bson.M{
-					"$set": bson.M{
-						"active":           false,
-						"deletedAt":        in.Now,
-						"deletedBy":        in.AccountID,
-						"deleteBatchId":    batchID,
-						"originalParentId": target.ParentID,
-						"originalPath":     strings.Join(segs, "/"),
-						"updatedBy":        in.AccountID,
-						"updatedAt":        in.Now,
-					},
-				}); err != nil {
+				if _, err := nodesCol.UpdateOne(
+					txCtx,
+					datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", target.NodeID)),
+					datastore.NewUpdate().
+						Set("active", false).
+						Set("deletedAt", in.Now).
+						Set("deletedBy", in.AccountID).
+						Set("deleteBatchId", batchID).
+						Set("originalParentId", target.ParentID).
+						Set("originalPath", strings.Join(segs, "/")).
+						Set("updatedBy", in.AccountID).
+						Set("updatedAt", in.Now),
+				); err != nil {
 					return err
 				}
 				if target.Kind == api.NodeKindFolder {
-					_, _ = s.nodesCol().UpdateMany(txCtx, bson.M{"spaceId": in.SpaceID, "ancestorIds": target.NodeID, "deletedAt": bson.M{"$exists": false}}, bson.M{
-						"$set": bson.M{"active": false, "deletedAt": in.Now, "deletedBy": in.AccountID, "deleteBatchId": batchID, "updatedBy": in.AccountID, "updatedAt": in.Now},
-					})
+					_, _ = nodesCol.UpdateMany(
+						txCtx,
+						datastore.And(
+							datastore.Eq("spaceId", in.SpaceID),
+							datastore.ArrayContains("ancestorIds", target.NodeID),
+							datastore.Exists("deletedAt", false),
+						),
+						datastore.NewUpdate().
+							Set("active", false).
+							Set("deletedAt", in.Now).
+							Set("deletedBy", in.AccountID).
+							Set("deleteBatchId", batchID).
+							Set("updatedBy", in.AccountID).
+							Set("updatedAt", in.Now),
+					)
 				}
 				changes = append(changes, revisionChangeDoc{
 					Op:          "delete",
@@ -862,24 +895,45 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 					ParentID:    target.ParentID,
 					OldBlobHash: target.BlobHash,
 				})
-				out.DeletedCount++
+				deleted++
 			}
 		}
 
-		if len(movedAncestors) > 0 {
-			if err := s.aclLifecycle.SyncNodeAncestors(txCtx, in.SpaceID, movedAncestors, in.Now); err != nil {
-				return err
-			}
-		}
 		summary := strings.TrimSpace(in.Summary)
 		if summary == "" {
 			summary = "Desktop sync update"
 		}
-		return s.recordRevision(txCtx, in.SpaceID, revNo, in.AccountID, api.SourceDesktopSync, in.ClientID, summary, changes, in.Now)
-	})
+		return s.recordRevision(txCtx, st, in.SpaceID, revNo, in.AccountID, api.SourceDesktopSync, in.ClientID, summary, changes, in.Now)
+	}
+
+	if hasMoves {
+		err = s.withACLLifecycle(
+			ctx,
+			spaceTx,
+			func(hookCtx context.Context) error {
+				if len(movedAncestors) == 0 {
+					return nil
+				}
+				return s.aclLifecycle.SyncNodeAncestors(hookCtx, in.SpaceID, movedAncestors, in.Now)
+			},
+			nil,
+		)
+	} else {
+		st, stErr := s.store()
+		if stErr != nil {
+			return out, stErr
+		}
+		err = st.WithinTx(ctx, func(txCtx context.Context) error {
+			return spaceTx(txCtx, st)
+		})
+	}
 	if err != nil {
 		return out, err
 	}
+	out.AddedCount = added
+	out.ModifiedCount = modified
+	out.MovedCount = moved
+	out.DeletedCount = deleted
 	out.RevisionNo = revNo
 	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceDesktopSync)
 	return out, nil
@@ -889,14 +943,25 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 // Enforces fine-grained capHistoryRestore on every affected node in the revision (so folder-scoped
 // sync editors can roll back their own folder batches without needing space-root privileges).
 func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisionNo int64, accountID string, superAdmin bool, now int64) (int64, error) {
-	actor := api.Actor{AccountID: accountID, SuperAdmin: superAdmin}
-	var rev revisionDoc
-	if err := s.revisionsCol().FindOne(ctx, bson.M{"spaceId": spaceID, "revisionNo": revisionNo}).Decode(&rev); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return 0, api.ErrNotFound
-		}
+	st, err := s.store()
+	if err != nil {
 		return 0, err
 	}
+	actor := api.Actor{AccountID: accountID, SuperAdmin: superAdmin}
+	var rev revisionDoc
+	found, err := st.Collection(colRevisions).FindOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("revisionNo", revisionNo)),
+		&rev,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return 0, err
+	}
+	if !found {
+		return 0, api.ErrNotFound
+	}
+	nodesCol := st.Collection(colNodes)
 	if len(rev.Changes) == 0 {
 		if _, err := s.requireVisibleAndCap(ctx, spaceID, "", nil, actor, capHistoryRestore); err != nil {
 			return 0, err
@@ -904,15 +969,20 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 	} else {
 		for _, ch := range rev.Changes {
 			var nd nodeDoc
-			err := s.nodesCol().FindOne(ctx, bson.M{"spaceId": spaceID, "nodeId": ch.NodeID}).Decode(&nd)
+			nFound, err := nodesCol.FindOne(
+				ctx,
+				datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", ch.NodeID)),
+				&nd,
+				datastore.WithOnePrimaryRead(),
+			)
 			if err != nil {
-				if errors.Is(err, mongo.ErrNoDocuments) {
-					if _, rErr := s.requireVisibleAndCap(ctx, spaceID, "", nil, actor, capHistoryRestore); rErr != nil {
-						return 0, rErr
-					}
-					continue
-				}
 				return 0, err
+			}
+			if !nFound {
+				if _, rErr := s.requireVisibleAndCap(ctx, spaceID, "", nil, actor, capHistoryRestore); rErr != nil {
+					return 0, rErr
+				}
+				continue
 			}
 			if _, err := s.requireVisibleAndCap(ctx, spaceID, nd.NodeID, nd.AncestorIDs, actor, capHistoryRestore); err != nil {
 				return 0, err
@@ -920,9 +990,11 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 		}
 	}
 	var newRevNo int64
-	err := s.tx.Within(ctx, func(txCtx context.Context) error {
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		txNodes := st.Collection(colNodes)
+		txVersions := st.Collection(colVersions)
 		var revErr error
-		newRevNo, revErr = s.nextSpaceRevision(txCtx, spaceID, now)
+		newRevNo, revErr = s.nextSpaceRevision(txCtx, st, spaceID, now)
 		if revErr != nil {
 			return revErr
 		}
@@ -932,20 +1004,45 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 			ch := rev.Changes[i]
 			switch ch.Op {
 			case "add", "mkdir":
-				_, _ = s.nodesCol().UpdateOne(txCtx, bson.M{"spaceId": spaceID, "nodeId": ch.NodeID, "deletedAt": bson.M{"$exists": false}}, bson.M{
-					"$set": bson.M{"active": false, "deletedAt": now, "deletedBy": accountID, "originalParentId": ch.ParentID, "originalPath": ch.Path, "updatedAt": now},
-				})
+				_, _ = txNodes.UpdateOne(
+					txCtx,
+					datastore.And(
+						datastore.Eq("spaceId", spaceID),
+						datastore.Eq("nodeId", ch.NodeID),
+						datastore.Exists("deletedAt", false),
+					),
+					datastore.NewUpdate().
+						Set("active", false).
+						Set("deletedAt", now).
+						Set("deletedBy", accountID).
+						Set("originalParentId", ch.ParentID).
+						Set("originalPath", ch.Path).
+						Set("updatedAt", now),
+				)
 				rollbackChanges = append(rollbackChanges, revisionChangeDoc{Op: "delete", NodeID: ch.NodeID, Kind: ch.Kind, Path: ch.Path, ParentID: ch.ParentID})
 			case "modify":
 				if ch.OldBlobHash != "" {
 					var cur nodeDoc
-					if s.nodesCol().FindOne(txCtx, bson.M{"spaceId": spaceID, "nodeId": ch.NodeID}).Decode(&cur) == nil {
+					cFound, cErr := txNodes.FindOne(
+						txCtx,
+						datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", ch.NodeID)),
+						&cur,
+						datastore.WithOnePrimaryRead(),
+					)
+					if cErr == nil && cFound {
 						nextVer := cur.CurrentVersionNo + 1
 						verID, _ := spaces.NewID(time.UnixMilli(now))
-						_, _ = s.nodesCol().UpdateOne(txCtx, bson.M{"spaceId": spaceID, "nodeId": ch.NodeID}, bson.M{
-							"$set": bson.M{"currentVersionNo": nextVer, "blobHash": ch.OldBlobHash, "etag": ch.OldBlobHash, "updatedBy": accountID, "updatedAt": now},
-						})
-						_, _ = s.versionsCol().InsertOne(txCtx, versionDoc{
+						_, _ = txNodes.UpdateOne(
+							txCtx,
+							datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", ch.NodeID)),
+							datastore.NewUpdate().
+								Set("currentVersionNo", nextVer).
+								Set("blobHash", ch.OldBlobHash).
+								Set("etag", ch.OldBlobHash).
+								Set("updatedBy", accountID).
+								Set("updatedAt", now),
+						)
+						_ = txVersions.Insert(txCtx, versionDoc{
 							VersionID: verID, SpaceID: spaceID, NodeID: ch.NodeID, VersionNo: nextVer, RevisionNo: newRevNo,
 							BlobHash: ch.OldBlobHash, SizeBytes: cur.SizeBytes, MIMEType: cur.MIMEType,
 							ActorAccountID: accountID, Source: api.SourceRestore, ChangeNote: "Rollback sync revision", CreatedAt: now,
@@ -954,14 +1051,27 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 					}
 				}
 			case "delete":
-				_, _ = s.nodesCol().UpdateOne(txCtx, bson.M{"spaceId": spaceID, "nodeId": ch.NodeID, "deletedAt": bson.M{"$exists": true}}, bson.M{
-					"$set":   bson.M{"active": true, "updatedBy": accountID, "updatedAt": now},
-					"$unset": bson.M{"deletedAt": "", "deletedBy": "", "deleteBatchId": "", "originalParentId": "", "originalPath": ""},
-				})
+				_, _ = txNodes.UpdateOne(
+					txCtx,
+					datastore.And(
+						datastore.Eq("spaceId", spaceID),
+						datastore.Eq("nodeId", ch.NodeID),
+						datastore.Exists("deletedAt", true),
+					),
+					datastore.NewUpdate().
+						Set("active", true).
+						Set("updatedBy", accountID).
+						Set("updatedAt", now).
+						Unset("deletedAt").
+						Unset("deletedBy").
+						Unset("deleteBatchId").
+						Unset("originalParentId").
+						Unset("originalPath"),
+				)
 				rollbackChanges = append(rollbackChanges, revisionChangeDoc{Op: "restore", NodeID: ch.NodeID, Kind: ch.Kind, Path: ch.Path, ParentID: ch.ParentID, NewBlobHash: ch.OldBlobHash})
 			}
 		}
-		return s.recordRevision(txCtx, spaceID, newRevNo, accountID, api.SourceRestore, "", "Rollback revision "+formatInt64(revisionNo), rollbackChanges, now)
+		return s.recordRevision(txCtx, st, spaceID, newRevNo, accountID, api.SourceRestore, "", "Rollback revision "+formatInt64(revisionNo), rollbackChanges, now)
 	})
 	if err != nil {
 		return 0, err

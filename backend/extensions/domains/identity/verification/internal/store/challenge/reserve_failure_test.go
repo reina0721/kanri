@@ -6,45 +6,38 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"github.com/reina0721/kanri/backend/tests/support/mongotest"
-	"go.mongodb.org/mongo-driver/v2/mongo"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/testdata/memds"
 )
-
-type failedTransactions struct {
-	err   error
-	calls int
-}
-
-func (f *failedTransactions) Within(context.Context, func(context.Context) error) error {
-	f.calls++
-	return f.err
-}
 
 type failedExtraction struct{}
 
 func (*failedExtraction) Error() string { panic("formatted private error") }
 func (*failedExtraction) As(any) bool   { panic("provider extraction failed") }
 
-func TestReserveEmailOnlyRetriesDriverDuplicateKeys(t *testing.T) {
-	_, db := mongotest.MongoDatabase(t, 0)
-	raw := mongo.CommandError{Code: 11000}
+func TestReserveEmailOnlyRetriesDuplicateKeys(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		err   error
 		calls int
 	}{
-		{"wrapped_duplicate", errors.Join(raw), 4},
-		{"transaction_label", errors.Join(mongo.CommandError{Labels: []string{"TransientTransactionError"}}), 1},
+		{"wrapped_duplicate", errors.Join(datastore.ErrDuplicateKey), 4},
+		{"unavailable", errors.Join(datastore.ErrUnavailable), 1},
 		{"unprintable", &failedExtraction{}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tx := &failedTransactions{err: tc.err}
-			service := &Challenges{DB: mongoadapters.ForDatabase(db).Connection(), Tx: tx}
+			st := memds.NewStore("retry")
+			calls := 0
+			st.SetTxHook(func(context.Context, func(context.Context) error) error {
+				calls++
+				return tc.err
+			})
+			router := memds.NewRouter(st)
+			service := &Challenges{Handle: router.For(store.OwnerID)}
 			restore, err := service.ReserveEmail(t.Context(), store.EmailReservationInput{Owner: "sample"}, time.Now, nil)
-			if restore != nil || err == nil || tx.calls != tc.calls {
-				t.Fatal("wrong retry disposition", tx.calls)
+			if restore != nil || err == nil || calls != tc.calls {
+				t.Fatalf("wrong retry disposition calls=%d want=%d err=%v", calls, tc.calls, err)
 			}
 			if tc.calls == 1 && err != tc.err {
 				t.Fatal("replaced the transaction provider error")
@@ -56,13 +49,19 @@ func TestReserveEmailOnlyRetriesDriverDuplicateKeys(t *testing.T) {
 type waitFunc func(context.Context, time.Duration) error
 
 func (f waitFunc) Wait(ctx context.Context, d time.Duration) error { return f(ctx, d) }
+
 func TestDuplicateReservationWaitUsesCallingDeadline(t *testing.T) {
-	_, db := mongotest.MongoDatabase(t, 0)
-	tx := &failedTransactions{err: mongo.CommandError{Code: 11000}}
+	st := memds.NewStore("wait")
+	txCalls := 0
+	st.SetTxHook(func(context.Context, func(context.Context) error) error {
+		txCalls++
+		return datastore.ErrDuplicateKey
+	})
+	router := memds.NewRouter(st)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	calls := 0
-	s := Challenges{DB: mongoadapters.ForDatabase(db).Connection(), Tx: tx, Waiter: waitFunc(func(c context.Context, d time.Duration) error {
+	s := Challenges{Handle: router.For(store.OwnerID), Waiter: waitFunc(func(c context.Context, d time.Duration) error {
 		calls++
 		if c != ctx || d != time.Millisecond {
 			t.Fatal("wrong wait boundary")
@@ -71,7 +70,7 @@ func TestDuplicateReservationWaitUsesCallingDeadline(t *testing.T) {
 		return c.Err()
 	})}
 	restore, err := s.ReserveEmail(ctx, store.EmailReservationInput{Owner: "sample"}, time.Now, nil)
-	if restore != nil || !errors.Is(err, context.Canceled) || tx.calls != 1 || calls != 1 {
+	if restore != nil || !errors.Is(err, context.Canceled) || txCalls != 1 || calls != 1 {
 		t.Fatal("canceled retry reached another transaction")
 	}
 }

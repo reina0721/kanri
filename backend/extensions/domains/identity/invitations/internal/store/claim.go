@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/invitations/api"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 func (s *Store) Available(ctx context.Context, code string) (bool, error) {
@@ -20,18 +18,48 @@ func (s *Store) Available(ctx context.Context, code string) (bool, error) {
 	}
 	return err == nil && !inv.Disabled && inv.Assignee == nil, err
 }
+
+// Claim atomically claims an available invitation code. Works both inside a
+// co-located registration transaction and as a standalone split-store Saga step.
 func (s *Store) Claim(ctx context.Context, code string, uid int64, uuid string, at int64) (bool, error) {
-	db := dbconn.Database(s.Database)
-	session := mongo.SessionFromContext(ctx)
-	if session == nil || !session.TransactionRunning() {
-		return false, errors.New("active invitation transaction required")
-	}
-	if session.Client() != db.Client() {
-		return false, mongo.ErrWrongClient
-	}
-	result, err := db.Collection(invitations).UpdateOne(ctx, bson.M{"invitationCode": code, "disabled": false, "assignee": nil}, bson.M{"$set": bson.M{"assignee": uid, "assigneeUUID": uuid, "usedDateTime": at, "editDateTime": at}})
+	st, err := s.store()
 	if err != nil {
 		return false, err
 	}
-	return result.MatchedCount == 1, nil
+	filter := datastore.And(
+		datastore.Eq("invitationCode", code),
+		datastore.Eq("disabled", false),
+		datastore.Eq("assignee", nil),
+	)
+	upd := datastore.NewUpdate().
+		Set("assignee", uid).
+		Set("assigneeUUID", uuid).
+		Set("usedDateTime", at).
+		Set("editDateTime", at)
+	matched, err := st.Collection(invitations).UpdateOne(ctx, filter, upd)
+	if err != nil {
+		return false, err
+	}
+	return matched == 1, nil
+}
+
+// Release reverts a previously claimed invitation during split-store Saga compensation.
+func (s *Store) Release(ctx context.Context, code, assigneeUUID string) error {
+	if code == "" || assigneeUUID == "" {
+		return nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	filter := datastore.And(
+		datastore.Eq("invitationCode", code),
+		datastore.Eq("assigneeUUID", assigneeUUID),
+	)
+	upd := datastore.NewUpdate().
+		Unset("assignee").
+		Unset("assigneeUUID").
+		Unset("usedDateTime")
+	_, err = st.Collection(invitations).UpdateOne(ctx, filter, upd)
+	return err
 }

@@ -8,14 +8,10 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/api"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 const (
@@ -29,9 +25,9 @@ type hydratedAccount struct {
 	LifecycleState string
 }
 
-// PATStore implements api.Store on MongoDB collection personal-access-tokens.
+// PATStore implements api.Store over an engine-agnostic datastore.Handle.
 type PATStore struct {
-	DB        dbconn.Connection
+	Handle    datastore.Handle
 	Accounts  api.AccountDirectory
 	Lifecycle api.AccountLifecycle
 	Clock     clock.Source
@@ -41,9 +37,9 @@ type PATStore struct {
 }
 
 // NewPATStore initializes a PATStore and optionally attaches a bounded L1 hydration cache.
-func NewPATStore(db dbconn.Connection, cacheFactory hotcache.Factory, accounts api.AccountDirectory, lifecycle api.AccountLifecycle, clk clock.Source, rng io.Reader) (*PATStore, error) {
+func NewPATStore(handle datastore.Handle, cacheFactory hotcache.Factory, accounts api.AccountDirectory, lifecycle api.AccountLifecycle, clk clock.Source, rng io.Reader) (*PATStore, error) {
 	st := &PATStore{
-		DB:        db,
+		Handle:    handle,
 		Accounts:  accounts,
 		Lifecycle: lifecycle,
 		Clock:     clk,
@@ -63,8 +59,22 @@ func NewPATStore(db dbconn.Connection, cacheFactory hotcache.Factory, accounts a
 	return st, nil
 }
 
-func (s *PATStore) col() *mongo.Collection {
-	return dbconn.Database(s.DB).Collection(colPersonalAccessTokens, options.Collection().SetReadPreference(readpref.Primary()))
+// PurgeCaches clears domain-local L1 caches after a live store binding switch.
+func (s *PATStore) PurgeCaches() {
+	if s != nil && s.accountCache != nil {
+		s.accountCache.Purge()
+	}
+}
+
+func (s *PATStore) col() (datastore.Collection, error) {
+	if s == nil || s.Handle == nil {
+		return nil, errors.New("pat store datastore unavailable")
+	}
+	st, err := s.Handle.Store()
+	if err != nil {
+		return nil, err
+	}
+	return st.Collection(colPersonalAccessTokens), nil
 }
 
 func (s *PATStore) newID() (string, error) {
@@ -72,16 +82,17 @@ func (s *PATStore) newID() (string, error) {
 }
 
 func (s *PATStore) CreateToken(ctx context.Context, in api.CreateTokenInput) (api.TokenRecord, error) {
-	if s.DB == nil {
-		return api.TokenRecord{}, errors.New("pat store database unavailable")
+	col, err := s.col()
+	if err != nil {
+		return api.TokenRecord{}, err
 	}
 	if in.MaxActive > 0 {
-		activeFilter := bson.M{
-			"accountId": in.AccountID,
-			"revokedAt": nil,
-			"expiresAt": bson.M{"$gt": in.Now},
-		}
-		cnt, err := s.col().CountDocuments(ctx, activeFilter)
+		activeFilter := datastore.And(
+			datastore.Eq("accountId", in.AccountID),
+			datastore.Eq("revokedAt", nil),
+			datastore.Gt("expiresAt", in.Now),
+		)
+		cnt, err := col.Count(ctx, activeFilter)
 		if err != nil {
 			return api.TokenRecord{}, err
 		}
@@ -105,8 +116,8 @@ func (s *PATStore) CreateToken(ctx context.Context, in api.CreateTokenInput) (ap
 		ExpiresAt:   in.ExpiresAt,
 		CreatedAt:   in.Now,
 	}
-	if _, err := s.col().InsertOne(ctx, doc); err != nil {
-		if mongo.IsDuplicateKeyError(err) {
+	if err := col.Insert(ctx, doc); err != nil {
+		if errors.Is(err, datastore.ErrDuplicateKey) {
 			return api.TokenRecord{}, api.ErrDuplicate
 		}
 		return api.TokenRecord{}, err
@@ -115,46 +126,42 @@ func (s *PATStore) CreateToken(ctx context.Context, in api.CreateTokenInput) (ap
 }
 
 func (s *PATStore) ListByAccount(ctx context.Context, accountID string) ([]api.TokenRecord, error) {
-	if s.DB == nil {
-		return nil, errors.New("pat store database unavailable")
+	col, err := s.col()
+	if err != nil {
+		return nil, err
 	}
-	cur, err := s.col().Find(
+	rows, err := datastore.FindAll[patDoc](
 		ctx,
-		bson.M{"accountId": accountID},
-		options.Find().SetSort(bson.D{{Key: "createdAt", Value: -1}}),
+		col,
+		datastore.Eq("accountId", accountID),
+		datastore.WithSort(datastore.Desc("createdAt")),
+		datastore.WithPrimaryRead(),
 	)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		// Cursor iteration completed or failed; close error does not alter decoded records.
-		_ = cur.Close(ctx)
-	}()
-	out := []api.TokenRecord{}
-	for cur.Next(ctx) {
-		var row patDoc
-		if err := cur.Decode(&row); err != nil {
-			return nil, err
-		}
+	out := make([]api.TokenRecord, 0, len(rows))
+	for _, row := range rows {
 		out = append(out, row.toAPI())
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 func (s *PATStore) FindByHash(ctx context.Context, tokenHash string) (api.TokenRecord, bool, error) {
-	if s.DB == nil {
-		return api.TokenRecord{}, false, errors.New("pat store database unavailable")
+	col, err := s.col()
+	if err != nil {
+		return api.TokenRecord{}, false, err
 	}
 	if tokenHash == "" {
 		return api.TokenRecord{}, false, nil
 	}
 	var doc patDoc
-	err := s.col().FindOne(ctx, bson.M{"tokenHash": tokenHash}).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.TokenRecord{}, false, nil
-	}
+	found, err := col.FindOne(ctx, datastore.Eq("tokenHash", tokenHash), &doc, datastore.WithOnePrimaryRead())
 	if err != nil {
 		return api.TokenRecord{}, false, err
+	}
+	if !found {
+		return api.TokenRecord{}, false, nil
 	}
 	rec := doc.toAPI()
 	if h, ok := s.hydrateAccount(ctx, rec.AccountID); ok {
@@ -193,43 +200,48 @@ func (s *PATStore) hydrateAccount(ctx context.Context, accountID string) (hydrat
 }
 
 func (s *PATStore) RevokeToken(ctx context.Context, accountID, tokenID string, now int64) (api.TokenRecord, error) {
-	if s.DB == nil {
-		return api.TokenRecord{}, errors.New("pat store database unavailable")
-	}
-	var doc patDoc
-	err := s.col().FindOneAndUpdate(
-		ctx,
-		bson.M{"tokenId": tokenID, "accountId": accountID},
-		bson.M{"$set": bson.M{"revokedAt": now}},
-		options.FindOneAndUpdate().SetReturnDocument(options.After),
-	).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.TokenRecord{}, api.ErrNotFound
-	}
+	col, err := s.col()
 	if err != nil {
 		return api.TokenRecord{}, err
+	}
+	var doc patDoc
+	found, err := col.FindOneAndUpdate(
+		ctx,
+		datastore.And(datastore.Eq("tokenId", tokenID), datastore.Eq("accountId", accountID)),
+		datastore.NewUpdate().Set("revokedAt", now),
+		&doc,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
+		return api.TokenRecord{}, err
+	}
+	if !found {
+		return api.TokenRecord{}, api.ErrNotFound
 	}
 	return doc.toAPI(), nil
 }
 
 func (s *PATStore) BatchUpdateLastUsed(ctx context.Context, updates map[string]int64) error {
-	if s.DB == nil || len(updates) == 0 {
+	if s == nil || s.Handle == nil || len(updates) == 0 {
 		return nil
 	}
-	models := make([]mongo.WriteModel, 0, len(updates))
+	col, err := s.col()
+	if err != nil {
+		return err
+	}
 	for tokenID, ts := range updates {
 		if tokenID == "" || ts <= 0 {
 			continue
 		}
-		models = append(models, mongo.NewUpdateOneModel().
-			SetFilter(bson.M{"tokenId": tokenID}).
-			SetUpdate(bson.M{"$max": bson.M{"lastUsedAt": ts}}))
+		filter := datastore.And(
+			datastore.Eq("tokenId", tokenID),
+			datastore.Or(datastore.Eq("lastUsedAt", nil), datastore.Lt("lastUsedAt", ts)),
+		)
+		if _, err := col.UpdateOne(ctx, filter, datastore.NewUpdate().Set("lastUsedAt", ts)); err != nil {
+			return err
+		}
 	}
-	if len(models) == 0 {
-		return nil
-	}
-	_, err := s.col().BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false))
-	return err
+	return nil
 }
 
 func (s *PATStore) ExportAccountData(ctx context.Context, accountID string) ([]api.TokenRecord, error) {
@@ -237,8 +249,9 @@ func (s *PATStore) ExportAccountData(ctx context.Context, accountID string) ([]a
 }
 
 func (s *PATStore) CleanupAccountData(ctx context.Context, accountID string) ([]string, error) {
-	if s.DB == nil {
-		return nil, errors.New("pat store database unavailable")
+	col, err := s.col()
+	if err != nil {
+		return nil, err
 	}
 	if s.accountCache != nil {
 		s.accountCache.Delete(accountID)
@@ -253,7 +266,7 @@ func (s *PATStore) CleanupAccountData(ctx context.Context, accountID string) ([]
 			hashes = append(hashes, rec.TokenHash)
 		}
 	}
-	if _, err := s.col().DeleteMany(ctx, bson.M{"accountId": accountID}); err != nil {
+	if _, err := col.DeleteMany(ctx, datastore.Eq("accountId", accountID)); err != nil {
 		return nil, err
 	}
 	return hashes, nil

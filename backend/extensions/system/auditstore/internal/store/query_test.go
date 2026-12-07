@@ -3,20 +3,20 @@ package store
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore/memstore"
 	"github.com/reina0721/kanri/backend/tests/support/mongotest"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"path/filepath"
 )
 
 func TestBuildQueryFilter(t *testing.T) {
-	if got := buildQueryFilter(audit.QueryFilter{}); len(got) != 0 {
-		t.Fatalf("empty filter produced non-empty query: %+v", got)
+	if got := buildQueryFilter(audit.QueryFilter{}); got.Op != datastore.OpAll {
+		t.Fatalf("empty filter op = %q, want %q", got.Op, datastore.OpAll)
 	}
 
 	loc := time.FixedZone("UTC+8", 8*3600)
@@ -31,39 +31,37 @@ func TestBuildQueryFilter(t *testing.T) {
 		From:    &from,
 		To:      &to,
 	})
-	want := bson.M{
-		"action":  "secrets.read",
-		"actor":   "uuid:abc",
-		"object":  "uid:123",
-		"outcome": "succeeded",
-		"occurredAt": bson.M{
-			"$gte": from.UTC(),
-			"$lte": to.UTC(),
-		},
-	}
+	want := datastore.And(
+		datastore.Eq("action", "secrets.read"),
+		datastore.Eq("actor", "uuid:abc"),
+		datastore.Eq("object", "uid:123"),
+		datastore.Eq("outcome", "succeeded"),
+		datastore.Gte("occurredAt", from.UTC()),
+		datastore.Lte("occurredAt", to.UTC()),
+	)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("buildQueryFilter = %#v, want %#v", got, want)
 	}
 
 	onlyFrom := buildQueryFilter(audit.QueryFilter{From: &from})
-	if !reflect.DeepEqual(onlyFrom, bson.M{"occurredAt": bson.M{"$gte": from.UTC()}}) {
+	if !reflect.DeepEqual(onlyFrom, datastore.Gte("occurredAt", from.UTC())) {
 		t.Fatalf("from-only filter = %#v", onlyFrom)
 	}
 
 	onlyTo := buildQueryFilter(audit.QueryFilter{To: &to})
-	if !reflect.DeepEqual(onlyTo, bson.M{"occurredAt": bson.M{"$lte": to.UTC()}}) {
+	if !reflect.DeepEqual(onlyTo, datastore.Lte("occurredAt", to.UTC())) {
 		t.Fatalf("to-only filter = %#v", onlyTo)
 	}
 }
 
 func TestNormalizePaginationBounds(t *testing.T) {
 	cases := []struct {
-		name      string
-		page      int
-		pageSize  int
-		wantPage  int
-		wantSize  int
-		wantSkip  int64
+		name     string
+		page     int
+		pageSize int
+		wantPage int
+		wantSize int
+		wantSkip int64
 	}{
 		{name: "zero defaults", page: 0, pageSize: 0, wantPage: 1, wantSize: 50, wantSkip: 0},
 		{name: "negative clamped", page: -3, pageSize: -10, wantPage: 1, wantSize: 50, wantSkip: 0},
@@ -83,20 +81,27 @@ func TestNormalizePaginationBounds(t *testing.T) {
 	}
 }
 
-func TestReadIndexesMatchSpec(t *testing.T) {
-	models := readIndexes()
-	wantKeys := []bson.D{
-		{{Key: "occurredAt", Value: -1}},
-		{{Key: "action", Value: 1}, {Key: "occurredAt", Value: -1}},
-		{{Key: "actor", Value: 1}, {Key: "occurredAt", Value: -1}},
-		{{Key: "object", Value: 1}, {Key: "occurredAt", Value: -1}},
+func TestSchemasMatchSpec(t *testing.T) {
+	specs := Schemas()
+	if len(specs) != 1 || specs[0].Collection != factsCollection {
+		t.Fatalf("Schemas() = %#v", specs)
 	}
-	if len(models) != len(wantKeys) {
-		t.Fatalf("readIndexes len = %d, want %d", len(models), len(wantKeys))
+	indexes := specs[0].Indexes
+	if len(indexes) != 5 {
+		t.Fatalf("index count = %d, want 5", len(indexes))
 	}
-	for i, want := range wantKeys {
-		if !reflect.DeepEqual(models[i].Keys, want) {
-			t.Errorf("index[%d] keys = %#v, want %#v", i, models[i].Keys, want)
+	if !indexes[0].TTL || indexes[0].Name != "audit_confirmed_expiry" {
+		t.Fatalf("expected TTL expiry index first, got %#v", indexes[0])
+	}
+	wantRead := [][]datastore.IndexKey{
+		{{Field: "occurredAt", Desc: true}},
+		{{Field: "action"}, {Field: "occurredAt", Desc: true}},
+		{{Field: "actor"}, {Field: "occurredAt", Desc: true}},
+		{{Field: "object"}, {Field: "occurredAt", Desc: true}},
+	}
+	for i, want := range wantRead {
+		if !reflect.DeepEqual(indexes[i+1].Keys, want) {
+			t.Errorf("read index[%d] keys = %#v, want %#v", i, indexes[i+1].Keys, want)
 		}
 	}
 }
@@ -150,13 +155,16 @@ func TestDocumentToFactRoundTrip(t *testing.T) {
 	}
 }
 
-func testQueryPaginationAndOrder(t *testing.T, ctx context.Context, db *mongo.Database) {
-	coll := db.Collection(factsCollection)
-	if _, err := coll.Indexes().CreateMany(ctx, readIndexes()); err != nil {
-		t.Fatal(err)
+func TestQueryPaginationAndOrder(t *testing.T) {
+	ctx := t.Context()
+	ds := memstore.New("audit-test")
+	for _, spec := range Schemas() {
+		if err := ds.EnsureSchema(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
 	}
-	cfg := Settings{Database: db.Name(), Journal: filepath.Join(mongotest.PrivateDir(t), "query.db"), Capacity: 10, Days: 30}
-	s := local(t, cfg, &primary{facts: coll, days: 30}, nil)
+	cfg := Settings{Database: "audit_test", Journal: filepath.Join(mongotest.PrivateDir(t), "query.db"), Capacity: 10, Days: 30}
+	s := local(t, cfg, &primary{handle: staticHandle{ds: ds}, days: 30}, nil)
 
 	base := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
 	actorA := audit.UUID("actor-a").String()
@@ -175,22 +183,18 @@ func testQueryPaginationAndOrder(t *testing.T, ctx context.Context, db *mongo.Da
 		}
 	}
 
-	// Page 1, size 2 across all facts -> sorted by occurredAt DESC (14, 13).
 	p1, err := s.Query(ctx, audit.QueryFilter{Page: 1, PageSize: 2})
 	if err != nil || p1.Total != 4 || len(p1.Items) != 2 || p1.Items[0].ID != fixtures[3].ID || p1.Items[1].ID != fixtures[2].ID {
 		t.Fatalf("page 1 = (%+v, %v)", p1, err)
 	}
-	// Page 2, size 2 -> (12, 11).
 	p2, err := s.Query(ctx, audit.QueryFilter{Page: 2, PageSize: 2})
 	if err != nil || p2.Total != 4 || len(p2.Items) != 2 || p2.Items[0].ID != fixtures[1].ID || p2.Items[1].ID != fixtures[0].ID {
 		t.Fatalf("page 2 = (%+v, %v)", p2, err)
 	}
-	// Page 3 past end -> empty slice with Total preserved.
 	p3, err := s.Query(ctx, audit.QueryFilter{Page: 3, PageSize: 2})
 	if err != nil || p3.Total != 4 || len(p3.Items) != 0 || p3.Items == nil {
 		t.Fatalf("page 3 = (%+v, %v)", p3, err)
 	}
-	// Multi-dimensional filter: action + actor + time window.
 	from := base.Add(90 * time.Second)
 	to := base.Add(150 * time.Second)
 	filtered, err := s.Query(ctx, audit.QueryFilter{

@@ -1,43 +1,47 @@
 package store
 
 import (
-	"context"
 	"testing"
 
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"github.com/reina0721/kanri/backend/tests/support/mongotest"
-	"go.mongodb.org/mongo-driver/v2/bson"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/invitations/internal/testdata/memds"
 )
 
-func TestClaimUsesCallerTransactionAndRefusesDisallowedRows(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 0)
-	s := Store{Database: mongoadapters.ForDatabase(db).Connection()}
-	for _, record := range []bson.M{{"invitationCode": "KIRA-0000-0001", "disabled": true}, {"invitationCode": "KIRA-0000-0002", "disabled": false, "assignee": int64(5)}} {
-		if _, err := db.Collection(invitations).InsertOne(ctx, record); err != nil {
+func TestClaimRefusesDisallowedRowsAndReleaseCompensates(t *testing.T) {
+	ctx := t.Context()
+	st := memds.NewStore("inv")
+	router := memds.NewRouter(st)
+	s := &Store{Router: router, Handle: router.For(OwnerID)}
+
+	five := int64(5)
+	for _, rec := range []Invitation{
+		{Code: "AAAA-0000-0001", Disabled: true},
+		{Code: "AAAA-0000-0002", Disabled: false, Assignee: &five},
+		{Code: "AAAA-0000-0003", Disabled: false},
+	} {
+		if err := st.Collection(invitations).Insert(ctx, rec); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if ok, err := s.Claim(ctx, "KIRA-0000-0001", 3, "actor", 1); err == nil || ok {
-		t.Fatal("accepted detached invitation mutation")
-	}
-	session, err := db.Client().StartSession()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer session.EndSession(ctx)
-	_, err = session.WithTransaction(ctx, func(tx context.Context) (any, error) {
-		for _, code := range []string{"KIRA-0000-0001", "KIRA-0000-0002", "KIRA-0000-9999"} {
-			ok, err := s.Claim(tx, code, 3, "actor", 1)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
-				t.Fatal("claimed disabled, already assigned, or missing invitation")
-			}
+
+	for _, code := range []string{"AAAA-0000-0001", "AAAA-0000-0002", "AAAA-0000-9999"} {
+		ok, err := s.Claim(ctx, code, 3, "actor", 1)
+		if err != nil || ok {
+			t.Fatalf("expected false claim for %s, got ok=%v err=%v", code, ok, err)
 		}
-		return nil, nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	}
+
+	// Valid available invitation succeeds standalone (split-store Saga) and Release reverts it.
+	ok, err := s.Claim(ctx, "AAAA-0000-0003", 3, "actor", 100)
+	if err != nil || !ok {
+		t.Fatalf("expected claim to succeed, got ok=%v err=%v", ok, err)
+	}
+	if avail, err := s.Available(ctx, "AAAA-0000-0003"); err != nil || avail {
+		t.Fatalf("claimed code should be unavailable: avail=%v err=%v", avail, err)
+	}
+	if err := s.Release(ctx, "AAAA-0000-0003", "actor"); err != nil {
+		t.Fatalf("Release failed: %v", err)
+	}
+	if avail, err := s.Available(ctx, "AAAA-0000-0003"); err != nil || !avail {
+		t.Fatalf("released code should be available again: avail=%v err=%v", avail, err)
 	}
 }

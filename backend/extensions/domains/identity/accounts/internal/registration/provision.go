@@ -8,6 +8,7 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/fault"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
@@ -25,7 +26,7 @@ func (s *Accounts) BootstrapAdmin(ctx context.Context, in api.BootstrapInput) ap
 		}
 		if disposition == fault.Rejected {
 			event.Outcome = audit.Denied
-		} else {
+		} else if event.Outcome == "" {
 			event.Outcome = audit.Failed
 		}
 		audit.Emit(ctx, s.Audit, event)
@@ -88,7 +89,8 @@ func (s *Accounts) BootstrapAdmin(ctx context.Context, in api.BootstrapInput) ap
 	}
 	var uid int64
 	var sessionID string
-	err = s.Tx.Within(ctx, func(tx context.Context) error {
+
+	writeAccount := func(tx context.Context) error {
 		existsNow, chkErr := bs.HasAnyAccount(tx)
 		if chkErr != nil {
 			return chkErr
@@ -105,23 +107,41 @@ func (s *Accounts) BootstrapAdmin(ctx context.Context, in api.BootstrapInput) ap
 		if insErr := s.Store.InsertAccount(tx, record); insErr != nil {
 			return insErr
 		}
-		var sid string
-		if secStore, ok := s.Store.(api.SessionSecurityStore); ok {
-			sid, err = secStore.CreateSessionWithMeta(tx, record.UUID, uid, record.Token, meta, record.Created, expiresAt)
-		} else {
-			sid, err = s.Store.CreateSession(tx, record.UUID, uid, record.Token, meta.UserAgent, record.Created, expiresAt)
-		}
-		if err != nil {
-			return err
+		sid, sessErr := s.createSession(tx, record, uid, meta, expiresAt)
+		if sessErr != nil {
+			return sessErr
 		}
 		sessionID = sid
-		return s.Profiles.Seed(tx, record.UUID, uid, name, in.Nickname, record.Created)
-	})
+		return nil
+	}
+
+	split := true
+	if s.Router != nil {
+		err = s.Router.WithinCoLocatedTx(ctx, []string{accountsOwnerID, profilesOwnerID}, func(tx context.Context) error {
+			if err := writeAccount(tx); err != nil {
+				return err
+			}
+			return s.Profiles.Seed(tx, record.UUID, uid, name, in.Nickname, record.Created)
+		})
+		if err == nil || !errors.Is(err, datastore.ErrCrossStoreTx) {
+			split = false
+		}
+	}
+	if split {
+		err = s.withinAccountsTx(ctx, writeAccount)
+		if err == nil {
+			if seedErr := s.Profiles.Seed(ctx, record.UUID, uid, name, in.Nickname, record.Created); seedErr != nil {
+				s.compensateAccount(ctx, record.UUID)
+				err = seedErr
+			}
+		}
+	}
+
 	if errors.Is(err, errAlreadyBootstrapped) {
 		return fail(api.RegistrationAlreadyBootstrapped, nil)
 	}
 	if err != nil {
-		event.Outcome = audit.WriteFailure(err)
+		event.Outcome = writeFailureOutcome(err)
 		return fail(api.RegistrationPersistFailed, err)
 	}
 	event.Outcome = audit.Succeeded
@@ -148,7 +168,7 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 		}
 		if disposition == fault.Rejected {
 			event.Outcome = audit.Denied
-		} else {
+		} else if event.Outcome == "" {
 			event.Outcome = audit.Failed
 		}
 		audit.Emit(ctx, s.Audit, event)
@@ -211,20 +231,41 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 	}
 	event.Object = audit.Ref("account", record.UUID)
 	var uid int64
-	err = s.Tx.Within(ctx, func(tx context.Context) error {
+
+	writeAccount := func(tx context.Context) error {
 		next, uidErr := s.Store.NextUID(tx)
 		if uidErr != nil {
 			return uidErr
 		}
 		uid = next
 		record.UID = &uid
-		if insErr := s.Store.InsertAccount(tx, record); insErr != nil {
-			return insErr
+		return s.Store.InsertAccount(tx, record)
+	}
+
+	split := true
+	if s.Router != nil {
+		err = s.Router.WithinCoLocatedTx(ctx, []string{accountsOwnerID, profilesOwnerID}, func(tx context.Context) error {
+			if err := writeAccount(tx); err != nil {
+				return err
+			}
+			return s.Profiles.Seed(tx, record.UUID, uid, name, in.Nickname, record.Created)
+		})
+		if err == nil || !errors.Is(err, datastore.ErrCrossStoreTx) {
+			split = false
 		}
-		return s.Profiles.Seed(tx, record.UUID, uid, name, in.Nickname, record.Created)
-	})
+	}
+	if split {
+		err = s.withinAccountsTx(ctx, writeAccount)
+		if err == nil {
+			if seedErr := s.Profiles.Seed(ctx, record.UUID, uid, name, in.Nickname, record.Created); seedErr != nil {
+				s.compensateAccount(ctx, record.UUID)
+				err = seedErr
+			}
+		}
+	}
+
 	if err != nil {
-		event.Outcome = audit.WriteFailure(err)
+		event.Outcome = writeFailureOutcome(err)
 		return fail(api.RegistrationPersistFailed, err)
 	}
 	event.Outcome = audit.Succeeded

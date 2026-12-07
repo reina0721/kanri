@@ -1,0 +1,11 @@
+{
+  "storageadmin.unavailable": "儲存拓撲管理器目前不可用",
+  "storageadmin.invalid_store_id": "儲存識別碼無效（請使用 1-48 位小寫字母、數字、連字號或底線）",
+  "storageadmin.unknown_driver": "不支援的儲存類別或引擎驅動",
+  "storageadmin.store_not_found": "找不到指定的儲存執行個體",
+  "storageadmin.store_in_use": "該儲存執行個體正被角色或業務域使用，無法刪除",
+  "storageadmin.key_locked": "該拓撲設定已被 localKeys 或環境變數鎖定，禁止透過後台修改",
+  "storageadmin.probe_failed": "目標儲存連線測試失敗",
+  "storageadmin.binding_blocked": "儲存綁定變更被驗證或鎖定規則攔截",
+  "storageadmin.apply_failed": "套用儲存拓撲變更失敗"
+}

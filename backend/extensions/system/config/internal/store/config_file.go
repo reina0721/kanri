@@ -231,8 +231,37 @@ func (f *FileStore) Summary(ctx context.Context) (setup.RuntimeSummary, error) {
 	if err != nil {
 		return setup.RuntimeSummary{}, err
 	}
+	topoDoc, err := ReadTopologyFile(dir)
+	if err != nil {
+		return setup.RuntimeSummary{}, err
+	}
+	if topoDoc != nil {
+		dbDriver := "sqlite"
+		if st, ok := topoDoc.Stores[topoDoc.Roles.Data]; ok && st.Driver != "" {
+			dbDriver = st.Driver
+		}
+		cacheDriver := "memory"
+		if st, ok := topoDoc.Stores[topoDoc.Roles.Cache]; ok && st.Driver != "" {
+			cacheDriver = st.Driver
+		}
+		blobDriver := "local"
+		if st, ok := topoDoc.Stores[topoDoc.Roles.Blob]; ok && st.Driver != "" {
+			blobDriver = st.Driver
+		}
+		rolesCopy := topoDoc.Roles
+		return setup.RuntimeSummary{
+			Configured:    true,
+			Mode:          setup.ModeRunning,
+			DBMode:        dbDriver,
+			CacheMode:     cacheDriver,
+			StorageDriver: blobDriver,
+			ConfiguredAt:  topoDoc.ConfiguredAt,
+			StoreCount:    len(topoDoc.Stores),
+			Roles:         &rolesCopy,
+		}, nil
+	}
 
-	hasEnvDB := strings.TrimSpace(envMap["DATABASE_URI"]) != "" || strings.TrimSpace(envMap["DATABASE_MODE"]) != ""
+	hasEnvDB := strings.TrimSpace(envMap["DATABASE_URI"]) != "" || strings.TrimSpace(envMap["DATABASE_MODE"]) != "" || strings.EqualFold(strings.TrimSpace(envMap["KANRI_TOPOLOGY_CONFIGURED"]), "true")
 	configured := doc != nil || hasEnvDB
 	if !configured {
 		return setup.RuntimeSummary{

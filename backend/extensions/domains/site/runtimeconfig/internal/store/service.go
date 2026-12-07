@@ -158,6 +158,16 @@ func (s *Service) nowMillis() int64 {
 	return clock.Now(s.clock).UTC().UnixMilli()
 }
 
+// PurgeCaches evicts all local L1 settings and flags entries (invoked on live store switch).
+func (s *Service) PurgeCaches() {
+	if s.settingsCache != nil {
+		s.settingsCache.Purge()
+	}
+	if s.flagsCache != nil {
+		s.flagsCache.Purge()
+	}
+}
+
 func (s *Service) invalidateNamespace(ctx context.Context, namespace string) {
 	if s.settingsCache != nil {
 		s.settingsCache.Delete(namespace)

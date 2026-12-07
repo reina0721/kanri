@@ -3,24 +3,23 @@ package store
 import (
 	"context"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 const (
-	rbacPaths = "rbac-api-lists"
-	rbacRoles = "rbac-roles"
+	OwnerID         = "domains.rbac"
+	rbacPaths       = "rbac-api-lists"
+	rbacRoles       = "rbac-roles"
+	rbacAssignments = "rbac_role_assignments"
+	accountsOwnerID = "domains.accounts"
 )
 
 var (
 	ErrRBACAssigned  = api.ErrRBACAssigned
 	ErrRBACReference = api.ErrRBACReference
 )
-
-type Database = dbconn.Connection
 
 type AccountSummary = struct {
 	AccountID string
@@ -41,10 +40,6 @@ type RoleWriter interface {
 	SetRoles(context.Context, string, []string, int64) error
 }
 
-type Indexes interface {
-	EnsureUniqueFields(context.Context, *mongo.Collection, ...string) error
-}
-
 type CacheInvalidator interface {
 	InvalidateAccount(accountID string)
 	InvalidateAll()
@@ -52,9 +47,16 @@ type CacheInvalidator interface {
 
 type RBAC struct {
 	Observer telemetry.Observer
-	DB       Database
-	Tx       transaction.Transactor
+	Router   datastore.Router
+	Handle   datastore.Handle
 	Grants   RoleWriter
 	Accounts AccountDirectory
 	Cache    CacheInvalidator
+}
+
+func (r *RBAC) store() (datastore.Store, error) {
+	if r == nil || r.Handle == nil {
+		return nil, datastore.ErrUnavailable
+	}
+	return r.Handle.Store()
 }

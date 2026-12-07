@@ -2,12 +2,15 @@ package verification
 
 import (
 	"context"
+	"errors"
+	"time"
+
 	"github.com/reina0721/kanri/backend/contracts/infra/config"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	port "github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	settings "github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal"
 	storage "github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/maintenance"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"time"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
 )
 
 type RetentionSettings struct {
@@ -24,11 +27,14 @@ func LoadRetention(ctx context.Context, section config.Section) (RetentionSettin
 }
 
 type RetentionInputs struct {
-	Connection dbconn.Connection
-	Reports    port.RetentionSink
-	Settings   RetentionSettings
+	Router   datastore.Router
+	Reports  port.RetentionSink
+	Settings RetentionSettings
 }
 
 func RegisterRetention(in RetentionInputs) error {
-	return in.Reports.AddReport(storage.Retention(in.Connection, in.Settings.general, in.Settings.factor, in.Settings.invalid))
+	if in.Router == nil {
+		return errors.New("domains.verification.retention requires datastore router")
+	}
+	return in.Reports.AddReport(storage.Retention(in.Router.For(store.OwnerID), in.Settings.general, in.Settings.factor, in.Settings.invalid))
 }

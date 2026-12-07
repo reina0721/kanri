@@ -48,6 +48,43 @@
           "from": "tester"
         }
       ]
+    },
+    {
+      "id": "integrations.cachestore.driver-memory",
+      "register": "RegisterMemoryDriver",
+      "contributes": [
+        {
+          "slot": "storage.drivers",
+          "major": 1,
+          "ids": [
+            "cache:memory"
+          ],
+          "to": "in.Drivers"
+        }
+      ]
+    },
+    {
+      "id": "integrations.cachestore.driver-remote",
+      "register": "RegisterRemoteDriver",
+      "requires": [
+        {
+          "name": "dependency.gates",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Gates"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "storage.drivers",
+          "major": 1,
+          "ids": [
+            "cache:remote"
+          ],
+          "to": "in.Drivers"
+        }
+      ]
     }
   ]
 }

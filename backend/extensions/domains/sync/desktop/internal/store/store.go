@@ -1,4 +1,4 @@
-// Package store manages MongoDB persistence for desktop sync client registrations,
+// Package store manages engine-agnostic persistence for desktop sync client registrations,
 // short-lived pre-flight sync plans, and atomic sync batch audit history.
 package store
 
@@ -7,150 +7,190 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
-	"errors"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/sync/desktop/api"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
+	OwnerID = "domains.sync"
+
 	ClientsCollection = "sync_clients"
 	PlansCollection   = "sync_plans"
 	BatchesCollection = "sync_batches"
 )
 
 type Store struct {
-	conn dbconn.Connection
+	handle datastore.Handle
 }
 
-func New(conn dbconn.Connection) *Store {
-	return &Store{conn: conn}
+func New(handle datastore.Handle) *Store {
+	return &Store{handle: handle}
 }
 
-func Preparation() dbconn.Preparation {
-	return dbconn.Preparation{
-		ID:       "sync",
-		Order:    48,
-		Suborder: 0,
-		Ensure: func(ctx context.Context, conn dbconn.Connection) error {
-			return EnsureIndexes(ctx, dbconn.Database(conn))
+func (s *Store) store() (datastore.Store, error) {
+	if s == nil || s.handle == nil {
+		return nil, datastore.ErrUnavailable
+	}
+	st, err := s.handle.Store()
+	if err != nil {
+		return nil, err
+	}
+	if st == nil {
+		return nil, datastore.ErrUnavailable
+	}
+	return st, nil
+}
+
+// Schemas declares all collections and indexes owned exclusively by domains.sync.
+func Schemas() []datastore.SchemaSpec {
+	return []datastore.SchemaSpec{
+		{
+			Collection: ClientsCollection,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "ux_sync_clients_clientId",
+					Keys:   []datastore.IndexKey{{Field: "clientId"}},
+					Unique: true,
+				},
+				{
+					Name: "ix_sync_clients_accountId_lastSeenAt",
+					Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "lastSeenAt", Desc: true}},
+				},
+			},
+		},
+		{
+			Collection: PlansCollection,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "ux_sync_plans_planId",
+					Keys:   []datastore.IndexKey{{Field: "planId"}},
+					Unique: true,
+				},
+				{
+					Name:        "ttl_sync_plans_expireDate",
+					Keys:        []datastore.IndexKey{{Field: "expireDate"}},
+					TTL:         true,
+					ExpireAfter: 0,
+				},
+			},
+		},
+		{
+			Collection: BatchesCollection,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "ux_sync_batches_batchId",
+					Keys:   []datastore.IndexKey{{Field: "batchId"}},
+					Unique: true,
+				},
+				{
+					Name: "ix_sync_batches_spaceId_createdAt",
+					Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "createdAt", Desc: true}},
+				},
+			},
 		},
 	}
 }
 
-func (s *Store) clientsCol() *mongo.Collection { return dbconn.Database(s.conn).Collection(ClientsCollection) }
-func (s *Store) plansCol() *mongo.Collection   { return dbconn.Database(s.conn).Collection(PlansCollection) }
-func (s *Store) batchesCol() *mongo.Collection { return dbconn.Database(s.conn).Collection(BatchesCollection) }
+// Descriptor returns the multi-store domain descriptor contributed to storage.descriptors@1.
+func Descriptor() storage.DomainDescriptor {
+	return storage.DomainDescriptor{
+		OwnerID:     OwnerID,
+		Group:       "sync",
+		DefaultRole: storage.RoleData,
+		Needs:       []storage.StoreKind{storage.KindDatastore},
+		Collections: []string{ClientsCollection, PlansCollection, BatchesCollection},
+		Order:       48,
+		Prepare: func(ctx context.Context, ds datastore.Store) error {
+			for _, spec := range Schemas() {
+				if err := ds.EnsureSchema(ctx, spec); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
+			specs := Schemas()
+			out := make([]datastore.SchemaReport, 0, len(specs))
+			for _, spec := range specs {
+				rep, err := ds.InspectSchema(ctx, spec)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, rep)
+			}
+			return out, nil
+		},
+	}
+}
 
 type cursorDoc struct {
-	LastRevision int64 `bson:"lastRevision"`
-	LastACLEpoch int64 `bson:"lastAclEpoch"`
-	UpdatedAt    int64 `bson:"updatedAt"`
+	LastRevision int64 `json:"lastRevision"`
+	LastACLEpoch int64 `json:"lastAclEpoch"`
+	UpdatedAt    int64 `json:"updatedAt"`
 }
 
 type clientDoc struct {
-	ClientID     string               `bson:"clientId"`
-	AccountID    string               `bson:"accountId"`
-	DeviceName   string               `bson:"deviceName"`
-	Platform     string               `bson:"platform"`
-	AppVersion   string               `bson:"appVersion"`
-	RootPathHint string               `bson:"rootPathHint,omitempty"`
-	SpaceIDs     []string             `bson:"spaceIds"`
-	Cursors      map[string]cursorDoc `bson:"cursors"`
-	LastSeenAt   int64                `bson:"lastSeenAt"`
-	CreatedAt    int64                `bson:"createdAt"`
-	RevokedAt    *int64               `bson:"revokedAt,omitempty"`
+	ClientID     string               `json:"clientId"`
+	AccountID    string               `json:"accountId"`
+	DeviceName   string               `json:"deviceName"`
+	Platform     string               `json:"platform"`
+	AppVersion   string               `json:"appVersion"`
+	RootPathHint string               `json:"rootPathHint,omitempty"`
+	SpaceIDs     []string             `json:"spaceIds"`
+	Cursors      map[string]cursorDoc `json:"cursors"`
+	LastSeenAt   int64                `json:"lastSeenAt"`
+	CreatedAt    int64                `json:"createdAt"`
+	RevokedAt    *int64               `json:"revokedAt,omitempty"`
 }
 
 type planOpDoc struct {
-	Op            string `bson:"op"`
-	Path          string `bson:"path"`
-	OldPath       string `bson:"oldPath,omitempty"`
-	NodeID        string `bson:"nodeId,omitempty"`
-	BaseVersionNo int64  `bson:"baseVersionNo,omitempty"`
-	BlobHash      string `bson:"blobHash,omitempty"`
-	SizeBytes     int64  `bson:"sizeBytes,omitempty"`
-	MIMEType      string `bson:"mimeType,omitempty"`
+	Op            string `json:"op"`
+	Path          string `json:"path"`
+	OldPath       string `json:"oldPath,omitempty"`
+	NodeID        string `json:"nodeId,omitempty"`
+	BaseVersionNo int64  `json:"baseVersionNo,omitempty"`
+	BlobHash      string `json:"blobHash,omitempty"`
+	SizeBytes     int64  `json:"sizeBytes,omitempty"`
+	MIMEType      string `json:"mimeType,omitempty"`
 }
 
 type planDoc struct {
-	PlanID       string      `bson:"planId"`
-	SpaceID      string      `bson:"spaceId"`
-	AccountID    string      `bson:"accountId"`
-	ClientID     string      `bson:"clientId,omitempty"`
-	BaseRevision int64       `bson:"baseRevision"`
-	HeadRevision int64       `bson:"headRevision"`
-	ACLEpoch     int64       `bson:"aclEpoch"`
-	Operations   []planOpDoc `bson:"operations"`
-	MissingCount int         `bson:"missingCount"`
-	CommittedAt  *int64      `bson:"committedAt,omitempty"`
-	CreatedAt    int64       `bson:"createdAt"`
-	ExpiresAt    int64       `bson:"expiresAt"`
-	ExpireDate   time.Time   `bson:"expireDate"`
+	PlanID       string      `json:"planId"`
+	SpaceID      string      `json:"spaceId"`
+	AccountID    string      `json:"accountId"`
+	ClientID     string      `json:"clientId,omitempty"`
+	BaseRevision int64       `json:"baseRevision"`
+	HeadRevision int64       `json:"headRevision"`
+	ACLEpoch     int64       `json:"aclEpoch"`
+	Operations   []planOpDoc `json:"operations"`
+	MissingCount int         `json:"missingCount"`
+	CommittedAt  *int64      `json:"committedAt,omitempty"`
+	CreatedAt    int64       `json:"createdAt"`
+	ExpiresAt    int64       `json:"expiresAt"`
+	ExpireDate   time.Time   `json:"expireDate"`
 }
 
 type batchDoc struct {
-	BatchID            string `bson:"batchId"`
-	SpaceID            string `bson:"spaceId"`
-	ClientID           string `bson:"clientId,omitempty"`
-	AccountID          string `bson:"accountId"`
-	RevisionNo         int64  `bson:"revisionNo"`
-	Summary            string `bson:"summary"`
-	ConflictPolicy     string `bson:"conflictPolicy"`
-	AddedCount         int    `bson:"addedCount"`
-	ModifiedCount      int    `bson:"modifiedCount"`
-	MovedCount         int    `bson:"movedCount"`
-	DeletedCount       int    `bson:"deletedCount"`
-	SkippedCount       int    `bson:"skippedCount"`
-	CreatedAt          int64  `bson:"createdAt"`
-	RolledBackAt       *int64 `bson:"rolledBackAt,omitempty"`
-	RollbackRevisionNo *int64 `bson:"rollbackRevisionNo,omitempty"`
-}
-
-// EnsureIndexes declares all indexes owned exclusively by domains/sync/desktop.
-func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
-	if _, err := db.Collection(ClientsCollection).Indexes().CreateMany(ctx, []mongo.IndexModel{
-		{
-			Keys:    bson.D{{Key: "clientId", Value: 1}},
-			Options: options.Index().SetName("ux_sync_clients_clientId").SetUnique(true),
-		},
-		{
-			Keys:    bson.D{{Key: "accountId", Value: 1}, {Key: "lastSeenAt", Value: -1}},
-			Options: options.Index().SetName("ix_sync_clients_accountId_lastSeenAt"),
-		},
-	}); err != nil {
-		return err
-	}
-	if _, err := db.Collection(PlansCollection).Indexes().CreateMany(ctx, []mongo.IndexModel{
-		{
-			Keys:    bson.D{{Key: "planId", Value: 1}},
-			Options: options.Index().SetName("ux_sync_plans_planId").SetUnique(true),
-		},
-		{
-			Keys:    bson.D{{Key: "expireDate", Value: 1}},
-			Options: options.Index().SetName("ttl_sync_plans_expireDate").SetExpireAfterSeconds(0),
-		},
-	}); err != nil {
-		return err
-	}
-	if _, err := db.Collection(BatchesCollection).Indexes().CreateMany(ctx, []mongo.IndexModel{
-		{
-			Keys:    bson.D{{Key: "batchId", Value: 1}},
-			Options: options.Index().SetName("ux_sync_batches_batchId").SetUnique(true),
-		},
-		{
-			Keys:    bson.D{{Key: "spaceId", Value: 1}, {Key: "createdAt", Value: -1}},
-			Options: options.Index().SetName("ix_sync_batches_spaceId_createdAt"),
-		},
-	}); err != nil {
-		return err
-	}
-	return nil
+	BatchID            string `json:"batchId"`
+	SpaceID            string `json:"spaceId"`
+	ClientID           string `json:"clientId,omitempty"`
+	AccountID          string `json:"accountId"`
+	RevisionNo         int64  `json:"revisionNo"`
+	Summary            string `json:"summary"`
+	ConflictPolicy     string `json:"conflictPolicy"`
+	AddedCount         int    `json:"addedCount"`
+	ModifiedCount      int    `json:"modifiedCount"`
+	MovedCount         int    `json:"movedCount"`
+	DeletedCount       int    `json:"deletedCount"`
+	SkippedCount       int    `json:"skippedCount"`
+	CreatedAt          int64  `json:"createdAt"`
+	RolledBackAt       *int64 `json:"rolledBackAt,omitempty"`
+	RollbackRevisionNo *int64 `json:"rollbackRevisionNo,omitempty"`
 }
 
 // newID creates a lexicographically time-ordered unique hex ID (6-byte ms timestamp + 10-byte randomness).
@@ -228,6 +268,14 @@ func cleanStrings(in []string) []string {
 	return out
 }
 
+func cursorToMap(c cursorDoc) map[string]any {
+	return map[string]any{
+		"lastRevision": c.LastRevision,
+		"lastAclEpoch": c.LastACLEpoch,
+		"updatedAt":    c.UpdatedAt,
+	}
+}
+
 func (s *Store) RegisterClient(ctx context.Context, in api.RegisterClientInput) (api.SyncClient, error) {
 	deviceName := strings.TrimSpace(in.DeviceName)
 	if in.AccountID == "" || deviceName == "" || len(deviceName) > 120 {
@@ -243,28 +291,34 @@ func (s *Store) RegisterClient(ctx context.Context, in api.RegisterClientInput) 
 	}
 	spaceIDs := cleanStrings(in.SpaceIDs)
 
+	st, err := s.store()
+	if err != nil {
+		return api.SyncClient{}, err
+	}
+	col := st.Collection(ClientsCollection)
+
 	clientID := strings.TrimSpace(in.ClientID)
 	if clientID != "" {
 		var existing clientDoc
-		err := s.clientsCol().FindOne(ctx, bson.M{"clientId": clientID}).Decode(&existing)
-		if err == nil {
+		found, err := col.FindOne(ctx, datastore.Eq("clientId", clientID), &existing, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return api.SyncClient{}, err
+		}
+		if found {
 			if existing.AccountID != in.AccountID {
 				return api.SyncClient{}, api.ErrForbidden
 			}
 			if existing.RevokedAt != nil {
 				return api.SyncClient{}, api.ErrClientRevoked
 			}
-			update := bson.M{
-				"$set": bson.M{
-					"deviceName":   deviceName,
-					"platform":     platform,
-					"appVersion":   appVersion,
-					"rootPathHint": strings.TrimSpace(in.RootPathHint),
-					"spaceIds":     spaceIDs,
-					"lastSeenAt":   in.Now,
-				},
-			}
-			if _, err := s.clientsCol().UpdateOne(ctx, bson.M{"clientId": clientID, "accountId": in.AccountID}, update); err != nil {
+			upd := datastore.NewUpdate().
+				Set("deviceName", deviceName).
+				Set("platform", platform).
+				Set("appVersion", appVersion).
+				Set("rootPathHint", strings.TrimSpace(in.RootPathHint)).
+				Set("spaceIds", spaceIDs).
+				Set("lastSeenAt", in.Now)
+			if _, err := col.UpdateOne(ctx, datastore.And(datastore.Eq("clientId", clientID), datastore.Eq("accountId", in.AccountID)), upd); err != nil {
 				return api.SyncClient{}, err
 			}
 			existing.DeviceName = deviceName
@@ -274,9 +328,6 @@ func (s *Store) RegisterClient(ctx context.Context, in api.RegisterClientInput) 
 			existing.SpaceIDs = spaceIDs
 			existing.LastSeenAt = in.Now
 			return toClient(existing), nil
-		}
-		if !errors.Is(err, mongo.ErrNoDocuments) {
-			return api.SyncClient{}, err
 		}
 	}
 
@@ -295,31 +346,30 @@ func (s *Store) RegisterClient(ctx context.Context, in api.RegisterClientInput) 
 		LastSeenAt:   in.Now,
 		CreatedAt:    in.Now,
 	}
-	if _, err := s.clientsCol().InsertOne(ctx, doc); err != nil {
+	if err := col.Insert(ctx, doc); err != nil {
 		return api.SyncClient{}, err
 	}
 	return toClient(doc), nil
 }
 
 func (s *Store) ListClientsForAccount(ctx context.Context, accountID string, includeRevoked bool) ([]api.SyncClient, error) {
-	filter := bson.M{"accountId": accountID}
-	if !includeRevoked {
-		filter["revokedAt"] = bson.M{"$exists": false}
-	}
-	cur, err := s.clientsCol().Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "lastSeenAt", Value: -1}}))
+	st, err := s.store()
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.SyncClient, 0)
-	for cur.Next(ctx) {
-		var d clientDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, err
-		}
+	filter := datastore.Eq("accountId", accountID)
+	if !includeRevoked {
+		filter = datastore.And(filter, datastore.Exists("revokedAt", false))
+	}
+	docs, err := datastore.FindAll[clientDoc](ctx, st.Collection(ClientsCollection), filter, datastore.WithSort(datastore.Desc("lastSeenAt")))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.SyncClient, 0, len(docs))
+	for _, d := range docs {
 		out = append(out, toClient(d))
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 func (s *Store) AdminListClients(ctx context.Context, accountID string, includeRevoked bool, page, pageSize int) ([]api.SyncClient, int64, error) {
@@ -329,45 +379,55 @@ func (s *Store) AdminListClients(ctx context.Context, accountID string, includeR
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 20
 	}
-	filter := bson.M{}
-	if strings.TrimSpace(accountID) != "" {
-		filter["accountId"] = strings.TrimSpace(accountID)
+	st, err := s.store()
+	if err != nil {
+		return nil, 0, err
+	}
+	var filters []datastore.Filter
+	if aid := strings.TrimSpace(accountID); aid != "" {
+		filters = append(filters, datastore.Eq("accountId", aid))
 	}
 	if !includeRevoked {
-		filter["revokedAt"] = bson.M{"$exists": false}
+		filters = append(filters, datastore.Exists("revokedAt", false))
 	}
-	total, err := s.clientsCol().CountDocuments(ctx, filter)
+	filter := datastore.And(filters...)
+
+	col := st.Collection(ClientsCollection)
+	total, err := col.Count(ctx, filter)
 	if err != nil {
 		return nil, 0, err
 	}
-	opts := options.Find().
-		SetSort(bson.D{{Key: "lastSeenAt", Value: -1}}).
-		SetSkip(int64((page - 1) * pageSize)).
-		SetLimit(int64(pageSize))
-	cur, err := s.clientsCol().Find(ctx, filter, opts)
+	docs, err := datastore.FindAll[clientDoc](
+		ctx,
+		col,
+		filter,
+		datastore.WithSort(datastore.Desc("lastSeenAt")),
+		datastore.WithSkip(int64((page-1)*pageSize)),
+		datastore.WithLimit(int64(pageSize)),
+	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.SyncClient, 0)
-	for cur.Next(ctx) {
-		var d clientDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, 0, err
-		}
+	out := make([]api.SyncClient, 0, len(docs))
+	for _, d := range docs {
 		out = append(out, toClient(d))
 	}
-	return out, total, cur.Err()
+	return out, total, nil
 }
 
 func (s *Store) VerifyActiveClient(ctx context.Context, clientID, accountID string, now int64) error {
-	var d clientDoc
-	err := s.clientsCol().FindOne(ctx, bson.M{"clientId": clientID}).Decode(&d)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.ErrNotFound
-	}
+	st, err := s.store()
 	if err != nil {
 		return err
+	}
+	col := st.Collection(ClientsCollection)
+	var d clientDoc
+	found, err := col.FindOne(ctx, datastore.Eq("clientId", clientID), &d, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return err
+	}
+	if !found {
+		return api.ErrNotFound
 	}
 	if d.AccountID != accountID {
 		return api.ErrForbidden
@@ -375,7 +435,7 @@ func (s *Store) VerifyActiveClient(ctx context.Context, clientID, accountID stri
 	if d.RevokedAt != nil {
 		return api.ErrClientRevoked
 	}
-	_, _ = s.clientsCol().UpdateOne(ctx, bson.M{"clientId": clientID}, bson.M{"$set": bson.M{"lastSeenAt": now}})
+	_, _ = col.UpdateOne(ctx, datastore.Eq("clientId", clientID), datastore.NewUpdate().Set("lastSeenAt", now))
 	return nil
 }
 
@@ -383,13 +443,18 @@ func (s *Store) UpdateClientCursor(ctx context.Context, clientID, accountID, spa
 	if strings.TrimSpace(spaceID) == "" || lastRevision < 0 || lastACLEpoch < 0 {
 		return api.SyncClient{}, api.ErrInvalidInput
 	}
-	var d clientDoc
-	err := s.clientsCol().FindOne(ctx, bson.M{"clientId": clientID}).Decode(&d)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.SyncClient{}, api.ErrNotFound
-	}
+	st, err := s.store()
 	if err != nil {
 		return api.SyncClient{}, err
+	}
+	col := st.Collection(ClientsCollection)
+	var d clientDoc
+	found, err := col.FindOne(ctx, datastore.Eq("clientId", clientID), &d, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return api.SyncClient{}, err
+	}
+	if !found {
+		return api.SyncClient{}, api.ErrNotFound
 	}
 	if d.AccountID != accountID {
 		return api.SyncClient{}, api.ErrForbidden
@@ -406,41 +471,56 @@ func (s *Store) UpdateClientCursor(ctx context.Context, clientID, accountID, spa
 		d.Cursors = make(map[string]cursorDoc)
 	}
 	d.Cursors[spaceID] = c
+	if !slices.Contains(d.SpaceIDs, spaceID) {
+		d.SpaceIDs = append(d.SpaceIDs, spaceID)
+	}
 	d.LastSeenAt = now
-	_, err = s.clientsCol().UpdateOne(ctx, bson.M{"clientId": clientID}, bson.M{
-		"$set": bson.M{
-			"cursors." + spaceID: c,
-			"lastSeenAt":         now,
-		},
-		"$addToSet": bson.M{"spaceIds": spaceID},
-	})
-	if err != nil {
+
+	upd := datastore.NewUpdate().Set("lastSeenAt", now).AddToSet("spaceIds", spaceID)
+	cursorField := "cursors." + spaceID
+	if datastore.ValidateFieldPath(cursorField) == nil {
+		upd = upd.Set(cursorField, cursorToMap(c))
+	} else {
+		encodedCursors := make(map[string]any, len(d.Cursors))
+		for k, v := range d.Cursors {
+			encodedCursors[k] = cursorToMap(v)
+		}
+		upd = upd.Set("cursors", encodedCursors)
+	}
+	if _, err := col.UpdateOne(ctx, datastore.Eq("clientId", clientID), upd); err != nil {
 		return api.SyncClient{}, err
 	}
 	return toClient(d), nil
 }
 
 func (s *Store) RevokeClient(ctx context.Context, clientID, callerAccountID string, allowAny bool, now int64) error {
-	filter := bson.M{"clientId": clientID}
-	if !allowAny {
-		filter["accountId"] = callerAccountID
-	}
-	res, err := s.clientsCol().UpdateOne(ctx, filter, bson.M{
-		"$set": bson.M{"revokedAt": now},
-	})
+	st, err := s.store()
 	if err != nil {
 		return err
 	}
-	if res.MatchedCount == 0 {
+	filter := datastore.Eq("clientId", clientID)
+	if !allowAny {
+		filter = datastore.And(filter, datastore.Eq("accountId", callerAccountID))
+	}
+	matched, err := st.Collection(ClientsCollection).UpdateOne(ctx, filter, datastore.NewUpdate().Set("revokedAt", now))
+	if err != nil {
+		return err
+	}
+	if matched == 0 {
 		return api.ErrNotFound
 	}
 	return nil
 }
 
 func (s *Store) RevokeAllClientsForAccount(ctx context.Context, accountID string, now int64) error {
-	_, err := s.clientsCol().UpdateMany(ctx,
-		bson.M{"accountId": accountID, "revokedAt": bson.M{"$exists": false}},
-		bson.M{"$set": bson.M{"revokedAt": now}},
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	_, err = st.Collection(ClientsCollection).UpdateMany(
+		ctx,
+		datastore.And(datastore.Eq("accountId", accountID), datastore.Exists("revokedAt", false)),
+		datastore.NewUpdate().Set("revokedAt", now),
 	)
 	return err
 }
@@ -451,6 +531,10 @@ func (s *Store) SavePlan(ctx context.Context, plan api.SyncPlanRecord) (api.Sync
 	}
 	if plan.ExpiresAt <= plan.CreatedAt {
 		plan.ExpiresAt = plan.CreatedAt + int64(time.Hour/time.Millisecond)
+	}
+	st, err := s.store()
+	if err != nil {
+		return api.SyncPlanRecord{}, err
 	}
 	ops := make([]planOpDoc, len(plan.Operations))
 	for i, op := range plan.Operations {
@@ -477,22 +561,31 @@ func (s *Store) SavePlan(ctx context.Context, plan api.SyncPlanRecord) (api.Sync
 		MissingCount: plan.MissingCount,
 		CreatedAt:    plan.CreatedAt,
 		ExpiresAt:    plan.ExpiresAt,
-		ExpireDate:   time.UnixMilli(plan.ExpiresAt),
+		ExpireDate:   time.UnixMilli(plan.ExpiresAt).UTC(),
 	}
-	if _, err := s.plansCol().InsertOne(ctx, doc); err != nil {
+	if err := st.Collection(PlansCollection).Insert(ctx, doc); err != nil {
 		return api.SyncPlanRecord{}, err
 	}
 	return plan, nil
 }
 
 func (s *Store) GetPlan(ctx context.Context, spaceID, planID, accountID string, now int64) (api.SyncPlanRecord, error) {
-	var d planDoc
-	err := s.plansCol().FindOne(ctx, bson.M{"planId": planID, "spaceId": spaceID}).Decode(&d)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.SyncPlanRecord{}, api.ErrNotFound
-	}
+	st, err := s.store()
 	if err != nil {
 		return api.SyncPlanRecord{}, err
+	}
+	var d planDoc
+	found, err := st.Collection(PlansCollection).FindOne(
+		ctx,
+		datastore.And(datastore.Eq("planId", planID), datastore.Eq("spaceId", spaceID)),
+		&d,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return api.SyncPlanRecord{}, err
+	}
+	if !found {
+		return api.SyncPlanRecord{}, api.ErrNotFound
 	}
 	if d.AccountID != accountID {
 		return api.SyncPlanRecord{}, api.ErrForbidden
@@ -530,13 +623,21 @@ func (s *Store) GetPlan(ctx context.Context, spaceID, planID, accountID string, 
 }
 
 func (s *Store) MarkPlanCommitted(ctx context.Context, planID string, now int64) error {
-	_, err := s.plansCol().UpdateOne(ctx, bson.M{"planId": planID}, bson.M{"$set": bson.M{"committedAt": now}})
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	_, err = st.Collection(PlansCollection).UpdateOne(ctx, datastore.Eq("planId", planID), datastore.NewUpdate().Set("committedAt", now))
 	return err
 }
 
 func (s *Store) RecordBatch(ctx context.Context, batch api.SyncBatchRecord) (api.SyncBatchRecord, error) {
 	if batch.BatchID == "" {
 		batch.BatchID = "bat_" + newID(batch.CreatedAt)
+	}
+	st, err := s.store()
+	if err != nil {
+		return api.SyncBatchRecord{}, err
 	}
 	doc := batchDoc{
 		BatchID:        batch.BatchID,
@@ -553,7 +654,7 @@ func (s *Store) RecordBatch(ctx context.Context, batch api.SyncBatchRecord) (api
 		SkippedCount:   batch.SkippedCount,
 		CreatedAt:      batch.CreatedAt,
 	}
-	if _, err := s.batchesCol().InsertOne(ctx, doc); err != nil {
+	if err := st.Collection(BatchesCollection).Insert(ctx, doc); err != nil {
 		return api.SyncBatchRecord{}, err
 	}
 	return batch, nil
@@ -566,52 +667,73 @@ func (s *Store) ListBatches(ctx context.Context, spaceID string, page, pageSize 
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 20
 	}
-	filter := bson.M{"spaceId": spaceID}
-	total, err := s.batchesCol().CountDocuments(ctx, filter)
+	st, err := s.store()
 	if err != nil {
 		return nil, 0, err
 	}
-	opts := options.Find().
-		SetSort(bson.D{{Key: "createdAt", Value: -1}}).
-		SetSkip(int64((page - 1) * pageSize)).
-		SetLimit(int64(pageSize))
-	cur, err := s.batchesCol().Find(ctx, filter, opts)
+	col := st.Collection(BatchesCollection)
+	filter := datastore.Eq("spaceId", spaceID)
+	total, err := col.Count(ctx, filter)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.SyncBatchRecord, 0)
-	for cur.Next(ctx) {
-		var d batchDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, 0, err
-		}
+	docs, err := datastore.FindAll[batchDoc](
+		ctx,
+		col,
+		filter,
+		datastore.WithSort(datastore.Desc("createdAt")),
+		datastore.WithSkip(int64((page-1)*pageSize)),
+		datastore.WithLimit(int64(pageSize)),
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]api.SyncBatchRecord, 0, len(docs))
+	for _, d := range docs {
 		out = append(out, toBatch(d))
 	}
-	return out, total, cur.Err()
+	return out, total, nil
 }
 
 func (s *Store) GetBatch(ctx context.Context, spaceID, batchID string) (api.SyncBatchRecord, error) {
-	var d batchDoc
-	err := s.batchesCol().FindOne(ctx, bson.M{"spaceId": spaceID, "batchId": batchID}).Decode(&d)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.SyncBatchRecord{}, api.ErrNotFound
-	}
+	st, err := s.store()
 	if err != nil {
 		return api.SyncBatchRecord{}, err
+	}
+	var d batchDoc
+	found, err := st.Collection(BatchesCollection).FindOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("batchId", batchID)),
+		&d,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return api.SyncBatchRecord{}, err
+	}
+	if !found {
+		return api.SyncBatchRecord{}, api.ErrNotFound
 	}
 	return toBatch(d), nil
 }
 
 func (s *Store) MarkBatchRolledBack(ctx context.Context, spaceID, batchID string, rollbackRevNo, now int64) error {
-	res, err := s.batchesCol().UpdateOne(ctx,
-		bson.M{"spaceId": spaceID, "batchId": batchID, "rolledBackAt": bson.M{"$exists": false}},
-		bson.M{"$set": bson.M{"rolledBackAt": now, "rollbackRevisionNo": rollbackRevNo}},
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	matched, err := st.Collection(BatchesCollection).UpdateOne(
+		ctx,
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("batchId", batchID),
+			datastore.Exists("rolledBackAt", false),
+		),
+		datastore.NewUpdate().Set("rolledBackAt", now).Set("rollbackRevisionNo", rollbackRevNo),
 	)
 	if err != nil {
 		return err
 	}
-	if res.MatchedCount == 0 {
+	if matched == 0 {
 		return api.ErrAlreadyRolled
 	}
 	return nil

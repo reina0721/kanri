@@ -2,53 +2,113 @@ package maintenance
 
 import (
 	"context"
-	port "github.com/reina0721/kanri/backend/contracts/infra/maintenance"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
 	"time"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	port "github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
 )
 
-func Retention(conn dbconn.Connection, general, factor time.Duration, invalid error) port.Retention {
-	reader := dbconn.NewReader(conn)
-	return port.Retention{ID: "verification", Version: 1, Validate: func() error { return invalid }, Count: func(ctx context.Context, asOf time.Time) ([]port.Tally, error) {
-		var counts []port.Tally
-		for _, view := range []struct {
-			name       string
-			conditions bson.M
-		}{
-			{name: "retention-verification-general", conditions: challengeCounts(general)(asOf)},
-			{name: "retention-verification-factor", conditions: challengeCounts(factor)(asOf)},
-			{name: "retention-verification-totp", conditions: bson.M{"records": true, "enabled": "$enabled", "pending": "$pending", "stateUnknown": "$stateUnknown", "secretPresent": "$secretPresent", "uriPresent": "$uriPresent", "backupMaterialPresent": "$backupMaterialPresent", "recoveryMaterialPresent": "$recoveryMaterialPresent"}},
-		} {
-			rows, err := reader.CountMongoView(ctx, view.name, view.conditions)
+func Retention(handle datastore.Handle, general, factor time.Duration, invalid error) port.Retention {
+	return port.Retention{
+		ID:       "verification",
+		Version:  1,
+		Validate: func() error { return invalid },
+		Count: func(ctx context.Context, asOf time.Time) ([]port.Tally, error) {
+			if handle == nil {
+				return nil, datastore.ErrUnavailable
+			}
+			st, err := handle.Store()
 			if err != nil {
 				return nil, err
 			}
-			counts = append(counts, rows...)
-		}
-		return counts, nil
-	}}
-}
-func challengeCounts(ttl time.Duration) func(time.Time) bson.M {
-	return func(now time.Time) bson.M {
-		y, m, d := now.Date()
-		day := time.Date(y, m, d, 0, 0, 0, 0, now.Location()).UnixMilli()
-		cutoff := now.Add(-ttl).UnixMilli()
-		and := func(parts ...any) bson.M { return bson.M{"$and": parts} }
-		cmp := func(op string, a, b any) bson.M { return bson.M{op: bson.A{a, b}} }
-		used := cmp("$eq", "$used", true)
-		unused := cmp("$eq", "$used", false)
-		dates := cmp("$ne", "$issuedMs", nil)
-		expired := and(unused, dates, cmp("$lt", "$issuedMs", cutoff))
-		return bson.M{
-			"records": true,
-			"used":    used, "expiredUnused": expired,
-			"unusedInsideTTL": and(unused, dates, cmp("$gte", "$issuedMs", cutoff)),
-			"unclassified":    bson.M{"$or": bson.A{cmp("$eq", "$used", nil), cmp("$eq", "$issuedMs", nil)}},
-			"usedWithCode":    and(used, "$codePresent"), "expiredWithCode": and(expired, "$codePresent"),
-			"createQuotaToday":     and(unused, "$sendsPositive", cmp("$gte", "$issuedMs", day)),
-			"attemptQuotaToday":    and(unused, "$attemptsPositive", cmp("$gte", "$attemptMs", day)),
-			"attemptUsesIssueTime": "$usesIssueTime", "unknownAttemptTime": cmp("$eq", "$attemptMs", nil),
-		}
+			var counts []port.Tally
+
+			genRows, err := countChallengeRetention(ctx, st.Collection(store.ColGeneralEmail), "retention-verification-general", general, asOf)
+			if err != nil {
+				return nil, err
+			}
+			counts = append(counts, genRows...)
+
+			facRows, err := countChallengeRetention(ctx, st.Collection(store.ColFactorEmail), "retention-verification-factor", factor, asOf)
+			if err != nil {
+				return nil, err
+			}
+			counts = append(counts, facRows...)
+
+			totpRows, err := countTOTPRetention(ctx, st.Collection(store.ColTOTP))
+			if err != nil {
+				return nil, err
+			}
+			counts = append(counts, totpRows...)
+
+			return counts, nil
+		},
 	}
+}
+
+func countChallengeRetention(ctx context.Context, col datastore.Collection, group string, ttl time.Duration, asOf time.Time) ([]port.Tally, error) {
+	y, m, d := asOf.Date()
+	day := time.Date(y, m, d, 0, 0, 0, 0, asOf.Location()).UnixMilli()
+	cutoff := asOf.Add(-ttl).UnixMilli()
+
+	used := datastore.Eq("used", true)
+	unused := datastore.Eq("used", false)
+	hasDate := datastore.Ne("verificationCreatedDate", nil)
+	expired := datastore.And(unused, hasDate, datastore.Lt("verificationCreatedDate", cutoff))
+	codePresent := datastore.And(datastore.Ne("verificationCode", nil), datastore.Ne("verificationCode", ""))
+
+	specs := []struct {
+		class  string
+		filter datastore.Filter
+	}{
+		{"records", datastore.All()},
+		{"used", used},
+		{"expiredUnused", expired},
+		{"unusedInsideTTL", datastore.And(unused, hasDate, datastore.Gte("verificationCreatedDate", cutoff))},
+		{"unclassified", datastore.Or(datastore.Eq("used", nil), datastore.Eq("verificationCreatedDate", nil))},
+		{"usedWithCode", datastore.And(used, codePresent)},
+		{"expiredWithCode", datastore.And(expired, codePresent)},
+		{"createQuotaToday", datastore.And(unused, datastore.Gt("totalCreateTimesToday", 0), datastore.Gte("verificationCreatedDate", day))},
+		{"attemptQuotaToday", datastore.And(unused, datastore.Gt("totalVerifierTimesToday", 0), datastore.Or(
+			datastore.Gte("lastVerifierAttemptDate", day),
+			datastore.And(datastore.Eq("lastVerifierAttemptDate", nil), datastore.Gte("verificationCreatedDate", day)),
+		))},
+		{"unknownAttemptTime", datastore.And(datastore.Eq("lastVerifierAttemptDate", nil), datastore.Eq("verificationCreatedDate", nil))},
+	}
+	out := make([]port.Tally, 0, len(specs))
+	for _, s := range specs {
+		n, err := col.Count(ctx, s.filter)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, port.Tally{Group: group, Class: s.class, Count: n})
+	}
+	return out, nil
+}
+
+func countTOTPRetention(ctx context.Context, col datastore.Collection) ([]port.Tally, error) {
+	const group = "retention-verification-totp"
+	specs := []struct {
+		class  string
+		filter datastore.Filter
+	}{
+		{"records", datastore.All()},
+		{"enabled", datastore.Eq("enabled", true)},
+		{"pending", datastore.Eq("enabled", false)},
+		{"stateUnknown", datastore.Eq("enabled", nil)},
+		{"secretPresent", datastore.And(datastore.Ne("secret", nil), datastore.Ne("secret", ""))},
+		{"uriPresent", datastore.And(datastore.Ne("otpAuth", nil), datastore.Ne("otpAuth", ""))},
+		{"backupMaterialPresent", datastore.And(datastore.Ne("backupCodeHash", nil), datastore.IsType("backupCodeHash", datastore.ValueArray))},
+		{"recoveryMaterialPresent", datastore.And(datastore.Ne("recoveryCodeHash", nil), datastore.Ne("recoveryCodeHash", ""))},
+	}
+	out := make([]port.Tally, 0, len(specs))
+	for _, s := range specs {
+		n, err := col.Count(ctx, s.filter)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, port.Tally{Group: group, Class: s.class, Count: n})
+	}
+	return out, nil
 }

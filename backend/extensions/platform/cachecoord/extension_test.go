@@ -43,3 +43,49 @@ func TestBindFactoryProvidesTieredCacheAndUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type staticRemote struct {
+	val []byte
+}
+
+func (s *staticRemote) Get(_ context.Context, _ string) ([]byte, bool, error) {
+	if s.val == nil {
+		return nil, false, nil
+	}
+	return s.val, true, nil
+}
+func (s *staticRemote) Set(_ context.Context, _ string, value []byte, _ time.Duration) error {
+	s.val = append([]byte(nil), value...)
+	return nil
+}
+func (s *staticRemote) Delete(_ context.Context, _ ...string) error {
+	s.val = nil
+	return nil
+}
+
+type stubCacheRouter struct {
+	store cache.RemoteStore
+}
+
+func (r stubCacheRouter) For(string) cache.RemoteStore { return r.store }
+
+func TestBindFactorySupportsOptionalCacheRouter(t *testing.T) {
+	remote := &staticRemote{val: []byte("from-router")}
+	out, err := cachecoord.BindFactory(cachecoord.FactoryInputs{
+		CacheRouter: stubCacheRouter{store: remote},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns, err := out.Factory.Namespace("routed-ns", 16, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ns.GetOrLoad(t.Context(), "k", func(context.Context) ([]byte, time.Duration, error) {
+		t.Fatal("origin loader should not run on L2 cache hit")
+		return nil, 0, nil
+	})
+	if err != nil || string(got) != "from-router" {
+		t.Fatalf("GetOrLoad = %q err=%v", got, err)
+	}
+}

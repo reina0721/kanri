@@ -2,27 +2,40 @@ package invitations
 
 import (
 	"context"
+	"errors"
 
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/invitations/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/invitations/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 )
 
 type Issuer interface {
 	LockIssuer(context.Context, int64, string) (string, int64, func() error, error)
 }
-type Connection = dbconn.Connection
+
 type RepositoryInputs struct {
-	Database     Connection
-	Transactions transaction.Transactor
-	Issuer       Issuer
+	Router datastore.Router
+	Issuer Issuer
 }
 
 func BindRepository(in RepositoryInputs) (result api.Repository, err error) {
-	return &store.Store{Database: in.Database, Tx: in.Transactions, Issuer: in.Issuer}, nil
+	if in.Router == nil {
+		return nil, errors.New("domains.invitations.repository requires datastore router")
+	}
+	return &store.Store{
+		Router: in.Router,
+		Handle: in.Router.For(store.OwnerID),
+		Issuer: in.Issuer,
+	}, nil
 }
 
-func BindClaim(db Connection) (claims api.Claims, err error) {
-	return &store.Store{Database: db}, nil
+func BindClaim(router datastore.Router) (claims api.Claims, err error) {
+	var handle datastore.Handle
+	if router != nil {
+		handle = router.For(store.OwnerID)
+	}
+	return &store.Store{
+		Router: router,
+		Handle: handle,
+	}, nil
 }

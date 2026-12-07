@@ -9,6 +9,45 @@
   },
   "units": [
     {
+      "id": "system.maintenance.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "system.maintenance"
+          ],
+          "to": "in.Descriptors"
+        }
+      ]
+    },
+    {
+      "id": "system.maintenance.repair-runner",
+      "register": "BindRepairRunner",
+      "requires": [
+        {
+          "name": "datastore.router",
+          "range": "1.0",
+          "to": "in.Router"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
+        }
+      ],
+      "provides": [
+        {
+          "name": "maintenance.repair-runner",
+          "version": "1.0.0",
+          "from": "runner"
+        }
+      ]
+    },
+    {
       "id": "system.maintenance.run",
       "register": "BindMaintenance",
       "load": "Load",

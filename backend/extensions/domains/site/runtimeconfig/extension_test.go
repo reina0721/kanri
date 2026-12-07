@@ -7,15 +7,15 @@ import (
 	"testing"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 	"go.yaml.in/yaml/v3"
 )
 
-type setupSink struct{ items []dbconn.Preparation }
+type descSink struct{ items []storage.DomainDescriptor }
 
-func (s *setupSink) AddSetup(p dbconn.Preparation) error {
-	s.items = append(s.items, p)
+func (s *descSink) AddDescriptor(d storage.DomainDescriptor) error {
+	s.items = append(s.items, d)
 	return nil
 }
 
@@ -72,12 +72,12 @@ func TestManifestOpenAPIParityAndSetupBinding(t *testing.T) {
 		}
 	}
 
-	sink := &setupSink{}
-	if err := runtimeconfig.RegisterSetup(runtimeconfig.SetupInputs{Setups: sink}); err != nil {
+	sink := &descSink{}
+	if err := runtimeconfig.RegisterSetup(runtimeconfig.SetupInputs{Descriptors: sink}); err != nil {
 		t.Fatalf("RegisterSetup: %v", err)
 	}
-	if len(sink.items) != 1 || sink.items[0].ID != "runtimeconfig" {
-		t.Fatalf("unexpected setup items: %+v", sink.items)
+	if len(sink.items) != 1 || sink.items[0].OwnerID != "domains.runtimeconfig" || sink.items[0].DefaultRole != storage.RoleConfig {
+		t.Fatalf("unexpected descriptor items: %+v", sink.items)
 	}
 
 	schemas := runtimeconfig.NewSchemas()

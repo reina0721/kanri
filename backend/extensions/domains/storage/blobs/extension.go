@@ -12,9 +12,11 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/api"
 	iblob "github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/blobs"
@@ -22,7 +24,6 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/httpapi"
 	bmaint "github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 )
 
 type Settings struct {
@@ -50,19 +51,22 @@ func LoadSettings(_ context.Context, s configport.Section) (Settings, error) {
 }
 
 type SetupInputs struct {
-	Setups dbconn.Preparations
+	Descriptors storage.DescriptorSink
 }
 
 func RegisterSetup(in SetupInputs) error {
-	return in.Setups.AddSetup(store.Preparation())
+	if in.Descriptors == nil {
+		return errors.New("domains.blobs.setup requires storage descriptor receiver")
+	}
+	return in.Descriptors.AddDescriptor(store.Descriptor())
 }
 
 type StoreInputs struct {
-	Settings Settings
-	Database dbconn.Connection
-	Objects  objectstore.Store
-	Clock    clock.Source
-	Random   io.Reader
+	Settings   Settings
+	Router     datastore.Router
+	BlobRouter objectstore.Router
+	Clock      clock.Source
+	Random     io.Reader
 }
 
 type StoreOutputs struct {
@@ -71,36 +75,41 @@ type StoreOutputs struct {
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
+	if in.Router == nil {
+		return StoreOutputs{}, errors.New("domains.blobs.store requires datastore router")
+	}
+	if in.BlobRouter == nil {
+		return StoreOutputs{}, errors.New("domains.blobs.store requires objectstore router")
+	}
 	signer, err := iblob.NewTokenSigner(in.Settings.SigningSecret, in.Settings.PublicBaseURL, in.Random)
 	if err != nil {
 		return StoreOutputs{}, err
 	}
-	st := store.New(in.Database, in.Objects, signer, in.Clock, in.Settings.MaxFileBytes)
+	st := store.New(in.Router.For(store.OwnerID), in.BlobRouter, signer, in.Clock, in.Settings.MaxFileBytes)
 	return StoreOutputs{Store: st, Grants: st}, nil
 }
 
 type HTTPInputs struct {
-	Routes      transport.Routes
-	Store       api.Store
-	Grants      api.Grants
-	Objects     objectstore.Store
-	LocalTokens httpapi.LocalTokenHandler
-	Guard       httpapi.Guard
-	Responder   transport.Responder
-	Admission   admission.Policy
-	Clock       clock.Source
+	Routes     transport.Routes
+	Store      api.Store
+	Grants     api.Grants
+	BlobRouter objectstore.Router
+	Guard      httpapi.Guard
+	Responder  transport.Responder
+	Admission  admission.Policy
+	Clock      clock.Source
 }
 
 func RegisterHTTP(in HTTPInputs) error {
 	return httpapi.Handlers{
-		Store:       in.Store,
-		Grants:      in.Grants,
-		Objects:     in.Objects,
-		LocalTokens: in.LocalTokens,
-		Guard:       in.Guard,
-		Responder:   in.Responder,
-		Admission:   in.Admission,
-		Clock:       in.Clock,
+		OwnerID:    store.OwnerID,
+		Store:      in.Store,
+		Grants:     in.Grants,
+		BlobRouter: in.BlobRouter,
+		Guard:      in.Guard,
+		Responder:  in.Responder,
+		Admission:  in.Admission,
+		Clock:      in.Clock,
 	}.Register(in.Routes)
 }
 
@@ -121,10 +130,13 @@ func RegisterGCWorker(in GCWorkerInputs) error {
 }
 
 type IndexInspectionInputs struct {
-	Connection dbconn.Connection
-	Out        maintenance.InspectionSink
+	Router datastore.Router
+	Out    maintenance.InspectionSink
 }
 
 func RegisterIndexInspections(in IndexInspectionInputs) error {
-	return in.Out.AddInspection(bmaint.Inspection(in.Connection))
+	if in.Router == nil {
+		return errors.New("domains.blobs.index-inspections requires datastore router")
+	}
+	return in.Out.AddInspection(bmaint.Inspection(in.Router.For(store.OwnerID)))
 }

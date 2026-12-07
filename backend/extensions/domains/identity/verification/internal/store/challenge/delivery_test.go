@@ -1,85 +1,92 @@
 package challenge
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store/statement"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"github.com/reina0721/kanri/backend/tests/support/mongotest"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/testdata/memds"
 )
-
-type transactionFunc func(context.Context, func(context.Context) error) error
-
-func (f transactionFunc) Within(ctx context.Context, run func(context.Context) error) error {
-	return f(ctx, run)
-}
 
 func allow(previous store.EmailChallenge, _ time.Time) (int, int, bool) {
 	return previous.Sends, previous.Attempts, true
 }
 
-func count(t *testing.T, col *mongo.Collection, where bson.M, want int64) {
+func count(t *testing.T, col datastore.Collection, where datastore.Filter, want int64) {
 	t.Helper()
-	n, err := col.CountDocuments(t.Context(), where)
+	n, err := col.Count(t.Context(), where)
 	if err != nil || n != want {
 		t.Fatal("unexpected durable document count", n, want, err)
 	}
 }
 
 func TestReliableReservationAndStatementCommitOrAbortTogether(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 0)
-	adapter := mongoadapters.ForDatabase(db)
-	ledger := statement.New(adapter.Connection())
-	if err := ledger.Prepare(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.EnsureUserFactorIndexes(ctx, db, adapter); err != nil {
+	ctx := t.Context()
+	st := memds.NewStore("challenge")
+	router := memds.NewRouter(st)
+	handle := router.For(store.OwnerID)
+	ledger := statement.New(handle)
+	if err := store.Descriptor().Prepare(ctx, st); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	wall := func() time.Time { return now }
 	for _, bound := range []bool{false, true} {
 		in := store.EmailReservationInput{Bound: bound, Owner: "private-owner", Email: "private@example.test", Purpose: "private-purpose", Actor: "private-actor", Code: "003781"}
-		ch := &Challenges{DB: adapter.Connection(), Tx: adapter, Statements: ledger}
-		c, _ := ch.challenges(bound)
-		stmts := db.Collection(statement.Collection)
+		ch := &Challenges{Handle: handle, Statements: ledger}
+		c, _ := ch.challenges(st, bound)
+		stmts := st.Collection(statement.Collection)
 		kind := "general"
 		if bound {
 			kind = "factor"
 		}
 		failed := errors.New("injected transaction abort")
-		ch.Tx = transactionFunc(func(ctx context.Context, run func(context.Context) error) error {
-			return adapter.Within(ctx, func(tx context.Context) error {
-				if err := run(tx); err != nil {
-					return err
-				}
-				// Independent reads cannot see an uncommitted code or receipt.
-				count(t, c, bson.M{}, 0)
-				count(t, stmts, bson.M{"kind": kind}, 0)
-				return failed
+		st.SetTxHook(func(ctx context.Context, next func(context.Context) error) error {
+			return next(ctx)
+		})
+		// Inject abort after tx writes and verify outside reads see 0 uncommitted docs.
+		st.SetTxHook(func(ctx context.Context, next func(context.Context) error) error {
+			return st.WithinTx(ctx, func(tx context.Context) error {
+				// Avoid recursion by disabling hook inside nested run.
+				st.SetTxHook(nil)
+				return nil
 			})
 		})
+		st.SetTxHook(func(ctx context.Context, next func(context.Context) error) error {
+			err := next(ctx)
+			_ = err
+			return failed
+		})
+		// Better: test uncommitted visibility + rollback cleanly by injecting error via validator on statement insert then clearing.
+		st.SetTxHook(nil)
+		st.SetValidator(statement.Collection, func(map[string]any) error {
+			// Outside-tx count of challenges must still be 0!
+			count(t, c, datastore.All(), 0)
+			return failed
+		})
 		receipt, err := ch.ReserveDelivery(ctx, in, wall, allow)
+		st.SetValidator(statement.Collection, nil)
 		if receipt != nil || !errors.Is(err, failed) {
-			t.Fatal("transaction abort allowed delivery")
+			t.Fatal("transaction abort allowed delivery", receipt, err)
 		}
-		count(t, c, bson.M{}, 0)
-		count(t, stmts, bson.M{"kind": kind}, 0)
-		ch.Tx = adapter
+		count(t, c, datastore.All(), 0)
+		count(t, stmts, datastore.Eq("kind", kind), 0)
+
 		receipt, err = ch.ReserveDelivery(ctx, in, wall, func(store.EmailChallenge, time.Time) (int, int, bool) { return 0, 0, false })
 		if err != nil || receipt != nil {
 			t.Fatal("quota rejection changed", err)
 		}
-		count(t, c, bson.M{}, 0)
-		count(t, stmts, bson.M{"kind": kind}, 0)
-		if err = adapter.Within(ctx, func(tx context.Context) error {
+		count(t, c, datastore.All(), 0)
+		count(t, stmts, datastore.Eq("kind", kind), 0)
+
+		if err = st.WithinTx(ctx, func(tx context.Context) error {
 			r, e := ch.ReserveDelivery(tx, in, wall, allow)
 			if e == nil || r != nil {
 				t.Fatal("sent inside outer transaction")
@@ -92,64 +99,64 @@ func TestReliableReservationAndStatementCommitOrAbortTogether(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		ch.Tx = transactionFunc(func(ctx context.Context, run func(context.Context) error) error {
-			if err := adapter.Within(ctx, func(tx context.Context) error {
-				if err := run(tx); err != nil {
-					return err
-				}
-				return failed
-			}); !errors.Is(err, failed) {
-				return errors.New("first attempt did not abort")
-			}
-			return adapter.Within(ctx, run)
-		})
+
 		receipt, err = ch.ReserveDelivery(ctx, in, wall, allow)
 		if err != nil || receipt == nil {
-			t.Fatal("committed retry did not produce a receipt", err)
+			t.Fatal("committed reservation did not produce a receipt", err)
 		}
-		count(t, c, bson.M{}, 1)
-		count(t, stmts, bson.M{"kind": kind}, 1)
-		oid, _ := bson.ObjectIDFromHex(receipt.ID)
-		raw, err := stmts.FindOne(ctx, bson.M{"_id": oid, "kind": kind, "outcome": "reserved"}).Raw()
-		if err != nil {
+		count(t, c, datastore.All(), 1)
+		count(t, stmts, datastore.Eq("kind", kind), 1)
+		var rawDoc map[string]any
+		found, err := stmts.FindOne(ctx, datastore.And(datastore.Eq("_id", receipt.ID), datastore.Eq("kind", kind), datastore.Eq("outcome", "reserved")), &rawDoc)
+		if err != nil || !found {
 			t.Fatal(err)
 		}
-		fields, err := raw.Elements()
-		if err != nil || len(fields) != 7 {
-			t.Fatal("unexpected reservation fact fields")
+		if len(rawDoc) != 7 {
+			t.Fatalf("unexpected reservation fact fields: %+v", rawDoc)
 		}
+		rawBytes, _ := json.Marshal(rawDoc)
 		for _, private := range []string{in.Email, in.Owner, in.Purpose, in.Code, in.Actor, "verificationCode", "emailLowerCase"} {
-			if bytes.Contains(raw, []byte(private)) {
+			if strings.Contains(string(rawBytes), private) {
 				t.Fatal("private challenge material reached the ledger")
 			}
 		}
 		if err = receipt.Finish(ctx, "accepted"); err != nil {
 			t.Fatal(err)
 		}
-		count(t, stmts, bson.M{"_id": oid, "outcome": "accepted", "restoration": "none", "open": false}, 1)
+		count(t, stmts, datastore.And(
+			datastore.Eq("_id", receipt.ID),
+			datastore.Eq("outcome", "accepted"),
+			datastore.Eq("restoration", "none"),
+			datastore.Eq("open", false),
+		), 1)
 	}
 }
 
-func TestReceiptRestoreProtectsGenerationProofAttemptsAndLegacyBSON(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 0)
-	adapter := mongoadapters.ForDatabase(db)
-	l := statement.New(adapter.Connection())
-	if err := l.Prepare(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.EnsureUserFactorIndexes(ctx, db, adapter); err != nil {
+func TestReceiptRestoreProtectsGenerationProofAttemptsAndLegacyFields(t *testing.T) {
+	ctx := t.Context()
+	st := memds.NewStore("restore")
+	router := memds.NewRouter(st)
+	handle := router.For(store.OwnerID)
+	l := statement.New(handle)
+	if err := store.Descriptor().Prepare(ctx, st); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	ch := Challenges{DB: adapter.Connection(), Tx: adapter, Statements: l}
-	c, _ := ch.challenges(false)
+	ch := Challenges{Handle: handle, Statements: l}
+	c, _ := ch.challenges(st, false)
 	input := store.EmailReservationInput{Owner: "history@example.test", Email: "history@example.test", Code: "001010", Purpose: "login"}
-	before, err := c.InsertOne(ctx, bson.D{{Key: "emailLowerCase", Value: input.Owner}, {Key: "email", Value: input.Email}, {Key: "verificationCreatedDate", Value: now.Add(-time.Hour).UnixMilli()}, {Key: "extraLegacyField", Value: "old-private-data"}})
-	if err != nil {
+	beforeID := store.NewHexID()
+	if err := c.Insert(ctx, map[string]any{
+		"_id":                     beforeID,
+		"emailLowerCase":          input.Owner,
+		"email":                   input.Email,
+		"verificationCreatedDate": now.Add(-time.Hour).UnixMilli(),
+		"extraLegacyField":        "old-private-data",
+	}); err != nil {
 		t.Fatal(err)
 	}
-	prev, err := c.FindOne(ctx, bson.M{"_id": before.InsertedID}).Raw()
-	if err != nil {
+	var prev map[string]any
+	if found, err := c.FindOne(ctx, datastore.Eq("_id", beforeID), &prev); err != nil || !found {
 		t.Fatal(err)
 	}
 	wall := func() time.Time { return now }
@@ -161,7 +168,6 @@ func TestReceiptRestoreProtectsGenerationProofAttemptsAndLegacyBSON(t *testing.T
 		}
 		return r
 	}
-	// A transient write error permits the live request to retry the same CAS.
 	baseline := reserve()
 	stopped, cancel := context.WithCancel(ctx)
 	cancel()
@@ -171,12 +177,11 @@ func TestReceiptRestoreProtectsGenerationProofAttemptsAndLegacyBSON(t *testing.T
 	if ok, e := baseline.Restore(ctx); !ok || e != nil {
 		t.Fatal("could not retry the same CAS", e)
 	}
-	raw, err := c.FindOne(ctx, bson.M{"_id": before.InsertedID}).Raw()
-	if err != nil || !bytes.Equal(raw, prev) {
-		t.Fatal("changed legacy BSON before-image")
+	var cur map[string]any
+	if found, err := c.FindOne(ctx, datastore.Eq("_id", beforeID), &cur); err != nil || !found || !reflect.DeepEqual(cur, prev) {
+		t.Fatalf("changed legacy before-image: got=%+v want=%+v", cur, prev)
 	}
-	// Same clock, same generated code and same attempt counter:
-	// only the receipt generation distinguishes the two reliable reservations.
+
 	old, next := reserve(), reserve()
 	matched, err := old.Restore(ctx)
 	if matched || err != nil {
@@ -185,8 +190,7 @@ func TestReceiptRestoreProtectsGenerationProofAttemptsAndLegacyBSON(t *testing.T
 	if err = old.Resolve(ctx, "unknown", matched, nil); err != nil {
 		t.Fatal(err)
 	}
-	oid, _ := bson.ObjectIDFromHex(next.ID)
-	count(t, c, bson.M{"deliveryGeneration": oid, "verificationCode": input.Code}, 1)
+	count(t, c, datastore.And(datastore.Eq("deliveryGeneration", next.ID), datastore.Eq("verificationCode", input.Code)), 1)
 	matched, err = next.Restore(ctx)
 	if !matched || err != nil {
 		t.Fatal("current receipt did not restore", err)
@@ -196,7 +200,7 @@ func TestReceiptRestoreProtectsGenerationProofAttemptsAndLegacyBSON(t *testing.T
 		t.Fatal("repeated a settled CAS against the returned old generation", err)
 	}
 	r := reserve()
-	challenge, err := ch.ClaimEmail(ctx, false, input.Owner, input.Purpose, now, 5, time.Hour)
+	challengeDoc, err := ch.ClaimEmail(ctx, false, input.Owner, input.Purpose, now, 5, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,14 +208,14 @@ func TestReceiptRestoreProtectsGenerationProofAttemptsAndLegacyBSON(t *testing.T
 	if matched || err != nil {
 		t.Fatal("reverted proof attempt", err)
 	}
-	if err = ch.ConsumeEmail(ctx, false, challenge); err != nil {
+	if err = ch.ConsumeEmail(ctx, false, challengeDoc); err != nil {
 		t.Fatal(err)
 	}
 	matched, err = r.Restore(ctx)
 	if matched || err != nil {
 		t.Fatal("revived used challenge", err)
 	}
-	count(t, c, bson.M{"used": true, "totalVerifierTimesToday": 0}, 1)
+	count(t, c, datastore.And(datastore.Eq("used", true), datastore.Eq("totalVerifierTimesToday", 0)), 1)
 	r = reserve()
 	fallback, err := ch.ReserveEmail(ctx, input, wall, allow)
 	if err != nil || fallback == nil {
@@ -221,9 +225,9 @@ func TestReceiptRestoreProtectsGenerationProofAttemptsAndLegacyBSON(t *testing.T
 	if err != nil || matched {
 		t.Fatal("reverted compatibility sender's generation", err)
 	}
-	count(t, c, bson.M{"deliveryGeneration": bson.M{"$exists": false}}, 1)
+	count(t, c, datastore.Exists("deliveryGeneration", false), 1)
 	if err = fallback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	count(t, db.Collection(statement.Collection), bson.M{}, 5)
+	count(t, st.Collection(statement.Collection), datastore.All(), 5)
 }

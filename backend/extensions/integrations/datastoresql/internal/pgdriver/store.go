@@ -1,0 +1,1471 @@
+package pgdriver
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+)
+
+const DriverName = "postgres"
+
+type Factory struct{}
+
+func NewFactory() *Factory { return &Factory{} }
+
+func (f *Factory) Meta() storage.DriverMeta {
+	return storage.DriverMeta{
+		Driver:       DriverName,
+		SlotID:       "datastore:sql",
+		Kind:         storage.KindDatastore,
+		DisplayName:  "PostgreSQL",
+		Description:  "PostgreSQL database using pgxpool, JSONB document tables, native expression/partial-unique/GIN indexes, FOR UPDATE row locks, and ACID transactions.",
+		SecretFields: []string{"password", "tlsKeyBase64"},
+		Fields: []storage.DriverFieldSpec{
+			{Key: "dsn", Type: "string", Required: true, Placeholder: "postgres://user@127.0.0.1:5432/kanri?sslmode=disable"},
+			{Key: "password", Type: "secret", Sensitive: true, Placeholder: "Optional password override"},
+			{Key: "schema", Type: "string", Default: "public", Placeholder: "public"},
+			{Key: "maxConns", Type: "int", Default: 25, Placeholder: "25"},
+			{Key: "tlsCaBase64", Type: "multiline", Placeholder: "Optional base64 PEM CA"},
+			{Key: "tlsCertBase64", Type: "multiline", Placeholder: "Optional base64 PEM client cert"},
+			{Key: "tlsKeyBase64", Type: "secret", Sensitive: true, Placeholder: "Optional base64 PEM client key"},
+		},
+	}
+}
+
+func (f *Factory) Probe(ctx context.Context, spec storage.StoreSpec, _ storage.OpenOptions) storage.ProbeResult {
+	start := time.Now()
+	st, err := Open(ctx, "probe", spec)
+	if err != nil {
+		return storage.ProbeResult{OK: false, Code: "postgres.open_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
+	}
+	defer func() {
+		// Best-effort probe pool shutdown after probe outcome is recorded.
+		_ = st.Close(ctx)
+	}()
+	if err := st.Ping(ctx); err != nil {
+		return storage.ProbeResult{OK: false, Code: "postgres.ping_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
+	}
+	caps := st.Capabilities()
+	return storage.ProbeResult{
+		OK:            true,
+		Code:          "postgres.ok",
+		Message:       "PostgreSQL store reachable",
+		LatencyMs:     time.Since(start).Milliseconds(),
+		EngineVersion: caps.EngineVersion,
+		Details: map[string]any{
+			"schema":             st.schema,
+			"nativeTransactions": caps.NativeTransactions,
+			"partialUnique":      caps.NativePartialUnique,
+		},
+	}
+}
+
+func (f *Factory) Open(ctx context.Context, id string, spec storage.StoreSpec, _ storage.OpenOptions) (storage.OpenedStore, error) {
+	st, err := Open(ctx, id, spec)
+	if err != nil {
+		return storage.OpenedStore{}, err
+	}
+	return storage.OpenedStore{
+		ID:            id,
+		Kind:          storage.KindDatastore,
+		Driver:        DriverName,
+		EngineVersion: st.Capabilities().EngineVersion,
+		Datastore:     st,
+		Ping:          st.Ping,
+		Close:         st.Close,
+	}, nil
+}
+
+type txContextKey struct{ store *Store }
+
+type ttlRule struct {
+	collection  string
+	indexName   string
+	field       string
+	expireAfter time.Duration
+}
+
+// Store implements datastore.Store backed by PostgreSQL + JSONB.
+type Store struct {
+	id            string
+	schema        string
+	pool          *pgxpool.Pool
+	engineVersion string
+
+	mu       sync.RWMutex
+	ensured  map[string]bool
+	ttlRules map[string]ttlRule
+	closed   bool
+
+	sweepCancel context.CancelFunc
+	sweepDone   chan struct{}
+}
+
+func Open(ctx context.Context, id string, spec storage.StoreSpec) (*Store, error) {
+	dsn, _ := spec.Config["dsn"].(string)
+	dsn = strings.TrimSpace(dsn)
+	if dsn == "" {
+		return nil, errors.New("postgres store requires non-empty 'dsn'")
+	}
+	poolCfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse postgres dsn: %w", err)
+	}
+	if pwd, _ := spec.Config["password"].(string); pwd != "" {
+		poolCfg.ConnConfig.Password = pwd
+	}
+	if maxC := readInt(spec.Config["maxConns"]); maxC > 0 {
+		poolCfg.MaxConns = int32(maxC)
+	} else if poolCfg.MaxConns == 0 {
+		poolCfg.MaxConns = 25
+	}
+	if tlsCfg, err := buildTLSConfig(spec.Config); err != nil {
+		return nil, err
+	} else if tlsCfg != nil {
+		poolCfg.ConnConfig.TLSConfig = tlsCfg
+	}
+	schema, _ := spec.Config["schema"].(string)
+	schema = strings.TrimSpace(schema)
+	if schema == "" {
+		schema = "public"
+	}
+	if !validIdent(schema) {
+		return nil, fmt.Errorf("invalid postgres schema %q", schema)
+	}
+
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	if err != nil {
+		return nil, fmt.Errorf("connect postgres: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("ping postgres: %w", err)
+	}
+	var ver string
+	if err := pool.QueryRow(ctx, "SHOW server_version").Scan(&ver); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("query postgres server_version: %w", err)
+	}
+	if schema != "public" {
+		if _, err := pool.Exec(ctx, fmt.Sprintf(`CREATE SCHEMA IF NOT EXISTS "%s"`, schema)); err != nil {
+			pool.Close()
+			return nil, fmt.Errorf("ensure postgres schema %q: %w", schema, err)
+		}
+	}
+	ttlTable := fmt.Sprintf(`"%s"."_kanri_ttl_specs"`, schema)
+	if _, err := pool.Exec(ctx, fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+		collection TEXT NOT NULL,
+		index_name TEXT NOT NULL,
+		field TEXT NOT NULL,
+		expire_after_ns BIGINT NOT NULL,
+		PRIMARY KEY (collection, index_name)
+	)`, ttlTable)); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("init postgres ttl metadata table: %w", err)
+	}
+
+	sweepCtx, sweepCancel := context.WithCancel(context.Background())
+	s := &Store{
+		id:            id,
+		schema:        schema,
+		pool:          pool,
+		engineVersion: "postgres-" + ver,
+		ensured:       make(map[string]bool),
+		ttlRules:      make(map[string]ttlRule),
+		sweepCancel:   sweepCancel,
+		sweepDone:     make(chan struct{}),
+	}
+	if err := s.loadTTLRules(ctx); err != nil {
+		sweepCancel()
+		pool.Close()
+		return nil, err
+	}
+	go s.runTTLSweeper(sweepCtx)
+	return s, nil
+}
+
+func buildTLSConfig(cfg map[string]any) (*tls.Config, error) {
+	caB64, _ := cfg["tlsCaBase64"].(string)
+	certB64, _ := cfg["tlsCertBase64"].(string)
+	keyB64, _ := cfg["tlsKeyBase64"].(string)
+	caB64 = strings.TrimSpace(caB64)
+	certB64 = strings.TrimSpace(certB64)
+	keyB64 = strings.TrimSpace(keyB64)
+	if caB64 == "" && certB64 == "" && keyB64 == "" {
+		return nil, nil
+	}
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if caB64 != "" {
+		pemBytes, err := base64.StdEncoding.DecodeString(caB64)
+		if err != nil {
+			return nil, fmt.Errorf("decode postgres tlsCaBase64: %w", err)
+		}
+		cp := x509.NewCertPool()
+		if !cp.AppendCertsFromPEM(pemBytes) {
+			return nil, errors.New("invalid postgres CA PEM")
+		}
+		tlsCfg.RootCAs = cp
+	}
+	if certB64 != "" || keyB64 != "" {
+		if certB64 == "" || keyB64 == "" {
+			return nil, errors.New("postgres tlsCertBase64 and tlsKeyBase64 must be provided together")
+		}
+		certPEM, err := base64.StdEncoding.DecodeString(certB64)
+		if err != nil {
+			return nil, fmt.Errorf("decode postgres tlsCertBase64: %w", err)
+		}
+		keyPEM, err := base64.StdEncoding.DecodeString(keyB64)
+		if err != nil {
+			return nil, fmt.Errorf("decode postgres tlsKeyBase64: %w", err)
+		}
+		pair, err := tls.X509KeyPair(certPEM, keyPEM)
+		if err != nil {
+			return nil, fmt.Errorf("load postgres client cert/key: %w", err)
+		}
+		tlsCfg.Certificates = []tls.Certificate{pair}
+	}
+	return tlsCfg, nil
+}
+
+func (s *Store) ID() string     { return s.id }
+func (s *Store) Driver() string { return DriverName }
+
+func (s *Store) Capabilities() datastore.Capabilities {
+	return datastore.Capabilities{
+		Driver:               DriverName,
+		EngineVersion:        s.engineVersion,
+		NativeTransactions:   true,
+		NativePartialUnique:  true,
+		NativeTTL:            false,
+		ManagedTTLSweeper:    true,
+		ReadWriteConcurrency: "mvcc_row_locks",
+	}
+}
+
+func (s *Store) Ping(ctx context.Context) error {
+	s.mu.RLock()
+	closed := s.closed
+	s.mu.RUnlock()
+	if closed {
+		return datastore.ErrUnavailable
+	}
+	return s.pool.Ping(ctx)
+}
+
+func (s *Store) Close(ctx context.Context) error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	s.closed = true
+	s.mu.Unlock()
+	if s.sweepCancel != nil {
+		s.sweepCancel()
+		select {
+		case <-s.sweepDone:
+		case <-ctx.Done():
+		}
+	}
+	s.pool.Close()
+	return nil
+}
+
+func (s *Store) InTx(ctx context.Context) bool {
+	_, ok := s.activeTx(ctx)
+	return ok
+}
+
+func (s *Store) activeTx(ctx context.Context) (pgx.Tx, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	tx, ok := ctx.Value(txContextKey{store: s}).(pgx.Tx)
+	return tx, ok && tx != nil
+}
+
+func (s *Store) WithinTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	if _, ok := s.activeTx(ctx); ok {
+		return fn(ctx)
+	}
+	s.mu.RLock()
+	closed := s.closed
+	s.mu.RUnlock()
+	if closed {
+		return datastore.ErrUnavailable
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return err
+	}
+	txCtx := context.WithValue(ctx, txContextKey{store: s}, tx)
+	if err := fn(txCtx); err != nil {
+		_ = tx.Rollback(ctx)
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	return nil
+}
+
+type pgExecer interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (s *Store) execer(ctx context.Context) (pgExecer, error) {
+	s.mu.RLock()
+	closed := s.closed
+	s.mu.RUnlock()
+	if closed {
+		return nil, datastore.ErrUnavailable
+	}
+	if tx, ok := s.activeTx(ctx); ok {
+		return tx, nil
+	}
+	return s.pool, nil
+}
+
+func validIdent(s string) bool {
+	if s == "" || len(s) > 63 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func safeTableIdent(collection string) (string, error) {
+	if collection == "" {
+		return "", fmt.Errorf("%w: empty collection name", datastore.ErrInvalidQuery)
+	}
+	for i := 0; i < len(collection); i++ {
+		c := collection[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+		if !ok {
+			return "", fmt.Errorf("%w: invalid collection name %q", datastore.ErrInvalidQuery, collection)
+		}
+	}
+	return "col_" + strings.ReplaceAll(collection, "-", "_"), nil
+}
+
+func (s *Store) qualifiedTable(tbl string) string {
+	return fmt.Sprintf(`"%s"."%s"`, s.schema, tbl)
+}
+
+func safePGIndexName(tbl, idxName string) string {
+	clean := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' {
+			return r
+		}
+		return '_'
+	}, idxName)
+	name := "idx_" + tbl + "_" + clean
+	if len(name) > 60 {
+		name = name[:60]
+	}
+	return name
+}
+
+func (s *Store) ensureTable(ctx context.Context, collection string) (string, error) {
+	tbl, err := safeTableIdent(collection)
+	if err != nil {
+		return "", err
+	}
+	s.mu.RLock()
+	ok := s.ensured[tbl]
+	s.mu.RUnlock()
+	if ok {
+		return tbl, nil
+	}
+	ex, err := s.execer(ctx)
+	if err != nil {
+		return "", err
+	}
+	ddl := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (id TEXT PRIMARY KEY, doc JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`, s.qualifiedTable(tbl))
+	if _, err := ex.Exec(ctx, ddl); err != nil {
+		return "", fmt.Errorf("create postgres table %q: %w", tbl, err)
+	}
+	if !s.InTx(ctx) {
+		s.mu.Lock()
+		s.ensured[tbl] = true
+		s.mu.Unlock()
+	}
+	return tbl, nil
+}
+
+func (s *Store) EnsureSchema(ctx context.Context, spec datastore.SchemaSpec) error {
+	tbl, err := s.ensureTable(ctx, spec.Collection)
+	if err != nil {
+		return err
+	}
+	ex, err := s.execer(ctx)
+	if err != nil {
+		return err
+	}
+	for _, idx := range spec.Indexes {
+		if idx.Name == "" || len(idx.Keys) == 0 {
+			continue
+		}
+		idxName := safePGIndexName(tbl, idx.Name)
+		if idx.Multikey {
+			if err := datastore.ValidateFieldPath(idx.Keys[0].Field); err != nil {
+				return err
+			}
+			ddl := fmt.Sprintf(`CREATE INDEX IF NOT EXISTS "%s" ON %s USING GIN ((%s))`,
+				idxName, s.qualifiedTable(tbl), pgJSONBPath(idx.Keys[0].Field))
+			if _, err := ex.Exec(ctx, ddl); err != nil {
+				return fmt.Errorf("create postgres GIN index %q on %q: %w", idx.Name, spec.Collection, err)
+			}
+			continue
+		}
+		keyExprs := make([]string, 0, len(idx.Keys))
+		for _, k := range idx.Keys {
+			if err := datastore.ValidateFieldPath(k.Field); err != nil {
+				return err
+			}
+			expr := "(" + pgTextPath(k.Field) + ")"
+			if k.Field == "_id" {
+				expr = "id"
+			}
+			if k.Desc {
+				expr += " DESC"
+			}
+			keyExprs = append(keyExprs, expr)
+		}
+		uniqueKW := ""
+		if idx.Unique {
+			uniqueKW = "UNIQUE "
+		}
+		whereClause := ""
+		if !idx.PartialFilter.IsEmpty() {
+			lit, err := buildPGLiteralFilter(idx.PartialFilter)
+			if err != nil {
+				return fmt.Errorf("partial filter for postgres index %q: %w", idx.Name, err)
+			}
+			whereClause = " WHERE " + lit
+		}
+		ddl := fmt.Sprintf(`CREATE %sINDEX IF NOT EXISTS "%s" ON %s (%s)%s`,
+			uniqueKW, idxName, s.qualifiedTable(tbl), strings.Join(keyExprs, ", "), whereClause)
+		if _, err := ex.Exec(ctx, ddl); err != nil {
+			return fmt.Errorf("create postgres index %q on %q: %w", idx.Name, spec.Collection, err)
+		}
+		if idx.TTL {
+			rule := ttlRule{
+				collection:  spec.Collection,
+				indexName:   idx.Name,
+				field:       idx.Keys[0].Field,
+				expireAfter: idx.ExpireAfter,
+			}
+			ttlTable := fmt.Sprintf(`"%s"."_kanri_ttl_specs"`, s.schema)
+			if _, err := ex.Exec(ctx,
+				fmt.Sprintf(`INSERT INTO %s (collection, index_name, field, expire_after_ns) VALUES ($1,$2,$3,$4)
+				ON CONFLICT (collection, index_name) DO UPDATE SET field = EXCLUDED.field, expire_after_ns = EXCLUDED.expire_after_ns`, ttlTable),
+				rule.collection, rule.indexName, rule.field, int64(rule.expireAfter),
+			); err != nil {
+				return fmt.Errorf("register postgres ttl rule %q: %w", idx.Name, err)
+			}
+			s.mu.Lock()
+			s.ttlRules[rule.collection+"::"+rule.indexName] = rule
+			s.mu.Unlock()
+		}
+	}
+	return nil
+}
+
+func (s *Store) InspectSchema(ctx context.Context, spec datastore.SchemaSpec) (datastore.SchemaReport, error) {
+	tbl, err := safeTableIdent(spec.Collection)
+	if err != nil {
+		return datastore.SchemaReport{}, err
+	}
+	ex, err := s.execer(ctx)
+	if err != nil {
+		return datastore.SchemaReport{}, err
+	}
+	rep := datastore.SchemaReport{Collection: spec.Collection, OK: true}
+	var exists bool
+	if err := ex.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2)`,
+		s.schema, tbl,
+	).Scan(&exists); err != nil {
+		return rep, err
+	}
+	if !exists {
+		rep.OK = false
+		for _, idx := range spec.Indexes {
+			rep.Missing = append(rep.Missing, idx.Name)
+		}
+		return rep, nil
+	}
+	rows, err := ex.Query(ctx,
+		`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = $1 AND tablename = $2`,
+		s.schema, tbl,
+	)
+	if err != nil {
+		return rep, err
+	}
+	defer rows.Close()
+	present := map[string]string{}
+	for rows.Next() {
+		var name, def string
+		if err := rows.Scan(&name, &def); err != nil {
+			return rep, err
+		}
+		present[name] = def
+	}
+	for _, idx := range spec.Indexes {
+		wantName := safePGIndexName(tbl, idx.Name)
+		def, ok := present[wantName]
+		if !ok {
+			rep.OK = false
+			rep.Missing = append(rep.Missing, idx.Name)
+			continue
+		}
+		if idx.Unique && !strings.Contains(strings.ToUpper(def), "CREATE UNIQUE INDEX") {
+			rep.OK = false
+			rep.Drifted = append(rep.Drifted, idx.Name)
+		}
+	}
+	return rep, nil
+}
+
+func (s *Store) CollectionStats(ctx context.Context, names []string) ([]datastore.CollectionStat, error) {
+	ex, err := s.execer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]datastore.CollectionStat, 0, len(names))
+	for _, name := range names {
+		tbl, err := safeTableIdent(name)
+		if err != nil {
+			return nil, err
+		}
+		var exists bool
+		if err := ex.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2)`,
+			s.schema, tbl,
+		).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if !exists {
+			out = append(out, datastore.CollectionStat{Name: name, Exists: false, EstimatedCount: 0})
+			continue
+		}
+		var cnt int64
+		if err := ex.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(1) FROM %s`, s.qualifiedTable(tbl))).Scan(&cnt); err != nil {
+			return nil, err
+		}
+		out = append(out, datastore.CollectionStat{Name: name, Exists: true, EstimatedCount: cnt})
+	}
+	return out, nil
+}
+
+func (s *Store) Collection(name string) datastore.Collection {
+	return &pgCollection{store: s, name: name}
+}
+
+func (s *Store) loadTTLRules(ctx context.Context) error {
+	ttlTable := fmt.Sprintf(`"%s"."_kanri_ttl_specs"`, s.schema)
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(`SELECT collection, index_name, field, expire_after_ns FROM %s`, ttlTable))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r ttlRule
+		var ns int64
+		if err := rows.Scan(&r.collection, &r.indexName, &r.field, &ns); err != nil {
+			return err
+		}
+		r.expireAfter = time.Duration(ns)
+		s.ttlRules[r.collection+"::"+r.indexName] = r
+	}
+	return rows.Err()
+}
+
+func (s *Store) runTTLSweeper(ctx context.Context) {
+	defer close(s.sweepDone)
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.SweepTTLOnce(ctx, time.Now().UTC())
+		}
+	}
+}
+
+func (s *Store) SweepTTLOnce(ctx context.Context, now time.Time) {
+	s.mu.RLock()
+	if s.closed {
+		s.mu.RUnlock()
+		return
+	}
+	rules := make([]ttlRule, 0, len(s.ttlRules))
+	for _, r := range s.ttlRules {
+		rules = append(rules, r)
+	}
+	s.mu.RUnlock()
+	for _, r := range rules {
+		tbl, err := safeTableIdent(r.collection)
+		if err != nil {
+			continue
+		}
+		cutoff := datastore.FormatCanonicalTime(now.Add(-r.expireAfter))
+		q := fmt.Sprintf(`DELETE FROM %s WHERE jsonb_typeof(%s) = 'string' AND (%s) <= $1`,
+			s.qualifiedTable(tbl), pgJSONBPath(r.field), pgTextPath(r.field))
+		_, _ = s.pool.Exec(ctx, q, cutoff)
+	}
+}
+
+type pgCollection struct {
+	store *Store
+	name  string
+}
+
+func (c *pgCollection) FindOne(ctx context.Context, filter datastore.Filter, out any, opts ...datastore.FindOneOption) (bool, error) {
+	var o datastore.FindOneOptions
+	for _, fn := range opts {
+		fn(&o)
+	}
+	tbl, err := c.store.ensureTable(ctx, c.name)
+	if err != nil {
+		return false, err
+	}
+	whereSQL, args, err := buildPGFilter(filter)
+	if err != nil {
+		return false, err
+	}
+	orderSQL, err := buildPGOrder(o.Sort)
+	if err != nil {
+		return false, err
+	}
+	ex, err := c.store.execer(ctx)
+	if err != nil {
+		return false, err
+	}
+	var raw []byte
+	err = ex.QueryRow(ctx, fmt.Sprintf(`SELECT doc FROM %s%s%s LIMIT 1`, c.store.qualifiedTable(tbl), whereSQL, orderSQL), args...).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if out != nil {
+		if err := datastore.DecodeJSON(raw, out); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (c *pgCollection) Find(ctx context.Context, filter datastore.Filter, opts ...datastore.FindOption) (datastore.Cursor, error) {
+	var o datastore.FindOptions
+	for _, fn := range opts {
+		fn(&o)
+	}
+	tbl, err := c.store.ensureTable(ctx, c.name)
+	if err != nil {
+		return nil, err
+	}
+	whereSQL, args, err := buildPGFilter(filter)
+	if err != nil {
+		return nil, err
+	}
+	orderSQL, err := buildPGOrder(o.Sort)
+	if err != nil {
+		return nil, err
+	}
+	limitSQL := ""
+	if o.Limit > 0 {
+		limitSQL += fmt.Sprintf(" LIMIT %d", o.Limit)
+	}
+	if o.Skip > 0 {
+		limitSQL += fmt.Sprintf(" OFFSET %d", o.Skip)
+	}
+	ex, err := c.store.execer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := ex.Query(ctx, fmt.Sprintf(`SELECT doc FROM %s%s%s%s`, c.store.qualifiedTable(tbl), whereSQL, orderSQL, limitSQL), args...)
+	if err != nil {
+		return nil, err
+	}
+	return &pgCursor{rows: rows}, nil
+}
+
+func (c *pgCollection) Count(ctx context.Context, filter datastore.Filter) (int64, error) {
+	tbl, err := c.store.ensureTable(ctx, c.name)
+	if err != nil {
+		return 0, err
+	}
+	whereSQL, args, err := buildPGFilter(filter)
+	if err != nil {
+		return 0, err
+	}
+	ex, err := c.store.execer(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var cnt int64
+	if err := ex.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(1) FROM %s%s`, c.store.qualifiedTable(tbl), whereSQL), args...).Scan(&cnt); err != nil {
+		return 0, err
+	}
+	return cnt, nil
+}
+
+func (c *pgCollection) Insert(ctx context.Context, doc any) error {
+	tbl, err := c.store.ensureTable(ctx, c.name)
+	if err != nil {
+		return err
+	}
+	m, err := datastore.EncodeDocument(doc)
+	if err != nil {
+		return err
+	}
+	id, ok := datastore.ExtractID(m)
+	if !ok {
+		id = randomID()
+	}
+	m["_id"] = id
+	raw, err := datastore.MarshalCanonicalJSON(m)
+	if err != nil {
+		return err
+	}
+	ex, err := c.store.execer(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = ex.Exec(ctx, fmt.Sprintf(`INSERT INTO %s (id, doc, updated_at) VALUES ($1, $2::jsonb, NOW())`, c.store.qualifiedTable(tbl)), id, string(raw))
+	return mapPGErr(err)
+}
+
+func (c *pgCollection) Replace(ctx context.Context, filter datastore.Filter, doc any, opts ...datastore.WriteOption) (int64, error) {
+	var o datastore.WriteOptions
+	for _, fn := range opts {
+		fn(&o)
+	}
+	tbl, err := c.store.ensureTable(ctx, c.name)
+	if err != nil {
+		return 0, err
+	}
+	m, err := datastore.EncodeDocument(doc)
+	if err != nil {
+		return 0, err
+	}
+	var matched int64
+	err = c.store.WithinTx(ctx, func(txCtx context.Context) error {
+		ex, err := c.store.execer(txCtx)
+		if err != nil {
+			return err
+		}
+		whereSQL, args, err := buildPGFilter(filter)
+		if err != nil {
+			return err
+		}
+		var existingID string
+		qErr := ex.QueryRow(txCtx, fmt.Sprintf(`SELECT id FROM %s%s LIMIT 1 FOR UPDATE`, c.store.qualifiedTable(tbl), whereSQL), args...).Scan(&existingID)
+		if errors.Is(qErr, pgx.ErrNoRows) {
+			if !o.Upsert {
+				return nil
+			}
+			id, ok := datastore.ExtractID(m)
+			if !ok {
+				if seed, sErr := datastore.SeedFromFilter(filter); sErr == nil {
+					if sid, sok := datastore.ExtractID(seed); sok {
+						id = sid
+					}
+				}
+			}
+			if id == "" {
+				id = randomID()
+			}
+			m["_id"] = id
+			raw, err := datastore.MarshalCanonicalJSON(m)
+			if err != nil {
+				return err
+			}
+			if _, err := ex.Exec(txCtx, fmt.Sprintf(`INSERT INTO %s (id, doc, updated_at) VALUES ($1, $2::jsonb, NOW())`, c.store.qualifiedTable(tbl)), id, string(raw)); err != nil {
+				return mapPGErr(err)
+			}
+			matched = 1
+			return nil
+		}
+		if qErr != nil {
+			return qErr
+		}
+		m["_id"] = existingID
+		raw, err := datastore.MarshalCanonicalJSON(m)
+		if err != nil {
+			return err
+		}
+		if _, err := ex.Exec(txCtx, fmt.Sprintf(`UPDATE %s SET doc = $1::jsonb, updated_at = NOW() WHERE id = $2`, c.store.qualifiedTable(tbl)), string(raw), existingID); err != nil {
+			return mapPGErr(err)
+		}
+		matched = 1
+		return nil
+	})
+	return matched, err
+}
+
+func (c *pgCollection) UpdateOne(ctx context.Context, filter datastore.Filter, update datastore.Update, opts ...datastore.WriteOption) (int64, error) {
+	var o datastore.WriteOptions
+	for _, fn := range opts {
+		fn(&o)
+	}
+	found, err := c.FindOneAndUpdate(ctx, filter, update, nil, datastore.WithFAUUpsert(o.Upsert), datastore.WithReturnAfter(true))
+	if err != nil {
+		return 0, err
+	}
+	if found {
+		return 1, nil
+	}
+	return 0, nil
+}
+
+func (c *pgCollection) UpdateMany(ctx context.Context, filter datastore.Filter, update datastore.Update) (int64, error) {
+	tbl, err := c.store.ensureTable(ctx, c.name)
+	if err != nil {
+		return 0, err
+	}
+	var count int64
+	err = c.store.WithinTx(ctx, func(txCtx context.Context) error {
+		ex, err := c.store.execer(txCtx)
+		if err != nil {
+			return err
+		}
+		whereSQL, args, err := buildPGFilter(filter)
+		if err != nil {
+			return err
+		}
+		rows, err := ex.Query(txCtx, fmt.Sprintf(`SELECT id, doc FROM %s%s FOR UPDATE`, c.store.qualifiedTable(tbl), whereSQL), args...)
+		if err != nil {
+			return err
+		}
+		type pair struct {
+			id  string
+			raw []byte
+		}
+		var targets []pair
+		for rows.Next() {
+			var p pair
+			if err := rows.Scan(&p.id, &p.raw); err != nil {
+				rows.Close()
+				return err
+			}
+			targets = append(targets, p)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, t := range targets {
+			var m map[string]any
+			if err := datastore.DecodeJSON(t.raw, &m); err != nil {
+				return err
+			}
+			if err := datastore.ApplyUpdate(m, update, false); err != nil {
+				return err
+			}
+			m["_id"] = t.id
+			nextRaw, err := datastore.MarshalCanonicalJSON(m)
+			if err != nil {
+				return err
+			}
+			if _, err := ex.Exec(txCtx, fmt.Sprintf(`UPDATE %s SET doc = $1::jsonb, updated_at = NOW() WHERE id = $2`, c.store.qualifiedTable(tbl)), string(nextRaw), t.id); err != nil {
+				return mapPGErr(err)
+			}
+			count++
+		}
+		return nil
+	})
+	return count, err
+}
+
+func (c *pgCollection) FindOneAndUpdate(ctx context.Context, filter datastore.Filter, update datastore.Update, out any, opts ...datastore.FindAndUpdateOption) (bool, error) {
+	o := datastore.FindAndUpdateOptions{ReturnAfter: true}
+	for _, fn := range opts {
+		fn(&o)
+	}
+	tbl, err := c.store.ensureTable(ctx, c.name)
+	if err != nil {
+		return false, err
+	}
+	var found bool
+	var resultRaw []byte
+	err = c.store.WithinTx(ctx, func(txCtx context.Context) error {
+		ex, err := c.store.execer(txCtx)
+		if err != nil {
+			return err
+		}
+		whereSQL, args, err := buildPGFilter(filter)
+		if err != nil {
+			return err
+		}
+		orderSQL, err := buildPGOrder(o.Sort)
+		if err != nil {
+			return err
+		}
+		var id string
+		var raw []byte
+		qErr := ex.QueryRow(txCtx, fmt.Sprintf(`SELECT id, doc FROM %s%s%s LIMIT 1 FOR UPDATE`, c.store.qualifiedTable(tbl), whereSQL, orderSQL), args...).Scan(&id, &raw)
+		if errors.Is(qErr, pgx.ErrNoRows) {
+			if !o.Upsert {
+				return nil
+			}
+			m, err := datastore.SeedFromFilter(filter)
+			if err != nil {
+				return err
+			}
+			if err := datastore.ApplyUpdate(m, update, true); err != nil {
+				return err
+			}
+			newID, ok := datastore.ExtractID(m)
+			if !ok {
+				newID = randomID()
+			}
+			m["_id"] = newID
+			nextRaw, err := datastore.MarshalCanonicalJSON(m)
+			if err != nil {
+				return err
+			}
+			if _, err := ex.Exec(txCtx, fmt.Sprintf(`INSERT INTO %s (id, doc, updated_at) VALUES ($1, $2::jsonb, NOW())`, c.store.qualifiedTable(tbl)), newID, string(nextRaw)); err != nil {
+				return mapPGErr(err)
+			}
+			found = true
+			if o.ReturnAfter {
+				resultRaw = nextRaw
+			}
+			return nil
+		}
+		if qErr != nil {
+			return qErr
+		}
+		beforeRaw := append([]byte(nil), raw...)
+		var m map[string]any
+		if err := datastore.DecodeJSON(beforeRaw, &m); err != nil {
+			return err
+		}
+		if err := datastore.ApplyUpdate(m, update, false); err != nil {
+			return err
+		}
+		m["_id"] = id
+		afterRaw, err := datastore.MarshalCanonicalJSON(m)
+		if err != nil {
+			return err
+		}
+		if _, err := ex.Exec(txCtx, fmt.Sprintf(`UPDATE %s SET doc = $1::jsonb, updated_at = NOW() WHERE id = $2`, c.store.qualifiedTable(tbl)), string(afterRaw), id); err != nil {
+			return mapPGErr(err)
+		}
+		found = true
+		if o.ReturnAfter {
+			resultRaw = afterRaw
+		} else {
+			resultRaw = beforeRaw
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if found && out != nil && len(resultRaw) > 0 {
+		if err := datastore.DecodeJSON(resultRaw, out); err != nil {
+			return false, err
+		}
+	}
+	return found, nil
+}
+
+func (c *pgCollection) DeleteOne(ctx context.Context, filter datastore.Filter) (int64, error) {
+	tbl, err := c.store.ensureTable(ctx, c.name)
+	if err != nil {
+		return 0, err
+	}
+	var deleted int64
+	err = c.store.WithinTx(ctx, func(txCtx context.Context) error {
+		ex, err := c.store.execer(txCtx)
+		if err != nil {
+			return err
+		}
+		whereSQL, args, err := buildPGFilter(filter)
+		if err != nil {
+			return err
+		}
+		var id string
+		qErr := ex.QueryRow(txCtx, fmt.Sprintf(`SELECT id FROM %s%s LIMIT 1 FOR UPDATE`, c.store.qualifiedTable(tbl), whereSQL), args...).Scan(&id)
+		if errors.Is(qErr, pgx.ErrNoRows) {
+			return nil
+		}
+		if qErr != nil {
+			return qErr
+		}
+		tag, err := ex.Exec(txCtx, fmt.Sprintf(`DELETE FROM %s WHERE id = $1`, c.store.qualifiedTable(tbl)), id)
+		if err != nil {
+			return err
+		}
+		deleted = tag.RowsAffected()
+		return nil
+	})
+	return deleted, err
+}
+
+func (c *pgCollection) DeleteMany(ctx context.Context, filter datastore.Filter) (int64, error) {
+	tbl, err := c.store.ensureTable(ctx, c.name)
+	if err != nil {
+		return 0, err
+	}
+	whereSQL, args, err := buildPGFilter(filter)
+	if err != nil {
+		return 0, err
+	}
+	ex, err := c.store.execer(ctx)
+	if err != nil {
+		return 0, err
+	}
+	tag, err := ex.Exec(ctx, fmt.Sprintf(`DELETE FROM %s%s`, c.store.qualifiedTable(tbl), whereSQL), args...)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (c *pgCollection) LockForUpdate(ctx context.Context, filter datastore.Filter) error {
+	if !c.store.InTx(ctx) {
+		return datastore.ErrTxRequired
+	}
+	tbl, err := c.store.ensureTable(ctx, c.name)
+	if err != nil {
+		return err
+	}
+	whereSQL, args, err := buildPGFilter(filter)
+	if err != nil {
+		return err
+	}
+	ex, err := c.store.execer(ctx)
+	if err != nil {
+		return err
+	}
+	rows, err := ex.Query(ctx, fmt.Sprintf(`SELECT id FROM %s%s FOR UPDATE`, c.store.qualifiedTable(tbl), whereSQL), args...)
+	if err != nil {
+		return err
+	}
+	rows.Close()
+	return rows.Err()
+}
+
+// --- PostgreSQL JSONB Filter & Sort Translation ---
+
+func pgPathArray(field string) string {
+	return "{" + strings.ReplaceAll(field, ".", ",") + "}"
+}
+
+func pgTextPath(field string) string {
+	if field == "_id" {
+		return "id"
+	}
+	return fmt.Sprintf("doc #>> '%s'", pgPathArray(field))
+}
+
+func pgJSONBPath(field string) string {
+	return fmt.Sprintf("doc #> '%s'", pgPathArray(field))
+}
+
+func pgCompareExpr(field string, val any) (expr string, arg any) {
+	if field == "_id" {
+		return "id", val
+	}
+	switch x := val.(type) {
+	case time.Time:
+		return "(" + pgTextPath(field) + ")", datastore.FormatCanonicalTime(x)
+	case *time.Time:
+		if x == nil {
+			return "(" + pgTextPath(field) + ")", nil
+		}
+		return "(" + pgTextPath(field) + ")", datastore.FormatCanonicalTime(*x)
+	case bool:
+		return fmt.Sprintf("(jsonb_typeof(%s) = 'boolean' AND (%s)::boolean", pgJSONBPath(field), pgTextPath(field)), x
+	case int, int32, int64, uint, uint32, uint64, float32, float64:
+		return fmt.Sprintf("(jsonb_typeof(%s) = 'number' AND (%s)::double precision", pgJSONBPath(field), pgTextPath(field)), toFloat64(x)
+	default:
+		return "(" + pgTextPath(field) + ")", val
+	}
+}
+
+func toFloat64(v any) float64 {
+	switch x := v.(type) {
+	case int:
+		return float64(x)
+	case int32:
+		return float64(x)
+	case int64:
+		return float64(x)
+	case uint:
+		return float64(x)
+	case uint32:
+		return float64(x)
+	case uint64:
+		return float64(x)
+	case float32:
+		return float64(x)
+	case float64:
+		return x
+	default:
+		return 0
+	}
+}
+
+func buildPGFilter(f datastore.Filter) (string, []any, error) {
+	if f.IsEmpty() {
+		return "", nil, nil
+	}
+	var args []any
+	expr, err := translatePGFilter(f, &args)
+	if err != nil {
+		return "", nil, err
+	}
+	if expr == "" {
+		return "", nil, nil
+	}
+	return " WHERE " + expr, args, nil
+}
+
+func nextParam(args *[]any, v any) string {
+	*args = append(*args, v)
+	return fmt.Sprintf("$%d", len(*args))
+}
+
+func escapeLikePG(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	s = strings.ReplaceAll(s, `_`, `\_`)
+	return s
+}
+
+func translatePGFilter(f datastore.Filter, args *[]any) (string, error) {
+	switch f.Op {
+	case "", datastore.OpAll:
+		return "TRUE", nil
+	case datastore.OpAnd:
+		parts := make([]string, 0, len(f.Children))
+		for _, c := range f.Children {
+			p, err := translatePGFilter(c, args)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, "("+p+")")
+		}
+		if len(parts) == 0 {
+			return "TRUE", nil
+		}
+		return strings.Join(parts, " AND "), nil
+	case datastore.OpOr:
+		parts := make([]string, 0, len(f.Children))
+		for _, c := range f.Children {
+			p, err := translatePGFilter(c, args)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, "("+p+")")
+		}
+		if len(parts) == 0 {
+			return "FALSE", nil
+		}
+		return strings.Join(parts, " OR "), nil
+	case datastore.OpNot:
+		if len(f.Children) != 1 {
+			return "", fmt.Errorf("%w: not expects 1 child", datastore.ErrInvalidQuery)
+		}
+		p, err := translatePGFilter(f.Children[0], args)
+		if err != nil {
+			return "", err
+		}
+		return "NOT (" + p + ")", nil
+	}
+
+	if err := datastore.ValidateFieldPath(f.Field); err != nil {
+		return "", err
+	}
+	switch f.Op {
+	case datastore.OpEq, datastore.OpNe, datastore.OpGt, datastore.OpGte, datastore.OpLt, datastore.OpLte:
+		if f.Value == nil {
+			if f.Op == datastore.OpEq {
+				if f.Field == "_id" {
+					return "id IS NULL", nil
+				}
+				return fmt.Sprintf("(%s IS NULL OR jsonb_typeof(%s) = 'null')", pgJSONBPath(f.Field), pgJSONBPath(f.Field)), nil
+			}
+			if f.Op == datastore.OpNe {
+				if f.Field == "_id" {
+					return "id IS NOT NULL", nil
+				}
+				return fmt.Sprintf("(%s IS NOT NULL AND jsonb_typeof(%s) != 'null')", pgJSONBPath(f.Field), pgJSONBPath(f.Field)), nil
+			}
+		}
+		sqlOp := map[datastore.FilterOp]string{
+			datastore.OpEq:  "=",
+			datastore.OpNe:  "!=",
+			datastore.OpGt:  ">",
+			datastore.OpGte: ">=",
+			datastore.OpLt:  "<",
+			datastore.OpLte: "<=",
+		}[f.Op]
+		lhs, arg := pgCompareExpr(f.Field, f.Value)
+		p := nextParam(args, arg)
+		if strings.HasPrefix(lhs, "(jsonb_typeof(") {
+			if f.Op == datastore.OpNe {
+				return fmt.Sprintf("NOT (%s = %s))", lhs, p), nil
+			}
+			return fmt.Sprintf("%s %s %s)", lhs, sqlOp, p), nil
+		}
+		if f.Op == datastore.OpNe {
+			return fmt.Sprintf("(%s IS NULL OR %s != %s)", lhs, lhs, p), nil
+		}
+		return fmt.Sprintf("(%s %s %s)", lhs, sqlOp, p), nil
+	case datastore.OpIn, datastore.OpNin:
+		if len(f.Values) == 0 {
+			if f.Op == datastore.OpIn {
+				return "FALSE", nil
+			}
+			return "TRUE", nil
+		}
+		parts := make([]string, 0, len(f.Values))
+		for _, v := range f.Values {
+			eqExpr, err := translatePGFilter(datastore.Eq(f.Field, v), args)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, eqExpr)
+		}
+		joined := "(" + strings.Join(parts, " OR ") + ")"
+		if f.Op == datastore.OpNin {
+			return "NOT " + joined, nil
+		}
+		return joined, nil
+	case datastore.OpExists:
+		want, _ := f.Value.(bool)
+		if f.Field == "_id" {
+			if want {
+				return "id IS NOT NULL", nil
+			}
+			return "FALSE", nil
+		}
+		if want {
+			return fmt.Sprintf("(%s IS NOT NULL)", pgJSONBPath(f.Field)), nil
+		}
+		return fmt.Sprintf("(%s IS NULL)", pgJSONBPath(f.Field)), nil
+	case datastore.OpType:
+		typ, _ := f.Value.(datastore.ValueType)
+		pgType := string(typ)
+		if typ == datastore.ValueBool {
+			pgType = "boolean"
+		}
+		return fmt.Sprintf("(jsonb_typeof(%s) = '%s')", pgJSONBPath(f.Field), pgType), nil
+	case datastore.OpContainsFold:
+		sub, _ := f.Value.(string)
+		p := nextParam(args, "%"+escapeLikePG(sub)+"%")
+		return fmt.Sprintf(`(%s ILIKE %s ESCAPE '\')`, pgTextPath(f.Field), p), nil
+	case datastore.OpPrefixFold:
+		pre, _ := f.Value.(string)
+		p := nextParam(args, escapeLikePG(pre)+"%")
+		return fmt.Sprintf(`(%s ILIKE %s ESCAPE '\')`, pgTextPath(f.Field), p), nil
+	case datastore.OpArrayContains:
+		rawElem, err := datastore.MarshalCanonicalJSON([]any{f.Value})
+		if err != nil {
+			return "", err
+		}
+		p := nextParam(args, string(rawElem))
+		return fmt.Sprintf(`(jsonb_typeof(%s) = 'array' AND (%s) @> %s::jsonb)`, pgJSONBPath(f.Field), pgJSONBPath(f.Field), p), nil
+	case datastore.OpArrayContainsAny:
+		if len(f.Values) == 0 {
+			return "FALSE", nil
+		}
+		parts := make([]string, 0, len(f.Values))
+		for _, v := range f.Values {
+			rawElem, err := datastore.MarshalCanonicalJSON([]any{v})
+			if err != nil {
+				return "", err
+			}
+			p := nextParam(args, string(rawElem))
+			parts = append(parts, fmt.Sprintf("((%s) @> %s::jsonb)", pgJSONBPath(f.Field), p))
+		}
+		return fmt.Sprintf(`(jsonb_typeof(%s) = 'array' AND (%s))`, pgJSONBPath(f.Field), strings.Join(parts, " OR ")), nil
+	default:
+		return "", fmt.Errorf("%w: unsupported filter op %q", datastore.ErrInvalidQuery, f.Op)
+	}
+}
+
+func buildPGLiteralFilter(f datastore.Filter) (string, error) {
+	switch f.Op {
+	case "", datastore.OpAll:
+		return "TRUE", nil
+	case datastore.OpAnd:
+		parts := make([]string, 0, len(f.Children))
+		for _, c := range f.Children {
+			p, err := buildPGLiteralFilter(c)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, "("+p+")")
+		}
+		return strings.Join(parts, " AND "), nil
+	case datastore.OpOr:
+		parts := make([]string, 0, len(f.Children))
+		for _, c := range f.Children {
+			p, err := buildPGLiteralFilter(c)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, "("+p+")")
+		}
+		return strings.Join(parts, " OR "), nil
+	}
+	if err := datastore.ValidateFieldPath(f.Field); err != nil {
+		return "", err
+	}
+	switch f.Op {
+	case datastore.OpEq:
+		switch x := f.Value.(type) {
+		case bool:
+			if x {
+				return fmt.Sprintf("(%s) = 'true'", pgTextPath(f.Field)), nil
+			}
+			return fmt.Sprintf("(%s) = 'false'", pgTextPath(f.Field)), nil
+		case string:
+			return fmt.Sprintf("(%s) = '%s'", pgTextPath(f.Field), strings.ReplaceAll(x, "'", "''")), nil
+		default:
+			raw, _ := json.Marshal(x)
+			return fmt.Sprintf("(%s) = '%s'", pgTextPath(f.Field), strings.ReplaceAll(string(raw), "'", "''")), nil
+		}
+	case datastore.OpGt:
+		if s, ok := f.Value.(string); ok {
+			return fmt.Sprintf("(%s) > '%s'", pgTextPath(f.Field), strings.ReplaceAll(s, "'", "''")), nil
+		}
+		return fmt.Sprintf("(%s)::double precision > %v", pgTextPath(f.Field), f.Value), nil
+	case datastore.OpIn:
+		lits := make([]string, len(f.Values))
+		for i, v := range f.Values {
+			lits[i] = "'" + strings.ReplaceAll(fmt.Sprint(v), "'", "''") + "'"
+		}
+		return fmt.Sprintf("(%s) IN (%s)", pgTextPath(f.Field), strings.Join(lits, ", ")), nil
+	case datastore.OpType:
+		typ, _ := f.Value.(datastore.ValueType)
+		pgType := string(typ)
+		if typ == datastore.ValueBool {
+			pgType = "boolean"
+		}
+		return fmt.Sprintf("jsonb_typeof(%s) = '%s'", pgJSONBPath(f.Field), pgType), nil
+	case datastore.OpExists:
+		want, _ := f.Value.(bool)
+		if want {
+			return fmt.Sprintf("(%s) IS NOT NULL", pgJSONBPath(f.Field)), nil
+		}
+		return fmt.Sprintf("(%s) IS NULL", pgJSONBPath(f.Field)), nil
+	default:
+		return "", fmt.Errorf("%w: unsupported postgres partial-index op %q", datastore.ErrInvalidQuery, f.Op)
+	}
+}
+
+func buildPGOrder(keys []datastore.SortKey) (string, error) {
+	if len(keys) == 0 {
+		return "", nil
+	}
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if err := datastore.ValidateFieldPath(k.Field); err != nil {
+			return "", err
+		}
+		dir := "ASC"
+		if k.Desc {
+			dir = "DESC"
+		}
+		if k.Field == "_id" {
+			parts = append(parts, "id "+dir)
+			continue
+		}
+		// Order numbers numerically when field is numeric, otherwise lexically via text path.
+		expr := fmt.Sprintf("CASE WHEN jsonb_typeof(%s) = 'number' THEN (%s)::double precision END %s, (%s) %s",
+			pgJSONBPath(k.Field), pgTextPath(k.Field), dir, pgTextPath(k.Field), dir)
+		parts = append(parts, expr)
+	}
+	return " ORDER BY " + strings.Join(parts, ", "), nil
+}
+
+func mapPGErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return fmt.Errorf("%w: %s", datastore.ErrDuplicateKey, pgErr.Message)
+	}
+	return err
+}
+
+func readInt(v any) int {
+	switch x := v.(type) {
+	case int:
+		return x
+	case int64:
+		return int(x)
+	case float64:
+		return int(x)
+	case string:
+		n, _ := strconv.Atoi(strings.TrimSpace(x))
+		return n
+	default:
+		return 0
+	}
+}
+
+func randomID() string {
+	var b [12]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+type pgCursor struct {
+	rows pgx.Rows
+}
+
+func (c *pgCursor) Next(context.Context) bool { return c.rows.Next() }
+
+func (c *pgCursor) Decode(out any) error {
+	var raw []byte
+	if err := c.rows.Scan(&raw); err != nil {
+		return err
+	}
+	return datastore.DecodeJSON(raw, out)
+}
+
+func (c *pgCursor) Err() error { return c.rows.Err() }
+func (c *pgCursor) Close(context.Context) error {
+	c.rows.Close()
+	return nil
+}

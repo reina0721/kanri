@@ -13,11 +13,11 @@
       "register": "RegisterSetups",
       "contributes": [
         {
-          "to": "in.Setups",
-          "slot": "database.setup",
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
           "major": 1,
           "ids": [
-            "system-update"
+            "domains.systemupdate"
           ]
         }
       ]
@@ -27,8 +27,8 @@
       "register": "RegisterIndexInspections",
       "requires": [
         {
-          "to": "in.Connection",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         }
       ],
@@ -48,8 +48,8 @@
       "register": "BindStore",
       "requires": [
         {
-          "to": "db",
-          "name": "database.connection",
+          "to": "router",
+          "name": "datastore.router",
           "range": "1.0"
         }
       ],

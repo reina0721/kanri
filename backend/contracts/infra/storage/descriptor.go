@@ -1,0 +1,63 @@
+package storage
+
+import (
+	"context"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+)
+
+// ConsistencyMode indicates how multi-domain workflows involving a domain execute under
+// the current topology binding.
+type ConsistencyMode string
+
+const (
+	ConsistencyStandalone ConsistencyMode = "standalone"
+	ConsistencyNativeACID ConsistencyMode = "native_acid"
+	ConsistencySplitSaga  ConsistencyMode = "split_saga"
+)
+
+// DomainDescriptor is contributed passively by every persistence-owning domain or
+// system component to SPI slot "storage.descriptors@1".
+type DomainDescriptor struct {
+	// OwnerID is the canonical extension owner identifier (e.g. "domains.spaces", "system.jobs").
+	OwnerID string
+	// Group classifies the domain for UI presentation (e.g. "control", "identity", "org", "library", "storage", "sync", "system").
+	Group string
+	// DefaultRole is the default datastore role when no per-domain override is set.
+	DefaultRole Role
+	// Needs lists every StoreKind consumed by this owner (e.g. [KindDatastore] or [KindDatastore, KindBlob]).
+	Needs []StoreKind
+	// Collections enumerates logical collections/tables exclusively owned by this owner.
+	Collections []string
+	// TxPartners lists sibling OwnerIDs that participate in co-located ACID transactions when sharing a store,
+	// or fall back to compensating Saga flows when bound to separate stores.
+	TxPartners []string
+	// Order controls deterministic schema preparation order (lower runs first).
+	Order int
+	// Prepare idempotently ensures tables/collections, indexes, and seed data on ds.
+	Prepare func(ctx context.Context, ds datastore.Store) error
+	// Inspect verifies declared indexes/schemas on ds during maintenance checks.
+	Inspect func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error)
+	// FlushCaches clears domain-local L1 caches after a live store binding switch.
+	FlushCaches func()
+}
+
+// DescriptorSink accepts passive DomainDescriptor contributions ("storage.descriptors@1").
+type DescriptorSink interface {
+	AddDescriptor(DomainDescriptor) error
+}
+
+// ResolvedDomainView describes the effective runtime storage binding for one registered owner.
+type ResolvedDomainView struct {
+	OwnerID         string                 `json:"ownerId"`
+	Group           string                 `json:"group"`
+	DefaultRole     Role                   `json:"defaultRole"`
+	Needs           []StoreKind            `json:"needs"`
+	Collections     []string               `json:"collections,omitempty"`
+	TxPartners      []string               `json:"txPartners,omitempty"`
+	Effective       map[StoreKind]string   `json:"effective"`
+	Overridden      map[StoreKind]bool     `json:"overridden"`
+	Locked          bool                   `json:"locked"`
+	ConsistencyMode ConsistencyMode        `json:"consistencyMode"`
+	SplitPartners   []string               `json:"splitPartners,omitempty"`
+}

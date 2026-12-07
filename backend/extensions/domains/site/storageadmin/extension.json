@@ -1,0 +1,57 @@
+{
+  "format": 2,
+  "id": "domains.storageadmin",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.storageadmin.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "name": "storage.topology-manager",
+          "range": "1.0",
+          "to": "in.Manager"
+        },
+        {
+          "name": "sessionguard.decisions",
+          "range": "1.0",
+          "to": "in.Guard"
+        },
+        {
+          "name": "webpolicy.responder",
+          "range": "1.0",
+          "to": "in.Responder"
+        },
+        {
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Audit"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/admin/storage/topology",
+            "GET /api/v1/admin/storage/drivers",
+            "POST /api/v1/admin/storage/stores/probe",
+            "POST /api/v1/admin/storage/stores",
+            "PUT /api/v1/admin/storage/stores/{storeId}",
+            "DELETE /api/v1/admin/storage/stores/{storeId}",
+            "POST /api/v1/admin/storage/bindings/preview",
+            "PUT /api/v1/admin/storage/bindings"
+          ],
+          "to": "in.Routes"
+        }
+      ]
+    }
+  ]
+}

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
 )
@@ -29,7 +29,10 @@ func (f *registrationAuditFixture) Record(_ context.Context, e audit.Event) erro
 	f.eventInTransaction = f.eventInTransaction || f.inside
 	return audit.ErrUnconfirmed
 }
-func (f *registrationAuditFixture) Within(ctx context.Context, op func(context.Context) error) error {
+func (*registrationAuditFixture) For(string) datastore.Handle                { return nil }
+func (*registrationAuditFixture) StoreByID(string) (datastore.Store, bool)   { return nil, false }
+func (*registrationAuditFixture) SameStore(...string) bool                   { return true }
+func (f *registrationAuditFixture) WithinCoLocatedTx(ctx context.Context, _ []string, op func(context.Context) error) error {
 	f.inside = true
 	defer func() { f.inside = false }()
 	for range 2 {
@@ -72,11 +75,11 @@ func TestRegistrationAuditsOnceAfterTransactionResult(t *testing.T) {
 		want audit.Outcome
 	}{
 		{"committed", nil, audit.Succeeded},
-		{"uncertain", transaction.ErrCommitUnconfirmed, audit.Unconfirmed},
+		{"uncertain", datastore.ErrCommitUnconfirmed, audit.Unconfirmed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &registrationAuditFixture{result: tc.err}
-			s := Accounts{Store: f, Invitations: f, Profiles: f, Proofs: f, Tx: f, Audit: f, Passwords: pw}
+			s := Accounts{Store: f, Invitations: f, Profiles: f, Proofs: f, Router: f, Audit: f, Passwords: pw}
 			in := api.RegistrationInput{Email: "private@example.test", Password: "private", VerificationCode: "000001"}
 			r := s.Register(t.Context(), in)
 			if (r.State == api.AccountRegistered) != (tc.err == nil) || f.attempts != 2 || len(f.events) != 1 || f.eventInTransaction {
@@ -140,7 +143,7 @@ func TestRegistrationSourcesRemainStableAcrossTransactionAttempts(t *testing.T) 
 	pw, _ := credentials.NewPasswords(credentials.PasswordSettings{MemoryKiB: 1024, Time: 1, Threads: 1}, nil)
 	f := &records{registrationAuditFixture: new(registrationAuditFixture)}
 	wall := registrationWall{time.UnixMilli(789)}
-	s := Accounts{Store: f, Invitations: f, Proofs: f, Profiles: f, Tx: f, Clock: wall, Passwords: pw}
+	s := Accounts{Store: f, Invitations: f, Proofs: f, Profiles: f, Router: f, Clock: wall, Passwords: pw}
 	r := s.Register(t.Context(), api.RegistrationInput{Email: "user@example.test", Password: "proof", VerificationCode: "000001"})
 	if r.State != api.AccountRegistered || len(f.rows) != 2 {
 		t.Fatalf("did not exercise transaction retry: state=%v rows=%d", r.State, len(f.rows))

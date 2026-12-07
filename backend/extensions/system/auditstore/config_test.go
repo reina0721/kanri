@@ -56,14 +56,15 @@ func TestManifestProvidesSinkAndReader(t *testing.T) {
 	if err := manifestfile.Read("extension.json", &manifest); err != nil {
 		t.Fatalf("read extension.json: %v", err)
 	}
-	dbManifest := spi.Manifest{
+	storageManifest := spi.Manifest{
 		Format: spi.NamedFormat,
-		ID:     "system.database",
+		ID:     "system.storage",
 		SPI:    spi.Span{Major: 1},
 		Units: []spi.Declaration{{
-			ID:       "system.database.pool",
-			Register: "RegisterPool",
-			Provides: []spi.Capability{{Name: "database.connection", Version: spi.Version{Major: 1}, From: "conn"}},
+			ID:       "system.storage.registry",
+			Register: "RegisterRegistry",
+			Provides: []spi.Capability{{Name: "datastore.router", Version: spi.Version{Major: 1}, From: "router"}},
+			Accepts:  []spi.Contribution{{Slot: "storage.descriptors", Major: 1, Factory: "NewDescriptors", Method: "AddDescriptor", Identity: "OwnerID", To: "in.Descriptors"}},
 		}},
 	}
 	logManifest := spi.Manifest{
@@ -93,13 +94,14 @@ func TestManifestProvidesSinkAndReader(t *testing.T) {
 		Format: spi.Format,
 		ID:     "audit-reader-check",
 		Selected: []string{
-			"system.database.pool",
+			"system.storage.registry",
 			"system.logging.logger",
+			"system.auditstore.setup",
 			"system.auditstore.sink",
 			"platform.auditquery.service",
 		},
 	}
-	plan, err := assemble.Resolve(profile, []spi.Manifest{dbManifest, logManifest, manifest, consumerManifest})
+	plan, err := assemble.Resolve(profile, []spi.Manifest{storageManifest, logManifest, manifest, consumerManifest})
 	if err != nil {
 		t.Fatalf("assemble.Resolve: %v", err)
 	}

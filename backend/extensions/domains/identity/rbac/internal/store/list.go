@@ -2,36 +2,36 @@ package store
 
 import (
 	"context"
-	"regexp"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-func safeSearchFilter(q api.SearchQuery, codeField, categoryField, descField string) bson.M {
-	filter := bson.M{}
+func safeSearchFilter(q api.SearchQuery, codeField, categoryField, descField string) datastore.Filter {
+	var clauses []datastore.Filter
 	if q.Query != "" {
-		escaped := regexp.QuoteMeta(q.Query)
-		filter["$or"] = bson.A{
-			bson.M{codeField: bson.Regex{Pattern: escaped, Options: "i"}},
-			bson.M{descField: bson.Regex{Pattern: escaped, Options: "i"}},
-		}
+		clauses = append(clauses, datastore.Or(
+			datastore.ContainsFold(codeField, q.Query),
+			datastore.ContainsFold(descField, q.Query),
+		))
 	}
 	if q.Category != "" {
-		filter[categoryField] = q.Category
+		clauses = append(clauses, datastore.Eq(categoryField, q.Category))
 	}
-	return filter
+	return datastore.And(clauses...)
 }
 
 func (r *RBAC) ListPermissions(ctx context.Context, q api.SearchQuery) ([]api.PermissionRecord, int64, error) {
-	col := dbconn.Database(r.DB).Collection(rbacPaths)
+	st, err := r.store()
+	if err != nil {
+		return nil, 0, err
+	}
+	col := st.Collection(rbacPaths)
 	filter := safeSearchFilter(q, "apiPath", "apiPathType", "apiPathDescription")
 	start := time.Now()
-	total, err := col.CountDocuments(ctx, filter)
+	total, err := col.Count(ctx, filter)
 	if r.Observer != nil {
 		telemetry.RecordWork(ctx, r.Observer, "page", telemetry.PageWindow(int64(q.Page), int64(q.PageSize), 100), time.Since(start))
 	}
@@ -41,35 +41,56 @@ func (r *RBAC) ListPermissions(ctx context.Context, q api.SearchQuery) ([]api.Pe
 	if total == 0 {
 		return []api.PermissionRecord{}, 0, nil
 	}
-	pipeline := mongo.Pipeline{
-		{{Key: "$match", Value: filter}},
-		{{Key: "$sort", Value: bson.D{{Key: "createDateTime", Value: -1}, {Key: "apiPathUuid", Value: -1}}}},
-		{{Key: "$skip", Value: int64(q.Page-1) * int64(q.PageSize)}},
-		{{Key: "$limit", Value: int64(q.PageSize)}},
-		{{Key: "$lookup", Value: bson.M{"from": rbacRoles, "localField": "apiPath", "foreignField": "apiPathPermissions", "as": "assigned"}}},
-		{{Key: "$set", Value: bson.M{"isAssignedOnce": bson.M{"$gt": bson.A{bson.M{"$size": "$assigned"}, 0}}}}},
-		{{Key: "$unset", Value: "assigned"}},
-	}
-	cur, err := col.Aggregate(ctx, pipeline)
+	docs, err := datastore.FindAll[permissionDoc](
+		ctx,
+		col,
+		filter,
+		datastore.WithSort(datastore.Desc("createDateTime"), datastore.Desc("apiPathUuid")),
+		datastore.WithSkip(int64(q.Page-1)*int64(q.PageSize)),
+		datastore.WithLimit(int64(q.PageSize)),
+	)
 	if err != nil {
 		return nil, 0, err
 	}
-	var docs []permissionDoc
-	if err := cur.All(ctx, &docs); err != nil {
-		return nil, 0, err
+	codes := make([]string, 0, len(docs))
+	for _, d := range docs {
+		if d.Code != "" {
+			codes = append(codes, d.Code)
+		}
+	}
+	assignedSet := make(map[string]bool, len(codes))
+	if len(codes) > 0 {
+		roles, err := datastore.FindAll[roleDoc](
+			ctx,
+			st.Collection(rbacRoles),
+			datastore.ArrayContainsAny("apiPathPermissions", codes...),
+		)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, role := range roles {
+			for _, perm := range role.Permissions {
+				assignedSet[perm] = true
+			}
+		}
 	}
 	out := make([]api.PermissionRecord, 0, len(docs))
 	for _, d := range docs {
+		d.Assigned = assignedSet[d.Code]
 		out = append(out, toPermissionRecord(d))
 	}
 	return out, total, nil
 }
 
 func (r *RBAC) ListRoles(ctx context.Context, q api.SearchQuery) ([]api.RoleRecord, int64, error) {
-	col := dbconn.Database(r.DB).Collection(rbacRoles)
+	st, err := r.store()
+	if err != nil {
+		return nil, 0, err
+	}
+	col := st.Collection(rbacRoles)
 	filter := safeSearchFilter(q, "roleName", "roleType", "roleDescription")
 	start := time.Now()
-	total, err := col.CountDocuments(ctx, filter)
+	total, err := col.Count(ctx, filter)
 	if r.Observer != nil {
 		telemetry.RecordWork(ctx, r.Observer, "page", telemetry.PageWindow(int64(q.Page), int64(q.PageSize), 100), time.Since(start))
 	}
@@ -79,18 +100,15 @@ func (r *RBAC) ListRoles(ctx context.Context, q api.SearchQuery) ([]api.RoleReco
 	if total == 0 {
 		return []api.RoleRecord{}, 0, nil
 	}
-	pipeline := mongo.Pipeline{
-		{{Key: "$match", Value: filter}},
-		{{Key: "$sort", Value: bson.D{{Key: "createDateTime", Value: -1}, {Key: "roleUuid", Value: -1}}}},
-		{{Key: "$skip", Value: int64(q.Page-1) * int64(q.PageSize)}},
-		{{Key: "$limit", Value: int64(q.PageSize)}},
-	}
-	cur, err := col.Aggregate(ctx, pipeline)
+	docs, err := datastore.FindAll[roleDoc](
+		ctx,
+		col,
+		filter,
+		datastore.WithSort(datastore.Desc("createDateTime"), datastore.Desc("roleUuid")),
+		datastore.WithSkip(int64(q.Page-1)*int64(q.PageSize)),
+		datastore.WithLimit(int64(q.PageSize)),
+	)
 	if err != nil {
-		return nil, 0, err
-	}
-	var docs []roleDoc
-	if err := cur.All(ctx, &docs); err != nil {
 		return nil, 0, err
 	}
 	out := make([]api.RoleRecord, 0, len(docs))

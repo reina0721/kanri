@@ -25,3 +25,8 @@ type TieredNamespace interface {
 type TieredFactory interface {
 	Namespace(name string, maxEntries int, defaultTTL time.Duration) (TieredNamespace, error)
 }
+
+// Router resolves the active remote L2 cache bound to a given owner ("cache.router@1").
+type Router interface {
+	For(ownerID string) RemoteStore
+}

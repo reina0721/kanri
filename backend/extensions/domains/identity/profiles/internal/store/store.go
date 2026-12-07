@@ -4,29 +4,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/internal/profile"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 const (
+	OwnerID         = "domains.profiles"
 	colUserInfos    = "user-infos"
 	colUserSettings = "user-settings"
 	cardCacheTTL    = 60 * time.Second
 )
-
-type Source = dbconn.Connection
 
 type AccountSummary = struct {
 	AccountID string
@@ -44,37 +39,38 @@ type AccountsDirectory interface {
 }
 
 type infoDoc struct {
-	UUID              string       `bson:"UUID"`
-	UID               int64        `bson:"uid"`
-	Username          string       `bson:"username"`
-	UsernameLowerCase string       `bson:"usernameLowerCase,omitempty"`
-	Nickname          string       `bson:"userNickname,omitempty"`
-	Avatar            string       `bson:"avatar,omitempty"`
-	JobTitle          string       `bson:"jobTitle,omitempty"`
-	Department        string       `bson:"department,omitempty"`
-	Signature         string       `bson:"signature,omitempty"`
-	IPRegion          *ipRegionDoc `bson:"ipRegion,omitempty"`
-	CreatedAt         int64        `bson:"createDateTime"`
-	UpdatedAt         int64        `bson:"editDateTime"`
+	UUID              string       `json:"UUID"`
+	UID               int64        `json:"uid"`
+	Username          string       `json:"username"`
+	UsernameLowerCase string       `json:"usernameLowerCase,omitempty"`
+	Nickname          string       `json:"userNickname,omitempty"`
+	Avatar            string       `json:"avatar,omitempty"`
+	JobTitle          string       `json:"jobTitle,omitempty"`
+	Department        string       `json:"department,omitempty"`
+	Signature         string       `json:"signature,omitempty"`
+	IPRegion          *ipRegionDoc `json:"ipRegion,omitempty"`
+	CreatedAt         int64        `json:"createDateTime"`
+	UpdatedAt         int64        `json:"editDateTime"`
 }
 
 type ipRegionDoc struct {
-	CountryCode string `bson:"countryCode,omitempty"`
-	RegionName  string `bson:"regionName,omitempty"`
-	UpdatedAt   int64  `bson:"updatedAt,omitempty"`
+	CountryCode string `json:"countryCode,omitempty"`
+	RegionName  string `json:"regionName,omitempty"`
+	UpdatedAt   int64  `json:"updatedAt,omitempty"`
 }
 
 type settingsDoc struct {
-	UUID            string `bson:"UUID"`
-	UID             int64  `bson:"uid"`
-	Locale          string `bson:"locale,omitempty"`
-	Timezone        string `bson:"timezone,omitempty"`
-	ThemeType       string `bson:"themeType,omitempty"`
-	AccentColor     string `bson:"accentColor,omitempty"`
-	ReducedMotion   bool   `bson:"reducedMotion,omitempty"`
-	DefaultViewMode string `bson:"defaultViewMode,omitempty"`
-	EditorMode      string `bson:"editorMode,omitempty"`
-	UpdatedAt       int64  `bson:"editDateTime,omitempty"`
+	UUID            string `json:"UUID"`
+	UID             int64  `json:"uid"`
+	Locale          string `json:"locale,omitempty"`
+	Timezone        string `json:"timezone,omitempty"`
+	ThemeType       string `json:"themeType,omitempty"`
+	AccentColor     string `json:"accentColor,omitempty"`
+	ReducedMotion   bool   `json:"reducedMotion,omitempty"`
+	DefaultViewMode string `json:"defaultViewMode,omitempty"`
+	EditorMode      string `json:"editorMode,omitempty"`
+	CreatedAt       int64  `json:"createDateTime,omitempty"`
+	UpdatedAt       int64  `json:"editDateTime,omitempty"`
 }
 
 func toProfile(doc infoDoc, acct *AccountSummary) api.Profile {
@@ -149,101 +145,161 @@ func defaultSettings(doc settingsDoc) api.Settings {
 	return s
 }
 
-func Preparation() dbconn.Preparation {
-	return dbconn.Preparation{ID: "profiles", Order: 20, Suborder: 1, Ensure: func(ctx context.Context, connection dbconn.Connection) error {
-		db := dbconn.Database(connection)
-		indexes := dbconn.Adapters{}
-		return Ensure(indexes)(ctx, db)
-	}}
-}
-
-type Indexes interface {
-	EnsureUniqueFields(context.Context, *mongo.Collection, ...string) error
-}
-
-func Ensure(indexes Indexes) func(context.Context, *mongo.Database) error {
-	return func(ctx context.Context, db *mongo.Database) error {
-		infos := db.Collection(colUserInfos)
-		if err := indexes.EnsureUniqueFields(ctx, infos, "UUID", "uid", "username"); err != nil {
-			return err
-		}
-		if _, err := infos.Indexes().CreateMany(ctx, []mongo.IndexModel{
-			{
-				Keys: bson.D{{Key: "usernameLowerCase", Value: 1}},
-				Options: options.Index().
-					SetName("usernameLowerCase_unique_partial").
-					SetUnique(true).
-					SetPartialFilterExpression(bson.M{
-						"usernameLowerCase": bson.M{"$type": "string", "$gt": ""},
-					}),
+// Schemas declares all collections and indexes owned by domains.profiles.
+func Schemas() []datastore.SchemaSpec {
+	return []datastore.SchemaSpec{
+		{
+			Collection: colUserInfos,
+			Indexes: []datastore.IndexSpec{
+				{Name: "UUID_unique", Keys: []datastore.IndexKey{{Field: "UUID"}}, Unique: true},
+				{Name: "uid_unique", Keys: []datastore.IndexKey{{Field: "uid"}}, Unique: true},
+				{Name: "username_unique", Keys: []datastore.IndexKey{{Field: "username"}}, Unique: true},
+				{
+					Name:   "usernameLowerCase_unique_partial",
+					Keys:   []datastore.IndexKey{{Field: "usernameLowerCase"}},
+					Unique: true,
+					PartialFilter: datastore.And(
+						datastore.IsType("usernameLowerCase", datastore.ValueString),
+						datastore.Gt("usernameLowerCase", ""),
+					),
+				},
+				{
+					Name: "editDateTime_UUID_desc",
+					Keys: []datastore.IndexKey{{Field: "editDateTime", Desc: true}, {Field: "UUID", Desc: true}},
+				},
 			},
-			{
-				Keys: bson.D{{Key: "editDateTime", Value: -1}, {Key: "UUID", Value: -1}},
+		},
+		{
+			Collection: colUserSettings,
+			Indexes: []datastore.IndexSpec{
+				{Name: "UUID_unique", Keys: []datastore.IndexKey{{Field: "UUID"}}, Unique: true},
+				{Name: "uid_unique", Keys: []datastore.IndexKey{{Field: "uid"}}, Unique: true},
 			},
-		}); err != nil {
-			return err
-		}
-		return indexes.EnsureUniqueFields(ctx, db.Collection(colUserSettings), "UUID", "uid")
+		},
 	}
 }
 
-type Registration struct{ Database Source }
+// Descriptor returns the storage.descriptors@1 declaration for domains.profiles.
+func Descriptor() storage.DomainDescriptor {
+	return storage.DomainDescriptor{
+		OwnerID:     OwnerID,
+		Group:       "identity",
+		DefaultRole: storage.RoleData,
+		Needs:       []storage.StoreKind{storage.KindDatastore},
+		Collections: []string{colUserInfos, colUserSettings},
+		TxPartners:  []string{"domains.accounts"},
+		Order:       21,
+		Prepare: func(ctx context.Context, ds datastore.Store) error {
+			for _, spec := range Schemas() {
+				if err := ds.EnsureSchema(ctx, spec); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
+			out := make([]datastore.SchemaReport, 0, len(Schemas()))
+			for _, spec := range Schemas() {
+				rep, err := ds.InspectSchema(ctx, spec)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, rep)
+			}
+			return out, nil
+		},
+	}
+}
+
+func resolveStore(handle datastore.Handle) (datastore.Store, error) {
+	if handle == nil {
+		return nil, datastore.ErrUnavailable
+	}
+	return handle.Store()
+}
+
+type Registration struct{ Handle datastore.Handle }
 
 func (Registration) NormalizeUsername(name string) string { return profile.NormalizeUsername(name) }
 
-func (s Registration) Seed(tx context.Context, uuid string, uid int64, username string, nickname *string, created int64) error {
-	db := dbconn.Database(s.Database)
-	session := mongo.SessionFromContext(tx)
-	if db == nil || session == nil || !session.TransactionRunning() || session.Client() != db.Client() {
-		return errors.New("profile initialization requires the registration transaction")
-	}
-	normName := profile.NormalizeUsername(username)
-	info := bson.M{
-		"UUID":              uuid,
-		"uid":               uid,
-		"username":          normName,
-		"usernameLowerCase": strings.ToLower(normName),
-		"editDateTime":      created,
-		"createDateTime":    created,
-	}
-	if nickname != nil {
-		info["userNickname"] = *nickname
-	}
-	if _, err := db.Collection(colUserInfos).InsertOne(tx, info); err != nil {
+// Seed initializes user-infos and user-settings atomically on the profiles store.
+// When called inside a co-located transaction, WithinTx joins the active transaction;
+// when split across stores, it executes idempotently for the same account UUID.
+func (s Registration) Seed(ctx context.Context, uuid string, uid int64, username string, nickname *string, created int64) error {
+	st, err := resolveStore(s.Handle)
+	if err != nil {
 		return err
 	}
-	_, err := db.Collection(colUserSettings).InsertOne(tx, bson.M{
-		"UUID":            uuid,
-		"uid":             uid,
-		"locale":          "zh-Hans",
-		"timezone":        "UTC",
-		"themeType":       "system",
-		"reducedMotion":   false,
-		"defaultViewMode": "list",
-		"editorMode":      "split",
-		"editDateTime":    created,
-		"createDateTime":  created,
+	normName := profile.NormalizeUsername(username)
+	info := infoDoc{
+		UUID:              uuid,
+		UID:               uid,
+		Username:          normName,
+		UsernameLowerCase: strings.ToLower(normName),
+		CreatedAt:         created,
+		UpdatedAt:         created,
+	}
+	if nickname != nil {
+		info.Nickname = *nickname
+	}
+	settings := settingsDoc{
+		UUID:            uuid,
+		UID:             uid,
+		Locale:          "zh-Hans",
+		Timezone:        "UTC",
+		ThemeType:       "system",
+		ReducedMotion:   false,
+		DefaultViewMode: "list",
+		EditorMode:      "split",
+		CreatedAt:       created,
+		UpdatedAt:       created,
+	}
+	return st.WithinTx(ctx, func(txCtx context.Context) error {
+		infos := st.Collection(colUserInfos)
+		if err := infos.Insert(txCtx, info); err != nil {
+			if !errors.Is(err, datastore.ErrDuplicateKey) {
+				return err
+			}
+			var existing infoDoc
+			found, findErr := infos.FindOne(txCtx, datastore.Eq("UUID", uuid), &existing, datastore.WithOnePrimaryRead())
+			if findErr != nil || !found {
+				return err
+			}
+		}
+		if err := st.Collection(colUserSettings).Insert(txCtx, settings); err != nil {
+			if !errors.Is(err, datastore.ErrDuplicateKey) {
+				return err
+			}
+			var existing settingsDoc
+			found, findErr := st.Collection(colUserSettings).FindOne(txCtx, datastore.Eq("UUID", uuid), &existing, datastore.WithOnePrimaryRead())
+			if findErr != nil || !found {
+				return err
+			}
+		}
+		return nil
 	})
-	return err
 }
 
-type NameStore struct{ Database Source }
+type NameStore struct{ Handle datastore.Handle }
 
 func (s NameStore) NameAvailable(ctx context.Context, name, excludeUUID string) (bool, error) {
 	normName := profile.NormalizeUsername(name)
 	if !profile.ValidUsername(normName) {
 		return false, nil
 	}
-	filter := bson.M{"usernameLowerCase": strings.ToLower(normName)}
+	st, err := resolveStore(s.Handle)
+	if err != nil {
+		return false, err
+	}
+	filter := datastore.Eq("usernameLowerCase", strings.ToLower(normName))
 	if excludeUUID != "" {
-		filter["UUID"] = bson.M{"$ne": excludeUUID}
+		filter = datastore.And(filter, datastore.Ne("UUID", excludeUUID))
 	}
-	err := dbconn.Database(s.Database).Collection(colUserInfos).
-		FindOne(ctx, filter, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return true, nil
+	found, err := st.Collection(colUserInfos).FindOne(ctx, filter, nil)
+	if err != nil {
+		return false, err
 	}
-	return false, err
+	return !found, nil
 }
 
 func (s NameStore) ResolveByUsername(ctx context.Context, username string) (api.UsernameMatch, bool, error) {
@@ -251,13 +307,13 @@ func (s NameStore) ResolveByUsername(ctx context.Context, username string) (api.
 	if normName == "" {
 		return api.UsernameMatch{}, false, nil
 	}
-	var doc infoDoc
-	err := dbconn.Database(s.Database).Collection(colUserInfos).
-		FindOne(ctx, bson.M{"usernameLowerCase": normName}).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.UsernameMatch{}, false, nil
-	}
+	st, err := resolveStore(s.Handle)
 	if err != nil {
+		return api.UsernameMatch{}, false, err
+	}
+	var doc infoDoc
+	found, err := st.Collection(colUserInfos).FindOne(ctx, datastore.Eq("usernameLowerCase", normName), &doc)
+	if err != nil || !found {
 		return api.UsernameMatch{}, false, err
 	}
 	return api.UsernameMatch{AccountID: doc.UUID, UID: doc.UID, Username: doc.Username}, true, nil
@@ -275,29 +331,28 @@ func (s NameStore) BatchByUsernames(ctx context.Context, usernames []string) (ma
 	if len(lowers) == 0 {
 		return out, nil
 	}
-	cur, err := dbconn.Database(s.Database).Collection(colUserInfos).Find(ctx, bson.M{"usernameLowerCase": bson.M{"$in": lowers}})
+	st, err := resolveStore(s.Handle)
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	for cur.Next(ctx) {
-		var doc infoDoc
-		if err := cur.Decode(&doc); err != nil {
-			return nil, err
-		}
+	docs, err := datastore.FindAll[infoDoc](ctx, st.Collection(colUserInfos), datastore.In("usernameLowerCase", lowers...))
+	if err != nil {
+		return nil, err
+	}
+	for _, doc := range docs {
 		out[strings.ToLower(doc.Username)] = api.UsernameMatch{AccountID: doc.UUID, UID: doc.UID, Username: doc.Username}
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 type PublicStore struct {
-	Database Source
-	Cache    hotcache.Namespace
-	Clock    clock.Source
+	Handle datastore.Handle
+	Cache  hotcache.Namespace
+	Clock  clock.Source
 }
 
-func NewPublicStore(db Source, factory hotcache.Factory, clk clock.Source) (*PublicStore, error) {
-	ps := &PublicStore{Database: db, Clock: clk}
+func NewPublicStore(handle datastore.Handle, factory hotcache.Factory, clk clock.Source) (*PublicStore, error) {
+	ps := &PublicStore{Handle: handle, Clock: clk}
 	if factory != nil {
 		ns, err := factory.Namespace(hotcache.Spec{
 			Name:       "profiles-card",
@@ -310,6 +365,13 @@ func NewPublicStore(db Source, factory hotcache.Factory, clk clock.Source) (*Pub
 		ps.Cache = ns
 	}
 	return ps, nil
+}
+
+// PurgeCaches clears the L1 profile-card cache after a live store binding switch.
+func (s *PublicStore) PurgeCaches() {
+	if s != nil && s.Cache != nil {
+		s.Cache.Purge()
+	}
 }
 
 func (s *PublicStore) InvalidateCard(accountID string, uid int64) {
@@ -349,16 +411,15 @@ func (s *PublicStore) BatchByAccountIDs(ctx context.Context, accountIDs []string
 	if len(missing) == 0 {
 		return out, nil
 	}
-	cur, err := dbconn.Database(s.Database).Collection(colUserInfos).Find(ctx, bson.M{"UUID": bson.M{"$in": missing}})
+	st, err := resolveStore(s.Handle)
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	for cur.Next(ctx) {
-		var doc infoDoc
-		if err := cur.Decode(&doc); err != nil {
-			return nil, err
-		}
+	docs, err := datastore.FindAll[infoDoc](ctx, st.Collection(colUserInfos), datastore.In("UUID", missing...))
+	if err != nil {
+		return nil, err
+	}
+	for _, doc := range docs {
 		card := toCard(doc)
 		out[doc.UUID] = card
 		if s.Cache != nil {
@@ -366,7 +427,7 @@ func (s *PublicStore) BatchByAccountIDs(ctx context.Context, accountIDs []string
 			s.Cache.Set(ctx, fmt.Sprintf("uid:%d", doc.UID), hotcache.Entry{Value: card, TTL: cardCacheTTL})
 		}
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 func (s *PublicStore) BatchByUIDs(ctx context.Context, uids []int64) (map[int64]api.ProfileCard, error) {
@@ -394,16 +455,15 @@ func (s *PublicStore) BatchByUIDs(ctx context.Context, uids []int64) (map[int64]
 	if len(missing) == 0 {
 		return out, nil
 	}
-	cur, err := dbconn.Database(s.Database).Collection(colUserInfos).Find(ctx, bson.M{"uid": bson.M{"$in": missing}})
+	st, err := resolveStore(s.Handle)
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	for cur.Next(ctx) {
-		var doc infoDoc
-		if err := cur.Decode(&doc); err != nil {
-			return nil, err
-		}
+	docs, err := datastore.FindAll[infoDoc](ctx, st.Collection(colUserInfos), datastore.In("uid", missing...))
+	if err != nil {
+		return nil, err
+	}
+	for _, doc := range docs {
 		card := toCard(doc)
 		out[doc.UID] = card
 		if s.Cache != nil {
@@ -411,16 +471,17 @@ func (s *PublicStore) BatchByUIDs(ctx context.Context, uids []int64) (map[int64]
 			s.Cache.Set(ctx, fmt.Sprintf("uid:%d", doc.UID), hotcache.Entry{Value: card, TTL: cardCacheTTL})
 		}
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 func (s *PublicStore) PreferencesByAccountID(ctx context.Context, accountID string) (api.UserPreferences, bool, error) {
-	var doc settingsDoc
-	err := dbconn.Database(s.Database).Collection(colUserSettings).FindOne(ctx, bson.M{"UUID": accountID}).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.UserPreferences{}, false, nil
-	}
+	st, err := resolveStore(s.Handle)
 	if err != nil {
+		return api.UserPreferences{}, false, err
+	}
+	var doc settingsDoc
+	found, err := st.Collection(colUserSettings).FindOne(ctx, datastore.Eq("UUID", accountID), &doc)
+	if err != nil || !found {
 		return api.UserPreferences{}, false, err
 	}
 	def := defaultSettings(doc)
@@ -435,27 +496,24 @@ func (s *PublicStore) PreferencesByAccountID(ctx context.Context, accountID stri
 }
 
 type OperationsStore struct {
-	Database    Source
+	Handle      datastore.Handle
 	Accounts    AccountsDirectory
 	Invalidator api.CardInvalidator
 	Clock       clock.Source
 }
 
-func (s *OperationsStore) primaryInfos() *mongo.Collection {
-	return dbconn.Database(s.Database).Collection(colUserInfos, options.Collection().SetReadPreference(readpref.Primary()))
-}
-
-func (s *OperationsStore) primarySettings() *mongo.Collection {
-	return dbconn.Database(s.Database).Collection(colUserSettings, options.Collection().SetReadPreference(readpref.Primary()))
-}
-
 func (s *OperationsStore) GetMe(ctx context.Context, accountID string) (api.Profile, api.Settings, error) {
-	var doc infoDoc
-	if err := s.primaryInfos().FindOne(ctx, bson.M{"UUID": accountID}).Decode(&doc); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.Profile{}, api.Settings{}, api.ErrNotFound
-		}
+	st, err := resolveStore(s.Handle)
+	if err != nil {
 		return api.Profile{}, api.Settings{}, err
+	}
+	var doc infoDoc
+	found, err := st.Collection(colUserInfos).FindOne(ctx, datastore.Eq("UUID", accountID), &doc, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return api.Profile{}, api.Settings{}, err
+	}
+	if !found {
+		return api.Profile{}, api.Settings{}, api.ErrNotFound
 	}
 	var acct *AccountSummary
 	if s.Accounts != nil {
@@ -464,50 +522,48 @@ func (s *OperationsStore) GetMe(ctx context.Context, accountID string) (api.Prof
 		}
 	}
 	var setDoc settingsDoc
-	err := s.primarySettings().FindOne(ctx, bson.M{"UUID": accountID}).Decode(&setDoc)
-	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+	_, err = st.Collection(colUserSettings).FindOne(ctx, datastore.Eq("UUID", accountID), &setDoc, datastore.WithOnePrimaryRead())
+	if err != nil {
 		return api.Profile{}, api.Settings{}, err
 	}
 	return toProfile(doc, acct), defaultSettings(setDoc), nil
 }
 
-func (s *OperationsStore) applyPatch(ctx context.Context, filter bson.M, patch api.ProfilePatch) (api.Profile, error) {
-	set := bson.M{"editDateTime": patch.EditedAt}
+func (s *OperationsStore) applyPatch(ctx context.Context, filter datastore.Filter, patch api.ProfilePatch) (api.Profile, error) {
+	st, err := resolveStore(s.Handle)
+	if err != nil {
+		return api.Profile{}, err
+	}
+	upd := datastore.NewUpdate().Set("editDateTime", patch.EditedAt)
 	if patch.Username != nil {
 		normName := profile.NormalizeUsername(*patch.Username)
-		set["username"] = normName
-		set["usernameLowerCase"] = strings.ToLower(normName)
+		upd = upd.Set("username", normName).Set("usernameLowerCase", strings.ToLower(normName))
 	}
 	if patch.Nickname != nil {
-		set["userNickname"] = *patch.Nickname
+		upd = upd.Set("userNickname", *patch.Nickname)
 	}
 	if patch.Avatar != nil {
-		set["avatar"] = *patch.Avatar
+		upd = upd.Set("avatar", *patch.Avatar)
 	}
 	if patch.JobTitle != nil {
-		set["jobTitle"] = *patch.JobTitle
+		upd = upd.Set("jobTitle", *patch.JobTitle)
 	}
 	if patch.Department != nil {
-		set["department"] = *patch.Department
+		upd = upd.Set("department", *patch.Department)
 	}
 	if patch.Signature != nil {
-		set["signature"] = *patch.Signature
+		upd = upd.Set("signature", *patch.Signature)
 	}
 	var updated infoDoc
-	err := s.primaryInfos().FindOneAndUpdate(
-		ctx,
-		filter,
-		bson.M{"$set": set},
-		options.FindOneAndUpdate().SetReturnDocument(options.After),
-	).Decode(&updated)
+	found, err := st.Collection(colUserInfos).FindOneAndUpdate(ctx, filter, upd, &updated, datastore.WithReturnAfter(true))
 	if err != nil {
-		if mongo.IsDuplicateKeyError(err) {
+		if errors.Is(err, datastore.ErrDuplicateKey) {
 			return api.Profile{}, api.ErrUsernameTaken
 		}
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.Profile{}, api.ErrNotFound
-		}
 		return api.Profile{}, err
+	}
+	if !found {
+		return api.Profile{}, api.ErrNotFound
 	}
 	if s.Invalidator != nil {
 		s.Invalidator.InvalidateCard(updated.UUID, updated.UID)
@@ -522,41 +578,48 @@ func (s *OperationsStore) applyPatch(ctx context.Context, filter bson.M, patch a
 }
 
 func (s *OperationsStore) UpdateProfile(ctx context.Context, accountID string, _ int64, patch api.ProfilePatch) (api.Profile, error) {
-	return s.applyPatch(ctx, bson.M{"UUID": accountID}, patch)
+	return s.applyPatch(ctx, datastore.Eq("UUID", accountID), patch)
 }
 
 func (s *OperationsStore) AdminUpdateProfile(ctx context.Context, uid int64, patch api.ProfilePatch) (api.Profile, error) {
-	return s.applyPatch(ctx, bson.M{"uid": uid}, patch)
+	return s.applyPatch(ctx, datastore.Eq("uid", uid), patch)
 }
 
 func (s *OperationsStore) GetSettings(ctx context.Context, accountID string) (api.Settings, error) {
+	st, err := resolveStore(s.Handle)
+	if err != nil {
+		return api.Settings{}, err
+	}
 	var setDoc settingsDoc
-	err := s.primarySettings().FindOne(ctx, bson.M{"UUID": accountID}).Decode(&setDoc)
-	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+	_, err = st.Collection(colUserSettings).FindOne(ctx, datastore.Eq("UUID", accountID), &setDoc, datastore.WithOnePrimaryRead())
+	if err != nil {
 		return api.Settings{}, err
 	}
 	return defaultSettings(setDoc), nil
 }
 
 func (s *OperationsStore) UpdateSettings(ctx context.Context, accountID string, uid int64, fields map[string]any, now int64) (api.Settings, error) {
-	set := bson.M{"editDateTime": now}
+	st, err := resolveStore(s.Handle)
+	if err != nil {
+		return api.Settings{}, err
+	}
+	upd := datastore.NewUpdate().
+		Set("editDateTime", now).
+		SetOnInsert("UUID", accountID).
+		SetOnInsert("uid", uid).
+		SetOnInsert("createDateTime", now)
 	for k, v := range fields {
-		set[k] = v
+		upd = upd.Set(k, v)
 	}
 	var updated settingsDoc
-	err := s.primarySettings().FindOneAndUpdate(
+	_, err = st.Collection(colUserSettings).FindOneAndUpdate(
 		ctx,
-		bson.M{"UUID": accountID},
-		bson.M{
-			"$set": set,
-			"$setOnInsert": bson.M{
-				"UUID":           accountID,
-				"uid":            uid,
-				"createDateTime": now,
-			},
-		},
-		options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After),
-	).Decode(&updated)
+		datastore.Eq("UUID", accountID),
+		upd,
+		&updated,
+		datastore.WithFAUUpsert(true),
+		datastore.WithReturnAfter(true),
+	)
 	if err != nil {
 		return api.Settings{}, err
 	}
@@ -564,57 +627,60 @@ func (s *OperationsStore) UpdateSettings(ctx context.Context, accountID string, 
 }
 
 func (s *OperationsStore) GetPublicProfile(ctx context.Context, uid int64) (api.Profile, error) {
-	var doc infoDoc
-	if err := dbconn.Database(s.Database).Collection(colUserInfos).FindOne(ctx, bson.M{"uid": uid}).Decode(&doc); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.Profile{}, api.ErrNotFound
-		}
+	st, err := resolveStore(s.Handle)
+	if err != nil {
 		return api.Profile{}, err
+	}
+	var doc infoDoc
+	found, err := st.Collection(colUserInfos).FindOne(ctx, datastore.Eq("uid", uid), &doc)
+	if err != nil {
+		return api.Profile{}, err
+	}
+	if !found {
+		return api.Profile{}, api.ErrNotFound
 	}
 	return toProfile(doc, nil), nil
 }
 
 func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQuery) ([]api.Profile, int64, error) {
-	filter := bson.M{}
+	st, err := resolveStore(s.Handle)
+	if err != nil {
+		return nil, 0, err
+	}
+	var clauses []datastore.Filter
 	if q.UID != nil && *q.UID > 0 {
-		filter["uid"] = *q.UID
+		clauses = append(clauses, datastore.Eq("uid", *q.UID))
 	}
 	if kw := strings.TrimSpace(q.Query); kw != "" {
-		esc := regexp.QuoteMeta(kw)
-		rx := bson.M{"$regex": esc, "$options": "i"}
-		filter["$or"] = bson.A{
-			bson.M{"username": rx},
-			bson.M{"userNickname": rx},
-			bson.M{"department": rx},
-			bson.M{"jobTitle": rx},
-		}
+		clauses = append(clauses, datastore.Or(
+			datastore.ContainsFold("username", kw),
+			datastore.ContainsFold("userNickname", kw),
+			datastore.ContainsFold("department", kw),
+			datastore.ContainsFold("jobTitle", kw),
+		))
 	}
-	col := s.primaryInfos()
-	total, err := col.CountDocuments(ctx, filter)
+	filter := datastore.And(clauses...)
+	col := st.Collection(colUserInfos)
+	total, err := col.Count(ctx, filter)
 	if err != nil {
 		return nil, 0, err
 	}
 	skip := int64((q.Page - 1) * q.PageSize)
-	cur, err := col.Find(ctx, filter, options.Find().
-		SetSort(bson.D{{Key: "uid", Value: 1}}).
-		SetSkip(skip).
-		SetLimit(int64(q.PageSize)))
+	docs, err := datastore.FindAll[infoDoc](
+		ctx,
+		col,
+		filter,
+		datastore.WithSort(datastore.Asc("uid")),
+		datastore.WithSkip(skip),
+		datastore.WithLimit(int64(q.PageSize)),
+		datastore.WithPrimaryRead(),
+	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer cur.Close(ctx)
-	var docs []infoDoc
-	ids := make([]string, 0, q.PageSize)
-	for cur.Next(ctx) {
-		var doc infoDoc
-		if err := cur.Decode(&doc); err != nil {
-			return nil, 0, err
-		}
-		docs = append(docs, doc)
+	ids := make([]string, 0, len(docs))
+	for _, doc := range docs {
 		ids = append(ids, doc.UUID)
-	}
-	if err := cur.Err(); err != nil {
-		return nil, 0, err
 	}
 	var acctMap map[string]AccountSummary
 	if s.Accounts != nil && len(ids) > 0 {
@@ -638,20 +704,24 @@ func (s *OperationsStore) TouchActiveRegion(ctx context.Context, accountID, coun
 	if accountID == "" || (countryCode == "" && regionName == "") {
 		return nil
 	}
-	_, err := s.primaryInfos().UpdateOne(ctx, bson.M{"UUID": accountID}, bson.M{
-		"$set": bson.M{
-			"ipRegion": ipRegionDoc{
-				CountryCode: countryCode,
-				RegionName:  regionName,
-				UpdatedAt:   nowMillis,
-			},
-		},
-	})
+	st, err := resolveStore(s.Handle)
+	if err != nil {
+		return err
+	}
+	_, err = st.Collection(colUserInfos).UpdateOne(
+		ctx,
+		datastore.Eq("UUID", accountID),
+		datastore.NewUpdate().Set("ipRegion", map[string]any{
+			"countryCode": countryCode,
+			"regionName":  regionName,
+			"updatedAt":   nowMillis,
+		}),
+	)
 	return err
 }
 
 type CleanupHook struct {
-	Database    Source
+	Handle      datastore.Handle
 	Invalidator api.CardInvalidator
 	Clock       clock.Source
 }
@@ -659,30 +729,31 @@ type CleanupHook struct {
 func (h CleanupHook) HookID() string { return "profiles" }
 
 func (h CleanupHook) AnonymizeAccount(ctx context.Context, accountID string) error {
+	st, err := resolveStore(h.Handle)
+	if err != nil {
+		return err
+	}
 	now := clock.Now(h.Clock).UnixMilli()
 	var doc infoDoc
-	_ = dbconn.Database(h.Database).Collection(colUserInfos).FindOne(ctx, bson.M{"UUID": accountID}).Decode(&doc)
+	_, _ = st.Collection(colUserInfos).FindOne(ctx, datastore.Eq("UUID", accountID), &doc)
 	anonName := fmt.Sprintf("deleted_%s", accountID[:min(8, len(accountID))])
-	_, err := dbconn.Database(h.Database).Collection(colUserInfos).UpdateOne(
+	_, err = st.Collection(colUserInfos).UpdateOne(
 		ctx,
-		bson.M{"UUID": accountID},
-		bson.M{
-			"$set": bson.M{
-				"username":          anonName,
-				"usernameLowerCase": strings.ToLower(anonName),
-				"userNickname":      "Deleted User",
-				"avatar":            "",
-				"jobTitle":          "",
-				"department":        "",
-				"signature":         "",
-				"editDateTime":      now,
-			},
-		},
+		datastore.Eq("UUID", accountID),
+		datastore.NewUpdate().
+			Set("username", anonName).
+			Set("usernameLowerCase", strings.ToLower(anonName)).
+			Set("userNickname", "Deleted User").
+			Set("avatar", "").
+			Set("jobTitle", "").
+			Set("department", "").
+			Set("signature", "").
+			Set("editDateTime", now),
 	)
 	if err != nil {
 		return err
 	}
-	_, _ = dbconn.Database(h.Database).Collection(colUserSettings).DeleteOne(ctx, bson.M{"UUID": accountID})
+	_, _ = st.Collection(colUserSettings).DeleteOne(ctx, datastore.Eq("UUID", accountID))
 	if h.Invalidator != nil {
 		h.Invalidator.InvalidateCard(accountID, doc.UID)
 	}

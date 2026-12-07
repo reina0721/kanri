@@ -4,24 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 const (
+	OwnerID    = "domains.spaces"
+	ACLOwnerID = "domains.acl"
+
 	colSpaces    = "kb_spaces"
 	colNodes     = "kb_nodes"
 	colVersions  = "kb_node_versions"
@@ -129,169 +127,203 @@ type ACLLifecycle interface {
 	PurgeSpaceRules(ctx context.Context, spaceID string) error
 }
 
-// --- BSON Documents ---
+// --- Persisted Documents ---
 
 type spaceDoc struct {
-	SpaceID            string `bson:"spaceId"`
-	Slug               string `bson:"slug"`
-	Name               string `bson:"name"`
-	Description        string `bson:"description,omitempty"`
-	Icon               string `bson:"icon,omitempty"`
-	HeadRevision       int64  `bson:"headRevision"`
-	TrashRetentionDays int    `bson:"trashRetentionDays"`
-	MaxFileSizeBytes   int64  `bson:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled   bool   `bson:"watermarkEnabled"`
-	WatermarkTemplate  string `bson:"watermarkTemplate,omitempty"`
-	OwnerAccountID     string `bson:"ownerAccountId"`
-	ArchivedAt         *int64 `bson:"archivedAt,omitempty"`
-	CreatedAt          int64  `bson:"createdAt"`
-	UpdatedAt          int64  `bson:"updatedAt"`
+	SpaceID            string `ds:"spaceId"`
+	Slug               string `ds:"slug"`
+	Name               string `ds:"name"`
+	Description        string `ds:"description,omitempty"`
+	Icon               string `ds:"icon,omitempty"`
+	HeadRevision       int64  `ds:"headRevision"`
+	TrashRetentionDays int    `ds:"trashRetentionDays"`
+	MaxFileSizeBytes   int64  `ds:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled   bool   `ds:"watermarkEnabled"`
+	WatermarkTemplate  string `ds:"watermarkTemplate,omitempty"`
+	OwnerAccountID     string `ds:"ownerAccountId"`
+	ArchivedAt         *int64 `ds:"archivedAt,omitempty"`
+	CreatedAt          int64  `ds:"createdAt"`
+	UpdatedAt          int64  `ds:"updatedAt"`
 }
 
 type nodeDoc struct {
-	NodeID           string   `bson:"nodeId"`
-	SpaceID          string   `bson:"spaceId"`
-	ParentID         string   `bson:"parentId"`
-	AncestorIDs      []string `bson:"ancestorIds"`
-	Name             string   `bson:"name"`
-	NormalizedName   string   `bson:"normalizedName"`
-	Kind             string   `bson:"kind"`
-	CurrentVersionNo int64    `bson:"currentVersionNo"`
-	BlobHash         string   `bson:"blobHash,omitempty"`
-	SizeBytes        int64    `bson:"sizeBytes"`
-	MIMEType         string   `bson:"mimeType,omitempty"`
-	PreviewKind      string   `bson:"previewKind,omitempty"`
-	ETag             string   `bson:"etag,omitempty"`
-	Tags             []string `bson:"tags,omitempty"`
-	CreatedBy        string   `bson:"createdBy"`
-	CreatedAt        int64    `bson:"createdAt"`
-	UpdatedBy        string   `bson:"updatedBy"`
-	UpdatedAt        int64    `bson:"updatedAt"`
-	Active           bool     `bson:"active"`
-	DeletedAt        *int64   `bson:"deletedAt,omitempty"`
-	DeletedBy        string   `bson:"deletedBy,omitempty"`
-	DeleteBatchID    string   `bson:"deleteBatchId,omitempty"`
-	OriginalParentID string   `bson:"originalParentId,omitempty"`
-	OriginalPath     string   `bson:"originalPath,omitempty"`
+	NodeID           string   `ds:"nodeId"`
+	SpaceID          string   `ds:"spaceId"`
+	ParentID         string   `ds:"parentId"`
+	AncestorIDs      []string `ds:"ancestorIds"`
+	Name             string   `ds:"name"`
+	NormalizedName   string   `ds:"normalizedName"`
+	Kind             string   `ds:"kind"`
+	CurrentVersionNo int64    `ds:"currentVersionNo"`
+	BlobHash         string   `ds:"blobHash,omitempty"`
+	SizeBytes        int64    `ds:"sizeBytes"`
+	MIMEType         string   `ds:"mimeType,omitempty"`
+	PreviewKind      string   `ds:"previewKind,omitempty"`
+	ETag             string   `ds:"etag,omitempty"`
+	Tags             []string `ds:"tags,omitempty"`
+	CreatedBy        string   `ds:"createdBy"`
+	CreatedAt        int64    `ds:"createdAt"`
+	UpdatedBy        string   `ds:"updatedBy"`
+	UpdatedAt        int64    `ds:"updatedAt"`
+	Active           bool     `ds:"active"`
+	DeletedAt        *int64   `ds:"deletedAt,omitempty"`
+	DeletedBy        string   `ds:"deletedBy,omitempty"`
+	DeleteBatchID    string   `ds:"deleteBatchId,omitempty"`
+	OriginalParentID string   `ds:"originalParentId,omitempty"`
+	OriginalPath     string   `ds:"originalPath,omitempty"`
 }
 
 type versionDoc struct {
-	VersionID      string `bson:"versionId"`
-	SpaceID        string `bson:"spaceId"`
-	NodeID         string `bson:"nodeId"`
-	VersionNo      int64  `bson:"versionNo"`
-	RevisionNo     int64  `bson:"revisionNo"`
-	BlobHash       string `bson:"blobHash"`
-	SizeBytes      int64  `bson:"sizeBytes"`
-	MIMEType       string `bson:"mimeType"`
-	ActorAccountID string `bson:"actorAccountId"`
-	Source         string `bson:"source"`
-	ChangeNote     string `bson:"changeNote,omitempty"`
-	CreatedAt      int64  `bson:"createdAt"`
+	VersionID      string `ds:"versionId"`
+	SpaceID        string `ds:"spaceId"`
+	NodeID         string `ds:"nodeId"`
+	VersionNo      int64  `ds:"versionNo"`
+	RevisionNo     int64  `ds:"revisionNo"`
+	BlobHash       string `ds:"blobHash"`
+	SizeBytes      int64  `ds:"sizeBytes"`
+	MIMEType       string `ds:"mimeType"`
+	ActorAccountID string `ds:"actorAccountId"`
+	Source         string `ds:"source"`
+	ChangeNote     string `ds:"changeNote,omitempty"`
+	CreatedAt      int64  `ds:"createdAt"`
 }
 
 type revisionChangeDoc struct {
-	Op          string `bson:"op"`
-	NodeID      string `bson:"nodeId"`
-	Kind        string `bson:"kind"`
-	Path        string `bson:"path"`
-	OldPath     string `bson:"oldPath,omitempty"`
-	ParentID    string `bson:"parentId"`
-	OldParentID string `bson:"oldParentId,omitempty"`
-	VersionNo   int64  `bson:"versionNo,omitempty"`
-	OldBlobHash string `bson:"oldBlobHash,omitempty"`
-	NewBlobHash string `bson:"newBlobHash,omitempty"`
-	SizeBytes   int64  `bson:"sizeBytes,omitempty"`
+	Op          string `ds:"op"`
+	NodeID      string `ds:"nodeId"`
+	Kind        string `ds:"kind"`
+	Path        string `ds:"path"`
+	OldPath     string `ds:"oldPath,omitempty"`
+	ParentID    string `ds:"parentId"`
+	OldParentID string `ds:"oldParentId,omitempty"`
+	VersionNo   int64  `ds:"versionNo,omitempty"`
+	OldBlobHash string `ds:"oldBlobHash,omitempty"`
+	NewBlobHash string `ds:"newBlobHash,omitempty"`
+	SizeBytes   int64  `ds:"sizeBytes,omitempty"`
 }
 
 type revisionDoc struct {
-	SpaceID        string              `bson:"spaceId"`
-	RevisionNo     int64               `bson:"revisionNo"`
-	ActorAccountID string              `bson:"actorAccountId"`
-	Source         string              `bson:"source"`
-	ClientID       string              `bson:"clientId,omitempty"`
-	Summary        string              `bson:"summary,omitempty"`
-	Changes        []revisionChangeDoc `bson:"changes"`
-	CreatedAt      int64               `bson:"createdAt"`
+	SpaceID        string              `ds:"spaceId"`
+	RevisionNo     int64               `ds:"revisionNo"`
+	ActorAccountID string              `ds:"actorAccountId"`
+	Source         string              `ds:"source"`
+	ClientID       string              `ds:"clientId,omitempty"`
+	Summary        string              `ds:"summary,omitempty"`
+	Changes        []revisionChangeDoc `ds:"changes"`
+	CreatedAt      int64               `ds:"createdAt"`
 }
 
 type shareDoc struct {
-	ShareID      string `bson:"shareId"`
-	TokenHash    string `bson:"tokenHash"`
-	SpaceID      string `bson:"spaceId"`
-	NodeID       string `bson:"nodeId"`
-	Mode         string `bson:"mode"`
-	AccessScope  string `bson:"accessScope"`
-	PasswordHash string `bson:"passwordHash,omitempty"`
-	ExpiresAt    *int64 `bson:"expiresAt,omitempty"`
-	MaxViews     int64  `bson:"maxViews,omitempty"`
-	ViewCount    int64  `bson:"viewCount"`
-	CreatedBy    string `bson:"createdBy"`
-	CreatedAt    int64  `bson:"createdAt"`
-	RevokedAt    *int64 `bson:"revokedAt,omitempty"`
+	ShareID      string `ds:"shareId"`
+	TokenHash    string `ds:"tokenHash"`
+	SpaceID      string `ds:"spaceId"`
+	NodeID       string `ds:"nodeId"`
+	Mode         string `ds:"mode"`
+	AccessScope  string `ds:"accessScope"`
+	PasswordHash string `ds:"passwordHash,omitempty"`
+	ExpiresAt    *int64 `ds:"expiresAt,omitempty"`
+	MaxViews     int64  `ds:"maxViews,omitempty"`
+	ViewCount    int64  `ds:"viewCount"`
+	CreatedBy    string `ds:"createdBy"`
+	CreatedAt    int64  `ds:"createdAt"`
+	RevokedAt    *int64 `ds:"revokedAt,omitempty"`
 }
 
 type bookmarkDoc struct {
-	AccountID string `bson:"accountId"`
-	SpaceID   string `bson:"spaceId"`
-	NodeID    string `bson:"nodeId"`
-	CreatedAt int64  `bson:"createdAt"`
+	AccountID string `ds:"accountId"`
+	SpaceID   string `ds:"spaceId"`
+	NodeID    string `ds:"nodeId"`
+	CreatedAt int64  `ds:"createdAt"`
 }
 
-func Preparation() dbconn.Preparation {
-	return dbconn.Preparation{
-		ID:       "spaces",
-		Order:    46,
-		Suborder: 0,
-		Ensure: func(ctx context.Context, conn dbconn.Connection) error {
-			db := dbconn.Database(conn)
-			if _, err := db.Collection(colSpaces).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "spaceId", Value: 1}}, Options: options.Index().SetUnique(true)},
-				{Keys: bson.D{{Key: "slug", Value: 1}}, Options: options.Index().SetUnique(true)},
-			}); err != nil {
-				return err
-			}
-			if _, err := db.Collection(colNodes).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "nodeId", Value: 1}}, Options: options.Index().SetUnique(true)},
+// Schemas declares all collections and indexes owned by domains.spaces.
+func Schemas() []datastore.SchemaSpec {
+	return []datastore.SchemaSpec{
+		{
+			Collection: colSpaces,
+			Indexes: []datastore.IndexSpec{
+				{Name: "spaceId_unique", Keys: []datastore.IndexKey{{Field: "spaceId"}}, Unique: true},
+				{Name: "slug_unique", Keys: []datastore.IndexKey{{Field: "slug"}}, Unique: true},
+			},
+		},
+		{
+			Collection: colNodes,
+			Indexes: []datastore.IndexSpec{
+				{Name: "nodeId_unique", Keys: []datastore.IndexKey{{Field: "nodeId"}}, Unique: true},
 				{
-					Keys: bson.D{
-						{Key: "spaceId", Value: 1},
-						{Key: "parentId", Value: 1},
-						{Key: "normalizedName", Value: 1},
+					Name: "active_sibling_casefold_unique",
+					Keys: []datastore.IndexKey{
+						{Field: "spaceId"},
+						{Field: "parentId"},
+						{Field: "normalizedName"},
 					},
-					Options: options.Index().
-						SetName("active_sibling_casefold_unique").
-						SetUnique(true).
-						SetPartialFilterExpression(bson.M{"active": true}),
+					Unique:        true,
+					PartialFilter: datastore.Eq("active", true),
 				},
-				{Keys: bson.D{{Key: "spaceId", Value: 1}, {Key: "ancestorIds", Value: 1}}},
-				{Keys: bson.D{{Key: "spaceId", Value: 1}, {Key: "deletedAt", Value: 1}}},
-				{Keys: bson.D{{Key: "spaceId", Value: 1}, {Key: "blobHash", Value: 1}}},
-			}); err != nil {
-				return err
+				{Name: "ancestor_ids", Keys: []datastore.IndexKey{{Field: "ancestorIds"}}, Multikey: true},
+				{Name: "space_deleted", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "deletedAt"}}},
+				{Name: "space_blob", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "blobHash"}}},
+			},
+		},
+		{
+			Collection: colVersions,
+			Indexes: []datastore.IndexSpec{
+				{Name: "node_version_unique", Keys: []datastore.IndexKey{{Field: "nodeId"}, {Field: "versionNo"}}, Unique: true},
+				{Name: "space_blob", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "blobHash"}}},
+			},
+		},
+		{
+			Collection: colRevisions,
+			Indexes: []datastore.IndexSpec{
+				{Name: "space_revision_unique", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "revisionNo"}}, Unique: true},
+			},
+		},
+		{
+			Collection: colShares,
+			Indexes: []datastore.IndexSpec{
+				{Name: "shareId_unique", Keys: []datastore.IndexKey{{Field: "shareId"}}, Unique: true},
+				{Name: "tokenHash_unique", Keys: []datastore.IndexKey{{Field: "tokenHash"}}, Unique: true},
+				{Name: "space_node", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}}},
+			},
+		},
+		{
+			Collection: colBookmarks,
+			Indexes: []datastore.IndexSpec{
+				{Name: "account_space_node_unique", Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "spaceId"}, {Field: "nodeId"}}, Unique: true},
+			},
+		},
+	}
+}
+
+// Descriptor registers domains.spaces on the default Data datastore role.
+func Descriptor() storage.DomainDescriptor {
+	return storage.DomainDescriptor{
+		OwnerID:     OwnerID,
+		Group:       "library",
+		DefaultRole: storage.RoleData,
+		Needs:       []storage.StoreKind{storage.KindDatastore},
+		Collections: []string{colSpaces, colNodes, colVersions, colRevisions, colShares, colBookmarks},
+		TxPartners:  []string{ACLOwnerID},
+		Order:       46,
+		Prepare: func(ctx context.Context, ds datastore.Store) error {
+			for _, spec := range Schemas() {
+				if err := ds.EnsureSchema(ctx, spec); err != nil {
+					return err
+				}
 			}
-			if _, err := db.Collection(colVersions).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "nodeId", Value: 1}, {Key: "versionNo", Value: 1}}, Options: options.Index().SetUnique(true)},
-				{Keys: bson.D{{Key: "spaceId", Value: 1}, {Key: "blobHash", Value: 1}}},
-			}); err != nil {
-				return err
+			return nil
+		},
+		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
+			specs := Schemas()
+			out := make([]datastore.SchemaReport, 0, len(specs))
+			for _, spec := range specs {
+				rep, err := ds.InspectSchema(ctx, spec)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, rep)
 			}
-			if _, err := db.Collection(colRevisions).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "spaceId", Value: 1}, {Key: "revisionNo", Value: 1}}, Options: options.Index().SetUnique(true)},
-			}); err != nil {
-				return err
-			}
-			if _, err := db.Collection(colShares).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "shareId", Value: 1}}, Options: options.Index().SetUnique(true)},
-				{Keys: bson.D{{Key: "tokenHash", Value: 1}}, Options: options.Index().SetUnique(true)},
-				{Keys: bson.D{{Key: "spaceId", Value: 1}, {Key: "nodeId", Value: 1}}},
-			}); err != nil {
-				return err
-			}
-			_, err := db.Collection(colBookmarks).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "accountId", Value: 1}, {Key: "spaceId", Value: 1}, {Key: "nodeId", Value: 1}}, Options: options.Index().SetUnique(true)},
-			})
-			return err
+			return out, nil
 		},
 	}
 }
@@ -299,32 +331,52 @@ func Preparation() dbconn.Preparation {
 // NodeLookupStore is a zero-domain-dependency read-only adapter exposed as spaces.node-lookup@1
 // so domains/access/acl can verify node existence and ancestors without creating a cycle.
 type NodeLookupStore struct {
-	db dbconn.Connection
+	handle datastore.Handle
 }
 
-func NewNodeLookup(db dbconn.Connection) *NodeLookupStore {
-	return &NodeLookupStore{db: db}
+func NewNodeLookup(handle datastore.Handle) *NodeLookupStore {
+	return &NodeLookupStore{handle: handle}
+}
+
+func (l *NodeLookupStore) store() (datastore.Store, error) {
+	if l == nil || l.handle == nil {
+		return nil, datastore.ErrUnavailable
+	}
+	return l.handle.Store()
 }
 
 func (l *NodeLookupStore) LookupSpace(ctx context.Context, spaceID string) (bool, error) {
-	err := dbconn.Database(l.db).Collection(colSpaces, options.Collection().SetReadPreference(readpref.Primary())).
-		FindOne(ctx, bson.M{"spaceId": spaceID}, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return false, nil
+	st, err := l.store()
+	if err != nil {
+		return false, err
 	}
-	return err == nil, err
+	var doc struct {
+		SpaceID string `json:"spaceId"`
+	}
+	return st.Collection(colSpaces).FindOne(ctx, datastore.Eq("spaceId", spaceID), &doc, datastore.WithOnePrimaryRead())
 }
 
 func (l *NodeLookupStore) LookupNode(ctx context.Context, spaceID, nodeID string) (api.NodeMeta, error) {
-	var doc nodeDoc
-	err := dbconn.Database(l.db).Collection(colNodes, options.Collection().SetReadPreference(readpref.Primary())).
-		FindOne(ctx, bson.M{"spaceId": spaceID, "nodeId": nodeID, "deletedAt": bson.M{"$exists": false}},
-			options.FindOne().SetProjection(bson.M{"spaceId": 1, "nodeId": 1, "kind": 1, "ancestorIds": 1})).Decode(&doc)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.NodeMeta{Exists: false}, nil
-	}
+	st, err := l.store()
 	if err != nil {
 		return api.NodeMeta{}, err
+	}
+	var doc nodeDoc
+	found, err := st.Collection(colNodes).FindOne(
+		ctx,
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+			datastore.Exists("deletedAt", false),
+		),
+		&doc,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return api.NodeMeta{}, err
+	}
+	if !found {
+		return api.NodeMeta{Exists: false}, nil
 	}
 	anc := doc.AncestorIDs
 	if anc == nil {
@@ -340,8 +392,8 @@ func (l *NodeLookupStore) LookupNode(ctx context.Context, spaceID, nodeID string
 }
 
 type Store struct {
-	db           dbconn.Connection
-	tx           transaction.Transactor
+	router       datastore.Router
+	handle       datastore.Handle
 	blobs        BlobStore
 	blobGrants   BlobGrants
 	acl          ACLEvaluator
@@ -350,10 +402,14 @@ type Store struct {
 	clock        clock.Source
 }
 
-func New(db dbconn.Connection, tx transaction.Transactor, blobs BlobStore, blobGrants BlobGrants, acl ACLEvaluator, aclLifecycle ACLLifecycle, rt realtime.Publisher, clk clock.Source) *Store {
+func New(router datastore.Router, blobs BlobStore, blobGrants BlobGrants, acl ACLEvaluator, aclLifecycle ACLLifecycle, rt realtime.Publisher, clk clock.Source) *Store {
+	var handle datastore.Handle
+	if router != nil {
+		handle = router.For(OwnerID)
+	}
 	return &Store{
-		db:           db,
-		tx:           tx,
+		router:       router,
+		handle:       handle,
 		blobs:        blobs,
 		blobGrants:   blobGrants,
 		acl:          acl,
@@ -363,31 +419,86 @@ func New(db dbconn.Connection, tx transaction.Transactor, blobs BlobStore, blobG
 	}
 }
 
+func (s *Store) store() (datastore.Store, error) {
+	if s == nil || s.handle == nil {
+		return nil, datastore.ErrUnavailable
+	}
+	return s.handle.Store()
+}
+
+// runWithACLLifecycle executes spaceTx and aclHook atomically in a single native ACID
+// transaction when domains.spaces and domains.acl share one physical datastore, or runs
+// spaceTx locally followed by aclHook (and optional compensate on failure) when split.
+func runWithACLLifecycle(
+	ctx context.Context,
+	router datastore.Router,
+	handle datastore.Handle,
+	aclLifecycle ACLLifecycle,
+	spaceTx func(txCtx context.Context, st datastore.Store) error,
+	aclHook func(hookCtx context.Context) error,
+	compensate func(compCtx context.Context, st datastore.Store) error,
+) error {
+	if router == nil || handle == nil {
+		return datastore.ErrUnavailable
+	}
+	if aclLifecycle == nil || aclHook == nil {
+		st, err := handle.Store()
+		if err != nil {
+			return err
+		}
+		return st.WithinTx(ctx, func(txCtx context.Context) error {
+			return spaceTx(txCtx, st)
+		})
+	}
+	if router.SameStore(OwnerID, ACLOwnerID) {
+		err := router.WithinCoLocatedTx(ctx, []string{OwnerID, ACLOwnerID}, func(txCtx context.Context) error {
+			st, stErr := handle.Store()
+			if stErr != nil {
+				return stErr
+			}
+			if err := spaceTx(txCtx, st); err != nil {
+				return err
+			}
+			return aclHook(txCtx)
+		})
+		if !errors.Is(err, datastore.ErrCrossStoreTx) {
+			return err
+		}
+		// Live topology rebinding occurred between SameStore and WithinCoLocatedTx; fall back to split path.
+	}
+	st, err := handle.Store()
+	if err != nil {
+		return err
+	}
+	if err := st.WithinTx(ctx, func(txCtx context.Context) error {
+		return spaceTx(txCtx, st)
+	}); err != nil {
+		return err
+	}
+	if err := aclHook(ctx); err != nil {
+		if compensate != nil {
+			_ = compensate(ctx, st)
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *Store) withACLLifecycle(
+	ctx context.Context,
+	spaceTx func(txCtx context.Context, st datastore.Store) error,
+	aclHook func(hookCtx context.Context) error,
+	compensate func(compCtx context.Context, st datastore.Store) error,
+) error {
+	return runWithACLLifecycle(ctx, s.router, s.handle, s.aclLifecycle, spaceTx, aclHook, compensate)
+}
+
 func (s *Store) LookupSpace(ctx context.Context, spaceID string) (bool, error) {
-	return NewNodeLookup(s.db).LookupSpace(ctx, spaceID)
+	return NewNodeLookup(s.handle).LookupSpace(ctx, spaceID)
 }
 
 func (s *Store) LookupNode(ctx context.Context, spaceID, nodeID string) (api.NodeMeta, error) {
-	return NewNodeLookup(s.db).LookupNode(ctx, spaceID, nodeID)
-}
-
-func (s *Store) spacesCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colSpaces, options.Collection().SetReadPreference(readpref.Primary()))
-}
-func (s *Store) nodesCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colNodes, options.Collection().SetReadPreference(readpref.Primary()))
-}
-func (s *Store) versionsCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colVersions, options.Collection().SetReadPreference(readpref.Primary()))
-}
-func (s *Store) revisionsCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colRevisions, options.Collection().SetReadPreference(readpref.Primary()))
-}
-func (s *Store) sharesCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colShares, options.Collection().SetReadPreference(readpref.Primary()))
-}
-func (s *Store) bookmarksCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colBookmarks, options.Collection().SetReadPreference(readpref.Primary()))
+	return NewNodeLookup(s.handle).LookupNode(ctx, spaceID, nodeID)
 }
 
 func toSpace(d spaceDoc, epoch int64, caps []string) api.Space {
@@ -495,41 +606,70 @@ func (s *Store) publishSpaceUpdated(ctx context.Context, spaceID string, revisio
 }
 
 func (s *Store) loadActiveSpace(ctx context.Context, spaceID string) (spaceDoc, error) {
+	st, err := s.store()
+	if err != nil {
+		return spaceDoc{}, err
+	}
 	var d spaceDoc
-	err := s.spacesCol().FindOne(ctx, bson.M{"spaceId": spaceID}).Decode(&d)
-	if errors.Is(err, mongo.ErrNoDocuments) {
+	found, err := st.Collection(colSpaces).FindOne(ctx, datastore.Eq("spaceId", spaceID), &d, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return spaceDoc{}, err
+	}
+	if !found {
 		return spaceDoc{}, api.ErrNotFound
 	}
-	return d, err
+	return d, nil
 }
 
 func (s *Store) loadActiveNode(ctx context.Context, spaceID, nodeID string) (nodeDoc, error) {
+	st, err := s.store()
+	if err != nil {
+		return nodeDoc{}, err
+	}
 	var d nodeDoc
-	err := s.nodesCol().FindOne(ctx, bson.M{"spaceId": spaceID, "nodeId": nodeID, "deletedAt": bson.M{"$exists": false}}).Decode(&d)
-	if errors.Is(err, mongo.ErrNoDocuments) {
+	found, err := st.Collection(colNodes).FindOne(
+		ctx,
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+			datastore.Exists("deletedAt", false),
+		),
+		&d,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return nodeDoc{}, err
+	}
+	if !found {
 		return nodeDoc{}, api.ErrNotFound
 	}
-	return d, err
+	return d, nil
 }
 
 func (s *Store) buildNodePath(ctx context.Context, spaceID string, n nodeDoc) string {
 	if len(n.AncestorIDs) == 0 {
 		return n.Name
 	}
-	cur, err := s.nodesCol().Find(ctx, bson.M{"spaceId": spaceID, "nodeId": bson.M{"$in": n.AncestorIDs}}, options.Find().SetProjection(bson.M{"nodeId": 1, "name": 1}))
+	st, err := s.store()
 	if err != nil {
 		return n.Name
 	}
-	defer cur.Close(ctx)
-	names := make(map[string]string, len(n.AncestorIDs))
-	for cur.Next(ctx) {
-		var row struct {
-			NodeID string `bson:"nodeId"`
-			Name   string `bson:"name"`
-		}
-		if cur.Decode(&row) == nil {
-			names[row.NodeID] = row.Name
-		}
+	rows, err := datastore.FindAll[struct {
+		NodeID string `json:"nodeId"`
+		Name   string `json:"name"`
+	}](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.In("nodeId", n.AncestorIDs...)),
+		datastore.WithProjection("nodeId", "name"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return n.Name
+	}
+	names := make(map[string]string, len(rows))
+	for _, row := range rows {
+		names[row.NodeID] = row.Name
 	}
 	parts := make([]string, 0, len(n.AncestorIDs)+1)
 	for _, id := range n.AncestorIDs {
@@ -547,9 +687,9 @@ func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived
 	if !actor.ScopeAllowed("spaces:read") {
 		return nil, 0, api.ErrForbidden
 	}
-	filter := bson.M{}
+	var filters []datastore.Filter
 	if !includeArchived {
-		filter["archivedAt"] = bson.M{"$exists": false}
+		filters = append(filters, datastore.Exists("archivedAt", false))
 	}
 	if !actor.SuperAdmin {
 		ids, err := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
@@ -559,62 +699,67 @@ func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived
 		if len(ids) == 0 {
 			return []api.Space{}, 0, nil
 		}
-		filter["spaceId"] = bson.M{"$in": ids}
+		filters = append(filters, datastore.In("spaceId", ids...))
 	}
-	total, err := s.spacesCol().CountDocuments(ctx, filter)
+	st, err := s.store()
+	if err != nil {
+		return nil, 0, err
+	}
+	col := st.Collection(colSpaces)
+	filter := datastore.And(filters...)
+	total, err := col.Count(ctx, filter)
 	if err != nil {
 		return nil, 0, err
 	}
 	skip := int64((page - 1) * pageSize)
-	cur, err := s.spacesCol().Find(ctx, filter, options.Find().
-		SetSort(bson.D{{Key: "name", Value: 1}, {Key: "spaceId", Value: 1}}).
-		SetSkip(skip).
-		SetLimit(int64(pageSize)))
+	docs, err := datastore.FindAll[spaceDoc](ctx, col, filter,
+		datastore.WithSort(datastore.Asc("name"), datastore.Asc("spaceId")),
+		datastore.WithSkip(skip),
+		datastore.WithLimit(int64(pageSize)),
+		datastore.WithPrimaryRead(),
+	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.Space, 0, pageSize)
-	for cur.Next(ctx) {
-		var d spaceDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, 0, err
-		}
+	out := make([]api.Space, 0, len(docs))
+	for _, d := range docs {
 		dec, _ := s.evalNode(ctx, d.SpaceID, "", nil, actor)
 		ep, _ := s.acl.SpaceACLEpoch(ctx, d.SpaceID)
 		out = append(out, toSpace(d, ep, dec.Capabilities))
 	}
-	return out, total, cur.Err()
+	return out, total, nil
 }
 
 func (s *Store) AdminListSpaces(ctx context.Context, includeArchived bool, page, pageSize int) ([]api.Space, int64, error) {
-	filter := bson.M{}
-	if !includeArchived {
-		filter["archivedAt"] = bson.M{"$exists": false}
+	st, err := s.store()
+	if err != nil {
+		return nil, 0, err
 	}
-	total, err := s.spacesCol().CountDocuments(ctx, filter)
+	filter := datastore.All()
+	if !includeArchived {
+		filter = datastore.Exists("archivedAt", false)
+	}
+	col := st.Collection(colSpaces)
+	total, err := col.Count(ctx, filter)
 	if err != nil {
 		return nil, 0, err
 	}
 	skip := int64((page - 1) * pageSize)
-	cur, err := s.spacesCol().Find(ctx, filter, options.Find().
-		SetSort(bson.D{{Key: "createdAt", Value: -1}, {Key: "spaceId", Value: -1}}).
-		SetSkip(skip).
-		SetLimit(int64(pageSize)))
+	docs, err := datastore.FindAll[spaceDoc](ctx, col, filter,
+		datastore.WithSort(datastore.Desc("createdAt"), datastore.Desc("spaceId")),
+		datastore.WithSkip(skip),
+		datastore.WithLimit(int64(pageSize)),
+		datastore.WithPrimaryRead(),
+	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.Space, 0, pageSize)
-	for cur.Next(ctx) {
-		var d spaceDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, 0, err
-		}
+	out := make([]api.Space, 0, len(docs))
+	for _, d := range docs {
 		ep, _ := s.acl.SpaceACLEpoch(ctx, d.SpaceID)
 		out = append(out, toSpace(d, ep, nil))
 	}
-	return out, total, cur.Err()
+	return out, total, nil
 }
 
 func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.Space, error) {
@@ -652,15 +797,25 @@ func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.S
 		CreatedAt:          in.Now,
 		UpdatedAt:          in.Now,
 	}
-	err = s.tx.Within(ctx, func(txCtx context.Context) error {
-		if _, err := s.spacesCol().InsertOne(txCtx, doc); err != nil {
-			if mongo.IsDuplicateKeyError(err) {
-				return api.ErrSlugTaken
+	err = s.withACLLifecycle(
+		ctx,
+		func(txCtx context.Context, st datastore.Store) error {
+			if err := st.Collection(colSpaces).Insert(txCtx, doc); err != nil {
+				if errors.Is(err, datastore.ErrDuplicateKey) {
+					return api.ErrSlugTaken
+				}
+				return err
 			}
+			return nil
+		},
+		func(hookCtx context.Context) error {
+			return s.aclLifecycle.InitSpaceOwner(hookCtx, spaceID, in.Actor.AccountID, in.Now)
+		},
+		func(compCtx context.Context, st datastore.Store) error {
+			_, err := st.Collection(colSpaces).DeleteOne(compCtx, datastore.Eq("spaceId", spaceID))
 			return err
-		}
-		return s.aclLifecycle.InitSpaceOwner(txCtx, spaceID, in.Actor.AccountID, in.Now)
-	})
+		},
+	)
 	if err != nil {
 		return api.Space{}, err
 	}
@@ -698,41 +853,55 @@ func (s *Store) UpdateSpace(ctx context.Context, in api.UpdateSpaceInput) (api.S
 	if _, err := s.requireVisibleAndCap(ctx, in.SpaceID, "", nil, in.Actor, capManageACL); err != nil {
 		return api.Space{}, err
 	}
-	set := bson.M{"updatedAt": in.Now}
+	upd := datastore.NewUpdate().Set("updatedAt", in.Now)
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
 		if !spaces.ValidSpaceName(n) {
 			return api.Space{}, api.ErrInvalidInput
 		}
-		set["name"] = n
+		upd = upd.Set("name", n)
 	}
 	if in.Description != nil {
-		set["description"] = strings.TrimSpace(*in.Description)
+		upd = upd.Set("description", strings.TrimSpace(*in.Description))
 	}
 	if in.Icon != nil {
-		set["icon"] = strings.TrimSpace(*in.Icon)
+		upd = upd.Set("icon", strings.TrimSpace(*in.Icon))
 	}
 	if in.TrashRetentionDays != nil {
 		if *in.TrashRetentionDays < 1 || *in.TrashRetentionDays > 3650 {
 			return api.Space{}, api.ErrInvalidInput
 		}
-		set["trashRetentionDays"] = *in.TrashRetentionDays
+		upd = upd.Set("trashRetentionDays", *in.TrashRetentionDays)
 	}
 	if in.MaxFileSizeBytes != nil {
 		if *in.MaxFileSizeBytes < 0 {
 			return api.Space{}, api.ErrInvalidInput
 		}
-		set["maxFileSizeBytes"] = *in.MaxFileSizeBytes
+		upd = upd.Set("maxFileSizeBytes", *in.MaxFileSizeBytes)
 	}
 	if in.WatermarkEnabled != nil {
-		set["watermarkEnabled"] = *in.WatermarkEnabled
+		upd = upd.Set("watermarkEnabled", *in.WatermarkEnabled)
 	}
 	if in.WatermarkTemplate != nil {
-		set["watermarkTemplate"] = strings.TrimSpace(*in.WatermarkTemplate)
+		upd = upd.Set("watermarkTemplate", strings.TrimSpace(*in.WatermarkTemplate))
+	}
+	st, err := s.store()
+	if err != nil {
+		return api.Space{}, err
 	}
 	var updated spaceDoc
-	if err := s.spacesCol().FindOneAndUpdate(ctx, bson.M{"spaceId": in.SpaceID}, bson.M{"$set": set}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&updated); err != nil {
+	found, err := st.Collection(colSpaces).FindOneAndUpdate(
+		ctx,
+		datastore.Eq("spaceId", in.SpaceID),
+		upd,
+		&updated,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
 		return api.Space{}, err
+	}
+	if !found {
+		return api.Space{}, api.ErrNotFound
 	}
 	ep, _ := s.acl.SpaceACLEpoch(ctx, in.SpaceID)
 	dec, _ := s.evalNode(ctx, in.SpaceID, "", nil, in.Actor)
@@ -746,37 +915,49 @@ func (s *Store) ArchiveSpace(ctx context.Context, spaceID string, actor api.Acto
 	if _, err := s.requireVisibleAndCap(ctx, spaceID, "", nil, actor, capManageACL); err != nil {
 		return err
 	}
-	_, err := s.spacesCol().UpdateOne(ctx, bson.M{"spaceId": spaceID}, bson.M{
-		"$set": bson.M{"archivedAt": now, "updatedAt": now},
-	})
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	_, err = st.Collection(colSpaces).UpdateOne(
+		ctx,
+		datastore.Eq("spaceId", spaceID),
+		datastore.NewUpdate().Set("archivedAt", now).Set("updatedAt", now),
+	)
 	return err
 }
 
 // --- Tree Browsing, Preview/Download Isolation, Search & Bookmarks ---
 
-func (s *Store) resolvePathToParent(ctx context.Context, spaceID, relPath string) (nodeDoc, bool, error) {
+func (s *Store) resolvePathToParent(ctx context.Context, st datastore.Store, spaceID, relPath string) (nodeDoc, bool, error) {
 	segs, ok := spaces.SplitRelPath(relPath)
 	if !ok {
 		return nodeDoc{}, false, api.ErrInvalidName
 	}
 	parentID := ""
 	var cur nodeDoc
+	col := st.Collection(colNodes)
 	for _, seg := range segs {
 		_, norm, valid := spaces.ValidateNodeName(seg)
 		if !valid {
 			return nodeDoc{}, false, api.ErrInvalidName
 		}
-		err := s.nodesCol().FindOne(ctx, bson.M{
-			"spaceId":        spaceID,
-			"parentId":       parentID,
-			"normalizedName": norm,
-			"deletedAt":      bson.M{"$exists": false},
-		}).Decode(&cur)
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return nodeDoc{}, false, nil
-		}
+		found, err := col.FindOne(
+			ctx,
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.Eq("parentId", parentID),
+				datastore.Eq("normalizedName", norm),
+				datastore.Exists("deletedAt", false),
+			),
+			&cur,
+			datastore.WithOnePrimaryRead(),
+		)
 		if err != nil {
 			return nodeDoc{}, false, err
+		}
+		if !found {
+			return nodeDoc{}, false, nil
 		}
 		parentID = cur.NodeID
 	}
@@ -790,9 +971,13 @@ func (s *Store) ListTree(ctx context.Context, spaceID, parentID, relPath string,
 	if _, err := s.loadActiveSpace(ctx, spaceID); err != nil {
 		return nil, 0, err
 	}
+	st, err := s.store()
+	if err != nil {
+		return nil, 0, err
+	}
 	targetParentID := strings.TrimSpace(parentID)
 	if targetParentID == "" && strings.TrimSpace(relPath) != "" {
-		foundNode, found, err := s.resolvePathToParent(ctx, spaceID, relPath)
+		foundNode, found, err := s.resolvePathToParent(ctx, st, spaceID, relPath)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -827,27 +1012,23 @@ func (s *Store) ListTree(ctx context.Context, spaceID, parentID, relPath string,
 		}
 	}
 
-	cur, err := s.nodesCol().Find(ctx, bson.M{
-		"spaceId":   spaceID,
-		"parentId":  targetParentID,
-		"deletedAt": bson.M{"$exists": false},
-	}, options.Find().SetSort(bson.D{{Key: "kind", Value: -1}, {Key: "normalizedName", Value: 1}}))
+	all, err := datastore.FindAll[nodeDoc](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("parentId", targetParentID),
+			datastore.Exists("deletedAt", false),
+		),
+		datastore.WithSort(datastore.Desc("kind"), datastore.Asc("normalizedName")),
+		datastore.WithPrimaryRead(),
+	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer cur.Close(ctx)
-	var all []nodeDoc
-	targets := make([]ACLNodeTarget, 0)
-	for cur.Next(ctx) {
-		var d nodeDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, 0, err
-		}
-		all = append(all, d)
+	targets := make([]ACLNodeTarget, 0, len(all))
+	for _, d := range all {
 		targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
-	}
-	if err := cur.Err(); err != nil {
-		return nil, 0, err
 	}
 	decisions, err := s.acl.EvaluateBatch(ctx, spaceID, actor.AccountID, actor.SuperAdmin, targets)
 	if err != nil {
@@ -859,7 +1040,6 @@ func (s *Store) ListTree(ctx context.Context, spaceID, parentID, relPath string,
 		if !hasCap(dec, capBrowse) && !dec.TraverseOnly {
 			continue
 		}
-		// Never leak blob metadata on traverseOnly folder shells.
 		visible = append(visible, toNode(d, dec))
 	}
 	total := int64(len(visible))
@@ -901,19 +1081,23 @@ func (s *Store) GetBreadcrumbs(ctx context.Context, spaceID, nodeID string, acto
 	if !hasCap(dec, capBrowse) && !dec.TraverseOnly {
 		return nil, api.ErrNotFound
 	}
-	ids := append(slices.Clone(doc.AncestorIDs), doc.NodeID)
-	cur, err := s.nodesCol().Find(ctx, bson.M{"spaceId": spaceID, "nodeId": bson.M{"$in": ids}})
+	st, err := s.store()
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	byID := make(map[string]nodeDoc, len(ids))
-	targets := make([]ACLNodeTarget, 0, len(ids))
-	for cur.Next(ctx) {
-		var d nodeDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, err
-		}
+	ids := append(slices.Clone(doc.AncestorIDs), doc.NodeID)
+	docs, err := datastore.FindAll[nodeDoc](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.In("nodeId", ids...)),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]nodeDoc, len(docs))
+	targets := make([]ACLNodeTarget, 0, len(docs))
+	for _, d := range docs {
 		byID[d.NodeID] = d
 		targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
 	}
@@ -943,13 +1127,26 @@ func (s *Store) resolveFileBlob(ctx context.Context, doc nodeDoc, versionNo *int
 	if !hasCap(dec, capHistoryView) {
 		return "", 0, "", 0, api.ErrForbidden
 	}
-	var v versionDoc
-	err := s.versionsCol().FindOne(ctx, bson.M{"spaceId": doc.SpaceID, "nodeId": doc.NodeID, "versionNo": *versionNo}).Decode(&v)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return "", 0, "", 0, api.ErrNotFound
-	}
+	st, err := s.store()
 	if err != nil {
 		return "", 0, "", 0, err
+	}
+	var v versionDoc
+	found, err := st.Collection(colVersions).FindOne(
+		ctx,
+		datastore.And(
+			datastore.Eq("spaceId", doc.SpaceID),
+			datastore.Eq("nodeId", doc.NodeID),
+			datastore.Eq("versionNo", *versionNo),
+		),
+		&v,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return "", 0, "", 0, err
+	}
+	if !found {
+		return "", 0, "", 0, api.ErrNotFound
 	}
 	return v.BlobHash, v.SizeBytes, v.MIMEType, v.VersionNo, nil
 }
@@ -1109,38 +1306,37 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 		}
 		allowedSpaces = ids
 	}
-	esc := regexp.QuoteMeta(kw)
-	rx := bson.M{"$regex": esc, "$options": "i"}
-	filter := bson.M{
-		"deletedAt": bson.M{"$exists": false},
-		"$or": bson.A{
-			bson.M{"name": rx},
-			bson.M{"tags": rx},
-		},
-	}
-	if len(allowedSpaces) > 0 {
-		filter["spaceId"] = bson.M{"$in": allowedSpaces}
-	}
-	if kind == api.NodeKindFile || kind == api.NodeKindFolder {
-		filter["kind"] = kind
-	}
-	cur, err := s.nodesCol().Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "updatedAt", Value: -1}}).SetLimit(500))
+	st, err := s.store()
 	if err != nil {
 		return nil, 0, err
 	}
-	defer cur.Close(ctx)
-	bySpace := make(map[string][]nodeDoc)
-	var ordered []nodeDoc
-	for cur.Next(ctx) {
-		var d nodeDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, 0, err
-		}
-		bySpace[d.SpaceID] = append(bySpace[d.SpaceID], d)
-		ordered = append(ordered, d)
+	filters := []datastore.Filter{
+		datastore.Exists("deletedAt", false),
+		datastore.Or(
+			datastore.ContainsFold("name", kw),
+			datastore.ArrayContains("tags", kw),
+		),
 	}
-	if err := cur.Err(); err != nil {
+	if len(allowedSpaces) > 0 {
+		filters = append(filters, datastore.In("spaceId", allowedSpaces...))
+	}
+	if kind == api.NodeKindFile || kind == api.NodeKindFolder {
+		filters = append(filters, datastore.Eq("kind", kind))
+	}
+	ordered, err := datastore.FindAll[nodeDoc](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(filters...),
+		datastore.WithSort(datastore.Desc("updatedAt")),
+		datastore.WithLimit(500),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
 		return nil, 0, err
+	}
+	bySpace := make(map[string][]nodeDoc)
+	for _, d := range ordered {
+		bySpace[d.SpaceID] = append(bySpace[d.SpaceID], d)
 	}
 	decisions := make(map[string]ACLDecision, len(ordered))
 	for sid, list := range bySpace {
@@ -1174,35 +1370,37 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 }
 
 func (s *Store) ListBookmarks(ctx context.Context, accountID string) ([]api.Bookmark, error) {
-	cur, err := s.bookmarksCol().Find(ctx, bson.M{"accountId": accountID}, options.Find().SetSort(bson.D{{Key: "createdAt", Value: -1}}).SetLimit(100))
+	st, err := s.store()
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	var docs []bookmarkDoc
-	nodeIDs := make([]string, 0)
-	for cur.Next(ctx) {
-		var d bookmarkDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, err
-		}
-		docs = append(docs, d)
-		nodeIDs = append(nodeIDs, d.NodeID)
-	}
-	if err := cur.Err(); err != nil || len(docs) == 0 {
+	docs, err := datastore.FindAll[bookmarkDoc](
+		ctx,
+		st.Collection(colBookmarks),
+		datastore.Eq("accountId", accountID),
+		datastore.WithSort(datastore.Desc("createdAt")),
+		datastore.WithLimit(100),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil || len(docs) == 0 {
 		return []api.Bookmark{}, err
 	}
-	ncur, err := s.nodesCol().Find(ctx, bson.M{"nodeId": bson.M{"$in": nodeIDs}, "deletedAt": bson.M{"$exists": false}})
+	nodeIDs := make([]string, 0, len(docs))
+	for _, d := range docs {
+		nodeIDs = append(nodeIDs, d.NodeID)
+	}
+	nodeDocs, err := datastore.FindAll[nodeDoc](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(datastore.In("nodeId", nodeIDs...), datastore.Exists("deletedAt", false)),
+		datastore.WithPrimaryRead(),
+	)
 	if err != nil {
 		return nil, err
 	}
-	defer ncur.Close(ctx)
-	nodes := make(map[string]nodeDoc, len(nodeIDs))
-	for ncur.Next(ctx) {
-		var n nodeDoc
-		if ncur.Decode(&n) == nil {
-			nodes[n.NodeID] = n
-		}
+	nodes := make(map[string]nodeDoc, len(nodeDocs))
+	for _, n := range nodeDocs {
+		nodes[n.NodeID] = n
 	}
 	out := make([]api.Bookmark, 0, len(docs))
 	for _, b := range docs {
@@ -1234,33 +1432,71 @@ func (s *Store) AddBookmark(ctx context.Context, accountID, spaceID, nodeID stri
 	if _, err := s.requireVisibleAndCap(ctx, spaceID, doc.NodeID, doc.AncestorIDs, actor, capBrowse); err != nil {
 		return err
 	}
-	_, err = s.bookmarksCol().UpdateOne(
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	_, err = st.Collection(colBookmarks).UpdateOne(
 		ctx,
-		bson.M{"accountId": accountID, "spaceId": spaceID, "nodeId": nodeID},
-		bson.M{"$setOnInsert": bookmarkDoc{AccountID: accountID, SpaceID: spaceID, NodeID: nodeID, CreatedAt: now}},
-		options.UpdateOne().SetUpsert(true),
+		datastore.And(
+			datastore.Eq("accountId", accountID),
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+		),
+		datastore.NewUpdate().
+			SetOnInsert("accountId", accountID).
+			SetOnInsert("spaceId", spaceID).
+			SetOnInsert("nodeId", nodeID).
+			SetOnInsert("createdAt", now),
+		datastore.WithUpsert(true),
 	)
 	return err
 }
 
 func (s *Store) RemoveBookmark(ctx context.Context, accountID, spaceID, nodeID string) error {
-	_, err := s.bookmarksCol().DeleteOne(ctx, bson.M{"accountId": accountID, "spaceId": spaceID, "nodeId": nodeID})
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	_, err = st.Collection(colBookmarks).DeleteOne(
+		ctx,
+		datastore.And(
+			datastore.Eq("accountId", accountID),
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+		),
+	)
 	return err
 }
 
 type maintenanceOps struct {
-	conn         dbconn.Connection
+	router       datastore.Router
+	handle       datastore.Handle
 	aclLifecycle ACLLifecycle
 }
 
-func NewMaintenanceOps(conn dbconn.Connection, aclLifecycle ACLLifecycle) api.MaintenanceOps {
-	return &maintenanceOps{conn: conn, aclLifecycle: aclLifecycle}
+func NewMaintenanceOps(router datastore.Router, aclLifecycle ACLLifecycle) api.MaintenanceOps {
+	var handle datastore.Handle
+	if router != nil {
+		handle = router.For(OwnerID)
+	}
+	return &maintenanceOps{router: router, handle: handle, aclLifecycle: aclLifecycle}
 }
 
 func (m *maintenanceOps) ReferencedBlobHashes(ctx context.Context) (map[string]struct{}, error) {
-	return ReferencedBlobHashes(ctx, dbconn.Database(m.conn))
+	if m == nil || m.handle == nil {
+		return nil, datastore.ErrUnavailable
+	}
+	st, err := m.handle.Store()
+	if err != nil {
+		return nil, err
+	}
+	return ReferencedBlobHashes(ctx, st)
 }
 
 func (m *maintenanceOps) PurgeExpiredTrash(ctx context.Context, now int64) (int64, error) {
-	return PurgeExpiredTrash(ctx, dbconn.Database(m.conn), m.aclLifecycle, now)
+	if m == nil || m.router == nil || m.handle == nil {
+		return 0, datastore.ErrUnavailable
+	}
+	return PurgeExpiredTrash(ctx, m.router, m.handle, m.aclLifecycle, now)
 }

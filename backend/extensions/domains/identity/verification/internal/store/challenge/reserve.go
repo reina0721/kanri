@@ -6,10 +6,8 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 // ReserveEmail rechecks the application quota inside each transaction attempt.
@@ -17,7 +15,7 @@ import (
 // generation and attempt count. A quota rejection returns no restoration.
 func (s *Challenges) ReserveEmail(ctx context.Context, in store.EmailReservationInput, now func() time.Time,
 	counts func(store.EmailChallenge, time.Time) (int, int, bool)) (func(context.Context) error, error) {
-	result, err := s.reserve(ctx, in, now, counts, bson.NilObjectID)
+	result, err := s.reserve(ctx, in, now, counts, "")
 	if err != nil || result == nil {
 		return nil, err
 	}
@@ -28,82 +26,126 @@ func (s *Challenges) ReserveEmail(ctx context.Context, in store.EmailReservation
 // commits. Joining an enclosing transaction would allow SMTP before commit.
 func (s *Challenges) ReserveDelivery(ctx context.Context, in store.EmailReservationInput, now func() time.Time,
 	counts func(store.EmailChallenge, time.Time) (int, int, bool)) (*store.DeliveryReservation, error) {
-	if s == nil || s.Statements == nil || s.Tx == nil || s.DB == nil || dbconn.Database(s.DB) == nil {
+	if s == nil || s.Statements == nil || s.Handle == nil {
 		return nil, errors.New("verification delivery storage unavailable")
 	}
-	return s.reserve(ctx, in, now, counts, bson.NewObjectID())
+	if _, err := s.Handle.Store(); err != nil {
+		return nil, errors.New("verification delivery storage unavailable")
+	}
+	return s.reserve(ctx, in, now, counts, store.NewHexID())
 }
 
 func (s *Challenges) reserve(ctx context.Context, in store.EmailReservationInput, now func() time.Time,
-	counts func(store.EmailChallenge, time.Time) (int, int, bool), id bson.ObjectID) (*store.DeliveryReservation, error) {
+	counts func(store.EmailChallenge, time.Time) (int, int, bool), id string) (*store.DeliveryReservation, error) {
+	st, err := s.store()
+	if err != nil {
+		return nil, err
+	}
 	// Both send paths require their own durable commit before contacting the mailer.
-	if session := mongo.SessionFromContext(ctx); session != nil && session.TransactionRunning() {
+	if st.InTx(ctx) {
 		return nil, errors.New("verification mail requires a committed reservation")
 	}
-	col, key := s.challenges(in.Bound)
+	col, key := s.challenges(st, in.Bound)
 	for range 4 {
 		var receipt *store.DeliveryReservation
-		err := s.Tx.Within(ctx, func(tx context.Context) error {
+		err := st.WithinTx(ctx, func(tx context.Context) error {
 			receipt = nil
 			current := now()
+			if err := col.LockForUpdate(tx, datastore.Eq(key, in.Owner)); err != nil {
+				return err
+			}
+			var previousDoc map[string]any
+			found, err := col.FindOne(tx, datastore.Eq(key, in.Owner), &previousDoc, datastore.WithOnePrimaryRead())
+			if err != nil {
+				return err
+			}
 			var previous store.EmailChallenge
-			raw, err := col.FindOne(tx, bson.M{key: in.Owner}).Raw()
-			switch {
-			case err == nil:
-				if err := bson.Unmarshal(raw, &previous); err != nil {
+			if found {
+				if err := datastore.DecodeDocument(previousDoc, &previous); err != nil {
 					return err
 				}
-			case errors.Is(err, mongo.ErrNoDocuments):
-				raw = nil
-			default:
-				return err
+			} else {
+				previousDoc = nil
 			}
 			sends, attempts, allowed := counts(previous, current)
 			if !allowed {
 				return nil
 			}
 			generation := current.UnixMilli()
-			fields := bson.M{
-				key: in.Owner, "exclusive": in.Purpose, "verificationCode": in.Code, "verificationCreatedDate": generation,
-				"totalCreateTimesToday": sends + 1, "totalVerifierTimesToday": attempts, "lastVerifierAttemptDate": generation, "used": false,
-				"createdDateTime": generation, "editedDateTime": generation,
-			}
-			if !in.Bound {
-				fields["email"] = in.Email
-			}
-			if in.Actor != "" {
-				fields["createdBy"], fields["editedBy"] = in.Actor, in.Actor
-			}
-			if !id.IsZero() {
-				fields["deliveryGeneration"] = id
-			}
-			if raw == nil {
-				_, err = col.InsertOne(tx, fields)
-			} else {
-				update := bson.M{"$set": fields}
-				if id.IsZero() && raw.Lookup("deliveryGeneration").Type != 0 {
-					update["$unset"] = bson.M{"deliveryGeneration": ""}
+			if !found {
+				doc := map[string]any{
+					"_id":                     store.NewHexID(),
+					key:                       in.Owner,
+					"exclusive":               in.Purpose,
+					"verificationCode":        in.Code,
+					"verificationCreatedDate": generation,
+					"totalCreateTimesToday":   sends + 1,
+					"totalVerifierTimesToday": attempts,
+					"lastVerifierAttemptDate": generation,
+					"used":                    false,
+					"createdDateTime":         generation,
+					"editedDateTime":          generation,
 				}
-				err = store.Matched(col.UpdateOne(tx, bson.M{"_id": previous.ID}, update))
+				if !in.Bound {
+					doc["email"] = in.Email
+				}
+				if in.Actor != "" {
+					doc["createdBy"], doc["editedBy"] = in.Actor, in.Actor
+				}
+				if id != "" {
+					doc["deliveryGeneration"] = id
+				}
+				err = col.Insert(tx, doc)
+			} else {
+				upd := datastore.NewUpdate().
+					Set(key, in.Owner).
+					Set("exclusive", in.Purpose).
+					Set("verificationCode", in.Code).
+					Set("verificationCreatedDate", generation).
+					Set("totalCreateTimesToday", sends+1).
+					Set("totalVerifierTimesToday", attempts).
+					Set("lastVerifierAttemptDate", generation).
+					Set("used", false).
+					Set("createdDateTime", generation).
+					Set("editedDateTime", generation)
+				if !in.Bound {
+					upd = upd.Set("email", in.Email)
+				}
+				if in.Actor != "" {
+					upd = upd.Set("createdBy", in.Actor).Set("editedBy", in.Actor)
+				}
+				if id != "" {
+					upd = upd.Set("deliveryGeneration", id)
+				} else if _, hasGen := previousDoc["deliveryGeneration"]; hasGen {
+					upd = upd.Unset("deliveryGeneration")
+				}
+				matched, uErr := col.UpdateOne(tx, datastore.Eq("_id", previous.ID), upd)
+				err = store.Matched(matched, uErr)
 			}
 			if err != nil {
 				return err
 			}
-			match := bson.M{key: in.Owner, "verificationCreatedDate": generation, "verificationCode": in.Code, "used": false, "totalVerifierTimesToday": attempts}
+			matchClauses := []datastore.Filter{
+				datastore.Eq(key, in.Owner),
+				datastore.Eq("verificationCreatedDate", generation),
+				datastore.Eq("verificationCode", in.Code),
+				datastore.Eq("used", false),
+				datastore.Eq("totalVerifierTimesToday", attempts),
+			}
 			receipt = &store.DeliveryReservation{}
-			if !id.IsZero() {
-				if err := s.Statements.Reserve(tx, col.Database(), id, in.Bound, current); err != nil {
+			if id != "" {
+				if err := s.Statements.Reserve(tx, st, id, in.Bound, current); err != nil {
 					return err
 				}
-				match["deliveryGeneration"] = id
-				receipt.ID = id.Hex()
+				matchClauses = append(matchClauses, datastore.Eq("deliveryGeneration", id))
+				receipt.ID = id
 				receipt.Finish = func(ctx context.Context, outcome string) error { return s.Statements.Accepted(ctx, id, outcome) }
 				receipt.Resolve = func(ctx context.Context, outcome string, matched bool, restoreErr error) error {
 					return s.Statements.Rejected(ctx, id, outcome, matched, restoreErr)
 				}
 			}
-			receipt.Restore = restoreGeneration(col, match, raw)
-			if !id.IsZero() {
+			receipt.Restore = restoreGeneration(col, datastore.And(matchClauses...), previousDoc)
+			if id != "" {
 				receipt.Restore = settleOnce(receipt.Restore)
 			}
 			return nil
@@ -111,8 +153,7 @@ func (s *Challenges) reserve(ctx context.Context, in store.EmailReservationInput
 		if err == nil {
 			return receipt, nil
 		}
-		// The transaction provider may wrap the driver error. Keep the driver's duplicate-key rules.
-		if !store.MatchMongoError(err, mongo.IsDuplicateKeyError) {
+		if !store.MatchError(err, func(e error) bool { return errors.Is(e, datastore.ErrDuplicateKey) }) {
 			return nil, err
 		}
 		if err := clock.Wait(ctx, s.Waiter, time.Millisecond); err != nil {

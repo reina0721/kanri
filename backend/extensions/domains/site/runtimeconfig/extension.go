@@ -9,16 +9,17 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/api"
 	httpapi "github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/internal/http"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/internal/schemas"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 )
 
 type Guard = httpapi.Guard
@@ -29,18 +30,18 @@ func NewSchemas() *Schemas {
 }
 
 type SetupInputs struct {
-	Setups dbconn.Preparations
+	Descriptors storage.DescriptorSink
 }
 
 func RegisterSetup(in SetupInputs) error {
-	if in.Setups == nil {
-		return errors.New("domains.runtimeconfig.setup requires database setup receiver")
+	if in.Descriptors == nil {
+		return errors.New("domains.runtimeconfig.setup requires storage descriptor receiver")
 	}
-	return in.Setups.AddSetup(store.Preparation())
+	return in.Descriptors.AddDescriptor(store.Descriptor())
 }
 
 type StoreInputs struct {
-	Database dbconn.Connection
+	Router   datastore.Router
 	HotCache hotcache.Factory
 	Broker   realtime.Broker
 	Clock    clock.Source
@@ -54,11 +55,12 @@ type StoreOutputs struct {
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
-	if in.Database == nil {
-		return StoreOutputs{}, errors.New("domains.runtimeconfig.store requires database connection")
+	if in.Router == nil {
+		return StoreOutputs{}, errors.New("domains.runtimeconfig.store requires datastore router")
 	}
+	handle := in.Router.For(store.OwnerID)
 	svc, err := store.NewService(store.Options{
-		Backend:  store.NewMongoBackend(in.Database),
+		Backend:  store.NewDatastoreBackend(handle),
 		HotCache: in.HotCache,
 		Broker:   in.Broker,
 		Clock:    in.Clock,
@@ -66,6 +68,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	if err != nil {
 		return StoreOutputs{}, err
 	}
+	handle.OnSwitch(svc.PurgeCaches)
 	if in.Units != nil {
 		if err := in.Units.Add(svc.Unit("domains.runtimeconfig.store")); err != nil {
 			return StoreOutputs{}, err

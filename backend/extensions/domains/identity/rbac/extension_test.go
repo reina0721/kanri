@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"go.mongodb.org/mongo-driver/v2/mongo"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 )
 
-type sink struct{ got dbconn.Preparation }
+type descriptorSink struct{ got storage.DomainDescriptor }
 
-func (s *sink) AddSetup(v dbconn.Preparation) error { s.got = v; return nil }
+func (s *descriptorSink) AddDescriptor(d storage.DomainDescriptor) error { s.got = d; return nil }
 
 type accountSummary = struct {
 	AccountID string
@@ -38,20 +37,33 @@ func (stubDirectory) BatchByUIDs(context.Context, []int64) (map[int64]accountSum
 	return map[int64]accountSummary{}, nil
 }
 
-func TestSetupWaitsForMongoAndPermissionUsesDirectory(t *testing.T) {
-	var s sink
-	if err := RegisterSetup(SetupInputs{Setups: &s}); err != nil || s.got.ID != "rbac" || s.got.Order != 10 || s.got.Suborder != 0 || s.got.Ensure == nil {
-		t.Fatal("wrong passive setup", err)
-	}
-	client, err := mongo.Connect()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := client.Disconnect(t.Context()); err != nil {
-		t.Fatal(err)
+type unavailableHandle struct{ owner string }
+
+func (h unavailableHandle) OwnerID() string { return h.owner }
+func (h unavailableHandle) StoreID() string { return "offline" }
+func (h unavailableHandle) Store() (datastore.Store, error) {
+	return nil, datastore.ErrUnavailable
+}
+func (h unavailableHandle) OnSwitch(func()) func() { return func() {} }
+
+type unavailableRouter struct{}
+
+func (unavailableRouter) For(ownerID string) datastore.Handle {
+	return unavailableHandle{owner: ownerID}
+}
+func (unavailableRouter) StoreByID(string) (datastore.Store, bool) { return nil, false }
+func (unavailableRouter) SameStore(...string) bool                 { return true }
+func (unavailableRouter) WithinCoLocatedTx(context.Context, []string, func(context.Context) error) error {
+	return datastore.ErrUnavailable
+}
+
+func TestSetupDeclaresDescriptorAndPermissionUsesRouter(t *testing.T) {
+	var s descriptorSink
+	if err := RegisterSetup(SetupInputs{Descriptors: &s}); err != nil || s.got.OwnerID != "domains.rbac" || s.got.Order != 10 || s.got.Group != "identity" || s.got.Prepare == nil {
+		t.Fatalf("wrong passive descriptor: %+v err=%v", s.got, err)
 	}
 	paths, err := OpenPath(PermissionInputs{
-		Database: mongoadapters.ForDatabase(client.Database("permission_test")).Connection(),
+		Router:   unavailableRouter{},
 		Accounts: stubDirectory{},
 	})
 	if err != nil {
@@ -63,8 +75,8 @@ func TestSetupWaitsForMongoAndPermissionUsesDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok, err := p.AllowedPermission(t.Context(), access.Principal{AccountID: "actor"}, "admin.rbac.roles.read")
-	if ok || !selected.called || !errors.Is(err, mongo.ErrClientDisconnected) {
-		t.Fatal("wrong permission result", err)
+	if ok || !selected.called || !errors.Is(err, datastore.ErrUnavailable) {
+		t.Fatalf("wrong permission result ok=%v called=%v err=%v", ok, selected.called, err)
 	}
 }
 

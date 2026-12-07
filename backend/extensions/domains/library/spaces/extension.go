@@ -5,43 +5,49 @@ package spaces
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/httpapi"
 	smaint "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 )
 
 type SetupInputs struct {
-	Setups dbconn.Preparations
+	Descriptors storage.DescriptorSink
 }
 
 func RegisterSetup(in SetupInputs) error {
-	return in.Setups.AddSetup(store.Preparation())
+	if in.Descriptors == nil {
+		return errors.New("domains.spaces.setup requires storage descriptor receiver")
+	}
+	return in.Descriptors.AddDescriptor(store.Descriptor())
 }
 
 type NodeLookupInputs struct {
-	Database dbconn.Connection
+	Router datastore.Router
 }
 
 func BindNodeLookup(in NodeLookupInputs) (out api.NodeLookup, err error) {
-	return store.NewNodeLookup(in.Database), nil
+	if in.Router == nil {
+		return nil, errors.New("domains.spaces.node-lookup requires datastore router")
+	}
+	return store.NewNodeLookup(in.Router.For(store.OwnerID)), nil
 }
 
 type StoreInputs struct {
-	Database     dbconn.Connection
-	Transactions transaction.Transactor
+	Router       datastore.Router
 	Blobs        store.BlobStore
 	BlobGrants   store.BlobGrants
 	ACL          store.ACLEvaluator
@@ -56,7 +62,10 @@ type StoreOutputs struct {
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
-	st := store.New(in.Database, in.Transactions, in.Blobs, in.BlobGrants, in.ACL, in.ACLLifecycle, in.Realtime, in.Clock)
+	if in.Router == nil {
+		return StoreOutputs{}, errors.New("domains.spaces.store requires datastore router")
+	}
+	st := store.New(in.Router, in.Blobs, in.BlobGrants, in.ACL, in.ACLLifecycle, in.Realtime, in.Clock)
 	return StoreOutputs{Store: st, SyncEngine: st}, nil
 }
 
@@ -84,12 +93,15 @@ func RegisterHTTP(in HTTPInputs) error {
 }
 
 type MaintenanceOpsInputs struct {
-	Database     dbconn.Connection
+	Router       datastore.Router
 	ACLLifecycle store.ACLLifecycle
 }
 
 func BindMaintenanceOps(in MaintenanceOpsInputs) (out api.MaintenanceOps, err error) {
-	return store.NewMaintenanceOps(in.Database, in.ACLLifecycle), nil
+	if in.Router == nil {
+		return nil, errors.New("domains.spaces.maintenance-ops requires datastore router")
+	}
+	return store.NewMaintenanceOps(in.Router, in.ACLLifecycle), nil
 }
 
 type WorkerInputs struct {
@@ -130,10 +142,13 @@ func RegisterWorker(in WorkerInputs) error {
 }
 
 type IndexInspectionInputs struct {
-	Connection dbconn.Connection
-	Out        maintenance.InspectionSink
+	Router datastore.Router
+	Out    maintenance.InspectionSink
 }
 
 func RegisterIndexInspections(in IndexInspectionInputs) error {
-	return in.Out.AddInspection(smaint.Inspection(in.Connection))
+	if in.Router == nil || in.Out == nil {
+		return errors.New("domains.spaces.index-inspections requires datastore router and inspection sink")
+	}
+	return in.Out.AddInspection(smaint.Inspection(in.Router.For(store.OwnerID)))
 }

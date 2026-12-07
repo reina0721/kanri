@@ -2,28 +2,28 @@ package mongoonly_test
 
 import (
 	"context"
-	"os"
 	"slices"
 	"testing"
 
 	"github.com/reina0721/kanri/backend/extensions/assemble"
 	"github.com/reina0721/kanri/backend/extensions/catalog/mongoonly"
 	"github.com/reina0721/kanri/backend/kernel/host"
-	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestGeneratedMongoOnlyPool(t *testing.T) {
-	uri := os.Getenv("KANRI_TEST_MONGODB_URI")
-	if uri == "" {
-		t.Fatal("dedicated writable replica set required")
-	}
-	db := "kanri_test_" + bson.NewObjectID().Hex()
+	t.Setenv("KANRI_DATA_DIR", t.TempDir())
 	catalog := mongoonly.Catalog()
-	if !slices.Equal(catalog.Profile.Selected, []string{"system.database.pool"}) {
-		t.Fatal("unexpected selection")
+	want := []string{
+		"integrations.datastoreembedded.driver",
+		"system.config.topology-store",
+		"system.storage.drivers",
+		"system.storage.registry",
+	}
+	if !slices.Equal(catalog.Profile.Selected, want) {
+		t.Fatalf("unexpected selection: %v", catalog.Profile.Selected)
 	}
 	plan, err := assemble.Build(t.Context(), catalog, func(context.Context, []string) (map[string]string, error) {
-		return map[string]string{"DATABASE_URI": uri, "DATABASE_NAME": db}, nil
+		return map[string]string{}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -41,15 +41,15 @@ func TestGeneratedMongoOnlyPool(t *testing.T) {
 		}
 	}()
 	if !app.Ready() || len(app.ActiveTasks()) != 0 {
-		t.Fatal("isolated pool failed readiness or started an unrelated worker")
+		t.Fatal("isolated storage registry failed readiness or started an unrelated worker")
 	}
-	if rs := app.Resources(); len(rs) != 1 || rs[0].Name != "client" || rs[0].Node != "system.database.pool" {
-		t.Fatal("expected one owned MongoDB connection pool")
+	if rs := app.Resources(); len(rs) != 1 || rs[0].Name != "storage registry" || rs[0].Node != "system.storage.registry" {
+		t.Fatalf("expected one owned storage registry resource, got %+v", rs)
 	}
 	if err := app.Stop(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if rs := app.Resources(); len(rs) != 1 || rs[0].Status != "released" {
-		t.Fatal("MongoDB pool not released")
+		t.Fatalf("storage registry not released: %+v", rs)
 	}
 }

@@ -10,19 +10,17 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/internal/engine"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 const (
+	OwnerID         = "domains.acl"
+	spacesOwnerID   = "domains.spaces"
 	colRules        = "acl_rules"
 	colNodePolicies = "acl_node_policies"
 	colPresets      = "acl_presets"
@@ -48,47 +46,47 @@ type TeamsMembership interface {
 }
 
 type ruleDoc struct {
-	RuleID            string   `bson:"ruleId"`
-	SpaceID           string   `bson:"spaceId"`
-	TargetKind        string   `bson:"targetKind"`
-	TargetID          string   `bson:"targetId"`
-	TargetAncestorIDs []string `bson:"targetAncestorIds"`
-	PrincipalKind     string   `bson:"principalKind"`
-	PrincipalID       string   `bson:"principalId,omitempty"`
-	Effect            string   `bson:"effect"`
-	Capabilities      []string `bson:"capabilities"`
-	PresetKey         string   `bson:"presetKey,omitempty"`
-	InheritToChildren bool     `bson:"inheritToChildren"`
-	ExpiresAt         *int64   `bson:"expiresAt,omitempty"`
-	Note              string   `bson:"note,omitempty"`
-	CreatedBy         string   `bson:"createdBy"`
-	CreatedAt         int64    `bson:"createdAt"`
-	UpdatedAt         int64    `bson:"updatedAt"`
+	RuleID            string   `json:"ruleId"`
+	SpaceID           string   `json:"spaceId"`
+	TargetKind        string   `json:"targetKind"`
+	TargetID          string   `json:"targetId"`
+	TargetAncestorIDs []string `json:"targetAncestorIds"`
+	PrincipalKind     string   `json:"principalKind"`
+	PrincipalID       string   `json:"principalId,omitempty"`
+	Effect            string   `json:"effect"`
+	Capabilities      []string `json:"capabilities"`
+	PresetKey         string   `json:"presetKey,omitempty"`
+	InheritToChildren bool     `json:"inheritToChildren"`
+	ExpiresAt         *int64   `json:"expiresAt,omitempty"`
+	Note              string   `json:"note,omitempty"`
+	CreatedBy         string   `json:"createdBy"`
+	CreatedAt         int64    `json:"createdAt"`
+	UpdatedAt         int64    `json:"updatedAt"`
 }
 
 type nodePolicyDoc struct {
-	SpaceID       string `bson:"spaceId"`
-	NodeID        string `bson:"nodeId"`
-	InheritParent bool   `bson:"inheritParent"`
-	UpdatedBy     string `bson:"updatedBy,omitempty"`
-	UpdatedAt     int64  `bson:"updatedAt"`
+	SpaceID       string `json:"spaceId"`
+	NodeID        string `json:"nodeId"`
+	InheritParent bool   `json:"inheritParent"`
+	UpdatedBy     string `json:"updatedBy,omitempty"`
+	UpdatedAt     int64  `json:"updatedAt"`
 }
 
 type presetDoc struct {
-	PresetID          string   `bson:"presetId"`
-	Key               string   `bson:"key"`
-	Name              string   `bson:"name"`
-	Description       string   `bson:"description,omitempty"`
-	Builtin           bool     `bson:"builtin"`
-	AllowCapabilities []string `bson:"allowCapabilities"`
-	DenyCapabilities  []string `bson:"denyCapabilities"`
-	CreatedAt         int64    `bson:"createdAt"`
-	UpdatedAt         int64    `bson:"updatedAt"`
+	PresetID          string   `json:"presetId"`
+	Key               string   `json:"key"`
+	Name              string   `json:"name"`
+	Description       string   `json:"description,omitempty"`
+	Builtin           bool     `json:"builtin"`
+	AllowCapabilities []string `json:"allowCapabilities"`
+	DenyCapabilities  []string `json:"denyCapabilities"`
+	CreatedAt         int64    `json:"createdAt"`
+	UpdatedAt         int64    `json:"updatedAt"`
 }
 
 type epochDoc struct {
-	SpaceID string `bson:"spaceId"`
-	Epoch   int64  `bson:"epoch"`
+	SpaceID string `json:"spaceId"`
+	Epoch   int64  `json:"epoch"`
 }
 
 func toRule(d ruleDoc) api.Rule {
@@ -142,37 +140,57 @@ func toPreset(d presetDoc) api.Preset {
 	}
 }
 
-func Preparation() dbconn.Preparation {
-	return dbconn.Preparation{
-		ID:       "acl",
-		Order:    44,
-		Suborder: 0,
-		Ensure: func(ctx context.Context, conn dbconn.Connection) error {
-			db := dbconn.Database(conn)
-			if _, err := db.Collection(colRules).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "ruleId", Value: 1}}, Options: options.Index().SetUnique(true)},
-				{Keys: bson.D{{Key: "spaceId", Value: 1}, {Key: "targetKind", Value: 1}, {Key: "targetId", Value: 1}}},
-				{Keys: bson.D{{Key: "principalKind", Value: 1}, {Key: "principalId", Value: 1}, {Key: "spaceId", Value: 1}}},
-			}); err != nil {
-				return err
-			}
-			if _, err := db.Collection(colNodePolicies).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "spaceId", Value: 1}, {Key: "nodeId", Value: 1}}, Options: options.Index().SetUnique(true)},
-			}); err != nil {
-				return err
-			}
-			if _, err := db.Collection(colPresets).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "presetId", Value: 1}}, Options: options.Index().SetUnique(true)},
-				{Keys: bson.D{{Key: "key", Value: 1}}, Options: options.Index().SetUnique(true)},
-			}); err != nil {
-				return err
-			}
-			if _, err := db.Collection(colEpochs).Indexes().CreateMany(ctx, []mongo.IndexModel{
-				{Keys: bson.D{{Key: "spaceId", Value: 1}}, Options: options.Index().SetUnique(true)},
-			}); err != nil {
-				return err
+// Schemas declares all collections and indexes owned by domains.acl.
+func Schemas() []datastore.SchemaSpec {
+	return []datastore.SchemaSpec{
+		{
+			Collection: colRules,
+			Indexes: []datastore.IndexSpec{
+				{Name: "ruleId_unique", Keys: []datastore.IndexKey{{Field: "ruleId"}}, Unique: true},
+				{Name: "space_target", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "targetKind"}, {Field: "targetId"}}},
+				{Name: "principal_space", Keys: []datastore.IndexKey{{Field: "principalKind"}, {Field: "principalId"}, {Field: "spaceId"}}},
+			},
+		},
+		{
+			Collection: colNodePolicies,
+			Indexes: []datastore.IndexSpec{
+				{Name: "space_node_unique", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}}, Unique: true},
+			},
+		},
+		{
+			Collection: colPresets,
+			Indexes: []datastore.IndexSpec{
+				{Name: "presetId_unique", Keys: []datastore.IndexKey{{Field: "presetId"}}, Unique: true},
+				{Name: "key_unique", Keys: []datastore.IndexKey{{Field: "key"}}, Unique: true},
+			},
+		},
+		{
+			Collection: colEpochs,
+			Indexes: []datastore.IndexSpec{
+				{Name: "spaceId_unique", Keys: []datastore.IndexKey{{Field: "spaceId"}}, Unique: true},
+			},
+		},
+	}
+}
+
+// Descriptor registers domains.acl on the default Data datastore role and seeds builtin presets.
+func Descriptor() storage.DomainDescriptor {
+	return storage.DomainDescriptor{
+		OwnerID:     OwnerID,
+		Group:       "access",
+		DefaultRole: storage.RoleData,
+		Needs:       []storage.StoreKind{storage.KindDatastore},
+		Collections: []string{colRules, colNodePolicies, colPresets, colEpochs},
+		TxPartners:  []string{spacesOwnerID},
+		Order:       44,
+		Prepare: func(ctx context.Context, ds datastore.Store) error {
+			for _, spec := range Schemas() {
+				if err := ds.EnsureSchema(ctx, spec); err != nil {
+					return err
+				}
 			}
 			// Idempotently seed built-in friendly presets.
+			col := ds.Collection(colPresets)
 			now := time.Now().UTC().UnixMilli()
 			for _, p := range engine.BuiltinPresets(now) {
 				allow := p.AllowCapabilities
@@ -183,43 +201,47 @@ func Preparation() dbconn.Preparation {
 				if deny == nil {
 					deny = []string{}
 				}
-				if _, err := db.Collection(colPresets).UpdateOne(
-					ctx,
-					bson.M{"key": p.Key},
-					bson.M{
-						"$setOnInsert": bson.M{
-							"presetId":          p.PresetID,
-							"key":               p.Key,
-							"name":              p.Name,
-							"description":       p.Description,
-							"builtin":           true,
-							"allowCapabilities": allow,
-							"denyCapabilities":  deny,
-							"createdAt":         p.CreatedAt,
-							"updatedAt":         p.UpdatedAt,
-						},
-					},
-					options.UpdateOne().SetUpsert(true),
-				); err != nil {
+				upd := datastore.NewUpdate().
+					SetOnInsert("presetId", p.PresetID).
+					SetOnInsert("key", p.Key).
+					SetOnInsert("name", p.Name).
+					SetOnInsert("description", p.Description).
+					SetOnInsert("builtin", true).
+					SetOnInsert("allowCapabilities", allow).
+					SetOnInsert("denyCapabilities", deny).
+					SetOnInsert("createdAt", p.CreatedAt).
+					SetOnInsert("updatedAt", p.UpdatedAt)
+				if _, err := col.UpdateOne(ctx, datastore.Eq("key", p.Key), upd, datastore.WithUpsert(true)); err != nil {
 					return err
 				}
 			}
 			return nil
 		},
+		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
+			specs := Schemas()
+			out := make([]datastore.SchemaReport, 0, len(specs))
+			for _, spec := range specs {
+				rep, err := ds.InspectSchema(ctx, spec)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, rep)
+			}
+			return out, nil
+		},
 	}
 }
 
 type Store struct {
-	db       dbconn.Connection
-	tx       transaction.Transactor
+	handle   datastore.Handle
 	teams    TeamsMembership
 	cache    hotcache.Namespace
 	realtime realtime.Publisher
 	clock    clock.Source
 }
 
-func New(db dbconn.Connection, tx transaction.Transactor, teams TeamsMembership, factory hotcache.Factory, rt realtime.Publisher, clk clock.Source) (*Store, error) {
-	s := &Store{db: db, tx: tx, teams: teams, realtime: rt, clock: clk}
+func New(handle datastore.Handle, teams TeamsMembership, factory hotcache.Factory, rt realtime.Publisher, clk clock.Source) (*Store, error) {
+	s := &Store{handle: handle, teams: teams, realtime: rt, clock: clk}
 	if factory != nil {
 		ns, err := factory.Namespace(hotcache.Spec{
 			Name:       "acl-space-snapshots",
@@ -234,30 +256,30 @@ func New(db dbconn.Connection, tx transaction.Transactor, teams TeamsMembership,
 	return s, nil
 }
 
-func (s *Store) rulesCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colRules, options.Collection().SetReadPreference(readpref.Primary()))
+func (s *Store) store() (datastore.Store, error) {
+	if s == nil || s.handle == nil {
+		return nil, datastore.ErrUnavailable
+	}
+	return s.handle.Store()
 }
 
-func (s *Store) policiesCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colNodePolicies, options.Collection().SetReadPreference(readpref.Primary()))
+// PurgeCaches flushes cached ACL snapshots and space epochs (e.g. on live store switch).
+func (s *Store) PurgeCaches() {
+	if s.cache != nil {
+		s.cache.Purge()
+	}
 }
 
-func (s *Store) presetsCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colPresets, options.Collection().SetReadPreference(readpref.Primary()))
-}
-
-func (s *Store) epochsCol() *mongo.Collection {
-	return dbconn.Database(s.db).Collection(colEpochs, options.Collection().SetReadPreference(readpref.Primary()))
-}
-
-func (s *Store) bumpSpaceEpoch(ctx context.Context, spaceID string) (int64, error) {
+func (s *Store) bumpSpaceEpoch(ctx context.Context, st datastore.Store, spaceID string) (int64, error) {
 	var updated epochDoc
-	err := s.epochsCol().FindOneAndUpdate(
+	_, err := st.Collection(colEpochs).FindOneAndUpdate(
 		ctx,
-		bson.M{"spaceId": spaceID},
-		bson.M{"$inc": bson.M{"epoch": int64(1)}},
-		options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After),
-	).Decode(&updated)
+		datastore.Eq("spaceId", spaceID),
+		datastore.NewUpdate().Inc("epoch", int64(1)),
+		&updated,
+		datastore.WithFAUUpsert(true),
+		datastore.WithReturnAfter(true),
+	)
 	return updated.Epoch, err
 }
 
@@ -274,12 +296,19 @@ func (s *Store) invalidateSpace(ctx context.Context, spaceID string, newEpoch in
 
 func (s *Store) SpaceACLEpoch(ctx context.Context, spaceID string) (int64, error) {
 	spaceEp, err := hotcache.GetOrLoad(ctx, s.cache, "epoch:"+spaceID, func(loadCtx context.Context) (int64, error) {
+		st, err := s.store()
+		if err != nil {
+			return 0, err
+		}
 		var d epochDoc
-		err := s.epochsCol().FindOne(loadCtx, bson.M{"spaceId": spaceID}).Decode(&d)
-		if errors.Is(err, mongo.ErrNoDocuments) {
+		found, err := st.Collection(colEpochs).FindOne(loadCtx, datastore.Eq("spaceId", spaceID), &d, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return 0, err
+		}
+		if !found {
 			return 0, nil
 		}
-		return d.Epoch, err
+		return d.Epoch, nil
 	})
 	if err != nil {
 		return 0, err
@@ -295,38 +324,40 @@ func (s *Store) SpaceACLEpoch(ctx context.Context, spaceID string) (int64, error
 
 func (s *Store) loadSpaceSnapshot(ctx context.Context, spaceID string) (engine.SpaceSnapshot, error) {
 	return hotcache.GetOrLoad(ctx, s.cache, "snap:"+spaceID, func(loadCtx context.Context) (engine.SpaceSnapshot, error) {
+		st, err := s.store()
+		if err != nil {
+			return engine.SpaceSnapshot{}, err
+		}
 		snap := engine.SpaceSnapshot{
 			SpaceID:          spaceID,
 			BreakInheritance: make(map[string]bool),
 		}
-		rcur, err := s.rulesCol().Find(loadCtx, bson.M{"spaceId": spaceID})
+		ruleDocs, err := datastore.FindAll[ruleDoc](
+			loadCtx,
+			st.Collection(colRules),
+			datastore.Eq("spaceId", spaceID),
+			datastore.WithPrimaryRead(),
+		)
 		if err != nil {
 			return engine.SpaceSnapshot{}, err
 		}
-		defer rcur.Close(loadCtx)
-		for rcur.Next(loadCtx) {
-			var d ruleDoc
-			if err := rcur.Decode(&d); err != nil {
-				return engine.SpaceSnapshot{}, err
-			}
+		snap.Rules = make([]api.Rule, 0, len(ruleDocs))
+		for _, d := range ruleDocs {
 			snap.Rules = append(snap.Rules, toRule(d))
 		}
-		if err := rcur.Err(); err != nil {
-			return engine.SpaceSnapshot{}, err
-		}
-		pcur, err := s.policiesCol().Find(loadCtx, bson.M{"spaceId": spaceID, "inheritParent": false})
+		policyDocs, err := datastore.FindAll[nodePolicyDoc](
+			loadCtx,
+			st.Collection(colNodePolicies),
+			datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("inheritParent", false)),
+			datastore.WithPrimaryRead(),
+		)
 		if err != nil {
 			return engine.SpaceSnapshot{}, err
 		}
-		defer pcur.Close(loadCtx)
-		for pcur.Next(loadCtx) {
-			var d nodePolicyDoc
-			if err := pcur.Decode(&d); err != nil {
-				return engine.SpaceSnapshot{}, err
-			}
+		for _, d := range policyDocs {
 			snap.BreakInheritance[d.NodeID] = true
 		}
-		return snap, pcur.Err()
+		return snap, nil
 	})
 }
 
@@ -412,48 +443,52 @@ func (s *Store) AccessibleSpaceIDs(ctx context.Context, accountID string) ([]str
 	if err != nil {
 		return nil, err
 	}
-	orClauses := bson.A{
-		bson.M{"principalKind": api.PrincipalAllUsers},
-		bson.M{"principalKind": api.PrincipalUser, "principalId": accountID},
+	st, err := s.store()
+	if err != nil {
+		return nil, err
+	}
+	principalClauses := []datastore.Filter{
+		datastore.Eq("principalKind", api.PrincipalAllUsers),
+		datastore.And(datastore.Eq("principalKind", api.PrincipalUser), datastore.Eq("principalId", accountID)),
 	}
 	if len(princ.TeamIDs) > 0 {
 		tids := make([]string, 0, len(princ.TeamIDs))
 		for id := range princ.TeamIDs {
 			tids = append(tids, id)
 		}
-		orClauses = append(orClauses, bson.M{"principalKind": api.PrincipalTeam, "principalId": bson.M{"$in": tids}})
+		principalClauses = append(principalClauses, datastore.And(
+			datastore.Eq("principalKind", api.PrincipalTeam),
+			datastore.In("principalId", tids...),
+		))
 	}
 	now := clock.Now(s.clock).UnixMilli()
-	cur, err := s.rulesCol().Find(ctx, bson.M{
-		"effect":       api.EffectAllow,
-		"capabilities": api.CapBrowse,
-		"$and": bson.A{
-			bson.M{"$or": orClauses},
-			bson.M{"$or": bson.A{
-				bson.M{"expiresAt": bson.M{"$exists": false}},
-				bson.M{"expiresAt": nil},
-				bson.M{"expiresAt": bson.M{"$gt": now}},
-			}},
-		},
-	}, options.Find().SetProjection(bson.M{"spaceId": 1}))
+	filter := datastore.And(
+		datastore.Eq("effect", api.EffectAllow),
+		datastore.ArrayContains("capabilities", api.CapBrowse),
+		datastore.Or(principalClauses...),
+		datastore.Or(
+			datastore.Exists("expiresAt", false),
+			datastore.Eq("expiresAt", nil),
+			datastore.Gt("expiresAt", now),
+		),
+	)
+	rows, err := datastore.FindAll[struct {
+		SpaceID string `json:"spaceId"`
+	}](
+		ctx,
+		st.Collection(colRules),
+		filter,
+		datastore.WithProjection("spaceId"),
+		datastore.WithPrimaryRead(),
+	)
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	seen := make(map[string]struct{})
-	for cur.Next(ctx) {
-		var row struct {
-			SpaceID string `bson:"spaceId"`
-		}
-		if err := cur.Decode(&row); err != nil {
-			return nil, err
-		}
+	seen := make(map[string]struct{}, len(rows))
+	for _, row := range rows {
 		if row.SpaceID != "" {
 			seen[row.SpaceID] = struct{}{}
 		}
-	}
-	if err := cur.Err(); err != nil {
-		return nil, err
 	}
 	out := make([]string, 0, len(seen))
 	for spaceID := range seen {
@@ -487,6 +522,10 @@ func (s *Store) AccessibleSpaceIDs(ctx context.Context, accountID string) ([]str
 }
 
 func (s *Store) InitSpaceOwner(ctx context.Context, spaceID, ownerAccountID string, now int64) error {
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
 	ruleID, err := engine.NewID(time.UnixMilli(now))
 	if err != nil {
 		return err
@@ -508,10 +547,35 @@ func (s *Store) InitSpaceOwner(ctx context.Context, spaceID, ownerAccountID stri
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
-	if _, err := s.rulesCol().InsertOne(ctx, doc); err != nil {
-		return err
-	}
-	ep, err := s.bumpSpaceEpoch(ctx, spaceID)
+	var ep int64
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		rulesCol := st.Collection(colRules)
+		var existing ruleDoc
+		found, err := rulesCol.FindOne(
+			txCtx,
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.Eq("targetKind", api.TargetSpace),
+				datastore.Eq("targetId", spaceID),
+				datastore.Eq("principalKind", api.PrincipalUser),
+				datastore.Eq("principalId", ownerAccountID),
+				datastore.Eq("effect", api.EffectAllow),
+			),
+			&existing,
+			datastore.WithOnePrimaryRead(),
+		)
+		if err != nil {
+			return err
+		}
+		if !found {
+			if err := rulesCol.Insert(txCtx, doc); err != nil {
+				return err
+			}
+		}
+		var epErr error
+		ep, epErr = s.bumpSpaceEpoch(txCtx, st, spaceID)
+		return epErr
+	})
 	if err != nil {
 		return err
 	}
@@ -523,19 +587,34 @@ func (s *Store) SyncNodeAncestors(ctx context.Context, spaceID string, nodeAnces
 	if len(nodeAncestors) == 0 {
 		return nil
 	}
-	for nodeID, anc := range nodeAncestors {
-		cleanAnc := anc
-		if cleanAnc == nil {
-			cleanAnc = []string{}
-		}
-		if _, err := s.rulesCol().UpdateMany(ctx,
-			bson.M{"spaceId": spaceID, "targetKind": api.TargetNode, "targetId": nodeID},
-			bson.M{"$set": bson.M{"targetAncestorIds": cleanAnc, "updatedAt": now}},
-		); err != nil {
-			return err
-		}
+	st, err := s.store()
+	if err != nil {
+		return err
 	}
-	ep, err := s.bumpSpaceEpoch(ctx, spaceID)
+	var ep int64
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		rulesCol := st.Collection(colRules)
+		for nodeID, anc := range nodeAncestors {
+			cleanAnc := anc
+			if cleanAnc == nil {
+				cleanAnc = []string{}
+			}
+			if _, err := rulesCol.UpdateMany(
+				txCtx,
+				datastore.And(
+					datastore.Eq("spaceId", spaceID),
+					datastore.Eq("targetKind", api.TargetNode),
+					datastore.Eq("targetId", nodeID),
+				),
+				datastore.NewUpdate().Set("targetAncestorIds", cleanAnc).Set("updatedAt", now),
+			); err != nil {
+				return err
+			}
+		}
+		var epErr error
+		ep, epErr = s.bumpSpaceEpoch(txCtx, st, spaceID)
+		return epErr
+	})
 	if err != nil {
 		return err
 	}
@@ -547,13 +626,35 @@ func (s *Store) PurgeNodeRules(ctx context.Context, spaceID string, nodeIDs []st
 	if len(nodeIDs) == 0 {
 		return nil
 	}
-	if _, err := s.rulesCol().DeleteMany(ctx, bson.M{"spaceId": spaceID, "targetKind": api.TargetNode, "targetId": bson.M{"$in": nodeIDs}}); err != nil {
+	st, err := s.store()
+	if err != nil {
 		return err
 	}
-	if _, err := s.policiesCol().DeleteMany(ctx, bson.M{"spaceId": spaceID, "nodeId": bson.M{"$in": nodeIDs}}); err != nil {
-		return err
-	}
-	ep, err := s.bumpSpaceEpoch(ctx, spaceID)
+	var ep int64
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		if _, err := st.Collection(colRules).DeleteMany(
+			txCtx,
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.Eq("targetKind", api.TargetNode),
+				datastore.In("targetId", nodeIDs...),
+			),
+		); err != nil {
+			return err
+		}
+		if _, err := st.Collection(colNodePolicies).DeleteMany(
+			txCtx,
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.In("nodeId", nodeIDs...),
+			),
+		); err != nil {
+			return err
+		}
+		var epErr error
+		ep, epErr = s.bumpSpaceEpoch(txCtx, st, spaceID)
+		return epErr
+	})
 	if err != nil {
 		return err
 	}
@@ -562,42 +663,68 @@ func (s *Store) PurgeNodeRules(ctx context.Context, spaceID string, nodeIDs []st
 }
 
 func (s *Store) PurgeSpaceRules(ctx context.Context, spaceID string) error {
-	if _, err := s.rulesCol().DeleteMany(ctx, bson.M{"spaceId": spaceID}); err != nil {
+	st, err := s.store()
+	if err != nil {
 		return err
 	}
-	if _, err := s.policiesCol().DeleteMany(ctx, bson.M{"spaceId": spaceID}); err != nil {
+	var ep int64
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		if _, err := st.Collection(colRules).DeleteMany(txCtx, datastore.Eq("spaceId", spaceID)); err != nil {
+			return err
+		}
+		if _, err := st.Collection(colNodePolicies).DeleteMany(txCtx, datastore.Eq("spaceId", spaceID)); err != nil {
+			return err
+		}
+		var epErr error
+		ep, epErr = s.bumpSpaceEpoch(txCtx, st, spaceID)
+		return epErr
+	})
+	if err != nil {
 		return err
 	}
-	_, _ = s.epochsCol().DeleteOne(ctx, bson.M{"spaceId": spaceID})
-	s.invalidateSpace(ctx, spaceID, 0)
+	s.invalidateSpace(ctx, spaceID, ep)
 	return nil
 }
 
 func (s *Store) ListPresets(ctx context.Context) ([]api.Preset, error) {
-	cur, err := s.presetsCol().Find(ctx, bson.M{}, options.Find().SetSort(bson.D{{Key: "builtin", Value: -1}, {Key: "key", Value: 1}}))
+	st, err := s.store()
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.Preset, 0)
-	for cur.Next(ctx) {
-		var d presetDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, err
-		}
+	docs, err := datastore.FindAll[presetDoc](
+		ctx,
+		st.Collection(colPresets),
+		datastore.All(),
+		datastore.WithSort(datastore.Desc("builtin"), datastore.Asc("key")),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.Preset, 0, len(docs))
+	for _, d := range docs {
 		out = append(out, toPreset(d))
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 func (s *Store) GetPresetByKey(ctx context.Context, key string) (api.Preset, error) {
-	var d presetDoc
-	err := s.presetsCol().FindOne(ctx, bson.M{"key": strings.ToLower(strings.TrimSpace(key))}).Decode(&d)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.Preset{}, api.ErrNotFound
-	}
+	st, err := s.store()
 	if err != nil {
 		return api.Preset{}, err
+	}
+	var d presetDoc
+	found, err := st.Collection(colPresets).FindOne(
+		ctx,
+		datastore.Eq("key", strings.ToLower(strings.TrimSpace(key))),
+		&d,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return api.Preset{}, err
+	}
+	if !found {
+		return api.Preset{}, api.ErrNotFound
 	}
 	return toPreset(d), nil
 }
@@ -617,6 +744,10 @@ func (s *Store) CreatePreset(ctx context.Context, in api.CreatePresetInput) (api
 	if err != nil {
 		return api.Preset{}, err
 	}
+	st, err := s.store()
+	if err != nil {
+		return api.Preset{}, err
+	}
 	doc := presetDoc{
 		PresetID:          id,
 		Key:               key,
@@ -628,8 +759,8 @@ func (s *Store) CreatePreset(ctx context.Context, in api.CreatePresetInput) (api
 		CreatedAt:         in.Now,
 		UpdatedAt:         in.Now,
 	}
-	if _, err := s.presetsCol().InsertOne(ctx, doc); err != nil {
-		if mongo.IsDuplicateKeyError(err) {
+	if err := st.Collection(colPresets).Insert(ctx, doc); err != nil {
+		if errors.Is(err, datastore.ErrDuplicateKey) {
 			return api.Preset{}, api.ErrPresetKeyTaken
 		}
 		return api.Preset{}, err
@@ -638,104 +769,132 @@ func (s *Store) CreatePreset(ctx context.Context, in api.CreatePresetInput) (api
 }
 
 func (s *Store) UpdatePreset(ctx context.Context, in api.UpdatePresetInput) (api.Preset, error) {
-	set := bson.M{"updatedAt": in.Now}
+	upd := datastore.NewUpdate().Set("updatedAt", in.Now)
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
 		if n == "" {
 			return api.Preset{}, api.ErrInvalidInput
 		}
-		set["name"] = n
+		upd = upd.Set("name", n)
 	}
 	if in.Description != nil {
-		set["description"] = strings.TrimSpace(*in.Description)
+		upd = upd.Set("description", strings.TrimSpace(*in.Description))
 	}
 	if in.HasAllow {
 		allow, ok := engine.NormalizeCapabilities(in.AllowCapabilities)
 		if !ok {
 			return api.Preset{}, api.ErrInvalidInput
 		}
-		set["allowCapabilities"] = allow
+		upd = upd.Set("allowCapabilities", allow)
 	}
 	if in.HasDeny {
 		deny, ok := engine.NormalizeCapabilities(in.DenyCapabilities)
 		if !ok {
 			return api.Preset{}, api.ErrInvalidInput
 		}
-		set["denyCapabilities"] = deny
+		upd = upd.Set("denyCapabilities", deny)
 	}
-	var updated presetDoc
-	err := s.presetsCol().FindOneAndUpdate(
-		ctx,
-		bson.M{"presetId": in.PresetID},
-		bson.M{"$set": set},
-		options.FindOneAndUpdate().SetReturnDocument(options.After),
-	).Decode(&updated)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.Preset{}, api.ErrNotFound
-	}
+	st, err := s.store()
 	if err != nil {
 		return api.Preset{}, err
+	}
+	var updated presetDoc
+	found, err := st.Collection(colPresets).FindOneAndUpdate(
+		ctx,
+		datastore.Eq("presetId", in.PresetID),
+		upd,
+		&updated,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
+		return api.Preset{}, err
+	}
+	if !found {
+		return api.Preset{}, api.ErrNotFound
 	}
 	return toPreset(updated), nil
 }
 
 func (s *Store) DeletePreset(ctx context.Context, presetID string) error {
-	var d presetDoc
-	if err := s.presetsCol().FindOne(ctx, bson.M{"presetId": presetID}).Decode(&d); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.ErrNotFound
-		}
+	st, err := s.store()
+	if err != nil {
 		return err
+	}
+	col := st.Collection(colPresets)
+	var d presetDoc
+	found, err := col.FindOne(ctx, datastore.Eq("presetId", presetID), &d, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return err
+	}
+	if !found {
+		return api.ErrNotFound
 	}
 	if d.Builtin {
 		return api.ErrBuiltinProtected
 	}
-	_, err := s.presetsCol().DeleteOne(ctx, bson.M{"presetId": presetID})
+	_, err = col.DeleteOne(ctx, datastore.Eq("presetId", presetID))
 	return err
 }
 
 func (s *Store) ListTargetRules(ctx context.Context, spaceID, targetKind, targetID string) ([]api.Rule, bool, error) {
-	cur, err := s.rulesCol().Find(ctx, bson.M{
-		"spaceId":    spaceID,
-		"targetKind": targetKind,
-		"targetId":   targetID,
-	}, options.Find().SetSort(bson.D{{Key: "createdAt", Value: 1}, {Key: "ruleId", Value: 1}}))
+	st, err := s.store()
 	if err != nil {
 		return nil, true, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.Rule, 0)
-	for cur.Next(ctx) {
-		var d ruleDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, true, err
-		}
-		out = append(out, toRule(d))
-	}
-	if err := cur.Err(); err != nil {
+	docs, err := datastore.FindAll[ruleDoc](
+		ctx,
+		st.Collection(colRules),
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("targetKind", targetKind),
+			datastore.Eq("targetId", targetID),
+		),
+		datastore.WithSort(datastore.Asc("createdAt"), datastore.Asc("ruleId")),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
 		return nil, true, err
+	}
+	out := make([]api.Rule, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, toRule(d))
 	}
 	inheritParent := true
 	if targetKind == api.TargetNode {
 		var pol nodePolicyDoc
-		err := s.policiesCol().FindOne(ctx, bson.M{"spaceId": spaceID, "nodeId": targetID}).Decode(&pol)
-		if err == nil {
-			inheritParent = pol.InheritParent
-		} else if !errors.Is(err, mongo.ErrNoDocuments) {
+		found, err := st.Collection(colNodePolicies).FindOne(
+			ctx,
+			datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", targetID)),
+			&pol,
+			datastore.WithOnePrimaryRead(),
+		)
+		if err != nil {
 			return nil, true, err
+		}
+		if found {
+			inheritParent = pol.InheritParent
 		}
 	}
 	return out, inheritParent, nil
 }
 
 func (s *Store) GetRule(ctx context.Context, spaceID, ruleID string) (api.Rule, error) {
-	var d ruleDoc
-	err := s.rulesCol().FindOne(ctx, bson.M{"spaceId": spaceID, "ruleId": ruleID}).Decode(&d)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.Rule{}, api.ErrNotFound
-	}
+	st, err := s.store()
 	if err != nil {
 		return api.Rule{}, err
+	}
+	var d ruleDoc
+	found, err := st.Collection(colRules).FindOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("ruleId", ruleID)),
+		&d,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return api.Rule{}, err
+	}
+	if !found {
+		return api.Rule{}, api.ErrNotFound
 	}
 	return toRule(d), nil
 }
@@ -744,10 +903,15 @@ func (s *Store) CreateRules(ctx context.Context, inputs []api.CreateRuleInput) (
 	if len(inputs) == 0 {
 		return nil, api.ErrInvalidInput
 	}
+	st, err := s.store()
+	if err != nil {
+		return nil, err
+	}
 	spaceID := inputs[0].SpaceID
 	var created []api.Rule
 	var ep int64
-	err := s.tx.Within(ctx, func(txCtx context.Context) error {
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		rulesCol := st.Collection(colRules)
 		created = make([]api.Rule, 0, len(inputs))
 		for _, in := range inputs {
 			if in.SpaceID != spaceID || !engine.ValidPrincipal(in.PrincipalKind, in.PrincipalID) || !engine.ValidEffect(in.Effect) || !engine.ValidNote(in.Note) {
@@ -787,13 +951,13 @@ func (s *Store) CreateRules(ctx context.Context, inputs []api.CreateRuleInput) (
 				CreatedAt:         in.Now,
 				UpdatedAt:         in.Now,
 			}
-			if _, err := s.rulesCol().InsertOne(txCtx, doc); err != nil {
+			if err := rulesCol.Insert(txCtx, doc); err != nil {
 				return err
 			}
 			created = append(created, toRule(doc))
 		}
 		var epErr error
-		ep, epErr = s.bumpSpaceEpoch(txCtx, spaceID)
+		ep, epErr = s.bumpSpaceEpoch(txCtx, st, spaceID)
 		return epErr
 	})
 	if err != nil {
@@ -804,55 +968,55 @@ func (s *Store) CreateRules(ctx context.Context, inputs []api.CreateRuleInput) (
 }
 
 func (s *Store) UpdateRule(ctx context.Context, in api.UpdateRuleInput) (api.Rule, error) {
+	st, err := s.store()
+	if err != nil {
+		return api.Rule{}, err
+	}
 	var updated ruleDoc
 	var ep int64
-	err := s.tx.Within(ctx, func(txCtx context.Context) error {
-		set := bson.M{"updatedAt": in.Now}
-		unset := bson.M{}
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		upd := datastore.NewUpdate().Set("updatedAt", in.Now)
 		if in.Effect != nil {
 			if !engine.ValidEffect(*in.Effect) {
 				return api.ErrInvalidInput
 			}
-			set["effect"] = *in.Effect
+			upd = upd.Set("effect", *in.Effect)
 		}
 		if in.HasCapabilities {
 			caps, ok := engine.NormalizeCapabilities(in.Capabilities)
 			if !ok || len(caps) == 0 {
 				return api.ErrInvalidInput
 			}
-			set["capabilities"] = caps
+			upd = upd.Set("capabilities", caps)
 		}
 		if in.InheritToChildren != nil {
-			set["inheritToChildren"] = *in.InheritToChildren
+			upd = upd.Set("inheritToChildren", *in.InheritToChildren)
 		}
 		if in.ClearExpiry {
-			unset["expiresAt"] = ""
+			upd = upd.Unset("expiresAt")
 		} else if in.ExpiresAt != nil {
-			set["expiresAt"] = *in.ExpiresAt
+			upd = upd.Set("expiresAt", *in.ExpiresAt)
 		}
 		if in.Note != nil {
 			if !engine.ValidNote(*in.Note) {
 				return api.ErrInvalidInput
 			}
-			set["note"] = strings.TrimSpace(*in.Note)
+			upd = upd.Set("note", strings.TrimSpace(*in.Note))
 		}
-		update := bson.M{"$set": set}
-		if len(unset) > 0 {
-			update["$unset"] = unset
-		}
-		err := s.rulesCol().FindOneAndUpdate(
+		found, err := st.Collection(colRules).FindOneAndUpdate(
 			txCtx,
-			bson.M{"spaceId": in.SpaceID, "ruleId": in.RuleID},
-			update,
-			options.FindOneAndUpdate().SetReturnDocument(options.After),
-		).Decode(&updated)
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.ErrNotFound
-		}
+			datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("ruleId", in.RuleID)),
+			upd,
+			&updated,
+			datastore.WithReturnAfter(true),
+		)
 		if err != nil {
 			return err
 		}
-		ep, err = s.bumpSpaceEpoch(txCtx, in.SpaceID)
+		if !found {
+			return api.ErrNotFound
+		}
+		ep, err = s.bumpSpaceEpoch(txCtx, st, in.SpaceID)
 		return err
 	})
 	if err != nil {
@@ -863,16 +1027,23 @@ func (s *Store) UpdateRule(ctx context.Context, in api.UpdateRuleInput) (api.Rul
 }
 
 func (s *Store) DeleteRule(ctx context.Context, spaceID, ruleID string, _ int64) error {
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
 	var ep int64
-	err := s.tx.Within(ctx, func(txCtx context.Context) error {
-		res, err := s.rulesCol().DeleteOne(txCtx, bson.M{"spaceId": spaceID, "ruleId": ruleID})
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		deleted, err := st.Collection(colRules).DeleteOne(
+			txCtx,
+			datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("ruleId", ruleID)),
+		)
 		if err != nil {
 			return err
 		}
-		if res.DeletedCount == 0 {
+		if deleted == 0 {
 			return api.ErrNotFound
 		}
-		ep, err = s.bumpSpaceEpoch(txCtx, spaceID)
+		ep, err = s.bumpSpaceEpoch(txCtx, st, spaceID)
 		return err
 	})
 	if err != nil {
@@ -883,28 +1054,27 @@ func (s *Store) DeleteRule(ctx context.Context, spaceID, ruleID string, _ int64)
 }
 
 func (s *Store) SetNodeInheritance(ctx context.Context, spaceID, nodeID string, inheritParent bool, actorID string, now int64) (api.NodePolicy, error) {
+	st, err := s.store()
+	if err != nil {
+		return api.NodePolicy{}, err
+	}
 	var ep int64
-	err := s.tx.Within(ctx, func(txCtx context.Context) error {
-		_, err := s.policiesCol().UpdateOne(
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		upd := datastore.NewUpdate().
+			Set("inheritParent", inheritParent).
+			Set("updatedBy", actorID).
+			Set("updatedAt", now).
+			SetOnInsert("spaceId", spaceID).
+			SetOnInsert("nodeId", nodeID)
+		if _, err := st.Collection(colNodePolicies).UpdateOne(
 			txCtx,
-			bson.M{"spaceId": spaceID, "nodeId": nodeID},
-			bson.M{
-				"$set": bson.M{
-					"inheritParent": inheritParent,
-					"updatedBy":     actorID,
-					"updatedAt":     now,
-				},
-				"$setOnInsert": bson.M{
-					"spaceId": spaceID,
-					"nodeId":  nodeID,
-				},
-			},
-			options.UpdateOne().SetUpsert(true),
-		)
-		if err != nil {
+			datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
+			upd,
+			datastore.WithUpsert(true),
+		); err != nil {
 			return err
 		}
-		ep, err = s.bumpSpaceEpoch(txCtx, spaceID)
+		ep, err = s.bumpSpaceEpoch(txCtx, st, spaceID)
 		return err
 	})
 	if err != nil {
@@ -921,23 +1091,28 @@ func (s *Store) SetNodeInheritance(ctx context.Context, spaceID, nodeID string, 
 }
 
 func (s *Store) ListDirectRulesForAccount(ctx context.Context, accountID string) ([]api.Rule, error) {
-	cur, err := s.rulesCol().Find(ctx, bson.M{
-		"principalKind": api.PrincipalUser,
-		"principalId":   accountID,
-	}, options.Find().SetSort(bson.D{{Key: "spaceId", Value: 1}, {Key: "createdAt", Value: 1}}))
+	st, err := s.store()
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.Rule, 0)
-	for cur.Next(ctx) {
-		var d ruleDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, err
-		}
+	docs, err := datastore.FindAll[ruleDoc](
+		ctx,
+		st.Collection(colRules),
+		datastore.And(
+			datastore.Eq("principalKind", api.PrincipalUser),
+			datastore.Eq("principalId", accountID),
+		),
+		datastore.WithSort(datastore.Asc("spaceId"), datastore.Asc("createdAt")),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.Rule, 0, len(docs))
+	for _, d := range docs {
 		out = append(out, toRule(d))
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 func (s *Store) RevokeDirectRulesForAccount(ctx context.Context, accountID string, _ int64) (int64, error) {
@@ -952,19 +1127,27 @@ func (s *Store) RevokeDirectRulesForAccount(ctx context.Context, accountID strin
 	for _, r := range rules {
 		spaces[r.SpaceID] = struct{}{}
 	}
+	st, err := s.store()
+	if err != nil {
+		return 0, err
+	}
 	var deleted int64
-	epochs := make(map[string]int64, len(spaces))
-	err = s.tx.Within(ctx, func(txCtx context.Context) error {
-		res, err := s.rulesCol().DeleteMany(txCtx, bson.M{
-			"principalKind": api.PrincipalUser,
-			"principalId":   accountID,
-		})
+	var epochs map[string]int64
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		epochs = make(map[string]int64, len(spaces))
+		cnt, err := st.Collection(colRules).DeleteMany(
+			txCtx,
+			datastore.And(
+				datastore.Eq("principalKind", api.PrincipalUser),
+				datastore.Eq("principalId", accountID),
+			),
+		)
 		if err != nil {
 			return err
 		}
-		deleted = res.DeletedCount
+		deleted = cnt
 		for spaceID := range spaces {
-			ep, err := s.bumpSpaceEpoch(txCtx, spaceID)
+			ep, err := s.bumpSpaceEpoch(txCtx, st, spaceID)
 			if err != nil {
 				return err
 			}

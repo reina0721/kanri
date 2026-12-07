@@ -13,11 +13,11 @@
       "register": "RegisterSetups",
       "contributes": [
         {
-          "to": "in.Setups",
-          "slot": "database.setup",
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
           "major": 1,
           "ids": [
-            "profiles"
+            "domains.profiles"
           ]
         }
       ]
@@ -27,8 +27,8 @@
       "register": "RegisterSeed",
       "requires": [
         {
-          "to": "in.Database",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         }
       ],
@@ -45,8 +45,8 @@
       "register": "RegisterNames",
       "requires": [
         {
-          "to": "in.Database",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         }
       ],
@@ -68,8 +68,8 @@
       "register": "BindPublic",
       "requires": [
         {
-          "to": "in.Database",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         },
         {
@@ -110,8 +110,8 @@
       "register": "BindOperations",
       "requires": [
         {
-          "to": "in.Database",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         },
         {
@@ -216,8 +216,8 @@
       "register": "RegisterIndexInspections",
       "requires": [
         {
-          "to": "in.Connection",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         }
       ],
@@ -237,8 +237,8 @@
       "register": "RegisterCleanup",
       "requires": [
         {
-          "to": "in.Database",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         },
         {

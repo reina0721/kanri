@@ -1,0 +1,26 @@
+{
+  "format": 2,
+  "id": "integrations.datastoresql",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.datastoresql.driver",
+      "register": "RegisterDriver",
+      "contributes": [
+        {
+          "slot": "storage.drivers",
+          "major": 1,
+          "ids": [
+            "datastore:sql"
+          ],
+          "to": "in.Drivers"
+        }
+      ]
+    }
+  ]
+}

@@ -2,20 +2,17 @@ package store
 
 import (
 	"context"
-	"errors"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type summaryDoc struct {
-	UUID    string   `bson:"UUID"`
-	UID     int64    `bson:"uid"`
-	Email   string   `bson:"email"`
-	Roles   []string `bson:"roles"`
-	Created int64    `bson:"userCreateDateTime"`
+	UUID    string   `json:"UUID"`
+	UID     int64    `json:"uid"`
+	Email   string   `json:"email"`
+	Roles   []string `json:"roles"`
+	Created int64    `json:"userCreateDateTime"`
 }
 
 func (d summaryDoc) toSummary() api.AccountSummary {
@@ -28,17 +25,23 @@ func (d summaryDoc) toSummary() api.AccountSummary {
 	}
 }
 
-func summaryProjection() bson.M {
-	return bson.M{"_id": 0, "UUID": 1, "uid": 1, "email": 1, "roles": 1, "userCreateDateTime": 1}
-}
-
 func (s *Store) ByAccountID(ctx context.Context, accountID string) (api.Credentials, error) {
 	if accountID == "" {
-		return api.Credentials{}, absentAccount{mongo.ErrNoDocuments}
+		return api.Credentials{}, absentAccount{datastore.ErrNotFound}
+	}
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return api.Credentials{}, err
 	}
 	var account document
-	err := s.accounts().FindOne(ctx, bson.M{"UUID": accountID}).Decode(&account)
-	return api.Credentials(account), normalizeMissing(err)
+	found, err := col.FindOne(ctx, datastore.Eq("UUID", accountID), &account)
+	if err != nil {
+		return api.Credentials{}, normalizeMissing(err)
+	}
+	if !found {
+		return api.Credentials{}, absentAccount{datastore.ErrNotFound}
+	}
+	return api.Credentials(account), nil
 }
 
 type directoryView struct{ store *Store }
@@ -49,12 +52,13 @@ func (d directoryView) ByAccountID(ctx context.Context, accountID string) (api.A
 	if accountID == "" {
 		return api.AccountSummary{}, false, nil
 	}
-	var row summaryDoc
-	err := d.store.accounts().FindOne(ctx, bson.M{"UUID": accountID}, options.FindOne().SetProjection(summaryProjection())).Decode(&row)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.AccountSummary{}, false, nil
-	}
+	col, err := d.store.col(ColUserAuths)
 	if err != nil {
+		return api.AccountSummary{}, false, err
+	}
+	var row summaryDoc
+	found, err := col.FindOne(ctx, datastore.Eq("UUID", accountID), &row)
+	if err != nil || !found {
 		return api.AccountSummary{}, false, err
 	}
 	return row.toSummary(), true, nil
@@ -64,12 +68,13 @@ func (d directoryView) ByUID(ctx context.Context, uid int64) (api.AccountSummary
 	if uid <= 0 {
 		return api.AccountSummary{}, false, nil
 	}
-	var row summaryDoc
-	err := d.store.accounts().FindOne(ctx, bson.M{"uid": uid}, options.FindOne().SetProjection(summaryProjection())).Decode(&row)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return api.AccountSummary{}, false, nil
-	}
+	col, err := d.store.col(ColUserAuths)
 	if err != nil {
+		return api.AccountSummary{}, false, err
+	}
+	var row summaryDoc
+	found, err := col.FindOne(ctx, datastore.Eq("uid", uid), &row)
+	if err != nil || !found {
 		return api.AccountSummary{}, false, err
 	}
 	return row.toSummary(), true, nil
@@ -80,19 +85,18 @@ func (d directoryView) BatchByAccountIDs(ctx context.Context, accountIDs []strin
 	if len(accountIDs) == 0 {
 		return out, nil
 	}
-	cur, err := d.store.accounts().Find(ctx, bson.M{"UUID": bson.M{"$in": accountIDs}}, options.Find().SetProjection(summaryProjection()))
+	col, err := d.store.col(ColUserAuths)
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	for cur.Next(ctx) {
-		var row summaryDoc
-		if err := cur.Decode(&row); err != nil {
-			return nil, err
-		}
+	rows, err := datastore.FindAll[summaryDoc](ctx, col, datastore.In("UUID", accountIDs...))
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
 		out[row.UUID] = row.toSummary()
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 func (d directoryView) BatchByUIDs(ctx context.Context, uids []int64) (map[int64]api.AccountSummary, error) {
@@ -100,17 +104,16 @@ func (d directoryView) BatchByUIDs(ctx context.Context, uids []int64) (map[int64
 	if len(uids) == 0 {
 		return out, nil
 	}
-	cur, err := d.store.accounts().Find(ctx, bson.M{"uid": bson.M{"$in": uids}}, options.Find().SetProjection(summaryProjection()))
+	col, err := d.store.col(ColUserAuths)
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	for cur.Next(ctx) {
-		var row summaryDoc
-		if err := cur.Decode(&row); err != nil {
-			return nil, err
-		}
+	rows, err := datastore.FindAll[summaryDoc](ctx, col, datastore.In("uid", uids...))
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
 		out[row.UID] = row.toSummary()
 	}
-	return out, cur.Err()
+	return out, nil
 }

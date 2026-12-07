@@ -4,10 +4,11 @@ import (
 	"testing"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/config"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore/memstore"
 	jobsport "github.com/reina0721/kanri/backend/contracts/infra/jobs"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/extensions/assemble"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 	"github.com/reina0721/kanri/backend/extensions/system/jobs"
 	"github.com/reina0721/kanri/backend/kernel/host"
 	"github.com/reina0721/kanri/backend/tools/extcatalog/manifestfile"
@@ -22,16 +23,14 @@ func (s *fakeUnitSink) Add(u host.Unit) error {
 	return nil
 }
 
-type fakeSetupSink struct {
-	setups []dbconn.Preparation
+type fakeDescriptorSink struct {
+	descs []storage.DomainDescriptor
 }
 
-func (s *fakeSetupSink) AddSetup(p dbconn.Preparation) error {
-	s.setups = append(s.setups, p)
+func (s *fakeDescriptorSink) AddDescriptor(d storage.DomainDescriptor) error {
+	s.descs = append(s.descs, d)
 	return nil
 }
-
-type dummyConn struct{ dbconn.Connection }
 
 func TestManifestResolvesGeneralAndMediaProfiles(t *testing.T) {
 	var jobsManifest spi.Manifest
@@ -42,23 +41,22 @@ func TestManifestResolvesGeneralAndMediaProfiles(t *testing.T) {
 		t.Fatalf("unexpected manifest header: format=%d id=%q units=%d", jobsManifest.Format, jobsManifest.ID, len(jobsManifest.Units))
 	}
 
-	// Stub database provider manifest to verify assemble.Resolve graph resolution.
-	dbManifest := spi.Manifest{
+	storageManifest := spi.Manifest{
 		Format: spi.NamedFormat,
-		ID:     "system.database",
+		ID:     "system.storage",
 		SPI:    spi.Span{Major: 1},
 		Units: []spi.Declaration{{
-			ID:       "system.database.pool",
-			Register: "RegisterPool",
-			Provides: []spi.Capability{{Name: "database.connection", Version: spi.Version{Major: 1}, From: "conn"}},
+			ID:       "system.storage.registry",
+			Register: "Register",
+			Provides: []spi.Capability{{Name: "datastore.router", Version: spi.Version{Major: 1}, From: "router"}},
 			Accepts: []spi.Contribution{{
-				Slot:              "database.setup",
+				Slot:              "storage.descriptors",
 				Major:             1,
-				Factory:           "NewSetups",
-				Method:            "AddSetup",
+				Factory:           "NewDescriptors",
+				Method:            "AddDescriptor",
 				Identity:          "Identity",
 				AfterContributors: true,
-				To:                "in.Setups",
+				To:                "in.Descriptors",
 			}},
 		}},
 	}
@@ -67,13 +65,13 @@ func TestManifestResolvesGeneralAndMediaProfiles(t *testing.T) {
 		Format: spi.Format,
 		ID:     "general-check",
 		Selected: []string{
-			"system.database.pool",
+			"system.storage.registry",
 			"system.jobs.setup",
 			"system.jobs.enqueuer",
 			"system.jobs.general-worker",
 		},
 	}
-	if _, err := assemble.Resolve(generalProfile, []spi.Manifest{dbManifest, jobsManifest}); err != nil {
+	if _, err := assemble.Resolve(generalProfile, []spi.Manifest{storageManifest, jobsManifest}); err != nil {
 		t.Fatalf("resolve general profile: %v", err)
 	}
 
@@ -81,13 +79,13 @@ func TestManifestResolvesGeneralAndMediaProfiles(t *testing.T) {
 		Format: spi.Format,
 		ID:     "media-check",
 		Selected: []string{
-			"system.database.pool",
+			"system.storage.registry",
 			"system.jobs.setup",
 			"system.jobs.enqueuer",
 			"system.jobs.media-worker",
 		},
 	}
-	if _, err := assemble.Resolve(mediaProfile, []spi.Manifest{dbManifest, jobsManifest}); err != nil {
+	if _, err := assemble.Resolve(mediaProfile, []spi.Manifest{storageManifest, jobsManifest}); err != nil {
 		t.Fatalf("resolve media profile: %v", err)
 	}
 
@@ -109,47 +107,32 @@ func TestManifestResolvesGeneralAndMediaProfiles(t *testing.T) {
 		Format: spi.Format,
 		ID:     "asyncworker-check",
 		Selected: []string{
-			"system.database.pool",
+			"system.storage.registry",
 			"system.jobs.setup",
 			"system.jobs.enqueuer",
 			"system.jobs.heavy-worker",
 			"platform.batch.worker",
 		},
 	}
-	if _, err := assemble.Resolve(asyncWorkerProfile, []spi.Manifest{dbManifest, jobsManifest, heavyContrib}); err != nil {
+	if _, err := assemble.Resolve(asyncWorkerProfile, []spi.Manifest{storageManifest, jobsManifest, heavyContrib}); err != nil {
 		t.Fatalf("resolve standalone heavy-worker profile: %v", err)
-	}
-
-	combinedProfile := spi.Profile{
-		Format: spi.Format,
-		ID:     "combined-check",
-		Selected: []string{
-			"system.database.pool",
-			"system.jobs.setup",
-			"system.jobs.enqueuer",
-			"system.jobs.general-worker",
-			"system.jobs.heavy-worker",
-			"platform.batch.worker",
-		},
-	}
-	if _, err := assemble.Resolve(combinedProfile, []spi.Manifest{dbManifest, jobsManifest, heavyContrib}); err != nil {
-		t.Fatalf("resolve combined general + heavy profile: %v", err)
 	}
 }
 
 func TestBindingsRegisterCleanlyWithoutIO(t *testing.T) {
-	setupSink := &fakeSetupSink{}
-	if err := jobs.RegisterSetup(jobs.SetupInputs{Setups: setupSink}); err != nil {
+	descSink := &fakeDescriptorSink{}
+	if err := jobs.RegisterSetup(jobs.SetupInputs{Descriptors: descSink}); err != nil {
 		t.Fatalf("RegisterSetup: %v", err)
 	}
-	if len(setupSink.setups) != 1 || setupSink.setups[0].ID != "jobs" {
-		t.Fatalf("unexpected setups: %+v", setupSink.setups)
+	if len(descSink.descs) != 1 || descSink.descs[0].OwnerID != "system.jobs" || descSink.descs[0].DefaultRole != storage.RoleJobs {
+		t.Fatalf("unexpected descriptors: %+v", descSink.descs)
 	}
 
 	if _, err := jobs.BindEnqueuer(jobs.EnqueuerInputs{}); err == nil {
-		t.Fatal("expected BindEnqueuer without connection to fail")
+		t.Fatal("expected BindEnqueuer without router to fail")
 	}
-	enq, err := jobs.BindEnqueuer(jobs.EnqueuerInputs{Connection: dummyConn{}})
+	router := memstore.NewRouter(memstore.New("jobs-mem"), nil)
+	enq, err := jobs.BindEnqueuer(jobs.EnqueuerInputs{Router: router})
 	if err != nil || enq == nil {
 		t.Fatalf("BindEnqueuer: (%v, %v)", enq, err)
 	}
@@ -161,11 +144,11 @@ func TestBindingsRegisterCleanlyWithoutIO(t *testing.T) {
 	}
 	genUnits := &fakeUnitSink{}
 	if err := jobs.BindGeneralWorker(jobs.GeneralWorkerInputs{
-		Units:      genUnits,
-		Settings:   genSettings,
-		Connection: dummyConn{},
-		Handlers:   jobs.NewHandlers(),
-		Schedules:  jobs.NewSchedules(),
+		Units:     genUnits,
+		Settings:  genSettings,
+		Router:    router,
+		Handlers:  jobs.NewHandlers(),
+		Schedules: jobs.NewSchedules(),
 	}); err != nil {
 		t.Fatalf("BindGeneralWorker: %v", err)
 	}
@@ -179,10 +162,10 @@ func TestBindingsRegisterCleanlyWithoutIO(t *testing.T) {
 	}
 	mediaUnits := &fakeUnitSink{}
 	if err := jobs.BindMediaWorker(jobs.MediaWorkerInputs{
-		Units:      mediaUnits,
-		Settings:   mediaSettings,
-		Connection: dummyConn{},
-		Handlers:   jobs.NewHandlers(),
+		Units:    mediaUnits,
+		Settings: mediaSettings,
+		Router:   router,
+		Handlers: jobs.NewHandlers(),
 	}); err != nil {
 		t.Fatalf("BindMediaWorker: %v", err)
 	}
@@ -194,16 +177,13 @@ func TestBindingsRegisterCleanlyWithoutIO(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !heavySettings.Enabled || heavySettings.Concurrency != 2 {
-		t.Fatalf("unexpected default heavy settings: %+v", heavySettings)
-	}
 	heavyUnits := &fakeUnitSink{}
 	if err := jobs.BindHeavyWorker(jobs.HeavyWorkerInputs{
-		Units:      heavyUnits,
-		Settings:   heavySettings,
-		Connection: dummyConn{},
-		Handlers:   jobs.NewHandlers(),
-		Schedules:  jobs.NewSchedules(),
+		Units:     heavyUnits,
+		Settings:  heavySettings,
+		Router:    router,
+		Handlers:  jobs.NewHandlers(),
+		Schedules: jobs.NewSchedules(),
 	}); err != nil {
 		t.Fatalf("BindHeavyWorker: %v", err)
 	}

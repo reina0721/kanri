@@ -5,14 +5,13 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 func TestOpaqueChallengeAndDeviceIDsOnlyResolveInNativeStore(t *testing.T) {
-	id := bson.NewObjectID()
+	id := store.NewHexID()
 	now := int64(24)
 	ch := store.EmailChallenge{ID: id, Code: "synthetic", Created: 10, LastAttempt: &now, Sends: 4, Attempts: 3, Used: true}
 	converted, err := nativeChallenge(challengeFact(ch))
@@ -31,7 +30,7 @@ func TestOpaqueChallengeAndDeviceIDsOnlyResolveInNativeStore(t *testing.T) {
 	if err := noDatabase.ResetTOTP(t.Context(), api.VerifiedTOTP{Device: api.TOTPDevice{ID: "bad"}}, 0); err == nil {
 		t.Fatal("malformed identity reached native device store")
 	}
-	if e := OperationError(mongo.ErrNoDocuments); !errors.Is(e, mongo.ErrNoDocuments) {
+	if e := OperationError(datastore.ErrNotFound); !errors.Is(e, datastore.ErrNotFound) {
 		t.Fatal("native storage reason lost")
 	}
 }

@@ -9,14 +9,21 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/config"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore/memstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/extensions/system/jobs/internal/queue"
 	"github.com/reina0721/kanri/backend/extensions/system/jobs/internal/store"
 	"github.com/reina0721/kanri/backend/extensions/system/jobs/internal/worker"
 	"github.com/reina0721/kanri/backend/kernel/host"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"github.com/reina0721/kanri/backend/tests/support/mongotest"
 )
+
+type testHandle struct{ ds datastore.Store }
+
+func (h testHandle) OwnerID() string                 { return store.OwnerID }
+func (h testHandle) StoreID() string                 { return h.ds.ID() }
+func (h testHandle) Store() (datastore.Store, error) { return h.ds, nil }
+func (h testHandle) OnSwitch(func()) func()          { return func() {} }
 
 func TestLoadSettingsDefaultsAndValidation(t *testing.T) {
 	ctx := t.Context()
@@ -433,8 +440,9 @@ func TestWorkerQuiesceCancelsActiveJobAndReleasesLease(t *testing.T) {
 }
 
 func TestMediaWorkerHeartbeatKeepsLongRunningJobAlive(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 20*time.Second)
-	s := store.New(mongoadapters.ForDatabase(db).Connection(), nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	s := store.New(testHandle{ds: memstore.New("jobs-media")}, nil)
 	if err := s.EnsureIndexes(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -541,8 +549,9 @@ func TestMediaWorkerHeartbeatKeepsLongRunningJobAlive(t *testing.T) {
 }
 
 func TestGeneralWorkerScheduleAndRetryToManualEndToEnd(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 20*time.Second)
-	s := store.New(mongoadapters.ForDatabase(db).Connection(), nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	s := store.New(testHandle{ds: memstore.New("jobs-general")}, nil)
 	if err := s.EnsureIndexes(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -651,8 +660,9 @@ func TestGeneralWorkerScheduleAndRetryToManualEndToEnd(t *testing.T) {
 }
 
 func TestRealHostQuiesceDrainsAndReleasesLeaseForTakeover(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 20*time.Second)
-	s := store.New(mongoadapters.ForDatabase(db).Connection(), nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	s := store.New(testHandle{ds: memstore.New("jobs-quiesce")}, nil)
 	if err := s.EnsureIndexes(ctx); err != nil {
 		t.Fatal(err)
 	}

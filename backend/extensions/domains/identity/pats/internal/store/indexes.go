@@ -1,38 +1,43 @@
 package store
 
 import (
-	"context"
-
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 )
 
-const colPersonalAccessTokens = "personal-access-tokens"
+const (
+	OwnerID                 = "domains.pats"
+	colPersonalAccessTokens = "personal-access-tokens"
+)
 
-// EnsureIndexes installs unique and read-path indexes on personal-access-tokens.
-func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
-	if db == nil {
-		return nil
+// Schemas declares all collections and indexes owned by domains.pats.
+func Schemas() []datastore.SchemaSpec {
+	return []datastore.SchemaSpec{
+		{
+			Collection: colPersonalAccessTokens,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "tokenId_unique",
+					Keys:   []datastore.IndexKey{{Field: "tokenId"}},
+					Unique: true,
+				},
+				{
+					Name:   "tokenHash_unique",
+					Keys:   []datastore.IndexKey{{Field: "tokenHash"}},
+					Unique: true,
+				},
+				{
+					Name: "account_revoked_created",
+					Keys: []datastore.IndexKey{
+						{Field: "accountId"},
+						{Field: "revokedAt"},
+						{Field: "createdAt", Desc: true},
+					},
+				},
+				{
+					Name: "expiresAt_idx",
+					Keys: []datastore.IndexKey{{Field: "expiresAt"}},
+				},
+			},
+		},
 	}
-	models := []mongo.IndexModel{
-		{
-			Keys:    bson.D{{Key: "tokenId", Value: 1}},
-			Options: options.Index().SetName("tokenId_unique").SetUnique(true),
-		},
-		{
-			Keys:    bson.D{{Key: "tokenHash", Value: 1}},
-			Options: options.Index().SetName("tokenHash_unique").SetUnique(true),
-		},
-		{
-			Keys:    bson.D{{Key: "accountId", Value: 1}, {Key: "revokedAt", Value: 1}, {Key: "createdAt", Value: -1}},
-			Options: options.Index().SetName("account_revoked_created"),
-		},
-		{
-			Keys:    bson.D{{Key: "expiresAt", Value: 1}},
-			Options: options.Index().SetName("expiresAt_idx"),
-		},
-	}
-	_, err := db.Collection(colPersonalAccessTokens).Indexes().CreateMany(ctx, models)
-	return err
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/cache"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/platform/cachecoord/internal/tiered"
 )
@@ -305,5 +306,92 @@ func TestDegradesGracefullyWithoutL1OrWhenRemoteFails(t *testing.T) {
 	})
 	if err != nil || string(v) != "fresh" {
 		t.Fatalf("fallback load = %q err=%v", v, err)
+	}
+}
+
+type fakeCacheRouter struct {
+	mu     sync.RWMutex
+	byName map[string]cache.RemoteStore
+}
+
+func (r *fakeCacheRouter) For(ownerID string) cache.RemoteStore {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.byName[ownerID]
+}
+
+func TestCacheRouterPerNamespaceDefaultFallbackAndLiveSwitch(t *testing.T) {
+	dedicated := newFakeRemoteStore()
+	defaultRouted := newFakeRemoteStore()
+	directFallback := newFakeRemoteStore()
+
+	router := &fakeCacheRouter{
+		byName: map[string]cache.RemoteStore{
+			"profiles": dedicated,
+			"":         defaultRouted,
+		},
+	}
+
+	fac := tiered.NewFactory(tiered.Options{
+		CacheRouter: router,
+		Remote:      directFallback,
+	})
+	defer func() { _ = fac.Close(context.Background()) }()
+
+	// 1. Dedicated per-namespace binding hits dedicated store.
+	nsProfiles, err := fac.Namespace("profiles", 32, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nsProfiles.GetOrLoad(t.Context(), "u1", func(context.Context) ([]byte, time.Duration, error) {
+		return []byte("p1"), time.Minute, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if dedicated.sets.Load() != 1 || defaultRouted.sets.Load() != 0 || directFallback.sets.Load() != 0 {
+		t.Fatalf("expected dedicated store hit, got dedicated=%d default=%d fallback=%d",
+			dedicated.sets.Load(), defaultRouted.sets.Load(), directFallback.sets.Load())
+	}
+
+	// 2. Unbound namespace falls back to router default ("").
+	nsOther, err := fac.Namespace("spaces", 32, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nsOther.GetOrLoad(t.Context(), "s1", func(context.Context) ([]byte, time.Duration, error) {
+		return []byte("sp1"), time.Minute, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if defaultRouted.sets.Load() != 1 || directFallback.sets.Load() != 0 {
+		t.Fatalf("expected router default store hit, got default=%d fallback=%d",
+			defaultRouted.sets.Load(), directFallback.sets.Load())
+	}
+
+	// 3. Live rebind switches namespace to a new store without recreating namespace.
+	switched := newFakeRemoteStore()
+	router.mu.Lock()
+	router.byName["profiles"] = switched
+	router.mu.Unlock()
+
+	if err := nsProfiles.Invalidate(t.Context(), "u1"); err != nil {
+		t.Fatal(err)
+	}
+	if switched.deletes.Load() != 1 {
+		t.Fatalf("expected invalidation routed to live-switched store, got deletes=%d", switched.deletes.Load())
+	}
+
+	// 4. When router returns nil for both namespace and default, falls back to Options.Remote.
+	router.mu.Lock()
+	delete(router.byName, "")
+	router.mu.Unlock()
+
+	if _, err := nsOther.GetOrLoad(t.Context(), "s2", func(context.Context) ([]byte, time.Duration, error) {
+		return []byte("sp2"), time.Minute, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if directFallback.sets.Load() != 1 {
+		t.Fatalf("expected fallback to Options.Remote, got sets=%d", directFallback.sets.Load())
 	}
 }

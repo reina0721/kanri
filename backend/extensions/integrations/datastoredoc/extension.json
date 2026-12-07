@@ -1,0 +1,26 @@
+{
+  "format": 2,
+  "id": "integrations.datastoredoc",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.datastoredoc.driver",
+      "register": "RegisterDriver",
+      "contributes": [
+        {
+          "slot": "storage.drivers",
+          "major": 1,
+          "ids": [
+            "datastore:doc"
+          ],
+          "to": "in.Drivers"
+        }
+      ]
+    }
+  ]
+}

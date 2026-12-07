@@ -9,6 +9,7 @@ import (
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/dependency"
 	"github.com/reina0721/kanri/backend/contracts/infra/setup"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/extensions/integrations/cachestore/internal/probe"
 	storeimpl "github.com/reina0721/kanri/backend/extensions/integrations/cachestore/internal/store"
@@ -58,4 +59,29 @@ func Bind(in Inputs) (store cache.RemoteStore, err error) {
 // RegisterSetupProbe provides the cache connectivity tester used during Setup Mode.
 func RegisterSetupProbe() (tester setup.CacheTester, err error) {
 	return probe.New(), nil
+}
+
+type MemoryDriverInputs struct {
+	Drivers storage.DriverSink
+}
+
+// RegisterMemoryDriver contributes the in-process memory cache driver to "storage.drivers@1".
+func RegisterMemoryDriver(in MemoryDriverInputs) error {
+	if in.Drivers == nil {
+		return errors.New("integrations.cachestore.driver-memory requires storage drivers receiver")
+	}
+	return in.Drivers.AddDriver(storeimpl.NewMemoryDriverFactory())
+}
+
+type RemoteDriverInputs struct {
+	Drivers storage.DriverSink
+	Gates   dependency.Factory
+}
+
+// RegisterRemoteDriver contributes the external distributed cache & rate-limit driver to "storage.drivers@1".
+func RegisterRemoteDriver(in RemoteDriverInputs) error {
+	if in.Drivers == nil {
+		return errors.New("integrations.cachestore.driver-remote requires storage drivers receiver")
+	}
+	return in.Drivers.AddDriver(storeimpl.NewRedisDriverFactory(in.Gates))
 }

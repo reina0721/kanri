@@ -1,0 +1,157 @@
+import { Lock } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import type { DriverMeta } from '@/lib/admin-api'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+
+interface DriverFieldsFormProps {
+  driver?: DriverMeta
+  values: Record<string, unknown>
+  onChange: (next: Record<string, unknown>) => void
+  hasSecrets?: Record<string, boolean>
+  idPrefix: string
+  disabled?: boolean
+}
+
+export function DriverFieldsForm({
+  driver,
+  values,
+  onChange,
+  hasSecrets,
+  idPrefix,
+  disabled = false,
+}: DriverFieldsFormProps) {
+  const { t } = useTranslation()
+  const fields = driver?.fields ?? []
+
+  if (fields.length === 0) {
+    return (
+      <p className='rounded-md border border-dashed px-3 py-2.5 text-xs text-muted-foreground'>
+        {t('storage.stores.noConfigFields')}
+      </p>
+    )
+  }
+
+  const updateKey = (key: string, val: unknown) => {
+    onChange({ ...values, [key]: val })
+  }
+
+  return (
+    <div className='grid gap-3 sm:grid-cols-2'>
+      {fields.map((field) => {
+        const inputId = `${idPrefix}-${field.key}`
+        const isSecret = field.type === 'secret' || Boolean(field.sensitive)
+        const secretStored = Boolean(isSecret && hasSecrets?.[field.key])
+        const rawValue = values[field.key]
+
+        if (field.type === 'bool') {
+          return (
+            <div
+              key={field.key}
+              className='flex items-center justify-between rounded-lg border px-3 py-2 sm:col-span-2'
+            >
+              <Label htmlFor={inputId} className='text-xs font-medium'>
+                {field.key}
+              </Label>
+              <Switch
+                id={inputId}
+                checked={Boolean(rawValue)}
+                onCheckedChange={(checked) => updateKey(field.key, checked)}
+                disabled={disabled}
+              />
+            </div>
+          )
+        }
+
+        if (field.type === 'multiline') {
+          return (
+            <div key={field.key} className='space-y-1.5 sm:col-span-2'>
+              <Label htmlFor={inputId} className='flex items-center gap-1.5 text-xs'>
+                <span className='font-mono'>{field.key}</span>
+                {field.required && <span className='text-destructive'>*</span>}
+              </Label>
+              <Textarea
+                id={inputId}
+                value={rawValue === undefined || rawValue === null ? '' : String(rawValue)}
+                onChange={(e) => updateKey(field.key, e.target.value)}
+                placeholder={field.placeholder || ''}
+                rows={3}
+                disabled={disabled}
+                className='font-mono text-xs'
+              />
+            </div>
+          )
+        }
+
+        if (field.type === 'enum' && (field.options?.length ?? 0) > 0) {
+          return (
+            <div key={field.key} className='space-y-1.5'>
+              <Label htmlFor={inputId} className='flex items-center gap-1.5 text-xs'>
+                <span className='font-mono'>{field.key}</span>
+                {field.required && <span className='text-destructive'>*</span>}
+              </Label>
+              <select
+                id={inputId}
+                value={rawValue === undefined || rawValue === null ? '' : String(rawValue)}
+                onChange={(e) => updateKey(field.key, e.target.value)}
+                disabled={disabled}
+                className='h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs'
+              >
+                {(field.options ?? []).map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )
+        }
+
+        const isFullWidth =
+          field.key === 'path' ||
+          field.key === 'dsn' ||
+          field.key === 'uri' ||
+          field.key === 'endpoint' ||
+          field.key === 'root' ||
+          field.key === 'publicBaseUrl'
+
+        return (
+          <div
+            key={field.key}
+            className={isFullWidth ? 'space-y-1.5 sm:col-span-2' : 'space-y-1.5'}
+          >
+            <div className='flex items-center justify-between gap-2'>
+              <Label htmlFor={inputId} className='flex items-center gap-1.5 text-xs'>
+                <span className='font-mono'>{field.key}</span>
+                {field.required && !secretStored && <span className='text-destructive'>*</span>}
+              </Label>
+              {secretStored && (
+                <Badge variant='secondary' className='gap-1 text-[10px]'>
+                  <Lock className='size-2.5' />
+                  {t('storage.stores.secretStoredBadge')}
+                </Badge>
+              )}
+            </div>
+            <Input
+              id={inputId}
+              type={isSecret ? 'password' : field.type === 'int' ? 'number' : 'text'}
+              value={rawValue === undefined || rawValue === null ? '' : String(rawValue)}
+              onChange={(e) => updateKey(field.key, e.target.value)}
+              placeholder={
+                secretStored
+                  ? t('storage.stores.secretPreservedHint')
+                  : field.placeholder || ''
+              }
+              required={Boolean(field.required && !secretStored)}
+              disabled={disabled}
+              className='font-mono text-xs'
+            />
+          </div>
+        )
+      })}
+    </div>
+  )
+}

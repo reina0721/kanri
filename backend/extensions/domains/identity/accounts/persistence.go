@@ -2,21 +2,17 @@ package accounts
 
 import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 )
 
-type Connection = dbconn.Connection
-
 type StoreInputs struct {
-	Database     Connection
-	Transactions transaction.Transactor
-	Cache        hotcache.Factory
-	Clock        clock.Source
-	IDPolicy     interface{ NextEligible(int64) int64 }
+	Router   datastore.Router
+	Cache    hotcache.Factory
+	Clock    clock.Source
+	IDPolicy interface{ NextEligible(int64) int64 }
 }
 
 type StoreOutputs struct {
@@ -32,9 +28,16 @@ type StoreOutputs struct {
 }
 
 func BindStore(in StoreInputs) (result StoreOutputs, err error) {
-	s, err := store.NewWithCache(in.Database, in.Transactions, in.Cache, in.Clock)
+	var handle datastore.Handle
+	if in.Router != nil {
+		handle = in.Router.For(store.OwnerID)
+	}
+	s, err := store.NewWithCache(handle, in.Cache, in.Clock)
 	if err != nil {
 		return StoreOutputs{}, err
+	}
+	if handle != nil {
+		handle.OnSwitch(s.PurgeCaches)
 	}
 	if in.IDPolicy != nil {
 		s.WithJumpPolicy(in.IDPolicy)

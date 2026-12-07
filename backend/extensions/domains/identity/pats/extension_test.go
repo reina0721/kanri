@@ -13,16 +13,19 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 	"github.com/reina0721/kanri/backend/kernel/host"
 	"go.yaml.in/yaml/v3"
 )
 
-type captureSetups struct{ items []dbconn.Preparation }
+type captureDescriptors struct{ items []storage.DomainDescriptor }
 
-func (c *captureSetups) AddSetup(p dbconn.Preparation) error { c.items = append(c.items, p); return nil }
+func (c *captureDescriptors) AddDescriptor(d storage.DomainDescriptor) error {
+	c.items = append(c.items, d)
+	return nil
+}
 
 type captureSchemas struct{ items []runtimecfg.SchemaSpec }
 
@@ -73,9 +76,9 @@ func (noopGuard) RequireActiveSession(func(http.ResponseWriter, *http.Request, a
 }
 
 func TestPATsExtensionRegistrationAndManifestParity(t *testing.T) {
-	setups := &captureSetups{}
-	if err := pats.RegisterSetup(pats.SetupInputs{Setups: setups}); err != nil || len(setups.items) != 1 || setups.items[0].ID != "pats" {
-		t.Fatalf("RegisterSetup: %+v err=%v", setups.items, err)
+	descs := &captureDescriptors{}
+	if err := pats.RegisterSetup(pats.SetupInputs{Descriptors: descs}); err != nil || len(descs.items) != 1 || descs.items[0].OwnerID != "domains.pats" {
+		t.Fatalf("RegisterSetup: %+v err=%v", descs.items, err)
 	}
 
 	schemas := &captureSchemas{}

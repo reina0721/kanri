@@ -1,0 +1,11 @@
+{
+  "storageadmin.unavailable": "存储拓扑管理器当前不可用",
+  "storageadmin.invalid_store_id": "存储标识无效（请使用 1-48 位小写字母、数字、连字符或下划线）",
+  "storageadmin.unknown_driver": "不支持的存储类别或引擎驱动",
+  "storageadmin.store_not_found": "未找到指定的存储实例",
+  "storageadmin.store_in_use": "该存储实例正被角色或业务域使用，无法删除",
+  "storageadmin.key_locked": "该拓扑配置已被 localKeys 或环境变量锁定，禁止通过后台修改",
+  "storageadmin.probe_failed": "目标存储连通性测试失败",
+  "storageadmin.binding_blocked": "存储绑定变更被校验或锁定规则拦截",
+  "storageadmin.apply_failed": "应用存储拓扑变更失败"
+}

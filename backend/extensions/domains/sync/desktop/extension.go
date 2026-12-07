@@ -3,35 +3,43 @@ package desktop
 
 import (
 	"context"
+	"errors"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/content"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/sync/desktop/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/sync/desktop/internal/httpapi"
 	syncmaint "github.com/reina0721/kanri/backend/extensions/domains/sync/desktop/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/domains/sync/desktop/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 )
 
 type SetupInputs struct {
-	Setups dbconn.Preparations
+	Descriptors storage.DescriptorSink
 }
 
 func RegisterSetup(in SetupInputs) error {
-	return in.Setups.AddSetup(store.Preparation())
+	if in.Descriptors == nil {
+		return errors.New("domains.sync.setup requires storage descriptor receiver")
+	}
+	return in.Descriptors.AddDescriptor(store.Descriptor())
 }
 
 type StoreInputs struct {
-	Database dbconn.Connection
-	Clock    clock.Source
+	Router datastore.Router
+	Clock  clock.Source
 }
 
 func BindStore(in StoreInputs) (out api.Store, err error) {
-	return store.New(in.Database), nil
+	if in.Router == nil {
+		return nil, errors.New("domains.sync.store requires datastore router")
+	}
+	return store.New(in.Router.For(store.OwnerID)), nil
 }
 
 type HTTPInputs struct {
@@ -62,13 +70,16 @@ func RegisterHTTP(in HTTPInputs) error {
 }
 
 type CleanupInputs struct {
-	Database dbconn.Connection
-	Clock    clock.Source
-	Cleanup  content.CleanupSink
+	Router  datastore.Router
+	Clock   clock.Source
+	Cleanup content.CleanupSink
 }
 
 func RegisterCleanup(in CleanupInputs) error {
-	st := store.New(in.Database)
+	if in.Router == nil {
+		return errors.New("domains.sync.cleanup requires datastore router")
+	}
+	st := store.New(in.Router.For(store.OwnerID))
 	return in.Cleanup.AddCleanupHook(content.CleanupHook{
 		ID: "sync",
 		AnonymizeAccount: func(ctx context.Context, accountID string) error {
@@ -78,10 +89,13 @@ func RegisterCleanup(in CleanupInputs) error {
 }
 
 type IndexInspectionInputs struct {
-	Connection dbconn.Connection
-	Out        maintenance.InspectionSink
+	Router datastore.Router
+	Out    maintenance.InspectionSink
 }
 
 func RegisterIndexInspections(in IndexInspectionInputs) error {
-	return in.Out.AddInspection(syncmaint.Inspection(in.Connection))
+	if in.Router == nil {
+		return errors.New("domains.sync.index-inspections requires datastore router")
+	}
+	return in.Out.AddInspection(syncmaint.Inspection(in.Router.For(store.OwnerID)))
 }

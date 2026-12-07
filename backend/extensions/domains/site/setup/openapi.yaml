@@ -43,6 +43,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/system/setup/drivers:
+    get:
+      operationId: listSystemSetupDrivers
+      summary: List all compiled heterogeneous storage engine drivers and field schemas during Setup Mode
+      tags: [system, setup]
+      responses:
+        "200":
+          description: Registered storage drivers metadata
+  /api/v1/system/setup/probe-store:
+    post:
+      operationId: probeSystemSetupStore
+      summary: Probe any heterogeneous store specification (SQLite, PostgreSQL, MongoDB, Redis, S3, Local, NATS) during Setup Mode
+      tags: [system, setup]
+      responses:
+        "200":
+          description: Connectivity probe result
+        "403":
+          description: Setup token missing or invalid for non-local request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: System already configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /api/v1/system/setup/test-database:
     post:
       operationId: testSystemSetupDatabase

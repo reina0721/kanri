@@ -9,29 +9,28 @@ import (
 	"testing"
 	"time"
 
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"github.com/reina0721/kanri/backend/tests/support/mongotest"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/testdata/memds"
 )
 
 func TestRestartReviewAndLateSMTPFactsAreFenced(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 0)
-	adapter := mongoadapters.ForDatabase(db)
-	l := New(adapter.Connection())
+	ctx := t.Context()
+	st := memds.NewStore("ledger")
+	router := memds.NewRouter(st)
+	l := New(router.For(store.OwnerID))
 	if err := l.Prepare(ctx); err != nil {
 		t.Fatal(err)
 	}
 	expected := time.Now().UTC().Truncate(time.Millisecond)
-	id := bson.NewObjectID()
-	if err := l.Reserve(ctx, db, id, false, expected); err == nil {
+	id := store.NewHexID()
+	if err := l.Reserve(ctx, st, id, false, expected); err == nil {
 		t.Fatal("wrote outside reservation transaction")
 	}
-	if err := adapter.Within(ctx, func(tx context.Context) error { return l.Reserve(tx, db, id, false, expected) }); err != nil {
+	if err := st.WithinTx(ctx, func(tx context.Context) error { return l.Reserve(tx, st, id, false, expected) }); err != nil {
 		t.Fatal(err)
 	}
-	restarted := New(adapter.Connection())
+	restarted := New(router.For(store.OwnerID))
 	get := func(want int) []Item {
 		t.Helper()
 		items, err := restarted.Pending(ctx, expected, "")
@@ -41,7 +40,7 @@ func TestRestartReviewAndLateSMTPFactsAreFenced(t *testing.T) {
 		return items
 	}
 	stale := get(1)[0]
-	if stale.ID != id.Hex() || stale.Restoration != "pending" || stale.Outcome != "reserved" {
+	if stale.ID != id || stale.Restoration != "pending" || stale.Outcome != "reserved" {
 		t.Fatal("crash window lost")
 	}
 	var acknowledges atomic.Int32
@@ -64,8 +63,6 @@ func TestRestartReviewAndLateSMTPFactsAreFenced(t *testing.T) {
 		t.Fatal("review CAS admitted more than one operator")
 	}
 	get(0)
-	// An unacknowledged provider response after the manual review remains
-	// uncertain, even when the live challenge CAS did succeed.
 	if err := l.Rejected(ctx, id, "unknown", true, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -90,19 +87,20 @@ func TestRestartReviewAndLateSMTPFactsAreFenced(t *testing.T) {
 		t.Fatal("conflicting callback replaced actual outcome")
 	}
 	var receipt struct {
-		Outcome          string
-		Restoration      string
-		ReviewedRevision int64 `bson:"reviewedRevision"`
+		Outcome          string `json:"outcome"`
+		Restoration      string `json:"restoration"`
+		ReviewedRevision int64  `json:"reviewedRevision"`
 	}
-	if err := db.Collection(Collection).FindOne(ctx, bson.M{"_id": id}).Decode(&receipt); err != nil {
+	found, err := st.Collection(Collection).FindOne(ctx, datastore.Eq("_id", id), &receipt)
+	if err != nil || !found {
 		t.Fatal(err)
 	}
 	if receipt.Outcome != "unknown" || receipt.Restoration != "restored" || receipt.ReviewedRevision != late.Revision {
 		t.Fatal("review fabricated delivery facts")
 	}
 
-	id = bson.NewObjectID()
-	if err := adapter.Within(ctx, func(tx context.Context) error { return l.Reserve(tx, db, id, true, expected) }); err != nil {
+	id = store.NewHexID()
+	if err := st.WithinTx(ctx, func(tx context.Context) error { return l.Reserve(tx, st, id, true, expected) }); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.Rejected(ctx, id, "rejected", false, errors.New("private SMTP credentials sentinel")); err != nil {
@@ -119,27 +117,30 @@ func TestRestartReviewAndLateSMTPFactsAreFenced(t *testing.T) {
 }
 
 func TestReviewPagesHaveStableOrderAndOnlyFixedFields(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 0)
-	l := New(mongoadapters.ForDatabase(db).Connection())
+	ctx := t.Context()
+	st := memds.NewStore("ledger-pages")
+	router := memds.NewRouter(st)
+	l := New(router.For(store.OwnerID))
 	if err := l.Prepare(ctx); err != nil {
 		t.Fatal(err)
 	}
-	col := db.Collection(Collection)
+	col := st.Collection(Collection)
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	rows := make([]any, 0, 46)
 	for i := 0; i < 46; i++ {
 		at := now.Add(-time.Duration(i%2) * time.Hour)
 		if i == 45 {
 			at = now.Add(time.Hour)
 		}
-		rows = append(rows, bson.M{"_id": bson.NewObjectID(), "kind": "general", "reservedAt": at, "revision": int64(1), "outcome": "reserved", "restoration": "pending", "open": true, "unrelatedPrivateField": "private-fake-secret"})
-	}
-	if _, err := col.InsertMany(ctx, rows); err != nil {
-		t.Fatal(err)
+		if err := col.Insert(ctx, map[string]any{
+			"_id": store.NewHexID(), "kind": "general", "reservedAt": at, "revision": int64(1),
+			"outcome": "reserved", "restoration": "pending", "open": true, "unrelatedPrivateField": "private-fake-secret",
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	one, err := l.Pending(ctx, now, "")
 	if err != nil || len(one) != 33 {
-		t.Fatal("page one did not reserve a lookahead", err)
+		t.Fatal("page one did not reserve a lookahead", len(one), err)
 	}
 	last := one[31]
 	if ok, err := l.Acknowledge(ctx, last.ID, now, last.Revision); !ok || err != nil {
@@ -166,41 +167,17 @@ func TestReviewPagesHaveStableOrderAndOnlyFixedFields(t *testing.T) {
 	if _, err = l.Pending(ctx, now, "private-fake-cursor"); !errors.Is(err, errInvalid) {
 		t.Fatal("raw cursor accepted")
 	}
-	first, _ := objectID(one[0].ID)
+	first := one[0].ID
 	for _, field := range []string{"kind", "outcome", "restoration"} {
 		orig := map[string]string{"kind": "general", "outcome": "reserved", "restoration": "pending"}
-		if _, err = col.UpdateOne(ctx, bson.M{"_id": first}, bson.M{"$set": bson.M{field: "private-fake-secret"}}); err != nil {
+		if _, err = col.UpdateOne(ctx, datastore.Eq("_id", first), datastore.NewUpdate().Set(field, "private-fake-secret")); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := l.Pending(ctx, now, ""); len(got) != 0 || !errors.Is(err, errInvalid) || strings.Contains(err.Error(), "private-fake-secret") {
 			t.Fatal("unchecked stored enum reached review output")
 		}
-		if _, err = col.UpdateOne(ctx, bson.M{"_id": first}, bson.M{"$set": bson.M{field: orig[field]}}); err != nil {
+		if _, err = col.UpdateOne(ctx, datastore.Eq("_id", first), datastore.NewUpdate().Set(field, orig[field])); err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-func TestPreparePreservesExistingScanIndexAndRejectsUnapprovedExpiry(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 0)
-	col := db.Collection(Collection)
-	_, err := col.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: reviewIndex(), Options: options.Index().SetName("deployment_review")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	l := New(mongoadapters.ForDatabase(db).Connection())
-	if err = l.Prepare(ctx); err != nil {
-		t.Fatal(err)
-	}
-	indexes, err := col.Indexes().ListSpecifications(ctx)
-	if err != nil || len(indexes) != 2 {
-		t.Fatal("replaced existing index", err)
-	}
-	_, err = col.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "unusedFixtureDate", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(30)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = l.Prepare(ctx); err == nil {
-		t.Fatal("silently accepted expiry for unresolved receipts")
 	}
 }

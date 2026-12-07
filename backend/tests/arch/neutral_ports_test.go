@@ -211,15 +211,11 @@ func storageImplementation(pkg string) bool {
 	local := strings.TrimPrefix(pkg, product+"/")
 	owner := leaf(local)
 	sub := strings.TrimPrefix(local, owner+"/")
-	switch {
-	case under(local, "extensions/internal/dbconn"):
-		return true
-	case owner == "extensions/system/database":
+	switch owner {
+	case "extensions/integrations/datastoreembedded",
+		"extensions/integrations/datastoresql",
+		"extensions/integrations/datastoredoc":
 		return under(sub, "internal")
-	case owner == "extensions/system/auditstore", owner == "extensions/system/jobs":
-		return under(sub, "internal/store")
-	case strings.HasPrefix(owner, "extensions/domains/"):
-		return under(sub, "internal/store") || under(sub, "internal/maintenance")
 	}
 	return false
 }

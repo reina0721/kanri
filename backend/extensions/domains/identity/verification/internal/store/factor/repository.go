@@ -3,18 +3,20 @@ package factor
 
 import (
 	"context"
+	"errors"
+	"time"
+
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/fault"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store/challenge"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store/devices"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store/statement"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"time"
 )
+
+var errMalformedID = errors.New("malformed verification record identifier")
 
 type Repository struct {
 	accounts   store.AccountReader
@@ -22,9 +24,17 @@ type Repository struct {
 	devices    *devices.Devices
 }
 
-func New(db store.Database, tx transaction.Transactor, accounts store.Accounts) *Repository {
-	ch := &challenge.Challenges{DB: db, Tx: tx}
-	return &Repository{accounts: store.AccountReader{Accounts: accounts}, challenges: ch, devices: &devices.Devices{DB: db, Tx: tx, Accounts: accounts, Challenges: ch}}
+func New(router datastore.Router, accounts store.Accounts) *Repository {
+	var handle datastore.Handle
+	if router != nil {
+		handle = router.For(store.OwnerID)
+	}
+	ch := &challenge.Challenges{Handle: handle}
+	return &Repository{
+		accounts:   store.AccountReader{Accounts: accounts},
+		challenges: ch,
+		devices:    &devices.Devices{Router: router, Handle: handle, Accounts: accounts, Challenges: ch},
+	}
 }
 
 type missing struct{ cause error }
@@ -38,6 +48,7 @@ type timeout struct{ cause error }
 func (e timeout) Error() string        { return "verification storage timed out" }
 func (e timeout) Unwrap() error        { return e.cause }
 func (e timeout) Is(target error) bool { return target == context.DeadlineExceeded }
+
 func OperationError(err error) (classified error) {
 	// External account providers may implement a malformed error method. Keep the original technical failure.
 	classified = err
@@ -45,7 +56,7 @@ func OperationError(err error) (classified error) {
 	if err == nil {
 		return nil
 	}
-	if fault.Is(err, mongo.ErrNoDocuments) {
+	if fault.Is(err, datastore.ErrNotFound) {
 		return missing{err}
 	}
 	if absent, ok := fault.As[interface {
@@ -54,7 +65,7 @@ func OperationError(err error) (classified error) {
 	}](err); ok && absent.AccountAbsent() {
 		return missing{err}
 	}
-	if store.MatchMongoError(err, mongo.IsTimeout) {
+	if store.MatchError(err, func(e error) bool { return errors.Is(e, context.DeadlineExceeded) }) {
 		return timeout{err}
 	}
 	return err
@@ -69,20 +80,29 @@ func (r *Repository) AccountByEmail(ctx context.Context, email string) (api.Fact
 	a, err := r.accounts.AccountByEmail(ctx, email)
 	return api.FactorAccount(a), OperationError(err)
 }
+
 func device(v store.TOTPDevice) api.TOTPDevice {
-	return api.TOTPDevice{ID: v.ID.Hex(), UUID: v.UUID, Enabled: v.Enabled, Secret: v.Secret, OTPAuth: v.OTPAuth, Backups: v.Backups, Recovery: v.Recovery, Created: v.Created}
+	return api.TOTPDevice{ID: v.ID, UUID: v.UUID, Enabled: v.Enabled, Secret: v.Secret, OTPAuth: v.OTPAuth, Backups: v.Backups, Recovery: v.Recovery, Created: v.Created}
 }
+
 func nativeDevice(v api.TOTPDevice) (store.TOTPDevice, error) {
-	id, err := bson.ObjectIDFromHex(v.ID)
-	return store.TOTPDevice{ID: id, UUID: v.UUID, Enabled: v.Enabled, Secret: v.Secret, OTPAuth: v.OTPAuth, Backups: v.Backups, Recovery: v.Recovery, Created: v.Created}, err
+	if !store.ValidHexID(v.ID) {
+		return store.TOTPDevice{}, errMalformedID
+	}
+	return store.TOTPDevice{ID: v.ID, UUID: v.UUID, Enabled: v.Enabled, Secret: v.Secret, OTPAuth: v.OTPAuth, Backups: v.Backups, Recovery: v.Recovery, Created: v.Created}, nil
 }
+
 func challengeFact(v store.EmailChallenge) api.EmailChallenge {
-	return api.EmailChallenge{ID: v.ID.Hex(), Code: v.Code, Created: v.Created, LastAttempt: v.LastAttempt, Sends: v.Sends, Attempts: v.Attempts, Used: v.Used}
+	return api.EmailChallenge{ID: v.ID, Code: v.Code, Created: v.Created, LastAttempt: v.LastAttempt, Sends: v.Sends, Attempts: v.Attempts, Used: v.Used}
 }
+
 func nativeChallenge(v api.EmailChallenge) (store.EmailChallenge, error) {
-	id, err := bson.ObjectIDFromHex(v.ID)
-	return store.EmailChallenge{ID: id, Code: v.Code, Created: v.Created, LastAttempt: v.LastAttempt, Sends: v.Sends, Attempts: v.Attempts, Used: v.Used}, err
+	if !store.ValidHexID(v.ID) {
+		return store.EmailChallenge{}, errMalformedID
+	}
+	return store.EmailChallenge{ID: v.ID, Code: v.Code, Created: v.Created, LastAttempt: v.LastAttempt, Sends: v.Sends, Attempts: v.Attempts, Used: v.Used}, nil
 }
+
 func nativeProof(p api.VerifiedTOTP) (store.VerifiedTOTP, error) {
 	d, err := nativeDevice(p.Device)
 	return store.VerifiedTOTP{Device: d, BackupHash: p.BackupHash, Recovery: p.Recovery}, err
@@ -156,6 +176,7 @@ func (r *Repository) DisableEmail(ctx context.Context, a api.FactorAccount, toke
 func adaptCounts(f func(api.EmailChallenge, time.Time) (int, int, bool)) func(store.EmailChallenge, time.Time) (int, int, bool) {
 	return func(c store.EmailChallenge, now time.Time) (int, int, bool) { return f(challengeFact(c), now) }
 }
+
 func (r *Repository) ReserveEmail(ctx context.Context, in api.EmailReservationInput, now func() time.Time, counts func(api.EmailChallenge, time.Time) (int, int, bool)) (func(context.Context) error, error) {
 	return r.challenges.ReserveEmail(ctx, store.EmailReservationInput(in), now, adaptCounts(counts))
 }
@@ -165,11 +186,13 @@ func (r *Repository) WithDelivery(waiter clock.Waiter, ledger *statement.Ledger)
 	ch := *r.challenges
 	ch.Waiter = waiter
 	ch.Statements = ledger
-	copy := *r
-	copy.challenges = &ch
-	return &copy
+	cp := *r
+	cp.challenges = &ch
+	return &cp
 }
+
 func (r *Repository) Prepare(ctx context.Context) error { return r.challenges.Statements.Prepare(ctx) }
+
 func (r *Repository) ReserveCommitted(ctx context.Context, in api.EmailReservationInput, now func() time.Time, counts func(api.EmailChallenge, time.Time) (int, int, bool)) (*api.DeliveryReservation, error) {
 	v, err := r.challenges.ReserveDelivery(ctx, store.EmailReservationInput(in), now, adaptCounts(counts))
 	if err != nil || v == nil {

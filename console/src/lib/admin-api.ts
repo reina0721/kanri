@@ -1072,6 +1072,245 @@ export const disableInvitation = (code: string) =>
     url: `/api/v1/admin/invitations/${encodeURIComponent(code)}`,
   })
 
+// ---------- Multi-Store Storage Topology ----------
+export type StorageKind = 'datastore' | 'cache' | 'blob' | 'pubsub'
+
+export type StorageRole =
+  | 'config'
+  | 'data'
+  | 'audit'
+  | 'jobs'
+  | 'cache'
+  | 'blob'
+  | 'pubsub'
+
+export interface DriverFieldSpec {
+  key: string
+  type: 'string' | 'int' | 'bool' | 'enum' | 'secret' | 'multiline' | string
+  required?: boolean
+  sensitive?: boolean
+  default?: unknown
+  placeholder?: string
+  options?: string[]
+}
+
+export interface DriverMeta {
+  driver: string
+  kind: StorageKind
+  displayName: string
+  description?: string
+  secretFields?: string[]
+  fields?: DriverFieldSpec[]
+}
+
+export interface StoreSpec {
+  kind: StorageKind
+  driver: string
+  label?: string
+  config?: Record<string, unknown>
+}
+
+export interface StoreHealth {
+  state: 'ready' | 'degraded' | 'idle' | 'error' | string
+  message?: string
+  latencyMs?: number
+  engineVersion?: string
+  checkedAt?: string
+}
+
+export interface RedactedStoreSpec {
+  id: string
+  kind: StorageKind
+  driver: string
+  label?: string
+  config?: Record<string, unknown>
+  hasSecrets?: Record<string, boolean>
+  locked: boolean
+  lockReason?: string
+  usedByRoles?: StorageRole[]
+  usedByOwners?: string[]
+  health: StoreHealth
+}
+
+export interface RoleBindings {
+  config: string
+  data: string
+  audit: string
+  jobs?: string
+  cache: string
+  blob: string
+  pubsub: string
+}
+
+export interface DomainBinding {
+  datastore?: string
+  cache?: string
+  blob?: string
+  pubsub?: string
+}
+
+export type ConsistencyMode = 'standalone' | 'native_acid' | 'split_saga'
+
+export interface ResolvedDomainView {
+  ownerId: string
+  group: string
+  defaultRole: StorageRole
+  needs: StorageKind[]
+  collections?: string[]
+  txPartners?: string[]
+  effective: Partial<Record<StorageKind, string>>
+  overridden: Partial<Record<StorageKind, boolean>>
+  locked: boolean
+  consistencyMode: ConsistencyMode
+  splitPartners?: string[]
+}
+
+export interface TopologyDocument {
+  version: number
+  configuredAt?: string
+  localKeys?: string[]
+  stores: Record<string, StoreSpec>
+  roles: RoleBindings
+  bindings?: Record<string, DomainBinding>
+  signingSecret?: string
+}
+
+export interface TopologySnapshot {
+  version: number
+  configuredAt?: string
+  configPath: string
+  localKeys: string[]
+  envOverrides: string[]
+  roles: RoleBindings
+  roleLocks: Partial<Record<StorageRole, boolean>>
+  stores: RedactedStoreSpec[]
+  domains: ResolvedDomainView[]
+  drivers: DriverMeta[]
+}
+
+export interface StorageProbeResult {
+  ok: boolean
+  code: string
+  message: string
+  latencyMs: number
+  engineVersion?: string
+  details?: Record<string, unknown>
+}
+
+export interface CollectionStat {
+  name: string
+  exists: boolean
+  estimatedCount: number
+}
+
+export interface BindingChangeImpact {
+  ownerId: string
+  kind: StorageKind
+  fromStoreId: string
+  toStoreId: string
+  targetProbe: StorageProbeResult
+  targetCollections?: CollectionStat[]
+  targetHasData: boolean
+  consistencyBefore?: ConsistencyMode
+  consistencyAfter?: ConsistencyMode
+  splitPartners?: string[]
+  requiresRestart: boolean
+  locked: boolean
+  lockReason?: string
+}
+
+export interface BindingPreviewResult {
+  allowed: boolean
+  requiresRestart: boolean
+  blockedReasons?: string[]
+  impacts: BindingChangeImpact[]
+}
+
+export interface BindingApplyResult {
+  applied: boolean
+  hotSwapped: boolean
+  requiresRestart: boolean
+  switchedOwners?: string[]
+  topology: TopologySnapshot
+}
+
+export const getAdminStorageTopology = () =>
+  apiRequest<TopologySnapshot>({
+    method: 'GET',
+    url: '/api/v1/admin/storage/topology',
+  })
+
+export async function listAdminStorageDrivers(): Promise<DriverMeta[]> {
+  const data = await apiRequest<DriverMeta[] | { items?: DriverMeta[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/storage/drivers',
+  })
+  return unwrapList(data)
+}
+
+export const probeAdminStorageStore = (
+  bearerToken: string,
+  body: { storeId?: string; spec: StoreSpec },
+) =>
+  apiRequest<StorageProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/storage/stores/probe',
+    bearerToken,
+    data: body,
+  })
+
+export const createAdminStorageStore = (
+  bearerToken: string,
+  body: { id: string; spec: StoreSpec },
+) =>
+  apiRequest<RedactedStoreSpec>({
+    method: 'POST',
+    url: '/api/v1/admin/storage/stores',
+    bearerToken,
+    data: body,
+  })
+
+export const upsertAdminStorageStore = (
+  bearerToken: string,
+  storeId: string,
+  body: { spec: StoreSpec },
+) =>
+  apiRequest<RedactedStoreSpec>({
+    method: 'PUT',
+    url: `/api/v1/admin/storage/stores/${encodeURIComponent(storeId)}`,
+    bearerToken,
+    data: body,
+  })
+
+export const deleteAdminStorageStore = (bearerToken: string, storeId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/storage/stores/${encodeURIComponent(storeId)}`,
+    bearerToken,
+  })
+
+export const previewAdminStorageBindings = (
+  bearerToken: string,
+  body: { roles: RoleBindings; bindings: Record<string, DomainBinding> },
+) =>
+  apiRequest<BindingPreviewResult>({
+    method: 'POST',
+    url: '/api/v1/admin/storage/bindings/preview',
+    bearerToken,
+    data: body,
+  })
+
+export const applyAdminStorageBindings = (
+  bearerToken: string,
+  body: { roles: RoleBindings; bindings: Record<string, DomainBinding> },
+) =>
+  apiRequest<BindingApplyResult>({
+    method: 'PUT',
+    url: '/api/v1/admin/storage/bindings',
+    bearerToken,
+    data: body,
+  })
+
 // ---------- Initial Setup & Runtime Overview ----------
 export interface SetupDefaults {
   dataDir: string
@@ -1094,7 +1333,10 @@ export interface SetupStatus {
   cacheMode?: string
   storageDriver?: string
   configuredAt?: string
+  storeCount?: number
+  roles?: RoleBindings
   defaults?: SetupDefaults
+  defaultTopology?: TopologyDocument
 }
 
 export interface SetupProbeResult {
@@ -1138,9 +1380,10 @@ export interface SetupObjectStorageConfig {
 }
 
 export interface SetupApplyPayload {
-  database: SetupDatabaseConfig
-  cache: SetupCacheConfig
-  objectStorage: SetupObjectStorageConfig
+  database?: SetupDatabaseConfig
+  cache?: SetupCacheConfig
+  objectStorage?: SetupObjectStorageConfig
+  topology?: TopologyDocument
   admin: {
     email: string
     username: string
@@ -1169,6 +1412,25 @@ export const getSetupStatus = () =>
   apiRequest<SetupStatus>({
     method: 'GET',
     url: '/api/v1/system/setup/status',
+  })
+
+export async function listSetupStorageDrivers(): Promise<DriverMeta[]> {
+  const data = await apiRequest<DriverMeta[] | { items?: DriverMeta[] }>({
+    method: 'GET',
+    url: '/api/v1/system/setup/drivers',
+  })
+  return unwrapList(data)
+}
+
+export const probeSetupStorageStore = (body: { setupToken?: string; spec: StoreSpec }) =>
+  apiRequest<StorageProbeResult>({
+    method: 'POST',
+    url: '/api/v1/system/setup/probe-store',
+    headers: setupHeaders(body.setupToken),
+    data: {
+      setupToken: body.setupToken?.trim() || undefined,
+      spec: body.spec,
+    },
   })
 
 export const testSetupDatabase = (database: SetupDatabaseConfig, setupToken?: string) =>
@@ -1202,3 +1464,5 @@ export const applySetup = (payload: SetupApplyPayload, setupToken?: string) =>
     headers: setupHeaders(setupToken),
     data: payload,
   })
+
+export const applySystemSetup = applySetup

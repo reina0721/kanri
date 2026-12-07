@@ -13,12 +13,12 @@
       "register": "RegisterSetup",
       "contributes": [
         {
-          "slot": "database.setup",
+          "slot": "storage.descriptors",
           "major": 1,
           "ids": [
-            "pats"
+            "domains.pats"
           ],
-          "to": "in.Setups"
+          "to": "in.Descriptors"
         }
       ]
     },
@@ -41,9 +41,9 @@
       "register": "BindStore",
       "requires": [
         {
-          "name": "database.connection",
+          "name": "datastore.router",
           "range": "1.0",
-          "to": "in.Database"
+          "to": "in.Router"
         },
         {
           "name": "hotcache.factory",
@@ -98,6 +98,13 @@
           "name": "pats.store",
           "range": "1.0",
           "to": "in.Store"
+        },
+        {
+          "name": "datastore.router",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Router"
         },
         {
           "name": "hotcache.factory",

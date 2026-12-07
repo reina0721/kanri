@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 func (r *RBAC) CreatePermission(ctx context.Context, rec api.PermissionRecord) (api.PermissionRecord, error) {
+	st, err := r.store()
+	if err != nil {
+		return api.PermissionRecord{}, err
+	}
 	doc := permissionDoc{
 		PermissionID: rec.PermissionID,
 		Code:         rec.Code,
@@ -23,31 +24,49 @@ func (r *RBAC) CreatePermission(ctx context.Context, rec api.PermissionRecord) (
 		Created:      rec.CreatedAt,
 		Edited:       rec.EditedAt,
 	}
-	_, err := dbconn.Database(r.DB).Collection(rbacPaths).InsertOne(ctx, doc)
-	if mongo.IsDuplicateKeyError(err) {
-		return api.PermissionRecord{}, api.ErrDuplicate
+	if err := st.Collection(rbacPaths).Insert(ctx, doc); err != nil {
+		if errors.Is(err, datastore.ErrDuplicateKey) {
+			return api.PermissionRecord{}, api.ErrDuplicate
+		}
+		return api.PermissionRecord{}, err
 	}
-	return rec, err
+	return rec, nil
 }
 
 func (r *RBAC) DeletePermission(ctx context.Context, permissionID string) error {
-	err := r.Tx.Within(ctx, func(tx context.Context) error {
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	err = st.WithinTx(ctx, func(tx context.Context) error {
+		paths := st.Collection(rbacPaths)
+		filter := datastore.Eq("apiPathUuid", permissionID)
+		if err := paths.LockForUpdate(tx, filter); err != nil {
+			return err
+		}
 		var doc permissionDoc
-		err := dbconn.Database(r.DB).Collection(rbacPaths).FindOneAndDelete(tx, bson.M{"apiPathUuid": permissionID}).Decode(&doc)
-		if errors.Is(err, mongo.ErrNoDocuments) {
+		found, err := paths.FindOne(tx, filter, &doc, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return err
+		}
+		if !found {
 			return api.ErrAbsent
 		}
+		assigned, err := st.Collection(rbacRoles).FindOne(tx, datastore.ArrayContains("apiPathPermissions", doc.Code), nil, datastore.WithOnePrimaryRead())
 		if err != nil {
 			return err
 		}
-		err = dbconn.Database(r.DB).Collection(rbacRoles).FindOne(tx, bson.M{"apiPathPermissions": doc.Code}, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return nil
+		if assigned {
+			return api.ErrRBACAssigned
 		}
+		deleted, err := paths.DeleteOne(tx, filter)
 		if err != nil {
 			return err
 		}
-		return api.ErrRBACAssigned // Roll back the deletion.
+		if deleted == 0 {
+			return api.ErrAbsent
+		}
+		return nil
 	})
 	if err == nil && r.Cache != nil {
 		r.Cache.InvalidateAll()

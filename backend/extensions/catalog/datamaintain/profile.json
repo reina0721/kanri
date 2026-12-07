@@ -16,9 +16,14 @@
     "domains.teams.index-inspections",
     "domains.verification.index-inspections",
     "domains.verification.retention",
+    "integrations.datastoredoc.driver",
+    "integrations.datastoreembedded.driver",
+    "integrations.datastoresql.driver",
     "system.config.source",
-    "system.database.pool",
-    "system.database.repair-runner",
-    "system.maintenance.run"
+    "system.config.topology-store",
+    "system.maintenance.repair-runner",
+    "system.maintenance.run",
+    "system.storage.drivers",
+    "system.storage.registry"
   ]
 }

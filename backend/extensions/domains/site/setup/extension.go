@@ -9,37 +9,35 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	setupport "github.com/reina0721/kanri/backend/contracts/infra/setup"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/setup/internal/httpapi"
 )
 
 type Inputs struct {
-	Routes         transport.Routes
-	Layers         transport.Layers
-	Probes         transport.Probes
-	Coordinator    *setupport.Coordinator
-	ConfigStore    setupport.ConfigStore
-	DatabaseTester setupport.DatabaseTester
-	CacheTester    setupport.CacheTester
-	StorageTester  setupport.StorageTester
-	Responder      transport.Responder
+	Routes        transport.Routes
+	Layers        transport.Layers
+	Probes        transport.Probes
+	Coordinator   *setupport.Coordinator
+	ConfigStore   setupport.ConfigStore
+	TopologyStore storage.TopologyStore
+	DriverCatalog storage.DriverCatalog
+	Responder     transport.Responder
 }
 
 func Register(in Inputs) error {
 	if in.Routes == nil || in.Layers == nil || in.Probes == nil ||
 		in.Coordinator == nil || in.ConfigStore == nil ||
-		in.DatabaseTester == nil || in.CacheTester == nil ||
-		in.StorageTester == nil || in.Responder == nil {
-		return errors.New("domains.setup.http requires routes, layers, probes, coordinator, config store, testers, and responder")
+		in.TopologyStore == nil || in.DriverCatalog == nil || in.Responder == nil {
+		return errors.New("domains.setup.http requires routes, layers, probes, coordinator, config store, topology store, driver catalog, and responder")
 	}
 
 	h := httpapi.New(httpapi.Dependencies{
-		Coordinator:    in.Coordinator,
-		ConfigStore:    in.ConfigStore,
-		DatabaseTester: in.DatabaseTester,
-		CacheTester:    in.CacheTester,
-		StorageTester:  in.StorageTester,
-		Responder:      in.Responder,
+		Coordinator:   in.Coordinator,
+		ConfigStore:   in.ConfigStore,
+		TopologyStore: in.TopologyStore,
+		DriverCatalog: in.DriverCatalog,
+		Responder:     in.Responder,
 	})
 
 	routes := []struct {
@@ -48,6 +46,8 @@ func Register(in Inputs) error {
 		fn     http.HandlerFunc
 	}{
 		{http.MethodGet, "/api/v1/system/setup/status", h.Status()},
+		{http.MethodGet, "/api/v1/system/setup/drivers", h.Drivers()},
+		{http.MethodPost, "/api/v1/system/setup/probe-store", h.ProbeStore()},
 		{http.MethodPost, "/api/v1/system/setup/test-database", h.TestDatabase()},
 		{http.MethodPost, "/api/v1/system/setup/test-cache", h.TestCache()},
 		{http.MethodPost, "/api/v1/system/setup/test-storage", h.TestStorage()},
@@ -87,34 +87,31 @@ func Register(in Inputs) error {
 }
 
 type AdminInputs struct {
-	Routes         transport.Routes
-	ConfigStore    setupport.ConfigStore
-	DatabaseTester setupport.DatabaseTester
-	CacheTester    setupport.CacheTester
-	StorageTester  setupport.StorageTester
-	Guard          httpapi.AdminGuard
-	Responder      transport.Responder
-	Audit          audit.Recorder
+	Routes        transport.Routes
+	ConfigStore   setupport.ConfigStore
+	TopologyStore storage.TopologyStore
+	DriverCatalog storage.DriverCatalog
+	Guard         httpapi.AdminGuard
+	Responder     transport.Responder
+	Audit         audit.Recorder
 }
 
 // RegisterAdmin mounts post-setup administrative infrastructure reconfiguration routes
 // exclusively in Running Mode (not part of the Setup Mode unit subset).
 func RegisterAdmin(in AdminInputs) error {
 	if in.Routes == nil || in.ConfigStore == nil ||
-		in.DatabaseTester == nil || in.CacheTester == nil ||
-		in.StorageTester == nil || in.Guard == nil ||
-		in.Responder == nil || in.Audit == nil {
-		return errors.New("domains.setup.admin-http requires routes, config store, testers, guard, responder, and audit recorder")
+		in.TopologyStore == nil || in.DriverCatalog == nil ||
+		in.Guard == nil || in.Responder == nil || in.Audit == nil {
+		return errors.New("domains.setup.admin-http requires routes, config store, topology store, driver catalog, guard, responder, and audit recorder")
 	}
 
 	h := httpapi.NewAdmin(httpapi.AdminDependencies{
-		ConfigStore:    in.ConfigStore,
-		DatabaseTester: in.DatabaseTester,
-		CacheTester:    in.CacheTester,
-		StorageTester:  in.StorageTester,
-		Guard:          in.Guard,
-		Responder:      in.Responder,
-		Audit:          in.Audit,
+		ConfigStore:   in.ConfigStore,
+		TopologyStore: in.TopologyStore,
+		DriverCatalog: in.DriverCatalog,
+		Guard:         in.Guard,
+		Responder:     in.Responder,
+		Audit:         in.Audit,
 	})
 
 	routes := []struct {

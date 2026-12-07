@@ -6,9 +6,7 @@ import (
 	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 )
 
 const (
@@ -20,27 +18,6 @@ var errReaderUnavailable = errors.New("audit reader unavailable")
 
 type querySource interface {
 	query(context.Context, audit.QueryFilter) (audit.QueryPage, error)
-}
-
-func readIndexes() []mongo.IndexModel {
-	return []mongo.IndexModel{
-		{
-			Keys:    bson.D{{Key: "occurredAt", Value: -1}},
-			Options: options.Index().SetName("audit_facts_occurred_desc"),
-		},
-		{
-			Keys:    bson.D{{Key: "action", Value: 1}, {Key: "occurredAt", Value: -1}},
-			Options: options.Index().SetName("audit_facts_action_occurred_desc"),
-		},
-		{
-			Keys:    bson.D{{Key: "actor", Value: 1}, {Key: "occurredAt", Value: -1}},
-			Options: options.Index().SetName("audit_facts_actor_occurred_desc"),
-		},
-		{
-			Keys:    bson.D{{Key: "object", Value: 1}, {Key: "occurredAt", Value: -1}},
-			Options: options.Index().SetName("audit_facts_object_occurred_desc"),
-		},
-	}
 }
 
 func normalizePagination(page, pageSize int) (int, int, int64) {
@@ -57,31 +34,27 @@ func normalizePagination(page, pageSize int) (int, int, int64) {
 	return page, pageSize, skip
 }
 
-func buildQueryFilter(filter audit.QueryFilter) bson.M {
-	query := bson.M{}
+func buildQueryFilter(filter audit.QueryFilter) datastore.Filter {
+	var conds []datastore.Filter
 	if action := strings.TrimSpace(filter.Action); action != "" {
-		query["action"] = action
+		conds = append(conds, datastore.Eq("action", action))
 	}
 	if actor := strings.TrimSpace(filter.Actor); actor != "" {
-		query["actor"] = actor
+		conds = append(conds, datastore.Eq("actor", actor))
 	}
 	if object := strings.TrimSpace(filter.Object); object != "" {
-		query["object"] = object
+		conds = append(conds, datastore.Eq("object", object))
 	}
 	if outcome := strings.TrimSpace(filter.Outcome); outcome != "" {
-		query["outcome"] = outcome
+		conds = append(conds, datastore.Eq("outcome", outcome))
 	}
-	if filter.From != nil || filter.To != nil {
-		occurred := bson.M{}
-		if filter.From != nil {
-			occurred["$gte"] = filter.From.UTC()
-		}
-		if filter.To != nil {
-			occurred["$lte"] = filter.To.UTC()
-		}
-		query["occurredAt"] = occurred
+	if filter.From != nil {
+		conds = append(conds, datastore.Gte("occurredAt", filter.From.UTC()))
 	}
-	return query
+	if filter.To != nil {
+		conds = append(conds, datastore.Lte("occurredAt", filter.To.UTC()))
+	}
+	return datastore.And(conds...)
 }
 
 func (d document) toFact() audit.Fact {
@@ -96,8 +69,6 @@ func (d document) toFact() audit.Fact {
 	}
 }
 
-// Query implements contracts/infra/audit.Reader for paginated compliance and
-// operational queries sorted by occurredAt descending.
 func (s *Store) Query(ctx context.Context, filter audit.QueryFilter) (audit.QueryPage, error) {
 	if s == nil || !s.Enabled() {
 		return audit.QueryPage{}, audit.ErrDisabled
@@ -113,42 +84,35 @@ func (s *Store) Query(ctx context.Context, filter audit.QueryFilter) (audit.Quer
 }
 
 func (p *primary) query(ctx context.Context, filter audit.QueryFilter) (audit.QueryPage, error) {
-	if p == nil || p.facts == nil {
+	if p == nil || p.handle == nil {
+		return audit.QueryPage{}, errReaderUnavailable
+	}
+	ds, err := p.handle.Store()
+	if err != nil {
 		return audit.QueryPage{}, errReaderUnavailable
 	}
 	_, pageSize, skip := normalizePagination(filter.Page, filter.PageSize)
-	query := buildQueryFilter(filter)
-	readCtx := mongo.NewSessionContext(ctx, nil)
+	q := buildQueryFilter(filter)
+	col := ds.Collection(factsCollection)
 
-	total, err := p.facts.CountDocuments(readCtx, query)
+	total, err := col.Count(ctx, q)
 	if err != nil {
 		return audit.QueryPage{}, err
 	}
 	if total == 0 || skip >= total {
 		return audit.QueryPage{Items: []audit.Fact{}, Total: total}, nil
 	}
-
-	findOpts := options.Find().
-		SetSort(bson.D{{Key: "occurredAt", Value: -1}}).
-		SetSkip(skip).
-		SetLimit(int64(pageSize))
-
-	cursor, err := p.facts.Find(readCtx, query, findOpts)
+	docs, err := datastore.FindAll[document](ctx, col, q,
+		datastore.WithSort(datastore.Desc("occurredAt")),
+		datastore.WithSkip(skip),
+		datastore.WithLimit(int64(pageSize)),
+	)
 	if err != nil {
 		return audit.QueryPage{}, err
 	}
-	defer func() {
-		// Cursor close after iteration; caller already holds decoded page or primary query error.
-		_ = cursor.Close(context.WithoutCancel(readCtx))
-	}()
-
-	var docs []document
-	if err := cursor.All(readCtx, &docs); err != nil {
-		return audit.QueryPage{}, err
-	}
 	items := make([]audit.Fact, 0, len(docs))
-	for _, doc := range docs {
-		items = append(items, doc.toFact())
+	for _, d := range docs {
+		items = append(items, d.toFact())
 	}
 	return audit.QueryPage{Items: items, Total: total}, nil
 }

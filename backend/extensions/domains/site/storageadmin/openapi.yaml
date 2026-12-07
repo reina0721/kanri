@@ -1,0 +1,178 @@
+paths:
+  /api/v1/admin/storage/topology:
+    get:
+      operationId: getAdminStorageTopology
+      summary: Read full redacted multi-store topology, role bindings, per-domain routing, consistency modes, and live store health
+      tags: [System, Storage]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Redacted storage topology snapshot
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "403":
+          description: Missing admin.storage.read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/storage/drivers:
+    get:
+      operationId: listAdminStorageDrivers
+      summary: List all compiled storage engine drivers and their configuration field schemas
+      tags: [System, Storage]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Registered storage drivers metadata
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/storage/stores/probe:
+    post:
+      operationId: probeAdminStorageStore
+      summary: Probe connectivity and capabilities of a candidate or existing storage configuration
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Probe result including latency and engine version
+        "401":
+          description: Elevated Bearer session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/storage/stores:
+    post:
+      operationId: createAdminStorageStore
+      summary: Probe and register a new named physical store instance live
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Redacted specification of the registered store
+        "401":
+          description: Elevated Bearer session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Validation or connectivity probe failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/storage/stores/{storeId}:
+    put:
+      operationId: upsertAdminStorageStore
+      summary: Probe and update an existing named physical store instance while preserving omitted secrets
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Redacted specification of the updated store
+        "401":
+          description: Elevated Bearer session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Validation, lock, or probe failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    delete:
+      operationId: deleteAdminStorageStore
+      summary: Remove an unused named physical store instance
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Store deleted
+        "401":
+          description: Elevated Bearer session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: Store not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: Store is currently referenced by a role or domain binding
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/storage/bindings/preview:
+    post:
+      operationId: previewAdminStorageBindings
+      summary: Dry-run a proposed role and domain binding topology change before committing
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Detailed impact preview including target data state, ACID/Saga transitions, and restart requirements
+        "401":
+          description: Elevated Bearer session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/storage/bindings:
+    put:
+      operationId: applyAdminStorageBindings
+      summary: Prepare target schemas, persist topology.json, and live-switch or stage role and domain storage bindings
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Binding update result and refreshed topology snapshot
+        "401":
+          description: Elevated Bearer session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Binding change blocked by locks or failed target probe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'

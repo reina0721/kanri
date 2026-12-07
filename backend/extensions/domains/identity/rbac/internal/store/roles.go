@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 func (r *RBAC) CreateRole(ctx context.Context, rec api.RoleRecord) (api.RoleRecord, error) {
+	st, err := r.store()
+	if err != nil {
+		return api.RoleRecord{}, err
+	}
 	perms := rec.Permissions
 	if perms == nil {
 		perms = []string{}
@@ -28,24 +29,37 @@ func (r *RBAC) CreateRole(ctx context.Context, rec api.RoleRecord) (api.RoleReco
 		Created:     rec.CreatedAt,
 		Edited:      rec.EditedAt,
 	}
-	_, err := dbconn.Database(r.DB).Collection(rbacRoles).InsertOne(ctx, doc)
-	if mongo.IsDuplicateKeyError(err) {
-		return api.RoleRecord{}, api.ErrDuplicate
+	if err := st.Collection(rbacRoles).Insert(ctx, doc); err != nil {
+		if errors.Is(err, datastore.ErrDuplicateKey) {
+			return api.RoleRecord{}, api.ErrDuplicate
+		}
+		return api.RoleRecord{}, err
 	}
-	if err == nil && r.Cache != nil {
+	if r.Cache != nil {
 		r.Cache.InvalidateAll()
 	}
 	rec.Permissions = perms
-	return rec, err
+	return rec, nil
 }
 
 func (r *RBAC) DeleteRole(ctx context.Context, roleID string) error {
-	res, err := dbconn.Database(r.DB).Collection(rbacRoles).DeleteOne(ctx, bson.M{"roleUuid": roleID})
+	st, err := r.store()
 	if err != nil {
 		return err
 	}
-	if res.DeletedCount == 0 {
-		return api.ErrAbsent
+	err = st.WithinTx(ctx, func(tx context.Context) error {
+		deleted, err := st.Collection(rbacRoles).DeleteOne(tx, datastore.Eq("roleUuid", roleID))
+		if err != nil {
+			return err
+		}
+		if deleted == 0 {
+			return api.ErrAbsent
+		}
+		_, err = st.Collection(rbacAssignments).DeleteMany(tx, datastore.Eq("roleUuid", roleID))
+		return err
+	})
+	if err != nil {
+		return err
 	}
 	if r.Cache != nil {
 		r.Cache.InvalidateAll()
@@ -54,25 +68,36 @@ func (r *RBAC) DeleteRole(ctx context.Context, roleID string) error {
 }
 
 func (r *RBAC) SetRolePermissions(ctx context.Context, roleID, actorID string, codes []string, now int64) (api.RoleRecord, error) {
+	st, err := r.store()
+	if err != nil {
+		return api.RoleRecord{}, err
+	}
 	if codes == nil {
 		codes = []string{}
 	}
 	var updated roleDoc
-	err := r.Tx.Within(ctx, func(tx context.Context) error {
-		if err := lockRBACReferences(tx, dbconn.Database(r.DB).Collection(rbacPaths), "apiPath", codes); err != nil {
+	err = st.WithinTx(ctx, func(tx context.Context) error {
+		if err := lockPermissionCodes(tx, st.Collection(rbacPaths), codes); err != nil {
 			return err
 		}
-		update := bson.M{"$set": bson.M{"apiPathPermissions": codes, "lastEditorUuid": actorID, "editDateTime": now}}
-		err := dbconn.Database(r.DB).Collection(rbacRoles).FindOneAndUpdate(
+		upd := datastore.NewUpdate().
+			Set("apiPathPermissions", codes).
+			Set("lastEditorUuid", actorID).
+			Set("editDateTime", now)
+		found, err := st.Collection(rbacRoles).FindOneAndUpdate(
 			tx,
-			bson.M{"roleUuid": roleID},
-			update,
-			options.FindOneAndUpdate().SetReturnDocument(options.After),
-		).Decode(&updated)
-		if errors.Is(err, mongo.ErrNoDocuments) {
+			datastore.Eq("roleUuid", roleID),
+			upd,
+			&updated,
+			datastore.WithReturnAfter(true),
+		)
+		if err != nil {
+			return err
+		}
+		if !found {
 			return api.ErrAbsent
 		}
-		return err
+		return nil
 	})
 	if err == nil && r.Cache != nil {
 		r.Cache.InvalidateAll()

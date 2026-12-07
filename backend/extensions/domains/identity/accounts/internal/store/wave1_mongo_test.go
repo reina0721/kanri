@@ -11,8 +11,7 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/store"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"github.com/reina0721/kanri/backend/tests/support/mongotest"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/testdata/memds"
 )
 
 type staticClock struct {
@@ -26,20 +25,15 @@ func (c *staticClock) Now() time.Time {
 	return c.now
 }
 
-func (c *staticClock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
-
-func TestWave1StoreMongoPoliciesSessionsLifecycleAndMemorial(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 45*time.Second)
-	native := mongoadapters.Database{DB: db}
-	if err := store.Ensure(ctx, db, mongoadapters.ForDatabase(db)); err != nil {
+func TestWave1StorePoliciesSessionsLifecycleAndMemorial(t *testing.T) {
+	ctx := context.Background()
+	ds := memds.NewStore("main")
+	if err := store.Ensure(ctx, ds); err != nil {
 		t.Fatalf("ensure indexes: %v", err)
 	}
+	router := memds.NewRouter(ds)
 	clk := &staticClock{now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)}
-	st, err := store.NewWithCache(native.Connection(), native, nil, clk)
+	st, err := store.NewWithCache(router.For(store.OwnerID), nil, clk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +99,7 @@ func TestWave1StoreMongoPoliciesSessionsLifecycleAndMemorial(t *testing.T) {
 
 	// 3. Seed an account, test ByUID, enriched sessions, trust toggle, and LifecycleState hydration.
 	uid := int64(42)
-	err = native.Within(ctx, func(tx context.Context) error {
+	err = ds.WithinTx(ctx, func(tx context.Context) error {
 		return st.InsertAccount(tx, api.Credentials{
 			UUID:       "acct-42",
 			UID:        &uid,
@@ -178,7 +172,6 @@ func TestWave1StoreMongoPoliciesSessionsLifecycleAndMemorial(t *testing.T) {
 	if err != nil || deactRec.LifecycleState != access.LifecycleDeactivating || deactRec.CoolingOffDays != 14 {
 		t.Fatalf("RequestDeactivation failed: %+v err=%v", deactRec, err)
 	}
-	// If a session existed while deactivating (e.g. direct row), ResolveSessionDirect hydrates LifecycleState.
 	if _, err := st.CreateSession(ctx, "acct-42", 42, "sess-frozen-check", "ua", now+5000, delAt); err != nil {
 		t.Fatal(err)
 	}

@@ -7,17 +7,17 @@ import (
 )
 
 type patDoc struct {
-	TokenID     string   `bson:"tokenId"`
-	AccountID   string   `bson:"accountId"`
-	UID         int64    `bson:"uid"`
-	Name        string   `bson:"name"`
-	TokenPrefix string   `bson:"tokenPrefix"`
-	TokenHash   string   `bson:"tokenHash"`
-	Scopes      []string `bson:"scopes"`
-	ExpiresAt   int64    `bson:"expiresAt"`
-	LastUsedAt  *int64   `bson:"lastUsedAt,omitempty"`
-	CreatedAt   int64    `bson:"createdAt"`
-	RevokedAt   *int64   `bson:"revokedAt,omitempty"`
+	TokenID     string   `json:"tokenId"`
+	AccountID   string   `json:"accountId"`
+	UID         int64    `json:"uid"`
+	Name        string   `json:"name"`
+	TokenPrefix string   `json:"tokenPrefix"`
+	TokenHash   string   `json:"tokenHash"`
+	Scopes      []string `json:"scopes"`
+	ExpiresAt   int64    `json:"expiresAt"`
+	LastUsedAt  *int64   `json:"lastUsedAt,omitempty"`
+	CreatedAt   int64    `json:"createdAt"`
+	RevokedAt   *int64   `json:"revokedAt,omitempty"`
 }
 
 func (d patDoc) toAPI() api.TokenRecord {

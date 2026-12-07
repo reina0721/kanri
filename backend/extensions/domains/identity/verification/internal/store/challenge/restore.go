@@ -3,18 +3,17 @@ package challenge
 import (
 	"context"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 )
 
-func restoreGeneration(col *mongo.Collection, match bson.M, raw bson.Raw) func(context.Context) (bool, error) {
+func restoreGeneration(col datastore.Collection, match datastore.Filter, before map[string]any) func(context.Context) (bool, error) {
 	return func(repair context.Context) (bool, error) {
-		if raw == nil {
-			r, err := col.DeleteOne(repair, match)
-			return err == nil && r.DeletedCount == 1, err
+		if before == nil {
+			deleted, err := col.DeleteOne(repair, match)
+			return err == nil && deleted == 1, err
 		}
-		r, err := col.ReplaceOne(repair, match, raw)
-		return err == nil && r.MatchedCount == 1, err
+		matched, err := col.Replace(repair, match, before)
+		return err == nil && matched == 1, err
 	}
 }
 

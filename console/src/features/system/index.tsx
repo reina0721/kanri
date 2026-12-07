@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
   AlertOctagon,
+  ArrowRight,
   Database,
   HardDrive,
+  Layers,
   Pencil,
   Plus,
   Server,
@@ -110,51 +113,99 @@ export function SystemOpsPage() {
         {runtimeInfraQ.data && (
           <Card>
             <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-2 pb-3'>
-              <CardTitle className='text-base'>{t('setup.infraOverviewTitle')}</CardTitle>
-              <Button
-                size='sm'
-                variant='outline'
-                onClick={() => setInfraOpen(true)}
-                data-testid='open-infra-reconfig-btn'
-              >
-                <Settings2 className='mr-1.5 size-3.5' />
-                {t('system.infra.reconfigBtn')}
-              </Button>
+              <div className='flex flex-wrap items-center gap-2'>
+                <CardTitle className='text-base'>{t('setup.infraOverviewTitle')}</CardTitle>
+                {typeof runtimeInfraQ.data.storeCount === 'number' &&
+                  runtimeInfraQ.data.storeCount > 0 && (
+                    <Badge variant='secondary' className='gap-1 font-mono text-xs'>
+                      <Layers className='size-3' />
+                      {t('system.infra.storeCountBadge', {
+                        count: runtimeInfraQ.data.storeCount,
+                      })}
+                    </Badge>
+                  )}
+              </div>
+              <div className='flex flex-wrap items-center gap-2'>
+                <Button size='sm' asChild data-testid='manage-storage-topology-btn'>
+                  <Link to='/storage'>
+                    <Database className='mr-1.5 size-3.5' />
+                    {t('system.infra.manageTopologyBtn')}
+                    <ArrowRight className='ml-1.5 size-3.5' />
+                  </Link>
+                </Button>
+                <Button
+                  size='sm'
+                  variant='outline'
+                  onClick={() => setInfraOpen(true)}
+                  data-testid='open-infra-reconfig-btn'
+                >
+                  <Settings2 className='mr-1.5 size-3.5' />
+                  {t('system.infra.reconfigBtn')}
+                </Button>
+              </div>
             </CardHeader>
-            <CardContent className='grid gap-4 text-sm sm:grid-cols-3'>
-              <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
-                <span className='flex items-center gap-2 text-muted-foreground'>
-                  <Database className='size-4' />
-                  {t('setup.stepDb')}
-                </span>
-                <Badge variant='secondary'>
-                  {runtimeInfraQ.data.dbMode === 'embedded'
-                    ? t('setup.dbEmbeddedTitle')
-                    : 'MongoDB'}
-                </Badge>
+            <CardContent className='space-y-4 text-sm'>
+              <div className='grid gap-4 sm:grid-cols-3'>
+                <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
+                  <span className='flex items-center gap-2 text-muted-foreground'>
+                    <Database className='size-4' />
+                    {t('setup.stepDb')}
+                  </span>
+                  <Badge variant='secondary'>
+                    {runtimeInfraQ.data.dbMode === 'embedded'
+                      ? t('setup.dbEmbeddedTitle')
+                      : runtimeInfraQ.data.dbMode || 'MongoDB'}
+                  </Badge>
+                </div>
+                <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
+                  <span className='flex items-center gap-2 text-muted-foreground'>
+                    <Server className='size-4' />
+                    {t('setup.cacheSection')}
+                  </span>
+                  <Badge variant='secondary'>
+                    {runtimeInfraQ.data.cacheMode === 'redis'
+                      ? 'Redis'
+                      : t('setup.cacheMemory')}
+                  </Badge>
+                </div>
+                <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
+                  <span className='flex items-center gap-2 text-muted-foreground'>
+                    <HardDrive className='size-4' />
+                    {t('setup.storageSection')}
+                  </span>
+                  <Badge variant='secondary'>
+                    {runtimeInfraQ.data.storageDriver === 's3'
+                      ? 'S3'
+                      : t('setup.storageLocal')}
+                  </Badge>
+                </div>
               </div>
-              <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
-                <span className='flex items-center gap-2 text-muted-foreground'>
-                  <Server className='size-4' />
-                  {t('setup.cacheSection')}
-                </span>
-                <Badge variant='secondary'>
-                  {runtimeInfraQ.data.cacheMode === 'redis'
-                    ? 'Redis'
-                    : t('setup.cacheMemory')}
-                </Badge>
-              </div>
-              <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
-                <span className='flex items-center gap-2 text-muted-foreground'>
-                  <HardDrive className='size-4' />
-                  {t('setup.storageSection')}
-                </span>
-                <Badge variant='secondary'>
-                  {runtimeInfraQ.data.storageDriver === 's3'
-                    ? 'S3'
-                    : t('setup.storageLocal')}
-                </Badge>
-              </div>
+
+              {runtimeInfraQ.data.roles && (
+                <div className='space-y-2 rounded-lg border bg-muted/30 px-3.5 py-2.5'>
+                  <div className='text-xs font-medium text-muted-foreground'>
+                    {t('system.infra.rolesOverviewLabel')}
+                  </div>
+                  <div className='flex flex-wrap gap-1.5'>
+                    {(
+                      ['config', 'data', 'audit', 'jobs', 'cache', 'blob', 'pubsub'] as const
+                    ).map((roleKey) => {
+                      const target = runtimeInfraQ.data?.roles?.[roleKey]
+                      if (!target) return null
+                      return (
+                        <Badge
+                          key={roleKey}
+                          variant='outline'
+                          className='gap-1 font-mono text-[11px]'
+                        >
+                          <span className='text-muted-foreground'>{roleKey}:</span>
+                          <span>{target}</span>
+                        </Badge>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         )}

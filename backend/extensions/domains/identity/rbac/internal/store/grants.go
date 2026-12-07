@@ -4,35 +4,92 @@ import (
 	"context"
 	"errors"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
-func lockRBACReferences(ctx context.Context, c *mongo.Collection, key string, values []string) error {
-	if len(values) == 0 {
+func lockPermissionCodes(ctx context.Context, col datastore.Collection, codes []string) error {
+	if len(codes) == 0 {
 		return nil
 	}
-	names := bson.M{"$in": values}
-	marker := "_rbacRef_" + bson.NewObjectID().Hex()
-	filter := bson.M{key: names, marker: bson.M{"$exists": false}}
-	matched, err := c.UpdateMany(ctx, filter, bson.M{"$set": bson.M{marker: true}})
+	unique := dedupeStrings(codes)
+	filter := datastore.In("apiPath", unique...)
+	if err := col.LockForUpdate(ctx, filter); err != nil {
+		return err
+	}
+	cnt, err := col.Count(ctx, filter)
 	if err != nil {
 		return err
 	}
-	if matched.MatchedCount != int64(len(values)) {
+	if cnt != int64(len(unique)) {
 		return api.ErrRBACReference
 	}
-	_, err = c.UpdateMany(ctx, bson.M{key: names, marker: true}, bson.M{"$unset": bson.M{marker: ""}})
-	return err
+	return nil
+}
+
+func lockAndFetchRoles(ctx context.Context, col datastore.Collection, roleNames []string) ([]roleDoc, error) {
+	if len(roleNames) == 0 {
+		return nil, nil
+	}
+	unique := dedupeStrings(roleNames)
+	filter := datastore.In("roleName", unique...)
+	if err := col.LockForUpdate(ctx, filter); err != nil {
+		return nil, err
+	}
+	docs, err := datastore.FindAll[roleDoc](ctx, col, filter, datastore.WithPrimaryRead())
+	if err != nil {
+		return nil, err
+	}
+	if len(docs) != len(unique) {
+		return nil, api.ErrRBACReference
+	}
+	return docs, nil
+}
+
+func replaceRoleAssignments(ctx context.Context, st datastore.Store, accountID string, roles []roleDoc, now int64) ([]roleAssignmentDoc, error) {
+	assignCol := st.Collection(rbacAssignments)
+	prev, err := datastore.FindAll[roleAssignmentDoc](ctx, assignCol, datastore.Eq("accountId", accountID), datastore.WithPrimaryRead())
+	if err != nil {
+		return nil, err
+	}
+	if _, err := assignCol.DeleteMany(ctx, datastore.Eq("accountId", accountID)); err != nil {
+		return nil, err
+	}
+	for _, role := range roles {
+		if err := assignCol.Insert(ctx, roleAssignmentDoc{
+			AccountID: accountID,
+			RoleUUID:  role.RoleID,
+			RoleName:  role.Name,
+			UpdatedAt: now,
+		}); err != nil {
+			return prev, err
+		}
+	}
+	return prev, nil
+}
+
+func restoreRoleAssignments(ctx context.Context, st datastore.Store, accountID string, prev []roleAssignmentDoc) {
+	_ = st.WithinTx(ctx, func(tx context.Context) error {
+		assignCol := st.Collection(rbacAssignments)
+		if _, err := assignCol.DeleteMany(tx, datastore.Eq("accountId", accountID)); err != nil {
+			return err
+		}
+		for _, item := range prev {
+			if err := assignCol.Insert(tx, item); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now int64) error {
 	if r.Accounts == nil {
 		return errors.New("account directory unavailable")
+	}
+	st, err := r.store()
+	if err != nil {
+		return err
 	}
 	summary, found, err := r.Accounts.ByUID(ctx, uid)
 	if err != nil {
@@ -41,22 +98,66 @@ func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now 
 	if !found {
 		return api.ErrAbsent
 	}
-	err = r.Tx.Within(ctx, func(tx context.Context) error {
-		if err := lockRBACReferences(tx, dbconn.Database(r.DB).Collection(rbacRoles), "roleName", roles); err != nil {
+	uniqueRoles := dedupeStrings(roles)
+	if uniqueRoles == nil {
+		uniqueRoles = []string{}
+	}
+
+	applyLocal := func(tx context.Context) ([]roleAssignmentDoc, error) {
+		roleDocs, err := lockAndFetchRoles(tx, st.Collection(rbacRoles), uniqueRoles)
+		if err != nil {
+			return nil, err
+		}
+		return replaceRoleAssignments(tx, st, summary.AccountID, roleDocs, now)
+	}
+
+	if r.Router != nil && r.Grants != nil {
+		txErr := r.Router.WithinCoLocatedTx(ctx, []string{OwnerID, accountsOwnerID}, func(tx context.Context) error {
+			if _, err := applyLocal(tx); err != nil {
+				return err
+			}
+			return accountError(r.Grants.SetRoles(tx, summary.AccountID, uniqueRoles, now))
+		})
+		if txErr == nil {
+			if r.Cache != nil {
+				r.Cache.InvalidateAccount(summary.AccountID)
+			}
+			return nil
+		}
+		if !errors.Is(txErr, datastore.ErrCrossStoreTx) {
+			return txErr
+		}
+	}
+
+	// Split-store Saga (or no external RoleWriter): commit RBAC assignments locally first,
+	// then synchronize accounts.roles with compensating rollback if sync fails.
+	var prevAssignments []roleAssignmentDoc
+	if err := st.WithinTx(ctx, func(tx context.Context) error {
+		var localErr error
+		prevAssignments, localErr = applyLocal(tx)
+		return localErr
+	}); err != nil {
+		return err
+	}
+	if r.Grants != nil {
+		if err := accountError(r.Grants.SetRoles(ctx, summary.AccountID, uniqueRoles, now)); err != nil {
+			restoreRoleAssignments(ctx, st, summary.AccountID, prevAssignments)
 			return err
 		}
-		err := r.Grants.SetRoles(tx, summary.AccountID, roles, now)
-		return accountError(err)
-	})
-	if err == nil && r.Cache != nil {
+	}
+	if r.Cache != nil {
 		r.Cache.InvalidateAccount(summary.AccountID)
 	}
-	return err
+	return nil
 }
 
 func (r *RBAC) GetUserRoles(ctx context.Context, uid int64) (api.UserRolesRecord, error) {
 	if r.Accounts == nil {
 		return api.UserRolesRecord{}, errors.New("account directory unavailable")
+	}
+	st, err := r.store()
+	if err != nil {
+		return api.UserRolesRecord{}, err
 	}
 	summary, found, err := r.Accounts.ByUID(ctx, uid)
 	if err != nil {
@@ -65,30 +166,53 @@ func (r *RBAC) GetUserRoles(ctx context.Context, uid int64) (api.UserRolesRecord
 	if !found {
 		return api.UserRolesRecord{}, api.ErrAbsent
 	}
+	roleNames, err := resolveEffectiveRoleNames(ctx, st, summary.AccountID, summary.Roles)
+	if err != nil {
+		return api.UserRolesRecord{}, err
+	}
 	out := api.UserRolesRecord{
 		AccountID: summary.AccountID,
 		UID:       summary.UID,
 		Email:     summary.Email,
-		RoleNames: summary.Roles,
+		RoleNames: roleNames,
 		Roles:     []api.RoleRecord{},
 	}
-	if out.RoleNames == nil {
-		out.RoleNames = []string{}
-	}
-	if len(summary.Roles) == 0 {
+	if len(roleNames) == 0 {
 		return out, nil
 	}
-	col := dbconn.Database(r.DB).Collection(rbacRoles, options.Collection().SetReadPreference(readpref.Primary()))
-	cur, err := col.Find(ctx, bson.M{"roleName": bson.M{"$in": summary.Roles}})
+	docs, err := datastore.FindAll[roleDoc](ctx, st.Collection(rbacRoles), datastore.In("roleName", roleNames...), datastore.WithPrimaryRead())
 	if err != nil {
-		return api.UserRolesRecord{}, err
-	}
-	var docs []roleDoc
-	if err := cur.All(ctx, &docs); err != nil {
 		return api.UserRolesRecord{}, err
 	}
 	for _, d := range docs {
 		out.Roles = append(out.Roles, toRoleRecord(d))
 	}
+	return out, nil
+}
+
+func resolveEffectiveRoleNames(ctx context.Context, st datastore.Store, accountID string, fallback []string) ([]string, error) {
+	assignments, err := datastore.FindAll[roleAssignmentDoc](
+		ctx,
+		st.Collection(rbacAssignments),
+		datastore.Eq("accountId", accountID),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if len(assignments) > 0 {
+		names := make([]string, 0, len(assignments))
+		for _, a := range assignments {
+			if a.RoleName != "" {
+				names = append(names, a.RoleName)
+			}
+		}
+		return names, nil
+	}
+	if len(fallback) == 0 {
+		return []string{}, nil
+	}
+	out := make([]string, len(fallback))
+	copy(out, fallback)
 	return out, nil
 }

@@ -13,11 +13,11 @@
       "register": "RegisterSetup",
       "contributes": [
         {
-          "to": "in.Setups",
-          "slot": "database.setup",
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
           "major": 1,
           "ids": [
-            "jobs"
+            "system.jobs"
           ]
         }
       ]
@@ -27,8 +27,8 @@
       "register": "BindEnqueuer",
       "requires": [
         {
-          "to": "in.Connection",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         },
         {
@@ -61,8 +61,8 @@
       ],
       "requires": [
         {
-          "to": "in.Connection",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         },
         {
@@ -121,8 +121,8 @@
       ],
       "requires": [
         {
-          "to": "in.Connection",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         },
         {
@@ -173,8 +173,8 @@
       ],
       "requires": [
         {
-          "to": "in.Connection",
-          "name": "database.connection",
+          "to": "in.Router",
+          "name": "datastore.router",
           "range": "1.0"
         },
         {

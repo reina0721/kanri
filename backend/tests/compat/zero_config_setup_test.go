@@ -278,8 +278,11 @@ func TestZeroConfigTwoPhaseSetupHotSwitchAndPersistence(t *testing.T) {
 		t.Fatalf("running status failed: %d", code)
 	}
 	rsData := runningStatus["data"].(map[string]any)
-	if rsData["configured"] != true || rsData["mode"] != "running" || rsData["dbMode"] != "embedded" {
+	if rsData["configured"] != true || rsData["mode"] != "running" || (rsData["dbMode"] != "sqlite" && rsData["dbMode"] != "embedded") {
 		t.Fatalf("unexpected running status: %+v", rsData)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "topology.json")); err != nil {
+		t.Fatalf("expected persisted topology.json in %s: %v", dataDir, err)
 	}
 
 	// Setup apply is now permanently locked (409).

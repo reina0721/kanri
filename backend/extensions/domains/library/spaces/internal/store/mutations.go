@@ -11,33 +11,32 @@ import (
 	"strings"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"golang.org/x/crypto/bcrypt"
 )
 
-func (s *Store) nextSpaceRevision(txCtx context.Context, spaceID string, now int64) (int64, error) {
+func (s *Store) nextSpaceRevision(txCtx context.Context, st datastore.Store, spaceID string, now int64) (int64, error) {
 	var updated spaceDoc
-	err := s.spacesCol().FindOneAndUpdate(
+	found, err := st.Collection(colSpaces).FindOneAndUpdate(
 		txCtx,
-		bson.M{"spaceId": spaceID},
-		bson.M{
-			"$inc": bson.M{"headRevision": int64(1)},
-			"$set": bson.M{"updatedAt": now},
-		},
-		options.FindOneAndUpdate().SetReturnDocument(options.After),
-	).Decode(&updated)
-	if errors.Is(err, mongo.ErrNoDocuments) {
+		datastore.Eq("spaceId", spaceID),
+		datastore.NewUpdate().Inc("headRevision", int64(1)).Set("updatedAt", now),
+		&updated,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
+		return 0, err
+	}
+	if !found {
 		return 0, api.ErrNotFound
 	}
-	return updated.HeadRevision, err
+	return updated.HeadRevision, nil
 }
 
-func (s *Store) recordRevision(txCtx context.Context, spaceID string, revNo int64, actorID, source, clientID, summary string, changes []revisionChangeDoc, now int64) error {
-	_, err := s.revisionsCol().InsertOne(txCtx, revisionDoc{
+func (s *Store) recordRevision(txCtx context.Context, st datastore.Store, spaceID string, revNo int64, actorID, source, clientID, summary string, changes []revisionChangeDoc, now int64) error {
+	return st.Collection(colRevisions).Insert(txCtx, revisionDoc{
 		SpaceID:        spaceID,
 		RevisionNo:     revNo,
 		ActorAccountID: actorID,
@@ -47,7 +46,6 @@ func (s *Store) recordRevision(txCtx context.Context, spaceID string, revNo int6
 		Changes:        changes,
 		CreatedAt:      now,
 	})
-	return err
 }
 
 func (s *Store) resolveParentForCreate(ctx context.Context, spaceID, parentID string, actor api.Actor) (parentNodeID string, ancestors []string, parentPath string, err error) {
@@ -98,6 +96,10 @@ func (s *Store) CreateFolder(ctx context.Context, in api.CreateFolderInput) (api
 	if err != nil {
 		return api.Node{}, err
 	}
+	st, err := s.store()
+	if err != nil {
+		return api.Node{}, err
+	}
 	doc := nodeDoc{
 		NodeID:           nodeID,
 		SpaceID:          in.SpaceID,
@@ -114,19 +116,19 @@ func (s *Store) CreateFolder(ctx context.Context, in api.CreateFolderInput) (api
 		UpdatedAt:        in.Now,
 	}
 	var revNo int64
-	err = s.tx.Within(ctx, func(txCtx context.Context) error {
-		if _, err := s.nodesCol().InsertOne(txCtx, doc); err != nil {
-			if mongo.IsDuplicateKeyError(err) {
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := st.Collection(colNodes).Insert(txCtx, doc); err != nil {
+			if errors.Is(err, datastore.ErrDuplicateKey) {
 				return api.ConflictError{Reason: "name_exists", CurrentPath: joinPath(parentPath, dispName)}
 			}
 			return err
 		}
 		var revErr error
-		revNo, revErr = s.nextSpaceRevision(txCtx, in.SpaceID, in.Now)
+		revNo, revErr = s.nextSpaceRevision(txCtx, st, in.SpaceID, in.Now)
 		if revErr != nil {
 			return revErr
 		}
-		return s.recordRevision(txCtx, in.SpaceID, revNo, in.Actor.AccountID, api.SourceWebOrganize, "", "Create folder "+dispName, []revisionChangeDoc{{
+		return s.recordRevision(txCtx, st, in.SpaceID, revNo, in.Actor.AccountID, api.SourceWebOrganize, "", "Create folder "+dispName, []revisionChangeDoc{{
 			Op:       "mkdir",
 			NodeID:   nodeID,
 			Kind:     api.NodeKindFolder,
@@ -208,6 +210,10 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 	if err != nil {
 		return api.Node{}, err
 	}
+	st, err := s.store()
+	if err != nil {
+		return api.Node{}, err
+	}
 	source := api.SourceWebUpload
 	if in.InlineText != nil {
 		source = api.SourceWebEdit
@@ -234,20 +240,20 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 		UpdatedAt:        in.Now,
 	}
 	var revNo int64
-	err = s.tx.Within(ctx, func(txCtx context.Context) error {
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		// Strictly rejects duplicate name so create-only users can NEVER silently overwrite existing files!
-		if _, err := s.nodesCol().InsertOne(txCtx, doc); err != nil {
-			if mongo.IsDuplicateKeyError(err) {
+		if err := st.Collection(colNodes).Insert(txCtx, doc); err != nil {
+			if errors.Is(err, datastore.ErrDuplicateKey) {
 				return api.ConflictError{Reason: "name_exists", CurrentPath: joinPath(parentPath, dispName)}
 			}
 			return err
 		}
 		var revErr error
-		revNo, revErr = s.nextSpaceRevision(txCtx, in.SpaceID, in.Now)
+		revNo, revErr = s.nextSpaceRevision(txCtx, st, in.SpaceID, in.Now)
 		if revErr != nil {
 			return revErr
 		}
-		if _, err := s.versionsCol().InsertOne(txCtx, versionDoc{
+		if err := st.Collection(colVersions).Insert(txCtx, versionDoc{
 			VersionID:      versionID,
 			SpaceID:        in.SpaceID,
 			NodeID:         nodeID,
@@ -263,7 +269,7 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 		}); err != nil {
 			return err
 		}
-		return s.recordRevision(txCtx, in.SpaceID, revNo, in.Actor.AccountID, source, "", "Add file "+dispName, []revisionChangeDoc{{
+		return s.recordRevision(txCtx, st, in.SpaceID, revNo, in.Actor.AccountID, source, "", "Add file "+dispName, []revisionChangeDoc{{
 			Op:          "add",
 			NodeID:      nodeID,
 			Kind:        api.NodeKindFile,
@@ -309,6 +315,10 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 	if err != nil {
 		return api.Node{}, err
 	}
+	st, err := s.store()
+	if err != nil {
+		return api.Node{}, err
+	}
 	source := api.SourceWebUpload
 	if in.InlineText != nil {
 		source = api.SourceWebEdit
@@ -316,13 +326,24 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 	fullPath := s.buildNodePath(ctx, in.SpaceID, doc)
 	var updated nodeDoc
 	var revNo int64
-	err = s.tx.Within(ctx, func(txCtx context.Context) error {
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		nodesCol := st.Collection(colNodes)
 		var cur nodeDoc
-		if err := s.nodesCol().FindOne(txCtx, bson.M{"spaceId": in.SpaceID, "nodeId": in.NodeID, "deletedAt": bson.M{"$exists": false}}).Decode(&cur); err != nil {
-			if errors.Is(err, mongo.ErrNoDocuments) {
-				return api.ErrNotFound
-			}
+		found, err := nodesCol.FindOne(
+			txCtx,
+			datastore.And(
+				datastore.Eq("spaceId", in.SpaceID),
+				datastore.Eq("nodeId", in.NodeID),
+				datastore.Exists("deletedAt", false),
+			),
+			&cur,
+			datastore.WithOnePrimaryRead(),
+		)
+		if err != nil {
 			return err
+		}
+		if !found {
+			return api.ErrNotFound
 		}
 		if in.BaseVersionNo > 0 && cur.CurrentVersionNo != in.BaseVersionNo {
 			return api.ConflictError{
@@ -333,32 +354,37 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 			}
 		}
 		nextVer := cur.CurrentVersionNo + 1
-		err := s.nodesCol().FindOneAndUpdate(
+		fauFound, err := nodesCol.FindOneAndUpdate(
 			txCtx,
-			bson.M{"spaceId": in.SpaceID, "nodeId": in.NodeID, "currentVersionNo": cur.CurrentVersionNo, "deletedAt": bson.M{"$exists": false}},
-			bson.M{"$set": bson.M{
-				"currentVersionNo": nextVer,
-				"blobHash":         blobInfo.SHA256,
-				"sizeBytes":        blobInfo.SizeBytes,
-				"mimeType":         mimeType,
-				"previewKind":      spaces.ClassifyPreviewKind(cur.Name, mimeType),
-				"etag":             blobInfo.SHA256,
-				"updatedBy":        in.Actor.AccountID,
-				"updatedAt":        in.Now,
-			}},
-			options.FindOneAndUpdate().SetReturnDocument(options.After),
-		).Decode(&updated)
-		if errors.Is(err, mongo.ErrNoDocuments) {
+			datastore.And(
+				datastore.Eq("spaceId", in.SpaceID),
+				datastore.Eq("nodeId", in.NodeID),
+				datastore.Eq("currentVersionNo", cur.CurrentVersionNo),
+				datastore.Exists("deletedAt", false),
+			),
+			datastore.NewUpdate().
+				Set("currentVersionNo", nextVer).
+				Set("blobHash", blobInfo.SHA256).
+				Set("sizeBytes", blobInfo.SizeBytes).
+				Set("mimeType", mimeType).
+				Set("previewKind", spaces.ClassifyPreviewKind(cur.Name, mimeType)).
+				Set("etag", blobInfo.SHA256).
+				Set("updatedBy", in.Actor.AccountID).
+				Set("updatedAt", in.Now),
+			&updated,
+			datastore.WithReturnAfter(true),
+		)
+		if err != nil {
+			return err
+		}
+		if !fauFound {
 			return api.ConflictError{Reason: "version_mismatch", CurrentVersionNo: cur.CurrentVersionNo, CurrentBlobHash: cur.BlobHash, CurrentPath: fullPath}
 		}
+		revNo, err = s.nextSpaceRevision(txCtx, st, in.SpaceID, in.Now)
 		if err != nil {
 			return err
 		}
-		revNo, err = s.nextSpaceRevision(txCtx, in.SpaceID, in.Now)
-		if err != nil {
-			return err
-		}
-		if _, err := s.versionsCol().InsertOne(txCtx, versionDoc{
+		if err := st.Collection(colVersions).Insert(txCtx, versionDoc{
 			VersionID:      versionID,
 			SpaceID:        in.SpaceID,
 			NodeID:         cur.NodeID,
@@ -374,7 +400,7 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 		}); err != nil {
 			return err
 		}
-		return s.recordRevision(txCtx, in.SpaceID, revNo, in.Actor.AccountID, source, "", "Update "+cur.Name, []revisionChangeDoc{{
+		return s.recordRevision(txCtx, st, in.SpaceID, revNo, in.Actor.AccountID, source, "", "Update "+cur.Name, []revisionChangeDoc{{
 			Op:          "modify",
 			NodeID:      cur.NodeID,
 			Kind:        api.NodeKindFile,
@@ -459,52 +485,59 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 
 	var updated nodeDoc
 	var revNo int64
-	movedAncestors := make(map[string][]string)
+	var movedAncestors map[string][]string
 
-	err = s.tx.Within(ctx, func(txCtx context.Context) error {
-		set := bson.M{
-			"name":           newName,
-			"normalizedName": newNorm,
-			"parentId":       newParentID,
-			"ancestorIds":    newAncestors,
-			"updatedBy":      in.Actor.AccountID,
-			"updatedAt":      in.Now,
-		}
+	spaceTx := func(txCtx context.Context, st datastore.Store) error {
+		nodesCol := st.Collection(colNodes)
+		movedAncestors = make(map[string][]string)
+		upd := datastore.NewUpdate().
+			Set("name", newName).
+			Set("normalizedName", newNorm).
+			Set("parentId", newParentID).
+			Set("ancestorIds", newAncestors).
+			Set("updatedBy", in.Actor.AccountID).
+			Set("updatedAt", in.Now)
 		if doc.Kind == api.NodeKindFile && newName != doc.Name {
-			set["previewKind"] = spaces.ClassifyPreviewKind(newName, doc.MIMEType)
+			upd = upd.Set("previewKind", spaces.ClassifyPreviewKind(newName, doc.MIMEType))
 		}
 		if in.HasTags {
-			set["tags"] = spaces.NormalizeTags(in.Tags)
+			upd = upd.Set("tags", spaces.NormalizeTags(in.Tags))
 		}
-		err := s.nodesCol().FindOneAndUpdate(
+		found, err := nodesCol.FindOneAndUpdate(
 			txCtx,
-			bson.M{"spaceId": in.SpaceID, "nodeId": in.NodeID, "deletedAt": bson.M{"$exists": false}},
-			bson.M{"$set": set},
-			options.FindOneAndUpdate().SetReturnDocument(options.After),
-		).Decode(&updated)
-		if mongo.IsDuplicateKeyError(err) {
+			datastore.And(
+				datastore.Eq("spaceId", in.SpaceID),
+				datastore.Eq("nodeId", in.NodeID),
+				datastore.Exists("deletedAt", false),
+			),
+			upd,
+			&updated,
+			datastore.WithReturnAfter(true),
+		)
+		if errors.Is(err, datastore.ErrDuplicateKey) {
 			return api.ConflictError{Reason: "name_exists", CurrentPath: newPath}
 		}
 		if err != nil {
 			return err
 		}
+		if !found {
+			return api.ErrNotFound
+		}
 		if moving {
 			movedAncestors[updated.NodeID] = slices.Clone(newAncestors)
 			if doc.Kind == api.NodeKindFolder {
-				cur, err := s.nodesCol().Find(txCtx, bson.M{"spaceId": in.SpaceID, "ancestorIds": doc.NodeID})
+				descendants, err := datastore.FindAll[nodeDoc](
+					txCtx,
+					nodesCol,
+					datastore.And(
+						datastore.Eq("spaceId", in.SpaceID),
+						datastore.ArrayContains("ancestorIds", doc.NodeID),
+					),
+					datastore.WithPrimaryRead(),
+				)
 				if err != nil {
 					return err
 				}
-				var descendants []nodeDoc
-				for cur.Next(txCtx) {
-					var d nodeDoc
-					if err := cur.Decode(&d); err != nil {
-						_ = cur.Close(txCtx) // best-effort release after read completes or aborts
-						return err
-					}
-					descendants = append(descendants, d)
-				}
-				_ = cur.Close(txCtx) // best-effort release after read completes or aborts
 				for _, d := range descendants {
 					idx := slices.Index(d.AncestorIDs, doc.NodeID)
 					if idx < 0 {
@@ -513,24 +546,23 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 					rebuilt := make([]string, 0, len(newAncestors)+len(d.AncestorIDs)-idx)
 					rebuilt = append(rebuilt, newAncestors...)
 					rebuilt = append(rebuilt, d.AncestorIDs[idx:]...)
-					if _, err := s.nodesCol().UpdateOne(txCtx, bson.M{"spaceId": in.SpaceID, "nodeId": d.NodeID}, bson.M{
-						"$set": bson.M{"ancestorIds": rebuilt, "updatedAt": in.Now},
-					}); err != nil {
+					if _, err := nodesCol.UpdateOne(
+						txCtx,
+						datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", d.NodeID)),
+						datastore.NewUpdate().Set("ancestorIds", rebuilt).Set("updatedAt", in.Now),
+					); err != nil {
 						return err
 					}
 					movedAncestors[d.NodeID] = rebuilt
 				}
 			}
-			if err := s.aclLifecycle.SyncNodeAncestors(txCtx, in.SpaceID, movedAncestors, in.Now); err != nil {
-				return err
-			}
 		}
 		if needRenameMove {
-			revNo, err = s.nextSpaceRevision(txCtx, in.SpaceID, in.Now)
+			revNo, err = s.nextSpaceRevision(txCtx, st, in.SpaceID, in.Now)
 			if err != nil {
 				return err
 			}
-			return s.recordRevision(txCtx, in.SpaceID, revNo, in.Actor.AccountID, api.SourceWebOrganize, "", "Move/rename "+oldPath+" -> "+newPath, []revisionChangeDoc{{
+			return s.recordRevision(txCtx, st, in.SpaceID, revNo, in.Actor.AccountID, api.SourceWebOrganize, "", "Move/rename "+oldPath+" -> "+newPath, []revisionChangeDoc{{
 				Op:          "move",
 				NodeID:      updated.NodeID,
 				Kind:        updated.Kind,
@@ -544,7 +576,29 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 			}}, in.Now)
 		}
 		return nil
-	})
+	}
+
+	if moving {
+		err = s.withACLLifecycle(
+			ctx,
+			spaceTx,
+			func(hookCtx context.Context) error {
+				if len(movedAncestors) == 0 {
+					return nil
+				}
+				return s.aclLifecycle.SyncNodeAncestors(hookCtx, in.SpaceID, movedAncestors, in.Now)
+			},
+			nil,
+		)
+	} else {
+		st, stErr := s.store()
+		if stErr != nil {
+			return api.Node{}, stErr
+		}
+		err = st.WithinTx(ctx, func(txCtx context.Context) error {
+			return spaceTx(txCtx, st)
+		})
+	}
 	if err != nil {
 		return api.Node{}, err
 	}
@@ -599,46 +653,57 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 	if err != nil {
 		return err
 	}
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
 	oldPath := s.buildNodePath(ctx, spaceID, doc)
 	var revNo int64
-	err = s.tx.Within(ctx, func(txCtx context.Context) error {
-		if _, err := s.nodesCol().UpdateOne(txCtx, bson.M{"spaceId": spaceID, "nodeId": doc.NodeID, "deletedAt": bson.M{"$exists": false}}, bson.M{
-			"$set": bson.M{
-				"active":           false,
-				"deletedAt":        now,
-				"deletedBy":        actor.AccountID,
-				"deleteBatchId":    batchID,
-				"originalParentId": doc.ParentID,
-				"originalPath":     oldPath,
-				"updatedBy":        actor.AccountID,
-				"updatedAt":        now,
-			},
-		}); err != nil {
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		nodesCol := st.Collection(colNodes)
+		if _, err := nodesCol.UpdateOne(
+			txCtx,
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.Eq("nodeId", doc.NodeID),
+				datastore.Exists("deletedAt", false),
+			),
+			datastore.NewUpdate().
+				Set("active", false).
+				Set("deletedAt", now).
+				Set("deletedBy", actor.AccountID).
+				Set("deleteBatchId", batchID).
+				Set("originalParentId", doc.ParentID).
+				Set("originalPath", oldPath).
+				Set("updatedBy", actor.AccountID).
+				Set("updatedAt", now),
+		); err != nil {
 			return err
 		}
 		if doc.Kind == api.NodeKindFolder {
-			if _, err := s.nodesCol().UpdateMany(txCtx, bson.M{
-				"spaceId":     spaceID,
-				"ancestorIds": doc.NodeID,
-				"deletedAt":   bson.M{"$exists": false},
-			}, bson.M{
-				"$set": bson.M{
-					"active":        false,
-					"deletedAt":     now,
-					"deletedBy":     actor.AccountID,
-					"deleteBatchId": batchID,
-					"updatedBy":     actor.AccountID,
-					"updatedAt":     now,
-				},
-			}); err != nil {
+			if _, err := nodesCol.UpdateMany(
+				txCtx,
+				datastore.And(
+					datastore.Eq("spaceId", spaceID),
+					datastore.ArrayContains("ancestorIds", doc.NodeID),
+					datastore.Exists("deletedAt", false),
+				),
+				datastore.NewUpdate().
+					Set("active", false).
+					Set("deletedAt", now).
+					Set("deletedBy", actor.AccountID).
+					Set("deleteBatchId", batchID).
+					Set("updatedBy", actor.AccountID).
+					Set("updatedAt", now),
+			); err != nil {
 				return err
 			}
 		}
-		revNo, err = s.nextSpaceRevision(txCtx, spaceID, now)
+		revNo, err = s.nextSpaceRevision(txCtx, st, spaceID, now)
 		if err != nil {
 			return err
 		}
-		return s.recordRevision(txCtx, spaceID, revNo, actor.AccountID, api.SourceWebOrganize, "", "Move to trash "+oldPath, []revisionChangeDoc{{
+		return s.recordRevision(txCtx, st, spaceID, revNo, actor.AccountID, api.SourceWebOrganize, "", "Move to trash "+oldPath, []revisionChangeDoc{{
 			Op:          "delete",
 			NodeID:      doc.NodeID,
 			Kind:        doc.Kind,
@@ -667,23 +732,31 @@ func (s *Store) ListNodeVersions(ctx context.Context, spaceID, nodeID string, ac
 	if _, err := s.requireVisibleAndCap(ctx, spaceID, doc.NodeID, doc.AncestorIDs, actor, capHistoryView); err != nil {
 		return nil, 0, err
 	}
-	filter := bson.M{"spaceId": spaceID, "nodeId": nodeID}
-	total, err := s.versionsCol().CountDocuments(ctx, filter)
+	st, err := s.store()
+	if err != nil {
+		return nil, 0, err
+	}
+	col := st.Collection(colVersions)
+	filter := datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID))
+	total, err := col.Count(ctx, filter)
 	if err != nil {
 		return nil, 0, err
 	}
 	skip := int64((page - 1) * pageSize)
-	cur, err := s.versionsCol().Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "versionNo", Value: -1}}).SetSkip(skip).SetLimit(int64(pageSize)))
+	docs, err := datastore.FindAll[versionDoc](
+		ctx,
+		col,
+		filter,
+		datastore.WithSort(datastore.Desc("versionNo")),
+		datastore.WithSkip(skip),
+		datastore.WithLimit(int64(pageSize)),
+		datastore.WithPrimaryRead(),
+	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.NodeVersion, 0, pageSize)
-	for cur.Next(ctx) {
-		var v versionDoc
-		if err := cur.Decode(&v); err != nil {
-			return nil, 0, err
-		}
+	out := make([]api.NodeVersion, 0, len(docs))
+	for _, v := range docs {
 		out = append(out, api.NodeVersion{
 			VersionID:      v.VersionID,
 			SpaceID:        v.SpaceID,
@@ -699,7 +772,7 @@ func (s *Store) ListNodeVersions(ctx context.Context, spaceID, nodeID string, ac
 			CreatedAt:      v.CreatedAt,
 		})
 	}
-	return out, total, cur.Err()
+	return out, total, nil
 }
 
 func (s *Store) DiffNodeVersions(ctx context.Context, spaceID, nodeID string, fromVersion, toVersion int64, actor api.Actor) (api.VersionDiff, error) {
@@ -717,11 +790,28 @@ func (s *Store) DiffNodeVersions(ctx context.Context, spaceID, nodeID string, fr
 	if !hasCap(dec, capPreview) {
 		return api.VersionDiff{}, api.ErrForbidden
 	}
+	st, err := s.store()
+	if err != nil {
+		return api.VersionDiff{}, err
+	}
+	col := st.Collection(colVersions)
 	var vFrom, vTo versionDoc
-	if err := s.versionsCol().FindOne(ctx, bson.M{"spaceId": spaceID, "nodeId": nodeID, "versionNo": fromVersion}).Decode(&vFrom); err != nil {
+	found, err := col.FindOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID), datastore.Eq("versionNo", fromVersion)),
+		&vFrom,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil || !found {
 		return api.VersionDiff{}, api.ErrNotFound
 	}
-	if err := s.versionsCol().FindOne(ctx, bson.M{"spaceId": spaceID, "nodeId": nodeID, "versionNo": toVersion}).Decode(&vTo); err != nil {
+	found, err = col.FindOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID), datastore.Eq("versionNo", toVersion)),
+		&vTo,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil || !found {
 		return api.VersionDiff{}, api.ErrNotFound
 	}
 	bFrom, _, err := s.blobs.ReadBounded(ctx, vFrom.BlobHash, defaultMaxInlineTextBytes)
@@ -758,12 +848,22 @@ func (s *Store) RestoreNodeVersion(ctx context.Context, spaceID, nodeID string, 
 	if !hasCap(dec, capEdit) {
 		return api.Node{}, api.ErrForbidden
 	}
-	var target versionDoc
-	if err := s.versionsCol().FindOne(ctx, bson.M{"spaceId": spaceID, "nodeId": nodeID, "versionNo": versionNo}).Decode(&target); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.Node{}, api.ErrNotFound
-		}
+	st, err := s.store()
+	if err != nil {
 		return api.Node{}, err
+	}
+	var target versionDoc
+	found, err := st.Collection(colVersions).FindOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID), datastore.Eq("versionNo", versionNo)),
+		&target,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return api.Node{}, err
+	}
+	if !found {
+		return api.Node{}, api.ErrNotFound
 	}
 	return s.UpdateFileContent(ctx, api.UpdateFileContentInput{
 		SpaceID:       spaceID,
@@ -806,23 +906,31 @@ func (s *Store) ListRevisions(ctx context.Context, spaceID string, actor api.Act
 	if _, err := s.requireVisibleAndCap(ctx, spaceID, "", nil, actor, capBrowse); err != nil {
 		return nil, 0, err
 	}
-	filter := bson.M{"spaceId": spaceID}
-	total, err := s.revisionsCol().CountDocuments(ctx, filter)
+	st, err := s.store()
+	if err != nil {
+		return nil, 0, err
+	}
+	col := st.Collection(colRevisions)
+	filter := datastore.Eq("spaceId", spaceID)
+	total, err := col.Count(ctx, filter)
 	if err != nil {
 		return nil, 0, err
 	}
 	skip := int64((page - 1) * pageSize)
-	cur, err := s.revisionsCol().Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "revisionNo", Value: -1}}).SetSkip(skip).SetLimit(int64(pageSize)))
+	docs, err := datastore.FindAll[revisionDoc](
+		ctx,
+		col,
+		filter,
+		datastore.WithSort(datastore.Desc("revisionNo")),
+		datastore.WithSkip(skip),
+		datastore.WithLimit(int64(pageSize)),
+		datastore.WithPrimaryRead(),
+	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.SpaceRevision, 0, pageSize)
-	for cur.Next(ctx) {
-		var r revisionDoc
-		if err := cur.Decode(&r); err != nil {
-			return nil, 0, err
-		}
+	out := make([]api.SpaceRevision, 0, len(docs))
+	for _, r := range docs {
 		changes := make([]api.RevisionChange, 0, len(r.Changes))
 		for _, c := range r.Changes {
 			changes = append(changes, api.RevisionChange{
@@ -850,35 +958,37 @@ func (s *Store) ListRevisions(ctx context.Context, spaceID string, actor api.Act
 			CreatedAt:      r.CreatedAt,
 		})
 	}
-	return out, total, cur.Err()
+	return out, total, nil
 }
 
 func (s *Store) ListTrash(ctx context.Context, spaceID string, actor api.Actor, page, pageSize int) ([]api.Node, int64, error) {
 	if _, err := s.loadActiveSpace(ctx, spaceID); err != nil {
 		return nil, 0, err
 	}
-	// Show top-level deleted roots (those with originalPath recorded) that caller can browse/restore.
-	cur, err := s.nodesCol().Find(ctx, bson.M{
-		"spaceId":      spaceID,
-		"deletedAt":    bson.M{"$exists": true},
-		"originalPath": bson.M{"$exists": true, "$ne": ""},
-	}, options.Find().SetSort(bson.D{{Key: "deletedAt", Value: -1}}).SetLimit(500))
+	st, err := s.store()
 	if err != nil {
 		return nil, 0, err
 	}
-	defer cur.Close(ctx)
-	var all []nodeDoc
-	targets := make([]ACLNodeTarget, 0)
-	for cur.Next(ctx) {
-		var d nodeDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, 0, err
-		}
-		all = append(all, d)
-		targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
-	}
-	if err := cur.Err(); err != nil {
+	// Show top-level deleted roots (those with originalPath recorded) that caller can browse/restore.
+	all, err := datastore.FindAll[nodeDoc](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Exists("deletedAt", true),
+			datastore.Exists("originalPath", true),
+			datastore.Ne("originalPath", ""),
+		),
+		datastore.WithSort(datastore.Desc("deletedAt")),
+		datastore.WithLimit(500),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
 		return nil, 0, err
+	}
+	targets := make([]ACLNodeTarget, 0, len(all))
+	for _, d := range all {
+		targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
 	}
 	decisions, err := s.acl.EvaluateBatch(ctx, spaceID, actor.AccountID, actor.SuperAdmin, targets)
 	if err != nil {
@@ -905,12 +1015,26 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 	if !actor.ScopeAllowed("history:restore") {
 		return api.Node{}, api.ErrForbidden
 	}
-	var doc nodeDoc
-	if err := s.nodesCol().FindOne(ctx, bson.M{"spaceId": spaceID, "nodeId": nodeID, "deletedAt": bson.M{"$exists": true}}).Decode(&doc); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.Node{}, api.ErrNotFound
-		}
+	st, err := s.store()
+	if err != nil {
 		return api.Node{}, err
+	}
+	var doc nodeDoc
+	found, err := st.Collection(colNodes).FindOne(
+		ctx,
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+			datastore.Exists("deletedAt", true),
+		),
+		&doc,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return api.Node{}, err
+	}
+	if !found {
+		return api.Node{}, api.ErrNotFound
 	}
 	if _, err := s.requireVisibleAndCap(ctx, spaceID, doc.NodeID, doc.AncestorIDs, actor, capHistoryRestore); err != nil {
 		return api.Node{}, err
@@ -943,85 +1067,100 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 	}
 	var restored nodeDoc
 	var revNo int64
-	err = s.tx.Within(ctx, func(txCtx context.Context) error {
-		err := s.nodesCol().FindOneAndUpdate(
-			txCtx,
-			bson.M{"spaceId": spaceID, "nodeId": doc.NodeID, "deletedAt": bson.M{"$exists": true}},
-			bson.M{
-				"$set": bson.M{
-					"active":         true,
-					"parentId":       pid,
-					"ancestorIds":    newAnc,
-					"name":           dispName,
-					"normalizedName": normName,
-					"updatedBy":      actor.AccountID,
-					"updatedAt":      now,
-				},
-				"$unset": bson.M{
-					"deletedAt":        "",
-					"deletedBy":        "",
-					"deleteBatchId":    "",
-					"originalParentId": "",
-					"originalPath":     "",
-				},
-			},
-			options.FindOneAndUpdate().SetReturnDocument(options.After),
-		).Decode(&restored)
-		if mongo.IsDuplicateKeyError(err) {
-			return api.ConflictError{Reason: "name_exists", CurrentPath: joinPath(parentPath, dispName)}
-		}
-		if err != nil {
-			return err
-		}
-		movedAncestors := map[string][]string{restored.NodeID: newAnc}
-		if doc.Kind == api.NodeKindFolder && doc.DeleteBatchID != "" {
-			cur, err := s.nodesCol().Find(txCtx, bson.M{"spaceId": spaceID, "ancestorIds": doc.NodeID, "deleteBatchId": doc.DeleteBatchID})
+	var movedAncestors map[string][]string
+	err = s.withACLLifecycle(
+		ctx,
+		func(txCtx context.Context, txStore datastore.Store) error {
+			nodesCol := txStore.Collection(colNodes)
+			fauFound, err := nodesCol.FindOneAndUpdate(
+				txCtx,
+				datastore.And(
+					datastore.Eq("spaceId", spaceID),
+					datastore.Eq("nodeId", doc.NodeID),
+					datastore.Exists("deletedAt", true),
+				),
+				datastore.NewUpdate().
+					Set("active", true).
+					Set("parentId", pid).
+					Set("ancestorIds", newAnc).
+					Set("name", dispName).
+					Set("normalizedName", normName).
+					Set("updatedBy", actor.AccountID).
+					Set("updatedAt", now).
+					Unset("deletedAt").
+					Unset("deletedBy").
+					Unset("deleteBatchId").
+					Unset("originalParentId").
+					Unset("originalPath"),
+				&restored,
+				datastore.WithReturnAfter(true),
+			)
+			if errors.Is(err, datastore.ErrDuplicateKey) {
+				return api.ConflictError{Reason: "name_exists", CurrentPath: joinPath(parentPath, dispName)}
+			}
 			if err != nil {
 				return err
 			}
-			var children []nodeDoc
-			for cur.Next(txCtx) {
-				var c nodeDoc
-				if err := cur.Decode(&c); err != nil {
-					_ = cur.Close(txCtx) // best-effort release after read completes or aborts
+			if !fauFound {
+				return api.ErrNotFound
+			}
+			movedAncestors = map[string][]string{restored.NodeID: slices.Clone(newAnc)}
+			if doc.Kind == api.NodeKindFolder && doc.DeleteBatchID != "" {
+				children, err := datastore.FindAll[nodeDoc](
+					txCtx,
+					nodesCol,
+					datastore.And(
+						datastore.Eq("spaceId", spaceID),
+						datastore.ArrayContains("ancestorIds", doc.NodeID),
+						datastore.Eq("deleteBatchId", doc.DeleteBatchID),
+					),
+					datastore.WithPrimaryRead(),
+				)
+				if err != nil {
 					return err
 				}
-				children = append(children, c)
-			}
-			_ = cur.Close(txCtx) // best-effort release after read completes or aborts
-			for _, c := range children {
-				idx := slices.Index(c.AncestorIDs, doc.NodeID)
-				rebuilt := c.AncestorIDs
-				if idx >= 0 {
-					rebuilt = append(slices.Clone(newAnc), c.AncestorIDs[idx:]...)
+				for _, c := range children {
+					idx := slices.Index(c.AncestorIDs, doc.NodeID)
+					rebuilt := c.AncestorIDs
+					if idx >= 0 {
+						rebuilt = append(slices.Clone(newAnc), c.AncestorIDs[idx:]...)
+					}
+					if _, err := nodesCol.UpdateOne(
+						txCtx,
+						datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", c.NodeID)),
+						datastore.NewUpdate().
+							Set("active", true).
+							Set("ancestorIds", rebuilt).
+							Set("updatedAt", now).
+							Unset("deletedAt").
+							Unset("deletedBy").
+							Unset("deleteBatchId"),
+					); err != nil {
+						return err
+					}
+					movedAncestors[c.NodeID] = rebuilt
 				}
-				if _, err := s.nodesCol().UpdateOne(txCtx, bson.M{"spaceId": spaceID, "nodeId": c.NodeID}, bson.M{
-					"$set":   bson.M{"active": true, "ancestorIds": rebuilt, "updatedAt": now},
-					"$unset": bson.M{"deletedAt": "", "deletedBy": "", "deleteBatchId": ""},
-				}); err != nil {
-					return err
-				}
-				movedAncestors[c.NodeID] = rebuilt
 			}
-		}
-		if err := s.aclLifecycle.SyncNodeAncestors(txCtx, spaceID, movedAncestors, now); err != nil {
-			return err
-		}
-		revNo, err = s.nextSpaceRevision(txCtx, spaceID, now)
-		if err != nil {
-			return err
-		}
-		return s.recordRevision(txCtx, spaceID, revNo, actor.AccountID, api.SourceRestore, "", "Restore "+dispName, []revisionChangeDoc{{
-			Op:          "restore",
-			NodeID:      restored.NodeID,
-			Kind:        restored.Kind,
-			Path:        joinPath(parentPath, dispName),
-			ParentID:    pid,
-			VersionNo:   restored.CurrentVersionNo,
-			NewBlobHash: restored.BlobHash,
-			SizeBytes:   restored.SizeBytes,
-		}}, now)
-	})
+			revNo, err = s.nextSpaceRevision(txCtx, txStore, spaceID, now)
+			if err != nil {
+				return err
+			}
+			return s.recordRevision(txCtx, txStore, spaceID, revNo, actor.AccountID, api.SourceRestore, "", "Restore "+dispName, []revisionChangeDoc{{
+				Op:          "restore",
+				NodeID:      restored.NodeID,
+				Kind:        restored.Kind,
+				Path:        joinPath(parentPath, dispName),
+				ParentID:    pid,
+				VersionNo:   restored.CurrentVersionNo,
+				NewBlobHash: restored.BlobHash,
+				SizeBytes:   restored.SizeBytes,
+			}}, now)
+		},
+		func(hookCtx context.Context) error {
+			return s.aclLifecycle.SyncNodeAncestors(hookCtx, spaceID, movedAncestors, now)
+		},
+		nil,
+	)
 	if err != nil {
 		return api.Node{}, err
 	}
@@ -1031,46 +1170,76 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 }
 
 func (s *Store) PurgeTrashNode(ctx context.Context, spaceID, nodeID string, actor api.Actor, now int64) error {
-	var doc nodeDoc
-	if err := s.nodesCol().FindOne(ctx, bson.M{"spaceId": spaceID, "nodeId": nodeID, "deletedAt": bson.M{"$exists": true}}).Decode(&doc); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.ErrNotFound
-		}
+	st, err := s.store()
+	if err != nil {
 		return err
+	}
+	var doc nodeDoc
+	found, err := st.Collection(colNodes).FindOne(
+		ctx,
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+			datastore.Exists("deletedAt", true),
+		),
+		&doc,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return api.ErrNotFound
 	}
 	if _, err := s.requireVisibleAndCap(ctx, spaceID, doc.NodeID, doc.AncestorIDs, actor, capManageACL); err != nil {
 		return err
 	}
 	var purgedIDs []string
-	err := s.tx.Within(ctx, func(txCtx context.Context) error {
-		purgedIDs = []string{doc.NodeID}
-		if doc.Kind == api.NodeKindFolder {
-			cur, err := s.nodesCol().Find(txCtx, bson.M{"spaceId": spaceID, "ancestorIds": doc.NodeID, "deletedAt": bson.M{"$exists": true}}, options.Find().SetProjection(bson.M{"nodeId": 1}))
-			if err != nil {
+	return s.withACLLifecycle(
+		ctx,
+		func(txCtx context.Context, txStore datastore.Store) error {
+			nodesCol := txStore.Collection(colNodes)
+			purgedIDs = []string{doc.NodeID}
+			if doc.Kind == api.NodeKindFolder {
+				rows, err := datastore.FindAll[struct {
+					NodeID string `json:"nodeId"`
+				}](
+					txCtx,
+					nodesCol,
+					datastore.And(
+						datastore.Eq("spaceId", spaceID),
+						datastore.ArrayContains("ancestorIds", doc.NodeID),
+						datastore.Exists("deletedAt", true),
+					),
+					datastore.WithProjection("nodeId"),
+					datastore.WithPrimaryRead(),
+				)
+				if err != nil {
+					return err
+				}
+				for _, row := range rows {
+					if row.NodeID != "" {
+						purgedIDs = append(purgedIDs, row.NodeID)
+					}
+				}
+			}
+			delFilter := datastore.And(datastore.Eq("spaceId", spaceID), datastore.In("nodeId", purgedIDs...))
+			if _, err := nodesCol.DeleteMany(txCtx, delFilter); err != nil {
 				return err
 			}
-			for cur.Next(txCtx) {
-				var row struct {
-					NodeID string `bson:"nodeId"`
-				}
-				if cur.Decode(&row) == nil && row.NodeID != "" {
-					purgedIDs = append(purgedIDs, row.NodeID)
-				}
+			if _, err := txStore.Collection(colVersions).DeleteMany(txCtx, delFilter); err != nil {
+				return err
 			}
-			_ = cur.Close(txCtx) // best-effort release after read completes or aborts
-		}
-		if _, err := s.nodesCol().DeleteMany(txCtx, bson.M{"spaceId": spaceID, "nodeId": bson.M{"$in": purgedIDs}}); err != nil {
-			return err
-		}
-		if _, err := s.versionsCol().DeleteMany(txCtx, bson.M{"spaceId": spaceID, "nodeId": bson.M{"$in": purgedIDs}}); err != nil {
-			return err
-		}
-		if _, err := s.sharesCol().DeleteMany(txCtx, bson.M{"spaceId": spaceID, "nodeId": bson.M{"$in": purgedIDs}}); err != nil {
-			return err
-		}
-		return s.aclLifecycle.PurgeNodeRules(txCtx, spaceID, purgedIDs, now)
-	})
-	return err
+			if _, err := txStore.Collection(colShares).DeleteMany(txCtx, delFilter); err != nil {
+				return err
+			}
+			return nil
+		},
+		func(hookCtx context.Context) error {
+			return s.aclLifecycle.PurgeNodeRules(hookCtx, spaceID, purgedIDs, now)
+		},
+		nil,
+	)
 }
 
 // --- Controlled Shares ---
@@ -1127,6 +1296,10 @@ func (s *Store) CreateShare(ctx context.Context, in api.CreateShareInput) (api.S
 	if err != nil {
 		return api.ShareLink{}, "", err
 	}
+	st, err := s.store()
+	if err != nil {
+		return api.ShareLink{}, "", err
+	}
 	sd := shareDoc{
 		ShareID:      shareID,
 		TokenHash:    hashShareToken(rawToken),
@@ -1141,7 +1314,7 @@ func (s *Store) CreateShare(ctx context.Context, in api.CreateShareInput) (api.S
 		CreatedBy:    in.Actor.AccountID,
 		CreatedAt:    in.Now,
 	}
-	if _, err := s.sharesCol().InsertOne(ctx, sd); err != nil {
+	if err := st.Collection(colShares).Insert(ctx, sd); err != nil {
 		return api.ShareLink{}, "", err
 	}
 	return toShareLink(sd), rawToken, nil
@@ -1172,50 +1345,85 @@ func (s *Store) ListShares(ctx context.Context, spaceID string, actor api.Actor)
 	if err != nil {
 		return nil, err
 	}
-	filter := bson.M{"spaceId": spaceID, "revokedAt": bson.M{"$exists": false}}
-	if !hasCap(dec, capManageACL) {
-		filter["createdBy"] = actor.AccountID
-	}
-	cur, err := s.sharesCol().Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "createdAt", Value: -1}}).SetLimit(100))
+	st, err := s.store()
 	if err != nil {
 		return nil, err
 	}
-	defer cur.Close(ctx)
-	out := make([]api.ShareLink, 0)
-	for cur.Next(ctx) {
-		var d shareDoc
-		if err := cur.Decode(&d); err != nil {
-			return nil, err
-		}
+	filters := []datastore.Filter{
+		datastore.Eq("spaceId", spaceID),
+		datastore.Exists("revokedAt", false),
+	}
+	if !hasCap(dec, capManageACL) {
+		filters = append(filters, datastore.Eq("createdBy", actor.AccountID))
+	}
+	docs, err := datastore.FindAll[shareDoc](
+		ctx,
+		st.Collection(colShares),
+		datastore.And(filters...),
+		datastore.WithSort(datastore.Desc("createdAt")),
+		datastore.WithLimit(100),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.ShareLink, 0, len(docs))
+	for _, d := range docs {
 		out = append(out, toShareLink(d))
 	}
-	return out, cur.Err()
+	return out, nil
 }
 
 func (s *Store) RevokeShare(ctx context.Context, spaceID, shareID string, actor api.Actor, now int64) error {
-	var d shareDoc
-	if err := s.sharesCol().FindOne(ctx, bson.M{"spaceId": spaceID, "shareId": shareID}).Decode(&d); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.ErrNotFound
-		}
+	st, err := s.store()
+	if err != nil {
 		return err
+	}
+	col := st.Collection(colShares)
+	var d shareDoc
+	found, err := col.FindOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("shareId", shareID)),
+		&d,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return api.ErrNotFound
 	}
 	if d.CreatedBy != actor.AccountID {
 		if _, err := s.requireVisibleAndCap(ctx, spaceID, "", nil, actor, capManageACL); err != nil {
 			return err
 		}
 	}
-	_, err := s.sharesCol().UpdateOne(ctx, bson.M{"spaceId": spaceID, "shareId": shareID}, bson.M{"$set": bson.M{"revokedAt": now}})
+	_, err = col.UpdateOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("shareId", shareID)),
+		datastore.NewUpdate().Set("revokedAt", now),
+	)
 	return err
 }
 
 func (s *Store) AccessShare(ctx context.Context, rawToken, password, authenticatedAccountID string, now int64) (api.ShareAccessResult, error) {
-	var d shareDoc
-	if err := s.sharesCol().FindOne(ctx, bson.M{"tokenHash": hashShareToken(strings.TrimSpace(rawToken))}).Decode(&d); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return api.ShareAccessResult{}, api.ErrNotFound
-		}
+	st, err := s.store()
+	if err != nil {
 		return api.ShareAccessResult{}, err
+	}
+	col := st.Collection(colShares)
+	var d shareDoc
+	found, err := col.FindOne(
+		ctx,
+		datastore.Eq("tokenHash", hashShareToken(strings.TrimSpace(rawToken))),
+		&d,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return api.ShareAccessResult{}, err
+	}
+	if !found {
+		return api.ShareAccessResult{}, api.ErrNotFound
 	}
 	if d.RevokedAt != nil || (d.ExpiresAt != nil && *d.ExpiresAt > 0 && *d.ExpiresAt <= now) || (d.MaxViews > 0 && d.ViewCount >= d.MaxViews) {
 		return api.ShareAccessResult{}, api.ErrShareExpired
@@ -1232,7 +1440,7 @@ func (s *Store) AccessShare(ctx context.Context, rawToken, password, authenticat
 	if err != nil {
 		return api.ShareAccessResult{}, err
 	}
-	_, _ = s.sharesCol().UpdateOne(ctx, bson.M{"shareId": d.ShareID}, bson.M{"$inc": bson.M{"viewCount": int64(1)}})
+	_, _ = col.UpdateOne(ctx, datastore.Eq("shareId", d.ShareID), datastore.NewUpdate().Inc("viewCount", int64(1)))
 	out := api.ShareAccessResult{
 		ShareID:     d.ShareID,
 		SpaceID:     d.SpaceID,
@@ -1276,76 +1484,100 @@ func (s *Store) AccessShare(ctx context.Context, rawToken, password, authenticat
 
 // --- Background Workers (Blob References + Expired Trash Purge) ---
 
-func ReferencedBlobHashes(ctx context.Context, db *mongo.Database) (map[string]struct{}, error) {
+func ReferencedBlobHashes(ctx context.Context, st datastore.Store) (map[string]struct{}, error) {
 	hashes := make(map[string]struct{})
-	for _, col := range []string{colNodes, colVersions} {
-		cur, err := db.Collection(col).Find(ctx, bson.M{"blobHash": bson.M{"$exists": true, "$ne": ""}}, options.Find().SetProjection(bson.M{"blobHash": 1}))
+	filter := datastore.And(datastore.Exists("blobHash", true), datastore.Ne("blobHash", ""))
+	for _, colName := range []string{colNodes, colVersions} {
+		rows, err := datastore.FindAll[struct {
+			BlobHash string `json:"blobHash"`
+		}](
+			ctx,
+			st.Collection(colName),
+			filter,
+			datastore.WithProjection("blobHash"),
+			datastore.WithPrimaryRead(),
+		)
 		if err != nil {
 			return nil, err
 		}
-		for cur.Next(ctx) {
-			var row struct {
-				BlobHash string `bson:"blobHash"`
-			}
-			if cur.Decode(&row) == nil && row.BlobHash != "" {
+		for _, row := range rows {
+			if row.BlobHash != "" {
 				hashes[row.BlobHash] = struct{}{}
 			}
 		}
-		if err := cur.Err(); err != nil {
-			_ = cur.Close(ctx) // best-effort release after read completes or aborts
-			return nil, err
-		}
-		_ = cur.Close(ctx) // best-effort release after read completes or aborts
 	}
 	return hashes, nil
 }
 
-func PurgeExpiredTrash(ctx context.Context, db *mongo.Database, aclLifecycle ACLLifecycle, now int64) (int64, error) {
-	cur, err := db.Collection(colSpaces).Find(ctx, bson.M{})
+func PurgeExpiredTrash(ctx context.Context, router datastore.Router, handle datastore.Handle, aclLifecycle ACLLifecycle, now int64) (int64, error) {
+	st, err := handle.Store()
 	if err != nil {
 		return 0, err
 	}
-	defer cur.Close(ctx)
+	allSpaces, err := datastore.FindAll[spaceDoc](ctx, st.Collection(colSpaces), datastore.All(), datastore.WithPrimaryRead())
+	if err != nil {
+		return 0, err
+	}
 	var totalPurged int64
-	for cur.Next(ctx) {
-		var sp spaceDoc
-		if err := cur.Decode(&sp); err != nil {
-			return totalPurged, err
-		}
+	for _, sp := range allSpaces {
 		days := sp.TrashRetentionDays
 		if days <= 0 {
 			days = defaultTrashRetentionDays
 		}
 		cutoff := now - int64(days)*int64(24*time.Hour/time.Millisecond)
-		ncur, err := db.Collection(colNodes).Find(ctx, bson.M{
-			"spaceId":   sp.SpaceID,
-			"deletedAt": bson.M{"$lte": cutoff},
-		}, options.Find().SetProjection(bson.M{"nodeId": 1}))
+		rows, err := datastore.FindAll[struct {
+			NodeID string `json:"nodeId"`
+		}](
+			ctx,
+			st.Collection(colNodes),
+			datastore.And(
+				datastore.Eq("spaceId", sp.SpaceID),
+				datastore.Exists("deletedAt", true),
+				datastore.Lte("deletedAt", cutoff),
+			),
+			datastore.WithProjection("nodeId"),
+			datastore.WithPrimaryRead(),
+		)
 		if err != nil {
 			return totalPurged, err
 		}
-		var ids []string
-		for ncur.Next(ctx) {
-			var row struct {
-				NodeID string `bson:"nodeId"`
-			}
-			if ncur.Decode(&row) == nil && row.NodeID != "" {
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			if row.NodeID != "" {
 				ids = append(ids, row.NodeID)
 			}
 		}
-		_ = ncur.Close(ctx) // best-effort release after read completes or aborts
 		if len(ids) == 0 {
 			continue
 		}
-		if _, err := db.Collection(colNodes).DeleteMany(ctx, bson.M{"spaceId": sp.SpaceID, "nodeId": bson.M{"$in": ids}}); err != nil {
-			return totalPurged, err
-		}
-		_, _ = db.Collection(colVersions).DeleteMany(ctx, bson.M{"spaceId": sp.SpaceID, "nodeId": bson.M{"$in": ids}})
-		_, _ = db.Collection(colShares).DeleteMany(ctx, bson.M{"spaceId": sp.SpaceID, "nodeId": bson.M{"$in": ids}})
+		var aclHook func(context.Context) error
 		if aclLifecycle != nil {
-			_ = aclLifecycle.PurgeNodeRules(ctx, sp.SpaceID, ids, now)
+			spaceID := sp.SpaceID
+			nodeIDs := ids
+			aclHook = func(hookCtx context.Context) error {
+				return aclLifecycle.PurgeNodeRules(hookCtx, spaceID, nodeIDs, now)
+			}
+		}
+		if err := runWithACLLifecycle(
+			ctx,
+			router,
+			handle,
+			aclLifecycle,
+			func(txCtx context.Context, txStore datastore.Store) error {
+				delFilter := datastore.And(datastore.Eq("spaceId", sp.SpaceID), datastore.In("nodeId", ids...))
+				if _, err := txStore.Collection(colNodes).DeleteMany(txCtx, delFilter); err != nil {
+					return err
+				}
+				_, _ = txStore.Collection(colVersions).DeleteMany(txCtx, delFilter)
+				_, _ = txStore.Collection(colShares).DeleteMany(txCtx, delFilter)
+				return nil
+			},
+			aclHook,
+			nil,
+		); err != nil {
+			return totalPurged, err
 		}
 		totalPurged += int64(len(ids))
 	}
-	return totalPurged, cur.Err()
+	return totalPurged, nil
 }

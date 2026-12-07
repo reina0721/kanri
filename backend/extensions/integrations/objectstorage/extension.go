@@ -13,6 +13,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/dependency"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/setup"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/extensions/integrations/objectstorage/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/integrations/objectstorage/internal/factory"
@@ -96,4 +97,33 @@ type ProbeInputs struct {
 // RegisterSetupProbe provides the object storage connectivity tester used during Setup Mode.
 func RegisterSetupProbe(in ProbeInputs) (tester setup.StorageTester, err error) {
 	return probe.New(in.HTTP), nil
+}
+
+type LocalDriverInputs struct {
+	Drivers storage.DriverSink
+	Clock   clock.Source
+	Random  io.Reader
+}
+
+// RegisterLocalDriver contributes the jailed local-filesystem blob driver to "storage.drivers@1".
+func RegisterLocalDriver(in LocalDriverInputs) error {
+	if in.Drivers == nil {
+		return errors.New("integrations.objectstorage.driver-local requires storage drivers receiver")
+	}
+	return in.Drivers.AddDriver(factory.NewLocalDriverFactory(in.Clock, in.Random))
+}
+
+type S3DriverInputs struct {
+	Drivers storage.DriverSink
+	HTTP    *http.Client
+	Gates   dependency.Factory
+	Clock   clock.Source
+}
+
+// RegisterS3Driver contributes the S3/R2/MinIO blob driver to "storage.drivers@1".
+func RegisterS3Driver(in S3DriverInputs) error {
+	if in.Drivers == nil {
+		return errors.New("integrations.objectstorage.driver-s3 requires storage drivers receiver")
+	}
+	return in.Drivers.AddDriver(factory.NewS3DriverFactory(in.HTTP, in.Gates, in.Clock))
 }

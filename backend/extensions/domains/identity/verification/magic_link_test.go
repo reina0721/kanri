@@ -14,12 +14,11 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"github.com/reina0721/kanri/backend/tests/support/mongotest"
-	"go.mongodb.org/mongo-driver/v2/bson"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/testdata/memds"
 )
 
 type stubConfig map[string]string
@@ -134,12 +133,13 @@ func extractTokenFromMessage(t *testing.T, text string) string {
 	return ""
 }
 
-func TestMagicLinkLifecycleSingleUseRaceAndAlertsMongo(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 45*time.Second)
-	adapter := mongoadapters.ForDatabase(db)
-	if err := store.EnsureUserFactorIndexes(ctx, db, adapter); err != nil {
-		t.Fatalf("ensure indexes: %v", err)
+func TestMagicLinkLifecycleSingleUseRaceAndAlertsDatastore(t *testing.T) {
+	ctx := t.Context()
+	st := memds.NewStore("magic-link")
+	if err := store.Descriptor().Prepare(ctx, st); err != nil {
+		t.Fatalf("prepare descriptor: %v", err)
 	}
+	router := memds.NewRouter(st)
 
 	settings, err := LoadMagicLinkSettings(ctx, stubConfig{"SERVER_ROOT_URL": "https://app.kanri.test/"})
 	if err != nil || settings.RootURL != "https://app.kanri.test" {
@@ -159,7 +159,7 @@ func TestMagicLinkLifecycleSingleUseRaceAndAlertsMongo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	storage, err := BindMagicLinkStorage(MagicLinkStorageInputs{Database: adapter.Connection()})
+	storage, err := BindMagicLinkStorage(MagicLinkStorageInputs{Router: router})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,10 +204,11 @@ func TestMagicLinkLifecycleSingleUseRaceAndAlertsMongo(t *testing.T) {
 	}
 	rawToken := extractTokenFromMessage(t, msg.Text)
 
-	// Verify raw token is NOT stored verbatim in MongoDB.
-	var stored bson.M
-	if err := db.Collection("magic-login-tokens").FindOne(ctx, bson.M{"emailLowerCase": "alice@example.test"}).Decode(&stored); err != nil {
-		t.Fatalf("stored magic-login-tokens missing: %v", err)
+	// Verify raw token is NOT stored verbatim.
+	var stored map[string]any
+	found, err := st.Collection("magic-login-tokens").FindOne(ctx, datastore.Eq("emailLowerCase", "alice@example.test"), &stored)
+	if err != nil || !found {
+		t.Fatalf("stored magic-login-tokens missing: found=%v err=%v", found, err)
 	}
 	if stored["tokenHash"] == rawToken || len(stored["tokenHash"].(string)) != 64 {
 		t.Fatalf("expected 64-char sha256 hex tokenHash distinct from raw token, got %v", stored["tokenHash"])
@@ -261,7 +262,7 @@ func TestMagicLinkLifecycleSingleUseRaceAndAlertsMongo(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 on delivery error, got %d body=%s", rec.Code, rec.Body.String())
 	}
-	cnt, err := db.Collection("magic-login-tokens").CountDocuments(ctx, bson.M{"emailLowerCase": "failed@example.test"})
+	cnt, err := st.Collection("magic-login-tokens").Count(ctx, datastore.Eq("emailLowerCase", "failed@example.test"))
 	if err != nil || cnt != 0 {
 		t.Fatalf("expected unsent token cleanup, count=%d err=%v", cnt, err)
 	}

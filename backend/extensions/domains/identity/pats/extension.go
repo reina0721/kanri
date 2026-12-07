@@ -13,8 +13,10 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/content"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/api"
@@ -23,7 +25,6 @@ import (
 	httpapi "github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/http"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/resolver"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/store"
-	"github.com/reina0721/kanri/backend/extensions/internal/dbconn"
 )
 
 type Guard = httpapi.Guard
@@ -36,14 +37,14 @@ type PATResolverSink interface {
 }
 
 type SetupInputs struct {
-	Setups dbconn.Preparations
+	Descriptors storage.DescriptorSink
 }
 
 func RegisterSetup(in SetupInputs) error {
-	if in.Setups == nil {
-		return errors.New("domains.pats.setup requires database setup receiver")
+	if in.Descriptors == nil {
+		return errors.New("domains.pats.setup requires storage descriptor receiver")
 	}
-	return in.Setups.AddSetup(store.Preparation())
+	return in.Descriptors.AddDescriptor(store.Descriptor())
 }
 
 type SchemaInputs struct {
@@ -58,7 +59,7 @@ func RegisterSchema(in SchemaInputs) error {
 }
 
 type StoreInputs struct {
-	Database  dbconn.Connection
+	Router    datastore.Router
 	HotCache  hotcache.Factory
 	Accounts  AccountDirectory
 	Lifecycle AccountLifecycle
@@ -71,9 +72,16 @@ type StoreOutputs struct {
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
-	st, err := store.NewPATStore(in.Database, in.HotCache, in.Accounts, in.Lifecycle, in.Clock, in.Random)
+	var handle datastore.Handle
+	if in.Router != nil {
+		handle = in.Router.For(store.OwnerID)
+	}
+	st, err := store.NewPATStore(handle, in.HotCache, in.Accounts, in.Lifecycle, in.Clock, in.Random)
 	if err != nil {
 		return StoreOutputs{}, err
+	}
+	if handle != nil {
+		handle.OnSwitch(st.PurgeCaches)
 	}
 	return StoreOutputs{Store: st}, nil
 }
@@ -81,6 +89,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 type ResolverInputs struct {
 	Units        spi.UnitSink
 	Store        api.Store
+	Router       datastore.Router
 	HotCache     hotcache.Factory
 	RuntimeCfg   runtimecfg.Reader
 	Clock        clock.Source
@@ -102,6 +111,11 @@ func RegisterResolver(in ResolverInputs) (out ResolverOutputs, err error) {
 	})
 	if err != nil {
 		return ResolverOutputs{}, err
+	}
+	if in.Router != nil {
+		if handle := in.Router.For(store.OwnerID); handle != nil {
+			handle.OnSwitch(res.Purge)
+		}
 	}
 	if in.Units != nil {
 		if err := in.Units.Add(res.Unit("domains.pats.resolver")); err != nil {

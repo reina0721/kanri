@@ -6,10 +6,10 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
@@ -29,7 +29,7 @@ type Profiles = registration.Profiles
 
 type RegistrationDependencies struct {
 	Store       api.CredentialStore
-	Tx          transaction.Transactor
+	Router      datastore.Router
 	Proofs      Proofs
 	Invitations Invitations
 	Profiles    Profiles
@@ -37,29 +37,29 @@ type RegistrationDependencies struct {
 
 func RegisterRegistration(deps RegistrationDependencies) (Registration, error) {
 	return BindRegistrationSources(RegistrationInputs{
-		Credentials: deps.Store, Transactions: deps.Tx, Proofs: deps.Proofs,
+		Credentials: deps.Store, Router: deps.Router, Proofs: deps.Proofs,
 		Invitations: deps.Invitations, Profiles: deps.Profiles,
 	})
 }
 
 type RegistrationInputs struct {
-	Credentials  api.CredentialStore
-	Transactions transaction.Transactor
-	Proofs       Proofs
-	Invitations  Invitations
-	Profiles     Profiles
-	Audit        audit.Recorder
-	Passwords    *Passwords
-	Admission    admission.Policy
-	Clock        clock.Source
-	Random       entropy.Generator
+	Credentials api.CredentialStore
+	Router      datastore.Router
+	Proofs      Proofs
+	Invitations Invitations
+	Profiles    Profiles
+	Audit       audit.Recorder
+	Passwords   *Passwords
+	Admission   admission.Policy
+	Clock       clock.Source
+	Random      entropy.Generator
 }
 
 func BindRegistrationSources(in RegistrationInputs) (result Registration, err error) {
 	return &registration.Accounts{
 		Clock: in.Clock, Random: in.Random, Passwords: in.Passwords.accountWork(),
 		Admission: in.Admission, Audit: in.Audit, Store: in.Credentials,
-		Tx: in.Transactions, Proofs: in.Proofs, Invitations: in.Invitations, Profiles: in.Profiles,
+		Router: in.Router, Proofs: in.Proofs, Invitations: in.Invitations, Profiles: in.Profiles,
 	}, nil
 }
 

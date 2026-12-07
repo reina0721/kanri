@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
-	"github.com/reina0721/kanri/backend/contracts/infra/transaction"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/security"
 )
@@ -53,7 +53,7 @@ func TestRecoveryAuditAuthenticatesOnlyAfterProof(t *testing.T) {
 		revocations  int
 	}{
 		{"bad proof", invalidRecovery{}, nil, audit.Denied, 0, 0},
-		{"commit uncertain", nil, transaction.ErrCommitUnconfirmed, audit.Unconfirmed, 1, 0},
+		{"commit uncertain", nil, datastore.ErrCommitUnconfirmed, audit.Unconfirmed, 1, 0},
 		{"confirmed", nil, nil, audit.Succeeded, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

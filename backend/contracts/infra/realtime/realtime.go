@@ -57,3 +57,8 @@ type DrainHook struct {
 type DrainSink interface {
 	AddDrainHook(DrainHook) error
 }
+
+// Router resolves the active pub/sub Broker bound to a given owner ("realtime.router@1").
+type Router interface {
+	For(ownerID string) Broker
+}

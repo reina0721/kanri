@@ -1,0 +1,144 @@
+{
+  "format": 2,
+  "id": "system.storage",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "system.storage.drivers",
+      "register": "RegisterDriverCatalog",
+      "accepts": [
+        {
+          "slot": "storage.drivers",
+          "major": 1,
+          "to": "in.Drivers",
+          "factory": "NewDrivers",
+          "method": "AddDriver",
+          "identity": "Identity",
+          "afterContributors": true
+        }
+      ],
+      "provides": [
+        {
+          "name": "storage.driver-catalog",
+          "version": "1.0.0",
+          "from": "catalog"
+        }
+      ]
+    },
+    {
+      "id": "system.storage.registry",
+      "register": "Register",
+      "unitSink": "in.Units",
+      "requires": [
+        {
+          "name": "storage.driver-catalog",
+          "range": "1.0",
+          "to": "in.DriverCatalog"
+        },
+        {
+          "name": "storage.topology-store",
+          "range": "1.0",
+          "to": "in.TopologyStore"
+        },
+        {
+          "name": "outboundhttp.client",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.HTTP"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "storage.descriptors",
+          "major": 1,
+          "to": "in.Descriptors",
+          "factory": "NewDescriptors",
+          "method": "AddDescriptor",
+          "identity": "Identity",
+          "afterContributors": true
+        }
+      ],
+      "provides": [
+        {
+          "name": "datastore.router",
+          "version": "1.0.0",
+          "from": "out.DatastoreRouter"
+        },
+        {
+          "name": "cache.router",
+          "version": "1.0.0",
+          "from": "out.CacheRouter"
+        },
+        {
+          "name": "objectstore.router",
+          "version": "1.0.0",
+          "from": "out.BlobRouter"
+        },
+        {
+          "name": "realtime.router",
+          "version": "1.0.0",
+          "from": "out.PubSubRouter"
+        },
+        {
+          "name": "storage.topology-manager",
+          "version": "1.0.0",
+          "from": "out.TopologyManager"
+        },
+        {
+          "name": "storage.multi-readiness",
+          "version": "1.0.0",
+          "from": "out.ReadinessCheck"
+        }
+      ]
+    },
+    {
+      "id": "system.storage.role-facades",
+      "register": "RegisterRoleFacades",
+      "requires": [
+        {
+          "name": "storage.topology-manager",
+          "range": "1.0",
+          "to": "in.Manager"
+        }
+      ],
+      "provides": [
+        {
+          "name": "storage.write-readiness",
+          "version": "1.0.0",
+          "from": "out.WriteReadiness"
+        },
+        {
+          "name": "cache.remote",
+          "version": "1.0.0",
+          "from": "out.Cache"
+        },
+        {
+          "name": "admission.store",
+          "version": "1.0.0",
+          "from": "out.RateStore"
+        },
+        {
+          "name": "storage.objects",
+          "version": "1.0.0",
+          "from": "out.Blob"
+        },
+        {
+          "name": "storage.local-tokens",
+          "version": "1.0.0",
+          "from": "out.LocalTokens"
+        },
+        {
+          "name": "realtime.broker",
+          "version": "1.0.0",
+          "from": "out.Broker"
+        }
+      ]
+    }
+  ]
+}

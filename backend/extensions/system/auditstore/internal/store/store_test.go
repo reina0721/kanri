@@ -12,12 +12,17 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore/memstore"
 	"github.com/reina0721/kanri/backend/tests/support/mongotest"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
-	"go.mongodb.org/mongo-driver/v2/mongo/writeconcern"
 )
+
+type staticHandle struct{ ds datastore.Store }
+
+func (h staticHandle) OwnerID() string                 { return OwnerID }
+func (h staticHandle) Store() (datastore.Store, error) { return h.ds, nil }
+func (h staticHandle) StoreID() string                 { return h.ds.ID() }
+func (h staticHandle) OnSwitch(func()) func()          { return func() {} }
 
 func fact(n int) audit.Fact {
 	return audit.Fact{ID: fmt.Sprintf("%032x", n), CorrelationID: strings.Repeat("a", 32), Action: "secrets.read", Actor: audit.UUID("owner").String(), Outcome: "succeeded", OccurredAt: time.Now().UTC().Truncate(time.Millisecond)}
@@ -28,6 +33,7 @@ type unavailable struct{}
 func (unavailable) put(context.Context, audit.Fact) error {
 	return errors.New("synthetic secret error")
 }
+
 func local(t *testing.T, cfg Settings, where destination, log *slog.Logger) *Store {
 	t.Helper()
 	j, err := openJournal(cfg)
@@ -54,10 +60,11 @@ func startWriter(t *testing.T, s *Store) {
 	t.Cleanup(func() { stop(); <-done })
 }
 
-func testJournalRecovery(t *testing.T, ctx context.Context, db *mongo.Database) {
-	coll := db.Collection(factsCollection, options.Collection().SetWriteConcern(writeconcern.Majority()))
-	p := &primary{facts: coll, days: 30}
-	cfg := Settings{Database: db.Name(), Journal: filepath.Join(mongotest.PrivateDir(t), "retry.db"), Capacity: 2, Days: 30}
+func TestJournalRecovery(t *testing.T) {
+	ctx := t.Context()
+	ds := memstore.New("audit-recovery")
+	p := &primary{handle: staticHandle{ds: ds}, days: 30}
+	cfg := Settings{Database: "audit_recovery", Journal: filepath.Join(mongotest.PrivateDir(t), "retry.db"), Capacity: 2, Days: 30}
 	var out bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&out, nil))
 	s := local(t, cfg, unavailable{}, log)
@@ -85,7 +92,7 @@ func testJournalRecovery(t *testing.T, ctx context.Context, db *mongo.Database) 
 	if err != nil || len(batch) != 2 || !batch[0].fact.OccurredAt.Equal(one.OccurredAt) {
 		t.Fatal("restart lost pending fact")
 	}
-	// Confirm on the server but lose the response before deleting the journal entry.
+	// Confirm on the datastore but lose the response before deleting the journal entry.
 	if err := p.put(ctx, one); err != nil {
 		t.Fatal(err)
 	}
@@ -100,11 +107,13 @@ func testJournalRecovery(t *testing.T, ctx context.Context, db *mongo.Database) 
 	if err != nil || len(rows) != 0 {
 		t.Fatal("acknowledged records remained pending")
 	}
-	if n, err := coll.CountDocuments(ctx, bson.M{}); err != nil || n != 2 {
-		t.Fatal("replay duplicated a fact")
+	col := ds.Collection(factsCollection)
+	if n, err := col.Count(ctx, datastore.All()); err != nil || n != 2 {
+		t.Fatalf("replay count = (%d, %v), want 2", n, err)
 	}
 	var saved document
-	if err := coll.FindOne(ctx, bson.M{"_id": one.ID}).Decode(&saved); err != nil || !saved.Occurred.Equal(one.OccurredAt) || !saved.Expires.Equal(saved.Confirmed.AddDate(0, 0, 30)) || saved.Confirmed.Before(time.Now().Add(-time.Minute)) {
+	ok, err := col.FindOne(ctx, datastore.Eq("_id", one.ID), &saved)
+	if err != nil || !ok || !saved.Occurred.Equal(one.OccurredAt) || !saved.Expires.Equal(saved.Confirmed.AddDate(0, 0, 30)) || saved.Confirmed.Before(time.Now().Add(-time.Minute)) {
 		t.Fatal("retention shortened while pending")
 	}
 	conflict := one
@@ -115,86 +124,81 @@ func testJournalRecovery(t *testing.T, ctx context.Context, db *mongo.Database) 
 	if err := s.Store(ctx, three); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := coll.CountDocuments(ctx, bson.M{}); err != nil || n != 3 {
+	if n, err := col.Count(ctx, datastore.All()); err != nil || n != 3 {
 		t.Fatal("recovery did not restore admission")
 	}
 }
-func testTransactionReplay(t *testing.T, ctx context.Context, db *mongo.Database) {
-	coll := db.Collection(factsCollection)
-	if err := db.Client().Database("business_fixture").CreateCollection(ctx, "business"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.CreateCollection(ctx, factsCollection); err != nil {
-		t.Fatal(err)
-	}
-	cfg := Settings{Database: db.Name(), Journal: filepath.Join(mongotest.PrivateDir(t), "audit.db"), Capacity: 3, Days: 30}
-	s := local(t, cfg, &primary{facts: coll, days: 30}, nil)
-	sess, err := db.Client().StartSession()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sess.EndSession(ctx)
+
+func TestTransactionReplay(t *testing.T) {
+	ctx := t.Context()
+	ds := memstore.New("audit-tx")
+	cfg := Settings{Database: "audit_tx", Journal: filepath.Join(mongotest.PrivateDir(t), "audit.db"), Capacity: 3, Days: 30}
+	s := local(t, cfg, &primary{handle: staticHandle{ds: ds}, days: 30}, nil)
+
 	rollback := errors.New("synthetic business rollback")
 	f := fact(41)
-	write := func(ctx context.Context) error {
-		if _, err := db.Client().Database("business_fixture").Collection("business").InsertOne(ctx, bson.M{"_id": 41}); err != nil {
+	write := func(txCtx context.Context) error {
+		if err := ds.Collection("business").Insert(txCtx, map[string]any{"_id": 41}); err != nil {
 			return err
 		}
-		return s.Store(ctx, f)
+		return s.Store(txCtx, f)
 	}
-	_, err = sess.WithTransaction(ctx, func(tx context.Context) (any, error) {
-		if err := write(tx); err != nil {
-			return nil, err
+	err := ds.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := write(txCtx); err != nil {
+			return err
 		}
-		return nil, rollback
+		return rollback
 	})
 	if !errors.Is(err, rollback) {
-		t.Fatal("unexpected transaction result")
+		t.Fatalf("unexpected transaction result: %v", err)
 	}
-	for _, c := range []*mongo.Collection{coll, db.Client().Database("business_fixture").Collection("business")} {
-		if n, err := c.CountDocuments(ctx, bson.M{}); err != nil || n != 0 {
-			t.Fatal("rollback left persistent data")
+	for _, name := range []string{factsCollection, "business"} {
+		if n, err := ds.Collection(name).Count(ctx, datastore.All()); err != nil || n != 0 {
+			t.Fatalf("rollback left persistent data in %s: n=%d err=%v", name, n, err)
 		}
 	}
-	_, err = sess.WithTransaction(ctx, func(tx context.Context) (any, error) {
-		if err := write(tx); err != nil {
-			return nil, err
+	err = ds.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := write(txCtx); err != nil {
+			return err
 		}
-		return nil, s.Store(tx, f)
+		return s.Store(txCtx, f)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []*mongo.Collection{coll, db.Client().Database("business_fixture").Collection("business")} {
-		if n, err := c.CountDocuments(ctx, bson.M{}); err != nil || n != 1 {
-			t.Fatal("committed transaction missing data")
+	for _, name := range []string{factsCollection, "business"} {
+		if n, err := ds.Collection(name).Count(ctx, datastore.All()); err != nil || n != 1 {
+			t.Fatalf("committed transaction missing data in %s: n=%d err=%v", name, n, err)
 		}
 	}
-	s.primary = labeledFailure{}
-	if err := sess.StartTransaction(); err != nil {
-		t.Fatal(err)
-	}
-	tx := mongo.NewSessionContext(ctx, sess)
-	var cause mongo.CommandError
-	if err := s.Store(tx, fact(42)); !errors.Is(err, audit.ErrUnconfirmed) || !errors.As(err, &cause) || !cause.HasErrorLabel("TransientTransactionError") || strings.Contains(err.Error(), "private") {
-		t.Fatal("strong failure lost driver retry information")
-	}
-	if err := sess.AbortTransaction(ctx); err != nil {
-		t.Fatal(err)
-	}
-	s.primary = unavailable{}
-	_, err = sess.WithTransaction(ctx, func(tx context.Context) (any, error) { return nil, s.Store(tx, fact(42)) })
-	if err == nil {
-		t.Fatal("strong transaction received a journal confirmation")
+
+	s.primary = txLabeledFailure{ds: ds}
+	err = ds.WithinTx(ctx, func(txCtx context.Context) error {
+		return s.Store(txCtx, fact(42))
+	})
+	var cause transientErr
+	if !errors.Is(err, audit.ErrUnconfirmed) || !errors.As(err, &cause) || !cause.transient || strings.Contains(err.Error(), "private") {
+		t.Fatalf("strong failure lost retry cause or leaked text: %v", err)
 	}
 	pending, err := s.journal.batch("", 10)
 	if err != nil || len(pending) != 0 {
-		t.Fatal("rollback wrote a journal item")
+		t.Fatal("failed transaction wrote a journal item")
 	}
 }
 
-type labeledFailure struct{}
+type transientErr struct {
+	transient bool
+	secret    string
+}
 
-func (labeledFailure) put(context.Context, audit.Fact) error {
-	return mongo.CommandError{Code: 91, Message: "synthetic-private-text", Labels: []string{"TransientTransactionError"}}
+func (e transientErr) Error() string { return e.secret }
+
+type txLabeledFailure struct{ ds datastore.Store }
+
+func (txLabeledFailure) put(context.Context, audit.Fact) error {
+	return transientErr{transient: true, secret: "synthetic-private-text"}
+}
+
+func (f txLabeledFailure) inTx(ctx context.Context) bool {
+	return f.ds.InTx(ctx)
 }

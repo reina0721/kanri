@@ -12,6 +12,7 @@
     "security": "보안 및 운영",
     "rbac": "콘솔 역할 및 RBAC",
     "auditLogs": "감사 로그",
+    "storage": "스토리지 토폴로지",
     "system": "시스템 설정 및 업데이트",
     "openWeb": "사용자 자료 공간 열기"
   },
@@ -255,6 +256,7 @@
       "sync": "데스크톱 동기화 기기",
       "rbac": "관리자 역할 및 RBAC",
       "audit": "컴플라이언스 감사 로그",
+      "storage": "스토리지 토폴로지",
       "system": "시스템 설정, 업데이트 및 시크릿",
       "other": "기타 사용자 지정 권한"
     },
@@ -279,6 +281,8 @@
       "admin_rbac_users_read": "직원 역할 할당 조회",
       "admin_rbac_users_write": "직원 역할 할당 및 회수",
       "admin_audit_read": "감사 로그 조회 및 내보내기",
+      "admin_storage_read": "스토리지 토폴로지, 스토어 및 바인딩 조회",
+      "admin_storage_write": "물리 스토어 관리 및 도메인 바인딩 전환",
       "admin_runtimeconfig_read": "런타임 설정 및 인프라 조회",
       "admin_runtimeconfig_write": "설정 변경·롤백 및 인프라 재설정",
       "admin_featureflags_read": "기능 플래그 조회",
@@ -348,6 +352,9 @@
       "keyCount": "총 {{count}}개 키"
     },
     "infra": {
+      "manageTopologyBtn": "스토리지 토폴로지 관리",
+      "storeCountBadge": "스토어 {{count}}개",
+      "rolesOverviewLabel": "활성 역할 바인딩",
       "reconfigBtn": "인프라 재설정",
       "dialogTitle": "인프라 재설정 (DB / 캐시 / 오브젝트 스토리지)",
       "dialogDesc": "모든 연결 점검 통과 후 config.json에 원자적으로 저장됩니다(비밀번호 비워두면 기존 값 유지).",
@@ -504,7 +511,200 @@
     "unreachableTitle": "Kanri 백엔드에 연결할 수 없습니다",
     "unreachableDesc": "관리자 콘솔이 백엔드 API(기본 127.0.0.1:30000)에 접근하지 못했습니다.",
     "retryButton": "다시 연결",
-    "infraOverviewTitle": "현재 인프라 실행 상태 (읽기 전용)"
+    "infraOverviewTitle": "현재 인프라 실행 상태 (읽기 전용)",
+    "topology": {
+      "recommendedTitle": "권장: 로컬 물리 격리 모드",
+      "recommendedDesc": "제어 설정, 비즈니스 데이터, 감사 로그를 별도 SQLite 파일(config.db / data.db / audit.db)로 분리하고 로컬 오브젝트 스토리지 및 프로세스 내 캐시·이벤트 버스를 사용합니다. 외부 서비스 불필요.",
+      "customTitle": "사용자 지정 멀티 엔진 구성",
+      "customDesc": "Config, Data, Audit, Cache, 오브젝트 스토리지, Pub/Sub마다 SQLite, PostgreSQL, MongoDB, Redis, S3 / R2 / MinIO, NATS를 자유롭게 조합할 수 있습니다.",
+      "isolatedPreviewTitle": "격리된 로컬 데이터스토어 (기본 토폴로지)",
+      "recommendedRuntimeHint": "로컬 오브젝트 스토리지, 인프로세스 캐시 및 이벤트 버스가 바로 사용할 수 있게 구성되어 있습니다.",
+      "switchToCustomBtn": "엔진 직접 구성",
+      "selectedModeLabel": "선택된 스토리지 모드",
+      "verifyAllSuccess": "모든 로컬 격리 스토리지 경로 검증이 완료되었습니다",
+      "verifySomeFailed": "일부 스토리지 프로브가 실패했습니다. 아래 결과를 확인하세요",
+      "applyNote": "토폴로지가 topology.json(0600)에 원자적으로 저장되며 완료 후 초기 설정 API는 영구 잠금됩니다.",
+      "slot": {
+        "config": "제어 평면 설정 DB (Config)",
+        "data": "비즈니스 데이터 DB (Data)",
+        "audit": "감사 로그 DB (Audit)",
+        "cache": "캐시 엔진 (Cache)",
+        "blob": "오브젝트 스토리지 (Blob)",
+        "pubsub": "실시간 이벤트 버스 (Pub/Sub)"
+      },
+      "slotDesc": {
+        "config": "RBAC, 런타임 설정, 기능 플래그 및 시스템 메타데이터를 저장합니다.",
+        "data": "직원, 팀, 공간, ACL, 동기화 클라이언트 및 백그라운드 작업을 저장합니다.",
+        "audit": "추가 쓰기가 많은 컴플라이언스 감사 로그를 분리 보관합니다.",
+        "cache": "분산 L2 캐시 및 요청 제한(rate-limit) 저장소.",
+        "blob": "업로드 파일 본문 및 버전 이력 오브젝트 저장소.",
+        "pubsub": "노드 간 실시간 이벤트 전달 및 L1 캐시 무효화 백플레인."
+      }
+    }
+  },
+  "storage": {
+    "title": "스토리지 토폴로지",
+    "subtitle": "물리 스토어 풀, 전역 역할 바인딩, 도메인별 재정의 및 무중단 실시간 스토어 전환을 관리합니다",
+    "elevatedDesc": "연결 테스트, 물리 스토어 추가·편집·삭제, 바인딩 전환 미리보기 및 적용에는 고권한 운영 Bearer 세션이 필요합니다.",
+    "loadFailed": "스토리지 토폴로지를 불러오지 못했습니다",
+    "lockedBadge": "잠김",
+    "kpi": {
+      "totalStores": "전체 물리 스토어",
+      "healthyStores": "정상 스토어",
+      "domainsBound": "등록된 도메인",
+      "customOverrides": "개별 재정의 수"
+    },
+    "banners": {
+      "localKeysTitle": "로컬 키 잠금 활성 (localKeys)",
+      "localKeysDesc": "다음 토폴로지 경로는 로컬 topology.json 또는 호스트 환경 설정에 의해 잠겨 있어 콘솔에서 수정하거나 삭제할 수 없습니다:",
+      "envOverridesTitle": "활성 호스트 환경 변수 재정의:",
+      "restartRequired": "제어 평면 또는 이벤트 버스 바인딩 변경 사항이 topology.json에 저장되었습니다. 적용하려면 Kanri 백엔드를 재시작하세요."
+    },
+    "tabs": {
+      "stores": "스토어 풀",
+      "bindings": "역할 및 도메인 바인딩",
+      "topology": "시각적 토폴로지"
+    },
+    "kinds": {
+      "datastore": "데이터스토어",
+      "cache": "캐시",
+      "blob": "오브젝트 스토리지",
+      "pubsub": "Pub/Sub"
+    },
+    "health": {
+      "ready": "정상",
+      "degraded": "성능 저하",
+      "idle": "유휴",
+      "error": "오류"
+    },
+    "roles": {
+      "config": "제어 평면 설정, RBAC 역할, 기능 플래그 및 시스템 메타데이터",
+      "data": "공간, 계정, 조직, ACL 및 동기화를 위한 기본 비즈니스 데이터스토어",
+      "audit": "위변조 방지 컴플라이언스 감사 로그 전용 저장소",
+      "jobs": "백그라운드 작업 큐 (비워두면 data 역할로 자동 폴백)",
+      "cache": "기본 분산 캐시 및 속도 제한 저장소",
+      "blob": "업로드 파일 및 버전용 기본 오브젝트 스토리지",
+      "pubsub": "실시간 이벤트 전달 및 노드 간 캐시 무효화 버스"
+    },
+    "domainGroups": {
+      "control": "제어 평면",
+      "identity": "신원 및 계정",
+      "org": "조직 및 팀",
+      "library": "자료 공간 및 ACL",
+      "storage": "블롭 및 스토리지",
+      "sync": "데스크톱 동기화",
+      "system": "시스템 및 운영",
+      "other": "플러그인 및 확장"
+    },
+    "consistency": {
+      "nativeAcid": "네이티브 ACID",
+      "splitSaga": "분리 Saga",
+      "splitSagaTooltip": "이 도메인은 트랜잭션 파트너와 서로 다른 물리 데이터스토어에 바인딩되어 있어 보상형 Saga 흐름으로 다중 도메인 작업을 처리합니다.",
+      "splitPartnersList": "분리된 파트너: {{partners}}",
+      "standalone": "독립형"
+    },
+    "stores": {
+      "filterLabel": "종류별 스토어 필터",
+      "filterAll": "전체",
+      "addBtn": "스토어 추가",
+      "addTitle": "물리 스토어 추가",
+      "addDesc": "새 데이터베이스, 캐시, 오브젝트 스토리지 또는 Pub/Sub 스토어를 등록합니다. 저장 전 연결을 자동 검증합니다.",
+      "editTitle": "스토어 편집: {{id}}",
+      "editDesc": "스토어 설정을 수정합니다. 비밀 필드를 비워두면 기존에 저장된 자격 증명이 유지됩니다.",
+      "idLabel": "스토어 ID",
+      "idHint": "소문자 영숫자, '-' 또는 '_' (1~48자, 영숫자로 시작)",
+      "invalidStoreId": "유효하지 않은 스토어 ID 형식입니다 (1~48자 소문자 영숫자, '-', '_')",
+      "labelField": "표시 이름",
+      "labelPlaceholder": "예: 기본 PostgreSQL 클러스터",
+      "kindField": "스토어 종류",
+      "driverField": "엔진 드라이버",
+      "driverConfigHeading": "엔진 구성 매개변수",
+      "noConfigFields": "이 드라이버에는 추가 설정 매개변수가 필요하지 않습니다.",
+      "secretStoredBadge": "비밀키 저장됨",
+      "secretPreservedHint": "비워두면 기존 저장된 비밀키 유지",
+      "testConnection": "연결 테스트",
+      "createBtn": "검증 후 스토어 생성",
+      "saveEditBtn": "검증 후 변경 사항 저장",
+      "createdToast": "스토어 \"{{id}}\" 검증 및 생성 완료",
+      "updatedToast": "스토어 \"{{id}}\" 검증 및 업데이트 완료",
+      "deletedToast": "스토어 \"{{id}}\" 삭제 완료",
+      "usedByRole": "역할:{{role}}",
+      "unusedBadge": "미할당 / 유휴",
+      "lockedTooltip": "localKeys에 의해 잠겨 있어 수정하거나 삭제할 수 없습니다",
+      "inUseTooltip": "역할 또는 도메인에서 사용 중인 스토어는 삭제할 수 없습니다",
+      "deleteConfirmTitle": "물리 스토어 삭제",
+      "deleteConfirmDesc": "topology.json에서 스토어 \"{{id}}\"를 제거하시겠습니까? 실제 파일이나 외부 DB 데이터는 삭제되지 않습니다."
+    },
+    "bindings": {
+      "rolesTitle": "전역 기본 역할 바인딩",
+      "rolesDesc": "논리 역할을 물리 스토어에 매핑합니다. 개별 재정의가 없는 도메인은 이 기본값을 상속합니다.",
+      "roleSelectAria": "{{role}} 역할 스토어 선택",
+      "fallbackToData": "data 역할 상속 ({{store}})",
+      "restartNoticeBadge": "재시작 필요",
+      "controlPlaneRestartHint": "config 또는 pubsub 변경은 topology.json에 저장되며 백엔드 재시작 후 적용됩니다.",
+      "domainsTitle": "도메인 / 플러그인별 재정의 매트릭스",
+      "domainsDesc": "소유 컬렉션과 일관성 보장을 확인하고 필요한 도메인을 전용 스토어에 개별 할당합니다.",
+      "searchDomainsPlaceholder": "도메인 또는 컬렉션 검색...",
+      "domainGroupCount": "{{count}}개 도메인",
+      "domainCol": "도메인 소유자",
+      "collectionsCol": "소유 컬렉션",
+      "effectiveCol": "적용 중인 바인딩",
+      "consistencyCol": "일관성 모드",
+      "overrideCol": "스토어 재정의",
+      "defaultRoleMeta": "기본 역할: {{role}}",
+      "overrideBadge": "재정의",
+      "inheritedBadge": "상속 ({{role}})",
+      "overrideSelectAria": "{{owner}}의 {{kind}} 스토어 선택",
+      "inheritDefaultOption": "기본 역할 상속 ({{role}}: {{store}})",
+      "pendingChanges": "적용 대기 중인 바인딩 변경 {{count}}건",
+      "resetBtn": "초기화",
+      "previewApplyBtn": "미리보기 및 적용"
+    },
+    "preview": {
+      "title": "바인딩 전환 영향 미리보기 및 확인",
+      "desc": "적용 전 대상 연결 프로브, 대상 컬렉션 기존 데이터 여부, 일관성 변경 및 재시작 영향을 검토하세요.",
+      "loading": "대상 스토어 연결 확인 및 컬렉션 점검 중...",
+      "blockedHeading": "전환이 차단되었습니다",
+      "modeRestartTitle": "저장 후 재시작 필요",
+      "modeRestartDesc": "제어 평면 또는 Pub/Sub 변경이 포함되어 topology.json에 저장되며 백엔드 재시작 후 활성화됩니다.",
+      "modeHotSwapTitle": "무중단 라이브 핫스왑 지원",
+      "modeHotSwapDesc": "대상 스키마를 먼저 준비한 뒤 실행 중인 도메인 핸들을 원자적으로 전환하고 L1 캐시를 비웁니다.",
+      "noDomainImpacts": "이 업데이트로 인한 활성 도메인 라우팅 변경이 없습니다.",
+      "impactsCount": "영향받는 도메인 바인딩 ({{count}}건)",
+      "requiresRestartBadge": "재시작 필요",
+      "hotSwapBadge": "라이브 핫스왑",
+      "probeOk": "프로브 정상",
+      "probeFail": "프로브 실패",
+      "targetPopulatedWarning": "대상 컬렉션에 이미 레코드가 있습니다 — 전환 시 기존 데이터가 자동 마이그레이션되지 않습니다",
+      "targetEmptyInfo": "대상 컬렉션이 비어 있어 스키마 준비가 가능합니다",
+      "acidToSagaWarning": "일관성 하향 경고: 네이티브 ACID -> 분리 Saga (스토어 간 보상 트랜잭션)",
+      "sagaToAcidNotice": "일관성 향상: 분리 Saga -> 네이티브 ACID (동일 스토어 네이티브 트랜잭션 복원)",
+      "confirmApplyBtn": "확인 및 라이브 핫스왑",
+      "confirmRestartBtn": "확인 및 저장 (재시작 필요)",
+      "appliedHotSwapToast": "바인딩 라이브 핫스왑 완료 (도메인 {{count}}개 갱신)",
+      "appliedRestartToast": "topology.json에 저장되었습니다. 백엔드를 재시작해 주세요"
+    },
+    "topology": {
+      "hoverHint": "도메인, 역할 또는 물리 스토어에 마우스를 올리거나 클릭하여 실시간 라우팅 경로를 확인하세요.",
+      "clearPin": "선택 해제",
+      "focusType": {
+        "domain": "도메인",
+        "role": "역할",
+        "store": "스토어"
+      },
+      "focusSummary": "도메인 {{domains}}개 · 역할 {{roles}}개 · 스토어 {{stores}}개",
+      "directOverrideActive": "직접 재정의 포함",
+      "colDomains": "도메인 및 플러그인",
+      "colRoles": "논리 역할",
+      "colStores": "물리 스토어",
+      "buckets": {
+        "control": "제어 평면",
+        "business": "비즈니스 도메인",
+        "system": "시스템 및 감사"
+      },
+      "inheritedCount": "{{count}}개 상속",
+      "storeUsageSummary": "역할 {{roles}}개 · 도메인 {{domains}}개"
+    }
   },
   "elevated": {
     "statusUnlocked": "고권한 운영 세션 활성",

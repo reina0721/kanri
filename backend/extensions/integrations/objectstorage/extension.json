@@ -88,6 +88,73 @@
           "from": "tester"
         }
       ]
+    },
+    {
+      "id": "integrations.objectstorage.driver-local",
+      "register": "RegisterLocalDriver",
+      "requires": [
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Clock"
+        },
+        {
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Random"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "storage.drivers",
+          "major": 1,
+          "ids": [
+            "blob:local"
+          ],
+          "to": "in.Drivers"
+        }
+      ]
+    },
+    {
+      "id": "integrations.objectstorage.driver-s3",
+      "register": "RegisterS3Driver",
+      "requires": [
+        {
+          "name": "outboundhttp.client",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.HTTP"
+        },
+        {
+          "name": "dependency.gates",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Gates"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Clock"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "storage.drivers",
+          "major": 1,
+          "ids": [
+            "blob:s3"
+          ],
+          "to": "in.Drivers"
+        }
+      ]
     }
   ]
 }

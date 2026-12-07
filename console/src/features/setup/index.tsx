@@ -1,25 +1,36 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
+  Activity,
   ArrowLeft,
   ArrowRight,
   BookOpenCheck,
   Check,
   CheckCircle2,
+  Cpu,
   Database,
   HardDrive,
   KeyRound,
+  Layers,
   Loader2,
+  Radio,
   RefreshCw,
   Rocket,
-  Server,
   ServerOff,
   ShieldCheck,
+  SlidersHorizontal,
   XCircle,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
+import type {
+  DriverMeta,
+  StorageKind,
+  StorageProbeResult,
+  StoreSpec,
+  TopologyDocument,
+} from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -35,13 +46,244 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { ThemeSwitch } from '@/components/theme-switch'
+import { DriverFieldsForm } from '@/features/storage/driver-fields-form'
+import {
+  buildDefaultConfigForDriver,
+  driverBadgeLabel,
+  prepareConfigPayload,
+} from '@/features/storage/store-utils'
 
 type StepIndex = 0 | 1 | 2 | 3
+type SetupTopologyMode = 'recommended' | 'custom'
+type SetupSlotKey = 'config' | 'data' | 'audit' | 'cache' | 'blob' | 'pubsub'
 
-function ProbeBadge({ result }: { result: adminAPI.SetupProbeResult | null }) {
+interface SlotDraft {
+  id: string
+  kind: StorageKind
+  driver: string
+  label: string
+  config: Record<string, unknown>
+}
+
+const FALLBACK_DRIVERS: DriverMeta[] = [
+  {
+    driver: 'sqlite',
+    kind: 'datastore',
+    displayName: 'SQLite (Embedded)',
+    fields: [
+      { key: 'path', type: 'string', required: true, placeholder: '.data/data.db' },
+      { key: 'busyTimeoutMs', type: 'int', default: 5000, placeholder: '5000' },
+    ],
+  },
+  {
+    driver: 'postgres',
+    kind: 'datastore',
+    displayName: 'PostgreSQL',
+    secretFields: ['password', 'tlsKeyBase64'],
+    fields: [
+      {
+        key: 'dsn',
+        type: 'string',
+        required: true,
+        placeholder: 'postgres://user@127.0.0.1:5432/kanri?sslmode=disable',
+      },
+      { key: 'password', type: 'secret', sensitive: true, placeholder: 'Optional password' },
+      { key: 'schema', type: 'string', default: 'public', placeholder: 'public' },
+      { key: 'maxConns', type: 'int', default: 25, placeholder: '25' },
+    ],
+  },
+  {
+    driver: 'mongodb',
+    kind: 'datastore',
+    displayName: 'MongoDB',
+    secretFields: ['password', 'tlsKeyBase64'],
+    fields: [
+      {
+        key: 'uri',
+        type: 'string',
+        required: true,
+        placeholder: 'mongodb://127.0.0.1:27017/?replicaSet=kanri-rs',
+      },
+      { key: 'database', type: 'string', required: true, default: 'kanri', placeholder: 'kanri' },
+      { key: 'username', type: 'string', placeholder: 'Optional username' },
+      { key: 'password', type: 'secret', sensitive: true, placeholder: 'Optional password' },
+    ],
+  },
+  {
+    driver: 'memory',
+    kind: 'cache',
+    displayName: 'In-Process Memory',
+    fields: [],
+  },
+  {
+    driver: 'redis',
+    kind: 'cache',
+    displayName: 'Redis / Valkey',
+    secretFields: ['password'],
+    fields: [
+      { key: 'addr', type: 'string', required: true, placeholder: '127.0.0.1:6379' },
+      { key: 'password', type: 'secret', sensitive: true, placeholder: 'Optional password' },
+      { key: 'db', type: 'int', default: 0, placeholder: '0' },
+      { key: 'keyPrefix', type: 'string', placeholder: 'kanri:' },
+    ],
+  },
+  {
+    driver: 'local',
+    kind: 'blob',
+    displayName: 'Local Filesystem',
+    fields: [
+      { key: 'root', type: 'string', required: true, placeholder: '.data/blobs' },
+      { key: 'publicBaseUrl', type: 'string', placeholder: 'Optional public URL prefix' },
+    ],
+  },
+  {
+    driver: 's3',
+    kind: 'blob',
+    displayName: 'S3 / R2 / MinIO',
+    secretFields: ['secretAccessKey'],
+    fields: [
+      { key: 'endpoint', type: 'string', placeholder: 'http://127.0.0.1:9000' },
+      { key: 'bucket', type: 'string', required: true, placeholder: 'kanri-blobs' },
+      { key: 'region', type: 'string', default: 'auto', placeholder: 'auto' },
+      { key: 'accessKeyId', type: 'string', required: true, placeholder: 'Access Key ID' },
+      {
+        key: 'secretAccessKey',
+        type: 'secret',
+        required: true,
+        sensitive: true,
+        placeholder: 'Secret Access Key',
+      },
+      { key: 'pathStyle', type: 'bool', default: true },
+    ],
+  },
+  {
+    driver: 'memory',
+    kind: 'pubsub',
+    displayName: 'In-Process Pub/Sub',
+    fields: [],
+  },
+  {
+    driver: 'redis',
+    kind: 'pubsub',
+    displayName: 'Redis Pub/Sub',
+    secretFields: ['password'],
+    fields: [
+      { key: 'addr', type: 'string', required: true, placeholder: '127.0.0.1:6379' },
+      { key: 'password', type: 'secret', sensitive: true, placeholder: 'Optional password' },
+      { key: 'db', type: 'int', default: 0, placeholder: '0' },
+      { key: 'channelPrefix', type: 'string', placeholder: 'kanri:' },
+    ],
+  },
+  {
+    driver: 'nats',
+    kind: 'pubsub',
+    displayName: 'NATS Core',
+    fields: [
+      { key: 'addr', type: 'string', required: true, placeholder: 'nats://127.0.0.1:4222' },
+      { key: 'channelPrefix', type: 'string', placeholder: 'kanri.' },
+    ],
+  },
+]
+
+function buildFallbackTopology(defaults?: adminAPI.SetupDefaults): TopologyDocument {
+  const dataDir = defaults?.dataDir || '.data'
+  const localRoot = defaults?.localRoot || `${dataDir}/blobs`
+  return {
+    version: 2,
+    stores: {
+      'sqlite-config': {
+        kind: 'datastore',
+        driver: 'sqlite',
+        label: 'Control Plane Config (SQLite)',
+        config: { path: `${dataDir}/config.db`, busyTimeoutMs: 5000 },
+      },
+      'sqlite-data': {
+        kind: 'datastore',
+        driver: 'sqlite',
+        label: 'Business Data (SQLite)',
+        config: { path: `${dataDir}/data.db`, busyTimeoutMs: 5000 },
+      },
+      'sqlite-audit': {
+        kind: 'datastore',
+        driver: 'sqlite',
+        label: 'Audit Facts (SQLite)',
+        config: { path: `${dataDir}/audit.db`, busyTimeoutMs: 5000 },
+      },
+      'mem-cache': {
+        kind: 'cache',
+        driver: 'memory',
+        label: 'In-Process Cache',
+        config: {},
+      },
+      'local-blobs': {
+        kind: 'blob',
+        driver: 'local',
+        label: 'Local Object Storage',
+        config: { root: localRoot },
+      },
+      'mem-pubsub': {
+        kind: 'pubsub',
+        driver: 'memory',
+        label: 'In-Process Event Bus',
+        config: {},
+      },
+    },
+    roles: {
+      config: 'sqlite-config',
+      data: 'sqlite-data',
+      audit: 'sqlite-audit',
+      jobs: 'sqlite-data',
+      cache: 'mem-cache',
+      blob: 'local-blobs',
+      pubsub: 'mem-pubsub',
+    },
+    bindings: {},
+  }
+}
+
+function initSlotsFromTopology(topo: TopologyDocument): Record<SetupSlotKey, SlotDraft> {
+  const resolveSlot = (
+    slot: SetupSlotKey,
+    fallbackId: string,
+    kind: StorageKind,
+    fallbackDriver: string,
+    fallbackLabel: string,
+  ): SlotDraft => {
+    const roleStoreId = topo.roles[slot] || fallbackId
+    const spec = topo.stores[roleStoreId]
+    return {
+      id: roleStoreId,
+      kind,
+      driver: spec?.driver || fallbackDriver,
+      label: spec?.label || fallbackLabel,
+      config: { ...(spec?.config ?? {}) },
+    }
+  }
+
+  return {
+    config: resolveSlot('config', 'sqlite-config', 'datastore', 'sqlite', 'Control Plane Config'),
+    data: resolveSlot('data', 'sqlite-data', 'datastore', 'sqlite', 'Business Data'),
+    audit: resolveSlot('audit', 'sqlite-audit', 'datastore', 'sqlite', 'Audit Logs'),
+    cache: resolveSlot('cache', 'mem-cache', 'cache', 'memory', 'Cache Engine'),
+    blob: resolveSlot('blob', 'local-blobs', 'blob', 'local', 'Object Storage'),
+    pubsub: resolveSlot('pubsub', 'mem-pubsub', 'pubsub', 'memory', 'Event Bus'),
+  }
+}
+
+function slotSummaryLine(spec: StoreSpec): string {
+  const cfg = spec.config ?? {}
+  for (const key of ['path', 'dsn', 'uri', 'addr', 'root', 'bucket', 'endpoint']) {
+    const val = cfg[key]
+    if (typeof val === 'string' && val.trim().length > 0) {
+      return val.trim()
+    }
+  }
+  return spec.driver
+}
+
+function ProbeBadge({ result }: { result: StorageProbeResult | null | undefined }) {
   if (!result) return null
   return (
     <div
@@ -49,19 +291,20 @@ function ProbeBadge({ result }: { result: adminAPI.SetupProbeResult | null }) {
         'flex items-start gap-2 rounded-lg border px-3 py-2 text-xs',
         result.ok
           ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-          : 'border-destructive/30 bg-destructive/10 text-destructive'
+          : 'border-destructive/30 bg-destructive/10 text-destructive',
       )}
       data-testid='setup-probe-result'
     >
       {result.ok ? (
-        <CheckCircle2 className='size-4 shrink-0 mt-0.5' />
+        <CheckCircle2 className='mt-0.5 size-4 shrink-0' />
       ) : (
-        <XCircle className='size-4 shrink-0 mt-0.5' />
+        <XCircle className='mt-0.5 size-4 shrink-0' />
       )}
       <div className='space-y-0.5'>
         <p className='font-medium'>{result.message}</p>
-        <p className='opacity-80'>
+        <p className='font-mono text-[11px] opacity-80'>
           {result.code} · {result.latencyMs}ms
+          {result.engineVersion ? ` · ${result.engineVersion}` : ''}
         </p>
       </div>
     </div>
@@ -76,39 +319,17 @@ export function SetupWizardPage() {
   const [loadingStatus, setLoadingStatus] = useState(true)
   const [unreachable, setUnreachable] = useState(false)
   const [status, setStatus] = useState<adminAPI.SetupStatus | null>(null)
+  const [drivers, setDrivers] = useState<DriverMeta[]>(FALLBACK_DRIVERS)
 
   const [step, setStep] = useState<StepIndex>(0)
+  const [topologyMode, setTopologyMode] = useState<SetupTopologyMode>('recommended')
+  const [slots, setSlots] = useState<Record<SetupSlotKey, SlotDraft>>(() =>
+    initSlotsFromTopology(buildFallbackTopology()),
+  )
+  const [probes, setProbes] = useState<Partial<Record<SetupSlotKey, StorageProbeResult>>>({})
+  const [probingSlot, setProbingSlot] = useState<SetupSlotKey | 'all' | null>(null)
 
-  // Step 1: Database
-  const [dbMode, setDbMode] = useState<'embedded' | 'mongodb'>('embedded')
-  const [embeddedPath, setEmbeddedPath] = useState('.data/kanri.embedded.db')
-  const [mongoUri, setMongoUri] = useState('mongodb://127.0.0.1:27017/?replicaSet=kanri-rs')
-  const [dbName, setDbName] = useState('kanri')
-  const [dbUsername, setDbUsername] = useState('')
-  const [dbPassword, setDbPassword] = useState('')
-  const [testingDb, setTestingDb] = useState(false)
-  const [dbProbe, setDbProbe] = useState<adminAPI.SetupProbeResult | null>(null)
-
-  // Step 2: Cache & Object Storage
-  const [cacheMode, setCacheMode] = useState<'memory' | 'redis'>('memory')
-  const [redisAddr, setRedisAddr] = useState('127.0.0.1:6379')
-  const [redisPassword, setRedisPassword] = useState('')
-  const [redisDb, setRedisDb] = useState('0')
-  const [testingCache, setTestingCache] = useState(false)
-  const [cacheProbe, setCacheProbe] = useState<adminAPI.SetupProbeResult | null>(null)
-
-  const [storageDriver, setStorageDriver] = useState<'local' | 's3'>('local')
-  const [localRoot, setLocalRoot] = useState('.data/blobs')
-  const [s3Endpoint, setS3Endpoint] = useState('')
-  const [s3Bucket, setS3Bucket] = useState('')
-  const [s3Region, setS3Region] = useState('us-east-1')
-  const [s3AccessKey, setS3AccessKey] = useState('')
-  const [s3SecretKey, setS3SecretKey] = useState('')
-  const [s3PathStyle, setS3PathStyle] = useState(true)
-  const [testingStorage, setTestingStorage] = useState(false)
-  const [storageProbe, setStorageProbe] = useState<adminAPI.SetupProbeResult | null>(null)
-
-  // Step 3: Super Admin & Setup Token (only when non-loopback)
+  // Step 2: Super Admin & Setup Token
   const [adminEmail, setAdminEmail] = useState('')
   const [adminUsername, setAdminUsername] = useState('admin')
   const [adminNickname, setAdminNickname] = useState('')
@@ -116,133 +337,204 @@ export function SetupWizardPage() {
   const [adminPasswordConfirm, setAdminPasswordConfirm] = useState('')
   const [setupToken, setSetupToken] = useState('')
 
-  // Step 4: Applying
+  // Step 3: Applying
   const [applying, setApplying] = useState(false)
-
-  const loadStatus = async () => {
-    setLoadingStatus(true)
-    setUnreachable(false)
-    try {
-      const st = await adminAPI.getSetupStatus()
-      if (st.configured) {
-        await bootstrapAuth()
-        const currentProfile = useAuthStore.getState().profile
-        void navigate({ to: currentProfile ? '/' : '/sign-in', replace: true })
-        return
-      }
-      setStatus(st)
-      if (st.defaults) {
-        setEmbeddedPath(st.defaults.embeddedPath || '.data/kanri.embedded.db')
-        setDbName(st.defaults.dbName || 'kanri')
-        setLocalRoot(st.defaults.localRoot || '.data/blobs')
-      }
-    } catch {
-      setUnreachable(true)
-    } finally {
-      setLoadingStatus(false)
-    }
-  }
+  const [reloadNonce, setReloadNonce] = useState(0)
 
   useEffect(() => {
-    void loadStatus()
-  }, [])
+    let cancelled = false
 
-  const buildDatabaseConfig = (): adminAPI.SetupDatabaseConfig =>
-    dbMode === 'embedded'
-      ? {
-          mode: 'embedded',
-          embeddedPath: embeddedPath.trim(),
-          name: dbName.trim() || 'kanri',
+    const load = async () => {
+      try {
+        const [st, fetchedDrivers] = await Promise.all([
+          adminAPI.getSetupStatus(),
+          adminAPI.listSetupStorageDrivers().catch(() => [] as DriverMeta[]),
+        ])
+        if (cancelled) return
+        if (st.configured) {
+          await bootstrapAuth()
+          if (cancelled) return
+          const currentProfile = useAuthStore.getState().profile
+          void navigate({ to: currentProfile ? '/' : '/sign-in', replace: true })
+          return
         }
-      : {
-          mode: 'mongodb',
-          uri: mongoUri.trim(),
-          name: dbName.trim() || 'kanri',
-          username: dbUsername.trim() || undefined,
-          password: dbPassword || undefined,
+        const effectiveTopo = st.defaultTopology ?? buildFallbackTopology(st.defaults)
+        setStatus(st)
+        setUnreachable(false)
+        if (fetchedDrivers.length > 0) {
+          setDrivers(fetchedDrivers)
         }
+        setSlots(initSlotsFromTopology(effectiveTopo))
+      } catch {
+        if (!cancelled) setUnreachable(true)
+      } finally {
+        if (!cancelled) setLoadingStatus(false)
+      }
+    }
 
-  const buildCacheConfig = (): adminAPI.SetupCacheConfig =>
-    cacheMode === 'memory'
-      ? { mode: 'memory' }
-      : {
-          mode: 'redis',
-          addr: redisAddr.trim(),
-          password: redisPassword || undefined,
-          db: Number.parseInt(redisDb, 10) || 0,
-        }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [bootstrapAuth, navigate, reloadNonce])
 
-  const buildStorageConfig = (): adminAPI.SetupObjectStorageConfig =>
-    storageDriver === 'local'
-      ? { driver: 'local', localRoot: localRoot.trim() }
-      : {
-          driver: 's3',
-          endpoint: s3Endpoint.trim() || undefined,
-          bucket: s3Bucket.trim(),
-          region: s3Region.trim() || 'us-east-1',
-          accessKeyId: s3AccessKey.trim(),
-          secretAccessKey: s3SecretKey,
-          pathStyle: s3PathStyle,
-        }
+  const defaultTopology = useMemo(
+    () => status?.defaultTopology ?? buildFallbackTopology(status?.defaults),
+    [status],
+  )
 
-  const handleTestDatabase = async () => {
-    setTestingDb(true)
-    setDbProbe(null)
-    try {
-      const res = await adminAPI.testSetupDatabase(buildDatabaseConfig(), setupToken)
-      setDbProbe(res)
-      if (res.ok) toast.success(res.message)
-      else toast.error(res.message)
-    } catch (err) {
-      toast.error(parseAdminError(err).message)
-    } finally {
-      setTestingDb(false)
+  const findDriverMeta = (kind: StorageKind, driver: string): DriverMeta | undefined =>
+    drivers.find((d) => d.kind === kind && d.driver === driver)
+
+  const buildSlotSpec = (slotKey: SetupSlotKey): StoreSpec => {
+    const slot = slots[slotKey]
+    const meta = findDriverMeta(slot.kind, slot.driver)
+    return {
+      kind: slot.kind,
+      driver: slot.driver,
+      label: slot.label,
+      config: prepareConfigPayload(meta, slot.config),
     }
   }
 
-  const handleTestCache = async () => {
-    setTestingCache(true)
-    setCacheProbe(null)
-    try {
-      const res = await adminAPI.testSetupCache(buildCacheConfig(), setupToken)
-      setCacheProbe(res)
-      if (res.ok) toast.success(res.message)
-      else toast.error(res.message)
-    } catch (err) {
-      toast.error(parseAdminError(err).message)
-    } finally {
-      setTestingCache(false)
+  const buildTopologyDocument = (): TopologyDocument => {
+    if (topologyMode === 'recommended') {
+      return defaultTopology
+    }
+    const configId = `config-${slots.config.driver}`
+    const dataId = `data-${slots.data.driver}`
+    const auditId = `audit-${slots.audit.driver}`
+    const cacheId = `cache-${slots.cache.driver}`
+    const blobId = `blob-${slots.blob.driver}`
+    const pubsubId = `pubsub-${slots.pubsub.driver}`
+
+    return {
+      version: 2,
+      stores: {
+        [configId]: buildSlotSpec('config'),
+        [dataId]: buildSlotSpec('data'),
+        [auditId]: buildSlotSpec('audit'),
+        [cacheId]: buildSlotSpec('cache'),
+        [blobId]: buildSlotSpec('blob'),
+        [pubsubId]: buildSlotSpec('pubsub'),
+      },
+      roles: {
+        config: configId,
+        data: dataId,
+        audit: auditId,
+        jobs: dataId,
+        cache: cacheId,
+        blob: blobId,
+        pubsub: pubsubId,
+      },
+      bindings: {},
     }
   }
 
-  const handleTestStorage = async () => {
-    setTestingStorage(true)
-    setStorageProbe(null)
+  const updateSlotDriver = (slotKey: SetupSlotKey, nextDriver: string) => {
+    const current = slots[slotKey]
+    const meta = findDriverMeta(current.kind, nextDriver)
+    const defaults = buildDefaultConfigForDriver(meta)
+    // Preserve sensible SQLite filenames per role when switching back to sqlite
+    if (current.kind === 'datastore' && nextDriver === 'sqlite') {
+      const dir = status?.defaults?.dataDir || '.data'
+      defaults.path = `${dir}/${slotKey}.db`
+    }
+    if (current.kind === 'blob' && nextDriver === 'local') {
+      defaults.root = status?.defaults?.localRoot || '.data/blobs'
+    }
+    setSlots((prev) => ({
+      ...prev,
+      [slotKey]: {
+        ...prev[slotKey],
+        driver: nextDriver,
+        config: defaults,
+      },
+    }))
+    setProbes((prev) => ({ ...prev, [slotKey]: undefined }))
+  }
+
+  const updateSlotConfig = (slotKey: SetupSlotKey, nextConfig: Record<string, unknown>) => {
+    setSlots((prev) => ({
+      ...prev,
+      [slotKey]: {
+        ...prev[slotKey],
+        config: nextConfig,
+      },
+    }))
+    setProbes((prev) => ({ ...prev, [slotKey]: undefined }))
+  }
+
+  const handleProbeSlot = async (slotKey: SetupSlotKey) => {
+    setProbingSlot(slotKey)
     try {
-      const res = await adminAPI.testSetupStorage(buildStorageConfig(), setupToken)
-      setStorageProbe(res)
+      const spec =
+        topologyMode === 'recommended'
+          ? defaultTopology.stores[defaultTopology.roles[slotKey] || '']
+          : buildSlotSpec(slotKey)
+      if (!spec) return
+      const res = await adminAPI.probeSetupStorageStore({
+        setupToken: setupToken.trim() || undefined,
+        spec,
+      })
+      setProbes((prev) => ({ ...prev, [slotKey]: res }))
       if (res.ok) toast.success(res.message)
       else toast.error(res.message)
     } catch (err) {
       toast.error(parseAdminError(err).message)
     } finally {
-      setTestingStorage(false)
+      setProbingSlot(null)
     }
+  }
+
+  const handleProbeRecommendedAll = async () => {
+    setProbingSlot('all')
+    try {
+      const keys: SetupSlotKey[] = ['config', 'data', 'audit', 'blob']
+      const nextProbes: Partial<Record<SetupSlotKey, StorageProbeResult>> = {}
+      let allOk = true
+      for (const k of keys) {
+        const storeId = defaultTopology.roles[k]
+        const spec = storeId ? defaultTopology.stores[storeId] : undefined
+        if (!spec) continue
+        const res = await adminAPI.probeSetupStorageStore({
+          setupToken: setupToken.trim() || undefined,
+          spec,
+        })
+        nextProbes[k] = res
+        if (!res.ok) allOk = false
+      }
+      setProbes((prev) => ({ ...prev, ...nextProbes }))
+      if (allOk) toast.success(t('setup.topology.verifyAllSuccess'))
+      else toast.error(t('setup.topology.verifySomeFailed'))
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setProbingSlot(null)
+    }
+  }
+
+  const isSlotValid = (slotKey: SetupSlotKey): boolean => {
+    const slot = slots[slotKey]
+    const meta = findDriverMeta(slot.kind, slot.driver)
+    for (const field of meta?.fields ?? []) {
+      if (!field.required) continue
+      const val = slot.config[field.key]
+      if (val === undefined || val === null || String(val).trim().length === 0) {
+        return false
+      }
+    }
+    return true
   }
 
   const canProceedFromStep = (): boolean => {
     if (step === 0) {
-      if (dbMode === 'embedded') return embeddedPath.trim().length > 0
-      return mongoUri.trim().length > 0 && dbName.trim().length > 0
+      if (topologyMode === 'recommended') return true
+      return isSlotValid('config') && isSlotValid('data') && isSlotValid('audit')
     }
     if (step === 1) {
-      if (cacheMode === 'redis' && redisAddr.trim().length === 0) return false
-      if (storageDriver === 'local') return localRoot.trim().length > 0
-      return (
-        s3Bucket.trim().length > 0 &&
-        s3AccessKey.trim().length > 0 &&
-        s3SecretKey.length > 0
-      )
+      if (topologyMode === 'recommended') return true
+      return isSlotValid('cache') && isSlotValid('blob') && isSlotValid('pubsub')
     }
     if (step === 2) {
       if (!adminEmail.trim().includes('@')) return false
@@ -287,11 +579,10 @@ export function SetupWizardPage() {
   const handleApply = async () => {
     setApplying(true)
     try {
+      const topology = buildTopologyDocument()
       const res = await adminAPI.applySetup(
         {
-          database: buildDatabaseConfig(),
-          cache: buildCacheConfig(),
-          objectStorage: buildStorageConfig(),
+          topology,
           admin: {
             email: adminEmail.trim(),
             username: adminUsername.trim(),
@@ -299,7 +590,7 @@ export function SetupWizardPage() {
             password: adminPassword,
           },
         },
-        setupToken
+        setupToken,
       )
       await bootstrapAuth()
       if (res.alreadyBootstrapped) {
@@ -322,6 +613,75 @@ export function SetupWizardPage() {
     { id: 2, label: t('setup.stepAdmin'), icon: ShieldCheck },
     { id: 3, label: t('setup.stepReview'), icon: Rocket },
   ] as const
+
+  const renderCustomSlotCard = (
+    slotKey: SetupSlotKey,
+    title: string,
+    description: string,
+    icon: React.ReactNode,
+  ) => {
+    const slot = slots[slotKey]
+    const compatibleDrivers = drivers.filter((d) => d.kind === slot.kind)
+    const activeDriver = findDriverMeta(slot.kind, slot.driver) ?? compatibleDrivers[0]
+    const probing = probingSlot === slotKey
+
+    return (
+      <div
+        key={slotKey}
+        className='space-y-3 rounded-xl border p-4'
+        data-testid={`setup-slot-${slotKey}`}
+      >
+        <div className='flex flex-wrap items-start justify-between gap-2'>
+          <div className='space-y-0.5'>
+            <div className='flex items-center gap-2 text-sm font-semibold'>
+              {icon}
+              <span>{title}</span>
+            </div>
+            <p className='text-xs text-muted-foreground'>{description}</p>
+          </div>
+          <select
+            aria-label={title}
+            value={activeDriver?.driver ?? slot.driver}
+            onChange={(e) => updateSlotDriver(slotKey, e.target.value)}
+            className='h-8 rounded-md border border-input bg-background px-2.5 text-xs'
+            data-testid={`setup-driver-${slotKey}`}
+          >
+            {compatibleDrivers.map((d) => (
+              <option key={d.driver} value={d.driver}>
+                {d.displayName}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <DriverFieldsForm
+          driver={activeDriver}
+          values={slot.config}
+          onChange={(next) => updateSlotConfig(slotKey, next)}
+          idPrefix={`setup-${slotKey}`}
+        />
+
+        <div className='space-y-2 pt-1'>
+          <Button
+            type='button'
+            size='sm'
+            variant='outline'
+            onClick={() => void handleProbeSlot(slotKey)}
+            disabled={probing}
+            data-testid={`setup-probe-${slotKey}`}
+          >
+            {probing ? (
+              <Loader2 className='mr-1.5 size-3.5 animate-spin' />
+            ) : (
+              <Activity className='mr-1.5 size-3.5' />
+            )}
+            {t('setup.testConnectionBtn')}
+          </Button>
+          <ProbeBadge result={probes[slotKey]} />
+        </div>
+      </div>
+    )
+  }
 
   if (loadingStatus) {
     return (
@@ -347,10 +707,17 @@ export function SetupWizardPage() {
             <CardDescription>{t('setup.unreachableDesc')}</CardDescription>
           </CardHeader>
           <CardContent className='space-y-4'>
-            <code className='block rounded-md border bg-muted/50 px-3 py-2 text-xs font-mono'>
+            <code className='block rounded-md border bg-muted/50 px-3 py-2 font-mono text-xs'>
               cd backend &amp;&amp; make run
             </code>
-            <Button className='w-full' onClick={() => void loadStatus()}>
+            <Button
+              className='w-full'
+              onClick={() => {
+                setLoadingStatus(true)
+                setUnreachable(false)
+                setReloadNonce((n) => n + 1)
+              }}
+            >
               <RefreshCw className='mr-2 size-4' />
               {t('setup.retryButton')}
             </Button>
@@ -360,6 +727,8 @@ export function SetupWizardPage() {
     )
   }
 
+  const reviewTopology = buildTopologyDocument()
+
   return (
     <div className='relative flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10'>
       <div className='absolute top-4 right-4 flex items-center gap-2'>
@@ -367,8 +736,8 @@ export function SetupWizardPage() {
         <ThemeSwitch />
       </div>
 
-      <div className='w-full max-w-2xl space-y-6'>
-        <div className='text-center space-y-2'>
+      <div className='w-full max-w-3xl space-y-6'>
+        <div className='space-y-2 text-center'>
           <div className='mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary'>
             <BookOpenCheck className='size-6' />
           </div>
@@ -391,10 +760,10 @@ export function SetupWizardPage() {
                     ? 'border-primary bg-primary/5 text-primary'
                     : done
                       ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300'
-                      : 'border-border bg-card text-muted-foreground'
+                      : 'border-border bg-card text-muted-foreground',
                 )}
               >
-                <span className='flex size-5 shrink-0 items-center justify-center rounded-full bg-background border'>
+                <span className='flex size-5 shrink-0 items-center justify-center rounded-full border bg-background'>
                   {done ? <Check className='size-3' /> : <Icon className='size-3' />}
                 </span>
                 <span className='truncate'>{s.label}</span>
@@ -415,116 +784,56 @@ export function SetupWizardPage() {
           </CardHeader>
 
           <CardContent className='space-y-5'>
-            {/* Step 1: Database */}
+            {/* Step 0: Topology Mode & Datastores */}
             {step === 0 && (
               <>
                 <div className='grid gap-3 sm:grid-cols-2'>
                   <button
                     type='button'
-                    onClick={() => {
-                      setDbMode('embedded')
-                      setDbProbe(null)
-                    }}
+                    onClick={() => setTopologyMode('recommended')}
                     className={cn(
                       'flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition-all',
-                      dbMode === 'embedded'
+                      topologyMode === 'recommended'
                         ? 'border-primary bg-primary/5 ring-1 ring-primary'
-                        : 'border-border hover:bg-muted/40'
+                        : 'border-border hover:bg-muted/40',
                     )}
-                    data-testid='setup-db-embedded'
+                    data-testid='setup-mode-recommended'
                   >
-                    <div className='flex w-full items-center justify-between'>
-                      <span className='font-semibold text-sm'>{t('setup.dbEmbeddedTitle')}</span>
+                    <div className='flex w-full items-center justify-between gap-2'>
+                      <span className='flex items-center gap-1.5 text-sm font-semibold'>
+                        <Layers className='size-4 text-primary' />
+                        {t('setup.topology.recommendedTitle')}
+                      </span>
                       <Badge variant='secondary'>{t('setup.recommended')}</Badge>
                     </div>
-                    <p className='text-xs text-muted-foreground leading-relaxed'>
-                      {t('setup.dbEmbeddedDesc')}
+                    <p className='text-xs leading-relaxed text-muted-foreground'>
+                      {t('setup.topology.recommendedDesc')}
                     </p>
                   </button>
 
                   <button
                     type='button'
-                    onClick={() => {
-                      setDbMode('mongodb')
-                      setDbProbe(null)
-                    }}
+                    onClick={() => setTopologyMode('custom')}
                     className={cn(
                       'flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition-all',
-                      dbMode === 'mongodb'
+                      topologyMode === 'custom'
                         ? 'border-primary bg-primary/5 ring-1 ring-primary'
-                        : 'border-border hover:bg-muted/40'
+                        : 'border-border hover:bg-muted/40',
                     )}
-                    data-testid='setup-db-mongodb'
+                    data-testid='setup-mode-custom'
                   >
-                    <div className='flex w-full items-center justify-between'>
-                      <span className='font-semibold text-sm'>{t('setup.dbMongoTitle')}</span>
+                    <div className='flex w-full items-center justify-between gap-2'>
+                      <span className='flex items-center gap-1.5 text-sm font-semibold'>
+                        <SlidersHorizontal className='size-4 text-primary' />
+                        {t('setup.topology.customTitle')}
+                      </span>
                       <Badge variant='outline'>{t('setup.productionCluster')}</Badge>
                     </div>
-                    <p className='text-xs text-muted-foreground leading-relaxed'>
-                      {t('setup.dbMongoDesc')}
+                    <p className='text-xs leading-relaxed text-muted-foreground'>
+                      {t('setup.topology.customDesc')}
                     </p>
                   </button>
                 </div>
-
-                {dbMode === 'embedded' ? (
-                  <div className='grid gap-4 sm:grid-cols-2'>
-                    <div className='space-y-1.5 sm:col-span-2'>
-                      <Label htmlFor='setup-embedded-path'>{t('setup.embeddedPathLabel')}</Label>
-                      <Input
-                        id='setup-embedded-path'
-                        value={embeddedPath}
-                        onChange={(e) => setEmbeddedPath(e.target.value)}
-                        data-testid='setup-embedded-path'
-                      />
-                    </div>
-                    <div className='space-y-1.5'>
-                      <Label htmlFor='setup-db-name-emb'>{t('setup.dbNameLabel')}</Label>
-                      <Input
-                        id='setup-db-name-emb'
-                        value={dbName}
-                        onChange={(e) => setDbName(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className='grid gap-4 sm:grid-cols-2'>
-                    <div className='space-y-1.5 sm:col-span-2'>
-                      <Label htmlFor='setup-mongo-uri'>{t('setup.mongoUriLabel')}</Label>
-                      <Input
-                        id='setup-mongo-uri'
-                        value={mongoUri}
-                        onChange={(e) => setMongoUri(e.target.value)}
-                        placeholder='mongodb://127.0.0.1:27017/?replicaSet=kanri-rs'
-                        data-testid='setup-mongo-uri'
-                      />
-                    </div>
-                    <div className='space-y-1.5'>
-                      <Label htmlFor='setup-db-name'>{t('setup.dbNameLabel')}</Label>
-                      <Input
-                        id='setup-db-name'
-                        value={dbName}
-                        onChange={(e) => setDbName(e.target.value)}
-                      />
-                    </div>
-                    <div className='space-y-1.5'>
-                      <Label htmlFor='setup-db-user'>{t('setup.optionalUsername')}</Label>
-                      <Input
-                        id='setup-db-user'
-                        value={dbUsername}
-                        onChange={(e) => setDbUsername(e.target.value)}
-                      />
-                    </div>
-                    <div className='space-y-1.5 sm:col-span-2'>
-                      <Label htmlFor='setup-db-pwd'>{t('setup.optionalPassword')}</Label>
-                      <Input
-                        id='setup-db-pwd'
-                        type='password'
-                        value={dbPassword}
-                        onChange={(e) => setDbPassword(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                )}
 
                 {status?.requiresSetupToken && (
                   <div className='space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3'>
@@ -541,184 +850,182 @@ export function SetupWizardPage() {
                   </div>
                 )}
 
-                <div className='flex items-center gap-3'>
-                  <Button
-                    type='button'
-                    variant='outline'
-                    size='sm'
-                    onClick={() => void handleTestDatabase()}
-                    disabled={testingDb}
-                    data-testid='setup-test-db'
-                  >
-                    {testingDb && <Loader2 className='mr-2 size-3.5 animate-spin' />}
-                    {dbMode === 'embedded' ? t('setup.checkPathBtn') : t('setup.testConnectionBtn')}
-                  </Button>
-                </div>
-                <ProbeBadge result={dbProbe} />
+                {topologyMode === 'recommended' ? (
+                  <div className='space-y-3 rounded-xl border bg-muted/25 p-4'>
+                    <div className='flex flex-wrap items-center justify-between gap-2'>
+                      <p className='text-xs font-semibold'>
+                        {t('setup.topology.isolatedPreviewTitle')}
+                      </p>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        onClick={() => void handleProbeRecommendedAll()}
+                        disabled={probingSlot === 'all'}
+                        data-testid='setup-verify-recommended-btn'
+                      >
+                        {probingSlot === 'all' ? (
+                          <Loader2 className='mr-1.5 size-3.5 animate-spin' />
+                        ) : (
+                          <Activity className='mr-1.5 size-3.5' />
+                        )}
+                        {t('setup.checkPathBtn')}
+                      </Button>
+                    </div>
+
+                    <div className='grid gap-2.5 sm:grid-cols-3'>
+                      {(['config', 'data', 'audit'] as const).map((roleKey) => {
+                        const storeId = defaultTopology.roles[roleKey]
+                        const spec = storeId ? defaultTopology.stores[storeId] : undefined
+                        const pr = probes[roleKey]
+                        return (
+                          <div
+                            key={roleKey}
+                            className='space-y-1.5 rounded-lg border bg-card p-3 text-xs'
+                          >
+                            <div className='flex items-center justify-between gap-1'>
+                              <span className='font-semibold'>
+                                {t(`setup.topology.slot.${roleKey}`)}
+                              </span>
+                              <Badge variant='secondary' className='text-[10px]'>
+                                {spec ? driverBadgeLabel(spec.driver, drivers) : 'SQLite'}
+                              </Badge>
+                            </div>
+                            <p className='truncate font-mono text-[11px] text-muted-foreground'>
+                              {spec ? slotSummaryLine(spec) : `${roleKey}.db`}
+                            </p>
+                            {pr && (
+                              <div
+                                className={cn(
+                                  'flex items-center gap-1 text-[10px]',
+                                  pr.ok
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-destructive',
+                                )}
+                              >
+                                {pr.ok ? (
+                                  <CheckCircle2 className='size-3' />
+                                ) : (
+                                  <XCircle className='size-3' />
+                                )}
+                                <span className='truncate'>
+                                  {pr.latencyMs}ms · {pr.code}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className='space-y-4'>
+                    {renderCustomSlotCard(
+                      'config',
+                      t('setup.topology.slot.config'),
+                      t('setup.topology.slotDesc.config'),
+                      <Database className='size-4 text-primary' />,
+                    )}
+                    {renderCustomSlotCard(
+                      'data',
+                      t('setup.topology.slot.data'),
+                      t('setup.topology.slotDesc.data'),
+                      <Database className='size-4 text-primary' />,
+                    )}
+                    {renderCustomSlotCard(
+                      'audit',
+                      t('setup.topology.slot.audit'),
+                      t('setup.topology.slotDesc.audit'),
+                      <Database className='size-4 text-primary' />,
+                    )}
+                  </div>
+                )}
               </>
             )}
 
-            {/* Step 2: Cache & Object Storage */}
-            {step === 1 && (
-              <div className='space-y-6'>
-                {/* Cache */}
-                <div className='space-y-3'>
-                  <div className='flex items-center justify-between'>
-                    <Label className='text-sm font-semibold'>{t('setup.cacheSection')}</Label>
-                    <div className='flex gap-2'>
-                      <Button
-                        type='button'
-                        size='sm'
-                        variant={cacheMode === 'memory' ? 'default' : 'outline'}
-                        onClick={() => {
-                          setCacheMode('memory')
-                          setCacheProbe(null)
-                        }}
-                      >
-                        {t('setup.cacheMemory')}
-                      </Button>
-                      <Button
-                        type='button'
-                        size='sm'
-                        variant={cacheMode === 'redis' ? 'default' : 'outline'}
-                        onClick={() => {
-                          setCacheMode('redis')
-                          setCacheProbe(null)
-                        }}
-                      >
-                        Redis
-                      </Button>
-                    </div>
-                  </div>
-                  {cacheMode === 'redis' && (
-                    <div className='grid gap-3 sm:grid-cols-3 rounded-lg border p-3'>
-                      <div className='space-y-1 sm:col-span-2'>
-                        <Label>{t('setup.redisAddr')}</Label>
-                        <Input value={redisAddr} onChange={(e) => setRedisAddr(e.target.value)} />
-                      </div>
-                      <div className='space-y-1'>
-                        <Label>DB</Label>
-                        <Input value={redisDb} onChange={(e) => setRedisDb(e.target.value)} />
-                      </div>
-                      <div className='space-y-1 sm:col-span-3'>
-                        <Label>{t('setup.optionalPassword')}</Label>
-                        <Input
-                          type='password'
-                          value={redisPassword}
-                          onChange={(e) => setRedisPassword(e.target.value)}
-                        />
-                      </div>
-                      <div className='sm:col-span-3'>
-                        <Button
-                          type='button'
-                          size='sm'
-                          variant='outline'
-                          onClick={() => void handleTestCache()}
-                          disabled={testingCache}
+            {/* Step 1: Cache, Object Storage & Pub/Sub */}
+            {step === 1 &&
+              (topologyMode === 'recommended' ? (
+                <div className='space-y-4'>
+                  <div className='grid gap-3 sm:grid-cols-3'>
+                    {(['cache', 'blob', 'pubsub'] as const).map((slotKey) => {
+                      const storeId = defaultTopology.roles[slotKey]
+                      const spec = storeId ? defaultTopology.stores[storeId] : undefined
+                      return (
+                        <div
+                          key={slotKey}
+                          className='space-y-1.5 rounded-xl border bg-muted/25 p-3.5 text-xs'
                         >
-                          {testingCache && <Loader2 className='mr-2 size-3.5 animate-spin' />}
-                          {t('setup.testCacheBtn')}
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                  <ProbeBadge result={cacheProbe} />
-                </div>
+                          <div className='flex items-center justify-between gap-1'>
+                            <span className='font-semibold'>
+                              {t(`setup.topology.slot.${slotKey}`)}
+                            </span>
+                            <Badge variant='secondary' className='text-[10px]'>
+                              {spec ? driverBadgeLabel(spec.driver, drivers) : slotKey}
+                            </Badge>
+                          </div>
+                          <p className='truncate font-mono text-[11px] text-muted-foreground'>
+                            {spec ? slotSummaryLine(spec) : '—'}
+                          </p>
+                        </div>
+                      )
+                    })}
+                  </div>
 
-                {/* Object Storage */}
-                <div className='space-y-3 border-t pt-4'>
-                  <div className='flex items-center justify-between'>
-                    <Label className='text-sm font-semibold'>{t('setup.storageSection')}</Label>
-                    <div className='flex gap-2'>
+                  <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3.5 py-2.5 text-xs'>
+                    <span className='text-muted-foreground'>
+                      {t('setup.topology.recommendedRuntimeHint')}
+                    </span>
+                    <div className='flex items-center gap-2'>
                       <Button
                         type='button'
                         size='sm'
-                        variant={storageDriver === 'local' ? 'default' : 'outline'}
-                        onClick={() => {
-                          setStorageDriver('local')
-                          setStorageProbe(null)
-                        }}
+                        variant='outline'
+                        onClick={() => void handleProbeSlot('blob')}
+                        disabled={probingSlot === 'blob'}
+                        data-testid='setup-test-storage'
                       >
-                        {t('setup.storageLocal')}
+                        {probingSlot === 'blob' && (
+                          <Loader2 className='mr-1.5 size-3.5 animate-spin' />
+                        )}
+                        {t('setup.testStorageBtn')}
                       </Button>
                       <Button
                         type='button'
                         size='sm'
-                        variant={storageDriver === 's3' ? 'default' : 'outline'}
-                        onClick={() => {
-                          setStorageDriver('s3')
-                          setStorageProbe(null)
-                        }}
+                        variant='ghost'
+                        onClick={() => setTopologyMode('custom')}
                       >
-                        S3 / MinIO / R2
+                        {t('setup.topology.switchToCustomBtn')}
                       </Button>
                     </div>
                   </div>
-
-                  {storageDriver === 'local' ? (
-                    <div className='space-y-2'>
-                      <Label htmlFor='setup-local-root'>{t('setup.localRootLabel')}</Label>
-                      <Input
-                        id='setup-local-root'
-                        value={localRoot}
-                        onChange={(e) => setLocalRoot(e.target.value)}
-                        data-testid='setup-local-root'
-                      />
-                    </div>
-                  ) : (
-                    <div className='grid gap-3 sm:grid-cols-2 rounded-lg border p-3'>
-                      <div className='space-y-1 sm:col-span-2'>
-                        <Label>Endpoint URL</Label>
-                        <Input
-                          value={s3Endpoint}
-                          onChange={(e) => setS3Endpoint(e.target.value)}
-                          placeholder='http://127.0.0.1:9000'
-                        />
-                      </div>
-                      <div className='space-y-1'>
-                        <Label>Bucket</Label>
-                        <Input value={s3Bucket} onChange={(e) => setS3Bucket(e.target.value)} />
-                      </div>
-                      <div className='space-y-1'>
-                        <Label>Region</Label>
-                        <Input value={s3Region} onChange={(e) => setS3Region(e.target.value)} />
-                      </div>
-                      <div className='space-y-1'>
-                        <Label>Access Key ID</Label>
-                        <Input value={s3AccessKey} onChange={(e) => setS3AccessKey(e.target.value)} />
-                      </div>
-                      <div className='space-y-1'>
-                        <Label>Secret Access Key</Label>
-                        <Input
-                          type='password'
-                          value={s3SecretKey}
-                          onChange={(e) => setS3SecretKey(e.target.value)}
-                        />
-                      </div>
-                      <div className='flex items-center gap-2 sm:col-span-2'>
-                        <Switch checked={s3PathStyle} onCheckedChange={setS3PathStyle} />
-                        <Label className='text-xs'>Force Path Style (MinIO / Self-hosted S3)</Label>
-                      </div>
-                    </div>
-                  )}
-
-                  <Button
-                    type='button'
-                    size='sm'
-                    variant='outline'
-                    onClick={() => void handleTestStorage()}
-                    disabled={testingStorage}
-                    data-testid='setup-test-storage'
-                  >
-                    {testingStorage && <Loader2 className='mr-2 size-3.5 animate-spin' />}
-                    {t('setup.testStorageBtn')}
-                  </Button>
-                  <ProbeBadge result={storageProbe} />
+                  <ProbeBadge result={probes.blob} />
                 </div>
-              </div>
-            )}
+              ) : (
+                <div className='space-y-4'>
+                  {renderCustomSlotCard(
+                    'cache',
+                    t('setup.topology.slot.cache'),
+                    t('setup.topology.slotDesc.cache'),
+                    <Cpu className='size-4 text-primary' />,
+                  )}
+                  {renderCustomSlotCard(
+                    'blob',
+                    t('setup.topology.slot.blob'),
+                    t('setup.topology.slotDesc.blob'),
+                    <HardDrive className='size-4 text-primary' />,
+                  )}
+                  {renderCustomSlotCard(
+                    'pubsub',
+                    t('setup.topology.slot.pubsub'),
+                    t('setup.topology.slotDesc.pubsub'),
+                    <Radio className='size-4 text-primary' />,
+                  )}
+                </div>
+              ))}
 
-            {/* Step 3: Initial Super Admin & Loopback/Remote Token */}
+            {/* Step 2: Initial Super Admin & Loopback/Remote Token */}
             {step === 2 && (
               <div className='space-y-4'>
                 {status?.isLoopbackRequest && !status.requiresSetupToken ? (
@@ -811,52 +1118,57 @@ export function SetupWizardPage() {
               </div>
             )}
 
-            {/* Step 4: Review & Apply */}
+            {/* Step 3: Review & Apply */}
             {step === 3 && (
               <div className='space-y-4'>
-                <div className='rounded-xl border divide-y text-sm'>
+                <div className='flex items-center justify-between rounded-lg border bg-muted/35 px-4 py-2.5 text-xs'>
+                  <span className='text-muted-foreground'>
+                    {t('setup.topology.selectedModeLabel')}
+                  </span>
+                  <Badge variant='secondary'>
+                    {topologyMode === 'recommended'
+                      ? t('setup.topology.recommendedTitle')
+                      : t('setup.topology.customTitle')}
+                  </Badge>
+                </div>
+
+                <div className='divide-y rounded-xl border text-sm'>
+                  {(['config', 'data', 'audit', 'cache', 'blob', 'pubsub'] as const).map(
+                    (roleKey) => {
+                      const storeId = reviewTopology.roles[roleKey]
+                      const spec = storeId ? reviewTopology.stores[storeId] : undefined
+                      return (
+                        <div
+                          key={roleKey}
+                          className='flex flex-wrap items-center justify-between gap-2 px-4 py-2.5'
+                        >
+                          <span className='text-xs text-muted-foreground'>
+                            {t(`setup.topology.slot.${roleKey}`)}
+                          </span>
+                          <div className='flex items-center gap-2 text-right'>
+                            <Badge variant='outline' className='text-[10px]'>
+                              {spec ? driverBadgeLabel(spec.driver, drivers) : '—'}
+                            </Badge>
+                            <span className='max-w-[260px] truncate font-mono text-xs font-medium'>
+                              {spec ? slotSummaryLine(spec) : '—'}
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    },
+                  )}
+
                   <div className='flex items-center justify-between px-4 py-3'>
-                    <span className='text-muted-foreground flex items-center gap-2'>
-                      <Database className='size-4' />
-                      {t('setup.stepDb')}
-                    </span>
-                    <span className='font-medium text-right'>
-                      {dbMode === 'embedded'
-                        ? `${t('setup.dbEmbeddedTitle')} (${embeddedPath})`
-                        : `MongoDB (${dbName})`}
-                    </span>
-                  </div>
-                  <div className='flex items-center justify-between px-4 py-3'>
-                    <span className='text-muted-foreground flex items-center gap-2'>
-                      <Server className='size-4' />
-                      {t('setup.cacheSection')}
-                    </span>
-                    <span className='font-medium'>
-                      {cacheMode === 'memory' ? t('setup.cacheMemory') : `Redis (${redisAddr})`}
-                    </span>
-                  </div>
-                  <div className='flex items-center justify-between px-4 py-3'>
-                    <span className='text-muted-foreground flex items-center gap-2'>
-                      <HardDrive className='size-4' />
-                      {t('setup.storageSection')}
-                    </span>
-                    <span className='font-medium'>
-                      {storageDriver === 'local'
-                        ? `${t('setup.storageLocal')} (${localRoot})`
-                        : `S3 (${s3Bucket})`}
-                    </span>
-                  </div>
-                  <div className='flex items-center justify-between px-4 py-3'>
-                    <span className='text-muted-foreground flex items-center gap-2'>
+                    <span className='flex items-center gap-2 text-xs text-muted-foreground'>
                       <ShieldCheck className='size-4' />
                       {t('setup.stepAdmin')}
                     </span>
-                    <span className='font-medium'>
+                    <span className='text-xs font-medium'>
                       {adminUsername} ({adminEmail})
                     </span>
                   </div>
                 </div>
-                <p className='text-xs text-muted-foreground'>{t('setup.applyNote')}</p>
+                <p className='text-xs text-muted-foreground'>{t('setup.topology.applyNote')}</p>
               </div>
             )}
           </CardContent>
@@ -873,11 +1185,7 @@ export function SetupWizardPage() {
             </Button>
 
             {step < 3 ? (
-              <Button
-                type='button'
-                onClick={handleNext}
-                data-testid='setup-next-step'
-              >
+              <Button type='button' onClick={handleNext} data-testid='setup-next-step'>
                 {t('setup.nextStep')}
                 <ArrowRight className='ml-2 size-4' />
               </Button>

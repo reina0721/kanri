@@ -12,6 +12,7 @@
     "security": "セキュリティ・運用",
     "rbac": "管理ロール・RBAC",
     "auditLogs": "監査ログ",
+    "storage": "ストレージトポロジ",
     "system": "システム設定・更新",
     "openWeb": "ユーザー資料空間を開く"
   },
@@ -255,6 +256,7 @@
       "sync": "デスクトップ同期端末",
       "rbac": "管理ロール・RBAC",
       "audit": "コンプライアンス監査ログ",
+      "storage": "ストレージトポロジ",
       "system": "システム設定・更新・シークレット",
       "other": "その他カスタム権限"
     },
@@ -279,6 +281,8 @@
       "admin_rbac_users_read": "ユーザーのロール確認",
       "admin_rbac_users_write": "ユーザーへのロール付与・解除",
       "admin_audit_read": "監査ログ照会・エクスポート",
+      "admin_storage_read": "ストレージトポロジ・ストア・バインディングの閲覧",
+      "admin_storage_write": "物理ストア管理とドメインバインディング切替",
       "admin_runtimeconfig_read": "ランタイム設定・インフラ閲覧",
       "admin_runtimeconfig_write": "設定変更・ロールバック・インフラ再設定",
       "admin_featureflags_read": "機能フラグ一覧の閲覧",
@@ -348,6 +352,9 @@
       "keyCount": "{{count}} 件のキー"
     },
     "infra": {
+      "manageTopologyBtn": "ストレージトポロジ管理",
+      "storeCountBadge": "{{count}} ストア",
+      "rolesOverviewLabel": "有効なロールバインディング",
       "reconfigBtn": "インフラ再設定",
       "dialogTitle": "インフラ再設定（DB / キャッシュ / ストレージ）",
       "dialogDesc": "すべての接続テスト通過後に config.json へ原子保存されます（空欄のパスワードは既存値を保持）。",
@@ -504,7 +511,200 @@
     "unreachableTitle": "Kanri バックエンドに接続できません",
     "unreachableDesc": "管理コンソールからバックエンド API（既定 127.0.0.1:30000）へ到達できません。",
     "retryButton": "再接続",
-    "infraOverviewTitle": "現在のインフラ稼働状況（読み取り専用）"
+    "infraOverviewTitle": "現在のインフラ稼働状況（読み取り専用）",
+    "topology": {
+      "recommendedTitle": "推奨：ローカル物理分離モード",
+      "recommendedDesc": "制御設定・業務データ・監査ログを物理的に分離した SQLite ファイル（config.db / data.db / audit.db）とローカルオブジェクト保存・プロセス内キャッシュ／イベントバスで構成。外部サービス不要。",
+      "customTitle": "カスタムマルチエンジン構成",
+      "customDesc": "Config・Data・Audit・Cache・オブジェクトストレージ・Pub/Sub ごとに SQLite・PostgreSQL・MongoDB・Redis・S3 / R2 / MinIO・NATS を自由に選択できます。",
+      "isolatedPreviewTitle": "ローカル分離データストア（既定トポロジ）",
+      "recommendedRuntimeHint": "ローカルオブジェクト保存、プロセス内キャッシュ、イベントバスはそのまま利用できます。",
+      "switchToCustomBtn": "エンジンをカスタマイズ",
+      "selectedModeLabel": "選択中のストレージモード",
+      "verifyAllSuccess": "すべてのローカル分離ストレージパスを確認しました",
+      "verifySomeFailed": "一部のストレージ疎通確認に失敗しました。詳細を確認してください",
+      "applyNote": "トポロジ設定は topology.json (0600) に原子保存され、完了後はセットアップ API が永久にロックされます。",
+      "slot": {
+        "config": "制御設定 DB (Config)",
+        "data": "業務データ DB (Data)",
+        "audit": "監査ログ DB (Audit)",
+        "cache": "キャッシュエンジン (Cache)",
+        "blob": "オブジェクトストレージ (Blob)",
+        "pubsub": "イベントバス (Pub/Sub)"
+      },
+      "slotDesc": {
+        "config": "RBAC、ランタイム設定、機能フラグ、システムメタデータを保持します。",
+        "data": "社員、チーム、空間、ACL、同期端末、バックグラウンドジョブを保持します。",
+        "audit": "追記頻度の高いコンプライアンス監査証跡を分離保管します。",
+        "cache": "L2 分散キャッシュおよびレート制限ストア。",
+        "blob": "ファイル本体とバージョン履歴のオブジェクトストア。",
+        "pubsub": "ノード間リアルタイム通知と L1 キャッシュ無効化バックプレーン。"
+      }
+    }
+  },
+  "storage": {
+    "title": "ストレージトポロジ",
+    "subtitle": "物理ストアプール、論理ロールバインディング、ドメイン別オーバーライドおよび無停止ライブ切替を管理します",
+    "elevatedDesc": "接続テスト、物理ストアの追加・編集・削除、バインディング切替のプレビューと適用には特権運用 Bearer セッションが必要です。",
+    "loadFailed": "ストレージトポロジの読み込みに失敗しました",
+    "lockedBadge": "ロック中",
+    "kpi": {
+      "totalStores": "物理ストア総数",
+      "healthyStores": "正常稼働ストア",
+      "domainsBound": "登録ドメイン数",
+      "customOverrides": "カスタム上書き数"
+    },
+    "banners": {
+      "localKeysTitle": "ローカルキーロック有効 (localKeys)",
+      "localKeysDesc": "以下のトポロジパスはローカル topology.json またはホスト環境変数により保護されており、コンソールから変更・削除できません：",
+      "envOverridesTitle": "有効なホスト環境変数オーバーライド：",
+      "restartRequired": "制御プレーンまたはイベントバスの変更を topology.json に保存しました。反映するには Kanri バックエンドを再起動してください。"
+    },
+    "tabs": {
+      "stores": "ストアプール",
+      "bindings": "ロール・ドメイン割当",
+      "topology": "ビジュアルトポロジ"
+    },
+    "kinds": {
+      "datastore": "データストア",
+      "cache": "キャッシュ",
+      "blob": "オブジェクト保存",
+      "pubsub": "Pub/Sub"
+    },
+    "health": {
+      "ready": "稼働中",
+      "degraded": "縮退",
+      "idle": "待機",
+      "error": "異常"
+    },
+    "roles": {
+      "config": "制御設定、RBAC ロール、機能フラグ、システムメタデータ",
+      "data": "空間・社員・チーム・ACL・同期の既定業務データストア",
+      "audit": "改ざん耐性コンプライアンス監査ログ専用ストア",
+      "jobs": "バックグラウンドジョブキュー（未設定時は data へフォールバック）",
+      "cache": "既定の分散キャッシュおよびレート制限ストア",
+      "blob": "アップロードファイルと履歴の既定オブジェクト保存先",
+      "pubsub": "リアルタイム配信とノード間キャッシュ無効化バス"
+    },
+    "domainGroups": {
+      "control": "コントロールプレーン",
+      "identity": "ID・アカウント",
+      "org": "組織・チーム",
+      "library": "資料空間・ACL",
+      "storage": "ストレージ・Blob",
+      "sync": "デスクトップ同期",
+      "system": "システム・運用",
+      "other": "プラグイン・拡張"
+    },
+    "consistency": {
+      "nativeAcid": "ネイティブ ACID",
+      "splitSaga": "分散 Saga",
+      "splitSagaTooltip": "このドメインはトランザクション連携先と別の物理ストアに割り当てられているため、補償型 Saga フローで整合性を保ちます。",
+      "splitPartnersList": "分離された連携先：{{partners}}",
+      "standalone": "単独"
+    },
+    "stores": {
+      "filterLabel": "種別でストアを絞り込み",
+      "filterAll": "すべて",
+      "addBtn": "ストアを追加",
+      "addTitle": "物理ストアを追加",
+      "addDesc": "新しいデータベース、キャッシュ、オブジェクト保存または Pub/Sub ストアを登録します。保存前に接続検証を行います。",
+      "editTitle": "ストアを編集：{{id}}",
+      "editDesc": "接続設定を更新します。シークレット欄を空欄にすると既存の認証情報を保持します。",
+      "idLabel": "ストア ID",
+      "idHint": "小文字英数字、'-' または '_'（1〜48 文字、先頭は英数字）",
+      "invalidStoreId": "ストア ID の形式が不正です（1〜48 文字の小文字英数字、'-'、'_'）",
+      "labelField": "表示ラベル",
+      "labelPlaceholder": "例：本番 PostgreSQL クラスタ",
+      "kindField": "ストア種別",
+      "driverField": "エンジンドライバ",
+      "driverConfigHeading": "エンジン設定パラメータ",
+      "noConfigFields": "このドライバに追加設定パラメータは不要です。",
+      "secretStoredBadge": "シークレット保存済",
+      "secretPreservedHint": "空欄の場合は既存のシークレットを保持",
+      "testConnection": "接続テスト",
+      "createBtn": "検証して追加",
+      "saveEditBtn": "検証して保存",
+      "createdToast": "ストア「{{id}}」を検証し追加しました",
+      "updatedToast": "ストア「{{id}}」を検証し更新しました",
+      "deletedToast": "ストア「{{id}}」を削除しました",
+      "usedByRole": "ロール:{{role}}",
+      "unusedBadge": "未割当 / 待機",
+      "lockedTooltip": "localKeys によりロックされているため編集・削除できません",
+      "inUseTooltip": "ロールまたはドメインで使用中のため削除できません",
+      "deleteConfirmTitle": "物理ストアを削除",
+      "deleteConfirmDesc": "topology.json からストア「{{id}}」を削除しますか？物理ファイルや外部 DB のデータは削除されません。"
+    },
+    "bindings": {
+      "rolesTitle": "グローバル既定ロールバインディング",
+      "rolesDesc": "論理ロールを物理ストアへ割り当てます。個別上書きのないドメインはこの既定値を継承します。",
+      "roleSelectAria": "ロール {{role}} のストアを選択",
+      "fallbackToData": "data ロールを継承 ({{store}})",
+      "restartNoticeBadge": "要再起動",
+      "controlPlaneRestartHint": "config または pubsub の変更は topology.json に保存され、バックエンド再起動後に反映されます。",
+      "domainsTitle": "ドメイン・プラグイン別オーバーライド一覧",
+      "domainsDesc": "所有コレクションと整合性モードを確認し、必要に応じて個別ストアへ割り当てます。",
+      "searchDomainsPlaceholder": "ドメインまたはコレクションを検索...",
+      "domainGroupCount": "{{count}} ドメイン",
+      "domainCol": "ドメイン Owner",
+      "collectionsCol": "所有コレクション",
+      "effectiveCol": "有効バインディング",
+      "consistencyCol": "整合性",
+      "overrideCol": "ストア上書き",
+      "defaultRoleMeta": "既定ロール：{{role}}",
+      "overrideBadge": "上書き",
+      "inheritedBadge": "継承 ({{role}})",
+      "overrideSelectAria": "{{owner}} の {{kind}} ストアを選択",
+      "inheritDefaultOption": "既定ロールを継承 ({{role}}: {{store}})",
+      "pendingChanges": "{{count}} 件の未適用変更があります",
+      "resetBtn": "リセット",
+      "previewApplyBtn": "影響をプレビューして適用"
+    },
+    "preview": {
+      "title": "バインディング切替のプレビューと確認",
+      "desc": "適用前に接続プローブ、切替先コレクションの既存データ有無、整合性変化および再起動影響を確認します。",
+      "loading": "切替先ストアの接続とコレクション状態を確認中...",
+      "blockedHeading": "切替がブロックされました",
+      "modeRestartTitle": "保存後に再起動が必要です",
+      "modeRestartDesc": "制御プレーンまたは Pub/Sub の変更が含まれるため、topology.json へ保存しバックエンド再起動後に適用されます。",
+      "modeHotSwapTitle": "無停止ライブ切替に対応",
+      "modeHotSwapDesc": "切替先スキーマを事前準備した上でドメインハンドルを原子切替し、L1 キャッシュをクリアします。",
+      "noDomainImpacts": "この変更による有効なドメイン経路変更はありません。",
+      "impactsCount": "影響を受けるドメイン割当（{{count}} 件）",
+      "requiresRestartBadge": "要再起動",
+      "hotSwapBadge": "ライブ切替",
+      "probeOk": "接続正常",
+      "probeFail": "接続失敗",
+      "targetPopulatedWarning": "切替先コレクションに既存レコードがあります — 切替ではデータの自動移行は行われません",
+      "targetEmptyInfo": "切替先コレクションは空です — スキーマ準備可能です",
+      "acidToSagaWarning": "整合性変化：ネイティブ ACID -> 分散 Saga（ストア跨ぎ補償トランザクション）",
+      "sagaToAcidNotice": "整合性向上：分散 Saga -> ネイティブ ACID（同一ストアでのネイティブトランザクション復帰）",
+      "confirmApplyBtn": "確認してライブ切替",
+      "confirmRestartBtn": "確認して保存（要再起動）",
+      "appliedHotSwapToast": "バインディングをライブ切替しました（{{count}} ドメイン更新）",
+      "appliedRestartToast": "topology.json に保存しました。バックエンドを再起動してください"
+    },
+    "topology": {
+      "hoverHint": "ドメイン・ロール・物理ストアにカーソルを合わせるかクリックすると、ライブ経路をハイライト表示します。",
+      "clearPin": "選択を解除",
+      "focusType": {
+        "domain": "ドメイン",
+        "role": "ロール",
+        "store": "ストア"
+      },
+      "focusSummary": "{{domains}} ドメイン · {{roles}} ロール · {{stores}} ストア",
+      "directOverrideActive": "直接上書きあり",
+      "colDomains": "ドメイン・プラグイン",
+      "colRoles": "論理ロール",
+      "colStores": "物理ストア",
+      "buckets": {
+        "control": "コントロールプレーン",
+        "business": "業務ドメイン",
+        "system": "システム・監査"
+      },
+      "inheritedCount": "{{count}} 件継承",
+      "storeUsageSummary": "{{roles}} ロール · {{domains}} ドメイン"
+    }
   },
   "elevated": {
     "statusUnlocked": "特権運用セッション有効",

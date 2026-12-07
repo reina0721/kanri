@@ -8,6 +8,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	setupport "github.com/reina0721/kanri/backend/contracts/infra/setup"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/setup/internal/locales"
 )
@@ -27,6 +28,8 @@ type AdminDependencies struct {
 	DatabaseTester setupport.DatabaseTester
 	CacheTester    setupport.CacheTester
 	StorageTester  setupport.StorageTester
+	TopologyStore  storage.TopologyStore
+	DriverCatalog  storage.DriverCatalog
 	Guard          AdminGuard
 	Responder      transport.Responder
 	Audit          audit.Recorder
@@ -88,7 +91,7 @@ func (h *AdminHandler) TestDatabase() http.HandlerFunc {
 				cfg = resolved.Database
 			}
 		}
-		res := h.deps.DatabaseTester.TestDatabase(r.Context(), cfg)
+		res := probeDatabase(r.Context(), h.deps.DatabaseTester, h.deps.DriverCatalog, h.deps.TopologyStore, cfg)
 		h.deps.Responder.OK(w, r, res)
 	})
 }
@@ -106,7 +109,7 @@ func (h *AdminHandler) TestCache() http.HandlerFunc {
 				cfg = resolved.Cache
 			}
 		}
-		res := h.deps.CacheTester.TestCache(r.Context(), cfg)
+		res := probeCache(r.Context(), h.deps.CacheTester, h.deps.DriverCatalog, h.deps.TopologyStore, cfg)
 		h.deps.Responder.OK(w, r, res)
 	})
 }
@@ -124,7 +127,7 @@ func (h *AdminHandler) TestStorage() http.HandlerFunc {
 				cfg = resolved.ObjectStorage
 			}
 		}
-		res := h.deps.StorageTester.TestStorage(r.Context(), cfg)
+		res := probeObjectStorage(r.Context(), h.deps.StorageTester, h.deps.DriverCatalog, h.deps.TopologyStore, cfg)
 		h.deps.Responder.OK(w, r, res)
 	})
 }
@@ -167,15 +170,15 @@ func (h *AdminHandler) UpdateInfrastructure() http.HandlerFunc {
 		}
 		defer func() { audit.Emit(r.Context(), h.deps.Audit, ev) }()
 
-		if dbRes := h.deps.DatabaseTester.TestDatabase(r.Context(), effective.Database); !dbRes.OK {
+		if dbRes := probeDatabase(r.Context(), h.deps.DatabaseTester, h.deps.DriverCatalog, h.deps.TopologyStore, effective.Database); !dbRes.OK {
 			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "database", "code": dbRes.Code})
 			return
 		}
-		if cacheRes := h.deps.CacheTester.TestCache(r.Context(), effective.Cache); !cacheRes.OK {
+		if cacheRes := probeCache(r.Context(), h.deps.CacheTester, h.deps.DriverCatalog, h.deps.TopologyStore, effective.Cache); !cacheRes.OK {
 			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "cache", "code": cacheRes.Code})
 			return
 		}
-		if storageRes := h.deps.StorageTester.TestStorage(r.Context(), effective.ObjectStorage); !storageRes.OK {
+		if storageRes := probeObjectStorage(r.Context(), h.deps.StorageTester, h.deps.DriverCatalog, h.deps.TopologyStore, effective.ObjectStorage); !storageRes.OK {
 			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "storage", "code": storageRes.Code})
 			return
 		}

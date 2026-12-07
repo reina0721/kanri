@@ -5,6 +5,18 @@
   "spi": {"major": 1, "minMinor": 0, "maxMinor": 0},
   "units": [
     {
+      "id": "system.auditstore.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": ["system.auditstore"],
+          "to": "in.Descriptors"
+        }
+      ]
+    },
+    {
       "id": "system.auditstore.sink",
       "register": "BindClock",
       "load": "Load",
@@ -18,9 +30,9 @@
       ],
       "requires": [
         {
-          "name": "database.connection",
+          "name": "datastore.router",
           "range": "1.0",
-          "to": "in.Connection"
+          "to": "in.Router"
         },
         {
           "name": "telemetry.logger",

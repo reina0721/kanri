@@ -21,8 +21,7 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/session"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/store"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"github.com/reina0721/kanri/backend/tests/support/mongotest"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/testdata/memds"
 )
 
 type wave1Clock struct {
@@ -309,17 +308,17 @@ type stubConfigMap map[string]string
 
 func (m stubConfigMap) Lookup(k string) (string, bool) { v, ok := m[k]; return v, ok }
 
-func TestWave1AccountsFullFlowMongo(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 60*time.Second)
-	native := mongoadapters.Database{DB: db}
-	if err := store.Ensure(ctx, db, mongoadapters.ForDatabase(db)); err != nil {
-		t.Fatalf("store.Ensure: %v", err)
+func TestWave1AccountsFullFlow(t *testing.T) {
+	ctx := context.Background()
+	ds := memds.NewStore("main")
+	if err := store.Descriptor().Prepare(ctx, ds); err != nil {
+		t.Fatalf("store.Descriptor.Prepare: %v", err)
 	}
+	router := memds.NewRouter(ds)
 	clk := &wave1Clock{now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)}
 	storeOut, err := accounts.BindStore(accounts.StoreInputs{
-		Database:     native.Connection(),
-		Transactions: native,
-		Clock:        clk,
+		Router: router,
+		Clock:  clk,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -349,14 +348,14 @@ func TestWave1AccountsFullFlowMongo(t *testing.T) {
 	enq := &captureEnqueuer{}
 
 	reg, err := accounts.BindRegistrationSources(accounts.RegistrationInputs{
-		Credentials:  storeOut.Credentials,
-		Transactions: native,
-		Proofs:       stubProofs{},
-		Invitations:  invites,
-		Profiles:     profiles,
-		Audit:        aud,
-		Passwords:    pw,
-		Clock:        clk,
+		Credentials: storeOut.Credentials,
+		Router:      router,
+		Proofs:      stubProofs{},
+		Invitations: invites,
+		Profiles:    profiles,
+		Audit:       aud,
+		Passwords:   pw,
+		Clock:       clk,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -406,8 +405,8 @@ func TestWave1AccountsFullFlowMongo(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 27 {
-		t.Fatalf("expected 15 + 12 = 27 accounts routes, got %d", len(routes))
+	if len(routes) != 28 {
+		t.Fatalf("expected 16 + 12 = 28 accounts routes, got %d", len(routes))
 	}
 
 	doReq := func(routeKey, method, path, body string, cookie *http.Cookie, headers map[string]string) (*httptest.ResponseRecorder, map[string]any) {

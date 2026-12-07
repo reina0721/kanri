@@ -107,3 +107,30 @@ type Store interface {
 	CompleteMultipart(ctx context.Context, key, uploadID string, parts []CompletedPart) (ObjectInfo, error)
 	AbortMultipart(ctx context.Context, key, uploadID string) error
 }
+
+// LocalTokenClaims represents verified HMAC grant claims for local-disk object storage.
+type LocalTokenClaims = struct {
+	Action      string
+	Key         string
+	UploadID    string
+	ContentType string
+	Disposition string
+	PartNumber  int32
+	MaxBytes    int64
+	ExpiresAt   int64
+}
+
+// LocalTokenHandler serves HMAC-signed local upload/download grants for local-disk blob stores.
+type LocalTokenHandler interface {
+	VerifyToken(token string, now time.Time) (LocalTokenClaims, error)
+	VerifyAndWriteUpload(ctx context.Context, token string, r io.Reader, size int64) (etag string, written int64, err error)
+	VerifyDownload(token string) (key, contentType, disposition string, err error)
+	PutMultipartPart(ctx context.Context, key, uploadID string, partNumber int32, r io.Reader) (etag string, err error)
+}
+
+// Router resolves the active object Store and local token handler bound to a given owner ("objectstore.router@1").
+type Router interface {
+	For(ownerID string) (Store, error)
+	LocalTokensFor(ownerID string) LocalTokenHandler
+	StoreByID(storeID string) (Store, bool)
+}

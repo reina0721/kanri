@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/api"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type lookupRepository struct {
@@ -48,14 +48,14 @@ func TestFactorStateKeepsLookupAuthorityAndCause(t *testing.T) {
 	if got.Condition != api.FactorTOTPEnabled || got.Created == nil || *got.Created != 0 || repo.email != "mixed@example.test" || repo.uuid != "" {
 		t.Fatal("public lookup lost normalized email or present zero timestamp")
 	}
-	repo.deviceErr = mongo.ErrNoDocuments
+	repo.deviceErr = datastore.ErrNotFound
 	got = s.StateBySession(t.Context(), "account", "session")
-	if got.Condition != api.FactorDeviceUnavailable || !errors.Is(got.Cause, mongo.ErrNoDocuments) || got.Created != nil || repo.uuid != "account" || repo.token != "session" {
+	if got.Condition != api.FactorDeviceUnavailable || !errors.Is(got.Cause, datastore.ErrNotFound) || got.Created != nil || repo.uuid != "account" || repo.token != "session" {
 		t.Fatal("missing promised device lost the repository cause")
 	}
-	repo.lookupErr = mongo.ErrNoDocuments
+	repo.lookupErr = datastore.ErrNotFound
 	got = s.StateByEmail(t.Context(), "other@example.test")
-	if got.Condition != api.FactorAccountUnavailable || !errors.Is(got.Cause, mongo.ErrNoDocuments) || repo.deviceReads != 2 {
+	if got.Condition != api.FactorAccountUnavailable || !errors.Is(got.Cause, datastore.ErrNotFound) || repo.deviceReads != 2 {
 		t.Fatal("absent account reached device lookup")
 	}
 	ctx, cancel := context.WithCancel(t.Context())

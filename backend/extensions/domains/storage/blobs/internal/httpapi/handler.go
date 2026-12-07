@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -20,39 +19,62 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/locales"
 )
 
-const maxCheckHashes = 500
+const (
+	maxCheckHashes = 500
+	defaultOwnerID = "domains.blobs"
+)
 
 type Guard interface {
 	RequireActiveSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 }
 
-type LocalTokenClaims = struct {
-	Action      string
-	Key         string
-	UploadID    string
-	ContentType string
-	Disposition string
-	PartNumber  int32
-	MaxBytes    int64
-	ExpiresAt   int64
-}
+type LocalTokenClaims = objectstore.LocalTokenClaims
 
-type LocalTokenHandler interface {
-	VerifyToken(token string, now time.Time) (LocalTokenClaims, error)
-	VerifyAndWriteUpload(ctx context.Context, token string, r io.Reader, size int64) (etag string, written int64, err error)
-	VerifyDownload(token string) (key, contentType, disposition string, err error)
-	PutMultipartPart(ctx context.Context, key, uploadID string, partNumber int32, r io.Reader) (etag string, err error)
-}
+type LocalTokenHandler = objectstore.LocalTokenHandler
 
 type Handlers struct {
+	OwnerID     string
 	Store       api.Store
 	Grants      api.Grants
+	BlobRouter  objectstore.Router
 	Objects     objectstore.Store
 	LocalTokens LocalTokenHandler
 	Guard       Guard
 	Responder   transport.Responder
 	Admission   admission.Policy
 	Clock       clock.Source
+}
+
+func (h Handlers) ownerID() string {
+	if strings.TrimSpace(h.OwnerID) != "" {
+		return h.OwnerID
+	}
+	return defaultOwnerID
+}
+
+func (h Handlers) objectStore() (objectstore.Store, error) {
+	if h.BlobRouter != nil {
+		st, err := h.BlobRouter.For(h.ownerID())
+		if err != nil {
+			return nil, err
+		}
+		if st != nil {
+			return st, nil
+		}
+	}
+	if h.Objects != nil {
+		return h.Objects, nil
+	}
+	return nil, objectstore.ErrUnavailable
+}
+
+func (h Handlers) localTokens() LocalTokenHandler {
+	if h.BlobRouter != nil {
+		if lt := h.BlobRouter.LocalTokensFor(h.ownerID()); lt != nil {
+			return lt
+		}
+	}
+	return h.LocalTokens
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -324,12 +346,13 @@ func (h Handlers) abortUpload(w http.ResponseWriter, r *http.Request, p access.P
 }
 
 func (h Handlers) directPut(w http.ResponseWriter, r *http.Request) {
-	if h.LocalTokens == nil {
+	localTokens := h.localTokens()
+	if localTokens == nil {
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 		return
 	}
 	token := strings.TrimSpace(r.PathValue("token"))
-	etag, written, err := h.LocalTokens.VerifyAndWriteUpload(r.Context(), token, r.Body, r.ContentLength)
+	etag, written, err := localTokens.VerifyAndWriteUpload(r.Context(), token, r.Body, r.ContentLength)
 	if err != nil {
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
 		return
@@ -342,17 +365,19 @@ func (h Handlers) directPut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h Handlers) localObjectGet(w http.ResponseWriter, r *http.Request) {
-	if h.LocalTokens == nil || h.Objects == nil {
+	localTokens := h.localTokens()
+	objects, err := h.objectStore()
+	if localTokens == nil || err != nil {
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 		return
 	}
 	token := strings.TrimSpace(r.PathValue("token"))
-	key, contentType, disposition, err := h.LocalTokens.VerifyDownload(token)
+	key, contentType, disposition, err := localTokens.VerifyDownload(token)
 	if err != nil {
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
 		return
 	}
-	h.serveObjectStream(w, r, key, contentType, disposition, "", "private, no-store")
+	h.serveObjectStreamWith(w, r, objects, key, contentType, disposition, "", "private, no-store")
 }
 
 func (h Handlers) streamPreview(w http.ResponseWriter, r *http.Request) {
@@ -381,7 +406,16 @@ func (h Handlers) streamDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h Handlers) serveObjectStream(w http.ResponseWriter, r *http.Request, key, contentType, disposition, etag, cacheControl string) {
-	if h.Objects == nil {
+	objects, err := h.objectStore()
+	if err != nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+		return
+	}
+	h.serveObjectStreamWith(w, r, objects, key, contentType, disposition, etag, cacheControl)
+}
+
+func (h Handlers) serveObjectStreamWith(w http.ResponseWriter, r *http.Request, objects objectstore.Store, key, contentType, disposition, etag, cacheControl string) {
+	if objects == nil {
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 		return
 	}
@@ -403,7 +437,7 @@ func (h Handlers) serveObjectStream(w http.ResponseWriter, r *http.Request, key,
 			}
 		}
 	}
-	out, err := h.Objects.GetObject(r.Context(), objectstore.GetInput{
+	out, err := objects.GetObject(r.Context(), objectstore.GetInput{
 		Key:   key,
 		Start: startPtr,
 		End:   endPtr,

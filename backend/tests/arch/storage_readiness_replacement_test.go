@@ -20,12 +20,13 @@ func TestStorageReadinessWithoutNativePool(t *testing.T) {
 	writeRemovalFile(t, filepath.Join(f.dir, "cmd", profile, "main.go"), bytes.ReplaceAll(consumer, []byte("/catalog/testshape"), []byte("/catalog/"+profile)))
 	// Confirm the positive dependency control before deleting any native source.
 	native := string(f.command("full dependencies", "go", []string{"list", "-deps", "./cmd/server"}, 0))
-	for _, path := range []string{product + "/extensions/system/database", "go.mongodb.org/mongo-driver/v2/mongo"} {
+	for _, path := range []string{product + "/extensions/system/storage", "go.mongodb.org/mongo-driver/v2/mongo"} {
 		if !strings.Contains(native, path+"\n") {
 			t.Fatal("missing positive native control", path)
 		}
 	}
-	f.remove("extensions/system/database")
+	f.remove("extensions/system/storage")
+	f.remove("extensions/integrations/datastoredoc")
 	writeRemovalProfile(f, profile, selected)
 	regenerateRemovalProfile(f, profile)
 	if diagnostic := f.catalog("check", profile, 1); !strings.Contains(diagnostic, "storage.write-readiness") || !strings.Contains(diagnostic, "domains.probes.require-writer") {
@@ -62,7 +63,7 @@ func Register() (check func(context.Context) error, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{product + "/extensions/system/database", "go.mongodb.org/mongo-driver/"} {
+	for _, forbidden := range []string{product + "/extensions/system/storage", "go.mongodb.org/mongo-driver/"} {
 		if strings.Contains(deps, forbidden) || bytes.Contains(binary, []byte(forbidden)) {
 			t.Fatal("native writer still linked", forbidden)
 		}

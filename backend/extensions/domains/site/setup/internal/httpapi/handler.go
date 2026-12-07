@@ -9,6 +9,7 @@ import (
 	"time"
 
 	setupport "github.com/reina0721/kanri/backend/contracts/infra/setup"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/setup/internal/locales"
 )
@@ -21,6 +22,8 @@ type Dependencies struct {
 	DatabaseTester setupport.DatabaseTester
 	CacheTester    setupport.CacheTester
 	StorageTester  setupport.StorageTester
+	TopologyStore  storage.TopologyStore
+	DriverCatalog  storage.DriverCatalog
 	Responder      transport.Responder
 }
 
@@ -36,15 +39,23 @@ func New(deps Dependencies) *Handler {
 }
 
 type statusResponse struct {
-	Configured         bool                `json:"configured"`
-	Mode               string              `json:"mode"`
-	IsLoopbackRequest  bool                `json:"isLoopbackRequest"`
-	RequiresSetupToken bool                `json:"requiresSetupToken"`
-	DBMode             string              `json:"dbMode,omitempty"`
-	CacheMode          string              `json:"cacheMode,omitempty"`
-	StorageDriver      string              `json:"storageDriver,omitempty"`
-	ConfiguredAt       string              `json:"configuredAt,omitempty"`
-	Defaults           *setupport.Defaults `json:"defaults,omitempty"`
+	Configured         bool                  `json:"configured"`
+	Mode               string                `json:"mode"`
+	IsLoopbackRequest  bool                  `json:"isLoopbackRequest"`
+	RequiresSetupToken bool                  `json:"requiresSetupToken"`
+	DBMode             string                `json:"dbMode,omitempty"`
+	CacheMode          string                `json:"cacheMode,omitempty"`
+	StorageDriver      string                `json:"storageDriver,omitempty"`
+	ConfiguredAt       string                `json:"configuredAt,omitempty"`
+	StoreCount         int                   `json:"storeCount,omitempty"`
+	Roles              *storage.RoleBindings `json:"roles,omitempty"`
+	Defaults           *setupport.Defaults   `json:"defaults,omitempty"`
+	DefaultTopology    *storage.TopologyDocument `json:"defaultTopology,omitempty"`
+}
+
+type probeStoreSetupRequest struct {
+	SetupToken string            `json:"setupToken,omitempty"`
+	Spec       storage.StoreSpec `json:"spec"`
 }
 
 type testDatabaseRequest struct {
@@ -74,6 +85,7 @@ type applyRequest struct {
 	Database      setupport.DatabaseConfig      `json:"database"`
 	Cache         setupport.CacheConfig         `json:"cache"`
 	ObjectStorage setupport.ObjectStorageConfig `json:"objectStorage"`
+	Topology      *storage.TopologyDocument     `json:"topology,omitempty"`
 	Admin         adminInitPayload              `json:"admin"`
 }
 
@@ -129,12 +141,19 @@ func (h *Handler) Status() http.HandlerFunc {
 			if dErr == nil {
 				defPtr = &defaults
 			}
+			var defTopo *storage.TopologyDocument
+			if h.deps.TopologyStore != nil {
+				if dt, tErr := h.deps.TopologyStore.DefaultTopology(r.Context()); tErr == nil {
+					defTopo = &dt
+				}
+			}
 			h.deps.Responder.OK(w, r, statusResponse{
 				Configured:         false,
 				Mode:               setupport.ModeSetup,
 				IsLoopbackRequest:  loopback,
 				RequiresSetupToken: reqToken,
 				Defaults:           defPtr,
+				DefaultTopology:    defTopo,
 			})
 			return
 		}
@@ -148,7 +167,46 @@ func (h *Handler) Status() http.HandlerFunc {
 			CacheMode:          summary.CacheMode,
 			StorageDriver:      summary.StorageDriver,
 			ConfiguredAt:       summary.ConfiguredAt,
+			StoreCount:         summary.StoreCount,
+			Roles:              summary.Roles,
 		})
+	}
+}
+
+func (h *Handler) Drivers() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var items []storage.DriverMeta
+		if h.deps.DriverCatalog != nil {
+			items = h.deps.DriverCatalog.Drivers()
+		}
+		h.deps.Responder.OK(w, r, map[string]any{"items": items})
+	}
+}
+
+func (h *Handler) ProbeStore() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !h.ensureSetupMode(w, r) {
+			return
+		}
+		var in probeStoreSetupRequest
+		if !h.deps.Responder.Decode(w, r, &in) {
+			return
+		}
+		if !h.verifyAccessToken(w, r, in.SetupToken) {
+			return
+		}
+		if h.deps.DriverCatalog == nil {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "setup.unavailable", nil)
+			return
+		}
+		dataDir := ""
+		if h.deps.TopologyStore != nil {
+			dataDir, _ = h.deps.TopologyStore.DataDir(r.Context())
+		}
+		res := h.deps.DriverCatalog.Probe(r.Context(), in.Spec, storage.OpenOptions{DataDir: dataDir})
+		h.deps.Responder.OK(w, r, res)
 	}
 }
 
@@ -166,7 +224,7 @@ func (h *Handler) TestDatabase() http.HandlerFunc {
 			return
 		}
 		cfg := h.fillDatabaseDefaults(r, in.Database)
-		res := h.deps.DatabaseTester.TestDatabase(r.Context(), cfg)
+		res := probeDatabase(r.Context(), h.deps.DatabaseTester, h.deps.DriverCatalog, h.deps.TopologyStore, cfg)
 		h.deps.Responder.OK(w, r, res)
 	}
 }
@@ -184,7 +242,7 @@ func (h *Handler) TestCache() http.HandlerFunc {
 		if !h.verifyAccessToken(w, r, in.SetupToken) {
 			return
 		}
-		res := h.deps.CacheTester.TestCache(r.Context(), normalizeCache(in.Cache))
+		res := probeCache(r.Context(), h.deps.CacheTester, h.deps.DriverCatalog, h.deps.TopologyStore, normalizeCache(in.Cache))
 		h.deps.Responder.OK(w, r, res)
 	}
 }
@@ -203,7 +261,7 @@ func (h *Handler) TestStorage() http.HandlerFunc {
 			return
 		}
 		cfg := h.fillStorageDefaults(r, in.ObjectStorage)
-		res := h.deps.StorageTester.TestStorage(r.Context(), cfg)
+		res := probeObjectStorage(r.Context(), h.deps.StorageTester, h.deps.DriverCatalog, h.deps.TopologyStore, cfg)
 		h.deps.Responder.OK(w, r, res)
 	}
 }
@@ -242,30 +300,73 @@ func (h *Handler) Apply() http.HandlerFunc {
 			return
 		}
 
-		if dbRes := h.deps.DatabaseTester.TestDatabase(r.Context(), dbCfg); !dbRes.OK {
-			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "database", "code": dbRes.Code})
-			return
-		}
-		if cacheRes := h.deps.CacheTester.TestCache(r.Context(), cacheCfg); !cacheRes.OK {
-			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "cache", "code": cacheRes.Code})
-			return
-		}
-		if storageRes := h.deps.StorageTester.TestStorage(r.Context(), storageCfg); !storageRes.OK {
-			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "objectStorage", "code": storageRes.Code})
-			return
-		}
-
 		signingSecret, err := setupport.GenerateSigningSecret()
 		if err != nil {
 			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusInternalServerError, "setup.apply_failed", nil)
 			return
 		}
+
+		// When a v2 multi-store Topology document is supplied (or TopologyStore is active),
+		// validate & probe all referenced stores and persist <dataDir>/topology.json atomically.
+		var savedTopology bool
+		var topoDoc *storage.TopologyDocument
+		if h.deps.TopologyStore != nil {
+			var td storage.TopologyDocument
+			if in.Topology != nil {
+				td = in.Topology.Clone()
+			} else {
+				var buildErr error
+				td, buildErr = buildTopologyFromSimpleConfigs(r.Context(), h.deps.TopologyStore, dbCfg, cacheCfg, storageCfg)
+				if buildErr != nil {
+					transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusInternalServerError, "setup.apply_failed", nil)
+					return
+				}
+			}
+			td.Version = storage.TopologyVersion
+			td.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
+			td.SigningSecret = signingSecret
+			if err := td.Validate(); err != nil {
+				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.invalid_request", nil)
+				return
+			}
+			if h.deps.DriverCatalog != nil {
+				dataDir, _ := h.deps.TopologyStore.DataDir(r.Context())
+				for id, spec := range td.Stores {
+					pr := h.deps.DriverCatalog.Probe(r.Context(), spec, storage.OpenOptions{DataDir: dataDir, SigningSecret: signingSecret})
+					if !pr.OK {
+						transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": id, "code": pr.Code})
+						return
+					}
+				}
+			}
+			if err := h.deps.TopologyStore.Save(r.Context(), td); err != nil {
+				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusInternalServerError, "setup.apply_failed", nil)
+				return
+			}
+			savedTopology = true
+			topoDoc = &td
+		} else {
+			if dbRes := probeDatabase(r.Context(), h.deps.DatabaseTester, h.deps.DriverCatalog, h.deps.TopologyStore, dbCfg); !dbRes.OK {
+				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "database", "code": dbRes.Code})
+				return
+			}
+			if cacheRes := probeCache(r.Context(), h.deps.CacheTester, h.deps.DriverCatalog, h.deps.TopologyStore, cacheCfg); !cacheRes.OK {
+				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "cache", "code": cacheRes.Code})
+				return
+			}
+			if storageRes := probeObjectStorage(r.Context(), h.deps.StorageTester, h.deps.DriverCatalog, h.deps.TopologyStore, storageCfg); !storageRes.OK {
+				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "objectStorage", "code": storageRes.Code})
+				return
+			}
+		}
+
 		doc := setupport.ConfigDocument{
 			Version:       1,
 			ConfiguredAt:  time.Now().UTC().Format(time.RFC3339),
 			Database:      dbCfg,
 			Cache:         cacheCfg,
 			ObjectStorage: storageCfg,
+			Topology:      topoDoc,
 			SigningSecret: signingSecret,
 		}
 
@@ -282,14 +383,20 @@ func (h *Handler) Apply() http.HandlerFunc {
 			admin.Nickname = admin.Username
 		}
 
-		if err := h.deps.ConfigStore.Save(r.Context(), doc); err != nil {
-			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusInternalServerError, "setup.apply_failed", nil)
-			return
+		if !savedTopology {
+			if err := h.deps.ConfigStore.Save(r.Context(), doc); err != nil {
+				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusInternalServerError, "setup.apply_failed", nil)
+				return
+			}
 		}
 
 		res, err := h.deps.Coordinator.Apply(r.Context(), doc, admin)
 		if err != nil {
-			_ = h.deps.ConfigStore.Rollback(context.WithoutCancel(r.Context()))
+			if savedTopology && h.deps.TopologyStore != nil {
+				_ = h.deps.TopologyStore.Rollback(context.WithoutCancel(r.Context()))
+			} else {
+				_ = h.deps.ConfigStore.Rollback(context.WithoutCancel(r.Context()))
+			}
 			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusInternalServerError, "setup.apply_failed", nil)
 			return
 		}

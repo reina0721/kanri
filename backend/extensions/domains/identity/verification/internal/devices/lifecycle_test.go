@@ -12,14 +12,13 @@ import (
 
 	"github.com/pquerna/otp/totp"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/action"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/testdata/verificationtest"
 	"github.com/reina0721/kanri/backend/kernel/operation"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type fakePasswordCheck struct{}
@@ -37,114 +36,127 @@ func (rejectedPasswordError) Error() string          { return "password mismatch
 func (rejectedPasswordError) BusinessRejected() bool { return true }
 
 func TestFactorAuthenticatorLifecycle(t *testing.T) {
-	s, _ := verificationtest.New(t, mongoadapters.ForDatabase)
-	s.Passwords = fakePasswordCheck{}
-	ctx := t.Context()
-	now := time.Now()
-	s.Now = func() time.Time { return now }
-	in := action.Input{UUID: "test-user", Token: "session", Email: "test@example.test", Password: "password-proof"}
-	s.Account.UUID, s.Account.Token, s.Account.Email, s.Account.Method, s.Account.Password = in.UUID, in.Token, in.Email, "none", in.Password
-	for _, r := range []api.FactorState{s.StateByEmail(ctx, in.Email), s.StateBySession(ctx, in.UUID, in.Token)} {
-		if r.Condition != api.FactorDisabled || r.Cause != nil {
-			t.Fatal("initial factor status")
+	for _, split := range []bool{false, true} {
+		name := "colocated"
+		if split {
+			name = "split_saga"
 		}
-	}
-	if !s.CreateFactor(ctx, in, false).Applied() || s.CreateFactor(ctx, in, true).ExistingType != "email" {
-		t.Fatal("email enrollment")
-	}
-	sink := s.Capture
-	in.Purpose = "delete-email-2fa"
-	if !s.Mail.SendCode(ctx, in, true).Applied() {
-		t.Fatal("bound email delivery")
-	}
-	in.Code = sink.Code
-	if !s.DeleteFactor(ctx, in, false).Applied() {
-		t.Fatal("email removal")
-	}
-	enroll := func() action.MethodData {
-		t.Helper()
-		r := s.CreateFactor(ctx, in, true)
-		if !r.Applied() || r.Data == nil {
-			t.Fatal("could not start TOTP enrollment")
-		}
-		u, err := url.Parse(r.Data.OTPAuth)
-		if err != nil || u.Query().Get("issuer") != "Kanri" {
-			t.Fatal("bad OTP URI")
-		}
-		in.OTPAuth = r.Data.OTPAuth
-		in.OTP = "not-an-otp"
-		if s.ConfirmTOTP(ctx, in).Applied() {
-			t.Fatal("invalid proof bound authenticator")
-		}
-		code, err := totp.GenerateCode(u.Query().Get("secret"), now)
-		if err != nil {
-			t.Fatal(err)
-		}
-		in.OTP = code
-		r = s.ConfirmTOTP(ctx, in)
-		if !r.Applied() || r.Data == nil || len(r.Data.Backup) != 5 || len(r.Data.Recovery) != 24 {
-			t.Fatal("recovery credentials missing")
-		}
-		if state := s.StateByEmail(ctx, in.Email); state.Condition != api.FactorTOTPEnabled || state.Created == nil {
-			t.Fatal("TOTP state missing")
-		}
-		return *r.Data
-	}
-	capture := new(auditCapture)
-	s.Audit = capture
-	credentials := enroll()
-	if denied := s.Mail.SendCode(ctx, in, true); denied.Code != action.OtherFactor {
-		t.Fatal("TOTP did not block bound email method")
-	}
-	if err := s.VerifyLoginTOTP(ctx, in.UUID, in.Token, credentials.Backup[0]); err != nil {
-		t.Fatal(err)
-	}
-	if s.VerifyLoginTOTP(ctx, in.UUID, in.Token, credentials.Backup[0]) == nil {
-		t.Fatal("used backup code accepted twice")
-	}
-	in.OTP = "wrong-code"
-	if s.DeleteFactor(ctx, in, true).Applied() {
-		t.Fatal("removed TOTP without valid proof")
-	}
-	in.OTP = credentials.Backup[1]
-	if !s.DeleteFactor(ctx, in, true).Applied() {
-		t.Fatal("backup code + password did not remove TOTP")
-	}
-	credentials = enroll()
-	if s.VerifyLoginTOTP(ctx, in.UUID, "stale", credentials.Recovery) == nil {
-		t.Fatal("recovery removed factor after credential rotation")
-	}
-	if err := s.VerifyLoginTOTP(ctx, in.UUID, in.Token, credentials.Recovery); err != nil {
-		t.Fatal(err)
-	}
-	if r := s.StateBySession(ctx, in.UUID, in.Token); r.Condition != api.FactorDisabled {
-		t.Fatal("recovery did not remove TOTP")
-	}
-	if s.VerifyLoginTOTP(ctx, in.UUID, in.Token, credentials.Recovery) == nil {
-		t.Fatal("used recovery verified twice")
-	}
-	confirmed := map[string]int{}
-	for _, event := range capture.events {
-		action := event.Action.String()
-		if action != "verification.totp.recover" && action != "verification.totp.backup.consume" {
-			continue
-		}
-		if event.Outcome == audit.Succeeded {
-			if event.Actor != audit.UUID(in.UUID) || event.Object != audit.Ref("account", in.UUID) {
-				t.Fatal("missing matched account on committed proof")
+		t.Run(name, func(t *testing.T) {
+			var s *verificationtest.Fixture
+			if split {
+				s, _ = verificationtest.NewSplit(t)
+			} else {
+				s, _ = verificationtest.New(t)
 			}
-			confirmed[action]++
-		} else if event.Actor != (audit.Reference{}) {
-			t.Fatal("attributed a recovery rejected by the session check")
-		}
-	}
-	if confirmed["verification.totp.recover"] != 1 || confirmed["verification.totp.backup.consume"] != 1 {
-		t.Fatal("unexpected committed proofs", confirmed)
+			s.Passwords = fakePasswordCheck{}
+			ctx := t.Context()
+			now := time.Now()
+			s.Now = func() time.Time { return now }
+			in := action.Input{UUID: "test-user", Token: "session", Email: "test@example.test", Password: "password-proof"}
+			s.Account.UUID, s.Account.Token, s.Account.Email, s.Account.Method, s.Account.Password = in.UUID, in.Token, in.Email, "none", in.Password
+			for _, r := range []api.FactorState{s.StateByEmail(ctx, in.Email), s.StateBySession(ctx, in.UUID, in.Token)} {
+				if r.Condition != api.FactorDisabled || r.Cause != nil {
+					t.Fatal("initial factor status")
+				}
+			}
+			if !s.CreateFactor(ctx, in, false).Applied() || s.CreateFactor(ctx, in, true).ExistingType != "email" {
+				t.Fatal("email enrollment")
+			}
+			sink := s.Capture
+			in.Purpose = "delete-email-2fa"
+			if !s.Mail.SendCode(ctx, in, true).Applied() {
+				t.Fatal("bound email delivery")
+			}
+			in.Code = sink.Code
+			if !s.DeleteFactor(ctx, in, false).Applied() {
+				t.Fatal("email removal")
+			}
+			enroll := func() action.MethodData {
+				t.Helper()
+				r := s.CreateFactor(ctx, in, true)
+				if !r.Applied() || r.Data == nil {
+					t.Fatal("could not start TOTP enrollment")
+				}
+				u, err := url.Parse(r.Data.OTPAuth)
+				if err != nil || u.Query().Get("issuer") != "Kanri" {
+					t.Fatal("bad OTP URI")
+				}
+				in.OTPAuth = r.Data.OTPAuth
+				in.OTP = "not-an-otp"
+				if s.ConfirmTOTP(ctx, in).Applied() {
+					t.Fatal("invalid proof bound authenticator")
+				}
+				code, err := totp.GenerateCode(u.Query().Get("secret"), now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				in.OTP = code
+				r = s.ConfirmTOTP(ctx, in)
+				if !r.Applied() || r.Data == nil || len(r.Data.Backup) != 5 || len(r.Data.Recovery) != 24 {
+					t.Fatal("recovery credentials missing")
+				}
+				if state := s.StateByEmail(ctx, in.Email); state.Condition != api.FactorTOTPEnabled || state.Created == nil {
+					t.Fatal("TOTP state missing")
+				}
+				return *r.Data
+			}
+			capture := new(auditCapture)
+			s.Audit = capture
+			credentials := enroll()
+			if denied := s.Mail.SendCode(ctx, in, true); denied.Code != action.OtherFactor {
+				t.Fatal("TOTP did not block bound email method")
+			}
+			if err := s.VerifyLoginTOTP(ctx, in.UUID, in.Token, credentials.Backup[0]); err != nil {
+				t.Fatal(err)
+			}
+			if s.VerifyLoginTOTP(ctx, in.UUID, in.Token, credentials.Backup[0]) == nil {
+				t.Fatal("used backup code accepted twice")
+			}
+			in.OTP = "wrong-code"
+			if s.DeleteFactor(ctx, in, true).Applied() {
+				t.Fatal("removed TOTP without valid proof")
+			}
+			in.OTP = credentials.Backup[1]
+			if !s.DeleteFactor(ctx, in, true).Applied() {
+				t.Fatal("backup code + password did not remove TOTP")
+			}
+			credentials = enroll()
+			if s.VerifyLoginTOTP(ctx, in.UUID, "stale", credentials.Recovery) == nil {
+				t.Fatal("recovery removed factor after credential rotation")
+			}
+			if err := s.VerifyLoginTOTP(ctx, in.UUID, in.Token, credentials.Recovery); err != nil {
+				t.Fatal(err)
+			}
+			if r := s.StateBySession(ctx, in.UUID, in.Token); r.Condition != api.FactorDisabled {
+				t.Fatal("recovery did not remove TOTP")
+			}
+			if s.VerifyLoginTOTP(ctx, in.UUID, in.Token, credentials.Recovery) == nil {
+				t.Fatal("used recovery verified twice")
+			}
+			confirmed := map[string]int{}
+			for _, event := range capture.events {
+				act := event.Action.String()
+				if act != "verification.totp.recover" && act != "verification.totp.backup.consume" {
+					continue
+				}
+				if event.Outcome == audit.Succeeded {
+					if event.Actor != audit.UUID(in.UUID) || event.Object != audit.Ref("account", in.UUID) {
+						t.Fatal("missing matched account on committed proof")
+					}
+					confirmed[act]++
+				} else if event.Actor != (audit.Reference{}) {
+					t.Fatal("attributed a recovery rejected by the session check")
+				}
+			}
+			if confirmed["verification.totp.recover"] != 1 || confirmed["verification.totp.backup.consume"] != 1 {
+				t.Fatal("unexpected committed proofs", confirmed)
+			}
+		})
 	}
 }
 
 func TestDeviceConfirmationDistinguishesStaleProofFromInvalidStorage(t *testing.T) {
-	f, db := verificationtest.New(t, mongoadapters.ForDatabase)
+	f, db := verificationtest.New(t)
 	in := action.Input{UUID: "owner", Token: "session", OTPAuth: "otpauth://pending", OTP: "123456"}
 	f.Account.UUID, f.Account.Token, f.Account.Method = in.UUID, in.Token, "none"
 	for _, tc := range []struct {
@@ -158,7 +170,7 @@ func TestDeviceConfirmationDistinguishesStaleProofFromInvalidStorage(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := transport.BeginRequest(t.Context(), operation.Info{})
 			if tc.seed {
-				_, err := db.Collection("user-totp-authenticators").InsertOne(ctx, bson.M{
+				err := db.Collection("user-totp-authenticators").Insert(ctx, map[string]any{
 					"UUID": in.UUID, "enabled": false, "otpAuth": in.OTPAuth, "secret": "!invalid!",
 				})
 				if err != nil {
@@ -175,15 +187,15 @@ func TestDeviceConfirmationDistinguishesStaleProofFromInvalidStorage(t *testing.
 }
 
 func TestInjectedEntropyNeverPersistsPartialEnrollmentOrSendsOTP(t *testing.T) {
-	f, db := verificationtest.New(t, mongoadapters.ForDatabase)
+	f, db := verificationtest.New(t)
 	ctx := t.Context()
 	at := time.Date(2025, 12, 31, 23, 59, 59, 0, time.FixedZone("fixture", 3*60*60))
 	f.Now = func() time.Time { return at }
 	f.Account.UUID, f.Account.Token, f.Account.Method, f.Account.Email = "subject", "session", "none", "factor@example.test"
 	in := action.Input{UUID: f.Account.UUID, Token: f.Account.Token, Email: f.Account.Email, Purpose: "registration"}
-	storage := func(collection string, where bson.M, want int64) {
+	storage := func(collection string, where datastore.Filter, want int64) {
 		t.Helper()
-		count, err := db.Collection(collection).CountDocuments(ctx, where)
+		count, err := db.Collection(collection).Count(ctx, where)
 		if err != nil || count != want {
 			t.Fatalf("%s row count=%d, want %d", collection, count, want)
 		}
@@ -192,12 +204,12 @@ func TestInjectedEntropyNeverPersistsPartialEnrollmentOrSendsOTP(t *testing.T) {
 	if r := f.Mail.SendCode(ctx, in, false); r.Applied() || f.Capture.Count != 0 {
 		t.Fatal("failed OTP reached mail delivery")
 	}
-	storage("general-email-verification-codes", bson.M{}, 0)
+	storage("general-email-verification-codes", datastore.All(), 0)
 	f.Bytes = bytes.NewReader(make([]byte, 19))
 	if r := f.CreateFactor(ctx, in, true); r.Applied() || r.Data != nil {
 		t.Fatal("short entropy created a device")
 	}
-	storage("user-totp-authenticators", bson.M{}, 0)
+	storage("user-totp-authenticators", datastore.All(), 0)
 	seed := bytes.Repeat([]byte{0x4d}, 20)
 	f.Bytes = bytes.NewReader(seed)
 	r := f.CreateFactor(ctx, in, true)
@@ -231,5 +243,5 @@ func TestInjectedEntropyNeverPersistsPartialEnrollmentOrSendsOTP(t *testing.T) {
 	if r.Applied() || r.Data != nil || draws != 3 || f.Account.Method != "none" {
 		t.Fatal("incomplete recovery set enabled factor")
 	}
-	storage("user-totp-authenticators", bson.M{"enabled": true}, 0)
+	storage("user-totp-authenticators", datastore.Eq("enabled", true), 0)
 }

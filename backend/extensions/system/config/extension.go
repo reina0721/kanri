@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/setup"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/system/config/internal/source"
 	configstore "github.com/reina0721/kanri/backend/extensions/system/config/internal/store"
 )
@@ -29,4 +30,9 @@ func Register() error { return nil }
 // RegisterSetupStore provides the local config.json persistence port for Setup Mode.
 func RegisterSetupStore() (store setup.ConfigStore, err error) {
 	return configstore.NewFileStore(source.Read), nil
+}
+
+// RegisterTopologyStore provides the local topology.json (v2) multi-store persistence port.
+func RegisterTopologyStore() (store storage.TopologyStore, err error) {
+	return configstore.NewTopologyFileStore(source.Read), nil
 }

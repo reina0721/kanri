@@ -8,6 +8,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/api"
 	factorhttp "github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/http"
@@ -16,14 +17,14 @@ import (
 )
 
 type MagicLinkStorageInputs struct {
-	Database Connection
+	Router datastore.Router
 }
 
 func BindMagicLinkStorage(in MagicLinkStorageInputs) (storage api.MagicLinkStorage, err error) {
-	if in.Database == nil {
-		return nil, errors.New("domains.verification.magic-link-storage requires database connection")
+	if in.Router == nil {
+		return nil, errors.New("domains.verification.magic-link-storage requires datastore router")
 	}
-	return store.NewMagicLinkStore(in.Database), nil
+	return store.NewMagicLinkStore(in.Router.For(store.OwnerID)), nil
 }
 
 type MagicLinkSettings = magiclink.Settings

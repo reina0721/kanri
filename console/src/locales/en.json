@@ -12,6 +12,7 @@
     "security": "Security & Ops",
     "rbac": "Console RBAC",
     "auditLogs": "Compliance Audit Logs",
+    "storage": "Storage Topology",
     "system": "System & Runtime Ops",
     "openWeb": "Open User Space"
   },
@@ -255,6 +256,7 @@
       "sync": "Desktop Sync Clients",
       "rbac": "Console Roles & RBAC",
       "audit": "Compliance Audit Logs",
+      "storage": "Storage Topology",
       "system": "System Config, Updates & Secrets",
       "other": "Other Custom Permissions"
     },
@@ -279,6 +281,8 @@
       "admin_rbac_users_read": "View User Role Assignments",
       "admin_rbac_users_write": "Assign / Revoke User Roles",
       "admin_audit_read": "Query & Export Audit Logs",
+      "admin_storage_read": "View Storage Topology, Stores & Bindings",
+      "admin_storage_write": "Manage Physical Stores & Switch Domain Bindings",
       "admin_runtimeconfig_read": "View Runtime Config & Infrastructure",
       "admin_runtimeconfig_write": "Edit / Rollback Config & Reconfigure Infra",
       "admin_featureflags_read": "View Feature Flags",
@@ -348,6 +352,9 @@
       "keyCount": "{{count}} keys"
     },
     "infra": {
+      "manageTopologyBtn": "Manage Storage Topology",
+      "storeCountBadge": "{{count}} stores",
+      "rolesOverviewLabel": "Active Role Bindings",
       "reconfigBtn": "Reconfigure Infrastructure",
       "dialogTitle": "Reconfigure Infrastructure (Database / Cache / Storage)",
       "dialogDesc": "All targets are verified before writing config.json atomically. Blank password fields preserve existing stored secrets.",
@@ -504,7 +511,200 @@
     "unreachableTitle": "Cannot reach Kanri backend",
     "unreachableDesc": "The console could not reach the backend API (default 127.0.0.1:30000). Start the backend and retry.",
     "retryButton": "Retry Connection",
-    "infraOverviewTitle": "Active Infrastructure Runtime (Read-only)"
+    "infraOverviewTitle": "Active Infrastructure Runtime (Read-only)",
+    "topology": {
+      "recommendedTitle": "Recommended Isolated Local",
+      "recommendedDesc": "Physically separate SQLite files (config.db, data.db, audit.db) plus local blobs and in-process cache & event bus. Zero external services required.",
+      "customTitle": "Custom Multi-Engine",
+      "customDesc": "Independently pick SQLite, PostgreSQL, MongoDB, Redis, S3 / R2 / MinIO, or NATS across Config, Data, Audit, Cache, Object Storage, and Event Bus.",
+      "isolatedPreviewTitle": "Isolated Local Datastores (Default Topology)",
+      "recommendedRuntimeHint": "Local object storage, in-process cache, and event bus are ready out of the box.",
+      "switchToCustomBtn": "Customize Engines",
+      "selectedModeLabel": "Selected Storage Mode",
+      "verifyAllSuccess": "All isolated local storage paths verified successfully",
+      "verifySomeFailed": "One or more storage probes failed — inspect the results below",
+      "applyNote": "Topology will be persisted atomically to topology.json (0600) and setup endpoints will be permanently locked.",
+      "slot": {
+        "config": "Control-Plane Config DB",
+        "data": "Business Data DB",
+        "audit": "Audit Logs DB",
+        "cache": "Cache Engine",
+        "blob": "Object Storage",
+        "pubsub": "Realtime Event Bus (Pub/Sub)"
+      },
+      "slotDesc": {
+        "config": "Stores RBAC, runtime config, feature flags, and system metadata.",
+        "data": "Stores users, teams, spaces, ACLs, sync clients, and background jobs.",
+        "audit": "Dedicated append-heavy compliance audit log store.",
+        "cache": "L2 cache and distributed rate-limit store.",
+        "blob": "Primary file content and attachment blob store.",
+        "pubsub": "Cross-node realtime delivery and cache invalidation backplane."
+      }
+    }
+  },
+  "storage": {
+    "title": "Storage Topology",
+    "subtitle": "Manage physical storage pools, logical role bindings, per-domain overrides, and zero-downtime live store switching",
+    "elevatedDesc": "Probing stores, creating/editing/deleting physical store entries, and previewing or applying binding switches require an Elevated Ops Bearer session.",
+    "loadFailed": "Failed to load storage topology",
+    "lockedBadge": "Locked",
+    "kpi": {
+      "totalStores": "Total Stores",
+      "healthyStores": "Healthy Stores",
+      "domainsBound": "Domains Bound",
+      "customOverrides": "Custom Overrides"
+    },
+    "banners": {
+      "localKeysTitle": "Local Key Locks Active (localKeys)",
+      "localKeysDesc": "The following topology paths are locked locally by topology.json or host environment configuration and cannot be modified from the console:",
+      "envOverridesTitle": "Host Environment Overrides Active:",
+      "restartRequired": "Control-plane binding changes have been saved to topology.json. Restart the Kanri backend process for them to take effect."
+    },
+    "tabs": {
+      "stores": "Stores Pool",
+      "bindings": "Roles & Domain Bindings",
+      "topology": "Visual Topology"
+    },
+    "kinds": {
+      "datastore": "Datastore",
+      "cache": "Cache",
+      "blob": "Object Storage",
+      "pubsub": "Pub/Sub"
+    },
+    "health": {
+      "ready": "Ready",
+      "degraded": "Degraded",
+      "idle": "Idle",
+      "error": "Error"
+    },
+    "roles": {
+      "config": "Control-plane configuration, RBAC roles, feature flags, and system metadata",
+      "data": "Default business datastore for spaces, accounts, teams, ACLs, and sync",
+      "audit": "Compliance audit facts and immutable operational trail",
+      "jobs": "Background job queues (falls back to data role when omitted)",
+      "cache": "Default distributed cache and admission rate-limiting store",
+      "blob": "Default object storage for uploaded files and versions",
+      "pubsub": "Realtime event delivery and cross-node cache invalidation bus"
+    },
+    "domainGroups": {
+      "control": "Control Plane",
+      "identity": "Identity & Accounts",
+      "org": "Organization & Teams",
+      "library": "Knowledge Spaces & ACL",
+      "storage": "Blobs & Storage",
+      "sync": "Desktop Sync",
+      "system": "System & Ops",
+      "other": "Plugins & Extensions"
+    },
+    "consistency": {
+      "nativeAcid": "Native ACID",
+      "splitSaga": "Split Saga",
+      "splitSagaTooltip": "This domain is bound to a different physical datastore than one or more transactional partners and executes multi-domain workflows via compensating Saga flows.",
+      "splitPartnersList": "Split partners: {{partners}}",
+      "standalone": "Standalone"
+    },
+    "stores": {
+      "filterLabel": "Filter stores by kind",
+      "filterAll": "All",
+      "addBtn": "Add Store",
+      "addTitle": "Add Physical Store",
+      "addDesc": "Register a new physical database, cache, blob, or pub/sub store. Connectivity is verified before persisting.",
+      "editTitle": "Edit Store: {{id}}",
+      "editDesc": "Update store configuration. Leave secret fields blank to preserve currently stored credentials.",
+      "idLabel": "Store ID",
+      "idHint": "Lowercase letters, digits, '-' or '_' (1-48 chars, must start with alphanumeric)",
+      "invalidStoreId": "Invalid Store ID format (use 1-48 lowercase alphanumeric, '-' or '_' chars)",
+      "labelField": "Display Label",
+      "labelPlaceholder": "e.g. Primary PostgreSQL Cluster",
+      "kindField": "Store Kind",
+      "driverField": "Engine Driver",
+      "driverConfigHeading": "Engine Configuration",
+      "noConfigFields": "This driver requires no additional configuration parameters.",
+      "secretStoredBadge": "Secret stored",
+      "secretPreservedHint": "Leave blank to preserve existing stored secret",
+      "testConnection": "Test Connection",
+      "createBtn": "Probe & Create Store",
+      "saveEditBtn": "Probe & Save Changes",
+      "createdToast": "Store \"{{id}}\" verified and created",
+      "updatedToast": "Store \"{{id}}\" verified and updated",
+      "deletedToast": "Store \"{{id}}\" deleted",
+      "usedByRole": "role:{{role}}",
+      "unusedBadge": "Unbound / Idle",
+      "lockedTooltip": "This store is locked by localKeys and cannot be modified or deleted",
+      "inUseTooltip": "Cannot delete a store currently bound to an active role or domain",
+      "deleteConfirmTitle": "Delete Physical Store",
+      "deleteConfirmDesc": "Remove store \"{{id}}\" from topology.json? No underlying data files or external databases will be erased."
+    },
+    "bindings": {
+      "rolesTitle": "Global Default Role Bindings",
+      "rolesDesc": "Map logical platform roles to physical stores. Domains inherit these defaults unless overridden below.",
+      "roleSelectAria": "Select store for role {{role}}",
+      "fallbackToData": "Fallback to data ({{store}})",
+      "restartNoticeBadge": "Requires Restart",
+      "controlPlaneRestartHint": "Changing config or pubsub saves to topology.json and requires a backend restart.",
+      "domainsTitle": "Per-Domain / Plugin Override Matrix",
+      "domainsDesc": "Inspect owned collections, consistency guarantees, and optionally pin individual domains to dedicated stores.",
+      "searchDomainsPlaceholder": "Filter domains or collections...",
+      "domainGroupCount": "{{count}} domains",
+      "domainCol": "Domain Owner",
+      "collectionsCol": "Owned Collections",
+      "effectiveCol": "Effective Binding",
+      "consistencyCol": "Consistency",
+      "overrideCol": "Store Override",
+      "defaultRoleMeta": "Default role: {{role}}",
+      "overrideBadge": "Override",
+      "inheritedBadge": "Inherited ({{role}})",
+      "overrideSelectAria": "Select {{kind}} store for {{owner}}",
+      "inheritDefaultOption": "Inherit default ({{role}}: {{store}})",
+      "pendingChanges": "{{count}} pending binding change(s)",
+      "resetBtn": "Reset",
+      "previewApplyBtn": "Preview & Apply"
+    },
+    "preview": {
+      "title": "Preview & Confirm Binding Switch",
+      "desc": "Review live connectivity probes, target collection data checks, consistency changes, and restart impact before applying.",
+      "loading": "Probing target stores and inspecting collections...",
+      "blockedHeading": "Switch Blocked",
+      "modeRestartTitle": "Restart Required After Save",
+      "modeRestartDesc": "Control-plane or pub/sub bindings changed. Changes will be written atomically to topology.json and activated after backend restart.",
+      "modeHotSwapTitle": "Live Hot-Swap Available",
+      "modeHotSwapDesc": "Target schemas will be prepared before atomically swapping live domain handles and flushing L1 caches—zero restart required.",
+      "noDomainImpacts": "No active domain routing changes detected for this update.",
+      "impactsCount": "Affected Domain Bindings ({{count}})",
+      "requiresRestartBadge": "Requires Restart",
+      "hotSwapBadge": "Live Hot-Swap",
+      "probeOk": "Probe OK",
+      "probeFail": "Probe Failed",
+      "targetPopulatedWarning": "Target collections already contain records — switching does not migrate existing data automatically",
+      "targetEmptyInfo": "Target collections empty — ready for schema preparation",
+      "acidToSagaWarning": "Consistency downgrade: Native ACID -> Split Saga (cross-store compensating transactions)",
+      "sagaToAcidNotice": "Consistency upgrade: Split Saga -> Native ACID (co-located transactions restored)",
+      "confirmApplyBtn": "Confirm & Hot-Swap",
+      "confirmRestartBtn": "Confirm & Save (Restart Required)",
+      "appliedHotSwapToast": "Bindings hot-swapped live ({{count}} domain owners updated)",
+      "appliedRestartToast": "Bindings saved to topology.json; restart backend to activate"
+    },
+    "topology": {
+      "hoverHint": "Hover or click any domain, role, or physical store to trace live routing paths.",
+      "clearPin": "Clear selection",
+      "focusType": {
+        "domain": "Domain",
+        "role": "Role",
+        "store": "Store"
+      },
+      "focusSummary": "{{domains}} domain(s) · {{roles}} role(s) · {{stores}} store(s)",
+      "directOverrideActive": "Direct Override",
+      "colDomains": "Domains & Plugins",
+      "colRoles": "Logical Roles",
+      "colStores": "Physical Stores",
+      "buckets": {
+        "control": "Control Plane",
+        "business": "Business Domains",
+        "system": "System & Compliance"
+      },
+      "inheritedCount": "{{count}} inherited",
+      "storeUsageSummary": "{{roles}} role(s) · {{domains}} domain(s)"
+    }
   },
   "elevated": {
     "statusUnlocked": "Elevated Ops Session Active",

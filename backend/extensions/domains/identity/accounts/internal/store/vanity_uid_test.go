@@ -8,9 +8,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/identifier"
-	"github.com/reina0721/kanri/backend/tests/compat/testdata/mongoadapters"
-	"github.com/reina0721/kanri/backend/tests/support/mongotest"
-	"go.mongodb.org/mongo-driver/v2/bson"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/testdata/memds"
 )
 
 type fixedJumpPolicy struct {
@@ -63,7 +61,7 @@ type fakeCacheFactory struct{ ns *fakeCacheNamespace }
 func (f fakeCacheFactory) Namespace(hotcache.Spec) (hotcache.Namespace, error) { return f.ns, nil }
 
 func TestSwapUIDValidationBounds(t *testing.T) {
-	s := New(nil, nil)
+	s := New(nil)
 	for _, tc := range []struct {
 		accountID string
 		uid       int64
@@ -80,13 +78,19 @@ func TestSwapUIDValidationBounds(t *testing.T) {
 }
 
 func TestNextUIDHonorsInjectedJumpPolicyAndSwapUIDAtomic(t *testing.T) {
-	ctx, db := mongotest.MongoDatabase(t, 0)
-	source := mongoadapters.ForDatabase(db)
+	ctx := context.Background()
+	ds := memds.NewStore("main")
+	if err := Ensure(ctx, ds); err != nil {
+		t.Fatal(err)
+	}
+	router := memds.NewRouter(ds)
+	handle := router.For(OwnerID)
 	cacheNS := newFakeCacheNamespace()
-	s, err := NewWithCache(source.Connection(), source, fakeCacheFactory{ns: cacheNS}, nil)
+	s, err := NewWithCache(handle, fakeCacheFactory{ns: cacheNS}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	handle.OnSwitch(s.PurgeCaches)
 	s.WithJumpPolicy(fixedJumpPolicy{fn: func(c int64) int64 {
 		if c >= 1 && c <= 10 {
 			return 11
@@ -94,7 +98,7 @@ func TestNextUIDHonorsInjectedJumpPolicyAndSwapUIDAtomic(t *testing.T) {
 		return c
 	}})
 
-	if err := source.Within(ctx, func(tx context.Context) error {
+	if err := ds.WithinTx(ctx, func(tx context.Context) error {
 		uid, err := s.NextUID(tx)
 		if err != nil {
 			return err
@@ -108,11 +112,13 @@ func TestNextUIDHonorsInjectedJumpPolicyAndSwapUIDAtomic(t *testing.T) {
 	}
 
 	// Seed two accounts and one active session to test SwapUID + conflict + L1 invalidation.
-	if _, err := db.Collection("user-auths").InsertMany(ctx, []any{
-		bson.M{"UUID": "acc-swap-1", "uid": int64(101), "email": "a@example.com", "emailLowerCase": "a@example.com"},
-		bson.M{"UUID": "acc-swap-2", "uid": int64(202), "email": "b@example.com", "emailLowerCase": "b@example.com"},
-	}); err != nil {
-		t.Fatal(err)
+	for _, doc := range []map[string]any{
+		{"UUID": "acc-swap-1", "uid": int64(101), "email": "a@example.com", "emailLowerCase": "a@example.com"},
+		{"UUID": "acc-swap-2", "uid": int64(202), "email": "b@example.com", "emailLowerCase": "b@example.com"},
+	} {
+		if err := ds.Collection(ColUserAuths).Insert(ctx, doc); err != nil {
+			t.Fatal(err)
+		}
 	}
 	now := time.Now().UnixMilli()
 	if _, err := s.CreateSession(ctx, "acc-swap-1", 101, "raw-tok-1", "ua", now, now+60_000); err != nil {
@@ -144,5 +150,12 @@ func TestNextUIDHonorsInjectedJumpPolicyAndSwapUIDAtomic(t *testing.T) {
 	pAfter, ok, err := s.ResolveSession(ctx, "raw-tok-1")
 	if err != nil || !ok || pAfter.UID != 888 || pAfter.AccountID != "acc-swap-1" {
 		t.Fatalf("ResolveSession after swap = (%+v, %v, %v)", pAfter, ok, err)
+	}
+
+	// Live store switch triggers OnSwitch -> PurgeCaches.
+	purgesBefore := cacheNS.purges
+	router.Switch(OwnerID, memds.NewStore("replacement"))
+	if cacheNS.purges != purgesBefore+1 {
+		t.Fatalf("expected live store switch to purge L1 session cache, got purges=%d", cacheNS.purges)
 	}
 }

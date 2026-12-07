@@ -31,6 +31,10 @@ func Read(ctx context.Context) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	topoDoc, err := store.ReadTopologyFile(dataDir)
+	if err != nil {
+		return nil, err
+	}
 
 	base := make(map[string]string)
 	// Layer 1: safe local dev defaults (only when SERVER_ENV is empty or "dev").
@@ -43,9 +47,12 @@ func Read(ctx context.Context) (map[string]string, error) {
 		base["OBJECT_STORAGE_DRIVER"] = defaults.StorageDriver
 		base["OBJECT_STORAGE_LOCAL_ROOT"] = defaults.LocalRoot
 	}
-	// Layer 2: persisted config.json written by Setup Wizard.
+	// Layer 2: persisted config.json / topology.json written by Setup Wizard or Storage Topology UI.
 	if doc != nil {
 		maps.Copy(base, store.Flatten(doc, dataDir))
+	}
+	if topoDoc != nil {
+		maps.Copy(base, store.FlattenTopology(topoDoc))
 	}
 	// Layer 3: .env overrides config.json and defaults.
 	if dotenv != nil {

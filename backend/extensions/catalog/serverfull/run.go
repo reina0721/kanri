@@ -23,21 +23,30 @@ import (
 var setupModeUnits = []string{
 	"domains.probes.http",
 	"domains.setup.http",
-	"integrations.cachestore.setup-probe",
-	"integrations.objectstorage.setup-probe",
-	"integrations.ratestore.store",
+	"integrations.cachestore.driver-memory",
+	"integrations.cachestore.driver-remote",
+	"integrations.datastoredoc.driver",
+	"integrations.datastoreembedded.driver",
+	"integrations.datastoresql.driver",
+	"integrations.objectstorage.driver-local",
+	"integrations.objectstorage.driver-s3",
+	"integrations.pubsub.driver-memory",
+	"integrations.pubsub.driver-remote",
+	"integrations.pubsub.driver-stream",
 	"platform.webpolicy",
 	"platform.webpolicy.admission",
 	"platform.webpolicy.json",
 	"system.bootstrap.coordinator",
 	"system.config.setup-store",
 	"system.config.source",
-	"system.database.setup-probe",
+	"system.config.topology-store",
 	"system.dependency.channels",
 	"system.http.accept",
 	"system.observability.runtime",
 	"system.outboundhttp.client",
 	"system.primitives.clock",
+	"system.primitives.random",
+	"system.storage.drivers",
 	"system.telemetry.logger",
 }
 
@@ -79,6 +88,7 @@ func RunWithDiagnostics(ctx context.Context, diagnostics io.Writer) (err error) 
 	}
 	if probeSource != nil {
 		probeKeys := []string{
+			"KANRI_TOPOLOGY_CONFIGURED",
 			"DATABASE_URI",
 			"DATABASE_MODE",
 			"KANRI_SETUP_REQUIRE_TOKEN",
@@ -87,7 +97,10 @@ func RunWithDiagnostics(ctx context.Context, diagnostics io.Writer) (err error) 
 			"KANRI_CONSOLE_URL",
 		}
 		values, probeErr := probeSource(ctx, probeKeys)
-		if probeErr == nil && strings.TrimSpace(values["DATABASE_URI"]) == "" && strings.TrimSpace(values["DATABASE_MODE"]) == "" {
+		configured := strings.EqualFold(strings.TrimSpace(values["KANRI_TOPOLOGY_CONFIGURED"]), "true") ||
+			strings.TrimSpace(values["DATABASE_URI"]) != "" ||
+			strings.TrimSpace(values["DATABASE_MODE"]) != ""
+		if probeErr == nil && !configured {
 			return runTwoPhase(ctx, catalog, values, diagnostics, &phase)
 		}
 	}

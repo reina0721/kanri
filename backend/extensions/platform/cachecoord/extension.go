@@ -14,10 +14,11 @@ import (
 )
 
 type FactoryInputs struct {
-	Units    spi.UnitSink
-	HotCache hotcache.Factory
-	Remote   cache.RemoteStore
-	Broker   realtime.Broker
+	Units       spi.UnitSink
+	HotCache    hotcache.Factory
+	CacheRouter cache.Router
+	Remote      cache.RemoteStore
+	Broker      realtime.Broker
 }
 
 type FactoryOutputs struct {
@@ -26,9 +27,10 @@ type FactoryOutputs struct {
 
 func BindFactory(in FactoryInputs) (result FactoryOutputs, err error) {
 	f := tiered.NewFactory(tiered.Options{
-		L1:     in.HotCache,
-		Remote: in.Remote,
-		Broker: in.Broker,
+		L1:          in.HotCache,
+		CacheRouter: in.CacheRouter,
+		Remote:      in.Remote,
+		Broker:      in.Broker,
 	})
 	if in.Units != nil {
 		if err := in.Units.Add(host.Unit{
