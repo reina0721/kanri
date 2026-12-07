@@ -18,6 +18,7 @@
   - [Web User Client Feature Checklist](backend/docs/plans/web-features-unimplemented.md)
   - [Windows Desktop Client Feature Checklist](backend/docs/plans/desktop-win-features-unimplemented.md)
   - [Web Management Console Feature Checklist](backend/docs/plans/console-features-unimplemented.md)
+  - [Known Issues & Defect Backlog](backend/docs/plans/known-issues.md)
 
 ## Quick Start (Backend)
 
