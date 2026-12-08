@@ -370,6 +370,13 @@ func (s *Store) UpdateTeam(ctx context.Context, in api.UpdateTeamInput) (api.Tea
 			return api.ErrNotFound
 		}
 		upd := datastore.NewUpdate().Set("updatedAt", in.Now)
+		if in.Slug != nil {
+			sl := teams.NormalizeSlug(*in.Slug)
+			if !teams.ValidSlug(sl) {
+				return api.ErrInvalidInput
+			}
+			upd = upd.Set("slug", sl)
+		}
 		if in.Name != nil {
 			n := strings.TrimSpace(*in.Name)
 			if !teams.ValidName(n) {
@@ -426,6 +433,9 @@ func (s *Store) UpdateTeam(ctx context.Context, in api.UpdateTeamInput) (api.Tea
 			datastore.WithReturnAfter(true),
 		)
 		if err != nil {
+			if errors.Is(err, datastore.ErrDuplicateKey) {
+				return api.ErrSlugTaken
+			}
 			return err
 		}
 		if !found {
@@ -857,4 +867,148 @@ func (s *Store) CleanupAccount(ctx context.Context, accountID string, now int64)
 	}
 	s.invalidateCache(accountID)
 	return nil
+}
+
+// RemoveAllMembershipsForAccount removes an employee from all teams atomically and returns how many memberships were removed.
+func (s *Store) RemoveAllMembershipsForAccount(ctx context.Context, accountID string, now int64) (int64, error) {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" {
+		return 0, api.ErrInvalidInput
+	}
+	st, err := s.store()
+	if err != nil {
+		return 0, err
+	}
+	var removed int64
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		membersCol := st.Collection(colTeamMembers)
+		rows, err := datastore.FindAll[struct {
+			TeamID string `json:"teamId"`
+		}](
+			txCtx,
+			membersCol,
+			datastore.Eq("accountId", accountID),
+			datastore.WithProjection("teamId"),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return err
+		}
+		var teamIDs []string
+		for _, row := range rows {
+			if row.TeamID != "" {
+				teamIDs = append(teamIDs, row.TeamID)
+			}
+		}
+		if len(teamIDs) == 0 {
+			return nil
+		}
+		delCount, err := membersCol.DeleteMany(txCtx, datastore.Eq("accountId", accountID))
+		if err != nil {
+			return err
+		}
+		removed = delCount
+		for _, tid := range teamIDs {
+			_ = s.decrementMemberCount(txCtx, st, tid, now)
+		}
+		return s.bumpEpoch(txCtx, st)
+	})
+	if err != nil {
+		return 0, err
+	}
+	s.invalidateCache(accountID)
+	return removed, nil
+}
+
+// BatchMutateMembers adds/updates and removes multiple members of a team in one transaction.
+func (s *Store) BatchMutateMembers(ctx context.Context, teamID string, add []api.BatchMemberEntry, remove []string, actorID string, now int64) (int, int, error) {
+	teamID = strings.TrimSpace(teamID)
+	if teamID == "" {
+		return 0, 0, api.ErrInvalidInput
+	}
+	for _, entry := range add {
+		role := entry.Role
+		if role == "" {
+			role = api.RoleMember
+		}
+		if strings.TrimSpace(entry.AccountID) == "" || !teams.ValidRole(role) {
+			return 0, 0, api.ErrInvalidInput
+		}
+	}
+	st, err := s.store()
+	if err != nil {
+		return 0, 0, err
+	}
+	var addedCount, removedCount int
+	touched := make([]string, 0, len(add)+len(remove))
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		teamsCol := st.Collection(colTeams)
+		membersCol := st.Collection(colTeamMembers)
+		var tDoc teamDoc
+		found, err := teamsCol.FindOne(txCtx, datastore.Eq("teamId", teamID), &tDoc, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return err
+		}
+		if !found {
+			return api.ErrNotFound
+		}
+		for _, entry := range add {
+			aid := strings.TrimSpace(entry.AccountID)
+			role := entry.Role
+			if role == "" {
+				role = api.RoleMember
+			}
+			var existing memberDoc
+			existed, err := membersCol.FindOne(txCtx, datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("accountId", aid)), &existing, datastore.WithOnePrimaryRead())
+			if err != nil {
+				return err
+			}
+			if existed {
+				if _, err := membersCol.UpdateOne(txCtx, datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("accountId", aid)), datastore.NewUpdate().Set("role", role)); err != nil {
+					return err
+				}
+			} else {
+				if err := membersCol.Insert(txCtx, memberDoc{
+					TeamID:    teamID,
+					AccountID: aid,
+					Role:      role,
+					AddedBy:   actorID,
+					AddedAt:   now,
+				}); err != nil {
+					return err
+				}
+				if _, err := teamsCol.UpdateOne(txCtx, datastore.Eq("teamId", teamID), datastore.NewUpdate().Inc("memberCount", int64(1)).Set("updatedAt", now)); err != nil {
+					return err
+				}
+			}
+			addedCount++
+			touched = append(touched, aid)
+		}
+		for _, rawID := range remove {
+			aid := strings.TrimSpace(rawID)
+			if aid == "" {
+				continue
+			}
+			deleted, err := membersCol.DeleteOne(txCtx, datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("accountId", aid)))
+			if err != nil {
+				return err
+			}
+			if deleted > 0 {
+				_ = s.decrementMemberCount(txCtx, st, teamID, now)
+				removedCount++
+				touched = append(touched, aid)
+			}
+		}
+		if addedCount > 0 || removedCount > 0 {
+			return s.bumpEpoch(txCtx, st)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, aid := range touched {
+		s.invalidateCache(aid)
+	}
+	return addedCount, removedCount, nil
 }

@@ -60,6 +60,17 @@ func (g *testGuard) Optional(next func(http.ResponseWriter, *http.Request, *acce
 	}
 }
 
+func (g *testGuard) RequirePermission(_ string, next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := g.current()
+		if p.AccountID == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		next(w, r, p)
+	}
+}
+
 func (g *testGuard) RequireSession(next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		next(w, r, g.current())

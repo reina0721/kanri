@@ -146,6 +146,23 @@ type PasswordResetData struct {
 	Reset bool `json:"reset"`
 }
 
+type BootstrapStatusData struct {
+	Bootstrapped bool `json:"bootstrapped"`
+}
+
+type AdminPasswordResetData struct {
+	AccountID       string `json:"accountId"`
+	UID             int64  `json:"uid"`
+	Reset           bool   `json:"reset"`
+	SessionsRevoked bool   `json:"sessionsRevoked"`
+}
+
+type AdminLogoutAllData struct {
+	AccountID       string `json:"accountId"`
+	UID             int64  `json:"uid"`
+	RevokedSessions int    `json:"revokedSessions"`
+}
+
 func formatRFC3339Millis(ms int64) string {
 	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
 }

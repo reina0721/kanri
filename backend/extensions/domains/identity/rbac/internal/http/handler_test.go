@@ -19,6 +19,9 @@ func (f fakeRoutes) AddRoute(r transport.Route) error { f[r.ID] = r.Handle; retu
 
 type fakeGuard struct{ principal access.Principal }
 
+func (g fakeGuard) RequireSession(next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { next(w, r, g.principal) }
+}
 func (g fakeGuard) RequirePermission(_ string, next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) { next(w, r, g.principal) }
 }
@@ -60,6 +63,8 @@ func (stubResponder) Decode(w http.ResponseWriter, r *http.Request, dst any) boo
 
 type fakeRepo struct {
 	deletePermErr error
+	deleteRoleErr error
+	updateRoleErr error
 	userErr       error
 }
 
@@ -73,7 +78,17 @@ func (f fakeRepo) ListPermissions(context.Context, api.SearchQuery) ([]api.Permi
 func (f fakeRepo) CreateRole(_ context.Context, r api.RoleRecord) (api.RoleRecord, error) {
 	return r, nil
 }
-func (f fakeRepo) DeleteRole(context.Context, string) error { return nil }
+func (f fakeRepo) UpdateRole(_ context.Context, in api.UpdateRoleInput) (api.RoleRecord, error) {
+	if f.updateRoleErr != nil {
+		return api.RoleRecord{}, f.updateRoleErr
+	}
+	name := "updated"
+	if in.Name != nil {
+		name = *in.Name
+	}
+	return api.RoleRecord{RoleID: in.RoleID, Name: name}, nil
+}
+func (f fakeRepo) DeleteRole(context.Context, string) error { return f.deleteRoleErr }
 func (f fakeRepo) ListRoles(context.Context, api.SearchQuery) ([]api.RoleRecord, int64, error) {
 	return []api.RoleRecord{}, 0, nil
 }
@@ -87,15 +102,23 @@ func (f fakeRepo) GetUserRoles(_ context.Context, uid int64) (api.UserRolesRecor
 	return api.UserRolesRecord{AccountID: "0194a1b2-0000-7000-8000-000000000007", UID: uid, Email: "a@example.test", RoleNames: []string{"admin"}}, nil
 }
 func (f fakeRepo) SetUserRoles(context.Context, int64, []string, int64) error { return f.userErr }
+func (f fakeRepo) GetAccountEffectivePermissions(_ context.Context, accountID string) (api.EffectivePermissionsRecord, error) {
+	return api.EffectivePermissionsRecord{
+		AccountID:    accountID,
+		RoleNames:    []string{"super_admin"},
+		Permissions:  []string{"*"},
+		IsSuperAdmin: true,
+	}, nil
+}
 
 func TestRBACModernHTTPContractsAndI18n(t *testing.T) {
 	routes := fakeRoutes{}
-	h := New(fakeRepo{deletePermErr: api.ErrRBACAssigned}, fakeGuard{principal: access.Principal{AccountID: "admin-1", UID: 1}}, stubResponder{}, nil, nil)
+	h := New(fakeRepo{deletePermErr: api.ErrRBACAssigned, deleteRoleErr: api.ErrBuiltinProtected}, fakeGuard{principal: access.Principal{AccountID: "admin-1", UID: 1}}, stubResponder{}, nil, nil)
 	if err := h.Register(routes); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 9 {
-		t.Fatalf("expected 9 modern RBAC routes, got %d", len(routes))
+	if len(routes) != 11 {
+		t.Fatalf("expected 11 modern RBAC routes, got %d", len(routes))
 	}
 
 	// 1. Empty permission list returns 200 OK with empty array (no legacy error!)
@@ -129,5 +152,36 @@ func TestRBACModernHTTPContractsAndI18n(t *testing.T) {
 	routes["GET /api/v1/admin/users/{uid}/roles"].ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"uid":7`) {
 		t.Fatalf("unexpected user roles: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 5. Hyphenated permission code allowed -> 201 Created
+	rec = httptest.NewRecorder()
+	routes["POST /api/v1/admin/rbac/permissions"].ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/admin/rbac/permissions", strings.NewReader(`{"code":"admin.spaces.override-acl","category":"library"}`)))
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"admin.spaces.override-acl"`) {
+		t.Fatalf("hyphenated permission code should succeed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 6. Deleting built-in role -> 409 rbac.builtin_protected
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/admin/rbac/roles/super-admin-id", nil)
+	req.SetPathValue("roleId", "super-admin-id")
+	rec = httptest.NewRecorder()
+	routes["DELETE /api/v1/admin/rbac/roles/{roleId}"].ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"rbac.builtin_protected"`) {
+		t.Fatalf("built-in role deletion must fail with 409: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 7. PATCH role metadata & GET /api/v1/me/permissions -> 200 OK
+	req = httptest.NewRequest(http.MethodPatch, "/api/v1/admin/rbac/roles/r-1", strings.NewReader(`{"name":"dept_admin","color":"#2563eb"}`))
+	req.SetPathValue("roleId", "r-1")
+	rec = httptest.NewRecorder()
+	routes["PATCH /api/v1/admin/rbac/roles/{roleId}"].ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"dept_admin"`) {
+		t.Fatalf("update role failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	routes["GET /api/v1/me/permissions"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/me/permissions", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"isSuperAdmin":true`) {
+		t.Fatalf("me/permissions failed: %d %s", rec.Code, rec.Body.String())
 	}
 }

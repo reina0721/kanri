@@ -18,6 +18,7 @@ type StoreInputs struct {
 type StoreOutputs struct {
 	Credentials      api.CredentialStore
 	Directory        api.Directory
+	StatusDirectory  api.StatusDirectory
 	Lifecycle        api.Lifecycle
 	Restrictions     api.Restrictions
 	Factors          api.Factors
@@ -45,6 +46,7 @@ func BindStore(in StoreInputs) (result StoreOutputs, err error) {
 	return StoreOutputs{
 		Credentials:      s,
 		Directory:        s.Directory(),
+		StatusDirectory:  s.StatusDirectory(),
 		Lifecycle:        s.Lifecycle(),
 		Restrictions:     s,
 		Factors:          s,

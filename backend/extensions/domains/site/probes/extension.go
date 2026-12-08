@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
@@ -45,6 +46,42 @@ func (c *Checks) check(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// ProbeResult is an unnamed struct alias returned via probes.inspector@1.
+type ProbeResult = struct {
+	ID        string
+	Owner     string
+	OK        bool
+	LatencyMs int64
+	Error     string
+}
+
+// Inspector exposes per-probe readiness evaluation results without altering /healthz or /readyz.
+type Inspector interface {
+	Inspect(ctx context.Context) []ProbeResult
+}
+
+func (c *Checks) Inspect(ctx context.Context) []ProbeResult {
+	if c == nil || len(c.items) == 0 {
+		return []ProbeResult{}
+	}
+	out := make([]ProbeResult, 0, len(c.items))
+	for _, p := range c.items {
+		start := time.Now()
+		err := p.Check(ctx)
+		res := ProbeResult{
+			ID:        p.ID,
+			Owner:     p.owner,
+			OK:        err == nil,
+			LatencyMs: time.Since(start).Milliseconds(),
+		}
+		if err != nil {
+			res.Error = err.Error()
+		}
+		out = append(out, res)
+	}
+	return out
 }
 
 type Settings struct{ RequireHostReady bool }
@@ -85,22 +122,26 @@ type HTTPInputs struct {
 	Observer telemetry.Observer
 }
 
-func BindHTTP(in HTTPInputs) error {
+func BindHTTP(in HTTPInputs) (result Inspector, err error) {
 	state, err := internal.AttachReadiness(in.Units, in.Checks.check, in.Settings.RequireHostReady, in.Observer)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return registerRoutes(in.Routes, state.Check)
+	if err := registerRoutes(in.Routes, state.Check); err != nil {
+		return nil, err
+	}
+	return in.Checks, nil
 }
 
 func Bind(units spi.UnitSink, cfg Settings, out transport.Routes, checks *Checks, observer telemetry.Observer) error {
-	return BindHTTP(HTTPInputs{
+	_, err := BindHTTP(HTTPInputs{
 		Units:    units,
 		Settings: cfg,
 		Routes:   out,
 		Checks:   checks,
 		Observer: observer,
 	})
+	return err
 }
 
 // RegisterHTTP preserves dependency-only semantics for callers that supply their own lifecycle.

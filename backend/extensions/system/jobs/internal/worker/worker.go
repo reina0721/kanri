@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -338,7 +339,13 @@ func (p *pool) scheduleLoop(ctx context.Context) {
 				continue
 			}
 			callCtx, cancel := context.WithTimeout(ctx, p.cfg.ClaimTimeout)
-			jobID, triggered, err := p.store.EnsureScheduleDue(callCtx, entry.spec, now)
+			spec := entry.spec
+			if spec.IntervalProvider != nil {
+				if dynamicInterval := spec.IntervalProvider(callCtx); dynamicInterval >= time.Millisecond {
+					spec.Interval = dynamicInterval
+				}
+			}
+			jobID, triggered, err := p.store.EnsureScheduleDue(callCtx, spec, now)
 			cancel()
 			if err != nil {
 				if ctx.Err() != nil {
@@ -446,6 +453,24 @@ func (p *pool) executeClaim(workerCtx context.Context, claim queue.ClaimedJob) {
 				return errLeaseLost
 			}
 			return nil
+		},
+		SetResult: func(callCtx context.Context, value any) error {
+			if callCtx == nil {
+				callCtx = jobCtx
+			}
+			type resultWriter interface {
+				SetResult(ctx context.Context, jobID, leaseToken, resultJSON string) (bool, error)
+			}
+			rw, ok := p.store.(resultWriter)
+			if !ok {
+				return nil
+			}
+			raw, err := json.Marshal(value)
+			if err != nil {
+				return err
+			}
+			_, err = rw.SetResult(callCtx, claim.JobID, claim.LeaseToken, string(raw))
+			return err
 		},
 	}
 

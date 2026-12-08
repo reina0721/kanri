@@ -72,7 +72,7 @@ func RegisterWithConfig(handlers jobs.HandlerSink, schedules jobs.ScheduleSink, 
 		Queue: jobs.QueueHeavy,
 		Kind:  HandlerIDGCSweep,
 		Lease: 10 * time.Minute,
-		Handle: func(ctx context.Context, _ jobs.JobContext) error {
+		Handle: func(ctx context.Context, job jobs.JobContext) error {
 			referenced := make(map[string]struct{})
 			if scanners != nil {
 				for _, sc := range scanners.List() {
@@ -89,8 +89,19 @@ func RegisterWithConfig(handlers jobs.HandlerSink, schedules jobs.ScheduleSink, 
 			if grace <= 0 {
 				grace = defaultGrace
 			}
-			_, err := st.RunGCSweep(ctx, referenced, grace, clock.Now(clk).UnixMilli())
-			return err
+			res, err := st.RunGCSweep(ctx, referenced, grace, clock.Now(clk).UnixMilli())
+			if err != nil {
+				return err
+			}
+			if job.SetResult != nil {
+				_ = job.SetResult(ctx, map[string]any{
+					"markedPending":  res.MarkedPending,
+					"restored":       res.Restored,
+					"deleted":        res.Deleted,
+					"reclaimedBytes": res.ReclaimedBytes,
+				})
+			}
+			return nil
 		},
 	}); err != nil {
 		return err
@@ -100,5 +111,8 @@ func RegisterWithConfig(handlers jobs.HandlerSink, schedules jobs.ScheduleSink, 
 		Queue:    jobs.QueueHeavy,
 		Kind:     HandlerIDGCSweep,
 		Interval: sweepInterval,
+		IntervalProvider: func(ctx context.Context) time.Duration {
+			return blobs.LoadQuotaSettings(ctx, cfg, 0).GCSweepInterval()
+		},
 	})
 }

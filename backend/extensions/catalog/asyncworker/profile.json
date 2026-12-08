@@ -10,6 +10,8 @@
     "domains.blobs.gc-worker",
     "domains.blobs.setup",
     "domains.blobs.store",
+    "domains.cluster.heartbeat",
+    "domains.cluster.setup",
     "domains.notifications.push-bridge",
     "domains.notifications.setup",
     "domains.notifications.store",

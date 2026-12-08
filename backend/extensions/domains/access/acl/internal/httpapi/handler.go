@@ -990,18 +990,58 @@ func (h Handlers) explainTarget(w http.ResponseWriter, r *http.Request, p access
 		h.writeErr(w, r, http.StatusNotFound, "acl.not_found")
 		return
 	}
+	effective := res.Effective
+	if effective == nil {
+		effective = []string{}
+	}
 	h.Responder.OK(w, r, map[string]any{
 		"spaceId":              res.SpaceID,
 		"nodeId":               res.NodeID,
 		"accountId":            res.AccountID,
-		"effective":            res.Effective,
+		"effective":            effective,
 		"traverseOnly":         res.TraverseOnly,
 		"inheritParent":        res.InheritParent,
 		"inheritanceBrokenAt":  res.InheritanceBrokenAt,
-		"matchedAllowRules":    res.MatchedAllowRules,
-		"matchedDenyRules":     res.MatchedDenyRules,
-		"blockedAncestorRules": res.BlockedAncestorRules,
+		"matchedAllowRules":    toRuleMatchDTOs(res.MatchedAllowRules),
+		"matchedDenyRules":     toRuleMatchDTOs(res.MatchedDenyRules),
+		"blockedAncestorRules": toRuleMatchDTOs(res.BlockedAncestorRules),
 	})
+}
+
+type ruleMatchDTO struct {
+	RuleID            string   `json:"ruleId"`
+	TargetKind        string   `json:"targetKind"`
+	TargetID          string   `json:"targetId"`
+	PrincipalKind     string   `json:"principalKind"`
+	PrincipalID       string   `json:"principalId,omitempty"`
+	Effect            string   `json:"effect"`
+	Capabilities      []string `json:"capabilities"`
+	PresetKey         string   `json:"presetKey,omitempty"`
+	InheritToChildren bool     `json:"inheritToChildren"`
+	BlockedByNodeID   string   `json:"blockedByNodeId,omitempty"`
+}
+
+func toRuleMatchDTOs(matches []api.RuleMatch) []ruleMatchDTO {
+	out := make([]ruleMatchDTO, 0, len(matches))
+	for _, m := range matches {
+		caps := m.Capabilities
+		if caps == nil {
+			caps = []string{}
+		}
+		out = append(out, ruleMatchDTO{
+			RuleID:            m.RuleID,
+			TargetKind:        m.TargetKind,
+			TargetID:          m.TargetID,
+			PrincipalKind:     m.PrincipalKind,
+			PrincipalID:       m.PrincipalID,
+			Effect:            m.Effect,
+			Capabilities:      caps,
+			PresetKey:         m.PresetKey,
+			InheritToChildren: m.InheritToChildren,
+			BlockedByNodeID:   m.BlockedByNodeID,
+		})
+	}
+	return out
 }
 
 func (h Handlers) explainSpaceACL(w http.ResponseWriter, r *http.Request, p access.Principal) {

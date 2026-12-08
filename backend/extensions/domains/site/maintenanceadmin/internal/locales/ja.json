@@ -1,0 +1,8 @@
+{
+  "maintenanceadmin.invalid_input": "データメンテナンスのリクエストパラメータが無効です。",
+  "maintenanceadmin.lease_busy": "別の修復タスクが排他リースを保持しています。しばらくしてから再試行してください。",
+  "maintenanceadmin.rate_limited": "データメンテナンスのリクエストが多すぎます。しばらくしてから再試行してください。",
+  "maintenanceadmin.report_not_found": "指定された診断レポートが見つかりません。",
+  "maintenanceadmin.target_not_found": "指定された修復または保持レポートの対象が見つかりません。",
+  "maintenanceadmin.unavailable": "データメンテナンスサービスは一時的に利用できません。しばらくしてから再試行してください。"
+}

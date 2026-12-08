@@ -28,6 +28,17 @@ func (s *Accounts) MyInvitations(ctx context.Context, uid int64, page, pageSize 
 	return List{State: Listed, Page: result}
 }
 
+func (s *Accounts) AdminListInvitations(ctx context.Context, filter api.AdminListFilter) (api.InvitationPage, error) {
+	return s.Store.AdminListInvitations(ctx, filter)
+}
+
+func (s *Accounts) AdminInspect(ctx context.Context, code string) (api.Invitation, error) {
+	if !api.ValidCode(code) {
+		return api.Invitation{}, api.ErrInvalidInput
+	}
+	return s.Store.Invitation(ctx, code)
+}
+
 type AssigneeState uint8
 
 const (

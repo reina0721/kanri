@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
@@ -230,6 +231,72 @@ func (s *Accounts) RecoverPassword(ctx context.Context, in security.PasswordReco
 		return storeFailure(security.RecoveryWriteFailed, lookup)
 	}
 	return security.Change{Code: security.PasswordRecovered}
+}
+
+// AdminResetPassword lets an authorized administrator reset an employee password directly,
+// validating against security.login policy and optionally revoking all active sessions.
+func (s *Accounts) AdminResetPassword(ctx context.Context, actor access.Principal, uid int64, newPassword string, revokeSessions *bool) (accountID string, revoked bool, reply security.Change) {
+	event := audit.Event{
+		Action: audit.Define("accounts.admin.password_reset"),
+		Actor:  audit.UUID(actor.AccountID),
+		Object: audit.UID(uid),
+	}
+	defer func() {
+		if reply.Disposition == fault.NoFailure && reply.Cause != nil {
+			reply.Disposition = fault.Classify(reply.Cause)
+		}
+		if reply.Committed() || event.Outcome != audit.Unconfirmed {
+			event.Outcome = reply.AuditOutcome()
+		}
+		audit.Emit(ctx, s.Audit, event)
+	}()
+	if uid <= 0 || newPassword == "" {
+		return "", false, security.Change{Code: security.InvalidPasswordChange, Disposition: fault.Rejected}
+	}
+	if len(newPassword) > MaxPasswordBytes {
+		return "", false, security.Change{Code: security.PasswordTooLong, Disposition: fault.Rejected}
+	}
+	policy := LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	if s.RuntimeCfg != nil && !ValidatePasswordPolicy(newPassword, policy) {
+		return "", false, security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected}
+	}
+	lookupStore, ok := s.Store.(api.UIDAccountLookup)
+	if !ok {
+		return "", false, security.Change{Code: security.PasswordWriteFailed, Cause: errors.New("uid lookup unavailable")}
+	}
+	account, err := lookupStore.ByUID(ctx, uid)
+	if err != nil {
+		return "", false, storeFailure(security.PasswordSessionUnavailable, err)
+	}
+	if account.IsMemorialized() {
+		return account.UUID, false, security.Change{Code: security.AccountMemorialized, Disposition: fault.Rejected}
+	}
+	if account.IsAnonymized() {
+		return account.UUID, false, security.Change{Code: security.AccountFrozen, Disposition: fault.Rejected}
+	}
+	passwords, releaseHash, err := s.Passwords.ReserveHash(ctx)
+	if err != nil {
+		return account.UUID, false, security.Change{Code: security.PasswordHashBusy, Cause: err}
+	}
+	defer releaseHash()
+	event.Outcome = audit.Unconfirmed
+	now := clock.Now(s.Clock).UnixMilli()
+	if err = s.rotatePassword(ctx, passwords, account, newPassword, now); err != nil {
+		event.Outcome = writeFailureOutcome(err)
+		return account.UUID, false, storeFailure(security.PasswordWriteFailed, err)
+	}
+	shouldRevoke := policy.AdminPasswordResetRevokeSessions
+	if revokeSessions != nil {
+		shouldRevoke = *revokeSessions
+	}
+	if shouldRevoke {
+		if err = s.Store.RevokeAllSessions(ctx, account.UUID, "", now); err != nil {
+			event.Outcome = writeFailureOutcome(err)
+			return account.UUID, false, storeFailure(security.PasswordWriteFailed, err)
+		}
+		revoked = true
+	}
+	return account.UUID, revoked, security.Change{Code: security.PasswordChanged}
 }
 
 func (s *Accounts) rotatePassword(ctx context.Context, passwords *Passwords, account api.Credentials, newPassword string, now int64) error {

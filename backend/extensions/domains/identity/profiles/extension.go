@@ -89,10 +89,11 @@ func BindPublic(in PublicInputs) (out PublicOutputs, err error) {
 }
 
 type OperationsInputs struct {
-	Router   datastore.Router
-	Accounts store.AccountsDirectory
-	Cards    api.CardInvalidator
-	Clock    clock.Source
+	Router        datastore.Router
+	Accounts      store.AccountsDirectory
+	AccountStatus store.AccountStatusDirectory
+	Cards         api.CardInvalidator
+	Clock         clock.Source
 }
 
 type OperationsOutputs struct {
@@ -105,10 +106,11 @@ func BindOperations(in OperationsInputs) (out OperationsOutputs, err error) {
 		return OperationsOutputs{}, errors.New("domains.profiles.operations requires datastore router")
 	}
 	ops := &store.OperationsStore{
-		Handle:      in.Router.For(store.OwnerID),
-		Accounts:    in.Accounts,
-		Invalidator: in.Cards,
-		Clock:       in.Clock,
+		Handle:        in.Router.For(store.OwnerID),
+		Accounts:      in.Accounts,
+		AccountStatus: in.AccountStatus,
+		Invalidator:   in.Cards,
+		Clock:         in.Clock,
 	}
 	return OperationsOutputs{Operations: ops, IPRegion: ops}, nil
 }

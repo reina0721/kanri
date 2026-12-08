@@ -312,7 +312,7 @@ function ProbeBadge({ result }: { result: StorageProbeResult | null | undefined 
 }
 
 export function SetupWizardPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const bootstrapAuth = useAuthStore((s) => s.auth.bootstrap)
 
@@ -329,13 +329,19 @@ export function SetupWizardPage() {
   const [probes, setProbes] = useState<Partial<Record<SetupSlotKey, StorageProbeResult>>>({})
   const [probingSlot, setProbingSlot] = useState<SetupSlotKey | 'all' | null>(null)
 
-  // Step 2: Super Admin & Setup Token
+  // Step 2: Super Admin, Setup Token & Optional Site Branding
   const [adminEmail, setAdminEmail] = useState('')
   const [adminUsername, setAdminUsername] = useState('admin')
   const [adminNickname, setAdminNickname] = useState('')
   const [adminPassword, setAdminPassword] = useState('')
   const [adminPasswordConfirm, setAdminPasswordConfirm] = useState('')
   const [setupToken, setSetupToken] = useState('')
+  const [siteName, setSiteName] = useState('')
+  const [sitePublicUrl, setSitePublicUrl] = useState('')
+  const [siteDefaultLocale, setSiteDefaultLocale] = useState(() => {
+    const lang = i18n.language || 'zh-Hans'
+    return ['zh-Hans', 'zh-Hant', 'en', 'ja', 'ko'].includes(lang) ? lang : 'zh-Hans'
+  })
 
   // Step 3: Applying
   const [applying, setApplying] = useState(false)
@@ -597,6 +603,23 @@ export function SetupWizardPage() {
         toast.info(t('setup.appliedExistingDb'))
         void navigate({ to: '/sign-in', replace: true })
       } else {
+        if (siteName.trim() || sitePublicUrl.trim() || siteDefaultLocale) {
+          try {
+            const current = await adminAPI.getRuntimeConfigNamespace('site.branding')
+            await adminAPI.putRuntimeConfigNamespace(
+              'site.branding',
+              {
+                ...(current.values ?? {}),
+                ...(siteName.trim() ? { siteName: siteName.trim() } : {}),
+                ...(sitePublicUrl.trim() ? { publicBaseUrl: sitePublicUrl.trim() } : {}),
+                ...(siteDefaultLocale ? { defaultLocale: siteDefaultLocale } : {}),
+              },
+              t('auth.bootstrapBrandingChangeNote'),
+            )
+          } catch {
+            // Non-blocking: admin can adjust branding later in System -> Runtime Config.
+          }
+        }
         toast.success(t('setup.appliedSuccess'))
         void navigate({ to: '/', replace: true })
       }
@@ -1113,6 +1136,58 @@ export function SetupWizardPage() {
                       required
                       data-testid='setup-admin-confirm'
                     />
+                  </div>
+                </div>
+
+                <div className='space-y-3 rounded-xl border bg-muted/20 p-4'>
+                  <div className='space-y-0.5'>
+                    <p className='text-xs font-semibold'>{t('setup.brandingSectionTitle')}</p>
+                    <p className='text-xs text-muted-foreground'>{t('setup.brandingSectionDesc')}</p>
+                  </div>
+                  <div className='grid gap-3 sm:grid-cols-3'>
+                    <div className='space-y-1'>
+                      <Label htmlFor='setup-site-name' className='text-xs'>
+                        {t('auth.brandingSiteName')}
+                      </Label>
+                      <Input
+                        id='setup-site-name'
+                        value={siteName}
+                        onChange={(e) => setSiteName(e.target.value)}
+                        placeholder='Kanri'
+                        data-testid='setup-site-name'
+                      />
+                    </div>
+                    <div className='space-y-1'>
+                      <Label htmlFor='setup-site-url' className='text-xs'>
+                        {t('auth.brandingPublicUrl')}
+                      </Label>
+                      <Input
+                        id='setup-site-url'
+                        type='url'
+                        value={sitePublicUrl}
+                        onChange={(e) => setSitePublicUrl(e.target.value)}
+                        placeholder='https://kanri.example.com'
+                        data-testid='setup-site-url'
+                      />
+                    </div>
+                    <div className='space-y-1'>
+                      <Label htmlFor='setup-site-locale' className='text-xs'>
+                        {t('auth.brandingDefaultLocale')}
+                      </Label>
+                      <select
+                        id='setup-site-locale'
+                        value={siteDefaultLocale}
+                        onChange={(e) => setSiteDefaultLocale(e.target.value)}
+                        className='flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs'
+                        data-testid='setup-site-locale'
+                      >
+                        <option value='zh-Hans'>简体中文 (zh-Hans)</option>
+                        <option value='zh-Hant'>繁體中文 (zh-Hant)</option>
+                        <option value='en'>English (en)</option>
+                        <option value='ja'>日本語 (ja)</option>
+                        <option value='ko'>한국어 (ko)</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
               </div>

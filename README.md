@@ -28,7 +28,7 @@ flowchart LR
 ## Repository Layout
 
 - `backend/`: Pure-Go (`CGO_ENABLED=0`) modular backend with four-quadrant extension leaves, 6 static catalog profiles, 5 executables, 53 architecture guard tests, and multi-store E2E tests.
-- `console/`: Web management console covering user/team/space governance, ACL center, RBAC, compliance audit logs, system updates, and visual multi-store topology management (`/storage`).
+- `console/`: Web management console covering bootstrap & setup wizards, employee lifecycle (CSV bulk import & 5-step offboarding), drag-and-drop org tree, space governance, ACL tree & Explain graph, desktop sync fleet, RBAC templates, compliance audit exports, capacity & GC telemetry, cluster/probe monitoring, data maintenance, system updates, and visual multi-store topology (`/storage`).
 - `web/`: End-user knowledge workspace client.
 - `backend/docs/`:
   - [Architecture Overview](backend/docs/architecture/overview.md)
@@ -38,6 +38,7 @@ flowchart LR
   - [Backend Unimplemented Roadmap](backend/docs/plans/backend-features-unimplemented.md)
   - [Web User Client Checklist](backend/docs/plans/web-features-unimplemented.md)
   - [Windows Desktop Client Checklist](backend/docs/plans/desktop-win-features-unimplemented.md)
+  - [Web Management Console Implemented Features](backend/docs/plans/console-features-implemented.md)
   - [Web Management Console Checklist](backend/docs/plans/console-features-unimplemented.md)
   - [Known Issues](backend/docs/plans/known-issues.md)
 

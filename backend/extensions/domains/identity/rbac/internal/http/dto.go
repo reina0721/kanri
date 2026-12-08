@@ -7,7 +7,7 @@ import (
 )
 
 var (
-	permissionCodeRe = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$`)
+	permissionCodeRe = regexp.MustCompile(`^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$`)
 	hexColorRe       = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 )
 
@@ -23,6 +23,13 @@ type CreateRoleRequest struct {
 	Category    string `json:"category,omitempty"`
 	Color       string `json:"color,omitempty"`
 	Description string `json:"description,omitempty"`
+}
+
+type UpdateRoleRequest struct {
+	Name        *string `json:"name,omitempty"`
+	Category    *string `json:"category,omitempty"`
+	Color       *string `json:"color,omitempty"`
+	Description *string `json:"description,omitempty"`
 }
 
 type SetRolePermissionsRequest struct {
@@ -61,6 +68,13 @@ type UserRolesData struct {
 	Email     string     `json:"email"`
 	RoleNames []string   `json:"roleNames"`
 	Roles     []RoleData `json:"roles"`
+}
+
+type MyPermissionsData struct {
+	AccountID    string   `json:"accountId"`
+	RoleNames    []string `json:"roleNames"`
+	Permissions  []string `json:"permissions"`
+	IsSuperAdmin bool     `json:"isSuperAdmin"`
 }
 
 func formatMillis(ms int64) string {

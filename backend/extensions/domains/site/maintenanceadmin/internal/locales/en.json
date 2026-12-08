@@ -1,0 +1,8 @@
+{
+  "maintenanceadmin.invalid_input": "The maintenance request parameters are invalid.",
+  "maintenanceadmin.lease_busy": "Another maintenance repair task currently holds the exclusive lease. Please retry later.",
+  "maintenanceadmin.rate_limited": "Too many maintenance requests. Please try again later.",
+  "maintenanceadmin.report_not_found": "The specified diagnostic report was not found.",
+  "maintenanceadmin.target_not_found": "The specified maintenance repair or retention target was not found.",
+  "maintenanceadmin.unavailable": "Data maintenance service is temporarily unavailable. Please try again later."
+}

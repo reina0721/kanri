@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
@@ -20,7 +21,8 @@ func (s *Store) CreateInvitation(ctx context.Context, uid int64, token, code str
 	if err != nil {
 		return api.Invitation{}, err
 	}
-	cutoff := now - (7 * 24 * time.Hour).Milliseconds()
+	policy := LoadPolicy(ctx, s.RuntimeCfg)
+	cutoff := now - (time.Duration(policy.UserCooldownHours) * time.Hour).Milliseconds()
 	var invite Invitation
 
 	// Co-located ACID path when invitations and accounts share the same physical datastore.
@@ -120,6 +122,31 @@ func (s *Store) CreateInvitation(ctx context.Context, uid int64, token, code str
 		return col.Insert(tx, invite)
 	})
 	return api.Invitation(invite), issueError(err)
+}
+
+func (s *Store) AdminCreateInvitation(ctx context.Context, creatorUID int64, creatorUUID, code, note string, now int64) (api.Invitation, error) {
+	st, err := s.store()
+	if err != nil {
+		return api.Invitation{}, err
+	}
+	id, err := entropy.UUIDv7(nil)
+	if err != nil {
+		return api.Invitation{}, err
+	}
+	invite := Invitation{
+		InvitationID: id,
+		CreatorUID:   creatorUID,
+		CreatorUUID:  creatorUUID,
+		Code:         code,
+		Generated:    now,
+		Note:         strings.TrimSpace(note),
+		Edited:       now,
+		Created:      now,
+	}
+	if err := st.Collection(invitations).Insert(ctx, invite); err != nil {
+		return api.Invitation{}, issueError(err)
+	}
+	return api.Invitation(invite), nil
 }
 
 func issueError(err error) (classified error) {

@@ -1,0 +1,8 @@
+{
+  "maintenanceadmin.invalid_input": "数据维护请求参数无效。",
+  "maintenanceadmin.lease_busy": "当前已有其他修复任务持有独占租约，请稍后重试。",
+  "maintenanceadmin.rate_limited": "数据维护请求过于频繁，请稍后重试。",
+  "maintenanceadmin.report_not_found": "未找到指定的诊断报告。",
+  "maintenanceadmin.target_not_found": "未找到指定的维护修复或保留策略目标。",
+  "maintenanceadmin.unavailable": "数据维护服务暂时不可用，请稍后重试。"
+}

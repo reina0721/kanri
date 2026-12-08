@@ -1,9 +1,21 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, CheckCircle, Plus, Shield, UserMinus } from 'lucide-react'
+import {
+  Ban,
+  CheckCircle,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  FileSpreadsheet,
+  Plus,
+  Shield,
+  Unlock,
+  UserMinus,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
+import { parseAdminError } from '@/lib/api-client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -25,13 +37,31 @@ import {
 } from '@/components/ui/table'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { CsvImportDialog } from './csv-import-dialog'
+import { OffboardDialog } from './offboard-dialog'
+import { UserDetailSheet } from './user-detail-sheet'
+
+type StatusFilter = '' | 'active' | 'muted' | 'banned' | 'locked'
+
+const DURATION_OPTIONS = [
+  { value: '0', labelKey: 'users.durationPermanent' },
+  { value: '3600', labelKey: 'users.duration1h' },
+  { value: '86400', labelKey: 'users.duration24h' },
+  { value: '604800', labelKey: 'users.duration7d' },
+  { value: '2592000', labelKey: 'users.duration30d' },
+] as const
 
 export function UsersPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
   const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('')
+  const [page, setPage] = useState(1)
+  const pageSize = 20
+
   const [createOpen, setCreateOpen] = useState(false)
+  const [csvOpen, setCsvOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [username, setUsername] = useState('')
   const [nickname, setNickname] = useState('')
@@ -41,9 +71,24 @@ export function UsersPage() {
   const [rolesModalUser, setRolesModalUser] = useState<adminAPI.UserProfile | null>(null)
   const [editRoleNames, setEditRoleNames] = useState<string[]>([])
 
+  const [restrictModalUser, setRestrictModalUser] = useState<adminAPI.UserProfile | null>(null)
+  const [restrictState, setRestrictState] = useState<'banned' | 'muted'>('banned')
+  const [restrictDuration, setRestrictDuration] = useState('0')
+  const [restrictReason, setRestrictReason] = useState('')
+
+  const [detailUser, setDetailUser] = useState<adminAPI.UserProfile | null>(null)
+  const [offboardUser, setOffboardUser] = useState<adminAPI.UserProfile | null>(null)
+  const [nowMs] = useState(() => Date.now())
+
   const usersQ = useQuery({
-    queryKey: ['admin-users', search],
-    queryFn: () => adminAPI.listAdminUsers({ q: search.trim() || undefined, page: 1, pageSize: 100 }),
+    queryKey: ['admin-users', search, statusFilter, page, pageSize],
+    queryFn: () =>
+      adminAPI.listAdminUsers({
+        q: search.trim() || undefined,
+        status: statusFilter || undefined,
+        page,
+        pageSize,
+      }),
   })
 
   const rbacRolesQ = useQuery({
@@ -63,6 +108,22 @@ export function UsersPage() {
       setSelectedRoles([])
       void qc.invalidateQueries({ queryKey: ['admin-users'] })
     },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const restrictMut = useMutation({
+    mutationFn: () =>
+      adminAPI.setUserRestriction(restrictModalUser!.uid, {
+        state: restrictState,
+        reason: restrictReason.trim() || undefined,
+        durationSeconds: Number(restrictDuration) > 0 ? Number(restrictDuration) : undefined,
+      }),
+    onSuccess: () => {
+      toast.success(t('common.success'))
+      setRestrictModalUser(null)
+      void qc.invalidateQueries({ queryKey: ['admin-users'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
   })
 
   const handleOpenRoles = async (user: adminAPI.UserProfile) => {
@@ -77,58 +138,81 @@ export function UsersPage() {
 
   const handleSaveRoles = async () => {
     if (!rolesModalUser) return
-    await adminAPI.setUserRoles(rolesModalUser.uid, editRoleNames)
-    toast.success(t('common.success'))
-    setRolesModalUser(null)
-    void qc.invalidateQueries({ queryKey: ['admin-users'] })
+    try {
+      await adminAPI.setUserRoles(rolesModalUser.uid, editRoleNames)
+      toast.success(t('common.success'))
+      setRolesModalUser(null)
+      void qc.invalidateQueries({ queryKey: ['admin-users'] })
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    }
   }
 
-  const handleRestrict = async (user: adminAPI.UserProfile) => {
-    await adminAPI.setUserRestriction(user.uid, {
-      state: 'banned',
-      reason: 'Restricted by console admin',
-    })
-    toast.success(t('common.success'))
-    void qc.invalidateQueries({ queryKey: ['admin-users'] })
+  const handleOpenRestrict = (user: adminAPI.UserProfile) => {
+    setRestrictModalUser(user)
+    setRestrictState(user.restrictionState === 'muted' ? 'muted' : 'banned')
+    setRestrictDuration('0')
+    setRestrictReason(user.restrictionReason || '')
   }
 
   const handleUnrestrict = async (user: adminAPI.UserProfile) => {
-    await adminAPI.clearUserRestriction(user.uid)
-    toast.success(t('common.success'))
-    void qc.invalidateQueries({ queryKey: ['admin-users'] })
-  }
-
-  const handleOffboard = async (user: adminAPI.UserProfile) => {
-    const name = user.nickname || user.username
-    if (!window.confirm(t('users.offboardConfirm', { name }))) return
     try {
-      await adminAPI.setUserRestriction(user.uid, {
-        state: 'banned',
-        reason: 'Employee offboarding',
-      })
-      const clients = await adminAPI.adminListSyncClients({ accountId: user.accountId })
-      let revokedClients = 0
-      for (const c of clients.items) {
-        if (!c.revokedAt) {
-          await adminAPI.adminRevokeSyncClient(c.clientId)
-          revokedClients++
-        }
-      }
-      const aclRes = await adminAPI.revokeAllUserDirectACL(user.accountId)
-      toast.success(
-        t('users.offboardSuccess', {
-          clients: revokedClients,
-          rules: aclRes.revokedCount,
-        }),
-      )
+      await adminAPI.clearUserRestriction(user.uid)
+      toast.success(t('common.success'))
       void qc.invalidateQueries({ queryKey: ['admin-users'] })
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Offboarding failed')
+      toast.error(parseAdminError(err).message)
+    }
+  }
+
+  const handleUnlock = async (user: adminAPI.UserProfile) => {
+    try {
+      await adminAPI.adminUnlockUser(user.uid)
+      toast.success(t('users.unlockedToast'))
+      void qc.invalidateQueries({ queryKey: ['admin-users'] })
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
     }
   }
 
   const users = usersQ.data?.items ?? []
+  const pageMeta = usersQ.data?.page
   const allRoles = rbacRolesQ.data ?? []
+
+  const filterOptions: Array<{ value: StatusFilter; label: string }> = [
+    { value: '', label: t('users.filterAll') },
+    { value: 'active', label: t('users.statusActive') },
+    { value: 'muted', label: t('users.statusMuted') },
+    { value: 'banned', label: t('users.statusBanned') },
+    { value: 'locked', label: t('users.statusLocked') },
+  ]
+
+  const renderStatusBadges = (u: adminAPI.UserProfile) => {
+    const isLocked = Boolean(u.lockedUntil && Date.parse(u.lockedUntil) > nowMs)
+    const state = u.restrictionState || 'none'
+    return (
+      <div className='flex flex-wrap items-center gap-1'>
+        {state === 'banned' ? (
+          <Badge variant='destructive' className='text-[11px]'>
+            {t('users.statusBanned')}
+          </Badge>
+        ) : state === 'muted' ? (
+          <Badge className='bg-amber-500/15 text-[11px] text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'>
+            {t('users.statusMuted')}
+          </Badge>
+        ) : (
+          <Badge variant='outline' className='text-[11px] text-emerald-700 dark:text-emerald-300'>
+            {t('users.statusActive')}
+          </Badge>
+        )}
+        {isLocked && (
+          <Badge variant='secondary' className='text-[11px] text-amber-700 dark:text-amber-300'>
+            {t('users.statusLocked')}
+          </Badge>
+        )}
+      </div>
+    )
+  }
 
   return (
     <>
@@ -139,16 +223,49 @@ export function UsersPage() {
             <h1 className='text-2xl font-bold tracking-tight'>{t('users.title')}</h1>
             <p className='text-sm text-muted-foreground'>{t('users.subtitle')}</p>
           </div>
-          <Button onClick={() => setCreateOpen(true)} className='gap-1.5' data-testid='users-create-btn'>
-            <Plus className='size-4' />
-            <span>{t('users.createUser')}</span>
-          </Button>
+          <div className='flex flex-wrap items-center gap-2'>
+            <Button
+              variant='outline'
+              onClick={() => setCsvOpen(true)}
+              className='gap-1.5'
+              data-testid='users-csv-import-btn'
+            >
+              <FileSpreadsheet className='size-4' />
+              <span>{t('users.importCsvBtn')}</span>
+            </Button>
+            <Button
+              onClick={() => setCreateOpen(true)}
+              className='gap-1.5'
+              data-testid='users-create-btn'
+            >
+              <Plus className='size-4' />
+              <span>{t('users.createUser')}</span>
+            </Button>
+          </div>
         </div>
 
-        <div className='flex items-center gap-2'>
+        <div className='flex flex-wrap items-center justify-between gap-3'>
+          <div className='flex flex-wrap items-center gap-1.5' data-testid='users-status-filters'>
+            {filterOptions.map((opt) => (
+              <Button
+                key={opt.value || 'all'}
+                size='sm'
+                variant={statusFilter === opt.value ? 'default' : 'outline'}
+                onClick={() => {
+                  setStatusFilter(opt.value)
+                  setPage(1)
+                }}
+              >
+                {opt.label}
+              </Button>
+            ))}
+          </div>
           <Input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setPage(1)
+            }}
             placeholder={t('users.searchPlaceholder')}
             className='max-w-sm'
           />
@@ -160,6 +277,7 @@ export function UsersPage() {
               <TableRow>
                 <TableHead className='w-20'>{t('users.uidCol')}</TableHead>
                 <TableHead>{t('users.accountCol')}</TableHead>
+                <TableHead>{t('common.status')}</TableHead>
                 <TableHead>{t('users.deptCol')}</TableHead>
                 <TableHead>{t('users.rolesCol')}</TableHead>
                 <TableHead className='text-right'>{t('common.actions')}</TableHead>
@@ -168,85 +286,161 @@ export function UsersPage() {
             <TableBody>
               {users.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className='py-8 text-center text-muted-foreground'>
+                  <TableCell colSpan={6} className='py-8 text-center text-muted-foreground'>
                     {usersQ.isLoading ? t('common.loading') : t('common.empty')}
                   </TableCell>
                 </TableRow>
               ) : (
-                users.map((u) => (
-                  <TableRow key={u.accountId} data-testid={`user-row-${u.username}`}>
-                    <TableCell className='font-mono text-xs'>{u.uid}</TableCell>
-                    <TableCell>
-                      <div className='font-medium'>{u.nickname || u.username}</div>
-                      <div className='text-xs text-muted-foreground'>
-                        @{u.username} · {u.email}
-                      </div>
-                      <div className='font-mono text-[11px] text-muted-foreground'>{u.accountId}</div>
-                    </TableCell>
-                    <TableCell className='text-xs text-muted-foreground'>
-                      {[u.department, u.jobTitle].filter(Boolean).join(' / ') || '—'}
-                    </TableCell>
-                    <TableCell>
-                      <div className='flex flex-wrap gap-1'>
-                        {(u.roles ?? []).length === 0 ? (
-                          <Badge variant='outline' className='text-xs'>
-                            employee
-                          </Badge>
-                        ) : (
-                          (u.roles ?? []).map((r) => (
-                            <Badge key={r} variant='secondary' className='text-xs'>
-                              {r}
-                            </Badge>
-                          ))
+                users.map((u) => {
+                  const isLocked = Boolean(u.lockedUntil && Date.parse(u.lockedUntil) > nowMs)
+                  const isRestricted =
+                    u.restrictionState === 'banned' || u.restrictionState === 'muted'
+                  return (
+                    <TableRow key={u.accountId} data-testid={`user-row-${u.username}`}>
+                      <TableCell className='font-mono text-xs'>{u.uid}</TableCell>
+                      <TableCell>
+                        <button
+                          type='button'
+                          onClick={() => setDetailUser(u)}
+                          className='text-left hover:underline'
+                        >
+                          <div className='font-medium'>{u.nickname || u.username}</div>
+                        </button>
+                        <div className='text-xs text-muted-foreground'>
+                          @{u.username} · {u.email}
+                        </div>
+                        <div className='font-mono text-[11px] text-muted-foreground'>
+                          {u.accountId}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        {renderStatusBadges(u)}
+                        {u.restrictionReason && (
+                          <p className='mt-0.5 max-w-[180px] truncate text-[11px] text-muted-foreground'>
+                            {u.restrictionReason}
+                          </p>
                         )}
-                      </div>
-                    </TableCell>
-                    <TableCell className='text-right'>
-                      <div className='flex justify-end gap-1'>
-                        <Button
-                          size='sm'
-                          variant='outline'
-                          className='h-7 gap-1 text-xs'
-                          onClick={() => void handleOpenRoles(u)}
-                        >
-                          <Shield className='size-3.5' />
-                          <span>{t('users.editRoles')}</span>
-                        </Button>
-                        <Button
-                          size='sm'
-                          variant='ghost'
-                          className='h-7 text-xs'
-                          onClick={() => void handleRestrict(u)}
-                          title={t('users.restrict')}
-                        >
-                          <Ban className='size-3.5' />
-                        </Button>
-                        <Button
-                          size='sm'
-                          variant='ghost'
-                          className='h-7 text-xs'
-                          onClick={() => void handleUnrestrict(u)}
-                          title={t('users.unrestrict')}
-                        >
-                          <CheckCircle className='size-3.5' />
-                        </Button>
-                        <Button
-                          size='sm'
-                          variant='destructive'
-                          className='h-7 gap-1 text-xs'
-                          onClick={() => void handleOffboard(u)}
-                        >
-                          <UserMinus className='size-3.5' />
-                          <span>{t('users.offboard')}</span>
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
+                      </TableCell>
+                      <TableCell className='text-xs text-muted-foreground'>
+                        {[u.department, u.jobTitle].filter(Boolean).join(' / ') || '—'}
+                      </TableCell>
+                      <TableCell>
+                        <div className='flex flex-wrap gap-1'>
+                          {(u.roles ?? []).length === 0 ? (
+                            <Badge variant='outline' className='text-xs'>
+                              employee
+                            </Badge>
+                          ) : (
+                            (u.roles ?? []).map((r) => (
+                              <Badge key={r} variant='secondary' className='text-xs'>
+                                {r}
+                              </Badge>
+                            ))
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className='text-right'>
+                        <div className='flex flex-wrap justify-end gap-1'>
+                          <Button
+                            size='sm'
+                            variant='ghost'
+                            className='h-7 gap-1 text-xs'
+                            onClick={() => setDetailUser(u)}
+                            title={t('users.detail.openBtn')}
+                            data-testid={`user-detail-btn-${u.username}`}
+                          >
+                            <Eye className='size-3.5' />
+                          </Button>
+                          <Button
+                            size='sm'
+                            variant='outline'
+                            className='h-7 gap-1 text-xs'
+                            onClick={() => void handleOpenRoles(u)}
+                          >
+                            <Shield className='size-3.5' />
+                            <span>{t('users.editRoles')}</span>
+                          </Button>
+                          {isLocked && (
+                            <Button
+                              size='sm'
+                              variant='outline'
+                              className='h-7 text-xs'
+                              onClick={() => void handleUnlock(u)}
+                              title={t('users.unlock')}
+                            >
+                              <Unlock className='size-3.5' />
+                            </Button>
+                          )}
+                          <Button
+                            size='sm'
+                            variant='ghost'
+                            className='h-7 text-xs'
+                            onClick={() => handleOpenRestrict(u)}
+                            title={t('users.restrict')}
+                          >
+                            <Ban className='size-3.5' />
+                          </Button>
+                          {isRestricted && (
+                            <Button
+                              size='sm'
+                              variant='ghost'
+                              className='h-7 text-xs text-emerald-600'
+                              onClick={() => void handleUnrestrict(u)}
+                              title={t('users.unrestrict')}
+                            >
+                              <CheckCircle className='size-3.5' />
+                            </Button>
+                          )}
+                          <Button
+                            size='sm'
+                            variant='destructive'
+                            className='h-7 gap-1 text-xs'
+                            onClick={() => setOffboardUser(u)}
+                            data-testid={`user-offboard-btn-${u.username}`}
+                          >
+                            <UserMinus className='size-3.5' />
+                            <span>{t('users.offboard')}</span>
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })
               )}
             </TableBody>
           </Table>
         </div>
+
+        {pageMeta && pageMeta.total > pageSize && (
+          <div className='flex items-center justify-between text-xs text-muted-foreground'>
+            <span>
+              {t('common.paginationSummary', {
+                page: pageMeta.page,
+                total: pageMeta.total,
+              })}
+            </span>
+            <div className='flex items-center gap-2'>
+              <Button
+                size='sm'
+                variant='outline'
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft className='mr-1 size-3.5' />
+                {t('common.prevPage')}
+              </Button>
+              <Button
+                size='sm'
+                variant='outline'
+                disabled={!pageMeta.hasMore && page * pageSize >= pageMeta.total}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                {t('common.nextPage')}
+                <ChevronRight className='ml-1 size-3.5' />
+              </Button>
+            </div>
+          </div>
+        )}
 
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
           <DialogContent className='sm:max-w-md'>
@@ -373,6 +567,96 @@ export function UsersPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <Dialog
+          open={restrictModalUser !== null}
+          onOpenChange={(o) => !o && setRestrictModalUser(null)}
+        >
+          <DialogContent className='sm:max-w-md'>
+            <DialogHeader>
+              <DialogTitle>
+                {t('users.restrictDialogTitle', {
+                  name: restrictModalUser?.nickname || restrictModalUser?.username || '',
+                })}
+              </DialogTitle>
+            </DialogHeader>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                restrictMut.mutate()
+              }}
+              className='space-y-3'
+            >
+              <div className='space-y-1'>
+                <Label>{t('users.restrictionType')}</Label>
+                <select
+                  value={restrictState}
+                  onChange={(e) => setRestrictState(e.target.value as 'banned' | 'muted')}
+                  className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
+                >
+                  <option value='banned'>{t('users.statusBanned')}</option>
+                  <option value='muted'>{t('users.statusMuted')}</option>
+                </select>
+              </div>
+              <div className='space-y-1'>
+                <Label>{t('users.restrictionDuration')}</Label>
+                <select
+                  value={restrictDuration}
+                  onChange={(e) => setRestrictDuration(e.target.value)}
+                  className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
+                >
+                  {DURATION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {t(opt.labelKey)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className='space-y-1'>
+                <Label>{t('users.restrictionReason')}</Label>
+                <Input
+                  value={restrictReason}
+                  onChange={(e) => setRestrictReason(e.target.value)}
+                  placeholder={t('users.restrictionReasonPlaceholder')}
+                />
+              </div>
+              <DialogFooter>
+                <Button
+                  type='button'
+                  variant='outline'
+                  onClick={() => setRestrictModalUser(null)}
+                >
+                  {t('common.cancel')}
+                </Button>
+                <Button type='submit' variant='destructive' disabled={restrictMut.isPending}>
+                  {restrictMut.isPending ? t('common.saving') : t('common.confirm')}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        <UserDetailSheet
+          key={`detail-${detailUser?.accountId ?? 'closed'}`}
+          user={detailUser}
+          open={detailUser !== null}
+          onOpenChange={(o) => !o && setDetailUser(null)}
+          onUpdated={() => void qc.invalidateQueries({ queryKey: ['admin-users'] })}
+        />
+
+        <CsvImportDialog
+          open={csvOpen}
+          onOpenChange={setCsvOpen}
+          onCompleted={() => void qc.invalidateQueries({ queryKey: ['admin-users'] })}
+        />
+
+        <OffboardDialog
+          key={`offboard-${offboardUser?.accountId ?? 'closed'}`}
+          user={offboardUser}
+          open={offboardUser !== null}
+          onOpenChange={(o) => !o && setOffboardUser(null)}
+          onCompleted={() => void qc.invalidateQueries({ queryKey: ['admin-users'] })}
+        />
       </Main>
     </>
   )

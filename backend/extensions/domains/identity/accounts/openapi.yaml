@@ -371,3 +371,65 @@ paths:
       responses:
         "200":
           description: Account restored to active state
+  /api/v1/auth/bootstrap/status:
+    get:
+      operationId: getBootstrapStatus
+      summary: Check whether an initial super_admin account has been provisioned
+      tags: [identity, auth]
+      responses:
+        "200":
+          description: Bootstrap readiness status
+  /api/v1/admin/users/{uid}/password-reset:
+    post:
+      operationId: adminResetUserPassword
+      summary: Administratively reset an employee password with policy enforcement
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Password reset completed
+  /api/v1/admin/users/{uid}/sessions:
+    get:
+      operationId: adminListUserSessions
+      summary: List active sessions for a target employee account
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Active sessions list
+  /api/v1/admin/users/{uid}/logout-all:
+    post:
+      operationId: adminLogoutAllUserSessions
+      summary: Forcefully terminate all active sessions for a target employee
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Sessions revoked

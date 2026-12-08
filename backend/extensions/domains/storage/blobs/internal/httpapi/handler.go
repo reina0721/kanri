@@ -30,6 +30,7 @@ const (
 
 type Guard interface {
 	RequireActiveSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+	RequirePermission(string, func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 }
 
 type LocalTokenClaims = objectstore.LocalTokenClaims
@@ -117,6 +118,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodGet, Path: "/api/v1/storage/objects/{token}", Streaming: true, Handle: http.HandlerFunc(h.localObjectGet)},
 		{Method: http.MethodGet, Path: "/api/v1/storage/preview/{token}", Streaming: true, Handle: http.HandlerFunc(h.streamPreview)},
 		{Method: http.MethodGet, Path: "/api/v1/storage/download/{token}", Streaming: true, Handle: http.HandlerFunc(h.streamDownload)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/storage/gc-stats", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminGCStats)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "blobs"
@@ -553,4 +555,27 @@ func formatDisposition(mode, filename string) string {
 		return mode
 	}
 	return mode + "; filename*=UTF-8''" + url.PathEscape(clean)
+}
+
+func (h Handlers) adminGCStats(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	stats, err := h.Store.GCStats(r.Context())
+	if err != nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+		return
+	}
+	var oldestPending *string
+	if stats.OldestPendingAt != nil && *stats.OldestPendingAt > 0 {
+		s := time.UnixMilli(*stats.OldestPendingAt).UTC().Format(time.RFC3339)
+		oldestPending = &s
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"readyBlobCount":       stats.ReadyBlobCount,
+		"readyBytes":           stats.ReadyBytes,
+		"pendingGcCount":       stats.PendingGCCount,
+		"pendingGcBytes":       stats.PendingGCBytes,
+		"oldestPendingAt":      oldestPending,
+		"gcGraceHours":         stats.GCGraceHours,
+		"gcSweepIntervalHours": stats.GCSweepIntervalHours,
+	})
 }

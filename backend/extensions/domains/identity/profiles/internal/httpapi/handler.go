@@ -59,18 +59,25 @@ func (h Handlers) Register(routes transport.Routes) error {
 }
 
 type profileDTO struct {
-	AccountID  string   `json:"accountId"`
-	UID        int64    `json:"uid"`
-	Email      string   `json:"email,omitempty"`
-	Roles      []string `json:"roles,omitempty"`
-	Username   string   `json:"username"`
-	Nickname   string   `json:"nickname,omitempty"`
-	Avatar     string   `json:"avatar,omitempty"`
-	JobTitle   string   `json:"jobTitle,omitempty"`
-	Department string   `json:"department,omitempty"`
-	Signature  string   `json:"signature,omitempty"`
-	CreatedAt  string   `json:"createdAt,omitempty"`
-	UpdatedAt  string   `json:"updatedAt,omitempty"`
+	AccountID         string   `json:"accountId"`
+	UID               int64    `json:"uid"`
+	Email             string   `json:"email,omitempty"`
+	Roles             []string `json:"roles,omitempty"`
+	Username          string   `json:"username"`
+	Nickname          string   `json:"nickname,omitempty"`
+	Avatar            string   `json:"avatar,omitempty"`
+	JobTitle          string   `json:"jobTitle,omitempty"`
+	Department        string   `json:"department,omitempty"`
+	Signature         string   `json:"signature,omitempty"`
+	RestrictionState  string   `json:"restrictionState,omitempty"`
+	MutedUntil        string   `json:"mutedUntil,omitempty"`
+	BannedUntil       string   `json:"bannedUntil,omitempty"`
+	RestrictionReason string   `json:"restrictionReason,omitempty"`
+	LockedUntil       string   `json:"lockedUntil,omitempty"`
+	FailedLoginCount  int      `json:"failedLoginCount,omitempty"`
+	LifecycleState    string   `json:"lifecycleState,omitempty"`
+	CreatedAt         string   `json:"createdAt,omitempty"`
+	UpdatedAt         string   `json:"updatedAt,omitempty"`
 }
 
 type settingsDTO struct {
@@ -131,6 +138,19 @@ func toProfileDTO(p api.Profile, includePrivate bool) profileDTO {
 	if includePrivate {
 		dto.Email = p.Email
 		dto.Roles = p.Roles
+		dto.RestrictionState = p.RestrictionState
+		if p.MutedUntil != nil {
+			dto.MutedUntil = formatMillis(*p.MutedUntil)
+		}
+		if p.BannedUntil != nil {
+			dto.BannedUntil = formatMillis(*p.BannedUntil)
+		}
+		dto.RestrictionReason = p.RestrictionReason
+		if p.LockedUntil != nil {
+			dto.LockedUntil = formatMillis(*p.LockedUntil)
+		}
+		dto.FailedLoginCount = p.FailedLoginCount
+		dto.LifecycleState = p.LifecycleState
 	}
 	return dto
 }
@@ -383,10 +403,18 @@ func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, _ acces
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "profiles.invalid_input", nil, fieldErrs...)
 		return
 	}
+	statusFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
+	switch statusFilter {
+	case "", "active", "banned", "muted", "locked":
+	default:
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
+		return
+	}
 	q := api.AdminUsersQuery{
 		Page:     pq.Page,
 		PageSize: pq.PageSize,
 		Query:    strings.TrimSpace(r.URL.Query().Get("q")),
+		Status:   statusFilter,
 	}
 	if rawUID := strings.TrimSpace(r.URL.Query().Get("uid")); rawUID != "" {
 		parsed, err := strconv.ParseInt(rawUID, 10, 64)

@@ -793,6 +793,22 @@ func (s *Store) CreatePreset(ctx context.Context, in api.CreatePresetInput) (api
 }
 
 func (s *Store) UpdatePreset(ctx context.Context, in api.UpdatePresetInput) (api.Preset, error) {
+	st, err := s.store()
+	if err != nil {
+		return api.Preset{}, err
+	}
+	col := st.Collection(colPresets)
+	var existing presetDoc
+	found, err := col.FindOne(ctx, datastore.Eq("presetId", in.PresetID), &existing, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return api.Preset{}, err
+	}
+	if !found {
+		return api.Preset{}, api.ErrNotFound
+	}
+	if existing.Builtin {
+		return api.Preset{}, api.ErrBuiltinProtected
+	}
 	upd := datastore.NewUpdate().Set("updatedAt", in.Now)
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
@@ -818,14 +834,10 @@ func (s *Store) UpdatePreset(ctx context.Context, in api.UpdatePresetInput) (api
 		}
 		upd = upd.Set("denyCapabilities", deny)
 	}
-	st, err := s.store()
-	if err != nil {
-		return api.Preset{}, err
-	}
 	var updated presetDoc
-	found, err := st.Collection(colPresets).FindOneAndUpdate(
+	found, err = col.FindOneAndUpdate(
 		ctx,
-		datastore.Eq("presetId", in.PresetID),
+		datastore.And(datastore.Eq("presetId", in.PresetID), datastore.Eq("builtin", false)),
 		upd,
 		&updated,
 		datastore.WithReturnAfter(true),

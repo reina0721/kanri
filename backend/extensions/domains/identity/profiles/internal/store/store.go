@@ -38,6 +38,24 @@ type AccountsDirectory interface {
 	BatchByUIDs(context.Context, []int64) (map[int64]AccountSummary, error)
 }
 
+type AccountAdminStatus = struct {
+	AccountID         string
+	UID               int64
+	Email             string
+	RestrictionState  string
+	MutedUntil        *int64
+	BannedUntil       *int64
+	RestrictionReason string
+	LockedUntil       *int64
+	FailedLoginCount  int
+	LifecycleState    string
+}
+
+type AccountStatusDirectory interface {
+	BatchStatusByAccountIDs(ctx context.Context, accountIDs []string) (map[string]AccountAdminStatus, error)
+	MatchAccountIDs(ctx context.Context, emailQuery, status string, nowMillis int64) ([]string, error)
+}
+
 type infoDoc struct {
 	UUID              string       `json:"UUID"`
 	UID               int64        `json:"uid"`
@@ -496,10 +514,11 @@ func (s *PublicStore) PreferencesByAccountID(ctx context.Context, accountID stri
 }
 
 type OperationsStore struct {
-	Handle      datastore.Handle
-	Accounts    AccountsDirectory
-	Invalidator api.CardInvalidator
-	Clock       clock.Source
+	Handle        datastore.Handle
+	Accounts      AccountsDirectory
+	AccountStatus AccountStatusDirectory
+	Invalidator   api.CardInvalidator
+	Clock         clock.Source
 }
 
 func (s *OperationsStore) GetMe(ctx context.Context, accountID string) (api.Profile, api.Settings, error) {
@@ -647,17 +666,35 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 	if err != nil {
 		return nil, 0, err
 	}
+	nowMs := clock.Now(s.Clock).UnixMilli()
 	var clauses []datastore.Filter
 	if q.UID != nil && *q.UID > 0 {
 		clauses = append(clauses, datastore.Eq("uid", *q.UID))
 	}
+	statusFilter := strings.ToLower(strings.TrimSpace(q.Status))
+	if statusFilter != "" && s.AccountStatus != nil {
+		matchedStatusIDs, matchErr := s.AccountStatus.MatchAccountIDs(ctx, "", statusFilter, nowMs)
+		if matchErr != nil {
+			return nil, 0, matchErr
+		}
+		if len(matchedStatusIDs) == 0 {
+			return []api.Profile{}, 0, nil
+		}
+		clauses = append(clauses, datastore.In("UUID", matchedStatusIDs...))
+	}
 	if kw := strings.TrimSpace(q.Query); kw != "" {
-		clauses = append(clauses, datastore.Or(
+		orClauses := []datastore.Filter{
 			datastore.ContainsFold("username", kw),
 			datastore.ContainsFold("userNickname", kw),
 			datastore.ContainsFold("department", kw),
 			datastore.ContainsFold("jobTitle", kw),
-		))
+		}
+		if s.AccountStatus != nil {
+			if emailIDs, emailErr := s.AccountStatus.MatchAccountIDs(ctx, kw, "", nowMs); emailErr == nil && len(emailIDs) > 0 {
+				orClauses = append(orClauses, datastore.In("UUID", emailIDs...))
+			}
+		}
+		clauses = append(clauses, datastore.Or(orClauses...))
 	}
 	filter := datastore.And(clauses...)
 	col := st.Collection(colUserInfos)
@@ -688,6 +725,12 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 			acctMap = m
 		}
 	}
+	var statusMap map[string]AccountAdminStatus
+	if s.AccountStatus != nil && len(ids) > 0 {
+		if m, err := s.AccountStatus.BatchStatusByAccountIDs(ctx, ids); err == nil {
+			statusMap = m
+		}
+	}
 	items := make([]api.Profile, 0, len(docs))
 	for _, doc := range docs {
 		var acct *AccountSummary
@@ -695,7 +738,17 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 			copyAcct := m
 			acct = &copyAcct
 		}
-		items = append(items, toProfile(doc, acct))
+		prof := toProfile(doc, acct)
+		if stRow, ok := statusMap[doc.UUID]; ok {
+			prof.RestrictionState = stRow.RestrictionState
+			prof.MutedUntil = stRow.MutedUntil
+			prof.BannedUntil = stRow.BannedUntil
+			prof.RestrictionReason = stRow.RestrictionReason
+			prof.LockedUntil = stRow.LockedUntil
+			prof.FailedLoginCount = stRow.FailedLoginCount
+			prof.LifecycleState = stRow.LifecycleState
+		}
+		items = append(items, prof)
 	}
 	return items, total, nil
 }

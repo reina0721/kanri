@@ -47,6 +47,13 @@
           "identity": "ProbeID",
           "afterContributors": true
         }
+      ],
+      "provides": [
+        {
+          "from": "result",
+          "name": "probes.inspector",
+          "version": "1.0.0"
+        }
       ]
     },
     {

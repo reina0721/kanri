@@ -1,0 +1,8 @@
+{
+  "maintenanceadmin.invalid_input": "데이터 유지 관리 요청 매개변수가 올바르지 않습니다.",
+  "maintenanceadmin.lease_busy": "다른 복구 작업이 현재 독점 임대를 보유하고 있습니다. 잠시 후 다시 시도해 주세요.",
+  "maintenanceadmin.rate_limited": "데이터 유지 관리 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  "maintenanceadmin.report_not_found": "지정된 진단 보고서를 찾을 수 없습니다.",
+  "maintenanceadmin.target_not_found": "지정된 복구 또는 보존 대상을 찾을 수 없습니다.",
+  "maintenanceadmin.unavailable": "데이터 유지 관리 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."
+}

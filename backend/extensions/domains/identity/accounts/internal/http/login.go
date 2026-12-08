@@ -40,6 +40,15 @@ type AccountUnlocker interface {
 	UnlockAccount(context.Context, access.Principal, int64) (string, error)
 }
 
+type AdminSessionController interface {
+	AdminListSessions(context.Context, int64) (string, []api.SessionInfo, error)
+	AdminLogoutAll(context.Context, access.Principal, int64) (string, int, error)
+}
+
+type AdminPasswordResetter interface {
+	AdminResetPassword(context.Context, access.Principal, int64, string, *bool) (string, bool, security.Change)
+}
+
 type Changes interface {
 	ChangeEmail(context.Context, string, security.EmailChange) security.Change
 	ChangePassword(context.Context, string, string, security.PasswordChange) security.Change
@@ -67,6 +76,7 @@ func Register(routes transport.Routes, s Actions, guard Guard, cookies CookiePol
 		method, path, permission string
 		handle                   stdhttp.HandlerFunc
 	}{
+		{"GET", "/api/v1/auth/bootstrap/status", "", e.bootstrapStatus()},
 		{"POST", "/api/v1/auth/bootstrap", "", e.bootstrapAdmin()},
 		{"POST", "/api/v1/auth/register", "", e.register()},
 		{"POST", "/api/v1/auth/login", "", e.login()},
@@ -82,6 +92,9 @@ func Register(routes transport.Routes, s Actions, guard Guard, cookies CookiePol
 		{"POST", "/api/v1/auth/password-reset", "", e.passwordReset()},
 		{"POST", "/api/v1/admin/users", "admin.users.create", guard.RequirePermission("admin.users.create", e.adminCreateUser)},
 		{"POST", "/api/v1/admin/users/{uid}/unlock", "admin.users.write", guard.RequirePermission("admin.users.write", e.unlockUser)},
+		{"POST", "/api/v1/admin/users/{uid}/password-reset", "admin.users.write", guard.RequirePermission("admin.users.write", e.adminResetPassword)},
+		{"GET", "/api/v1/admin/users/{uid}/sessions", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminListSessions)},
+		{"POST", "/api/v1/admin/users/{uid}/logout-all", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.adminLogoutAll)},
 		{"PUT", "/api/v1/admin/users/{uid}/restriction", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.setRestriction)},
 		{"DELETE", "/api/v1/admin/users/{uid}/restriction", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.clearRestriction)},
 	} {
@@ -426,6 +439,108 @@ func (e endpoints) unlockUser(w stdhttp.ResponseWriter, r *stdhttp.Request, acto
 		UID:       uid,
 		Unlocked:  true,
 	})
+}
+
+func (e endpoints) adminListSessions(w stdhttp.ResponseWriter, r *stdhttp.Request, _ access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ctrl, ok := e.actions.Sessions.(AdminSessionController)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
+	if err != nil || uid <= 0 {
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		return
+	}
+	_, rows, err := ctrl.AdminListSessions(r.Context(), uid)
+	if api.IsMissing(err) {
+		e.writeError(w, r, stdhttp.StatusNotFound, "accounts.account_not_found", nil)
+		return
+	}
+	if err != nil {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	out := make([]ActiveSessionData, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ActiveSessionData{
+			SessionID:  row.SessionID,
+			UserAgent:  row.UserAgent,
+			MaskedIP:   row.MaskedIP,
+			GeoCountry: row.GeoCountry,
+			GeoRegion:  row.GeoRegion,
+			GeoCity:    row.GeoCity,
+			Trusted:    row.Trusted,
+			TrustedAt:  formatOptionalMillis(row.TrustedAt),
+			CreatedAt:  formatRFC3339Millis(row.CreatedAt),
+			LastSeenAt: formatRFC3339Millis(row.LastSeenAt),
+			ExpiresAt:  formatRFC3339Millis(row.ExpiresAt),
+			Current:    false,
+		})
+	}
+	e.responder.OK(w, r, out)
+}
+
+func (e endpoints) adminLogoutAll(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ctrl, ok := e.actions.Sessions.(AdminSessionController)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
+	if err != nil || uid <= 0 {
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		return
+	}
+	accountID, count, err := ctrl.AdminLogoutAll(r.Context(), actor, uid)
+	if api.IsMissing(err) {
+		e.writeError(w, r, stdhttp.StatusNotFound, "accounts.account_not_found", nil)
+		return
+	}
+	if err != nil {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	e.responder.OK(w, r, AdminLogoutAllData{
+		AccountID:       accountID,
+		UID:             uid,
+		RevokedSessions: count,
+	})
+}
+
+func (e endpoints) adminResetPassword(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	resetter, ok := e.actions.Changes.(AdminPasswordResetter)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
+	if err != nil || uid <= 0 {
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		return
+	}
+	var in AdminPasswordResetRequest
+	if !e.responder.Decode(w, r, &in) {
+		return
+	}
+	accountID, sessionsRevoked, res := resetter.AdminResetPassword(r.Context(), actor, uid, in.NewPassword, in.RevokeSessions)
+	if res.Code == security.PasswordChanged {
+		e.responder.OK(w, r, AdminPasswordResetData{
+			AccountID:       accountID,
+			UID:             uid,
+			Reset:           true,
+			SessionsRevoked: sessionsRevoked,
+		})
+		return
+	}
+	if res.Code == security.PasswordSessionUnavailable && api.IsMissing(res.Cause) {
+		e.writeError(w, r, stdhttp.StatusNotFound, "accounts.account_not_found", nil)
+		return
+	}
+	e.writeChangeError(w, r, res)
 }
 
 func toRestrictionData(r api.RestrictedAccount) RestrictionData {

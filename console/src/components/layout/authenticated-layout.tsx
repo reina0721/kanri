@@ -24,6 +24,7 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   const initialized = useAuthStore((s) => s.initialized)
   const loading = useAuthStore((s) => s.loading)
   const setupStatus = useAuthStore((s) => s.setupStatus)
+  const bootstrapped = useAuthStore((s) => s.bootstrapped)
   const backendUnreachable = useAuthStore((s) => s.backendUnreachable)
   const profile = useAuthStore((s) => s.profile)
   const bootstrap = useAuthStore((s) => s.auth.bootstrap)
@@ -40,10 +41,14 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
       void navigate({ to: '/setup', replace: true })
       return
     }
+    if (bootstrapped === false) {
+      void navigate({ to: '/bootstrap', replace: true })
+      return
+    }
     if (!profile) {
       void navigate({ to: '/sign-in', replace: true })
     }
-  }, [initialized, backendUnreachable, setupStatus, profile, navigate])
+  }, [initialized, backendUnreachable, setupStatus, bootstrapped, profile, navigate])
 
   if (initialized && backendUnreachable) {
     return (

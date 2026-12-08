@@ -31,9 +31,13 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { ClusterHealthPanel } from './cluster-health-panel'
 import { InfraReconfigDialog } from './infra-reconfig-dialog'
+import { InvitationsPanel } from './invitations-panel'
+import { MaintenancePanel } from './maintenance-panel'
 import { RuntimeConfigPanel } from './runtime-config-panel'
 import { SecretsPanel } from './secrets-panel'
 import { SystemUpdatePanel } from './system-update-panel'
@@ -49,10 +53,7 @@ export function SystemOpsPage() {
   const [editEnabled, setEditEnabled] = useState(true)
   const [editRollout, setEditRollout] = useState(100)
   const [editDesc, setEditDesc] = useState('')
-
-  // Invitations
-  const [inviteCode, setInviteCode] = useState('')
-  const [inviteInfo, setInviteInfo] = useState<Record<string, unknown> | null>(null)
+  const [deleteFlagTarget, setDeleteFlagTarget] = useState<adminAPI.FeatureFlag | null>(null)
 
   // Infrastructure reconfiguration modal
   const [infraOpen, setInfraOpen] = useState(false)
@@ -89,6 +90,16 @@ export function SystemOpsPage() {
     onSuccess: () => {
       toast.success(t('common.success'))
       setEditingFlag(null)
+      void qc.invalidateQueries({ queryKey: ['feature-flags'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const deleteFlagMut = useMutation({
+    mutationFn: (key: string) => adminAPI.deleteFeatureFlag(key),
+    onSuccess: () => {
+      toast.success(t('common.success'))
+      setDeleteFlagTarget(null)
       void qc.invalidateQueries({ queryKey: ['feature-flags'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
@@ -212,11 +223,27 @@ export function SystemOpsPage() {
 
         <Tabs defaultValue='runtime' className='space-y-4'>
           <TabsList className='flex-wrap'>
-            <TabsTrigger value='runtime'>{t('system.runtimeTab')}</TabsTrigger>
-            <TabsTrigger value='flags'>{t('system.flagsTab')}</TabsTrigger>
-            <TabsTrigger value='secrets'>{t('system.secretsTab')}</TabsTrigger>
-            <TabsTrigger value='invitations'>{t('system.invitationsTab')}</TabsTrigger>
-            <TabsTrigger value='update'>{t('system.updateTab')}</TabsTrigger>
+            <TabsTrigger value='runtime' data-testid='system-tab-runtime'>
+              {t('system.runtimeTab')}
+            </TabsTrigger>
+            <TabsTrigger value='flags' data-testid='system-tab-flags'>
+              {t('system.flagsTab')}
+            </TabsTrigger>
+            <TabsTrigger value='invitations' data-testid='system-tab-invitations'>
+              {t('system.invitationsTab')}
+            </TabsTrigger>
+            <TabsTrigger value='secrets' data-testid='system-tab-secrets'>
+              {t('system.secretsTab')}
+            </TabsTrigger>
+            <TabsTrigger value='cluster' data-testid='system-tab-cluster'>
+              {t('system.clusterTab')}
+            </TabsTrigger>
+            <TabsTrigger value='maintenance' data-testid='system-tab-maintenance'>
+              {t('system.maintenanceTab')}
+            </TabsTrigger>
+            <TabsTrigger value='update' data-testid='system-tab-update'>
+              {t('system.updateTab')}
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value='runtime'>
@@ -313,14 +340,7 @@ export function SystemOpsPage() {
                       size='icon'
                       variant='ghost'
                       className='h-7 w-7 text-destructive'
-                      onClick={async () => {
-                        try {
-                          await adminAPI.deleteFeatureFlag(f.key)
-                          void qc.invalidateQueries({ queryKey: ['feature-flags'] })
-                        } catch (err) {
-                          toast.error(parseAdminError(err).message)
-                        }
-                      }}
+                      onClick={() => setDeleteFlagTarget(f)}
                     >
                       <Trash2 className='size-3.5' />
                     </Button>
@@ -330,54 +350,20 @@ export function SystemOpsPage() {
             </div>
           </TabsContent>
 
+          <TabsContent value='invitations'>
+            <InvitationsPanel />
+          </TabsContent>
+
           <TabsContent value='secrets'>
             <SecretsPanel />
           </TabsContent>
 
-          <TabsContent value='invitations'>
-            <Card>
-              <CardContent className='space-y-4 pt-6'>
-                <div className='flex max-w-md gap-2'>
-                  <Input
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value)}
-                    placeholder='INV-XXXX'
-                    className='font-mono'
-                  />
-                  <Button
-                    onClick={async () => {
-                      try {
-                        const res = await adminAPI.inspectInvitation(inviteCode.trim())
-                        setInviteInfo(res)
-                      } catch (err) {
-                        toast.error(parseAdminError(err).message)
-                        setInviteInfo(null)
-                      }
-                    }}
-                  >
-                    {t('system.inspectCode')}
-                  </Button>
-                  <Button
-                    variant='destructive'
-                    onClick={async () => {
-                      try {
-                        await adminAPI.disableInvitation(inviteCode.trim())
-                        toast.success(t('common.success'))
-                      } catch (err) {
-                        toast.error(parseAdminError(err).message)
-                      }
-                    }}
-                  >
-                    {t('system.disableCode')}
-                  </Button>
-                </div>
-                {inviteInfo && (
-                  <pre className='rounded-lg border bg-muted/40 p-3 font-mono text-xs'>
-                    {JSON.stringify(inviteInfo, null, 2)}
-                  </pre>
-                )}
-              </CardContent>
-            </Card>
+          <TabsContent value='cluster'>
+            <ClusterHealthPanel />
+          </TabsContent>
+
+          <TabsContent value='maintenance'>
+            <MaintenancePanel />
           </TabsContent>
 
           <TabsContent value='update'>
@@ -439,6 +425,18 @@ export function SystemOpsPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <ConfirmDialog
+          open={deleteFlagTarget !== null}
+          onOpenChange={(o) => !o && setDeleteFlagTarget(null)}
+          destructive
+          title={t('common.delete')}
+          desc={t('system.flags.deleteConfirm', { key: deleteFlagTarget?.key || '' })}
+          confirmText={t('common.delete')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={deleteFlagMut.isPending}
+          handleConfirm={() => deleteFlagTarget && deleteFlagMut.mutate(deleteFlagTarget.key)}
+        />
 
         <InfraReconfigDialog open={infraOpen} onOpenChange={setInfraOpen} />
       </Main>

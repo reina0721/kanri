@@ -1,10 +1,5 @@
 import type { TFunction } from 'i18next'
 
-export interface RbacPermissionGroup {
-  groupKey: string
-  codes: string[]
-}
-
 const KNOWN_GROUPS: Array<{ groupKey: string; prefixes: string[] }> = [
   { groupKey: 'users', prefixes: ['admin.users.', 'admin.accounts.', 'admin.invitations.'] },
   { groupKey: 'teams', prefixes: ['admin.teams.'] },
@@ -13,6 +8,10 @@ const KNOWN_GROUPS: Array<{ groupKey: string; prefixes: string[] }> = [
   { groupKey: 'rbac', prefixes: ['admin.rbac.'] },
   { groupKey: 'audit', prefixes: ['admin.audit.'] },
   { groupKey: 'storage', prefixes: ['admin.storage.'] },
+  {
+    groupKey: 'ops',
+    prefixes: ['admin.jobs.', 'admin.cluster.', 'admin.maintenance.'],
+  },
   {
     groupKey: 'system',
     prefixes: [

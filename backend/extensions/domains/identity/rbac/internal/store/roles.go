@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
@@ -42,13 +43,94 @@ func (r *RBAC) CreateRole(ctx context.Context, rec api.RoleRecord) (api.RoleReco
 	return rec, nil
 }
 
+func (r *RBAC) UpdateRole(ctx context.Context, in api.UpdateRoleInput) (api.RoleRecord, error) {
+	st, err := r.store()
+	if err != nil {
+		return api.RoleRecord{}, err
+	}
+	var updated roleDoc
+	err = st.WithinTx(ctx, func(tx context.Context) error {
+		col := st.Collection(rbacRoles)
+		var existing roleDoc
+		found, err := col.FindOne(tx, datastore.Eq("roleUuid", in.RoleID), &existing, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return err
+		}
+		if !found {
+			return api.ErrAbsent
+		}
+		if existing.Name == SuperAdminRoleName {
+			return api.ErrBuiltinProtected
+		}
+		upd := datastore.NewUpdate().
+			Set("lastEditorUuid", in.ActorID).
+			Set("editDateTime", in.Now)
+		var newName string
+		if in.Name != nil {
+			newName = strings.TrimSpace(*in.Name)
+			if newName == "" || newName == SuperAdminRoleName {
+				return api.ErrBuiltinProtected
+			}
+			upd = upd.Set("roleName", newName)
+		}
+		if in.Category != nil {
+			upd = upd.Set("category", strings.TrimSpace(*in.Category))
+		}
+		if in.Color != nil {
+			upd = upd.Set("color", strings.TrimSpace(*in.Color))
+		}
+		if in.Description != nil {
+			upd = upd.Set("description", strings.TrimSpace(*in.Description))
+		}
+		found, err = col.FindOneAndUpdate(tx, datastore.Eq("roleUuid", in.RoleID), upd, &updated, datastore.WithReturnAfter(true))
+		if err != nil {
+			if errors.Is(err, datastore.ErrDuplicateKey) {
+				return api.ErrDuplicate
+			}
+			return err
+		}
+		if !found {
+			return api.ErrAbsent
+		}
+		if newName != "" && newName != existing.Name {
+			if _, err := st.Collection(rbacAssignments).UpdateMany(
+				tx,
+				datastore.Eq("roleUuid", in.RoleID),
+				datastore.NewUpdate().Set("roleName", newName).Set("updatedAt", in.Now),
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return api.RoleRecord{}, err
+	}
+	if r.Cache != nil {
+		r.Cache.InvalidateAll()
+	}
+	return toRoleRecord(updated), nil
+}
+
 func (r *RBAC) DeleteRole(ctx context.Context, roleID string) error {
 	st, err := r.store()
 	if err != nil {
 		return err
 	}
 	err = st.WithinTx(ctx, func(tx context.Context) error {
-		deleted, err := st.Collection(rbacRoles).DeleteOne(tx, datastore.Eq("roleUuid", roleID))
+		col := st.Collection(rbacRoles)
+		var existing roleDoc
+		found, err := col.FindOne(tx, datastore.Eq("roleUuid", roleID), &existing, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return err
+		}
+		if !found {
+			return api.ErrAbsent
+		}
+		if existing.Name == SuperAdminRoleName {
+			return api.ErrBuiltinProtected
+		}
+		deleted, err := col.DeleteOne(tx, datastore.Eq("roleUuid", roleID))
 		if err != nil {
 			return err
 		}
@@ -77,6 +159,18 @@ func (r *RBAC) SetRolePermissions(ctx context.Context, roleID, actorID string, c
 	}
 	var updated roleDoc
 	err = st.WithinTx(ctx, func(tx context.Context) error {
+		col := st.Collection(rbacRoles)
+		var existing roleDoc
+		found, err := col.FindOne(tx, datastore.Eq("roleUuid", roleID), &existing, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return err
+		}
+		if !found {
+			return api.ErrAbsent
+		}
+		if existing.Name == SuperAdminRoleName {
+			return api.ErrBuiltinProtected
+		}
 		if err := lockPermissionCodes(tx, st.Collection(rbacPaths), codes); err != nil {
 			return err
 		}
@@ -84,7 +178,7 @@ func (r *RBAC) SetRolePermissions(ctx context.Context, roleID, actorID string, c
 			Set("apiPathPermissions", codes).
 			Set("lastEditorUuid", actorID).
 			Set("editDateTime", now)
-		found, err := st.Collection(rbacRoles).FindOneAndUpdate(
+		found, err = col.FindOneAndUpdate(
 			tx,
 			datastore.Eq("roleUuid", roleID),
 			upd,

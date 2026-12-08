@@ -1,0 +1,116 @@
+paths:
+  /api/v1/admin/maintenance/targets:
+    get:
+      operationId: listMaintenanceTargets
+      summary: List registered maintenance inspections, repairs, retention reports, and active checkpoints
+      tags: [system, maintenance, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Registered maintenance targets and checkpoints
+  /api/v1/admin/maintenance/reports:
+    get:
+      operationId: listMaintenanceReports
+      summary: List persisted maintenance diagnostic reports from both CLI and Console executions
+      tags: [system, maintenance, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: mode
+          in: query
+          schema:
+            type: string
+            enum: [inspect, plan, apply, verify, retention]
+        - name: source
+          in: query
+          schema:
+            type: string
+            enum: [cli, console]
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Paginated maintenance diagnostic reports
+  /api/v1/admin/maintenance/reports/{reportId}:
+    get:
+      operationId: getMaintenanceReport
+      summary: Get full JSON details for one persisted maintenance diagnostic report
+      tags: [system, maintenance, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Maintenance report detail
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/maintenance/inspect:
+    post:
+      operationId: runMaintenanceInspect
+      summary: Run read-only datastore index and schema inspection across all registered domains
+      tags: [system, maintenance, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Inspection diagnostic report
+  /api/v1/admin/maintenance/plan:
+    post:
+      operationId: runMaintenancePlan
+      summary: Run a read-only dry-run plan for registered maintenance repairs
+      tags: [system, maintenance, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Dry-run repair plan report
+  /api/v1/admin/maintenance/apply:
+    post:
+      operationId: runMaintenanceApply
+      summary: Execute maintenance repairs with checkpointed fencing leases (Bearer-only Sudo Mode)
+      tags: [system, maintenance, admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Applied repair execution report
+        "401":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/maintenance/verify:
+    post:
+      operationId: runMaintenanceVerify
+      summary: Verify whether maintenance repair targets are clean after apply
+      tags: [system, maintenance, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Post-apply verification report
+  /api/v1/admin/maintenance/retention:
+    post:
+      operationId: runMaintenanceRetention
+      summary: Run read-only retention policy count report across registered domains
+      tags: [system, maintenance, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Retention count diagnostic report

@@ -90,3 +90,7 @@ type EnterpriseProvisioning interface {
 	BootstrapAdmin(context.Context, BootstrapInput) RegistrationResult
 	AdminCreateUser(context.Context, AdminCreateUserInput) AdminCreateUserResult
 }
+
+type BootstrapStatusChecker interface {
+	BootstrapStatus(context.Context) (bool, error)
+}

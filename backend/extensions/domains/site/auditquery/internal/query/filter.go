@@ -21,6 +21,7 @@ import (
 
 const (
 	FormatNDJSON = "ndjson"
+	FormatJSON   = "json"
 	FormatCSV    = "csv"
 
 	maxFilterLength = 160
@@ -141,7 +142,68 @@ func ResolveReference(raw string) (string, error) {
 		}
 		return audit.UUID(suffix).String(), nil
 	}
+	if kind, suffix, ok := strings.Cut(trimmed, ":"); ok {
+		suffix = strings.TrimSpace(suffix)
+		if suffix != "" {
+			if hashed, matched := hashNamedReference(kind, suffix); matched {
+				return hashed, nil
+			}
+		}
+	}
 	return trimmed, nil
+}
+
+func hashNamedReference(kind, suffix string) (string, bool) {
+	switch kind {
+	case "space":
+		return audit.Ref("space", suffix).String(), true
+	case "team":
+		return audit.Ref("team", suffix).String(), true
+	case "node":
+		return audit.Ref("node", suffix).String(), true
+	case "sync_client":
+		return audit.Ref("sync_client", suffix).String(), true
+	case "account":
+		return audit.Ref("account", suffix).String(), true
+	case "pat":
+		return audit.Ref("pat", suffix).String(), true
+	case "preset":
+		return audit.Ref("preset", suffix).String(), true
+	case "role":
+		return audit.Ref("role", suffix).String(), true
+	case "permission":
+		return audit.Ref("permission", suffix).String(), true
+	case "webhook":
+		return audit.Ref("webhook", suffix).String(), true
+	case "invitation":
+		return audit.Ref("invitation", suffix).String(), true
+	case "approval":
+		return audit.Ref("approval", suffix).String(), true
+	case "lock":
+		return audit.Ref("lock", suffix).String(), true
+	case "session":
+		return audit.Ref("session", suffix).String(), true
+	case "user":
+		return audit.Ref("user", suffix).String(), true
+	case "export":
+		return audit.Ref("export", suffix).String(), true
+	case "secret":
+		return audit.Ref("secret", suffix).String(), true
+	case "storage":
+		return audit.Ref("storage", suffix).String(), true
+	case "runtimeconfig":
+		return audit.Ref("runtimeconfig", suffix).String(), true
+	case "featureflag":
+		return audit.Ref("featureflag", suffix).String(), true
+	case "systemupdate":
+		return audit.Ref("systemupdate", suffix).String(), true
+	case "maintenance":
+		return audit.Ref("maintenance", suffix).String(), true
+	case "job":
+		return audit.Ref("job", suffix).String(), true
+	default:
+		return "", false
+	}
 }
 
 // IsHashedReference reports whether value matches a stored audit.Ref format "<kind>:<64-lower-hex>".
@@ -279,14 +341,14 @@ func ParsePagination(pageRaw, pageSizeRaw string, cfg policy.Config) (int, int, 
 	return page, pageSize, nil
 }
 
-// NormalizeExportFormat validates and canonicalizes export format ("ndjson" or "csv").
+// NormalizeExportFormat validates and canonicalizes export format ("ndjson", "json", or "csv").
 func NormalizeExportFormat(raw string) (string, error) {
 	v := strings.ToLower(strings.TrimSpace(raw))
 	if v == "" {
 		return FormatNDJSON, nil
 	}
 	switch v {
-	case FormatNDJSON, FormatCSV:
+	case FormatNDJSON, FormatJSON, FormatCSV:
 		return v, nil
 	default:
 		return "", ErrUnsupportedFormat
@@ -457,6 +519,26 @@ func CollectExport(
 		}
 		contentType = "text/csv; charset=utf-8"
 		ext = "csv"
+	case FormatJSON:
+		if encodeNDJSONLine == nil {
+			return ExportOutput{}, ErrUnsupportedFormat
+		}
+		var buf bytes.Buffer
+		buf.WriteByte('[')
+		for i, fact := range collected {
+			if i > 0 {
+				buf.WriteByte(',')
+			}
+			line, encErr := encodeNDJSONLine(fact)
+			if encErr != nil {
+				return ExportOutput{}, encErr
+			}
+			buf.Write(line)
+		}
+		buf.WriteByte(']')
+		payload = buf.Bytes()
+		contentType = "application/json; charset=utf-8"
+		ext = "json"
 	case FormatNDJSON:
 		if encodeNDJSONLine == nil {
 			return ExportOutput{}, ErrUnsupportedFormat

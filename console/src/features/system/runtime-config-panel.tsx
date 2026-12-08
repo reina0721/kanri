@@ -1,10 +1,24 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Code2, History, Loader2, RotateCcw, Save, SlidersHorizontal } from 'lucide-react'
+import {
+  Code2,
+  History,
+  Loader2,
+  Mail,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Search,
+  Send,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -12,10 +26,90 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
+
+const NS_GROUP_ORDER = [
+  'site',
+  'security',
+  'identity',
+  'storage',
+  'mail',
+  'search',
+  'sync',
+  'system',
+  'other',
+] as const
+
+function namespaceGroupKey(ns: string): string {
+  const prefix = ns.split('.')[0] || 'other'
+  if (prefix === 'pats') return 'security'
+  if (prefix === 'accounts' || prefix === 'invitations') return 'identity'
+  if ((NS_GROUP_ORDER as readonly string[]).includes(prefix)) return prefix
+  return 'other'
+}
+
+function StringListEditor({
+  items,
+  onChange,
+  placeholder,
+}: {
+  items: string[]
+  onChange: (next: string[]) => void
+  placeholder: string
+}) {
+  const [draft, setDraft] = useState('')
+  const addItem = () => {
+    const trimmed = draft.trim()
+    if (!trimmed) return
+    if (!items.includes(trimmed)) {
+      onChange([...items, trimmed])
+    }
+    setDraft('')
+  }
+  return (
+    <div className='space-y-2'>
+      <div className='flex gap-2'>
+        <Input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              addItem()
+            }
+          }}
+          placeholder={placeholder}
+          className='font-mono text-xs'
+        />
+        <Button type='button' size='sm' variant='outline' onClick={addItem}>
+          <Plus className='size-3.5' />
+        </Button>
+      </div>
+      {items.length > 0 && (
+        <div className='flex flex-wrap gap-1.5'>
+          {items.map((item) => (
+            <Badge key={item} variant='secondary' className='gap-1 font-mono text-[11px]'>
+              <span>{item}</span>
+              <button
+                type='button'
+                onClick={() => onChange(items.filter((x) => x !== item))}
+                className='rounded-full hover:text-destructive'
+                aria-label={`Remove ${item}`}
+              >
+                <X className='size-3' />
+              </button>
+            </Badge>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 export function RuntimeConfigPanel() {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const bearerToken = useAuthStore((s) => s.bearerToken)
 
   const [selectedNs, setSelectedNs] = useState('')
   const [viewMode, setViewMode] = useState<'form' | 'json'>('form')
@@ -24,6 +118,18 @@ export function RuntimeConfigPanel() {
   const [changeNote, setChangeNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [rollingBackVersion, setRollingBackVersion] = useState<number | null>(null)
+
+  // Mail test widget state
+  const [testMailRecipient, setTestMailRecipient] = useState('')
+  const [sendingTestMail, setSendingTestMail] = useState(false)
+  const [testMailResult, setTestMailResult] = useState<{
+    accepted: boolean
+    stage: string
+    recipient: string
+  } | null>(null)
+
+  // Search reindex state
+  const [reindexing, setReindexing] = useState(false)
 
   const schemasQ = useQuery({
     queryKey: ['rc-schemas'],
@@ -42,7 +148,35 @@ export function RuntimeConfigPanel() {
     enabled: Boolean(selectedNs),
   })
 
-  const schemas = schemasQ.data ?? []
+  const patScopesQ = useQuery({
+    queryKey: ['pat-scopes'],
+    queryFn: () => adminAPI.listPATScopes(),
+    enabled: selectedNs.includes('pat'),
+    retry: false,
+  })
+
+  const searchStatusQ = useQuery({
+    queryKey: ['admin-search-status'],
+    queryFn: () => adminAPI.getAdminSearchStatus(),
+    enabled: selectedNs === 'search.engine',
+    retry: false,
+  })
+
+  const schemas = useMemo(() => schemasQ.data ?? [], [schemasQ.data])
+  const groupedSchemas = useMemo(() => {
+    const map = new Map<string, adminAPI.RuntimeConfigSchema[]>()
+    for (const sc of schemas) {
+      const gk = namespaceGroupKey(sc.namespace)
+      const list = map.get(gk) ?? []
+      list.push(sc)
+      map.set(gk, list)
+    }
+    return NS_GROUP_ORDER.filter((gk) => (map.get(gk)?.length ?? 0) > 0).map((gk) => ({
+      groupKey: gk,
+      items: (map.get(gk) ?? []).sort((a, b) => a.namespace.localeCompare(b.namespace)),
+    }))
+  }, [schemas])
+
   const activeSchema =
     nsViewQ.data?.schema ?? schemas.find((s) => s.namespace === selectedNs) ?? null
 
@@ -54,6 +188,7 @@ export function RuntimeConfigPanel() {
     setDraftValues(null)
     setDraftJson(null)
     setChangeNote('')
+    setTestMailResult(null)
   }
 
   const updateFieldValue = (key: string, value: unknown) => {
@@ -111,6 +246,40 @@ export function RuntimeConfigPanel() {
     }
   }
 
+  const handleSendTestMail = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const tok = bearerToken.trim()
+    if (!tok) {
+      toast.error(t('elevated.unlockRequired'))
+      return
+    }
+    if (!testMailRecipient.trim()) return
+    setSendingTestMail(true)
+    setTestMailResult(null)
+    try {
+      const res = await adminAPI.testMailDelivery(tok, testMailRecipient.trim())
+      setTestMailResult(res)
+      toast.success(t('system.runtime.mailTestSuccess', { recipient: res.recipient }))
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setSendingTestMail(false)
+    }
+  }
+
+  const handleReindexSearch = async () => {
+    setReindexing(true)
+    try {
+      await adminAPI.triggerAdminSearchReindex()
+      toast.success(t('system.runtime.searchReindexQueued'))
+      void searchStatusQ.refetch()
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setReindexing(false)
+    }
+  }
+
   const renderFieldControl = (field: adminAPI.RuntimeConfigFieldSchema) => {
     const val = effectiveValues[field.key]
     const fieldType = field.type.toLowerCase()
@@ -119,7 +288,7 @@ export function RuntimeConfigPanel() {
       return (
         <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
           <div className='space-y-0.5'>
-            <p className='text-sm font-medium'>{field.key}</p>
+            <p className='font-mono text-sm font-medium'>{field.key}</p>
             <p className='text-xs text-muted-foreground'>
               {field.hotReload ? t('system.runtime.hotReloadYes') : t('system.runtime.hotReloadNo')}
             </p>
@@ -127,6 +296,89 @@ export function RuntimeConfigPanel() {
           <Switch
             checked={Boolean(val)}
             onCheckedChange={(checked) => updateFieldValue(field.key, checked)}
+          />
+        </div>
+      )
+    }
+
+    // PAT allowedScopes picker
+    if (
+      selectedNs.includes('pat') &&
+      field.key.toLowerCase().includes('scope') &&
+      (patScopesQ.data?.length ?? 0) > 0
+    ) {
+      const currentList = Array.isArray(val)
+        ? val.map(String)
+        : typeof val === 'string'
+          ? val
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : []
+      return (
+        <div className='space-y-2 rounded-lg border p-3'>
+          <Label className='flex items-center gap-2 text-xs'>
+            <span className='font-mono'>{field.key}</span>
+            {field.hotReload && (
+              <Badge variant='outline' className='text-[10px]'>
+                {t('system.runtime.hotReloadBadge')}
+              </Badge>
+            )}
+          </Label>
+          <div className='grid gap-1.5 sm:grid-cols-2'>
+            {(patScopesQ.data ?? []).map((sc) => {
+              const checked = currentList.includes(sc.scope)
+              return (
+                <label
+                  key={sc.scope}
+                  className='flex cursor-pointer items-start gap-2 rounded border px-2.5 py-1.5 text-xs hover:bg-muted/40'
+                >
+                  <input
+                    type='checkbox'
+                    checked={checked}
+                    className='mt-0.5'
+                    onChange={() => {
+                      const next = checked
+                        ? currentList.filter((x) => x !== sc.scope)
+                        : [...currentList, sc.scope]
+                      updateFieldValue(field.key, Array.isArray(field.default) ? next : next.join(','))
+                    }}
+                  />
+                  <div className='min-w-0'>
+                    <div className='font-mono font-medium'>{sc.scope}</div>
+                    {sc.description && (
+                      <div className='text-[11px] text-muted-foreground'>{sc.description}</div>
+                    )}
+                  </div>
+                </label>
+              )
+            })}
+          </div>
+        </div>
+      )
+    }
+
+    if (
+      fieldType === 'string_list' ||
+      fieldType === 'array' ||
+      fieldType === '[]string' ||
+      Array.isArray(val)
+    ) {
+      const list = Array.isArray(val) ? val.map(String) : []
+      return (
+        <div className='space-y-1.5'>
+          <Label className='flex items-center gap-2 text-xs'>
+            <span className='font-mono'>{field.key}</span>
+            {field.hotReload && (
+              <Badge variant='outline' className='text-[10px]'>
+                {t('system.runtime.hotReloadBadge')}
+              </Badge>
+            )}
+          </Label>
+          <StringListEditor
+            items={list}
+            onChange={(next) => updateFieldValue(field.key, next)}
+            placeholder={t('system.runtime.addListItemPlaceholder')}
           />
         </div>
       )
@@ -158,7 +410,12 @@ export function RuntimeConfigPanel() {
       )
     }
 
-    if (fieldType === 'int' || fieldType === 'int64' || fieldType === 'number' || fieldType === 'float') {
+    if (
+      fieldType === 'int' ||
+      fieldType === 'int64' ||
+      fieldType === 'number' ||
+      fieldType === 'float'
+    ) {
       return (
         <div className='space-y-1.5'>
           <Label className='flex items-center gap-2 text-xs'>
@@ -167,6 +424,11 @@ export function RuntimeConfigPanel() {
               <Badge variant='outline' className='text-[10px]'>
                 {t('system.runtime.hotReloadBadge')}
               </Badge>
+            )}
+            {(field.min !== undefined || field.max !== undefined) && (
+              <span className='text-[10px] text-muted-foreground'>
+                [{field.min ?? '−∞'} .. {field.max ?? '+∞'}]
+              </span>
             )}
           </Label>
           <Input
@@ -213,23 +475,31 @@ export function RuntimeConfigPanel() {
             {t('system.runtime.namespacesDesc')}
           </CardDescription>
         </CardHeader>
-        <CardContent className='space-y-1'>
-          {schemas.map((sc) => (
-            <button
-              key={sc.namespace}
-              type='button'
-              onClick={() => selectNamespace(sc.namespace)}
-              className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm ${
-                selectedNs === sc.namespace
-                  ? 'bg-primary/10 font-medium text-primary'
-                  : 'hover:bg-muted'
-              }`}
-            >
-              <span className='font-mono'>{sc.namespace}</span>
-              <Badge variant='outline' className='text-[10px]'>
-                {sc.fields.length}
-              </Badge>
-            </button>
+        <CardContent className='space-y-4'>
+          {groupedSchemas.map((grp) => (
+            <div key={grp.groupKey} className='space-y-1'>
+              <p className='px-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase'>
+                {t(`system.runtime.groups.${grp.groupKey}`, { defaultValue: grp.groupKey })}
+              </p>
+              {grp.items.map((sc) => (
+                <button
+                  key={sc.namespace}
+                  type='button'
+                  onClick={() => selectNamespace(sc.namespace)}
+                  className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-xs ${
+                    selectedNs === sc.namespace
+                      ? 'bg-primary/10 font-medium text-primary'
+                      : 'hover:bg-muted'
+                  }`}
+                  data-testid={`rc-ns-${sc.namespace}`}
+                >
+                  <span className='font-mono'>{sc.namespace}</span>
+                  <Badge variant='outline' className='text-[10px]'>
+                    {sc.fields.length}
+                  </Badge>
+                </button>
+              ))}
+            </div>
           ))}
         </CardContent>
       </Card>
@@ -330,6 +600,100 @@ export function RuntimeConfigPanel() {
             )}
           </CardContent>
         </Card>
+
+        {selectedNs === 'mail.delivery' && (
+          <Card data-testid='rc-mail-test-card'>
+            <CardHeader className='pb-3'>
+              <CardTitle className='flex items-center gap-2 text-base'>
+                <Mail className='size-4 text-primary' />
+                <span>{t('system.runtime.mailTestTitle')}</span>
+              </CardTitle>
+              <CardDescription className='text-xs'>
+                {t('system.runtime.mailTestDesc')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className='space-y-3'>
+              <ElevatedBearerBar description={t('system.runtime.mailTestElevatedDesc')} />
+              <form onSubmit={(e) => void handleSendTestMail(e)} className='flex flex-wrap gap-2'>
+                <Input
+                  type='email'
+                  value={testMailRecipient}
+                  onChange={(e) => setTestMailRecipient(e.target.value)}
+                  placeholder='admin@example.com'
+                  className='max-w-sm'
+                  required
+                  data-testid='mail-test-recipient-input'
+                />
+                <Button
+                  type='submit'
+                  size='sm'
+                  disabled={sendingTestMail || !bearerToken.trim()}
+                  data-testid='mail-test-send-btn'
+                >
+                  {sendingTestMail ? (
+                    <Loader2 className='mr-1.5 size-3.5 animate-spin' />
+                  ) : (
+                    <Send className='mr-1.5 size-3.5' />
+                  )}
+                  {t('system.runtime.mailTestSendBtn')}
+                </Button>
+              </form>
+              {testMailResult && (
+                <div className='rounded-md border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 font-mono text-xs text-emerald-700 dark:text-emerald-300'>
+                  accepted={String(testMailResult.accepted)} · stage={testMailResult.stage} ·
+                  recipient={testMailResult.recipient}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {selectedNs === 'search.engine' && (
+          <Card data-testid='rc-search-status-card'>
+            <CardHeader className='flex flex-row items-center justify-between pb-3'>
+              <div>
+                <CardTitle className='flex items-center gap-2 text-base'>
+                  <Search className='size-4 text-primary' />
+                  <span>{t('system.runtime.searchStatusTitle')}</span>
+                </CardTitle>
+                <CardDescription className='text-xs'>
+                  {t('system.runtime.searchStatusDesc')}
+                </CardDescription>
+              </div>
+              <div className='flex items-center gap-2'>
+                <Button
+                  size='sm'
+                  variant='outline'
+                  onClick={() => void searchStatusQ.refetch()}
+                  disabled={searchStatusQ.isFetching}
+                >
+                  <RefreshCw className='mr-1.5 size-3.5' />
+                  {t('common.refresh')}
+                </Button>
+                <Button
+                  size='sm'
+                  onClick={() => void handleReindexSearch()}
+                  disabled={reindexing}
+                  data-testid='search-reindex-btn'
+                >
+                  {reindexing && <Loader2 className='mr-1.5 size-3.5 animate-spin' />}
+                  {t('system.runtime.searchReindexBtn')}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {searchStatusQ.isLoading ? (
+                <Loader2 className='mx-auto my-4 size-4 animate-spin text-muted-foreground' />
+              ) : searchStatusQ.data ? (
+                <pre className='max-h-48 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs'>
+                  {JSON.stringify(searchStatusQ.data, null, 2)}
+                </pre>
+              ) : (
+                <p className='text-xs text-muted-foreground'>{t('common.empty')}</p>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {selectedNs && (
           <Card>

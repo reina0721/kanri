@@ -3,10 +3,13 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
 )
+
+const implicitBaseRoleName = "user"
 
 func lockPermissionCodes(ctx context.Context, col datastore.Collection, codes []string) error {
 	if len(codes) == 0 {
@@ -99,12 +102,23 @@ func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now 
 		return api.ErrAbsent
 	}
 	uniqueRoles := dedupeStrings(roles)
-	if uniqueRoles == nil {
-		uniqueRoles = []string{}
+	managedRoles := make([]string, 0, len(uniqueRoles))
+	hasBaseRole := false
+	for _, rn := range uniqueRoles {
+		if rn == implicitBaseRoleName {
+			hasBaseRole = true
+			continue
+		}
+		managedRoles = append(managedRoles, rn)
 	}
+	accountRoles := make([]string, 0, len(managedRoles)+1)
+	if hasBaseRole || len(managedRoles) == 0 {
+		accountRoles = append(accountRoles, implicitBaseRoleName)
+	}
+	accountRoles = append(accountRoles, managedRoles...)
 
 	applyLocal := func(tx context.Context) ([]roleAssignmentDoc, error) {
-		roleDocs, err := lockAndFetchRoles(tx, st.Collection(rbacRoles), uniqueRoles)
+		roleDocs, err := lockAndFetchRoles(tx, st.Collection(rbacRoles), managedRoles)
 		if err != nil {
 			return nil, err
 		}
@@ -116,7 +130,7 @@ func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now 
 			if _, err := applyLocal(tx); err != nil {
 				return err
 			}
-			return accountError(r.Grants.SetRoles(tx, summary.AccountID, uniqueRoles, now))
+			return accountError(r.Grants.SetRoles(tx, summary.AccountID, accountRoles, now))
 		})
 		if txErr == nil {
 			if r.Cache != nil {
@@ -140,7 +154,7 @@ func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now 
 		return err
 	}
 	if r.Grants != nil {
-		if err := accountError(r.Grants.SetRoles(ctx, summary.AccountID, uniqueRoles, now)); err != nil {
+		if err := accountError(r.Grants.SetRoles(ctx, summary.AccountID, accountRoles, now)); err != nil {
 			restoreRoleAssignments(ctx, st, summary.AccountID, prevAssignments)
 			return err
 		}
@@ -187,6 +201,57 @@ func (r *RBAC) GetUserRoles(ctx context.Context, uid int64) (api.UserRolesRecord
 	for _, d := range docs {
 		out.Roles = append(out.Roles, toRoleRecord(d))
 	}
+	return out, nil
+}
+
+func (r *RBAC) GetAccountEffectivePermissions(ctx context.Context, accountID string) (api.EffectivePermissionsRecord, error) {
+	if r.Accounts == nil {
+		return api.EffectivePermissionsRecord{}, errors.New("account directory unavailable")
+	}
+	st, err := r.store()
+	if err != nil {
+		return api.EffectivePermissionsRecord{}, err
+	}
+	summary, found, err := r.Accounts.ByAccountID(ctx, accountID)
+	if err != nil {
+		return api.EffectivePermissionsRecord{}, err
+	}
+	if !found {
+		return api.EffectivePermissionsRecord{}, api.ErrAbsent
+	}
+	roleNames, err := resolveEffectiveRoleNames(ctx, st, summary.AccountID, summary.Roles)
+	if err != nil {
+		return api.EffectivePermissionsRecord{}, err
+	}
+	out := api.EffectivePermissionsRecord{
+		AccountID:    summary.AccountID,
+		RoleNames:    roleNames,
+		Permissions:  []string{},
+		IsSuperAdmin: slices.Contains(roleNames, SuperAdminRoleName),
+	}
+	if len(roleNames) == 0 {
+		return out, nil
+	}
+	docs, err := datastore.FindAll[roleDoc](ctx, st.Collection(rbacRoles), datastore.In("roleName", roleNames...), datastore.WithPrimaryRead())
+	if err != nil {
+		return api.EffectivePermissionsRecord{}, err
+	}
+	seen := make(map[string]struct{})
+	for _, d := range docs {
+		if d.Name == SuperAdminRoleName {
+			out.IsSuperAdmin = true
+		}
+		for _, code := range d.Permissions {
+			if code == "*" {
+				out.IsSuperAdmin = true
+			}
+			if _, ok := seen[code]; !ok {
+				seen[code] = struct{}{}
+				out.Permissions = append(out.Permissions, code)
+			}
+		}
+	}
+	slices.Sort(out.Permissions)
 	return out, nil
 }
 

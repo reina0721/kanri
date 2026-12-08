@@ -129,6 +129,11 @@
           "version": "1.0.0"
         },
         {
+          "from": "result.StatusDirectory",
+          "name": "accounts.status-directory",
+          "version": "1.0.0"
+        },
+        {
           "from": "result.Lifecycle",
           "name": "accounts.lifecycle",
           "version": "1.0.0"
@@ -370,6 +375,7 @@
           "slot": "transport.http.routes",
           "major": 1,
           "ids": [
+            "GET /api/v1/auth/bootstrap/status",
             "POST /api/v1/auth/bootstrap",
             "POST /api/v1/auth/register",
             "POST /api/v1/auth/login",
@@ -385,6 +391,9 @@
             "POST /api/v1/auth/password-reset",
             "POST /api/v1/admin/users",
             "POST /api/v1/admin/users/{uid}/unlock",
+            "POST /api/v1/admin/users/{uid}/password-reset",
+            "GET /api/v1/admin/users/{uid}/sessions",
+            "POST /api/v1/admin/users/{uid}/logout-all",
             "PUT /api/v1/admin/users/{uid}/restriction",
             "DELETE /api/v1/admin/users/{uid}/restriction"
           ]

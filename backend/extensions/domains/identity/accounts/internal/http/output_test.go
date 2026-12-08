@@ -168,8 +168,8 @@ func TestAccountsModernHTTPEnvelopesAndI18n(t *testing.T) {
 	if err := Register(routes, Actions{RegistrationAction: acts, Sessions: acts, Changes: acts}, fakeGuard{principal: &p}, cookies, stubResponder{}); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 17 {
-		t.Fatalf("expected 17 modern accounts routes, got %d", len(routes))
+	if len(routes) != 21 {
+		t.Fatalf("expected 21 modern accounts routes, got %d", len(routes))
 	}
 
 	// 1. Register -> 201 Created, single cookie set, minimal data envelope (no raw token leak)

@@ -5,6 +5,7 @@ package runtimeconfig
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
@@ -149,12 +150,19 @@ func RegisterSecurityHeaders(in SecurityHeadersInputs) error {
 			}
 		}
 		return SecurityHeaderValues{
-			FrameOptions:      cfg.FrameOptions,
-			ReferrerPolicy:    cfg.ReferrerPolicy,
-			HSTS:              cfg.HSTS,
-			PermissionsPolicy: cfg.PermissionsPolicy,
+			FrameOptions:      headerOrOff(cfg.FrameOptions),
+			ReferrerPolicy:    headerOrOff(cfg.ReferrerPolicy),
+			HSTS:              headerOrOff(cfg.HSTS),
+			PermissionsPolicy: headerOrOff(cfg.PermissionsPolicy),
 		}
 	})
+}
+
+func headerOrOff(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return "off"
+	}
+	return v
 }
 
 type MailDynamicSettings = struct {

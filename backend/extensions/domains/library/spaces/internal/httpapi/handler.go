@@ -21,8 +21,9 @@ import (
 )
 
 var (
-	auditSpaceCreate  = audit.Define("spaces.create")
-	auditSpaceArchive = audit.Define("spaces.archive")
+	auditSpaceCreate    = audit.Define("spaces.create")
+	auditSpaceArchive   = audit.Define("spaces.archive")
+	auditSpaceUnarchive = audit.Define("spaces.unarchive")
 	auditNodeDelete   = audit.Define("spaces.node.delete")
 	auditNodePurge    = audit.Define("spaces.node.purge")
 	auditShareCreate  = audit.Define("spaces.share.create")
@@ -71,6 +72,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireSession(h.getSpace)},
 		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.updateSpace)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.archiveSpace)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/unarchive", Handle: h.Guard.RequireActiveSession(h.unarchiveSpace)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminListSpaces)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/usage", Handle: h.Guard.RequireSession(h.getSpaceUsage)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/storage/usage", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminGlobalStorageUsage)},
@@ -269,6 +271,8 @@ type spaceDTO struct {
 	TrashUsedBytes      int64    `json:"trashUsedBytes"`
 	HistoryUsedBytes    int64    `json:"historyUsedBytes"`
 	UniquePhysicalBytes int64    `json:"uniquePhysicalBytes"`
+	FileCount           int64    `json:"fileCount"`
+	FolderCount         int64    `json:"folderCount"`
 	ArchivedAt          *string  `json:"archivedAt,omitempty"`
 	CreatedAt           string   `json:"createdAt"`
 	UpdatedAt           string   `json:"updatedAt"`
@@ -323,6 +327,8 @@ func toSpaceDTO(s api.Space) spaceDTO {
 		TrashUsedBytes:      s.TrashUsedBytes,
 		HistoryUsedBytes:    s.HistoryUsedBytes,
 		UniquePhysicalBytes: s.UniquePhysicalBytes,
+		FileCount:           s.FileCount,
+		FolderCount:         s.FolderCount,
 		ArchivedAt:          fmtOptTime(s.ArchivedAt),
 		CreatedAt:           fmtTime(s.CreatedAt),
 		UpdatedAt:           fmtTime(s.UpdatedAt),
@@ -524,6 +530,22 @@ func (h Handlers) archiveSpace(w http.ResponseWriter, r *http.Request, p access.
 	}
 	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditSpaceArchive, Actor: audit.UUID(p.AccountID), Object: audit.Ref("space", spaceID), Outcome: audit.Succeeded})
 	h.Responder.NoContent(w, r)
+}
+
+func (h Handlers) unarchiveSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	sp, err := h.Store.UnarchiveSpace(r.Context(), spaceID, h.actorForReq(r.Context(), r, p), clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditSpaceUnarchive, Actor: audit.UUID(p.AccountID), Object: audit.Ref("space", spaceID), Outcome: audit.Succeeded})
+	h.Responder.OK(w, r, toSpaceDTO(sp))
 }
 
 func (h Handlers) listTree(w http.ResponseWriter, r *http.Request, p access.Principal) {

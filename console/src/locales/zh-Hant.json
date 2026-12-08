@@ -30,7 +30,10 @@
     "loading": "載入中...",
     "empty": "尚無資料",
     "confirm": "確認",
-    "success": "操作成功"
+    "success": "操作成功",
+    "prevPage": "上一頁",
+    "nextPage": "下一頁",
+    "paginationSummary": "第 {{page}} 頁 · 共 {{total}} 筆記錄"
   },
   "auth": {
     "signInTitle": "管理員登入",
@@ -47,7 +50,20 @@
     "bootstrapButton": "建立超級管理員並登入",
     "alreadyBootstrapped": "系統已完成初始化，請直接登入",
     "backToSignIn": "已有帳號？返回登入",
-    "logout": "登出"
+    "logout": "登出",
+    "bootstrapStepAdmin": "1. 超級管理員",
+    "bootstrapStepBranding": "2. 站點資訊",
+    "bootstrapAdminCreated": "超級管理員已建立並自動登入",
+    "bootstrapBrandingTitle": "設定站點基礎資訊",
+    "bootstrapBrandingDesc": "可選設定企業站點名稱、公開存取網址與預設語言（後續可隨時在執行設定中修改）。",
+    "bootstrapBrandingChangeNote": "初始化精靈設定站點基礎資訊",
+    "bootstrapBrandingSave": "儲存並進入控制台",
+    "bootstrapBrandingSkip": "暫時略過，直接進入控制台",
+    "bootstrapComplete": "初始化設定已完成",
+    "brandingSiteName": "站點 / 組織名稱",
+    "brandingPublicUrl": "公開存取根網址",
+    "brandingDefaultLocale": "預設語言",
+    "brandingSupportEmail": "技術支援信箱"
   },
   "dashboard": {
     "title": "總覽儀表板",
@@ -61,7 +77,9 @@
     "readiness": "就緒探針 (/readyz)",
     "healthy": "運作正常",
     "unhealthy": "異常",
-    "quickLinks": "快捷治理入口"
+    "quickLinks": "快捷治理入口",
+    "clusterNodesSummary": "節點：{{online}} / {{total}} 線上",
+    "storageSummaryTitle": "全域儲存容量概覽"
   },
   "users": {
     "title": "員工與帳號治理",
@@ -84,7 +102,102 @@
     "offboardConfirm": "將立即封鎖員工 {{name}}、撤銷其所有桌面同步裝置並清除全部跨空間直授權限，確認執行？",
     "offboardSuccess": "已完成離職權限回收（撤銷 {{clients}} 台裝置，清理 {{rules}} 條權限規則）",
     "editRoles": "指派角色",
-    "created": "員工帳號已開通"
+    "created": "員工帳號已開通",
+    "filterAll": "全部",
+    "statusActive": "正常",
+    "statusMuted": "已禁言",
+    "statusBanned": "已封禁",
+    "statusLocked": "已鎖定",
+    "unlock": "解鎖",
+    "unlockedToast": "已解除帳號登入鎖定",
+    "importCsvBtn": "批次匯入 CSV",
+    "restrictDialogTitle": "限制帳號狀態 · {{name}}",
+    "restrictionType": "限制類型",
+    "restrictionDuration": "持續時長",
+    "restrictionReason": "操作原因",
+    "restrictionReasonPlaceholder": "可選填寫原因（將寫入合規稽核日誌）",
+    "durationPermanent": "永久（直到手動解除）",
+    "duration1h": "1 小時",
+    "duration24h": "24 小時",
+    "duration7d": "7 天",
+    "duration30d": "30 天",
+    "detail": {
+      "openBtn": "檢視與管理員工詳情",
+      "profileTab": "個人資料",
+      "securityTab": "安全與工作階段",
+      "patsTab": "存取權杖",
+      "accessTab": "部門與權限",
+      "accountId": "帳號 UUID",
+      "failedLogins": "連續失敗次數",
+      "lockedUntil": "鎖定截止",
+      "department": "所屬部門",
+      "jobTitle": "職稱",
+      "signature": "個人簽名",
+      "profileSaved": "員工資料已更新",
+      "resetPasswordTitle": "管理員重設密碼",
+      "newPassword": "新密碼",
+      "revokeSessionsOnReset": "重設後立即強制登出所有活躍工作階段",
+      "resetPasswordBtn": "重設密碼",
+      "passwordResetDone": "密碼重設成功",
+      "passwordResetRevoked": "密碼已重設，所有活躍工作階段已強制登出",
+      "activeSessionsTitle": "活躍登入工作階段",
+      "logoutAllBtn": "全部強制登出",
+      "logoutAllDone": "已強制登出該員工所有活躍工作階段",
+      "lastUsed": "最近活躍",
+      "expiresAt": "到期時間",
+      "patsTitle": "個人存取權杖 (PAT)",
+      "revokeAllPats": "撤銷全部權杖",
+      "patRevoked": "個人存取權杖已撤銷",
+      "patRevokedAll": "已撤銷 {{count}} 個個人存取權杖",
+      "revokedBadge": "已撤銷",
+      "teamsTitle": "所屬部門與專案組",
+      "removeAllTeams": "移出所有部門/組",
+      "teamsCleared": "已從 {{count}} 個部門/專案組中移除",
+      "confirmDestructiveDesc": "此操作將對 {{name}} 立即生效，確認繼續嗎？"
+    },
+    "csv": {
+      "title": "批次匯入員工 (CSV)",
+      "desc": "上傳或貼上標準 CSV（欄位：email, username, password, nickname, roles，多角色用分號分隔）。單批上限 {{max}} 列。",
+      "uploadFile": "選擇 CSV 檔案",
+      "downloadTemplate": "下載匯入範本",
+      "limitBadge": "{{count}} / {{max}} 列",
+      "pasteLabel": "CSV 內容（或透過上方按鈕上傳）",
+      "exceedsLimit": "CSV 列數超過目前設定的單批上限（{{max}} 列）。",
+      "validCount": "有效：{{count}}",
+      "invalidCount": "驗證失敗：{{count}}",
+      "exportFailed": "匯出失敗列 ({{count}})",
+      "ready": "待匯入",
+      "startImport": "開始匯入 {{count}} 名員工",
+      "importing": "正在匯入 {{done}} / {{total}}...",
+      "summaryToast": "批次匯入完成：成功 {{succeeded}} 筆，失敗 {{failed}} 筆",
+      "errEmail": "信箱格式無效",
+      "errUsername": "使用者名稱過短",
+      "errPassword": "密碼少於 8 字元",
+      "errDuplicateEmail": "CSV 內信箱重複",
+      "errDuplicateUsername": "CSV 內使用者名稱重複"
+    },
+    "offboardWizard": {
+      "title": "員工離職安全回收 · {{name}}",
+      "desc": "依 5 步企業標準離職流程封禁帳號並強制登出、移出所有部門、撤銷桌面同步端與 PAT 權杖，並清空全部跨空間直授 ACL 規則。",
+      "remoteWipeLabel": "向桌面同步用戶端下發遠端抹除指令",
+      "remoteWipeDesc": "高危選項：裝置下次心跳時將自動清除本機已同步的工作區檔案快取。",
+      "steps": {
+        "ban": "封禁帳號並撤銷所有活躍登入工作階段",
+        "teams": "從所有部門與專案組中移除",
+        "sync": "撤銷全部已綁定的桌面同步用戶端",
+        "pats": "撤銷全部個人存取權杖 (PAT)",
+        "acl": "清空全部跨空間直授 ACL 規則"
+      },
+      "banDone": "帳號已封禁並登出全部工作階段",
+      "teamsDone": "已移出 {{count}} 個部門/組",
+      "syncDone": "已撤銷 {{count}} 台同步裝置",
+      "syncWipeDone": "已撤銷 {{revoked}} 台裝置，下發 {{wiped}} 條遠端抹除指令",
+      "patsDone": "已撤銷 {{count}} 個 PAT 權杖",
+      "aclDone": "已清理 {{count}} 條直授 ACL 規則",
+      "executeBtn": "立即執行離職回收",
+      "executing": "正在執行離職回收...",
+      "partialWarning": "離職回收已結束，但部分步驟發生錯誤，請檢查上方詳情。"
+    }
   },
   "teams": {
     "title": "組織架構與部門團隊",
@@ -103,7 +216,28 @@
     "removeMember": "移除",
     "selectTeamHint": "請在左側選擇部門或團隊以管理成員",
     "department": "部門",
-    "group": "群組"
+    "group": "群組",
+    "treeCardDesc": "支援拖曳部門或專案組至其他節點，快速調整組織樹層級。",
+    "dragHandle": "拖曳調整上級部門",
+    "dragHint": "提示：按住左側控制柄拖曳至目標部門即可變更上級，拖入頂部虛線區可提升為頂級部門。",
+    "dropToRoot": "拖曳至此提升為頂級部門（無上級）",
+    "reparentSuccess": "組織架構層級已更新",
+    "cycleError": "不能將部門移動到自身或其下級子部門中。",
+    "memberRole": "成員角色",
+    "memberRoles": {
+      "member": "一般成員",
+      "manager": "負責人",
+      "owner": "擁有者"
+    },
+    "batchAddBtn": "批次新增成員",
+    "batchAddTitle": "批次新增成員 · {{team}}",
+    "batchAddConfirm": "確認新增 {{count}} 人",
+    "batchRemoveBtn": "批次移除",
+    "selectedMembersCount": "已選取 {{count}} 名成員",
+    "batchRemoveConfirmDesc": "確認從目前部門/專案組中批次移除已選取的 {{count}} 名成員嗎？",
+    "batchDone": "成員變更完成（新增 {{added}} 人，移除 {{removed}} 人）",
+    "deleteConfirmTitle": "刪除部門 / 專案組",
+    "deleteConfirmDesc": "確認刪除「{{name}}」嗎？請確保已妥善處理下級子部門及引用該部門的 ACL 授權。"
   },
   "spaces": {
     "title": "資料空間治理",
@@ -119,7 +253,23 @@
     "archive": "封存空間",
     "archiveConfirm": "確定封存空間「{{name}}」？",
     "active": "運作中",
-    "archived": "已封存"
+    "archived": "已封存",
+    "searchPlaceholder": "搜尋空間名稱、識別碼或描述...",
+    "ownerCol": "歸屬部門與建立者",
+    "usageCol": "檔案統計與配額",
+    "policiesCol": "安全與回收原則",
+    "ownerTeamLabel": "歸屬部門 / 專案組",
+    "noOwnerTeam": "未指定歸屬部門",
+    "creatorLabel": "建立者",
+    "watermarkOn": "浮水印已開啟",
+    "watermarkOff": "浮水印關閉",
+    "watermarkPreview": "即時效果預覽",
+    "quotaGB": "空間容量配額 (GB)",
+    "quotaWarningPct": "配額預警閾值 (%)",
+    "unlimitedPlaceholder": "0 或留空表示不限制",
+    "unarchive": "取消封存",
+    "unarchiveConfirm": "確認將已封存空間「{{name}}」恢復為活躍狀態嗎？",
+    "unarchivedToast": "空間已取消封存並恢復活躍"
   },
   "acl": {
     "title": "精細權限治理中心",
@@ -217,7 +367,25 @@
         "name": "目錄管理員",
         "desc": "擁有全部 12 項原子權限，含分享與精細權限分配"
       }
-    }
+    },
+    "treeNavigator": "多級目錄樹導覽",
+    "emptyFolder": "空目錄",
+    "nodePolicyTitle": "節點繼承與零信任原則",
+    "selectNodePolicyHint": "在左側目錄樹中選擇任意目錄或檔案，即可設定權限繼承阻斷、下載審批、二次驗證 (2FA) 或允許存取的 IP CIDR 網段。",
+    "policyApprovalRequired": "下載/存取需審批",
+    "policyStepUp2FA": "要求二次驗證 (2FA)",
+    "policyAllowedCidrs": "允許存取的 IP CIDR 網段（逗號分隔）",
+    "savePolicyBtn": "儲存節點原則",
+    "policySaved": "節點安全原則已儲存",
+    "explainDesc": "模擬任意員工在目前目標上的最終生效權限，並視覺化追溯繼承鏈路與顯式拒絕原因。",
+    "explainChainTitle": "權限繼承鏈路與阻斷點",
+    "inheritanceBreakBarrier": "繼承已在此阻斷",
+    "editRuleTitle": "編輯 ACL 規則",
+    "inheritToChildren": "向子目錄/子檔案向下繼承",
+    "expiresLabel": "有效期截止（可選）",
+    "noteLabel": "規則備註",
+    "deletePresetConfirm": "確認刪除自訂權限預設「{{name}}」嗎？已基於該預設產生的歷史規則不會被刪除。",
+    "revokeAllDirectConfirm": "確認立即撤銷該員工在所有空間下的全部直授 ACL 規則嗎？"
   },
   "syncClients": {
     "title": "桌面同步用戶端監控",
@@ -227,7 +395,17 @@
     "platformCol": "平台／版本",
     "lastSeenCol": "最近心跳",
     "revoke": "遠端撤銷",
-    "revoked": "已遠端撤銷裝置"
+    "revoked": "已遠端撤銷裝置",
+    "allEmployees": "全部員工",
+    "allPlatforms": "全部平台",
+    "includeRevoked": "顯示已撤銷裝置",
+    "mountedSpacesCol": "掛載空間與同步進度",
+    "revokedBadge": "已撤銷",
+    "remoteWipe": "遠端抹除",
+    "wipePendingBadge": "待抹除",
+    "wipedToast": "已向該裝置下發遠端抹除指令",
+    "revokeConfirm": "確認撤銷裝置「{{device}}」的同步憑證嗎？該用戶端將立即停止同步。",
+    "wipeConfirm": "高危操作：確認向裝置「{{device}}」下發遠端抹除指令嗎？裝置下次心跳時將清空本機已同步檔案並解除綁定。"
   },
   "rbac": {
     "title": "控制台角色與 RBAC 權限",
@@ -258,7 +436,8 @@
       "audit": "合規稽核日誌",
       "storage": "儲存拓撲管理",
       "system": "系統設定、更新與金鑰",
-      "other": "其他自訂權限"
+      "other": "其他自訂權限",
+      "ops": "任務、叢集與資料維護"
     },
     "permLabels": {
       "admin_users_read": "檢視員工清單與詳情",
@@ -289,8 +468,38 @@
       "admin_featureflags_write": "建立/編輯/熔斷與刪除功能開關",
       "admin_system_update_read": "檢視系統更新狀態、來源與檢查新版本",
       "admin_system_update_manage": "自訂更新來源、驗證、預下載與升級回滾",
-      "admin_secrets_read": "檢視託管金鑰資源狀態"
-    }
+      "admin_secrets_read": "檢視託管金鑰資源狀態",
+      "admin_jobs_read": "檢視排程任務與執行歷程",
+      "admin_jobs_write": "手動觸發背景清理與維護任務",
+      "admin_cluster_read": "檢視叢集節點心跳與探針延遲",
+      "admin_maintenance_read": "執行維護巡檢/乾跑與檢視報告",
+      "admin_maintenance_write": "執行資料維護修復 (Apply)"
+    },
+    "templatesTitle": "二級管理員角色範本（一鍵套用）",
+    "templatesDesc": "一鍵建立或同步常用最小權限分權角色，無需逐條勾選權限碼。",
+    "applyTemplateBtn": "一鍵建立角色",
+    "syncTemplateBtn": "同步範本權限",
+    "templateApplied": "已套用角色範本「{{name}}」（綁定 {{count}} 項權限）",
+    "templates": {
+      "org_admin": {
+        "title": "員工與組織管理員",
+        "desc": "負責員工開戶/封禁、部門架構、邀請碼與桌面端裝置治理。"
+      },
+      "space_acl_admin": {
+        "title": "知識空間與 ACL 管理員",
+        "desc": "負責空間建立治理、浮水印/配額原則、自訂 ACL 預設及跨空間權限稽核。"
+      },
+      "security_auditor": {
+        "title": "安全合規稽核員",
+        "desc": "唯讀檢視員工、空間、同步端、RBAC 與叢集健康，並具備合規稽核日誌檢索與匯出權限。"
+      },
+      "ops_admin": {
+        "title": "儲存與系統維運管理員",
+        "desc": "負責儲存拓撲、執行設定、特性開關、排程任務、叢集監控、資料維護與系統升級。"
+      }
+    },
+    "deleteRoleConfirm": "確認刪除角色「{{name}}」嗎？已綁定該角色的員工將立即失去對應控制台權限。",
+    "deletePermConfirm": "確認刪除未分配的權限碼「{{code}}」嗎？"
   },
   "auditLogs": {
     "title": "合規稽核日誌",
@@ -300,7 +509,30 @@
     "tokenPlaceholder": "輸入或自動簽發 kr_pat_... 權杖",
     "queryBtn": "查詢日誌",
     "actionFilter": "依 Action 篩選",
-    "outcomeFilter": "全部結果"
+    "outcomeFilter": "全部結果",
+    "actorFilter": "操作者（員工）",
+    "objectFilter": "目標物件",
+    "objectKindLabel": "物件類型",
+    "objectKindAny": "原始值",
+    "objectIdPlaceholder": "物件 ID 或名稱",
+    "fromTime": "開始時間",
+    "toTime": "結束時間",
+    "colTime": "發生時間",
+    "colAction": "操作動作",
+    "colOutcome": "執行結果",
+    "colActor": "操作者",
+    "colObject": "目標物件",
+    "colCorrelation": "關聯追蹤 ID",
+    "exportBtn": "匯出合規稽核報告",
+    "exportDialogTitle": "匯出合規稽核日誌",
+    "exportDialogDesc": "依目前篩選條件匯出合規日誌，回傳防竄改 SHA-256 摘要，並自動記錄本次匯出操作。",
+    "exportFormatLabel": "匯出格式",
+    "exportMaxRecords": "最大匯出筆數 (1 - 10,000)",
+    "exportReason": "匯出事由（合規備案）",
+    "exportReasonPlaceholder": "例如：Q4 安全合規審查備案",
+    "exportSuccess": "已匯出 {{count}} 筆稽核日誌",
+    "exportChecksumTitle": "已下載 {{file}}（共 {{count}} 筆）· 防竄改校驗摘要",
+    "copySha256": "複製 SHA-256"
   },
   "system": {
     "title": "系統設定與維運",
@@ -333,7 +565,28 @@
       "restoredFromBadge": "回滾自 v{{version}}",
       "rollbackBtn": "還原至此版",
       "rollbackNote": "由控制台回滾至 v{{version}}",
-      "rollbackDone": "已回滾至設定版本 v{{version}}"
+      "rollbackDone": "已回滾至設定版本 v{{version}}",
+      "groups": {
+        "site": "站點與品牌",
+        "security": "安全與權杖",
+        "identity": "身分與註冊",
+        "storage": "儲存與配額",
+        "mail": "郵件通知",
+        "search": "搜尋引擎",
+        "sync": "桌面同步",
+        "system": "系統與叢集維運",
+        "other": "其他模組"
+      },
+      "addListItemPlaceholder": "輸入項目後按 Enter 新增...",
+      "mailTestTitle": "郵件發送通道測試",
+      "mailTestDesc": "使用目前生效的 mail.delivery 設定向指定信箱發送測試郵件，驗證發信鏈路是否通暢。",
+      "mailTestElevatedDesc": "發送測試郵件需要解鎖高權限操作工作階段 (Sudo Mode)。",
+      "mailTestSendBtn": "發送測試郵件",
+      "mailTestSuccess": "測試郵件已提交發送至 {{recipient}}",
+      "searchStatusTitle": "搜尋索引狀態與重建",
+      "searchStatusDesc": "檢視全文檢索索引狀態，並可在設定切換後手動觸發全量重建索引。",
+      "searchReindexBtn": "觸發全量重建索引",
+      "searchReindexQueued": "已提交全量搜尋索引重建任務"
     },
     "flags": {
       "descPlaceholder": "開關用途說明（選填）",
@@ -341,7 +594,8 @@
       "offBadge": "已關閉",
       "editTitle": "編輯功能開關：{{key}}",
       "enabledLabel": "啟用開關",
-      "rolloutLabel": "灰度放量百分比（0 – 100%）"
+      "rolloutLabel": "灰度放量百分比（0 – 100%）",
+      "deleteConfirm": "確認刪除特性開關「{{key}}」嗎？"
     },
     "secrets": {
       "elevatedDesc": "檢視託管金鑰資源需要解鎖高危維運 Bearer 憑證，並具備 admin.secrets.read 權限。",
@@ -349,7 +603,19 @@
       "desc": "依後端白名單資源名稱查詢金鑰鍵位狀態，數值預設遮罩保護。",
       "resourcePlaceholder": "輸入白名單金鑰資源名稱（如 staging）",
       "inspectBtn": "查詢金鑰",
-      "keyCount": "共 {{count}} 項鍵值"
+      "keyCount": "共 {{count}} 項鍵值",
+      "overviewTitle": "金鑰託管服務與輪換狀態",
+      "overviewDesc": "檢視外部金鑰託管服務連線狀態、輪換週期中繼資料及本機簽章金鑰就緒狀態。",
+      "localSigningSecretLabel": "本機儲存簽章金鑰",
+      "configuredBadge": "已設定",
+      "missingBadge": "未設定",
+      "localModeNotice": "目前執行於本機環境變數模式，未設定外部 AWS Secrets Manager 綁定。部署金鑰來自宿主機環境變數或 topology.json。",
+      "colResource": "資源名",
+      "colRotation": "自動輪換",
+      "colLastRotated": "最近輪換時間",
+      "colVersions": "版本數",
+      "rotationOn": "已開啟",
+      "rotationOff": "未開啟"
     },
     "infra": {
       "manageTopologyBtn": "管理儲存拓撲",
@@ -455,6 +721,76 @@
         "rolled_back": "已回滾",
         "failed": "失敗"
       }
+    },
+    "clusterTab": "叢集節點與探針",
+    "maintenanceTab": "資料維護中心",
+    "invitations": {
+      "title": "邀請碼管理",
+      "desc": "分頁檢索、依狀態篩選、批次產生（單批上限 {{max}} 個）、檢視使用詳情或作廢邀請碼。",
+      "batchCreateBtn": "批次產生邀請碼",
+      "batchCreateDesc": "一次產生 1 至 {{max}} 個邀請碼，可附帶用途備註便於後續追蹤。",
+      "countLabel": "產生數量",
+      "colCode": "邀請碼",
+      "colNote": "備註",
+      "colAssignee": "使用者",
+      "colCreated": "建立時間",
+      "notePlaceholder": "例如：2026 秋招入職批次",
+      "searchPlaceholder": "搜尋邀請碼或備註...",
+      "copyAllBtn": "一鍵複製全部",
+      "createdToast": "已成功產生 {{count}} 個邀請碼",
+      "disableConfirm": "確認作廢邀請碼「{{code}}」嗎？作廢後將無法用於註冊。",
+      "status": {
+        "all": "全部",
+        "available": "可用",
+        "used": "已使用",
+        "disabled": "已作廢"
+      }
+    },
+    "cluster": {
+      "totalNodes": "註冊節點總數",
+      "onlineNodes": "線上節點",
+      "staleNodes": "心跳延遲",
+      "offlineNodes": "已離線",
+      "nodesTitle": "多節點叢集執行個體註冊表",
+      "nodesDesc": "節點每 {{interval}} 秒上報心跳 · 逾時閾值 {{stale}} 秒（可在「執行設定 → system.cluster」動態調整）。",
+      "colNodeId": "節點 ID",
+      "colRole": "角色",
+      "colHost": "主機名 / PID",
+      "colRuntime": "執行時期平台",
+      "colHeartbeat": "最近心跳",
+      "probesTitle": "就緒探針明細與耗時",
+      "probesDesc": "即時展示各底層儲存引擎、快取、物件儲存與匯流排探針的連通狀態及回應延遲。",
+      "colProbeId": "探針識別",
+      "colProbeOwner": "所屬單元",
+      "colLatency": "延遲耗時",
+      "colDetail": "錯誤資訊"
+    },
+    "maintenance": {
+      "workflowTitle": "資料維護引導流程",
+      "workflowDesc": "依「1. 全量巡檢 → 2. 乾跑預演 → 3. 高權套用 → 4. 結果校驗」安全執行資料維護；僅 Apply 修改階段需要 Sudo 高權工作階段與二次確認。",
+      "repairTargetLabel": "修復任務目標",
+      "retentionTargetLabel": "資料留存報告目標",
+      "allTargets": "全部已註冊目標",
+      "stepInspect": "巡檢",
+      "stepPlan": "乾跑預演",
+      "stepApply": "套用修復",
+      "stepVerify": "校驗結果",
+      "stepRetention": "留存掃描報告",
+      "applyElevatedDesc": "步驟 3（套用修復）會修改持久化資料，需先解鎖 15 分鐘高權限操作工作階段 (Sudo Mode)。",
+      "runDone": "維護任務「{{mode}}」執行完成（耗時 {{ms}}ms）",
+      "viewDetail": "檢視報告詳情",
+      "checkpointsTitle": "修復檢查點與租約狀態",
+      "leaseUntil": "租約截止",
+      "reportsHistoryTitle": "統一診斷報告歷程（CLI + 控制台）",
+      "reportsHistoryDesc": "統一歸檔透過命令列工具 cmd/data-maintenance 與 Web 控制台觸發的所有診斷報告，支援線上檢視與 JSON 下載。",
+      "allModes": "全部模式",
+      "allSources": "全部來源",
+      "colMode": "模式",
+      "colSource": "觸發來源",
+      "colTarget": "目標",
+      "colDuration": "耗時",
+      "confirmApplyTitle": "確認執行資料修復 (Apply)",
+      "confirmApplyDesc": "確認對目標「{{target}}」執行持久化資料修復 (Apply) 嗎？建議先執行乾跑預演確認影響範圍。"
     }
   },
   "setup": {
@@ -540,7 +876,9 @@
         "blob": "資料檔案內容與歷史版本物件儲存。",
         "pubsub": "多節點即時推播與 L1 快取失效廣播通道。"
       }
-    }
+    },
+    "brandingSectionTitle": "站點識別與品牌資訊（可選）",
+    "brandingSectionDesc": "初始化生效後將自動寫入 site.branding 執行設定。"
   },
   "storage": {
     "title": "儲存拓撲管理",
@@ -563,7 +901,8 @@
     "tabs": {
       "stores": "儲存實例池",
       "bindings": "角色與域繫結",
-      "topology": "視覺化拓撲"
+      "topology": "視覺化拓撲",
+      "capacity": "容量配額與 GC 治理"
     },
     "kinds": {
       "datastore": "資料庫",
@@ -704,6 +1043,40 @@
       },
       "inheritedCount": "{{count}} 域繼承",
       "storeUsageSummary": "{{roles}} 角色 · {{domains}} 域"
+    },
+    "capacity": {
+      "physicalUsed": "實體去重佔用 (CAS)",
+      "blobCountMeta": "共 {{count}} 個去重資料區塊",
+      "logicalUsed": "邏輯總佔用量",
+      "trashHistoryMeta": "資源回收桶 {{trash}} · 歷史版本 {{history}}",
+      "dedupRatio": "去重壓縮比",
+      "noGlobalQuota": "未設定全域配額上限",
+      "pendingGc": "待回收孤兒區塊 (gc_pending)",
+      "gcGraceMeta": "寬限期 {{grace}}h · 每 {{interval}}h 掃描",
+      "deptChartTitle": "部門儲存佔用分佈",
+      "deptChartDesc": "依邏輯佔用與去重實體佔用統計各部門子樹容量消耗 (MB)。",
+      "deptChartEmpty": "暫無綁定部門的空間產生儲存佔用資料。",
+      "chartLogical": "邏輯佔用 (MB)",
+      "chartPhysical": "實體去重 (MB)",
+      "reconcileBtn": "手動校準用量",
+      "reconcileDone": "已完成 {{count}} 個空間的儲存用量校準",
+      "spacesTableTitle": "各知識空間容量明細",
+      "colLogical": "活躍檔案",
+      "colTrash": "資源回收桶",
+      "colHistory": "歷史版本",
+      "colPhysical": "獨立實體佔用",
+      "colQuota": "配額上限",
+      "schedulesTitle": "背景排程清理與對帳任務",
+      "schedulesDesc": "執行週期可在「系統設定 → storage.quotas」動態熱更新，支援隨時手動立即觸發。",
+      "lastRun": "上次執行",
+      "nextRun": "下次排程",
+      "runNowBtn": "立即觸發",
+      "jobTriggered": "已觸發背景任務「{{id}}」入隊執行",
+      "jobHistoryTitle": "最近任務執行歷程",
+      "allJobKinds": "全部任務類型",
+      "jobKindCol": "任務類型 / 佇列",
+      "jobResultCol": "執行結果摘要 / 錯誤",
+      "jobTimeCol": "完成 / 更新時間"
     }
   },
   "elevated": {

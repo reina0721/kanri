@@ -59,3 +59,45 @@ paths:
       responses:
         "200":
           description: Allowed PAT scope catalog
+  /api/v1/admin/users/{accountId}/tokens:
+    get:
+      operationId: adminListUserPersonalAccessTokens
+      tags: [identity, admin]
+      summary: List Personal Access Token metadata for a target employee account
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Target employee PAT list
+    delete:
+      operationId: adminRevokeAllUserPersonalAccessTokens
+      tags: [identity, admin]
+      summary: Revoke all active Personal Access Tokens belonging to an employee
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: All active PATs revoked
+  /api/v1/admin/users/{accountId}/tokens/{tokenId}:
+    delete:
+      operationId: adminRevokeUserPersonalAccessToken
+      tags: [identity, admin]
+      summary: Revoke a single Personal Access Token belonging to an employee
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tokenId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Personal Access Token revoked

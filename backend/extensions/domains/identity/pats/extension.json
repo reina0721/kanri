@@ -230,7 +230,10 @@
             "GET /api/v1/me/tokens",
             "POST /api/v1/me/tokens",
             "DELETE /api/v1/me/tokens/{tokenId}",
-            "GET /api/v1/pats/scopes"
+            "GET /api/v1/pats/scopes",
+            "GET /api/v1/admin/users/{accountId}/tokens",
+            "DELETE /api/v1/admin/users/{accountId}/tokens",
+            "DELETE /api/v1/admin/users/{accountId}/tokens/{tokenId}"
           ],
           "to": "in.Routes"
         }

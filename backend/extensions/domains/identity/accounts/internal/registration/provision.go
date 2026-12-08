@@ -17,6 +17,14 @@ import (
 
 var errAlreadyBootstrapped = errors.New("instance already bootstrapped")
 
+func (s *Accounts) BootstrapStatus(ctx context.Context) (bool, error) {
+	bs, ok := s.Store.(api.AccountBootstrapStore)
+	if !ok {
+		return false, errors.New("bootstrap store unavailable")
+	}
+	return bs.HasAnyAccount(ctx)
+}
+
 func (s *Accounts) BootstrapAdmin(ctx context.Context, in api.BootstrapInput) api.RegistrationResult {
 	event := audit.Event{Action: audit.Define("accounts.bootstrap")}
 	fail := func(state api.RegistrationState, cause error) api.RegistrationResult {

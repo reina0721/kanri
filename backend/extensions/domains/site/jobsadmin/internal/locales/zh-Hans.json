@@ -1,0 +1,6 @@
+{
+  "jobsadmin.invalid_input": "任务查询或手动触发参数无效。",
+  "jobsadmin.rate_limited": "触发任务的请求过于频繁，请稍后重试。",
+  "jobsadmin.schedule_not_found": "未找到指定的定时任务计划。",
+  "jobsadmin.unavailable": "后台任务服务暂时不可用，请稍后重试。"
+}

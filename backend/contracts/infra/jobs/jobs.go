@@ -3,6 +3,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -14,9 +15,10 @@ const (
 )
 
 var (
-	ErrDuplicateJob = errors.New("job with active dedupe key already exists")
-	ErrJobNotFound  = errors.New("job not found")
-	ErrUnavailable  = errors.New("job queue unavailable")
+	ErrDuplicateJob     = errors.New("job with active dedupe key already exists")
+	ErrJobNotFound      = errors.New("job not found")
+	ErrScheduleNotFound = errors.New("job schedule not found")
+	ErrUnavailable      = errors.New("job queue unavailable")
 )
 
 type State string
@@ -51,16 +53,43 @@ type Record struct {
 	ProgressPct  int
 	Stage        string
 	LastError    string
+	Result       json.RawMessage
 	RunAt        time.Time
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	FinishedAt   *time.Time
 }
 
+type ScheduleRecord struct {
+	ScheduleID string
+	Queue      string
+	Kind       string
+	IntervalMs int64
+	CronExpr   string
+	LastRunAt  *time.Time
+	NextRunAt  time.Time
+	LastJobID  string
+	UpdatedAt  time.Time
+}
+
+type ListJobsFilter struct {
+	Queue    string
+	Kind     string
+	State    State
+	Page     int
+	PageSize int
+}
+
 type Enqueuer interface {
 	Enqueue(ctx context.Context, req Request) (string, error)
 	CancelByDedupe(ctx context.Context, dedupeKey string) error
 	GetStatus(ctx context.Context, jobID string) (Record, bool, error)
+}
+
+type Inspector interface {
+	ListSchedules(ctx context.Context) ([]ScheduleRecord, error)
+	ListJobs(ctx context.Context, filter ListJobsFilter) ([]Record, int64, error)
+	TriggerSchedule(ctx context.Context, scheduleID string) (string, error)
 }
 
 type JobContext struct {
@@ -70,6 +99,7 @@ type JobContext struct {
 	Attempt   int
 	Payload   []byte
 	Heartbeat func(ctx context.Context, progressPct int, stage string) error
+	SetResult func(ctx context.Context, value any) error
 }
 
 type HandlerSpec struct {
@@ -85,12 +115,13 @@ type HandlerSink interface {
 }
 
 type ScheduleSpec struct {
-	ID       string
-	Queue    string
-	Kind     string
-	Interval time.Duration
-	CronExpr string // optional standard 5-field cron expression; overrides Interval when set
-	Payload  []byte
+	ID               string
+	Queue            string
+	Kind             string
+	Interval         time.Duration
+	IntervalProvider func(ctx context.Context) time.Duration
+	CronExpr         string // optional standard 5-field cron expression; overrides Interval when set
+	Payload          []byte
 }
 
 type ScheduleSink interface {

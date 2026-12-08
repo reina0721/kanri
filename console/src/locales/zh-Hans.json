@@ -30,7 +30,10 @@
     "loading": "加载中...",
     "empty": "暂无数据",
     "confirm": "确认",
-    "success": "操作成功"
+    "success": "操作成功",
+    "prevPage": "上一页",
+    "nextPage": "下一页",
+    "paginationSummary": "第 {{page}} 页 · 共 {{total}} 条记录"
   },
   "auth": {
     "signInTitle": "管理员登录",
@@ -47,7 +50,20 @@
     "bootstrapButton": "创建超级管理员并登录",
     "alreadyBootstrapped": "系统已完成初始化，请直接登录",
     "backToSignIn": "已有账号？返回登录",
-    "logout": "退出登录"
+    "logout": "退出登录",
+    "bootstrapStepAdmin": "1. 超级管理员",
+    "bootstrapStepBranding": "2. 站点信息",
+    "bootstrapAdminCreated": "超级管理员已创建并自动登录",
+    "bootstrapBrandingTitle": "配置站点基础信息",
+    "bootstrapBrandingDesc": "可选配置企业站点名称、公网访问地址与默认语言（后续可随时在运行配置中修改）。",
+    "bootstrapBrandingChangeNote": "初始化向导配置站点基础信息",
+    "bootstrapBrandingSave": "保存并进入控制台",
+    "bootstrapBrandingSkip": "暂时跳过，直接进入控制台",
+    "bootstrapComplete": "初始化配置已完成",
+    "brandingSiteName": "站点 / 组织名称",
+    "brandingPublicUrl": "公网访问根地址",
+    "brandingDefaultLocale": "默认语言",
+    "brandingSupportEmail": "技术支持邮箱"
   },
   "dashboard": {
     "title": "总览仪表盘",
@@ -61,7 +77,9 @@
     "readiness": "就绪探针 (/readyz)",
     "healthy": "运行正常",
     "unhealthy": "异常",
-    "quickLinks": "快捷治理入口"
+    "quickLinks": "快捷治理入口",
+    "clusterNodesSummary": "节点：{{online}} / {{total}} 在线",
+    "storageSummaryTitle": "全局存储容量概览"
   },
   "users": {
     "title": "员工与账号治理",
@@ -84,7 +102,102 @@
     "offboardConfirm": "将立即封禁员工 {{name}}、吊销其所有桌面同步客户端并清除全部跨空间直授权限，确认执行？",
     "offboardSuccess": "已完成员工离职权限回收（吊销 {{clients}} 台设备，清理 {{rules}} 条权限规则）",
     "editRoles": "分配角色",
-    "created": "员工账号已开通"
+    "created": "员工账号已开通",
+    "filterAll": "全部",
+    "statusActive": "正常",
+    "statusMuted": "已禁言",
+    "statusBanned": "已封禁",
+    "statusLocked": "已锁定",
+    "unlock": "解锁",
+    "unlockedToast": "已解除账号登录锁定",
+    "importCsvBtn": "批量导入 CSV",
+    "restrictDialogTitle": "限制账号状态 · {{name}}",
+    "restrictionType": "限制类型",
+    "restrictionDuration": "持续时长",
+    "restrictionReason": "操作原因",
+    "restrictionReasonPlaceholder": "可选填写原因（将写入合规审计日志）",
+    "durationPermanent": "永久（直到手动解除）",
+    "duration1h": "1 小时",
+    "duration24h": "24 小时",
+    "duration7d": "7 天",
+    "duration30d": "30 天",
+    "detail": {
+      "openBtn": "查看与管理员工详情",
+      "profileTab": "个人资料",
+      "securityTab": "安全与会话",
+      "patsTab": "访问令牌",
+      "accessTab": "部门与权限",
+      "accountId": "账号 UUID",
+      "failedLogins": "连续失败次数",
+      "lockedUntil": "锁定截止",
+      "department": "所属部门",
+      "jobTitle": "职位",
+      "signature": "个人签名",
+      "profileSaved": "员工资料已更新",
+      "resetPasswordTitle": "管理员重置密码",
+      "newPassword": "新密码",
+      "revokeSessionsOnReset": "重置后立即强制下线所有活跃会话",
+      "resetPasswordBtn": "重置密码",
+      "passwordResetDone": "密码重置成功",
+      "passwordResetRevoked": "密码已重置，所有活跃会话已强制下线",
+      "activeSessionsTitle": "活跃登录会话",
+      "logoutAllBtn": "全部强制下线",
+      "logoutAllDone": "已强制下线该员工所有活跃会话",
+      "lastUsed": "最近活跃",
+      "expiresAt": "过期时间",
+      "patsTitle": "个人访问令牌 (PAT)",
+      "revokeAllPats": "吊销全部令牌",
+      "patRevoked": "个人访问令牌已吊销",
+      "patRevokedAll": "已吊销 {{count}} 个个人访问令牌",
+      "revokedBadge": "已吊销",
+      "teamsTitle": "所属部门与项目组",
+      "removeAllTeams": "移出所有部门/组",
+      "teamsCleared": "已从 {{count}} 个部门/项目组中移除",
+      "confirmDestructiveDesc": "此操作将对 {{name}} 立即生效，确认继续吗？"
+    },
+    "csv": {
+      "title": "批量导入员工 (CSV)",
+      "desc": "上传或粘贴标准 CSV（列：email, username, password, nickname, roles，多角色用分号分隔）。单批上限 {{max}} 行（可在运行配置调整）。",
+      "uploadFile": "选择 CSV 文件",
+      "downloadTemplate": "下载导入模板",
+      "limitBadge": "{{count}} / {{max}} 行",
+      "pasteLabel": "CSV 内容（或通过上方按钮上传）",
+      "exceedsLimit": "CSV 行数超过当前配置的单批上限（{{max}} 行）。",
+      "validCount": "有效：{{count}}",
+      "invalidCount": "校验失败：{{count}}",
+      "exportFailed": "导出失败行 ({{count}})",
+      "ready": "待导入",
+      "startImport": "开始导入 {{count}} 名员工",
+      "importing": "正在导入 {{done}} / {{total}}...",
+      "summaryToast": "批量导入完成：成功 {{succeeded}} 条，失败 {{failed}} 条",
+      "errEmail": "邮箱格式无效",
+      "errUsername": "用户名过短",
+      "errPassword": "密码少于 8 位",
+      "errDuplicateEmail": "CSV 内邮箱重复",
+      "errDuplicateUsername": "CSV 内用户名重复"
+    },
+    "offboardWizard": {
+      "title": "员工离职安全回收 · {{name}}",
+      "desc": "按 5 步企业标准离职流程封禁账号并踢出登录态、移出所有部门、吊销桌面同步端与 PAT 令牌，并清空全部跨空间直授 ACL 规则。",
+      "remoteWipeLabel": "向桌面同步客户端下发远程擦除指令",
+      "remoteWipeDesc": "高危选项：设备下次心跳时将自动清除本地已同步的工作区文件缓存。",
+      "steps": {
+        "ban": "封禁账号并吊销所有活跃登录会话",
+        "teams": "从所有部门与项目组中移除",
+        "sync": "吊销全部已绑定的桌面同步客户端",
+        "pats": "吊销全部个人访问令牌 (PAT)",
+        "acl": "清空全部跨空间直授 ACL 规则"
+      },
+      "banDone": "账号已封禁并下线全部会话",
+      "teamsDone": "已移出 {{count}} 个部门/组",
+      "syncDone": "已吊销 {{count}} 台同步设备",
+      "syncWipeDone": "已吊销 {{revoked}} 台设备，下发 {{wiped}} 条远程擦除指令",
+      "patsDone": "已吊销 {{count}} 个 PAT 令牌",
+      "aclDone": "已清理 {{count}} 条直授 ACL 规则",
+      "executeBtn": "立即执行离职回收",
+      "executing": "正在执行离职回收...",
+      "partialWarning": "离职回收已结束，但部分步骤出现错误，请检查上方详情。"
+    }
   },
   "teams": {
     "title": "组织架构与部门团队",
@@ -103,7 +216,28 @@
     "removeMember": "移出",
     "selectTeamHint": "请在左侧选择一个部门或团队查看并管理成员",
     "department": "部门",
-    "group": "群组"
+    "group": "群组",
+    "treeCardDesc": "支持拖拽部门或项目组至其他节点，快速调整组织树层级。",
+    "dragHandle": "拖拽调整上级部门",
+    "dragHint": "提示：按住左侧手柄拖拽至目标部门即可更改上级，拖入顶部虚线区可提升为顶级部门。",
+    "dropToRoot": "拖拽至此提升为顶级部门（无上级）",
+    "reparentSuccess": "组织架构层级已更新",
+    "cycleError": "不能将部门移动到自身或其下级子部门中。",
+    "memberRole": "成员角色",
+    "memberRoles": {
+      "member": "普通成员",
+      "manager": "负责人",
+      "owner": "所有者"
+    },
+    "batchAddBtn": "批量添加成员",
+    "batchAddTitle": "批量添加成员 · {{team}}",
+    "batchAddConfirm": "确认添加 {{count}} 人",
+    "batchRemoveBtn": "批量移除",
+    "selectedMembersCount": "已选中 {{count}} 名成员",
+    "batchRemoveConfirmDesc": "确认从当前部门/项目组中批量移除已选中的 {{count}} 名成员吗？",
+    "batchDone": "成员变更完成（新增 {{added}} 人，移除 {{removed}} 人）",
+    "deleteConfirmTitle": "删除部门 / 项目组",
+    "deleteConfirmDesc": "确认删除「{{name}}」吗？请确保已妥善处理下级子部门及引用该部门的 ACL 授权。"
   },
   "spaces": {
     "title": "资料空间治理",
@@ -119,7 +253,23 @@
     "archive": "归档空间",
     "archiveConfirm": "归档空间「{{name}}」？归档后普通成员将不可见。",
     "active": "运行中",
-    "archived": "已归档"
+    "archived": "已归档",
+    "searchPlaceholder": "搜索空间名称、标识或描述...",
+    "ownerCol": "归属部门与创建人",
+    "usageCol": "文件统计与配额",
+    "policiesCol": "安全与回收策略",
+    "ownerTeamLabel": "归属部门 / 项目组",
+    "noOwnerTeam": "未指定归属部门",
+    "creatorLabel": "创建人",
+    "watermarkOn": "水印已开启",
+    "watermarkOff": "水印关闭",
+    "watermarkPreview": "实时效果预览",
+    "quotaGB": "空间容量配额 (GB)",
+    "quotaWarningPct": "配额预警阈值 (%)",
+    "unlimitedPlaceholder": "0 或留空表示不限制",
+    "unarchive": "取消归档",
+    "unarchiveConfirm": "确认将已归档空间「{{name}}」恢复为活跃状态吗？",
+    "unarchivedToast": "空间已取消归档并恢复活跃"
   },
   "acl": {
     "title": "精细权限治理中心",
@@ -217,7 +367,25 @@
         "name": "目录管理员",
         "desc": "拥有全部 12 项原子权限，含对外分享与精细权限分配"
       }
-    }
+    },
+    "treeNavigator": "多级目录树导航",
+    "emptyFolder": "空目录",
+    "nodePolicyTitle": "节点继承与零信任策略",
+    "selectNodePolicyHint": "在左侧目录树中选择任意目录或文件，即可配置权限继承阻断、下载审批、二次验证 (2FA) 或允许访问的 IP CIDR 网段。",
+    "policyApprovalRequired": "下载/访问需审批",
+    "policyStepUp2FA": "要求二次验证 (2FA)",
+    "policyAllowedCidrs": "允许访问的 IP CIDR 网段（逗号分隔）",
+    "savePolicyBtn": "保存节点策略",
+    "policySaved": "节点安全策略已保存",
+    "explainDesc": "模拟任意员工在当前目标上的最终生效权限，并可视化追溯继承链路与显式拒绝原因。",
+    "explainChainTitle": "权限继承链路与阻断点",
+    "inheritanceBreakBarrier": "继承已在此阻断",
+    "editRuleTitle": "编辑 ACL 规则",
+    "inheritToChildren": "向子目录/子文件向下继承",
+    "expiresLabel": "有效期截止（可选）",
+    "noteLabel": "规则备注",
+    "deletePresetConfirm": "确认删除自定义权限预设「{{name}}」吗？已基于该预设生成的历史规则不会被删除。",
+    "revokeAllDirectConfirm": "确认立即吊销该员工在所有空间下的全部直授 ACL 规则吗？"
   },
   "syncClients": {
     "title": "桌面同步客户端监控",
@@ -227,7 +395,17 @@
     "platformCol": "平台 / 版本",
     "lastSeenCol": "最近同步心跳",
     "revoke": "远程吊销",
-    "revoked": "已远程吊销设备"
+    "revoked": "已远程吊销设备",
+    "allEmployees": "全部员工",
+    "allPlatforms": "全部平台",
+    "includeRevoked": "显示已吊销设备",
+    "mountedSpacesCol": "挂载空间与同步进度",
+    "revokedBadge": "已吊销",
+    "remoteWipe": "远程擦除",
+    "wipePendingBadge": "待擦除",
+    "wipedToast": "已向该设备下发远程擦除指令",
+    "revokeConfirm": "确认吊销设备「{{device}}」的同步凭证吗？该客户端将立即停止同步。",
+    "wipeConfirm": "高危操作：确认向设备「{{device}}」下发远程擦除指令吗？设备下次心跳时将清空本地已同步文件并解除绑定。"
   },
   "rbac": {
     "title": "控制台角色与 RBAC 权限",
@@ -258,7 +436,8 @@
       "audit": "合规审计日志",
       "storage": "存储拓扑管理",
       "system": "系统配置、更新与密钥",
-      "other": "其他自定义权限"
+      "other": "其他自定义权限",
+      "ops": "任务、集群与数据维护"
     },
     "permLabels": {
       "admin_users_read": "查看员工列表与详情",
@@ -289,8 +468,38 @@
       "admin_featureflags_write": "创建/编辑/熔断与删除功能开关",
       "admin_system_update_read": "查看系统更新状态、源与检查新版本",
       "admin_system_update_manage": "自定义更新源、验证、预下载与执行升级回滚",
-      "admin_secrets_read": "查看托管密钥资源状态"
-    }
+      "admin_secrets_read": "查看托管密钥资源状态",
+      "admin_jobs_read": "查看定时任务与执行历史",
+      "admin_jobs_write": "手动触发后台清理与维护任务",
+      "admin_cluster_read": "查看集群节点心跳与探针延迟",
+      "admin_maintenance_read": "执行维护巡检/干跑与查看报告",
+      "admin_maintenance_write": "执行数据维护修复 (Apply)"
+    },
+    "templatesTitle": "二级管理员角色模板（一键套用）",
+    "templatesDesc": "一键创建或同步常用最小权限分权角色，无需逐条勾选权限码。",
+    "applyTemplateBtn": "一键创建角色",
+    "syncTemplateBtn": "同步模板权限",
+    "templateApplied": "已应用角色模板「{{name}}」（绑定 {{count}} 项权限）",
+    "templates": {
+      "org_admin": {
+        "title": "员工与组织管理员",
+        "desc": "负责员工开户/封禁、部门架构、邀请码与桌面端设备治理。"
+      },
+      "space_acl_admin": {
+        "title": "知识空间与 ACL 管理员",
+        "desc": "负责空间创建治理、水印/配额策略、自定义 ACL 预设及跨空间权限审计。"
+      },
+      "security_auditor": {
+        "title": "安全合规审计员",
+        "desc": "只读查看员工、空间、同步端、RBAC 与集群健康，并具备合规审计日志检索与导出权限。"
+      },
+      "ops_admin": {
+        "title": "存储与系统运维管理员",
+        "desc": "负责存储拓扑、运行配置、特性开关、定时任务、集群监控、数据维护与系统升级。"
+      }
+    },
+    "deleteRoleConfirm": "确认删除角色「{{name}}」吗？已绑定该角色的员工将立即失去对应控制台权限。",
+    "deletePermConfirm": "确认删除未分配的权限码「{{code}}」吗？"
   },
   "auditLogs": {
     "title": "合规审计日志",
@@ -300,7 +509,30 @@
     "tokenPlaceholder": "输入或自动签发 kr_pat_... 令牌",
     "queryBtn": "查询日志",
     "actionFilter": "按 Action 过滤",
-    "outcomeFilter": "全部结果"
+    "outcomeFilter": "全部结果",
+    "actorFilter": "操作人（员工）",
+    "objectFilter": "目标对象",
+    "objectKindLabel": "对象类型",
+    "objectKindAny": "原始值",
+    "objectIdPlaceholder": "对象 ID 或名称",
+    "fromTime": "开始时间",
+    "toTime": "结束时间",
+    "colTime": "发生时间",
+    "colAction": "操作动作",
+    "colOutcome": "执行结果",
+    "colActor": "操作人",
+    "colObject": "目标对象",
+    "colCorrelation": "关联追踪 ID",
+    "exportBtn": "导出合规审计报告",
+    "exportDialogTitle": "导出合规审计日志",
+    "exportDialogDesc": "按当前筛选条件导出合规日志，返回防篡改 SHA-256 摘要，并自动记录本次导出操作。",
+    "exportFormatLabel": "导出格式",
+    "exportMaxRecords": "最大导出条数 (1 - 10,000)",
+    "exportReason": "导出事由（合规备案）",
+    "exportReasonPlaceholder": "例如：Q4 安全合规审查备案",
+    "exportSuccess": "已导出 {{count}} 条审计日志",
+    "exportChecksumTitle": "已下载 {{file}}（共 {{count}} 条）· 防篡改校验摘要",
+    "copySha256": "复制 SHA-256"
   },
   "system": {
     "title": "系统运行时配置与运维",
@@ -333,7 +565,28 @@
       "restoredFromBadge": "回滚自 v{{version}}",
       "rollbackBtn": "恢复到此版",
       "rollbackNote": "从控制台回滚至 v{{version}}",
-      "rollbackDone": "已回滚至配置版本 v{{version}}"
+      "rollbackDone": "已回滚至配置版本 v{{version}}",
+      "groups": {
+        "site": "站点与品牌",
+        "security": "安全与令牌",
+        "identity": "身份与注册",
+        "storage": "存储与配额",
+        "mail": "邮件通知",
+        "search": "搜索引擎",
+        "sync": "桌面同步",
+        "system": "系统与集群运维",
+        "other": "其他模块"
+      },
+      "addListItemPlaceholder": "输入条目后按回车添加...",
+      "mailTestTitle": "邮件发送通道测试",
+      "mailTestDesc": "使用当前生效的 mail.delivery 配置向指定邮箱发送测试邮件，验证发信链路是否通畅。",
+      "mailTestElevatedDesc": "发送测试邮件需要解锁高权限操作会话 (Sudo Mode)。",
+      "mailTestSendBtn": "发送测试邮件",
+      "mailTestSuccess": "测试邮件已提交发送至 {{recipient}}",
+      "searchStatusTitle": "搜索索引状态与重建",
+      "searchStatusDesc": "查看全文检索索引状态，并可在配置切换后手动触发全量重建索引。",
+      "searchReindexBtn": "触发全量重建索引",
+      "searchReindexQueued": "已提交全量搜索索引重建任务"
     },
     "flags": {
       "descPlaceholder": "开关用途说明（选填）",
@@ -341,7 +594,8 @@
       "offBadge": "已关闭",
       "editTitle": "编辑功能开关：{{key}}",
       "enabledLabel": "启用开关",
-      "rolloutLabel": "灰度放量百分比（0 – 100%）"
+      "rolloutLabel": "灰度放量百分比（0 – 100%）",
+      "deleteConfirm": "确认删除特性开关「{{key}}」吗？"
     },
     "secrets": {
       "elevatedDesc": "查看托管密钥资源需要解锁高危运维 Bearer 凭证，且具备 admin.secrets.read 权限。",
@@ -349,7 +603,19 @@
       "desc": "按后端白名单资源名查询密钥键位状态，值默认脱敏掩码保护。",
       "resourcePlaceholder": "输入白名单密钥资源名（如 staging）",
       "inspectBtn": "查询密钥",
-      "keyCount": "共 {{count}} 项键值"
+      "keyCount": "共 {{count}} 项键值",
+      "overviewTitle": "密钥托管服务与轮换状态",
+      "overviewDesc": "查看外部密钥托管服务连接状态、轮换周期元数据及本地签名密钥就绪状态。",
+      "localSigningSecretLabel": "本地存储签名密钥",
+      "configuredBadge": "已配置",
+      "missingBadge": "未配置",
+      "localModeNotice": "当前运行于本地环境变量模式，未配置外部 AWS Secrets Manager 绑定。部署密钥来自宿主机环境变量或 topology.json。",
+      "colResource": "资源名",
+      "colRotation": "自动轮换",
+      "colLastRotated": "最近轮换时间",
+      "colVersions": "版本数",
+      "rotationOn": "已开启",
+      "rotationOff": "未开启"
     },
     "infra": {
       "manageTopologyBtn": "管理存储拓扑",
@@ -455,6 +721,76 @@
         "rolled_back": "已回滚",
         "failed": "失败"
       }
+    },
+    "clusterTab": "集群节点与探针",
+    "maintenanceTab": "数据维护中心",
+    "invitations": {
+      "title": "邀请码管理",
+      "desc": "分页检索、按状态筛选、批量生成（单批上限 {{max}} 个）、查看使用详情或作废邀请码。",
+      "batchCreateBtn": "批量生成邀请码",
+      "batchCreateDesc": "一次生成 1 至 {{max}} 个邀请码，可附带用途备注便于后续追踪。",
+      "countLabel": "生成数量",
+      "colCode": "邀请码",
+      "colNote": "备注",
+      "colAssignee": "使用人",
+      "colCreated": "创建时间",
+      "notePlaceholder": "例如：2026 秋招入职批次",
+      "searchPlaceholder": "搜索邀请码或备注...",
+      "copyAllBtn": "一键复制全部",
+      "createdToast": "已成功生成 {{count}} 个邀请码",
+      "disableConfirm": "确认作废邀请码「{{code}}」吗？作废后将无法用于注册。",
+      "status": {
+        "all": "全部",
+        "available": "可用",
+        "used": "已使用",
+        "disabled": "已作废"
+      }
+    },
+    "cluster": {
+      "totalNodes": "注册节点总数",
+      "onlineNodes": "在线节点",
+      "staleNodes": "心跳延迟",
+      "offlineNodes": "已离线",
+      "nodesTitle": "多节点集群实例注册表",
+      "nodesDesc": "节点每 {{interval}} 秒上报心跳 · 超时阈值 {{stale}} 秒（可在「运行配置 → system.cluster」动态调整）。",
+      "colNodeId": "节点 ID",
+      "colRole": "角色",
+      "colHost": "主机名 / PID",
+      "colRuntime": "运行时平台",
+      "colHeartbeat": "最近心跳",
+      "probesTitle": "就绪探针明细与耗时",
+      "probesDesc": "实时展示各底层存储引擎、缓存、对象存储与总线探针的连通状态及响应延迟。",
+      "colProbeId": "探针标识",
+      "colProbeOwner": "所属单元",
+      "colLatency": "延迟耗时",
+      "colDetail": "错误信息"
+    },
+    "maintenance": {
+      "workflowTitle": "数据维护引导流程",
+      "workflowDesc": "按「1. 全量巡检 → 2. 干跑预演 → 3. 高权应用 → 4. 结果校验」安全执行数据维护；仅 Apply 修改阶段需要 Sudo 高权会话与二次确认。",
+      "repairTargetLabel": "修复任务目标",
+      "retentionTargetLabel": "数据留存报告目标",
+      "allTargets": "全部已注册目标",
+      "stepInspect": "巡检",
+      "stepPlan": "干跑预演",
+      "stepApply": "应用修复",
+      "stepVerify": "校验结果",
+      "stepRetention": "留存扫描报告",
+      "applyElevatedDesc": "步骤 3（应用修复）会修改持久化数据，需先解锁 15 分钟高权限操作会话 (Sudo Mode)。",
+      "runDone": "维护任务「{{mode}}」执行完成（耗时 {{ms}}ms）",
+      "viewDetail": "查看报告详情",
+      "checkpointsTitle": "修复检查点与租约状态",
+      "leaseUntil": "租约截止",
+      "reportsHistoryTitle": "统一诊断报告历史（CLI + 控制台）",
+      "reportsHistoryDesc": "统一归档通过命令行工具 cmd/data-maintenance 与 Web 控制台触发的所有诊断报告，支持在线查看与 JSON 下载。",
+      "allModes": "全部模式",
+      "allSources": "全部来源",
+      "colMode": "模式",
+      "colSource": "触发来源",
+      "colTarget": "目标",
+      "colDuration": "耗时",
+      "confirmApplyTitle": "确认执行数据修复 (Apply)",
+      "confirmApplyDesc": "确认对目标「{{target}}」执行持久化数据修复 (Apply) 吗？建议先运行干跑预演确认影响范围。"
     }
   },
   "setup": {
@@ -540,7 +876,9 @@
         "blob": "资料文件正文与历史版本对象存储。",
         "pubsub": "多节点实时推送与 L1 缓存失效广播通道。"
       }
-    }
+    },
+    "brandingSectionTitle": "站点标识与品牌信息（可选）",
+    "brandingSectionDesc": "初始化生效后将自动写入 site.branding 运行配置。"
   },
   "storage": {
     "title": "存储拓扑管理",
@@ -563,7 +901,8 @@
     "tabs": {
       "stores": "存储实例池",
       "bindings": "角色与域绑定",
-      "topology": "可视化拓扑"
+      "topology": "可视化拓扑",
+      "capacity": "容量配额与 GC 治理"
     },
     "kinds": {
       "datastore": "数据库",
@@ -704,6 +1043,40 @@
       },
       "inheritedCount": "{{count}} 域继承",
       "storeUsageSummary": "{{roles}} 角色 · {{domains}} 域"
+    },
+    "capacity": {
+      "physicalUsed": "物理去重占用 (CAS)",
+      "blobCountMeta": "共 {{count}} 个去重数据块",
+      "logicalUsed": "逻辑总占用量",
+      "trashHistoryMeta": "回收站 {{trash}} · 历史版本 {{history}}",
+      "dedupRatio": "去重压缩比",
+      "noGlobalQuota": "未设置全局配额上限",
+      "pendingGc": "待回收孤儿块 (gc_pending)",
+      "gcGraceMeta": "宽限期 {{grace}}h · 每 {{interval}}h 扫描",
+      "deptChartTitle": "部门存储占用分布",
+      "deptChartDesc": "按逻辑占用与去重物理占用统计各部门子树容量消耗 (MB)。",
+      "deptChartEmpty": "暂无绑定部门的空间产生存储占用数据。",
+      "chartLogical": "逻辑占用 (MB)",
+      "chartPhysical": "物理去重 (MB)",
+      "reconcileBtn": "手动校准用量",
+      "reconcileDone": "已完成 {{count}} 个空间的存储用量校准",
+      "spacesTableTitle": "各知识空间容量明细",
+      "colLogical": "活跃文件",
+      "colTrash": "回收站",
+      "colHistory": "历史版本",
+      "colPhysical": "独立物理占用",
+      "colQuota": "配额上限",
+      "schedulesTitle": "后台定时清理与对账任务",
+      "schedulesDesc": "执行周期可在「系统配置 → storage.quotas」动态热更新，支持随时手动立即触发。",
+      "lastRun": "上次运行",
+      "nextRun": "下次计划",
+      "runNowBtn": "立即触发",
+      "jobTriggered": "已触发后台任务「{{id}}」入队执行",
+      "jobHistoryTitle": "最近任务执行历史",
+      "allJobKinds": "全部任务类型",
+      "jobKindCol": "任务类型 / 队列",
+      "jobResultCol": "执行结果摘要 / 报错",
+      "jobTimeCol": "完成 / 更新时间"
     }
   },
   "elevated": {

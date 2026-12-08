@@ -46,11 +46,29 @@ type SearchQuery struct {
 	Category string
 }
 
+type UpdateRoleInput struct {
+	RoleID      string
+	ActorID     string
+	Name        *string
+	Category    *string
+	Color       *string
+	Description *string
+	Now         int64
+}
+
+type EffectivePermissionsRecord struct {
+	AccountID    string
+	RoleNames    []string
+	Permissions  []string
+	IsSuperAdmin bool
+}
+
 var (
-	ErrDuplicate     = errors.New("RBAC resource already exists")
-	ErrRBACAssigned  = errors.New("RBAC permission is assigned")
-	ErrRBACReference = errors.New("RBAC reference does not exist")
-	ErrAbsent        = errors.New("RBAC resource is absent")
+	ErrDuplicate        = errors.New("RBAC resource already exists")
+	ErrRBACAssigned     = errors.New("RBAC permission is assigned")
+	ErrRBACReference    = errors.New("RBAC reference does not exist")
+	ErrAbsent           = errors.New("RBAC resource is absent")
+	ErrBuiltinProtected = errors.New("built-in role cannot be modified or deleted")
 )
 
 type Repository interface {
@@ -58,9 +76,11 @@ type Repository interface {
 	DeletePermission(ctx context.Context, permissionID string) error
 	ListPermissions(context.Context, SearchQuery) ([]PermissionRecord, int64, error)
 	CreateRole(context.Context, RoleRecord) (RoleRecord, error)
+	UpdateRole(ctx context.Context, in UpdateRoleInput) (RoleRecord, error)
 	DeleteRole(ctx context.Context, roleID string) error
 	ListRoles(context.Context, SearchQuery) ([]RoleRecord, int64, error)
 	SetRolePermissions(ctx context.Context, roleID, actorID string, codes []string, now int64) (RoleRecord, error)
 	GetUserRoles(ctx context.Context, uid int64) (UserRolesRecord, error)
 	SetUserRoles(ctx context.Context, uid int64, roles []string, now int64) error
+	GetAccountEffectivePermissions(ctx context.Context, accountID string) (EffectivePermissionsRecord, error)
 }

@@ -7,7 +7,7 @@ paths:
         Requires non-cookie Authorization: Bearer authentication and RBAC permission `admin.audit.read`
         evaluated directly against primary storage (bypassing L1 caches).
         Actor and object filters accept already-hashed stored references (`<kind>:<64-hex>`),
-        raw helper prefixes `uid:<id>` or `uuid:<id>` (hashed automatically via `audit.UID` / `audit.UUID`),
+        raw helper prefixes `uid:<id>`, `uuid:<id>`, or known entity prefixes (`space:`, `team:`, `node:`, `sync_client:`, `role:`, `permission:`, `pat:`, `invitation:`, `webhook:`, `maintenance:`, `job:`, etc.),
         or an exact stored reference string.
       tags: [admin, auditquery]
       security:
@@ -124,6 +124,11 @@ paths:
             application/x-ndjson:
               schema:
                 type: string
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditFactRecord'
             text/csv:
               schema:
                 type: string
@@ -188,7 +193,7 @@ components:
       properties:
         format:
           type: string
-          enum: [ndjson, csv]
+          enum: [ndjson, json, csv]
           default: ndjson
         action:
           type: string

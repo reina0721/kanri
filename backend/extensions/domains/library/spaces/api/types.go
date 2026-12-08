@@ -212,6 +212,8 @@ type Space struct {
 	HistoryUsedBytes    int64
 	UniquePhysicalBytes int64
 	UsageReconciledAt   int64
+	FileCount           int64
+	FolderCount         int64
 	ArchivedAt          *int64
 	CreatedAt           int64
 	UpdatedAt           int64
@@ -644,6 +646,7 @@ type Store interface {
 	GetSpace(ctx context.Context, spaceID string, actor Actor) (Space, error)
 	UpdateSpace(ctx context.Context, in UpdateSpaceInput) (Space, error)
 	ArchiveSpace(ctx context.Context, spaceID string, actor Actor, now int64) error
+	UnarchiveSpace(ctx context.Context, spaceID string, actor Actor, now int64) (Space, error)
 	GetSpaceUsage(ctx context.Context, spaceID string, actor Actor) (SpaceUsage, error)
 	GetGlobalStorageUsage(ctx context.Context) (GlobalStorageUsage, error)
 	GetDepartmentStorageUsage(ctx context.Context) ([]DepartmentStorageUsage, error)

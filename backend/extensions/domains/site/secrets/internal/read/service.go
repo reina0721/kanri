@@ -31,11 +31,64 @@ type Result struct {
 }
 
 type Service struct {
-	Reader secrets.Reader
-	Audit  audit.Recorder
+	Reader                       secrets.Reader
+	Audit                        audit.Recorder
+	LocalSigningSecretConfigured bool
 }
 
-var readAction = audit.Define("secrets.read")
+var (
+	readAction = audit.Define("secrets.read")
+	listAction = audit.Define("secrets.list")
+)
+
+type LocalSecretStatus struct {
+	Configured bool
+	Source     string
+}
+
+type Overview struct {
+	Configured         bool
+	Provider           string
+	Resources          []secrets.ResourceStatus
+	LocalSigningSecret LocalSecretStatus
+}
+
+// ListOverview returns configured secret provider status, logical resource bindings, and rotation metadata.
+func (s Service) ListOverview(ctx context.Context, actorAccountID string) (Overview, Failure, error) {
+	if s.Audit == nil {
+		return Overview{}, Unavailable, errors.New("audit recorder missing")
+	}
+	event := audit.Event{
+		Action:  listAction,
+		Actor:   audit.UUID(actorAccountID),
+		Object:  audit.Ref("secret", "overview"),
+		Outcome: audit.Succeeded,
+	}
+	defer func() { audit.Emit(ctx, s.Audit, event) }()
+
+	localSecret := LocalSecretStatus{
+		Configured: s.LocalSigningSecretConfigured,
+		Source:     "env",
+	}
+	out := Overview{
+		Configured:         s.Reader != nil && s.Reader.Configured(),
+		Provider:           "local_env",
+		Resources:          []secrets.ResourceStatus{},
+		LocalSigningSecret: localSecret,
+	}
+	if inspector, ok := s.Reader.(secrets.Inspector); ok {
+		if p := inspector.Provider(); p != "" && p != "none" {
+			out.Provider = p
+		}
+		names := inspector.ListResources()
+		out.Resources = make([]secrets.ResourceStatus, 0, len(names))
+		for _, name := range names {
+			st, _ := inspector.DescribeResource(ctx, secrets.Resource(name))
+			out.Resources = append(out.Resources, st)
+		}
+	}
+	return out, None, nil
+}
 
 // Read validates resource, records mandatory audit events, and loads the bound JSON object.
 func (s Service) Read(ctx context.Context, actorAccountID, resource string) Result {

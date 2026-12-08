@@ -13,53 +13,59 @@ const LoginSecurityNamespace = "security.login"
 
 // LoginSecurityPolicy holds console-editable authentication and password policies.
 type LoginSecurityPolicy struct {
-	PasswordMinLength         int
-	PasswordRequireUppercase  bool
-	PasswordRequireLowercase  bool
-	PasswordRequireDigit      bool
-	PasswordRequireSymbol     bool
-	MaxFailedLoginAttempts    int
-	LockoutDurationMinutes    int
-	SessionTTLHours           int
-	ElevatedBearerTTLMinutes  int
-	RequireMFAForAdmins       bool
-	RequireMFAForAllUsers     bool
-	AllowMagicLinkLogin       bool
-	Require2FAOnElevatedToken bool
+	PasswordMinLength                int
+	PasswordRequireUppercase         bool
+	PasswordRequireLowercase         bool
+	PasswordRequireDigit             bool
+	PasswordRequireSymbol            bool
+	MaxFailedLoginAttempts           int
+	LockoutDurationMinutes           int
+	SessionTTLHours                  int
+	ElevatedBearerTTLMinutes         int
+	RequireMFAForAdmins              bool
+	RequireMFAForAllUsers            bool
+	AllowMagicLinkLogin              bool
+	Require2FAOnElevatedToken        bool
+	AdminBatchImportMaxRows          int
+	AdminPasswordResetRevokeSessions bool
 }
 
 type loginSecurityJSON struct {
-	PasswordMinLength         int  `json:"passwordMinLength"`
-	PasswordRequireUppercase  bool `json:"passwordRequireUppercase"`
-	PasswordRequireLowercase  bool `json:"passwordRequireLowercase"`
-	PasswordRequireDigit      bool `json:"passwordRequireDigit"`
-	PasswordRequireSymbol     bool `json:"passwordRequireSymbol"`
-	MaxFailedLoginAttempts    int  `json:"maxFailedLoginAttempts"`
-	LockoutDurationMinutes    int  `json:"lockoutDurationMinutes"`
-	SessionTTLHours           int  `json:"sessionTtlHours"`
-	ElevatedBearerTTLMinutes  int  `json:"elevatedBearerTtlMinutes"`
-	RequireMFAForAdmins       bool `json:"requireMfaForAdmins"`
-	RequireMFAForAllUsers     bool `json:"requireMfaForAllUsers"`
-	AllowMagicLinkLogin       bool `json:"allowMagicLinkLogin"`
-	Require2FAOnElevatedToken bool `json:"require2faOnElevatedBearer"`
+	PasswordMinLength                int  `json:"passwordMinLength"`
+	PasswordRequireUppercase         bool `json:"passwordRequireUppercase"`
+	PasswordRequireLowercase         bool `json:"passwordRequireLowercase"`
+	PasswordRequireDigit             bool `json:"passwordRequireDigit"`
+	PasswordRequireSymbol            bool `json:"passwordRequireSymbol"`
+	MaxFailedLoginAttempts           int  `json:"maxFailedLoginAttempts"`
+	LockoutDurationMinutes           int  `json:"lockoutDurationMinutes"`
+	SessionTTLHours                  int  `json:"sessionTtlHours"`
+	ElevatedBearerTTLMinutes         int  `json:"elevatedBearerTtlMinutes"`
+	RequireMFAForAdmins              bool `json:"requireMfaForAdmins"`
+	RequireMFAForAllUsers            bool `json:"requireMfaForAllUsers"`
+	AllowMagicLinkLogin              bool `json:"allowMagicLinkLogin"`
+	Require2FAOnElevatedToken        bool `json:"require2faOnElevatedBearer"`
+	AdminBatchImportMaxRows          int  `json:"adminBatchImportMaxRows"`
+	AdminPasswordResetRevokeSessions bool `json:"adminPasswordResetRevokeSessions"`
 }
 
 // DefaultLoginSecurityPolicy returns balanced defaults for namespace "security.login".
 func DefaultLoginSecurityPolicy() LoginSecurityPolicy {
 	return LoginSecurityPolicy{
-		PasswordMinLength:         8,
-		PasswordRequireUppercase:  false,
-		PasswordRequireLowercase:  false,
-		PasswordRequireDigit:      false,
-		PasswordRequireSymbol:     false,
-		MaxFailedLoginAttempts:    10,
-		LockoutDurationMinutes:    15,
-		SessionTTLHours:           720,
-		ElevatedBearerTTLMinutes:  15,
-		RequireMFAForAdmins:       false,
-		RequireMFAForAllUsers:     false,
-		AllowMagicLinkLogin:       true,
-		Require2FAOnElevatedToken: false,
+		PasswordMinLength:                8,
+		PasswordRequireUppercase:         false,
+		PasswordRequireLowercase:         false,
+		PasswordRequireDigit:             false,
+		PasswordRequireSymbol:            false,
+		MaxFailedLoginAttempts:           10,
+		LockoutDurationMinutes:           15,
+		SessionTTLHours:                  720,
+		ElevatedBearerTTLMinutes:         15,
+		RequireMFAForAdmins:              false,
+		RequireMFAForAllUsers:            false,
+		AllowMagicLinkLogin:              true,
+		Require2FAOnElevatedToken:        false,
+		AdminBatchImportMaxRows:          500,
+		AdminPasswordResetRevokeSessions: true,
 	}
 }
 
@@ -70,37 +76,41 @@ func LoadLoginSecurityPolicy(ctx context.Context, reader runtimecfg.Reader) Logi
 		return def
 	}
 	loaded, _, err := runtimecfg.Load(ctx, reader, LoginSecurityNamespace, loginSecurityJSON{
-		PasswordMinLength:         def.PasswordMinLength,
-		PasswordRequireUppercase:  def.PasswordRequireUppercase,
-		PasswordRequireLowercase:  def.PasswordRequireLowercase,
-		PasswordRequireDigit:      def.PasswordRequireDigit,
-		PasswordRequireSymbol:     def.PasswordRequireSymbol,
-		MaxFailedLoginAttempts:    def.MaxFailedLoginAttempts,
-		LockoutDurationMinutes:    def.LockoutDurationMinutes,
-		SessionTTLHours:           def.SessionTTLHours,
-		ElevatedBearerTTLMinutes:  def.ElevatedBearerTTLMinutes,
-		RequireMFAForAdmins:       def.RequireMFAForAdmins,
-		RequireMFAForAllUsers:     def.RequireMFAForAllUsers,
-		AllowMagicLinkLogin:       def.AllowMagicLinkLogin,
-		Require2FAOnElevatedToken: def.Require2FAOnElevatedToken,
+		PasswordMinLength:                def.PasswordMinLength,
+		PasswordRequireUppercase:         def.PasswordRequireUppercase,
+		PasswordRequireLowercase:         def.PasswordRequireLowercase,
+		PasswordRequireDigit:             def.PasswordRequireDigit,
+		PasswordRequireSymbol:            def.PasswordRequireSymbol,
+		MaxFailedLoginAttempts:           def.MaxFailedLoginAttempts,
+		LockoutDurationMinutes:           def.LockoutDurationMinutes,
+		SessionTTLHours:                  def.SessionTTLHours,
+		ElevatedBearerTTLMinutes:         def.ElevatedBearerTTLMinutes,
+		RequireMFAForAdmins:              def.RequireMFAForAdmins,
+		RequireMFAForAllUsers:            def.RequireMFAForAllUsers,
+		AllowMagicLinkLogin:              def.AllowMagicLinkLogin,
+		Require2FAOnElevatedToken:        def.Require2FAOnElevatedToken,
+		AdminBatchImportMaxRows:          def.AdminBatchImportMaxRows,
+		AdminPasswordResetRevokeSessions: def.AdminPasswordResetRevokeSessions,
 	})
 	if err != nil {
 		return def
 	}
 	out := LoginSecurityPolicy{
-		PasswordMinLength:         loaded.PasswordMinLength,
-		PasswordRequireUppercase:  loaded.PasswordRequireUppercase,
-		PasswordRequireLowercase:  loaded.PasswordRequireLowercase,
-		PasswordRequireDigit:      loaded.PasswordRequireDigit,
-		PasswordRequireSymbol:     loaded.PasswordRequireSymbol,
-		MaxFailedLoginAttempts:    loaded.MaxFailedLoginAttempts,
-		LockoutDurationMinutes:    loaded.LockoutDurationMinutes,
-		SessionTTLHours:           loaded.SessionTTLHours,
-		ElevatedBearerTTLMinutes:  loaded.ElevatedBearerTTLMinutes,
-		RequireMFAForAdmins:       loaded.RequireMFAForAdmins,
-		RequireMFAForAllUsers:     loaded.RequireMFAForAllUsers,
-		AllowMagicLinkLogin:       loaded.AllowMagicLinkLogin,
-		Require2FAOnElevatedToken: loaded.Require2FAOnElevatedToken,
+		PasswordMinLength:                loaded.PasswordMinLength,
+		PasswordRequireUppercase:         loaded.PasswordRequireUppercase,
+		PasswordRequireLowercase:         loaded.PasswordRequireLowercase,
+		PasswordRequireDigit:             loaded.PasswordRequireDigit,
+		PasswordRequireSymbol:            loaded.PasswordRequireSymbol,
+		MaxFailedLoginAttempts:           loaded.MaxFailedLoginAttempts,
+		LockoutDurationMinutes:           loaded.LockoutDurationMinutes,
+		SessionTTLHours:                  loaded.SessionTTLHours,
+		ElevatedBearerTTLMinutes:         loaded.ElevatedBearerTTLMinutes,
+		RequireMFAForAdmins:              loaded.RequireMFAForAdmins,
+		RequireMFAForAllUsers:            loaded.RequireMFAForAllUsers,
+		AllowMagicLinkLogin:              loaded.AllowMagicLinkLogin,
+		Require2FAOnElevatedToken:        loaded.Require2FAOnElevatedToken,
+		AdminBatchImportMaxRows:          loaded.AdminBatchImportMaxRows,
+		AdminPasswordResetRevokeSessions: loaded.AdminPasswordResetRevokeSessions,
 	}
 	if out.PasswordMinLength < 0 {
 		out.PasswordMinLength = def.PasswordMinLength
@@ -113,6 +123,9 @@ func LoadLoginSecurityPolicy(ctx context.Context, reader runtimecfg.Reader) Logi
 	}
 	if out.ElevatedBearerTTLMinutes <= 0 {
 		out.ElevatedBearerTTLMinutes = def.ElevatedBearerTTLMinutes
+	}
+	if out.AdminBatchImportMaxRows < 10 || out.AdminBatchImportMaxRows > 5000 {
+		out.AdminBatchImportMaxRows = def.AdminBatchImportMaxRows
 	}
 	return out
 }
@@ -182,6 +195,7 @@ func LoginSecuritySchema() runtimecfg.SchemaSpec {
 	minLock, maxLock := 1.0, 1440.0
 	minSess, maxSess := 1.0, 8760.0
 	minElev, maxElev := 1.0, 120.0
+	minImport, maxImport := 10.0, 5000.0
 	return runtimecfg.SchemaSpec{
 		Namespace: LoginSecurityNamespace,
 		Owner:     "domains.accounts",
@@ -199,6 +213,8 @@ func LoginSecuritySchema() runtimecfg.SchemaSpec {
 			{Key: "requireMfaForAllUsers", Type: runtimecfg.TypeBool, Default: def.RequireMFAForAllUsers, HotReload: true},
 			{Key: "allowMagicLinkLogin", Type: runtimecfg.TypeBool, Default: def.AllowMagicLinkLogin, HotReload: true},
 			{Key: "require2faOnElevatedBearer", Type: runtimecfg.TypeBool, Default: def.Require2FAOnElevatedToken, HotReload: true},
+			{Key: "adminBatchImportMaxRows", Type: runtimecfg.TypeInt, Default: def.AdminBatchImportMaxRows, Min: &minImport, Max: &maxImport, HotReload: true},
+			{Key: "adminPasswordResetRevokeSessions", Type: runtimecfg.TypeBool, Default: def.AdminPasswordResetRevokeSessions, HotReload: true},
 		},
 	}
 }

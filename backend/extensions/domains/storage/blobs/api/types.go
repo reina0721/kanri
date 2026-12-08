@@ -96,9 +96,21 @@ type StreamClaims = struct {
 
 // GCSweepResult summarizes one two-phase orphan garbage collection pass.
 type GCSweepResult = struct {
-	MarkedPending int64
-	Restored      int64
-	Deleted       int64
+	MarkedPending  int64
+	Restored       int64
+	Deleted        int64
+	ReclaimedBytes int64
+}
+
+// GCStats summarizes active vs orphan-pending CAS blobs and GC configuration.
+type GCStats = struct {
+	ReadyBlobCount       int64
+	ReadyBytes           int64
+	PendingGCCount       int64
+	PendingGCBytes       int64
+	OldestPendingAt      *int64
+	GCGraceHours         int
+	GCSweepIntervalHours int
 }
 
 // GlobalPhysicalStats summarizes physical deduplicated blob consumption across the CAS store.
@@ -118,6 +130,7 @@ type Store interface {
 	CompleteUploadSession(ctx context.Context, accountID, uploadID string, parts []CompletedPart, now int64) (BlobInfo, error)
 	AbortUploadSession(ctx context.Context, accountID, uploadID string, now int64) error
 	RunGCSweep(ctx context.Context, referenced map[string]struct{}, grace time.Duration, now int64) (GCSweepResult, error)
+	GCStats(ctx context.Context) (GCStats, error)
 	GlobalPhysicalStats(ctx context.Context) (GlobalPhysicalStats, error)
 }
 

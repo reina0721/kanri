@@ -187,3 +187,50 @@ paths:
       responses:
         "204":
           description: Team member removed
+  /api/v1/admin/teams/{teamId}/members/batch:
+    post:
+      operationId: adminBatchMutateTeamMembers
+      tags: [org, admin]
+      summary: Batch add, update roles, or remove members in a team
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Batch member mutation summary
+  /api/v1/admin/users/{accountId}/teams:
+    get:
+      operationId: adminListUserTeams
+      tags: [org, admin]
+      summary: List all teams and roles an employee belongs to
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Employee team memberships
+    delete:
+      operationId: adminRemoveUserFromAllTeams
+      tags: [org, admin]
+      summary: Remove an employee from all teams atomically (used during offboarding)
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Employee removed from all teams

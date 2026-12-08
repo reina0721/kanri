@@ -172,7 +172,8 @@
             "PUT /api/v1/storage/direct/{token}",
             "GET /api/v1/storage/objects/{token}",
             "GET /api/v1/storage/preview/{token}",
-            "GET /api/v1/storage/download/{token}"
+            "GET /api/v1/storage/download/{token}",
+            "GET /api/v1/admin/storage/gc-stats"
           ]
         }
       ]

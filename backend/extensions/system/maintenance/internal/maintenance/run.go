@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/config"
+	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	port "github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 
 	"github.com/reina0721/kanri/backend/kernel/host"
@@ -89,6 +90,7 @@ func Job(cfg Settings, runner RepairRunner, inspections *Inspections, repairs *R
 		return host.Unit{}, errors.New("maintenance release has no selected checks")
 	}
 	run := func(ctx context.Context, _ host.ResourceScope, _ host.TaskScope) error {
+		started := time.Now().UTC()
 		r := report{Mode: cfg.Mode}
 		var err error
 		if cfg.Mode == "inspect" {
@@ -109,17 +111,40 @@ func Job(cfg Settings, runner RepairRunner, inspections *Inspections, repairs *R
 			r.Repairs = &results
 		}
 		if err != nil {
-			switch {
-			case errors.Is(err, port.ErrBusy):
-				r.Failure = "lease_busy"
-			case errors.Is(err, port.ErrLost):
-				r.Failure = "lease_lost"
-			case errors.Is(err, context.Canceled):
-				r.Failure = "canceled"
-			case errors.Is(err, context.DeadlineExceeded):
-				r.Failure = "deadline_exceeded"
-			default:
-				r.Failure = "database_or_definition"
+			r.Failure = classifyFailure(err)
+		}
+		if rs, ok := runner.(reportStore); ok {
+			if reportID, idErr := entropy.UUIDv7(nil); idErr == nil {
+				rec := port.ReportRecord{
+					ReportID:   reportID,
+					Mode:       cfg.Mode,
+					Source:     "cli",
+					Target:     cfg.Repair + cfg.Report,
+					Failure:    r.Failure,
+					DurationMs: max(time.Since(started).Milliseconds(), 0),
+					AsOf:       r.AsOf,
+					CreatedAt:  started,
+				}
+				if r.Inspections != nil {
+					items := make([]port.InspectionItem, 0, len(*r.Inspections))
+					for _, f := range *r.Inspections {
+						items = append(items, port.InspectionItem{ID: f.ID, Class: f.Class, Field: f.Field, Type: f.Type, Count: f.Count})
+					}
+					rec.Inspections = items
+				}
+				if r.Retention != nil {
+					items := make([]port.RetentionItem, 0, len(*r.Retention))
+					for _, c := range *r.Retention {
+						items = append(items, port.RetentionItem{Owner: c.Owner, View: c.View, Class: c.Class, Count: c.Count})
+					}
+					rec.Retention = items
+				}
+				if r.Repairs != nil {
+					rec.Repairs = *r.Repairs
+				}
+				saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = rs.SaveReport(saveCtx, rec)
+				cancel()
 			}
 		}
 		if writeErr := json.NewEncoder(out).Encode(r); writeErr != nil {

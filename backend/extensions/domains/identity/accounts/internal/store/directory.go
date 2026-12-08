@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
@@ -114,6 +115,111 @@ func (d directoryView) BatchByUIDs(ctx context.Context, uids []int64) (map[int64
 	}
 	for _, row := range rows {
 		out[row.UID] = row.toSummary()
+	}
+	return out, nil
+}
+
+type statusDirectoryView struct{ store *Store }
+
+func (s *Store) StatusDirectory() api.StatusDirectory { return statusDirectoryView{store: s} }
+
+func toAdminStatus(doc document) api.AccountAdminStatus {
+	var uid int64
+	if doc.UID != nil {
+		uid = *doc.UID
+	}
+	state := doc.RestrictionState
+	if state == "" {
+		state = "active"
+	}
+	lifecycle := doc.LifecycleState
+	if lifecycle == "" {
+		lifecycle = "active"
+	}
+	return api.AccountAdminStatus{
+		AccountID:         doc.UUID,
+		UID:               uid,
+		Email:             doc.Email,
+		RestrictionState:  state,
+		MutedUntil:        doc.MutedUntil,
+		BannedUntil:       doc.BannedUntil,
+		RestrictionReason: doc.RestrictionReason,
+		LockedUntil:       doc.LockedUntil,
+		FailedLoginCount:  doc.FailedLoginCount,
+		LifecycleState:    lifecycle,
+	}
+}
+
+func (d statusDirectoryView) BatchStatusByAccountIDs(ctx context.Context, accountIDs []string) (map[string]api.AccountAdminStatus, error) {
+	out := make(map[string]api.AccountAdminStatus, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	col, err := d.store.col(ColUserAuths)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[document](ctx, col, datastore.In("UUID", accountIDs...))
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.UUID] = toAdminStatus(row)
+	}
+	return out, nil
+}
+
+func (d statusDirectoryView) MatchAccountIDs(ctx context.Context, emailQuery, status string, nowMillis int64) ([]string, error) {
+	col, err := d.store.col(ColUserAuths)
+	if err != nil {
+		return nil, err
+	}
+	var clauses []datastore.Filter
+	if q := strings.ToLower(strings.TrimSpace(emailQuery)); q != "" {
+		clauses = append(clauses, datastore.ContainsFold("emailLowerCase", q))
+	}
+	activeBan := datastore.And(
+		datastore.Eq("restrictionState", "banned"),
+		datastore.Or(
+			datastore.Eq("bannedUntil", nil),
+			datastore.Lte("bannedUntil", int64(0)),
+			datastore.Gt("bannedUntil", nowMillis),
+		),
+	)
+	activeMute := datastore.And(
+		datastore.Eq("restrictionState", "muted"),
+		datastore.Or(
+			datastore.Eq("mutedUntil", nil),
+			datastore.Lte("mutedUntil", int64(0)),
+			datastore.Gt("mutedUntil", nowMillis),
+		),
+	)
+	activeLock := datastore.Gt("lockedUntil", nowMillis)
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "banned":
+		clauses = append(clauses, activeBan)
+	case "muted":
+		clauses = append(clauses, activeMute)
+	case "locked":
+		clauses = append(clauses, activeLock)
+	case "active":
+		// Evaluate in-memory after fetching candidate rows so NULL/expired timestamps match identically across SQLite/PG/Mongo.
+	}
+	filter := datastore.And(clauses...)
+	rows, err := datastore.FindAll[document](ctx, col, filter)
+	if err != nil {
+		return nil, err
+	}
+	wantActive := strings.ToLower(strings.TrimSpace(status)) == "active"
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if wantActive {
+			cred := api.Credentials(row)
+			if cred.IsBanned(nowMillis) || cred.IsMuted(nowMillis) || cred.IsLocked(nowMillis) || cred.IsAnonymized() || cred.IsMemorialized() {
+				continue
+			}
+		}
+		out = append(out, row.UUID)
 	}
 	return out, nil
 }

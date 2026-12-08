@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -17,12 +18,19 @@ import (
 )
 
 var (
-	auditTeamCreate       = audit.Define("teams.create")
-	auditTeamUpdate       = audit.Define("teams.update")
-	auditTeamDelete       = audit.Define("teams.delete")
-	auditTeamMemberUpsert = audit.Define("teams.member.upsert")
-	auditTeamMemberRemove = audit.Define("teams.member.remove")
+	auditTeamCreate        = audit.Define("teams.create")
+	auditTeamUpdate        = audit.Define("teams.update")
+	auditTeamDelete        = audit.Define("teams.delete")
+	auditTeamMemberUpsert  = audit.Define("teams.member.upsert")
+	auditTeamMemberRemove  = audit.Define("teams.member.remove")
+	auditTeamMemberBatch   = audit.Define("teams.member.batch")
+	auditTeamUserRemoveAll = audit.Define("teams.admin.user_remove_all")
 )
+
+type batchMemberStore interface {
+	BatchMutateMembers(ctx context.Context, teamID string, add []api.BatchMemberEntry, remove []string, actorID string, now int64) (int, int, error)
+	RemoveAllMembershipsForAccount(ctx context.Context, accountID string, now int64) (int64, error)
+}
 
 type Guard interface {
 	RequireSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
@@ -52,6 +60,9 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodDelete, Path: "/api/v1/admin/teams/{teamId}", Permission: "admin.teams.write", Handle: h.Guard.RequirePermission("admin.teams.write", h.adminDeleteTeam)},
 		{Method: http.MethodPut, Path: "/api/v1/admin/teams/{teamId}/members/{accountId}", Permission: "admin.teams.write", Handle: h.Guard.RequirePermission("admin.teams.write", h.adminUpsertMember)},
 		{Method: http.MethodDelete, Path: "/api/v1/admin/teams/{teamId}/members/{accountId}", Permission: "admin.teams.write", Handle: h.Guard.RequirePermission("admin.teams.write", h.adminRemoveMember)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/teams/{teamId}/members/batch", Permission: "admin.teams.write", Handle: h.Guard.RequirePermission("admin.teams.write", h.adminBatchMembers)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/users/{accountId}/teams", Permission: "admin.teams.read", Handle: h.Guard.RequirePermission("admin.teams.read", h.adminListUserTeams)},
+		{Method: http.MethodDelete, Path: "/api/v1/admin/users/{accountId}/teams", Permission: "admin.teams.write", Handle: h.Guard.RequirePermission("admin.teams.write", h.adminRemoveUserFromAllTeams)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "teams"
@@ -98,10 +109,16 @@ type createTeamRequest struct {
 }
 
 type updateTeamRequest struct {
+	Slug         *string                    `json:"slug,omitempty"`
 	Name         *string                    `json:"name,omitempty"`
 	Description  *string                    `json:"description,omitempty"`
 	Kind         *string                    `json:"kind,omitempty"`
 	ParentTeamID transport.Optional[string] `json:"parentTeamId,omitempty"`
+}
+
+type batchMembersRequest struct {
+	Add    []upsertMemberRequest `json:"add,omitempty"`
+	Remove []string              `json:"remove,omitempty"`
 }
 
 type upsertMemberRequest struct {
@@ -391,6 +408,7 @@ func (h Handlers) adminUpdateTeam(w http.ResponseWriter, r *http.Request, p acce
 	}
 	in := api.UpdateTeamInput{
 		TeamID:      teamID,
+		Slug:        req.Slug,
 		Name:        req.Name,
 		Description: req.Description,
 		Kind:        req.Kind,
@@ -483,4 +501,101 @@ func (h Handlers) adminRemoveMember(w http.ResponseWriter, r *http.Request, p ac
 		Outcome: audit.Succeeded,
 	})
 	h.Responder.NoContent(w, r)
+}
+
+func (h Handlers) adminBatchMembers(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	teamID := strings.TrimSpace(r.PathValue("teamId"))
+	var req batchMembersRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	if len(req.Add)+len(req.Remove) == 0 || len(req.Add)+len(req.Remove) > 200 {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "teams.invalid_input")
+		return
+	}
+	bs, ok := h.Store.(batchMemberStore)
+	if !ok {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "teams.unavailable")
+		return
+	}
+	adds := make([]api.BatchMemberEntry, 0, len(req.Add))
+	for _, a := range req.Add {
+		adds = append(adds, api.BatchMemberEntry{AccountID: a.AccountID, Role: a.Role})
+	}
+	added, removed, err := bs.BatchMutateMembers(r.Context(), teamID, adds, req.Remove, p.AccountID, clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapStoreErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
+		Action:  auditTeamMemberBatch,
+		Actor:   audit.UUID(p.AccountID),
+		Object:  audit.Ref("team", teamID),
+		Outcome: audit.Succeeded,
+	})
+	h.Responder.OK(w, r, map[string]any{
+		"teamId":  teamID,
+		"added":   added,
+		"removed": removed,
+	})
+}
+
+func (h Handlers) adminListUserTeams(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	accountID := strings.TrimSpace(r.PathValue("accountId"))
+	if accountID == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "teams.invalid_input")
+		return
+	}
+	list, memberships, err := h.Store.ListAccountTeams(r.Context(), accountID)
+	if err != nil {
+		h.mapStoreErr(w, r, err)
+		return
+	}
+	roleByTeam := make(map[string]string, len(memberships))
+	for _, m := range memberships {
+		roleByTeam[m.TeamID] = m.Role
+	}
+	out := make([]myTeamDTO, 0, len(list))
+	for _, t := range list {
+		out = append(out, myTeamDTO{Team: toTeamDTO(t), Role: roleByTeam[t.TeamID]})
+	}
+	h.Responder.OK(w, r, out)
+}
+
+func (h Handlers) adminRemoveUserFromAllTeams(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	accountID := strings.TrimSpace(r.PathValue("accountId"))
+	if accountID == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "teams.invalid_input")
+		return
+	}
+	bs, ok := h.Store.(batchMemberStore)
+	if !ok {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "teams.unavailable")
+		return
+	}
+	removed, err := bs.RemoveAllMembershipsForAccount(r.Context(), accountID, clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapStoreErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
+		Action:  auditTeamUserRemoveAll,
+		Actor:   audit.UUID(p.AccountID),
+		Object:  audit.Ref("account", accountID),
+		Outcome: audit.Succeeded,
+	})
+	h.Responder.OK(w, r, map[string]any{
+		"accountId":    accountID,
+		"removedCount": removed,
+	})
 }

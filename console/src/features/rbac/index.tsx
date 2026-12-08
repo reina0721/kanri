@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Shield, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Shield, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
@@ -8,7 +8,7 @@ import { parseAdminError } from '@/lib/api-client'
 import { groupPermissions, permissionLabel } from '@/lib/rbac-i18n'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -18,9 +18,85 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+
+interface RoleTemplate {
+  key: string
+  name: string
+  category: string
+  permissions: string[]
+}
+
+const ROLE_TEMPLATES: RoleTemplate[] = [
+  {
+    key: 'org_admin',
+    name: 'org_admin',
+    category: 'governance',
+    permissions: [
+      'admin.users.read',
+      'admin.users.create',
+      'admin.users.write',
+      'admin.accounts.moderate',
+      'admin.invitations.read',
+      'admin.invitations.write',
+      'admin.teams.write',
+      'admin.sync.clients.read',
+      'admin.sync.clients.write',
+    ],
+  },
+  {
+    key: 'space_acl_admin',
+    name: 'space_acl_admin',
+    category: 'governance',
+    permissions: [
+      'admin.users.read',
+      'admin.spaces.read',
+      'admin.spaces.write',
+      'admin.spaces.override-acl',
+      'admin.acl.presets.write',
+    ],
+  },
+  {
+    key: 'security_auditor',
+    name: 'security_auditor',
+    category: 'compliance',
+    permissions: [
+      'admin.users.read',
+      'admin.spaces.read',
+      'admin.sync.clients.read',
+      'admin.rbac.roles.read',
+      'admin.rbac.permissions.read',
+      'admin.rbac.users.read',
+      'admin.audit.read',
+      'admin.cluster.read',
+    ],
+  },
+  {
+    key: 'ops_admin',
+    name: 'ops_admin',
+    category: 'operations',
+    permissions: [
+      'admin.storage.read',
+      'admin.storage.write',
+      'admin.runtimeconfig.read',
+      'admin.runtimeconfig.write',
+      'admin.featureflags.read',
+      'admin.featureflags.write',
+      'admin.system_update.read',
+      'admin.system_update.manage',
+      'admin.jobs.read',
+      'admin.jobs.write',
+      'admin.cluster.read',
+      'admin.maintenance.read',
+      'admin.maintenance.write',
+      'admin.secrets.read',
+    ],
+  },
+]
 
 export function RbacPage() {
   const { t } = useTranslation()
@@ -34,6 +110,17 @@ export function RbacPage() {
   // Role permission binding dialog state
   const [editingRole, setEditingRole] = useState<adminAPI.RbacRole | null>(null)
   const [selectedPerms, setSelectedPerms] = useState<string[]>([])
+
+  // Role metadata edit dialog state
+  const [metaRole, setMetaRole] = useState<adminAPI.RbacRole | null>(null)
+  const [metaName, setMetaName] = useState('')
+  const [metaDesc, setMetaDesc] = useState('')
+  const [metaCategory, setMetaCategory] = useState('')
+
+  // Confirm delete dialogs
+  const [deleteRoleTarget, setDeleteRoleTarget] = useState<adminAPI.RbacRole | null>(null)
+  const [deletePermTarget, setDeletePermTarget] = useState<adminAPI.RbacPermission | null>(null)
+  const [applyingTpl, setApplyingTpl] = useState<string | null>(null)
 
   const rolesQ = useQuery({
     queryKey: ['rbac-roles'],
@@ -55,12 +142,47 @@ export function RbacPage() {
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
+  const updateRoleMetaMut = useMutation({
+    mutationFn: () =>
+      adminAPI.updateRbacRole(metaRole!.roleId, {
+        name: metaName.trim(),
+        description: metaDesc.trim(),
+        category: metaCategory.trim(),
+      }),
+    onSuccess: () => {
+      toast.success(t('common.success'))
+      setMetaRole(null)
+      void qc.invalidateQueries({ queryKey: ['rbac-roles'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const deleteRoleMut = useMutation({
+    mutationFn: (roleId: string) => adminAPI.deleteRbacRole(roleId),
+    onSuccess: () => {
+      toast.success(t('common.success'))
+      setDeleteRoleTarget(null)
+      void qc.invalidateQueries({ queryKey: ['rbac-roles'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
   const createPermMut = useMutation({
     mutationFn: adminAPI.createRbacPermission,
     onSuccess: () => {
       toast.success(t('common.success'))
       setPermCode('')
       setPermDesc('')
+      void qc.invalidateQueries({ queryKey: ['rbac-perms'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const deletePermMut = useMutation({
+    mutationFn: (permissionId: string) => adminAPI.deleteRbacPermission(permissionId),
+    onSuccess: () => {
+      toast.success(t('common.success'))
+      setDeletePermTarget(null)
       void qc.invalidateQueries({ queryKey: ['rbac-perms'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
@@ -85,6 +207,37 @@ export function RbacPage() {
   const openRolePermsDialog = (role: adminAPI.RbacRole) => {
     setEditingRole(role)
     setSelectedPerms([...(role.permissions ?? [])])
+  }
+
+  const openRoleMetaDialog = (role: adminAPI.RbacRole) => {
+    setMetaRole(role)
+    setMetaName(role.name)
+    setMetaDesc(role.description || '')
+    setMetaCategory(role.category || '')
+  }
+
+  const handleApplyTemplate = async (tpl: RoleTemplate) => {
+    setApplyingTpl(tpl.key)
+    try {
+      const availableCodes = new Set(perms.map((p) => p.code))
+      const validCodes = tpl.permissions.filter((c) => availableCodes.has(c))
+      let role = roles.find((r) => r.name === tpl.name)
+      if (!role) {
+        role = await adminAPI.createRbacRole({
+          name: tpl.name,
+          category: tpl.category,
+          description: t(`rbac.templates.${tpl.key}.desc`),
+        })
+      }
+      await adminAPI.setRolePermissions(role.roleId, validCodes)
+      toast.success(t('rbac.templateApplied', { name: tpl.name, count: validCodes.length }))
+      void qc.invalidateQueries({ queryKey: ['rbac-roles'] })
+      void qc.invalidateQueries({ queryKey: ['rbac-perms'] })
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setApplyingTpl(null)
+    }
   }
 
   const togglePerm = (code: string) => {
@@ -122,6 +275,51 @@ export function RbacPage() {
           </TabsList>
 
           <TabsContent value='roles' className='space-y-4'>
+            <Card>
+              <CardHeader className='pb-3'>
+                <CardTitle className='flex items-center gap-2 text-sm'>
+                  <Sparkles className='size-4 text-primary' />
+                  <span>{t('rbac.templatesTitle')}</span>
+                </CardTitle>
+                <CardDescription className='text-xs'>{t('rbac.templatesDesc')}</CardDescription>
+              </CardHeader>
+              <CardContent className='grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4'>
+                {ROLE_TEMPLATES.map((tpl) => {
+                  const exists = roles.some((r) => r.name === tpl.name)
+                  return (
+                    <div
+                      key={tpl.key}
+                      className='flex flex-col justify-between gap-2 rounded-lg border bg-muted/20 p-3 text-xs'
+                    >
+                      <div className='space-y-1'>
+                        <div className='flex items-center justify-between gap-1'>
+                          <span className='font-semibold'>
+                            {t(`rbac.templates.${tpl.key}.title`)}
+                          </span>
+                          <Badge variant='outline' className='font-mono text-[10px]'>
+                            {tpl.permissions.length}
+                          </Badge>
+                        </div>
+                        <p className='text-[11px] text-muted-foreground'>
+                          {t(`rbac.templates.${tpl.key}.desc`)}
+                        </p>
+                      </div>
+                      <Button
+                        size='sm'
+                        variant={exists ? 'outline' : 'secondary'}
+                        className='h-7 w-full text-xs'
+                        disabled={applyingTpl !== null}
+                        onClick={() => void handleApplyTemplate(tpl)}
+                        data-testid={`rbac-template-${tpl.key}`}
+                      >
+                        {exists ? t('rbac.syncTemplateBtn') : t('rbac.applyTemplateBtn')}
+                      </Button>
+                    </div>
+                  )
+                })}
+              </CardContent>
+            </Card>
+
             <form
               onSubmit={(e) => {
                 e.preventDefault()
@@ -177,22 +375,27 @@ export function RbacPage() {
                           <span>{t('rbac.configurePerms')}</span>
                         </Button>
                         {!isSuperAdmin && (
-                          <Button
-                            size='icon'
-                            variant='ghost'
-                            className='h-7 w-7 text-destructive'
-                            onClick={async () => {
-                              try {
-                                await adminAPI.deleteRbacRole(r.roleId)
-                                toast.success(t('common.success'))
-                                void qc.invalidateQueries({ queryKey: ['rbac-roles'] })
-                              } catch (err) {
-                                toast.error(parseAdminError(err).message)
-                              }
-                            }}
-                          >
-                            <Trash2 className='size-3.5' />
-                          </Button>
+                          <>
+                            <Button
+                              size='icon'
+                              variant='ghost'
+                              className='h-7 w-7'
+                              onClick={() => openRoleMetaDialog(r)}
+                              title={t('common.edit')}
+                              data-testid={`rbac-edit-role-${r.name}`}
+                            >
+                              <Pencil className='size-3.5' />
+                            </Button>
+                            <Button
+                              size='icon'
+                              variant='ghost'
+                              className='h-7 w-7 text-destructive'
+                              onClick={() => setDeleteRoleTarget(r)}
+                              title={t('common.delete')}
+                            >
+                              <Trash2 className='size-3.5' />
+                            </Button>
+                          </>
                         )}
                       </div>
                     </CardHeader>
@@ -276,15 +479,7 @@ export function RbacPage() {
                             size='icon'
                             variant='ghost'
                             className='h-7 w-7 shrink-0 text-destructive'
-                            onClick={async () => {
-                              try {
-                                await adminAPI.deleteRbacPermission(p.permissionId)
-                                toast.success(t('common.success'))
-                                void qc.invalidateQueries({ queryKey: ['rbac-perms'] })
-                              } catch (err) {
-                                toast.error(parseAdminError(err).message)
-                              }
-                            }}
+                            onClick={() => setDeletePermTarget(p)}
                           >
                             <Trash2 className='size-3.5' />
                           </Button>
@@ -387,6 +582,70 @@ export function RbacPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <Dialog open={metaRole !== null} onOpenChange={(o) => !o && setMetaRole(null)}>
+          <DialogContent className='sm:max-w-md'>
+            <DialogHeader>
+              <DialogTitle>
+                {t('common.edit')} · {metaRole?.name}
+              </DialogTitle>
+            </DialogHeader>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                updateRoleMetaMut.mutate()
+              }}
+              className='space-y-3'
+            >
+              <div className='space-y-1'>
+                <Label>{t('rbac.roleName')}</Label>
+                <Input value={metaName} onChange={(e) => setMetaName(e.target.value)} required />
+              </div>
+              <div className='space-y-1'>
+                <Label>{t('rbac.category')}</Label>
+                <Input value={metaCategory} onChange={(e) => setMetaCategory(e.target.value)} />
+              </div>
+              <div className='space-y-1'>
+                <Label>{t('rbac.description')}</Label>
+                <Input value={metaDesc} onChange={(e) => setMetaDesc(e.target.value)} />
+              </div>
+              <DialogFooter>
+                <Button type='button' variant='outline' onClick={() => setMetaRole(null)}>
+                  {t('common.cancel')}
+                </Button>
+                <Button type='submit' disabled={updateRoleMetaMut.isPending}>
+                  {updateRoleMetaMut.isPending ? t('common.saving') : t('common.save')}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        <ConfirmDialog
+          open={deleteRoleTarget !== null}
+          onOpenChange={(o) => !o && setDeleteRoleTarget(null)}
+          destructive
+          title={t('common.delete')}
+          desc={t('rbac.deleteRoleConfirm', { name: deleteRoleTarget?.name || '' })}
+          confirmText={t('common.delete')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={deleteRoleMut.isPending}
+          handleConfirm={() => deleteRoleTarget && deleteRoleMut.mutate(deleteRoleTarget.roleId)}
+        />
+
+        <ConfirmDialog
+          open={deletePermTarget !== null}
+          onOpenChange={(o) => !o && setDeletePermTarget(null)}
+          destructive
+          title={t('common.delete')}
+          desc={t('rbac.deletePermConfirm', { code: deletePermTarget?.code || '' })}
+          confirmText={t('common.delete')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={deletePermMut.isPending}
+          handleConfirm={() =>
+            deletePermTarget && deletePermMut.mutate(deletePermTarget.permissionId)
+          }
+        />
       </Main>
     </>
   )

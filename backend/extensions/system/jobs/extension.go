@@ -61,6 +61,18 @@ func BindEnqueuer(in EnqueuerInputs) (enqueuer jobsport.Enqueuer, err error) {
 	return store.New(in.Router.For(store.OwnerID), in.Clock), nil
 }
 
+type InspectorInputs struct {
+	Router datastore.Router
+	Clock  clock.Source
+}
+
+func BindInspector(in InspectorInputs) (inspector jobsport.Inspector, err error) {
+	if in.Router == nil {
+		return nil, errors.New("system.jobs.inspector requires datastore router")
+	}
+	return store.New(in.Router.For(store.OwnerID), in.Clock), nil
+}
+
 type GeneralWorkerInputs struct {
 	Units     spi.UnitSink
 	Settings  GeneralSettings

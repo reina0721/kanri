@@ -120,6 +120,13 @@
           "range": "1.0"
         },
         {
+          "to": "in.AccountStatus",
+          "name": "accounts.status-directory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Cards",
           "name": "profiles.card-invalidation",
           "range": "1.0",

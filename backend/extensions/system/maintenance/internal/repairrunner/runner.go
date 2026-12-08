@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	OwnerID       = "system.maintenance"
-	ledgerName    = "maintenance-checkpoints"
-	leaseDuration = time.Minute
+	OwnerID           = "system.maintenance"
+	ledgerName        = "maintenance-checkpoints"
+	reportsCollection = "maintenance-reports"
+	leaseDuration     = time.Minute
 )
 
 var (
@@ -28,11 +29,18 @@ var (
 	errRun        = errors.New("maintenance datastore operation failed")
 )
 
-// Schemas declares the maintenance checkpoint collection.
+// Schemas declares the maintenance checkpoint and diagnostic report collections.
 func Schemas() []datastore.SchemaSpec {
 	return []datastore.SchemaSpec{
 		{
 			Collection: ledgerName,
+		},
+		{
+			Collection: reportsCollection,
+			Indexes: []datastore.IndexSpec{
+				{Name: "reportId_unique", Keys: []datastore.IndexKey{{Field: "reportId"}}, Unique: true},
+				{Name: "created_desc", Keys: []datastore.IndexKey{{Field: "createdAt", Desc: true}}},
+			},
 		},
 	}
 }
@@ -44,7 +52,7 @@ func Descriptor() storage.DomainDescriptor {
 		Group:       "system",
 		DefaultRole: storage.RoleConfig,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
-		Collections: []string{ledgerName},
+		Collections: []string{ledgerName, reportsCollection},
 		Order:       9,
 		Prepare: func(ctx context.Context, ds datastore.Store) error {
 			for _, spec := range Schemas() {

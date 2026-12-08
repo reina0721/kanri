@@ -37,7 +37,7 @@ func TestManifestResolvesGeneralAndMediaProfiles(t *testing.T) {
 	if err := manifestfile.Read("extension.json", &jobsManifest); err != nil {
 		t.Fatalf("read extension.json: %v", err)
 	}
-	if jobsManifest.Format != spi.NamedFormat || jobsManifest.ID != "system.jobs" || len(jobsManifest.Units) != 5 {
+	if jobsManifest.Format != spi.NamedFormat || jobsManifest.ID != "system.jobs" || len(jobsManifest.Units) != 6 {
 		t.Fatalf("unexpected manifest header: format=%d id=%q units=%d", jobsManifest.Format, jobsManifest.ID, len(jobsManifest.Units))
 	}
 

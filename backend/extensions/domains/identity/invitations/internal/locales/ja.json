@@ -5,7 +5,7 @@
   "invitations.new_account_cooldown": "新規登録アカウントは招待コードを生成する前に一定期間お待ちいただく必要があります。",
   "invitations.cooldown_active": "最近招待コードを生成したばかりです。しばらく待ってから再生成してください。",
   "invitations.not_found": "招待コードが見つかりません。",
-  "invitations.unassigned": "この招待コードはまだ使用されていません。",
+  "invitations.invalid_input": "招待コードのリクエストパラメータが無効です。",
   "invitations.invalid_pagination": "ページネーションパラメータが無効です。",
   "invitations.service_unavailable": "招待コードサービスは一時的に利用できません。しばらくしてから再試行してください。"
 }

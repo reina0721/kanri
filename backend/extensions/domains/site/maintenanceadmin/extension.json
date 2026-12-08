@@ -1,0 +1,85 @@
+{
+  "format": 2,
+  "id": "domains.maintenanceadmin",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.maintenanceadmin.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "system.maintenance"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.maintenanceadmin.http",
+      "register": "RegisterRoutes",
+      "requires": [
+        {
+          "to": "in.Service",
+          "name": "maintenance.service",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/admin/maintenance/targets",
+            "GET /api/v1/admin/maintenance/reports",
+            "GET /api/v1/admin/maintenance/reports/{reportId}",
+            "POST /api/v1/admin/maintenance/inspect",
+            "POST /api/v1/admin/maintenance/plan",
+            "POST /api/v1/admin/maintenance/apply",
+            "POST /api/v1/admin/maintenance/verify",
+            "POST /api/v1/admin/maintenance/retention"
+          ]
+        }
+      ]
+    }
+  ]
+}

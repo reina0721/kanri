@@ -254,6 +254,38 @@ func (s *PATStore) RevokeToken(ctx context.Context, accountID, tokenID string, n
 	return doc.toAPI(), nil
 }
 
+// RevokeAllForAccount marks all non-revoked PATs of an account as revoked and returns their token hashes for cache eviction.
+func (s *PATStore) RevokeAllForAccount(ctx context.Context, accountID string, now int64) ([]string, error) {
+	col, err := s.col()
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.ListByAccount(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	hashes := make([]string, 0, len(existing))
+	for _, rec := range existing {
+		if rec.RevokedAt == nil {
+			hashes = append(hashes, rec.TokenHash)
+		}
+	}
+	if len(hashes) == 0 {
+		return hashes, nil
+	}
+	filter := datastore.And(
+		datastore.Eq("accountId", accountID),
+		datastore.Eq("revokedAt", nil),
+	)
+	if _, err := col.UpdateMany(ctx, filter, datastore.NewUpdate().Set("revokedAt", now)); err != nil {
+		return nil, err
+	}
+	if s.accountCache != nil {
+		s.accountCache.Delete(accountID)
+	}
+	return hashes, nil
+}
+
 func (s *PATStore) BatchUpdateLastUsed(ctx context.Context, updates map[string]int64) error {
 	if s == nil || s.Handle == nil || len(updates) == 0 {
 		return nil

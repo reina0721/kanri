@@ -710,6 +710,39 @@ func (s *Store) buildNodePath(ctx context.Context, spaceID string, n nodeDoc) st
 	return strings.Join(parts, "/")
 }
 
+func (s *Store) spaceNodeCounts(ctx context.Context, st datastore.Store, spaceIDs []string) map[string][2]int64 {
+	counts := make(map[string][2]int64, len(spaceIDs))
+	if len(spaceIDs) == 0 {
+		return counts
+	}
+	rows, err := datastore.FindAll[struct {
+		SpaceID string `ds:"spaceId" json:"spaceId"`
+		Kind    string `ds:"kind" json:"kind"`
+	}](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(
+			datastore.In("spaceId", spaceIDs...),
+			datastore.Exists("deletedAt", false),
+		),
+		datastore.WithProjection("spaceId", "kind"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return counts
+	}
+	for _, r := range rows {
+		c := counts[r.SpaceID]
+		if r.Kind == api.NodeKindFolder {
+			c[1]++
+		} else {
+			c[0]++
+		}
+		counts[r.SpaceID] = c
+	}
+	return counts
+}
+
 // --- Space CRUD ---
 
 func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived bool, page, pageSize int) ([]api.Space, int64, error) {
@@ -750,11 +783,21 @@ func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived
 	if err != nil {
 		return nil, 0, err
 	}
+	spaceIDs := make([]string, 0, len(docs))
+	for _, d := range docs {
+		spaceIDs = append(spaceIDs, d.SpaceID)
+	}
+	counts := s.spaceNodeCounts(ctx, st, spaceIDs)
 	out := make([]api.Space, 0, len(docs))
 	for _, d := range docs {
 		dec, _ := s.evalNode(ctx, d.SpaceID, "", nil, actor)
 		ep, _ := s.acl.SpaceACLEpoch(ctx, d.SpaceID)
-		out = append(out, toSpace(d, ep, dec.Capabilities))
+		sp := toSpace(d, ep, dec.Capabilities)
+		if c, ok := counts[d.SpaceID]; ok {
+			sp.FileCount = c[0]
+			sp.FolderCount = c[1]
+		}
+		out = append(out, sp)
 	}
 	return out, total, nil
 }
@@ -783,10 +826,20 @@ func (s *Store) AdminListSpaces(ctx context.Context, includeArchived bool, page,
 	if err != nil {
 		return nil, 0, err
 	}
+	spaceIDs := make([]string, 0, len(docs))
+	for _, d := range docs {
+		spaceIDs = append(spaceIDs, d.SpaceID)
+	}
+	counts := s.spaceNodeCounts(ctx, st, spaceIDs)
 	out := make([]api.Space, 0, len(docs))
 	for _, d := range docs {
 		ep, _ := s.acl.SpaceACLEpoch(ctx, d.SpaceID)
-		out = append(out, toSpace(d, ep, nil))
+		sp := toSpace(d, ep, nil)
+		if c, ok := counts[d.SpaceID]; ok {
+			sp.FileCount = c[0]
+			sp.FolderCount = c[1]
+		}
+		out = append(out, sp)
 	}
 	return out, total, nil
 }
@@ -886,7 +939,14 @@ func (s *Store) GetSpace(ctx context.Context, spaceID string, actor api.Actor) (
 		}
 	}
 	ep, _ := s.acl.SpaceACLEpoch(ctx, spaceID)
-	return toSpace(doc, ep, dec.Capabilities), nil
+	sp := toSpace(doc, ep, dec.Capabilities)
+	if st, stErr := s.store(); stErr == nil {
+		if c, ok := s.spaceNodeCounts(ctx, st, []string{spaceID})[spaceID]; ok {
+			sp.FileCount = c[0]
+			sp.FolderCount = c[1]
+		}
+	}
+	return sp, nil
 }
 
 func (s *Store) UpdateSpace(ctx context.Context, in api.UpdateSpaceInput) (api.Space, error) {
@@ -986,6 +1046,42 @@ func (s *Store) ArchiveSpace(ctx context.Context, spaceID string, actor api.Acto
 		s.emitDomainEvent(ctx, "space.archived", spaceID, "", actor.AccountID, nil)
 	}
 	return err
+}
+
+func (s *Store) UnarchiveSpace(ctx context.Context, spaceID string, actor api.Actor, now int64) (api.Space, error) {
+	if _, err := s.loadActiveSpace(ctx, spaceID); err != nil {
+		return api.Space{}, err
+	}
+	if _, err := s.requireVisibleAndCap(ctx, spaceID, "", nil, actor, capManageACL); err != nil {
+		return api.Space{}, err
+	}
+	st, err := s.store()
+	if err != nil {
+		return api.Space{}, err
+	}
+	var updated spaceDoc
+	found, err := st.Collection(colSpaces).FindOneAndUpdate(
+		ctx,
+		datastore.Eq("spaceId", spaceID),
+		datastore.NewUpdate().Unset("archivedAt").Set("updatedAt", now),
+		&updated,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
+		return api.Space{}, err
+	}
+	if !found {
+		return api.Space{}, api.ErrNotFound
+	}
+	ep, _ := s.acl.SpaceACLEpoch(ctx, spaceID)
+	dec, _ := s.evalNode(ctx, spaceID, "", nil, actor)
+	sp := toSpace(updated, ep, dec.Capabilities)
+	if c, ok := s.spaceNodeCounts(ctx, st, []string{spaceID})[spaceID]; ok {
+		sp.FileCount = c[0]
+		sp.FolderCount = c[1]
+	}
+	s.emitDomainEvent(ctx, "space.unarchived", spaceID, "", actor.AccountID, nil)
+	return sp, nil
 }
 
 // --- Tree Browsing, Preview/Download Isolation, Search & Bookmarks ---

@@ -1,0 +1,8 @@
+{
+  "maintenanceadmin.invalid_input": "資料維護請求參數無效。",
+  "maintenanceadmin.lease_busy": "目前已有其他修復任務持有獨占租約，請稍後再試。",
+  "maintenanceadmin.rate_limited": "資料維護請求過於頻繁，請稍後再試。",
+  "maintenanceadmin.report_not_found": "找不到指定的診斷報告。",
+  "maintenanceadmin.target_not_found": "找不到指定的維護修復或保留策略目標。",
+  "maintenanceadmin.unavailable": "資料維護服務暫時無法使用，請稍後再試。"
+}

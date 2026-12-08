@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/invitations/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/invitations/internal/store"
 )
@@ -14,8 +15,9 @@ type Issuer interface {
 }
 
 type RepositoryInputs struct {
-	Router datastore.Router
-	Issuer Issuer
+	Router     datastore.Router
+	Issuer     Issuer
+	RuntimeCfg runtimecfg.Reader
 }
 
 func BindRepository(in RepositoryInputs) (result api.Repository, err error) {
@@ -23,9 +25,10 @@ func BindRepository(in RepositoryInputs) (result api.Repository, err error) {
 		return nil, errors.New("domains.invitations.repository requires datastore router")
 	}
 	return &store.Store{
-		Router: in.Router,
-		Handle: in.Router.For(store.OwnerID),
-		Issuer: in.Issuer,
+		Router:     in.Router,
+		Handle:     in.Router.For(store.OwnerID),
+		Issuer:     in.Issuer,
+		RuntimeCfg: in.RuntimeCfg,
 	}, nil
 }
 

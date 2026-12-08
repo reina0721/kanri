@@ -30,7 +30,10 @@
     "loading": "Loading...",
     "empty": "No records found",
     "confirm": "Confirm",
-    "success": "Done"
+    "success": "Done",
+    "prevPage": "Previous",
+    "nextPage": "Next",
+    "paginationSummary": "Page {{page}} · {{total}} total records"
   },
   "auth": {
     "signInTitle": "Admin Sign In",
@@ -47,7 +50,20 @@
     "bootstrapButton": "Create Super Admin & Sign In",
     "alreadyBootstrapped": "System is already initialized. Please sign in.",
     "backToSignIn": "Already set up? Sign in",
-    "logout": "Sign out"
+    "logout": "Sign out",
+    "bootstrapStepAdmin": "1. Super Admin",
+    "bootstrapStepBranding": "2. Site Identity",
+    "bootstrapAdminCreated": "Super Admin created and signed in",
+    "bootstrapBrandingTitle": "Configure Site Identity",
+    "bootstrapBrandingDesc": "Optionally customize your deployment name, public URL, and default language (can be changed later in Runtime Config).",
+    "bootstrapBrandingChangeNote": "Initial site branding configured during bootstrap",
+    "bootstrapBrandingSave": "Save & Enter Console",
+    "bootstrapBrandingSkip": "Skip for now, enter Console",
+    "bootstrapComplete": "Initial setup complete",
+    "brandingSiteName": "Site / Organization Name",
+    "brandingPublicUrl": "Public Base URL",
+    "brandingDefaultLocale": "Default Language",
+    "brandingSupportEmail": "Support Contact Email"
   },
   "dashboard": {
     "title": "Governance Dashboard",
@@ -61,7 +77,9 @@
     "readiness": "Readiness (/readyz)",
     "healthy": "Healthy",
     "unhealthy": "Degraded",
-    "quickLinks": "Quick Governance Actions"
+    "quickLinks": "Quick Governance Actions",
+    "clusterNodesSummary": "Nodes: {{online}} / {{total}} online",
+    "storageSummaryTitle": "Global Storage Telemetry"
   },
   "users": {
     "title": "Employees & Accounts",
@@ -84,7 +102,102 @@
     "offboardConfirm": "Immediately ban {{name}}, revoke all desktop sync clients, and purge all cross-space direct ACL rules?",
     "offboardSuccess": "Offboarding complete ({{clients}} devices revoked, {{rules}} ACL rules removed)",
     "editRoles": "Edit Roles",
-    "created": "Employee account created"
+    "created": "Employee account created",
+    "filterAll": "All",
+    "statusActive": "Active",
+    "statusMuted": "Muted",
+    "statusBanned": "Banned",
+    "statusLocked": "Locked",
+    "unlock": "Unlock",
+    "unlockedToast": "Account login lockout cleared",
+    "importCsvBtn": "Import CSV",
+    "restrictDialogTitle": "Restrict Account · {{name}}",
+    "restrictionType": "Restriction Type",
+    "restrictionDuration": "Duration",
+    "restrictionReason": "Reason",
+    "restrictionReasonPlaceholder": "Optional reason recorded in audit logs",
+    "durationPermanent": "Permanent (until cleared)",
+    "duration1h": "1 Hour",
+    "duration24h": "24 Hours",
+    "duration7d": "7 Days",
+    "duration30d": "30 Days",
+    "detail": {
+      "openBtn": "Inspect & Manage Employee",
+      "profileTab": "Profile",
+      "securityTab": "Security",
+      "patsTab": "PATs",
+      "accessTab": "Teams & ACL",
+      "accountId": "Account ID",
+      "failedLogins": "Failed Logins",
+      "lockedUntil": "Locked Until",
+      "department": "Department",
+      "jobTitle": "Job Title",
+      "signature": "Bio / Signature",
+      "profileSaved": "Employee profile updated",
+      "resetPasswordTitle": "Admin Password Reset",
+      "newPassword": "New Password",
+      "revokeSessionsOnReset": "Force sign-out all active sessions immediately",
+      "resetPasswordBtn": "Reset Password",
+      "passwordResetDone": "Password reset successfully",
+      "passwordResetRevoked": "Password reset and all active sessions revoked",
+      "activeSessionsTitle": "Active Login Sessions",
+      "logoutAllBtn": "Force Logout All",
+      "logoutAllDone": "All active sessions revoked",
+      "lastUsed": "Last active",
+      "expiresAt": "Expires",
+      "patsTitle": "Personal Access Tokens",
+      "revokeAllPats": "Revoke All PATs",
+      "patRevoked": "Personal access token revoked",
+      "patRevokedAll": "Revoked {{count}} personal access token(s)",
+      "revokedBadge": "Revoked",
+      "teamsTitle": "Department & Group Memberships",
+      "removeAllTeams": "Remove from All Teams",
+      "teamsCleared": "Removed from {{count}} team(s)",
+      "confirmDestructiveDesc": "This action will immediately take effect for {{name}}. Continue?"
+    },
+    "csv": {
+      "title": "Bulk Import Employees (CSV)",
+      "desc": "Upload or paste an RFC-4180 CSV with columns: email, username, password, nickname, roles (semicolon-separated). Max {{max}} rows per batch.",
+      "uploadFile": "Choose CSV File",
+      "downloadTemplate": "Download Template",
+      "limitBadge": "{{count}} / {{max}} rows",
+      "pasteLabel": "CSV Content (or upload above)",
+      "exceedsLimit": "CSV exceeds the configured batch limit of {{max}} rows.",
+      "validCount": "Valid: {{count}}",
+      "invalidCount": "Invalid: {{count}}",
+      "exportFailed": "Export Failed ({{count}})",
+      "ready": "Ready",
+      "startImport": "Import {{count}} Employee(s)",
+      "importing": "Importing {{done}} / {{total}}...",
+      "summaryToast": "Import finished: {{succeeded}} created, {{failed}} failed",
+      "errEmail": "Invalid email",
+      "errUsername": "Username too short",
+      "errPassword": "Password < 8 chars",
+      "errDuplicateEmail": "Duplicate email in CSV",
+      "errDuplicateUsername": "Duplicate username in CSV"
+    },
+    "offboardWizard": {
+      "title": "Guided Offboarding · {{name}}",
+      "desc": "Execute the 5-step enterprise offboarding sequence to lock the account, clear teams, revoke desktop clients & PATs, and purge direct ACL rules.",
+      "remoteWipeLabel": "Send Remote Wipe to Desktop Sync Clients",
+      "remoteWipeDesc": "Destructively instructs linked desktop clients to erase local synced workspace caches upon next contact.",
+      "steps": {
+        "ban": "Ban account & revoke all active sessions",
+        "teams": "Remove from all departments & project groups",
+        "sync": "Revoke all linked desktop sync devices",
+        "pats": "Revoke all Personal Access Tokens (PATs)",
+        "acl": "Purge all cross-space direct ACL rules"
+      },
+      "banDone": "Account banned & sessions revoked",
+      "teamsDone": "Removed from {{count}} team(s)",
+      "syncDone": "Revoked {{count}} sync device(s)",
+      "syncWipeDone": "Revoked {{revoked}} device(s), queued {{wiped}} remote wipe(s)",
+      "patsDone": "Revoked {{count}} PAT(s)",
+      "aclDone": "Removed {{count}} direct ACL rule(s)",
+      "executeBtn": "Run Offboarding Sequence",
+      "executing": "Running offboarding...",
+      "partialWarning": "Offboarding completed with one or more step errors — inspect details above."
+    }
   },
   "teams": {
     "title": "Departments & Teams",
@@ -103,7 +216,28 @@
     "removeMember": "Remove",
     "selectTeamHint": "Select a department or team on the left to manage its members",
     "department": "Department",
-    "group": "Group"
+    "group": "Group",
+    "treeCardDesc": "Drag a department or group onto another to reorganize hierarchy.",
+    "dragHandle": "Drag to reparent",
+    "dragHint": "Tip: Drag the grip handle onto any parent team to reparent, or drop on the top zone to promote to root.",
+    "dropToRoot": "Drop here to promote to Top Level (Root)",
+    "reparentSuccess": "Team hierarchy updated",
+    "cycleError": "Cannot move a team into itself or one of its own descendants.",
+    "memberRole": "Member Role",
+    "memberRoles": {
+      "member": "Member",
+      "manager": "Manager",
+      "owner": "Owner"
+    },
+    "batchAddBtn": "Batch Add",
+    "batchAddTitle": "Batch Add Members · {{team}}",
+    "batchAddConfirm": "Add {{count}} Member(s)",
+    "batchRemoveBtn": "Batch Remove",
+    "selectedMembersCount": "{{count}} member(s) selected",
+    "batchRemoveConfirmDesc": "Remove {{count}} selected member(s) from this team?",
+    "batchDone": "Updated memberships (+{{added}} added, -{{removed}} removed)",
+    "deleteConfirmTitle": "Delete Department / Group",
+    "deleteConfirmDesc": "Delete \"{{name}}\"? Child teams or ACL grants referencing this team should be reassigned first."
   },
   "spaces": {
     "title": "Knowledge Spaces Governance",
@@ -119,7 +253,23 @@
     "archive": "Archive Space",
     "archiveConfirm": "Archive space \"{{name}}\"?",
     "active": "Active",
-    "archived": "Archived"
+    "archived": "Archived",
+    "searchPlaceholder": "Search spaces by name or slug...",
+    "ownerCol": "Owner & Creator",
+    "usageCol": "Content & Storage",
+    "policiesCol": "Governance Policies",
+    "ownerTeamLabel": "Owner Department / Team",
+    "noOwnerTeam": "Unassigned",
+    "creatorLabel": "Creator",
+    "watermarkOn": "Watermark ON",
+    "watermarkOff": "Watermark OFF",
+    "watermarkPreview": "Live preview",
+    "quotaGB": "Storage Quota (GB)",
+    "quotaWarningPct": "Quota Warning Threshold (%)",
+    "unlimitedPlaceholder": "0 or blank = Unlimited",
+    "unarchive": "Restore",
+    "unarchiveConfirm": "Restore archived space \"{{name}}\" back to active status?",
+    "unarchivedToast": "Space restored to active status"
   },
   "acl": {
     "title": "Fine-Grained ACL Center",
@@ -217,7 +367,25 @@
         "name": "Folder Manager",
         "desc": "All 12 atomic capabilities including sharing and fine-grained ACL governance"
       }
-    }
+    },
+    "treeNavigator": "Folder & File Tree Navigator",
+    "emptyFolder": "Empty folder",
+    "nodePolicyTitle": "Node Security & Inheritance Policy",
+    "selectNodePolicyHint": "Select any folder or file in the tree on the left to configure inheritance break, approval requirements, Step-Up 2FA, or IP CIDR restrictions.",
+    "policyApprovalRequired": "Require Approval",
+    "policyStepUp2FA": "Require Step-Up 2FA",
+    "policyAllowedCidrs": "Allowed IP CIDRs (comma-separated)",
+    "savePolicyBtn": "Save Policy",
+    "policySaved": "Node ACL policy updated",
+    "explainDesc": "Simulate effective permissions and trace inheritance, explicit denies, and blocked ancestors.",
+    "explainChainTitle": "Inheritance Chain & Barrier Trace",
+    "inheritanceBreakBarrier": "Inheritance Broken",
+    "editRuleTitle": "Edit ACL Rule",
+    "inheritToChildren": "Propagate rule to nested children",
+    "expiresLabel": "Expiration (optional)",
+    "noteLabel": "Rule Note",
+    "deletePresetConfirm": "Delete custom ACL preset \"{{name}}\"? Existing rules already expanded from this preset will remain intact.",
+    "revokeAllDirectConfirm": "Immediately revoke ALL cross-space direct ACL rules for this employee?"
   },
   "syncClients": {
     "title": "Desktop Sync Client Fleet",
@@ -227,7 +395,17 @@
     "platformCol": "Platform / Version",
     "lastSeenCol": "Last Heartbeat",
     "revoke": "Remote Revoke",
-    "revoked": "Sync device revoked"
+    "revoked": "Sync device revoked",
+    "allEmployees": "All Employees",
+    "allPlatforms": "All Platforms",
+    "includeRevoked": "Show revoked devices",
+    "mountedSpacesCol": "Mounted Spaces & Sync Cursors",
+    "revokedBadge": "Revoked",
+    "remoteWipe": "Remote Wipe",
+    "wipePendingBadge": "Wipe Pending",
+    "wipedToast": "Remote wipe command queued for device",
+    "revokeConfirm": "Revoke desktop sync credentials for \"{{device}}\"? The client will stop syncing immediately.",
+    "wipeConfirm": "Issue a Remote Wipe command to \"{{device}}\"? On next heartbeat the client will erase its local synced files and unlink."
   },
   "rbac": {
     "title": "Console Roles & RBAC",
@@ -258,7 +436,8 @@
       "audit": "Compliance Audit Logs",
       "storage": "Storage Topology",
       "system": "System Config, Updates & Secrets",
-      "other": "Other Custom Permissions"
+      "other": "Other Custom Permissions",
+      "ops": "Jobs, Cluster & Maintenance"
     },
     "permLabels": {
       "admin_users_read": "View Employees",
@@ -289,8 +468,38 @@
       "admin_featureflags_write": "Create, Edit, Kill-Switch & Delete Flags",
       "admin_system_update_read": "View Update Status, Source & Check Releases",
       "admin_system_update_manage": "Configure Update Source, Stage & Apply Releases",
-      "admin_secrets_read": "Inspect Allowlisted Deployment Secrets"
-    }
+      "admin_secrets_read": "Inspect Allowlisted Deployment Secrets",
+      "admin_jobs_read": "View Scheduled & Background Jobs",
+      "admin_jobs_write": "Trigger Background Jobs Manually",
+      "admin_cluster_read": "View Cluster Nodes & Probe Latency",
+      "admin_maintenance_read": "Inspect Data Maintenance & Reports",
+      "admin_maintenance_write": "Execute Data Maintenance Repairs (Apply)"
+    },
+    "templatesTitle": "Sub-Admin Role Templates (1-Click)",
+    "templatesDesc": "Quickly bootstrap or resync least-privilege administrative roles without checking permissions one by one.",
+    "applyTemplateBtn": "Create from Template",
+    "syncTemplateBtn": "Resync Permissions",
+    "templateApplied": "Applied role template \"{{name}}\" with {{count}} permissions",
+    "templates": {
+      "org_admin": {
+        "title": "Employee & Org Admin",
+        "desc": "Provision/restrict employees, manage departments, invitations, and desktop sync devices."
+      },
+      "space_acl_admin": {
+        "title": "Space & ACL Admin",
+        "desc": "Manage spaces, policies, custom ACL presets, and cross-space ACL audits/overrides."
+      },
+      "security_auditor": {
+        "title": "Security Auditor",
+        "desc": "Read-only access to employees, spaces, sync fleet, RBAC catalog, cluster health, and audit log exports."
+      },
+      "ops_admin": {
+        "title": "Storage & Ops Admin",
+        "desc": "Manage storage topology, runtime configs, feature flags, jobs, cluster health, maintenance, and updates."
+      }
+    },
+    "deleteRoleConfirm": "Delete role \"{{name}}\"? Employees currently assigned this role will lose its console permissions.",
+    "deletePermConfirm": "Delete unused permission code \"{{code}}\"?"
   },
   "auditLogs": {
     "title": "Compliance Audit Logs",
@@ -300,7 +509,30 @@
     "tokenPlaceholder": "Paste or mint kr_pat_... token",
     "queryBtn": "Search Logs",
     "actionFilter": "Filter by Action",
-    "outcomeFilter": "All Outcomes"
+    "outcomeFilter": "All Outcomes",
+    "actorFilter": "Actor (Employee)",
+    "objectFilter": "Target Object",
+    "objectKindLabel": "Object Kind",
+    "objectKindAny": "Raw / Any",
+    "objectIdPlaceholder": "Object ID or hash",
+    "fromTime": "From",
+    "toTime": "To",
+    "colTime": "Timestamp",
+    "colAction": "Action",
+    "colOutcome": "Outcome",
+    "colActor": "Actor",
+    "colObject": "Object",
+    "colCorrelation": "Correlation ID",
+    "exportBtn": "Export Compliance Report",
+    "exportDialogTitle": "Export Audit Logs",
+    "exportDialogDesc": "Exports matching records with a tamper-evident SHA-256 checksum header and logs this export event.",
+    "exportFormatLabel": "Export Format",
+    "exportMaxRecords": "Max Records (1 - 10,000)",
+    "exportReason": "Audit Export Reason",
+    "exportReasonPlaceholder": "e.g. Q4 ISO-27001 security audit",
+    "exportSuccess": "Exported {{count}} audit record(s)",
+    "exportChecksumTitle": "Downloaded {{file}} ({{count}} records) · Integrity Digest",
+    "copySha256": "Copy SHA-256"
   },
   "system": {
     "title": "System Configuration & Ops",
@@ -333,7 +565,28 @@
       "restoredFromBadge": "Restored from v{{version}}",
       "rollbackBtn": "Rollback to Here",
       "rollbackNote": "Rollback to v{{version}} from Console",
-      "rollbackDone": "Rolled back to revision v{{version}}"
+      "rollbackDone": "Rolled back to revision v{{version}}",
+      "groups": {
+        "site": "Site & Branding",
+        "security": "Security & Tokens",
+        "identity": "Identity & Onboarding",
+        "storage": "Storage & Quotas",
+        "mail": "Mail Delivery",
+        "search": "Search Engine",
+        "sync": "Desktop Sync",
+        "system": "System & Cluster Ops",
+        "other": "Other Modules"
+      },
+      "addListItemPlaceholder": "Type item and press Enter...",
+      "mailTestTitle": "SMTP Connectivity & Test Mail",
+      "mailTestDesc": "Send a test email using the active mail.delivery settings to verify SMTP/relay connectivity.",
+      "mailTestElevatedDesc": "Sending test emails requires an Elevated Ops Bearer session.",
+      "mailTestSendBtn": "Send Test Email",
+      "mailTestSuccess": "Test email accepted for {{recipient}}",
+      "searchStatusTitle": "Search Index Status & Reindex",
+      "searchStatusDesc": "Inspect live full-text index engine health and trigger a full rebuild when needed.",
+      "searchReindexBtn": "Trigger Full Reindex",
+      "searchReindexQueued": "Search reindex request submitted"
     },
     "flags": {
       "descPlaceholder": "Description (optional)",
@@ -341,7 +594,8 @@
       "offBadge": "OFF",
       "editTitle": "Edit Feature Flag: {{key}}",
       "enabledLabel": "Enabled",
-      "rolloutLabel": "Rollout Percentage (0 - 100%)"
+      "rolloutLabel": "Rollout Percentage (0 - 100%)",
+      "deleteConfirm": "Delete feature flag \"{{key}}\"?"
     },
     "secrets": {
       "elevatedDesc": "Reading allowlisted deployment secrets requires an Elevated Ops Bearer session and admin.secrets.read permission.",
@@ -349,7 +603,19 @@
       "desc": "Inspect allowlisted secret resources by name. Values remain masked by default.",
       "resourcePlaceholder": "Allowlisted secret resource name (e.g. staging)",
       "inspectBtn": "Inspect Secret",
-      "keyCount": "{{count}} keys"
+      "keyCount": "{{count}} keys",
+      "overviewTitle": "Secret Provider & Rotation Status",
+      "overviewDesc": "Inspect external secret store readiness, rotation schedule metadata, and local signing key presence.",
+      "localSigningSecretLabel": "Local Storage Signing Secret",
+      "configuredBadge": "Configured",
+      "missingBadge": "Not Set",
+      "localModeNotice": "Running in Local Environment Mode — external AWS Secrets Manager bindings are not configured. Deployment secrets are sourced from host environment variables or topology.json.",
+      "colResource": "Resource",
+      "colRotation": "Auto Rotation",
+      "colLastRotated": "Last Rotated",
+      "colVersions": "Versions",
+      "rotationOn": "Enabled",
+      "rotationOff": "Disabled"
     },
     "infra": {
       "manageTopologyBtn": "Manage Storage Topology",
@@ -455,6 +721,76 @@
         "rolled_back": "Rolled Back",
         "failed": "Failed"
       }
+    },
+    "clusterTab": "Cluster & Probes",
+    "maintenanceTab": "Data Maintenance",
+    "invitations": {
+      "title": "Invitation Codes Management",
+      "desc": "Browse, search, batch-generate (up to {{max}} per batch), inspect, and disable registration invitations.",
+      "batchCreateBtn": "Batch Generate Codes",
+      "batchCreateDesc": "Generate between 1 and {{max}} invitation codes with an optional audit note.",
+      "countLabel": "Quantity",
+      "colCode": "Invitation Code",
+      "colNote": "Note",
+      "colAssignee": "Redeemed By",
+      "colCreated": "Created At",
+      "notePlaceholder": "e.g. 2026 Campus Hiring Batch",
+      "searchPlaceholder": "Filter by code or note...",
+      "copyAllBtn": "Copy All Codes",
+      "createdToast": "Generated {{count}} invitation code(s)",
+      "disableConfirm": "Disable invitation code \"{{code}}\"? It will no longer be redeemable.",
+      "status": {
+        "all": "All",
+        "available": "Available",
+        "used": "Used",
+        "disabled": "Disabled"
+      }
+    },
+    "cluster": {
+      "totalNodes": "Total Registered Nodes",
+      "onlineNodes": "Online",
+      "staleNodes": "Stale",
+      "offlineNodes": "Offline",
+      "nodesTitle": "Cluster Process & Node Registry",
+      "nodesDesc": "Heartbeat every {{interval}}s · Stale threshold {{stale}}s (tunable via system.cluster in Runtime Config).",
+      "colNodeId": "Node ID",
+      "colRole": "Role",
+      "colHost": "Host / PID",
+      "colRuntime": "Go / Platform",
+      "colHeartbeat": "Last Heartbeat",
+      "probesTitle": "Live Readiness Probes & Latency",
+      "probesDesc": "Real-time health and latency across datastore, cache, blob, pubsub, and kernel subsystems.",
+      "colProbeId": "Probe ID",
+      "colProbeOwner": "Owner Unit",
+      "colLatency": "Latency",
+      "colDetail": "Error Detail"
+    },
+    "maintenance": {
+      "workflowTitle": "Guided Data Maintenance Pipeline",
+      "workflowDesc": "Run read-only Inspect, Dry-Run Plan, Verify, or Retention directly; mutating Apply requires Sudo Mode and confirmation.",
+      "repairTargetLabel": "Repair Target",
+      "retentionTargetLabel": "Retention Report Target",
+      "allTargets": "All Registered Targets",
+      "stepInspect": "Inspect",
+      "stepPlan": "Dry-Run Plan",
+      "stepApply": "Apply Repair",
+      "stepVerify": "Verify",
+      "stepRetention": "Retention Report",
+      "applyElevatedDesc": "Step 3 (Apply Repair) mutates persisted records and requires unlocking an Elevated Ops Bearer session.",
+      "runDone": "Maintenance \"{{mode}}\" finished in {{ms}}ms",
+      "viewDetail": "View Report",
+      "checkpointsTitle": "Repair Checkpoints & Active Leases",
+      "leaseUntil": "Lease Expires",
+      "reportsHistoryTitle": "Unified Diagnostic Report History (CLI + Console)",
+      "reportsHistoryDesc": "Diagnostic reports generated by both cmd/data-maintenance CLI and this Console are stored here.",
+      "allModes": "All Modes",
+      "allSources": "All Sources",
+      "colMode": "Mode",
+      "colSource": "Source",
+      "colTarget": "Target",
+      "colDuration": "Duration",
+      "confirmApplyTitle": "Confirm Mutating Data Repair",
+      "confirmApplyDesc": "Apply data repairs for \"{{target}}\"? Ensure you have inspected the Dry-Run Plan first."
     }
   },
   "setup": {
@@ -540,7 +876,9 @@
         "blob": "Primary file content and attachment blob store.",
         "pubsub": "Cross-node realtime delivery and cache invalidation backplane."
       }
-    }
+    },
+    "brandingSectionTitle": "Site Identity & Branding (Optional)",
+    "brandingSectionDesc": "Applied automatically to site.branding after setup launches."
   },
   "storage": {
     "title": "Storage Topology",
@@ -563,7 +901,8 @@
     "tabs": {
       "stores": "Stores Pool",
       "bindings": "Roles & Domain Bindings",
-      "topology": "Visual Topology"
+      "topology": "Visual Topology",
+      "capacity": "Capacity & GC"
     },
     "kinds": {
       "datastore": "Datastore",
@@ -704,6 +1043,40 @@
       },
       "inheritedCount": "{{count}} inherited",
       "storeUsageSummary": "{{roles}} role(s) · {{domains}} domain(s)"
+    },
+    "capacity": {
+      "physicalUsed": "Unique Physical Blobs",
+      "blobCountMeta": "{{count}} content-addressed blobs",
+      "logicalUsed": "Total Logical Usage",
+      "trashHistoryMeta": "Trash {{trash}} · History {{history}}",
+      "dedupRatio": "Deduplication Ratio",
+      "noGlobalQuota": "No global quota cap",
+      "pendingGc": "Orphan Blobs (gc_pending)",
+      "gcGraceMeta": "Grace {{grace}}h · Sweep every {{interval}}h",
+      "deptChartTitle": "Department Storage Consumption",
+      "deptChartDesc": "Top departments ranked by logical vs. unique physical CAS storage (MB).",
+      "deptChartEmpty": "No department-owned spaces have recorded storage usage yet.",
+      "chartLogical": "Logical (MB)",
+      "chartPhysical": "Unique Physical (MB)",
+      "reconcileBtn": "Reconcile Usage",
+      "reconcileDone": "Reconciled storage usage across {{count}} space(s)",
+      "spacesTableTitle": "Space Usage Breakdown",
+      "colLogical": "Active Logical",
+      "colTrash": "Trash",
+      "colHistory": "Versions",
+      "colPhysical": "Unique Physical",
+      "colQuota": "Quota",
+      "schedulesTitle": "Scheduled Storage & Cleanup Jobs",
+      "schedulesDesc": "Intervals are controlled dynamically via storage.quotas in Runtime Config. Trigger any job on demand.",
+      "lastRun": "Last run",
+      "nextRun": "Next run",
+      "runNowBtn": "Run Now",
+      "jobTriggered": "Queued scheduled job \"{{id}}\"",
+      "jobHistoryTitle": "Recent Job Executions",
+      "allJobKinds": "All Job Kinds",
+      "jobKindCol": "Job Kind / Queue",
+      "jobResultCol": "Result Summary / Error",
+      "jobTimeCol": "Finished / Updated"
     }
   },
   "elevated": {

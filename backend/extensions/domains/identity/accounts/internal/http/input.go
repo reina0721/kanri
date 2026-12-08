@@ -112,3 +112,8 @@ type SetRestrictionRequest struct {
 	DurationSeconds *int64  `json:"durationSeconds,omitempty"`
 	Reason          string  `json:"reason,omitempty"`
 }
+
+type AdminPasswordResetRequest struct {
+	NewPassword    string `json:"newPassword"`
+	RevokeSessions *bool  `json:"revokeSessions,omitempty"`
+}

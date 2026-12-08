@@ -30,7 +30,10 @@
     "loading": "読み込み中...",
     "empty": "データがありません",
     "confirm": "確認",
-    "success": "完了しました"
+    "success": "完了しました",
+    "prevPage": "前へ",
+    "nextPage": "次へ",
+    "paginationSummary": "{{page}} ページ目 · 全 {{total}} 件"
   },
   "auth": {
     "signInTitle": "管理者ログイン",
@@ -47,7 +50,20 @@
     "bootstrapButton": "初期管理者を作成してログイン",
     "alreadyBootstrapped": "初期化済みです。ログイン画面へ進んでください。",
     "backToSignIn": "ログインへ戻る",
-    "logout": "ログアウト"
+    "logout": "ログアウト",
+    "bootstrapStepAdmin": "1. 特権管理者",
+    "bootstrapStepBranding": "2. サイト情報",
+    "bootstrapAdminCreated": "特権管理者を作成しサインインしました",
+    "bootstrapBrandingTitle": "サイト基本情報の設定",
+    "bootstrapBrandingDesc": "サイト名、公開URL、既定言語を任意で設定します（後からランタイム設定で変更できます）。",
+    "bootstrapBrandingChangeNote": "初期セットアップウィザードによるサイト情報設定",
+    "bootstrapBrandingSave": "保存してコンソールへ進む",
+    "bootstrapBrandingSkip": "今はスキップしてコンソールへ進む",
+    "bootstrapComplete": "初期セットアップが完了しました",
+    "brandingSiteName": "サイト / 組織名",
+    "brandingPublicUrl": "公開ベース URL",
+    "brandingDefaultLocale": "既定言語",
+    "brandingSupportEmail": "サポート連絡先メール"
   },
   "dashboard": {
     "title": "ダッシュボード",
@@ -61,7 +77,9 @@
     "readiness": "Readiness (/readyz)",
     "healthy": "正常",
     "unhealthy": "異常",
-    "quickLinks": "クイックアクション"
+    "quickLinks": "クイックアクション",
+    "clusterNodesSummary": "ノード: {{online}} / {{total}} オンライン",
+    "storageSummaryTitle": "グローバルストレージ容量概要"
   },
   "users": {
     "title": "社員とアカウント管理",
@@ -84,7 +102,102 @@
     "offboardConfirm": "{{name}} を利用停止し、全同期端末と全直接ACL権限を即時回収しますか？",
     "offboardSuccess": "退職回収完了（端末 {{clients}} 台失効、ACL {{rules}} 件削除）",
     "editRoles": "ロール編集",
-    "created": "社員アカウントを作成しました"
+    "created": "社員アカウントを作成しました",
+    "filterAll": "すべて",
+    "statusActive": "有効",
+    "statusMuted": "ミュート中",
+    "statusBanned": "停止中",
+    "statusLocked": "ロック中",
+    "unlock": "ロック解除",
+    "unlockedToast": "ログインロックを解除しました",
+    "importCsvBtn": "CSV 一括インポート",
+    "restrictDialogTitle": "アカウント制限 · {{name}}",
+    "restrictionType": "制限タイプ",
+    "restrictionDuration": "期間",
+    "restrictionReason": "理由",
+    "restrictionReasonPlaceholder": "任意の理由（監査ログに記録されます）",
+    "durationPermanent": "無期限（手動解除まで）",
+    "duration1h": "1 時間",
+    "duration24h": "24 時間",
+    "duration7d": "7 日間",
+    "duration30d": "30 日間",
+    "detail": {
+      "openBtn": "従業員の詳細を表示・管理",
+      "profileTab": "プロフィール",
+      "securityTab": "セキュリティ",
+      "patsTab": "PAT",
+      "accessTab": "部門・ACL",
+      "accountId": "アカウント ID",
+      "failedLogins": "ログイン失敗回数",
+      "lockedUntil": "ロック期限",
+      "department": "部署",
+      "jobTitle": "役職",
+      "signature": "署名・自己紹介",
+      "profileSaved": "従業員プロフィールを更新しました",
+      "resetPasswordTitle": "管理者パスワードリセット",
+      "newPassword": "新しいパスワード",
+      "revokeSessionsOnReset": "リセット直後にすべての有効セッションを強制終了",
+      "resetPasswordBtn": "パスワードをリセット",
+      "passwordResetDone": "パスワードをリセットしました",
+      "passwordResetRevoked": "パスワードをリセットし、全セッションを失効しました",
+      "activeSessionsTitle": "有効なログインセッション",
+      "logoutAllBtn": "全セッション終了",
+      "logoutAllDone": "すべての有効セッションを終了しました",
+      "lastUsed": "最終利用",
+      "expiresAt": "有効期限",
+      "patsTitle": "パーソナルアクセストークン (PAT)",
+      "revokeAllPats": "すべての PAT を失効",
+      "patRevoked": "PAT を失効しました",
+      "patRevokedAll": "{{count}} 件の PAT を失効しました",
+      "revokedBadge": "失効済み",
+      "teamsTitle": "所属部署・グループ",
+      "removeAllTeams": "全チームから除外",
+      "teamsCleared": "{{count}} 件のチームから除外しました",
+      "confirmDestructiveDesc": "この操作は {{name}} に直ちに適用されます。続行しますか？"
+    },
+    "csv": {
+      "title": "従業員 CSV 一括インポート",
+      "desc": "email, username, password, nickname, roles（セミコロン区切り）を含む CSV をアップロードまたは貼り付けます。上限 {{max}} 行。",
+      "uploadFile": "CSV ファイルを選択",
+      "downloadTemplate": "テンプレートをダウンロード",
+      "limitBadge": "{{count}} / {{max}} 行",
+      "pasteLabel": "CSV 内容（または上からアップロード）",
+      "exceedsLimit": "CSV の行数が設定上限（{{max}} 行）を超えています。",
+      "validCount": "有効: {{count}}",
+      "invalidCount": "エラー: {{count}}",
+      "exportFailed": "失敗行を出力 ({{count}})",
+      "ready": "待機中",
+      "startImport": "{{count}} 件をインポート",
+      "importing": "インポート中 {{done}} / {{total}}...",
+      "summaryToast": "インポート完了: 成功 {{succeeded}} 件、失敗 {{failed}} 件",
+      "errEmail": "メールアドレスが無効",
+      "errUsername": "ユーザー名が短すぎます",
+      "errPassword": "パスワードが8文字未満",
+      "errDuplicateEmail": "CSV 内でメール重複",
+      "errDuplicateUsername": "CSV 内でユーザー名重複"
+    },
+    "offboardWizard": {
+      "title": "退職者オフボーディング · {{name}}",
+      "desc": "5ステップの退職処理でアカウント停止、部門除外、同期クライアント・PAT失効、直接ACLルール削除を順次実行します。",
+      "remoteWipeLabel": "デスクトップ同期クライアントへリモートワイプを送信",
+      "remoteWipeDesc": "次回通信時にローカルの同期済みワークスペースキャッシュを消去するよう指示します。",
+      "steps": {
+        "ban": "アカウント停止と全アクティブセッションの失効",
+        "teams": "すべての部署・プロジェクトグループから除外",
+        "sync": "リンク済みデスクトップ同期クライアントをすべて失効",
+        "pats": "すべてのパーソナルアクセストークン (PAT) を失効",
+        "acl": "すべてのスペース横断直接 ACL ルールを削除"
+      },
+      "banDone": "アカウント停止・セッション失効完了",
+      "teamsDone": "{{count}} チームから除外完了",
+      "syncDone": "{{count}} 台の同期端末を失効",
+      "syncWipeDone": "{{revoked}} 台を失効、{{wiped}} 台へリモートワイプ送信",
+      "patsDone": "{{count}} 件の PAT を失効",
+      "aclDone": "{{count}} 件の直接 ACL ルールを削除",
+      "executeBtn": "オフボーディングを実行",
+      "executing": "オフボーディング実行中...",
+      "partialWarning": "一部のステップでエラーが発生しました。上記の詳細を確認してください。"
+    }
   },
   "teams": {
     "title": "部署・チーム管理",
@@ -103,7 +216,28 @@
     "removeMember": "削除",
     "selectTeamHint": "左側から部署またはチームを選択してください",
     "department": "部署",
-    "group": "グループ"
+    "group": "グループ",
+    "treeCardDesc": "部署やグループをドラッグ＆ドロップして組織階層を再編成できます。",
+    "dragHandle": "ドラッグして親を変更",
+    "dragHint": "ヒント: ハンドルを別チームにドロップすると配下へ移動、上部エリアへドロップすると最上位へ移動します。",
+    "dropToRoot": "ここにドロップして最上位（ルート）へ移動",
+    "reparentSuccess": "チーム階層を更新しました",
+    "cycleError": "自身または配下の子チームの中へ移動することはできません。",
+    "memberRole": "メンバー役割",
+    "memberRoles": {
+      "member": "メンバー",
+      "manager": "マネージャー",
+      "owner": "オーナー"
+    },
+    "batchAddBtn": "一括追加",
+    "batchAddTitle": "メンバー一括追加 · {{team}}",
+    "batchAddConfirm": "{{count}} 名を追加",
+    "batchRemoveBtn": "一括削除",
+    "selectedMembersCount": "{{count}} 名を選択中",
+    "batchRemoveConfirmDesc": "選択した {{count}} 名をこのチームから除外しますか？",
+    "batchDone": "メンバーを更新しました（追加 {{added}}、除外 {{removed}}）",
+    "deleteConfirmTitle": "部署・グループの削除",
+    "deleteConfirmDesc": "「{{name}}」を削除しますか？子チームや参照中の ACL ルールがある場合は事前に調整してください。"
   },
   "spaces": {
     "title": "資料空間ガバナンス",
@@ -119,7 +253,23 @@
     "archive": "アーカイブ",
     "archiveConfirm": "空間「{{name}}」をアーカイブしますか？",
     "active": "稼働中",
-    "archived": "アーカイブ済"
+    "archived": "アーカイブ済",
+    "searchPlaceholder": "スペース名・スラッグで検索...",
+    "ownerCol": "所有部門・作成者",
+    "usageCol": "コンテンツ・容量",
+    "policiesCol": "ガバナンス設定",
+    "ownerTeamLabel": "所有部署・チーム",
+    "noOwnerTeam": "未割り当て",
+    "creatorLabel": "作成者",
+    "watermarkOn": "透かし ON",
+    "watermarkOff": "透かし OFF",
+    "watermarkPreview": "プレビュー",
+    "quotaGB": "容量クォータ (GB)",
+    "quotaWarningPct": "警告しきい値 (%)",
+    "unlimitedPlaceholder": "0 または空欄で無制限",
+    "unarchive": "アーカイブ解除",
+    "unarchiveConfirm": "アーカイブ済みのスペース「{{name}}」をアクティブに戻しますか？",
+    "unarchivedToast": "スペースのアーカイブを解除しました"
   },
   "acl": {
     "title": "詳細権限センター",
@@ -217,7 +367,25 @@
         "name": "フォルダ管理者",
         "desc": "共有・権限管理を含む全 12 原子権限を付与"
       }
-    }
+    },
+    "treeNavigator": "フォルダ・ファイルツリー",
+    "emptyFolder": "空のフォルダ",
+    "nodePolicyTitle": "ノード継承・セキュリティポリシー",
+    "selectNodePolicyHint": "左のツリーからフォルダまたはファイルを選択すると、継承遮断・承認必須・Step-Up 2FA・許可CIDRを設定できます。",
+    "policyApprovalRequired": "承認を必須化",
+    "policyStepUp2FA": "Step-Up 2FA を要求",
+    "policyAllowedCidrs": "許可 IP CIDR（カンマ区切り）",
+    "savePolicyBtn": "ポリシーを保存",
+    "policySaved": "ノード ACL ポリシーを保存しました",
+    "explainDesc": "対象に対する最終的な実効権限と継承チェーン・明示的拒否ルールを可視化します。",
+    "explainChainTitle": "権限継承チェーンと遮断ポイント",
+    "inheritanceBreakBarrier": "継承遮断",
+    "editRuleTitle": "ACL ルールの編集",
+    "inheritToChildren": "配下の子要素へ継承する",
+    "expiresLabel": "有効期限（任意）",
+    "noteLabel": "ルール備考",
+    "deletePresetConfirm": "カスタムプリセット「{{name}}」を削除しますか？既に展開済みのルールには影響しません。",
+    "revokeAllDirectConfirm": "この従業員の全スペース横断の直接 ACL ルールをすべて失効しますか？"
   },
   "syncClients": {
     "title": "デスクトップ同期端末フリート",
@@ -227,7 +395,17 @@
     "platformCol": "OS / バージョン",
     "lastSeenCol": "最終同期",
     "revoke": "リモート失効",
-    "revoked": "同期端末を失効しました"
+    "revoked": "同期端末を失効しました",
+    "allEmployees": "すべての従業員",
+    "allPlatforms": "すべてのOS",
+    "includeRevoked": "失効済み端末を表示",
+    "mountedSpacesCol": "マウント済みスペース・同期位置",
+    "revokedBadge": "失効済み",
+    "remoteWipe": "リモートワイプ",
+    "wipePendingBadge": "ワイプ待機中",
+    "wipedToast": "リモートワイプを予約しました",
+    "revokeConfirm": "端末「{{device}}」の同期認証情報を失効しますか？直ちに同期が停止されます。",
+    "wipeConfirm": "端末「{{device}}」へリモートワイプを送信しますか？次回通信時にローカルの同期済みファイルが消去されます。"
   },
   "rbac": {
     "title": "管理ロール・RBAC",
@@ -258,7 +436,8 @@
       "audit": "コンプライアンス監査ログ",
       "storage": "ストレージトポロジ",
       "system": "システム設定・更新・シークレット",
-      "other": "その他カスタム権限"
+      "other": "その他カスタム権限",
+      "ops": "ジョブ・クラスタ・保守"
     },
     "permLabels": {
       "admin_users_read": "社員一覧・詳細の閲覧",
@@ -289,8 +468,38 @@
       "admin_featureflags_write": "機能フラグの作成・編集・緊急遮断",
       "admin_system_update_read": "更新状態・ソース確認と更新チェック",
       "admin_system_update_manage": "更新ソース設定・検証・ステージ・適用",
-      "admin_secrets_read": "管理シークレット状態の閲覧"
-    }
+      "admin_secrets_read": "管理シークレット状態の閲覧",
+      "admin_jobs_read": "スケジュール・ジョブ履歴の閲覧",
+      "admin_jobs_write": "バックグラウンドジョブの手動実行",
+      "admin_cluster_read": "クラスタノード・プローブ監視",
+      "admin_maintenance_read": "データ保守診断・レポート閲覧",
+      "admin_maintenance_write": "データ保守修復 (Apply) の実行"
+    },
+    "templatesTitle": "サブ管理者ロールテンプレート（ワンクリック）",
+    "templatesDesc": "最小権限の管理者ロールをワンクリックで作成または同期できます。",
+    "applyTemplateBtn": "テンプレートから作成",
+    "syncTemplateBtn": "権限を同期",
+    "templateApplied": "ロールテンプレート「{{name}}」（{{count}} 件の権限）を適用しました",
+    "templates": {
+      "org_admin": {
+        "title": "従業員・組織管理者",
+        "desc": "従業員作成・制限、部門管理、招待コード、同期端末を管理します。"
+      },
+      "space_acl_admin": {
+        "title": "スペース・ACL 管理者",
+        "desc": "スペース設定、カスタム ACL プリセット、横断権限監査を管理します。"
+      },
+      "security_auditor": {
+        "title": "セキュリティ監査員",
+        "desc": "各リソースの閲覧および監査ログ検索・エクスポート権限を付与します。"
+      },
+      "ops_admin": {
+        "title": "ストレージ・運用管理者",
+        "desc": "ストレージ構成、ランタイム設定、ジョブ、保守、アップデートを管理します。"
+      }
+    },
+    "deleteRoleConfirm": "ロール「{{name}}」を削除しますか？割り当て済みの従業員は権限を失います。",
+    "deletePermConfirm": "未使用の権限コード「{{code}}」を削除しますか？"
   },
   "auditLogs": {
     "title": "コンプライアンス監査ログ",
@@ -300,7 +509,30 @@
     "tokenPlaceholder": "kr_pat_... トークン",
     "queryBtn": "ログを検索",
     "actionFilter": "Action で絞り込み",
-    "outcomeFilter": "すべての結果"
+    "outcomeFilter": "すべての結果",
+    "actorFilter": "実行者（従業員）",
+    "objectFilter": "対象オブジェクト",
+    "objectKindLabel": "オブジェクト種別",
+    "objectKindAny": "そのまま",
+    "objectIdPlaceholder": "オブジェクト ID",
+    "fromTime": "開始日時",
+    "toTime": "終了日時",
+    "colTime": "発生日時",
+    "colAction": "アクション",
+    "colOutcome": "結果",
+    "colActor": "実行者",
+    "colObject": "対象",
+    "colCorrelation": "相関 ID",
+    "exportBtn": "監査レポートをエクスポート",
+    "exportDialogTitle": "監査ログのエクスポート",
+    "exportDialogDesc": "現在の条件に一致するログを改ざん検知用 SHA-256 チェックサム付きで出力します。",
+    "exportFormatLabel": "出力形式",
+    "exportMaxRecords": "最大出力件数 (1 - 10,000)",
+    "exportReason": "エクスポート理由",
+    "exportReasonPlaceholder": "例: Q4 セキュリティ監査対応",
+    "exportSuccess": "{{count}} 件の監査ログをエクスポートしました",
+    "exportChecksumTitle": "{{file}}（{{count}} 件）をダウンロードしました · 整合性ダイジェスト",
+    "copySha256": "SHA-256 をコピー"
   },
   "system": {
     "title": "システム設定と運用",
@@ -333,7 +565,28 @@
       "restoredFromBadge": "v{{version}} から復元",
       "rollbackBtn": "この版へ戻す",
       "rollbackNote": "コンソールから v{{version}} へロールバック",
-      "rollbackDone": "リビジョン v{{version}} へ復元しました"
+      "rollbackDone": "リビジョン v{{version}} へ復元しました",
+      "groups": {
+        "site": "サイト・ブランディング",
+        "security": "セキュリティ・トークン",
+        "identity": "ID・オンボーディング",
+        "storage": "ストレージ・クォータ",
+        "mail": "メール配信",
+        "search": "検索エンジン",
+        "sync": "デスクトップ同期",
+        "system": "システム・クラスタ運用",
+        "other": "その他モジュール"
+      },
+      "addListItemPlaceholder": "項目を入力して Enter...",
+      "mailTestTitle": "SMTP 接続・テストメール送信",
+      "mailTestDesc": "現在の mail.delivery 設定を使用してテストメールを送信し、配信経路を検証します。",
+      "mailTestElevatedDesc": "テストメールの送信には特権オペレーションセッションのロック解除が必要です。",
+      "mailTestSendBtn": "テストメール送信",
+      "mailTestSuccess": "{{recipient}} へのテストメール送信を受け付けました",
+      "searchStatusTitle": "検索インデックス状態・再構築",
+      "searchStatusDesc": "全文検索インデックスの稼働状態を確認し、必要に応じて再構築を実行します。",
+      "searchReindexBtn": "全件再インデックス実行",
+      "searchReindexQueued": "検索インデックスの再構築を要求しました"
     },
     "flags": {
       "descPlaceholder": "説明（任意）",
@@ -341,7 +594,8 @@
       "offBadge": "無効",
       "editTitle": "機能フラグ編集：{{key}}",
       "enabledLabel": "有効化",
-      "rolloutLabel": "ロールアウト率（0 – 100%）"
+      "rolloutLabel": "ロールアウト率（0 – 100%）",
+      "deleteConfirm": "フィーチャーフラグ「{{key}}」を削除しますか？"
     },
     "secrets": {
       "elevatedDesc": "シークレット参照には特権運用 Bearer セッションと admin.secrets.read 権限が必要です。",
@@ -349,7 +603,19 @@
       "desc": "許可リスト内のシークレットリソースを名前で照会します（値は既定でマスク表示）。",
       "resourcePlaceholder": "許可リストのリソース名（例：staging）",
       "inspectBtn": "照会",
-      "keyCount": "{{count}} 件のキー"
+      "keyCount": "{{count}} 件のキー",
+      "overviewTitle": "シークレット基盤とローテーション状態",
+      "overviewDesc": "外部シークレット基盤の接続状態、ローテーション情報、ローカル署名鍵の有無を確認します。",
+      "localSigningSecretLabel": "ローカルストレージ署名鍵",
+      "configuredBadge": "設定済み",
+      "missingBadge": "未設定",
+      "localModeNotice": "ローカル環境モードで稼働中です（AWS Secrets Manager 未構成）。シークレットは環境変数または topology.json から読み込まれます。",
+      "colResource": "リソース",
+      "colRotation": "自動ローテーション",
+      "colLastRotated": "最終ローテーション",
+      "colVersions": "バージョン数",
+      "rotationOn": "有効",
+      "rotationOff": "無効"
     },
     "infra": {
       "manageTopologyBtn": "ストレージトポロジ管理",
@@ -455,6 +721,76 @@
         "rolled_back": "ロールバック済",
         "failed": "失敗"
       }
+    },
+    "clusterTab": "クラスタ・プローブ",
+    "maintenanceTab": "データ保守",
+    "invitations": {
+      "title": "招待コード管理",
+      "desc": "登録用招待コードの検索、一括発行（最大 {{max}} 件）、詳細確認、無効化を行います。",
+      "batchCreateBtn": "招待コードを一括発行",
+      "batchCreateDesc": "1 〜 {{max}} 件の招待コードを任意の備考付きで発行します。",
+      "countLabel": "発行数",
+      "colCode": "招待コード",
+      "colNote": "備考",
+      "colAssignee": "利用者",
+      "colCreated": "作成日時",
+      "notePlaceholder": "例: 2026年度新卒オンボーディング",
+      "searchPlaceholder": "コード・備考で検索...",
+      "copyAllBtn": "すべてコピー",
+      "createdToast": "{{count}} 件の招待コードを発行しました",
+      "disableConfirm": "招待コード「{{code}}」を無効化しますか？以降は使用できなくなります。",
+      "status": {
+        "all": "すべて",
+        "available": "未使用",
+        "used": "使用済み",
+        "disabled": "無効化"
+      }
+    },
+    "cluster": {
+      "totalNodes": "登録ノード総数",
+      "onlineNodes": "オンライン",
+      "staleNodes": "遅延 (Stale)",
+      "offlineNodes": "オフライン",
+      "nodesTitle": "クラスタノード一覧",
+      "nodesDesc": "ハートビート間隔 {{interval}}秒 · 遅延しきい値 {{stale}}秒（system.cluster で変更可能）。",
+      "colNodeId": "ノード ID",
+      "colRole": "ロール",
+      "colHost": "ホスト / PID",
+      "colRuntime": "ランタイム",
+      "colHeartbeat": "最終ハートビート",
+      "probesTitle": "Readiness プローブ詳細・レイテンシ",
+      "probesDesc": "データストア・キャッシュ・オブジェクトストレージ・イベントバスの応答遅延を表示します。",
+      "colProbeId": "プローブ ID",
+      "colProbeOwner": "所有ユニット",
+      "colLatency": "レイテンシ",
+      "colDetail": "エラー詳細"
+    },
+    "maintenance": {
+      "workflowTitle": "データ保守ガイドフロー",
+      "workflowDesc": "Inspect / Plan / Verify / Retention は即時実行でき、変更を伴う Apply のみ Sudo 認証と確認が必要です。",
+      "repairTargetLabel": "修復対象",
+      "retentionTargetLabel": "保持ポリシー対象",
+      "allTargets": "すべての登録対象",
+      "stepInspect": "診断 (Inspect)",
+      "stepPlan": "計画 (Plan)",
+      "stepApply": "修復適用 (Apply)",
+      "stepVerify": "検証 (Verify)",
+      "stepRetention": "保持レポート",
+      "applyElevatedDesc": "ステップ3（修復適用）は永続データを更新するため、特権オペレーションセッションのロック解除が必要です。",
+      "runDone": "保守タスク「{{mode}}」が完了しました（{{ms}}ms）",
+      "viewDetail": "レポート詳細",
+      "checkpointsTitle": "修復チェックポイント・リース",
+      "leaseUntil": "リース期限",
+      "reportsHistoryTitle": "診断レポート履歴（CLI + コンソール統合）",
+      "reportsHistoryDesc": "cmd/data-maintenance CLI と Web コンソールの両方で実行された診断レポートを一覧表示・ダウンロードできます。",
+      "allModes": "全モード",
+      "allSources": "全ソース",
+      "colMode": "モード",
+      "colSource": "実行元",
+      "colTarget": "対象",
+      "colDuration": "所要時間",
+      "confirmApplyTitle": "データ修復適用の確認",
+      "confirmApplyDesc": "対象「{{target}}」へデータ修復を適用しますか？事前に Dry-Run Plan の結果を確認してください。"
     }
   },
   "setup": {
@@ -540,7 +876,9 @@
         "blob": "ファイル本体とバージョン履歴のオブジェクトストア。",
         "pubsub": "ノード間リアルタイム通知と L1 キャッシュ無効化バックプレーン。"
       }
-    }
+    },
+    "brandingSectionTitle": "サイト識別・ブランディング（任意）",
+    "brandingSectionDesc": "セットアップ完了後、site.branding ランタイム設定に自動適用されます。"
   },
   "storage": {
     "title": "ストレージトポロジ",
@@ -563,7 +901,8 @@
     "tabs": {
       "stores": "ストアプール",
       "bindings": "ロール・ドメイン割当",
-      "topology": "ビジュアルトポロジ"
+      "topology": "ビジュアルトポロジ",
+      "capacity": "容量・GC 管理"
     },
     "kinds": {
       "datastore": "データストア",
@@ -704,6 +1043,40 @@
       },
       "inheritedCount": "{{count}} 件継承",
       "storeUsageSummary": "{{roles}} ロール · {{domains}} ドメイン"
+    },
+    "capacity": {
+      "physicalUsed": "物理実使用量 (CAS)",
+      "blobCountMeta": "{{count}} 件の重複排除済み Blob",
+      "logicalUsed": "論理総使用量",
+      "trashHistoryMeta": "ゴミ箱 {{trash}} · 履歴 {{history}}",
+      "dedupRatio": "重複排除率",
+      "noGlobalQuota": "グローバル上限なし",
+      "pendingGc": "回収待ち孤立 Blob",
+      "gcGraceMeta": "猶予 {{grace}}h · {{interval}}h 間隔実行",
+      "deptChartTitle": "部門別ストレージ消費状況",
+      "deptChartDesc": "論理使用量と物理重複排除使用量 (MB) の部門別内訳です。",
+      "deptChartEmpty": "部門に紐づくスペースの使用量データがまだありません。",
+      "chartLogical": "論理 (MB)",
+      "chartPhysical": "物理重複排除 (MB)",
+      "reconcileBtn": "使用量を再集計",
+      "reconcileDone": "{{count}} 件のスペースの使用量を再集計しました",
+      "spacesTableTitle": "スペース別容量内訳",
+      "colLogical": "アクティブ論理",
+      "colTrash": "ゴミ箱",
+      "colHistory": "バージョン履歴",
+      "colPhysical": "物理占有",
+      "colQuota": "クォータ",
+      "schedulesTitle": "スケジュール済みクリーンアップジョブ",
+      "schedulesDesc": "実行間隔はランタイム設定の storage.quotas で動的に制御されます。手動で即時実行も可能です。",
+      "lastRun": "前回実行",
+      "nextRun": "次回予定",
+      "runNowBtn": "今すぐ実行",
+      "jobTriggered": "スケジュールジョブ「{{id}}」をキューに投入しました",
+      "jobHistoryTitle": "最近のジョブ実行履歴",
+      "allJobKinds": "すべてのジョブ種別",
+      "jobKindCol": "ジョブ種別 / キュー",
+      "jobResultCol": "実行結果 / エラー",
+      "jobTimeCol": "完了 / 更新日時"
     }
   },
   "elevated": {

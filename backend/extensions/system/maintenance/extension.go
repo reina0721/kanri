@@ -9,6 +9,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	maintport "github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	storageport "github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/maintenance"
@@ -71,4 +72,15 @@ func BindMaintenance(in Inputs) error {
 		return err
 	}
 	return in.Units.Add(unit)
+}
+
+type ServiceInputs struct {
+	Inspections *Inspections
+	Repairs     *Repairs
+	Reports     *Reports
+	Runner      RepairRunner
+}
+
+func BindService(in ServiceInputs) (service maintport.Service, err error) {
+	return maintenance.NewService(in.Runner, in.Inspections, in.Repairs, in.Reports)
 }

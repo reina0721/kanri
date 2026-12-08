@@ -1,0 +1,6 @@
+{
+  "jobsadmin.invalid_input": "작업 조회 또는 수동 실행 매개변수가 올바르지 않습니다.",
+  "jobsadmin.rate_limited": "작업 트리거 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  "jobsadmin.schedule_not_found": "지정된 작업 스케줄을 찾을 수 없습니다.",
+  "jobsadmin.unavailable": "백그라운드 작업 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."
+}

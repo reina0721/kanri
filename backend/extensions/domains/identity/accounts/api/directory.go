@@ -21,3 +21,25 @@ type Directory interface {
 	BatchByAccountIDs(ctx context.Context, accountIDs []string) (map[string]AccountSummary, error)
 	BatchByUIDs(ctx context.Context, uids []int64) (map[int64]AccountSummary, error)
 }
+
+// AccountAdminStatus is the optional administrative status projection exposed via
+// accounts.status-directory@1 so profiles can display and filter account states
+// without breaking existing consumers of accounts.directory@1.
+type AccountAdminStatus = struct {
+	AccountID         string
+	UID               int64
+	Email             string
+	RestrictionState  string
+	MutedUntil        *int64
+	BannedUntil       *int64
+	RestrictionReason string
+	LockedUntil       *int64
+	FailedLoginCount  int
+	LifecycleState    string
+}
+
+// StatusDirectory provides batch status hydration and email/status filtering for admin listings.
+type StatusDirectory interface {
+	BatchStatusByAccountIDs(ctx context.Context, accountIDs []string) (map[string]AccountAdminStatus, error)
+	MatchAccountIDs(ctx context.Context, emailQuery, status string, nowMillis int64) ([]string, error)
+}

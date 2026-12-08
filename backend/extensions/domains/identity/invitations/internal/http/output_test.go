@@ -81,13 +81,35 @@ type fakeSvc struct {
 	userRes  query.Assignee
 }
 
-func (f fakeSvc) CreateInvitation(context.Context, int64) issue.Result   { return f.issueRes }
+func (f fakeSvc) CreateInvitation(context.Context, int64) issue.Result { return f.issueRes }
+func (f fakeSvc) AdminCreateBatch(_ context.Context, _ int64, _ string, count int, note string) ([]api.Invitation, error) {
+	out := make([]api.Invitation, 0, count)
+	for range count {
+		inv := f.issueRes.Invitation
+		inv.Note = note
+		out = append(out, inv)
+	}
+	return out, nil
+}
 func (f fakeSvc) DisableInvitation(context.Context, string, string) error { return nil }
 func (f fakeSvc) CheckInvitation(context.Context, string) (query.Availability, error) {
 	return f.avail, nil
 }
 func (f fakeSvc) MyInvitations(context.Context, int64, int, int) query.List { return f.listRes }
-func (f fakeSvc) InvitationUser(context.Context, string) query.Assignee     { return f.userRes }
+func (f fakeSvc) AdminListInvitations(context.Context, api.AdminListFilter) (api.InvitationPage, error) {
+	return f.listRes.Page, nil
+}
+func (f fakeSvc) AdminInspect(_ context.Context, code string) (api.Invitation, error) {
+	uid := f.userRes.UID
+	return api.Invitation{
+		InvitationID: "0194a1b2-0000-7000-8000-000000000030",
+		Code:         code,
+		Assignee:     &uid,
+		AssigneeUUID: f.userRes.AccountID,
+		Used:         f.userRes.UsedAt,
+	}, nil
+}
+func (f fakeSvc) InvitationUser(context.Context, string) query.Assignee { return f.userRes }
 
 func TestInvitationsModernHTTPAndCooldown(t *testing.T) {
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC).UnixMilli()
@@ -111,8 +133,8 @@ func TestInvitationsModernHTTPAndCooldown(t *testing.T) {
 	if err := Register(routes, svc, svc, g, stubResponder{}); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 5 {
-		t.Fatalf("expected 5 routes, got %d", len(routes))
+	if len(routes) != 7 {
+		t.Fatalf("expected 7 routes, got %d", len(routes))
 	}
 
 	// 1. POST /api/v1/me/invitations -> 201 Created

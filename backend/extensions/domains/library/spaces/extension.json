@@ -263,6 +263,7 @@
             "GET /api/v1/spaces/{spaceId}",
             "PATCH /api/v1/spaces/{spaceId}",
             "DELETE /api/v1/spaces/{spaceId}",
+            "POST /api/v1/spaces/{spaceId}/unarchive",
             "GET /api/v1/admin/spaces",
             "GET /api/v1/spaces/{spaceId}/usage",
             "GET /api/v1/admin/storage/usage",
@@ -339,6 +340,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [

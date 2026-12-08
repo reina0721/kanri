@@ -131,3 +131,16 @@ paths:
           description: Partial range download stream
         "403":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/storage/gc-stats:
+    get:
+      operationId: getStorageGCStats
+      tags: [storage, blobs, admin]
+      summary: Inspect ready vs orphan gc_pending CAS blob statistics and GC schedule intervals
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: CAS garbage collection metrics
+        "403":
+          $ref: "#/components/responses/Error"

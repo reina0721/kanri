@@ -23,6 +23,20 @@
       ]
     },
     {
+      "id": "domains.invitations.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "identity.invitations"
+          ]
+        }
+      ]
+    },
+    {
       "id": "domains.invitations.claim",
       "register": "BindClaim",
       "requires": [
@@ -53,6 +67,13 @@
           "to": "in.Issuer",
           "name": "accounts.issuer",
           "range": "1.0"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "provides": [
@@ -109,6 +130,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -120,6 +148,8 @@
             "POST /api/v1/me/invitations",
             "GET /api/v1/me/invitations",
             "GET /api/v1/invitations/{code}/availability",
+            "GET /api/v1/admin/invitations",
+            "POST /api/v1/admin/invitations",
             "GET /api/v1/admin/invitations/{code}",
             "DELETE /api/v1/admin/invitations/{code}"
           ]

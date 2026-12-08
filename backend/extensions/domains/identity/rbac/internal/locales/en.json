@@ -7,6 +7,7 @@
   "rbac.permission_assigned": "The permission is currently assigned to one or more roles and cannot be deleted.",
   "rbac.role_exists": "A role with this name already exists.",
   "rbac.role_not_found": "The specified role was not found.",
+  "rbac.builtin_protected": "Built-in roles such as super_admin cannot be modified or deleted.",
   "rbac.reference_not_found": "One or more referenced permissions or roles do not exist.",
   "rbac.user_not_found": "The specified user account was not found.",
   "rbac.service_unavailable": "RBAC service is temporarily unavailable. Please try again later."

@@ -666,9 +666,50 @@ func (s *Store) RunGCSweep(ctx context.Context, referenced map[string]struct{}, 
 				return res, err
 			}
 			res.Deleted++
+			res.ReclaimedBytes += d.SizeBytes
 		}
 	}
 	return res, nil
+}
+
+func (s *Store) GCStats(ctx context.Context) (api.GCStats, error) {
+	st, err := s.store()
+	if err != nil {
+		return api.GCStats{}, err
+	}
+	docs, err := datastore.FindAll[struct {
+		Status     string `ds:"status" json:"status"`
+		SizeBytes  int64  `ds:"sizeBytes" json:"sizeBytes"`
+		GCMarkedAt *int64 `ds:"gcMarkedAt" json:"gcMarkedAt"`
+	}](
+		ctx,
+		st.Collection(BlobsCollection),
+		datastore.All(),
+		datastore.WithProjection("status", "sizeBytes", "gcMarkedAt"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return api.GCStats{}, err
+	}
+	q := blobs.LoadQuotaSettings(ctx, s.runtimeCfg, s.maxFileBytes)
+	out := api.GCStats{
+		GCGraceHours:         q.GCGraceHours,
+		GCSweepIntervalHours: q.GCSweepIntervalHours,
+	}
+	for _, d := range docs {
+		if d.Status == "gc_pending" {
+			out.PendingGCCount++
+			out.PendingGCBytes += d.SizeBytes
+			if d.GCMarkedAt != nil && (out.OldestPendingAt == nil || *d.GCMarkedAt < *out.OldestPendingAt) {
+				v := *d.GCMarkedAt
+				out.OldestPendingAt = &v
+			}
+		} else {
+			out.ReadyBlobCount++
+			out.ReadyBytes += d.SizeBytes
+		}
+	}
+	return out, nil
 }
 
 func (s *Store) GlobalPhysicalStats(ctx context.Context) (api.GlobalPhysicalStats, error) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -43,6 +44,7 @@ type jobDocument struct {
 	ProgressPct int        `json:"progressPct"`
 	Stage       string     `json:"stage,omitempty"`
 	LastError   string     `json:"lastError,omitempty"`
+	ResultJSON  string     `json:"resultJson,omitempty"`
 	LeaseToken  string     `json:"leaseToken,omitempty"`
 	LeaseUntil  *time.Time `json:"leaseUntil,omitempty"`
 	RunAt       time.Time  `json:"runAt"`
@@ -249,6 +251,10 @@ func toRecord(doc jobDocument) jobs.Record {
 		t := doc.FinishedAt.UTC()
 		finished = &t
 	}
+	var result json.RawMessage
+	if strings.TrimSpace(doc.ResultJSON) != "" {
+		result = json.RawMessage(doc.ResultJSON)
+	}
 	return jobs.Record{
 		ID:          doc.JobID,
 		Queue:       doc.Queue,
@@ -260,6 +266,7 @@ func toRecord(doc jobDocument) jobs.Record {
 		ProgressPct: doc.ProgressPct,
 		Stage:       doc.Stage,
 		LastError:   doc.LastError,
+		Result:      result,
 		RunAt:       doc.RunAt.UTC(),
 		CreatedAt:   doc.CreatedAt.UTC(),
 		UpdatedAt:   doc.UpdatedAt.UTC(),
@@ -422,6 +429,29 @@ func (s *Store) ExtendLease(ctx context.Context, jobID, leaseToken string, lease
 		upd = upd.Set("stage", stage)
 	}
 	matched, err := st.Collection(JobsCollection).UpdateOne(ctx, s.activeLeaseFilter(jobID, leaseToken, now), upd)
+	return matched == 1, err
+}
+
+const maxResultBytes = 16 * 1024
+
+func (s *Store) SetResult(ctx context.Context, jobID, leaseToken, resultJSON string) (bool, error) {
+	if jobID == "" || leaseToken == "" {
+		return false, nil
+	}
+	trimmed := strings.TrimSpace(resultJSON)
+	if len(trimmed) > maxResultBytes {
+		trimmed = trimmed[:maxResultBytes]
+	}
+	st, err := s.ds()
+	if err != nil {
+		return false, err
+	}
+	now := s.now()
+	matched, err := st.Collection(JobsCollection).UpdateOne(ctx, s.activeLeaseFilter(jobID, leaseToken, now),
+		datastore.NewUpdate().
+			Set("resultJson", trimmed).
+			Set("updatedAt", now),
+	)
 	return matched == 1, err
 }
 
@@ -635,4 +665,130 @@ func (s *Store) EnsureScheduleDue(ctx context.Context, spec jobs.ScheduleSpec, n
 		datastore.NewUpdate().Set("lastJobId", jobID),
 	)
 	return jobID, true, nil
+}
+
+func (s *Store) ListSchedules(ctx context.Context) ([]jobs.ScheduleRecord, error) {
+	st, err := s.ds()
+	if err != nil {
+		return nil, err
+	}
+	docs, err := datastore.FindAll[scheduleDocument](
+		ctx,
+		st.Collection(SchedulesCollection),
+		datastore.All(),
+		datastore.WithSort(datastore.Asc("scheduleId")),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]jobs.ScheduleRecord, 0, len(docs))
+	for _, d := range docs {
+		var lastRun *time.Time
+		if d.LastRunAt != nil {
+			t := d.LastRunAt.UTC()
+			lastRun = &t
+		}
+		out = append(out, jobs.ScheduleRecord{
+			ScheduleID: d.ScheduleID,
+			Queue:      d.Queue,
+			Kind:       d.Kind,
+			IntervalMs: d.IntervalMs,
+			CronExpr:   d.CronExpr,
+			LastRunAt:  lastRun,
+			NextRunAt:  d.NextRunAt.UTC(),
+			LastJobID:  d.LastJobID,
+			UpdatedAt:  d.UpdatedAt.UTC(),
+		})
+	}
+	return out, nil
+}
+
+func (s *Store) ListJobs(ctx context.Context, filter jobs.ListJobsFilter) ([]jobs.Record, int64, error) {
+	st, err := s.ds()
+	if err != nil {
+		return nil, 0, err
+	}
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := filter.PageSize
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	var conds []datastore.Filter
+	if q := strings.TrimSpace(filter.Queue); q != "" {
+		conds = append(conds, datastore.Eq("queue", q))
+	}
+	if k := strings.TrimSpace(filter.Kind); k != "" {
+		conds = append(conds, datastore.Eq("kind", k))
+	}
+	if stVal := strings.TrimSpace(string(filter.State)); stVal != "" {
+		conds = append(conds, datastore.Eq("status", stVal))
+	}
+	f := datastore.And(conds...)
+	col := st.Collection(JobsCollection)
+	total, err := col.Count(ctx, f)
+	if err != nil {
+		return nil, 0, err
+	}
+	docs, err := datastore.FindAll[jobDocument](
+		ctx,
+		col,
+		f,
+		datastore.WithSort(datastore.Desc("createdAt"), datastore.Desc("jobId")),
+		datastore.WithSkip(int64((page-1)*pageSize)),
+		datastore.WithLimit(int64(pageSize)),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]jobs.Record, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, toRecord(d))
+	}
+	return out, total, nil
+}
+
+func (s *Store) TriggerSchedule(ctx context.Context, scheduleID string) (string, error) {
+	id := strings.TrimSpace(scheduleID)
+	if id == "" {
+		return "", jobs.ErrScheduleNotFound
+	}
+	st, err := s.ds()
+	if err != nil {
+		return "", err
+	}
+	col := st.Collection(SchedulesCollection)
+	var doc scheduleDocument
+	found, err := col.FindOne(ctx, datastore.Eq("scheduleId", id), &doc, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", jobs.ErrScheduleNotFound
+	}
+	now := s.now()
+	jobID, _, err := s.EnqueueIdempotent(ctx, jobs.Request{
+		Queue:     doc.Queue,
+		Kind:      doc.Kind,
+		DedupeKey: "schedule:" + doc.ScheduleID,
+		RunAt:     now,
+		Priority:  10,
+	})
+	if err != nil {
+		return "", err
+	}
+	_, _ = col.UpdateOne(ctx, datastore.Eq("scheduleId", doc.ScheduleID),
+		datastore.NewUpdate().
+			Set("lastRunAt", now).
+			Set("lastJobId", jobID).
+			Set("updatedAt", now),
+	)
+	return jobID, nil
 }

@@ -5,7 +5,7 @@
   "invitations.new_account_cooldown": "신규 가입 계정은 초대 코드를 생성하기 전에 대기 시간이 필요합니다.",
   "invitations.cooldown_active": "최근에 초대 코드를 생성했습니다. 잠시 후 다시 시도해 주세요.",
   "invitations.not_found": "초대 코드를 찾을 수 없습니다.",
-  "invitations.unassigned": "아직 사용되지 않은 초대 코드입니다.",
+  "invitations.invalid_input": "초대 코드 요청 매개변수가 올바르지 않습니다.",
   "invitations.invalid_pagination": "페이지네이션 매개변수가 올바르지 않습니다.",
   "invitations.service_unavailable": "초대 코드 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."
 }

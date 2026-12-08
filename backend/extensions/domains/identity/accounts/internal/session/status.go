@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
@@ -167,4 +168,54 @@ func (s *Accounts) SetSessionTrusted(ctx context.Context, principal access.Princ
 	}
 	event.Outcome = audit.Succeeded
 	return true, nil
+}
+
+// AdminListSessions lists active sessions for a target employee account by numeric UID.
+func (s *Accounts) AdminListSessions(ctx context.Context, uid int64) (string, []api.SessionInfo, error) {
+	lookupStore, ok := s.Store.(api.UIDAccountLookup)
+	if !ok {
+		return "", nil, errors.New("uid lookup unavailable")
+	}
+	account, err := lookupStore.ByUID(ctx, uid)
+	if err != nil {
+		return "", nil, err
+	}
+	sessions, err := s.Store.ListActiveSessions(ctx, account.UUID, clock.Now(s.Clock).UnixMilli())
+	if err != nil {
+		return "", nil, err
+	}
+	return account.UUID, sessions, nil
+}
+
+// AdminLogoutAll forcefully revokes all active sessions for a target employee account by UID.
+func (s *Accounts) AdminLogoutAll(ctx context.Context, actor access.Principal, uid int64) (string, int, error) {
+	event := audit.Event{
+		Action:  audit.Define("accounts.admin.logout_all"),
+		Actor:   audit.UUID(actor.AccountID),
+		Object:  audit.UID(uid),
+		Outcome: audit.Unconfirmed,
+	}
+	defer func() { audit.Emit(ctx, s.Audit, event) }()
+	lookupStore, ok := s.Store.(api.UIDAccountLookup)
+	if !ok {
+		event.Outcome = audit.Failed
+		return "", 0, errors.New("uid lookup unavailable")
+	}
+	account, err := lookupStore.ByUID(ctx, uid)
+	if err != nil {
+		if api.IsMissing(err) {
+			event.Outcome = audit.Denied
+		} else {
+			event.Outcome = audit.Failed
+		}
+		return "", 0, err
+	}
+	now := clock.Now(s.Clock).UnixMilli()
+	active, _ := s.Store.ListActiveSessions(ctx, account.UUID, now)
+	if err := s.Store.RevokeAllSessions(ctx, account.UUID, "", now); err != nil {
+		event.Outcome = audit.WriteFailure(err)
+		return account.UUID, 0, err
+	}
+	event.Outcome = audit.Succeeded
+	return account.UUID, len(active), nil
 }

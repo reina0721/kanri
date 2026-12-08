@@ -60,6 +60,25 @@ paths:
         "201":
           description: Role created
   /api/v1/admin/rbac/roles/{roleId}:
+    patch:
+      operationId: updateRbacRole
+      summary: Update metadata of a non-built-in RBAC role
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: roleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Role updated
+        "409":
+          description: Built-in role is protected or name already exists
     delete:
       operationId: deleteRbacRole
       summary: Delete an RBAC role by UUIDv7
@@ -130,3 +149,14 @@ paths:
       responses:
         "200":
           description: User roles updated
+  /api/v1/me/permissions:
+    get:
+      operationId: getMyEffectivePermissions
+      summary: Return effective RBAC roles and permission codes for the authenticated account
+      tags: [identity, rbac]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Effective roles and permission codes for the caller

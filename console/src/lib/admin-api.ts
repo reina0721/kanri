@@ -1,4 +1,4 @@
-import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './api-client'
+import { apiRequest, apiRequestWithMeta, http, parseAdminError, unwrapList, type PageMeta } from './api-client'
 
 export type Capability =
   | 'browse'
@@ -40,8 +40,46 @@ export interface UserProfile {
   jobTitle?: string
   department?: string
   signature?: string
+  restrictionState?: 'none' | 'muted' | 'banned' | string
+  mutedUntil?: string | null
+  bannedUntil?: string | null
+  restrictionReason?: string
+  lockedUntil?: string | null
+  failedLoginCount?: number
+  lifecycleState?: string
   createdAt?: string
   updatedAt?: string
+}
+
+export interface UserSessionInfo {
+  sessionId: string
+  userAgent?: string
+  deviceType?: string
+  ip?: string
+  country?: string
+  city?: string
+  trusted?: boolean
+  createdAt: string
+  lastUsedAt: string
+  expiresAt: string
+}
+
+export interface UserPATInfo {
+  tokenId: string
+  name: string
+  prefix: string
+  scopes: string[]
+  expiresAt?: string | null
+  lastUsedAt?: string | null
+  revokedAt?: string | null
+  createdAt: string
+}
+
+export interface MyEffectivePermissions {
+  accountId: string
+  roleNames: string[]
+  permissions: string[]
+  isSuperAdmin: boolean
 }
 
 export interface Team {
@@ -78,10 +116,85 @@ export interface Space {
   watermarkEnabled: boolean
   watermarkTemplate?: string
   ownerAccountId: string
+  ownerTeamId?: string
+  quotaBytes?: number
+  quotaWarningPercent?: number
+  logicalUsedBytes?: number
+  trashUsedBytes?: number
+  historyUsedBytes?: number
+  uniquePhysicalBytes?: number
+  fileCount?: number
+  folderCount?: number
   archivedAt?: string | null
   createdAt: string
   updatedAt: string
   effectiveCapabilities: Capability[]
+}
+
+export interface SpaceBreadcrumb {
+  nodeId: string
+  name: string
+  traverseOnly?: boolean
+}
+
+export interface SpaceUsage {
+  spaceId: string
+  slug: string
+  name: string
+  ownerTeamId?: string
+  quotaBytes: number
+  effectiveQuotaBytes: number
+  quotaWarningPercent: number
+  logicalUsedBytes: number
+  trashUsedBytes: number
+  historyUsedBytes: number
+  uniquePhysicalBytes: number
+  totalLogicalBytes: number
+  usagePercent: number
+  warningTriggered: boolean
+  usageReconciledAt?: string
+}
+
+export interface GlobalStorageUsage {
+  totalSpaces: number
+  logicalUsedBytes: number
+  trashUsedBytes: number
+  historyUsedBytes: number
+  uniquePhysicalBytes: number
+  blobCount: number
+  globalQuotaBytes: number
+  warningPercent: number
+  usagePercent: number
+  warningTriggered: boolean
+  deduplicationRatio: number
+}
+
+export interface DepartmentStorageUsage {
+  teamId: string
+  slug: string
+  name: string
+  kind: string
+  parentTeamId?: string
+  memberCount: number
+  spaceCount: number
+  directLogicalBytes: number
+  directTrashBytes: number
+  directHistoryBytes: number
+  directUniquePhysicalBytes: number
+  subtreeLogicalBytes: number
+  subtreeTrashBytes: number
+  subtreeHistoryBytes: number
+  subtreeUniquePhysicalBytes: number
+}
+
+export interface StorageGCStats {
+  readyBlobCount: number
+  readyBytes: number
+  pendingGcCount: number
+  pendingGcBytes: number
+  oldestPendingAt?: string | null
+  gcGraceHours: number
+  gcSweepIntervalHours: number
 }
 
 export interface SpaceNode {
@@ -128,6 +241,29 @@ export interface ACLRule {
   updatedAt: string
 }
 
+export interface ACLRuleMatch {
+  ruleId: string
+  targetKind: string
+  targetId: string
+  principalKind: string
+  principalId?: string
+  effect: 'allow' | 'deny'
+  capabilities: Capability[]
+  presetKey?: string
+  inheritToChildren: boolean
+  blockedByNodeId?: string
+}
+
+export interface NodeACLPolicy {
+  spaceId: string
+  nodeId: string
+  inheritParent: boolean
+  requireStepUp2FA: boolean
+  approvalRequired: boolean
+  allowedCidrs: string[]
+  updatedAt?: string
+}
+
 export interface ACLExplainResponse {
   spaceId: string
   nodeId?: string
@@ -136,9 +272,9 @@ export interface ACLExplainResponse {
   traverseOnly: boolean
   inheritParent: boolean
   inheritanceBrokenAt?: string
-  matchedAllowRules: ACLRule[]
-  matchedDenyRules: ACLRule[]
-  blockedAncestorRules: ACLRule[]
+  matchedAllowRules: ACLRuleMatch[]
+  matchedDenyRules: ACLRuleMatch[]
+  blockedAncestorRules: ACLRuleMatch[]
 }
 
 export interface UserACLAudit {
@@ -147,17 +283,31 @@ export interface UserACLAudit {
   directRules: ACLRule[]
 }
 
+export interface SyncClientCursor {
+  lastRevision: number
+  lastAclEpoch: number
+  updatedAt: number
+}
+
 export interface SyncClient {
   clientId: string
   accountId: string
   deviceName: string
+  deviceKind?: string
   platform: string
+  osVersion?: string
+  arch?: string
   appVersion: string
   rootPathHint?: string
+  fsCapabilities?: string[]
   spaceIds: string[]
+  cursors?: Record<string, SyncClientCursor>
+  lastIp?: string
   lastSeenAt: number
   createdAt: number
-  revokedAt?: number
+  revokedAt?: number | null
+  remoteWipePending?: boolean
+  remoteWipeRequestedAt?: number | null
 }
 
 export interface RbacRole {
@@ -347,6 +497,151 @@ export interface AdminSecretPayload {
   values: Record<string, unknown>
 }
 
+export interface SecretResourceStatus {
+  resource: string
+  bound: boolean
+  rotationEnabled: boolean
+  lastRotatedAt?: string | null
+  nextRotationAt?: string | null
+  lastChangedAt?: string | null
+  createdAt?: string | null
+  versionCount: number
+  currentVersion?: string
+  status: string
+  error?: string
+}
+
+export interface AdminSecretsOverview {
+  configured: boolean
+  provider: string
+  resources: SecretResourceStatus[]
+  localSigningSecret: {
+    configured: boolean
+    source: string
+  }
+}
+
+export interface AdminInvitationItem {
+  invitationId?: string
+  code: string
+  status: 'available' | 'used' | 'disabled' | string
+  creatorUid?: number
+  creatorAccountId?: string
+  note?: string
+  disabled: boolean
+  createdAt?: string
+  assigneeUid?: number | null
+  assigneeAccountId?: string
+  usedAt?: string
+}
+
+export interface JobScheduleRecord {
+  scheduleId: string
+  queue: string
+  kind: string
+  intervalMs: number
+  cronExpr?: string
+  lastRunAt?: string | null
+  nextRunAt: string
+  lastJobId?: string
+  updatedAt: string
+}
+
+export interface AdminJobRecord {
+  id: string
+  queue: string
+  kind: string
+  dedupeKey?: string
+  state: 'pending' | 'running' | 'succeeded' | 'failed' | 'manual' | 'canceled' | string
+  attempts: number
+  maxAttempts: number
+  progressPct: number
+  stage?: string
+  lastError?: string
+  result?: Record<string, unknown>
+  runAt: string
+  createdAt: string
+  updatedAt: string
+  finishedAt?: string | null
+}
+
+export interface ClusterNodeRecord {
+  nodeId: string
+  role: string
+  hostname: string
+  pid: number
+  goVersion: string
+  os: string
+  arch: string
+  status: 'online' | 'stale' | 'offline' | string
+  startedAt: string
+  lastHeartbeatAt: string
+}
+
+export interface ClusterNodesOverview {
+  onlineCount: number
+  staleCount: number
+  offlineCount: number
+  totalCount: number
+  staleThresholdSeconds: number
+  heartbeatIntervalSeconds: number
+  nodes: ClusterNodeRecord[]
+}
+
+export interface ClusterProbeStatus {
+  id: string
+  owner: string
+  ok: boolean
+  latencyMs: number
+  error?: string
+}
+
+export interface ClusterHealthOverview {
+  live: boolean
+  ready: boolean
+  checkedAt: string
+  probes: ClusterProbeStatus[]
+}
+
+export interface MaintenanceTargetDescriptor {
+  id: string
+  version: number
+  explicit?: boolean
+}
+
+export interface MaintenanceCheckpointSummary {
+  id: string
+  version: number
+  status: string
+  checked: number
+  pending: number
+  changed: number
+  invalid: number
+  leaseUntil?: string | null
+}
+
+export interface MaintenanceTargetsCatalog {
+  inspections: MaintenanceTargetDescriptor[]
+  repairs: MaintenanceTargetDescriptor[]
+  retentions: MaintenanceTargetDescriptor[]
+  checkpoints: MaintenanceCheckpointSummary[]
+}
+
+export interface MaintenanceReportRecord {
+  reportId: string
+  mode: 'inspect' | 'plan' | 'apply' | 'verify' | 'retention' | string
+  source: 'cli' | 'console' | string
+  target?: string
+  actorAccountId?: string
+  failure?: string
+  durationMs: number
+  inspections?: { id: string; class: string; field?: string; type?: string; count: number }[]
+  asOf?: string | null
+  retention?: { owner: string; view: string; class: string; count: number }[]
+  repairs?: { id: string; version: number; state: string; checked: number; pending: number; changed: number; invalid: number }[]
+  createdAt: string
+}
+
 export interface RedactedInfrastructureConfig {
   version: number
   configuredAt?: string
@@ -382,6 +677,18 @@ export interface RedactedInfrastructureConfig {
 }
 
 // --- Auth & Bootstrap ---
+export const getBootstrapStatus = () =>
+  apiRequest<{ bootstrapped: boolean }>({
+    method: 'GET',
+    url: '/api/v1/auth/bootstrap/status',
+  })
+
+export const getMyPermissions = () =>
+  apiRequest<MyEffectivePermissions>({
+    method: 'GET',
+    url: '/api/v1/me/permissions',
+  })
+
 export const getSessionStatus = () =>
   apiRequest<{ authenticated: boolean; accountId?: string; uid?: number }>({
     method: 'GET',
@@ -434,16 +741,72 @@ export const checkReadyz = () =>
 // --- Employees ---
 export async function listAdminUsers(params?: {
   q?: string
+  status?: 'active' | 'banned' | 'muted' | 'locked' | ''
   page?: number
   pageSize?: number
 }): Promise<{ items: UserProfile[]; page?: PageMeta }> {
   const res = await apiRequestWithMeta<UserProfile[] | { items?: UserProfile[] }>({
     method: 'GET',
     url: '/api/v1/admin/users',
-    params: { q: params?.q || undefined, page: params?.page ?? 1, pageSize: params?.pageSize ?? 50 },
+    params: {
+      q: params?.q || undefined,
+      status: params?.status || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 50,
+    },
   })
   return { items: unwrapList(res.data), page: res.page }
 }
+
+export const adminUnlockUser = (uid: number) =>
+  apiRequest<unknown>({
+    method: 'POST',
+    url: `/api/v1/admin/users/${uid}/unlock`,
+  })
+
+export const adminResetUserPassword = (
+  uid: number,
+  body: { newPassword: string; revokeSessions?: boolean },
+) =>
+  apiRequest<{ uid: number; revokedSessions: boolean }>({
+    method: 'POST',
+    url: `/api/v1/admin/users/${uid}/password-reset`,
+    data: body,
+  })
+
+export async function adminListUserSessions(uid: number): Promise<UserSessionInfo[]> {
+  const data = await apiRequest<UserSessionInfo[] | { items?: UserSessionInfo[] }>({
+    method: 'GET',
+    url: `/api/v1/admin/users/${uid}/sessions`,
+  })
+  return unwrapList(data)
+}
+
+export const adminLogoutAllUserSessions = (uid: number) =>
+  apiRequest<{ uid: number; revokedAll: boolean }>({
+    method: 'POST',
+    url: `/api/v1/admin/users/${uid}/logout-all`,
+  })
+
+export async function adminListUserTokens(accountId: string): Promise<UserPATInfo[]> {
+  const data = await apiRequest<UserPATInfo[] | { items?: UserPATInfo[] }>({
+    method: 'GET',
+    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/tokens`,
+  })
+  return unwrapList(data)
+}
+
+export const adminRevokeUserToken = (accountId: string, tokenId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/tokens/${encodeURIComponent(tokenId)}`,
+  })
+
+export const adminRevokeAllUserTokens = (accountId: string) =>
+  apiRequest<{ accountId: string; revokedCount: number }>({
+    method: 'DELETE',
+    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/tokens`,
+  })
 
 export const adminCreateUser = (body: {
   email: string
@@ -522,12 +885,36 @@ export const createTeam = (body: {
 
 export const updateTeam = (
   teamId: string,
-  body: { name?: string; description?: string; kind?: 'department' | 'group'; parentTeamId?: string },
+  body: { slug?: string; name?: string; description?: string; kind?: 'department' | 'group'; parentTeamId?: string },
 ) =>
   apiRequest<Team>({
     method: 'PATCH',
     url: `/api/v1/admin/teams/${encodeURIComponent(teamId)}`,
     data: body,
+  })
+
+export const batchMutateTeamMembers = (
+  teamId: string,
+  body: { add?: { accountId: string; role?: string }[]; remove?: string[] },
+) =>
+  apiRequest<{ teamId: string; added: number; removed: number }>({
+    method: 'POST',
+    url: `/api/v1/admin/teams/${encodeURIComponent(teamId)}/members/batch`,
+    data: body,
+  })
+
+export async function adminListUserTeams(accountId: string): Promise<Team[]> {
+  const data = await apiRequest<Team[] | { items?: Team[] }>({
+    method: 'GET',
+    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/teams`,
+  })
+  return unwrapList(data)
+}
+
+export const adminRemoveAllUserTeams = (accountId: string) =>
+  apiRequest<{ accountId: string; removedCount: number }>({
+    method: 'DELETE',
+    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/teams`,
   })
 
 export const deleteTeam = (teamId: string) =>
@@ -576,6 +963,9 @@ export const createSpace = (body: {
   maxFileSizeBytes?: number
   watermarkEnabled?: boolean
   watermarkTemplate?: string
+  ownerTeamId?: string
+  quotaBytes?: number
+  quotaWarningPercent?: number
 }) =>
   apiRequest<Space>({
     method: 'POST',
@@ -592,6 +982,9 @@ export const updateSpace = (
     maxFileSizeBytes?: number
     watermarkEnabled?: boolean
     watermarkTemplate?: string
+    ownerTeamId?: string
+    quotaBytes?: number
+    quotaWarningPercent?: number
   },
 ) =>
   apiRequest<Space>({
@@ -605,6 +998,26 @@ export const archiveSpace = (spaceId: string) =>
     method: 'DELETE',
     url: `/api/v1/spaces/${encodeURIComponent(spaceId)}`,
   })
+
+export const unarchiveSpace = (spaceId: string) =>
+  apiRequest<Space>({
+    method: 'POST',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/unarchive`,
+  })
+
+export const getSpaceUsage = (spaceId: string) =>
+  apiRequest<SpaceUsage>({
+    method: 'GET',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/usage`,
+  })
+
+export async function getNodeBreadcrumbs(spaceId: string, nodeId: string): Promise<SpaceBreadcrumb[]> {
+  const data = await apiRequest<SpaceBreadcrumb[] | { items?: SpaceBreadcrumb[] }>({
+    method: 'GET',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/breadcrumbs`,
+  })
+  return unwrapList(data)
+}
 
 export async function listSpaceTree(spaceId: string, parentId?: string): Promise<SpaceNode[]> {
   const data = await apiRequest<SpaceNode[] | { items?: SpaceNode[] }>({
@@ -637,10 +1050,64 @@ export const createACLPreset = (body: {
     data: body,
   })
 
+export const updateACLPreset = (
+  presetId: string,
+  body: {
+    name?: string
+    description?: string
+    allowCapabilities?: Capability[]
+    denyCapabilities?: Capability[]
+  },
+) =>
+  apiRequest<ACLPreset>({
+    method: 'PATCH',
+    url: `/api/v1/admin/acl/presets/${encodeURIComponent(presetId)}`,
+    data: body,
+  })
+
 export const deleteACLPreset = (presetId: string) =>
   apiRequest<void>({
     method: 'DELETE',
     url: `/api/v1/admin/acl/presets/${encodeURIComponent(presetId)}`,
+  })
+
+export const getNodeACLPolicy = (spaceId: string, nodeId: string) =>
+  apiRequest<NodeACLPolicy>({
+    method: 'GET',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/acl/policy`,
+  })
+
+export const updateNodeACLPolicy = (
+  spaceId: string,
+  nodeId: string,
+  body: {
+    inheritParent?: boolean
+    requireStepUp2FA?: boolean
+    approvalRequired?: boolean
+    allowedCidrs?: string[]
+  },
+) =>
+  apiRequest<NodeACLPolicy>({
+    method: 'PUT',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/acl/policy`,
+    data: body,
+  })
+
+export const updateACLRule = (
+  spaceId: string,
+  ruleId: string,
+  body: {
+    effect?: 'allow' | 'deny'
+    capabilities?: Capability[]
+    inheritToChildren?: boolean
+    expiresAt?: string | null
+    note?: string
+  },
+) =>
+  apiRequest<ACLRule>({
+    method: 'PATCH',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/acl/rules/${encodeURIComponent(ruleId)}`,
+    data: body,
   })
 
 export const getSpaceACL = (spaceId: string) =>
@@ -713,6 +1180,7 @@ export const revokeAllUserDirectACL = (accountId: string) =>
 // --- Sync Clients Fleet ---
 export async function adminListSyncClients(params?: {
   accountId?: string
+  includeRevoked?: boolean
   page?: number
   pageSize?: number
 }): Promise<{ items: SyncClient[]; page?: PageMeta }> {
@@ -721,6 +1189,7 @@ export async function adminListSyncClients(params?: {
     url: '/api/v1/admin/sync/clients',
     params: {
       accountId: params?.accountId || undefined,
+      includeRevoked: params?.includeRevoked ? 'true' : undefined,
       page: params?.page ?? 1,
       pageSize: params?.pageSize ?? 50,
     },
@@ -734,6 +1203,12 @@ export const adminRevokeSyncClient = (clientId: string) =>
     url: `/api/v1/admin/sync/clients/${encodeURIComponent(clientId)}`,
   })
 
+export const adminRemoteWipeSyncClient = (clientId: string) =>
+  apiRequest<{ wiped: boolean; clientId: string }>({
+    method: 'POST',
+    url: `/api/v1/admin/sync/clients/${encodeURIComponent(clientId)}/remote-wipe`,
+  })
+
 // --- RBAC ---
 export async function listRbacRoles(): Promise<RbacRole[]> {
   const data = await apiRequest<RbacRole[] | { items?: RbacRole[] }>({
@@ -744,10 +1219,20 @@ export async function listRbacRoles(): Promise<RbacRole[]> {
   return unwrapList(data)
 }
 
-export const createRbacRole = (body: { name: string; category?: string; description?: string }) =>
+export const createRbacRole = (body: { name: string; category?: string; color?: string; description?: string }) =>
   apiRequest<RbacRole>({
     method: 'POST',
     url: '/api/v1/admin/rbac/roles',
+    data: body,
+  })
+
+export const updateRbacRole = (
+  roleId: string,
+  body: { name?: string; category?: string; color?: string; description?: string },
+) =>
+  apiRequest<RbacRole>({
+    method: 'PATCH',
+    url: `/api/v1/admin/rbac/roles/${encodeURIComponent(roleId)}`,
     data: body,
   })
 
@@ -789,7 +1274,16 @@ export const deleteRbacPermission = (permissionId: string) =>
 // --- Audit Logs (Bearer-only compliance endpoints) ---
 export async function queryAuditLogs(
   bearerToken: string,
-  params?: { action?: string; actor?: string; outcome?: string; page?: number; pageSize?: number },
+  params?: {
+    action?: string
+    actor?: string
+    object?: string
+    outcome?: string
+    from?: string
+    to?: string
+    page?: number
+    pageSize?: number
+  },
 ): Promise<{ items: AuditFact[]; page?: PageMeta }> {
   const res = await apiRequestWithMeta<{ items?: AuditFact[] } | AuditFact[]>({
     method: 'GET',
@@ -798,12 +1292,52 @@ export async function queryAuditLogs(
     params: {
       action: params?.action || undefined,
       actor: params?.actor || undefined,
+      object: params?.object || undefined,
       outcome: params?.outcome || undefined,
+      from: params?.from || undefined,
+      to: params?.to || undefined,
       page: params?.page ?? 1,
       pageSize: params?.pageSize ?? 50,
     },
   })
   return { items: unwrapList(res.data), page: res.page }
+}
+
+export async function exportAuditLogs(
+  bearerToken: string,
+  body: {
+    format: 'json' | 'csv' | 'ndjson'
+    action?: string
+    actor?: string
+    object?: string
+    outcome?: string
+    from?: string
+    to?: string
+    maxRecords?: number
+    reason?: string
+  },
+): Promise<{ blob: Blob; filename: string; sha256: string; count: number }> {
+  try {
+    const res = await http.request<Blob>({
+      method: 'POST',
+      url: '/api/v1/admin/audit-logs/export',
+      data: body,
+      responseType: 'blob',
+      headers: {
+        Authorization: `Bearer ${bearerToken}`,
+        Accept: '*/*',
+      },
+    })
+    const disp = String(res.headers['content-disposition'] || '')
+    const match = disp.match(/filename="?([^";]+)"?/i)
+    const ext = body.format === 'csv' ? 'csv' : body.format === 'json' ? 'json' : 'ndjson'
+    const filename = match?.[1] || `audit-logs.${ext}`
+    const sha256 = String(res.headers['x-export-sha256'] || '')
+    const count = Number(res.headers['x-export-count'] || 0)
+    return { blob: res.data, filename, sha256, count }
+  } catch (err) {
+    throw parseAdminError(err)
+  }
 }
 
 // Re-verify current password (Sudo Mode) to mint a short-lived (15m) session Bearer token
@@ -995,11 +1529,48 @@ export async function listSystemUpdateOperations(
   return { items: unwrapList(res.data), page: res.page }
 }
 
+export const getAdminSecretsOverview = (bearerToken: string) =>
+  apiRequest<AdminSecretsOverview>({
+    method: 'GET',
+    url: '/api/v1/admin/secrets',
+    bearerToken,
+  })
+
 export const getAdminSecret = (bearerToken: string, resource: string) =>
   apiRequest<AdminSecretPayload>({
     method: 'GET',
     url: `/api/v1/admin/secrets/${encodeURIComponent(resource)}`,
     bearerToken,
+  })
+
+export const testMailDelivery = (bearerToken: string, recipient: string) =>
+  apiRequest<{ accepted: boolean; stage: string; recipient: string }>({
+    method: 'POST',
+    url: '/api/v1/admin/mail/test',
+    bearerToken,
+    data: { recipient },
+  })
+
+export async function listPATScopes(): Promise<{ scope: string; description: string }[]> {
+  const data = await apiRequest<{ scope: string; description: string }[] | { scopes?: { scope: string; description: string }[] }>({
+    method: 'GET',
+    url: '/api/v1/pats/scopes',
+  })
+  if (Array.isArray(data)) return data
+  return Array.isArray(data?.scopes) ? data.scopes : []
+}
+
+export const getAdminSearchStatus = () =>
+  apiRequest<Record<string, unknown>>({
+    method: 'GET',
+    url: '/api/v1/admin/search/status',
+  })
+
+export const triggerAdminSearchReindex = (spaceId?: string) =>
+  apiRequest<Record<string, unknown>>({
+    method: 'POST',
+    url: '/api/v1/admin/search/reindex',
+    data: spaceId ? { spaceId } : {},
   })
 
 export const getAdminInfrastructure = () =>
@@ -1060,8 +1631,34 @@ export const updateAdminInfrastructure = (
     data: payload,
   })
 
+export async function listAdminInvitations(params?: {
+  status?: 'all' | 'available' | 'used' | 'disabled' | ''
+  q?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: AdminInvitationItem[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<AdminInvitationItem[] | { items?: AdminInvitationItem[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/invitations',
+    params: {
+      status: params?.status && params.status !== 'all' ? params.status : undefined,
+      q: params?.q || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    },
+  })
+  return { items: unwrapList(res.data), page: res.page }
+}
+
+export const createAdminInvitations = (body: { count: number; note?: string }) =>
+  apiRequest<{ invitationId: string; code: string; note?: string; createdAt: string }[]>({
+    method: 'POST',
+    url: '/api/v1/admin/invitations',
+    data: body,
+  })
+
 export const inspectInvitation = (code: string) =>
-  apiRequest<{ code: string; assigneeAccountId: string; assigneeUid: number; usedAt?: string }>({
+  apiRequest<AdminInvitationItem>({
     method: 'GET',
     url: `/api/v1/admin/invitations/${encodeURIComponent(code)}`,
   })
@@ -1070,6 +1667,125 @@ export const disableInvitation = (code: string) =>
   apiRequest<void>({
     method: 'DELETE',
     url: `/api/v1/admin/invitations/${encodeURIComponent(code)}`,
+  })
+
+// --- Storage Usage, GC Stats & Background Jobs ---
+export const getGlobalStorageUsage = () =>
+  apiRequest<GlobalStorageUsage>({
+    method: 'GET',
+    url: '/api/v1/admin/storage/usage',
+  })
+
+export async function getDepartmentStorageUsage(): Promise<DepartmentStorageUsage[]> {
+  const data = await apiRequest<DepartmentStorageUsage[] | { items?: DepartmentStorageUsage[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/storage/usage/departments',
+  })
+  return unwrapList(data)
+}
+
+export const reconcileStorageUsage = () =>
+  apiRequest<{ reconciledSpaces: number }>({
+    method: 'POST',
+    url: '/api/v1/admin/storage/usage/reconcile',
+  })
+
+export const getStorageGCStats = () =>
+  apiRequest<StorageGCStats>({
+    method: 'GET',
+    url: '/api/v1/admin/storage/gc-stats',
+  })
+
+export async function listJobSchedules(): Promise<JobScheduleRecord[]> {
+  const data = await apiRequest<JobScheduleRecord[] | { items?: JobScheduleRecord[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/jobs/schedules',
+  })
+  return unwrapList(data)
+}
+
+export async function listAdminJobs(params?: {
+  queue?: string
+  kind?: string
+  state?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: AdminJobRecord[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<AdminJobRecord[] | { items?: AdminJobRecord[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/jobs',
+    params: {
+      queue: params?.queue || undefined,
+      kind: params?.kind || undefined,
+      state: params?.state || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    },
+  })
+  return { items: unwrapList(res.data), page: res.page }
+}
+
+export const triggerJobSchedule = (scheduleId: string) =>
+  apiRequest<{ scheduleId: string; jobId: string; queued: boolean }>({
+    method: 'POST',
+    url: `/api/v1/admin/jobs/schedules/${encodeURIComponent(scheduleId)}/trigger`,
+  })
+
+// --- Cluster Health & Nodes ---
+export const listClusterNodes = () =>
+  apiRequest<ClusterNodesOverview>({
+    method: 'GET',
+    url: '/api/v1/admin/cluster/nodes',
+  })
+
+export const getClusterHealth = () =>
+  apiRequest<ClusterHealthOverview>({
+    method: 'GET',
+    url: '/api/v1/admin/cluster/health',
+  })
+
+// --- Data Maintenance ---
+export const listMaintenanceTargets = () =>
+  apiRequest<MaintenanceTargetsCatalog>({
+    method: 'GET',
+    url: '/api/v1/admin/maintenance/targets',
+  })
+
+export async function listMaintenanceReports(params?: {
+  mode?: string
+  source?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: MaintenanceReportRecord[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<MaintenanceReportRecord[] | { items?: MaintenanceReportRecord[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/maintenance/reports',
+    params: {
+      mode: params?.mode || undefined,
+      source: params?.source || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    },
+  })
+  return { items: unwrapList(res.data), page: res.page }
+}
+
+export const getMaintenanceReport = (reportId: string) =>
+  apiRequest<MaintenanceReportRecord>({
+    method: 'GET',
+    url: `/api/v1/admin/maintenance/reports/${encodeURIComponent(reportId)}`,
+  })
+
+export const runMaintenanceAction = (
+  mode: 'inspect' | 'plan' | 'apply' | 'verify' | 'retention',
+  body?: { repair?: string; report?: string },
+  bearerToken?: string,
+) =>
+  apiRequest<MaintenanceReportRecord>({
+    method: 'POST',
+    url: `/api/v1/admin/maintenance/${mode}`,
+    bearerToken: mode === 'apply' ? bearerToken : undefined,
+    data: body ?? {},
   })
 
 // ---------- Multi-Store Storage Topology ----------

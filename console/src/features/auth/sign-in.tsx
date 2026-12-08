@@ -25,6 +25,7 @@ export function SignInPage() {
   const navigate = useNavigate()
   const initialized = useAuthStore((s) => s.initialized)
   const setupStatus = useAuthStore((s) => s.setupStatus)
+  const bootstrapped = useAuthStore((s) => s.bootstrapped)
   const bootstrap = useAuthStore((s) => s.auth.bootstrap)
   const refresh = useAuthStore((s) => s.auth.refresh)
 
@@ -35,10 +36,15 @@ export function SignInPage() {
   }, [initialized, bootstrap])
 
   useEffect(() => {
-    if (initialized && setupStatus && !setupStatus.configured) {
+    if (!initialized) return
+    if (setupStatus && !setupStatus.configured) {
       void navigate({ to: '/setup', replace: true })
+      return
     }
-  }, [initialized, setupStatus, navigate])
+    if (bootstrapped === false) {
+      void navigate({ to: '/bootstrap', replace: true })
+    }
+  }, [initialized, setupStatus, bootstrapped, navigate])
 
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
@@ -130,13 +136,15 @@ export function SignInPage() {
             >
               {loading ? t('auth.signingIn') : t('auth.signInButton')}
             </Button>
-            <Link
-              to='/bootstrap'
-              className='text-xs text-muted-foreground underline-offset-4 hover:text-primary hover:underline'
-              data-testid='go-to-bootstrap-link'
-            >
-              {t('auth.goToBootstrap')}
-            </Link>
+            {bootstrapped !== true && (
+              <Link
+                to='/bootstrap'
+                className='text-xs text-muted-foreground underline-offset-4 hover:text-primary hover:underline'
+                data-testid='go-to-bootstrap-link'
+              >
+                {t('auth.goToBootstrap')}
+              </Link>
+            )}
           </CardFooter>
         </form>
       </Card>

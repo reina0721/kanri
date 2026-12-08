@@ -41,6 +41,16 @@ paths:
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
       responses:
         "204": { description: Space archived }
+  /api/v1/spaces/{spaceId}/unarchive:
+    post:
+      operationId: unarchiveSpace
+      tags: [library, spaces]
+      summary: Restore an archived knowledge space to active status
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Restored space metadata }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/admin/spaces:
     get:
       operationId: adminListSpaces

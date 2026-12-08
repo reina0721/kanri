@@ -1,0 +1,63 @@
+paths:
+  /api/v1/admin/jobs/schedules:
+    get:
+      operationId: listAdminJobSchedules
+      summary: List durable recurring background job schedules and next execution times
+      tags: [system, jobs, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Registered recurring job schedules
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/jobs:
+    get:
+      operationId: listAdminJobs
+      summary: List background job execution history with optional queue, kind, and state filters
+      tags: [system, jobs, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: queue
+          in: query
+          schema: { type: string }
+        - name: kind
+          in: query
+          schema: { type: string }
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [pending, running, succeeded, failed, manual, canceled]
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Paginated background job execution history
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/jobs/schedules/{scheduleId}/trigger:
+    post:
+      operationId: triggerAdminJobSchedule
+      summary: Enqueue an immediate execution of a registered recurring background job schedule
+      tags: [system, jobs, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: scheduleId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "202":
+          description: Job enqueued or already active
+        "404":
+          $ref: "#/components/responses/Error"

@@ -32,8 +32,10 @@ const (
 )
 
 var (
-	auditTokenCreate = audit.Define("pats.token.create")
-	auditTokenRevoke = audit.Define("pats.token.revoke")
+	auditTokenCreate          = audit.Define("pats.token.create")
+	auditTokenRevoke          = audit.Define("pats.token.revoke")
+	auditAdminTokenRevoke     = audit.Define("pats.admin.token.revoke")
+	auditAdminTokenRevokeAll  = audit.Define("pats.admin.token.revoke_all")
 )
 
 // Guard structurally matches sessionguard.decisions@1.
@@ -41,6 +43,11 @@ type Guard interface {
 	Optional(func(http.ResponseWriter, *http.Request, *access.Principal)) http.HandlerFunc
 	RequireSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 	RequireActiveSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+	RequirePermission(string, func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+}
+
+type accountTokenBulkRevoker interface {
+	RevokeAllForAccount(ctx context.Context, accountID string, now int64) ([]string, error)
 }
 
 // Handlers binds all HTTP routes owned by domains.pats.
@@ -63,6 +70,9 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/me/tokens", Handle: h.Guard.RequireActiveSession(h.createMyToken)},
 		{Method: http.MethodDelete, Path: "/api/v1/me/tokens/{tokenId}", Handle: h.Guard.RequireSession(h.revokeMyToken)},
 		{Method: http.MethodGet, Path: "/api/v1/pats/scopes", Handle: h.Guard.Optional(h.listScopes)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/users/{accountId}/tokens", Permission: "admin.users.read", Handle: h.Guard.RequirePermission("admin.users.read", h.adminListUserTokens)},
+		{Method: http.MethodDelete, Path: "/api/v1/admin/users/{accountId}/tokens", Permission: "admin.users.write", Handle: h.Guard.RequirePermission("admin.users.write", h.adminRevokeAllUserTokens)},
+		{Method: http.MethodDelete, Path: "/api/v1/admin/users/{accountId}/tokens/{tokenId}", Permission: "admin.users.write", Handle: h.Guard.RequirePermission("admin.users.write", h.adminRevokeUserToken)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "pats"
@@ -311,6 +321,99 @@ func (h Handlers) listScopes(w http.ResponseWriter, r *http.Request, _ *access.P
 		})
 	}
 	h.Responder.OK(w, r, scopeListResponse{Scopes: out})
+}
+
+func (h Handlers) adminListUserTokens(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	accountID := strings.TrimSpace(r.PathValue("accountId"))
+	if accountID == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "pats.invalid_input")
+		return
+	}
+	if h.Store == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "pats.unavailable")
+		return
+	}
+	records, err := h.Store.ListByAccount(r.Context(), accountID)
+	if err != nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "pats.unavailable")
+		return
+	}
+	now := h.nowMillis()
+	items := make([]tokenItemDTO, 0, len(records))
+	for _, rec := range records {
+		items = append(items, toTokenItemDTO(rec, now))
+	}
+	h.Responder.OK(w, r, tokenListResponse{Items: items})
+}
+
+func (h Handlers) adminRevokeUserToken(w http.ResponseWriter, r *http.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	accountID := strings.TrimSpace(r.PathValue("accountId"))
+	tokenID := strings.TrimSpace(r.PathValue("tokenId"))
+	if accountID == "" || tokenID == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "pats.invalid_input")
+		return
+	}
+	if h.Store == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "pats.unavailable")
+		return
+	}
+	rec, err := h.Store.RevokeToken(r.Context(), accountID, tokenID, h.nowMillis())
+	if err != nil {
+		if errors.Is(err, api.ErrNotFound) {
+			h.writeErr(w, r, http.StatusNotFound, "pats.not_found")
+			return
+		}
+		h.writeErr(w, r, http.StatusServiceUnavailable, "pats.unavailable")
+		return
+	}
+	if h.Invalidator != nil && rec.TokenHash != "" {
+		h.Invalidator.InvalidateHash(rec.TokenHash)
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
+		Action:  auditAdminTokenRevoke,
+		Actor:   audit.UUID(actor.AccountID),
+		Object:  audit.Ref("pat", rec.TokenID),
+		Outcome: audit.Succeeded,
+	})
+	h.Responder.NoContent(w, r)
+}
+
+func (h Handlers) adminRevokeAllUserTokens(w http.ResponseWriter, r *http.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	accountID := strings.TrimSpace(r.PathValue("accountId"))
+	if accountID == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "pats.invalid_input")
+		return
+	}
+	revoker, ok := h.Store.(accountTokenBulkRevoker)
+	if !ok {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "pats.unavailable")
+		return
+	}
+	hashes, err := revoker.RevokeAllForAccount(r.Context(), accountID, h.nowMillis())
+	if err != nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "pats.unavailable")
+		return
+	}
+	if h.Invalidator != nil {
+		for _, hash := range hashes {
+			if hash != "" {
+				h.Invalidator.InvalidateHash(hash)
+			}
+		}
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
+		Action:  auditAdminTokenRevokeAll,
+		Actor:   audit.UUID(actor.AccountID),
+		Object:  audit.Ref("account", accountID),
+		Outcome: audit.Succeeded,
+	})
+	h.Responder.OK(w, r, map[string]any{
+		"accountId":    accountID,
+		"revokedCount": len(hashes),
+	})
 }
 
 func scopeDescriptionKey(scope string) string {

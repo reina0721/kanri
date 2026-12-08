@@ -1,0 +1,668 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Building2,
+  KeyRound,
+  Laptop,
+  Loader2,
+  LogOut,
+  ShieldAlert,
+  Trash2,
+  Unlock,
+  UserCheck,
+} from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import * as adminAPI from '@/lib/admin-api'
+import { parseAdminError } from '@/lib/api-client'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+
+interface UserDetailSheetProps {
+  user: adminAPI.UserProfile | null
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onUpdated: () => void
+}
+
+function formatDate(iso?: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
+}
+
+export function UserDetailSheet({
+  user,
+  open,
+  onOpenChange,
+  onUpdated,
+}: UserDetailSheetProps) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+
+  const [tab, setTab] = useState('profile')
+  const [username, setUsername] = useState(user?.username || '')
+  const [nickname, setNickname] = useState(user?.nickname || '')
+  const [jobTitle, setJobTitle] = useState(user?.jobTitle || '')
+  const [department, setDepartment] = useState(user?.department || '')
+  const [signature, setSignature] = useState(user?.signature || '')
+
+  const [newPassword, setNewPassword] = useState('')
+  const [revokeSessionsOverride, setRevokeSessionsOverride] = useState<boolean | null>(null)
+  const [nowMs] = useState(() => Date.now())
+
+  const [confirmAction, setConfirmAction] = useState<
+    | null
+    | { kind: 'logout-all' }
+    | { kind: 'revoke-all-pats' }
+    | { kind: 'remove-all-teams' }
+    | { kind: 'revoke-all-acl' }
+  >(null)
+
+  const loginCfgQ = useQuery({
+    queryKey: ['runtime-config', 'security.login'],
+    queryFn: () => adminAPI.getRuntimeConfigNamespace('security.login'),
+    enabled: open && Boolean(user),
+    retry: false,
+  })
+
+  const defaultRevokeSessions =
+    typeof loginCfgQ.data?.values?.adminPasswordResetRevokeSessions === 'boolean'
+      ? loginCfgQ.data.values.adminPasswordResetRevokeSessions
+      : true
+  const revokeSessionsOnReset = revokeSessionsOverride ?? defaultRevokeSessions
+
+  const sessionsQ = useQuery({
+    queryKey: ['admin-user-sessions', user?.uid],
+    queryFn: () => adminAPI.adminListUserSessions(user!.uid),
+    enabled: open && Boolean(user) && tab === 'security',
+  })
+
+  const tokensQ = useQuery({
+    queryKey: ['admin-user-tokens', user?.accountId],
+    queryFn: () => adminAPI.adminListUserTokens(user!.accountId),
+    enabled: open && Boolean(user) && tab === 'pats',
+  })
+
+  const teamsQ = useQuery({
+    queryKey: ['admin-user-teams', user?.accountId],
+    queryFn: () => adminAPI.adminListUserTeams(user!.accountId),
+    enabled: open && Boolean(user) && tab === 'access',
+  })
+
+  const aclAuditQ = useQuery({
+    queryKey: ['admin-user-acl-audit', user?.accountId],
+    queryFn: () => adminAPI.auditUserACL(user!.accountId),
+    enabled: open && Boolean(user) && tab === 'access',
+  })
+
+  const saveProfileMut = useMutation({
+    mutationFn: () =>
+      adminAPI.adminPatchUserProfile(user!.uid, {
+        username: username.trim() || undefined,
+        nickname: nickname.trim(),
+        jobTitle: jobTitle.trim(),
+        department: department.trim(),
+        signature: signature.trim(),
+      }),
+    onSuccess: () => {
+      toast.success(t('users.detail.profileSaved'))
+      onUpdated()
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const resetPwdMut = useMutation({
+    mutationFn: () =>
+      adminAPI.adminResetUserPassword(user!.uid, {
+        newPassword,
+        revokeSessions: revokeSessionsOnReset,
+      }),
+    onSuccess: (res) => {
+      setNewPassword('')
+      toast.success(
+        res.revokedSessions
+          ? t('users.detail.passwordResetRevoked')
+          : t('users.detail.passwordResetDone'),
+      )
+      void qc.invalidateQueries({ queryKey: ['admin-user-sessions', user?.uid] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const unlockMut = useMutation({
+    mutationFn: () => adminAPI.adminUnlockUser(user!.uid),
+    onSuccess: () => {
+      toast.success(t('users.unlockedToast'))
+      onUpdated()
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const logoutAllMut = useMutation({
+    mutationFn: () => adminAPI.adminLogoutAllUserSessions(user!.uid),
+    onSuccess: () => {
+      toast.success(t('users.detail.logoutAllDone'))
+      setConfirmAction(null)
+      void qc.invalidateQueries({ queryKey: ['admin-user-sessions', user?.uid] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const revokeTokenMut = useMutation({
+    mutationFn: (tokenId: string) => adminAPI.adminRevokeUserToken(user!.accountId, tokenId),
+    onSuccess: () => {
+      toast.success(t('users.detail.patRevoked'))
+      void qc.invalidateQueries({ queryKey: ['admin-user-tokens', user?.accountId] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const revokeAllTokensMut = useMutation({
+    mutationFn: () => adminAPI.adminRevokeAllUserTokens(user!.accountId),
+    onSuccess: (res) => {
+      toast.success(t('users.detail.patRevokedAll', { count: res.revokedCount }))
+      setConfirmAction(null)
+      void qc.invalidateQueries({ queryKey: ['admin-user-tokens', user?.accountId] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const removeAllTeamsMut = useMutation({
+    mutationFn: () => adminAPI.adminRemoveAllUserTeams(user!.accountId),
+    onSuccess: (res) => {
+      toast.success(t('users.detail.teamsCleared', { count: res.removedCount }))
+      setConfirmAction(null)
+      void qc.invalidateQueries({ queryKey: ['admin-user-teams', user?.accountId] })
+      void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const revokeAllAclMut = useMutation({
+    mutationFn: () => adminAPI.revokeAllUserDirectACL(user!.accountId),
+    onSuccess: (res) => {
+      toast.success(t('acl.revokedDirectToast', { count: res.revokedCount }))
+      setConfirmAction(null)
+      void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit', user?.accountId] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const deleteSingleAclMut = useMutation({
+    mutationFn: ({ spaceId, ruleId }: { spaceId: string; ruleId: string }) =>
+      adminAPI.deleteACLRule(spaceId, ruleId),
+    onSuccess: () => {
+      toast.success(t('common.success'))
+      void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit', user?.accountId] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const isLocked = Boolean(user?.lockedUntil && Date.parse(user.lockedUntil) > nowMs)
+
+  return (
+    <>
+      <Sheet open={open} onOpenChange={onOpenChange}>
+        <SheetContent
+          className='flex w-full flex-col overflow-hidden sm:max-w-xl'
+          data-testid='user-detail-sheet'
+        >
+          <SheetHeader className='border-b pb-4'>
+            <SheetTitle className='flex items-center gap-2'>
+              <UserCheck className='size-5 text-primary' />
+              <span>{user ? user.nickname || user.username : ''}</span>
+            </SheetTitle>
+            {user && (
+              <SheetDescription className='font-mono text-xs'>
+                UID {user.uid} · @{user.username} · {user.email || '—'}
+              </SheetDescription>
+            )}
+          </SheetHeader>
+
+          {user && (
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              className='flex flex-1 flex-col overflow-hidden pt-4'
+            >
+              <TabsList className='grid w-full grid-cols-4'>
+                <TabsTrigger value='profile'>{t('users.detail.profileTab')}</TabsTrigger>
+                <TabsTrigger value='security'>{t('users.detail.securityTab')}</TabsTrigger>
+                <TabsTrigger value='pats'>{t('users.detail.patsTab')}</TabsTrigger>
+                <TabsTrigger value='access'>{t('users.detail.accessTab')}</TabsTrigger>
+              </TabsList>
+
+              <div className='flex-1 overflow-y-auto py-4 pr-1'>
+                <TabsContent value='profile' className='mt-0 space-y-4'>
+                  <div className='grid grid-cols-2 gap-2 rounded-lg border bg-muted/25 p-3 text-xs'>
+                    <div>
+                      <span className='text-muted-foreground'>{t('users.detail.accountId')}: </span>
+                      <span className='font-mono break-all'>{user.accountId}</span>
+                    </div>
+                    <div>
+                      <span className='text-muted-foreground'>{t('users.detail.failedLogins')}: </span>
+                      <span className='font-mono'>{user.failedLoginCount ?? 0}</span>
+                    </div>
+                    <div>
+                      <span className='text-muted-foreground'>{t('common.status')}: </span>
+                      <Badge variant='outline' className='ml-1 text-[10px]'>
+                        {user.restrictionState || 'active'}
+                      </Badge>
+                    </div>
+                    <div>
+                      <span className='text-muted-foreground'>{t('users.detail.lockedUntil')}: </span>
+                      <span>{isLocked ? formatDate(user.lockedUntil) : '—'}</span>
+                    </div>
+                    {user.restrictionReason && (
+                      <div className='col-span-2'>
+                        <span className='text-muted-foreground'>{t('users.restrictionReason')}: </span>
+                        <span>{user.restrictionReason}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      saveProfileMut.mutate()
+                    }}
+                    className='space-y-3'
+                  >
+                    <div className='grid gap-3 sm:grid-cols-2'>
+                      <div className='space-y-1'>
+                        <Label>{t('users.username')}</Label>
+                        <Input value={username} onChange={(e) => setUsername(e.target.value)} required />
+                      </div>
+                      <div className='space-y-1'>
+                        <Label>{t('users.nickname')}</Label>
+                        <Input value={nickname} onChange={(e) => setNickname(e.target.value)} />
+                      </div>
+                      <div className='space-y-1'>
+                        <Label>{t('users.detail.department')}</Label>
+                        <Input value={department} onChange={(e) => setDepartment(e.target.value)} />
+                      </div>
+                      <div className='space-y-1'>
+                        <Label>{t('users.detail.jobTitle')}</Label>
+                        <Input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
+                      </div>
+                    </div>
+                    <div className='space-y-1'>
+                      <Label>{t('users.detail.signature')}</Label>
+                      <Input value={signature} onChange={(e) => setSignature(e.target.value)} />
+                    </div>
+                    <Button
+                      type='submit'
+                      disabled={saveProfileMut.isPending}
+                      data-testid='user-detail-save-profile'
+                    >
+                      {saveProfileMut.isPending ? t('common.saving') : t('common.save')}
+                    </Button>
+                  </form>
+                </TabsContent>
+
+                <TabsContent value='security' className='mt-0 space-y-5'>
+                  {isLocked && (
+                    <div className='flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs'>
+                      <div>
+                        <p className='font-medium text-amber-800 dark:text-amber-300'>
+                          {t('users.statusLocked')}
+                        </p>
+                        <p className='text-muted-foreground'>
+                          {t('users.detail.lockedUntil')}: {formatDate(user.lockedUntil)}
+                        </p>
+                      </div>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        onClick={() => unlockMut.mutate()}
+                        disabled={unlockMut.isPending}
+                        data-testid='user-detail-unlock-btn'
+                      >
+                        <Unlock className='mr-1.5 size-3.5' />
+                        {t('users.unlock')}
+                      </Button>
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      if (newPassword.length < 8) {
+                        toast.error(t('setup.passwordTooShort'))
+                        return
+                      }
+                      resetPwdMut.mutate()
+                    }}
+                    className='space-y-3 rounded-lg border p-4'
+                  >
+                    <div className='flex items-center gap-2 text-sm font-semibold'>
+                      <KeyRound className='size-4 text-primary' />
+                      <span>{t('users.detail.resetPasswordTitle')}</span>
+                    </div>
+                    <div className='space-y-1.5'>
+                      <Label htmlFor='reset-new-pwd'>{t('users.detail.newPassword')}</Label>
+                      <Input
+                        id='reset-new-pwd'
+                        type='password'
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        minLength={8}
+                        required
+                        placeholder={t('setup.passwordHint')}
+                        data-testid='user-detail-reset-password-input'
+                      />
+                    </div>
+                    <label className='flex cursor-pointer items-center gap-2 text-xs'>
+                      <input
+                        type='checkbox'
+                        checked={revokeSessionsOnReset}
+                        onChange={(e) => setRevokeSessionsOverride(e.target.checked)}
+                      />
+                      <span>{t('users.detail.revokeSessionsOnReset')}</span>
+                    </label>
+                    <Button
+                      type='submit'
+                      size='sm'
+                      disabled={resetPwdMut.isPending}
+                      data-testid='user-detail-reset-password-submit'
+                    >
+                      {resetPwdMut.isPending ? t('common.saving') : t('users.detail.resetPasswordBtn')}
+                    </Button>
+                  </form>
+
+                  <div className='space-y-3 rounded-lg border p-4'>
+                    <div className='flex items-center justify-between gap-2'>
+                      <div className='flex items-center gap-2 text-sm font-semibold'>
+                        <Laptop className='size-4 text-primary' />
+                        <span>
+                          {t('users.detail.activeSessionsTitle')} ({(sessionsQ.data ?? []).length})
+                        </span>
+                      </div>
+                      <Button
+                        size='sm'
+                        variant='destructive'
+                        onClick={() => setConfirmAction({ kind: 'logout-all' })}
+                        disabled={(sessionsQ.data ?? []).length === 0}
+                        data-testid='user-detail-logout-all-btn'
+                      >
+                        <LogOut className='mr-1.5 size-3.5' />
+                        {t('users.detail.logoutAllBtn')}
+                      </Button>
+                    </div>
+                    {sessionsQ.isLoading ? (
+                      <div className='flex justify-center py-6'>
+                        <Loader2 className='size-4 animate-spin text-muted-foreground' />
+                      </div>
+                    ) : (sessionsQ.data ?? []).length === 0 ? (
+                      <p className='py-4 text-center text-xs text-muted-foreground'>
+                        {t('common.empty')}
+                      </p>
+                    ) : (
+                      <div className='space-y-2'>
+                        {(sessionsQ.data ?? []).map((sess) => (
+                          <div
+                            key={sess.sessionId}
+                            className='space-y-1 rounded-md border bg-muted/20 p-2.5 text-xs'
+                          >
+                            <div className='flex items-center justify-between gap-2'>
+                              <span className='truncate font-medium'>
+                                {sess.deviceType || sess.userAgent || sess.sessionId}
+                              </span>
+                              <Badge variant='outline' className='font-mono text-[10px]'>
+                                {sess.ip || '—'}
+                              </Badge>
+                            </div>
+                            <p className='truncate text-[11px] text-muted-foreground'>
+                              {sess.userAgent || '—'}
+                            </p>
+                            <div className='flex flex-wrap gap-x-3 text-[11px] text-muted-foreground'>
+                              <span>
+                                {t('users.detail.lastUsed')}: {formatDate(sess.lastUsedAt)}
+                              </span>
+                              <span>
+                                {t('users.detail.expiresAt')}: {formatDate(sess.expiresAt)}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </TabsContent>
+
+                <TabsContent value='pats' className='mt-0 space-y-3'>
+                  <div className='flex items-center justify-between gap-2'>
+                    <p className='text-sm font-semibold'>
+                      {t('users.detail.patsTitle')} ({(tokensQ.data ?? []).length})
+                    </p>
+                    <Button
+                      size='sm'
+                      variant='destructive'
+                      onClick={() => setConfirmAction({ kind: 'revoke-all-pats' })}
+                      disabled={(tokensQ.data ?? []).every((tok) => Boolean(tok.revokedAt))}
+                      data-testid='user-detail-revoke-all-pats'
+                    >
+                      <Trash2 className='mr-1.5 size-3.5' />
+                      {t('users.detail.revokeAllPats')}
+                    </Button>
+                  </div>
+
+                  {tokensQ.isLoading ? (
+                    <div className='flex justify-center py-8'>
+                      <Loader2 className='size-4 animate-spin text-muted-foreground' />
+                    </div>
+                  ) : (tokensQ.data ?? []).length === 0 ? (
+                    <p className='py-8 text-center text-xs text-muted-foreground'>
+                      {t('common.empty')}
+                    </p>
+                  ) : (
+                    <div className='space-y-2'>
+                      {(tokensQ.data ?? []).map((tok) => (
+                        <div
+                          key={tok.tokenId}
+                          className='flex items-start justify-between gap-3 rounded-lg border p-3 text-xs'
+                        >
+                          <div className='min-w-0 space-y-1'>
+                            <div className='flex flex-wrap items-center gap-1.5'>
+                              <span className='font-medium'>{tok.name}</span>
+                              <Badge variant='outline' className='font-mono text-[10px]'>
+                                {tok.prefix}…
+                              </Badge>
+                              {tok.revokedAt ? (
+                                <Badge variant='destructive' className='text-[10px]'>
+                                  {t('users.detail.revokedBadge')}
+                                </Badge>
+                              ) : (
+                                <Badge variant='secondary' className='text-[10px]'>
+                                  {t('spaces.active')}
+                                </Badge>
+                              )}
+                            </div>
+                            <div className='flex flex-wrap gap-1'>
+                              {(tok.scopes ?? []).map((sc) => (
+                                <Badge key={sc} variant='outline' className='font-mono text-[10px]'>
+                                  {sc}
+                                </Badge>
+                              ))}
+                            </div>
+                            <p className='text-[11px] text-muted-foreground'>
+                              {t('users.detail.lastUsed')}: {formatDate(tok.lastUsedAt)} ·{' '}
+                              {t('users.detail.expiresAt')}: {formatDate(tok.expiresAt)}
+                            </p>
+                          </div>
+                          {!tok.revokedAt && (
+                            <Button
+                              size='sm'
+                              variant='ghost'
+                              className='h-7 shrink-0 text-destructive'
+                              disabled={revokeTokenMut.isPending}
+                              onClick={() => revokeTokenMut.mutate(tok.tokenId)}
+                            >
+                              <Trash2 className='size-3.5' />
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </TabsContent>
+
+                <TabsContent value='access' className='mt-0 space-y-5'>
+                  <div className='space-y-2 rounded-lg border p-4'>
+                    <div className='flex items-center justify-between gap-2'>
+                      <div className='flex items-center gap-2 text-sm font-semibold'>
+                        <Building2 className='size-4 text-primary' />
+                        <span>
+                          {t('users.detail.teamsTitle')} ({(teamsQ.data ?? []).length})
+                        </span>
+                      </div>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='text-destructive'
+                        disabled={(teamsQ.data ?? []).length === 0}
+                        onClick={() => setConfirmAction({ kind: 'remove-all-teams' })}
+                      >
+                        {t('users.detail.removeAllTeams')}
+                      </Button>
+                    </div>
+                    {teamsQ.isLoading ? (
+                      <Loader2 className='mx-auto my-4 size-4 animate-spin text-muted-foreground' />
+                    ) : (teamsQ.data ?? []).length === 0 ? (
+                      <p className='py-3 text-center text-xs text-muted-foreground'>
+                        {t('common.empty')}
+                      </p>
+                    ) : (
+                      <div className='flex flex-wrap gap-1.5'>
+                        {(teamsQ.data ?? []).map((tm) => (
+                          <Badge key={tm.teamId} variant='secondary' className='gap-1 text-xs'>
+                            <span>{tm.name}</span>
+                            <span className='opacity-60'>({tm.kind})</span>
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className='space-y-2 rounded-lg border p-4'>
+                    <div className='flex items-center justify-between gap-2'>
+                      <div className='flex items-center gap-2 text-sm font-semibold'>
+                        <ShieldAlert className='size-4 text-primary' />
+                        <span>
+                          {t('acl.directRules')} ({aclAuditQ.data?.directRules?.length ?? 0})
+                        </span>
+                      </div>
+                      <Button
+                        size='sm'
+                        variant='destructive'
+                        disabled={(aclAuditQ.data?.directRules?.length ?? 0) === 0}
+                        onClick={() => setConfirmAction({ kind: 'revoke-all-acl' })}
+                      >
+                        {t('acl.revokeAllDirect')}
+                      </Button>
+                    </div>
+                    <p className='text-xs text-muted-foreground'>
+                      {t('acl.accessibleSpaces')}: {aclAuditQ.data?.accessibleSpaceIds?.length ?? 0}
+                    </p>
+                    {aclAuditQ.isLoading ? (
+                      <Loader2 className='mx-auto my-4 size-4 animate-spin text-muted-foreground' />
+                    ) : (aclAuditQ.data?.directRules ?? []).length === 0 ? (
+                      <p className='py-3 text-center text-xs text-muted-foreground'>
+                        {t('common.empty')}
+                      </p>
+                    ) : (
+                      <div className='space-y-1.5'>
+                        {(aclAuditQ.data?.directRules ?? []).map((rule) => (
+                          <div
+                            key={rule.ruleId}
+                            className='flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-xs'
+                          >
+                            <div className='min-w-0 space-y-0.5'>
+                              <div className='flex flex-wrap items-center gap-1'>
+                                <Badge
+                                  variant={rule.effect === 'deny' ? 'destructive' : 'secondary'}
+                                  className='text-[10px]'
+                                >
+                                  {rule.effect}
+                                </Badge>
+                                <span className='font-mono text-[11px]'>{rule.spaceId}</span>
+                                <span className='text-muted-foreground'>
+                                  · {rule.targetKind}
+                                </span>
+                              </div>
+                              <p className='truncate text-[11px] text-muted-foreground'>
+                                {(rule.capabilities ?? []).join(', ')}
+                              </p>
+                            </div>
+                            <Button
+                              size='icon'
+                              variant='ghost'
+                              className='h-6 w-6 shrink-0 text-destructive'
+                              onClick={() =>
+                                deleteSingleAclMut.mutate({
+                                  spaceId: rule.spaceId,
+                                  ruleId: rule.ruleId,
+                                })
+                              }
+                            >
+                              <Trash2 className='size-3.5' />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </TabsContent>
+              </div>
+            </Tabs>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      <ConfirmDialog
+        open={confirmAction !== null}
+        onOpenChange={(o) => !o && setConfirmAction(null)}
+        destructive
+        title={
+          confirmAction?.kind === 'logout-all'
+            ? t('users.detail.logoutAllBtn')
+            : confirmAction?.kind === 'revoke-all-pats'
+              ? t('users.detail.revokeAllPats')
+              : confirmAction?.kind === 'remove-all-teams'
+                ? t('users.detail.removeAllTeams')
+                : t('acl.revokeAllDirect')
+        }
+        desc={t('users.detail.confirmDestructiveDesc', {
+          name: user?.nickname || user?.username || '',
+        })}
+        confirmText={t('common.confirm')}
+        cancelBtnText={t('common.cancel')}
+        isLoading={
+          logoutAllMut.isPending ||
+          revokeAllTokensMut.isPending ||
+          removeAllTeamsMut.isPending ||
+          revokeAllAclMut.isPending
+        }
+        handleConfirm={() => {
+          if (!confirmAction) return
+          if (confirmAction.kind === 'logout-all') logoutAllMut.mutate()
+          else if (confirmAction.kind === 'revoke-all-pats') revokeAllTokensMut.mutate()
+          else if (confirmAction.kind === 'remove-all-teams') removeAllTeamsMut.mutate()
+          else if (confirmAction.kind === 'revoke-all-acl') revokeAllAclMut.mutate()
+        }}
+      />
+    </>
+  )
+}

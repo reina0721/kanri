@@ -16,6 +16,7 @@ import (
 )
 
 type Guard interface {
+	RequireSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 	RequirePermission(string, func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 }
 
@@ -38,10 +39,12 @@ func (h *Handler) Register(routes transport.Routes) error {
 		{Method: http.MethodDelete, Path: "/api/v1/admin/rbac/permissions/{permissionId}", Permission: "admin.rbac.permissions.write", Handle: h.Guard.RequirePermission("admin.rbac.permissions.write", h.deletePermission)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/rbac/roles", Permission: "admin.rbac.roles.read", Handle: h.Guard.RequirePermission("admin.rbac.roles.read", h.listRoles)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/rbac/roles", Permission: "admin.rbac.roles.write", Handle: h.Guard.RequirePermission("admin.rbac.roles.write", h.createRole)},
+		{Method: http.MethodPatch, Path: "/api/v1/admin/rbac/roles/{roleId}", Permission: "admin.rbac.roles.write", Handle: h.Guard.RequirePermission("admin.rbac.roles.write", h.updateRole)},
 		{Method: http.MethodDelete, Path: "/api/v1/admin/rbac/roles/{roleId}", Permission: "admin.rbac.roles.write", Handle: h.Guard.RequirePermission("admin.rbac.roles.write", h.deleteRole)},
 		{Method: http.MethodPut, Path: "/api/v1/admin/rbac/roles/{roleId}/permissions", Permission: "admin.rbac.roles.write", Handle: h.Guard.RequirePermission("admin.rbac.roles.write", h.setRolePermissions)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/users/{uid}/roles", Permission: "admin.rbac.users.read", Handle: h.Guard.RequirePermission("admin.rbac.users.read", h.getUserRoles)},
 		{Method: http.MethodPut, Path: "/api/v1/admin/users/{uid}/roles", Permission: "admin.rbac.users.write", Handle: h.Guard.RequirePermission("admin.rbac.users.write", h.setUserRoles)},
+		{Method: http.MethodGet, Path: "/api/v1/me/permissions", Handle: h.Guard.RequireSession(h.getMyPermissions)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "rbac"
@@ -231,6 +234,58 @@ func (h *Handler) createRole(w http.ResponseWriter, r *http.Request, p access.Pr
 	h.Responder.Created(w, r, toRoleData(rec))
 }
 
+func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	roleID := strings.TrimSpace(r.PathValue("roleId"))
+	if roleID == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "rbac.invalid_input")
+		return
+	}
+	var in UpdateRoleRequest
+	if !h.Responder.Decode(w, r, &in) {
+		return
+	}
+	if in.Name != nil && strings.TrimSpace(*in.Name) == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "rbac.invalid_input")
+		return
+	}
+	if in.Color != nil && *in.Color != "" && !hexColorRe.MatchString(*in.Color) {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "rbac.invalid_input")
+		return
+	}
+	rec, err := h.Repo.UpdateRole(r.Context(), api.UpdateRoleInput{
+		RoleID:      roleID,
+		ActorID:     p.AccountID,
+		Name:        in.Name,
+		Category:    in.Category,
+		Color:       in.Color,
+		Description: in.Description,
+		Now:         clock.Now(h.Clock).UnixMilli(),
+	})
+	event := audit.Event{Action: audit.Define("rbac.role.update"), Actor: audit.UUID(p.AccountID), Object: audit.Ref("role", roleID), Outcome: audit.Succeeded}
+	switch {
+	case err == nil:
+		audit.Emit(r.Context(), h.Audit, event)
+		h.Responder.OK(w, r, toRoleData(rec))
+	case errors.Is(err, api.ErrAbsent):
+		event.Outcome = audit.Denied
+		audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusNotFound, "rbac.role_not_found")
+	case errors.Is(err, api.ErrDuplicate):
+		event.Outcome = audit.Denied
+		audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusConflict, "rbac.role_exists")
+	case errors.Is(err, api.ErrBuiltinProtected):
+		event.Outcome = audit.Denied
+		audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusConflict, "rbac.builtin_protected")
+	default:
+		event.Outcome = audit.WriteFailure(err)
+		audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusServiceUnavailable, "rbac.service_unavailable")
+	}
+}
+
 func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
 	roleID := strings.TrimSpace(r.PathValue("roleId"))
@@ -248,6 +303,10 @@ func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, p access.Pr
 		event.Outcome = audit.Denied
 		audit.Emit(r.Context(), h.Audit, event)
 		h.writeErr(w, r, http.StatusNotFound, "rbac.role_not_found")
+	case errors.Is(err, api.ErrBuiltinProtected):
+		event.Outcome = audit.Denied
+		audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusConflict, "rbac.builtin_protected")
 	default:
 		event.Outcome = audit.WriteFailure(err)
 		audit.Emit(r.Context(), h.Audit, event)
@@ -285,6 +344,10 @@ func (h *Handler) setRolePermissions(w http.ResponseWriter, r *http.Request, p a
 		event.Outcome = audit.Denied
 		audit.Emit(r.Context(), h.Audit, event)
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "rbac.reference_not_found")
+	case errors.Is(err, api.ErrBuiltinProtected):
+		event.Outcome = audit.Denied
+		audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusConflict, "rbac.builtin_protected")
 	default:
 		event.Outcome = audit.WriteFailure(err)
 		audit.Emit(r.Context(), h.Audit, event)
@@ -353,6 +416,32 @@ func (h *Handler) setUserRoles(w http.ResponseWriter, r *http.Request, p access.
 	default:
 		event.Outcome = audit.WriteFailure(err)
 		audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusServiceUnavailable, "rbac.service_unavailable")
+	}
+}
+
+func (h *Handler) getMyPermissions(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	rec, err := h.Repo.GetAccountEffectivePermissions(r.Context(), p.AccountID)
+	switch {
+	case err == nil:
+		roleNames := rec.RoleNames
+		if roleNames == nil {
+			roleNames = []string{}
+		}
+		perms := rec.Permissions
+		if perms == nil {
+			perms = []string{}
+		}
+		h.Responder.OK(w, r, MyPermissionsData{
+			AccountID:    rec.AccountID,
+			RoleNames:    roleNames,
+			Permissions:  perms,
+			IsSuperAdmin: rec.IsSuperAdmin,
+		})
+	case errors.Is(err, api.ErrAbsent):
+		h.writeErr(w, r, http.StatusNotFound, "rbac.user_not_found")
+	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "rbac.service_unavailable")
 	}
 }

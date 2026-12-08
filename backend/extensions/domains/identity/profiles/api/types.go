@@ -75,19 +75,26 @@ type IPRegion struct {
 }
 
 type Profile struct {
-	AccountID  string
-	UID        int64
-	Email      string
-	Roles      []string
-	Username   string
-	Nickname   string
-	Avatar     string
-	JobTitle   string
-	Department string
-	Signature  string
-	IPRegion   *IPRegion
-	CreatedAt  int64
-	UpdatedAt  int64
+	AccountID         string
+	UID               int64
+	Email             string
+	Roles             []string
+	Username          string
+	Nickname          string
+	Avatar            string
+	JobTitle          string
+	Department        string
+	Signature         string
+	IPRegion          *IPRegion
+	RestrictionState  string
+	MutedUntil        *int64
+	BannedUntil       *int64
+	RestrictionReason string
+	LockedUntil       *int64
+	FailedLoginCount  int
+	LifecycleState    string
+	CreatedAt         int64
+	UpdatedAt         int64
 }
 
 type Settings struct {
@@ -116,6 +123,7 @@ type AdminUsersQuery struct {
 	PageSize int
 	UID      *int64
 	Query    string
+	Status   string
 }
 
 type Store interface {

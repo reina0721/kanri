@@ -84,6 +84,11 @@ type AccountLockStore interface {
 	UnlockAccountByUID(ctx context.Context, uid int64, now int64) (string, error)
 }
 
+// UIDAccountLookup resolves full credentials by numeric UID for administrative operations.
+type UIDAccountLookup interface {
+	ByUID(ctx context.Context, uid int64) (Credentials, error)
+}
+
 func (c Credentials) EffectiveLifecycleState() string {
 	if c.LifecycleState == "" {
 		return access.LifecycleActive

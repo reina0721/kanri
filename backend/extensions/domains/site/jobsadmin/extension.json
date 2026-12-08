@@ -1,0 +1,59 @@
+{
+  "format": 2,
+  "id": "domains.jobsadmin",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.jobsadmin.http",
+      "register": "RegisterRoutes",
+      "requires": [
+        {
+          "to": "in.Inspector",
+          "name": "jobs.inspector",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/admin/jobs/schedules",
+            "GET /api/v1/admin/jobs",
+            "POST /api/v1/admin/jobs/schedules/{scheduleId}/trigger"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,23 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/session"
 )
 
+func (e endpoints) bootstrapStatus() stdhttp.HandlerFunc {
+	return func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		checker, ok := e.actions.RegistrationAction.(api.BootstrapStatusChecker)
+		if !ok {
+			e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+			return
+		}
+		bootstrapped, err := checker.BootstrapStatus(r.Context())
+		if err != nil {
+			e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+			return
+		}
+		e.responder.OK(w, r, BootstrapStatusData{Bootstrapped: bootstrapped})
+	}
+}
+
 func (e endpoints) bootstrapAdmin() stdhttp.HandlerFunc {
 	return func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		prov, ok := e.actions.RegistrationAction.(api.EnterpriseProvisioning)

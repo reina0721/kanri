@@ -1,0 +1,6 @@
+{
+  "jobsadmin.invalid_input": "ジョブクエリまたは手動トリガーのパラメータが無効です。",
+  "jobsadmin.rate_limited": "ジョブトリガーのリクエストが多すぎます。しばらくしてから再試行してください。",
+  "jobsadmin.schedule_not_found": "指定されたジョブスケジュールが見つかりません。",
+  "jobsadmin.unavailable": "バックグラウンドジョブサービスは一時的に利用できません。しばらくしてから再試行してください。"
+}

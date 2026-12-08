@@ -1,0 +1,33 @@
+paths:
+  /api/v1/admin/cluster/nodes:
+    get:
+      operationId: listClusterNodes
+      summary: List registered cluster service nodes and live heartbeat status
+      tags: [system, cluster, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Cluster node registry and status counts
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/cluster/health:
+    get:
+      operationId: getClusterHealth
+      summary: Inspect liveness, readiness, and per-probe latency breakdown
+      tags: [system, cluster, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Subsystem probe results and aggregate readiness state
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"

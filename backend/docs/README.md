@@ -13,7 +13,8 @@
   - [Backend — Unimplemented Roadmap](plans/backend-features-unimplemented.md)
   - [Web User Client — Feature Checklist](plans/web-features-unimplemented.md)
   - [Windows Desktop Client — Feature Checklist](plans/desktop-win-features-unimplemented.md)
-  - [Web Management Console — Feature Checklist](plans/console-features-unimplemented.md)
+  - [Web Management Console — Implemented Features](plans/console-features-implemented.md)
+  - [Web Management Console — Unimplemented Roadmap](plans/console-features-unimplemented.md)
 - **Known Issues and Defect Backlog**
   - [Cross-Component Known Issues](plans/known-issues.md)
 - **OpenAPI 3.1 Contract**

@@ -116,7 +116,10 @@
             "PATCH /api/v1/admin/teams/{teamId}",
             "DELETE /api/v1/admin/teams/{teamId}",
             "PUT /api/v1/admin/teams/{teamId}/members/{accountId}",
-            "DELETE /api/v1/admin/teams/{teamId}/members/{accountId}"
+            "DELETE /api/v1/admin/teams/{teamId}/members/{accountId}",
+            "POST /api/v1/admin/teams/{teamId}/members/batch",
+            "GET /api/v1/admin/users/{accountId}/teams",
+            "DELETE /api/v1/admin/users/{accountId}/teams"
           ]
         }
       ]

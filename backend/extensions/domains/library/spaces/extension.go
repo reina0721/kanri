@@ -177,11 +177,33 @@ func BindMaintenanceOps(in MaintenanceOpsInputs) (out api.MaintenanceOps, err er
 }
 
 type WorkerInputs struct {
-	Ops       api.MaintenanceOps
-	Clock     clock.Source
-	BlobUses  objectstore.BlobUsageSink
-	Handlers  jobs.HandlerSink
-	Schedules jobs.ScheduleSink
+	Ops        api.MaintenanceOps
+	Clock      clock.Source
+	RuntimeCfg runtimecfg.Reader
+	BlobUses   objectstore.BlobUsageSink
+	Handlers   jobs.HandlerSink
+	Schedules  jobs.ScheduleSink
+}
+
+type storageScheduleIntervals struct {
+	TrashPurgeIntervalHours     int `json:"trashPurgeIntervalHours"`
+	UsageReconcileIntervalHours int `json:"usageReconcileIntervalHours"`
+}
+
+func loadStorageIntervals(ctx context.Context, cfg runtimecfg.Reader) (trashDur, reconcileDur time.Duration) {
+	def := storageScheduleIntervals{
+		TrashPurgeIntervalHours:     6,
+		UsageReconcileIntervalHours: 12,
+	}
+	loaded, _, _ := runtimecfg.Load(ctx, cfg, "storage.quotas", def)
+	if loaded.TrashPurgeIntervalHours < 1 || loaded.TrashPurgeIntervalHours > 168 {
+		loaded.TrashPurgeIntervalHours = def.TrashPurgeIntervalHours
+	}
+	if loaded.UsageReconcileIntervalHours < 1 || loaded.UsageReconcileIntervalHours > 168 {
+		loaded.UsageReconcileIntervalHours = def.UsageReconcileIntervalHours
+	}
+	return time.Duration(loaded.TrashPurgeIntervalHours) * time.Hour,
+		time.Duration(loaded.UsageReconcileIntervalHours) * time.Hour
 }
 
 func RegisterWorker(in WorkerInputs) error {
@@ -198,9 +220,15 @@ func RegisterWorker(in WorkerInputs) error {
 		Queue: jobs.QueueHeavy,
 		Kind:  "spaces.trash-purge",
 		Lease: 10 * time.Minute,
-		Handle: func(ctx context.Context, _ jobs.JobContext) error {
-			_, err := in.Ops.PurgeExpiredTrash(ctx, clock.Now(in.Clock).UnixMilli())
-			return err
+		Handle: func(ctx context.Context, job jobs.JobContext) error {
+			purged, err := in.Ops.PurgeExpiredTrash(ctx, clock.Now(in.Clock).UnixMilli())
+			if err != nil {
+				return err
+			}
+			if job.SetResult != nil {
+				_ = job.SetResult(ctx, map[string]any{"purgedNodes": purged})
+			}
+			return nil
 		},
 	}); err != nil {
 		return err
@@ -210,6 +238,10 @@ func RegisterWorker(in WorkerInputs) error {
 		Queue:    jobs.QueueHeavy,
 		Kind:     "spaces.trash-purge",
 		Interval: 6 * time.Hour,
+		IntervalProvider: func(ctx context.Context) time.Duration {
+			d, _ := loadStorageIntervals(ctx, in.RuntimeCfg)
+			return d
+		},
 	}); err != nil {
 		return err
 	}
@@ -218,9 +250,15 @@ func RegisterWorker(in WorkerInputs) error {
 		Queue: jobs.QueueHeavy,
 		Kind:  "spaces.usage-reconcile",
 		Lease: 10 * time.Minute,
-		Handle: func(ctx context.Context, _ jobs.JobContext) error {
-			_, err := in.Ops.ReconcileAllUsage(ctx, clock.Now(in.Clock).UnixMilli())
-			return err
+		Handle: func(ctx context.Context, job jobs.JobContext) error {
+			reconciled, err := in.Ops.ReconcileAllUsage(ctx, clock.Now(in.Clock).UnixMilli())
+			if err != nil {
+				return err
+			}
+			if job.SetResult != nil {
+				_ = job.SetResult(ctx, map[string]any{"reconciledSpaces": reconciled})
+			}
+			return nil
 		},
 	}); err != nil {
 		return err
@@ -230,6 +268,10 @@ func RegisterWorker(in WorkerInputs) error {
 		Queue:    jobs.QueueHeavy,
 		Kind:     "spaces.usage-reconcile",
 		Interval: 12 * time.Hour,
+		IntervalProvider: func(ctx context.Context) time.Duration {
+			_, d := loadStorageIntervals(ctx, in.RuntimeCfg)
+			return d
+		},
 	})
 }
 

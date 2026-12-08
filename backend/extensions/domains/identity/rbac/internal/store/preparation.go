@@ -74,11 +74,19 @@ func (r *PermissionRegistry) Snapshot() []PermissionSpec {
 func builtinPermissions() []PermissionSpec {
 	return []PermissionSpec{
 		{Code: "admin.users.read", Category: "identity", Description: "View employee accounts and audit records"},
+		{Code: "admin.users.create", Category: "identity", Description: "Provision new employee accounts"},
 		{Code: "admin.users.write", Category: "identity", Description: "Create, restrict, unlock, and manage employee accounts"},
-		{Code: "admin.invitations.read", Category: "identity", Description: "List invitation codes"},
+		{Code: "admin.accounts.moderate", Category: "identity", Description: "Mute, ban, restore, unlock, and sign out employee sessions"},
+		{Code: "admin.invitations.read", Category: "identity", Description: "List and inspect invitation codes"},
 		{Code: "admin.invitations.write", Category: "identity", Description: "Create and revoke invitation codes"},
 		{Code: "admin.rbac.read", Category: "identity", Description: "View RBAC roles, permissions, and assignments"},
 		{Code: "admin.rbac.write", Category: "identity", Description: "Manage RBAC roles, permissions, and assignments"},
+		{Code: "admin.rbac.permissions.read", Category: "identity", Description: "List logical RBAC permission codes"},
+		{Code: "admin.rbac.permissions.write", Category: "identity", Description: "Create and delete logical RBAC permission codes"},
+		{Code: "admin.rbac.roles.read", Category: "identity", Description: "List RBAC roles"},
+		{Code: "admin.rbac.roles.write", Category: "identity", Description: "Create, update, delete RBAC roles and role permissions"},
+		{Code: "admin.rbac.users.read", Category: "identity", Description: "View roles assigned to employee accounts"},
+		{Code: "admin.rbac.users.write", Category: "identity", Description: "Assign or revoke RBAC roles on employee accounts"},
 		{Code: "admin.teams.read", Category: "org", Description: "View departments and team trees"},
 		{Code: "admin.teams.write", Category: "org", Description: "Create, update, and delete departments and members"},
 		{Code: "admin.spaces.read", Category: "library", Description: "Inspect spaces and cross-space ACL audit views"},
@@ -103,6 +111,11 @@ func builtinPermissions() []PermissionSpec {
 		{Code: "admin.secrets.read", Category: "system", Description: "Inspect runtime secret provider status"},
 		{Code: "admin.system_update.read", Category: "system", Description: "Inspect system update feeds and operation history"},
 		{Code: "admin.system_update.manage", Category: "system", Description: "Configure update feeds and execute upgrades or rollbacks"},
+		{Code: "admin.jobs.read", Category: "system", Description: "Inspect background job schedules and execution history"},
+		{Code: "admin.jobs.write", Category: "system", Description: "Manually trigger background maintenance jobs"},
+		{Code: "admin.cluster.read", Category: "system", Description: "Inspect cluster nodes and subsystem health checks"},
+		{Code: "admin.maintenance.read", Category: "system", Description: "Run read-only data maintenance inspections and view diagnostic reports"},
+		{Code: "admin.maintenance.write", Category: "system", Description: "Execute data maintenance repairs and retention purges"},
 	}
 }
 

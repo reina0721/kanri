@@ -3,6 +3,8 @@ package issue
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/matoous/go-nanoid/v2"
@@ -10,17 +12,20 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/invitations/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/invitations/internal/store"
 )
 
 const CooldownRetryAfterSeconds = 7 * 24 * 3600
 
 type Accounts struct {
-	Clock     clock.Source
-	Random    entropy.Generator
-	Store     api.Repository
-	Admission admission.Policy
-	Audit     audit.Recorder
+	Clock      clock.Source
+	Random     entropy.Generator
+	Store      api.Repository
+	Admission  admission.Policy
+	Audit      audit.Recorder
+	RuntimeCfg runtimecfg.Reader
 }
 
 type State uint8
@@ -75,9 +80,17 @@ func (s *Accounts) CreateInvitation(ctx context.Context, uid int64) Result {
 		case errors.Is(err, api.ErrCodeTaken):
 			continue
 		case errors.Is(err, api.ErrNewAccountCooldown):
-			return Result{State: NewAccountCooling}
+			retry := store.LoadPolicy(ctx, s.RuntimeCfg).UserCooldownHours * 3600
+			if retry <= 0 {
+				retry = CooldownRetryAfterSeconds
+			}
+			return Result{State: NewAccountCooling, RetryAfterSeconds: retry}
 		case errors.Is(err, api.ErrInvitationCooldown):
-			return Result{State: Cooling}
+			retry := store.LoadPolicy(ctx, s.RuntimeCfg).UserCooldownHours * 3600
+			if retry <= 0 {
+				retry = CooldownRetryAfterSeconds
+			}
+			return Result{State: Cooling, RetryAfterSeconds: retry}
 		case errors.Is(err, api.ErrNotFound):
 			return Result{State: InvalidIssuer, Cause: err}
 		default:
@@ -110,6 +123,54 @@ func (s *Accounts) DisableInvitation(ctx context.Context, actorAccountID, code s
 	}
 	event.Outcome = audit.Succeeded
 	return nil
+}
+
+func (s *Accounts) AdminCreateBatch(ctx context.Context, actorUID int64, actorAccountID string, count int, note string) ([]api.Invitation, error) {
+	policy := store.LoadPolicy(ctx, s.RuntimeCfg)
+	if count < 1 || count > policy.AdminBatchMaxCount {
+		return nil, api.ErrInvalidInput
+	}
+	cleanNote := strings.TrimSpace(note)
+	if len([]rune(cleanNote)) > 200 {
+		return nil, api.ErrInvalidInput
+	}
+	random := s.Random
+	if random == nil {
+		random = entropy.GenerateFunc(gonanoid.Generate)
+	}
+	now := clock.Now(s.Clock).UnixMilli()
+	created := make([]api.Invitation, 0, count)
+	for range count {
+		var item api.Invitation
+		var issued bool
+		for range 5 {
+			code, err := invitationCode(random)
+			if err != nil {
+				return nil, err
+			}
+			inv, err := s.Store.AdminCreateInvitation(ctx, actorUID, actorAccountID, code, cleanNote, now)
+			if errors.Is(err, api.ErrCodeTaken) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			item = inv
+			issued = true
+			break
+		}
+		if !issued {
+			return nil, api.ErrCodeTaken
+		}
+		created = append(created, item)
+	}
+	audit.Emit(ctx, s.Audit, audit.Event{
+		Action:  audit.Define("invitations.admin.create"),
+		Actor:   audit.UUID(actorAccountID),
+		Object:  audit.Ref("invitation", strconv.Itoa(len(created))),
+		Outcome: audit.Succeeded,
+	})
+	return created, nil
 }
 
 func invitationCode(random entropy.Generator) (string, error) {

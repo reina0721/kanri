@@ -52,6 +52,21 @@
       "unit": "domains.acl.http"
     },
     {
+      "route": "DELETE /api/v1/admin/users/{accountId}/teams",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/users/{accountId}/tokens",
+      "leaf": "extensions/domains/identity/pats",
+      "unit": "domains.pats.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/users/{accountId}/tokens/{tokenId}",
+      "leaf": "extensions/domains/identity/pats",
+      "unit": "domains.pats.http"
+    },
+    {
       "route": "DELETE /api/v1/admin/users/{uid}/memorialize",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.security-http"
@@ -172,14 +187,54 @@
       "unit": "domains.auditquery.http"
     },
     {
+      "route": "GET /api/v1/admin/cluster/health",
+      "leaf": "extensions/domains/site/cluster",
+      "unit": "domains.cluster.http"
+    },
+    {
+      "route": "GET /api/v1/admin/cluster/nodes",
+      "leaf": "extensions/domains/site/cluster",
+      "unit": "domains.cluster.http"
+    },
+    {
       "route": "GET /api/v1/admin/feature-flags",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
     },
     {
+      "route": "GET /api/v1/admin/invitations",
+      "leaf": "extensions/domains/identity/invitations",
+      "unit": "domains.invitations.http"
+    },
+    {
       "route": "GET /api/v1/admin/invitations/{code}",
       "leaf": "extensions/domains/identity/invitations",
       "unit": "domains.invitations.http"
+    },
+    {
+      "route": "GET /api/v1/admin/jobs",
+      "leaf": "extensions/domains/site/jobsadmin",
+      "unit": "domains.jobsadmin.http"
+    },
+    {
+      "route": "GET /api/v1/admin/jobs/schedules",
+      "leaf": "extensions/domains/site/jobsadmin",
+      "unit": "domains.jobsadmin.http"
+    },
+    {
+      "route": "GET /api/v1/admin/maintenance/reports",
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "unit": "domains.maintenanceadmin.http"
+    },
+    {
+      "route": "GET /api/v1/admin/maintenance/reports/{reportId}",
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "unit": "domains.maintenanceadmin.http"
+    },
+    {
+      "route": "GET /api/v1/admin/maintenance/targets",
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "unit": "domains.maintenanceadmin.http"
     },
     {
       "route": "GET /api/v1/admin/rbac/permissions",
@@ -212,6 +267,11 @@
       "unit": "domains.search.http"
     },
     {
+      "route": "GET /api/v1/admin/secrets",
+      "leaf": "extensions/domains/site/secrets",
+      "unit": "domains.secrets.http"
+    },
+    {
       "route": "GET /api/v1/admin/secrets/{resource}",
       "leaf": "extensions/domains/site/secrets",
       "unit": "domains.secrets.http"
@@ -225,6 +285,11 @@
       "route": "GET /api/v1/admin/storage/drivers",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "GET /api/v1/admin/storage/gc-stats",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
     },
     {
       "route": "GET /api/v1/admin/storage/topology",
@@ -277,9 +342,24 @@
       "unit": "domains.acl.http"
     },
     {
+      "route": "GET /api/v1/admin/users/{accountId}/teams",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "GET /api/v1/admin/users/{accountId}/tokens",
+      "leaf": "extensions/domains/identity/pats",
+      "unit": "domains.pats.http"
+    },
+    {
       "route": "GET /api/v1/admin/users/{uid}/roles",
       "leaf": "extensions/domains/identity/rbac",
       "unit": "domains.rbac.http"
+    },
+    {
+      "route": "GET /api/v1/admin/users/{uid}/sessions",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
     },
     {
       "route": "GET /api/v1/admin/webhooks",
@@ -295,6 +375,11 @@
       "route": "GET /api/v1/auth/2fa/status",
       "leaf": "extensions/domains/identity/verification",
       "unit": "domains.verification.http"
+    },
+    {
+      "route": "GET /api/v1/auth/bootstrap/status",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
     },
     {
       "route": "GET /api/v1/auth/entrance-quiz",
@@ -350,6 +435,11 @@
       "route": "GET /api/v1/me/notifications",
       "leaf": "extensions/domains/collab/notifications",
       "unit": "domains.notifications.http"
+    },
+    {
+      "route": "GET /api/v1/me/permissions",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
     },
     {
       "route": "GET /api/v1/me/push-devices",
@@ -642,6 +732,11 @@
       "unit": "domains.runtimeconfig.http"
     },
     {
+      "route": "PATCH /api/v1/admin/rbac/roles/{roleId}",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
       "route": "PATCH /api/v1/admin/teams/{teamId}",
       "leaf": "extensions/domains/org/teams",
       "unit": "domains.teams.http"
@@ -727,9 +822,44 @@
       "unit": "domains.runtimeconfig.http"
     },
     {
+      "route": "POST /api/v1/admin/invitations",
+      "leaf": "extensions/domains/identity/invitations",
+      "unit": "domains.invitations.http"
+    },
+    {
+      "route": "POST /api/v1/admin/jobs/schedules/{scheduleId}/trigger",
+      "leaf": "extensions/domains/site/jobsadmin",
+      "unit": "domains.jobsadmin.http"
+    },
+    {
       "route": "POST /api/v1/admin/mail/test",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "POST /api/v1/admin/maintenance/apply",
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "unit": "domains.maintenanceadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/maintenance/inspect",
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "unit": "domains.maintenanceadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/maintenance/plan",
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "unit": "domains.maintenanceadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/maintenance/retention",
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "unit": "domains.maintenanceadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/maintenance/verify",
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "unit": "domains.maintenanceadmin.http"
     },
     {
       "route": "POST /api/v1/admin/rbac/permissions",
@@ -817,7 +947,17 @@
       "unit": "domains.teams.http"
     },
     {
+      "route": "POST /api/v1/admin/teams/{teamId}/members/batch",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
       "route": "POST /api/v1/admin/users",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/admin/users/{uid}/logout-all",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.http"
     },
@@ -825,6 +965,11 @@
       "route": "POST /api/v1/admin/users/{uid}/memorialize",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "POST /api/v1/admin/users/{uid}/password-reset",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
     },
     {
       "route": "POST /api/v1/admin/users/{uid}/unlock",
@@ -1102,6 +1247,11 @@
       "unit": "domains.spaces.http"
     },
     {
+      "route": "POST /api/v1/spaces/{spaceId}/unarchive",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
       "route": "POST /api/v1/spaces/{spaceId}/webhooks",
       "leaf": "extensions/domains/integrations/webhooks",
       "unit": "domains.webhooks.http"
@@ -1306,15 +1456,15 @@
     },
     {
       "leaf": "extensions/domains/identity/accounts",
-      "sha256": "a100f39fa51d0e0899eedad8442d58d3cf32c0f7b851a071a889bfdc068236ba"
+      "sha256": "4189fc1485f19a91e54f6bcdd47336bdd0816ee6c4e679881d349f12e701b674"
     },
     {
       "leaf": "extensions/domains/identity/invitations",
-      "sha256": "8662adf68ec9e90ef4a1e19232c560e3c06f6bda694bd50c6d83dcdbd49328c7"
+      "sha256": "59b1b90f11a85bde61e4790e1d240d76f11b1324a27d14a69adb3c1909678d27"
     },
     {
       "leaf": "extensions/domains/identity/pats",
-      "sha256": "ef26058a1cd8a9ea538fef82cb5d68bbf8325d8f41213e0ec567b2cbe9019ca2"
+      "sha256": "c4659225dcc1baf1834471b12436570eca2539f439d8e6c563ec59378c92edf9"
     },
     {
       "leaf": "extensions/domains/identity/profiles",
@@ -1322,7 +1472,7 @@
     },
     {
       "leaf": "extensions/domains/identity/rbac",
-      "sha256": "3efb42e21ba1706fa3d32d381de583127580a14572099fad65b346a49bc80505"
+      "sha256": "2adc86e7953a5cd926cf1e832739e62208346c4933bfe70d3a886b2f31f912bf"
     },
     {
       "leaf": "extensions/domains/identity/verification",
@@ -1342,11 +1492,11 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "0aa5692c392bac503613c3bd93e90d379b22ee03a0c423bdb004bcc82379b184"
+      "sha256": "76407133fce32b55b8d0e1168df8edbe1d3137abb784ee353124ab2408092877"
     },
     {
       "leaf": "extensions/domains/org/teams",
-      "sha256": "65dd2eb6603f53098645e15e7e5da004f685923fbc55922c548eb27365e01f72"
+      "sha256": "4dda1964c424335f704b43467aea1fefad36c4aac5cf61817bfc044dbd43527a"
     },
     {
       "leaf": "extensions/domains/preview/renderer",
@@ -1362,7 +1512,19 @@
     },
     {
       "leaf": "extensions/domains/site/auditquery",
-      "sha256": "f17924156b839acc1cbeb63cbaf433f3d8a4172ca1ae185a45bad717e364cfae"
+      "sha256": "8a19764b50efad5910a27d1d84830f38294ca174c65b406bfc4f5fc847e20383"
+    },
+    {
+      "leaf": "extensions/domains/site/cluster",
+      "sha256": "510ebeb6ec1ab52affe0d42dfb7763fd748bc20ba5261513df76d907f3d37eaa"
+    },
+    {
+      "leaf": "extensions/domains/site/jobsadmin",
+      "sha256": "2fe5db76ffcbccba8d281b38b964593d95f2d86da350229880dc582bed89b1c5"
+    },
+    {
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "sha256": "ceb7a624868ad734623af762ee025f553d3c08747ff17f52332e6f572a374b55"
     },
     {
       "leaf": "extensions/domains/site/probes",
@@ -1374,7 +1536,7 @@
     },
     {
       "leaf": "extensions/domains/site/secrets",
-      "sha256": "f5caa66e99a251275723c5db4e64fc180a06a465a3d69515c950b3dc6261a48b"
+      "sha256": "dfd9f694cb4d6f8931fad8ae562293f23b5ed77d0141eba54879403454fa1d0d"
     },
     {
       "leaf": "extensions/domains/site/setup",
@@ -1390,7 +1552,7 @@
     },
     {
       "leaf": "extensions/domains/storage/blobs",
-      "sha256": "4a6b8f9b0907f2ac17b685a16c2357a3c9a5d809c9cd47f396fec33c6225719b"
+      "sha256": "d424328c8b8a808e6e748e2dc4c0716432b987cb37b1fb21e7c42d7508cbbea7"
     },
     {
       "leaf": "extensions/domains/sync/desktop",
@@ -1463,6 +1625,13 @@
       "unit": "domains.probes.http",
       "keys": [
         "PROBES_REQUIRE_HOST_READY"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/secrets",
+      "unit": "domains.secrets.http",
+      "keys": [
+        "STORAGE_SIGNING_SECRET"
       ]
     },
     {
@@ -1918,6 +2087,13 @@
       ]
     },
     {
+      "leaf": "extensions/domains/site/cluster",
+      "unit": "domains.cluster.setup",
+      "ids": [
+        "domains.cluster"
+      ]
+    },
+    {
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.setup",
       "ids": [
@@ -2357,7 +2533,17 @@
         "generationDateTime",
         "invitationCode",
         "invitationId",
+        "note",
         "usedDateTime"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/invitations",
+      "pkg": "extensions/domains/identity/invitations/internal/store",
+      "struct": "rawPolicy",
+      "fields": [
+        "adminBatchMaxCount",
+        "userCooldownHours"
       ]
     },
     {
@@ -2925,6 +3111,33 @@
       ]
     },
     {
+      "leaf": "extensions/domains/site/cluster",
+      "pkg": "extensions/domains/site/cluster/internal/store",
+      "struct": "nodeDoc",
+      "fields": [
+        "arch",
+        "goVersion",
+        "hostname",
+        "lastHeartbeatAt",
+        "nodeId",
+        "os",
+        "pid",
+        "role",
+        "startedAt",
+        "status"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/cluster",
+      "pkg": "extensions/domains/site/cluster/internal/store",
+      "struct": "rawPolicy",
+      "fields": [
+        "heartbeatIntervalSeconds",
+        "offlineRetentionHours",
+        "staleThresholdSeconds"
+      ]
+    },
+    {
       "leaf": "extensions/domains/site/runtimeconfig",
       "pkg": "extensions/domains/site/runtimeconfig/internal/store",
       "struct": "flagDoc",
@@ -3207,6 +3420,7 @@
         "priority",
         "progressPct",
         "queue",
+        "resultJson",
         "runAt",
         "stage",
         "status",
@@ -3248,6 +3462,25 @@
         "stage",
         "status",
         "version"
+      ]
+    },
+    {
+      "leaf": "extensions/system/maintenance",
+      "pkg": "extensions/system/maintenance/internal/repairrunner",
+      "struct": "reportDoc",
+      "fields": [
+        "actorAccountId",
+        "asOf",
+        "createdAt",
+        "durationMs",
+        "failure",
+        "inspections",
+        "mode",
+        "repairs",
+        "reportId",
+        "retention",
+        "source",
+        "target"
       ]
     }
   ]

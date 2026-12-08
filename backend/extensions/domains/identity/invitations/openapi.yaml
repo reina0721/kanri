@@ -48,10 +48,52 @@ paths:
       responses:
         "200":
           description: Availability result
+  /api/v1/admin/invitations:
+    get:
+      operationId: adminListInvitations
+      summary: List invitation codes across the organization with status and search filters
+      tags: [identity, invitations, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, available, used, disabled]
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Paginated invitation code inventory
+    post:
+      operationId: adminCreateInvitations
+      summary: Batch-generate invitation codes for onboarding campaigns
+      tags: [identity, invitations, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Batch of newly created invitation codes
   /api/v1/admin/invitations/{code}:
     get:
       operationId: adminInspectInvitation
-      summary: Inspect invitation code assignee details
+      summary: Inspect full invitation code lifecycle details (available, used, or disabled)
       tags: [identity, invitations, admin]
       security:
         - sessionCookie: []

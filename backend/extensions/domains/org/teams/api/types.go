@@ -79,12 +79,18 @@ type CreateTeamInput struct {
 
 type UpdateTeamInput struct {
 	TeamID           string
+	Slug             *string
 	Name             *string
 	Description      *string
 	Kind             *string
 	ParentTeamID     *string
 	ClearParent      bool
 	Now              int64
+}
+
+type BatchMemberEntry struct {
+	AccountID string
+	Role      string
 }
 
 type Store interface {
