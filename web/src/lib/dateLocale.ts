@@ -1,4 +1,4 @@
-import { setDefaultOptions } from 'date-fns'
+import { formatDistanceToNow, setDefaultOptions } from 'date-fns'
 import { enUS, ja, ko, zhCN, zhTW, type Locale } from 'date-fns/locale'
 import i18next from 'i18next'
 
@@ -26,6 +26,39 @@ export function dateFnsLocale(lng?: string): Locale {
 export function bcp47(lng?: string): string {
   const raw = lng ?? i18next.language ?? 'zh-Hans'
   return BCP47_TAGS[raw] ?? raw
+}
+
+export function parseTimestamp(input?: string | number | Date | null): Date | null {
+  if (input === null || input === undefined || input === '' || input === 0) return null
+  if (input instanceof Date) {
+    return Number.isNaN(input.getTime()) ? null : input
+  }
+  if (typeof input === 'number') {
+    // Handle seconds vs milliseconds gracefully
+    const ms = input < 1e12 ? input * 1000 : input
+    const d = new Date(ms)
+    return Number.isNaN(d.getTime()) ? null : d
+  }
+  const d = new Date(input)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+export function formatRelativeTime(
+  input?: string | number | Date | null,
+  lng?: string,
+): string {
+  const d = parseTimestamp(input)
+  if (!d) return ''
+  return formatDistanceToNow(d, { addSuffix: true, locale: dateFnsLocale(lng) })
+}
+
+export function formatDateTime(
+  input?: string | number | Date | null,
+  lng?: string,
+): string {
+  const d = parseTimestamp(input)
+  if (!d) return ''
+  return d.toLocaleString(bcp47(lng))
 }
 
 function applyDateFnsLocale(lng?: string): void {

@@ -12,6 +12,7 @@
   "spaces.not_a_file": "この操作はファイルにのみ実行できます。",
   "spaces.not_a_folder": "対象はフォルダである必要があります。",
   "spaces.not_found": "指定されたスペース、フォルダ、ファイル、またはバージョンが見つかりません。",
+  "spaces.public_shares_disabled": "管理者のポリシーにより公開共有リンクの作成は無効化されています。社内限定を選択してください。",
   "spaces.quota_exceeded": "スペースまたは組織のストレージ容量クォータを超過しました。",
   "spaces.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
   "spaces.share_expired": "この共有リンクは期限切れ、取り消し済み、または閲覧上限に達しています。",

@@ -1,22 +1,33 @@
+import { useStepUpStore } from '@/stores/stepUp'
 import { WatermarkShield } from '@/components/WatermarkShield'
-import { Button } from '@/components/ui/button'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ConflictMergeModal } from '@/features/editor/ConflictMergeModal'
 import MarkdownEditor, { type MarkdownEditorRef } from '@/features/editor/MarkdownEditor'
+import { useExternalUnloadBlocker } from '@/features/editor/useExternalUnloadBlocker'
+import { extractTocEntries } from '@/features/preview/extractTocEntries'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
-import { isConflictError, mapApiError } from '@/lib/api/errors'
+import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
+import { TocSidePanel } from '@/features/preview/TocSidePanel'
+import { useHeadingsSection } from '@/features/preview/useHeadingsSection'
+import { resolveApiUrl } from '@/lib/api/client'
+import { isConflictError, isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import type { BreadcrumbItem, Space, SpaceNode, TextContentPayload } from '@/lib/api/types'
-import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
+import { getCodeLanguage, hasCapability, isMarkdownFile } from '@/lib/capabilities'
 import { useDrawersStore } from '@/stores/drawers'
 import { useFavoritesStore } from '@/stores/favorites'
+import { useLayoutPortalsStore } from '@/stores/layoutPortals'
 import { useSessionStore } from '@/stores/session'
 import { useTreeStore } from '@/stores/tree'
 import {
@@ -28,11 +39,13 @@ import {
   Share2,
   Shield,
   Star,
+  Tag,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
 
@@ -50,7 +63,9 @@ export function DocumentView({
   onNodeUpdated,
 }: DocumentViewProps) {
   const { t } = useTranslation('kanri')
+  const { t: tCommon } = useTranslation('common')
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
   const editorRef = useRef<MarkdownEditorRef | null>(null)
 
   const profile = useSessionStore((s) => s.profile)
@@ -60,98 +75,216 @@ export function DocumentView({
   const openShare = useDrawersStore((s) => s.openShare)
   const isBookmarked = useFavoritesStore((s) => s.isBookmarked(space.spaceId, node.nodeId))
   const toggleBookmark = useFavoritesStore((s) => s.toggleBookmark)
+  const tocPaneRoot = useLayoutPortalsStore((s) => s.tocPaneRoot)
+  const promptStepUp = useStepUpStore((s) => s.promptStepUp)
 
   const [loading, setLoading] = useState(true)
   const [doc, setDoc] = useState<TextContentPayload | null>(null)
   const [draft, setDraft] = useState('')
   const [changeNote, setChangeNote] = useState('')
   const [saving, setSaving] = useState(false)
-  const [conflictOpen, setConflictOpen] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [serverWatermarkText, setServerWatermarkText] = useState<string | undefined>(undefined)
+
+  // Conflict state
+  const [conflictOpen, setConflictOpen] = useState(false)
+  const [serverConflictContent, setServerConflictContent] = useState('')
+  const [serverConflictVersion, setServerConflictVersion] = useState(1)
+
+  // Unsaved leave guard
+  const [exitGuardOpen, setExitGuardOpen] = useState(false)
+
+  // Inline tags
+  const [tags, setTags] = useState<string[]>(node.tags ?? [])
+  const [tagDraft, setTagDraft] = useState('')
+  const [savingTags, setSavingTags] = useState(false)
 
   const isEditing = searchParams.get('mode') === 'edit'
-  const canEdit = Boolean(doc?.canEdit) || hasCapability(node.effectiveCapabilities, 'edit')
+  const canEdit =
+    doc !== null ? doc.canEdit : hasCapability(node.effectiveCapabilities, 'edit')
   const canDownload =
     doc !== null ? doc.canDownload : hasCapability(node.effectiveCapabilities, 'download')
   const canHistory = hasCapability(node.effectiveCapabilities, 'history_view')
   const canShare = hasCapability(node.effectiveCapabilities, 'share')
   const canManageAcl = hasCapability(node.effectiveCapabilities, 'manage_acl')
 
-  const loadContent = useCallback(async () => {
-    setLoading(true)
-    setLoadError(null)
-    try {
-      const data = await nodesAPI.readNodeTextContent(space.spaceId, node.nodeId)
-      setDoc(data)
-      setDraft(data.content)
-    } catch (err) {
-      setLoadError(mapApiError(err, t('common.unknownError')).message)
-    } finally {
-      setLoading(false)
-    }
-  }, [space.spaceId, node.nodeId, t])
+  const isDirty = Boolean(isEditing && doc && draft !== doc.content)
+  useExternalUnloadBlocker(isDirty)
 
   useEffect(() => {
-    void loadContent()
-  }, [loadContent])
+    setTags(node.tags ?? [])
+  }, [node.nodeId, node.tags])
+
+  const loadContent = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true)
+      setLoadError(null)
+      try {
+        const data = await nodesAPI.readNodeTextContent(space.spaceId, node.nodeId, { signal })
+        if (signal?.aborted) return
+        setDoc(data)
+        setDraft(data.content)
+      } catch (err) {
+        if (signal?.aborted) return
+        setLoadError(mapApiError(err, t('common.unknownError')).message)
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false)
+        }
+      }
+    },
+    [space.spaceId, node.nodeId, t],
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void loadContent(controller.signal)
+    return () => controller.abort()
+  }, [loadContent, node.currentVersionNo])
+
+  // Fetch server-rendered watermark text when watermark or no-download protection is active
+  useEffect(() => {
+    const needsProtection = space.watermarkEnabled || !canDownload
+    if (!needsProtection) {
+      setServerWatermarkText(undefined)
+      return
+    }
+    const controller = new AbortController()
+    nodesAPI
+      .createPreviewSession(space.spaceId, node.nodeId, { signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted && res.watermarkText) {
+          setServerWatermarkText(res.watermarkText)
+        }
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [space.spaceId, node.nodeId, space.watermarkEnabled, canDownload])
 
   const enterEdit = () => {
     if (!canEdit) return
     setSearchParams({ mode: 'edit' })
   }
 
-  const exitEdit = () => {
+  const requestExitEdit = () => {
+    if (isDirty) {
+      setExitGuardOpen(true)
+      return
+    }
     setSearchParams({})
   }
 
-  const handleSave = async (forceOverwrite = false) => {
-    if (!doc) return
-    setSaving(true)
-    try {
-      let baseVersionNo = doc.versionNo
-      if (forceOverwrite) {
-        const fresh = await nodesAPI.getNode(space.spaceId, node.nodeId)
-        baseVersionNo = fresh.currentVersionNo ?? doc.versionNo
+  const confirmExitEdit = () => {
+    setExitGuardOpen(false)
+    if (doc) setDraft(doc.content)
+    setSearchParams({})
+  }
+
+  const handleSave = useCallback(
+    async (forceOverwrite = false, overrideContent?: string) => {
+      if (!doc) return
+      const contentToSave = overrideContent ?? draft
+      setSaving(true)
+      try {
+        let baseVersionNo = doc.versionNo
+        if (forceOverwrite) {
+          const fresh = await nodesAPI.getNode(space.spaceId, node.nodeId)
+          baseVersionNo = fresh.currentVersionNo ?? doc.versionNo
+        }
+        const updated = await nodesAPI.updateFileContent(space.spaceId, node.nodeId, {
+          baseVersionNo,
+          content: contentToSave,
+          mimeType: doc.mimeType,
+          changeNote: changeNote.trim() || undefined,
+        })
+        upsertNode(updated)
+        onNodeUpdated(updated)
+        setDoc((prev) =>
+          prev
+            ? {
+                ...prev,
+                content: contentToSave,
+                versionNo: updated.currentVersionNo ?? prev.versionNo + 1,
+              }
+            : prev,
+        )
+        setDraft(contentToSave)
+        setChangeNote('')
+        setConflictOpen(false)
+        toast.success(
+          t('viewer.savedToast', { version: updated.currentVersionNo ?? doc.versionNo + 1 }),
+        )
+        setSearchParams({})
+      } catch (err) {
+        if (isConflictError(err)) {
+          try {
+            const latest = await nodesAPI.readNodeTextContent(space.spaceId, node.nodeId)
+            setServerConflictContent(latest.content)
+            setServerConflictVersion(latest.versionNo)
+          } catch {
+            setServerConflictContent(doc.content)
+            setServerConflictVersion(doc.versionNo)
+          }
+          setConflictOpen(true)
+        } else {
+          toast.error(mapApiError(err, t('common.unknownError')).message)
+        }
+      } finally {
+        setSaving(false)
       }
-      const updated = await nodesAPI.updateFileContent(space.spaceId, node.nodeId, {
-        baseVersionNo,
-        content: draft,
-        mimeType: doc.mimeType,
+    },
+    [doc, draft, space.spaceId, node.nodeId, changeNote, upsertNode, onNodeUpdated, setSearchParams, t],
+  )
+
+  const handleSaveAsNewFile = async (newName: string, content: string) => {
+    try {
+      const created = await nodesAPI.createFile(space.spaceId, {
+        parentId: node.parentId || undefined,
+        name: newName,
+        content,
+        mimeType: doc?.mimeType,
         changeNote: changeNote.trim() || undefined,
       })
-      upsertNode(updated)
-      onNodeUpdated(updated)
-      setDoc((prev) =>
-        prev
-          ? {
-              ...prev,
-              content: draft,
-              versionNo: updated.currentVersionNo ?? prev.versionNo + 1,
-            }
-          : prev,
-      )
-      setChangeNote('')
-      setConflictOpen(false)
-      toast.success(
-        t('viewer.savedToast', { version: updated.currentVersionNo ?? doc.versionNo + 1 }),
-      )
-      setSearchParams({})
+      upsertNode(created)
+      toast.success(t('viewer.conflictSaveAsSuccess', { name: created.name }))
+      navigate(`/s/${space.spaceId}/node/${created.nodeId}`)
     } catch (err) {
-      if (isConflictError(err)) {
-        setConflictOpen(true)
-      } else {
-        toast.error(mapApiError(err, t('common.unknownError')).message)
-      }
-    } finally {
-      setSaving(false)
+      toast.error(mapApiError(err).message)
     }
   }
+
+  // Ctrl+S / Cmd+S shortcut while editing
+  useEffect(() => {
+    if (!isEditing || !canEdit) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        if (!saving) {
+          void handleSave(false)
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isEditing, canEdit, saving, handleSave])
 
   const handleDownload = async () => {
     try {
       const dl = await nodesAPI.createDownloadSession(space.spaceId, node.nodeId)
-      window.open(dl.downloadUrl, '_blank', 'noopener,noreferrer')
+      window.open(resolveApiUrl(dl.downloadUrl), '_blank', 'noopener,noreferrer')
     } catch (err) {
+      if (isStepUpRequiredError(err)) {
+        const verified = await promptStepUp('download', node.nodeId)
+        if (verified) {
+          try {
+            const dl = await nodesAPI.createDownloadSession(space.spaceId, node.nodeId)
+            window.open(resolveApiUrl(dl.downloadUrl), '_blank', 'noopener,noreferrer')
+          } catch (retryErr) {
+            toast.error(mapApiError(retryErr).message)
+          }
+        }
+        return
+      }
       toast.error(mapApiError(err, t('common.unknownError')).message)
     }
   }
@@ -163,6 +296,40 @@ export function DocumentView({
       toast.error(mapApiError(err, t('common.unknownError')).message)
     }
   }
+
+  const persistTags = async (nextTags: string[]) => {
+    setSavingTags(true)
+    try {
+      const updated = await nodesAPI.updateNode(space.spaceId, node.nodeId, { tags: nextTags })
+      setTags(updated.tags ?? nextTags)
+      upsertNode(updated)
+      onNodeUpdated(updated)
+      toast.success(t('viewer.tagsSaved'))
+    } catch (err) {
+      toast.error(mapApiError(err).message)
+    } finally {
+      setSavingTags(false)
+    }
+  }
+
+  const handleAddTag = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    const clean = tagDraft.trim()
+    if (!clean || tags.includes(clean)) {
+      setTagDraft('')
+      return
+    }
+    setTagDraft('')
+    void persistTags([...tags, clean])
+  }
+
+  const isMd = doc ? isMarkdownFile(node.name, doc.mimeType) : false
+  const tocEntries = useMemo(
+    () => (isMd && !isEditing && doc ? extractTocEntries(doc.content) : []),
+    [isMd, isEditing, doc],
+  )
+  const headingsSection = useHeadingsSection(tocEntries)
 
   if (loading) {
     return (
@@ -183,8 +350,17 @@ export function DocumentView({
     )
   }
 
-  const isMd = isMarkdownFile(node.name, doc.mimeType)
-  const watermarkText = `${profile?.nickname || profile?.username || ''} (${profile?.email || `uid:${profile?.uid ?? ''}`})`
+  const fallbackWatermark = `${profile?.nickname || profile?.username || ''}${profile?.email ? ` (${profile.email})` : ''}`
+  const effectiveWatermarkText = serverWatermarkText || fallbackWatermark
+
+  const codeLang = getCodeLanguage(node.name, doc.mimeType)
+  const editorLanguage: 'markdown' | 'json' | 'yaml' | 'plaintext' = isMd
+    ? 'markdown'
+    : codeLang === 'json'
+      ? 'json'
+      : codeLang === 'yaml'
+        ? 'yaml'
+        : 'plaintext'
 
   if (isEditing && canEdit) {
     return (
@@ -195,6 +371,9 @@ export function DocumentView({
             <span className="rounded bg-muted-surface px-1.5 py-0.5 text-xs text-muted-foreground">
               {t('viewer.versionTag', { version: doc.versionNo })}
             </span>
+            {isDirty && (
+              <span className="h-2 w-2 rounded-full bg-amber-500" title="Unsaved changes" />
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Input
@@ -217,7 +396,7 @@ export function DocumentView({
             <Button
               size="sm"
               variant="outline"
-              onClick={exitEdit}
+              onClick={requestExitEdit}
               className="gap-1"
               data-testid="editor-exit-btn"
             >
@@ -235,41 +414,60 @@ export function DocumentView({
             onChange={setDraft}
             pageId={node.parentId || ''}
             path={`s/${space.spaceId}/node/${node.nodeId}`}
+            mode={isMd ? 'markdown' : 'code'}
+            language={editorLanguage}
           />
         </div>
 
-        <Dialog open={conflictOpen} onOpenChange={setConflictOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>{t('viewer.conflictTitle')}</DialogTitle>
-              <DialogDescription>{t('viewer.conflictDesc')}</DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setConflictOpen(false)
-                  void loadContent()
-                }}
-              >
-                {t('viewer.conflictRefresh')}
-              </Button>
-              <Button onClick={() => void handleSave(true)} disabled={saving}>
-                {t('viewer.conflictOverwrite')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <ConflictMergeModal
+          open={conflictOpen}
+          onOpenChange={setConflictOpen}
+          filename={node.name}
+          localDraft={draft}
+          serverContent={serverConflictContent}
+          serverVersionNo={serverConflictVersion}
+          saving={saving}
+          onDiscardAndReload={() => {
+            setConflictOpen(false)
+            void loadContent()
+          }}
+          onSaveMerged={async (mergedContent) => {
+            await handleSave(true, mergedContent)
+          }}
+          onSaveAsNewFile={handleSaveAsNewFile}
+        />
+
+        <AlertDialog open={exitGuardOpen} onOpenChange={setExitGuardOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{tCommon('unsavedChangesDialog.title')}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {tCommon('unsavedChangesDialog.description')}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{tCommon('unsavedChangesDialog.cancelButton')}</AlertDialogCancel>
+              <AlertDialogAction onClick={confirmExitEdit}>
+                {tCommon('unsavedChangesDialog.leaveAnywayButton')}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     )
   }
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-5 px-4 py-6 sm:px-8">
+      {isMd &&
+        tocPaneRoot &&
+        tocEntries.length > 0 &&
+        createPortal(<TocSidePanel sections={[headingsSection]} />, tocPaneRoot)}
+
       <BreadcrumbsBar space={space} breadcrumbs={breadcrumbs} />
 
       <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-tight" data-testid="doc-title">
               {node.name}
@@ -286,6 +484,40 @@ export function DocumentView({
               </span>
             )}
           </div>
+          {(tags.length > 0 || canEdit) && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <Tag className="size-3.5 text-muted-foreground" />
+              {tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs"
+                >
+                  #{tag}
+                  {canEdit && (
+                    <button
+                      type="button"
+                      disabled={savingTags}
+                      onClick={() => void persistTags(tags.filter((x) => x !== tag))}
+                      className="text-muted-foreground hover:text-destructive"
+                      aria-label={`Remove ${tag}`}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  )}
+                </span>
+              ))}
+              {canEdit && (
+                <Input
+                  value={tagDraft}
+                  onChange={(e) => setTagDraft(e.target.value)}
+                  onKeyDown={handleAddTag}
+                  placeholder={t('viewer.addTagPlaceholder')}
+                  disabled={savingTags}
+                  className="h-6 w-36 text-xs px-2"
+                />
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -364,23 +596,25 @@ export function DocumentView({
 
       <WatermarkShield
         enabled={space.watermarkEnabled}
-        watermarkText={watermarkText}
+        watermarkText={effectiveWatermarkText}
         disableDownload={!canDownload}
       >
-        <div className="page-viewer__content min-h-[300px] rounded-xl border bg-card/40 p-6 sm:p-8">
-          {isMd ? (
+        {isMd ? (
+          <div className="page-viewer__content min-h-[300px] rounded-xl border bg-card/40 p-6 sm:p-8">
             <MarkdownPreview
               content={doc.content}
               path={`s/${space.spaceId}/node/${node.nodeId}`}
-              showToc={true}
+              showToc={false}
               enableHeadlineLinks={false}
             />
-          ) : (
-            <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-sm leading-relaxed">
-              {doc.content}
-            </pre>
-          )}
-        </div>
+          </div>
+        ) : (
+          <StructuredTextPreview
+            name={node.name}
+            mimeType={doc.mimeType}
+            content={doc.content}
+          />
+        )}
       </WatermarkShield>
     </div>
   )

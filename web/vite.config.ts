@@ -15,6 +15,10 @@ function manualChunks(id: string): string | undefined {
     return 'codemirror'
   }
 
+  if (normalizedId.includes('/node_modules/pdfjs-dist/')) {
+    return 'pdfjs'
+  }
+
   return undefined
 }
 
@@ -32,6 +36,7 @@ export default defineConfig({
         target: apiTarget,
         changeOrigin: false,
         secure: false,
+        ws: true,
       },
     },
   },

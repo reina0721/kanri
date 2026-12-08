@@ -1,8 +1,9 @@
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { Button } from '@/components/ui/button'
-import { useDesignModeStore } from '@/features/designtoggle/designmode'
+import DesignToggle from '@/features/designtoggle/DesignToggle'
 import { useSessionStore } from '@/stores/session'
-import { BookOpenCheck, ExternalLink, Moon, RefreshCw, ServerOff, Settings2, Sun } from 'lucide-react'
+import { useSiteConfigStore } from '@/stores/siteConfig'
+import { BookOpenCheck, ExternalLink, RefreshCw, ServerOff, Settings2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 interface SystemUnconfiguredViewProps {
@@ -14,19 +15,12 @@ export function SystemUnconfiguredView({ mode }: SystemUnconfiguredViewProps) {
   const isLoading = useSessionStore((s) => s.isLoading)
   const consoleUrlHint = useSessionStore((s) => s.consoleUrlHint)
   const bootstrap = useSessionStore((s) => s.bootstrap)
-  const designMode = useDesignModeStore((s) => s.mode)
-  const setDesignMode = useDesignModeStore((s) => s.setMode)
+  const siteConfig = useSiteConfigStore((s) => s.config)
+  const getConsoleUrl = useSiteConfigStore((s) => s.getConsoleUrl)
 
   const isUnreachable = mode === 'unreachable'
-  const toggleTheme = () => {
-    const effective =
-      designMode === 'system'
-        ? window.matchMedia?.('(prefers-color-scheme: dark)').matches
-          ? 'dark'
-          : 'light'
-        : designMode
-    setDesignMode(effective === 'dark' ? 'light' : 'dark')
-  }
+  const brand = siteConfig.branding.siteName?.trim() || 'Kanri'
+  const setupUrl = getConsoleUrl('/setup', consoleUrlHint)
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
@@ -35,23 +29,11 @@ export function SystemUnconfiguredView({ mode }: SystemUnconfiguredViewProps) {
           <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
             <BookOpenCheck className="size-4.5" />
           </div>
-          <span className="font-semibold tracking-tight text-base">Kanri</span>
+          <span className="font-semibold tracking-tight text-base">{brand}</span>
         </div>
         <div className="flex items-center gap-2">
-          <LanguageSwitcher />
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-          >
-            {designMode === 'dark' ? (
-              <Sun className="size-4" />
-            ) : (
-              <Moon className="size-4" />
-            )}
-          </Button>
+          <LanguageSwitcher persistRemote={false} />
+          <DesignToggle />
         </div>
       </header>
 
@@ -90,8 +72,8 @@ export function SystemUnconfiguredView({ mode }: SystemUnconfiguredViewProps) {
               </div>
               <h1 className="text-xl font-semibold tracking-tight text-foreground">
                 {isUnreachable
-                  ? t('setup.unreachableTitle')
-                  : t('setup.unconfiguredTitle')}
+                  ? t('setup.unreachableTitle', { brand })
+                  : t('setup.unconfiguredTitle', { brand })}
               </h1>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 {isUnreachable
@@ -125,7 +107,7 @@ export function SystemUnconfiguredView({ mode }: SystemUnconfiguredViewProps) {
             {!isUnreachable && (
               <Button asChild className="flex-1 min-w-[180px] !text-white hover:!text-white no-underline">
                 <a
-                  href={consoleUrlHint}
+                  href={setupUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="!text-white hover:!text-white no-underline"

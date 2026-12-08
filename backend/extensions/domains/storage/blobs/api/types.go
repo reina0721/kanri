@@ -73,6 +73,19 @@ type UploadSessionOut = struct {
 	ExpiresAt     int64
 }
 
+// UploadSessionStatus reports open/completed status and acknowledged multipart chunks for resumption.
+type UploadSessionStatus = struct {
+	UploadID          string
+	ExpectedSHA256    string
+	ExpectedSizeBytes int64
+	MIMEType          string
+	Mode              string
+	Status            string
+	UploadedParts     []CompletedPart
+	CreatedAt         int64
+	ExpiresAt         int64
+}
+
 // StreamGrantInput mints a short-lived controlled preview or download token.
 type StreamGrantInput = struct {
 	SHA256        string
@@ -126,7 +139,9 @@ type Store interface {
 	PutBytes(ctx context.Context, data []byte, mimeType, actorID string, now int64) (BlobInfo, error)
 	ReadBounded(ctx context.Context, sha256 string, maxBytes int64) ([]byte, BlobInfo, error)
 	CreateUploadSession(ctx context.Context, in CreateUploadInput) (UploadSessionOut, error)
+	GetUploadSession(ctx context.Context, accountID, uploadID string, now int64) (UploadSessionStatus, error)
 	PresignUploadPart(ctx context.Context, accountID, uploadID string, partNumber int32, now int64) (PresignedGrant, error)
+	AckUploadPart(ctx context.Context, accountID, uploadID string, partNumber int32, etag string, now int64) error
 	CompleteUploadSession(ctx context.Context, accountID, uploadID string, parts []CompletedPart, now int64) (BlobInfo, error)
 	AbortUploadSession(ctx context.Context, accountID, uploadID string, now int64) error
 	RunGCSweep(ctx context.Context, referenced map[string]struct{}, grace time.Duration, now int64) (GCSweepResult, error)

@@ -393,3 +393,88 @@ func TestHandlersRBACValidationLifecycleAndAudit(t *testing.T) {
 		t.Fatalf("expected 422 too_many_keys, got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestSitePortalAndPublicSiteConfigProjection(t *testing.T) {
+	mem := newTestMemBackend()
+	svc, err := store.NewService(store.Options{Backend: mem})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := &fakeGuard{
+		principal: &access.Principal{AccountID: "acc-admin", UID: 1},
+		perms: map[string]bool{
+			PermConfigRead:  true,
+			PermConfigWrite: true,
+		},
+	}
+	mux := http.NewServeMux()
+	h := Handlers{
+		Store:     svc,
+		Schemas:   schemas.NewSchemas(),
+		Guard:     guard,
+		Responder: fakeResponder{},
+	}
+	if err := h.Register(&routeMux{mux: mux}); err != nil {
+		t.Fatal(err)
+	}
+
+	do := func(method, path string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Update site.portal and mail.delivery (with sensitive password) and security.login.
+	if rec := do(http.MethodPut, "/api/v1/admin/runtime-config/site.portal", map[string]any{
+		"values": map[string]any{
+			"uploadConcurrency":   5,
+			"allowPublicShares":   false,
+			"realtimeAutoRefresh": true,
+			"directoryShowEmail":  false,
+			"consoleUrl":          "https://console.kanri.internal",
+		},
+		"changeNote": "configure portal",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("put site.portal failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	if rec := do(http.MethodPut, "/api/v1/admin/runtime-config/mail.delivery", map[string]any{
+		"values": map[string]any{
+			"enabled":  true,
+			"host":     "smtp.internal",
+			"password": "SUPER_SECRET_SMTP_PASSWORD",
+		},
+		"changeNote": "configure smtp",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("put mail.delivery failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Public caller reads /api/v1/site/config.
+	guard.principal = nil
+	rec := do(http.MethodGet, "/api/v1/site/config", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get site config failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rawBody := rec.Body.String()
+	if strings.Contains(rawBody, "SUPER_SECRET_SMTP_PASSWORD") || strings.Contains(rawBody, "smtp.internal") {
+		t.Fatalf("negative control failed: sensitive mail config leaked in public site config: %s", rawBody)
+	}
+	var env transport.Envelope[siteConfigDTO]
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Data.Portal.UploadConcurrency != 5 || env.Data.Portal.AllowPublicShares || !env.Data.Portal.RealtimeAutoRefresh || env.Data.Portal.DirectoryShowEmail {
+		t.Fatalf("unexpected portal projection: %+v", env.Data.Portal)
+	}
+	if env.Data.Portal.ConsoleURL != "https://console.kanri.internal" {
+		t.Fatalf("expected consoleUrl, got %q", env.Data.Portal.ConsoleURL)
+	}
+	if env.Data.Storage.GlobalMaxFileBytes <= 0 || env.Data.Auth.PasswordMinLength <= 0 {
+		t.Fatalf("expected non-zero default projections, got %+v", env.Data)
+	}
+}

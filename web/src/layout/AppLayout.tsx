@@ -1,13 +1,17 @@
 import { HotKeyHandler } from '@/components/HotKeyHandler'
 import { KanriDrawerHost } from '@/components/KanriDrawerHost'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
+import { RealtimeBanner } from '@/components/RealtimeBanner'
+import { StepUpDialogHost } from '@/components/StepUpDialog'
 import { Button } from '@/components/ui/button'
-import { TooltipProvider } from '@/components/ui/tooltip'
 import UserMenu from '@/components/UserMenu'
 import DesignToggle from '@/features/designtoggle/DesignToggle'
 import { ImagePreviewDialog } from '@/features/imagepreview/ImagePreviewDialog'
 import Progressbar from '@/features/progressbar/Progressbar'
+import { CommandPalette } from '@/features/search/CommandPalette'
 import Sidebar from '@/features/sidebar/Sidebar'
+import { UploadQueuePanel } from '@/features/workspace/UploadQueuePanel'
+import { RealtimeClient } from '@/lib/realtime/realtimeClient'
 import { DIALOG_IMAGE_PREVIEW } from '@/lib/registries'
 import { useAppMode } from '@/lib/useAppMode'
 import { useAutoCloseSidebarOnMobile } from '@/lib/useAutoCloseSidebarOnMobile'
@@ -15,13 +19,15 @@ import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
 import { useDialogsStore } from '@/stores/dialogs'
 import { useLayoutPortalsStore } from '@/stores/layoutPortals'
+import { useSessionStore } from '@/stores/session'
 import {
   MAX_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
   useSidebarStore,
 } from '@/stores/sidebar'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useTocPanelStore } from '@/stores/tocPanel'
-import { BookOpenCheck, MenuIcon } from 'lucide-react'
+import { BookOpenCheck, Megaphone, MenuIcon, Search, X } from 'lucide-react'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -40,6 +46,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   const [resizing, setResizing] = useState(false)
   const [hoveringResize, setHoveringResize] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [dismissedAnnouncement, setDismissedAnnouncement] = useState<string | null>(null)
 
   const sidebarVisible = useSidebarStore((s) => s.sidebarVisible)
   const setSidebarVisible = useSidebarStore((s) => s.setSidebarVisible)
@@ -50,13 +58,31 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const setSidebarWidth = useSidebarStore((s) => s.setSidebarWidth)
   const isMobile = useIsMobile()
 
+  const profileAccountId = useSessionStore((s) => s.profile?.accountId)
+  const branding = useSiteConfigStore((s) => s.config.branding)
+  const realtimeEnabled = useSiteConfigStore(
+    (s) => s.config.portal.realtimeEnabled && s.config.realtime.enabled,
+  )
+
   const dialogType = useDialogsStore((s) => s.dialogType)
   const dialogProps = useDialogsStore((s) => s.dialogProps) as {
     src?: string
     alt?: string
+    protected?: boolean
+    disableDownload?: boolean
+    watermarkText?: string
   } | null
 
   useAutoCloseSidebarOnMobile()
+
+  useEffect(() => {
+    if (!profileAccountId || !realtimeEnabled) return
+    const client = new RealtimeClient()
+    client.start()
+    return () => {
+      client.stop()
+    }
+  }, [profileAccountId, realtimeEnabled])
 
   const sidebarContainerRef = useRef<HTMLDivElement | null>(null)
   const sidebarPanelRef = useRef<HTMLDivElement | null>(null)
@@ -136,13 +162,30 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       ? MOBILE_SIDEBAR_WIDTH
       : sidebarWidth
 
+  const siteName = branding.siteName?.trim() || t('brand')
+  const logoUrl = branding.logoUrl?.trim() || ''
+  const announcementText =
+    branding.announcementEnabled && branding.announcementText?.trim()
+      ? branding.announcementText.trim()
+      : ''
+  const showAnnouncement = Boolean(announcementText) && dismissedAnnouncement !== announcementText
+
   return (
-    <TooltipProvider delayDuration={300}>
+    <>
       <Progressbar />
       <HotKeyHandler />
       <KanriDrawerHost />
+      <StepUpDialogHost />
+      <UploadQueuePanel />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       {dialogType === DIALOG_IMAGE_PREVIEW && dialogProps?.src && (
-        <ImagePreviewDialog src={dialogProps.src} alt={dialogProps.alt} />
+        <ImagePreviewDialog
+          src={dialogProps.src}
+          alt={dialogProps.alt}
+          protected={dialogProps.protected}
+          disableDownload={dialogProps.disableDownload}
+          watermarkText={dialogProps.watermarkText}
+        />
       )}
       <header className="app-layout__header">
         <div className="app-layout__header-inner">
@@ -161,17 +204,39 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <div className="app-layout__logo-n-title">
             <h2>
               <Link to="/" className="flex items-center gap-2">
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
-                  <BookOpenCheck className="size-4" />
-                </span>
+                {logoUrl ? (
+                  <img
+                    src={logoUrl}
+                    alt={siteName}
+                    className="h-7 w-7 rounded-lg object-contain"
+                  />
+                ) : (
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
+                    <BookOpenCheck className="size-4" />
+                  </span>
+                )}
                 <span className="app-layout__site-name max-md:hidden font-semibold">
-                  {t('brand')}
+                  {siteName}
                 </span>
               </Link>
             </h2>
           </div>
           <div className="flex-1" />
           <div className="app-layout__editor-toolbar-container flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-2 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+              onClick={() => setPaletteOpen(true)}
+              data-testid="command-palette-trigger"
+            >
+              <Search className="size-3.5" />
+              <span className="hidden sm:inline">{t('commandPalette.trigger')}</span>
+              <kbd className="hidden md:inline-flex items-center rounded border bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+                Ctrl K
+              </kbd>
+            </Button>
             <LanguageSwitcher />
             <DesignToggle />
             <UserMenu />
@@ -236,6 +301,29 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         )}
 
         <div className="app-layout__main-column">
+          {showAnnouncement && (
+            <div
+              className="flex items-center justify-between gap-3 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-900 dark:text-amber-200"
+              role="status"
+              data-testid="site-announcement-banner"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Megaphone className="size-3.5 shrink-0" />
+                <span className="truncate font-medium">{announcementText}</span>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6 shrink-0"
+                onClick={() => setDismissedAnnouncement(announcementText)}
+                aria-label={t('common.close')}
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>
+          )}
+          <RealtimeBanner />
           <div
             id="app-subheader-root"
             ref={setSubheaderRoot}
@@ -260,6 +348,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </div>
-    </TooltipProvider>
+    </>
   )
 }

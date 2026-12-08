@@ -16,6 +16,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/api"
 )
 
@@ -66,6 +67,7 @@ type Service struct {
 	Admission   admission.Policy
 	Clock       clock.Source
 	Settings    Settings
+	RuntimeCfg  runtimecfg.Reader
 	RandomBytes io.Reader
 }
 
@@ -78,6 +80,7 @@ const (
 	IssueOriginDenied
 	IssueRateLimited
 	IssueDeliveryFailed
+	IssueDisabled
 )
 
 type IssueResult struct {
@@ -108,14 +111,39 @@ func hashToken(raw string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (s *Service) magicLinkURL(rawToken string) string {
+func (s *Service) magicLinkAllowed(ctx context.Context) bool {
+	if s.RuntimeCfg == nil {
+		return true
+	}
+	type loginPolicy struct {
+		AllowMagicLinkLogin bool `json:"allowMagicLinkLogin"`
+	}
+	loaded, _, err := runtimecfg.Load(ctx, s.RuntimeCfg, "security.login", loginPolicy{AllowMagicLinkLogin: true})
+	if err != nil {
+		return true
+	}
+	return loaded.AllowMagicLinkLogin
+}
+
+func (s *Service) magicLinkURL(ctx context.Context, rawToken string) string {
 	base := normalizeRootURL(s.Settings.RootURL)
+	if base == defaultBaseOrigin && s.RuntimeCfg != nil {
+		type brandingPolicy struct {
+			PublicBaseURL string `json:"publicBaseUrl"`
+		}
+		if loaded, _, err := runtimecfg.Load(ctx, s.RuntimeCfg, "site.branding", brandingPolicy{}); err == nil && strings.TrimSpace(loaded.PublicBaseURL) != "" {
+			base = normalizeRootURL(loaded.PublicBaseURL)
+		}
+	}
 	return base + "/auth/magic-link?token=" + url.QueryEscape(rawToken)
 }
 
 // IssueAndSend generates a single-use magic login token, persists only its SHA-256 digest,
 // and delivers the localized magic-link email. Enumeration-safe: never checks account existence.
 func (s *Service) IssueAndSend(ctx context.Context, email string, acceptedLocales []string) IssueResult {
+	if !s.magicLinkAllowed(ctx) {
+		return IssueResult{Outcome: IssueDisabled}
+	}
 	email = strings.TrimSpace(email)
 	if !emailPattern.MatchString(email) {
 		return IssueResult{Outcome: IssueInvalidInput}
@@ -148,7 +176,7 @@ func (s *Service) IssueAndSend(ctx context.Context, email string, acceptedLocale
 	if err := s.Store.InsertMagicLink(ctx, record); err != nil {
 		return IssueResult{Outcome: IssueFailed, Cause: err}
 	}
-	rendered, err := s.Templates.RenderMagicLink(acceptedLocales, s.magicLinkURL(rawToken), DefaultTTL)
+	rendered, err := s.Templates.RenderMagicLink(acceptedLocales, s.magicLinkURL(ctx, rawToken), DefaultTTL)
 	if err != nil {
 		_ = s.Store.DeleteUnusedMagicLink(ctx, tokenHash) // best-effort cleanup of unsent magic-link token
 		return IssueResult{Outcome: IssueFailed, Cause: err}

@@ -1571,7 +1571,7 @@
   }
 
   /* lib/scrollToSearchQuery.ts; --brand follows light and dark mode. */
-  ::highlight(leafwiki-search-query) {
+  ::highlight(kanri-search-query) {
     @apply bg-brand/25;
   }
 
@@ -3804,6 +3804,13 @@
 ------------------------------------------------------- */
 @layer print {
   @media print {
+    /* Anti-download & watermarked preview print protection */
+    [data-watermark-active='true'],
+    [data-watermark-active='true'] * {
+      display: none !important;
+      visibility: hidden !important;
+    }
+
     html,
     body {
       background: #fff !important;

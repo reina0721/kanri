@@ -1,43 +1,43 @@
 {
   "sidebar": {
-    "explorerTab": "Explorer",
-    "searchTab": "Search"
+    "explorerTab": "エクスプローラー",
+    "searchTab": "検索"
   },
   "errorBoundary": {
-    "heading": "Something went wrong",
-    "body": "An unexpected error occurred. Reloading the page usually fixes this.",
-    "reloadButton": "Reload page",
-    "tryRecoverButton": "Try to recover",
-    "detailsSummary": "Error details"
+    "heading": "問題が発生しました",
+    "body": "予期しないエラーが発生しました。ページを再読み込みすると解決する場合があります。",
+    "reloadButton": "ページを再読み込み",
+    "tryRecoverButton": "回復を試みる",
+    "detailsSummary": "エラー詳細"
   },
   "page404": {
-    "heading": "Page Not Found",
-    "body": "The page you are looking for does not exist.",
-    "createPrompt": "Create the page by clicking the button below.",
-    "createButton": "Create Page"
+    "heading": "ページが見つかりません",
+    "body": "お探しのページは存在しません。",
+    "createPrompt": "下のボタンからページを作成できます。",
+    "createButton": "ページを作成"
   },
   "unsavedChangesDialog": {
-    "title": "Unsaved Changes",
-    "description": "You have unsaved changes. Are you sure you want to leave this page? Unsaved data will be lost.",
-    "cancelButton": "Cancel",
-    "leaveAnywayButton": "Leave anyway"
+    "title": "未保存の変更があります",
+    "description": "保存されていない変更があります。このまま移動すると変更内容が失われます。",
+    "cancelButton": "キャンセル",
+    "leaveAnywayButton": "保存せず移動"
   },
   "dialog": {
-    "closeSrOnly": "Close"
+    "closeSrOnly": "閉じる"
   },
   "validation": {
-    "failedToast": "Validation failed"
+    "failedToast": "入力内容の確認に失敗しました"
   },
   "configLoad": {
-    "fetchErrorFallback": "Could not load config: {{status}} {{statusText}}",
-    "errorFallback": "Could not load configuration"
+    "fetchErrorFallback": "設定を読み込めませんでした：{{status}} {{statusText}}",
+    "errorFallback": "設定を読み込めませんでした"
   },
   "language": {
-    "selfName": "English"
+    "selfName": "日本語"
   },
   "pagination": {
-    "prev": "← Prev",
-    "next": "Next →",
-    "pageOf": "Page {{page}} of {{total}}"
+    "prev": "← 前へ",
+    "next": "次へ →",
+    "pageOf": "{{page}} / {{total}} ページ"
   }
 }

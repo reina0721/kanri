@@ -57,13 +57,18 @@ type Props = {
   onChange: (newValue: string) => void
   pageId: string
   path?: string
+  mode?: 'markdown' | 'code'
+  language?: 'markdown' | 'json' | 'yaml' | 'plaintext'
 }
 
 const MarkdownEditor = (
-  { initialValue = '', onChange, pageId, path }: Props,
+  { initialValue = '', onChange, pageId, path, mode = 'markdown', language = 'markdown' }: Props,
   ref: React.ForwardedRef<MarkdownEditorRef>,
 ) => {
   const { t } = useTranslation('editor')
+  const isCodeMode = mode === 'code'
+  const [canUndoState, setCanUndoState] = useState(false)
+  const [canRedoState, setCanRedoState] = useState(false)
 
   const editorViewRef = useRef<EditorView | null>(null)
   const [assetVersion, setAssetVersion] = useState(() => Date.now()) // Initial version based on current timestamp
@@ -86,16 +91,18 @@ const MarkdownEditor = (
 
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>('editor')
 
+  const effectiveShowPreview = isCodeMode ? false : showPreview
+
   const {
     desktopSplitRef,
     editorPaneWidth,
     isResizingSplit,
     handleSplitResize,
-  } = useSplitPaneResize({ isMobile, showPreview, previewStacked })
+  } = useSplitPaneResize({ isMobile, showPreview: effectiveShowPreview, previewStacked })
 
   const { setPreviewRef, onCursorLineChange } = usePreviewScrollSync({
     editorViewRef,
-    showPreview,
+    showPreview: effectiveShowPreview,
     previewContent: debouncedPreview,
     assetVersion,
   })
@@ -326,7 +333,13 @@ const MarkdownEditor = (
     [setAssetVersion],
   )
 
-  const renderToolbar = useCallback((): JSX.Element => {
+  const handleHistoryChange = useCallback((u: boolean, r: boolean) => {
+    setCanUndoState(u)
+    setCanRedoState(r)
+  }, [])
+
+  const renderToolbar = useCallback((): JSX.Element | null => {
+    if (isCodeMode) return null
     return (
       <MarkdownToolbar
         editorRef={ref as React.RefObject<MarkdownEditorRef>}
@@ -336,9 +349,12 @@ const MarkdownEditor = (
         previewVisible={showPreview}
         previewStacked={previewStacked}
         onAssetVersionChange={onAssetVersionChange}
+        canUndo={canUndoState}
+        canRedo={canRedoState}
       />
     )
   }, [
+    isCodeMode,
     onAssetVersionChange,
     pageId,
     ref,
@@ -346,6 +362,8 @@ const MarkdownEditor = (
     previewStacked,
     togglePreview,
     togglePreviewLayout,
+    canUndoState,
+    canRedoState,
   ])
 
   const renderEditor = useCallback(
@@ -356,18 +374,23 @@ const MarkdownEditor = (
           <MarkdownCodeEditor
             initialValue={markdown}
             resetKey={pageId}
+            language={language}
             onChange={handleEditorChange}
             onCursorLineChange={onCursorLineChange}
+            onHistoryChange={handleHistoryChange}
             editorViewRef={editorViewRef}
             lineWrap={lineWrap}
-            spellcheck={spellcheck}
-            onPasteRich={pasteRich}
+            spellcheck={isCodeMode ? false : spellcheck}
+            onPasteRich={isCodeMode ? undefined : pasteRich}
           />
         </>
       )
     },
     [
       handleEditorChange,
+      handleHistoryChange,
+      isCodeMode,
+      language,
       markdown,
       pageId,
       pasteRich,
@@ -463,27 +486,27 @@ const MarkdownEditor = (
           <div
             ref={desktopSplitRef}
             className={
-              previewStacked && showPreview
+              previewStacked && effectiveShowPreview
                 ? 'markdown-editor__stacked-layout'
                 : 'flex w-full flex-1 overflow-hidden'
             }
           >
             <div
               className={
-                showPreview
+                effectiveShowPreview
                   ? previewStacked
                     ? 'custom-scrollbar markdown-editor__editor-pane markdown-editor__editor-pane--stacked'
                     : 'custom-scrollbar markdown-editor__editor-pane markdown-editor__editor-pane--half'
                   : 'custom-scrollbar markdown-editor__editor-pane markdown-editor__editor-pane--full'
               }
               style={
-                showPreview ? { flex: `0 0 ${editorPaneWidth}%` } : undefined
+                effectiveShowPreview ? { flex: `0 0 ${editorPaneWidth}%` } : undefined
               }
             >
               {renderEditor(false)}
             </div>
 
-            {showPreview && (
+            {effectiveShowPreview && (
               <>
                 <div
                   className={

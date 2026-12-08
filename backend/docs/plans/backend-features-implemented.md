@@ -1,6 +1,6 @@
 # Kanri 后端功能清单（已实现）
 
-> 架构基线：纯 Go 1.27 (`CGO_ENABLED=0`) 四象限零跨叶耦合内核 + 异构多存储拓扑（默认 3 个纯 Go SQLite 物理隔离 `config.db` / `data.db` / `audit.db`，可混搭 SQLite / PostgreSQL / MongoDB、Memory / Redis、Local / S3 / R2 / MinIO、Memory / Redis / NATS）+ 5 语种（`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`）全量校验 + OpenAPI 3.1（287 个接口，25 个存储域描述符，40 个配置单元）。
+> 架构基线：纯 Go 1.27 (`CGO_ENABLED=0`) 四象限零跨叶耦合内核 + 异构多存储拓扑（默认 3 个纯 Go SQLite 物理隔离 `config.db` / `data.db` / `audit.db`，可混搭 SQLite / PostgreSQL / MongoDB、Memory / Redis、Local / S3 / R2 / MinIO、Memory / Redis / NATS）+ 5 语种（`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`）全量校验 + OpenAPI 3.1（299 个接口，25 个存储域描述符，40 个配置单元）。
 
 ---
 
@@ -9,10 +9,10 @@
 - [x] **首启初始化引导与状态探测 (`GET /api/v1/auth/bootstrap/status`, `POST /api/v1/auth/bootstrap`)**：公开返回布尔初始化状态供控制台自动路由；空库状态下一次性创建首位 `super_admin` 账号并下发登录会话，二次调用永久返回 `409 Conflict`。
 - [x] **员工账号后台创建与运维治理 (`POST /api/v1/admin/users`, `/password-reset`, `/sessions`, `/logout-all`, `/unlock`)**：管理员支持创建账号、重置密码（联动会话吊销策略 `security.login.adminPasswordResetRevokeSessions`）、查看活跃会话与一键踢出、手动解锁及受 `security.login.adminBatchImportMaxRows` 约束的批量导入；员工列表接口聚合账号封禁/禁言/锁定状态并支持按状态与邮箱检索。
 - [x] **账号登录/登出/会话管理与动态登录安全策略 (`security.login`)**：Argon2id 密码哈希、单 Cookie (`kanri_session`, `HttpOnly`, `Secure`, `SameSite=Lax`)、写请求 CSRF Origin 校验、可热配置密码复杂度/失败锁定阈值/会话有效期、多设备会话管理与账号清理生命周期。
-- [x] **二次验证与邀请体系 (`verification`, `invitations`, `identity.invitations`)**：TOTP（带时间步 `LastUsedStep` 重放防护）/ 邮箱验证码 / Magic Link / 敏感操作二次验证 (`step-up`) 流程；支持邀请码分页检索、状态筛选、带备注批量生成（上限受 `identity.invitations.adminBatchMaxCount` 动态控制）、全生命周期详情检视与作废。
+- [x] **二次验证与邀请体系 (`verification`, `invitations`, `identity.invitations`)**：TOTP（带时间步 `LastUsedStep` 重放防护）/ 邮箱验证码 / 受 `security.login.allowMagicLinkLogin` 与 `site.branding.publicBaseUrl` 控制的 Magic Link / 敏感操作二次验证 (`step-up`) 流程；支持邀请码分页检索、状态筛选、带备注批量生成（上限受 `identity.invitations.adminBatchMaxCount` 动态控制）、全生命周期详情检视与作废。
 - [x] **细粒度作用域个人访问令牌 (`pats`)**：签发 `kr_pat_` 前缀 PAT，支持 10 项最小权限作用域与运行时作用域白名单交集校验，提供管理员按员工列举、单条及全量吊销接口 (`/api/v1/admin/users/{accountId}/tokens*`)，强制联动账号封禁/禁言状态，PAT 永不继承平台超管 ACL 豁免权。
 - [x] **控制台角色与路径权限 (`rbac`)**：内置受保护 `super_admin` (`*`) 通配角色与全量后台 `admin.*` 权限种子（含 `admin.jobs.*`、`admin.cluster.read`、`admin.maintenance.*`），支持角色元信息修改 (`PATCH /api/v1/admin/rbac/roles/{roleId}`)、当前主体生效权限查询 (`GET /api/v1/me/permissions`)、`rbac.permissions@1` 被动注册与跨实例 `realtime.broker@1` 缓存失效广播。
-- [x] **员工目录与偏好设置 (`profiles`)**：企业员工名片、用户名保留与批量反查 (`profiles.username-lookup@1`)、界面语言/编辑器偏好持久化与热缓存。
+- [x] **员工目录、头像与偏好设置 (`profiles`)**：企业员工名片、模糊搜索员工目录 (`GET /api/v1/users/directory`)、批量账号反查名片 (`POST /api/v1/users/resolve`)、用户名保留与批量反查 (`profiles.username-lookup@1`)、个人头像上传与静态读取 (`POST /api/v1/me/avatar`, `GET /api/v1/avatars/{accountId}/{file}`)、界面语言/主题与编辑器偏好持久化。
 
 ## 2. 组织架构与多级团队 (`domains/org/teams`)
 
@@ -24,7 +24,7 @@
 ## 3. 内容寻址存储、配额硬限制与隔离流媒体闸口 (`domains/storage/blobs`)
 
 - [x] **SHA-256 内容寻址存储 (CAS)**：对象键 `blobs/<h[:2]>/<h[2:4]>/<h>`，跨空间、跨版本、跨桌面同步天然去重秒传。
-- [x] **批量去重预检 (`POST /api/v1/storage/blobs/check`) 与单文件/分片直传 (`/api/v1/storage/uploads*`)**：强制校验真实字节 SHA-256 与动态 `storage.quotas` 全局单文件上限。
+- [x] **批量去重预检 (`POST /api/v1/storage/blobs/check`) 与单文件/分片直传及断点续传 (`/api/v1/storage/uploads*`)**：强制校验真实字节 SHA-256 与动态 `storage.quotas` 全局单文件上限，支持上传会话状态查询 (`GET /api/v1/storage/uploads/{uploadId}`) 与分片完成确认 (`POST /api/v1/storage/uploads/{uploadId}/parts/{partNumber}/ack`)。
 - [x] **物理隔离的在线预览闸口 (`GET /api/v1/storage/preview/{token}`) 与下载闸口 (`GET /api/v1/storage/download/{token}`)**:
   - 预览 Token 与下载 Token 携带独立 HMAC-SHA256 `action` 声明，跨路由重放直接返回 `403 Forbidden`。
   - 预览流集成 `docpreview.converter@1`：对二进制 Office 文档自动渲染 PDF，对启用水印的 PDF 在流式输出时直接写入用户姓名/工号/时间动态水印 (`X-Kanri-Watermarked: true`)；Markdown/纯文本保留浏览器原生内联流并附带 `Cache-Control: private, no-store`。
@@ -43,7 +43,7 @@
 
 ## 5. 资料空间、版本秩序、审批流与在线预览 (`domains/library/*`, `domains/preview/renderer`)
 
-- [x] **资料空间、稳定 ID 目录树、乐观锁与无损版本/回收站/受控分享 (`domains/library/spaces`)**：支持跨平台命名安全、空间文件与目录计数批量聚合、取消归档 (`POST /api/v1/spaces/{spaceId}/unarchive`)、行级文本 Diff、无损版本恢复、回收站定时清理、受控密码分享链接与个人收藏夹。
+- [x] **资料空间、稳定 ID 目录树、乐观锁与无损版本/回收站/受控分享 (`domains/library/spaces`)**：支持跨平台命名安全、空间文件与目录计数批量聚合、取消归档 (`POST /api/v1/spaces/{spaceId}/unarchive`)、跨空间最近动态 (`GET /api/v1/me/activity`)、行级文本 Diff、无损版本恢复、回收站删除人 (`deletedBy`) 追踪与定时清理、公开分享开关校验 (`allowPublicShares`)、分享无副作用状态探测 (`GET /api/v1/shares/{token}`)、文件夹分享子树浏览与子节点访问 (`POST /api/v1/shares/{token}/tree`, `POST /api/v1/shares/{token}/nodes/{nodeId}/access`)、水印模板插值与含空间名的个人收藏夹。
 - [x] **可选按目录开启的文档审批与发布流 (`domains/library/approvals`, `library.approvals`)**：针对启用 `approvalRequired` 的目录拦截直接写入，要求投稿人提交草稿审批请求 (`/api/v1/spaces/{spaceId}/approvals*`)，支持审批前文本 Diff 对比 (`/diff`)、防自审校验、一键批准并经 `spaces.version-writer@1` 原子发布入最新版、驳回与撤回，草稿 Blob 自动受 `blobs.uses@1` 保护免被 GC 误删。
 - [x] **服务端文档预览转换器 (`integrations/docconverter` + `domains/preview/renderer`, `preview.renderer`)**：
   - 纯 Go (`CGO_ENABLED=0`) 内置引擎基于 `pdfcpu`、`excelize`、`dslipak/pdf`、`fpdf` 与 `imaging` 实现 Office/PDF 文本抽取、PDF 转换、单页切片、动态斜纹水印烧录与有界 PNG 缩略图生成，并支持按需热配置外部高保真转换服务（受 SSRF 安全出网策略管控）。
@@ -73,8 +73,8 @@
 ## 9. 站点运行时配置、异构多存储拓扑与工程门禁
 
 - [x] **站点运行时配置、合规审计导出与后台任务/集群/维护控制面 (`domains/site/*`)**：
-  - 公开站点品牌接口 (`GET /api/v1/site/config`)、安全响应头动态关闭语义、后台测试发信 (`POST /api/v1/admin/mail/test`) 与全命名空间控制台 Schema（新增 `identity.invitations`、`system.cluster`、`system.maintenance` 及扩展 `security.login`、`storage.quotas`）。
+  - 公开站点配置投影接口 (`GET /api/v1/site/config`) 按最小白名单下发 `branding`、`portal`（新增 `site.portal` 控制面配置段）、`auth`、`storage`、`pats`、`preview`、`realtime` 与 `features` 运行时只读参数；支持安全响应头动态关闭语义、后台测试发信 (`POST /api/v1/admin/mail/test`) 与全命名空间控制台 Schema（含 `identity.invitations`、`system.cluster`、`system.maintenance` 及扩展 `security.login`、`storage.quotas`）。
   - 合规审计支持按命名对象引用（`space:`/`team:`/`node:`/`sync_client:` 等）检索与 `csv`/`json`/`ndjson` 带 SHA-256 摘要流式导出。
   - 新增集群心跳与探针延迟看板 (`domains/site/cluster`：`/api/v1/admin/cluster/nodes`, `/health`)、定时任务检视与手动触发 (`domains/site/jobsadmin`：`/api/v1/admin/jobs*`)、密钥托管元数据与本地签名状态概览 (`GET /api/v1/admin/secrets`)，以及统一持久化 CLI/Console 报告的数据维护 HTTP 控制面 (`system/maintenance` + `domains/site/maintenanceadmin`：`/api/v1/admin/maintenance/*`)。
-- [x] **统一领域事件总线 (`platform/domainevents`)、统一实时网关 (`domains/realtime/gateway`) 与 SSRF 安全出网 (`system/outboundhttp`)**：支持多副本分布式 WS 票据、`fail-closed` 频道鉴权插槽 (`realtime.channel-authorizers@1`) 与带显式内网白名单策略的安全 HTTP 传输 (`DoWithPolicy`)。
+- [x] **统一领域事件总线 (`platform/domainevents`)、统一实时网关 (`domains/realtime/gateway`) 与 SSRF 安全出网 (`system/outboundhttp`)**：支持多副本分布式 WS 票据、`fail-closed` 频道鉴权插槽 (`realtime.channel-authorizers@1`)、主服务同端口挂载 `GET /api/v1/realtime/ws` 与 `GET /api/v1/realtime/sse` 并接入优雅停机排空（`Quiesce`），以及带显式内网白名单策略的安全 HTTP 传输 (`DoWithPolicy`)。
 - [x] **异构多存储拓扑与热切换 (`system/storage`, `domains/site/storageadmin`) + 全量工程门禁**：10 个中立存储驱动、25 个领域存储描述符、6 套静态编译 Profile、域物理可移除性验证、`tests/arch` 架构守卫、`tools/surfacecheck` Schema v2 与纯 permissive SPDX 许可证检查。

@@ -691,7 +691,7 @@ components:
             $ref: '#/components/schemas/FeatureFlagEvaluationResult'
     SiteConfigView:
       type: object
-      required: [siteName, defaultLocale]
+      required: [siteName, defaultLocale, portal, auth, storage, pats, preview, realtime, features]
       properties:
         siteName:
           type: string
@@ -709,6 +709,108 @@ components:
           type: string
         supportEmail:
           type: string
+        portal:
+          type: object
+          properties:
+            consoleUrl:
+              type: string
+            uploadMultipartThresholdMb:
+              type: integer
+            uploadChunkSizeMb:
+              type: integer
+            uploadConcurrency:
+              type: integer
+            avatarMaxSizeMb:
+              type: integer
+            avatarAllowedMimeTypes:
+              type: array
+              items:
+                type: string
+            directorySearchEnabled:
+              type: boolean
+            directoryShowEmail:
+              type: boolean
+            allowPublicShares:
+              type: boolean
+            shareDefaultExpiryDays:
+              type: integer
+            realtimeEnabled:
+              type: boolean
+            realtimeAutoRefresh:
+              type: boolean
+            realtimeBaseUrl:
+              type: string
+            defaultPageSize:
+              type: integer
+            searchDebounceMs:
+              type: integer
+        auth:
+          type: object
+          properties:
+            allowMagicLinkLogin:
+              type: boolean
+            passwordMinLength:
+              type: integer
+            passwordRequireUppercase:
+              type: boolean
+            passwordRequireLowercase:
+              type: boolean
+            passwordRequireDigit:
+              type: boolean
+            passwordRequireSymbol:
+              type: boolean
+            requireMfaForAllUsers:
+              type: boolean
+        storage:
+          type: object
+          properties:
+            globalMaxFileBytes:
+              type: integer
+              format: int64
+        pats:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            maxTokensPerUser:
+              type: integer
+            maxExpiryDays:
+              type: integer
+        preview:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            watermarkEnabled:
+              type: boolean
+            watermarkOpacity:
+              type: number
+            watermarkRotation:
+              type: number
+            watermarkFontSize:
+              type: integer
+            maxPages:
+              type: integer
+        realtime:
+          type: object
+          properties:
+            heartbeatSeconds:
+              type: integer
+        features:
+          type: object
+          properties:
+            fulltextSearchEnabled:
+              type: boolean
+            commentsEnabled:
+              type: boolean
+            approvalsEnabled:
+              type: boolean
+            locksEnabled:
+              type: boolean
+            collabEnabled:
+              type: boolean
+            notificationsEnabled:
+              type: boolean
     MailTestRequest:
       type: object
       required: [recipient]

@@ -1,3 +1,4 @@
+import { FolderPickerDialog } from '@/components/FolderPickerDialog'
 import { TooltipWrapper } from '@/components/TooltipWrapper'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,7 +16,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import type { SpaceNode } from '@/lib/api/types'
@@ -56,7 +56,6 @@ type ModalAction =
   | { kind: 'create-folder'; parentId?: string }
   | { kind: 'create-doc'; parentId?: string }
   | { kind: 'rename'; node: SpaceNode }
-  | { kind: 'move'; node: SpaceNode }
 
 export function TreePanel() {
   const { t } = useTranslation('kanri')
@@ -84,8 +83,9 @@ export function TreePanel() {
   const openShare = useDrawersStore((s) => s.openShare)
 
   const [modal, setModal] = useState<ModalAction>(null)
+  const [moveTarget, setMoveTarget] = useState<SpaceNode | null>(null)
+  const [copyTarget, setCopyTarget] = useState<SpaceNode | null>(null)
   const [inputValue, setInputValue] = useState('')
-  const [targetParentId, setTargetParentId] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [draggedNodeId, setDraggedNodeId] = useState<string | null>(null)
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null)
@@ -111,7 +111,7 @@ export function TreePanel() {
   const canCreateFileAtRoot = hasCapability(activeSpace.effectiveCapabilities, 'create')
 
   const openCreateModal = (kind: 'create-folder' | 'create-doc', parentId?: string) => {
-    setInputValue(kind === 'create-doc' ? '' : '')
+    setInputValue('')
     setModal({ kind, parentId })
   }
 
@@ -120,34 +120,22 @@ export function TreePanel() {
     setModal({ kind: 'rename', node })
   }
 
-  const openMoveModal = (node: SpaceNode) => {
-    setTargetParentId(node.parentId || '')
-    setModal({ kind: 'move', node })
-  }
-
-  const handleCopyNode = async (node: SpaceNode) => {
-    try {
-      const extIdx = node.name.lastIndexOf('.')
-      const copyName =
-        extIdx > 0
-          ? `${node.name.slice(0, extIdx)}-copy${node.name.slice(extIdx)}`
-          : `${node.name}-copy`
-      const copied = await nodesAPI.copyFileNode(activeSpaceId, node.nodeId, {
-        targetParentId: node.parentId || undefined,
-        name: copyName,
-      })
-      upsertNode(copied)
-      toast.success(t('common.copy'))
-    } catch (err) {
-      toast.error(mapApiError(err, t('common.unknownError')).message)
-    }
-  }
-
   const handleDeleteNode = async (node: SpaceNode) => {
     try {
       await nodesAPI.deleteNodeToTrash(activeSpaceId, node.nodeId)
       removeNode(node.nodeId)
-      toast.success(t('tree.moveToTrash'))
+      toast.success(
+        t('viewer.deletedWithRetention', {
+          name: node.name,
+          days: activeSpace.trashRetentionDays || 30,
+        }),
+        {
+          action: {
+            label: t('viewer.viewTrash'),
+            onClick: () => navigate(`/s/${activeSpaceId}/trash`),
+          },
+        },
+      )
       if (activeNodeId === node.nodeId) {
         navigate(`/s/${activeSpaceId}`)
       }
@@ -156,10 +144,26 @@ export function TreePanel() {
     }
   }
 
+  const canDropInto = (sourceNodeId: string | null, destFolder: SpaceNode | null): boolean => {
+    if (!sourceNodeId) return false
+    const src = nodesById[sourceNodeId]
+    if (!src) return false
+    if (destFolder === null) {
+      // Root drop zone
+      return Boolean(src.parentId) && canCreateFolderAtRoot
+    }
+    if (destFolder.kind !== 'folder' || destFolder.traverseOnly) return false
+    if (destFolder.nodeId === sourceNodeId) return false
+    if (destFolder.ancestorIds?.includes(sourceNodeId)) return false
+    if (src.parentId === destFolder.nodeId) return false
+    return hasCapability(destFolder.effectiveCapabilities, 'create') ||
+      hasCapability(destFolder.effectiveCapabilities, 'rename_move')
+  }
+
   const handleDropIntoFolder = async (sourceNodeId: string, destFolderId: string) => {
     if (!sourceNodeId || sourceNodeId === destFolderId) return
     const src = nodesById[sourceNodeId]
-    if (!src || src.parentId === destFolderId) return
+    if (!src || (src.parentId || '') === destFolderId) return
     try {
       await nodesAPI.updateNode(activeSpaceId, sourceNodeId, {
         parentId: destFolderId,
@@ -171,83 +175,60 @@ export function TreePanel() {
     }
   }
 
+  const candidateName =
+    modal?.kind === 'create-doc' && inputValue.trim() && !inputValue.trim().includes('.')
+      ? `${inputValue.trim()}.md`
+      : inputValue.trim()
+  const modalNameErr = inputValue.length > 0 ? validateWindowsFilename(candidateName) : null
+
   const handleModalSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!modal) return
-
-    if (modal.kind !== 'move') {
-      const candidate =
-        modal.kind === 'create-doc' && !inputValue.trim().includes('.')
-          ? `${inputValue.trim()}.md`
-          : inputValue.trim()
-      const errCode = validateWindowsFilename(candidate)
-      if (errCode) {
-        toast.error(t(`tree.filenameError.${errCode}`))
-        return
-      }
-      setSubmitting(true)
-      try {
-        if (modal.kind === 'create-folder') {
-          const created = await nodesAPI.createFolder(activeSpaceId, {
-            parentId: modal.parentId || undefined,
-            name: candidate,
-          })
-          upsertNode(created)
-          if (modal.parentId && !expandedIds.includes(modal.parentId)) {
-            await toggleExpand(activeSpaceId, modal.parentId)
-          }
-          navigate(`/s/${activeSpaceId}/node/${created.nodeId}`)
-        } else if (modal.kind === 'create-doc') {
-          const titleHeading = candidate.replace(/\.(md|markdown|txt)$/i, '')
-          const created = await nodesAPI.createFile(activeSpaceId, {
-            parentId: modal.parentId || undefined,
-            name: candidate,
-            content: `# ${titleHeading}\n\n`,
-            mimeType: candidate.toLowerCase().endsWith('.md') ? 'text/markdown' : 'text/plain',
-            changeNote: 'Created document',
-          })
-          upsertNode(created)
-          if (modal.parentId && !expandedIds.includes(modal.parentId)) {
-            await toggleExpand(activeSpaceId, modal.parentId)
-          }
-          navigate(`/s/${activeSpaceId}/node/${created.nodeId}?mode=edit`)
-        } else if (modal.kind === 'rename') {
-          const updated = await nodesAPI.updateNode(activeSpaceId, modal.node.nodeId, {
-            name: candidate,
-          })
-          upsertNode(updated)
-          toast.success(t('common.rename'))
-        }
-        setModal(null)
-      } catch (err) {
-        toast.error(mapApiError(err, t('common.unknownError')).message)
-      } finally {
-        setSubmitting(false)
-      }
-    } else {
-      setSubmitting(true)
-      try {
-        await nodesAPI.updateNode(activeSpaceId, modal.node.nodeId, {
-          parentId: targetParentId,
+    const errCode = validateWindowsFilename(candidateName)
+    if (errCode) {
+      toast.error(t(`tree.filenameError.${errCode}`))
+      return
+    }
+    setSubmitting(true)
+    try {
+      if (modal.kind === 'create-folder') {
+        const created = await nodesAPI.createFolder(activeSpaceId, {
+          parentId: modal.parentId || undefined,
+          name: candidateName,
         })
-        await reloadAllLoaded(activeSpaceId)
-        toast.success(t('common.move'))
-        setModal(null)
-      } catch (err) {
-        toast.error(mapApiError(err, t('common.unknownError')).message)
-      } finally {
-        setSubmitting(false)
+        upsertNode(created)
+        if (modal.parentId && !expandedIds.includes(modal.parentId)) {
+          await toggleExpand(activeSpaceId, modal.parentId)
+        }
+        navigate(`/s/${activeSpaceId}/node/${created.nodeId}`)
+      } else if (modal.kind === 'create-doc') {
+        const titleHeading = candidateName.replace(/\.(md|markdown|txt)$/i, '')
+        const created = await nodesAPI.createFile(activeSpaceId, {
+          parentId: modal.parentId || undefined,
+          name: candidateName,
+          content: `# ${titleHeading}\n\n`,
+          mimeType: candidateName.toLowerCase().endsWith('.md') ? 'text/markdown' : 'text/plain',
+          changeNote: 'Created document',
+        })
+        upsertNode(created)
+        if (modal.parentId && !expandedIds.includes(modal.parentId)) {
+          await toggleExpand(activeSpaceId, modal.parentId)
+        }
+        navigate(`/s/${activeSpaceId}/node/${created.nodeId}?mode=edit`)
+      } else if (modal.kind === 'rename') {
+        const updated = await nodesAPI.updateNode(activeSpaceId, modal.node.nodeId, {
+          name: candidateName,
+        })
+        upsertNode(updated)
+        toast.success(t('common.rename'))
       }
+      setModal(null)
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setSubmitting(false)
     }
   }
-
-  const availableFolders = Object.values(nodesById).filter(
-    (n) =>
-      n.kind === 'folder' &&
-      !n.traverseOnly &&
-      (modal?.kind !== 'move' ||
-        (n.nodeId !== modal.node.nodeId && !n.ancestorIds.includes(modal.node.nodeId))),
-  )
 
   const renderNode = (node: SpaceNode, depth: number) => {
     const isFolder = node.kind === 'folder'
@@ -285,8 +266,12 @@ export function TreePanel() {
             setDraggedNodeId(node.nodeId)
             e.dataTransfer.setData('text/plain', node.nodeId)
           }}
+          onDragEnd={() => {
+            setDraggedNodeId(null)
+            setDragOverFolderId(null)
+          }}
           onDragOver={(e) => {
-            if (!isFolder || !draggedNodeId || draggedNodeId === node.nodeId) return
+            if (!canDropInto(draggedNodeId, node)) return
             e.preventDefault()
             setDragOverFolderId(node.nodeId)
           }}
@@ -298,7 +283,7 @@ export function TreePanel() {
             const srcId = draggedNodeId || e.dataTransfer.getData('text/plain')
             setDraggedNodeId(null)
             setDragOverFolderId(null)
-            if (isFolder && srcId) {
+            if (canDropInto(srcId, node)) {
               void handleDropIntoFolder(srcId, node.nodeId)
             }
           }}
@@ -337,11 +322,10 @@ export function TreePanel() {
           <button
             type="button"
             onClick={() => {
-              if (isFolder && node.traverseOnly) {
+              if (isFolder && node.traverseOnly && !isExpanded) {
                 void toggleExpand(activeSpaceId, node.nodeId)
-              } else {
-                navigate(`/s/${activeSpaceId}/node/${node.nodeId}`)
               }
+              navigate(`/s/${activeSpaceId}/node/${node.nodeId}`)
             }}
             className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left"
           >
@@ -380,7 +364,7 @@ export function TreePanel() {
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
-                {canCreateChildDoc(canCreateChildFile) && (
+                {canCreateChildFile && (
                   <DropdownMenuItem
                     className="cursor-pointer gap-2"
                     onClick={() => openCreateModal('create-doc', node.nodeId)}
@@ -410,7 +394,7 @@ export function TreePanel() {
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="cursor-pointer gap-2"
-                      onClick={() => openMoveModal(node)}
+                      onClick={() => setMoveTarget(node)}
                     >
                       <Move className="size-3.5" />
                       <span>{t('tree.moveNode')}</span>
@@ -420,7 +404,7 @@ export function TreePanel() {
                 {canCopy && (
                   <DropdownMenuItem
                     className="cursor-pointer gap-2"
-                    onClick={() => void handleCopyNode(node)}
+                    onClick={() => setCopyTarget(node)}
                   >
                     <Copy className="size-3.5" />
                     <span>{t('tree.copyNode')}</span>
@@ -490,7 +474,29 @@ export function TreePanel() {
 
   return (
     <div className="flex flex-col gap-1 p-2">
-      <div className="mb-1 flex items-center justify-between px-1">
+      <div
+        className={cn(
+          'mb-1 flex items-center justify-between rounded-md px-1.5 py-1 transition-colors',
+          dragOverFolderId === ROOT_KEY && 'ring-2 ring-primary/60 bg-primary/5',
+        )}
+        onDragOver={(e) => {
+          if (!canDropInto(draggedNodeId, null)) return
+          e.preventDefault()
+          setDragOverFolderId(ROOT_KEY)
+        }}
+        onDragLeave={() => {
+          if (dragOverFolderId === ROOT_KEY) setDragOverFolderId(null)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          const srcId = draggedNodeId || e.dataTransfer.getData('text/plain')
+          setDraggedNodeId(null)
+          setDragOverFolderId(null)
+          if (canDropInto(srcId, null)) {
+            void handleDropIntoFolder(srcId, '')
+          }
+        }}
+      >
         <button
           type="button"
           onClick={() => navigate(`/s/${activeSpaceId}`)}
@@ -554,59 +560,99 @@ export function TreePanel() {
               {modal?.kind === 'create-folder' && t('tree.newFolder')}
               {modal?.kind === 'create-doc' && t('tree.newDoc')}
               {modal?.kind === 'rename' && t('tree.renameNode')}
-              {modal?.kind === 'move' && t('tree.moveNode')}
             </DialogTitle>
           </DialogHeader>
 
           <form onSubmit={(e) => void handleModalSubmit(e)} className="space-y-4">
-            {modal?.kind === 'move' ? (
-              <div className="space-y-1.5">
-                <Label>{t('tree.moveNode')}</Label>
-                <select
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs"
-                  value={targetParentId}
-                  onChange={(e) => setTargetParentId(e.target.value)}
-                >
-                  <option value="">{t('tree.moveToRoot')}</option>
-                  {availableFolders.map((f) => (
-                    <option key={f.nodeId} value={f.nodeId}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <Input
-                  value={inputValue}
-                  onChange={(e) => setInputValue(e.target.value)}
-                  placeholder={
-                    modal?.kind === 'create-doc'
-                      ? t('tree.docNamePlaceholder')
-                      : t('tree.folderNamePlaceholder')
-                  }
-                  autoFocus
-                  required
-                  data-testid="tree-modal-input"
-                />
-              </div>
-            )}
+            <div className="space-y-1.5">
+              <Input
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                placeholder={
+                  modal?.kind === 'create-doc'
+                    ? t('tree.docNamePlaceholder')
+                    : t('tree.folderNamePlaceholder')
+                }
+                autoFocus
+                required
+                data-testid="tree-modal-input"
+              />
+              {modalNameErr && (
+                <p className="text-xs text-destructive">
+                  {t(`tree.filenameError.${modalNameErr}`)}
+                </p>
+              )}
+            </div>
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setModal(null)}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" disabled={submitting} data-testid="tree-modal-submit">
+              <Button
+                type="submit"
+                disabled={submitting || Boolean(modalNameErr) || !inputValue.trim()}
+                data-testid="tree-modal-submit"
+              >
                 {submitting ? t('common.saving') : t('common.confirm')}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+
+      {moveTarget && (
+        <FolderPickerDialog
+          open
+          onOpenChange={(o) => !o && setMoveTarget(null)}
+          spaceId={activeSpaceId}
+          spaceName={activeSpace.name}
+          title={t('tree.moveNode')}
+          confirmLabel={t('common.move')}
+          excludeNodeId={moveTarget.nodeId}
+          initialTargetParentId={moveTarget.parentId || ''}
+          onConfirm={async (targetParentId) => {
+            try {
+              await nodesAPI.updateNode(activeSpaceId, moveTarget.nodeId, {
+                parentId: targetParentId,
+              })
+              await reloadAllLoaded(activeSpaceId)
+              toast.success(t('common.move'))
+            } catch (err) {
+              toast.error(mapApiError(err).message)
+            }
+          }}
+        />
+      )}
+
+      {copyTarget && (
+        <FolderPickerDialog
+          open
+          onOpenChange={(o) => !o && setCopyTarget(null)}
+          spaceId={activeSpaceId}
+          spaceName={activeSpace.name}
+          title={t('tree.copyNode')}
+          confirmLabel={t('common.copy')}
+          initialTargetParentId={copyTarget.parentId || ''}
+          showNameInput
+          initialName={
+            copyTarget.name.lastIndexOf('.') > 0
+              ? `${copyTarget.name.slice(0, copyTarget.name.lastIndexOf('.'))}-copy${copyTarget.name.slice(copyTarget.name.lastIndexOf('.'))}`
+              : `${copyTarget.name}-copy`
+          }
+          onConfirm={async (targetParentId, customName) => {
+            try {
+              const copied = await nodesAPI.copyFileNode(activeSpaceId, copyTarget.nodeId, {
+                targetParentId: targetParentId || undefined,
+                name: customName,
+              })
+              upsertNode(copied)
+              toast.success(t('common.copy'))
+            } catch (err) {
+              toast.error(mapApiError(err).message)
+            }
+          }}
+        />
+      )}
     </div>
   )
-}
-
-function canCreateChildDoc(flag: boolean): boolean {
-  return flag
 }

@@ -1,46 +1,90 @@
+import { FolderPickerDialog } from '@/components/FolderPickerDialog'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
+import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import * as trashAPI from '@/lib/api/trash'
 import type { SpaceNode } from '@/lib/api/types'
+import { hasCapability } from '@/lib/capabilities'
+import { formatRelativeTime, parseTimestamp } from '@/lib/dateLocale'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTreeStore } from '@/stores/tree'
-import { formatDistanceToNow } from 'date-fns'
-import { FileText, Folder, Loader2, RotateCcw, Trash2 } from 'lucide-react'
+import { useUserDirectoryStore } from '@/stores/userDirectory'
+import {
+  Clock,
+  FileText,
+  Folder,
+  FolderInput,
+  Loader2,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
 
 export function TrashPage() {
-  const { t } = useTranslation('kanri')
+  const { t, i18n } = useTranslation('kanri')
   const { spaceId } = useParams()
   const activeSpaceId = useSpacesStore((s) => s.activeSpaceId)
   const targetSpaceId = spaceId || activeSpaceId || ''
+  const space = useSpacesStore((s) => s.spaces.find((sp) => sp.spaceId === targetSpaceId) ?? null)
   const reloadAllLoaded = useTreeStore((s) => s.reloadAllLoaded)
+  const resolveIds = useUserDirectoryStore((s) => s.resolveIds)
+  const usersById = useUserDirectoryStore((s) => s.usersById)
 
   const [items, setItems] = useState<SpaceNode[]>([])
+  const [page, setPage] = useState(1)
+  const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [purgeTarget, setPurgeTarget] = useState<SpaceNode | null>(null)
+  const [restoreFolderTarget, setRestoreFolderTarget] = useState<SpaceNode | null>(null)
 
-  const loadTrash = useCallback(async () => {
-    if (!targetSpaceId) return
-    setLoading(true)
-    try {
-      const res = await trashAPI.listSpaceTrash(targetSpaceId)
-      setItems(res.items)
-    } catch (err) {
-      toast.error(mapApiError(err, t('common.unknownError')).message)
-    } finally {
-      setLoading(false)
-    }
-  }, [targetSpaceId, t])
+  const retentionDays = space?.trashRetentionDays || 30
+
+  const loadTrash = useCallback(
+    async (nextPage = 1, append = false) => {
+      if (!targetSpaceId) return
+      setLoading(true)
+      try {
+        const res = await trashAPI.listSpaceTrash(targetSpaceId, { page: nextPage, pageSize: 50 })
+        setItems((prev) => (append ? [...prev, ...res.items] : res.items))
+        setPage(nextPage)
+        setHasMore(Boolean(res.page?.hasMore))
+        setNowMs(Date.now())
+        void resolveIds(res.items.map((it) => it.deletedBy || it.updatedBy))
+      } catch (err) {
+        toast.error(mapApiError(err, t('common.unknownError')).message)
+      } finally {
+        setLoading(false)
+      }
+    },
+    [targetSpaceId, resolveIds, t],
+  )
 
   useEffect(() => {
-    void loadTrash()
+    void loadTrash(1, false)
   }, [loadTrash])
 
-  const handleRestore = async (item: SpaceNode) => {
+  const handleRestore = async (item: SpaceNode, targetParentId?: string) => {
     try {
-      await trashAPI.restoreTrashNode(targetSpaceId, item.nodeId)
+      await trashAPI.restoreTrashNode(
+        targetSpaceId,
+        item.nodeId,
+        targetParentId !== undefined ? { targetParentId } : undefined,
+      )
       setItems((prev) => prev.filter((n) => n.nodeId !== item.nodeId))
       await reloadAllLoaded(targetSpaceId)
       toast.success(t('trash.restoredToast', { name: item.name }))
@@ -49,8 +93,8 @@ export function TrashPage() {
     }
   }
 
-  const handlePurge = async (item: SpaceNode) => {
-    if (!window.confirm(t('trash.purgeConfirm', { name: item.name }))) return
+  const executePurge = async (item: SpaceNode) => {
+    setPurgeTarget(null)
     try {
       await trashAPI.purgeTrashNode(targetSpaceId, item.nodeId)
       setItems((prev) => prev.filter((n) => n.nodeId !== item.nodeId))
@@ -60,8 +104,21 @@ export function TrashPage() {
     }
   }
 
+  const computeRemainingDays = (deletedAt?: string | null): number | null => {
+    const d = parseTimestamp(deletedAt)
+    if (!d) return null
+    const expireMs = d.getTime() + retentionDays * 86400_000
+    const diff = Math.ceil((expireMs - nowMs) / 86400_000)
+    return Math.max(0, diff)
+  }
+
+  const canRestoreSpace = hasCapability(space?.effectiveCapabilities, 'history_restore')
+  const canPurgeSpace =
+    hasCapability(space?.effectiveCapabilities, 'manage_acl') ||
+    hasCapability(space?.effectiveCapabilities, 'history_restore')
+
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-6 sm:px-8">
+    <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-8">
       <div className="space-y-1 border-b pb-4">
         <div className="flex items-center gap-2">
           <Trash2 className="size-5 text-primary" />
@@ -70,7 +127,7 @@ export function TrashPage() {
         <p className="text-sm text-muted-foreground">{t('trash.subtitle')}</p>
       </div>
 
-      {loading ? (
+      {loading && items.length === 0 ? (
         <div className="flex justify-center py-16">
           <Loader2 className="size-6 animate-spin text-muted-foreground" />
         </div>
@@ -79,70 +136,183 @@ export function TrashPage() {
           {t('trash.empty')}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border bg-card">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b bg-muted-surface/40 text-left text-xs text-muted-foreground">
-                <th className="px-4 py-2.5 font-medium">{t('folder.nameCol')}</th>
-                <th className="hidden px-4 py-2.5 font-medium sm:table-cell">
-                  {t('trash.originalPath')}
-                </th>
-                <th className="hidden px-4 py-2.5 font-medium md:table-cell">
-                  {t('trash.deletedAt')}
-                </th>
-                <th className="px-4 py-2.5 text-right font-medium">{t('common.actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {items.map((item) => (
-                <tr key={item.nodeId}>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2">
-                      {item.kind === 'folder' ? (
-                        <Folder className="size-4 text-amber-500" />
-                      ) : (
-                        <FileText className="size-4 text-primary" />
-                      )}
-                      <span className="font-medium">{item.name}</span>
-                    </div>
-                  </td>
-                  <td className="hidden px-4 py-3 text-xs text-muted-foreground sm:table-cell">
-                    {item.originalPath || '/'}
-                  </td>
-                  <td className="hidden px-4 py-3 text-xs text-muted-foreground md:table-cell">
-                    {item.deletedAt
-                      ? formatDistanceToNow(new Date(item.deletedAt), { addSuffix: true })
-                      : '—'}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 gap-1 text-xs"
-                        onClick={() => void handleRestore(item)}
-                        data-testid={`trash-restore-${item.name}`}
-                      >
-                        <RotateCcw className="size-3.5" />
-                        <span>{t('trash.restore')}</span>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 gap-1 text-xs text-destructive hover:text-destructive"
-                        onClick={() => void handlePurge(item)}
-                      >
-                        <Trash2 className="size-3.5" />
-                        <span>{t('trash.purge')}</span>
-                      </Button>
-                    </div>
-                  </td>
+        <div className="space-y-3">
+          <div className="overflow-hidden rounded-xl border bg-card">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-muted-surface/40 text-left text-xs text-muted-foreground">
+                  <th className="px-4 py-2.5 font-medium">{t('folder.nameCol')}</th>
+                  <th className="hidden px-4 py-2.5 font-medium sm:table-cell">
+                    {t('trash.originalPath')}
+                  </th>
+                  <th className="hidden px-4 py-2.5 font-medium lg:table-cell">
+                    {t('trash.deletedBy')}
+                  </th>
+                  <th className="hidden px-4 py-2.5 font-medium md:table-cell">
+                    {t('trash.deletedAt')}
+                  </th>
+                  <th className="px-4 py-2.5 text-right font-medium">{t('common.actions')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y">
+                {items.map((item) => {
+                  const deleterId = item.deletedBy || item.updatedBy
+                  const deleter = deleterId ? usersById[deleterId] : undefined
+                  const deleterName = deleter?.nickname || deleter?.username || '—'
+                  const remaining = computeRemainingDays(item.deletedAt)
+                  const canRestoreItem =
+                    canRestoreSpace || hasCapability(item.effectiveCapabilities, 'history_restore')
+                  const canPurgeItem =
+                    canPurgeSpace || hasCapability(item.effectiveCapabilities, 'manage_acl')
+
+                  return (
+                    <tr key={item.nodeId}>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          {item.kind === 'folder' ? (
+                            <Folder className="size-4 text-amber-500 shrink-0" />
+                          ) : (
+                            <FileText className="size-4 text-primary shrink-0" />
+                          )}
+                          <span className="font-medium">{item.name}</span>
+                        </div>
+                      </td>
+                      <td className="hidden px-4 py-3 text-xs text-muted-foreground sm:table-cell">
+                        {item.originalPath || '/'}
+                      </td>
+                      <td className="hidden px-4 py-3 text-xs text-muted-foreground lg:table-cell">
+                        <div className="flex items-center gap-1.5">
+                          {deleter && (
+                            <Avatar className="h-5 w-5">
+                              {deleter.avatar && (
+                                <AvatarImage src={resolveApiUrl(deleter.avatar)} alt={deleterName} />
+                              )}
+                              <AvatarFallback className="text-[10px]">
+                                {deleterName[0]?.toUpperCase()}
+                              </AvatarFallback>
+                            </Avatar>
+                          )}
+                          <span>{deleterName}</span>
+                        </div>
+                      </td>
+                      <td className="hidden px-4 py-3 text-xs text-muted-foreground md:table-cell">
+                        <div className="space-y-0.5">
+                          <div>{formatRelativeTime(item.deletedAt, i18n.language) || '—'}</div>
+                          {remaining !== null && (
+                            <span
+                              className={`inline-flex items-center gap-1 text-[11px] ${
+                                remaining <= 3 ? 'text-amber-600 dark:text-amber-400 font-medium' : ''
+                              }`}
+                            >
+                              <Clock className="size-3" />
+                              {remaining === 0
+                                ? t('trash.expiredSoon')
+                                : t('trash.remainingDays', { days: remaining })}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          {canRestoreItem && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 gap-1 text-xs"
+                                onClick={() => void handleRestore(item)}
+                                data-testid={`trash-restore-${item.name}`}
+                              >
+                                <RotateCcw className="size-3.5" />
+                                <span>{t('trash.restore')}</span>
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 gap-1 text-xs"
+                                onClick={() => setRestoreFolderTarget(item)}
+                                data-testid={`trash-restore-to-${item.name}`}
+                              >
+                                <FolderInput className="size-3.5" />
+                                <span className="hidden sm:inline">
+                                  {t('trash.restoreToFolder')}
+                                </span>
+                              </Button>
+                            </>
+                          )}
+                          {canPurgeItem && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 gap-1 text-xs text-destructive hover:text-destructive"
+                              onClick={() => setPurgeTarget(item)}
+                              data-testid={`trash-purge-${item.name}`}
+                            >
+                              <Trash2 className="size-3.5" />
+                              <span>{t('trash.purge')}</span>
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {hasMore && (
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={loading}
+                onClick={() => void loadTrash(page + 1, true)}
+              >
+                {t('folder.loadMore')}
+              </Button>
+            </div>
+          )}
         </div>
       )}
+
+      {/* Restore to Chosen Folder */}
+      {restoreFolderTarget && (
+        <FolderPickerDialog
+          open
+          onOpenChange={(o) => !o && setRestoreFolderTarget(null)}
+          spaceId={targetSpaceId}
+          spaceName={space?.name}
+          title={t('trash.restorePickerTitle')}
+          description={t('trash.restorePickerDesc', { name: restoreFolderTarget.name })}
+          confirmLabel={t('trash.restore')}
+          onConfirm={async (targetParentId) => {
+            await handleRestore(restoreFolderTarget, targetParentId)
+          }}
+        />
+      )}
+
+      {/* Permanent Purge Confirmation */}
+      <AlertDialog open={purgeTarget !== null} onOpenChange={(o) => !o && setPurgeTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('trash.purgeConfirmTitle', { name: purgeTarget?.name ?? '' })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t('trash.purgeConfirm')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => purgeTarget && void executePurge(purgeTarget)}
+            >
+              {t('trash.purge')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

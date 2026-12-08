@@ -111,7 +111,9 @@ func (h Handlers) Register(routes transport.Routes) error {
 	for _, rt := range []transport.Route{
 		{Method: http.MethodPost, Path: "/api/v1/storage/blobs/check", Handle: h.Guard.RequireActiveSession(h.checkBlobs)},
 		{Method: http.MethodPost, Path: "/api/v1/storage/uploads", Handle: h.Guard.RequireActiveSession(h.createUpload)},
+		{Method: http.MethodGet, Path: "/api/v1/storage/uploads/{uploadId}", Handle: h.Guard.RequireActiveSession(h.getUpload)},
 		{Method: http.MethodPost, Path: "/api/v1/storage/uploads/{uploadId}/parts", Handle: h.Guard.RequireActiveSession(h.presignPart)},
+		{Method: http.MethodPost, Path: "/api/v1/storage/uploads/{uploadId}/parts/{partNumber}/ack", Handle: h.Guard.RequireActiveSession(h.ackPart)},
 		{Method: http.MethodPost, Path: "/api/v1/storage/uploads/{uploadId}/complete", Handle: h.Guard.RequireActiveSession(h.completeUpload)},
 		{Method: http.MethodDelete, Path: "/api/v1/storage/uploads/{uploadId}", Handle: h.Guard.RequireActiveSession(h.abortUpload)},
 		{Method: http.MethodPut, Path: "/api/v1/storage/direct/{token}", Streaming: true, Handle: http.HandlerFunc(h.directPut)},
@@ -319,6 +321,54 @@ func (h Handlers) createUpload(w http.ResponseWriter, r *http.Request, p access.
 		dto.UploadGrant = &g
 	}
 	h.Responder.Created(w, r, dto)
+}
+
+type ackPartRequest struct {
+	ETag string `json:"etag"`
+}
+
+func (h Handlers) getUpload(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	uploadID := strings.TrimSpace(r.PathValue("uploadId"))
+	st, err := h.Store.GetUploadSession(r.Context(), p.AccountID, uploadID, clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	parts := make([]completePartItem, 0, len(st.UploadedParts))
+	for _, pt := range st.UploadedParts {
+		parts = append(parts, completePartItem{PartNumber: pt.PartNumber, ETag: pt.ETag})
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"uploadId":          st.UploadID,
+		"expectedSha256":    st.ExpectedSHA256,
+		"expectedSizeBytes": st.ExpectedSizeBytes,
+		"mimeType":          st.MIMEType,
+		"mode":              st.Mode,
+		"status":            st.Status,
+		"uploadedParts":     parts,
+		"createdAt":         fmtTime(st.CreatedAt),
+		"expiresAt":         fmtTime(st.ExpiresAt),
+	})
+}
+
+func (h Handlers) ackPart(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	uploadID := strings.TrimSpace(r.PathValue("uploadId"))
+	partNum, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("partNumber")), 10, 32)
+	if err != nil || partNum < 1 || partNum > 10000 {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "blobs.invalid_input")
+		return
+	}
+	var req ackPartRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	if err := h.Store.AckUploadPart(r.Context(), p.AccountID, uploadID, int32(partNum), req.ETag, clock.Now(h.Clock).UnixMilli()); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.NoContent(w, r)
 }
 
 func (h Handlers) presignPart(w http.ResponseWriter, r *http.Request, p access.Principal) {

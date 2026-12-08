@@ -1,4 +1,4 @@
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -8,9 +8,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useConfigStore } from '@/stores/config'
+import { resolveApiUrl } from '@/lib/api/client'
 import { useSessionStore } from '@/stores/session'
-import { LogOut, Settings, ShieldCheck } from 'lucide-react'
+import { useSiteConfigStore } from '@/stores/siteConfig'
+import { Home, LogOut, Settings, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
@@ -18,7 +19,8 @@ export default function UserMenu() {
   const { t } = useTranslation('kanri')
   const profile = useSessionStore((s) => s.profile)
   const logout = useSessionStore((s) => s.logout)
-  const consoleUrl = useConfigStore((s) => s.consoleUrl)
+  const consoleUrlHint = useSessionStore((s) => s.consoleUrlHint)
+  const getConsoleUrl = useSiteConfigStore((s) => s.getConsoleUrl)
   const navigate = useNavigate()
 
   if (!profile) {
@@ -33,6 +35,7 @@ export default function UserMenu() {
   const initial = (displayName[0] || 'K').toUpperCase()
   const isAdmin =
     profile.roles?.some((r) => r === 'super_admin' || r === 'admin') ?? false
+  const consoleUrl = getConsoleUrl('', consoleUrlHint)
 
   const handleLogout = async () => {
     await logout()
@@ -49,6 +52,9 @@ export default function UserMenu() {
             data-testid="user-menu-trigger"
           >
             <Avatar className="user-menu__avatar h-8 w-8">
+              {profile.avatar && (
+                <AvatarImage src={resolveApiUrl(profile.avatar)} alt={displayName} />
+              )}
               <AvatarFallback className="user-menu__avatar-fallback text-xs font-semibold">
                 {initial}
               </AvatarFallback>
@@ -65,6 +71,13 @@ export default function UserMenu() {
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem
+            className="cursor-pointer gap-2"
+            onClick={() => navigate('/')}
+          >
+            <Home className="size-4" />
+            <span>{t('workbench.home')}</span>
+          </DropdownMenuItem>
           <DropdownMenuItem
             className="cursor-pointer gap-2"
             onClick={() => navigate('/settings')}

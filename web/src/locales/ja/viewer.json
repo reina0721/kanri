@@ -1,267 +1,213 @@
 {
   "layout": {
-    "toggleSidebar": "Toggle sidebar",
-    "resizeSidebar": "Resize sidebar",
-    "closeSidebar": "Close sidebar"
+    "toggleSidebar": "サイドバーを切り替え",
+    "resizeSidebar": "サイドバーの幅を調整",
+    "closeSidebar": "サイドバーを閉じる"
   },
   "breadcrumbs": {
-    "navAriaLabel": "Breadcrumb"
+    "navAriaLabel": "パンくずリスト"
   },
   "section": {
-    "overviewTitle": "Overview of '{{title}}'",
-    "overviewDescriptionBase": "This page is the default overview of the section and lists its pages and sections.",
-    "overviewDescriptionEditorHint": "When editing this page, you can define a custom start page for the section.",
-    "overviewDescriptionReadOnly": "This page is an auto-generated overview of the section.",
-    "emptyTitle": "This section is empty.",
-    "emptyDescriptionEditor": "The section {{title}} does not contain any pages or sections yet. Start by adding a new page or create a new section.",
-    "emptyDescriptionReadOnly": "The section {{title}} does not contain any pages or sections yet.",
-    "addPage": "Add Page",
-    "addSection": "Add Section",
-    "subpagesAriaLabel": "Subpages of {{title}}",
-    "sectionSuffix": "(Section)",
-    "updatedByLabel": "Updated by {{editor}} · {{time}}",
-    "updatedLabel": "Updated {{time}}",
-    "subpageCount_one": "{{count}} subpage",
-    "subpageCount_other": "{{count}} subpages"
+    "overviewTitle": "「{{title}}」の概要",
+    "overviewDescriptionBase": "このセクションの既定の概要ページです。配下のページとセクションを表示します。",
+    "overviewDescriptionEditorHint": "編集すると、このセクション専用のトップページを設定できます。",
+    "overviewDescriptionReadOnly": "このページはセクションの概要として自動生成されています。",
+    "emptyTitle": "このセクションは空です。",
+    "emptyDescriptionEditor": "セクション「{{title}}」にはまだ項目がありません。ページまたはセクションを追加してください。",
+    "emptyDescriptionReadOnly": "セクション「{{title}}」にはまだ項目がありません。",
+    "addPage": "ページを追加",
+    "addSection": "セクションを追加",
+    "subpagesAriaLabel": "{{title}} の配下ページ",
+    "sectionSuffix": "（セクション）",
+    "updatedByLabel": "{{editor}} が更新 · {{time}}",
+    "updatedLabel": "{{time}} に更新",
+    "subpageCount_one": "{{count}} 件のページ",
+    "subpageCount_other": "{{count}} 件のページ"
   },
   "markdownPreview": {
-    "renderError": "This page contains Markdown that could not be rendered safely.",
-    "brokenLinkTooltip": "This page doesn't exist yet."
+    "renderError": "このページの Markdown を安全に表示できませんでした。",
+    "brokenLinkTooltip": "このページはまだ作成されていません。"
   },
   "mermaid": {
-    "renderError": "Unable to render Mermaid diagram.",
-    "chunkLoadError": "This diagram couldn't load because a newer version of LeafWiki is available. Reload the page to fix this.",
-    "noSvgOutput": "No SVG element in Mermaid output"
+    "renderError": "Mermaid 図を表示できませんでした。",
+    "chunkLoadError": "Kanri の新しいバージョンが公開されているため図を読み込めませんでした。ページを再読み込みしてください。",
+    "noSvgOutput": "Mermaid の出力に SVG 要素が含まれていません"
   },
   "headline": {
-    "linkToSection": "Link to section"
+    "linkToSection": "セクションへのリンク"
   },
   "backlinks": {
-    "errorPrefix": "Error: {{error}}",
-    "pageIdRequired": "Page ID is required",
-    "fetchFailedFallback": "Failed to fetch link status",
-    "referencedBy": "Referenced by",
-    "loading": "Loading…",
-    "noReferences": "No pages reference this page.",
-    "brokenLinks": "Broken links",
-    "noBrokenLinks": "No broken links.",
-    "brokenOutgoingsTitle": "This page links to missing targets",
-    "brokenIncomingTitle": "Pages linking to an old path"
+    "errorPrefix": "エラー：{{error}}",
+    "pageIdRequired": "ページ ID が必要です",
+    "fetchFailedFallback": "リンク状況の取得に失敗しました",
+    "referencedBy": "参照元",
+    "loading": "読み込み中…",
+    "noReferences": "このページを参照しているページはありません。",
+    "brokenLinks": "リンク切れ",
+    "noBrokenLinks": "リンク切れはありません。",
+    "brokenOutgoingsTitle": "存在しないページへのリンク",
+    "brokenIncomingTitle": "旧パスを参照しているページ"
   },
   "pinned": {
-    "sectionTitle": "Pinned",
-    "pagesSectionTitle": "Pages",
-    "pinPage": "Pin",
-    "unpinPage": "Unpin",
-    "pinSuccess": "Page pinned",
-    "unpinSuccess": "Page unpinned",
-    "pinError": "Failed to update pin status",
-    "togglePinnedSection": "Toggle pinned pages section",
-    "togglePagesSection": "Toggle pages section",
-    "unpinPageAriaLabel": "Unpin page"
+    "sectionTitle": "ピン留め",
+    "pagesSectionTitle": "ページ",
+    "pinPage": "ピン留め",
+    "unpinPage": "ピン留め解除",
+    "pinSuccess": "ページをピン留めしました",
+    "unpinSuccess": "ピン留めを解除しました",
+    "pinError": "ピン留め状態の更新に失敗しました",
+    "togglePinnedSection": "ピン留め一覧を切り替え",
+    "togglePagesSection": "ページ一覧を切り替え",
+    "unpinPageAriaLabel": "ページのピン留めを解除"
   },
   "favorites": {
-    "sectionTitle": "Favorites",
-    "addFavorite": "Add to favorites",
-    "removeFavorite": "Remove from favorites",
-    "addSuccess": "Added to favorites",
-    "removeSuccess": "Removed from favorites",
-    "favoriteError": "Failed to update favorites",
-    "toggleFavoritesSection": "Toggle favorites section"
+    "sectionTitle": "お気に入り",
+    "addFavorite": "お気に入りに追加",
+    "removeFavorite": "お気に入りから削除",
+    "addSuccess": "お気に入りに追加しました",
+    "removeSuccess": "お気に入りから削除しました",
+    "favoriteError": "お気に入りの更新に失敗しました",
+    "toggleFavoritesSection": "お気に入り一覧を切り替え"
   },
   "toc": {
-    "title": "Table of contents",
-    "onThisPage": "On this page",
-    "highlights": "Highlights",
-    "downloads": "Attached Media",
-    "collapse": "Collapse table of contents",
-    "expand": "Expand table of contents"
+    "title": "目次",
+    "onThisPage": "このページの目次",
+    "highlights": "ハイライト",
+    "downloads": "添付メディア",
+    "collapse": "目次を折りたたむ",
+    "expand": "目次を展開"
   },
   "toolbar": {
-    "moreActions": "More actions",
-    "expandAll": "Expand all",
-    "collapseAll": "Collapse all",
-    "sortPages": "Sort pages",
-    "refresh": "Refresh explorer",
-    "refreshSuccess": "Explorer refreshed",
-    "refreshError": "Refresh failed",
-    "refreshAlreadyRunning": "Refresh already in progress",
-    "refreshPullFailed": "Pulling remote changes failed",
-    "syncJobLostFallback": "Sync job lost — server may have restarted"
+    "moreActions": "その他の操作",
+    "expandAll": "すべて展開",
+    "collapseAll": "すべて折りたたむ",
+    "sortPages": "ページを並べ替え",
+    "refresh": "ツリーを更新",
+    "refreshSuccess": "ツリーを更新しました",
+    "refreshError": "更新に失敗しました",
+    "refreshAlreadyRunning": "更新を実行中です",
+    "refreshPullFailed": "リモート変更の取得に失敗しました",
+    "syncJobLostFallback": "同期ジョブが見つかりません——サーバーが再起動された可能性があります"
   },
   "pageToolbar": {
-    "itemPage": "Page",
-    "itemSection": "Section",
-    "editButton": "Edit {{item}}",
-    "shareButton": "Share {{item}}",
-    "printButton": "Print {{item}}",
-    "copyButton": "Copy {{item}}",
-    "deleteButton": "Delete {{item}}",
-    "historyButton": "{{item}} History"
+    "itemPage": "ページ",
+    "itemSection": "セクション",
+    "editButton": "{{item}}を編集",
+    "shareButton": "{{item}}を共有",
+    "printButton": "{{item}}を印刷",
+    "copyButton": "{{item}}を複製",
+    "deleteButton": "{{item}}を削除",
+    "historyButton": "{{item}}の履歴"
   },
   "treeActions": {
-    "loading": "Loading...",
-    "loadErrorPrefix": "Error: {{error}}",
-    "createNewPageTooltip": "Create new page",
-    "createNewSectionTooltip": "Create new section",
-    "untitledPage": "Untitled Page",
-    "convertedToast": "Page converted successfully",
-    "conflictRetryMessage": "This page was modified by another user. Please try again.",
-    "convertErrorFallback": "Failed to convert page",
-    "renameEditingWarning": "This {{item}} is currently being edited. Please use the editor title bar to rename it.",
-    "renamedToast": "{{item}} renamed successfully",
-    "renameErrorFallback": "Failed to rename page",
-    "deleteEditingWarning": "This {{item}} is currently being edited. Please close the editor before deleting it.",
-    "menuAddPage": "Add Page",
-    "menuAddSection": "Add Section",
-    "menuEdit": "Edit {{item}}",
-    "menuRename": "Rename {{item}}",
-    "menuCopyPage": "Copy Page",
-    "menuSortChildren": "Sort {{item}} Children",
-    "menuMove": "Move {{item}}",
-    "menuConvertToPage": "Convert to Page",
-    "menuConvertToSection": "Convert to Section",
-    "menuDelete": "Delete {{item}}",
-    "emptySectionToast": "\"{{title}}\" is now an empty section",
-    "convertBackAction": "Convert back to page",
-    "convertedBackToast": "\"{{title}}\" is a page again",
-    "convertBackErrorFallback": "Failed to convert section back to page",
-    "reorderErrorFallback": "Failed to reorder pages",
-    "moveErrorFallback": "Failed to move page"
+    "loading": "読み込み中…",
+    "loadErrorPrefix": "エラー：{{error}}",
+    "createNewPageTooltip": "新規ページを作成",
+    "createNewSectionTooltip": "新規セクションを作成",
+    "untitledPage": "無題のページ",
+    "convertedToast": "ページを変換しました",
+    "conflictRetryMessage": "他のメンバーによって更新されました。もう一度お試しください。",
+    "convertErrorFallback": "ページの変換に失敗しました",
+    "renameEditingWarning": "この{{item}}は編集中のため、エディターのタイトルバーから名前を変更してください。",
+    "renamedToast": "{{item}}の名前を変更しました",
+    "renameErrorFallback": "名前の変更に失敗しました",
+    "deleteEditingWarning": "この{{item}}は編集中です。削除する前にエディターを閉じてください。",
+    "menuAddPage": "ページを追加",
+    "menuAddSection": "セクションを追加",
+    "menuEdit": "{{item}}を編集",
+    "menuRename": "{{item}}の名前を変更",
+    "menuCopyPage": "ページを複製",
+    "menuSortChildren": "{{item}}の子項目を並べ替え",
+    "menuMove": "{{item}}を移動",
+    "menuConvertToPage": "ページに変換",
+    "menuConvertToSection": "セクションに変換",
+    "menuDelete": "{{item}}を削除",
+    "emptySectionToast": "「{{title}}」は空のセクションになりました",
+    "convertBackAction": "ページに戻す",
+    "convertedBackToast": "「{{title}}」をページに戻しました",
+    "convertBackErrorFallback": "ページへの変換に失敗しました",
+    "reorderErrorFallback": "並べ替えに失敗しました",
+    "moveErrorFallback": "移動に失敗しました"
   },
   "codeBlock": {
-    "copyErrorToast": "Could not copy code",
-    "copiedToast": "Code copied",
-    "copyTooltip": "Copy code",
-    "copiedTooltip": "Copied",
-    "copyAriaLabel": "Copy code",
-    "copiedAriaLabel": "Code copied"
+    "copyErrorToast": "コードをコピーできませんでした",
+    "copiedToast": "コードをコピーしました",
+    "copyTooltip": "コードをコピー",
+    "copiedTooltip": "コピー済み",
+    "copyAriaLabel": "コードをコピー",
+    "copiedAriaLabel": "コードをコピー済み"
   },
   "designToggle": {
-    "switchToLight": "Switch to light mode",
-    "switchToDark": "Switch to dark mode"
+    "switchToLight": "ライトモードに切り替え",
+    "switchToDark": "ダークモードに切り替え"
   },
   "imagePreview": {
-    "openInNewTab": "Open in new tab"
+    "openInNewTab": "新しいタブで開く"
   },
   "pdfEmbed": {
     "defaultTitle": "PDF"
   },
   "pageSwitcher": {
-    "trigger": "Go to page",
-    "triggerWithHotkey": "Go to page ({{hotkey}})",
-    "dialogTitle": "Go to page",
-    "dialogDescription": "Search existing pages by title, path, or breadcrumb.",
-    "searchPlaceholder": "Type a page title…",
-    "searchAriaLabel": "Search pages",
-    "noMatch": "No matching page found.",
-    "matchingPagesAriaLabel": "Matching pages"
+    "trigger": "ページへ移動",
+    "triggerWithHotkey": "ページへ移動（{{hotkey}}）",
+    "dialogTitle": "ページへ移動",
+    "dialogDescription": "タイトルやパスで既存のページを検索します。",
+    "searchPlaceholder": "ページ名を入力…",
+    "searchAriaLabel": "ページを検索",
+    "noMatch": "一致するページが見つかりません。",
+    "matchingPagesAriaLabel": "一致したページ"
   },
   "metadata": {
-    "propertiesToggle": "Properties ({{count}})"
+    "propertiesToggle": "プロパティ（{{count}}）"
   },
   "shortcutsHelp": {
-    "menuItem": "Keyboard Shortcuts",
-    "title": "Available keyboard shortcuts",
-    "description": "A quick overview of shortcuts for the current page mode.",
-    "currentMode": "Current page mode: {{mode}}",
-    "dialogHint": "Dialog shortcuts are also included while this dialog is open.",
-    "closeButton": "Close",
+    "menuItem": "キーボードショートカット",
+    "title": "使用できるキーボードショートカット",
+    "description": "現在のモードで利用可能なショートカット一覧です。",
+    "currentMode": "現在のモード：{{mode}}",
+    "dialogHint": "ダイアログ表示中のショートカットも含まれます。",
+    "closeButton": "閉じる",
     "categories": {
-      "navigation": "Navigation",
-      "editing": "Editing",
-      "viewing": "Viewing",
-      "dialogs": "Dialogs"
+      "navigation": "ナビゲーション",
+      "editing": "編集",
+      "viewing": "閲覧",
+      "dialogs": "ダイアログ"
     },
     "modes": {
-      "view": "view",
-      "edit": "edit",
-      "history": "history",
-      "settings": "settings",
-      "dialog": "dialog"
+      "view": "閲覧",
+      "edit": "編集",
+      "history": "履歴",
+      "settings": "設定",
+      "dialog": "ダイアログ"
     },
     "items": {
-      "goToPage": {
-        "action": "Go to page"
-      },
-      "openShortcutsHelp": {
-        "action": "Open keyboard shortcuts"
-      },
-      "editPage": {
-        "action": "Edit page"
-      },
-      "sharePage": {
-        "action": "Share page"
-      },
-      "printPage": {
-        "action": "Print page"
-      },
-      "copyPage": {
-        "action": "Copy page"
-      },
-      "deletePage": {
-        "action": "Delete page"
-      },
-      "pageHistory": {
-        "action": "Page history"
-      },
-      "toggleToc": {
-        "action": "Toggle table of contents"
-      },
-      "openExplorer": {
-        "action": "Open explorer"
-      },
-      "openSearch": {
-        "action": "Open search"
-      },
-      "savePage": {
-        "action": "Save page"
-      },
-      "closeEditor": {
-        "action": "Close editor"
-      },
-      "formatBold": {
-        "action": "Format bold"
-      },
-      "formatItalic": {
-        "action": "Format italic"
-      },
-      "insertHeadingOne": {
-        "action": "Insert heading 1"
-      },
-      "insertHeadingTwo": {
-        "action": "Insert heading 2"
-      },
-      "insertHeadingThree": {
-        "action": "Insert heading 3"
-      },
-      "formatInlineCode": {
-        "action": "Format inline code"
-      },
-      "insertLink": {
-        "action": "Insert link"
-      },
-      "backToPage": {
-        "action": "Back to page"
-      },
-      "exitSettings": {
-        "action": "Exit settings"
-      },
-      "closeDialog": {
-        "action": "Close dialog"
-      },
-      "confirmDialog": {
-        "action": "Dialog default action"
-      },
-      "confirmRename": {
-        "action": "Confirm rename"
-      },
-      "cancelRename": {
-        "action": "Cancel rename"
-      },
-      "closeSearchSyntaxHelp": {
-        "action": "Close search syntax help"
-      }
+      "goToPage": { "action": "ページへ移動" },
+      "openShortcutsHelp": { "action": "ショートカット一覧を開く" },
+      "editPage": { "action": "ページを編集" },
+      "sharePage": { "action": "ページを共有" },
+      "printPage": { "action": "ページを印刷" },
+      "copyPage": { "action": "ページを複製" },
+      "deletePage": { "action": "ページを削除" },
+      "pageHistory": { "action": "履歴を表示" },
+      "toggleToc": { "action": "目次を切り替え" },
+      "openExplorer": { "action": "エクスプローラーを開く" },
+      "openSearch": { "action": "検索を開く" },
+      "savePage": { "action": "ページを保存" },
+      "closeEditor": { "action": "エディターを閉じる" },
+      "formatBold": { "action": "太字" },
+      "formatItalic": { "action": "斜体" },
+      "insertHeadingOne": { "action": "見出し 1 を挿入" },
+      "insertHeadingTwo": { "action": "見出し 2 を挿入" },
+      "insertHeadingThree": { "action": "見出し 3 を挿入" },
+      "formatInlineCode": { "action": "インラインコード" },
+      "insertLink": { "action": "リンクを挿入" },
+      "backToPage": { "action": "ページに戻る" },
+      "exitSettings": { "action": "設定を閉じる" },
+      "closeDialog": { "action": "ダイアログを閉じる" },
+      "confirmDialog": { "action": "ダイアログを確定" },
+      "confirmRename": { "action": "名前変更を確定" },
+      "cancelRename": { "action": "名前変更をキャンセル" },
+      "closeSearchSyntaxHelp": { "action": "検索構文ヘルプを閉じる" }
     }
   }
 }

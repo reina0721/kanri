@@ -1,4 +1,7 @@
 {
+  "profiles.avatar_invalid_type": "頭像圖片格式不支援或檔案已損毀。",
+  "profiles.avatar_too_large": "頭像圖片超過允許的最大大小限制。",
+  "profiles.directory_disabled": "管理員已關閉員工目錄搜尋功能。",
   "profiles.invalid_input": "提交的個人資料或設定參數無效。",
   "profiles.not_found": "找不到指定的使用者資料。",
   "profiles.rate_limited": "個人資料操作過於頻繁，請稍後再試。",

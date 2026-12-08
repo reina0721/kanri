@@ -22,7 +22,7 @@ import { mapApiError } from '@/lib/api/errors'
 import { hasCapability } from '@/lib/capabilities'
 import { useDrawersStore } from '@/stores/drawers'
 import { useSpacesStore } from '@/stores/spaces'
-import { Check, ChevronsUpDown, FolderKanban, Plus, Shield, ShieldCheck } from 'lucide-react'
+import { Check, ChevronsUpDown, FolderKanban, Home, Plus, Shield, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -98,6 +98,15 @@ export function SpaceSwitcher() {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-64">
+            <DropdownMenuItem
+              onClick={() => navigate('/')}
+              className="cursor-pointer gap-2"
+              data-testid="space-switcher-workbench"
+            >
+              <Home className="size-4 text-primary" />
+              <span>{t('nav.workbench')}</span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-xs text-muted-foreground">
               {t('nav.spaces')}
             </DropdownMenuLabel>

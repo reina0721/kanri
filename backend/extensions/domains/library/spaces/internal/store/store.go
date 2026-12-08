@@ -1628,7 +1628,7 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 	return visible[start:end], total, nil
 }
 
-func (s *Store) ListBookmarks(ctx context.Context, accountID string) ([]api.Bookmark, error) {
+func (s *Store) ListBookmarks(ctx context.Context, actor api.Actor) ([]api.Bookmark, error) {
 	st, err := s.store()
 	if err != nil {
 		return nil, err
@@ -1636,7 +1636,7 @@ func (s *Store) ListBookmarks(ctx context.Context, accountID string) ([]api.Book
 	docs, err := datastore.FindAll[bookmarkDoc](
 		ctx,
 		st.Collection(colBookmarks),
-		datastore.Eq("accountId", accountID),
+		datastore.Eq("accountId", actor.AccountID),
 		datastore.WithSort(datastore.Desc("createdAt")),
 		datastore.WithLimit(100),
 		datastore.WithPrimaryRead(),
@@ -1645,8 +1645,12 @@ func (s *Store) ListBookmarks(ctx context.Context, accountID string) ([]api.Book
 		return []api.Bookmark{}, err
 	}
 	nodeIDs := make([]string, 0, len(docs))
+	spaceIDs := make([]string, 0, len(docs))
 	for _, d := range docs {
 		nodeIDs = append(nodeIDs, d.NodeID)
+		if !slices.Contains(spaceIDs, d.SpaceID) {
+			spaceIDs = append(spaceIDs, d.SpaceID)
+		}
 	}
 	nodeDocs, err := datastore.FindAll[nodeDoc](
 		ctx,
@@ -1661,23 +1665,87 @@ func (s *Store) ListBookmarks(ctx context.Context, accountID string) ([]api.Book
 	for _, n := range nodeDocs {
 		nodes[n.NodeID] = n
 	}
+	spaceNames := make(map[string]string, len(spaceIDs))
+	if len(spaceIDs) > 0 {
+		if spDocs, spErr := datastore.FindAll[spaceDoc](
+			ctx,
+			st.Collection(colSpaces),
+			datastore.In("spaceId", spaceIDs...),
+		); spErr == nil {
+			for _, sp := range spDocs {
+				spaceNames[sp.SpaceID] = sp.Name
+			}
+		}
+	}
 	out := make([]api.Bookmark, 0, len(docs))
 	for _, b := range docs {
 		n, ok := nodes[b.NodeID]
 		if !ok {
 			continue
 		}
-		dec, err := s.evalNode(ctx, n.SpaceID, n.NodeID, n.AncestorIDs, api.Actor{AccountID: accountID})
+		dec, err := s.evalNode(ctx, n.SpaceID, n.NodeID, n.AncestorIDs, actor)
 		if err != nil || !hasCap(dec, capBrowse) {
 			continue
 		}
 		out = append(out, api.Bookmark{
 			AccountID: b.AccountID,
 			SpaceID:   b.SpaceID,
+			SpaceName: spaceNames[b.SpaceID],
 			NodeID:    b.NodeID,
 			NodeName:  n.Name,
 			NodeKind:  n.Kind,
 			CreatedAt: b.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+func (s *Store) ListRecentActivity(ctx context.Context, actor api.Actor, limit int) ([]api.RecentActivityItem, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	visibleSpaces, _, err := s.ListSpaces(ctx, actor, false, 1, 100)
+	if err != nil {
+		return nil, err
+	}
+	if len(visibleSpaces) == 0 {
+		return []api.RecentActivityItem{}, nil
+	}
+	allowedSpaceIDs := make([]string, 0, len(visibleSpaces))
+	spaceNames := make(map[string]string, len(visibleSpaces))
+	for _, sp := range visibleSpaces {
+		if slices.Contains(sp.EffectiveCaps, capBrowse) {
+			allowedSpaceIDs = append(allowedSpaceIDs, sp.SpaceID)
+			spaceNames[sp.SpaceID] = sp.Name
+		}
+	}
+	if len(allowedSpaceIDs) == 0 {
+		return []api.RecentActivityItem{}, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return nil, err
+	}
+	docs, err := datastore.FindAll[revisionDoc](
+		ctx,
+		st.Collection(colRevisions),
+		datastore.In("spaceId", allowedSpaceIDs...),
+		datastore.WithSort(datastore.Desc("createdAt")),
+		datastore.WithLimit(int64(limit)),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.RecentActivityItem, 0, len(docs))
+	for _, r := range docs {
+		out = append(out, api.RecentActivityItem{
+			SpaceID:        r.SpaceID,
+			SpaceName:      spaceNames[r.SpaceID],
+			RevisionNo:     r.RevisionNo,
+			ActorAccountID: r.ActorAccountID,
+			Source:         r.Source,
+			Summary:        r.Summary,
+			CreatedAt:      r.CreatedAt,
 		})
 	}
 	return out, nil

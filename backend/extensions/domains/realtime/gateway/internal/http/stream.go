@@ -87,6 +87,37 @@ func (h StreamHandlers) Register(routes transport.StreamRoutes) error {
 	return nil
 }
 
+// RegisterHTTP mounts GET /api/v1/realtime/ws and GET /api/v1/realtime/sse as Streaming routes
+// on the main HTTP listener ("transport.http.routes@1") so single-port deployments support realtime push.
+func (h StreamHandlers) RegisterHTTP(routes transport.Routes) error {
+	defs := []transport.Route{
+		{
+			ID:             "GET /api/v1/realtime/ws",
+			Method:         http.MethodGet,
+			Path:           "/api/v1/realtime/ws",
+			Streaming:      true,
+			OperationOwner: "gateway",
+			OperationName:  "GET /api/v1/realtime/ws",
+			Handle:         http.HandlerFunc(h.handleWS),
+		},
+		{
+			ID:             "GET /api/v1/realtime/sse",
+			Method:         http.MethodGet,
+			Path:           "/api/v1/realtime/sse",
+			Streaming:      true,
+			OperationOwner: "gateway",
+			OperationName:  "GET /api/v1/realtime/sse",
+			Handle:         http.HandlerFunc(h.handleSSE),
+		},
+	}
+	for _, rt := range defs {
+		if err := routes.AddRoute(rt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // DrainHook returns the graceful shutdown hook contributed to realtime.drain@1.
 func (h StreamHandlers) DrainHook() realtime.DrainHook {
 	return realtime.DrainHook{
@@ -145,14 +176,13 @@ func (h StreamHandlers) validateOrigin(r *http.Request) bool {
 		}
 		return false
 	}
+	if originURL, err := url.Parse(normOrigin); err == nil && strings.EqualFold(originURL.Host, r.Host) {
+		return true
+	}
 	if h.Admission != nil {
 		return admission.AllowOrigin(r.Context(), h.Admission, admission.Interaction)
 	}
-	originURL, err := url.Parse(normOrigin)
-	if err != nil {
-		return false
-	}
-	return strings.EqualFold(originURL.Host, r.Host)
+	return false
 }
 
 func (h StreamHandlers) authenticateAndCollectChannels(w http.ResponseWriter, r *http.Request) (accountID string, uid int64, superAdmin bool, channels []string, ok bool) {
@@ -412,6 +442,11 @@ func (h StreamHandlers) handleSSE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer sess.Close()
+
+	// Clear per-request deadlines on main HTTP listeners so long-lived SSE streams survive WriteTimeout.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+	_ = rc.SetReadDeadline(time.Time{})
 
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-store")

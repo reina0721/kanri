@@ -1,3 +1,4 @@
+import { useDesignModeStore, type ThemeMode } from '@/features/designtoggle/designmode'
 import * as authAPI from '@/lib/api/auth'
 import i18next, { normalizeLocale } from '@/lib/i18n'
 import { create } from 'zustand'
@@ -9,10 +10,12 @@ interface UserSettingsState {
   autoSave: boolean
   toggleAutoSave: () => void
   setLocale: (locale: string, persistRemote?: boolean) => Promise<void>
+  setThemeType: (mode: ThemeMode, persistRemote?: boolean) => void
   setDefaultViewMode: (mode: 'grid' | 'list') => void
   setEditorMode: (mode: 'split' | 'markdown') => void
   hydrateFromServer: (settings: {
     locale?: string
+    themeType?: string
     defaultViewMode?: string
     editorMode?: string
   }) => void
@@ -25,6 +28,11 @@ function getInitialLocale(): string {
     if (navigator.language) return normalizeLocale(navigator.language)
   }
   return 'zh-Hans'
+}
+
+function normalizeThemeMode(raw?: string): ThemeMode | null {
+  if (raw === 'light' || raw === 'dark' || raw === 'system') return raw
+  return null
 }
 
 export const useUserSettingsStore = create<UserSettingsState>((set) => ({
@@ -46,6 +54,10 @@ export const useUserSettingsStore = create<UserSettingsState>((set) => ({
     }
   },
 
+  setThemeType: (mode, persistRemote = true) => {
+    useDesignModeStore.getState().setMode(mode, persistRemote)
+  },
+
   setDefaultViewMode: (defaultViewMode) => {
     set({ defaultViewMode })
     authAPI.patchMySettings({ defaultViewMode }).catch(() => {})
@@ -57,13 +69,18 @@ export const useUserSettingsStore = create<UserSettingsState>((set) => ({
   },
 
   hydrateFromServer: (settings) => {
-    const stored = typeof window !== 'undefined' ? window.localStorage.getItem('kanri-locale') : null
-    const nextLocale = stored
-      ? normalizeLocale(stored)
-      : settings.locale
-        ? normalizeLocale(settings.locale)
-        : getInitialLocale()
+    const serverLocale = settings.locale ? normalizeLocale(settings.locale) : null
+    const nextLocale = serverLocale ?? getInitialLocale()
+    if (typeof window !== 'undefined' && serverLocale) {
+      window.localStorage.setItem('kanri-locale', serverLocale)
+    }
     void i18next.changeLanguage(nextLocale)
+
+    const serverTheme = normalizeThemeMode(settings.themeType)
+    if (serverTheme) {
+      useDesignModeStore.getState().setMode(serverTheme, false)
+    }
+
     set({
       locale: nextLocale,
       defaultViewMode: settings.defaultViewMode === 'grid' ? 'grid' : 'list',

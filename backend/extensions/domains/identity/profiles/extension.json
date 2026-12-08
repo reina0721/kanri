@@ -169,6 +169,27 @@
           "range": "1.0"
         },
         {
+          "to": "in.Cards",
+          "name": "profiles.cards",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.BlobRouter",
+          "name": "objectstore.router",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Decisions",
           "name": "sessionguard.decisions",
           "range": "1.0"
@@ -208,8 +229,12 @@
           "ids": [
             "GET /api/v1/me",
             "PATCH /api/v1/me/profile",
+            "POST /api/v1/me/avatar",
+            "GET /api/v1/avatars/{accountId}/{file}",
             "GET /api/v1/me/settings",
             "PATCH /api/v1/me/settings",
+            "GET /api/v1/users/directory",
+            "POST /api/v1/users/resolve",
             "GET /api/v1/users/{uid}",
             "GET /api/v1/users/availability",
             "GET /api/v1/admin/users",

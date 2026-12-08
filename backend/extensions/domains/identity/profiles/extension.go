@@ -12,6 +12,8 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/api"
@@ -119,6 +121,9 @@ type HTTPInputs struct {
 	Routes     transport.Routes
 	Operations api.Store
 	Names      api.Names
+	Cards      api.Cards
+	BlobRouter objectstore.Router
+	RuntimeCfg runtimecfg.Reader
 	Decisions  httpapi.Guard
 	Responder  transport.Responder
 	Audit      audit.Recorder
@@ -128,13 +133,16 @@ type HTTPInputs struct {
 
 func BindRoutes(in HTTPInputs) error {
 	return httpapi.Handlers{
-		Store:     in.Operations,
-		Names:     in.Names,
-		Guard:     in.Decisions,
-		Responder: in.Responder,
-		Audit:     in.Audit,
-		Admission: in.Admission,
-		Clock:     in.Clock,
+		Store:      in.Operations,
+		Names:      in.Names,
+		Cards:      in.Cards,
+		BlobRouter: in.BlobRouter,
+		RuntimeCfg: in.RuntimeCfg,
+		Guard:      in.Decisions,
+		Responder:  in.Responder,
+		Audit:      in.Audit,
+		Admission:  in.Admission,
+		Clock:      in.Clock,
 	}.Register(in.Routes)
 }
 

@@ -1,6 +1,7 @@
 {
   "verification.invalid_input": "提交的驗證請求參數無效。",
   "verification.origin_denied": "不允許此請求來源。",
+  "verification.magic_link_disabled": "管理員已停用電子郵件免密碼登入連結功能。",
   "verification.account_not_found": "找不到對應的使用者帳號。",
   "verification.factor_already_enabled": "目前帳號已啟用雙重驗證。",
   "verification.factor_not_enabled": "目前帳號未啟用指定的雙重驗證方式。",

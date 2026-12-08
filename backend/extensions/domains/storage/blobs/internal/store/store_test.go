@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"slices"
 	"sync"
@@ -453,5 +454,31 @@ func TestStoreLifecycleAndLiveBlobRouterSwitch(t *testing.T) {
 	completed, err := st.CompleteUploadSession(t.Context(), "acct-1", sess.UploadID, nil, afterGrace+1000)
 	if err != nil || completed.SHA256 != blobs.DigestBytes(payload) {
 		t.Fatalf("CompleteUploadSession = %+v err=%v", completed, err)
+	}
+
+	// Multipart session ack + resume inspection + ownership negative control.
+	mpSess, err := st.CreateUploadSession(t.Context(), api.CreateUploadInput{
+		AccountID: "acct-1",
+		SizeBytes: 1024,
+		MIMEType:  "application/pdf",
+		Multipart: true,
+		Now:       afterGrace + 2000,
+	})
+	if err != nil || mpSess.UploadID == "" || mpSess.Mode != api.UploadModeMultipart {
+		t.Fatalf("CreateUploadSession multipart = %+v err=%v", mpSess, err)
+	}
+	if err := st.AckUploadPart(t.Context(), "acct-1", mpSess.UploadID, 2, `"etag-2"`, afterGrace+2100); err != nil {
+		t.Fatalf("AckUploadPart 2: %v", err)
+	}
+	if err := st.AckUploadPart(t.Context(), "acct-1", mpSess.UploadID, 1, `"etag-1"`, afterGrace+2200); err != nil {
+		t.Fatalf("AckUploadPart 1: %v", err)
+	}
+	// Negative control: another account must be rejected.
+	if _, err := st.GetUploadSession(t.Context(), "acct-other", mpSess.UploadID, afterGrace+2300); !errors.Is(err, api.ErrOwnershipMismatch) {
+		t.Fatalf("expected ErrOwnershipMismatch for foreign account, got %v", err)
+	}
+	status, err := st.GetUploadSession(t.Context(), "acct-1", mpSess.UploadID, afterGrace+2300)
+	if err != nil || status.Status != "open" || len(status.UploadedParts) != 2 || status.UploadedParts[0].PartNumber != 1 || status.UploadedParts[1].PartNumber != 2 {
+		t.Fatalf("GetUploadSession = %+v err=%v", status, err)
 	}
 }

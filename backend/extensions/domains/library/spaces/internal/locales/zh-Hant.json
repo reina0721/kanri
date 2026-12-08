@@ -12,6 +12,7 @@
   "spaces.not_a_file": "該操作僅適用於檔案。",
   "spaces.not_a_folder": "指定的目標位置必須是資料夾。",
   "spaces.not_found": "找不到指定的資料空間、目錄、檔案或歷史版本。",
+  "spaces.public_shares_disabled": "管理員已禁止建立對外公開分享連結，請選擇「僅內部員工可存取」。",
   "spaces.quota_exceeded": "已超出空間或全域儲存容量硬配額，請聯絡管理員擴充或清理資源回收桶。",
   "spaces.rate_limited": "資料庫操作過於頻繁，請稍後再試。",
   "spaces.share_expired": "該分享連結已過期、已被撤回或已達檢視次數上限。",

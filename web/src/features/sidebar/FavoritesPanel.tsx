@@ -31,7 +31,12 @@ export function FavoritesPanel() {
           ) : (
             <FileText className="size-4 shrink-0 text-primary" />
           )}
-          <span className="truncate">{item.nodeName || item.nodeId}</span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate leading-tight">{item.nodeName || item.nodeId}</p>
+            {item.spaceName && (
+              <p className="truncate text-[11px] text-muted-foreground">{item.spaceName}</p>
+            )}
+          </div>
         </button>
       ))}
     </div>

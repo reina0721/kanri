@@ -1,5 +1,5 @@
 import type { BreadcrumbItem, Space } from '@/lib/api/types'
-import { ChevronRight, FolderKanban } from 'lucide-react'
+import { ChevronRight, FolderKanban, Lock } from 'lucide-react'
 import { Link } from 'react-router'
 
 interface Props {
@@ -26,21 +26,17 @@ export function BreadcrumbsBar({ space, breadcrumbs }: Props) {
         return (
           <span key={crumb.nodeId} className="inline-flex items-center gap-1">
             <ChevronRight className="size-3 opacity-60" />
-            {isLast || crumb.traverseOnly ? (
-              <span
-                className={
-                  isLast
-                    ? 'px-1 font-medium text-foreground'
-                    : 'px-1 text-muted-foreground/80'
-                }
-              >
+            {isLast ? (
+              <span className="inline-flex items-center gap-1 px-1 font-medium text-foreground">
+                {crumb.traverseOnly && <Lock className="size-3 text-muted-foreground" />}
                 {crumb.name}
               </span>
             ) : (
               <Link
                 to={`/s/${space.spaceId}/node/${crumb.nodeId}`}
-                className="rounded px-1.5 py-0.5 hover:bg-muted-surface hover:text-foreground"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted-surface hover:text-foreground"
               >
+                {crumb.traverseOnly && <Lock className="size-2.5 opacity-70" />}
                 {crumb.name}
               </Link>
             )}

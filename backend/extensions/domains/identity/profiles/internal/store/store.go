@@ -661,6 +661,78 @@ func (s *OperationsStore) GetPublicProfile(ctx context.Context, uid int64) (api.
 	return toProfile(doc, nil), nil
 }
 
+func (s *OperationsStore) SearchDirectory(ctx context.Context, q api.DirectoryQuery) ([]api.Profile, int64, error) {
+	st, err := resolveStore(s.Handle)
+	if err != nil {
+		return nil, 0, err
+	}
+	nowMs := clock.Now(s.Clock).UnixMilli()
+	var clauses []datastore.Filter
+	if s.AccountStatus != nil {
+		activeIDs, matchErr := s.AccountStatus.MatchAccountIDs(ctx, "", "active", nowMs)
+		if matchErr != nil {
+			return nil, 0, matchErr
+		}
+		if len(activeIDs) == 0 {
+			return []api.Profile{}, 0, nil
+		}
+		clauses = append(clauses, datastore.In("UUID", activeIDs...))
+	}
+	if kw := strings.TrimSpace(q.Query); kw != "" {
+		orClauses := []datastore.Filter{
+			datastore.ContainsFold("username", kw),
+			datastore.ContainsFold("userNickname", kw),
+			datastore.ContainsFold("department", kw),
+			datastore.ContainsFold("jobTitle", kw),
+		}
+		if q.IncludeEmail && s.AccountStatus != nil {
+			if emailIDs, emailErr := s.AccountStatus.MatchAccountIDs(ctx, kw, "active", nowMs); emailErr == nil && len(emailIDs) > 0 {
+				orClauses = append(orClauses, datastore.In("UUID", emailIDs...))
+			}
+		}
+		clauses = append(clauses, datastore.Or(orClauses...))
+	}
+	filter := datastore.And(clauses...)
+	col := st.Collection(colUserInfos)
+	total, err := col.Count(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	skip := int64((q.Page - 1) * q.PageSize)
+	docs, err := datastore.FindAll[infoDoc](
+		ctx,
+		col,
+		filter,
+		datastore.WithSort(datastore.Asc("uid")),
+		datastore.WithSkip(skip),
+		datastore.WithLimit(int64(q.PageSize)),
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	var acctMap map[string]AccountSummary
+	if q.IncludeEmail && s.Accounts != nil && len(docs) > 0 {
+		ids := make([]string, 0, len(docs))
+		for _, doc := range docs {
+			ids = append(ids, doc.UUID)
+		}
+		if m, err := s.Accounts.BatchByAccountIDs(ctx, ids); err == nil {
+			acctMap = m
+		}
+	}
+	items := make([]api.Profile, 0, len(docs))
+	for _, doc := range docs {
+		prof := toProfile(doc, nil)
+		if q.IncludeEmail {
+			if acct, ok := acctMap[doc.UUID]; ok {
+				prof.Email = acct.Email
+			}
+		}
+		items = append(items, prof)
+	}
+	return items, total, nil
+}
+
 func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQuery) ([]api.Profile, int64, error) {
 	st, err := resolveStore(s.Handle)
 	if err != nil {

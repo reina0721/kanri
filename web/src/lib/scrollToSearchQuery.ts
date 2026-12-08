@@ -1,7 +1,7 @@
 import { PAGE_CONTENT_SELECTOR } from './pageContentRoot'
 
 // Name of the CSS custom highlight (styled via ::highlight() in index.css).
-export const SEARCH_QUERY_HIGHLIGHT = 'leafwiki-search-query'
+export const SEARCH_QUERY_HIGHLIGHT = 'kanri-search-query'
 const SCROLL_CONTAINER_ID = 'scroll-container'
 
 export type ScrollToSearchQueryOptions = {

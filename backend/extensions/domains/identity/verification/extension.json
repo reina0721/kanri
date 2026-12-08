@@ -455,6 +455,13 @@
           "fallback": "local"
         },
         {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.RandomBytes",
           "name": "random.bytes",
           "range": "1.0",

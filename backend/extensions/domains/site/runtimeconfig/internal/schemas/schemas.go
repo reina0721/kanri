@@ -114,6 +114,7 @@ func (s *Schemas) Snapshot() []runtimecfg.SchemaSpec {
 	builtins := []runtimecfg.SchemaSpec{
 		DefaultSecurityHeadersSchema(),
 		DefaultSiteBrandingSchema(),
+		DefaultSitePortalSchema(),
 		DefaultMailDeliverySchema(),
 	}
 	seen := make(map[string]bool, len(builtins))
@@ -149,6 +150,8 @@ func (s *Schemas) Lookup(namespace string) (runtimecfg.SchemaSpec, bool) {
 		return DefaultSecurityHeadersSchema(), true
 	case "site.branding":
 		return DefaultSiteBrandingSchema(), true
+	case "site.portal":
+		return DefaultSitePortalSchema(), true
 	case "mail.delivery":
 		return DefaultMailDeliverySchema(), true
 	default:
@@ -171,6 +174,39 @@ func DefaultSiteBrandingSchema() runtimecfg.SchemaSpec {
 			{Key: "defaultLocale", Type: runtimecfg.TypeString, Default: def.DefaultLocale, Enum: []string{"en", "zh-Hans", "zh-Hant", "ja", "ko"}, HotReload: true, DescriptionKey: "site.branding.default_locale"},
 			{Key: "customFooterText", Type: runtimecfg.TypeString, Default: def.CustomFooterText, HotReload: true, DescriptionKey: "site.branding.custom_footer_text"},
 			{Key: "supportEmail", Type: runtimecfg.TypeString, Default: def.SupportEmail, HotReload: true, DescriptionKey: "site.branding.support_email"},
+		},
+	}
+}
+
+// DefaultSitePortalSchema declares the built-in schema for "site.portal".
+func DefaultSitePortalSchema() runtimecfg.SchemaSpec {
+	def := api.DefaultSitePortalPolicy()
+	minThreshold, maxThreshold := 5.0, 128.0
+	minChunk, maxChunk := 5.0, 64.0
+	minConc, maxConc := 1.0, 8.0
+	minAvatar, maxAvatar := 1.0, 20.0
+	minShareExp, maxShareExp := 0.0, 365.0
+	minPage, maxPage := 20.0, 100.0
+	minDebounce, maxDebounce := 100.0, 1000.0
+	return runtimecfg.SchemaSpec{
+		Namespace: "site.portal",
+		Owner:     "domains.runtimeconfig",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "consoleUrl", Type: runtimecfg.TypeString, Default: def.ConsoleURL, HotReload: true, DescriptionKey: "site.portal.console_url"},
+			{Key: "uploadMultipartThresholdMb", Type: runtimecfg.TypeInt, Default: def.UploadMultipartThresholdMB, Min: &minThreshold, Max: &maxThreshold, HotReload: true, DescriptionKey: "site.portal.upload_multipart_threshold_mb"},
+			{Key: "uploadChunkSizeMb", Type: runtimecfg.TypeInt, Default: def.UploadChunkSizeMB, Min: &minChunk, Max: &maxChunk, HotReload: true, DescriptionKey: "site.portal.upload_chunk_size_mb"},
+			{Key: "uploadConcurrency", Type: runtimecfg.TypeInt, Default: def.UploadConcurrency, Min: &minConc, Max: &maxConc, HotReload: true, DescriptionKey: "site.portal.upload_concurrency"},
+			{Key: "avatarMaxSizeMb", Type: runtimecfg.TypeInt, Default: def.AvatarMaxSizeMB, Min: &minAvatar, Max: &maxAvatar, HotReload: true, DescriptionKey: "site.portal.avatar_max_size_mb"},
+			{Key: "avatarAllowedMimeTypes", Type: runtimecfg.TypeStringList, Default: def.AvatarAllowedMIMETypes, HotReload: true, DescriptionKey: "site.portal.avatar_allowed_mime_types"},
+			{Key: "directorySearchEnabled", Type: runtimecfg.TypeBool, Default: def.DirectorySearchEnabled, HotReload: true, DescriptionKey: "site.portal.directory_search_enabled"},
+			{Key: "directoryShowEmail", Type: runtimecfg.TypeBool, Default: def.DirectoryShowEmail, HotReload: true, DescriptionKey: "site.portal.directory_show_email"},
+			{Key: "allowPublicShares", Type: runtimecfg.TypeBool, Default: def.AllowPublicShares, HotReload: true, DescriptionKey: "site.portal.allow_public_shares"},
+			{Key: "shareDefaultExpiryDays", Type: runtimecfg.TypeInt, Default: def.ShareDefaultExpiryDays, Min: &minShareExp, Max: &maxShareExp, HotReload: true, DescriptionKey: "site.portal.share_default_expiry_days"},
+			{Key: "realtimeEnabled", Type: runtimecfg.TypeBool, Default: def.RealtimeEnabled, HotReload: true, DescriptionKey: "site.portal.realtime_enabled"},
+			{Key: "realtimeAutoRefresh", Type: runtimecfg.TypeBool, Default: def.RealtimeAutoRefresh, HotReload: true, DescriptionKey: "site.portal.realtime_auto_refresh"},
+			{Key: "realtimeBaseUrl", Type: runtimecfg.TypeString, Default: def.RealtimeBaseURL, HotReload: true, DescriptionKey: "site.portal.realtime_base_url"},
+			{Key: "defaultPageSize", Type: runtimecfg.TypeInt, Default: def.DefaultPageSize, Min: &minPage, Max: &maxPage, HotReload: true, DescriptionKey: "site.portal.default_page_size"},
+			{Key: "searchDebounceMs", Type: runtimecfg.TypeInt, Default: def.SearchDebounceMs, Min: &minDebounce, Max: &maxDebounce, HotReload: true, DescriptionKey: "site.portal.search_debounce_ms"},
 		},
 	}
 }

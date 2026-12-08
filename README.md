@@ -29,14 +29,15 @@ flowchart LR
 
 - `backend/`: Pure-Go (`CGO_ENABLED=0`) modular backend with four-quadrant extension leaves, 6 static catalog profiles, 5 executables, 53 architecture guard tests, and multi-store E2E tests.
 - `console/`: Web management console covering bootstrap & setup wizards, employee lifecycle (CSV bulk import & 5-step offboarding), drag-and-drop org tree, space governance, ACL tree & Explain graph, desktop sync fleet, RBAC templates, compliance audit exports, capacity & GC telemetry, cluster/probe monitoring, data maintenance, system updates, and visual multi-store topology (`/storage`).
-- `web/`: End-user knowledge workspace client.
+- `web/`: End-user knowledge workspace client featuring personal workbench, implicit-traversal directory tree, multi-format online viewers (Markdown, PDF canvas, image lightbox, CSV/code, Office-to-PDF) with anti-download watermark shield, inline editor with 409 conflict merge, deduplicated resumable folder/file uploads, version diff & restore, activity stream, trash recovery, file/folder shares, employee-picker ACL drawer with Explain diagnostics, `Ctrl+K` command palette, self-service 2FA/PAT/sync-device settings, realtime WS/SSE updates, 5-locale i18n, and dynamic runtime configuration via `GET /api/v1/site/config`.
 - `backend/docs/`:
   - [Architecture Overview](backend/docs/architecture/overview.md)
   - [Multi-Store Topology and Datastore Spec](backend/docs/specs/storage-topology-and-datastore.md)
   - [HTTP Envelope, Auth & Streaming Security Spec](backend/docs/specs/http-and-auth.md)
   - [Backend Implemented Features](backend/docs/plans/backend-features-implemented.md)
   - [Backend Unimplemented Roadmap](backend/docs/plans/backend-features-unimplemented.md)
-  - [Web User Client Checklist](backend/docs/plans/web-features-unimplemented.md)
+  - [Web User Client Implemented Features](backend/docs/plans/web-features-implemented.md)
+  - [Web User Client Roadmap](backend/docs/plans/web-features-unimplemented.md)
   - [Windows Desktop Client Checklist](backend/docs/plans/desktop-win-features-unimplemented.md)
   - [Web Management Console Implemented Features](backend/docs/plans/console-features-implemented.md)
   - [Web Management Console Checklist](backend/docs/plans/console-features-unimplemented.md)

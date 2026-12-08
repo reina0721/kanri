@@ -61,7 +61,7 @@ async function ensureMermaidInitialized(
       dompurifyConfig: labelSanitizeConfig,
       theme,
       deterministicIds: true,
-      deterministicIDSeed: 'leafwiki',
+      deterministicIDSeed: 'kanri',
     })
     mermaid.setParseErrorHandler((err) => {
       console.warn('Mermaid parse error:', err)

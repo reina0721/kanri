@@ -11,7 +11,8 @@
 - **Feature Checklists**
   - [Backend — Implemented Features](plans/backend-features-implemented.md)
   - [Backend — Unimplemented Roadmap](plans/backend-features-unimplemented.md)
-  - [Web User Client — Feature Checklist](plans/web-features-unimplemented.md)
+  - [Web User Client — Implemented Features](plans/web-features-implemented.md)
+  - [Web User Client — Unimplemented Roadmap](plans/web-features-unimplemented.md)
   - [Windows Desktop Client — Feature Checklist](plans/desktop-win-features-unimplemented.md)
   - [Web Management Console — Implemented Features](plans/console-features-implemented.md)
   - [Web Management Console — Unimplemented Roadmap](plans/console-features-unimplemented.md)

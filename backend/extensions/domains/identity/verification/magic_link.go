@@ -9,6 +9,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/api"
 	factorhttp "github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/http"
@@ -42,6 +43,7 @@ type MagicLinkInputs struct {
 	Routes      transport.Routes
 	Admission   admission.Policy
 	Clock       clock.Source
+	RuntimeCfg  runtimecfg.Reader
 	RandomBytes io.Reader
 }
 
@@ -61,6 +63,7 @@ func BindMagicLink(in MagicLinkInputs) (result MagicLinkOutputs, err error) {
 		Admission:   in.Admission,
 		Clock:       in.Clock,
 		Settings:    in.Settings,
+		RuntimeCfg:  in.RuntimeCfg,
 		RandomBytes: in.RandomBytes,
 	}
 	if in.Routes != nil && in.Responder != nil {

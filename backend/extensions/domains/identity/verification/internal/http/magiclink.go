@@ -38,6 +38,8 @@ func AddMagicLink(out transport.Routes, resp transport.Responder, issuer MagicLi
 			writeError(resp, w, r, http.StatusUnprocessableEntity, "verification.invalid_input")
 		case magiclink.IssueOriginDenied:
 			writeError(resp, w, r, http.StatusForbidden, "verification.origin_denied")
+		case magiclink.IssueDisabled:
+			writeError(resp, w, r, http.StatusForbidden, "verification.magic_link_disabled")
 		case magiclink.IssueRateLimited:
 			retry := res.RetryAfterSeconds
 			if retry < 1 {

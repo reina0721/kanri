@@ -3,6 +3,11 @@ import { KanriApiError } from '@/lib/api/client'
 import * as setupAPI from '@/lib/api/setup'
 import type { UserProfile, UserSettings } from '@/lib/api/types'
 import { create } from 'zustand'
+import { useDrawersStore } from './drawers'
+import { useRealtimeStore } from './realtime'
+import { useSiteConfigStore } from './siteConfig'
+import { useTreeStore } from './tree'
+import { useUserDirectoryStore } from './userDirectory'
 
 export type SystemState = 'checking' | 'ready' | 'unconfigured' | 'unreachable'
 
@@ -21,7 +26,7 @@ interface SessionState {
 }
 
 const DEFAULT_CONSOLE_URL =
-  import.meta.env.VITE_CONSOLE_URL || 'http://localhost:5174/setup'
+  import.meta.env.VITE_CONSOLE_URL || '/console/setup'
 
 export const useSessionStore = create<SessionState>((set) => ({
   initialized: false,
@@ -49,9 +54,14 @@ export const useSessionStore = create<SessionState>((set) => ({
         })
         return
       }
-      set({ systemState: 'ready' })
+      set({
+        systemState: 'ready',
+        consoleUrlHint:
+          import.meta.env.VITE_CONSOLE_URL ||
+          setupStatus.defaults?.consoleUrlHint ||
+          DEFAULT_CONSOLE_URL,
+      })
     } catch (err) {
-      // Distinguish unreachable / proxy gateway errors from structured responses.
       const isGatewayError =
         err instanceof KanriApiError ? err.status >= 500 : true
       set({
@@ -63,6 +73,9 @@ export const useSessionStore = create<SessionState>((set) => ({
       })
       return
     }
+
+    // Load dynamic site configuration (branding, portal limits, feature flags)
+    await useSiteConfigStore.getState().loadSiteConfig(true)
 
     try {
       const status = await authAPI.getSessionStatus()
@@ -100,6 +113,10 @@ export const useSessionStore = create<SessionState>((set) => ({
     } catch {
       // Ignore network errors on logout
     } finally {
+      useTreeStore.getState().reset()
+      useDrawersStore.getState().close()
+      useUserDirectoryStore.getState().reset()
+      useRealtimeStore.getState().reset()
       set({ profile: null, settings: null, initialized: true })
     }
   },

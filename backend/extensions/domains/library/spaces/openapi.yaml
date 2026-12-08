@@ -287,6 +287,14 @@ paths:
         - { name: shareId, in: path, required: true, schema: { type: string } }
       responses:
         "204": { description: Share link revoked }
+  /api/v1/shares/{token}:
+    get:
+      operationId: peekShareLink
+      tags: [library, spaces]
+      summary: Inspect non-sensitive share link status (auth/password/expiry requirements) without incrementing views
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Share link requirement metadata }
   /api/v1/shares/{token}/access:
     post:
       operationId: accessShareLink
@@ -294,7 +302,25 @@ paths:
       summary: Resolve a share link (with optional password) and mint controlled stream grants
       parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
       responses:
-        "200": { description: Resolved shared file metadata and stream URLs }
+        "200": { description: Resolved shared file or folder metadata and stream URLs }
+  /api/v1/shares/{token}/tree:
+    post:
+      operationId: listSharedFolderTree
+      tags: [library, spaces]
+      summary: Browse child entries within a shared folder link
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Child entries inside the shared folder subtree }
+  /api/v1/shares/{token}/nodes/{nodeId}/access:
+    post:
+      operationId: accessSharedFolderNode
+      tags: [library, spaces]
+      summary: Mint controlled preview or download stream grants for a file inside a shared folder
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Resolved shared child file metadata and stream URLs }
   /api/v1/search:
     get:
       operationId: searchLibraryNodes
@@ -303,6 +329,14 @@ paths:
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: Matching visible nodes }
+  /api/v1/me/activity:
+    get:
+      operationId: listMyRecentActivity
+      tags: [library, spaces]
+      summary: List recent revision activity aggregated across spaces accessible to the authenticated user
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Recent space activity feed }
   /api/v1/me/bookmarks:
     get:
       operationId: listMyBookmarks

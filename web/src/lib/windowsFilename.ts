@@ -22,7 +22,35 @@ export function validateWindowsFilename(name: string): FilenameValidationError |
     if (name.charCodeAt(i) < 32) return 'illegalChar'
   }
   if (name.endsWith(' ') || name.endsWith('.')) return 'trailingDotOrSpace'
-  const stem = name.split('.')[0]?.toUpperCase() ?? ''
+  const stem = (name.split('.')[0] ?? '').trim().toUpperCase()
   if (WINDOWS_RESERVED_NAMES.has(stem)) return 'reservedName'
   return null
+}
+
+export function sanitizeFilename(raw: string): string {
+  let stripped = ''
+  for (let i = 0; i < raw.length; i++) {
+    stripped += raw.charCodeAt(i) < 32 ? '_' : raw[i]
+  }
+  let clean = stripped
+    .replace(/[<>:"/\\|?*]/g, '_')
+    .replace(/[. ]+$/, '')
+    .trim()
+  if (!clean || clean === '.' || clean === '..') {
+    clean = 'file'
+  }
+  const stem = (clean.split('.')[0] ?? '').trim().toUpperCase()
+  if (WINDOWS_RESERVED_NAMES.has(stem)) {
+    clean = `_${clean}`
+  }
+  if (clean.length > 255) {
+    const dot = clean.lastIndexOf('.')
+    if (dot > 0 && clean.length - dot <= 20) {
+      const ext = clean.slice(dot)
+      clean = `${clean.slice(0, 255 - ext.length)}${ext}`
+    } else {
+      clean = clean.slice(0, 255)
+    }
+  }
+  return clean
 }

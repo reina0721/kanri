@@ -5,6 +5,7 @@ import type {
   ACLPreset,
   ACLRule,
   Capability,
+  NodeACLPolicyResponse,
   NodeACLResponse,
   SpaceACLResponse,
 } from './types'
@@ -45,10 +46,46 @@ export async function setNodeACLInheritance(
   )
 }
 
+export async function getNodeACLPolicy(
+  spaceId: string,
+  nodeId: string,
+): Promise<NodeACLPolicyResponse> {
+  return apiRequest<NodeACLPolicyResponse>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/acl/policy`,
+  )
+}
+
+export async function updateNodeACLPolicy(
+  spaceId: string,
+  nodeId: string,
+  payload: {
+    inheritParent?: boolean
+    requireStepUp2FA?: boolean
+    approvalRequired?: boolean
+    allowedCidrs?: string[]
+  },
+): Promise<NodeACLPolicyResponse> {
+  return apiRequest<NodeACLPolicyResponse>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/acl/policy`,
+    {
+      method: 'PUT',
+      body: payload,
+    },
+  )
+}
+
 export interface CreateACLRuleInput {
   principalKind: 'user' | 'team' | 'authenticated'
   principalId?: string
   presetKey?: string
+  effect?: 'allow' | 'deny'
+  capabilities?: Capability[]
+  inheritToChildren?: boolean
+  expiresAt?: string | null
+  note?: string
+}
+
+export interface UpdateACLRuleInput {
   effect?: 'allow' | 'deny'
   capabilities?: Capability[]
   inheritToChildren?: boolean
@@ -75,6 +112,20 @@ export async function createNodeACLRule(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/acl/rules`,
     {
       method: 'POST',
+      body: payload,
+    },
+  )
+}
+
+export async function updateACLRule(
+  spaceId: string,
+  ruleId: string,
+  payload: UpdateACLRuleInput,
+): Promise<ACLRule> {
+  return apiRequest<ACLRule>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/acl/rules/${encodeURIComponent(ruleId)}`,
+    {
+      method: 'PATCH',
       body: payload,
     },
   )

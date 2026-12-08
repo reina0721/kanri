@@ -1,267 +1,213 @@
 {
   "layout": {
-    "toggleSidebar": "Toggle sidebar",
-    "resizeSidebar": "Resize sidebar",
-    "closeSidebar": "Close sidebar"
+    "toggleSidebar": "사이드바 전환",
+    "resizeSidebar": "사이드바 너비 조절",
+    "closeSidebar": "사이드바 닫기"
   },
   "breadcrumbs": {
-    "navAriaLabel": "Breadcrumb"
+    "navAriaLabel": "경로 탐색"
   },
   "section": {
-    "overviewTitle": "Overview of '{{title}}'",
-    "overviewDescriptionBase": "This page is the default overview of the section and lists its pages and sections.",
-    "overviewDescriptionEditorHint": "When editing this page, you can define a custom start page for the section.",
-    "overviewDescriptionReadOnly": "This page is an auto-generated overview of the section.",
-    "emptyTitle": "This section is empty.",
-    "emptyDescriptionEditor": "The section {{title}} does not contain any pages or sections yet. Start by adding a new page or create a new section.",
-    "emptyDescriptionReadOnly": "The section {{title}} does not contain any pages or sections yet.",
-    "addPage": "Add Page",
-    "addSection": "Add Section",
-    "subpagesAriaLabel": "Subpages of {{title}}",
-    "sectionSuffix": "(Section)",
-    "updatedByLabel": "Updated by {{editor}} · {{time}}",
-    "updatedLabel": "Updated {{time}}",
-    "subpageCount_one": "{{count}} subpage",
-    "subpageCount_other": "{{count}} subpages"
+    "overviewTitle": "'{{title}}' 개요",
+    "overviewDescriptionBase": "이 섹션의 기본 개요 페이지로, 하위 페이지와 섹션을 보여줍니다.",
+    "overviewDescriptionEditorHint": "이 페이지를 편집하여 섹션의 시작 페이지를 직접 구성할 수 있습니다.",
+    "overviewDescriptionReadOnly": "이 페이지는 섹션에 대해 자동으로 생성된 개요입니다.",
+    "emptyTitle": "이 섹션은 비어 있습니다.",
+    "emptyDescriptionEditor": "{{title}} 섹션에 아직 페이지나 하위 섹션이 없습니다. 새 페이지나 섹션을 추가해 보세요.",
+    "emptyDescriptionReadOnly": "{{title}} 섹션에 아직 페이지나 하위 섹션이 없습니다.",
+    "addPage": "페이지 추가",
+    "addSection": "섹션 추가",
+    "subpagesAriaLabel": "{{title}}의 하위 페이지",
+    "sectionSuffix": "(섹션)",
+    "updatedByLabel": "{{editor}}님이 업데이트 · {{time}}",
+    "updatedLabel": "{{time}}에 업데이트됨",
+    "subpageCount_one": "하위 페이지 {{count}}개",
+    "subpageCount_other": "하위 페이지 {{count}}개"
   },
   "markdownPreview": {
-    "renderError": "This page contains Markdown that could not be rendered safely.",
-    "brokenLinkTooltip": "This page doesn't exist yet."
+    "renderError": "안전하게 렌더링할 수 없는 Markdown 내용이 포함되어 있습니다.",
+    "brokenLinkTooltip": "아직 생성되지 않은 페이지입니다."
   },
   "mermaid": {
-    "renderError": "Unable to render Mermaid diagram.",
-    "chunkLoadError": "This diagram couldn't load because a newer version of LeafWiki is available. Reload the page to fix this.",
-    "noSvgOutput": "No SVG element in Mermaid output"
+    "renderError": "Mermaid 다이어그램을 렌더링할 수 없습니다.",
+    "chunkLoadError": "Kanri의 새 버전이 배포되어 다이어그램을 불러올 수 없습니다. 페이지를 새로 고쳐 주세요.",
+    "noSvgOutput": "Mermaid 출력에 SVG 요소가 없습니다"
   },
   "headline": {
-    "linkToSection": "Link to section"
+    "linkToSection": "섹션 링크"
   },
   "backlinks": {
-    "errorPrefix": "Error: {{error}}",
-    "pageIdRequired": "Page ID is required",
-    "fetchFailedFallback": "Failed to fetch link status",
-    "referencedBy": "Referenced by",
-    "loading": "Loading…",
-    "noReferences": "No pages reference this page.",
-    "brokenLinks": "Broken links",
-    "noBrokenLinks": "No broken links.",
-    "brokenOutgoingsTitle": "This page links to missing targets",
-    "brokenIncomingTitle": "Pages linking to an old path"
+    "errorPrefix": "오류: {{error}}",
+    "pageIdRequired": "페이지 ID가 필요합니다",
+    "fetchFailedFallback": "링크 상태를 불러오지 못했습니다",
+    "referencedBy": "참조하는 페이지",
+    "loading": "불러오는 중…",
+    "noReferences": "이 페이지를 참조하는 페이지가 없습니다.",
+    "brokenLinks": "끊어진 링크",
+    "noBrokenLinks": "끊어진 링크가 없습니다.",
+    "brokenOutgoingsTitle": "존재하지 않는 대상을 가리키는 링크",
+    "brokenIncomingTitle": "이전 경로를 가리키는 페이지"
   },
   "pinned": {
-    "sectionTitle": "Pinned",
-    "pagesSectionTitle": "Pages",
-    "pinPage": "Pin",
-    "unpinPage": "Unpin",
-    "pinSuccess": "Page pinned",
-    "unpinSuccess": "Page unpinned",
-    "pinError": "Failed to update pin status",
-    "togglePinnedSection": "Toggle pinned pages section",
-    "togglePagesSection": "Toggle pages section",
-    "unpinPageAriaLabel": "Unpin page"
+    "sectionTitle": "고정됨",
+    "pagesSectionTitle": "페이지",
+    "pinPage": "고정",
+    "unpinPage": "고정 해제",
+    "pinSuccess": "페이지가 고정되었습니다",
+    "unpinSuccess": "고정이 해제되었습니다",
+    "pinError": "고정 상태를 변경하지 못했습니다",
+    "togglePinnedSection": "고정 영역 전환",
+    "togglePagesSection": "페이지 영역 전환",
+    "unpinPageAriaLabel": "페이지 고정 해제"
   },
   "favorites": {
-    "sectionTitle": "Favorites",
-    "addFavorite": "Add to favorites",
-    "removeFavorite": "Remove from favorites",
-    "addSuccess": "Added to favorites",
-    "removeSuccess": "Removed from favorites",
-    "favoriteError": "Failed to update favorites",
-    "toggleFavoritesSection": "Toggle favorites section"
+    "sectionTitle": "즐겨찾기",
+    "addFavorite": "즐겨찾기에 추가",
+    "removeFavorite": "즐겨찾기에서 제거",
+    "addSuccess": "즐겨찾기에 추가되었습니다",
+    "removeSuccess": "즐겨찾기에서 제거되었습니다",
+    "favoriteError": "즐겨찾기 상태를 변경하지 못했습니다",
+    "toggleFavoritesSection": "즐겨찾기 영역 전환"
   },
   "toc": {
-    "title": "Table of contents",
-    "onThisPage": "On this page",
-    "highlights": "Highlights",
-    "downloads": "Attached Media",
-    "collapse": "Collapse table of contents",
-    "expand": "Expand table of contents"
+    "title": "목차",
+    "onThisPage": "이 페이지의 목차",
+    "highlights": "강조 표시",
+    "downloads": "첨부 미디어",
+    "collapse": "목차 접기",
+    "expand": "목차 펼치기"
   },
   "toolbar": {
-    "moreActions": "More actions",
-    "expandAll": "Expand all",
-    "collapseAll": "Collapse all",
-    "sortPages": "Sort pages",
-    "refresh": "Refresh explorer",
-    "refreshSuccess": "Explorer refreshed",
-    "refreshError": "Refresh failed",
-    "refreshAlreadyRunning": "Refresh already in progress",
-    "refreshPullFailed": "Pulling remote changes failed",
-    "syncJobLostFallback": "Sync job lost — server may have restarted"
+    "moreActions": "더 보기",
+    "expandAll": "모두 펼치기",
+    "collapseAll": "모두 접기",
+    "sortPages": "페이지 정렬",
+    "refresh": "탐색기 새로 고침",
+    "refreshSuccess": "탐색기를 새로 고쳤습니다",
+    "refreshError": "새로 고침에 실패했습니다",
+    "refreshAlreadyRunning": "새로 고침이 이미 진행 중입니다",
+    "refreshPullFailed": "원격 변경 사항을 가져오지 못했습니다",
+    "syncJobLostFallback": "동기화 작업을 찾을 수 없습니다 — 서버가 재시작되었을 수 있습니다"
   },
   "pageToolbar": {
-    "itemPage": "Page",
-    "itemSection": "Section",
-    "editButton": "Edit {{item}}",
-    "shareButton": "Share {{item}}",
-    "printButton": "Print {{item}}",
-    "copyButton": "Copy {{item}}",
-    "deleteButton": "Delete {{item}}",
-    "historyButton": "{{item}} History"
+    "itemPage": "페이지",
+    "itemSection": "섹션",
+    "editButton": "{{item}} 편집",
+    "shareButton": "{{item}} 공유",
+    "printButton": "{{item}} 인쇄",
+    "copyButton": "{{item}} 복사",
+    "deleteButton": "{{item}} 삭제",
+    "historyButton": "{{item}} 기록"
   },
   "treeActions": {
-    "loading": "Loading...",
-    "loadErrorPrefix": "Error: {{error}}",
-    "createNewPageTooltip": "Create new page",
-    "createNewSectionTooltip": "Create new section",
-    "untitledPage": "Untitled Page",
-    "convertedToast": "Page converted successfully",
-    "conflictRetryMessage": "This page was modified by another user. Please try again.",
-    "convertErrorFallback": "Failed to convert page",
-    "renameEditingWarning": "This {{item}} is currently being edited. Please use the editor title bar to rename it.",
-    "renamedToast": "{{item}} renamed successfully",
-    "renameErrorFallback": "Failed to rename page",
-    "deleteEditingWarning": "This {{item}} is currently being edited. Please close the editor before deleting it.",
-    "menuAddPage": "Add Page",
-    "menuAddSection": "Add Section",
-    "menuEdit": "Edit {{item}}",
-    "menuRename": "Rename {{item}}",
-    "menuCopyPage": "Copy Page",
-    "menuSortChildren": "Sort {{item}} Children",
-    "menuMove": "Move {{item}}",
-    "menuConvertToPage": "Convert to Page",
-    "menuConvertToSection": "Convert to Section",
-    "menuDelete": "Delete {{item}}",
-    "emptySectionToast": "\"{{title}}\" is now an empty section",
-    "convertBackAction": "Convert back to page",
-    "convertedBackToast": "\"{{title}}\" is a page again",
-    "convertBackErrorFallback": "Failed to convert section back to page",
-    "reorderErrorFallback": "Failed to reorder pages",
-    "moveErrorFallback": "Failed to move page"
+    "loading": "불러오는 중…",
+    "loadErrorPrefix": "오류: {{error}}",
+    "createNewPageTooltip": "새 페이지 만들기",
+    "createNewSectionTooltip": "새 섹션 만들기",
+    "untitledPage": "제목 없는 페이지",
+    "convertedToast": "페이지가 변환되었습니다",
+    "conflictRetryMessage": "다른 사용자가 수정했습니다. 다시 시도해 주세요.",
+    "convertErrorFallback": "페이지 변환에 실패했습니다",
+    "renameEditingWarning": "이 {{item}}은(는) 편집 중입니다. 편집기 제목 표시줄에서 이름을 변경해 주세요.",
+    "renamedToast": "{{item}} 이름이 변경되었습니다",
+    "renameErrorFallback": "이름 변경에 실패했습니다",
+    "deleteEditingWarning": "이 {{item}}은(는) 편집 중입니다. 삭제하기 전에 편집기를 닫아 주세요.",
+    "menuAddPage": "페이지 추가",
+    "menuAddSection": "섹션 추가",
+    "menuEdit": "{{item}} 편집",
+    "menuRename": "{{item}} 이름 변경",
+    "menuCopyPage": "페이지 복사",
+    "menuSortChildren": "{{item}} 하위 항목 정렬",
+    "menuMove": "{{item}} 이동",
+    "menuConvertToPage": "페이지로 변환",
+    "menuConvertToSection": "섹션으로 변환",
+    "menuDelete": "{{item}} 삭제",
+    "emptySectionToast": "'{{title}}'이(가) 빈 섹션이 되었습니다",
+    "convertBackAction": "페이지로 되돌리기",
+    "convertedBackToast": "'{{title}}'이(가) 다시 페이지로 변경되었습니다",
+    "convertBackErrorFallback": "페이지로 되돌리지 못했습니다",
+    "reorderErrorFallback": "순서 변경에 실패했습니다",
+    "moveErrorFallback": "이동에 실패했습니다"
   },
   "codeBlock": {
-    "copyErrorToast": "Could not copy code",
-    "copiedToast": "Code copied",
-    "copyTooltip": "Copy code",
-    "copiedTooltip": "Copied",
-    "copyAriaLabel": "Copy code",
-    "copiedAriaLabel": "Code copied"
+    "copyErrorToast": "코드를 복사하지 못했습니다",
+    "copiedToast": "코드가 복사되었습니다",
+    "copyTooltip": "코드 복사",
+    "copiedTooltip": "복사됨",
+    "copyAriaLabel": "코드 복사",
+    "copiedAriaLabel": "코드 복사됨"
   },
   "designToggle": {
-    "switchToLight": "Switch to light mode",
-    "switchToDark": "Switch to dark mode"
+    "switchToLight": "라이트 모드로 전환",
+    "switchToDark": "다크 모드로 전환"
   },
   "imagePreview": {
-    "openInNewTab": "Open in new tab"
+    "openInNewTab": "새 탭에서 열기"
   },
   "pdfEmbed": {
     "defaultTitle": "PDF"
   },
   "pageSwitcher": {
-    "trigger": "Go to page",
-    "triggerWithHotkey": "Go to page ({{hotkey}})",
-    "dialogTitle": "Go to page",
-    "dialogDescription": "Search existing pages by title, path, or breadcrumb.",
-    "searchPlaceholder": "Type a page title…",
-    "searchAriaLabel": "Search pages",
-    "noMatch": "No matching page found.",
-    "matchingPagesAriaLabel": "Matching pages"
+    "trigger": "페이지로 이동",
+    "triggerWithHotkey": "페이지로 이동 ({{hotkey}})",
+    "dialogTitle": "페이지로 이동",
+    "dialogDescription": "제목이나 경로로 기존 페이지를 검색합니다.",
+    "searchPlaceholder": "페이지 제목 입력…",
+    "searchAriaLabel": "페이지 검색",
+    "noMatch": "일치하는 페이지가 없습니다.",
+    "matchingPagesAriaLabel": "일치하는 페이지"
   },
   "metadata": {
-    "propertiesToggle": "Properties ({{count}})"
+    "propertiesToggle": "속성 ({{count}})"
   },
   "shortcutsHelp": {
-    "menuItem": "Keyboard Shortcuts",
-    "title": "Available keyboard shortcuts",
-    "description": "A quick overview of shortcuts for the current page mode.",
-    "currentMode": "Current page mode: {{mode}}",
-    "dialogHint": "Dialog shortcuts are also included while this dialog is open.",
-    "closeButton": "Close",
+    "menuItem": "키보드 단축키",
+    "title": "사용 가능한 키보드 단축키",
+    "description": "현재 모드에서 사용할 수 있는 단축키 목록입니다.",
+    "currentMode": "현재 모드: {{mode}}",
+    "dialogHint": "대화 상자가 열려 있을 때는 대화 상자 단축키도 포함됩니다.",
+    "closeButton": "닫기",
     "categories": {
-      "navigation": "Navigation",
-      "editing": "Editing",
-      "viewing": "Viewing",
-      "dialogs": "Dialogs"
+      "navigation": "탐색",
+      "editing": "편집",
+      "viewing": "보기",
+      "dialogs": "대화 상자"
     },
     "modes": {
-      "view": "view",
-      "edit": "edit",
-      "history": "history",
-      "settings": "settings",
-      "dialog": "dialog"
+      "view": "보기",
+      "edit": "편집",
+      "history": "기록",
+      "settings": "설정",
+      "dialog": "대화 상자"
     },
     "items": {
-      "goToPage": {
-        "action": "Go to page"
-      },
-      "openShortcutsHelp": {
-        "action": "Open keyboard shortcuts"
-      },
-      "editPage": {
-        "action": "Edit page"
-      },
-      "sharePage": {
-        "action": "Share page"
-      },
-      "printPage": {
-        "action": "Print page"
-      },
-      "copyPage": {
-        "action": "Copy page"
-      },
-      "deletePage": {
-        "action": "Delete page"
-      },
-      "pageHistory": {
-        "action": "Page history"
-      },
-      "toggleToc": {
-        "action": "Toggle table of contents"
-      },
-      "openExplorer": {
-        "action": "Open explorer"
-      },
-      "openSearch": {
-        "action": "Open search"
-      },
-      "savePage": {
-        "action": "Save page"
-      },
-      "closeEditor": {
-        "action": "Close editor"
-      },
-      "formatBold": {
-        "action": "Format bold"
-      },
-      "formatItalic": {
-        "action": "Format italic"
-      },
-      "insertHeadingOne": {
-        "action": "Insert heading 1"
-      },
-      "insertHeadingTwo": {
-        "action": "Insert heading 2"
-      },
-      "insertHeadingThree": {
-        "action": "Insert heading 3"
-      },
-      "formatInlineCode": {
-        "action": "Format inline code"
-      },
-      "insertLink": {
-        "action": "Insert link"
-      },
-      "backToPage": {
-        "action": "Back to page"
-      },
-      "exitSettings": {
-        "action": "Exit settings"
-      },
-      "closeDialog": {
-        "action": "Close dialog"
-      },
-      "confirmDialog": {
-        "action": "Dialog default action"
-      },
-      "confirmRename": {
-        "action": "Confirm rename"
-      },
-      "cancelRename": {
-        "action": "Cancel rename"
-      },
-      "closeSearchSyntaxHelp": {
-        "action": "Close search syntax help"
-      }
+      "goToPage": { "action": "페이지로 이동" },
+      "openShortcutsHelp": { "action": "단축키 도움말 열기" },
+      "editPage": { "action": "페이지 편집" },
+      "sharePage": { "action": "페이지 공유" },
+      "printPage": { "action": "페이지 인쇄" },
+      "copyPage": { "action": "페이지 복사" },
+      "deletePage": { "action": "페이지 삭제" },
+      "pageHistory": { "action": "페이지 기록" },
+      "toggleToc": { "action": "목차 전환" },
+      "openExplorer": { "action": "탐색기 열기" },
+      "openSearch": { "action": "검색 열기" },
+      "savePage": { "action": "페이지 저장" },
+      "closeEditor": { "action": "편집기 닫기" },
+      "formatBold": { "action": "굵게" },
+      "formatItalic": { "action": "기울임꼴" },
+      "insertHeadingOne": { "action": "제목 1 삽입" },
+      "insertHeadingTwo": { "action": "제목 2 삽입" },
+      "insertHeadingThree": { "action": "제목 3 삽입" },
+      "formatInlineCode": { "action": "인라인 코드" },
+      "insertLink": { "action": "링크 삽입" },
+      "backToPage": { "action": "페이지로 돌아가기" },
+      "exitSettings": { "action": "설정 나가기" },
+      "closeDialog": { "action": "대화 상자 닫기" },
+      "confirmDialog": { "action": "대화 상자 기본 작업" },
+      "confirmRename": { "action": "이름 변경 확인" },
+      "cancelRename": { "action": "이름 변경 취소" },
+      "closeSearchSyntaxHelp": { "action": "검색 문법 도움말 닫기" }
     }
   }
 }

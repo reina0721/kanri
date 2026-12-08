@@ -43,18 +43,24 @@ type blobDoc struct {
 	UpdatedAt  int64  `json:"updatedAt"`
 }
 
+type completedPartDoc struct {
+	PartNumber int32  `json:"partNumber"`
+	ETag       string `json:"etag"`
+}
+
 type uploadSessionDoc struct {
-	UploadID          string `json:"uploadId"`
-	AccountID         string `json:"accountId"`
-	ExpectedSHA256    string `json:"expectedSha256,omitempty"`
-	ExpectedSizeBytes int64  `json:"expectedSizeBytes"`
-	MIMEType          string `json:"mimeType"`
-	Mode              string `json:"mode"`
-	ProviderUploadID  string `json:"providerUploadId,omitempty"`
-	StagingKey        string `json:"stagingKey"`
-	Status            string `json:"status"` // open | completed | aborted
-	CreatedAt         int64  `json:"createdAt"`
-	ExpiresAt         int64  `json:"expiresAt"`
+	UploadID          string             `json:"uploadId"`
+	AccountID         string             `json:"accountId"`
+	ExpectedSHA256    string             `json:"expectedSha256,omitempty"`
+	ExpectedSizeBytes int64              `json:"expectedSizeBytes"`
+	MIMEType          string             `json:"mimeType"`
+	Mode              string             `json:"mode"`
+	ProviderUploadID  string             `json:"providerUploadId,omitempty"`
+	StagingKey        string             `json:"stagingKey"`
+	Status            string             `json:"status"` // open | completed | aborted
+	UploadedParts     []completedPartDoc `json:"uploadedParts,omitempty"`
+	CreatedAt         int64              `json:"createdAt"`
+	ExpiresAt         int64              `json:"expiresAt"`
 }
 
 func toBlobInfo(d blobDoc) api.BlobInfo {
@@ -496,6 +502,93 @@ func (s *Store) PresignUploadPart(ctx context.Context, accountID, uploadID strin
 		Headers:   grant.Headers,
 		ExpiresAt: grant.ExpiresAt.UTC().UnixMilli(),
 	}, nil
+}
+
+func (s *Store) GetUploadSession(ctx context.Context, accountID, uploadID string, now int64) (api.UploadSessionStatus, error) {
+	st, err := s.store()
+	if err != nil {
+		return api.UploadSessionStatus{}, err
+	}
+	var doc uploadSessionDoc
+	found, err := st.Collection(UploadSessionsCollection).FindOne(ctx, datastore.Eq("uploadId", uploadID), &doc, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return api.UploadSessionStatus{}, err
+	}
+	if !found {
+		return api.UploadSessionStatus{}, api.ErrNotFound
+	}
+	if doc.AccountID != accountID {
+		return api.UploadSessionStatus{}, api.ErrOwnershipMismatch
+	}
+	status := doc.Status
+	if status == "open" && doc.ExpiresAt <= now {
+		status = "expired"
+	}
+	parts := make([]api.CompletedPart, 0, len(doc.UploadedParts))
+	for _, p := range doc.UploadedParts {
+		parts = append(parts, api.CompletedPart{PartNumber: p.PartNumber, ETag: p.ETag})
+	}
+	slices.SortFunc(parts, func(a, b api.CompletedPart) int {
+		if a.PartNumber < b.PartNumber {
+			return -1
+		}
+		if a.PartNumber > b.PartNumber {
+			return 1
+		}
+		return 0
+	})
+	return api.UploadSessionStatus{
+		UploadID:          doc.UploadID,
+		ExpectedSHA256:    doc.ExpectedSHA256,
+		ExpectedSizeBytes: doc.ExpectedSizeBytes,
+		MIMEType:          doc.MIMEType,
+		Mode:              doc.Mode,
+		Status:            status,
+		UploadedParts:     parts,
+		CreatedAt:         doc.CreatedAt,
+		ExpiresAt:         doc.ExpiresAt,
+	}, nil
+}
+
+func (s *Store) AckUploadPart(ctx context.Context, accountID, uploadID string, partNumber int32, etag string, now int64) error {
+	etag = strings.TrimSpace(etag)
+	if partNumber < 1 || partNumber > 10000 || etag == "" {
+		return api.ErrInvalidInput
+	}
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	col := st.Collection(UploadSessionsCollection)
+	var doc uploadSessionDoc
+	found, err := col.FindOne(ctx, datastore.Eq("uploadId", uploadID), &doc, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return err
+	}
+	if !found {
+		return api.ErrNotFound
+	}
+	if doc.AccountID != accountID {
+		return api.ErrOwnershipMismatch
+	}
+	if doc.Status != "open" || doc.ExpiresAt <= now || doc.Mode != api.UploadModeMultipart {
+		return api.ErrSessionClosed
+	}
+	parts := make([]completedPartDoc, 0, len(doc.UploadedParts)+1)
+	replaced := false
+	for _, p := range doc.UploadedParts {
+		if p.PartNumber == partNumber {
+			parts = append(parts, completedPartDoc{PartNumber: partNumber, ETag: etag})
+			replaced = true
+		} else {
+			parts = append(parts, p)
+		}
+	}
+	if !replaced {
+		parts = append(parts, completedPartDoc{PartNumber: partNumber, ETag: etag})
+	}
+	_, err = col.UpdateOne(ctx, datastore.Eq("uploadId", uploadID), datastore.NewUpdate().Set("uploadedParts", parts))
+	return err
 }
 
 func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID string, parts []api.CompletedPart, now int64) (api.BlobInfo, error) {

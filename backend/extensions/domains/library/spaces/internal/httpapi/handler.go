@@ -53,6 +53,22 @@ type AccountDirectory interface {
 	ByAccountID(ctx context.Context, accountID string) (AccountSummary, bool, error)
 }
 
+// ProfileCard structurally matches profiles.cards@1 without importing domains/identity/profiles.
+type ProfileCard = struct {
+	AccountID  string
+	UID        int64
+	Username   string
+	Nickname   string
+	Avatar     string
+	JobTitle   string
+	Department string
+	Signature  string
+}
+
+type ProfileCards interface {
+	BatchByAccountIDs(ctx context.Context, accountIDs []string) (map[string]ProfileCard, error)
+}
+
 type Handlers struct {
 	Store         api.Store
 	PermCheck     PlatformPermCheck
@@ -63,6 +79,7 @@ type Handlers struct {
 	Clock         clock.Source
 	PeerExtractor geoip.PeerExtractor
 	Accounts      AccountDirectory
+	ProfileCards  ProfileCards
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -100,8 +117,12 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/shares", Handle: h.Guard.RequireActiveSession(h.createShare)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/shares", Handle: h.Guard.RequireSession(h.listShares)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/shares/{shareId}", Handle: h.Guard.RequireActiveSession(h.revokeShare)},
+		{Method: http.MethodGet, Path: "/api/v1/shares/{token}", Handle: h.Guard.Optional(h.peekShare)},
 		{Method: http.MethodPost, Path: "/api/v1/shares/{token}/access", Handle: h.Guard.Optional(h.accessShare)},
+		{Method: http.MethodPost, Path: "/api/v1/shares/{token}/tree", Handle: h.Guard.Optional(h.listShareTree)},
+		{Method: http.MethodPost, Path: "/api/v1/shares/{token}/nodes/{nodeId}/access", Handle: h.Guard.Optional(h.accessShareNode)},
 		{Method: http.MethodGet, Path: "/api/v1/search", Handle: h.Guard.RequireSession(h.searchNodes)},
+		{Method: http.MethodGet, Path: "/api/v1/me/activity", Handle: h.Guard.RequireSession(h.listMyActivity)},
 		{Method: http.MethodGet, Path: "/api/v1/me/bookmarks", Handle: h.Guard.RequireSession(h.listBookmarks)},
 		{Method: http.MethodPut, Path: "/api/v1/me/bookmarks/{spaceId}/{nodeId}", Handle: h.Guard.RequireActiveSession(h.addBookmark)},
 		{Method: http.MethodDelete, Path: "/api/v1/me/bookmarks/{spaceId}/{nodeId}", Handle: h.Guard.RequireActiveSession(h.removeBookmark)},
@@ -144,10 +165,22 @@ func (h Handlers) actorForReq(ctx context.Context, r *http.Request, p access.Pri
 		}
 	}
 	wm := fmt.Sprintf("uid:%d", p.UID)
+	displayName := wm
 	var email string
 	if h.Accounts != nil && p.AccountID != "" {
 		if acct, found, err := h.Accounts.ByAccountID(ctx, p.AccountID); err == nil && found {
 			email = acct.Email
+		}
+	}
+	if h.ProfileCards != nil && p.AccountID != "" {
+		if cards, err := h.ProfileCards.BatchByAccountIDs(ctx, []string{p.AccountID}); err == nil {
+			if card, ok := cards[p.AccountID]; ok {
+				if n := strings.TrimSpace(card.Nickname); n != "" {
+					displayName = n
+				} else if u := strings.TrimSpace(card.Username); u != "" {
+					displayName = u
+				}
+			}
 		}
 	}
 	return api.Actor{
@@ -155,10 +188,10 @@ func (h Handlers) actorForReq(ctx context.Context, r *http.Request, p access.Pri
 		UID:         p.UID,
 		SessionID:   p.SessionID,
 		ClientIP:    h.clientIP(r),
-		DisplayName: wm,
+		DisplayName: displayName,
 		Email:       email,
 		SuperAdmin:  super,
-		Watermark:   wm,
+		Watermark:   displayName,
 		HasScope:    p.HasScope,
 	}
 }
@@ -235,6 +268,8 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusForbidden, "spaces.download_ip_denied", nil)
 	case errors.Is(err, api.ErrNodeLocked):
 		h.writeErr(w, r, http.StatusLocked, "spaces.node_locked", nil)
+	case errors.Is(err, api.ErrPublicSharesDisabled):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.public_shares_disabled", nil)
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
 	}
@@ -297,6 +332,7 @@ type nodeDTO struct {
 	UpdatedBy        string   `json:"updatedBy,omitempty"`
 	UpdatedAt        string   `json:"updatedAt"`
 	DeletedAt        *string  `json:"deletedAt,omitempty"`
+	DeletedBy        string   `json:"deletedBy,omitempty"`
 	OriginalPath     string   `json:"originalPath,omitempty"`
 	TraverseOnly     bool     `json:"traverseOnly"`
 	EffectiveCaps    []string `json:"effectiveCapabilities"`
@@ -372,6 +408,7 @@ func toNodeDTO(n api.Node) nodeDTO {
 		dto.PreviewKind = n.PreviewKind
 		dto.CreatedBy = n.CreatedBy
 		dto.UpdatedBy = n.UpdatedBy
+		dto.DeletedBy = n.DeletedBy
 	}
 	return dto
 }
@@ -1128,6 +1165,60 @@ type accessShareRequest struct {
 	Password string `json:"password,omitempty"`
 }
 
+type shareTreeRequest struct {
+	Password string `json:"password,omitempty"`
+	ParentID string `json:"parentId,omitempty"`
+}
+
+func (h Handlers) shareActorFor(ctx context.Context, r *http.Request, p *access.Principal) api.Actor {
+	if p == nil {
+		return api.Actor{ClientIP: h.clientIP(r)}
+	}
+	return h.actorForReq(ctx, r, *p)
+}
+
+func toShareAccessDTO(res api.ShareAccessResult) map[string]any {
+	return map[string]any{
+		"shareId":          res.ShareID,
+		"spaceId":          res.SpaceID,
+		"nodeId":           res.NodeID,
+		"name":             res.Name,
+		"kind":             res.Kind,
+		"mode":             res.Mode,
+		"mimeType":         res.MIMEType,
+		"previewKind":      res.PreviewKind,
+		"sizeBytes":        res.SizeBytes,
+		"previewUrl":       res.PreviewURL,
+		"downloadUrl":      res.DownloadURL,
+		"expiresAt":        fmtTime(res.ExpiresAt),
+		"watermarkEnabled": res.WatermarkEnabled,
+		"watermarkText":    res.WatermarkText,
+	}
+}
+
+func (h Handlers) peekShare(w http.ResponseWriter, r *http.Request, p *access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	var acctID string
+	if p != nil {
+		acctID = p.AccountID
+	}
+	info, err := h.Store.PeekShare(r.Context(), strings.TrimSpace(r.PathValue("token")), acctID, clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"shareId":          info.ShareID,
+		"accessScope":      info.AccessScope,
+		"mode":             info.Mode,
+		"requiresAuth":     info.RequiresAuth,
+		"requiresPassword": info.RequiresPassword,
+		"expired":          info.Expired,
+		"kind":             info.Kind,
+		"name":             info.Name,
+	})
+}
+
 func (h Handlers) accessShare(w http.ResponseWriter, r *http.Request, p *access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
 	var req accessShareRequest
@@ -1136,29 +1227,62 @@ func (h Handlers) accessShare(w http.ResponseWriter, r *http.Request, p *access.
 			return
 		}
 	}
-	var acctID string
-	if p != nil {
-		acctID = p.AccountID
-	}
-	res, err := h.Store.AccessShare(r.Context(), strings.TrimSpace(r.PathValue("token")), req.Password, acctID, clock.Now(h.Clock).UnixMilli())
+	res, err := h.Store.AccessShare(r.Context(), strings.TrimSpace(r.PathValue("token")), req.Password, h.shareActorFor(r.Context(), r, p), clock.Now(h.Clock).UnixMilli())
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
 	}
-	h.Responder.OK(w, r, map[string]any{
-		"shareId":     res.ShareID,
-		"spaceId":     res.SpaceID,
-		"nodeId":      res.NodeID,
-		"name":        res.Name,
-		"kind":        res.Kind,
-		"mode":        res.Mode,
-		"mimeType":    res.MIMEType,
-		"previewKind": res.PreviewKind,
-		"sizeBytes":   res.SizeBytes,
-		"previewUrl":  res.PreviewURL,
-		"downloadUrl": res.DownloadURL,
-		"expiresAt":   fmtTime(res.ExpiresAt),
-	})
+	h.Responder.OK(w, r, toShareAccessDTO(res))
+}
+
+func (h Handlers) listShareTree(w http.ResponseWriter, r *http.Request, p *access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	var req shareTreeRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if !h.Responder.Decode(w, r, &req) {
+			return
+		}
+	}
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 50, 100, []string{"name"}, "name", "asc")
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fieldErrs...)
+		return
+	}
+	items, total, err := h.Store.ListShareTree(r.Context(), strings.TrimSpace(r.PathValue("token")), req.Password, req.ParentID, h.shareActorFor(r.Context(), r, p), clock.Now(h.Clock).UnixMilli(), pq.Page, pq.PageSize)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		out = append(out, map[string]any{
+			"nodeId":      it.NodeID,
+			"parentId":    it.ParentID,
+			"name":        it.Name,
+			"kind":        it.Kind,
+			"sizeBytes":   it.SizeBytes,
+			"mimeType":    it.MIMEType,
+			"previewKind": it.PreviewKind,
+			"updatedAt":   fmtTime(it.UpdatedAt),
+		})
+	}
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
+func (h Handlers) accessShareNode(w http.ResponseWriter, r *http.Request, p *access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	var req accessShareRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if !h.Responder.Decode(w, r, &req) {
+			return
+		}
+	}
+	res, err := h.Store.AccessShareNode(r.Context(), strings.TrimSpace(r.PathValue("token")), req.Password, strings.TrimSpace(r.PathValue("nodeId")), h.shareActorFor(r.Context(), r, p), clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, toShareAccessDTO(res))
 }
 
 func (h Handlers) searchNodes(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -1187,8 +1311,38 @@ func (h Handlers) searchNodes(w http.ResponseWriter, r *http.Request, p access.P
 	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
 }
 
+func (h Handlers) listMyActivity(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	limit := 20
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 50 {
+			h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+			return
+		}
+		limit = parsed
+	}
+	items, err := h.Store.ListRecentActivity(r.Context(), h.actorForReq(r.Context(), r, p), limit)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		out = append(out, map[string]any{
+			"spaceId":        it.SpaceID,
+			"spaceName":      it.SpaceName,
+			"revisionNo":     it.RevisionNo,
+			"actorAccountId": it.ActorAccountID,
+			"source":         it.Source,
+			"summary":        it.Summary,
+			"createdAt":      fmtTime(it.CreatedAt),
+		})
+	}
+	h.Responder.OK(w, r, out)
+}
+
 func (h Handlers) listBookmarks(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	items, err := h.Store.ListBookmarks(r.Context(), p.AccountID)
+	items, err := h.Store.ListBookmarks(r.Context(), h.actorForReq(r.Context(), r, p))
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -1197,6 +1351,7 @@ func (h Handlers) listBookmarks(w http.ResponseWriter, r *http.Request, p access
 	for _, b := range items {
 		out = append(out, map[string]any{
 			"spaceId":   b.SpaceID,
+			"spaceName": b.SpaceName,
 			"nodeId":    b.NodeID,
 			"nodeName":  b.NodeName,
 			"nodeKind":  b.NodeKind,

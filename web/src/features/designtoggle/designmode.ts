@@ -1,23 +1,31 @@
-/**
- * The zustand store and logic for design mode (light/dark).
- * It contains the state and actions to toggle between light and dark modes and also manages persistence.
- * per default if no mode is set, the system preference is used.
- */
-
+import * as authAPI from '@/lib/api/auth'
 import { create } from 'zustand'
 
+export type ThemeMode = 'light' | 'dark' | 'system'
+
 type DesignModeStore = {
-  mode: 'light' | 'dark' | 'system'
-  setMode: (mode: 'light' | 'dark' | 'system') => void
+  mode: ThemeMode
+  setMode: (mode: ThemeMode, persistRemote?: boolean) => void
+}
+
+function readStoredMode(): ThemeMode {
+  if (typeof window === 'undefined') return 'system'
+  const val = window.localStorage.getItem('kanri-theme-mode') || window.localStorage.getItem('design-mode')
+  if (val === 'light' || val === 'dark' || val === 'system') return val
+  return 'system'
 }
 
 export const useDesignModeStore = create<DesignModeStore>((set) => ({
-  mode:
-    (localStorage.getItem('design-mode') as 'light' | 'dark' | 'system') ||
-    'system',
+  mode: readStoredMode(),
 
-  setMode: (mode) => {
-    localStorage.setItem('design-mode', mode)
+  setMode: (mode, persistRemote = true) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('kanri-theme-mode', mode)
+      window.localStorage.removeItem('design-mode')
+    }
     set({ mode })
+    if (persistRemote) {
+      authAPI.patchMySettings({ themeType: mode }).catch(() => {})
+    }
   },
 }))

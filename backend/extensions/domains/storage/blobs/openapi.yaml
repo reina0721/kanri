@@ -56,6 +56,25 @@ paths:
         "409":
           $ref: "#/components/responses/Error"
   /api/v1/storage/uploads/{uploadId}:
+    get:
+      operationId: getBlobUploadSession
+      tags: [storage, blobs]
+      summary: Inspect an open upload session and acknowledged multipart chunks for resumable uploads
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uploadId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Upload session status and acknowledged parts
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
     delete:
       operationId: abortBlobUploadSession
       tags: [storage, blobs]
@@ -71,6 +90,30 @@ paths:
       responses:
         "204":
           description: Upload session aborted
+  /api/v1/storage/uploads/{uploadId}/parts/{partNumber}/ack:
+    post:
+      operationId: ackBlobUploadPart
+      tags: [storage, blobs]
+      summary: Record an uploaded multipart chunk ETag to support cross-reload resumable uploads
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uploadId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: partNumber
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "204":
+          description: Part acknowledged
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
   /api/v1/storage/direct/{token}:
     put:
       operationId: directUploadLocalBlob

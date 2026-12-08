@@ -76,15 +76,82 @@ type namespaceViewDTO struct {
 	UpdatedAt       string                `json:"updatedAt,omitempty"`
 }
 
+type sitePortalDTO struct {
+	ConsoleURL                 string   `json:"consoleUrl,omitempty"`
+	UploadMultipartThresholdMB int      `json:"uploadMultipartThresholdMb"`
+	UploadChunkSizeMB          int      `json:"uploadChunkSizeMb"`
+	UploadConcurrency          int      `json:"uploadConcurrency"`
+	AvatarMaxSizeMB            int      `json:"avatarMaxSizeMb"`
+	AvatarAllowedMIMETypes     []string `json:"avatarAllowedMimeTypes"`
+	DirectorySearchEnabled     bool     `json:"directorySearchEnabled"`
+	DirectoryShowEmail         bool     `json:"directoryShowEmail"`
+	AllowPublicShares          bool     `json:"allowPublicShares"`
+	ShareDefaultExpiryDays     int      `json:"shareDefaultExpiryDays"`
+	RealtimeEnabled            bool     `json:"realtimeEnabled"`
+	RealtimeAutoRefresh        bool     `json:"realtimeAutoRefresh"`
+	RealtimeBaseURL            string   `json:"realtimeBaseUrl,omitempty"`
+	DefaultPageSize            int      `json:"defaultPageSize"`
+	SearchDebounceMs           int      `json:"searchDebounceMs"`
+}
+
+type siteAuthPolicyDTO struct {
+	AllowMagicLinkLogin      bool `json:"allowMagicLinkLogin"`
+	PasswordMinLength        int  `json:"passwordMinLength"`
+	PasswordRequireUppercase bool `json:"passwordRequireUppercase"`
+	PasswordRequireLowercase bool `json:"passwordRequireLowercase"`
+	PasswordRequireDigit     bool `json:"passwordRequireDigit"`
+	PasswordRequireSymbol    bool `json:"passwordRequireSymbol"`
+	RequireMfaForAllUsers    bool `json:"requireMfaForAllUsers"`
+}
+
+type siteStoragePolicyDTO struct {
+	GlobalMaxFileBytes int64 `json:"globalMaxFileBytes"`
+}
+
+type sitePATPolicyDTO struct {
+	Enabled          bool `json:"enabled"`
+	MaxTokensPerUser int  `json:"maxTokensPerUser"`
+	MaxExpiryDays    int  `json:"maxExpiryDays"`
+}
+
+type sitePreviewPolicyDTO struct {
+	Enabled           bool    `json:"enabled"`
+	WatermarkEnabled  bool    `json:"watermarkEnabled"`
+	WatermarkOpacity  float64 `json:"watermarkOpacity"`
+	WatermarkRotation float64 `json:"watermarkRotation"`
+	WatermarkFontSize int     `json:"watermarkFontSize"`
+	MaxPages          int     `json:"maxPages"`
+}
+
+type siteRealtimePolicyDTO struct {
+	HeartbeatSeconds int `json:"heartbeatSeconds"`
+}
+
+type siteFeaturesPolicyDTO struct {
+	FulltextSearchEnabled bool `json:"fulltextSearchEnabled"`
+	CommentsEnabled       bool `json:"commentsEnabled"`
+	ApprovalsEnabled      bool `json:"approvalsEnabled"`
+	LocksEnabled          bool `json:"locksEnabled"`
+	CollabEnabled         bool `json:"collabEnabled"`
+	NotificationsEnabled  bool `json:"notificationsEnabled"`
+}
+
 type siteConfigDTO struct {
-	SiteName         string `json:"siteName"`
-	SiteTagline      string `json:"siteTagline,omitempty"`
-	LogoURL          string `json:"logoUrl,omitempty"`
-	FaviconURL       string `json:"faviconUrl,omitempty"`
-	PublicBaseURL    string `json:"publicBaseUrl,omitempty"`
-	DefaultLocale    string `json:"defaultLocale"`
-	CustomFooterText string `json:"customFooterText,omitempty"`
-	SupportEmail     string `json:"supportEmail,omitempty"`
+	SiteName         string                `json:"siteName"`
+	SiteTagline      string                `json:"siteTagline,omitempty"`
+	LogoURL          string                `json:"logoUrl,omitempty"`
+	FaviconURL       string                `json:"faviconUrl,omitempty"`
+	PublicBaseURL    string                `json:"publicBaseUrl,omitempty"`
+	DefaultLocale    string                `json:"defaultLocale"`
+	CustomFooterText string                `json:"customFooterText,omitempty"`
+	SupportEmail     string                `json:"supportEmail,omitempty"`
+	Portal           sitePortalDTO         `json:"portal"`
+	Auth             siteAuthPolicyDTO     `json:"auth"`
+	Storage          siteStoragePolicyDTO  `json:"storage"`
+	PATs             sitePATPolicyDTO      `json:"pats"`
+	Preview          sitePreviewPolicyDTO  `json:"preview"`
+	Realtime         siteRealtimePolicyDTO `json:"realtime"`
+	Features         siteFeaturesPolicyDTO `json:"features"`
 }
 
 type mailTestRequest struct {
@@ -561,15 +628,95 @@ func (h Handlers) rollbackNamespace(w http.ResponseWriter, r *http.Request, p ac
 	}
 }
 
+func (h Handlers) effectiveNamespaceValues(ctx context.Context, namespace string) map[string]any {
+	out := map[string]any{}
+	if h.Schemas != nil {
+		if spec, ok := h.Schemas.Lookup(namespace); ok {
+			for k, v := range schemas.DefaultValues(spec) {
+				out[k] = v
+			}
+		}
+	}
+	if h.Store != nil {
+		if rec, found, err := h.Store.GetNamespace(ctx, namespace); err == nil && found {
+			for k, v := range rec.Values {
+				out[k] = v
+			}
+		}
+	}
+	return out
+}
+
+func mapBool(m map[string]any, key string, fallback bool) bool {
+	if v, ok := m[key]; ok {
+		if b, ok := v.(bool); ok {
+			return b
+		}
+	}
+	return fallback
+}
+
+func mapInt64(m map[string]any, key string, fallback int64) int64 {
+	if v, ok := m[key]; ok {
+		switch x := v.(type) {
+		case int:
+			return int64(x)
+		case int32:
+			return int64(x)
+		case int64:
+			return x
+		case float64:
+			return int64(x)
+		case float32:
+			return int64(x)
+		}
+	}
+	return fallback
+}
+
+func mapFloat64(m map[string]any, key string, fallback float64) float64 {
+	if v, ok := m[key]; ok {
+		switch x := v.(type) {
+		case float64:
+			return x
+		case float32:
+			return float64(x)
+		case int:
+			return float64(x)
+		case int64:
+			return float64(x)
+		}
+	}
+	return fallback
+}
+
 func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *access.Principal) {
 	w.Header().Set("Cache-Control", "public, max-age=30")
-	cfg, _, err := api.LoadSiteBranding(r.Context(), h.Store)
+	ctx := r.Context()
+	cfg, _, err := api.LoadSiteBranding(ctx, h.Store)
 	if err != nil {
-		transport.ReportResult(r.Context(), transport.Failure(err))
+		transport.ReportResult(ctx, transport.Failure(err))
 		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
 		return
 	}
-	transport.ReportResult(r.Context(), transport.Succeeded)
+	portal, _, err := api.LoadSitePortal(ctx, h.Store)
+	if err != nil {
+		transport.ReportResult(ctx, transport.Failure(err))
+		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
+		return
+	}
+	loginVals := h.effectiveNamespaceValues(ctx, "security.login")
+	quotaVals := h.effectiveNamespaceValues(ctx, "storage.quotas")
+	patVals := h.effectiveNamespaceValues(ctx, "pats")
+	previewVals := h.effectiveNamespaceValues(ctx, "preview.renderer")
+	rtVals := h.effectiveNamespaceValues(ctx, "realtime.gateway")
+	searchVals := h.effectiveNamespaceValues(ctx, "search.engine")
+	commentsVals := h.effectiveNamespaceValues(ctx, "collab.comments")
+	approvalsVals := h.effectiveNamespaceValues(ctx, "library.approvals")
+	collabVals := h.effectiveNamespaceValues(ctx, "library.collab")
+	notifVals := h.effectiveNamespaceValues(ctx, "notifications")
+
+	transport.ReportResult(ctx, transport.Succeeded)
 	h.Responder.OK(w, r, siteConfigDTO{
 		SiteName:         cfg.SiteName,
 		SiteTagline:      cfg.SiteTagline,
@@ -579,6 +726,59 @@ func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *acces
 		DefaultLocale:    cfg.DefaultLocale,
 		CustomFooterText: cfg.CustomFooterText,
 		SupportEmail:     cfg.SupportEmail,
+		Portal: sitePortalDTO{
+			ConsoleURL:                 portal.ConsoleURL,
+			UploadMultipartThresholdMB: portal.UploadMultipartThresholdMB,
+			UploadChunkSizeMB:          portal.UploadChunkSizeMB,
+			UploadConcurrency:          portal.UploadConcurrency,
+			AvatarMaxSizeMB:            portal.AvatarMaxSizeMB,
+			AvatarAllowedMIMETypes:     portal.AvatarAllowedMIMETypes,
+			DirectorySearchEnabled:     portal.DirectorySearchEnabled,
+			DirectoryShowEmail:         portal.DirectoryShowEmail,
+			AllowPublicShares:          portal.AllowPublicShares,
+			ShareDefaultExpiryDays:     portal.ShareDefaultExpiryDays,
+			RealtimeEnabled:            portal.RealtimeEnabled,
+			RealtimeAutoRefresh:        portal.RealtimeAutoRefresh,
+			RealtimeBaseURL:            portal.RealtimeBaseURL,
+			DefaultPageSize:            portal.DefaultPageSize,
+			SearchDebounceMs:           portal.SearchDebounceMs,
+		},
+		Auth: siteAuthPolicyDTO{
+			AllowMagicLinkLogin:      mapBool(loginVals, "allowMagicLinkLogin", true),
+			PasswordMinLength:        int(mapInt64(loginVals, "passwordMinLength", 8)),
+			PasswordRequireUppercase: mapBool(loginVals, "passwordRequireUppercase", false),
+			PasswordRequireLowercase: mapBool(loginVals, "passwordRequireLowercase", false),
+			PasswordRequireDigit:     mapBool(loginVals, "passwordRequireDigit", false),
+			PasswordRequireSymbol:    mapBool(loginVals, "passwordRequireSymbol", false),
+			RequireMfaForAllUsers:    mapBool(loginVals, "requireMfaForAllUsers", false),
+		},
+		Storage: siteStoragePolicyDTO{
+			GlobalMaxFileBytes: mapInt64(quotaVals, "globalMaxFileBytes", 2<<30),
+		},
+		PATs: sitePATPolicyDTO{
+			Enabled:          mapBool(patVals, "enabled", true),
+			MaxTokensPerUser: int(mapInt64(patVals, "maxTokensPerUser", 20)),
+			MaxExpiryDays:    int(mapInt64(patVals, "maxExpiryDays", 365)),
+		},
+		Preview: sitePreviewPolicyDTO{
+			Enabled:           mapBool(previewVals, "enabled", true),
+			WatermarkEnabled:  mapBool(previewVals, "watermarkEnabled", false),
+			WatermarkOpacity:  mapFloat64(previewVals, "watermarkOpacity", 0.18),
+			WatermarkRotation: mapFloat64(previewVals, "watermarkRotation", -24),
+			WatermarkFontSize: int(mapInt64(previewVals, "watermarkFontSize", 14)),
+			MaxPages:          int(mapInt64(previewVals, "maxPages", 100)),
+		},
+		Realtime: siteRealtimePolicyDTO{
+			HeartbeatSeconds: int(mapInt64(rtVals, "heartbeatSeconds", 25)),
+		},
+		Features: siteFeaturesPolicyDTO{
+			FulltextSearchEnabled: mapBool(searchVals, "enabled", true),
+			CommentsEnabled:       mapBool(commentsVals, "enabled", true),
+			ApprovalsEnabled:      mapBool(approvalsVals, "enabled", true),
+			LocksEnabled:          mapBool(collabVals, "locksEnabled", true),
+			CollabEnabled:         mapBool(collabVals, "collabEnabled", true),
+			NotificationsEnabled:  mapBool(notifVals, "inAppEnabled", true),
+		},
 	})
 }
 

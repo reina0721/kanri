@@ -1,6 +1,7 @@
 {
   "verification.invalid_input": "提交的验证请求参数无效。",
   "verification.origin_denied": "当前请求来源不被允许。",
+  "verification.magic_link_disabled": "管理员已关闭邮箱免密登录链接功能。",
   "verification.account_not_found": "未找到对应的用户账号。",
   "verification.factor_already_enabled": "当前账号已开启双重验证。",
   "verification.factor_not_enabled": "当前账号未开启指定的双重验证方式。",

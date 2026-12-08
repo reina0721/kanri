@@ -1,6 +1,7 @@
 {
   "verification.invalid_input": "認証リクエストのパラメータが無効です。",
   "verification.origin_denied": "このリクエスト元は許可されていません。",
+  "verification.magic_link_disabled": "マジックリンクログインは管理者ポリシーにより無効化されています。",
   "verification.account_not_found": "指定されたアカウントが見つかりません。",
   "verification.factor_already_enabled": "このアカウントでは既に二要素認証が有効になっています。",
   "verification.factor_not_enabled": "指定された二要素認証方式は有効になっていません。",

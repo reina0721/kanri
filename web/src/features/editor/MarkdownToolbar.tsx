@@ -8,10 +8,21 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { DIALOG_ASSET_MANAGER, DIALOG_LINK_INSERT } from '@/lib/registries'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { uploadAsset } from '@/lib/api/assets'
+import { mapApiError } from '@/lib/api/errors'
+import { isImageFile } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/lib/useIsMobile'
-import { useDialogsStore } from '@/stores/dialogs'
+import { toast } from 'sonner'
 import {
   Bold,
   ClipboardPaste,
@@ -33,7 +44,7 @@ import {
   Undo,
   WrapText,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEditorStore } from '@/stores/editor'
 import { useUserSettingsStore } from '@/stores/userSettings'
@@ -47,6 +58,8 @@ type Props = {
   previewStacked: boolean
   onTogglePreview: () => void
   onTogglePreviewLayout: () => void
+  canUndo?: boolean
+  canRedo?: boolean
 }
 
 export default function MarkdownToolbar({
@@ -57,9 +70,10 @@ export default function MarkdownToolbar({
   previewStacked,
   onTogglePreview,
   onTogglePreviewLayout,
+  canUndo = false,
+  canRedo = false,
 }: Props) {
   const { t } = useTranslation('editor')
-  const openDialog = useDialogsStore((state) => state.openDialog)
   const lineWrap = useEditorStore((s) => s.lineWrap)
   const toggleLineWrap = useEditorStore((s) => s.toggleLineWrap)
   const spellcheck = useEditorStore((s) => s.spellcheck)
@@ -67,28 +81,55 @@ export default function MarkdownToolbar({
   const autoSave = useUserSettingsStore((s) => s.autoSave)
   const toggleAutoSave = useUserSettingsStore((s) => s.toggleAutoSave)
   const autoSaveStatus = useEditorStore((s) => s.autoSaveStatus)
-  const [canUndo, setCanUndo] = useState(false)
-  const [canRedo, setCanRedo] = useState(false)
-  const isRenamingRef = useRef(false)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const [uploadingAttachment, setUploadingAttachment] = useState(false)
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false)
+  const [linkText, setLinkText] = useState('')
+  const [linkUrl, setLinkUrl] = useState('')
   const isMobile = useIsMobile()
 
-  useEffect(() => {
-    const check = () => {
-      const editor = editorRef.current
-      if (!editor) return
-      setCanUndo(editor.canUndo())
-      setCanRedo(editor.canRedo())
-    }
+  const handleOpenLinkDialog = () => {
+    const view = editorRef.current?.editorViewRef.current
+    const selectedText = view
+      ? view.state.doc.sliceString(
+          view.state.selection.main.from,
+          view.state.selection.main.to,
+        )
+      : ''
+    setLinkText(selectedText)
+    setLinkUrl('')
+    setLinkDialogOpen(true)
+  }
 
-    const interval = setInterval(check, 300)
-    return () => clearInterval(interval)
-  }, [editorRef])
+  const handleInsertLink = (e: React.FormEvent) => {
+    e.preventDefault()
+    const cleanUrl = linkUrl.trim()
+    if (!cleanUrl) return
+    const label = linkText.trim() || cleanUrl
+    editorRef.current?.replaceSelection(`[${label}](${cleanUrl})`)
+    setLinkDialogOpen(false)
+  }
 
-  const assetChangedHandler = useCallback(() => {
-    if (onAssetVersionChange) {
-      onAssetVersionChange(Date.now() || 0)
+  const handleAttachmentSelected = async (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    setUploadingAttachment(true)
+    try {
+      for (const file of Array.from(files)) {
+        const res = await uploadAsset(pageId, file)
+        const snippet = isImageFile(file.name, file.type)
+          ? `![${file.name}](${res.file})`
+          : `[${file.name}](${res.file})`
+        editorRef.current?.insertAtCursor(snippet)
+        toast.success(t('markdownEditor.uploadedToast', { filename: file.name }))
+      }
+      onAssetVersionChange?.(Date.now())
+    } catch (err) {
+      toast.error(mapApiError(err).message)
+    } finally {
+      setUploadingAttachment(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
     }
-  }, [onAssetVersionChange])
+  }
 
   const [tablePickerOpen, setTablePickerOpen] = useState(false)
   const [hovered, setHovered] = useState<{ col: number; row: number } | null>(
@@ -180,16 +221,7 @@ export default function MarkdownToolbar({
             variant="ghost"
             size="icon"
             className="markdown-toolbar__button"
-            onClick={() => {
-              const view = editorRef.current?.editorViewRef.current
-              const selectedText = view
-                ? view.state.doc.sliceString(
-                    view.state.selection.main.from,
-                    view.state.selection.main.to,
-                  )
-                : ''
-              openDialog(DIALOG_LINK_INSERT, { editorRef, selectedText })
-            }}
+            onClick={handleOpenLinkDialog}
           >
             <Link className="markdown-toolbar__icon" />
           </Button>
@@ -354,14 +386,8 @@ export default function MarkdownToolbar({
             variant="ghost"
             size={isMobile ? 'icon' : 'sm'}
             aria-label={t('toolbar.imageTooltip')}
-            onClick={() =>
-              openDialog(DIALOG_ASSET_MANAGER, {
-                pageId,
-                editorRef,
-                isRenamingRef,
-                onAssetVersionChange: assetChangedHandler,
-              })
-            }
+            disabled={uploadingAttachment}
+            onClick={() => fileInputRef.current?.click()}
             className="markdown-toolbar__button"
           >
             <Paperclip className="markdown-toolbar__icon" />
@@ -643,6 +669,52 @@ export default function MarkdownToolbar({
           </>
         )}
       </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => void handleAttachmentSelected(e.target.files)}
+      />
+
+      <Dialog open={linkDialogOpen} onOpenChange={setLinkDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('linkInsertDialog.dialogTitle')}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleInsertLink} className="space-y-3">
+            <div className="space-y-1">
+              <Label htmlFor="md-link-text">{t('linkInsertDialog.displayTextLabel')}</Label>
+              <Input
+                id="md-link-text"
+                value={linkText}
+                onChange={(e) => setLinkText(e.target.value)}
+                placeholder={t('linkInsertDialog.textPlaceholder')}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="md-link-url">{t('linkInsertDialog.urlLabel')}</Label>
+              <Input
+                id="md-link-url"
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
+                placeholder={t('linkInsertDialog.urlPlaceholder')}
+                required
+                autoFocus
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setLinkDialogOpen(false)}>
+                {t('linkInsertDialog.cancelButton')}
+              </Button>
+              <Button type="submit" disabled={!linkUrl.trim()}>
+                {t('linkInsertDialog.insertButton')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

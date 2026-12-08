@@ -250,6 +250,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.ProfileCards",
+          "name": "profiles.cards",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -291,8 +298,12 @@
             "POST /api/v1/spaces/{spaceId}/shares",
             "GET /api/v1/spaces/{spaceId}/shares",
             "DELETE /api/v1/spaces/{spaceId}/shares/{shareId}",
+            "GET /api/v1/shares/{token}",
             "POST /api/v1/shares/{token}/access",
+            "POST /api/v1/shares/{token}/tree",
+            "POST /api/v1/shares/{token}/nodes/{nodeId}/access",
             "GET /api/v1/search",
+            "GET /api/v1/me/activity",
             "GET /api/v1/me/bookmarks",
             "PUT /api/v1/me/bookmarks/{spaceId}/{nodeId}",
             "DELETE /api/v1/me/bookmarks/{spaceId}/{nodeId}"

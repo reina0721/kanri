@@ -30,7 +30,7 @@
   },
   "mermaid": {
     "renderError": "无法渲染 Mermaid 图表。",
-    "chunkLoadError": "由于有新版本的 LeafWiki 可用,此图表无法加载。请重新加载页面以解决此问题。",
+    "chunkLoadError": "由于 Kanri 已发布新版本，此图表暂时无法加载。请刷新页面以恢复。",
     "noSvgOutput": "Mermaid 输出中没有 SVG 元素"
   },
   "headline": {
@@ -115,7 +115,7 @@
     "menuAddPage": "添加页面",
     "menuAddSection": "添加章节",
     "menuEdit": "编辑{{item}}",
-    "menuRename": "重命名",
+    "menuRename": "重命名{{item}}",
     "menuCopyPage": "复制页面",
     "menuSortChildren": "排序{{item}}子项",
     "menuMove": "移动{{item}}",

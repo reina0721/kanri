@@ -1,3 +1,5 @@
+import { FolderPickerDialog } from '@/components/FolderPickerDialog'
+import { WatermarkShield } from '@/components/WatermarkShield'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -6,31 +8,52 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { Progress } from '@/components/ui/progress'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
-import { isConflictError, mapApiError } from '@/lib/api/errors'
+import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
-import { uploadBlobWithDedup } from '@/lib/api/storage'
 import type { BreadcrumbItem, Space, SpaceNode } from '@/lib/api/types'
 import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
+import { formatRelativeTime } from '@/lib/dateLocale'
+import {
+  extractDroppedEntries,
+  extractInputEntries,
+  useUploadQueueStore,
+} from '@/lib/upload/uploadManager'
 import { validateWindowsFilename } from '@/lib/windowsFilename'
 import { useDrawersStore } from '@/stores/drawers'
+import { useRealtimeStore } from '@/stores/realtime'
+import { useSessionStore } from '@/stores/session'
 import { ROOT_KEY, useTreeStore } from '@/stores/tree'
 import { useUserSettingsStore } from '@/stores/userSettings'
-import { formatDistanceToNow } from 'date-fns'
 import {
   BookOpen,
+  Copy,
   File,
   FilePlus2,
   FileText,
   Folder,
   FolderPlus,
+  FolderUp,
+  History,
   LayoutGrid,
   List,
+  Loader2,
   Lock,
+  MoreHorizontal,
+  Move,
+  Pencil,
+  Share2,
   Shield,
+  Trash2,
   Upload,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -48,43 +71,65 @@ interface FolderViewProps {
 }
 
 export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
-  const { t } = useTranslation('kanri')
+  const { t, i18n } = useTranslation('kanri')
   const navigate = useNavigate()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const folderInputRef = useRef<HTMLInputElement | null>(null)
+  const dragDepthRef = useRef(0)
 
+  const profile = useSessionStore((s) => s.profile)
   const defaultViewMode = useUserSettingsStore((s) => s.defaultViewMode)
   const setDefaultViewMode = useUserSettingsStore((s) => s.setDefaultViewMode)
+  const refreshNonce = useRealtimeStore((s) => s.refreshNonce)
 
   const parentKey = folder?.nodeId || ROOT_KEY
   const children = useTreeStore((s) => s.childrenByParent[parentKey] ?? EMPTY_NODES)
+  const hasMore = useTreeStore((s) => Boolean(s.hasMoreByParent[parentKey]))
   const loading = useTreeStore((s) => Boolean(s.loadingParents[parentKey]))
   const loadChildren = useTreeStore((s) => s.loadChildren)
+  const loadMoreChildren = useTreeStore((s) => s.loadMoreChildren)
   const upsertNode = useTreeStore((s) => s.upsertNode)
+  const removeNode = useTreeStore((s) => s.removeNode)
+  const reloadAllLoaded = useTreeStore((s) => s.reloadAllLoaded)
+
   const openAcl = useDrawersStore((s) => s.openAcl)
+  const openHistory = useDrawersStore((s) => s.openHistory)
+  const openShare = useDrawersStore((s) => s.openShare)
+  const enqueueFiles = useUploadQueueStore((s) => s.enqueueFiles)
 
   const [readmeContent, setReadmeContent] = useState<string | null>(null)
+  const [readmeCanDownload, setReadmeCanDownload] = useState(true)
   const [dragActive, setDragActive] = useState(false)
-  const [uploadState, setUploadState] = useState<{
-    filename: string
-    percent: number
-  } | null>(null)
+
   const [createKind, setCreateKind] = useState<'folder' | 'doc' | null>(null)
   const [createName, setCreateName] = useState('')
   const [creating, setCreating] = useState(false)
 
+  const [renameTarget, setRenameTarget] = useState<SpaceNode | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [moveTarget, setMoveTarget] = useState<SpaceNode | null>(null)
+  const [copyTarget, setCopyTarget] = useState<SpaceNode | null>(null)
+
+  const isTraverseOnly = Boolean(folder?.traverseOnly)
   const caps = folder ? folder.effectiveCapabilities : space.effectiveCapabilities
-  const canCreateFolder = hasCapability(caps, 'create')
-  const canUpload = hasCapability(caps, 'create')
-  const canManageAcl = hasCapability(caps, 'manage_acl')
+  const canCreateFolder = !isTraverseOnly && hasCapability(caps, 'create')
+  const canUpload = !isTraverseOnly && hasCapability(caps, 'create')
+  const canOverwrite = !isTraverseOnly && hasCapability(caps, 'edit')
+  const canShareFolder = Boolean(folder && !isTraverseOnly && hasCapability(caps, 'share'))
+  const canManageAcl = !isTraverseOnly && hasCapability(caps, 'manage_acl')
 
   useEffect(() => {
     void loadChildren(space.spaceId, folder?.nodeId)
-  }, [space.spaceId, folder?.nodeId, loadChildren])
+  }, [space.spaceId, folder?.nodeId, refreshNonce, loadChildren])
 
   const readmeNode = useMemo(
     () =>
       children.find(
-        (c) => c.kind === 'file' && !c.traverseOnly && c.name.toLowerCase() === 'readme.md',
+        (c) =>
+          c.kind === 'file' &&
+          !c.traverseOnly &&
+          c.name.toLowerCase() === 'readme.md' &&
+          hasCapability(c.effectiveCapabilities, 'preview'),
       ) ?? null,
     [children],
   )
@@ -96,62 +141,44 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
     }
     const ctrl = new AbortController()
     nodesAPI
-      .readNodeTextContent(space.spaceId, readmeNode.nodeId, ctrl.signal)
-      .then((res) => setReadmeContent(res.content))
-      .catch(() => setReadmeContent(null))
+      .readNodeTextContent(space.spaceId, readmeNode.nodeId, { signal: ctrl.signal })
+      .then((res) => {
+        if (!ctrl.signal.aborted) {
+          setReadmeContent(res.content)
+          setReadmeCanDownload(res.canDownload)
+        }
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setReadmeContent(null)
+      })
     return () => ctrl.abort()
   }, [space.spaceId, readmeNode])
 
-  const handleUploadFiles = useCallback(
-    async (files: FileList | File[]) => {
-      const list = Array.from(files)
-      if (list.length === 0) return
-
-      for (const file of list) {
-        const errCode = validateWindowsFilename(file.name)
-        if (errCode) {
-          toast.error(`${file.name}: ${t(`tree.filenameError.${errCode}`)}`)
-          continue
-        }
-        try {
-          setUploadState({ filename: file.name, percent: 5 })
-          const blob = await uploadBlobWithDedup(file, (percent) => {
-            setUploadState({ filename: file.name, percent })
-          })
-          const created = await nodesAPI.createFile(space.spaceId, {
-            parentId: folder?.nodeId,
-            name: file.name,
-            blobHash: blob.sha256,
-            mimeType: blob.mimeType,
-            changeNote: `Uploaded ${file.name}`,
-          })
-          upsertNode(created)
-          if (blob.deduplicated) {
-            toast.success(t('folder.dedupSuccess', { name: file.name }))
-          } else {
-            toast.success(t('folder.uploadSuccess', { name: file.name }))
-          }
-        } catch (err) {
-          if (isConflictError(err)) {
-            toast.error(t('folder.uploadConflictAppendOnly', { name: file.name }))
-          } else {
-            toast.error(mapApiError(err, t('common.unknownError')).message)
-          }
-        }
-      }
-      setUploadState(null)
+  const handleEnqueueUpload = useCallback(
+    async (entries: ReturnType<typeof extractInputEntries>) => {
+      if (entries.length === 0) return
+      await enqueueFiles({
+        spaceId: space.spaceId,
+        parentId: folder?.nodeId,
+        entries,
+        maxFileSizeBytes: space.maxFileSizeBytes,
+        canOverwrite,
+      })
     },
-    [folder?.nodeId, space.spaceId, t, upsertNode],
+    [enqueueFiles, space.spaceId, space.maxFileSizeBytes, folder?.nodeId, canOverwrite],
   )
+
+  const createCandidate =
+    createKind === 'doc' && createName.trim() && !createName.trim().includes('.')
+      ? `${createName.trim()}.md`
+      : createName.trim()
+  const createNameErr = createName.length > 0 ? validateWindowsFilename(createCandidate) : null
+  const renameErr = renameValue.length > 0 ? validateWindowsFilename(renameValue.trim()) : null
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!createKind) return
-    const candidate =
-      createKind === 'doc' && !createName.trim().includes('.')
-        ? `${createName.trim()}.md`
-        : createName.trim()
-    const errCode = validateWindowsFilename(candidate)
+    const errCode = validateWindowsFilename(createCandidate)
     if (errCode) {
       toast.error(t(`tree.filenameError.${errCode}`))
       return
@@ -161,19 +188,19 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
       if (createKind === 'folder') {
         const created = await nodesAPI.createFolder(space.spaceId, {
           parentId: folder?.nodeId,
-          name: candidate,
+          name: createCandidate,
         })
         upsertNode(created)
         setCreateKind(null)
         setCreateName('')
         navigate(`/s/${space.spaceId}/node/${created.nodeId}`)
       } else {
-        const heading = candidate.replace(/\.(md|markdown|txt)$/i, '')
+        const heading = createCandidate.replace(/\.(md|markdown|txt)$/i, '')
         const created = await nodesAPI.createFile(space.spaceId, {
           parentId: folder?.nodeId,
-          name: candidate,
+          name: createCandidate,
           content: `# ${heading}\n\n`,
-          mimeType: candidate.toLowerCase().endsWith('.md') ? 'text/markdown' : 'text/plain',
+          mimeType: createCandidate.toLowerCase().endsWith('.md') ? 'text/markdown' : 'text/plain',
           changeNote: 'Created document',
         })
         upsertNode(created)
@@ -188,23 +215,182 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
     }
   }
 
+  const handleRenameSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!renameTarget) return
+    const candidate = renameValue.trim()
+    const errCode = validateWindowsFilename(candidate)
+    if (errCode) {
+      toast.error(t(`tree.filenameError.${errCode}`))
+      return
+    }
+    setCreating(true)
+    try {
+      const updated = await nodesAPI.updateNode(space.spaceId, renameTarget.nodeId, {
+        name: candidate,
+      })
+      upsertNode(updated)
+      setRenameTarget(null)
+      toast.success(t('common.rename'))
+    } catch (err) {
+      toast.error(mapApiError(err).message)
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const handleDeleteRow = async (item: SpaceNode) => {
+    try {
+      await nodesAPI.deleteNodeToTrash(space.spaceId, item.nodeId)
+      removeNode(item.nodeId)
+      toast.success(
+        t('viewer.deletedWithRetention', {
+          name: item.name,
+          days: space.trashRetentionDays || 30,
+        }),
+        {
+          action: {
+            label: t('viewer.viewTrash'),
+            onClick: () => navigate(`/s/${space.spaceId}/trash`),
+          },
+        },
+      )
+    } catch (err) {
+      toast.error(mapApiError(err).message)
+    }
+  }
+
+  const renderItemActions = (item: SpaceNode) => {
+    const ic = item.effectiveCapabilities
+    const canRenameMove = !item.traverseOnly && hasCapability(ic, 'rename_move')
+    const canCopy = item.kind === 'file' && !item.traverseOnly && hasCapability(ic, 'create')
+    const canHistory = item.kind === 'file' && !item.traverseOnly && hasCapability(ic, 'history_view')
+    const canShare = !item.traverseOnly && hasCapability(ic, 'share')
+    const canAcl = !item.traverseOnly && hasCapability(ic, 'manage_acl')
+    const canDelete = !item.traverseOnly && hasCapability(ic, 'delete')
+    if (!canRenameMove && !canCopy && !canHistory && !canShare && !canAcl && !canDelete) {
+      return null
+    }
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            onClick={(e) => e.stopPropagation()}
+            aria-label={t('common.actions')}
+          >
+            <MoreHorizontal className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+          {canRenameMove && (
+            <>
+              <DropdownMenuItem
+                className="cursor-pointer gap-2"
+                onClick={() => {
+                  setRenameTarget(item)
+                  setRenameValue(item.name)
+                }}
+              >
+                <Pencil className="size-3.5" />
+                {t('tree.renameNode')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="cursor-pointer gap-2"
+                onClick={() => setMoveTarget(item)}
+              >
+                <Move className="size-3.5" />
+                {t('tree.moveNode')}
+              </DropdownMenuItem>
+            </>
+          )}
+          {canCopy && (
+            <DropdownMenuItem
+              className="cursor-pointer gap-2"
+              onClick={() => setCopyTarget(item)}
+            >
+              <Copy className="size-3.5" />
+              {t('tree.copyNode')}
+            </DropdownMenuItem>
+          )}
+          {canHistory && (
+            <DropdownMenuItem
+              className="cursor-pointer gap-2"
+              onClick={() => openHistory(space.spaceId, item, 'versions')}
+            >
+              <History className="size-3.5" />
+              {t('tree.history')}
+            </DropdownMenuItem>
+          )}
+          {canShare && (
+            <DropdownMenuItem
+              className="cursor-pointer gap-2"
+              onClick={() => openShare(space.spaceId, item)}
+            >
+              <Share2 className="size-3.5" />
+              {t('tree.share')}
+            </DropdownMenuItem>
+          )}
+          {canAcl && (
+            <DropdownMenuItem
+              className="cursor-pointer gap-2"
+              onClick={() => openAcl(space.spaceId, item)}
+            >
+              <Shield className="size-3.5" />
+              {t('tree.permissions')}
+            </DropdownMenuItem>
+          )}
+          {canDelete && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                onClick={() => void handleDeleteRow(item)}
+              >
+                <Trash2 className="size-3.5" />
+                {t('tree.moveToTrash')}
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
+  }
+
+  const readmeWatermark = `${profile?.nickname || profile?.username || ''}${profile?.email ? ` (${profile.email})` : ''}`
+
   return (
     <div
       className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-8"
+      onDragEnter={(e) => {
+        if (!canUpload) return
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault()
+          dragDepthRef.current += 1
+          setDragActive(true)
+        }
+      }}
       onDragOver={(e) => {
         if (!canUpload) return
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault()
-          setDragActive(true)
         }
       }}
-      onDragLeave={() => setDragActive(false)}
+      onDragLeave={() => {
+        if (!canUpload) return
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+        if (dragDepthRef.current === 0) setDragActive(false)
+      }}
       onDrop={(e) => {
+        dragDepthRef.current = 0
         setDragActive(false)
         if (!canUpload) return
-        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        if (e.dataTransfer.items?.length || e.dataTransfer.files?.length) {
           e.preventDefault()
-          void handleUploadFiles(e.dataTransfer.files)
+          void extractDroppedEntries(e.dataTransfer).then(handleEnqueueUpload)
         }
       }}
     >
@@ -212,9 +398,17 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
 
       <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
         <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {folder ? folder.name : space.name}
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {folder ? folder.name : space.name}
+            </h1>
+            {isTraverseOnly && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                <Lock className="size-3" />
+                {t('tree.traverseOnlyBadge')}
+              </span>
+            )}
+          </div>
           {!folder && space.description && (
             <p className="text-sm text-muted-foreground">{space.description}</p>
           )}
@@ -248,6 +442,16 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                 <Upload className="size-4" />
                 <span>{t('tree.uploadFiles')}</span>
               </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => folderInputRef.current?.click()}
+                className="gap-1.5"
+                data-testid="folder-upload-dir-btn"
+              >
+                <FolderUp className="size-4" />
+                <span>{t('upload.uploadFolder')}</span>
+              </Button>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -255,7 +459,20 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                 className="hidden"
                 onChange={(e) => {
                   if (e.target.files) {
-                    void handleUploadFiles(e.target.files)
+                    void handleEnqueueUpload(extractInputEntries(e.target.files))
+                    e.target.value = ''
+                  }
+                }}
+              />
+              <input
+                ref={folderInputRef}
+                type="file"
+                multiple
+                webkitdirectory=""
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files) {
+                    void handleEnqueueUpload(extractInputEntries(e.target.files))
                     e.target.value = ''
                   }
                 }}
@@ -275,6 +492,18 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
             >
               <FolderPlus className="size-4" />
               <span>{t('tree.newFolder')}</span>
+            </Button>
+          )}
+          {canShareFolder && folder && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openShare(space.spaceId, folder)}
+              className="gap-1.5"
+              data-testid="folder-share-btn"
+            >
+              <Share2 className="size-4" />
+              <span>{t('tree.share')}</span>
             </Button>
           )}
           {canManageAcl && (
@@ -314,17 +543,16 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
         </div>
       </div>
 
-      {uploadState && (
-        <div className="space-y-2 rounded-xl border bg-card p-4">
-          <div className="flex items-center justify-between text-xs font-medium">
-            <span>
-              {t('folder.uploading', {
-                name: uploadState.filename,
-                percent: uploadState.percent,
-              })}
-            </span>
+      {isTraverseOnly && (
+        <div
+          className="flex items-start gap-2.5 rounded-xl border border-border/80 bg-muted/40 px-4 py-3 text-xs text-muted-foreground"
+          data-testid="traverse-only-banner"
+        >
+          <Lock className="size-4 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-medium text-foreground">{t('folder.traverseBannerTitle')}</p>
+            <p>{t('folder.traverseBannerDesc')}</p>
           </div>
-          <Progress value={uploadState.percent} className="h-2" />
         </div>
       )}
 
@@ -337,13 +565,19 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
       )}
 
       {readmeContent !== null && (
-        <section className="page-viewer__content rounded-xl border bg-card/60 p-6">
-          <div className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            <BookOpen className="size-3.5 text-primary" />
-            <span>{t('folder.readmeTitle')}</span>
-          </div>
-          <MarkdownPreview content={readmeContent} enableHeadlineLinks={false} />
-        </section>
+        <WatermarkShield
+          enabled={space.watermarkEnabled}
+          watermarkText={readmeWatermark}
+          disableDownload={!readmeCanDownload}
+        >
+          <section className="page-viewer__content rounded-xl border bg-card/60 p-6">
+            <div className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              <BookOpen className="size-3.5 text-primary" />
+              <span>{t('folder.readmeTitle')}</span>
+            </div>
+            <MarkdownPreview content={readmeContent} enableHeadlineLinks={false} />
+          </section>
+        </WatermarkShield>
       )}
 
       {loading && children.length === 0 ? (
@@ -361,14 +595,21 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
       ) : defaultViewMode === 'grid' ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {children.map((item) => (
-            <button
+            <div
               key={item.nodeId}
-              type="button"
+              role="button"
+              tabIndex={0}
               onClick={() => navigate(`/s/${space.spaceId}/node/${item.nodeId}`)}
-              className="flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-all hover:border-primary/40 hover:shadow-xs"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  navigate(`/s/${space.spaceId}/node/${item.nodeId}`)
+                }
+              }}
+              className="flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-all hover:border-primary/40 hover:shadow-xs cursor-pointer"
               data-testid={`folder-card-${item.name}`}
             >
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 {item.kind === 'folder' ? (
                   <Folder className="size-5 shrink-0 text-amber-500" />
                 ) : isMarkdownFile(item.name, item.mimeType) ? (
@@ -376,26 +617,33 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                 ) : (
                   <File className="size-5 shrink-0 text-muted-foreground" />
                 )}
-                <span className="truncate font-medium">{item.name}</span>
+                <span className="truncate font-medium flex-1">{item.name}</span>
                 {item.traverseOnly && (
-                  <Lock className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+                  <Lock className="size-3.5 shrink-0 text-muted-foreground" />
                 )}
+                {renderItemActions(item)}
               </div>
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
+              {item.tags && item.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {item.tags.slice(0, 3).map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="flex items-center justify-between text-xs text-muted-foreground mt-auto">
                 <span>
                   {item.kind === 'file' && item.sizeBytes !== undefined
                     ? formatBytes(item.sizeBytes)
-                    : item.kind === 'folder'
-                      ? 'Folder'
-                      : ''}
-                </span>
-                <span>
-                  {item.updatedAt
-                    ? formatDistanceToNow(new Date(item.updatedAt), { addSuffix: true })
                     : ''}
                 </span>
+                <span>{formatRelativeTime(item.updatedAt, i18n.language)}</span>
               </div>
-            </button>
+            </div>
           ))}
         </div>
       ) : (
@@ -411,6 +659,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                   {t('folder.versionCol')}
                 </th>
                 <th className="px-4 py-2.5 text-right font-medium">{t('folder.updatedCol')}</th>
+                <th className="w-10 px-2 py-2.5" />
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -422,7 +671,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                   data-testid={`folder-row-${item.name}`}
                 >
                   <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       {item.kind === 'folder' ? (
                         <Folder className="size-4 shrink-0 text-amber-500" />
                       ) : isMarkdownFile(item.name, item.mimeType) ? (
@@ -437,6 +686,14 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                           {t('tree.traverseOnlyBadge')}
                         </span>
                       )}
+                      {item.tags?.slice(0, 3).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
                     </div>
                   </td>
                   <td className="hidden px-4 py-2.5 text-xs text-muted-foreground sm:table-cell">
@@ -450,10 +707,9 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                       : '—'}
                   </td>
                   <td className="px-4 py-2.5 text-right text-xs text-muted-foreground">
-                    {item.updatedAt
-                      ? formatDistanceToNow(new Date(item.updatedAt), { addSuffix: true })
-                      : '—'}
+                    {formatRelativeTime(item.updatedAt, i18n.language) || '—'}
                   </td>
+                  <td className="px-2 py-2.5 text-right">{renderItemActions(item)}</td>
                 </tr>
               ))}
             </tbody>
@@ -461,6 +717,22 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
         </div>
       )}
 
+      {hasMore && (
+        <div className="flex justify-center">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            onClick={() => void loadMoreChildren(space.spaceId, folder?.nodeId)}
+          >
+            {loading && <Loader2 className="size-3.5 animate-spin mr-1.5" />}
+            {t('folder.loadMore')}
+          </Button>
+        </div>
+      )}
+
+      {/* Create Folder / Doc Dialog */}
       <Dialog open={createKind !== null} onOpenChange={(o) => !o && setCreateKind(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -469,29 +741,131 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={(e) => void handleCreateSubmit(e)} className="space-y-4">
-            <Input
-              value={createName}
-              onChange={(e) => setCreateName(e.target.value)}
-              placeholder={
-                createKind === 'doc'
-                  ? t('tree.docNamePlaceholder')
-                  : t('tree.folderNamePlaceholder')
-              }
-              autoFocus
-              required
-              data-testid="folder-create-input"
-            />
+            <div className="space-y-1.5">
+              <Input
+                value={createName}
+                onChange={(e) => setCreateName(e.target.value)}
+                placeholder={
+                  createKind === 'doc'
+                    ? t('tree.docNamePlaceholder')
+                    : t('tree.folderNamePlaceholder')
+                }
+                autoFocus
+                required
+                data-testid="folder-create-input"
+              />
+              {createNameErr && (
+                <p className="text-xs text-destructive">
+                  {t(`tree.filenameError.${createNameErr}`)}
+                </p>
+              )}
+            </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setCreateKind(null)}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" disabled={creating} data-testid="folder-create-submit">
+              <Button
+                type="submit"
+                disabled={creating || Boolean(createNameErr) || !createName.trim()}
+                data-testid="folder-create-submit"
+              >
                 {creating ? t('common.saving') : t('common.create')}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Rename Dialog */}
+      <Dialog open={renameTarget !== null} onOpenChange={(o) => !o && setRenameTarget(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('tree.renameNode')}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleRenameSubmit(e)} className="space-y-4">
+            <div className="space-y-1.5">
+              <Input
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+                autoFocus
+                required
+              />
+              {renameErr && (
+                <p className="text-xs text-destructive">
+                  {t(`tree.filenameError.${renameErr}`)}
+                </p>
+              )}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setRenameTarget(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type="submit"
+                disabled={creating || Boolean(renameErr) || !renameValue.trim()}
+              >
+                {creating ? t('common.saving') : t('common.confirm')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Move Folder Picker */}
+      {moveTarget && (
+        <FolderPickerDialog
+          open
+          onOpenChange={(o) => !o && setMoveTarget(null)}
+          spaceId={space.spaceId}
+          spaceName={space.name}
+          title={t('tree.moveNode')}
+          confirmLabel={t('common.move')}
+          excludeNodeId={moveTarget.nodeId}
+          initialTargetParentId={moveTarget.parentId || ''}
+          onConfirm={async (targetParentId) => {
+            try {
+              await nodesAPI.updateNode(space.spaceId, moveTarget.nodeId, {
+                parentId: targetParentId,
+              })
+              await reloadAllLoaded(space.spaceId)
+              toast.success(t('common.move'))
+            } catch (err) {
+              toast.error(mapApiError(err).message)
+            }
+          }}
+        />
+      )}
+
+      {/* Copy Folder Picker with custom filename */}
+      {copyTarget && (
+        <FolderPickerDialog
+          open
+          onOpenChange={(o) => !o && setCopyTarget(null)}
+          spaceId={space.spaceId}
+          spaceName={space.name}
+          title={t('tree.copyNode')}
+          confirmLabel={t('common.copy')}
+          initialTargetParentId={copyTarget.parentId || ''}
+          showNameInput
+          initialName={
+            copyTarget.name.lastIndexOf('.') > 0
+              ? `${copyTarget.name.slice(0, copyTarget.name.lastIndexOf('.'))}-copy${copyTarget.name.slice(copyTarget.name.lastIndexOf('.'))}`
+              : `${copyTarget.name}-copy`
+          }
+          onConfirm={async (targetParentId, customName) => {
+            try {
+              const copied = await nodesAPI.copyFileNode(space.spaceId, copyTarget.nodeId, {
+                targetParentId: targetParentId || undefined,
+                name: customName,
+              })
+              upsertNode(copied)
+              toast.success(t('common.copy'))
+            } catch (err) {
+              toast.error(mapApiError(err).message)
+            }
+          }}
+        />
+      )}
     </div>
   )
 }

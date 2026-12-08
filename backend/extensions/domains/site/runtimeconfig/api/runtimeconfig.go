@@ -208,6 +208,110 @@ func LoadSiteBranding(ctx context.Context, reader runtimecfg.Reader) (SiteBrandi
 	}, ver, nil
 }
 
+// SitePortalPolicy holds console-editable web user portal runtime defaults and feature switches.
+type SitePortalPolicy struct {
+	ConsoleURL                 string
+	UploadMultipartThresholdMB int
+	UploadChunkSizeMB          int
+	UploadConcurrency          int
+	AvatarMaxSizeMB            int
+	AvatarAllowedMIMETypes     []string
+	DirectorySearchEnabled     bool
+	DirectoryShowEmail         bool
+	AllowPublicShares          bool
+	ShareDefaultExpiryDays     int
+	RealtimeEnabled            bool
+	RealtimeAutoRefresh        bool
+	RealtimeBaseURL            string
+	DefaultPageSize            int
+	SearchDebounceMs           int
+}
+
+type sitePortalJSON struct {
+	ConsoleURL                 string   `json:"consoleUrl"`
+	UploadMultipartThresholdMB int      `json:"uploadMultipartThresholdMb"`
+	UploadChunkSizeMB          int      `json:"uploadChunkSizeMb"`
+	UploadConcurrency          int      `json:"uploadConcurrency"`
+	AvatarMaxSizeMB            int      `json:"avatarMaxSizeMb"`
+	AvatarAllowedMIMETypes     []string `json:"avatarAllowedMimeTypes"`
+	DirectorySearchEnabled     bool     `json:"directorySearchEnabled"`
+	DirectoryShowEmail         bool     `json:"directoryShowEmail"`
+	AllowPublicShares          bool     `json:"allowPublicShares"`
+	ShareDefaultExpiryDays     int      `json:"shareDefaultExpiryDays"`
+	RealtimeEnabled            bool     `json:"realtimeEnabled"`
+	RealtimeAutoRefresh        bool     `json:"realtimeAutoRefresh"`
+	RealtimeBaseURL            string   `json:"realtimeBaseUrl"`
+	DefaultPageSize            int      `json:"defaultPageSize"`
+	SearchDebounceMs           int      `json:"searchDebounceMs"`
+}
+
+// DefaultSitePortalPolicy returns clean defaults for namespace "site.portal".
+func DefaultSitePortalPolicy() SitePortalPolicy {
+	return SitePortalPolicy{
+		ConsoleURL:                 "",
+		UploadMultipartThresholdMB: 16,
+		UploadChunkSizeMB:          8,
+		UploadConcurrency:          3,
+		AvatarMaxSizeMB:            5,
+		AvatarAllowedMIMETypes:     []string{"image/jpeg", "image/png", "image/webp", "image/gif"},
+		DirectorySearchEnabled:     true,
+		DirectoryShowEmail:         true,
+		AllowPublicShares:          true,
+		ShareDefaultExpiryDays:     7,
+		RealtimeEnabled:            true,
+		RealtimeAutoRefresh:        false,
+		RealtimeBaseURL:            "",
+		DefaultPageSize:            50,
+		SearchDebounceMs:           250,
+	}
+}
+
+// LoadSitePortal loads namespace "site.portal" overlaid onto defaults.
+func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPolicy, int64, error) {
+	def := DefaultSitePortalPolicy()
+	loaded, ver, err := runtimecfg.Load(ctx, reader, "site.portal", sitePortalJSON{
+		ConsoleURL:                 def.ConsoleURL,
+		UploadMultipartThresholdMB: def.UploadMultipartThresholdMB,
+		UploadChunkSizeMB:          def.UploadChunkSizeMB,
+		UploadConcurrency:          def.UploadConcurrency,
+		AvatarMaxSizeMB:            def.AvatarMaxSizeMB,
+		AvatarAllowedMIMETypes:     append([]string(nil), def.AvatarAllowedMIMETypes...),
+		DirectorySearchEnabled:     def.DirectorySearchEnabled,
+		DirectoryShowEmail:         def.DirectoryShowEmail,
+		AllowPublicShares:          def.AllowPublicShares,
+		ShareDefaultExpiryDays:     def.ShareDefaultExpiryDays,
+		RealtimeEnabled:            def.RealtimeEnabled,
+		RealtimeAutoRefresh:        def.RealtimeAutoRefresh,
+		RealtimeBaseURL:            def.RealtimeBaseURL,
+		DefaultPageSize:            def.DefaultPageSize,
+		SearchDebounceMs:           def.SearchDebounceMs,
+	})
+	if err != nil {
+		return def, ver, err
+	}
+	mimes := loaded.AvatarAllowedMIMETypes
+	if len(mimes) == 0 {
+		mimes = append([]string(nil), def.AvatarAllowedMIMETypes...)
+	}
+	return SitePortalPolicy{
+		ConsoleURL:                 loaded.ConsoleURL,
+		UploadMultipartThresholdMB: loaded.UploadMultipartThresholdMB,
+		UploadChunkSizeMB:          loaded.UploadChunkSizeMB,
+		UploadConcurrency:          loaded.UploadConcurrency,
+		AvatarMaxSizeMB:            loaded.AvatarMaxSizeMB,
+		AvatarAllowedMIMETypes:     mimes,
+		DirectorySearchEnabled:     loaded.DirectorySearchEnabled,
+		DirectoryShowEmail:         loaded.DirectoryShowEmail,
+		AllowPublicShares:          loaded.AllowPublicShares,
+		ShareDefaultExpiryDays:     loaded.ShareDefaultExpiryDays,
+		RealtimeEnabled:            loaded.RealtimeEnabled,
+		RealtimeAutoRefresh:        loaded.RealtimeAutoRefresh,
+		RealtimeBaseURL:            loaded.RealtimeBaseURL,
+		DefaultPageSize:            loaded.DefaultPageSize,
+		SearchDebounceMs:           loaded.SearchDebounceMs,
+	}, ver, nil
+}
+
 // MailDeliveryPolicy holds console-editable outbound mail transport settings (namespace "mail.delivery").
 type MailDeliveryPolicy struct {
 	Enabled        bool

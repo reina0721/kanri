@@ -126,12 +126,20 @@ type AdminUsersQuery struct {
 	Status   string
 }
 
+type DirectoryQuery struct {
+	Page         int
+	PageSize     int
+	Query        string
+	IncludeEmail bool
+}
+
 type Store interface {
 	GetMe(ctx context.Context, accountID string) (Profile, Settings, error)
 	UpdateProfile(ctx context.Context, accountID string, uid int64, patch ProfilePatch) (Profile, error)
 	GetSettings(ctx context.Context, accountID string) (Settings, error)
 	UpdateSettings(ctx context.Context, accountID string, uid int64, fields map[string]any, now int64) (Settings, error)
 	GetPublicProfile(ctx context.Context, uid int64) (Profile, error)
+	SearchDirectory(ctx context.Context, q DirectoryQuery) ([]Profile, int64, error)
 	AdminListUsers(ctx context.Context, q AdminUsersQuery) ([]Profile, int64, error)
 	AdminUpdateProfile(ctx context.Context, uid int64, patch ProfilePatch) (Profile, error)
 	TouchActiveRegion(ctx context.Context, accountID, countryCode, regionName string, nowMillis int64) error

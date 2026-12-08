@@ -1,4 +1,7 @@
 {
+  "profiles.avatar_invalid_type": "Unsupported or invalid avatar image format.",
+  "profiles.avatar_too_large": "Avatar image exceeds the maximum allowed size.",
+  "profiles.directory_disabled": "Employee directory search is currently disabled by administrator policy.",
   "profiles.invalid_input": "The submitted profile or settings payload is invalid.",
   "profiles.not_found": "The requested user profile was not found.",
   "profiles.rate_limited": "Too many profile requests. Please try again later.",

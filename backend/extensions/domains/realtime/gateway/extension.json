@@ -11,6 +11,7 @@
     {
       "id": "domains.gateway.engine",
       "register": "BindEngine",
+      "unitSink": "in.Units",
       "load": "LoadSettings",
       "loadMode": "section",
       "settings": "in.Settings",
@@ -147,7 +148,9 @@
           "slot": "transport.http.routes",
           "major": 1,
           "ids": [
-            "POST /api/v1/realtime/tickets"
+            "POST /api/v1/realtime/tickets",
+            "GET /api/v1/realtime/ws",
+            "GET /api/v1/realtime/sse"
           ],
           "to": "in.Routes"
         }

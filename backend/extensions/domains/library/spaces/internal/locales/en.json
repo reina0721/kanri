@@ -12,6 +12,7 @@
   "spaces.not_a_file": "This action can only be performed on a file.",
   "spaces.not_a_folder": "This target must be a folder.",
   "spaces.not_found": "The requested space, folder, file, or version was not found.",
+  "spaces.public_shares_disabled": "Public share links are disabled by administrator policy. Please choose internal employees only.",
   "spaces.quota_exceeded": "The space or organization storage quota has been exceeded.",
   "spaces.rate_limited": "Too many space requests. Please try again later.",
   "spaces.share_expired": "This share link has expired, been revoked, or reached its view limit.",

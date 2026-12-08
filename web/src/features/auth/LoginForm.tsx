@@ -1,56 +1,152 @@
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import DesignToggle from '@/features/designtoggle/DesignToggle'
 import * as authAPI from '@/lib/api/auth'
+import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
-import { BookOpenCheck } from 'lucide-react'
-import { useState } from 'react'
+import { useSiteConfigStore } from '@/stores/siteConfig'
+import { BookOpenCheck, CheckCircle2, Loader2, Mail } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
+
+function safeRedirectPath(raw: string | null | undefined): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/'
+  return raw
+}
 
 export default function LoginForm() {
   const { t } = useTranslation('kanri')
-  const [identifier, setIdentifier] = useState('')
-  const [password, setPassword] = useState('')
-  const [totpCode, setTotpCode] = useState('')
-  const [showTotp, setShowTotp] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [searchParams] = useSearchParams()
+  const location = useLocation()
+  const navigate = useNavigate()
 
   const profile = useSessionStore((s) => s.profile)
   const refreshMe = useSessionStore((s) => s.refreshMe)
-  const navigate = useNavigate()
-  const location = useLocation()
+  const siteConfig = useSiteConfigStore((s) => s.config)
 
-  const redirectTo =
-    (location.state as { redirectTo?: string } | null)?.redirectTo || '/'
+  const [authTab, setAuthTab] = useState<'password' | 'magic'>('password')
+  const [identifier, setIdentifier] = useState('')
+  const [password, setPassword] = useState('')
+  const [twoFactorMethod, setTwoFactorMethod] = useState<'none' | 'totp' | 'email'>('none')
+  const [totpCode, setTotpCode] = useState('')
+  const [emailCode, setEmailCode] = useState('')
+  const [sendingCode, setSendingCode] = useState(false)
+  const [cooldown, setCooldown] = useState(0)
+  const [loading, setLoading] = useState(false)
+
+  const [magicEmail, setMagicEmail] = useState('')
+  const [magicSending, setMagicSending] = useState(false)
+  const [magicSent, setMagicSent] = useState(false)
+
+  const redirectTo = safeRedirectPath(
+    (location.state as { redirectTo?: string } | null)?.redirectTo ||
+      searchParams.get('redirect'),
+  )
+
+  useEffect(() => {
+    if (cooldown <= 0) return
+    const timer = window.setInterval(() => {
+      setCooldown((c) => (c > 0 ? c - 1 : 0))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [cooldown])
 
   if (profile) {
     return <Navigate to={redirectTo} replace />
+  }
+
+  const brandName = siteConfig.branding.siteName?.trim() || t('brand')
+  const allowMagicLink = siteConfig.auth.allowMagicLinkLogin
+
+  const checkEmail2FA = async (rawValue: string) => {
+    const email = rawValue.trim()
+    if (!email.includes('@')) return
+    try {
+      const status = await authAPI.get2FAStatusByEmail(email)
+      if (status.enabled && (status.method === 'totp' || status.method === 'email')) {
+        setTwoFactorMethod(status.method)
+      }
+    } catch {
+      // Ignore lookup failures; login endpoint will signal if 2FA is needed
+    }
+  }
+
+  const handleSendEmailCode = async () => {
+    const email = identifier.trim()
+    if (!email.includes('@')) {
+      toast.error(t('auth.magicLinkPlaceholder'))
+      return
+    }
+    setSendingCode(true)
+    try {
+      await authAPI.sendEmailVerificationCode({ email, purpose: 'login' })
+      setCooldown(60)
+      toast.success(t('stepUp.emailSent'))
+    } catch (err) {
+      toast.error(mapApiError(err).message)
+    } finally {
+      setSendingCode(false)
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
     try {
-      const isEmail = identifier.includes('@')
+      const trimmed = identifier.trim()
+      const isEmail = trimmed.includes('@')
       await authAPI.login({
-        ...(isEmail ? { email: identifier.trim() } : { identifier: identifier.trim() }),
+        ...(isEmail ? { email: trimmed } : { identifier: trimmed }),
         password,
-        ...(totpCode.trim() ? { totpCode: totpCode.trim() } : {}),
+        ...(twoFactorMethod === 'totp' && totpCode.trim()
+          ? { totpCode: totpCode.trim() }
+          : {}),
+        ...(twoFactorMethod === 'email' && emailCode.trim()
+          ? { verificationCode: emailCode.trim() }
+          : {}),
       })
       await refreshMe()
       navigate(redirectTo, { replace: true })
     } catch (err) {
       const mapped = mapApiError(err, t('auth.loginFailed'))
-      if (mapped.code?.includes('totp') || mapped.code?.includes('2fa')) {
-        setShowTotp(true)
+      const codeLower = (mapped.code || '').toLowerCase()
+      if (codeLower.includes('email_code') || codeLower.includes('verification_code')) {
+        setTwoFactorMethod('email')
+      } else if (codeLower.includes('totp') || codeLower.includes('2fa')) {
+        if (identifier.includes('@')) {
+          try {
+            const st = await authAPI.get2FAStatusByEmail(identifier.trim())
+            setTwoFactorMethod(st.method === 'email' ? 'email' : 'totp')
+          } catch {
+            setTwoFactorMethod('totp')
+          }
+        } else {
+          setTwoFactorMethod('totp')
+        }
       }
       toast.error(mapped.message)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleMagicLinkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const email = magicEmail.trim()
+    if (!email) return
+    setMagicSending(true)
+    try {
+      await authAPI.requestMagicLink(email)
+      setMagicSent(true)
+    } catch (err) {
+      toast.error(mapApiError(err).message)
+    } finally {
+      setMagicSending(false)
     }
   }
 
@@ -61,61 +157,172 @@ export default function LoginForm() {
         <DesignToggle />
       </div>
 
-      <form
-        onSubmit={(e) => void handleSubmit(e)}
-        className="w-full max-w-md space-y-5 rounded-2xl border bg-card p-8 shadow-sm"
-      >
+      <div className="w-full max-w-md space-y-5 rounded-2xl border bg-card p-8 shadow-sm">
         <div className="space-y-2 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <BookOpenCheck className="size-6" />
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t('auth.title')}</h1>
-          <p className="text-muted-foreground text-sm">{t('auth.subtitle')}</p>
-        </div>
-
-        <div className="space-y-3">
-          <Input
-            type="text"
-            placeholder={t('auth.identifierPlaceholder')}
-            value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
-            required
-            autoComplete="username"
-            autoFocus
-            data-testid="login-identifier"
-          />
-
-          <Input
-            type="password"
-            placeholder={t('auth.passwordPlaceholder')}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            autoComplete="current-password"
-            data-testid="login-password"
-          />
-
-          {showTotp && (
-            <Input
-              type="text"
-              placeholder={t('auth.totpPlaceholder')}
-              value={totpCode}
-              onChange={(e) => setTotpCode(e.target.value)}
-              autoComplete="one-time-code"
-              data-testid="login-totp"
+          {siteConfig.branding.logoUrl ? (
+            <img
+              src={resolveApiUrl(siteConfig.branding.logoUrl)}
+              alt={brandName}
+              className="mx-auto h-12 w-12 rounded-xl object-contain"
             />
+          ) : (
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <BookOpenCheck className="size-6" />
+            </div>
           )}
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {t('auth.title', { brand: brandName })}
+          </h1>
+          <p className="text-muted-foreground text-sm">
+            {siteConfig.branding.tagline?.trim() || t('auth.subtitle')}
+          </p>
         </div>
 
-        <Button
-          type="submit"
-          className="w-full"
-          disabled={loading}
-          data-testid="login-submit"
+        <Tabs
+          value={allowMagicLink ? authTab : 'password'}
+          onValueChange={(v) => {
+            setAuthTab(v as 'password' | 'magic')
+            setMagicSent(false)
+          }}
         >
-          {loading ? t('auth.loggingIn') : t('auth.loginButton')}
-        </Button>
-      </form>
+          {allowMagicLink && (
+            <TabsList className="grid w-full grid-cols-2 mb-4">
+              <TabsTrigger value="password">{t('auth.passwordTab')}</TabsTrigger>
+              <TabsTrigger value="magic">{t('auth.magicLinkTab')}</TabsTrigger>
+            </TabsList>
+          )}
+
+          <TabsContent value="password">
+            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+              <div className="space-y-3">
+                <Input
+                  type="text"
+                  placeholder={t('auth.identifierPlaceholder')}
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  onBlur={() => void checkEmail2FA(identifier)}
+                  required
+                  autoComplete="username"
+                  autoFocus
+                  data-testid="login-identifier"
+                />
+
+                <Input
+                  type="password"
+                  placeholder={t('auth.passwordPlaceholder')}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  autoComplete="current-password"
+                  data-testid="login-password"
+                />
+
+                {twoFactorMethod === 'totp' && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs text-muted-foreground">
+                      {t('auth.twoFactorTotpHint')}
+                    </p>
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder={t('auth.totpPlaceholder')}
+                      value={totpCode}
+                      onChange={(e) => setTotpCode(e.target.value)}
+                      autoComplete="one-time-code"
+                      data-testid="login-totp"
+                    />
+                  </div>
+                )}
+
+                {twoFactorMethod === 'email' && (
+                  <div className="space-y-2 rounded-lg border border-border/70 bg-muted/30 p-3">
+                    <p className="text-xs text-muted-foreground">
+                      {t('auth.twoFactorEmailHint')}
+                    </p>
+                    <div className="flex gap-2">
+                      <Input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder={t('auth.emailCodePlaceholder')}
+                        value={emailCode}
+                        onChange={(e) => setEmailCode(e.target.value)}
+                        autoComplete="one-time-code"
+                        data-testid="login-email-code"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0"
+                        disabled={sendingCode || cooldown > 0}
+                        onClick={() => void handleSendEmailCode()}
+                      >
+                        {sendingCode && <Loader2 className="size-3.5 animate-spin mr-1" />}
+                        {cooldown > 0
+                          ? t('auth.resendIn', { seconds: cooldown })
+                          : t('auth.sendEmailCode')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={loading}
+                data-testid="login-submit"
+              >
+                {loading ? t('auth.loggingIn') : t('auth.loginButton')}
+              </Button>
+            </form>
+          </TabsContent>
+
+          {allowMagicLink && (
+            <TabsContent value="magic">
+              {magicSent ? (
+                <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-center">
+                  <CheckCircle2 className="mx-auto size-7 text-emerald-600 dark:text-emerald-400" />
+                  <p className="text-sm text-foreground">{t('auth.magicLinkSent')}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setMagicSent(false)}
+                  >
+                    {t('auth.backToLogin')}
+                  </Button>
+                </div>
+              ) : (
+                <form onSubmit={(e) => void handleMagicLinkSubmit(e)} className="space-y-4">
+                  <Input
+                    type="email"
+                    placeholder={t('auth.magicLinkPlaceholder')}
+                    value={magicEmail}
+                    onChange={(e) => setMagicEmail(e.target.value)}
+                    required
+                    autoComplete="email"
+                    data-testid="login-magic-email"
+                  />
+                  <Button
+                    type="submit"
+                    className="w-full gap-2"
+                    disabled={magicSending}
+                    data-testid="login-magic-submit"
+                  >
+                    {magicSending ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Mail className="size-4" />
+                    )}
+                    {t('auth.sendMagicLink')}
+                  </Button>
+                </form>
+              )}
+            </TabsContent>
+          )}
+        </Tabs>
+      </div>
     </div>
   )
 }

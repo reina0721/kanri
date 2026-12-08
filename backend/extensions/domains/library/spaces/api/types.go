@@ -24,8 +24,9 @@ var (
 	ErrQuotaExceeded     = errors.New("storage quota exceeded")
 	ErrApprovalRequired  = errors.New("directory requires publish approval before modifying files")
 	ErrStepUpRequired    = errors.New("step-up 2fa verification required for this download")
-	ErrDownloadIPDenied  = errors.New("client ip is not allowed to download this file")
-	ErrNodeLocked        = errors.New("file is currently checked out by another user")
+	ErrDownloadIPDenied     = errors.New("client ip is not allowed to download this file")
+	ErrNodeLocked           = errors.New("file is currently checked out by another user")
+	ErrPublicSharesDisabled = errors.New("public share links are disabled by administrator policy")
 )
 
 const (
@@ -359,23 +360,58 @@ type ShareLink struct {
 }
 
 type ShareAccessResult struct {
-	ShareID     string
-	SpaceID     string
+	ShareID          string
+	SpaceID          string
+	NodeID           string
+	Name             string
+	Kind             string
+	Mode             string
+	MIMEType         string
+	PreviewKind      string
+	SizeBytes        int64
+	PreviewURL       string
+	DownloadURL      string
+	ExpiresAt        int64
+	WatermarkEnabled bool
+	WatermarkText    string
+}
+
+type ShareInfo struct {
+	ShareID          string
+	AccessScope      string
+	Mode             string
+	RequiresAuth     bool
+	RequiresPassword bool
+	Expired          bool
+	Kind             string
+	Name             string
+}
+
+type ShareNodeItem struct {
 	NodeID      string
+	ParentID    string
 	Name        string
 	Kind        string
-	Mode        string
+	SizeBytes   int64
 	MIMEType    string
 	PreviewKind string
-	SizeBytes   int64
-	PreviewURL  string
-	DownloadURL string
-	ExpiresAt   int64
+	UpdatedAt   int64
+}
+
+type RecentActivityItem struct {
+	SpaceID        string
+	SpaceName      string
+	RevisionNo     int64
+	ActorAccountID string
+	Source         string
+	Summary        string
+	CreatedAt      int64
 }
 
 type Bookmark struct {
 	AccountID string
 	SpaceID   string
+	SpaceName string
 	NodeID    string
 	NodeName  string
 	NodeKind  string
@@ -673,9 +709,13 @@ type Store interface {
 	CreateShare(ctx context.Context, in CreateShareInput) (ShareLink, string, error)
 	ListShares(ctx context.Context, spaceID string, actor Actor) ([]ShareLink, error)
 	RevokeShare(ctx context.Context, spaceID, shareID string, actor Actor, now int64) error
-	AccessShare(ctx context.Context, rawToken, password string, authenticatedAccountID string, now int64) (ShareAccessResult, error)
+	PeekShare(ctx context.Context, rawToken, authenticatedAccountID string, now int64) (ShareInfo, error)
+	AccessShare(ctx context.Context, rawToken, password string, actor Actor, now int64) (ShareAccessResult, error)
+	ListShareTree(ctx context.Context, rawToken, password, parentID string, actor Actor, now int64, page, pageSize int) ([]ShareNodeItem, int64, error)
+	AccessShareNode(ctx context.Context, rawToken, password, nodeID string, actor Actor, now int64) (ShareAccessResult, error)
 	SearchNodes(ctx context.Context, spaceID, query, kind string, actor Actor, page, pageSize int) ([]Node, int64, error)
-	ListBookmarks(ctx context.Context, accountID string) ([]Bookmark, error)
+	ListBookmarks(ctx context.Context, actor Actor) ([]Bookmark, error)
 	AddBookmark(ctx context.Context, accountID, spaceID, nodeID string, actor Actor, now int64) error
 	RemoveBookmark(ctx context.Context, accountID, spaceID, nodeID string) error
+	ListRecentActivity(ctx context.Context, actor Actor, limit int) ([]RecentActivityItem, error)
 }

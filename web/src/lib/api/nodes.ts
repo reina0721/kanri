@@ -9,7 +9,13 @@ import type {
 
 export async function listTree(
   spaceId: string,
-  params?: { parentId?: string; path?: string; page?: number; pageSize?: number },
+  params?: {
+    parentId?: string
+    path?: string
+    page?: number
+    pageSize?: number
+    signal?: AbortSignal
+  },
 ): Promise<{ items: SpaceNode[]; page?: PageMeta }> {
   const res = await apiRequestWithMeta<SpaceNode[] | { items?: SpaceNode[] }>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/tree`,
@@ -20,23 +26,31 @@ export async function listTree(
         page: params?.page ?? 1,
         pageSize: params?.pageSize ?? 100,
       },
+      signal: params?.signal,
     },
   )
   return { items: unwrapList(res.data), page: res.page }
 }
 
-export async function getNode(spaceId: string, nodeId: string): Promise<SpaceNode> {
+export async function getNode(
+  spaceId: string,
+  nodeId: string,
+  signal?: AbortSignal,
+): Promise<SpaceNode> {
   return apiRequest<SpaceNode>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}`,
+    { signal },
   )
 }
 
 export async function getNodeBreadcrumbs(
   spaceId: string,
   nodeId: string,
+  signal?: AbortSignal,
 ): Promise<BreadcrumbItem[]> {
   const data = await apiRequest<BreadcrumbItem[] | { items?: BreadcrumbItem[] }>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/breadcrumbs`,
+    { signal },
   )
   return unwrapList(data)
 }
@@ -72,11 +86,16 @@ export async function createFile(
 export async function readNodeTextContent(
   spaceId: string,
   nodeId: string,
-  signal?: AbortSignal,
+  options?: AbortSignal | { versionNo?: number; signal?: AbortSignal },
 ): Promise<TextContentPayload> {
+  const opts =
+    options && 'aborted' in options ? { signal: options } : (options ?? {})
   return apiRequest<TextContentPayload>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/content`,
-    { signal },
+    {
+      query: opts.versionNo ? { versionNo: opts.versionNo } : undefined,
+      signal: opts.signal,
+    },
   )
 }
 
@@ -138,19 +157,29 @@ export async function deleteNodeToTrash(spaceId: string, nodeId: string): Promis
 export async function createPreviewSession(
   spaceId: string,
   nodeId: string,
+  options?: { versionNo?: number; signal?: AbortSignal },
 ): Promise<PreviewSessionPayload> {
   return apiRequest<PreviewSessionPayload>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/preview-session`,
-    { method: 'POST' },
+    {
+      method: 'POST',
+      query: options?.versionNo ? { versionNo: options.versionNo } : undefined,
+      signal: options?.signal,
+    },
   )
 }
 
 export async function createDownloadSession(
   spaceId: string,
   nodeId: string,
+  options?: { versionNo?: number; signal?: AbortSignal },
 ): Promise<DownloadSessionPayload> {
   return apiRequest<DownloadSessionPayload>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/download-session`,
-    { method: 'POST' },
+    {
+      method: 'POST',
+      query: options?.versionNo ? { versionNo: options.versionNo } : undefined,
+      signal: options?.signal,
+    },
   )
 }

@@ -109,6 +109,7 @@ type HTTPInputs struct {
 	Clock         clock.Source
 	PeerExtractor geoip.PeerExtractor
 	Accounts      httpapi.AccountDirectory
+	ProfileCards  httpapi.ProfileCards
 }
 
 func RegisterHTTP(in HTTPInputs) error {
@@ -122,6 +123,7 @@ func RegisterHTTP(in HTTPInputs) error {
 		Clock:         in.Clock,
 		PeerExtractor: in.PeerExtractor,
 		Accounts:      in.Accounts,
+		ProfileCards:  in.ProfileCards,
 	}.Register(in.Routes)
 }
 

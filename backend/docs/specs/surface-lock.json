@@ -397,6 +397,11 @@
       "unit": "domains.accounts.http"
     },
     {
+      "route": "GET /api/v1/avatars/{accountId}/{file}",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
       "route": "GET /api/v1/feature-flags/evaluate",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
@@ -415,6 +420,11 @@
       "route": "GET /api/v1/me/2fa",
       "leaf": "extensions/domains/identity/verification",
       "unit": "domains.verification.http"
+    },
+    {
+      "route": "GET /api/v1/me/activity",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
     },
     {
       "route": "GET /api/v1/me/bookmarks",
@@ -477,6 +487,16 @@
       "unit": "domains.pats.http"
     },
     {
+      "route": "GET /api/v1/realtime/sse",
+      "leaf": "extensions/domains/realtime/gateway",
+      "unit": "domains.gateway.http"
+    },
+    {
+      "route": "GET /api/v1/realtime/ws",
+      "leaf": "extensions/domains/realtime/gateway",
+      "unit": "domains.gateway.http"
+    },
+    {
       "route": "GET /api/v1/search",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
@@ -485,6 +505,11 @@
       "route": "GET /api/v1/security/dlp/status",
       "leaf": "extensions/domains/access/dlp",
       "unit": "domains.dlp.http"
+    },
+    {
+      "route": "GET /api/v1/shares/{token}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
     },
     {
       "route": "GET /api/v1/site/config",
@@ -667,6 +692,11 @@
       "unit": "domains.blobs.http"
     },
     {
+      "route": "GET /api/v1/storage/uploads/{uploadId}",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
+    },
+    {
       "route": "GET /api/v1/sync/clients",
       "leaf": "extensions/domains/sync/desktop",
       "unit": "domains.sync.http"
@@ -703,6 +733,11 @@
     },
     {
       "route": "GET /api/v1/users/availability",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
+      "route": "GET /api/v1/users/directory",
       "leaf": "extensions/domains/identity/profiles",
       "unit": "domains.profiles.http"
     },
@@ -1072,6 +1107,11 @@
       "unit": "domains.verification.http"
     },
     {
+      "route": "POST /api/v1/me/avatar",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
       "route": "POST /api/v1/me/deactivation",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.security-http"
@@ -1118,6 +1158,16 @@
     },
     {
       "route": "POST /api/v1/shares/{token}/access",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/shares/{token}/nodes/{nodeId}/access",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/shares/{token}/tree",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
     },
@@ -1292,6 +1342,11 @@
       "unit": "domains.blobs.http"
     },
     {
+      "route": "POST /api/v1/storage/uploads/{uploadId}/parts/{partNumber}/ack",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
+    },
+    {
       "route": "POST /api/v1/sync/clients/register",
       "leaf": "extensions/domains/sync/desktop",
       "unit": "domains.sync.http"
@@ -1335,6 +1390,11 @@
       "route": "POST /api/v1/teams/{teamId}/members",
       "leaf": "extensions/domains/org/teams",
       "unit": "domains.teams.http"
+    },
+    {
+      "route": "POST /api/v1/users/resolve",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
     },
     {
       "route": "POST /api/v1/verification/email-codes",
@@ -1468,7 +1528,7 @@
     },
     {
       "leaf": "extensions/domains/identity/profiles",
-      "sha256": "71267350e7e1b831877b20a10c3611d75a552b4550bc4e2d66a33b4130393cb3"
+      "sha256": "ba74330f7e65fd4cf03ad8f0e1f3eef07a06374bacd883597464bedbc97959dc"
     },
     {
       "leaf": "extensions/domains/identity/rbac",
@@ -1492,7 +1552,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "76407133fce32b55b8d0e1168df8edbe1d3137abb784ee353124ab2408092877"
+      "sha256": "d9af94b96774767783e8c28ea8a6afd1a177348ce678b7c3a6cc1ef6012b7143"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -1504,7 +1564,7 @@
     },
     {
       "leaf": "extensions/domains/realtime/gateway",
-      "sha256": "8c888d6b7e0e9f4eef1176749a454ddbf4d4dde20400795b41f145ecc0e13180"
+      "sha256": "f3525c21d167db452638f5d2e46019e8bbb448e6fce2d7fea2f7af4ded3a6914"
     },
     {
       "leaf": "extensions/domains/search/engine",
@@ -1532,7 +1592,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "6da6baf3eb442dac407591103390c57665242e8a70ffca33d7133eca291c0542"
+      "sha256": "7cc59af9d69e5b22fc9887d60894256f53d10b64fc6644aa3d750cb8bbab7958"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -1552,7 +1612,7 @@
     },
     {
       "leaf": "extensions/domains/storage/blobs",
-      "sha256": "d424328c8b8a808e6e748e2dc4c0716432b987cb37b1fb21e7c42d7508cbbea7"
+      "sha256": "136217e6d5c3f20f6864e8d641cf83a61d16f17ad22cf48d7f9c52f2e134852a"
     },
     {
       "leaf": "extensions/domains/sync/desktop",
@@ -3260,6 +3320,15 @@
     {
       "leaf": "extensions/domains/storage/blobs",
       "pkg": "extensions/domains/storage/blobs/internal/store",
+      "struct": "completedPartDoc",
+      "fields": [
+        "etag",
+        "partNumber"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/storage/blobs",
+      "pkg": "extensions/domains/storage/blobs/internal/store",
       "struct": "uploadSessionDoc",
       "fields": [
         "accountId",
@@ -3272,7 +3341,8 @@
         "providerUploadId",
         "stagingKey",
         "status",
-        "uploadId"
+        "uploadId",
+        "uploadedParts"
       ]
     },
     {

@@ -166,7 +166,9 @@
           "ids": [
             "POST /api/v1/storage/blobs/check",
             "POST /api/v1/storage/uploads",
+            "GET /api/v1/storage/uploads/{uploadId}",
             "POST /api/v1/storage/uploads/{uploadId}/parts",
+            "POST /api/v1/storage/uploads/{uploadId}/parts/{partNumber}/ack",
             "POST /api/v1/storage/uploads/{uploadId}/complete",
             "DELETE /api/v1/storage/uploads/{uploadId}",
             "PUT /api/v1/storage/direct/{token}",

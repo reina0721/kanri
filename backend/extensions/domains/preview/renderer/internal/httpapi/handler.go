@@ -17,6 +17,7 @@ import (
 )
 
 type Guard interface {
+	RequireSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 	RequireActiveSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 }
 
@@ -56,10 +57,10 @@ func (h Handlers) isSuperAdmin(ctx context.Context, p access.Principal) bool {
 
 func (h Handlers) Register(routes transport.Routes) error {
 	for _, rt := range []transport.Route{
-		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/status", Handle: h.Guard.RequireActiveSession(h.getStatus)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/status", Handle: h.Guard.RequireSession(h.getStatus)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/render", Handle: h.Guard.RequireActiveSession(h.triggerRender)},
-		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/thumbnail", Streaming: true, Handle: h.Guard.RequireActiveSession(h.getThumbnail)},
-		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}", Streaming: true, Handle: h.Guard.RequireActiveSession(h.getPreviewPage)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/thumbnail", Streaming: true, Handle: h.Guard.RequireSession(h.getThumbnail)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}", Streaming: true, Handle: h.Guard.RequireSession(h.getPreviewPage)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "preview"

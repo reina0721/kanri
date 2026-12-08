@@ -1,21 +1,39 @@
 package httpapi
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
+	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/disintegration/imaging"
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/internal/locales"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/internal/profile"
+)
+
+const (
+	avatarOwnerID    = "domains.profiles"
+	maxResolveBatch  = 100
+	avatarTargetSize = 256
 )
 
 var auditAdminProfileUpdate = audit.Define("profiles.admin.update")
@@ -28,21 +46,28 @@ type Guard interface {
 }
 
 type Handlers struct {
-	Store     api.Store
-	Names     api.Names
-	Guard     Guard
-	Responder transport.Responder
-	Audit     audit.Recorder
-	Admission admission.Policy
-	Clock     clock.Source
+	Store      api.Store
+	Names      api.Names
+	Cards      api.Cards
+	BlobRouter objectstore.Router
+	RuntimeCfg runtimecfg.Reader
+	Guard      Guard
+	Responder  transport.Responder
+	Audit      audit.Recorder
+	Admission  admission.Policy
+	Clock      clock.Source
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
 	for _, rt := range []transport.Route{
 		{Method: http.MethodGet, Path: "/api/v1/me", Handle: h.Guard.RequireSession(h.getMe)},
 		{Method: http.MethodPatch, Path: "/api/v1/me/profile", Handle: h.Guard.RequireActiveSession(h.patchMyProfile)},
+		{Method: http.MethodPost, Path: "/api/v1/me/avatar", Streaming: true, Handle: h.Guard.RequireActiveSession(h.uploadMyAvatar)},
+		{Method: http.MethodGet, Path: "/api/v1/avatars/{accountId}/{file}", Streaming: true, Handle: http.HandlerFunc(h.serveAvatar)},
 		{Method: http.MethodGet, Path: "/api/v1/me/settings", Handle: h.Guard.RequireSession(h.getMySettings)},
 		{Method: http.MethodPatch, Path: "/api/v1/me/settings", Handle: h.Guard.RequireActiveSession(h.patchMySettings)},
+		{Method: http.MethodGet, Path: "/api/v1/users/directory", Handle: h.Guard.RequireSession(h.searchDirectory)},
+		{Method: http.MethodPost, Path: "/api/v1/users/resolve", Handle: h.Guard.RequireSession(h.resolveUsers)},
 		{Method: http.MethodGet, Path: "/api/v1/users/{uid}", Handle: h.Guard.RequireSession(h.getUserProfile)},
 		{Method: http.MethodGet, Path: "/api/v1/users/availability", Handle: h.Guard.Optional(h.usernameAvailability)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/users", Permission: "admin.users.read", Handle: h.Guard.RequirePermission("admin.users.read", h.adminListUsers)},
@@ -272,6 +297,321 @@ func (h Handlers) patchMyProfile(w http.ResponseWriter, r *http.Request, p acces
 		return
 	}
 	h.Responder.OK(w, r, toProfileDTO(updated, true))
+}
+
+type portalProfilePolicy struct {
+	AvatarMaxSizeMB        int      `json:"avatarMaxSizeMb"`
+	AvatarAllowedMIMETypes []string `json:"avatarAllowedMimeTypes"`
+	DirectorySearchEnabled bool     `json:"directorySearchEnabled"`
+	DirectoryShowEmail     bool     `json:"directoryShowEmail"`
+}
+
+func (h Handlers) loadPortalPolicy(r *http.Request) portalProfilePolicy {
+	def := portalProfilePolicy{
+		AvatarMaxSizeMB:        5,
+		AvatarAllowedMIMETypes: []string{"image/jpeg", "image/png", "image/webp", "image/gif"},
+		DirectorySearchEnabled: true,
+		DirectoryShowEmail:     true,
+	}
+	if h.RuntimeCfg == nil {
+		return def
+	}
+	loaded, _, err := runtimecfg.Load(r.Context(), h.RuntimeCfg, "site.portal", def)
+	if err != nil {
+		return def
+	}
+	if loaded.AvatarMaxSizeMB < 1 {
+		loaded.AvatarMaxSizeMB = def.AvatarMaxSizeMB
+	}
+	if len(loaded.AvatarAllowedMIMETypes) == 0 {
+		loaded.AvatarAllowedMIMETypes = def.AvatarAllowedMIMETypes
+	}
+	return loaded
+}
+
+type directoryCardDTO struct {
+	AccountID  string `json:"accountId"`
+	UID        int64  `json:"uid"`
+	Username   string `json:"username"`
+	Nickname   string `json:"nickname,omitempty"`
+	Avatar     string `json:"avatar,omitempty"`
+	JobTitle   string `json:"jobTitle,omitempty"`
+	Department string `json:"department,omitempty"`
+	Email      string `json:"email,omitempty"`
+}
+
+func (h Handlers) searchDirectory(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	policy := h.loadPortalPolicy(r)
+	if !policy.DirectorySearchEnabled {
+		h.writeErr(w, r, http.StatusForbidden, "profiles.directory_disabled")
+		return
+	}
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 20, 50, []string{"uid"}, "uid", "asc")
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "profiles.invalid_input", nil, fieldErrs...)
+		return
+	}
+	items, total, err := h.Store.SearchDirectory(r.Context(), api.DirectoryQuery{
+		Page:         pq.Page,
+		PageSize:     pq.PageSize,
+		Query:        strings.TrimSpace(r.URL.Query().Get("q")),
+		IncludeEmail: policy.DirectoryShowEmail,
+	})
+	if err != nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+		return
+	}
+	out := make([]directoryCardDTO, 0, len(items))
+	for _, it := range items {
+		card := directoryCardDTO{
+			AccountID:  it.AccountID,
+			UID:        it.UID,
+			Username:   it.Username,
+			Nickname:   it.Nickname,
+			Avatar:     it.Avatar,
+			JobTitle:   it.JobTitle,
+			Department: it.Department,
+		}
+		if policy.DirectoryShowEmail {
+			card.Email = it.Email
+		}
+		out = append(out, card)
+	}
+	h.Responder.OK(w, r, out, &transport.Meta{
+		Page: &transport.PageMeta{
+			Page:     pq.Page,
+			PageSize: pq.PageSize,
+			Total:    total,
+			HasMore:  int64(pq.Page*pq.PageSize) < total,
+		},
+	})
+}
+
+type resolveUsersRequest struct {
+	AccountIDs []string `json:"accountIds"`
+}
+
+func (h Handlers) resolveUsers(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	var req resolveUsersRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	if len(req.AccountIDs) > maxResolveBatch {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
+		return
+	}
+	ids := make([]string, 0, len(req.AccountIDs))
+	for _, raw := range req.AccountIDs {
+		id := strings.TrimSpace(raw)
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	resolved := make(map[string]directoryCardDTO, len(ids))
+	if len(ids) > 0 && h.Cards != nil {
+		cards, err := h.Cards.BatchByAccountIDs(r.Context(), ids)
+		if err != nil {
+			h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+			return
+		}
+		for id, c := range cards {
+			resolved[id] = directoryCardDTO{
+				AccountID:  c.AccountID,
+				UID:        c.UID,
+				Username:   c.Username,
+				Nickname:   c.Nickname,
+				Avatar:     c.Avatar,
+				JobTitle:   c.JobTitle,
+				Department: c.Department,
+			}
+		}
+	}
+	h.Responder.OK(w, r, map[string]any{"users": resolved})
+}
+
+func isValidAvatarSegment(seg string) bool {
+	if len(seg) == 0 || len(seg) > 64 {
+		return false
+	}
+	for i := 0; i < len(seg); i++ {
+		c := seg[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidAvatarFile(name string) (string, bool) {
+	var ext, mime string
+	switch {
+	case strings.HasSuffix(name, ".png"):
+		ext = ".png"
+		mime = "image/png"
+	case strings.HasSuffix(name, ".webp"):
+		ext = ".webp"
+		mime = "image/webp"
+	default:
+		return "", false
+	}
+	stem := strings.TrimSuffix(name, ext)
+	if len(stem) != 16 {
+		return "", false
+	}
+	for i := 0; i < len(stem); i++ {
+		c := stem[i]
+		if !((c >= 'a' && c <= 'f') || (c >= '0' && c <= '9')) {
+			return "", false
+		}
+	}
+	return mime, true
+}
+
+func isWebPHeader(raw []byte) bool {
+	return len(raw) >= 12 && bytes.Equal(raw[:4], []byte("RIFF")) && bytes.Equal(raw[8:12], []byte("WEBP"))
+}
+
+func (h Handlers) uploadMyAvatar(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	if h.BlobRouter == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+		return
+	}
+	objStore, err := h.BlobRouter.For(avatarOwnerID)
+	if err != nil || objStore == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+		return
+	}
+	policy := h.loadPortalPolicy(r)
+	maxBytes := int64(policy.AvatarMaxSizeMB) << 20
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+(1<<20))
+	if err := r.ParseMultipartForm(min(maxBytes, 8<<20)); err != nil {
+		h.writeErr(w, r, http.StatusRequestEntityTooLarge, "profiles.avatar_too_large")
+		return
+	}
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
+		return
+	}
+	defer file.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
+		return
+	}
+	if int64(len(raw)) == 0 {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
+		return
+	}
+	if int64(len(raw)) > maxBytes {
+		h.writeErr(w, r, http.StatusRequestEntityTooLarge, "profiles.avatar_too_large")
+		return
+	}
+
+	detected := http.DetectContentType(raw)
+	if !slices.Contains(policy.AvatarAllowedMIMETypes, detected) {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.avatar_invalid_type")
+		return
+	}
+
+	var encoded []byte
+	var ext, contentType string
+	if detected == "image/webp" {
+		if !isWebPHeader(raw) {
+			h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.avatar_invalid_type")
+			return
+		}
+		encoded = raw
+		ext = ".webp"
+		contentType = "image/webp"
+	} else {
+		img, _, decErr := image.Decode(bytes.NewReader(raw))
+		if decErr != nil {
+			h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.avatar_invalid_type")
+			return
+		}
+		normalized := imaging.Fill(img, avatarTargetSize, avatarTargetSize, imaging.Center, imaging.Lanczos)
+		var outBuf bytes.Buffer
+		if encErr := png.Encode(&outBuf, normalized); encErr != nil {
+			h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+			return
+		}
+		encoded = outBuf.Bytes()
+		ext = ".png"
+		contentType = "image/png"
+	}
+
+	sum := sha256.Sum256(encoded)
+	filename := hex.EncodeToString(sum[:8]) + ext
+	objectKey := "avatars/" + p.AccountID + "/" + filename
+	if _, err := objStore.PutObject(r.Context(), objectstore.PutInput{
+		Key:         objectKey,
+		Body:        bytes.NewReader(encoded),
+		Size:        int64(len(encoded)),
+		ContentType: contentType,
+	}); err != nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+		return
+	}
+
+	avatarURL := "/api/v1/avatars/" + p.AccountID + "/" + filename
+	updated, err := h.Store.UpdateProfile(r.Context(), p.AccountID, p.UID, api.ProfilePatch{
+		Avatar:   &avatarURL,
+		EditedAt: clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+		return
+	}
+	h.Responder.OK(w, r, toProfileDTO(updated, true))
+}
+
+func (h Handlers) serveAvatar(w http.ResponseWriter, r *http.Request) {
+	accountID := strings.TrimSpace(r.PathValue("accountId"))
+	file := strings.TrimSpace(r.PathValue("file"))
+	contentType, validFile := isValidAvatarFile(file)
+	if !isValidAvatarSegment(accountID) || !validFile {
+		h.writeErr(w, r, http.StatusNotFound, "profiles.not_found")
+		return
+	}
+	if h.BlobRouter == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+		return
+	}
+	objStore, err := h.BlobRouter.For(avatarOwnerID)
+	if err != nil || objStore == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+		return
+	}
+	obj, err := objStore.GetObject(r.Context(), objectstore.GetInput{
+		Key: "avatars/" + accountID + "/" + file,
+	})
+	if err != nil {
+		if errors.Is(err, objectstore.ErrNotFound) {
+			h.writeErr(w, r, http.StatusNotFound, "profiles.not_found")
+			return
+		}
+		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+		return
+	}
+	defer obj.Body.Close()
+
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'")
+	if obj.ContentLength > 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(obj.ContentLength, 10))
+	}
+	w.WriteHeader(http.StatusOK)
+	// Response copy errors after headers are written cannot be converted into an error envelope.
+	_, _ = io.Copy(w, obj.Body)
 }
 
 func (h Handlers) getMySettings(w http.ResponseWriter, r *http.Request, p access.Principal) {

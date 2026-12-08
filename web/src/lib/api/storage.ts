@@ -1,10 +1,12 @@
-import { apiRequest } from './client'
+import { createSHA256 } from 'hash-wasm'
+import pLimit from 'p-limit'
+import { apiRequest, resolveApiUrl } from './client'
 
 export interface BlobMeta {
   sha256: string
   sizeBytes: number
   mimeType: string
-  createdAt: string
+  createdAt?: string
 }
 
 export interface UploadGrant {
@@ -12,6 +14,11 @@ export interface UploadGrant {
   method: string
   headers?: Record<string, string>
   expiresAt: string
+}
+
+export interface CompletedPart {
+  partNumber: number
+  etag: string
 }
 
 export interface UploadSession {
@@ -23,17 +30,49 @@ export interface UploadSession {
   expiresAt?: string
 }
 
-export async function computeFileSHA256(file: Blob): Promise<string> {
-  const buf = await file.arrayBuffer()
-  const digest = await crypto.subtle.digest('SHA-256', buf)
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
+export interface UploadSessionDetail {
+  uploadId: string
+  expectedSha256?: string
+  sizeBytes: number
+  mimeType: string
+  mode: string
+  status: string
+  uploadedParts: CompletedPart[]
+  expiresAt: string
+  createdAt: string
+}
+
+const HASH_SLICE_BYTES = 4 * 1024 * 1024 // 4 MiB streaming slice
+
+export async function computeFileSHA256(
+  file: Blob,
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
+): Promise<string> {
+  const hasher = await createSHA256()
+  hasher.init()
+  const total = file.size
+  if (total === 0) {
+    onProgress?.(100)
+    return hasher.digest('hex')
+  }
+  let offset = 0
+  while (offset < total) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
+    const end = Math.min(total, offset + HASH_SLICE_BYTES)
+    const buf = await file.slice(offset, end).arrayBuffer()
+    hasher.update(new Uint8Array(buf))
+    offset = end
+    onProgress?.(Math.min(100, Math.round((offset / total) * 100)))
+  }
+  return hasher.digest('hex')
 }
 
 export async function checkBlobs(
   hashes: string[],
-): Promise<{ existing: string[]; missing: string[] }> {
+): Promise<{ existing: Record<string, BlobMeta>; missing: string[] }> {
   return apiRequest('/api/v1/storage/blobs/check', {
     method: 'POST',
     body: { hashes },
@@ -52,6 +91,12 @@ export async function createUploadSession(payload: {
   })
 }
 
+export async function getUploadSession(uploadId: string): Promise<UploadSessionDetail> {
+  return apiRequest<UploadSessionDetail>(
+    `/api/v1/storage/uploads/${encodeURIComponent(uploadId)}`,
+  )
+}
+
 export async function presignUploadPart(
   uploadId: string,
   partNumber: number,
@@ -65,9 +110,23 @@ export async function presignUploadPart(
   )
 }
 
+export async function ackUploadPart(
+  uploadId: string,
+  partNumber: number,
+  etag: string,
+): Promise<{ uploadId: string; partNumber: number; etag: string }> {
+  return apiRequest(
+    `/api/v1/storage/uploads/${encodeURIComponent(uploadId)}/parts/${partNumber}/ack`,
+    {
+      method: 'POST',
+      body: { etag },
+    },
+  )
+}
+
 export async function completeUploadSession(
   uploadId: string,
-  parts?: Array<{ partNumber: number; etag: string }>,
+  parts?: CompletedPart[],
 ): Promise<BlobMeta> {
   return apiRequest<BlobMeta>(
     `/api/v1/storage/uploads/${encodeURIComponent(uploadId)}/complete`,
@@ -84,62 +143,172 @@ export async function abortUploadSession(uploadId: string): Promise<void> {
   })
 }
 
-const MULTIPART_THRESHOLD = 16 * 1024 * 1024 // 16 MiB
-const PART_SIZE = 8 * 1024 * 1024 // 8 MiB
+export interface UploadBlobOptions {
+  multipartThresholdBytes?: number
+  partSizeBytes?: number
+  concurrency?: number
+  precomputedSha256?: string
+  resumeUploadId?: string
+  signal?: AbortSignal
+  abortOnCancel?: boolean
+  onUploadId?: (uploadId: string) => void
+  onProgress?: (
+    percent: number,
+    phase: 'hashing' | 'uploading' | 'completing' | 'dedup',
+  ) => void
+}
+
+const DEFAULT_MULTIPART_THRESHOLD = 16 * 1024 * 1024
+const DEFAULT_PART_SIZE = 8 * 1024 * 1024
+const DEFAULT_CONCURRENCY = 3
 
 export async function uploadBlobWithDedup(
   file: File,
-  onProgress?: (percent: number, phase: 'hashing' | 'uploading' | 'completing' | 'dedup') => void,
+  onProgressOrOpts?:
+    | ((percent: number, phase: 'hashing' | 'uploading' | 'completing' | 'dedup') => void)
+    | UploadBlobOptions,
 ): Promise<{ sha256: string; deduplicated: boolean; sizeBytes: number; mimeType: string }> {
-  onProgress?.(5, 'hashing')
-  const sha256 = await computeFileSHA256(file)
+  const opts: UploadBlobOptions =
+    typeof onProgressOrOpts === 'function'
+      ? { onProgress: onProgressOrOpts }
+      : (onProgressOrOpts ?? {})
+
+  const {
+    multipartThresholdBytes = DEFAULT_MULTIPART_THRESHOLD,
+    partSizeBytes = DEFAULT_PART_SIZE,
+    concurrency = DEFAULT_CONCURRENCY,
+    signal,
+    abortOnCancel = true,
+    onProgress,
+    onUploadId,
+  } = opts
+
   const mimeType = file.type || 'application/octet-stream'
 
-  const useMultipart = file.size > MULTIPART_THRESHOLD
-  const session = await createUploadSession({
-    expectedSha256: sha256,
-    sizeBytes: file.size,
-    mimeType,
-    multipart: useMultipart,
-  })
+  let sha256 = opts.precomputedSha256
+  if (!sha256) {
+    onProgress?.(2, 'hashing')
+    sha256 = await computeFileSHA256(
+      file,
+      (hashPct) => onProgress?.(Math.max(2, Math.round(hashPct * 0.14)), 'hashing'),
+      signal,
+    )
+  }
 
-  if (session.alreadyExists) {
-    onProgress?.(100, 'dedup')
-    return {
-      sha256: session.blob?.sha256 || sha256,
-      deduplicated: true,
-      sizeBytes: file.size,
-      mimeType,
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError')
+  }
+
+  let uploadId = opts.resumeUploadId
+  let mode: string | undefined
+  let uploadGrant: UploadGrant | undefined
+  const uploadedPartsMap = new Map<number, string>()
+
+  if (uploadId) {
+    try {
+      const detail = await getUploadSession(uploadId)
+      if (detail.status === 'open') {
+        mode = detail.mode
+        for (const p of detail.uploadedParts ?? []) {
+          uploadedPartsMap.set(p.partNumber, p.etag)
+        }
+      } else {
+        uploadId = undefined
+      }
+    } catch {
+      uploadId = undefined
     }
   }
 
-  if (!session.uploadId) {
-    throw new Error('Upload session missing uploadId')
+  if (!uploadId) {
+    const useMultipart = file.size > multipartThresholdBytes
+    const session = await createUploadSession({
+      expectedSha256: sha256,
+      sizeBytes: file.size,
+      mimeType,
+      multipart: useMultipart,
+    })
+
+    if (session.alreadyExists) {
+      onProgress?.(100, 'dedup')
+      return {
+        sha256: session.blob?.sha256 || sha256,
+        deduplicated: true,
+        sizeBytes: file.size,
+        mimeType,
+      }
+    }
+
+    if (!session.uploadId) {
+      throw new Error('Upload session missing uploadId')
+    }
+    uploadId = session.uploadId
+    mode = session.mode
+    uploadGrant = session.uploadGrant
+    onUploadId?.(uploadId)
   }
 
+  const activeUploadId = uploadId
+
   try {
-    if (session.mode === 'multipart') {
-      const totalParts = Math.max(1, Math.ceil(file.size / PART_SIZE))
-      const parts: Array<{ partNumber: number; etag: string }> = []
+    if (mode === 'multipart') {
+      const safePartSize = Math.max(5 * 1024 * 1024, partSizeBytes)
+      const totalParts = Math.max(1, Math.ceil(file.size / safePartSize))
+      let completedPartsCount = uploadedPartsMap.size
+      const reportUploadPct = () => {
+        const pct = Math.min(92, Math.round(15 + (completedPartsCount / totalParts) * 77))
+        onProgress?.(pct, 'uploading')
+      }
+      reportUploadPct()
+
+      const limit = pLimit(Math.max(1, Math.min(8, concurrency)))
+      const tasks: Promise<void>[] = []
+
       for (let i = 0; i < totalParts; i++) {
         const partNumber = i + 1
-        const chunk = file.slice(i * PART_SIZE, Math.min(file.size, (i + 1) * PART_SIZE))
-        const grant = await presignUploadPart(session.uploadId, partNumber)
-        const putRes = await fetch(grant.url, {
-          method: grant.method || 'PUT',
-          headers: grant.headers,
-          body: chunk,
-          credentials: grant.url.startsWith('/') ? 'include' : 'omit',
-        })
-        if (!putRes.ok) {
-          throw new Error(`Part ${partNumber} upload failed (${putRes.status})`)
+        if (uploadedPartsMap.has(partNumber)) {
+          continue
         }
-        const etag = putRes.headers.get('ETag') || putRes.headers.get('etag') || `part-${partNumber}`
-        parts.push({ partNumber, etag: etag.replaceAll('"', '') })
-        onProgress?.(Math.min(92, Math.round(15 + ((i + 1) / totalParts) * 77)), 'uploading')
+        tasks.push(
+          limit(async () => {
+            if (signal?.aborted) {
+              throw new DOMException('Aborted', 'AbortError')
+            }
+            const chunk = file.slice(
+              i * safePartSize,
+              Math.min(file.size, (i + 1) * safePartSize),
+            )
+            const grant = await presignUploadPart(activeUploadId, partNumber)
+            const targetUrl = resolveApiUrl(grant.url)
+            const putRes = await fetch(targetUrl, {
+              method: grant.method || 'PUT',
+              headers: grant.headers,
+              body: chunk,
+              credentials: grant.url.startsWith('/') ? 'include' : 'omit',
+              signal,
+            })
+            if (!putRes.ok) {
+              throw new Error(`Part ${partNumber} upload failed (${putRes.status})`)
+            }
+            const rawEtag = putRes.headers.get('ETag') || putRes.headers.get('etag')
+            const etag = (rawEtag ? rawEtag.replaceAll('"', '') : '').trim()
+            const finalEtag = etag || `part-${partNumber}`
+            uploadedPartsMap.set(partNumber, finalEtag)
+            await ackUploadPart(activeUploadId, partNumber, finalEtag).catch(() => {})
+            completedPartsCount += 1
+            reportUploadPct()
+          }),
+        )
       }
+
+      await Promise.all(tasks)
+
+      const parts: CompletedPart[] = Array.from(uploadedPartsMap.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([partNumber, etag]) => ({ partNumber, etag }))
+
       onProgress?.(95, 'completing')
-      const blob = await completeUploadSession(session.uploadId, parts)
+      const blob = await completeUploadSession(activeUploadId, parts)
       onProgress?.(100, 'completing')
       return {
         sha256: blob.sha256,
@@ -148,25 +317,46 @@ export async function uploadBlobWithDedup(
         mimeType: blob.mimeType,
       }
     } else {
-      const grant = session.uploadGrant
-      if (!grant?.url) {
-        throw new Error('Upload session missing uploadGrant')
+      if (!uploadGrant?.url) {
+        // Session was resumed as single-part; recreate a fresh single-part session
+        const fresh = await createUploadSession({
+          expectedSha256: sha256,
+          sizeBytes: file.size,
+          mimeType,
+          multipart: false,
+        })
+        if (fresh.alreadyExists) {
+          onProgress?.(100, 'dedup')
+          return {
+            sha256: fresh.blob?.sha256 || sha256,
+            deduplicated: true,
+            sizeBytes: file.size,
+            mimeType,
+          }
+        }
+        uploadGrant = fresh.uploadGrant
+        if (!fresh.uploadId || !uploadGrant?.url) {
+          throw new Error('Upload session missing uploadGrant')
+        }
+        onUploadId?.(fresh.uploadId)
       }
       onProgress?.(30, 'uploading')
-      const putRes = await fetch(grant.url, {
-        method: grant.method || 'PUT',
+      const targetUrl = resolveApiUrl(uploadGrant.url)
+      const putRes = await fetch(targetUrl, {
+        method: uploadGrant.method || 'PUT',
         headers: {
           'Content-Type': mimeType,
-          ...(grant.headers ?? {}),
+          ...(uploadGrant.headers ?? {}),
         },
         body: file,
-        credentials: grant.url.startsWith('/') ? 'include' : 'omit',
+        credentials: uploadGrant.url.startsWith('/') ? 'include' : 'omit',
+        signal,
       })
       if (!putRes.ok) {
         throw new Error(`Blob upload failed (${putRes.status})`)
       }
       onProgress?.(92, 'completing')
-      const blob = await completeUploadSession(session.uploadId)
+      const blob = await completeUploadSession(activeUploadId)
       onProgress?.(100, 'completing')
       return {
         sha256: blob.sha256,
@@ -176,7 +366,10 @@ export async function uploadBlobWithDedup(
       }
     }
   } catch (err) {
-    await abortUploadSession(session.uploadId).catch(() => {})
+    const isAbort = err instanceof DOMException && err.name === 'AbortError'
+    if (!isAbort || abortOnCancel) {
+      await abortUploadSession(activeUploadId).catch(() => {})
+    }
     throw err
   }
 }

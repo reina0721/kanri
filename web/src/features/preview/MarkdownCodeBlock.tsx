@@ -1,5 +1,6 @@
 import { TooltipWrapper } from '@/components/TooltipWrapper'
 import { Button } from '@/components/ui/button'
+import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
 import { cn } from '@/lib/utils'
 import { Check, Copy } from 'lucide-react'
 import {
@@ -31,6 +32,7 @@ export default function MarkdownCodeBlock(
     HTMLAttributes<HTMLPreElement> & { children?: ReactNode; node?: unknown },
 ) {
   const { t } = useTranslation('viewer')
+  const { disableDownload } = useWatermarkProtection()
   const { children, node, ...preProps } = props
   void node
   const child = Array.isArray(children) ? children[0] : children
@@ -62,29 +64,31 @@ export default function MarkdownCodeBlock(
         showLineNumbers && 'markdown-code-block--line-numbers',
       )}
     >
-      <div className="markdown-code-block__actions">
-        <TooltipWrapper
-          label={
-            copied ? t('codeBlock.copiedTooltip') : t('codeBlock.copyTooltip')
-          }
-        >
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="markdown-code-block__copy-button"
-            onClick={copyCode}
-            aria-label={
-              copied
-                ? t('codeBlock.copiedAriaLabel')
-                : t('codeBlock.copyAriaLabel')
+      {!disableDownload && (
+        <div className="markdown-code-block__actions">
+          <TooltipWrapper
+            label={
+              copied ? t('codeBlock.copiedTooltip') : t('codeBlock.copyTooltip')
             }
-            data-testid="markdown-code-copy-button"
           >
-            {copied ? <Check /> : <Copy />}
-          </Button>
-        </TooltipWrapper>
-      </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="markdown-code-block__copy-button"
+              onClick={copyCode}
+              aria-label={
+                copied
+                  ? t('codeBlock.copiedAriaLabel')
+                  : t('codeBlock.copyAriaLabel')
+              }
+              data-testid="markdown-code-copy-button"
+            >
+              {copied ? <Check /> : <Copy />}
+            </Button>
+          </TooltipWrapper>
+        </div>
+      )}
       <pre
         {...preProps}
         className={`custom-scrollbar ${preProps.className ?? ''}`.trim()}

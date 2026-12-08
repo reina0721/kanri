@@ -1,11 +1,17 @@
+import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
+import { parseKanriNodeUri } from '@/lib/api/assets'
+import { resolveApiUrl } from '@/lib/api/client'
+import { createPreviewSession } from '@/lib/api/nodes'
 import { versionAssetSrc } from '@/lib/assetSrc'
 import { DIALOG_IMAGE_PREVIEW } from '@/lib/registries'
 import { useDialogsStore } from '@/stores/dialogs'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 type MarkdownImageProps = React.ImgHTMLAttributes<HTMLImageElement> & {
   resolveAssetUrl?: (src: string) => string
 }
+
+const nodePreviewCache = new Map<string, { url: string; expiresAt: number }>()
 
 function shouldOpenPreview(e: React.MouseEvent<HTMLImageElement>) {
   if (e.button !== 0) return false
@@ -26,32 +32,55 @@ export function MarkdownImage({
   ...rest
 }: MarkdownImageProps) {
   const openDialog = useDialogsStore((s) => s.openDialog)
-  const resolvedSrc = useMemo(
-    () => resolveAssetUrl?.(src) ?? src,
-    [resolveAssetUrl, src],
-  )
+  const protection = useWatermarkProtection()
+  const kanriNodeRef = useMemo(() => parseKanriNodeUri(src), [src])
+  const [dynamicUrl, setDynamicUrl] = useState<string>('')
+
+  useEffect(() => {
+    if (!kanriNodeRef) {
+      setDynamicUrl('')
+      return
+    }
+    const cacheKey = `${kanriNodeRef.spaceId}:${kanriNodeRef.nodeId}`
+    const cached = nodePreviewCache.get(cacheKey)
+    if (cached && cached.expiresAt > Date.now() + 15_000) {
+      setDynamicUrl(cached.url)
+      return
+    }
+    let cancelled = false
+    createPreviewSession(kanriNodeRef.spaceId, kanriNodeRef.nodeId)
+      .then((res) => {
+        if (cancelled) return
+        const url = resolveApiUrl(res.streamUrl)
+        const exp = res.expiresAt ? Date.parse(res.expiresAt) : Date.now() + 240_000
+        nodePreviewCache.set(cacheKey, {
+          url,
+          expiresAt: Number.isNaN(exp) ? Date.now() + 240_000 : exp,
+        })
+        setDynamicUrl(url)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [kanriNodeRef])
+
+  const resolvedSrc = useMemo(() => {
+    if (kanriNodeRef) return dynamicUrl
+    return resolveAssetUrl?.(src) ?? src
+  }, [kanriNodeRef, dynamicUrl, resolveAssetUrl, src])
+
   const versionedSrc = useMemo(
-    () => versionAssetSrc(resolvedSrc),
+    () => (resolvedSrc ? versionAssetSrc(resolvedSrc) : ''),
     [resolvedSrc],
   )
 
   return (
     <img
-      src={versionedSrc}
+      src={versionedSrc || undefined}
       alt={alt}
       style={{
-        // Tailwind's preflight resets images to `display: block`, which forces
-        // a line break between an image and any text that follows it on the
-        // same Markdown line (`![alt](img) text`). Keep Markdown images inline
-        // so trailing/leading text stays on the same line (#1471).
         display: 'inline-block',
-        // Tailwind Typography's `prose img` rule adds a 2em top/bottom margin
-        // sized for a standalone block-level figure. On an inline-block image
-        // that margin never collapses with the surrounding paragraph's own
-        // margin, so it stacked on top of it and produced an oversized gap
-        // around "image + text" lines (and before a wrapped second line of
-        // the same paragraph). Let the paragraph's margin be the only source
-        // of vertical spacing (#1524).
         marginTop: 0,
         marginBottom: 0,
         ...style,
@@ -68,14 +97,17 @@ export function MarkdownImage({
       onClick={(e) => {
         rest.onClick?.(e)
 
-        // Images wrapped in a link (Markdown `[![alt](img)](url)` or raw
-        // `<a><img></a>`) should follow the link instead of opening the
-        // preview dialog.
         if (e.currentTarget.closest('a')) {
           return
         }
 
+        if (!versionedSrc) return
+
         if (shouldOpenInNewTab(e)) {
+          if (protection.disableDownload) {
+            e.preventDefault()
+            return
+          }
           window.open(versionedSrc, '_blank', 'noopener,noreferrer')
           return
         }
@@ -85,7 +117,13 @@ export function MarkdownImage({
         }
 
         e.preventDefault()
-        openDialog(DIALOG_IMAGE_PREVIEW, { src: versionedSrc, alt })
+        openDialog(DIALOG_IMAGE_PREVIEW, {
+          src: versionedSrc,
+          alt,
+          protected: protection.active,
+          disableDownload: protection.disableDownload,
+          watermarkText: protection.watermarkText,
+        })
       }}
     />
   )

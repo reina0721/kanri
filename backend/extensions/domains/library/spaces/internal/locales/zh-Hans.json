@@ -12,6 +12,7 @@
   "spaces.not_a_file": "该操作仅适用于文件。",
   "spaces.not_a_folder": "指定的目标位置必须是文件夹。",
   "spaces.not_found": "未找到指定的资料空间、目录、文件或历史版本。",
+  "spaces.public_shares_disabled": "管理员已禁止生成对外公开分享链接，请选择“仅内部员工可访问”。",
   "spaces.quota_exceeded": "已超出空间或全局存储容量硬配额，请联系管理员扩容或清理回收站。",
   "spaces.rate_limited": "资料库操作过于频繁，请稍后再试。",
   "spaces.share_expired": "该分享链接已过期、已被撤回或已达到访问次数上限。",

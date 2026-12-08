@@ -4,15 +4,17 @@ import * as nodesAPI from '@/lib/api/nodes'
 import * as spacesAPI from '@/lib/api/spaces'
 import type { BreadcrumbItem, Space, SpaceNode } from '@/lib/api/types'
 import { isEditableTextFile } from '@/lib/capabilities'
+import { useRealtimeStore } from '@/stores/realtime'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTreeStore } from '@/stores/tree'
-import { FolderKanban, Loader2, Lock } from 'lucide-react'
+import { FolderKanban, Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { DocumentView } from './DocumentView'
 import { FilePreviewView } from './FilePreviewView'
 import { FolderView } from './FolderView'
+import { WorkbenchHomeView } from './WorkbenchHomeView'
 
 export function SpaceHomeView() {
   const { t } = useTranslation('kanri')
@@ -21,34 +23,33 @@ export function SpaceHomeView() {
   const spacesLoading = useSpacesStore((s) => s.loading)
   const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
   const upsertSpace = useSpacesStore((s) => s.upsertSpace)
-  const navigate = useNavigate()
 
   const [fetchedSpace, setFetchedSpace] = useState<Space | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const targetSpaceId = spaceId || spaces[0]?.spaceId || null
-  const spaceFromStore = spaces.find((s) => s.spaceId === targetSpaceId) ?? null
+  const spaceFromStore = spaceId
+    ? (spaces.find((s) => s.spaceId === spaceId) ?? null)
+    : null
   const space = spaceFromStore ?? fetchedSpace
 
   useEffect(() => {
-    if (!spaceId && spaces.length > 0) {
-      navigate(`/s/${spaces[0].spaceId}`, { replace: true })
-    }
-  }, [spaceId, spaces, navigate])
-
-  useEffect(() => {
-    if (!targetSpaceId) return
-    setActiveSpaceId(targetSpaceId)
+    if (!spaceId) return
+    setActiveSpaceId(spaceId)
     if (!spaceFromStore) {
       spacesAPI
-        .getSpace(targetSpaceId)
+        .getSpace(spaceId)
         .then((sp) => {
           setFetchedSpace(sp)
           upsertSpace(sp)
         })
         .catch((err) => setError(mapApiError(err, t('common.unknownError')).message))
     }
-  }, [targetSpaceId, spaceFromStore, setActiveSpaceId, upsertSpace, t])
+  }, [spaceId, spaceFromStore, setActiveSpaceId, upsertSpace, t])
+
+  // Root "/" renders the Personal Workbench!
+  if (!spaceId) {
+    return <WorkbenchHomeView />
+  }
 
   if (spacesLoading && !space) {
     return (
@@ -78,10 +79,10 @@ export function SpaceHomeView() {
 export function NodeWorkspaceView() {
   const { t } = useTranslation('kanri')
   const { spaceId, nodeId } = useParams()
-  const spaces = useSpacesStore((s) => s.spaces)
   const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
   const upsertSpace = useSpacesStore((s) => s.upsertSpace)
   const ensureExpanded = useTreeStore((s) => s.ensureExpanded)
+  const refreshNonce = useRealtimeStore((s) => s.refreshNonce)
 
   const [space, setSpace] = useState<Space | null>(null)
   const [node, setNode] = useState<SpaceNode | null>(null)
@@ -91,21 +92,22 @@ export function NodeWorkspaceView() {
 
   useEffect(() => {
     if (!spaceId || !nodeId) return
-    let cancelled = false
+    const controller = new AbortController()
     setActiveSpaceId(spaceId)
     setLoading(true)
     setError(null)
 
-    const existingSpace = spaces.find((s) => s.spaceId === spaceId) ?? null
+    const existingSpace =
+      useSpacesStore.getState().spaces.find((s) => s.spaceId === spaceId) ?? null
     const spacePromise = existingSpace ? Promise.resolve(existingSpace) : spacesAPI.getSpace(spaceId)
 
     Promise.all([
       spacePromise,
-      nodesAPI.getNode(spaceId, nodeId),
-      nodesAPI.getNodeBreadcrumbs(spaceId, nodeId).catch(() => []),
+      nodesAPI.getNode(spaceId, nodeId, controller.signal),
+      nodesAPI.getNodeBreadcrumbs(spaceId, nodeId, controller.signal).catch(() => []),
     ])
       .then(([sp, nd, crumbs]) => {
-        if (cancelled) return
+        if (controller.signal.aborted) return
         setSpace(sp)
         if (!existingSpace) upsertSpace(sp)
         setNode(nd)
@@ -114,15 +116,15 @@ export function NodeWorkspaceView() {
         void ensureExpanded(spaceId, nd.ancestorIds ?? [])
       })
       .catch((err) => {
-        if (cancelled) return
+        if (controller.signal.aborted) return
         setError(mapApiError(err, t('common.unknownError')).message)
         setLoading(false)
       })
 
     return () => {
-      cancelled = true
+      controller.abort()
     }
-  }, [spaceId, nodeId, spaces, setActiveSpaceId, upsertSpace, ensureExpanded, t])
+  }, [spaceId, nodeId, refreshNonce, setActiveSpaceId, upsertSpace, ensureExpanded, t])
 
   if (loading) {
     return (
@@ -148,16 +150,7 @@ export function NodeWorkspaceView() {
     )
   }
 
-  if (node.traverseOnly) {
-    return (
-      <div className="mx-auto flex max-w-md flex-col items-center justify-center gap-3 px-6 py-24 text-center">
-        <Lock className="size-10 text-muted-foreground/50" />
-        <h2 className="text-lg font-semibold">{t('viewer.traverseBlockedTitle')}</h2>
-        <p className="text-sm text-muted-foreground">{t('viewer.traverseBlockedDesc')}</p>
-      </div>
-    )
-  }
-
+  // Smooth traverse-only guidance: show accessible children directly in FolderView
   if (node.kind === 'folder') {
     return <FolderView space={space} folder={node} breadcrumbs={breadcrumbs} />
   }
@@ -173,5 +166,12 @@ export function NodeWorkspaceView() {
     )
   }
 
-  return <FilePreviewView space={space} node={node} breadcrumbs={breadcrumbs} />
+  return (
+    <FilePreviewView
+      space={space}
+      node={node}
+      breadcrumbs={breadcrumbs}
+      onNodeUpdated={(updated) => setNode(updated)}
+    />
+  )
 }

@@ -1,4 +1,7 @@
 {
+  "profiles.avatar_invalid_type": "サポートされていない、または無効なアバター画像形式です。",
+  "profiles.avatar_too_large": "アバター画像が許容サイズ上限を超えています。",
+  "profiles.directory_disabled": "従業員ディレクトリの検索は管理者によって無効化されています。",
   "profiles.invalid_input": "送信されたプロフィールまたは設定の内容が無効です。",
   "profiles.not_found": "指定されたユーザープロフィールが見つかりません。",
   "profiles.rate_limited": "プロフィール操作が多すぎます。しばらくしてから再試行してください。",

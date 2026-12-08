@@ -1,3 +1,5 @@
+import { API_BASE_URL } from '@/lib/config'
+
 export interface PageMeta {
   page: number
   pageSize: number
@@ -64,11 +66,22 @@ export function getActiveLocale(): string {
   return docLang || 'zh-Hans'
 }
 
+export function resolveApiUrl(path: string): string {
+  if (!path) return path
+  if (/^https?:\/\//i.test(path) || path.startsWith('blob:') || path.startsWith('data:')) {
+    return path
+  }
+  if (!API_BASE_URL) return path
+  if (path.startsWith(API_BASE_URL + '/') || path === API_BASE_URL) return path
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
+}
+
 function buildUrl(
   path: string,
   query?: Record<string, string | number | boolean | undefined | null>,
 ): string {
-  if (!query) return path
+  const base = resolveApiUrl(path)
+  if (!query) return base
   const params = new URLSearchParams()
   for (const [k, v] of Object.entries(query)) {
     if (v !== undefined && v !== null && v !== '') {
@@ -76,8 +89,8 @@ function buildUrl(
     }
   }
   const qs = params.toString()
-  if (!qs) return path
-  return path.includes('?') ? `${path}&${qs}` : `${path}?${qs}`
+  if (!qs) return base
+  return base.includes('?') ? `${base}&${qs}` : `${base}?${qs}`
 }
 
 export async function apiRequestWithMeta<T>(

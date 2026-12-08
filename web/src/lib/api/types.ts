@@ -27,6 +27,18 @@ export interface UserProfile {
   updatedAt?: string
 }
 
+export interface DirectoryUserCard {
+  accountId: string
+  uid: number
+  username: string
+  nickname?: string
+  avatar?: string
+  department?: string
+  jobTitle?: string
+  signature?: string
+  email?: string
+}
+
 export interface UserSettings {
   locale: string
   timezone: string
@@ -68,8 +80,94 @@ export interface ActiveSession {
 
 export interface TwoFactorStatus {
   enabled: boolean
-  method: string
+  method: 'none' | 'totp' | 'email' | string
   createdAt?: string
+}
+
+export interface SiteBrandingConfig {
+  siteName: string
+  tagline: string
+  logoUrl: string
+  faviconUrl: string
+  publicBaseUrl: string
+  supportEmail: string
+  announcementEnabled: boolean
+  announcementText: string
+  announcementVariant: 'info' | 'warning' | 'danger' | string
+  announcementDismissible: boolean
+}
+
+export interface SitePortalConfig {
+  consoleUrl: string
+  uploadMultipartThresholdMb: number
+  uploadChunkSizeMb: number
+  uploadConcurrency: number
+  avatarMaxSizeMb: number
+  avatarAllowedMimeTypes: string[]
+  directorySearchEnabled: boolean
+  directoryShowEmail: boolean
+  allowPublicShares: boolean
+  shareDefaultExpiryDays: number
+  realtimeEnabled: boolean
+  realtimeAutoRefresh: boolean
+  realtimeBaseUrl: string
+  defaultPageSize: number
+  searchDebounceMs: number
+}
+
+export interface SiteAuthConfig {
+  allowMagicLinkLogin: boolean
+  require2FAForAll: boolean
+  minPasswordLength: number
+  requireUppercase: boolean
+  requireNumber: boolean
+  requireSymbol: boolean
+}
+
+export interface SiteStorageConfig {
+  maxFileSizeBytes: number
+  defaultSpaceQuotaBytes: number
+  quotaWarningPercent: number
+}
+
+export interface SitePATsConfig {
+  enabled: boolean
+  maxPerUser: number
+  maxTtlDays: number
+  defaultTtlDays: number
+}
+
+export interface SitePreviewConfig {
+  enabled: boolean
+  officeConvertEnabled: boolean
+  watermarkOpacity: number
+  watermarkRotationDeg: number
+  watermarkFontSize: number
+  thumbnailMaxWidthPx: number
+}
+
+export interface SiteRealtimeConfig {
+  enabled: boolean
+  heartbeatSeconds: number
+}
+
+export interface SiteFeaturesConfig {
+  fullTextSearch: boolean
+  comments: boolean
+  approvals: boolean
+  realtimeCollab: boolean
+  notifications: boolean
+}
+
+export interface PublicSiteConfig {
+  branding: SiteBrandingConfig
+  portal: SitePortalConfig
+  auth: SiteAuthConfig
+  storage: SiteStorageConfig
+  pats: SitePATsConfig
+  preview: SitePreviewConfig
+  realtime: SiteRealtimeConfig
+  features: SiteFeaturesConfig
 }
 
 export interface Space {
@@ -85,6 +183,15 @@ export interface Space {
   watermarkEnabled: boolean
   watermarkTemplate?: string
   ownerAccountId: string
+  ownerTeamId?: string
+  quotaBytes?: number
+  quotaWarningPercent?: number
+  logicalUsedBytes?: number
+  trashUsedBytes?: number
+  historyUsedBytes?: number
+  uniquePhysicalBytes?: number
+  fileCount?: number
+  folderCount?: number
   archivedAt?: string | null
   createdAt: string
   updatedAt: string
@@ -109,6 +216,7 @@ export interface SpaceNode {
   updatedBy?: string
   updatedAt: string
   deletedAt?: string | null
+  deletedBy?: string
   originalPath?: string
   traverseOnly: boolean
   effectiveCapabilities: Capability[]
@@ -144,6 +252,16 @@ export interface PreviewSessionPayload {
   watermarkEnabled: boolean
   watermarkText?: string
   canDownload: boolean
+}
+
+export interface PreviewArtifactStatus {
+  sourceSha256: string
+  status: 'none' | 'pending' | 'processing' | 'ready' | 'failed' | string
+  pdfBlobHash?: string
+  thumbBlobHash?: string
+  pageCount: number
+  errorCode?: string
+  updatedAt?: string
 }
 
 export interface DownloadSessionPayload {
@@ -184,6 +302,15 @@ export interface VersionDiffPayload {
   lines: DiffLine[]
 }
 
+export interface SpaceRevisionChange {
+  op?: string
+  nodeId?: string
+  kind?: string
+  path?: string
+  oldPath?: string
+  versionNo?: number
+}
+
 export interface SpaceRevision {
   spaceId: string
   revisionNo: number
@@ -191,7 +318,17 @@ export interface SpaceRevision {
   source: string
   clientId?: string
   summary: string
-  changes?: unknown[]
+  changes?: SpaceRevisionChange[]
+  createdAt: string
+}
+
+export interface RecentActivityItem {
+  spaceId: string
+  spaceName?: string
+  revisionNo: number
+  actorAccountId?: string
+  source: string
+  summary: string
   createdAt: string
 }
 
@@ -243,6 +380,22 @@ export interface NodeACLResponse {
   rules: ACLRule[]
 }
 
+export interface NodeACLPolicyResponse {
+  spaceId: string
+  nodeId: string
+  inheritParent: boolean
+  requireStepUp2FA: boolean
+  approvalRequired: boolean
+  allowedCidrs: string[]
+  updatedAt?: string
+  effective?: {
+    inheritParent: boolean
+    requireStepUp2FA: boolean
+    approvalRequired: boolean
+    allowedCidrs: string[]
+  }
+}
+
 export interface ACLExplainResponse {
   spaceId: string
   nodeId?: string
@@ -270,6 +423,20 @@ export interface ShareLink {
   createdAt?: string
 }
 
+export interface SharePeekPayload {
+  shareId: string
+  mode: 'preview_only' | 'preview_and_download'
+  accessScope: 'internal' | 'public'
+  requiresAuth: boolean
+  hasPassword: boolean
+  expired: boolean
+  kind?: 'folder' | 'file'
+  name?: string
+  expiresAt?: string | null
+  maxViews?: number
+  viewCount?: number
+}
+
 export interface ShareAccessPayload {
   shareId: string
   spaceId: string
@@ -282,11 +449,25 @@ export interface ShareAccessPayload {
   sizeBytes?: number
   previewUrl?: string
   downloadUrl?: string
+  watermarkEnabled?: boolean
+  watermarkText?: string
   expiresAt?: string
+}
+
+export interface ShareTreeNode {
+  nodeId: string
+  parentId?: string
+  name: string
+  kind: 'folder' | 'file'
+  sizeBytes?: number
+  mimeType?: string
+  previewKind?: string
+  updatedAt: string
 }
 
 export interface BookmarkItem {
   spaceId: string
+  spaceName?: string
   nodeId: string
   nodeName: string
   nodeKind: 'folder' | 'file'
@@ -333,14 +514,21 @@ export interface SyncClient {
   clientId: string
   accountId: string
   deviceName: string
+  deviceKind?: 'desktop' | 'mobile' | string
   platform: string
+  osVersion?: string
+  arch?: string
   appVersion: string
   rootPathHint?: string
+  fsCapabilities?: string[]
   spaceIds: string[]
   cursors: Record<string, SyncClientCursor>
+  lastIp?: string
   lastSeenAt: number
   createdAt: number
   revokedAt?: number
+  remoteWipePending?: boolean
+  remoteWipeRequestedAt?: number
 }
 
 export interface SyncBatch {
@@ -359,4 +547,25 @@ export interface SyncBatch {
   createdAt: number
   rolledBackAt?: number
   rollbackRevisionNo?: number
+}
+
+export interface DLPStatusResponse {
+  clientIp: string
+  downloadIpAllowed: boolean
+  syncIpAllowed: boolean
+  requireStepUpOnAclChange: boolean
+  requireStepUpOnSensitiveDownload: boolean
+  stepUpTtlMinutes: number
+  activeGrants: Array<{
+    scope: string
+    targetId?: string
+    method: string
+    expiresAt: string
+  }>
+}
+
+export interface RealtimeTicketGrant {
+  ticket: string
+  expiresAt: string
+  channels?: string[]
 }

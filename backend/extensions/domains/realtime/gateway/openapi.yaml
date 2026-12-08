@@ -32,6 +32,48 @@ paths:
           $ref: '#/components/responses/Error'
         "503":
           $ref: '#/components/responses/Error'
+  /api/v1/realtime/ws:
+    get:
+      operationId: connectRealtimeWebSocket
+      summary: Upgrade to a WebSocket stream using a single-use realtime ticket
+      tags: [realtime]
+      parameters:
+        - name: ticket
+          in: query
+          schema:
+            type: string
+        - name: channel
+          in: query
+          schema:
+            type: string
+      responses:
+        "101":
+          description: WebSocket connection upgraded
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+  /api/v1/realtime/sse:
+    get:
+      operationId: connectRealtimeSSE
+      summary: Subscribe to Server-Sent Events using a single-use realtime ticket
+      tags: [realtime]
+      parameters:
+        - name: ticket
+          in: query
+          schema:
+            type: string
+        - name: channel
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Server-Sent Events stream
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
 
 components:
   schemas:

@@ -3,10 +3,12 @@ import {
   closeCompletion,
   completionStatus,
 } from '@codemirror/autocomplete'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, redoDepth, undoDepth } from '@codemirror/commands'
+import { json } from '@codemirror/lang-json'
 import { markdown } from '@codemirror/lang-markdown'
+import { yaml } from '@codemirror/lang-yaml'
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorState } from '@codemirror/state'
+import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { EditorView, keymap } from '@codemirror/view'
 import { githubLight } from '@fsegurai/codemirror-theme-github-light'
@@ -47,15 +49,27 @@ const wrapExtensions = [
 type MarkdownCodeEditorProps = {
   initialValue: string
   resetKey: string
+  language?: 'markdown' | 'json' | 'yaml' | 'plaintext'
   onChange: (value: string) => void
   onCursorLineChange?: (line: number) => void
+  onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void
   editorViewRef: React.RefObject<EditorView | null>
   lineWrap?: boolean
   spellcheck?: boolean
-  // Rich paste (HTML → Markdown) is intentionally not wired to plain Ctrl/Cmd+V
-  // yet — it's only reachable via Ctrl/Cmd+Shift+V and the toolbar buttons
-  // while it's being tested. See MarkdownEditor's `pasteRich`.
   onPasteRich?: () => void | Promise<void>
+}
+
+function languageExtension(lang: MarkdownCodeEditorProps['language']): Extension {
+  if (lang === 'json') return json()
+  if (lang === 'yaml') return yaml()
+  if (lang === 'plaintext') return []
+  return markdown()
+}
+
+function isDarkMode(mode: 'light' | 'dark' | 'system'): boolean {
+  if (mode === 'dark') return true
+  if (mode === 'light') return false
+  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches)
 }
 
 // CodeMirror uses 80 for the built-in detail slot, so render the path just before it.
@@ -80,9 +94,11 @@ function openReplacePanel(view: EditorView) {
 export default function MarkdownCodeEditor({
   initialValue,
   resetKey,
+  language = 'markdown',
   editorViewRef,
   onChange,
   onCursorLineChange,
+  onHistoryChange,
   lineWrap = true,
   spellcheck = true,
   onPasteRich,
@@ -91,6 +107,7 @@ export default function MarkdownCodeEditor({
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
   const onPasteRichRef = useRef(onPasteRich)
+  const onHistoryChangeRef = useRef(onHistoryChange)
   const valueRef = useRef(initialValue)
   // Always tracks the latest initialValue so the setup effect can read it
   // without having it in the dependency array (which would reinitialize on every keystroke).
@@ -109,6 +126,10 @@ export default function MarkdownCodeEditor({
     onChangeRef.current = onChange
   }, [onChange])
 
+  useEffect(() => {
+    onHistoryChangeRef.current = onHistoryChange
+  }, [onHistoryChange])
+
   // Always use the latest paste-rich handler without reinitializing the editor
   useEffect(() => {
     onPasteRichRef.current = onPasteRich
@@ -123,6 +144,10 @@ export default function MarkdownCodeEditor({
         const newValue = update.state.doc.toString()
         valueRef.current = newValue // Update internal tracker
         onChangeRef.current(newValue)
+        onHistoryChangeRef.current?.(
+          undoDepth(update.state) > 0,
+          redoDepth(update.state) > 0,
+        )
       }
 
       if (update.selectionSet && onCursorLineChange) {
@@ -212,9 +237,9 @@ export default function MarkdownCodeEditor({
     const state = EditorState.create({
       doc: initialValueRef.current,
       extensions: [
-        themeCompartment.of(designMode === 'light' ? githubLight : oneDark),
+        themeCompartment.of(isDarkMode(designMode) ? oneDark : githubLight),
         lineWrapCompartment.of(lineWrap ? wrapExtensions : noWrapExtensions),
-        markdown(),
+        languageExtension(language),
         spellcheckCompartment.of(spellcheck ? spellcheckExtension : []),
         tabIndentUnit,
         search({
@@ -381,14 +406,14 @@ export default function MarkdownCodeEditor({
       editorViewRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resetKey, onCursorLineChange, editorViewRef, themeCompartment])
+  }, [resetKey, language, onCursorLineChange, editorViewRef, themeCompartment])
 
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
     view.dispatch({
       effects: themeCompartment.reconfigure(
-        designMode === 'light' ? githubLight : oneDark,
+        isDarkMode(designMode) ? oneDark : githubLight,
       ),
     })
   }, [designMode, themeCompartment])

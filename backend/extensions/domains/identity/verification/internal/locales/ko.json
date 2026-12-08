@@ -1,6 +1,7 @@
 {
   "verification.invalid_input": "인증 요청이 올바르지 않습니다.",
   "verification.origin_denied": "허용되지 않은 요청 출처입니다.",
+  "verification.magic_link_disabled": "관리자 정책에 따라 매직 링크 로그인 기능이 비활성화되어 있습니다.",
   "verification.account_not_found": "요청하신 계정을 찾을 수 없습니다.",
   "verification.factor_already_enabled": "이 계정에는 이미 2단계 인증이 활성화되어 있습니다.",
   "verification.factor_not_enabled": "지정된 2단계 인증 방식이 활성화되어 있지 않습니다.",

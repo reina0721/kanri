@@ -1,6 +1,7 @@
 {
   "verification.invalid_input": "The verification request is invalid.",
   "verification.origin_denied": "This request origin is not permitted.",
+  "verification.magic_link_disabled": "Magic link sign-in is disabled by administrator policy.",
   "verification.account_not_found": "The requested account could not be found.",
   "verification.factor_already_enabled": "Two-factor authentication is already enabled on this account.",
   "verification.factor_not_enabled": "The specified two-factor authentication method is not enabled.",

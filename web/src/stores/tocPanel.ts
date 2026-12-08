@@ -19,7 +19,7 @@ export const useTocPanelStore = create<TocPanelStore>()(
       toggleCollapsed: () => set((state) => ({ collapsed: !state.collapsed })),
     }),
     {
-      name: 'leafwiki-toc-panel', // localStorage key
+      name: 'kanri-toc-panel', // localStorage key
     },
   ),
 )

@@ -1,267 +1,213 @@
 {
   "layout": {
-    "toggleSidebar": "Toggle sidebar",
-    "resizeSidebar": "Resize sidebar",
-    "closeSidebar": "Close sidebar"
+    "toggleSidebar": "切換側邊欄",
+    "resizeSidebar": "調整側邊欄寬度",
+    "closeSidebar": "關閉側邊欄"
   },
   "breadcrumbs": {
-    "navAriaLabel": "Breadcrumb"
+    "navAriaLabel": "路徑導覽"
   },
   "section": {
-    "overviewTitle": "Overview of '{{title}}'",
-    "overviewDescriptionBase": "This page is the default overview of the section and lists its pages and sections.",
-    "overviewDescriptionEditorHint": "When editing this page, you can define a custom start page for the section.",
-    "overviewDescriptionReadOnly": "This page is an auto-generated overview of the section.",
-    "emptyTitle": "This section is empty.",
-    "emptyDescriptionEditor": "The section {{title}} does not contain any pages or sections yet. Start by adding a new page or create a new section.",
-    "emptyDescriptionReadOnly": "The section {{title}} does not contain any pages or sections yet.",
-    "addPage": "Add Page",
-    "addSection": "Add Section",
-    "subpagesAriaLabel": "Subpages of {{title}}",
-    "sectionSuffix": "(Section)",
-    "updatedByLabel": "Updated by {{editor}} · {{time}}",
-    "updatedLabel": "Updated {{time}}",
-    "subpageCount_one": "{{count}} subpage",
-    "subpageCount_other": "{{count}} subpages"
+    "overviewTitle": "「{{title}}」概覽",
+    "overviewDescriptionBase": "此頁面為該章節的預設概覽，列出其頁面與子章節。",
+    "overviewDescriptionEditorHint": "編輯此頁面時，您可以為此章節自訂起始頁。",
+    "overviewDescriptionReadOnly": "此頁面為該章節自動產生的概覽。",
+    "emptyTitle": "此章節目前為空。",
+    "emptyDescriptionEditor": "章節 {{title}} 尚未包含任何頁面或子章節，請先新增頁面或子章節。",
+    "emptyDescriptionReadOnly": "章節 {{title}} 尚未包含任何頁面或子章節。",
+    "addPage": "新增頁面",
+    "addSection": "新增章節",
+    "subpagesAriaLabel": "{{title}} 的子頁面",
+    "sectionSuffix": "（章節）",
+    "updatedByLabel": "由 {{editor}} 更新 · {{time}}",
+    "updatedLabel": "更新於 {{time}}",
+    "subpageCount_one": "{{count}} 個子頁面",
+    "subpageCount_other": "{{count}} 個子頁面"
   },
   "markdownPreview": {
-    "renderError": "This page contains Markdown that could not be rendered safely.",
-    "brokenLinkTooltip": "This page doesn't exist yet."
+    "renderError": "此頁面包含無法安全呈現的 Markdown 內容。",
+    "brokenLinkTooltip": "此頁面尚未建立。"
   },
   "mermaid": {
-    "renderError": "Unable to render Mermaid diagram.",
-    "chunkLoadError": "This diagram couldn't load because a newer version of LeafWiki is available. Reload the page to fix this.",
-    "noSvgOutput": "No SVG element in Mermaid output"
+    "renderError": "無法渲染 Mermaid 圖表。",
+    "chunkLoadError": "由於 Kanri 已更新至新版本，此圖表暫時無法載入，請重新整理頁面。",
+    "noSvgOutput": "Mermaid 輸出中沒有 SVG 元素"
   },
   "headline": {
-    "linkToSection": "Link to section"
+    "linkToSection": "連結至此標題"
   },
   "backlinks": {
-    "errorPrefix": "Error: {{error}}",
-    "pageIdRequired": "Page ID is required",
-    "fetchFailedFallback": "Failed to fetch link status",
-    "referencedBy": "Referenced by",
-    "loading": "Loading…",
-    "noReferences": "No pages reference this page.",
-    "brokenLinks": "Broken links",
-    "noBrokenLinks": "No broken links.",
-    "brokenOutgoingsTitle": "This page links to missing targets",
-    "brokenIncomingTitle": "Pages linking to an old path"
+    "errorPrefix": "錯誤：{{error}}",
+    "pageIdRequired": "需要頁面 ID",
+    "fetchFailedFallback": "取得連結狀態失敗",
+    "referencedBy": "被以下頁面引用",
+    "loading": "載入中…",
+    "noReferences": "尚無頁面引用此頁。",
+    "brokenLinks": "失效連結",
+    "noBrokenLinks": "沒有失效連結。",
+    "brokenOutgoingsTitle": "此頁連結至不存在的目標",
+    "brokenIncomingTitle": "有頁面連結至舊路徑"
   },
   "pinned": {
-    "sectionTitle": "Pinned",
-    "pagesSectionTitle": "Pages",
-    "pinPage": "Pin",
-    "unpinPage": "Unpin",
-    "pinSuccess": "Page pinned",
-    "unpinSuccess": "Page unpinned",
-    "pinError": "Failed to update pin status",
-    "togglePinnedSection": "Toggle pinned pages section",
-    "togglePagesSection": "Toggle pages section",
-    "unpinPageAriaLabel": "Unpin page"
+    "sectionTitle": "釘選",
+    "pagesSectionTitle": "頁面",
+    "pinPage": "釘選",
+    "unpinPage": "取消釘選",
+    "pinSuccess": "已釘選頁面",
+    "unpinSuccess": "已取消釘選",
+    "pinError": "更新釘選狀態失敗",
+    "togglePinnedSection": "切換釘選區",
+    "togglePagesSection": "切換頁面區",
+    "unpinPageAriaLabel": "取消釘選頁面"
   },
   "favorites": {
-    "sectionTitle": "Favorites",
-    "addFavorite": "Add to favorites",
-    "removeFavorite": "Remove from favorites",
-    "addSuccess": "Added to favorites",
-    "removeSuccess": "Removed from favorites",
-    "favoriteError": "Failed to update favorites",
-    "toggleFavoritesSection": "Toggle favorites section"
+    "sectionTitle": "收藏",
+    "addFavorite": "加入收藏",
+    "removeFavorite": "取消收藏",
+    "addSuccess": "已加入收藏",
+    "removeSuccess": "已取消收藏",
+    "favoriteError": "更新收藏失敗",
+    "toggleFavoritesSection": "切換收藏區"
   },
   "toc": {
-    "title": "Table of contents",
-    "onThisPage": "On this page",
-    "highlights": "Highlights",
-    "downloads": "Attached Media",
-    "collapse": "Collapse table of contents",
-    "expand": "Expand table of contents"
+    "title": "目錄",
+    "onThisPage": "本頁目錄",
+    "highlights": "標記",
+    "downloads": "附件",
+    "collapse": "摺疊目錄",
+    "expand": "展開目錄"
   },
   "toolbar": {
-    "moreActions": "More actions",
-    "expandAll": "Expand all",
-    "collapseAll": "Collapse all",
-    "sortPages": "Sort pages",
-    "refresh": "Refresh explorer",
-    "refreshSuccess": "Explorer refreshed",
-    "refreshError": "Refresh failed",
-    "refreshAlreadyRunning": "Refresh already in progress",
-    "refreshPullFailed": "Pulling remote changes failed",
-    "syncJobLostFallback": "Sync job lost — server may have restarted"
+    "moreActions": "更多操作",
+    "expandAll": "全部展開",
+    "collapseAll": "全部摺疊",
+    "sortPages": "排序頁面",
+    "refresh": "重新整理目錄",
+    "refreshSuccess": "目錄已重新整理",
+    "refreshError": "重新整理失敗",
+    "refreshAlreadyRunning": "正在重新整理中",
+    "refreshPullFailed": "拉取遠端更新失敗",
+    "syncJobLostFallback": "同步工作已中斷——伺服器可能已重新啟動"
   },
   "pageToolbar": {
-    "itemPage": "Page",
-    "itemSection": "Section",
-    "editButton": "Edit {{item}}",
-    "shareButton": "Share {{item}}",
-    "printButton": "Print {{item}}",
-    "copyButton": "Copy {{item}}",
-    "deleteButton": "Delete {{item}}",
-    "historyButton": "{{item}} History"
+    "itemPage": "頁面",
+    "itemSection": "章節",
+    "editButton": "編輯{{item}}",
+    "shareButton": "分享{{item}}",
+    "printButton": "列印{{item}}",
+    "copyButton": "複製{{item}}",
+    "deleteButton": "刪除{{item}}",
+    "historyButton": "{{item}}歷史"
   },
   "treeActions": {
-    "loading": "Loading...",
-    "loadErrorPrefix": "Error: {{error}}",
-    "createNewPageTooltip": "Create new page",
-    "createNewSectionTooltip": "Create new section",
-    "untitledPage": "Untitled Page",
-    "convertedToast": "Page converted successfully",
-    "conflictRetryMessage": "This page was modified by another user. Please try again.",
-    "convertErrorFallback": "Failed to convert page",
-    "renameEditingWarning": "This {{item}} is currently being edited. Please use the editor title bar to rename it.",
-    "renamedToast": "{{item}} renamed successfully",
-    "renameErrorFallback": "Failed to rename page",
-    "deleteEditingWarning": "This {{item}} is currently being edited. Please close the editor before deleting it.",
-    "menuAddPage": "Add Page",
-    "menuAddSection": "Add Section",
-    "menuEdit": "Edit {{item}}",
-    "menuRename": "Rename {{item}}",
-    "menuCopyPage": "Copy Page",
-    "menuSortChildren": "Sort {{item}} Children",
-    "menuMove": "Move {{item}}",
-    "menuConvertToPage": "Convert to Page",
-    "menuConvertToSection": "Convert to Section",
-    "menuDelete": "Delete {{item}}",
-    "emptySectionToast": "\"{{title}}\" is now an empty section",
-    "convertBackAction": "Convert back to page",
-    "convertedBackToast": "\"{{title}}\" is a page again",
-    "convertBackErrorFallback": "Failed to convert section back to page",
-    "reorderErrorFallback": "Failed to reorder pages",
-    "moveErrorFallback": "Failed to move page"
+    "loading": "載入中…",
+    "loadErrorPrefix": "錯誤：{{error}}",
+    "createNewPageTooltip": "新增頁面",
+    "createNewSectionTooltip": "新增章節",
+    "untitledPage": "未命名頁面",
+    "convertedToast": "頁面轉換成功",
+    "conflictRetryMessage": "此頁面已被其他人修改，請重試。",
+    "convertErrorFallback": "轉換頁面失敗",
+    "renameEditingWarning": "此{{item}}正在編輯中，請透過編輯器標題列重新命名。",
+    "renamedToast": "{{item}}已重新命名",
+    "renameErrorFallback": "重新命名失敗",
+    "deleteEditingWarning": "此{{item}}正在編輯中，刪除前請先關閉編輯器。",
+    "menuAddPage": "新增頁面",
+    "menuAddSection": "新增章節",
+    "menuEdit": "編輯{{item}}",
+    "menuRename": "重新命名{{item}}",
+    "menuCopyPage": "複製頁面",
+    "menuSortChildren": "排序{{item}}子項目",
+    "menuMove": "移動{{item}}",
+    "menuConvertToPage": "轉換為頁面",
+    "menuConvertToSection": "轉換為章節",
+    "menuDelete": "刪除{{item}}",
+    "emptySectionToast": "「{{title}}」現在是空章節",
+    "convertBackAction": "轉回頁面",
+    "convertedBackToast": "「{{title}}」已轉回頁面",
+    "convertBackErrorFallback": "將章節轉回頁面失敗",
+    "reorderErrorFallback": "排序失敗",
+    "moveErrorFallback": "移動失敗"
   },
   "codeBlock": {
-    "copyErrorToast": "Could not copy code",
-    "copiedToast": "Code copied",
-    "copyTooltip": "Copy code",
-    "copiedTooltip": "Copied",
-    "copyAriaLabel": "Copy code",
-    "copiedAriaLabel": "Code copied"
+    "copyErrorToast": "複製程式碼失敗",
+    "copiedToast": "程式碼已複製",
+    "copyTooltip": "複製程式碼",
+    "copiedTooltip": "已複製",
+    "copyAriaLabel": "複製程式碼",
+    "copiedAriaLabel": "程式碼已複製"
   },
   "designToggle": {
-    "switchToLight": "Switch to light mode",
-    "switchToDark": "Switch to dark mode"
+    "switchToLight": "切換至淺色模式",
+    "switchToDark": "切換至深色模式"
   },
   "imagePreview": {
-    "openInNewTab": "Open in new tab"
+    "openInNewTab": "在新分頁開啟"
   },
   "pdfEmbed": {
     "defaultTitle": "PDF"
   },
   "pageSwitcher": {
-    "trigger": "Go to page",
-    "triggerWithHotkey": "Go to page ({{hotkey}})",
-    "dialogTitle": "Go to page",
-    "dialogDescription": "Search existing pages by title, path, or breadcrumb.",
-    "searchPlaceholder": "Type a page title…",
-    "searchAriaLabel": "Search pages",
-    "noMatch": "No matching page found.",
-    "matchingPagesAriaLabel": "Matching pages"
+    "trigger": "前往頁面",
+    "triggerWithHotkey": "前往頁面（{{hotkey}}）",
+    "dialogTitle": "前往頁面",
+    "dialogDescription": "依標題、路徑或目錄位置搜尋頁面。",
+    "searchPlaceholder": "輸入頁面標題…",
+    "searchAriaLabel": "搜尋頁面",
+    "noMatch": "找不到符合的頁面。",
+    "matchingPagesAriaLabel": "符合的頁面"
   },
   "metadata": {
-    "propertiesToggle": "Properties ({{count}})"
+    "propertiesToggle": "屬性（{{count}}）"
   },
   "shortcutsHelp": {
-    "menuItem": "Keyboard Shortcuts",
-    "title": "Available keyboard shortcuts",
-    "description": "A quick overview of shortcuts for the current page mode.",
-    "currentMode": "Current page mode: {{mode}}",
-    "dialogHint": "Dialog shortcuts are also included while this dialog is open.",
-    "closeButton": "Close",
+    "menuItem": "鍵盤快捷鍵",
+    "title": "可用的鍵盤快捷鍵",
+    "description": "目前模式下的常用快捷鍵總覽。",
+    "currentMode": "目前模式：{{mode}}",
+    "dialogHint": "對話框開啟時亦會顯示對話框快捷鍵。",
+    "closeButton": "關閉",
     "categories": {
-      "navigation": "Navigation",
-      "editing": "Editing",
-      "viewing": "Viewing",
-      "dialogs": "Dialogs"
+      "navigation": "導覽",
+      "editing": "編輯",
+      "viewing": "檢視",
+      "dialogs": "對話框"
     },
     "modes": {
-      "view": "view",
-      "edit": "edit",
-      "history": "history",
-      "settings": "settings",
-      "dialog": "dialog"
+      "view": "檢視",
+      "edit": "編輯",
+      "history": "歷史",
+      "settings": "設定",
+      "dialog": "對話框"
     },
     "items": {
-      "goToPage": {
-        "action": "Go to page"
-      },
-      "openShortcutsHelp": {
-        "action": "Open keyboard shortcuts"
-      },
-      "editPage": {
-        "action": "Edit page"
-      },
-      "sharePage": {
-        "action": "Share page"
-      },
-      "printPage": {
-        "action": "Print page"
-      },
-      "copyPage": {
-        "action": "Copy page"
-      },
-      "deletePage": {
-        "action": "Delete page"
-      },
-      "pageHistory": {
-        "action": "Page history"
-      },
-      "toggleToc": {
-        "action": "Toggle table of contents"
-      },
-      "openExplorer": {
-        "action": "Open explorer"
-      },
-      "openSearch": {
-        "action": "Open search"
-      },
-      "savePage": {
-        "action": "Save page"
-      },
-      "closeEditor": {
-        "action": "Close editor"
-      },
-      "formatBold": {
-        "action": "Format bold"
-      },
-      "formatItalic": {
-        "action": "Format italic"
-      },
-      "insertHeadingOne": {
-        "action": "Insert heading 1"
-      },
-      "insertHeadingTwo": {
-        "action": "Insert heading 2"
-      },
-      "insertHeadingThree": {
-        "action": "Insert heading 3"
-      },
-      "formatInlineCode": {
-        "action": "Format inline code"
-      },
-      "insertLink": {
-        "action": "Insert link"
-      },
-      "backToPage": {
-        "action": "Back to page"
-      },
-      "exitSettings": {
-        "action": "Exit settings"
-      },
-      "closeDialog": {
-        "action": "Close dialog"
-      },
-      "confirmDialog": {
-        "action": "Dialog default action"
-      },
-      "confirmRename": {
-        "action": "Confirm rename"
-      },
-      "cancelRename": {
-        "action": "Cancel rename"
-      },
-      "closeSearchSyntaxHelp": {
-        "action": "Close search syntax help"
-      }
+      "goToPage": { "action": "前往頁面" },
+      "openShortcutsHelp": { "action": "開啟快捷鍵說明" },
+      "editPage": { "action": "編輯頁面" },
+      "sharePage": { "action": "分享頁面" },
+      "printPage": { "action": "列印頁面" },
+      "copyPage": { "action": "複製頁面" },
+      "deletePage": { "action": "刪除頁面" },
+      "pageHistory": { "action": "檢視歷史" },
+      "toggleToc": { "action": "切換本頁目錄" },
+      "openExplorer": { "action": "開啟檔案樹" },
+      "openSearch": { "action": "開啟搜尋" },
+      "savePage": { "action": "儲存頁面" },
+      "closeEditor": { "action": "關閉編輯器" },
+      "formatBold": { "action": "粗體" },
+      "formatItalic": { "action": "斜體" },
+      "insertHeadingOne": { "action": "插入一級標題" },
+      "insertHeadingTwo": { "action": "插入二級標題" },
+      "insertHeadingThree": { "action": "插入三級標題" },
+      "formatInlineCode": { "action": "行內程式碼" },
+      "insertLink": { "action": "插入連結" },
+      "backToPage": { "action": "返回頁面" },
+      "exitSettings": { "action": "離開設定" },
+      "closeDialog": { "action": "關閉對話框" },
+      "confirmDialog": { "action": "確認對話框操作" },
+      "confirmRename": { "action": "確認重新命名" },
+      "cancelRename": { "action": "取消重新命名" },
+      "closeSearchSyntaxHelp": { "action": "關閉搜尋語法說明" }
     }
   }
 }

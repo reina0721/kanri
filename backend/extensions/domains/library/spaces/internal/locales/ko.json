@@ -12,6 +12,7 @@
   "spaces.not_a_file": "이 작업은 파일에만 수행할 수 있습니다.",
   "spaces.not_a_folder": "대상은 폴더여야 합니다.",
   "spaces.not_found": "요청한 공간, 폴더, 파일 또는 버전을 찾을 수 없습니다.",
+  "spaces.public_shares_disabled": "관리자 정책에 따라 공개 공유 링크 생성이 비활성화되었습니다. 내부 직원 전용을 선택해 주세요.",
   "spaces.quota_exceeded": "공간 또는 전체 조직의 저장소 용량 할당량을 초과했습니다.",
   "spaces.rate_limited": "공간 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
   "spaces.share_expired": "이 공유 링크는 만료되었거나 취소되었거나 열람 한도에 도달했습니다.",

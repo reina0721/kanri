@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/cache"
@@ -15,10 +16,12 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/realtime/gateway/api"
 	httpapi "github.com/reina0721/kanri/backend/extensions/domains/realtime/gateway/internal/http"
 	"github.com/reina0721/kanri/backend/extensions/domains/realtime/gateway/internal/hub"
+	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
 type Settings = hub.Settings
@@ -50,6 +53,7 @@ type EngineInputs struct {
 	Clock       clock.Source
 	Random      io.Reader
 	Logger      *slog.Logger
+	Units       spi.UnitSink
 }
 
 func BindEngine(in EngineInputs) (out api.Engine, err error) {
@@ -57,7 +61,7 @@ func BindEngine(in EngineInputs) (out api.Engine, err error) {
 	if in.CacheRouter != nil {
 		remoteCache = in.CacheRouter.For("domains.gateway")
 	}
-	return hub.NewEngine(hub.Options{
+	eng, err := hub.NewEngine(hub.Options{
 		Settings:    in.Settings,
 		Hub:         in.Hub,
 		Broker:      in.Broker,
@@ -69,6 +73,20 @@ func BindEngine(in EngineInputs) (out api.Engine, err error) {
 		Random:      in.Random,
 		Logger:      in.Logger,
 	})
+	if err != nil {
+		return nil, err
+	}
+	if in.Units != nil {
+		if err := in.Units.Add(host.Unit{
+			ID: "domains.gateway.engine",
+			Quiesce: func(ctx context.Context) error {
+				return eng.Drain(ctx, 5*time.Second)
+			},
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return eng, nil
 }
 
 type SchemaInputs struct {
@@ -95,13 +113,20 @@ func RegisterHTTP(in HTTPInputs) error {
 	if in.Routes == nil || in.Engine == nil || in.Guard == nil || in.Responder == nil {
 		return errors.New("domains.gateway.http requires routes, engine, guard, and responder")
 	}
-	return httpapi.Handlers{
+	if err := (httpapi.Handlers{
 		Engine:    in.Engine,
 		Guard:     in.Guard,
 		Responder: in.Responder,
 		PermCheck: in.PermCheck,
 		Admission: in.Admission,
-	}.Register(in.Routes)
+	}).Register(in.Routes); err != nil {
+		return err
+	}
+	return (httpapi.StreamHandlers{
+		Engine:    in.Engine,
+		Responder: in.Responder,
+		Admission: in.Admission,
+	}).RegisterHTTP(in.Routes)
 }
 
 type StreamInputs struct {
