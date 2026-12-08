@@ -9,6 +9,20 @@
   },
   "units": [
     {
+      "id": "domains.accounts.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "security.login"
+          ]
+        }
+      ]
+    },
+    {
       "id": "domains.accounts.retention",
       "register": "RegisterRetention",
       "contributes": [
@@ -214,6 +228,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "provides": [
@@ -334,6 +355,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -356,6 +384,7 @@
             "PATCH /api/v1/me/password",
             "POST /api/v1/auth/password-reset",
             "POST /api/v1/admin/users",
+            "POST /api/v1/admin/users/{uid}/unlock",
             "PUT /api/v1/admin/users/{uid}/restriction",
             "DELETE /api/v1/admin/users/{uid}/restriction"
           ]
@@ -466,6 +495,13 @@
         {
           "to": "in.Enqueuer",
           "name": "jobs.enqueuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"

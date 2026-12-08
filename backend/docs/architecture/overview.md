@@ -2,37 +2,43 @@
 
 ## 1. Four-Quadrant Extension Kernel
 
-Kanri inherits a strict four-quadrant dependency architecture enforced statically at compile and test time (`tests/arch/`):
+Kanri enforces a strict four-quadrant dependency architecture verified statically at compile and test time (`tests/arch/`):
 
 ```
 domains (3)  >=  platform (2)  >=  integrations (1)  >=  system (0)
 ```
 
-- **Zero Cross-Leaf Go Imports**: Domain leaves NEVER import each other's Go packages (not even `api/`). Sibling leaves communicate exclusively through `extcatalog` manifest v2 named bindings (`requires`/`provides`/`accepts`/`contributes`) and Go structural interfaces with unnamed struct aliases.
-- **Strictly Acyclic Unit DAG**: Even tightly collaborating domains (`access/acl` and `library/spaces`) remain strictly acyclic by splitting read-only metadata lookup into a zero-domain-dep unit (`domains.spaces.node-lookup`) consumed by `domains.acl.http`, while `domains.spaces.store` consumes `acl.evaluator@1` and `acl.space-lifecycle@1`.
-- **Provable Leaf Independence**: Physically deleting `extensions/domains/sync/desktop` and dropping `domains.sync.*` from `serverfull/profile.json` regenerates and cold-builds `cmd/server` with zero remaining symbols or embedded strings (`TestSyncDesktopPhysicalRemoval`).
+- **Zero Cross-Leaf Go Imports**: Domain leaves never import each other's Go packages (not even `api/`). Sibling leaves communicate exclusively through `extcatalog` manifest v2 named bindings (`requires`/`provides`/`accepts`/`contributes`) and Go structural interfaces with unnamed struct aliases.
+- **Strictly Acyclic Unit DAG**: Tightly collaborating domains stay acyclic by isolating zero-domain-dep read seams (`domains.spaces.node-lookup`, `domains.spaces.metadata-reader`, `domains.locks.checker`) from mutation units (`domains.spaces.store`, `domains.locks.store`, `domains.approvals.store`, `domains.search.engine`).
+- **Passive Configuration Inversion**: Lower-quadrant integrations (`integrations/maildelivery`, `integrations/docconverter`, `integrations/searchindex`, `integrations/pushdelivery`) receive console-editable runtime configuration from higher-quadrant domains through passive `accepts`/`contributes` settings-provider slots (`mail.settings-provider@1`, `docconverter.settings-provider@1`, `searchindex.settings-provider@1`, `push.settings-provider@1`) without violating quadrant order.
+- **Provable Leaf Independence**: Physically deleting `extensions/domains/sync/desktop` or any optional HTTP domain leaf and regenerating the catalog cold-builds and boots `cmd/server` with zero residual markers (`TestSyncDesktopPhysicalRemoval`, `TestDomainExpressionPhysicalRemoval`).
 
-## 2. Storage & Versioning Model (Native CAS Snapshot Tree)
+## 2. Event Bus, Realtime Gateway, and Safe Outbound HTTP
 
-- **Content-Addressable Blobs (`storage/blobs`)**: Every uploaded file is verified by SHA-256 and stored immutably at `blobs/<h[:2]>/<h[2:4]>/<h>`. Identical uploads across spaces, folders, versions, or desktop sync batches deduplicate instantaneously with zero extra object writes.
-- **Stable Node IDs (`library/spaces`)**: Every folder and file receives a permanent UUIDv7 `nodeId`, `parentId`, and materialized `ancestorIds` path array. Moving or renaming a folder updates `ancestorIds` in a single MongoDB Snapshot Transaction while keeping all attached node ACL rules intact.
-- **Atomic Space Revisions**: Every web edit, upload, rename, move, delete, restore, or desktop sync batch increments `kb_spaces.headRevision` atomically and appends one immutable `kb_space_revisions` record plus immutable `kb_node_versions` entries for modified files.
-- **Soft-Delete Trash & Two-Phase Orphan GC**: Deleting a node marks `deletedAt` and moves it to Trash (preserving `originalParentId` & `originalPath`). Only after permanent purge or retention expiry (`spaces.trash-purge`) does `blobs.gc-sweep` mark unreferenced blobs `gcPendingAt` and physically delete them after a 7-day safety grace window.
+- **Domain Event Bus (`platform/domainevents`)**: Provides `domainevents.dispatcher@1` and accepts `domainevents.listeners@1`. Mutation domains emit normalized events (`node.*`, `space.*`, `approval.*`, `comment.*`, `share.*`) consumed passively by search indexing, preview prewarming, and outbound webhook fanout.
+- **Unified Realtime Gateway (`platform/realtimehub`, `domains/realtime/gateway`)**: Consolidates WebSocket/SSE connections onto `realtime.hub@1`, stores short-lived tickets in distributed cache when available, and enforces fail-closed channel authorization via `realtime.channel-authorizers@1` (e.g., `space:<spaceId>` authorized by `domains.spaces.channel-auth`).
+- **SSRF-Protected Outbound Transport (`system/outboundhttp`)**: `outboundhttp.safe-client@1` enforces DNS/IP validation at dial time (`dialer.Control`) and exposes `DoWithPolicy(req, allowedCIDRs, allowHTTPForAllowed)` for webhooks, external preview converters, external search clusters, and mobile push gateways.
 
-## 3. Fine-Grained ACL Evaluation Engine (`access/acl`)
+## 3. Heterogeneous Multi-Store Topology
 
-- **12 Atomic Capabilities**: `browse`, `preview`, `download`, `create`, `edit`, `rename_move`, `delete`, `history_view`, `history_restore`, `sync_push`, `share`, `manage_acl`.
-- **Evaluation Chain**: Starting at `[spaceRoot, ancestor_1, ..., ancestor_k, targetNode]`:
-  1. Walk backwards from `targetNode` to stop at the nearest ancestor with `inheritParent: false` (Break Inheritance barrier).
-  2. Collect all rules matching the caller (`all_users`, caller's direct + ancestor `teamIds` from `org/teams`, or caller's `user` ID).
-  3. Compute `effective = union(allow) \ union(deny)` — **Explicit Deny always wins**.
-  4. For folders where the user lacks `browse` directly, if any descendant grants `browse`, the folder is marked `traverseOnly: true` so the user can navigate strictly along that path with **zero sibling visibility**.
-  5. Unauthorized/invisible spaces and nodes return `404 Not Found` to prevent existence leakage.
-- **Combined Epoch Invalidation**: `SpaceACLEpoch = spaceEpoch + orgTeamMembershipEpoch`. Any rule change, inheritance toggle, or department membership edit immediately bumps `SpaceACLEpoch`, invalidating caches, broadcasting `space.acl_changed`, and alerting desktop clients (`aclChanged: true`, `fullResyncRequired: true`).
+Storage routing separates physical engines from domain logic via `<dataDir>/topology.json` (Schema v2), `system/storage`, and vendor-neutral contracts under `contracts/infra/`:
 
-## 4. Desktop Folder Sync Protocol (`sync/desktop`)
+- **Physical Isolation by Default**: Zero-config startup provisions three pure-Go WAL-mode SQLite databases—`config.db` (control plane), `data.db` (business domains), and `audit.db` (audit facts)—alongside `local-blobs`, `mem-cache`, and `mem-pubsub`.
+- **Pluggable Engine Matrix (`storage.drivers@1`)**: Ten compiled drivers span four `StoreKind` categories: `datastore` (SQLite, PostgreSQL, MongoDB), `cache` (Memory, Redis/Valkey), `blob` (Local `os.Root`, S3/R2/MinIO), and `pubsub` (Memory, Redis Pub/Sub, NATS Core). All vendor SDK imports remain isolated inside `extensions/integrations/*/internal/`.
+- **Per-Role Defaults and Per-Domain Overrides (`storage.descriptors@1`)**: Twenty-four persistence descriptors declare `DefaultRole`, owned collections, schema preparation/inspection hooks, and `TxPartners`. Non-bootstrap owners support zero-restart live switching with automatic `OnSwitch` L1 cache invalidation.
+- **Co-Located ACID and Split-Store Sagas**: Partner domains bound to the same physical store execute native ACID transactions via `WithinCoLocatedTx`; split stores fall back to ordered commits with explicit compensating rollback. Full rules are specified in [Multi-Store Topology and Datastore Specification](../specs/storage-topology-and-datastore.md).
 
-1. **Device Binding**: Windows client registers via `kr_pat_` token (`sync:pull`, `sync:push`), receiving a revocable `clientId`.
-2. **Pull (`manifest` / `changes`)**: Returns only folders (`browse` or `traverseOnly`) and files granting **both** `browse` AND `download`. Preview-only confidential files never leave the server.
-3. **Pre-Flight Dry-Run (`plan`)**: Validates Windows naming rules, per-path `sync_push` + op capability ACLs, optimistic version conflicts, and CAS deduplication, automatically minting upload grants for only the missing SHA-256 blobs.
-4. **Atomic Commit (`commit`)**: Applies the entire directory batch inside one MongoDB Snapshot Transaction under one of 4 conflict policies (`abort`, `skip_conflicts`, `overwrite_remote`, `keep_renamed`), recording a rollbackable `sync_batch`.
+## 4. Storage, Quotas, Versioning, Preview, and Search
+
+- **Content-Addressable Blobs & Hard Quotas (`storage/blobs`, `library/spaces`)**: Every uploaded file is verified by SHA-256 (`blobs/<h[:2]>/<h[2:4]>/<h>`) and deduplicated globally. Space and global hard quotas (`storage.quotas`) plus department rollups (`org/teams`) account for logical, trash, history, and deduplicated physical bytes, reconciled periodically by `spaces.usage-reconcile`.
+- **Stable Node IDs & Approvals (`library/spaces`, `library/approvals`)**: Every folder and file receives a permanent UUIDv7 `nodeId`, `parentId`, and `ancestorIds`. Directories with `approvalRequired` route edits through `kb_approval_requests` and publish approved drafts atomically via `spaces.version-writer@1`.
+- **Server-Side Document Preview & Watermarking (`integrations/docconverter`, `preview/renderer`)**: Binary Office documents convert into cached PDF artifacts and PNG thumbnails (`preview_artifacts`), protected from GC via `blobs.uses@1`. Watermarked PDFs and per-page slices apply dynamic per-viewer watermarks on the fly during streaming.
+- **ACL-Aware Full-Text Search (`integrations/searchindex`, `domains/search/engine`)**: Indexes node metadata and extracted text into embedded Bleve v2 (default, pure Go), Meilisearch, or OpenSearch. Every query hit undergoes live `acl.evaluator@1.EvaluateBatch` verification; nodes without `browse` are dropped and nodes without `preview` have snippets stripped.
+
+## 5. ACL, DLP, Collaboration, Notifications, Webhooks, and Sync
+
+- **ACL & DLP (`access/acl`, `access/dlp`)**: Twelve atomic capabilities with break-inheritance barriers, explicit-deny precedence, traverse-only ancestry, and combined epoch invalidation (`SpaceACLEpoch`). Per-node policies and `security.dlp` enforce download/sync IP allowlists/denylists and Step-up 2FA (TOTP with replay protection or email code) on sensitive downloads and ACL mutations.
+- **Checkout Locks & Real-Time Collaboration (`library/locks`)**: Exclusive/advisory checkout locks guard concurrent writes via `locks.checker@1`. WebSocket rooms (`/collab/ws`) implement Yjs sync-protocol v1 binary framing, persistent update replay, cross-replica pub/sub fanout, graceful drain (`realtime.drain@1`), and archival to `kb_node_versions`.
+- **Comments, Mentions & Notifications (`collab/comments`, `collab/notifications`, `integrations/pushdelivery`)**: Threaded document/version comments resolve `@username` handles and gate every notification through `acl.evaluator@1` (`browse`) before dispatching in-app, realtime, email, and Web Push / mobile gateway notifications.
+- **Event Webhooks (`integrations/webhooks`)**: Space and global subscriptions sign payloads using Standard Webhooks HMAC headers plus `X-Kanri-Signature-256`, delivering asynchronously via `outboundhttp.safe-client@1` with retry and auto-disable.
+- **Cross-Platform Desktop & Mobile Sync (`sync/desktop`)**: Supports Windows, macOS, Linux, and mobile client metadata, Unicode NFC normalization, configurable ignore globs (`sync.clients`), selective subtree manifest pull (`?rootNodeId=` / `?prefix=`), move-aware atomic batch rollback, DLP sync IP enforcement, encrypted mobile offline cache leases, and remote wipe signaling.

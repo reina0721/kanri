@@ -1,0 +1,46 @@
+paths:
+  /api/v1/security/dlp/status:
+    get:
+      operationId: getDLPStatus
+      summary: Inspect current IP allowlist evaluation and active step-up 2FA session grants
+      tags: [security, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current DLP policy status and active step-up grants
+  /api/v1/security/step-up/email-code:
+    post:
+      operationId: sendStepUpEmailCode
+      summary: Send a short-lived one-time step-up verification code to the signed-in user's email
+      tags: [security, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Verification email sent
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/security/step-up/verify:
+    post:
+      operationId: verifyStepUpChallenge
+      summary: Verify a TOTP or email code to unlock step-up protected downloads and ACL changes
+      tags: [security, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Step-up verification succeeded and session grant minted
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"

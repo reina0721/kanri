@@ -39,7 +39,8 @@ type LoginRequest struct {
 }
 
 type ElevatedBearerRequest struct {
-	Password string `json:"password"`
+	Password         string `json:"password"`
+	VerificationCode string `json:"verificationCode,omitempty"`
 }
 
 type MagicLinkVerifyRequest struct {

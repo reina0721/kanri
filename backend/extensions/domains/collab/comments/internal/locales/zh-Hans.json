@@ -1,0 +1,8 @@
+{
+  "comments.invalid_input": "无效的评论内容或锚点参数。",
+  "comments.not_found": "未找到对应的评论或目标文档。",
+  "comments.forbidden": "您没有权限执行此评论操作。",
+  "comments.disabled": "文档评论功能当前已禁用。",
+  "comments.unavailable": "文档评论服务暂时不可用。",
+  "comments.rate_limited": "评论请求过于频繁，请稍后重试。"
+}

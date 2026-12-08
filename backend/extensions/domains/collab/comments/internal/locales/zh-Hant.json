@@ -1,0 +1,8 @@
+{
+  "comments.invalid_input": "無效的評論內容或錨點參數。",
+  "comments.not_found": "找不到對應的評論或目標文件。",
+  "comments.forbidden": "您沒有權限執行此評論操作。",
+  "comments.disabled": "文件評論功能目前已停用。",
+  "comments.unavailable": "文件評論服務暫時無法使用。",
+  "comments.rate_limited": "評論請求過於頻繁，請稍後重試。"
+}

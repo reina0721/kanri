@@ -1,0 +1,10 @@
+{
+  "dlp.code_expired": "二次安全驗證碼已過期，請重新取得。",
+  "dlp.code_invalid": "二次安全驗證碼無效。",
+  "dlp.forbidden": "目前憑證類型不支援二次安全驗證。",
+  "dlp.invalid_input": "提交的二次安全驗證參數不合法。",
+  "dlp.mail_unavailable": "郵件寄送服務暫時無法使用，無法寄送安全驗證碼。",
+  "dlp.rate_limited": "安全驗證請求過於頻繁，請稍後再試。",
+  "dlp.too_many_attempts": "驗證失敗次數過多，請重新取得驗證碼。",
+  "dlp.unavailable": "資料防外洩原則服務暫時無法使用。"
+}

@@ -1,0 +1,15 @@
+paths:
+  /api/v1/admin/search/status:
+    get:
+      operationId: getAdminSearchStatus
+      summary: Get full-text search backend health and document index cardinality
+      responses:
+        "200":
+          description: Search backend status and reindex telemetry
+  /api/v1/admin/search/reindex:
+    post:
+      operationId: triggerAdminSearchReindex
+      summary: Trigger full or space-scoped full-text search reindexing
+      responses:
+        "200":
+          description: Reindex job status

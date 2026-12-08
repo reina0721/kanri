@@ -19,11 +19,25 @@
       ],
       "requires": [
         {
+          "name": "realtime.hub",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Hub"
+        },
+        {
           "name": "realtime.broker",
           "range": "1.0",
           "optional": true,
           "fallback": "empty",
           "to": "in.Broker"
+        },
+        {
+          "name": "cache.router",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.CacheRouter"
         },
         {
           "name": "hotcache.factory",
@@ -61,11 +75,36 @@
           "to": "in.Logger"
         }
       ],
+      "accepts": [
+        {
+          "slot": "realtime.channel-authorizers",
+          "major": 1,
+          "factory": "NewChannelAuthorizers",
+          "method": "AddChannelAuthorizer",
+          "identity": "AuthorizerPrefix",
+          "afterContributors": true,
+          "to": "in.Authorizers"
+        }
+      ],
       "provides": [
         {
           "name": "gateway.engine",
           "version": "1.0.0",
           "from": "out"
+        }
+      ]
+    },
+    {
+      "id": "domains.gateway.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "realtime.gateway"
+          ],
+          "to": "in.Schemas"
         }
       ]
     },
@@ -87,6 +126,13 @@
           "name": "webpolicy.responder",
           "range": "1.0",
           "to": "in.Responder"
+        },
+        {
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.PermCheck"
         },
         {
           "name": "admission.policy",

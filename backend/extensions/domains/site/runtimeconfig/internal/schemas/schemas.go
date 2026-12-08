@@ -111,18 +111,23 @@ func (s *Schemas) AddSchema(spec runtimecfg.SchemaSpec) error {
 
 // Snapshot returns a sorted copy of registered schemas including built-in defaults.
 func (s *Schemas) Snapshot() []runtimecfg.SchemaSpec {
-	out := make([]runtimecfg.SchemaSpec, 0, len(s.items)+1)
-	hasSecurityHeaders := false
+	builtins := []runtimecfg.SchemaSpec{
+		DefaultSecurityHeadersSchema(),
+		DefaultSiteBrandingSchema(),
+		DefaultMailDeliverySchema(),
+	}
+	seen := make(map[string]bool, len(builtins))
+	out := make([]runtimecfg.SchemaSpec, 0, len(s.items)+len(builtins))
 	if s != nil {
 		for _, item := range s.items {
-			if item.Namespace == "security.headers" {
-				hasSecurityHeaders = true
-			}
+			seen[item.Namespace] = true
 			out = append(out, cloneSchema(item))
 		}
 	}
-	if !hasSecurityHeaders {
-		out = append(out, DefaultSecurityHeadersSchema())
+	for _, b := range builtins {
+		if !seen[b.Namespace] {
+			out = append(out, b)
+		}
 	}
 	slices.SortFunc(out, func(a, b runtimecfg.SchemaSpec) int {
 		return strings.Compare(a.Namespace, b.Namespace)
@@ -139,10 +144,69 @@ func (s *Schemas) Lookup(namespace string) (runtimecfg.SchemaSpec, bool) {
 			}
 		}
 	}
-	if namespace == "security.headers" {
+	switch namespace {
+	case "security.headers":
 		return DefaultSecurityHeadersSchema(), true
+	case "site.branding":
+		return DefaultSiteBrandingSchema(), true
+	case "mail.delivery":
+		return DefaultMailDeliverySchema(), true
+	default:
+		return runtimecfg.SchemaSpec{}, false
 	}
-	return runtimecfg.SchemaSpec{}, false
+}
+
+// DefaultSiteBrandingSchema declares the built-in schema for "site.branding".
+func DefaultSiteBrandingSchema() runtimecfg.SchemaSpec {
+	def := api.DefaultSiteBrandingPolicy()
+	return runtimecfg.SchemaSpec{
+		Namespace: "site.branding",
+		Owner:     "domains.runtimeconfig",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "siteName", Type: runtimecfg.TypeString, Default: def.SiteName, HotReload: true, DescriptionKey: "site.branding.site_name"},
+			{Key: "siteTagline", Type: runtimecfg.TypeString, Default: def.SiteTagline, HotReload: true, DescriptionKey: "site.branding.site_tagline"},
+			{Key: "logoUrl", Type: runtimecfg.TypeString, Default: def.LogoURL, HotReload: true, DescriptionKey: "site.branding.logo_url"},
+			{Key: "faviconUrl", Type: runtimecfg.TypeString, Default: def.FaviconURL, HotReload: true, DescriptionKey: "site.branding.favicon_url"},
+			{Key: "publicBaseUrl", Type: runtimecfg.TypeString, Default: def.PublicBaseURL, HotReload: true, DescriptionKey: "site.branding.public_base_url"},
+			{Key: "defaultLocale", Type: runtimecfg.TypeString, Default: def.DefaultLocale, Enum: []string{"en", "zh-Hans", "zh-Hant", "ja", "ko"}, HotReload: true, DescriptionKey: "site.branding.default_locale"},
+			{Key: "customFooterText", Type: runtimecfg.TypeString, Default: def.CustomFooterText, HotReload: true, DescriptionKey: "site.branding.custom_footer_text"},
+			{Key: "supportEmail", Type: runtimecfg.TypeString, Default: def.SupportEmail, HotReload: true, DescriptionKey: "site.branding.support_email"},
+		},
+	}
+}
+
+// DefaultMailDeliverySchema declares the built-in vendor-neutral schema for "mail.delivery".
+func DefaultMailDeliverySchema() runtimecfg.SchemaSpec {
+	def := api.DefaultMailDeliveryPolicy()
+	minPort, maxPort := 1.0, 65535.0
+	minTimeout, maxTimeout := 1.0, 120.0
+	return runtimecfg.SchemaSpec{
+		Namespace: "mail.delivery",
+		Owner:     "domains.runtimeconfig",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "enabled", Type: runtimecfg.TypeBool, Default: def.Enabled, HotReload: true, DescriptionKey: "mail.delivery.enabled"},
+			{Key: "host", Type: runtimecfg.TypeString, Default: def.Host, HotReload: true, DescriptionKey: "mail.delivery.host"},
+			{Key: "port", Type: runtimecfg.TypeInt, Default: def.Port, Min: &minPort, Max: &maxPort, HotReload: true, DescriptionKey: "mail.delivery.port"},
+			{Key: "tlsMode", Type: runtimecfg.TypeString, Default: def.TLSMode, Enum: []string{"mandatory", "opportunistic", "implicit", "none"}, HotReload: true, DescriptionKey: "mail.delivery.tls_mode"},
+			{Key: "username", Type: runtimecfg.TypeString, Default: def.Username, HotReload: true, DescriptionKey: "mail.delivery.username"},
+			{Key: "password", Type: runtimecfg.TypeString, Default: def.Password, Sensitive: true, HotReload: true, DescriptionKey: "mail.delivery.password"},
+			{Key: "fromAddress", Type: runtimecfg.TypeString, Default: def.FromAddress, HotReload: true, DescriptionKey: "mail.delivery.from_address"},
+			{Key: "fromName", Type: runtimecfg.TypeString, Default: def.FromName, HotReload: true, DescriptionKey: "mail.delivery.from_name"},
+			{Key: "timeoutSeconds", Type: runtimecfg.TypeInt, Default: def.TimeoutSeconds, Min: &minTimeout, Max: &maxTimeout, HotReload: true, DescriptionKey: "mail.delivery.timeout_seconds"},
+		},
+	}
+}
+
+// RequiresRestart reports whether any modified key in values has HotReload == false.
+func RequiresRestart(spec runtimecfg.SchemaSpec, values map[string]any) bool {
+	for _, f := range spec.Fields {
+		if !f.HotReload {
+			if _, present := values[f.Key]; present {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // DefaultSecurityHeadersSchema declares the built-in schema for "security.headers".

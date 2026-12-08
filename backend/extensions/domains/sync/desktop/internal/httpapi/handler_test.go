@@ -202,6 +202,30 @@ func (s *stubStore) MarkBatchRolledBack(_ context.Context, _, batchID string, ro
 	s.batches[batchID] = b
 	return nil
 }
+func (s *stubStore) RequestRemoteWipe(_ context.Context, clientID, _ string, _ bool, now int64) error {
+	c, ok := s.clients[clientID]
+	if !ok {
+		return api.ErrNotFound
+	}
+	c.RemoteWipePending = true
+	c.RemoteWipeRequestedAt = &now
+	s.clients[clientID] = c
+	return nil
+}
+func (s *stubStore) RecordClientLastIP(_ context.Context, _, _ string, _ int64) {}
+func (s *stubStore) CreateOfflineSession(_ context.Context, in api.CreateOfflineSessionInput) (api.OfflineSession, error) {
+	return api.OfflineSession{SessionID: "off_1", ClientID: in.ClientID, AccountID: in.AccountID, SpaceID: in.SpaceID, ACLEpoch: in.ACLEpoch, CreatedAt: in.Now, ExpiresAt: in.Now + 86400000}, nil
+}
+func (s *stubStore) ListOfflineSessions(_ context.Context, _ string) ([]api.OfflineSession, error) {
+	return nil, nil
+}
+func (s *stubStore) GetOfflineSession(_ context.Context, sessionID, accountID string) (api.OfflineSession, error) {
+	return api.OfflineSession{SessionID: sessionID, AccountID: accountID}, nil
+}
+func (s *stubStore) HeartbeatOfflineSession(_ context.Context, sessionID, _ string, currentACLEpoch, _ int64) (api.OfflineHeartbeatResult, error) {
+	return api.OfflineHeartbeatResult{SessionID: sessionID, Active: true, CurrentACLEpoch: currentACLEpoch}, nil
+}
+func (s *stubStore) DeleteOfflineSession(_ context.Context, _, _ string) error { return nil }
 
 type stubEngine struct{ commitErr error }
 
@@ -267,8 +291,8 @@ func TestSyncHandlerRouteCountAndLifecycle(t *testing.T) {
 	if err := h.Register(&rr); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(rr.routes); got != 12 {
-		t.Fatalf("expected 12 routes, got %d", got)
+	if got := len(rr.routes); got != 17 {
+		t.Fatalf("expected 17 routes, got %d", got)
 	}
 
 	mux := http.NewServeMux()

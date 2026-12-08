@@ -149,6 +149,137 @@ func LoadSecurityHeaders(ctx context.Context, reader runtimecfg.Reader) (Securit
 	}, ver, nil
 }
 
+// SiteBrandingPolicy holds console-editable site identity and public URL settings.
+type SiteBrandingPolicy struct {
+	SiteName         string
+	SiteTagline      string
+	LogoURL          string
+	FaviconURL       string
+	PublicBaseURL    string
+	DefaultLocale    string
+	CustomFooterText string
+	SupportEmail     string
+}
+
+type siteBrandingJSON struct {
+	SiteName         string `json:"siteName"`
+	SiteTagline      string `json:"siteTagline"`
+	LogoURL          string `json:"logoUrl"`
+	FaviconURL       string `json:"faviconUrl"`
+	PublicBaseURL    string `json:"publicBaseUrl"`
+	DefaultLocale    string `json:"defaultLocale"`
+	CustomFooterText string `json:"customFooterText"`
+	SupportEmail     string `json:"supportEmail"`
+}
+
+// DefaultSiteBrandingPolicy returns clean defaults for namespace "site.branding".
+func DefaultSiteBrandingPolicy() SiteBrandingPolicy {
+	return SiteBrandingPolicy{
+		SiteName:      "Kanri",
+		DefaultLocale: "en",
+	}
+}
+
+// LoadSiteBranding loads namespace "site.branding" overlaid onto defaults.
+func LoadSiteBranding(ctx context.Context, reader runtimecfg.Reader) (SiteBrandingPolicy, int64, error) {
+	def := DefaultSiteBrandingPolicy()
+	loaded, ver, err := runtimecfg.Load(ctx, reader, "site.branding", siteBrandingJSON{
+		SiteName:         def.SiteName,
+		SiteTagline:      def.SiteTagline,
+		LogoURL:          def.LogoURL,
+		FaviconURL:       def.FaviconURL,
+		PublicBaseURL:    def.PublicBaseURL,
+		DefaultLocale:    def.DefaultLocale,
+		CustomFooterText: def.CustomFooterText,
+		SupportEmail:     def.SupportEmail,
+	})
+	if err != nil {
+		return def, ver, err
+	}
+	return SiteBrandingPolicy{
+		SiteName:         loaded.SiteName,
+		SiteTagline:      loaded.SiteTagline,
+		LogoURL:          loaded.LogoURL,
+		FaviconURL:       loaded.FaviconURL,
+		PublicBaseURL:    loaded.PublicBaseURL,
+		DefaultLocale:    loaded.DefaultLocale,
+		CustomFooterText: loaded.CustomFooterText,
+		SupportEmail:     loaded.SupportEmail,
+	}, ver, nil
+}
+
+// MailDeliveryPolicy holds console-editable outbound mail transport settings (namespace "mail.delivery").
+type MailDeliveryPolicy struct {
+	Enabled        bool
+	Host           string
+	Port           int
+	TLSMode        string
+	Username       string
+	Password       string
+	FromAddress    string
+	FromName       string
+	TimeoutSeconds int
+}
+
+type mailDeliveryJSON struct {
+	Enabled        bool   `json:"enabled"`
+	Host           string `json:"host"`
+	Port           int    `json:"port"`
+	TLSMode        string `json:"tlsMode"`
+	Username       string `json:"username"`
+	Password       string `json:"password"`
+	FromAddress    string `json:"fromAddress"`
+	FromName       string `json:"fromName"`
+	TimeoutSeconds int    `json:"timeoutSeconds"`
+}
+
+// DefaultMailDeliveryPolicy returns safe defaults for namespace "mail.delivery".
+func DefaultMailDeliveryPolicy() MailDeliveryPolicy {
+	return MailDeliveryPolicy{
+		Enabled:        false,
+		Port:           587,
+		TLSMode:        "mandatory",
+		TimeoutSeconds: 15,
+	}
+}
+
+// LoadMailDelivery loads namespace "mail.delivery" overlaid onto defaults.
+func LoadMailDelivery(ctx context.Context, reader runtimecfg.Reader) (MailDeliveryPolicy, int64, bool, error) {
+	def := DefaultMailDeliveryPolicy()
+	if reader == nil {
+		return def, 0, false, nil
+	}
+	raw, ver, found, err := reader.GetRaw(ctx, "mail.delivery")
+	if err != nil || !found || len(raw) == 0 {
+		return def, ver, false, err
+	}
+	cur := mailDeliveryJSON{
+		Enabled:        def.Enabled,
+		Host:           def.Host,
+		Port:           def.Port,
+		TLSMode:        def.TLSMode,
+		Username:       def.Username,
+		Password:       def.Password,
+		FromAddress:    def.FromAddress,
+		FromName:       def.FromName,
+		TimeoutSeconds: def.TimeoutSeconds,
+	}
+	if err := json.Unmarshal(raw, &cur); err != nil {
+		return def, ver, false, err
+	}
+	return MailDeliveryPolicy{
+		Enabled:        cur.Enabled,
+		Host:           cur.Host,
+		Port:           cur.Port,
+		TLSMode:        cur.TLSMode,
+		Username:       cur.Username,
+		Password:       cur.Password,
+		FromAddress:    cur.FromAddress,
+		FromName:       cur.FromName,
+		TimeoutSeconds: cur.TimeoutSeconds,
+	}, ver, true, nil
+}
+
 // Store is the full administrative and runtime contract provided as "runtimecfg.store@1".
 type Store interface {
 	runtimecfg.Reader

@@ -95,6 +95,10 @@ func (g *fakeGuard) RequirePermission(perm string, next func(http.ResponseWriter
 	}
 }
 
+func (g *fakeGuard) RequireBearerOnly(perm string, next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return g.RequirePermission(perm, next)
+}
+
 type auditRecorder struct {
 	mu     sync.Mutex
 	events []audit.Event
@@ -245,8 +249,8 @@ func TestHandlersRBACValidationLifecycleAndAudit(t *testing.T) {
 	}).Register(rm); err != nil {
 		t.Fatal(err)
 	}
-	if rm.count != 11 {
-		t.Fatalf("expected 11 routes registered, got %d", rm.count)
+	if rm.count != 13 {
+		t.Fatalf("expected 13 routes registered, got %d", rm.count)
 	}
 
 	do := func(method, path string, body any) *httptest.ResponseRecorder {

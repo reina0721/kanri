@@ -1,0 +1,8 @@
+{
+  "renderer.invalid_input": "잘못된 미리보기 요청입니다.",
+  "renderer.forbidden": "이 파일을 미리 볼 권한이 없습니다.",
+  "renderer.not_found": "미리보기 대상 또는 페이지를 찾을 수 없습니다.",
+  "renderer.unsupported_format": "이 파일 형식은 온라인 미리보기 변환을 지원하지 않습니다.",
+  "renderer.unavailable": "문서 미리보기 서비스를 일시적으로 사용할 수 없습니다.",
+  "renderer.rate_limited": "미리보기 요청이 너무 많습니다. 잠시 후 다시 시도하세요."
+}

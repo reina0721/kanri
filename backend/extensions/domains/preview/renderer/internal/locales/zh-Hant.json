@@ -1,0 +1,8 @@
+{
+  "renderer.invalid_input": "無效的預覽請求。",
+  "renderer.forbidden": "您沒有權限預覽此檔案。",
+  "renderer.not_found": "找不到預覽目標或指定頁碼。",
+  "renderer.unsupported_format": "此檔案格式不支援線上預覽轉換。",
+  "renderer.unavailable": "文件預覽服務暫時無法使用。",
+  "renderer.rate_limited": "預覽請求過於頻繁，請稍後重試。"
+}

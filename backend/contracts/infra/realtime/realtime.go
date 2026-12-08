@@ -62,3 +62,17 @@ type DrainSink interface {
 type Router interface {
 	For(ownerID string) Broker
 }
+
+// ChannelAuthorizer is contributed passively by domain leaves to slot
+// "realtime.channel-authorizers@1" so the realtime gateway authorizes
+// channel subscriptions (such as "space:<spaceId>" or "doc:<spaceId>:<nodeId>")
+// without cross-leaf Go imports.
+type ChannelAuthorizer struct {
+	Prefix    string
+	Authorize func(ctx context.Context, accountID, channel string, superAdmin bool) (bool, error)
+}
+
+// ChannelAuthorizerSink collects channel authorizers during assembly.
+type ChannelAuthorizerSink interface {
+	AddChannelAuthorizer(ChannelAuthorizer) error
+}

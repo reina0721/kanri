@@ -1,11 +1,15 @@
 {
   "desktop.already_rolled_back": "本次同步更新已經撤回，無需重複操作。",
   "desktop.blob_missing": "部分變更檔案尚未上傳完成，請先上傳缺失檔案後再完成同步。",
+  "desktop.client_required": "站點原則要求提供已註冊的同步用戶端識別碼。",
   "desktop.client_revoked": "該桌面同步裝置已被解除綁定或撤銷，請重新登入授權。",
   "desktop.conflict": "部分檔案在上次同步後已在其他位置被修改，請選擇衝突處理方式。",
   "desktop.forbidden": "您沒有權限執行該同步操作。",
   "desktop.invalid_input": "同步請求參數無效。",
+  "desktop.ip_denied": "目前 IP 位址不允許執行檔案同步操作。",
+  "desktop.limit_reached": "活躍的離線快取工作階段數量已達上限。",
   "desktop.not_found": "找不到對應的同步裝置、計畫、批次或資料空間。",
+  "desktop.offline_disabled": "站點原則目前已停用行動端離線快取。",
   "desktop.plan_expired": "該同步計畫已過期或已提交，請重新掃描後再同步。",
   "desktop.rate_limited": "同步請求過於頻繁，請稍後再試。",
   "desktop.unavailable": "桌面同步服務暫時無法使用。"

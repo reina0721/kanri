@@ -1,0 +1,11 @@
+{
+  "locks.invalid_input": "无效的签出锁或协同编辑请求。",
+  "locks.not_found": "未找到对应的锁记录或目标文档。",
+  "locks.forbidden": "您没有权限执行此签出锁或协同编辑操作。",
+  "locks.conflict": "此文件当前已被其他用户锁定。",
+  "locks.disabled": "文档签出锁或实时协同编辑功能当前已禁用。",
+  "locks.room_full": "此协同编辑房间已达到最大参与人数上限。",
+  "locks.invalid_ticket": "协同编辑会话票据无效或已过期。",
+  "locks.unavailable": "签出锁与协同编辑服务暂时不可用。",
+  "locks.rate_limited": "签出锁或协同请求过于频繁，请稍后重试。"
+}

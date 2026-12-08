@@ -1,0 +1,11 @@
+{
+  "locks.invalid_input": "Invalid checkout lock or collaboration request.",
+  "locks.not_found": "Lock or target document was not found.",
+  "locks.forbidden": "You do not have permission to perform this lock or collaboration action.",
+  "locks.conflict": "This file is currently locked by another user.",
+  "locks.disabled": "Document checkout locking or real-time collaboration is currently disabled.",
+  "locks.room_full": "This collaborative editing room has reached its maximum participant limit.",
+  "locks.invalid_ticket": "Collaborative editing session ticket is invalid or expired.",
+  "locks.unavailable": "Lock and collaboration service is temporarily unavailable.",
+  "locks.rate_limited": "Too many lock or collaboration requests; please retry shortly."
+}

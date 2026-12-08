@@ -1,0 +1,14 @@
+{
+  "approvals.already_decided": "此審核單已處理或已撤回，無法重複操作。",
+  "approvals.blob_missing": "找不到對應的草稿檔案內容物件。",
+  "approvals.conflict": "目標文件在草稿提交後已被更新，請依據最新版本重新提交審核。",
+  "approvals.content_too_large": "草稿大小超過線上差異對比限制。",
+  "approvals.disabled": "文件發佈審核流程目前已停用。",
+  "approvals.forbidden": "您沒有權限執行此審核操作。",
+  "approvals.invalid_input": "提交的審核參數無效。",
+  "approvals.limit_reached": "此空間的待審核數量已達上限，請先處理既有審核單。",
+  "approvals.not_found": "找不到對應的審核紀錄或目標文件。",
+  "approvals.rate_limited": "審核操作過於頻繁，請稍後再試。",
+  "approvals.self_approval_denied": "安全原則不允許提交者核准自己的發佈申請。",
+  "approvals.unavailable": "文件審核服務暫時無法使用。"
+}

@@ -23,6 +23,7 @@ import (
 )
 
 type Guard = httpapi.Guard
+type MailSender = httpapi.MailSender
 type Schemas = schemas.Schemas
 
 func NewSchemas() *Schemas {
@@ -90,6 +91,7 @@ type HTTPInputs struct {
 	Audit     audit.Recorder
 	Admission admission.Policy
 	Clock     clock.Source
+	Mail      MailSender
 }
 
 func RegisterHTTP(in HTTPInputs) error {
@@ -108,6 +110,7 @@ func RegisterHTTP(in HTTPInputs) error {
 		Audit:     in.Audit,
 		Admission: in.Admission,
 		Clock:     in.Clock,
+		Mail:      in.Mail,
 	}.Register(in.Routes)
 }
 
@@ -151,5 +154,57 @@ func RegisterSecurityHeaders(in SecurityHeadersInputs) error {
 			HSTS:              cfg.HSTS,
 			PermissionsPolicy: cfg.PermissionsPolicy,
 		}
+	})
+}
+
+type MailDynamicSettings = struct {
+	Enabled        bool
+	Host           string
+	Port           int
+	TLSMode        string
+	Username       string
+	Password       string
+	FromAddress    string
+	FromName       string
+	TimeoutSeconds int
+}
+
+type MailSettingsProvider = struct {
+	ID   string
+	Load func(ctx context.Context) (MailDynamicSettings, bool, error)
+}
+
+type MailSettingsSink interface {
+	AddSettingsProvider(MailSettingsProvider) error
+}
+
+type MailBridgeInputs struct {
+	Reader runtimecfg.Reader
+	Out    MailSettingsSink
+}
+
+func RegisterMailBridge(in MailBridgeInputs) error {
+	if in.Out == nil {
+		return errors.New("domains.runtimeconfig.mail-bridge requires mail settings sink")
+	}
+	return in.Out.AddSettingsProvider(MailSettingsProvider{
+		ID: "mail-delivery",
+		Load: func(ctx context.Context) (MailDynamicSettings, bool, error) {
+			cfg, _, found, err := api.LoadMailDelivery(ctx, in.Reader)
+			if err != nil || !found {
+				return MailDynamicSettings{}, false, err
+			}
+			return MailDynamicSettings{
+				Enabled:        cfg.Enabled,
+				Host:           cfg.Host,
+				Port:           cfg.Port,
+				TLSMode:        cfg.TLSMode,
+				Username:       cfg.Username,
+				Password:       cfg.Password,
+				FromAddress:    cfg.FromAddress,
+				FromName:       cfg.FromName,
+				TimeoutSeconds: cfg.TimeoutSeconds,
+			}, true, nil
+		},
 	})
 }

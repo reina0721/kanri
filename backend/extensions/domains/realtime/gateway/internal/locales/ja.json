@@ -1,4 +1,5 @@
 {
+  "gateway.channel_forbidden": "要求されたリアルタイムチャネルを購読する権限がありません。",
   "gateway.draining": "リアルタイムゲートウェイはシャットダウン中です。しばらくしてから再接続してください。",
   "gateway.invalid_channel": "要求されたリアルタイムチャネルは無効か、権限がありません。",
   "gateway.invalid_ticket": "リアルタイム認証チケットが無効、期限切れ、または使用済みです。",
@@ -6,5 +7,6 @@
   "gateway.rate_limited": "リアルタイム接続リクエストが多すぎます。しばらくしてから再試行してください。",
   "gateway.service_unavailable": "リアルタイムゲートウェイは現在利用できません。",
   "gateway.too_many_channels": "チャネルの購読上限を超えました。",
+  "gateway.too_many_connections": "このアカウントの同時リアルタイム接続数の上限に達しました。",
   "gateway.upgrade_failed": "リアルタイムストリーム接続の確立に失敗しました。"
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/blobs"
@@ -142,6 +143,7 @@ type Store struct {
 	signer       *blobs.TokenSigner
 	clock        clock.Source
 	maxFileBytes int64
+	runtimeCfg   runtimecfg.Reader
 }
 
 func New(handle datastore.Handle, blobRouter objectstore.Router, signer *blobs.TokenSigner, clk clock.Source, maxFileBytes int64) *Store {
@@ -155,6 +157,16 @@ func New(handle datastore.Handle, blobRouter objectstore.Router, signer *blobs.T
 		clock:        clk,
 		maxFileBytes: maxFileBytes,
 	}
+}
+
+func (s *Store) SetRuntimeCfg(cfg runtimecfg.Reader) {
+	if s != nil {
+		s.runtimeCfg = cfg
+	}
+}
+
+func (s *Store) effectiveMaxFileBytes(ctx context.Context) int64 {
+	return blobs.LoadQuotaSettings(ctx, s.runtimeCfg, s.maxFileBytes).GlobalMaxFileBytes
 }
 
 func (s *Store) store() (datastore.Store, error) {
@@ -274,7 +286,7 @@ func (s *Store) upsertReadyBlob(ctx context.Context, hash, key string, size int6
 }
 
 func (s *Store) PutBytes(ctx context.Context, data []byte, mimeType, actorID string, now int64) (api.BlobInfo, error) {
-	if int64(len(data)) > s.maxFileBytes {
+	if int64(len(data)) > s.effectiveMaxFileBytes(ctx) {
 		return api.BlobInfo{}, api.ErrSizeExceeded
 	}
 	objects, err := s.objectStore()
@@ -345,7 +357,7 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 	if err != nil {
 		return api.UploadSessionOut{}, err
 	}
-	if in.SizeBytes < 0 || in.SizeBytes > s.maxFileBytes {
+	if in.SizeBytes < 0 || in.SizeBytes > s.effectiveMaxFileBytes(ctx) {
 		return api.UploadSessionOut{}, api.ErrSizeExceeded
 	}
 	var expectedHash string
@@ -535,7 +547,7 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 		return api.BlobInfo{}, copyErr
 	}
 	actualHash := hex.EncodeToString(hasher.Sum(nil))
-	if n > s.maxFileBytes {
+	if n > s.effectiveMaxFileBytes(ctx) {
 		_ = objects.DeleteObject(ctx, doc.StagingKey)
 		return api.BlobInfo{}, api.ErrSizeExceeded
 	}
@@ -659,24 +671,59 @@ func (s *Store) RunGCSweep(ctx context.Context, referenced map[string]struct{}, 
 	return res, nil
 }
 
-func (s *Store) IssuePreviewGrant(_ context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {
-	norm, ok := blobs.NormalizeSHA256(in.SHA256)
-	if !ok {
-		return api.PresignedGrant{}, api.ErrInvalidHash
+func (s *Store) GlobalPhysicalStats(ctx context.Context) (api.GlobalPhysicalStats, error) {
+	st, err := s.store()
+	if err != nil {
+		return api.GlobalPhysicalStats{}, err
 	}
-	in.SHA256 = norm
-	return s.signer.Sign(api.StreamActionPreview, in, clock.Now(s.clock))
+	docs, err := datastore.FindAll[struct {
+		SizeBytes int64 `json:"sizeBytes"`
+	}](
+		ctx,
+		st.Collection(BlobsCollection),
+		datastore.Ne("status", "gc_pending"),
+		datastore.WithProjection("sizeBytes"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return api.GlobalPhysicalStats{}, err
+	}
+	var out api.GlobalPhysicalStats
+	for _, d := range docs {
+		out.BlobCount++
+		out.UniquePhysicalBytes += d.SizeBytes
+	}
+	return out, nil
 }
 
-func (s *Store) IssueDownloadGrant(_ context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {
+func (s *Store) IssuePreviewGrant(ctx context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {
 	norm, ok := blobs.NormalizeSHA256(in.SHA256)
 	if !ok {
 		return api.PresignedGrant{}, api.ErrInvalidHash
 	}
 	in.SHA256 = norm
-	return s.signer.Sign(api.StreamActionDownload, in, clock.Now(s.clock))
+	baseURL := blobs.ResolvePublicBaseURL(ctx, s.runtimeCfg, s.signer.BaseURL())
+	return s.signer.SignWithOptions(api.StreamActionPreview, in, nil, baseURL, clock.Now(s.clock))
+}
+
+func (s *Store) IssueDownloadGrant(ctx context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {
+	return s.IssueDownloadGrantWithCIDRs(ctx, in, nil)
+}
+
+func (s *Store) IssueDownloadGrantWithCIDRs(ctx context.Context, in api.StreamGrantInput, allowedCIDRs []string) (api.PresignedGrant, error) {
+	norm, ok := blobs.NormalizeSHA256(in.SHA256)
+	if !ok {
+		return api.PresignedGrant{}, api.ErrInvalidHash
+	}
+	in.SHA256 = norm
+	baseURL := blobs.ResolvePublicBaseURL(ctx, s.runtimeCfg, s.signer.BaseURL())
+	return s.signer.SignWithOptions(api.StreamActionDownload, in, allowedCIDRs, baseURL, clock.Now(s.clock))
 }
 
 func (s *Store) VerifyStreamToken(token string, expectedAction string, now time.Time) (api.StreamClaims, error) {
 	return s.signer.Verify(token, expectedAction, now)
+}
+
+func (s *Store) VerifyStreamTokenWithCIDRs(token string, expectedAction string, now time.Time) (api.StreamClaims, []string, error) {
+	return s.signer.VerifyWithCIDRs(token, expectedAction, now)
 }

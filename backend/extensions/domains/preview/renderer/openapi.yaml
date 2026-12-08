@@ -1,0 +1,79 @@
+paths:
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/status:
+    get:
+      operationId: getNodePreviewStatus
+      summary: Get document preview conversion artifact status
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Preview artifact status
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/render:
+    post:
+      operationId: triggerNodePreviewRender
+      summary: Trigger server-side preview conversion and thumbnail rendering
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Preview artifact status
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/thumbnail:
+    get:
+      operationId: getNodeThumbnail
+      summary: Stream bounded raster thumbnail image for a file node
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: PNG or image thumbnail binary stream
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}:
+    get:
+      operationId: getNodePreviewPage
+      summary: Stream a single rendered PDF page with optional dynamic watermark
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Single-page inline PDF stream

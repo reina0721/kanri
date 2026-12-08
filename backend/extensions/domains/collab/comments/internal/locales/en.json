@@ -1,0 +1,8 @@
+{
+  "comments.invalid_input": "Invalid comment content or anchor parameters.",
+  "comments.not_found": "Comment or target document was not found.",
+  "comments.forbidden": "You do not have permission to perform this comment action.",
+  "comments.disabled": "Document comments are currently disabled.",
+  "comments.unavailable": "Document comments service is temporarily unavailable.",
+  "comments.rate_limited": "Too many comment requests; please retry shortly."
+}

@@ -1,4 +1,56 @@
 paths:
+  /api/v1/site/config:
+    get:
+      operationId: getPublicSiteConfig
+      summary: Read public site branding and default locale settings
+      tags: [site]
+      responses:
+        "200":
+          description: Public site branding configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SiteConfigView'
+
+  /api/v1/admin/mail/test:
+    post:
+      operationId: testMailDelivery
+      summary: Send a connectivity test email using the active runtime mail configuration
+      tags: [admin, runtime-config]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailTestRequest'
+      responses:
+        "200":
+          description: Mail delivery test result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MailTestResult'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+        "429":
+          $ref: '#/components/responses/Error'
+        "503":
+          $ref: '#/components/responses/Error'
+
   /api/v1/admin/runtime-config/schemas:
     get:
       operationId: listRuntimeConfigSchemas
@@ -637,3 +689,40 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/FeatureFlagEvaluationResult'
+    SiteConfigView:
+      type: object
+      required: [siteName, defaultLocale]
+      properties:
+        siteName:
+          type: string
+        siteTagline:
+          type: string
+        logoUrl:
+          type: string
+        faviconUrl:
+          type: string
+        publicBaseUrl:
+          type: string
+        defaultLocale:
+          type: string
+        customFooterText:
+          type: string
+        supportEmail:
+          type: string
+    MailTestRequest:
+      type: object
+      required: [recipient]
+      properties:
+        recipient:
+          type: string
+          format: email
+    MailTestResult:
+      type: object
+      required: [accepted, stage, recipient]
+      properties:
+        accepted:
+          type: boolean
+        stage:
+          type: string
+        recipient:
+          type: string

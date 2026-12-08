@@ -1,17 +1,22 @@
 {
+  "spaces.approval_required": "此目錄已啟用文件發佈審核，請提交審核申請而非直接寫入正式版本。",
   "spaces.blob_missing": "找不到對應的檔案內容物件，請先完成檔案上傳。",
   "spaces.conflict": "該檔案剛被他人更新，或同目錄下已存在同名檔案/資料夾，請重新整理後重試。",
   "spaces.content_too_large": "檔案大小超出目前操作允許的上限。",
+  "spaces.download_ip_denied": "目前網路 IP 不在允許下載的白名單網段內，已拒絕下載。",
   "spaces.forbidden": "您沒有權限在此處執行該操作。",
   "spaces.invalid_input": "提交的請求參數或查詢條件無效。",
   "spaces.invalid_name": "檔案或資料夾名稱包含跨平台不允許的字元、尾隨點號或系統保留名稱。",
   "spaces.move_into_self": "無法將資料夾移動到自身或其子目錄中。",
+  "spaces.node_locked": "此檔案目前正由其他協作者獨佔簽出鎖定，暫時無法修改。",
   "spaces.not_a_file": "該操作僅適用於檔案。",
   "spaces.not_a_folder": "指定的目標位置必須是資料夾。",
   "spaces.not_found": "找不到指定的資料空間、目錄、檔案或歷史版本。",
+  "spaces.quota_exceeded": "已超出空間或全域儲存容量硬配額，請聯絡管理員擴充或清理資源回收桶。",
   "spaces.rate_limited": "資料庫操作過於頻繁，請稍後再試。",
   "spaces.share_expired": "該分享連結已過期、已被撤回或已達檢視次數上限。",
   "spaces.share_unauthorized": "存取該分享連結需要先登入或輸入正確的密碼。",
   "spaces.slug_taken": "該資料空間唯一識別碼已被佔用。",
+  "spaces.step_up_required": "下載此敏感目錄下的檔案前，請先完成二次安全驗證。",
   "spaces.unavailable": "資料空間服務暫時無法使用。"
 }

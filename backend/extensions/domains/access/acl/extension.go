@@ -11,6 +11,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
@@ -42,9 +43,10 @@ type StoreInputs struct {
 }
 
 type StoreOutputs struct {
-	Store     api.Store
-	Evaluator api.Evaluator
-	Lifecycle api.SpaceLifecycle
+	Store           api.Store
+	Evaluator       api.Evaluator
+	Lifecycle       api.SpaceLifecycle
+	PolicyEvaluator api.PolicyEvaluator
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -57,7 +59,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		return StoreOutputs{}, err
 	}
 	handle.OnSwitch(st.PurgeCaches)
-	return StoreOutputs{Store: st, Evaluator: st, Lifecycle: st}, nil
+	return StoreOutputs{Store: st, Evaluator: st, Lifecycle: st, PolicyEvaluator: st}, nil
 }
 
 type HTTPInputs struct {
@@ -71,6 +73,8 @@ type HTTPInputs struct {
 	Audit      audit.Recorder
 	Admission  admission.Policy
 	Clock      clock.Source
+	DLP        httpapi.DLPEvaluator
+	Events     domainevents.Dispatcher
 }
 
 func RegisterHTTP(in HTTPInputs) error {
@@ -84,6 +88,8 @@ func RegisterHTTP(in HTTPInputs) error {
 		Audit:      in.Audit,
 		Admission:  in.Admission,
 		Clock:      in.Clock,
+		DLP:        in.DLP,
+		Events:     in.Events,
 	}.Register(in.Routes)
 }
 

@@ -18,14 +18,15 @@ type FactorAccount struct {
 }
 
 type TOTPDevice struct {
-	ID       string   `ds:"_id,omitempty"`
-	UUID     string   `ds:"UUID"`
-	Enabled  bool     `ds:"enabled"`
-	Secret   string   `ds:"secret"`
-	OTPAuth  string   `ds:"otpAuth"`
-	Backups  []string `ds:"backupCodeHash"`
-	Recovery string   `ds:"recoveryCodeHash"`
-	Created  int64    `ds:"createDateTime"`
+	ID           string   `ds:"_id,omitempty"`
+	UUID         string   `ds:"UUID"`
+	Enabled      bool     `ds:"enabled"`
+	Secret       string   `ds:"secret"`
+	OTPAuth      string   `ds:"otpAuth"`
+	Backups      []string `ds:"backupCodeHash"`
+	Recovery     string   `ds:"recoveryCodeHash"`
+	Created      int64    `ds:"createDateTime"`
+	LastUsedStep int64    `ds:"lastUsedStep,omitempty"`
 }
 
 type EmailChallenge struct {
@@ -40,9 +41,10 @@ type EmailChallenge struct {
 
 // VerifiedTOTP identifies the claimed device and single-use proof the caller checked.
 type VerifiedTOTP struct {
-	Device     TOTPDevice
-	BackupHash string
-	Recovery   bool
+	Device      TOTPDevice
+	BackupHash  string
+	Recovery    bool
+	MatchedStep int64
 }
 
 type EmailReservationInput struct {

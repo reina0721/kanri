@@ -111,6 +111,13 @@
           "optional": true,
           "fallback": "local",
           "to": "in.Clock"
+        },
+        {
+          "name": "mail.delivery",
+          "range": "2.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Mail"
         }
       ],
       "accepts": [
@@ -129,6 +136,8 @@
           "slot": "transport.http.routes",
           "major": 1,
           "ids": [
+            "GET /api/v1/site/config",
+            "POST /api/v1/admin/mail/test",
             "GET /api/v1/admin/runtime-config/schemas",
             "GET /api/v1/admin/runtime-config/{namespace}",
             "PUT /api/v1/admin/runtime-config/{namespace}",
@@ -161,6 +170,27 @@
           "major": 1,
           "ids": [
             "security-headers"
+          ],
+          "to": "in.Out"
+        }
+      ]
+    },
+    {
+      "id": "domains.runtimeconfig.mail-bridge",
+      "register": "RegisterMailBridge",
+      "requires": [
+        {
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "to": "in.Reader"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "mail.settings-provider",
+          "major": 1,
+          "ids": [
+            "mail-delivery"
           ],
           "to": "in.Out"
         }

@@ -1,4 +1,5 @@
 {
+  "blobs.download_ip_denied": "현재 IP 주소가 허용된 다운로드 네트워크 대역에 속하지 않아 차단되었습니다.",
   "blobs.forbidden": "이 업로드 세션에 대한 접근 권한이 없습니다.",
   "blobs.hash_mismatch": "업로드된 파일의 SHA-256 체크섬 또는 크기가 일치하지 않습니다.",
   "blobs.invalid_input": "스토리지 요청 형식 또는 해시 값이 올바르지 않습니다.",

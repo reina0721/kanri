@@ -1,5 +1,5 @@
 // Package gateway binds the realtime WebSocket/SSE gateway, one-time ticket issuance,
-// CSWSH origin validation, throttled presence counts, and graceful drain hooks.
+// CSWSH origin validation, channel authorization, throttled presence counts, and graceful drain hooks.
 package gateway
 
 import (
@@ -9,6 +9,7 @@ import (
 	"log/slog"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
+	"github.com/reina0721/kanri/backend/contracts/infra/cache"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
@@ -22,31 +23,63 @@ import (
 
 type Settings = hub.Settings
 type Guard = httpapi.Guard
+type PermCheck = httpapi.PermCheck
+type RealtimeHub = hub.RealtimeHub
+type ChannelAuthorizers = hub.ChannelAuthorizers
 
 func LoadSettings(ctx context.Context, section configport.Section) (Settings, error) {
 	return hub.LoadSettings(ctx, section)
 }
 
+func NewChannelAuthorizers() *ChannelAuthorizers {
+	return hub.NewChannelAuthorizers()
+}
+
+func AuthorizerPrefix(item realtime.ChannelAuthorizer) string {
+	return item.Prefix
+}
+
 type EngineInputs struct {
-	Settings   Settings
-	Broker     realtime.Broker
-	HotCache   hotcache.Factory
-	RuntimeCfg runtimecfg.Reader
-	Clock      clock.Source
-	Random     io.Reader
-	Logger     *slog.Logger
+	Settings    Settings
+	Hub         RealtimeHub
+	Broker      realtime.Broker
+	CacheRouter cache.Router
+	HotCache    hotcache.Factory
+	RuntimeCfg  runtimecfg.Reader
+	Authorizers *ChannelAuthorizers
+	Clock       clock.Source
+	Random      io.Reader
+	Logger      *slog.Logger
 }
 
 func BindEngine(in EngineInputs) (out api.Engine, err error) {
+	var remoteCache cache.RemoteStore
+	if in.CacheRouter != nil {
+		remoteCache = in.CacheRouter.For("domains.gateway")
+	}
 	return hub.NewEngine(hub.Options{
-		Settings:   in.Settings,
-		Broker:     in.Broker,
-		HotCache:   in.HotCache,
-		RuntimeCfg: in.RuntimeCfg,
-		Clock:      in.Clock,
-		Random:     in.Random,
-		Logger:     in.Logger,
+		Settings:    in.Settings,
+		Hub:         in.Hub,
+		Broker:      in.Broker,
+		RemoteCache: remoteCache,
+		HotCache:    in.HotCache,
+		RuntimeCfg:  in.RuntimeCfg,
+		Authorizers: in.Authorizers,
+		Clock:       in.Clock,
+		Random:      in.Random,
+		Logger:      in.Logger,
 	})
+}
+
+type SchemaInputs struct {
+	Schemas runtimecfg.SchemaSink
+}
+
+func RegisterSchema(in SchemaInputs) error {
+	if in.Schemas == nil {
+		return errors.New("domains.gateway.schema requires schema sink")
+	}
+	return in.Schemas.AddSchema(hub.RuntimeConfigSchema())
 }
 
 type HTTPInputs struct {
@@ -54,6 +87,7 @@ type HTTPInputs struct {
 	Engine    api.Engine
 	Guard     Guard
 	Responder transport.Responder
+	PermCheck PermCheck
 	Admission admission.Policy
 }
 
@@ -65,6 +99,7 @@ func RegisterHTTP(in HTTPInputs) error {
 		Engine:    in.Engine,
 		Guard:     in.Guard,
 		Responder: in.Responder,
+		PermCheck: in.PermCheck,
 		Admission: in.Admission,
 	}.Register(in.Routes)
 }

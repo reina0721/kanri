@@ -1,0 +1,50 @@
+{
+  "format": 2,
+  "id": "integrations.docconverter",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.docconverter.engine",
+      "register": "BindEngine",
+      "load": "LoadSettings",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "config": [
+        "DOCCONVERTER_EXTERNAL_URL",
+        "DOCCONVERTER_EXTERNAL_TOKEN"
+      ],
+      "requires": [
+        {
+          "to": "in.HTTPClient",
+          "name": "outboundhttp.safe-client",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "docconverter.settings-provider",
+          "major": 1,
+          "factory": "NewSettingsProviders",
+          "method": "AddSettingsProvider",
+          "identity": "ProviderID",
+          "afterContributors": true,
+          "to": "in.Providers"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "docconverter.engine",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

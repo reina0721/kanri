@@ -40,6 +40,9 @@ func (s *Accounts) BootstrapAdmin(ctx context.Context, in api.BootstrapInput) ap
 	if len(in.Password) > credentials.MaxPasswordBytes {
 		return fail(api.RegistrationPasswordTooLong, nil)
 	}
+	if s.RuntimeCfg != nil && !credentials.ValidatePasswordPolicy(in.Password, credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)) {
+		return fail(api.RegistrationPasswordPolicyFailed, nil)
+	}
 	bs, ok := s.Store.(api.AccountBootstrapStore)
 	if !ok {
 		return fail(api.RegistrationPersistFailed, errors.New("bootstrap store unavailable"))
@@ -181,6 +184,9 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 	}
 	if len(in.Password) > credentials.MaxPasswordBytes {
 		return fail(api.RegistrationPasswordTooLong, nil)
+	}
+	if s.RuntimeCfg != nil && !credentials.ValidatePasswordPolicy(in.Password, credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)) {
+		return fail(api.RegistrationPasswordPolicyFailed, nil)
 	}
 	exists, err := s.Store.EmailExists(ctx, email)
 	if err != nil {

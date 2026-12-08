@@ -1,0 +1,5 @@
+{
+  "notifications.invalid_input": "無效的通知或推播裝置請求。",
+  "notifications.not_found": "找不到指定的通知或推播裝置。",
+  "notifications.unavailable": "通知服務暫時無法使用。"
+}

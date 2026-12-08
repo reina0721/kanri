@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -284,6 +285,20 @@ func (r *Resolver) Resolve(ctx context.Context, rawToken string) (access.Princip
 
 	r.recordLastUsed(rec.TokenID, now, cfg.LastUsedFlushSeconds)
 
+	effectiveScopes := rec.Scopes
+	if r.runtimeCfg != nil {
+		allowedList := config.ParseAllowedScopes(cfg.AllowedScopes)
+		if len(allowedList) > 0 {
+			filtered := make([]string, 0, len(rec.Scopes))
+			for _, sc := range rec.Scopes {
+				if slices.Contains(allowedList, sc) {
+					filtered = append(filtered, sc)
+				}
+			}
+			effectiveScopes = filtered
+		}
+	}
+
 	return access.Principal{
 		AccountID:      rec.AccountID,
 		UID:            rec.UID,
@@ -292,7 +307,7 @@ func (r *Resolver) Resolve(ctx context.Context, rawToken string) (access.Princip
 		MutedUntil:     rec.MutedUntil,
 		BannedUntil:    rec.BannedUntil,
 		LifecycleState: rec.LifecycleState,
-		ScopeList:      strings.Join(rec.Scopes, " "),
+		ScopeList:      strings.Join(effectiveScopes, " "),
 		TokenID:        rec.TokenID,
 	}, true, nil
 }

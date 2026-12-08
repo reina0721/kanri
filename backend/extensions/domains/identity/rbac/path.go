@@ -5,6 +5,8 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
+	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/store"
 )
 
@@ -12,6 +14,8 @@ type PermissionInputs struct {
 	Router   datastore.Router
 	Accounts store.AccountDirectory
 	Cache    hotcache.Factory
+	Broker   realtime.Broker
+	Units    spi.UnitSink
 }
 
 func OpenPath(in PermissionInputs) (result EffectivePaths, err error) {
@@ -19,12 +23,17 @@ func OpenPath(in PermissionInputs) (result EffectivePaths, err error) {
 		return nil, errors.New("domains.rbac.effective-paths requires datastore router")
 	}
 	handle := in.Router.For(store.OwnerID)
-	roles, err := store.NewRoles(handle, in.Accounts, in.Cache)
+	roles, err := store.NewRolesWithBroker(handle, in.Accounts, in.Cache, in.Broker)
 	if err != nil {
 		return nil, err
 	}
 	if handle != nil {
 		handle.OnSwitch(roles.InvalidateAll)
+	}
+	if in.Units != nil {
+		if err := in.Units.Add(roles.Unit("domains.rbac.effective-paths")); err != nil {
+			return nil, err
+		}
 	}
 	return roles, nil
 }

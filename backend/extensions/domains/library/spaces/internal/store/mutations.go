@@ -190,6 +190,14 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 	if err != nil {
 		return api.Node{}, err
 	}
+	if s.policyEval != nil && !in.Actor.SuperAdmin {
+		if pol, pErr := s.policyEval.EffectiveNodePolicy(ctx, in.SpaceID, parentID, ancestors); pErr == nil && pol.ApprovalRequired {
+			pDec, _ := s.evalNode(ctx, in.SpaceID, parentID, ancestors, in.Actor)
+			if !hasCap(pDec, capManageACL) {
+				return api.Node{}, api.ErrApprovalRequired
+			}
+		}
+	}
 	resolved, err := s.resolveContentBlob(ctx, in.InlineText, in.BlobHash, dispName, in.MIMEType, in.Actor.AccountID, in.Now)
 	if err != nil {
 		return api.Node{}, err
@@ -201,6 +209,9 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 	}
 	if sp.MaxFileSizeBytes > 0 && blobInfo.SizeBytes > sp.MaxFileSizeBytes {
 		return api.Node{}, api.ErrContentTooLarge
+	}
+	if err := s.checkSpaceQuota(ctx, sp, blobInfo.SizeBytes); err != nil {
+		return api.Node{}, err
 	}
 	nodeID, err := spaces.NewID(time.UnixMilli(in.Now))
 	if err != nil {
@@ -253,6 +264,9 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 		if revErr != nil {
 			return revErr
 		}
+		if err := s.adjustSpaceUsageTx(txCtx, st, in.SpaceID, blobInfo.SizeBytes, 0, 0); err != nil {
+			return err
+		}
 		if err := st.Collection(colVersions).Insert(txCtx, versionDoc{
 			VersionID:      versionID,
 			SpaceID:        in.SpaceID,
@@ -284,6 +298,9 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 		return api.Node{}, err
 	}
 	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source)
+	s.emitDomainEvent(ctx, "node.created", in.SpaceID, doc.NodeID, in.Actor.AccountID, map[string]any{
+		"name": doc.Name, "kind": doc.Kind, "blobHash": doc.BlobHash, "sizeBytes": doc.SizeBytes, "versionNo": doc.CurrentVersionNo, "source": source,
+	})
 	dec, _ := s.evalNode(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, in.Actor)
 	return toNode(doc, dec), nil
 }
@@ -303,14 +320,35 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 		return api.Node{}, api.ErrNotAFile
 	}
 	// STRICT: requires capEdit (create-only users are denied!).
-	if _, err := s.requireVisibleAndCap(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, in.Actor, capEdit); err != nil {
+	editDec, err := s.requireVisibleAndCap(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, in.Actor, capEdit)
+	if err != nil {
 		return api.Node{}, err
+	}
+	if s.locks != nil {
+		if lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, doc.NodeID, in.Actor.AccountID); lkErr == nil && !lk.Allowed {
+			return api.Node{}, api.ErrNodeLocked
+		}
+	}
+	if s.policyEval != nil && !in.Actor.SuperAdmin && !hasCap(editDec, capManageACL) {
+		if pol, pErr := s.policyEval.EffectiveNodePolicy(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs); pErr == nil && pol.ApprovalRequired {
+			return api.Node{}, api.ErrApprovalRequired
+		}
 	}
 	resolved, err := s.resolveContentBlob(ctx, in.InlineText, in.BlobHash, doc.Name, in.MIMEType, in.Actor.AccountID, in.Now)
 	if err != nil {
 		return api.Node{}, err
 	}
 	blobInfo, mimeType := resolved.info, resolved.mimeType
+	sp, err := s.loadActiveSpace(ctx, in.SpaceID)
+	if err != nil {
+		return api.Node{}, err
+	}
+	if sp.MaxFileSizeBytes > 0 && blobInfo.SizeBytes > sp.MaxFileSizeBytes {
+		return api.Node{}, api.ErrContentTooLarge
+	}
+	if err := s.checkSpaceQuota(ctx, sp, max(blobInfo.SizeBytes-doc.SizeBytes, 0)); err != nil {
+		return api.Node{}, err
+	}
 	versionID, err := spaces.NewID(time.UnixMilli(in.Now))
 	if err != nil {
 		return api.Node{}, err
@@ -384,6 +422,9 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 		if err != nil {
 			return err
 		}
+		if err := s.adjustSpaceUsageTx(txCtx, st, in.SpaceID, blobInfo.SizeBytes-cur.SizeBytes, 0, cur.SizeBytes); err != nil {
+			return err
+		}
 		if err := st.Collection(colVersions).Insert(txCtx, versionDoc{
 			VersionID:      versionID,
 			SpaceID:        in.SpaceID,
@@ -416,6 +457,9 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 		return api.Node{}, err
 	}
 	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source)
+	s.emitDomainEvent(ctx, "node.updated", in.SpaceID, updated.NodeID, in.Actor.AccountID, map[string]any{
+		"name": updated.Name, "kind": updated.Kind, "blobHash": updated.BlobHash, "sizeBytes": updated.SizeBytes, "versionNo": updated.CurrentVersionNo, "source": source,
+	})
 	dec, _ := s.evalNode(ctx, in.SpaceID, updated.NodeID, updated.AncestorIDs, in.Actor)
 	return toNode(updated, dec), nil
 }
@@ -432,6 +476,11 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 	if needRenameMove {
 		if _, err := s.requireVisibleAndCap(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, in.Actor, capRenameMove); err != nil {
 			return api.Node{}, err
+		}
+		if s.locks != nil && doc.Kind == api.NodeKindFile {
+			if lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, doc.NodeID, in.Actor.AccountID); lkErr == nil && !lk.Allowed {
+				return api.Node{}, api.ErrNodeLocked
+			}
 		}
 	} else {
 		if _, err := s.requireVisibleAndCap(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, in.Actor, capEdit); err != nil {
@@ -604,6 +653,9 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 	}
 	if revNo > 0 {
 		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize)
+		s.emitDomainEvent(ctx, "node.moved", in.SpaceID, updated.NodeID, in.Actor.AccountID, map[string]any{
+			"name": updated.Name, "oldPath": oldPath, "newPath": newPath,
+		})
 	}
 	dec, _ := s.evalNode(ctx, in.SpaceID, updated.NodeID, updated.AncestorIDs, in.Actor)
 	return toNode(updated, dec), nil
@@ -649,6 +701,11 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 	if _, err := s.requireVisibleAndCap(ctx, spaceID, doc.NodeID, doc.AncestorIDs, actor, capDelete); err != nil {
 		return err
 	}
+	if s.locks != nil && doc.Kind == api.NodeKindFile {
+		if lk, lkErr := s.locks.CheckWriteAllowed(ctx, spaceID, doc.NodeID, actor.AccountID); lkErr == nil && !lk.Allowed {
+			return api.ErrNodeLocked
+		}
+	}
 	batchID, err := spaces.NewID(time.UnixMilli(now))
 	if err != nil {
 		return err
@@ -680,7 +737,28 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 		); err != nil {
 			return err
 		}
+		var deletedBytes int64
+		if doc.Kind == api.NodeKindFile {
+			deletedBytes += max(doc.SizeBytes, 0)
+		}
 		if doc.Kind == api.NodeKindFolder {
+			descFiles, dErr := datastore.FindAll[nodeDoc](
+				txCtx,
+				nodesCol,
+				datastore.And(
+					datastore.Eq("spaceId", spaceID),
+					datastore.ArrayContains("ancestorIds", doc.NodeID),
+					datastore.Eq("kind", api.NodeKindFile),
+					datastore.Exists("deletedAt", false),
+				),
+				datastore.WithPrimaryRead(),
+			)
+			if dErr != nil {
+				return dErr
+			}
+			for _, f := range descFiles {
+				deletedBytes += max(f.SizeBytes, 0)
+			}
 			if _, err := nodesCol.UpdateMany(
 				txCtx,
 				datastore.And(
@@ -699,6 +777,9 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 				return err
 			}
 		}
+		if err := s.adjustSpaceUsageTx(txCtx, st, spaceID, -deletedBytes, deletedBytes, 0); err != nil {
+			return err
+		}
 		revNo, err = s.nextSpaceRevision(txCtx, st, spaceID, now)
 		if err != nil {
 			return err
@@ -716,6 +797,9 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 		return err
 	}
 	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceWebOrganize)
+	s.emitDomainEvent(ctx, "node.deleted", spaceID, doc.NodeID, actor.AccountID, map[string]any{
+		"name": doc.Name, "kind": doc.Kind, "path": oldPath,
+	})
 	return nil
 }
 
@@ -1104,6 +1188,10 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 			if !fauFound {
 				return api.ErrNotFound
 			}
+			var restoredBytes int64
+			if restored.Kind == api.NodeKindFile {
+				restoredBytes += max(restored.SizeBytes, 0)
+			}
 			movedAncestors = map[string][]string{restored.NodeID: slices.Clone(newAnc)}
 			if doc.Kind == api.NodeKindFolder && doc.DeleteBatchID != "" {
 				children, err := datastore.FindAll[nodeDoc](
@@ -1120,6 +1208,9 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 					return err
 				}
 				for _, c := range children {
+					if c.Kind == api.NodeKindFile {
+						restoredBytes += max(c.SizeBytes, 0)
+					}
 					idx := slices.Index(c.AncestorIDs, doc.NodeID)
 					rebuilt := c.AncestorIDs
 					if idx >= 0 {
@@ -1140,6 +1231,9 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 					}
 					movedAncestors[c.NodeID] = rebuilt
 				}
+			}
+			if err := s.adjustSpaceUsageTx(txCtx, txStore, spaceID, restoredBytes, -restoredBytes, 0); err != nil {
+				return err
 			}
 			revNo, err = s.nextSpaceRevision(txCtx, txStore, spaceID, now)
 			if err != nil {
@@ -1165,6 +1259,9 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 		return api.Node{}, err
 	}
 	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceRestore)
+	s.emitDomainEvent(ctx, "node.restored", spaceID, restored.NodeID, actor.AccountID, map[string]any{
+		"name": restored.Name, "kind": restored.Kind, "blobHash": restored.BlobHash, "versionNo": restored.CurrentVersionNo,
+	})
 	dec, _ := s.evalNode(ctx, spaceID, restored.NodeID, restored.AncestorIDs, actor)
 	return toNode(restored, dec), nil
 }
@@ -1200,10 +1297,12 @@ func (s *Store) PurgeTrashNode(ctx context.Context, spaceID, nodeID string, acto
 		func(txCtx context.Context, txStore datastore.Store) error {
 			nodesCol := txStore.Collection(colNodes)
 			purgedIDs = []string{doc.NodeID}
+			var purgedTrashBytes int64
+			if doc.Kind == api.NodeKindFile {
+				purgedTrashBytes += max(doc.SizeBytes, 0)
+			}
 			if doc.Kind == api.NodeKindFolder {
-				rows, err := datastore.FindAll[struct {
-					NodeID string `json:"nodeId"`
-				}](
+				rows, err := datastore.FindAll[nodeDoc](
 					txCtx,
 					nodesCol,
 					datastore.And(
@@ -1211,7 +1310,6 @@ func (s *Store) PurgeTrashNode(ctx context.Context, spaceID, nodeID string, acto
 						datastore.ArrayContains("ancestorIds", doc.NodeID),
 						datastore.Exists("deletedAt", true),
 					),
-					datastore.WithProjection("nodeId"),
 					datastore.WithPrimaryRead(),
 				)
 				if err != nil {
@@ -1220,6 +1318,9 @@ func (s *Store) PurgeTrashNode(ctx context.Context, spaceID, nodeID string, acto
 				for _, row := range rows {
 					if row.NodeID != "" {
 						purgedIDs = append(purgedIDs, row.NodeID)
+						if row.Kind == api.NodeKindFile {
+							purgedTrashBytes += max(row.SizeBytes, 0)
+						}
 					}
 				}
 			}
@@ -1232,6 +1333,11 @@ func (s *Store) PurgeTrashNode(ctx context.Context, spaceID, nodeID string, acto
 			}
 			if _, err := txStore.Collection(colShares).DeleteMany(txCtx, delFilter); err != nil {
 				return err
+			}
+			if purgedTrashBytes > 0 {
+				if err := s.adjustSpaceUsageTx(txCtx, txStore, spaceID, 0, -purgedTrashBytes, 0); err != nil {
+					return err
+				}
 			}
 			return nil
 		},

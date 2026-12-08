@@ -21,6 +21,11 @@ var (
 	ErrBlobMissing       = errors.New("referenced content blob does not exist")
 	ErrShareUnauthorized = errors.New("share password required or invalid")
 	ErrShareExpired      = errors.New("share link has expired or reached its limit")
+	ErrQuotaExceeded     = errors.New("storage quota exceeded")
+	ErrApprovalRequired  = errors.New("directory requires publish approval before modifying files")
+	ErrStepUpRequired    = errors.New("step-up 2fa verification required for this download")
+	ErrDownloadIPDenied  = errors.New("client ip is not allowed to download this file")
+	ErrNodeLocked        = errors.New("file is currently checked out by another user")
 )
 
 const (
@@ -68,25 +73,149 @@ type NodeLookup interface {
 type MaintenanceOps interface {
 	ReferencedBlobHashes(ctx context.Context) (map[string]struct{}, error)
 	PurgeExpiredTrash(ctx context.Context, now int64) (int64, error)
+	ReconcileAllUsage(ctx context.Context, now int64) (int64, error)
+}
+
+// NodeDetail is an unnamed struct alias exposed via spaces.metadata-reader@1.
+type NodeDetail = struct {
+	Exists           bool
+	SpaceID          string
+	NodeID           string
+	ParentID         string
+	AncestorIDs      []string
+	Name             string
+	Kind             string
+	CurrentVersionNo int64
+	BlobHash         string
+	SizeBytes        int64
+	MIMEType         string
+	PreviewKind      string
+	Tags             []string
+	UpdatedAt        int64
+}
+
+// SpaceBrief is an unnamed struct alias exposed via spaces.metadata-reader@1.
+type SpaceBrief = struct {
+	Exists            bool
+	SpaceID           string
+	Name              string
+	WatermarkEnabled  bool
+	WatermarkTemplate string
+}
+
+// MetadataReader is exposed as spaces.metadata-reader@1 with zero cross-domain dependencies.
+type MetadataReader interface {
+	GetNodeDetail(ctx context.Context, spaceID, nodeID string) (NodeDetail, error)
+	GetSpaceBrief(ctx context.Context, spaceID string) (SpaceBrief, error)
+	ListSpaceFileNodes(ctx context.Context, spaceID, cursor string, limit int) ([]NodeDetail, string, error)
+	ListActiveSpaceIDs(ctx context.Context) ([]string, error)
+}
+
+// CommitFileInput is an unnamed struct alias consumed by spaces.version-writer@1.
+type CommitFileInput = struct {
+	SpaceID        string
+	NodeID         string // empty creates a new file under ParentID
+	ParentID       string
+	Name           string
+	BaseVersionNo  int64
+	BlobHash       string
+	MIMEType       string
+	ChangeNote     string
+	Source         string
+	ActorAccountID string
+	Now            int64
+}
+
+// CommitFileResult is an unnamed struct alias returned by spaces.version-writer@1.
+type CommitFileResult = struct {
+	SpaceID    string
+	NodeID     string
+	VersionNo  int64
+	RevisionNo int64
+	BlobHash   string
+	SizeBytes  int64
+}
+
+// VersionWriter is exposed as spaces.version-writer@1 for approvals and collab archival.
+type VersionWriter interface {
+	CommitFileVersion(ctx context.Context, in CommitFileInput) (CommitFileResult, error)
+}
+
+type SpaceUsage struct {
+	SpaceID             string
+	Slug                string
+	Name                string
+	OwnerTeamID         string
+	QuotaBytes          int64
+	EffectiveQuotaBytes int64
+	QuotaWarningPercent int
+	LogicalUsedBytes    int64
+	TrashUsedBytes      int64
+	HistoryUsedBytes    int64
+	UniquePhysicalBytes int64
+	TotalLogicalBytes   int64
+	UsagePercent        float64
+	WarningTriggered    bool
+	UsageReconciledAt   int64
+}
+
+type GlobalStorageUsage struct {
+	TotalSpaces         int64
+	LogicalUsedBytes    int64
+	TrashUsedBytes      int64
+	HistoryUsedBytes    int64
+	UniquePhysicalBytes int64
+	BlobCount           int64
+	GlobalQuotaBytes    int64
+	WarningPercent      int
+	UsagePercent        float64
+	WarningTriggered    bool
+	DeduplicationRatio  float64
+}
+
+type DepartmentStorageUsage struct {
+	TeamID                     string
+	Slug                       string
+	Name                       string
+	Kind                       string
+	ParentTeamID               string
+	MemberCount                int64
+	SpaceCount                 int64
+	DirectLogicalBytes         int64
+	DirectTrashBytes           int64
+	DirectHistoryBytes         int64
+	DirectUniquePhysicalBytes  int64
+	SubtreeLogicalBytes        int64
+	SubtreeTrashBytes          int64
+	SubtreeHistoryBytes        int64
+	SubtreeUniquePhysicalBytes int64
 }
 
 type Space struct {
-	SpaceID            string
-	Slug               string
-	Name               string
-	Description        string
-	Icon               string
-	HeadRevision       int64
-	ACLEpoch           int64
-	TrashRetentionDays int
-	MaxFileSizeBytes   int64
-	WatermarkEnabled   bool
-	WatermarkTemplate  string
-	OwnerAccountID     string
-	ArchivedAt         *int64
-	CreatedAt          int64
-	UpdatedAt          int64
-	EffectiveCaps      []string
+	SpaceID             string
+	Slug                string
+	Name                string
+	Description         string
+	Icon                string
+	HeadRevision        int64
+	ACLEpoch            int64
+	TrashRetentionDays  int
+	MaxFileSizeBytes    int64
+	WatermarkEnabled    bool
+	WatermarkTemplate   string
+	OwnerAccountID      string
+	OwnerTeamID         string
+	QuotaBytes          int64
+	QuotaWarningPercent int
+	LogicalUsedBytes    int64
+	TrashUsedBytes      int64
+	HistoryUsedBytes    int64
+	UniquePhysicalBytes int64
+	UsageReconciledAt   int64
+	ArchivedAt          *int64
+	CreatedAt           int64
+	UpdatedAt           int64
+	EffectiveCaps       []string
 }
 
 type Node struct {
@@ -252,10 +381,15 @@ type Bookmark struct {
 }
 
 type Actor struct {
-	AccountID  string
-	SuperAdmin bool
-	Watermark  string
-	HasScope   func(string) bool
+	AccountID   string
+	UID         int64
+	SessionID   string
+	ClientIP    string
+	DisplayName string
+	Email       string
+	SuperAdmin  bool
+	Watermark   string
+	HasScope    func(string) bool
 }
 
 func (a Actor) ScopeAllowed(scope string) bool {
@@ -266,29 +400,35 @@ func (a Actor) ScopeAllowed(scope string) bool {
 }
 
 type CreateSpaceInput struct {
-	Slug               string
-	Name               string
-	Description        string
-	Icon               string
-	TrashRetentionDays int
-	MaxFileSizeBytes   int64
-	WatermarkEnabled   bool
-	WatermarkTemplate  string
-	Actor              Actor
-	Now                int64
+	Slug                string
+	Name                string
+	Description         string
+	Icon                string
+	TrashRetentionDays  int
+	MaxFileSizeBytes    int64
+	WatermarkEnabled    bool
+	WatermarkTemplate   string
+	OwnerTeamID         string
+	QuotaBytes          int64
+	QuotaWarningPercent int
+	Actor               Actor
+	Now                 int64
 }
 
 type UpdateSpaceInput struct {
-	SpaceID            string
-	Name               *string
-	Description        *string
-	Icon               *string
-	TrashRetentionDays *int
-	MaxFileSizeBytes   *int64
-	WatermarkEnabled   *bool
-	WatermarkTemplate  *string
-	Actor              Actor
-	Now                int64
+	SpaceID             string
+	Name                *string
+	Description         *string
+	Icon                *string
+	TrashRetentionDays  *int
+	MaxFileSizeBytes    *int64
+	WatermarkEnabled    *bool
+	WatermarkTemplate   *string
+	OwnerTeamID         *string
+	QuotaBytes          *int64
+	QuotaWarningPercent *int
+	Actor               Actor
+	Now                 int64
 }
 
 type CreateFolderInput struct {
@@ -495,6 +635,8 @@ type SyncEngine interface {
 
 type Store interface {
 	NodeLookup
+	MetadataReader
+	VersionWriter
 	SyncEngine
 	ListSpaces(ctx context.Context, actor Actor, includeArchived bool, page, pageSize int) ([]Space, int64, error)
 	AdminListSpaces(ctx context.Context, includeArchived bool, page, pageSize int) ([]Space, int64, error)
@@ -502,6 +644,10 @@ type Store interface {
 	GetSpace(ctx context.Context, spaceID string, actor Actor) (Space, error)
 	UpdateSpace(ctx context.Context, in UpdateSpaceInput) (Space, error)
 	ArchiveSpace(ctx context.Context, spaceID string, actor Actor, now int64) error
+	GetSpaceUsage(ctx context.Context, spaceID string, actor Actor) (SpaceUsage, error)
+	GetGlobalStorageUsage(ctx context.Context) (GlobalStorageUsage, error)
+	GetDepartmentStorageUsage(ctx context.Context) ([]DepartmentStorageUsage, error)
+	ReconcileAllUsage(ctx context.Context, now int64) (int64, error)
 	ListTree(ctx context.Context, spaceID, parentID, relPath string, actor Actor, page, pageSize int) ([]Node, int64, error)
 	GetNode(ctx context.Context, spaceID, nodeID string, actor Actor) (Node, error)
 	GetBreadcrumbs(ctx context.Context, spaceID, nodeID string, actor Actor) ([]Breadcrumb, error)

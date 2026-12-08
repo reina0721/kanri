@@ -4,6 +4,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,17 +14,48 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/sync/desktop/api"
+	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/sync/desktop/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/domains/sync/desktop/internal/locales"
 )
 
 var (
 	auditClientRegister = audit.Define("sync.client.register")
 	auditClientRevoke   = audit.Define("sync.client.revoke")
+	auditClientWipe     = audit.Define("sync.client.remote_wipe")
 	auditSyncCommit     = audit.Define("sync.batch.commit")
 	auditSyncRollback   = audit.Define("sync.batch.rollback")
 )
+
+type DLPCheckIPResult = struct {
+	Allowed bool
+	Reason  string
+}
+
+type DLPEvaluator interface {
+	CheckSyncIP(ctx context.Context, clientIP string) DLPCheckIPResult
+}
+
+type ACLDecision = struct {
+	Capabilities []string
+	TraverseOnly bool
+}
+
+type ACLEvaluateInput = struct {
+	SpaceID     string
+	NodeID      string
+	AncestorIDs []string
+	AccountID   string
+	SuperAdmin  bool
+}
+
+type ACLEvaluator interface {
+	Evaluate(ctx context.Context, in ACLEvaluateInput) (ACLDecision, error)
+	SpaceACLEpoch(ctx context.Context, spaceID string) (int64, error)
+}
 
 type Guard interface {
 	Optional(func(http.ResponseWriter, *http.Request, *access.Principal)) http.HandlerFunc
@@ -37,15 +69,19 @@ type PlatformPermCheck interface {
 }
 
 type Handlers struct {
-	Store     api.Store
-	Engine    api.SyncEngine
-	Blobs     api.BlobUploader
-	Guard     Guard
-	Responder transport.Responder
-	PermCheck PlatformPermCheck
-	Audit     audit.Recorder
-	Admission admission.Policy
-	Clock     clock.Source
+	Store         api.Store
+	Engine        api.SyncEngine
+	Blobs         api.BlobUploader
+	Guard         Guard
+	Responder     transport.Responder
+	PermCheck     PlatformPermCheck
+	Audit         audit.Recorder
+	Admission     admission.Policy
+	Clock         clock.Source
+	DLP           DLPEvaluator
+	ACL           ACLEvaluator
+	PeerExtractor geoip.PeerExtractor
+	RuntimeCfg    runtimecfg.Reader
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -56,6 +92,11 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPut, Path: "/api/v1/sync/clients/{clientId}/cursor", Handle: h.Guard.RequireActiveSession(h.updateCursor)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/sync/clients", Permission: "admin.sync.clients.read", Handle: h.Guard.RequirePermission("admin.sync.clients.read", h.adminListClients)},
 		{Method: http.MethodDelete, Path: "/api/v1/admin/sync/clients/{clientId}", Permission: "admin.sync.clients.write", Handle: h.Guard.RequirePermission("admin.sync.clients.write", h.adminRevokeClient)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/sync/clients/{clientId}/remote-wipe", Permission: "admin.sync.clients.write", Handle: h.Guard.RequirePermission("admin.sync.clients.write", h.adminRemoteWipeClient)},
+		{Method: http.MethodPost, Path: "/api/v1/sync/offline-sessions", Handle: h.Guard.RequireActiveSession(h.createOfflineSession)},
+		{Method: http.MethodGet, Path: "/api/v1/sync/offline-sessions", Handle: h.Guard.RequireSession(h.listOfflineSessions)},
+		{Method: http.MethodPost, Path: "/api/v1/sync/offline-sessions/{sessionId}/heartbeat", Handle: h.Guard.RequireActiveSession(h.heartbeatOfflineSession)},
+		{Method: http.MethodDelete, Path: "/api/v1/sync/offline-sessions/{sessionId}", Handle: h.Guard.RequireActiveSession(h.deleteOfflineSession)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/sync/manifest", Handle: h.Guard.RequireSession(h.getManifest)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/sync/changes", Handle: h.Guard.RequireSession(h.getChanges)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/sync/plan", Handle: h.Guard.RequireActiveSession(h.planPush)},
@@ -112,6 +153,14 @@ func (h Handlers) mapStoreErr(w http.ResponseWriter, r *http.Request, err error)
 		h.writeErr(w, r, http.StatusConflict, "desktop.already_rolled_back", nil)
 	case errors.Is(err, api.ErrInvalidInput):
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "desktop.invalid_input", nil)
+	case errors.Is(err, api.ErrIPDenied):
+		h.writeErr(w, r, http.StatusForbidden, "desktop.ip_denied", nil)
+	case errors.Is(err, api.ErrOfflineDisabled):
+		h.writeErr(w, r, http.StatusForbidden, "desktop.offline_disabled", nil)
+	case errors.Is(err, api.ErrLimitReached):
+		h.writeErr(w, r, http.StatusConflict, "desktop.limit_reached", nil)
+	case errors.Is(err, api.ErrClientRequired):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "desktop.client_required", nil)
 	default:
 		h.mapEngineErr(w, r, err, nil)
 	}
@@ -135,12 +184,48 @@ func (h Handlers) mapEngineErr(w http.ResponseWriter, r *http.Request, err error
 	}
 }
 
-func (h Handlers) verifyOptionalClient(ctx context.Context, clientID, accountID string) error {
+func (h Handlers) clientIP(r *http.Request) string {
+	if h.PeerExtractor != nil {
+		if addr, ok := h.PeerExtractor.ClientIP(r); ok && addr.IsValid() {
+			return addr.Unmap().String()
+		}
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
+
+func (h Handlers) enforceSyncIP(w http.ResponseWriter, r *http.Request) bool {
+	if h.DLP == nil {
+		return true
+	}
+	res := h.DLP.CheckSyncIP(r.Context(), h.clientIP(r))
+	if !res.Allowed {
+		h.writeErr(w, r, http.StatusForbidden, "desktop.ip_denied", nil)
+		return false
+	}
+	return true
+}
+
+func (h Handlers) verifyOptionalClient(ctx context.Context, r *http.Request, clientID, accountID string) error {
 	cid := strings.TrimSpace(clientID)
+	cfg := cfgpkg.Load(ctx, h.RuntimeCfg)
 	if cid == "" {
+		if cfg.RequireRegisteredClientID {
+			return api.ErrClientRequired
+		}
 		return nil
 	}
-	return h.Store.VerifyActiveClient(ctx, cid, accountID, h.nowMs())
+	now := h.nowMs()
+	if err := h.Store.VerifyActiveClient(ctx, cid, accountID, now); err != nil {
+		return err
+	}
+	if ip := h.clientIP(r); ip != "" {
+		h.Store.RecordClientLastIP(ctx, cid, ip, now)
+	}
+	return nil
 }
 
 // --- DTOs ---
@@ -152,17 +237,24 @@ type cursorDTO struct {
 }
 
 type clientDTO struct {
-	ClientID     string               `json:"clientId"`
-	AccountID    string               `json:"accountId"`
-	DeviceName   string               `json:"deviceName"`
-	Platform     string               `json:"platform"`
-	AppVersion   string               `json:"appVersion"`
-	RootPathHint string               `json:"rootPathHint,omitempty"`
-	SpaceIDs     []string             `json:"spaceIds"`
-	Cursors      map[string]cursorDTO `json:"cursors"`
-	LastSeenAt   int64                `json:"lastSeenAt"`
-	CreatedAt    int64                `json:"createdAt"`
-	RevokedAt    *int64               `json:"revokedAt,omitempty"`
+	ClientID              string               `json:"clientId"`
+	AccountID             string               `json:"accountId"`
+	DeviceName            string               `json:"deviceName"`
+	DeviceKind            string               `json:"deviceKind"`
+	Platform              string               `json:"platform"`
+	OSVersion             string               `json:"osVersion,omitempty"`
+	Arch                  string               `json:"arch,omitempty"`
+	AppVersion            string               `json:"appVersion"`
+	RootPathHint          string               `json:"rootPathHint,omitempty"`
+	FSCapabilities        []string             `json:"fsCapabilities"`
+	SpaceIDs              []string             `json:"spaceIds"`
+	Cursors               map[string]cursorDTO `json:"cursors"`
+	LastIP                string               `json:"lastIp,omitempty"`
+	LastSeenAt            int64                `json:"lastSeenAt"`
+	CreatedAt             int64                `json:"createdAt"`
+	RevokedAt             *int64               `json:"revokedAt,omitempty"`
+	RemoteWipePending     bool                 `json:"remoteWipePending"`
+	RemoteWipeRequestedAt *int64               `json:"remoteWipeRequestedAt,omitempty"`
 }
 
 func toClientDTO(c api.SyncClient) clientDTO {
@@ -178,18 +270,33 @@ func toClientDTO(c api.SyncClient) clientDTO {
 	if spaceIDs == nil {
 		spaceIDs = []string{}
 	}
+	fsCaps := c.FSCapabilities
+	if fsCaps == nil {
+		fsCaps = []string{}
+	}
+	deviceKind := c.DeviceKind
+	if deviceKind == "" {
+		deviceKind = "desktop"
+	}
 	return clientDTO{
-		ClientID:     c.ClientID,
-		AccountID:    c.AccountID,
-		DeviceName:   c.DeviceName,
-		Platform:     c.Platform,
-		AppVersion:   c.AppVersion,
-		RootPathHint: c.RootPathHint,
-		SpaceIDs:     spaceIDs,
-		Cursors:      cursors,
-		LastSeenAt:   c.LastSeenAt,
-		CreatedAt:    c.CreatedAt,
-		RevokedAt:    c.RevokedAt,
+		ClientID:              c.ClientID,
+		AccountID:             c.AccountID,
+		DeviceName:            c.DeviceName,
+		DeviceKind:            deviceKind,
+		Platform:              c.Platform,
+		OSVersion:             c.OSVersion,
+		Arch:                  c.Arch,
+		AppVersion:            c.AppVersion,
+		RootPathHint:          c.RootPathHint,
+		FSCapabilities:        fsCaps,
+		SpaceIDs:              spaceIDs,
+		Cursors:               cursors,
+		LastIP:                c.LastIP,
+		LastSeenAt:            c.LastSeenAt,
+		CreatedAt:             c.CreatedAt,
+		RevokedAt:             c.RevokedAt,
+		RemoteWipePending:     c.RemoteWipePending,
+		RemoteWipeRequestedAt: c.RemoteWipeRequestedAt,
 	}
 }
 
@@ -234,17 +341,24 @@ func toBatchDTO(b api.SyncBatchRecord) batchDTO {
 // --- Client registration & device management ---
 
 type registerClientReq struct {
-	ClientID     string   `json:"clientId,omitempty"`
-	DeviceName   string   `json:"deviceName"`
-	Platform     string   `json:"platform,omitempty"`
-	AppVersion   string   `json:"appVersion,omitempty"`
-	RootPathHint string   `json:"rootPathHint,omitempty"`
-	SpaceIDs     []string `json:"spaceIds,omitempty"`
+	ClientID       string   `json:"clientId,omitempty"`
+	DeviceName     string   `json:"deviceName"`
+	DeviceKind     string   `json:"deviceKind,omitempty"`
+	Platform       string   `json:"platform,omitempty"`
+	OSVersion      string   `json:"osVersion,omitempty"`
+	Arch           string   `json:"arch,omitempty"`
+	AppVersion     string   `json:"appVersion,omitempty"`
+	RootPathHint   string   `json:"rootPathHint,omitempty"`
+	FSCapabilities []string `json:"fsCapabilities,omitempty"`
+	SpaceIDs       []string `json:"spaceIds,omitempty"`
 }
 
 func (h Handlers) registerClient(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	if !p.HasScope("sync:pull") && !p.HasScope("sync:push") {
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
+		return
+	}
+	if !h.enforceSyncIP(w, r) {
 		return
 	}
 	release, ok := h.admitWrite(w, r, p.AccountID)
@@ -257,14 +371,19 @@ func (h Handlers) registerClient(w http.ResponseWriter, r *http.Request, p acces
 		return
 	}
 	client, err := h.Store.RegisterClient(r.Context(), api.RegisterClientInput{
-		ClientID:     req.ClientID,
-		AccountID:    p.AccountID,
-		DeviceName:   req.DeviceName,
-		Platform:     req.Platform,
-		AppVersion:   req.AppVersion,
-		RootPathHint: req.RootPathHint,
-		SpaceIDs:     req.SpaceIDs,
-		Now:          h.nowMs(),
+		ClientID:       req.ClientID,
+		AccountID:      p.AccountID,
+		DeviceName:     req.DeviceName,
+		DeviceKind:     req.DeviceKind,
+		Platform:       req.Platform,
+		OSVersion:      req.OSVersion,
+		Arch:           req.Arch,
+		AppVersion:     req.AppVersion,
+		RootPathHint:   req.RootPathHint,
+		FSCapabilities: req.FSCapabilities,
+		SpaceIDs:       req.SpaceIDs,
+		LastIP:         h.clientIP(r),
+		Now:            h.nowMs(),
 	})
 	if err != nil {
 		h.mapStoreErr(w, r, err)
@@ -392,12 +511,18 @@ func (h Handlers) getManifest(w http.ResponseWriter, r *http.Request, p access.P
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}
-	if err := h.verifyOptionalClient(r.Context(), r.Header.Get("X-Kanri-Client-ID"), p.AccountID); err != nil {
+	if !h.enforceSyncIP(w, r) {
+		return
+	}
+	if err := h.verifyOptionalClient(r.Context(), r, r.Header.Get("X-Kanri-Client-ID"), p.AccountID); err != nil {
 		h.mapStoreErr(w, r, err)
 		return
 	}
+	cfg := cfgpkg.Load(r.Context(), h.RuntimeCfg)
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
 	cursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
+	prefix := normalizeSyncPath(r.URL.Query().Get("prefix"))
+	rootNodeID := strings.TrimSpace(r.URL.Query().Get("rootNodeId"))
 	limit := 200
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -412,11 +537,15 @@ func (h Handlers) getManifest(w http.ResponseWriter, r *http.Request, p access.P
 		h.mapEngineErr(w, r, err, nil)
 		return
 	}
-	items := make([]manifestItemDTO, len(res.Items))
-	for i, it := range res.Items {
+	filtered := res.Items
+	if cfg.AllowSelectiveSubtreePull && (rootNodeID != "" || prefix != "") {
+		filtered = filterManifestSubtree(res.Items, rootNodeID, prefix)
+	}
+	items := make([]manifestItemDTO, len(filtered))
+	for i, it := range filtered {
 		items[i] = manifestItemDTO{
 			NodeID:    it.NodeID,
-			Path:      it.Path,
+			Path:      normalizeSyncPath(it.Path),
 			Kind:      it.Kind,
 			VersionNo: it.VersionNo,
 			BlobHash:  it.BlobHash,
@@ -426,12 +555,14 @@ func (h Handlers) getManifest(w http.ResponseWriter, r *http.Request, p access.P
 		}
 	}
 	h.Responder.OK(w, r, map[string]any{
-		"spaceId":      res.SpaceID,
-		"headRevision": res.HeadRevision,
-		"aclEpoch":     res.ACLEpoch,
-		"items":        items,
-		"nextCursor":   res.NextCursor,
-		"hasMore":      res.HasMore,
+		"spaceId":                 res.SpaceID,
+		"headRevision":            res.HeadRevision,
+		"aclEpoch":                res.ACLEpoch,
+		"items":                   items,
+		"nextCursor":              res.NextCursor,
+		"hasMore":                 res.HasMore,
+		"unicodeNormalization":    "NFC",
+		"ignoredFilenamePatterns": cfg.IgnoredFilenamePatterns,
 	})
 }
 
@@ -454,7 +585,10 @@ func (h Handlers) getChanges(w http.ResponseWriter, r *http.Request, p access.Pr
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}
-	if err := h.verifyOptionalClient(r.Context(), r.Header.Get("X-Kanri-Client-ID"), p.AccountID); err != nil {
+	if !h.enforceSyncIP(w, r) {
+		return
+	}
+	if err := h.verifyOptionalClient(r.Context(), r, r.Header.Get("X-Kanri-Client-ID"), p.AccountID); err != nil {
 		h.mapStoreErr(w, r, err)
 		return
 	}
@@ -604,6 +738,9 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}
+	if !h.enforceSyncIP(w, r) {
+		return
+	}
 	release, ok := h.admitWrite(w, r, p.AccountID)
 	if !ok {
 		return
@@ -621,12 +758,17 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 	if clientID == "" {
 		clientID = strings.TrimSpace(r.Header.Get("X-Kanri-Client-ID"))
 	}
-	if err := h.verifyOptionalClient(r.Context(), clientID, p.AccountID); err != nil {
+	if err := h.verifyOptionalClient(r.Context(), r, clientID, p.AccountID); err != nil {
 		h.mapStoreErr(w, r, err)
 		return
 	}
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
-	ops := toPushOps(req.Operations)
+	cfg := cfgpkg.Load(r.Context(), h.RuntimeCfg)
+	ops := filterAndNormalizeOps(toPushOps(req.Operations), cfg.IgnoredFilenamePatterns)
+	if len(ops) == 0 {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "desktop.invalid_input", nil)
+		return
+	}
 	planRes, err := h.Engine.PlanSyncPush(r.Context(), api.SyncPlanInput{
 		SpaceID:      spaceID,
 		AccountID:    p.AccountID,
@@ -724,6 +866,9 @@ func (h Handlers) commitPush(w http.ResponseWriter, r *http.Request, p access.Pr
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}
+	if !h.enforceSyncIP(w, r) {
+		return
+	}
 	release, ok := h.admitWrite(w, r, p.AccountID)
 	if !ok {
 		return
@@ -753,14 +898,15 @@ func (h Handlers) commitPush(w http.ResponseWriter, r *http.Request, p access.Pr
 			clientID = planRec.ClientID
 		}
 	}
+	cfg := cfgpkg.Load(r.Context(), h.RuntimeCfg)
 	if len(req.Operations) > 0 {
-		ops = toPushOps(req.Operations)
+		ops = filterAndNormalizeOps(toPushOps(req.Operations), cfg.IgnoredFilenamePatterns)
 	}
 	if len(ops) == 0 || len(ops) > 2000 {
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "desktop.invalid_input", nil)
 		return
 	}
-	if err := h.verifyOptionalClient(r.Context(), clientID, p.AccountID); err != nil {
+	if err := h.verifyOptionalClient(r.Context(), r, clientID, p.AccountID); err != nil {
 		h.mapStoreErr(w, r, err)
 		return
 	}

@@ -1,36 +1,42 @@
 # Kanri Backend
 
-Pure Go (`CGO_ENABLED=0`, Go 1.27.4) backend powered by an explicit static-assembly extension kernel (`kernel/` + `contracts/` + `extensions/` + `tools/extcatalog`), MongoDB 8.0 replica set, and pluggable ObjectStorage (`local` disk or S3 / Cloudflare R2 / MinIO).
+Pure-Go (`CGO_ENABLED=0`, Go 1.27.4) backend built on a static-assembly extension kernel (`kernel/` + `contracts/` + `extensions/` + `tools/extcatalog`) and a heterogeneous multi-store storage registry supporting SQLite, PostgreSQL, MongoDB, Memory/Redis cache, Local/S3 object storage, and Memory/Redis/NATS pub/sub.
 
 ## Executables (`cmd/`)
 
 | Binary | Catalog Profile | Role |
 | --- | --- | --- |
-| `cmd/server` | `serverfull` | Primary HTTPS API server (138 OpenAPI 3.1 endpoints) |
+| `cmd/server` | `serverfull` | Primary HTTPS API server (190 OpenAPI 3.1 endpoints) |
 | `cmd/realtime-gateway` | `realtimegateway` | Stateless SSE/WS edge gateway (`space.updated`, `space.acl_changed`) |
-| `cmd/async-worker` | `asyncworker` | Heavy worker (two-phase CAS orphan blob GC & expired Trash permanent purge) |
-| `cmd/data-maintenance` | `datamaintain` | Index inspection, retention cleanup, and offline repair CLI |
+| `cmd/async-worker` | `asyncworker` | Background worker (two-phase CAS orphan blob GC and expired Trash permanent purge) |
+| `cmd/data-maintenance` | `datamaintain` | Schema index inspection, retention cleanup, and offline repair CLI |
 | `cmd/system-updater` | `systemupdater` | Isolated host release-generation supervisor |
+
+## Storage Architecture
+
+Default zero-config startup writes `<dataDir>/topology.json` (Schema v2) isolating control-plane configuration (`config.db`), business data (`data.db`), and audit facts (`audit.db`) across three pure-Go WAL-mode SQLite databases plus `local-blobs`, `mem-cache`, and `mem-pubsub`. Global roles (`config`, `data`, `audit`, `jobs`, `cache`, `blob`, `pubsub`) and per-domain overrides (`bindings[ownerId]`) are managed through `system/storage` and `/api/v1/admin/storage/*`. See [Multi-Store Topology and Datastore Specification](docs/specs/storage-topology-and-datastore.md) and [Extension Architecture](extensions/README.md).
 
 ## Domain Modules (`extensions/domains/`)
 
-- **`identity/*`**: `accounts` (first-run `POST /api/v1/auth/bootstrap`, admin employee provisioning, sessions, Argon2id), `pats` (`kr_pat_` scoped Personal Access Tokens), `rbac` (console role & path permissions with `super_admin`), `profiles` (employee directory & UI preferences), `verification` (2FA/TOTP/email), `invitations`.
-- **`org/teams`**: Hierarchical company departments & project groups with cycle detection, cascading `ancestorTeamIds`, cached membership lookup, and atomic `MembershipEpoch`.
-- **`storage/blobs`**: SHA-256 Content-Addressable Storage, batch instant-dedup check, single & multipart upload sessions with SHA-256 integrity verification, physically isolated `/storage/preview/{token}` vs `/storage/download/{token}` HMAC gates, and two-phase orphan GC.
-- **`access/acl`**: 12 atomic capabilities, 7 built-in customizable presets, Space/Folder/File rule engine, Explicit Deny Wins, Break Inheritance (`inheritParent: false`), Implicit Path Traverse (`traverseOnly: true`), Explain diagnostics, `SpaceACLEpoch` invalidation, and employee cross-space ACL audit/offboarding revoke.
-- **`library/spaces`**: Spaces, stable-ID hierarchical node trees, Windows-safe naming & case-insensitive sibling collision guards, inline text editor with optimistic concurrency (`baseVersionNo`), immutable version history & Myers line diffs, non-destructive version restore, soft-delete Trash & 1-click restore, password/expiry-protected share links, bookmarks, search, and transactional sync engine.
-- **`sync/desktop`**: Desktop sync client registry, remote device unlink/revoke, per-space sync cursors, ACL-filtered manifests (excluding preview-only files), incremental delta + `aclChanged` detection, pre-flight dry-run plan with auto-minted CAS upload grants, atomic single-revision batch commit with 4 conflict policies, and one-click batch rollback.
-- **`site/*` & `realtime/gateway`**: Health/readiness probes, runtime config, audit log query, secret rotation, system update control plane, and realtime event push.
+- **`identity/*`**: `accounts` (`POST /api/v1/auth/bootstrap`, employee provisioning, sessions, Argon2id, elevated Bearer tokens), `pats` (`kr_pat_` scoped tokens), `rbac` (console role & permission assignments), `profiles`, `verification` (2FA/TOTP/email), `invitations`.
+- **`org/teams`**: Hierarchical departments and project groups with cycle detection, cascading `ancestorTeamIds`, cached membership lookup, and atomic `MembershipEpoch`.
+- **`storage/blobs`**: SHA-256 Content-Addressable Storage, batch dedup check, single & multipart uploads with SHA-256 verification, isolated `/storage/preview/{token}` vs `/storage/download/{token}` HMAC gates, and two-phase orphan GC.
+- **`access/acl`**: 12 atomic capabilities, 7 built-in customizable presets, Space/Folder/File rule engine, Explicit Deny Wins, Break Inheritance (`inheritParent: false`), Implicit Path Traverse (`traverseOnly: true`), Explain diagnostics, `SpaceACLEpoch` invalidation, and cross-space ACL audit/revoke.
+- **`library/spaces`**: Spaces, stable-ID node trees, Windows-safe naming and case-insensitive sibling collision guards, inline text editor with optimistic concurrency (`baseVersionNo`), immutable version history and Myers diffs, non-destructive restore, soft-delete Trash, share links, bookmarks, and search.
+- **`sync/desktop`**: Desktop sync client registry, remote device revoke, per-space cursors, ACL-filtered manifests (excluding preview-only files), incremental delta and `aclChanged` detection, dry-run `plan` with auto-minted CAS upload grants, atomic batch `commit` with 4 conflict policies, and one-click batch rollback.
+- **`site/*` & `realtime/gateway`**: Health/readiness probes, setup wizard (`site/setup`), multi-store topology admin API (`site/storageadmin`), dynamic runtime config, audit log queries, secret inspection, system update control plane, and realtime event push.
 
 ## Common Commands
 
-```bash
-make prepare          # Sync workspace & regenerate/check all 6 static catalogs
-make test-l1          # Fast unit tests + static architecture guards
-make arch-static      # Full 44-test architecture guard suite
-make vet              # go vet across all modules
-make dev-db-up        # Start local MongoDB 8.0 replica set container (kanri-dev-mongo)
-make verify           # Full verification including MongoDB 8.0 compat & E2E tests
+```sh
+make prepare          # Sync workspace and regenerate/check all 6 static catalogs
+make test-l1          # Fast unit tests and static architecture guards
+make arch-static      # Full 53-test architecture guard suite
+make surface-check    # Verify HTTP routes, OpenAPI, config, storage slots, and persisted models
+make doccheck         # Verify Markdown governance, budgets, and links
+make vet              # go vet across all three Go modules
+make dev-db-up        # Start optional local MongoDB 8.0 replica set container (kanri-dev-mongo)
+make verify           # Full verification including compat and E2E suites
 make release-host     # Build all 5 static release binaries into backend/dist/
 make dev-db-down      # Stop and clean up local MongoDB 8.0 container
 ```

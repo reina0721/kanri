@@ -23,6 +23,20 @@
       ]
     },
     {
+      "id": "domains.blobs.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "storage.quotas"
+          ]
+        }
+      ]
+    },
+    {
       "id": "domains.blobs.store",
       "register": "BindStore",
       "load": "LoadSettings",
@@ -54,6 +68,13 @@
         {
           "to": "in.Random",
           "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
@@ -114,6 +135,27 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.DLP",
+          "name": "dlp.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PeerExtractor",
+          "name": "webpolicy.client-peer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PreviewConverter",
+          "name": "docpreview.converter",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -150,6 +192,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "accepts": [

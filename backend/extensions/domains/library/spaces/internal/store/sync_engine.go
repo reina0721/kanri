@@ -279,6 +279,7 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 		DeniedOps:     make([]api.SyncDenied, 0),
 	}
 	missingSet := make(map[string]struct{})
+	var batchAddedBytes int64
 
 	for _, op := range in.Operations {
 		segs, ok := spaces.SplitRelPath(op.Path)
@@ -316,6 +317,7 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 				res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "file_size_exceeded"})
 				continue
 			}
+			var deltaBytes int64
 			if exists {
 				if existing.Kind != api.NodeKindFile {
 					res.Conflicts = append(res.Conflicts, api.SyncConflict{Op: op.Op, Path: op.Path, Reason: "path_occupied_by_folder", RemoteNodeID: existing.NodeID})
@@ -329,6 +331,19 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 					res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "missing_sync_edit_permission"})
 					continue
 				}
+				if s.locks != nil {
+					if lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, existing.NodeID, in.AccountID); lkErr == nil && !lk.Allowed {
+						res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "node_locked"})
+						continue
+					}
+				}
+				if s.policyEval != nil && !in.SuperAdmin && !hasCap(dec, capManageACL) {
+					if pol, pErr := s.policyEval.EffectiveNodePolicy(ctx, in.SpaceID, existing.NodeID, existing.AncestorIDs); pErr == nil && pol.ApprovalRequired {
+						res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "approval_required"})
+						continue
+					}
+				}
+				deltaBytes = max(op.SizeBytes-existing.SizeBytes, 0)
 				if op.BaseVersionNo > 0 && existing.CurrentVersionNo != op.BaseVersionNo {
 					res.Conflicts = append(res.Conflicts, api.SyncConflict{
 						Op:              op.Op,
@@ -358,7 +373,19 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 					res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "missing_sync_create_permission"})
 					continue
 				}
+				if s.policyEval != nil && !in.SuperAdmin && !hasCap(dec, capManageACL) {
+					if pol, pErr := s.policyEval.EffectiveNodePolicy(ctx, in.SpaceID, pid, anc); pErr == nil && pol.ApprovalRequired {
+						res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "approval_required"})
+						continue
+					}
+				}
+				deltaBytes = max(op.SizeBytes, 0)
 			}
+			if err := s.checkSpaceQuota(ctx, sp, batchAddedBytes+deltaBytes); err != nil {
+				res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "quota_exceeded"})
+				continue
+			}
+			batchAddedBytes += deltaBytes
 			if _, ok := existingBlobs[hash]; !ok {
 				if _, seen := missingSet[hash]; !seen {
 					missingSet[hash] = struct{}{}
@@ -602,6 +629,7 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 		var changes []revisionChangeDoc
 		movedAncestors = make(map[string][]string)
 		added, modified, moved, deleted = 0, 0, 0, 0
+		var logicalDelta, trashDelta, historyDelta int64
 
 		// Pre-allocate next revision number once for the whole batch!
 		var revErr error
@@ -718,6 +746,7 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 						NewBlobHash: bInfo.SHA256,
 						SizeBytes:   bInfo.SizeBytes,
 					})
+					logicalDelta += max(bInfo.SizeBytes, 0)
 					added++
 				} else {
 					if existing.BlobHash == bInfo.SHA256 {
@@ -770,6 +799,8 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 						NewBlobHash: bInfo.SHA256,
 						SizeBytes:   bInfo.SizeBytes,
 					})
+					logicalDelta += bInfo.SizeBytes - existing.SizeBytes
+					historyDelta += max(existing.SizeBytes, 0)
 					modified++
 				}
 
@@ -870,7 +901,26 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 				); err != nil {
 					return err
 				}
+				if target.Kind == api.NodeKindFile {
+					logicalDelta -= max(target.SizeBytes, 0)
+					trashDelta += max(target.SizeBytes, 0)
+				}
 				if target.Kind == api.NodeKindFolder {
+					descFiles, _ := datastore.FindAll[nodeDoc](
+						txCtx,
+						nodesCol,
+						datastore.And(
+							datastore.Eq("spaceId", in.SpaceID),
+							datastore.ArrayContains("ancestorIds", target.NodeID),
+							datastore.Eq("kind", api.NodeKindFile),
+							datastore.Exists("deletedAt", false),
+						),
+						datastore.WithPrimaryRead(),
+					)
+					for _, f := range descFiles {
+						logicalDelta -= max(f.SizeBytes, 0)
+						trashDelta += max(f.SizeBytes, 0)
+					}
 					_, _ = nodesCol.UpdateMany(
 						txCtx,
 						datastore.And(
@@ -899,6 +949,9 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 			}
 		}
 
+		if err := s.adjustSpaceUsageTx(txCtx, st, in.SpaceID, logicalDelta, trashDelta, historyDelta); err != nil {
+			return err
+		}
 		summary := strings.TrimSpace(in.Summary)
 		if summary == "" {
 			summary = "Desktop sync update"
@@ -936,6 +989,9 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 	out.DeletedCount = deleted
 	out.RevisionNo = revNo
 	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceDesktopSync)
+	s.emitDomainEvent(ctx, "sync.committed", in.SpaceID, "", in.AccountID, map[string]any{
+		"revisionNo": revNo, "clientId": in.ClientID, "added": added, "modified": modified, "moved": moved, "deleted": deleted,
+	})
 	return out, nil
 }
 
@@ -1049,6 +1105,89 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 						})
 						rollbackChanges = append(rollbackChanges, revisionChangeDoc{Op: "modify", NodeID: ch.NodeID, Kind: ch.Kind, Path: ch.Path, VersionNo: nextVer, OldBlobHash: cur.BlobHash, NewBlobHash: ch.OldBlobHash})
 					}
+				}
+			case "move":
+				var cur nodeDoc
+				cFound, cErr := txNodes.FindOne(
+					txCtx,
+					datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", ch.NodeID), datastore.Exists("deletedAt", false)),
+					&cur,
+					datastore.WithOnePrimaryRead(),
+				)
+				if cErr == nil && cFound {
+					oldParentID := ch.OldParentID
+					oldAnc := []string{}
+					if oldParentID != "" {
+						var parent nodeDoc
+						pFound, pErr := txNodes.FindOne(
+							txCtx,
+							datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", oldParentID), datastore.Exists("deletedAt", false)),
+							&parent,
+							datastore.WithOnePrimaryRead(),
+						)
+						if pErr == nil && pFound {
+							oldAnc = append(slices.Clone(parent.AncestorIDs), parent.NodeID)
+						} else {
+							oldParentID = ""
+						}
+					}
+					oldLeaf := cur.Name
+					if ch.OldPath != "" {
+						if segs, ok := spaces.SplitRelPath(ch.OldPath); ok && len(segs) > 0 {
+							oldLeaf = segs[len(segs)-1]
+						}
+					}
+					dispLeaf, normLeaf, ok := spaces.ValidateNodeName(oldLeaf)
+					if !ok {
+						dispLeaf, normLeaf = cur.Name, cur.NormalizedName
+					}
+					_, _ = txNodes.UpdateOne(
+						txCtx,
+						datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", cur.NodeID)),
+						datastore.NewUpdate().
+							Set("parentId", oldParentID).
+							Set("ancestorIds", oldAnc).
+							Set("name", dispLeaf).
+							Set("normalizedName", normLeaf).
+							Set("updatedBy", accountID).
+							Set("updatedAt", now),
+					)
+					if cur.Kind == api.NodeKindFolder {
+						descs, dErr := datastore.FindAll[nodeDoc](
+							txCtx,
+							txNodes,
+							datastore.And(datastore.Eq("spaceId", spaceID), datastore.ArrayContains("ancestorIds", cur.NodeID), datastore.Exists("deletedAt", false)),
+							datastore.WithPrimaryRead(),
+						)
+						if dErr == nil {
+							for _, d := range descs {
+								pos := slices.Index(d.AncestorIDs, cur.NodeID)
+								if pos < 0 {
+									continue
+								}
+								newDescAnc := make([]string, 0, len(oldAnc)+len(d.AncestorIDs)-pos)
+								newDescAnc = append(newDescAnc, oldAnc...)
+								newDescAnc = append(newDescAnc, d.AncestorIDs[pos:]...)
+								_, _ = txNodes.UpdateOne(
+									txCtx,
+									datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", d.NodeID)),
+									datastore.NewUpdate().Set("ancestorIds", newDescAnc).Set("updatedAt", now),
+								)
+							}
+						}
+					}
+					rollbackChanges = append(rollbackChanges, revisionChangeDoc{
+						Op:          "move",
+						NodeID:      cur.NodeID,
+						Kind:        cur.Kind,
+						Path:        ch.OldPath,
+						OldPath:     ch.Path,
+						ParentID:    oldParentID,
+						OldParentID: cur.ParentID,
+						VersionNo:   cur.CurrentVersionNo,
+						NewBlobHash: cur.BlobHash,
+						SizeBytes:   cur.SizeBytes,
+					})
 				}
 			case "delete":
 				_, _ = txNodes.UpdateOne(

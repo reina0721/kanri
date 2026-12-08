@@ -1,4 +1,5 @@
 {
+  "blobs.download_ip_denied": "File download is restricted to allowed network address ranges.",
   "blobs.forbidden": "You do not own this upload session.",
   "blobs.hash_mismatch": "Uploaded file checksum or size did not match the declared digest.",
   "blobs.invalid_input": "The storage request payload or digest is invalid.",

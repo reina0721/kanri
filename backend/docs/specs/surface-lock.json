@@ -1,0 +1,3254 @@
+{
+  "schema": 2,
+  "httpRoutes": [
+    {
+      "route": "DELETE /api/v1/admin/acl/presets/{presetId}",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/feature-flags/{key}",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/invitations/{code}",
+      "leaf": "extensions/domains/identity/invitations",
+      "unit": "domains.invitations.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/rbac/permissions/{permissionId}",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/rbac/roles/{roleId}",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/storage/stores/{storeId}",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/sync/clients/{clientId}",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/teams/{teamId}",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/teams/{teamId}/members/{accountId}",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/users/{accountId}/acl-audit",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/users/{uid}/memorialize",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/users/{uid}/restriction",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/webhooks/{webhookId}",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "DELETE /api/v1/me/bookmarks/{spaceId}/{nodeId}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "DELETE /api/v1/me/push-devices/{deviceId}",
+      "leaf": "extensions/domains/collab/notifications",
+      "unit": "domains.notifications.http"
+    },
+    {
+      "route": "DELETE /api/v1/me/sessions/{sessionId}",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "DELETE /api/v1/me/sessions/{sessionId}/trust",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "DELETE /api/v1/me/tokens/{tokenId}",
+      "leaf": "extensions/domains/identity/pats",
+      "unit": "domains.pats.http"
+    },
+    {
+      "route": "DELETE /api/v1/spaces/{spaceId}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "DELETE /api/v1/spaces/{spaceId}/acl/rules/{ruleId}",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}",
+      "leaf": "extensions/domains/collab/comments",
+      "unit": "domains.comments.http"
+    },
+    {
+      "route": "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
+      "leaf": "extensions/domains/library/locks",
+      "unit": "domains.locks.http"
+    },
+    {
+      "route": "DELETE /api/v1/spaces/{spaceId}/shares/{shareId}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "DELETE /api/v1/spaces/{spaceId}/trash/{nodeId}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "DELETE /api/v1/spaces/{spaceId}/webhooks/{webhookId}",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "DELETE /api/v1/storage/uploads/{uploadId}",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
+    },
+    {
+      "route": "DELETE /api/v1/sync/clients/{clientId}",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "DELETE /api/v1/sync/offline-sessions/{sessionId}",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "DELETE /api/v1/teams/{teamId}/members/{accountId}",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "GET /api/v1/accounts/availability",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "GET /api/v1/acl/capabilities",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "GET /api/v1/acl/presets",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "GET /api/v1/admin/audit-logs",
+      "leaf": "extensions/domains/site/auditquery",
+      "unit": "domains.auditquery.http"
+    },
+    {
+      "route": "GET /api/v1/admin/feature-flags",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "GET /api/v1/admin/invitations/{code}",
+      "leaf": "extensions/domains/identity/invitations",
+      "unit": "domains.invitations.http"
+    },
+    {
+      "route": "GET /api/v1/admin/rbac/permissions",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "GET /api/v1/admin/rbac/roles",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "GET /api/v1/admin/runtime-config/schemas",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "GET /api/v1/admin/runtime-config/{namespace}",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "GET /api/v1/admin/runtime-config/{namespace}/revisions",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "GET /api/v1/admin/search/status",
+      "leaf": "extensions/domains/search/engine",
+      "unit": "domains.search.http"
+    },
+    {
+      "route": "GET /api/v1/admin/secrets/{resource}",
+      "leaf": "extensions/domains/site/secrets",
+      "unit": "domains.secrets.http"
+    },
+    {
+      "route": "GET /api/v1/admin/spaces",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/admin/storage/drivers",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "GET /api/v1/admin/storage/topology",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "GET /api/v1/admin/storage/usage",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/admin/storage/usage/departments",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/admin/sync/clients",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "GET /api/v1/admin/system-update/operations",
+      "leaf": "extensions/domains/site/systemupdate",
+      "unit": "domains.systemupdate.http"
+    },
+    {
+      "route": "GET /api/v1/admin/system-update/source",
+      "leaf": "extensions/domains/site/systemupdate",
+      "unit": "domains.systemupdate.http"
+    },
+    {
+      "route": "GET /api/v1/admin/system-update/status",
+      "leaf": "extensions/domains/site/systemupdate",
+      "unit": "domains.systemupdate.http"
+    },
+    {
+      "route": "GET /api/v1/admin/system/infrastructure",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.admin-http"
+    },
+    {
+      "route": "GET /api/v1/admin/users",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
+      "route": "GET /api/v1/admin/users/{accountId}/acl-audit",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "GET /api/v1/admin/users/{uid}/roles",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "GET /api/v1/admin/webhooks",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "GET /api/v1/admin/webhooks/{webhookId}/deliveries",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "GET /api/v1/auth/2fa/status",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
+      "route": "GET /api/v1/auth/entrance-quiz",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "GET /api/v1/auth/registration-policy",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "GET /api/v1/auth/session",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "GET /api/v1/feature-flags/evaluate",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "GET /api/v1/invitations/{code}/availability",
+      "leaf": "extensions/domains/identity/invitations",
+      "unit": "domains.invitations.http"
+    },
+    {
+      "route": "GET /api/v1/me",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
+      "route": "GET /api/v1/me/2fa",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
+      "route": "GET /api/v1/me/bookmarks",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/me/invitations",
+      "leaf": "extensions/domains/identity/invitations",
+      "unit": "domains.invitations.http"
+    },
+    {
+      "route": "GET /api/v1/me/notification-preferences",
+      "leaf": "extensions/domains/collab/notifications",
+      "unit": "domains.notifications.http"
+    },
+    {
+      "route": "GET /api/v1/me/notifications",
+      "leaf": "extensions/domains/collab/notifications",
+      "unit": "domains.notifications.http"
+    },
+    {
+      "route": "GET /api/v1/me/push-devices",
+      "leaf": "extensions/domains/collab/notifications",
+      "unit": "domains.notifications.http"
+    },
+    {
+      "route": "GET /api/v1/me/sessions",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "GET /api/v1/me/settings",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
+      "route": "GET /api/v1/me/teams",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "GET /api/v1/me/tokens",
+      "leaf": "extensions/domains/identity/pats",
+      "unit": "domains.pats.http"
+    },
+    {
+      "route": "GET /api/v1/notifications/web-push-key",
+      "leaf": "extensions/domains/collab/notifications",
+      "unit": "domains.notifications.http"
+    },
+    {
+      "route": "GET /api/v1/pats/scopes",
+      "leaf": "extensions/domains/identity/pats",
+      "unit": "domains.pats.http"
+    },
+    {
+      "route": "GET /api/v1/search",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/security/dlp/status",
+      "leaf": "extensions/domains/access/dlp",
+      "unit": "domains.dlp.http"
+    },
+    {
+      "route": "GET /api/v1/site/config",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "GET /api/v1/spaces",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/acl",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/acl/effective",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/approvals",
+      "leaf": "extensions/domains/library/approvals",
+      "unit": "domains.approvals.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/approvals/{requestId}",
+      "leaf": "extensions/domains/library/approvals",
+      "unit": "domains.approvals.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/approvals/{requestId}/diff",
+      "leaf": "extensions/domains/library/approvals",
+      "unit": "domains.approvals.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/locks",
+      "leaf": "extensions/domains/library/locks",
+      "unit": "domains.locks.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/effective",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/policy",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/breadcrumbs",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/ws",
+      "leaf": "extensions/domains/library/locks",
+      "unit": "domains.locks.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments",
+      "leaf": "extensions/domains/collab/comments",
+      "unit": "domains.comments.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/content",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
+      "leaf": "extensions/domains/library/locks",
+      "unit": "domains.locks.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/status",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/thumbnail",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/versions",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/versions/diff",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/revisions",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/shares",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/sync/batches",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/sync/changes",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/sync/manifest",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/trash",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/tree",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/usage",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/webhooks",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/webhooks/{webhookId}/deliveries",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "GET /api/v1/storage/download/{token}",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
+    },
+    {
+      "route": "GET /api/v1/storage/objects/{token}",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
+    },
+    {
+      "route": "GET /api/v1/storage/preview/{token}",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
+    },
+    {
+      "route": "GET /api/v1/sync/clients",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "GET /api/v1/sync/offline-sessions",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "GET /api/v1/system/setup/drivers",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.http"
+    },
+    {
+      "route": "GET /api/v1/system/setup/status",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.http"
+    },
+    {
+      "route": "GET /api/v1/teams",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "GET /api/v1/teams/{teamId}",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "GET /api/v1/teams/{teamId}/members",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "GET /api/v1/users/availability",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
+      "route": "GET /api/v1/users/{uid}",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
+      "route": "GET /healthz",
+      "leaf": "extensions/domains/site/probes",
+      "unit": "domains.probes.http"
+    },
+    {
+      "route": "GET /readyz",
+      "leaf": "extensions/domains/site/probes",
+      "unit": "domains.probes.http"
+    },
+    {
+      "route": "PATCH /api/v1/admin/acl/presets/{presetId}",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "PATCH /api/v1/admin/feature-flags/{key}",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "PATCH /api/v1/admin/teams/{teamId}",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "PATCH /api/v1/admin/users/{uid}/profile",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
+      "route": "PATCH /api/v1/admin/webhooks/{webhookId}",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "PATCH /api/v1/me/email",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "PATCH /api/v1/me/password",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "PATCH /api/v1/me/profile",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
+      "route": "PATCH /api/v1/me/settings",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
+      "route": "PATCH /api/v1/spaces/{spaceId}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "PATCH /api/v1/spaces/{spaceId}/acl/rules/{ruleId}",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}",
+      "leaf": "extensions/domains/collab/comments",
+      "unit": "domains.comments.http"
+    },
+    {
+      "route": "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
+      "leaf": "extensions/domains/library/locks",
+      "unit": "domains.locks.http"
+    },
+    {
+      "route": "PATCH /api/v1/spaces/{spaceId}/webhooks/{webhookId}",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "POST /api/v1/admin/acl/presets",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "POST /api/v1/admin/audit-logs/export",
+      "leaf": "extensions/domains/site/auditquery",
+      "unit": "domains.auditquery.http"
+    },
+    {
+      "route": "POST /api/v1/admin/feature-flags",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "POST /api/v1/admin/feature-flags/{key}/kill-switch",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "POST /api/v1/admin/mail/test",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "POST /api/v1/admin/rbac/permissions",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "POST /api/v1/admin/rbac/roles",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "POST /api/v1/admin/runtime-config/{namespace}/rollback",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "POST /api/v1/admin/search/reindex",
+      "leaf": "extensions/domains/search/engine",
+      "unit": "domains.search.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/bindings/preview",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/stores",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/stores/probe",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/usage/reconcile",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/admin/sync/clients/{clientId}/remote-wipe",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "POST /api/v1/admin/system-update/apply",
+      "leaf": "extensions/domains/site/systemupdate",
+      "unit": "domains.systemupdate.http"
+    },
+    {
+      "route": "POST /api/v1/admin/system-update/check",
+      "leaf": "extensions/domains/site/systemupdate",
+      "unit": "domains.systemupdate.http"
+    },
+    {
+      "route": "POST /api/v1/admin/system-update/source/verify",
+      "leaf": "extensions/domains/site/systemupdate",
+      "unit": "domains.systemupdate.http"
+    },
+    {
+      "route": "POST /api/v1/admin/system-update/stage",
+      "leaf": "extensions/domains/site/systemupdate",
+      "unit": "domains.systemupdate.http"
+    },
+    {
+      "route": "POST /api/v1/admin/system/infrastructure/test-cache",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.admin-http"
+    },
+    {
+      "route": "POST /api/v1/admin/system/infrastructure/test-database",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.admin-http"
+    },
+    {
+      "route": "POST /api/v1/admin/system/infrastructure/test-storage",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.admin-http"
+    },
+    {
+      "route": "POST /api/v1/admin/teams",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "POST /api/v1/admin/users",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/admin/users/{uid}/memorialize",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "POST /api/v1/admin/users/{uid}/unlock",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/admin/webhooks",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "POST /api/v1/admin/webhooks/{webhookId}/test",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "POST /api/v1/auth/bootstrap",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/auth/deactivation/cancel",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "POST /api/v1/auth/elevated-bearer",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/auth/entrance-quiz/submit",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "POST /api/v1/auth/login",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/auth/logout",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/auth/logout-all",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/auth/magic-link",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.magic-link"
+    },
+    {
+      "route": "POST /api/v1/auth/magic-link/verify",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "POST /api/v1/auth/password-reset",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/auth/register",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/me/2fa/email",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
+      "route": "POST /api/v1/me/2fa/email-codes",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
+      "route": "POST /api/v1/me/2fa/email/disable",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
+      "route": "POST /api/v1/me/2fa/totp",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
+      "route": "POST /api/v1/me/2fa/totp/confirm",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
+      "route": "POST /api/v1/me/2fa/totp/disable",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
+      "route": "POST /api/v1/me/deactivation",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "POST /api/v1/me/invitations",
+      "leaf": "extensions/domains/identity/invitations",
+      "unit": "domains.invitations.http"
+    },
+    {
+      "route": "POST /api/v1/me/notifications/read-all",
+      "leaf": "extensions/domains/collab/notifications",
+      "unit": "domains.notifications.http"
+    },
+    {
+      "route": "POST /api/v1/me/notifications/{notificationId}/read",
+      "leaf": "extensions/domains/collab/notifications",
+      "unit": "domains.notifications.http"
+    },
+    {
+      "route": "POST /api/v1/me/push-devices",
+      "leaf": "extensions/domains/collab/notifications",
+      "unit": "domains.notifications.http"
+    },
+    {
+      "route": "POST /api/v1/me/tokens",
+      "leaf": "extensions/domains/identity/pats",
+      "unit": "domains.pats.http"
+    },
+    {
+      "route": "POST /api/v1/realtime/tickets",
+      "leaf": "extensions/domains/realtime/gateway",
+      "unit": "domains.gateway.http"
+    },
+    {
+      "route": "POST /api/v1/security/step-up/email-code",
+      "leaf": "extensions/domains/access/dlp",
+      "unit": "domains.dlp.http"
+    },
+    {
+      "route": "POST /api/v1/security/step-up/verify",
+      "leaf": "extensions/domains/access/dlp",
+      "unit": "domains.dlp.http"
+    },
+    {
+      "route": "POST /api/v1/shares/{token}/access",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/acl/rules",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/approvals",
+      "leaf": "extensions/domains/library/approvals",
+      "unit": "domains.approvals.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/approve",
+      "leaf": "extensions/domains/library/approvals",
+      "unit": "domains.approvals.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/reject",
+      "leaf": "extensions/domains/library/approvals",
+      "unit": "domains.approvals.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/withdraw",
+      "leaf": "extensions/domains/library/approvals",
+      "unit": "domains.approvals.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/files",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/folders",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/rules",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/archive",
+      "leaf": "extensions/domains/library/locks",
+      "unit": "domains.locks.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/session",
+      "leaf": "extensions/domains/library/locks",
+      "unit": "domains.locks.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments",
+      "leaf": "extensions/domains/collab/comments",
+      "unit": "domains.comments.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/reopen",
+      "leaf": "extensions/domains/collab/comments",
+      "unit": "domains.comments.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/resolve",
+      "leaf": "extensions/domains/collab/comments",
+      "unit": "domains.comments.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/copy",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/download-session",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
+      "leaf": "extensions/domains/library/locks",
+      "unit": "domains.locks.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview-session",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/render",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/versions/{versionNo}/restore",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/shares",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/sync/batches/{batchId}/rollback",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/sync/commit",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/sync/plan",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/trash/{nodeId}/restore",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/webhooks",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/webhooks/{webhookId}/rotate-secret",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/webhooks/{webhookId}/test",
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.http"
+    },
+    {
+      "route": "POST /api/v1/storage/blobs/check",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
+    },
+    {
+      "route": "POST /api/v1/storage/uploads",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
+    },
+    {
+      "route": "POST /api/v1/storage/uploads/{uploadId}/complete",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
+    },
+    {
+      "route": "POST /api/v1/storage/uploads/{uploadId}/parts",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
+    },
+    {
+      "route": "POST /api/v1/sync/clients/register",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "POST /api/v1/sync/offline-sessions",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "POST /api/v1/sync/offline-sessions/{sessionId}/heartbeat",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "POST /api/v1/system/setup/apply",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.http"
+    },
+    {
+      "route": "POST /api/v1/system/setup/probe-store",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.http"
+    },
+    {
+      "route": "POST /api/v1/system/setup/test-cache",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.http"
+    },
+    {
+      "route": "POST /api/v1/system/setup/test-database",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.http"
+    },
+    {
+      "route": "POST /api/v1/system/setup/test-storage",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.http"
+    },
+    {
+      "route": "POST /api/v1/teams/{teamId}/members",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "POST /api/v1/verification/email-codes",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
+      "route": "PUT /api/v1/admin/auth/entrance-quiz",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "PUT /api/v1/admin/auth/registration-policy",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "PUT /api/v1/admin/rbac/roles/{roleId}/permissions",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "PUT /api/v1/admin/runtime-config/{namespace}",
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "PUT /api/v1/admin/storage/bindings",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "PUT /api/v1/admin/storage/stores/{storeId}",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "PUT /api/v1/admin/system-update/source",
+      "leaf": "extensions/domains/site/systemupdate",
+      "unit": "domains.systemupdate.http"
+    },
+    {
+      "route": "PUT /api/v1/admin/system/infrastructure",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.admin-http"
+    },
+    {
+      "route": "PUT /api/v1/admin/teams/{teamId}/members/{accountId}",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "PUT /api/v1/admin/users/{uid}/restriction",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
+      "route": "PUT /api/v1/admin/users/{uid}/roles",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "PUT /api/v1/me/bookmarks/{spaceId}/{nodeId}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "PUT /api/v1/me/notification-preferences",
+      "leaf": "extensions/domains/collab/notifications",
+      "unit": "domains.notifications.http"
+    },
+    {
+      "route": "PUT /api/v1/me/sessions/{sessionId}/trust",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/inheritance",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/policy",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/content",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "PUT /api/v1/storage/direct/{token}",
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.http"
+    },
+    {
+      "route": "PUT /api/v1/sync/clients/{clientId}/cursor",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    }
+  ],
+  "openAPIFiles": [
+    {
+      "leaf": "extensions/domains/access/acl",
+      "sha256": "eafd34b48a69c5659c3aea9c87e974a958f75a0d74a6104a54edf1f778b9a437"
+    },
+    {
+      "leaf": "extensions/domains/access/dlp",
+      "sha256": "d7e6966025c6f1cd9e231d393162cbdab603d64b6cc3f252ff0d3fbed1944346"
+    },
+    {
+      "leaf": "extensions/domains/collab/comments",
+      "sha256": "8e615b9522eb8b5fec6a3d0b4cdc6b2ea961df20df8fc6805fa1eaccb96fc3da"
+    },
+    {
+      "leaf": "extensions/domains/collab/notifications",
+      "sha256": "dbcfcd2b8dcb8d0afe14e72aae9e04b0e3f73fbbbdb8855a8faf5cb5818562d9"
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "sha256": "a100f39fa51d0e0899eedad8442d58d3cf32c0f7b851a071a889bfdc068236ba"
+    },
+    {
+      "leaf": "extensions/domains/identity/invitations",
+      "sha256": "8662adf68ec9e90ef4a1e19232c560e3c06f6bda694bd50c6d83dcdbd49328c7"
+    },
+    {
+      "leaf": "extensions/domains/identity/pats",
+      "sha256": "ef26058a1cd8a9ea538fef82cb5d68bbf8325d8f41213e0ec567b2cbe9019ca2"
+    },
+    {
+      "leaf": "extensions/domains/identity/profiles",
+      "sha256": "71267350e7e1b831877b20a10c3611d75a552b4550bc4e2d66a33b4130393cb3"
+    },
+    {
+      "leaf": "extensions/domains/identity/rbac",
+      "sha256": "3efb42e21ba1706fa3d32d381de583127580a14572099fad65b346a49bc80505"
+    },
+    {
+      "leaf": "extensions/domains/identity/verification",
+      "sha256": "6785f1207e34f04f9e5f4d3cd1cec14fba52f34d107c6f17c1ee6d77384d3ab9"
+    },
+    {
+      "leaf": "extensions/domains/integrations/webhooks",
+      "sha256": "5e438e11414b94aef577cfa396ad98e1d0c5d3df01ed361b69f0c028d5eee867"
+    },
+    {
+      "leaf": "extensions/domains/library/approvals",
+      "sha256": "ffbc5c605ec403305574499bee35fbcd01821f35fdf0b23356d273767f6db91a"
+    },
+    {
+      "leaf": "extensions/domains/library/locks",
+      "sha256": "5580a71cbcaf328be8b64360b55b4fc85c0baf70268820b028b60376a78ddc3e"
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "sha256": "0aa5692c392bac503613c3bd93e90d379b22ee03a0c423bdb004bcc82379b184"
+    },
+    {
+      "leaf": "extensions/domains/org/teams",
+      "sha256": "65dd2eb6603f53098645e15e7e5da004f685923fbc55922c548eb27365e01f72"
+    },
+    {
+      "leaf": "extensions/domains/preview/renderer",
+      "sha256": "cb2d434267f81670e52e6cb11d0f18bc9b7cd6ffce9820cf8d80dfb10f43ea9f"
+    },
+    {
+      "leaf": "extensions/domains/realtime/gateway",
+      "sha256": "8c888d6b7e0e9f4eef1176749a454ddbf4d4dde20400795b41f145ecc0e13180"
+    },
+    {
+      "leaf": "extensions/domains/search/engine",
+      "sha256": "bf363ddec15de63f41e4635feb3f3958ca1827f7f9016338c2f1faf2b9e83a94"
+    },
+    {
+      "leaf": "extensions/domains/site/auditquery",
+      "sha256": "f17924156b839acc1cbeb63cbaf433f3d8a4172ca1ae185a45bad717e364cfae"
+    },
+    {
+      "leaf": "extensions/domains/site/probes",
+      "sha256": "c86a6af53020cc3f8dc17920b51f1a652acdb30dc41d43ffe8e43d12bb1ec1da"
+    },
+    {
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "sha256": "6da6baf3eb442dac407591103390c57665242e8a70ffca33d7133eca291c0542"
+    },
+    {
+      "leaf": "extensions/domains/site/secrets",
+      "sha256": "f5caa66e99a251275723c5db4e64fc180a06a465a3d69515c950b3dc6261a48b"
+    },
+    {
+      "leaf": "extensions/domains/site/setup",
+      "sha256": "67c299ec8deee6378c1cde8be3d3fb3bffbb1e787c0c4447711ce05e62d5f36b"
+    },
+    {
+      "leaf": "extensions/domains/site/storageadmin",
+      "sha256": "9594db939ea07b830bc3a317398634f13861e6971f9ef8d06f0848aa62b2a599"
+    },
+    {
+      "leaf": "extensions/domains/site/systemupdate",
+      "sha256": "9895eac2dd4e9b7514034bf371174b1787b55ca6e4bd5bac88846770fa6562e3"
+    },
+    {
+      "leaf": "extensions/domains/storage/blobs",
+      "sha256": "4a6b8f9b0907f2ac17b685a16c2357a3c9a5d809c9cd47f396fec33c6225719b"
+    },
+    {
+      "leaf": "extensions/domains/sync/desktop",
+      "sha256": "b8589fb37d04931278bba64927b8e9d3fa02ea966b4f7bafbca2189c42373f91"
+    }
+  ],
+  "configUnits": [
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.passwords",
+      "keys": [
+        "ACCOUNTS_PASSWORD_MAX_IN_FLIGHT",
+        "ACCOUNTS_PASSWORD_MEMORY_KIB",
+        "ACCOUNTS_PASSWORD_THREADS",
+        "ACCOUNTS_PASSWORD_TIME"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.delivery-ops",
+      "keys": [
+        "VERIFICATION_DELIVERY_ACTION",
+        "VERIFICATION_DELIVERY_BEFORE",
+        "VERIFICATION_DELIVERY_ID",
+        "VERIFICATION_DELIVERY_REVISION"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.magic-link",
+      "keys": [
+        "SERVER_ROOT_URL"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.retention",
+      "keys": [
+        "GENERAL_2FA_EMAIL_VERIFICATION_CODE_TIMEOUT_MILLISECONDS",
+        "GENERAL_EMAIL_VERIFICATION_CODE_TIMEOUT_MILLISECONDS"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.runtime",
+      "keys": [
+        "GENERAL_2FA_EMAIL_VERIFICATION_CODE_COOLINGDOWN_SECONDS",
+        "GENERAL_2FA_EMAIL_VERIFICATION_CODE_DAILY_MAX_CREATE_ATTEMPTS",
+        "GENERAL_2FA_EMAIL_VERIFICATION_CODE_DAILY_MAX_VERIFIER_ATTEMPTS",
+        "GENERAL_2FA_EMAIL_VERIFICATION_CODE_TIMEOUT_MILLISECONDS",
+        "GENERAL_2FA_TOTP_VERIFICATION_CODE_DAILY_MAX_VERIFIER_ATTEMPTS",
+        "GENERAL_2FA_TOTP_VERIFICATION_CODE_MAX_VERIFIER_COOLINGDOWN_MILLISECONDS",
+        "GENERAL_EMAIL_VERIFICATION_CODE_COOLINGDOWN_SECONDS",
+        "GENERAL_EMAIL_VERIFICATION_CODE_DAILY_MAX_CREATE_ATTEMPTS",
+        "GENERAL_EMAIL_VERIFICATION_CODE_DAILY_MAX_VERIFIER_ATTEMPTS",
+        "GENERAL_EMAIL_VERIFICATION_CODE_TIMEOUT_MILLISECONDS",
+        "TOTP_ADDITIONAL_WINDOWS",
+        "TOTP_MAX_ADDITIONAL_WINDOWS"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/realtime/gateway",
+      "unit": "domains.gateway.engine",
+      "keys": [
+        "REALTIME_ALLOWED_ORIGINS"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/probes",
+      "unit": "domains.probes.http",
+      "keys": [
+        "PROBES_REQUIRE_HOST_READY"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.store",
+      "keys": [
+        "SERVER_ROOT_URL",
+        "STORAGE_MAX_FILE_BYTES",
+        "STORAGE_SIGNING_SECRET"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/cachestore",
+      "unit": "integrations.cachestore.remote",
+      "keys": [
+        "CACHESTORE_ADDR",
+        "CACHESTORE_DB",
+        "CACHESTORE_KEY_PREFIX",
+        "CACHESTORE_PASSWORD"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/docconverter",
+      "unit": "integrations.docconverter.engine",
+      "keys": [
+        "DOCCONVERTER_EXTERNAL_TOKEN",
+        "DOCCONVERTER_EXTERNAL_URL"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/geoip",
+      "unit": "integrations.geoip.lookup",
+      "keys": [
+        "GEOIP_MMDB_PATH"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/maildelivery",
+      "unit": "integrations.maildelivery.delivery",
+      "keys": [
+        "EMAIL_DELIVERY_DEPENDENCY_POLICY",
+        "MAIL_DELIVERY_HOST",
+        "MAIL_DELIVERY_PASSWORD",
+        "MAIL_DELIVERY_PORT",
+        "MAIL_DELIVERY_USER",
+        "MAIL_FROM_ADDRESS"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/objectstorage",
+      "unit": "integrations.objectstorage.store",
+      "keys": [
+        "OBJECT_STORAGE_ACCESS_KEY_ID",
+        "OBJECT_STORAGE_BUCKET",
+        "OBJECT_STORAGE_DEPENDENCY_POLICY",
+        "OBJECT_STORAGE_DRIVER",
+        "OBJECT_STORAGE_ENDPOINT",
+        "OBJECT_STORAGE_LOCAL_ROOT",
+        "OBJECT_STORAGE_PATH_STYLE",
+        "OBJECT_STORAGE_PUBLIC_BASE_URL",
+        "OBJECT_STORAGE_REGION",
+        "OBJECT_STORAGE_SECRET_ACCESS_KEY",
+        "OBJECT_STORAGE_SIGNING_SECRET"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/pubsub",
+      "unit": "integrations.pubsub.broker",
+      "keys": [
+        "PUBSUB_ADDR",
+        "PUBSUB_CHANNEL_PREFIX",
+        "PUBSUB_DB",
+        "PUBSUB_DRIVER",
+        "PUBSUB_PASSWORD"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/pushdelivery",
+      "unit": "integrations.pushdelivery.delivery",
+      "keys": [
+        "PUSH_MOBILE_GATEWAY_TOKEN",
+        "PUSH_MOBILE_GATEWAY_URL",
+        "PUSH_VAPID_PRIVATE_KEY",
+        "PUSH_VAPID_PUBLIC_KEY",
+        "PUSH_VAPID_SUBJECT"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/releasefeed",
+      "unit": "integrations.releasefeed.fetch",
+      "keys": [
+        "UPDATE_ALLOWED_PRIVATE_CIDRS",
+        "UPDATE_ALLOW_INSECURE_HTTP",
+        "UPDATE_DEFAULT_FEED_URL",
+        "UPDATE_FEED_DEPENDENCY_POLICY",
+        "UPDATE_MAX_BUNDLE_BYTES",
+        "UPDATE_TRUSTED_PUBLIC_KEYS"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/searchindex",
+      "unit": "integrations.searchindex.client",
+      "keys": [
+        "SEARCH_API_KEY",
+        "SEARCH_DATA_DIR",
+        "SEARCH_DRIVER",
+        "SEARCH_ENDPOINT",
+        "SEARCH_INDEX_NAME",
+        "SEARCH_PASSWORD",
+        "SEARCH_USERNAME"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/secretreader",
+      "unit": "integrations.secretreader.read",
+      "keys": [
+        "SECRET_ACCESS_ID",
+        "SECRET_ACCESS_KEY",
+        "SECRET_LOCATION",
+        "SECRET_READ_DEPENDENCY_POLICY",
+        "SECRET_RESOURCE_BINDINGS"
+      ]
+    },
+    {
+      "leaf": "extensions/platform/realtimehub",
+      "unit": "platform.realtimehub.hub",
+      "keys": [
+        "REALTIME_MAX_CONNS_PER_ACCOUNT"
+      ]
+    },
+    {
+      "leaf": "extensions/platform/sessionguard",
+      "unit": "platform.sessionguard.cookies",
+      "keys": [
+        "SERVER_ENV",
+        "SERVER_ROOT_URL"
+      ]
+    },
+    {
+      "leaf": "extensions/platform/validation",
+      "unit": "platform.validation.dto",
+      "keys": [
+        "VALIDATION_DTO_OBSERVE_BUDGET"
+      ]
+    },
+    {
+      "leaf": "extensions/platform/webpolicy",
+      "unit": "platform.webpolicy",
+      "keys": [
+        "CORS_ALLOWED_ORIGINS",
+        "SECURITY_FRAME_OPTIONS",
+        "SECURITY_HSTS_HEADER",
+        "SECURITY_PERMISSIONS_POLICY",
+        "SECURITY_REFERRER_POLICY",
+        "SERVER_ENV",
+        "SERVER_ROOT_URL"
+      ]
+    },
+    {
+      "leaf": "extensions/platform/webpolicy",
+      "unit": "platform.webpolicy.admission",
+      "keys": [
+        "ADMISSION_ALLOWED_ORIGINS",
+        "ADMISSION_CREDENTIALS_POLICY",
+        "ADMISSION_DEFAULT_MODE",
+        "ADMISSION_ENFORCE_ORIGIN",
+        "ADMISSION_GUARDED_POLICY",
+        "ADMISSION_INTERACTION_POLICY",
+        "ADMISSION_LOGIN_POLICY",
+        "ADMISSION_LOOKUP_POLICY",
+        "ADMISSION_MAIL_POLICY",
+        "ADMISSION_OPENAPI_POLICY",
+        "ADMISSION_REGISTER_POLICY",
+        "ADMISSION_SIGNING_POLICY",
+        "ADMISSION_TRUSTED_PROXIES"
+      ]
+    },
+    {
+      "leaf": "extensions/platform/webpolicy",
+      "unit": "platform.webpolicy.json",
+      "keys": [
+        "WEBPOLICY_LIST_ACTIVE",
+        "WEBPOLICY_LIST_WAITING"
+      ]
+    },
+    {
+      "leaf": "extensions/system/auditstore",
+      "unit": "system.auditstore.sink",
+      "keys": [
+        "AUDIT_DATABASE",
+        "AUDIT_JOURNAL_CAPACITY",
+        "AUDIT_JOURNAL_PATH",
+        "AUDIT_READER_ROLE",
+        "AUDIT_READER_USER",
+        "AUDIT_RETENTION_DAYS"
+      ]
+    },
+    {
+      "leaf": "extensions/system/hotcache",
+      "unit": "system.hotcache.factory",
+      "keys": [
+        "HOTCACHE_ENABLED"
+      ]
+    },
+    {
+      "leaf": "extensions/system/http",
+      "unit": "system.http.accept",
+      "keys": [
+        "SERVER_ENV",
+        "SERVER_HOST",
+        "SERVER_PORT",
+        "SERVER_TLS_MODE",
+        "SSL_CERT",
+        "SSL_KEY"
+      ]
+    },
+    {
+      "leaf": "extensions/system/http",
+      "unit": "system.http.log-control",
+      "keys": [
+        "LOG_CONTROL_CLIENT_CA",
+        "LOG_CONTROL_LISTEN",
+        "LOG_CONTROL_SERVER_CERT",
+        "LOG_CONTROL_SERVER_KEY"
+      ]
+    },
+    {
+      "leaf": "extensions/system/http",
+      "unit": "system.http.metrics",
+      "keys": [
+        "TELEMETRY_METRICS_LISTEN"
+      ]
+    },
+    {
+      "leaf": "extensions/system/http",
+      "unit": "system.http.stream",
+      "keys": [
+        "REALTIME_DRAIN_GRACE_SECONDS",
+        "REALTIME_LISTEN_HOST",
+        "REALTIME_LISTEN_PORT",
+        "REALTIME_SSL_CERT",
+        "REALTIME_SSL_KEY",
+        "REALTIME_TLS_MODE"
+      ]
+    },
+    {
+      "leaf": "extensions/system/jobs",
+      "unit": "system.jobs.general-worker",
+      "keys": [
+        "JOBS_GENERAL_CONCURRENCY",
+        "JOBS_GENERAL_POLL_INTERVAL",
+        "JOBS_GENERAL_WORKER_ENABLED"
+      ]
+    },
+    {
+      "leaf": "extensions/system/jobs",
+      "unit": "system.jobs.heavy-worker",
+      "keys": [
+        "JOBS_HEAVY_CONCURRENCY",
+        "JOBS_HEAVY_ENABLED",
+        "JOBS_HEAVY_POLL_INTERVAL"
+      ]
+    },
+    {
+      "leaf": "extensions/system/jobs",
+      "unit": "system.jobs.media-worker",
+      "keys": [
+        "JOBS_MEDIA_CONCURRENCY",
+        "JOBS_MEDIA_POLL_INTERVAL"
+      ]
+    },
+    {
+      "leaf": "extensions/system/maintenance",
+      "unit": "system.maintenance.run",
+      "keys": [
+        "MAINTENANCE_MODE",
+        "MAINTENANCE_REPAIR",
+        "MAINTENANCE_REPORT"
+      ]
+    },
+    {
+      "leaf": "extensions/system/observability",
+      "unit": "system.observability.runtime",
+      "keys": [
+        "TELEMETRY_TRACE_ENDPOINT",
+        "TELEMETRY_TRACE_ORIGINS",
+        "TELEMETRY_TRACE_SAMPLE_RATIO",
+        "TELEMETRY_TRUSTED_PEERS"
+      ]
+    },
+    {
+      "leaf": "extensions/system/outboundhttp",
+      "unit": "system.outboundhttp.client",
+      "keys": [
+        "OUTBOUND_HTTP_CONNECTIONS_PER_HOST",
+        "OUTBOUND_HTTP_DIAL_TIMEOUT",
+        "OUTBOUND_HTTP_HEADER_TIMEOUT",
+        "OUTBOUND_HTTP_IDLE_CONNECTIONS",
+        "OUTBOUND_HTTP_IDLE_PER_HOST"
+      ]
+    },
+    {
+      "leaf": "extensions/system/releasehost",
+      "unit": "system.releasehost.agent",
+      "keys": [
+        "UPDATE_RETAIN_GENERATIONS",
+        "UPDATE_ROOT_DIR",
+        "UPDATE_RUNTIME_MODE",
+        "UPDATE_TRUSTED_PUBLIC_KEYS"
+      ]
+    },
+    {
+      "leaf": "extensions/system/releasehost",
+      "unit": "system.releasehost.supervisor",
+      "keys": [
+        "UPDATE_DRAIN_TIMEOUT",
+        "UPDATE_ENABLE_INDEX_WORKER",
+        "UPDATE_HEALTH_TIMEOUT",
+        "UPDATE_POLL_INTERVAL",
+        "UPDATE_READY_URL",
+        "UPDATE_RETAIN_GENERATIONS",
+        "UPDATE_ROOT_DIR",
+        "UPDATE_TLS_INSECURE_LOOPBACK",
+        "UPDATE_TRUSTED_PUBLIC_KEYS"
+      ]
+    },
+    {
+      "leaf": "extensions/system/telemetry",
+      "unit": "system.telemetry.logger",
+      "keys": [
+        "LOG_LEVEL"
+      ]
+    }
+  ],
+  "storageDescriptors": [
+    {
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.setup",
+      "ids": [
+        "domains.acl"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/access/dlp",
+      "unit": "domains.dlp.setup",
+      "ids": [
+        "domains.dlp"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/comments",
+      "unit": "domains.comments.setup",
+      "ids": [
+        "domains.comments"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/notifications",
+      "unit": "domains.notifications.setup",
+      "ids": [
+        "domains.notifications"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.setup",
+      "ids": [
+        "domains.accounts"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/invitations",
+      "unit": "domains.invitations.setup",
+      "ids": [
+        "domains.invitations"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/pats",
+      "unit": "domains.pats.setup",
+      "ids": [
+        "domains.pats"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.setup",
+      "ids": [
+        "domains.profiles"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.setup",
+      "ids": [
+        "domains.rbac"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.setup",
+      "ids": [
+        "domains.verification"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/integrations/webhooks",
+      "unit": "domains.webhooks.setup",
+      "ids": [
+        "domains.webhooks"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/approvals",
+      "unit": "domains.approvals.setup",
+      "ids": [
+        "domains.approvals"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/locks",
+      "unit": "domains.locks.setup",
+      "ids": [
+        "domains.locks"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.setup",
+      "ids": [
+        "domains.spaces"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.setup",
+      "ids": [
+        "domains.teams"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.setup",
+      "ids": [
+        "domains.preview"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/search/engine",
+      "unit": "domains.search.setup",
+      "ids": [
+        "domains.search"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "unit": "domains.runtimeconfig.setup",
+      "ids": [
+        "domains.runtimeconfig"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/systemupdate",
+      "unit": "domains.systemupdate.setup",
+      "ids": [
+        "domains.systemupdate"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/storage/blobs",
+      "unit": "domains.blobs.setup",
+      "ids": [
+        "domains.blobs"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.setup",
+      "ids": [
+        "domains.sync"
+      ]
+    },
+    {
+      "leaf": "extensions/system/auditstore",
+      "unit": "system.auditstore.setup",
+      "ids": [
+        "system.auditstore"
+      ]
+    },
+    {
+      "leaf": "extensions/system/jobs",
+      "unit": "system.jobs.setup",
+      "ids": [
+        "system.jobs"
+      ]
+    },
+    {
+      "leaf": "extensions/system/maintenance",
+      "unit": "system.maintenance.setup",
+      "ids": [
+        "system.maintenance"
+      ]
+    }
+  ],
+  "storageDrivers": [
+    {
+      "leaf": "extensions/integrations/cachestore",
+      "unit": "integrations.cachestore.driver-memory",
+      "ids": [
+        "cache:memory"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/cachestore",
+      "unit": "integrations.cachestore.driver-remote",
+      "ids": [
+        "cache:remote"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/datastoredoc",
+      "unit": "integrations.datastoredoc.driver",
+      "ids": [
+        "datastore:doc"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/datastoreembedded",
+      "unit": "integrations.datastoreembedded.driver",
+      "ids": [
+        "datastore:embedded"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/datastoresql",
+      "unit": "integrations.datastoresql.driver",
+      "ids": [
+        "datastore:sql"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/objectstorage",
+      "unit": "integrations.objectstorage.driver-local",
+      "ids": [
+        "blob:local"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/objectstorage",
+      "unit": "integrations.objectstorage.driver-s3",
+      "ids": [
+        "blob:s3"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/pubsub",
+      "unit": "integrations.pubsub.driver-memory",
+      "ids": [
+        "pubsub:memory"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/pubsub",
+      "unit": "integrations.pubsub.driver-remote",
+      "ids": [
+        "pubsub:remote"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/pubsub",
+      "unit": "integrations.pubsub.driver-stream",
+      "ids": [
+        "pubsub:stream"
+      ]
+    }
+  ],
+  "persistenceModels": [
+    {
+      "leaf": "extensions/domains/access/acl",
+      "pkg": "extensions/domains/access/acl/internal/store",
+      "struct": "epochDoc",
+      "fields": [
+        "epoch",
+        "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/access/acl",
+      "pkg": "extensions/domains/access/acl/internal/store",
+      "struct": "nodePolicyDoc",
+      "fields": [
+        "allowedCidrs",
+        "approvalRequired",
+        "inheritParent",
+        "nodeId",
+        "requireStepUp2FA",
+        "spaceId",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/access/acl",
+      "pkg": "extensions/domains/access/acl/internal/store",
+      "struct": "presetDoc",
+      "fields": [
+        "allowCapabilities",
+        "builtin",
+        "createdAt",
+        "denyCapabilities",
+        "description",
+        "key",
+        "name",
+        "presetId",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/access/acl",
+      "pkg": "extensions/domains/access/acl/internal/store",
+      "struct": "ruleDoc",
+      "fields": [
+        "capabilities",
+        "createdAt",
+        "createdBy",
+        "effect",
+        "expiresAt",
+        "inheritToChildren",
+        "note",
+        "presetKey",
+        "principalId",
+        "principalKind",
+        "ruleId",
+        "spaceId",
+        "targetAncestorIds",
+        "targetId",
+        "targetKind",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/access/dlp",
+      "pkg": "extensions/domains/access/dlp/internal/store",
+      "struct": "challengeDoc",
+      "fields": [
+        "accountId",
+        "attempts",
+        "challengeKey",
+        "codeHash",
+        "createdAt",
+        "expiresAt",
+        "sessionId",
+        "used"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/access/dlp",
+      "pkg": "extensions/domains/access/dlp/internal/store",
+      "struct": "grantDoc",
+      "fields": [
+        "accountId",
+        "createdAt",
+        "expiresAt",
+        "grantKey",
+        "method",
+        "scope",
+        "sessionId",
+        "targetId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/comments",
+      "pkg": "extensions/domains/collab/comments/internal/store",
+      "struct": "commentDoc",
+      "fields": [
+        "anchorRef",
+        "anchorType",
+        "authorAccountId",
+        "body",
+        "commentId",
+        "createdAt",
+        "mentions",
+        "nodeId",
+        "parentCommentId",
+        "resolvedAt",
+        "resolvedBy",
+        "spaceId",
+        "status",
+        "updatedAt",
+        "versionNo"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/notifications",
+      "pkg": "extensions/domains/collab/notifications/internal/store",
+      "struct": "deliveryJobPayload",
+      "fields": [
+        "body",
+        "kind",
+        "nodeId",
+        "notificationId",
+        "recipientAccountId",
+        "resourceId",
+        "spaceId",
+        "title"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/notifications",
+      "pkg": "extensions/domains/collab/notifications/internal/store",
+      "struct": "deviceDoc",
+      "fields": [
+        "accountId",
+        "authSecret",
+        "channel",
+        "createdAt",
+        "deviceId",
+        "endpoint",
+        "label",
+        "lastUsedAt",
+        "p256dh",
+        "platform"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/notifications",
+      "pkg": "extensions/domains/collab/notifications/internal/store",
+      "struct": "notifDoc",
+      "fields": [
+        "actorAccountId",
+        "body",
+        "createdAt",
+        "kind",
+        "nodeId",
+        "notificationId",
+        "readAt",
+        "recipientAccountId",
+        "resourceId",
+        "spaceId",
+        "title"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/notifications",
+      "pkg": "extensions/domains/collab/notifications/internal/store",
+      "struct": "prefDoc",
+      "fields": [
+        "accountId",
+        "emailEnabled",
+        "inAppEnabled",
+        "mutedKinds",
+        "pushEnabled",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "pkg": "extensions/domains/identity/accounts/internal/store",
+      "struct": "document",
+      "fields": [
+        "UUID",
+        "__v",
+        "authenticatorType",
+        "bannedUntil",
+        "coolingOffDays",
+        "deactivationRequestedAt",
+        "editDateTime",
+        "email",
+        "emailLowerCase",
+        "failedLoginCount",
+        "lifecycleState",
+        "lockedUntil",
+        "memorialCommentPolicy",
+        "memorialReason",
+        "memorializedAt",
+        "mutedUntil",
+        "passwordHashHash",
+        "passwordHint",
+        "passwordUpdateDateTime",
+        "restrictedAt",
+        "restrictedBy",
+        "restrictionReason",
+        "restrictionState",
+        "roles",
+        "scheduledDeletionAt",
+        "token",
+        "uid",
+        "userCreateDateTime",
+        "userDataBootstrapHint"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "pkg": "extensions/domains/identity/accounts/internal/store",
+      "struct": "lifecycleDoc",
+      "fields": [
+        "UUID",
+        "lifecycleState",
+        "memorialCommentPolicy",
+        "memorializedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "pkg": "extensions/domains/identity/accounts/internal/store",
+      "struct": "quizPassDoc",
+      "fields": [
+        "createdAt",
+        "expiresAt",
+        "expiresAtDate",
+        "passed",
+        "score",
+        "tokenHash",
+        "usedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "pkg": "extensions/domains/identity/accounts/internal/store",
+      "struct": "quizQuestionDoc",
+      "fields": [
+        "active",
+        "correctIndex",
+        "options",
+        "order",
+        "prompt",
+        "questionId",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "pkg": "extensions/domains/identity/accounts/internal/store",
+      "struct": "registrationPolicyDoc",
+      "fields": [
+        "_id",
+        "mode",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "pkg": "extensions/domains/identity/accounts/internal/store",
+      "struct": "sessionDoc",
+      "fields": [
+        "accountId",
+        "createdAt",
+        "deviceFingerprint",
+        "expiresAt",
+        "expiresAtDate",
+        "geoCity",
+        "geoCountry",
+        "geoRegion",
+        "ipHash",
+        "lastSeenAt",
+        "maskedIp",
+        "revokedAt",
+        "sessionId",
+        "tokenHash",
+        "trusted",
+        "trustedAt",
+        "uid",
+        "userAgent"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "pkg": "extensions/domains/identity/accounts/internal/store",
+      "struct": "summaryDoc",
+      "fields": [
+        "UUID",
+        "email",
+        "roles",
+        "uid",
+        "userCreateDateTime"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/invitations",
+      "pkg": "extensions/domains/identity/invitations/internal/store",
+      "struct": "Invitation",
+      "fields": [
+        "assignee",
+        "assigneeUUID",
+        "createDateTime",
+        "creatorUUID",
+        "creatorUid",
+        "disabled",
+        "editDateTime",
+        "generationDateTime",
+        "invitationCode",
+        "invitationId",
+        "usedDateTime"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/pats",
+      "pkg": "extensions/domains/identity/pats/internal/store",
+      "struct": "patDoc",
+      "fields": [
+        "accountId",
+        "createdAt",
+        "expiresAt",
+        "lastUsedAt",
+        "name",
+        "revokedAt",
+        "scopes",
+        "tokenHash",
+        "tokenId",
+        "tokenPrefix",
+        "uid"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/profiles",
+      "pkg": "extensions/domains/identity/profiles/internal/store",
+      "struct": "infoDoc",
+      "fields": [
+        "UUID",
+        "avatar",
+        "createDateTime",
+        "department",
+        "editDateTime",
+        "ipRegion",
+        "jobTitle",
+        "signature",
+        "uid",
+        "userNickname",
+        "username",
+        "usernameLowerCase"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/profiles",
+      "pkg": "extensions/domains/identity/profiles/internal/store",
+      "struct": "ipRegionDoc",
+      "fields": [
+        "countryCode",
+        "regionName",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/profiles",
+      "pkg": "extensions/domains/identity/profiles/internal/store",
+      "struct": "settingsDoc",
+      "fields": [
+        "UUID",
+        "accentColor",
+        "createDateTime",
+        "defaultViewMode",
+        "editDateTime",
+        "editorMode",
+        "locale",
+        "reducedMotion",
+        "themeType",
+        "timezone",
+        "uid"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/rbac",
+      "pkg": "extensions/domains/identity/rbac/internal/store",
+      "struct": "permissionDoc",
+      "fields": [
+        "apiPath",
+        "apiPathColor",
+        "apiPathDescription",
+        "apiPathType",
+        "apiPathUuid",
+        "createDateTime",
+        "creatorUuid",
+        "editDateTime",
+        "isAssignedOnce",
+        "lastEditorUuid"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/rbac",
+      "pkg": "extensions/domains/identity/rbac/internal/store",
+      "struct": "rbacInvalidationMsg",
+      "fields": [
+        "accountId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/rbac",
+      "pkg": "extensions/domains/identity/rbac/internal/store",
+      "struct": "roleAssignmentDoc",
+      "fields": [
+        "accountId",
+        "editDateTime",
+        "roleName",
+        "roleUuid"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/rbac",
+      "pkg": "extensions/domains/identity/rbac/internal/store",
+      "struct": "roleDoc",
+      "fields": [
+        "apiPathPermissions",
+        "createDateTime",
+        "creatorUuid",
+        "editDateTime",
+        "lastEditorUuid",
+        "roleColor",
+        "roleDescription",
+        "roleName",
+        "roleType",
+        "roleUuid"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/verification",
+      "pkg": "extensions/domains/identity/verification/internal/store",
+      "struct": "EmailChallenge",
+      "fields": [
+        "_id",
+        "lastVerifierAttemptDate",
+        "totalCreateTimesToday",
+        "totalVerifierTimesToday",
+        "used",
+        "verificationCode",
+        "verificationCreatedDate"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/verification",
+      "pkg": "extensions/domains/identity/verification/internal/store",
+      "struct": "FactorAccount",
+      "fields": [
+        "UUID",
+        "authenticatorType",
+        "email",
+        "emailLowerCase",
+        "passwordHashHash"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/verification",
+      "pkg": "extensions/domains/identity/verification/internal/store",
+      "struct": "TOTPDevice",
+      "fields": [
+        "UUID",
+        "_id",
+        "backupCodeHash",
+        "createDateTime",
+        "enabled",
+        "lastUsedStep",
+        "otpAuth",
+        "recoveryCodeHash",
+        "secret"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/verification",
+      "pkg": "extensions/domains/identity/verification/internal/store",
+      "struct": "magicLinkDoc",
+      "fields": [
+        "accountId",
+        "createdAt",
+        "emailLowerCase",
+        "expiresAt",
+        "tokenHash",
+        "usedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/verification",
+      "pkg": "extensions/domains/identity/verification/internal/store/statement",
+      "struct": "statementDoc",
+      "fields": [
+        "_id",
+        "kind",
+        "open",
+        "outcome",
+        "recordedAt",
+        "reservedAt",
+        "restoration",
+        "reviewedAt",
+        "reviewedRevision",
+        "revision"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/integrations/webhooks",
+      "pkg": "extensions/domains/integrations/webhooks/internal/store",
+      "struct": "deliverJobPayload",
+      "fields": [
+        "deliveryId",
+        "webhookId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/integrations/webhooks",
+      "pkg": "extensions/domains/integrations/webhooks/internal/store",
+      "struct": "deliveryDoc",
+      "fields": [
+        "attempts",
+        "completedAt",
+        "createdAt",
+        "deliveryId",
+        "durationMs",
+        "errorMessage",
+        "eventId",
+        "eventType",
+        "payloadJson",
+        "responseSnip",
+        "status",
+        "statusCode",
+        "webhookId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/integrations/webhooks",
+      "pkg": "extensions/domains/integrations/webhooks/internal/store",
+      "struct": "subDoc",
+      "fields": [
+        "consecutiveFailures",
+        "createdAt",
+        "createdBy",
+        "enabled",
+        "events",
+        "lastError",
+        "name",
+        "scope",
+        "secret",
+        "spaceId",
+        "updatedAt",
+        "url",
+        "webhookId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/approvals",
+      "pkg": "extensions/domains/library/approvals/internal/store",
+      "struct": "requestDoc",
+      "fields": [
+        "baseVersionNo",
+        "changeNote",
+        "createdAt",
+        "decidedAt",
+        "decidedBy",
+        "draftBlobHash",
+        "draftMimeType",
+        "draftSizeBytes",
+        "expiresAt",
+        "nodeId",
+        "parentId",
+        "publishedNodeId",
+        "publishedRevisionNo",
+        "publishedVersionNo",
+        "requestId",
+        "reviewNote",
+        "reviewerAccountIds",
+        "spaceId",
+        "status",
+        "submitterAccountId",
+        "targetName",
+        "title",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/locks",
+      "pkg": "extensions/domains/library/locks/internal/store",
+      "struct": "brokerEnvelope",
+      "fields": [
+        "dataB64",
+        "senderId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/locks",
+      "pkg": "extensions/domains/library/locks/internal/store",
+      "struct": "collabDocRecord",
+      "fields": [
+        "lastArchivedAt",
+        "lastSeq",
+        "nodeId",
+        "snapshotText",
+        "spaceId",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/locks",
+      "pkg": "extensions/domains/library/locks/internal/store",
+      "struct": "collabUpdateRecord",
+      "fields": [
+        "actorId",
+        "createdAt",
+        "nodeId",
+        "payloadB64",
+        "seq",
+        "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/locks",
+      "pkg": "extensions/domains/library/locks/internal/store",
+      "struct": "lockDoc",
+      "fields": [
+        "acquiredAt",
+        "expiresAt",
+        "holderId",
+        "kind",
+        "nodeId",
+        "reason",
+        "renewedAt",
+        "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "pkg": "extensions/domains/library/spaces/internal/store",
+      "struct": "bookmarkDoc",
+      "fields": [
+        "accountId",
+        "createdAt",
+        "nodeId",
+        "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "pkg": "extensions/domains/library/spaces/internal/store",
+      "struct": "nodeDoc",
+      "fields": [
+        "active",
+        "ancestorIds",
+        "blobHash",
+        "createdAt",
+        "createdBy",
+        "currentVersionNo",
+        "deleteBatchId",
+        "deletedAt",
+        "deletedBy",
+        "etag",
+        "kind",
+        "mimeType",
+        "name",
+        "nodeId",
+        "normalizedName",
+        "originalParentId",
+        "originalPath",
+        "parentId",
+        "previewKind",
+        "sizeBytes",
+        "spaceId",
+        "tags",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "pkg": "extensions/domains/library/spaces/internal/store",
+      "struct": "revisionChangeDoc",
+      "fields": [
+        "kind",
+        "newBlobHash",
+        "nodeId",
+        "oldBlobHash",
+        "oldParentId",
+        "oldPath",
+        "op",
+        "parentId",
+        "path",
+        "sizeBytes",
+        "versionNo"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "pkg": "extensions/domains/library/spaces/internal/store",
+      "struct": "revisionDoc",
+      "fields": [
+        "actorAccountId",
+        "changes",
+        "clientId",
+        "createdAt",
+        "revisionNo",
+        "source",
+        "spaceId",
+        "summary"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "pkg": "extensions/domains/library/spaces/internal/store",
+      "struct": "shareDoc",
+      "fields": [
+        "accessScope",
+        "createdAt",
+        "createdBy",
+        "expiresAt",
+        "maxViews",
+        "mode",
+        "nodeId",
+        "passwordHash",
+        "revokedAt",
+        "shareId",
+        "spaceId",
+        "tokenHash",
+        "viewCount"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "pkg": "extensions/domains/library/spaces/internal/store",
+      "struct": "spaceDoc",
+      "fields": [
+        "archivedAt",
+        "createdAt",
+        "description",
+        "headRevision",
+        "historyUsedBytes",
+        "icon",
+        "logicalUsedBytes",
+        "maxFileSizeBytes",
+        "name",
+        "ownerAccountId",
+        "ownerTeamId",
+        "quotaBytes",
+        "quotaWarningPercent",
+        "slug",
+        "spaceId",
+        "trashRetentionDays",
+        "trashUsedBytes",
+        "uniquePhysicalBytes",
+        "updatedAt",
+        "usageReconciledAt",
+        "watermarkEnabled",
+        "watermarkTemplate"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "pkg": "extensions/domains/library/spaces/internal/store",
+      "struct": "storageQuotaCfg",
+      "fields": [
+        "defaultSpaceQuotaBytes",
+        "globalQuotaBytes",
+        "globalWarningPercent"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "pkg": "extensions/domains/library/spaces/internal/store",
+      "struct": "versionDoc",
+      "fields": [
+        "actorAccountId",
+        "blobHash",
+        "changeNote",
+        "createdAt",
+        "mimeType",
+        "nodeId",
+        "revisionNo",
+        "sizeBytes",
+        "source",
+        "spaceId",
+        "versionId",
+        "versionNo"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/org/teams",
+      "pkg": "extensions/domains/org/teams/internal/store",
+      "struct": "epochDoc",
+      "fields": [
+        "_id",
+        "epoch"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/org/teams",
+      "pkg": "extensions/domains/org/teams/internal/store",
+      "struct": "memberDoc",
+      "fields": [
+        "accountId",
+        "addedAt",
+        "addedBy",
+        "role",
+        "teamId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/org/teams",
+      "pkg": "extensions/domains/org/teams/internal/store",
+      "struct": "teamDoc",
+      "fields": [
+        "ancestorTeamIds",
+        "createdAt",
+        "createdBy",
+        "description",
+        "kind",
+        "memberCount",
+        "name",
+        "parentTeamId",
+        "slug",
+        "teamId",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/preview/renderer",
+      "pkg": "extensions/domains/preview/renderer/internal/store",
+      "struct": "artifactDoc",
+      "fields": [
+        "errorCode",
+        "pageCount",
+        "pdfBlobHash",
+        "sourceSha256",
+        "status",
+        "thumbBlobHash",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/preview/renderer",
+      "pkg": "extensions/domains/preview/renderer/internal/store",
+      "struct": "renderJobPayload",
+      "fields": [
+        "filename",
+        "mimeType",
+        "sha256"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/search/engine",
+      "pkg": "extensions/domains/search/engine/internal/store",
+      "struct": "nodeJobPayload",
+      "fields": [
+        "nodeId",
+        "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/search/engine",
+      "pkg": "extensions/domains/search/engine/internal/store",
+      "struct": "reindexJobPayload",
+      "fields": [
+        "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/search/engine",
+      "pkg": "extensions/domains/search/engine/internal/store",
+      "struct": "stateDoc",
+      "fields": [
+        "key",
+        "lastReindexAt",
+        "lastReindexDocs",
+        "lastReindexJob",
+        "status"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "pkg": "extensions/domains/site/runtimeconfig/internal/store",
+      "struct": "flagDoc",
+      "fields": [
+        "allowRoles",
+        "allowUids",
+        "createdAt",
+        "denyUids",
+        "description",
+        "enabled",
+        "key",
+        "killSwitch",
+        "rolloutPercent",
+        "updatedAt",
+        "updatedBy",
+        "variant",
+        "version"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "pkg": "extensions/domains/site/runtimeconfig/internal/store",
+      "struct": "flagRevisionDoc",
+      "fields": [
+        "action",
+        "actorAccountId",
+        "createdAt",
+        "key",
+        "reason",
+        "snapshot",
+        "version"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "pkg": "extensions/domains/site/runtimeconfig/internal/store",
+      "struct": "invalidationMessage",
+      "fields": [
+        "key",
+        "kind"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "pkg": "extensions/domains/site/runtimeconfig/internal/store",
+      "struct": "settingDoc",
+      "fields": [
+        "changeNote",
+        "namespace",
+        "rawJson",
+        "updatedAt",
+        "updatedBy",
+        "version"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/runtimeconfig",
+      "pkg": "extensions/domains/site/runtimeconfig/internal/store",
+      "struct": "settingRevisionDoc",
+      "fields": [
+        "action",
+        "actorAccountId",
+        "changeNote",
+        "createdAt",
+        "namespace",
+        "rawJson",
+        "restoredFrom",
+        "version"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/systemupdate",
+      "pkg": "extensions/domains/site/systemupdate/internal/store",
+      "struct": "configDocument",
+      "fields": [
+        "authMode",
+        "bearerToken",
+        "channel",
+        "configKey",
+        "customFeedUrl",
+        "lastSequence",
+        "mode",
+        "secretResource",
+        "updatedAt",
+        "updatedByAccountId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/site/systemupdate",
+      "pkg": "extensions/domains/site/systemupdate/internal/store",
+      "struct": "operationDocument",
+      "fields": [
+        "action",
+        "actorAccountId",
+        "completedAt",
+        "createdAt",
+        "failureReason",
+        "fromVersion",
+        "operationId",
+        "status",
+        "targetVersion"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/storage/blobs",
+      "pkg": "extensions/domains/storage/blobs/internal/store",
+      "struct": "blobDoc",
+      "fields": [
+        "createdAt",
+        "createdBy",
+        "gcMarkedAt",
+        "mimeType",
+        "objectKey",
+        "sha256",
+        "sizeBytes",
+        "status",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/storage/blobs",
+      "pkg": "extensions/domains/storage/blobs/internal/store",
+      "struct": "uploadSessionDoc",
+      "fields": [
+        "accountId",
+        "createdAt",
+        "expectedSha256",
+        "expectedSizeBytes",
+        "expiresAt",
+        "mimeType",
+        "mode",
+        "providerUploadId",
+        "stagingKey",
+        "status",
+        "uploadId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/sync/desktop",
+      "pkg": "extensions/domains/sync/desktop/internal/store",
+      "struct": "batchDoc",
+      "fields": [
+        "accountId",
+        "addedCount",
+        "batchId",
+        "clientId",
+        "conflictPolicy",
+        "createdAt",
+        "deletedCount",
+        "modifiedCount",
+        "movedCount",
+        "revisionNo",
+        "rollbackRevisionNo",
+        "rolledBackAt",
+        "skippedCount",
+        "spaceId",
+        "summary"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/sync/desktop",
+      "pkg": "extensions/domains/sync/desktop/internal/store",
+      "struct": "clientDoc",
+      "fields": [
+        "accountId",
+        "appVersion",
+        "arch",
+        "clientId",
+        "createdAt",
+        "cursors",
+        "deviceKind",
+        "deviceName",
+        "fsCapabilities",
+        "lastIp",
+        "lastSeenAt",
+        "osVersion",
+        "platform",
+        "remoteWipePending",
+        "remoteWipeRequestedAt",
+        "revokedAt",
+        "rootPathHint",
+        "spaceIds"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/sync/desktop",
+      "pkg": "extensions/domains/sync/desktop/internal/store",
+      "struct": "cursorDoc",
+      "fields": [
+        "lastAclEpoch",
+        "lastRevision",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/sync/desktop",
+      "pkg": "extensions/domains/sync/desktop/internal/store",
+      "struct": "offlineSessionDoc",
+      "fields": [
+        "accountId",
+        "aclEpoch",
+        "clientId",
+        "createdAt",
+        "expiresAt",
+        "keyFingerprint",
+        "lastHeartbeat",
+        "nodeIds",
+        "revokedAt",
+        "sessionId",
+        "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/sync/desktop",
+      "pkg": "extensions/domains/sync/desktop/internal/store",
+      "struct": "planDoc",
+      "fields": [
+        "accountId",
+        "aclEpoch",
+        "baseRevision",
+        "clientId",
+        "committedAt",
+        "createdAt",
+        "expireDate",
+        "expiresAt",
+        "headRevision",
+        "missingCount",
+        "operations",
+        "planId",
+        "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/sync/desktop",
+      "pkg": "extensions/domains/sync/desktop/internal/store",
+      "struct": "planOpDoc",
+      "fields": [
+        "baseVersionNo",
+        "blobHash",
+        "mimeType",
+        "nodeId",
+        "oldPath",
+        "op",
+        "path",
+        "sizeBytes"
+      ]
+    },
+    {
+      "leaf": "extensions/system/auditstore",
+      "pkg": "extensions/system/auditstore/internal/store",
+      "struct": "document",
+      "fields": [
+        "_id",
+        "action",
+        "actor",
+        "confirmedAt",
+        "correlationId",
+        "expiresAt",
+        "object",
+        "occurredAt",
+        "outcome"
+      ]
+    },
+    {
+      "leaf": "extensions/system/jobs",
+      "pkg": "extensions/system/jobs/internal/store",
+      "struct": "jobDocument",
+      "fields": [
+        "attempts",
+        "createdAt",
+        "dedupeKey",
+        "finishedAt",
+        "jobId",
+        "kind",
+        "lastError",
+        "leaseToken",
+        "leaseUntil",
+        "maxAttempts",
+        "payload",
+        "priority",
+        "progressPct",
+        "queue",
+        "runAt",
+        "stage",
+        "status",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/system/jobs",
+      "pkg": "extensions/system/jobs/internal/store",
+      "struct": "scheduleDocument",
+      "fields": [
+        "cronExpr",
+        "intervalMs",
+        "kind",
+        "lastJobId",
+        "lastRunAt",
+        "nextRunAt",
+        "queue",
+        "scheduleId",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/system/maintenance",
+      "pkg": "extensions/system/maintenance/internal/repairrunner",
+      "struct": "checkpoint",
+      "fields": [
+        "_id",
+        "changed",
+        "checked",
+        "cursor",
+        "digest",
+        "fence",
+        "invalid",
+        "leaseUntil",
+        "owner",
+        "pageAfter",
+        "pending",
+        "stage",
+        "status",
+        "version"
+      ]
+    }
+  ]
+}

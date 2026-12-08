@@ -59,6 +59,58 @@ paths:
       responses:
         '200':
           description: Client revoked
+  /api/v1/admin/sync/clients/{clientId}/remote-wipe:
+    post:
+      operationId: syncAdminRemoteWipeClient
+      summary: Flag a desktop or mobile sync client for remote wipe and revoke all offline sessions
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Remote wipe flag activated
+  /api/v1/sync/offline-sessions:
+    post:
+      operationId: syncCreateOfflineSession
+      summary: Issue an encrypted mobile offline cache lease gated by download ACL and DLP policy
+      responses:
+        '201':
+          description: Created offline cache lease
+    get:
+      operationId: syncListOfflineSessions
+      summary: List active mobile offline cache sessions for the current user
+      responses:
+        '200':
+          description: Active offline cache sessions
+  /api/v1/sync/offline-sessions/{sessionId}/heartbeat:
+    post:
+      operationId: syncHeartbeatOfflineSession
+      summary: Verify offline cache lease validity against remote wipe flags and live ACL epoch
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Heartbeat lease status and wipeRequired indicator
+  /api/v1/sync/offline-sessions/{sessionId}:
+    delete:
+      operationId: syncDeleteOfflineSession
+      summary: Release a mobile offline cache session
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Offline session removed
   /api/v1/spaces/{spaceId}/sync/manifest:
     get:
       operationId: syncGetManifest

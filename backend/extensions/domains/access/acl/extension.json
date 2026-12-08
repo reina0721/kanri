@@ -75,6 +75,11 @@
           "from": "out.Lifecycle",
           "name": "acl.space-lifecycle",
           "version": "1.0.0"
+        },
+        {
+          "from": "out.PolicyEvaluator",
+          "name": "acl.policy-evaluator",
+          "version": "1.0.0"
         }
       ]
     },
@@ -136,6 +141,20 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.DLP",
+          "name": "dlp.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Events",
+          "name": "domainevents.dispatcher",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -155,6 +174,8 @@
             "DELETE /api/v1/spaces/{spaceId}/acl/rules/{ruleId}",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl",
             "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/inheritance",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/policy",
+            "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/policy",
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/rules",
             "GET /api/v1/spaces/{spaceId}/acl/effective",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/effective",

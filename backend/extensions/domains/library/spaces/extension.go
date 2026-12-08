@@ -6,16 +6,21 @@ package spaces
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
@@ -46,6 +51,13 @@ func BindNodeLookup(in NodeLookupInputs) (out api.NodeLookup, err error) {
 	return store.NewNodeLookup(in.Router.For(store.OwnerID)), nil
 }
 
+func BindMetadataReader(in NodeLookupInputs) (out api.MetadataReader, err error) {
+	if in.Router == nil {
+		return nil, errors.New("domains.spaces.metadata-reader requires datastore router")
+	}
+	return store.NewNodeLookup(in.Router.For(store.OwnerID)), nil
+}
+
 type StoreInputs struct {
 	Router       datastore.Router
 	Blobs        store.BlobStore
@@ -54,11 +66,19 @@ type StoreInputs struct {
 	ACLLifecycle store.ACLLifecycle
 	Realtime     realtime.Publisher
 	Clock        clock.Source
+	PolicyEval   store.ACLPolicyEvaluator
+	DLP          store.DLPEvaluator
+	Teams        store.TeamsMembership
+	RuntimeCfg   runtimecfg.Reader
+	Events       domainevents.Dispatcher
+	Locks        store.LocksChecker
+	Search       store.FulltextSearchProvider
 }
 
 type StoreOutputs struct {
-	Store      api.Store
-	SyncEngine api.SyncEngine
+	Store         api.Store
+	SyncEngine    api.SyncEngine
+	VersionWriter api.VersionWriter
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -66,30 +86,82 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		return StoreOutputs{}, errors.New("domains.spaces.store requires datastore router")
 	}
 	st := store.New(in.Router, in.Blobs, in.BlobGrants, in.ACL, in.ACLLifecycle, in.Realtime, in.Clock)
-	return StoreOutputs{Store: st, SyncEngine: st}, nil
+	st.SetExtensions(store.Extensions{
+		PolicyEval: in.PolicyEval,
+		DLP:        in.DLP,
+		Teams:      in.Teams,
+		RuntimeCfg: in.RuntimeCfg,
+		Events:     in.Events,
+		Locks:      in.Locks,
+		Search:     in.Search,
+	})
+	return StoreOutputs{Store: st, SyncEngine: st, VersionWriter: st}, nil
 }
 
 type HTTPInputs struct {
-	Routes    transport.Routes
-	Store     api.Store
-	Guard     httpapi.Guard
-	Responder transport.Responder
-	PermCheck httpapi.PlatformPermCheck
-	Audit     audit.Recorder
-	Admission admission.Policy
-	Clock     clock.Source
+	Routes        transport.Routes
+	Store         api.Store
+	Guard         httpapi.Guard
+	Responder     transport.Responder
+	PermCheck     httpapi.PlatformPermCheck
+	Audit         audit.Recorder
+	Admission     admission.Policy
+	Clock         clock.Source
+	PeerExtractor geoip.PeerExtractor
+	Accounts      httpapi.AccountDirectory
 }
 
 func RegisterHTTP(in HTTPInputs) error {
 	return httpapi.Handlers{
-		Store:     in.Store,
-		PermCheck: in.PermCheck,
-		Guard:     in.Guard,
-		Responder: in.Responder,
-		Audit:     in.Audit,
-		Admission: in.Admission,
-		Clock:     in.Clock,
+		Store:         in.Store,
+		PermCheck:     in.PermCheck,
+		Guard:         in.Guard,
+		Responder:     in.Responder,
+		Audit:         in.Audit,
+		Admission:     in.Admission,
+		Clock:         in.Clock,
+		PeerExtractor: in.PeerExtractor,
+		Accounts:      in.Accounts,
 	}.Register(in.Routes)
+}
+
+type ChannelAuthInputs struct {
+	ACL         store.ACLEvaluator
+	Authorizers realtime.ChannelAuthorizerSink
+}
+
+func RegisterChannelAuth(in ChannelAuthInputs) error {
+	if in.ACL == nil || in.Authorizers == nil {
+		return errors.New("domains.spaces.channel-auth requires acl evaluator and channel authorizer sink")
+	}
+	return in.Authorizers.AddChannelAuthorizer(realtime.ChannelAuthorizer{
+		Prefix: "space",
+		Authorize: func(ctx context.Context, accountID, channel string, superAdmin bool) (bool, error) {
+			spaceID := strings.TrimSpace(strings.TrimPrefix(channel, "space:"))
+			if spaceID == "" || accountID == "" {
+				return false, nil
+			}
+			if superAdmin {
+				return true, nil
+			}
+			dec, err := in.ACL.Evaluate(ctx, store.ACLEvaluateInput{
+				SpaceID:    spaceID,
+				AccountID:  accountID,
+				SuperAdmin: false,
+			})
+			if err != nil {
+				return false, err
+			}
+			if slices.Contains(dec.Capabilities, "browse") {
+				return true, nil
+			}
+			ids, err := in.ACL.AccessibleSpaceIDs(ctx, accountID)
+			if err != nil {
+				return false, err
+			}
+			return slices.Contains(ids, spaceID), nil
+		},
+	})
 }
 
 type MaintenanceOpsInputs struct {
@@ -133,11 +205,31 @@ func RegisterWorker(in WorkerInputs) error {
 	}); err != nil {
 		return err
 	}
-	return in.Schedules.AddSchedule(jobs.ScheduleSpec{
+	if err := in.Schedules.AddSchedule(jobs.ScheduleSpec{
 		ID:       "spaces.trash-purge-schedule",
 		Queue:    jobs.QueueHeavy,
 		Kind:     "spaces.trash-purge",
 		Interval: 6 * time.Hour,
+	}); err != nil {
+		return err
+	}
+	if err := in.Handlers.AddHandler(jobs.HandlerSpec{
+		ID:    "spaces.usage-reconcile",
+		Queue: jobs.QueueHeavy,
+		Kind:  "spaces.usage-reconcile",
+		Lease: 10 * time.Minute,
+		Handle: func(ctx context.Context, _ jobs.JobContext) error {
+			_, err := in.Ops.ReconcileAllUsage(ctx, clock.Now(in.Clock).UnixMilli())
+			return err
+		},
+	}); err != nil {
+		return err
+	}
+	return in.Schedules.AddSchedule(jobs.ScheduleSpec{
+		ID:       "spaces.usage-reconcile-schedule",
+		Queue:    jobs.QueueHeavy,
+		Kind:     "spaces.usage-reconcile",
+		Interval: 12 * time.Hour,
 	})
 }
 

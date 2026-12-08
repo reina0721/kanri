@@ -6,6 +6,8 @@
     "domains.gateway.stream",
     "domains.runtimeconfig.setup",
     "domains.runtimeconfig.store",
+    "integrations.cachestore.driver-memory",
+    "integrations.cachestore.driver-remote",
     "integrations.datastoredoc.driver",
     "integrations.datastoreembedded.driver",
     "integrations.datastoresql.driver",

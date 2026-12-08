@@ -84,6 +84,24 @@ type AccountLifecycle interface {
 	BatchLifecycle(ctx context.Context, accountIDs []string) (map[string]AccountLifecycleState, error)
 }
 
+// AccountRestriction structurally matches accounts.restrictions@1 RestrictedAccount.
+type AccountRestriction = struct {
+	AccountID         string
+	UID               int64
+	Email             string
+	Roles             []string
+	RestrictionState  string
+	MutedUntil        *int64
+	BannedUntil       *int64
+	RestrictionReason string
+	RestrictedAt      *int64
+}
+
+// AccountRestrictions structurally matches accounts.restrictions@1 lookup.
+type AccountRestrictions interface {
+	GetRestriction(ctx context.Context, accountID string) (AccountRestriction, bool, error)
+}
+
 // Store defines the persistence operations owned by domains.pats.
 type Store interface {
 	CreateToken(ctx context.Context, in CreateTokenInput) (TokenRecord, error)

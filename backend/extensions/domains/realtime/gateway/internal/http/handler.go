@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -20,11 +21,17 @@ type Guard interface {
 	RequireSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 }
 
+// PermCheck structurally matches rbac.path@1 for optional platform admin detection.
+type PermCheck interface {
+	AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error)
+}
+
 // Handlers binds HTTP routes owned by domains.gateway.
 type Handlers struct {
 	Engine    api.Engine
 	Guard     Guard
 	Responder transport.Responder
+	PermCheck PermCheck
 	Admission admission.Policy
 }
 
@@ -66,7 +73,14 @@ func (h Handlers) issueTicket(w http.ResponseWriter, r *http.Request, p access.P
 		}
 	}
 
-	grant, err := h.Engine.IssueTicket(r.Context(), p.AccountID, p.UID, body.Channels)
+	superAdmin := false
+	if h.PermCheck != nil && p.AuthMethod != access.AuthPAT {
+		if ok, err := h.PermCheck.AllowedPermission(r.Context(), p, "admin.spaces.override-acl"); err == nil && ok {
+			superAdmin = true
+		}
+	}
+
+	grant, err := h.Engine.IssueTicketWithRole(r.Context(), p.AccountID, p.UID, superAdmin, body.Channels)
 	switch {
 	case err == nil:
 		transport.ReportResult(r.Context(), transport.Succeeded)
@@ -79,6 +93,8 @@ func (h Handlers) issueTicket(w http.ResponseWriter, r *http.Request, p access.P
 		transport.WriteRetryAfterError(h.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, 5, "gateway.draining", nil)
 	case errors.Is(err, hub.ErrTooManyChannels):
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "gateway.too_many_channels", nil)
+	case errors.Is(err, hub.ErrChannelForbidden):
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusForbidden, "gateway.channel_forbidden", nil)
 	case errors.Is(err, hub.ErrInvalidChannel):
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "gateway.invalid_channel", nil)
 	default:

@@ -2,23 +2,38 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
+	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
-const rbacPermCacheTTL = 15 * time.Second
+const (
+	rbacPermCacheTTL        = 15 * time.Second
+	rbacInvalidationChannel = "rbac:invalidate"
+)
+
+type rbacInvalidationMsg struct {
+	AccountID string `json:"accountId,omitempty"`
+}
 
 type Roles struct {
 	Handle   datastore.Handle
 	Accounts AccountDirectory
 	Cache    hotcache.Namespace
+	Broker   realtime.Broker
 }
 
 func NewRoles(handle datastore.Handle, accounts AccountDirectory, factory hotcache.Factory) (*Roles, error) {
-	r := &Roles{Handle: handle, Accounts: accounts}
+	return NewRolesWithBroker(handle, accounts, factory, nil)
+}
+
+func NewRolesWithBroker(handle datastore.Handle, accounts AccountDirectory, factory hotcache.Factory, broker realtime.Broker) (*Roles, error) {
+	r := &Roles{Handle: handle, Accounts: accounts, Broker: broker}
 	if factory != nil {
 		ns, err := factory.Namespace(hotcache.Spec{
 			Name:       "rbac-permissions",
@@ -33,15 +48,63 @@ func NewRoles(handle datastore.Handle, accounts AccountDirectory, factory hotcac
 	return r, nil
 }
 
+// Unit attaches cross-node RBAC cache invalidation subscription to the host lifecycle.
+func (p *Roles) Unit(id string) host.Unit {
+	return host.Unit{
+		ID: id,
+		Start: func(ctx context.Context, res host.ResourceScope, _ host.TaskScope) error {
+			if p.Broker == nil {
+				return nil
+			}
+			unsub, err := p.Broker.Subscribe(ctx, rbacInvalidationChannel, func(_ context.Context, payload []byte) {
+				if p.Cache == nil {
+					return
+				}
+				var msg rbacInvalidationMsg
+				if err := json.Unmarshal(payload, &msg); err != nil || msg.AccountID == "" {
+					p.Cache.Purge()
+					return
+				}
+				p.Cache.Delete(msg.AccountID)
+			})
+			if err != nil {
+				return err
+			}
+			return res.Defer("rbac-cache-invalidation-unsub", func(context.Context) error {
+				unsub()
+				return nil
+			})
+		},
+	}
+}
+
 func (p *Roles) InvalidateAccount(accountID string) {
-	if p != nil && p.Cache != nil && accountID != "" {
+	if p == nil || accountID == "" {
+		return
+	}
+	if p.Cache != nil {
 		p.Cache.Delete(accountID)
+	}
+	if p.Broker != nil {
+		if raw, err := json.Marshal(rbacInvalidationMsg{AccountID: accountID}); err == nil {
+			// Best-effort cross-replica invalidation; short L1 TTL bounds worst-case staleness.
+			_ = p.Broker.Publish(context.Background(), rbacInvalidationChannel, raw)
+		}
 	}
 }
 
 func (p *Roles) InvalidateAll() {
-	if p != nil && p.Cache != nil {
+	if p == nil {
+		return
+	}
+	if p.Cache != nil {
 		p.Cache.Purge()
+	}
+	if p.Broker != nil {
+		if raw, err := json.Marshal(rbacInvalidationMsg{}); err == nil {
+			// Best-effort cross-replica invalidation; short L1 TTL bounds worst-case staleness.
+			_ = p.Broker.Publish(context.Background(), rbacInvalidationChannel, raw)
+		}
 	}
 }
 

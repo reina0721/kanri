@@ -1,0 +1,5 @@
+{
+  "engine.invalid_input": "无效的搜索管理请求。",
+  "engine.forbidden": "您没有权限管理全文搜索引擎。",
+  "engine.unavailable": "全文搜索引擎暂时不可用。"
+}

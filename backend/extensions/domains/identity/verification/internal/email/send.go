@@ -62,6 +62,11 @@ func purposeScenario(purpose string, bound bool) (canonicalPurpose string, scena
 			return "", "", false
 		}
 		return "delete-email-2fa", "SendDisableUserEmail2FAVerificationCode", true
+	case "step-up":
+		if !bound {
+			return "", "", false
+		}
+		return "step-up", "SendGeneral2FAEmailVerificationCode", true
 	case "general":
 		if bound {
 			return "general", "SendGeneral2FAEmailVerificationCode", true

@@ -135,6 +135,15 @@ func (b *DatastoreBackend) SaveNamespace(ctx context.Context, rec api.NamespaceR
 		CreatedAtMilli: rev.CreatedAtMilli,
 	}
 	return st.WithinTx(ctx, func(txCtx context.Context) error {
+		var cur settingDoc
+		found, err := st.Collection(SettingsCollection).FindOne(txCtx, datastore.Eq("namespace", rec.Namespace), &cur)
+		if err != nil {
+			return err
+		}
+		if found && cur.Version >= rec.Version {
+			sDoc.Version = cur.Version + 1
+			rDoc.Version = sDoc.Version
+		}
 		if _, err := st.Collection(SettingsCollection).Replace(txCtx, datastore.Eq("namespace", rec.Namespace), sDoc, datastore.WithUpsert(true)); err != nil {
 			return err
 		}

@@ -1,0 +1,208 @@
+{
+  "format": 2,
+  "id": "domains.webhooks",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.webhooks.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.webhooks"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.webhooks.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "integrations.webhooks"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.webhooks.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.HTTPClient",
+          "name": "outboundhttp.safe-client",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ACL",
+          "name": "acl.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Enqueuer",
+          "name": "jobs.enqueuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "webhooks.store",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.webhooks.worker",
+      "register": "RegisterWorker",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "webhooks.store",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Listeners",
+          "slot": "domainevents.listeners",
+          "major": 1,
+          "ids": [
+            "webhook.fanout"
+          ]
+        },
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.handlers",
+          "major": 1,
+          "ids": [
+            "webhook.deliver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.webhooks.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "webhooks.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/spaces/{spaceId}/webhooks",
+            "POST /api/v1/spaces/{spaceId}/webhooks",
+            "PATCH /api/v1/spaces/{spaceId}/webhooks/{webhookId}",
+            "DELETE /api/v1/spaces/{spaceId}/webhooks/{webhookId}",
+            "POST /api/v1/spaces/{spaceId}/webhooks/{webhookId}/rotate-secret",
+            "POST /api/v1/spaces/{spaceId}/webhooks/{webhookId}/test",
+            "GET /api/v1/spaces/{spaceId}/webhooks/{webhookId}/deliveries",
+            "POST /api/v1/spaces/{spaceId}/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver",
+            "GET /api/v1/admin/webhooks",
+            "POST /api/v1/admin/webhooks",
+            "PATCH /api/v1/admin/webhooks/{webhookId}",
+            "DELETE /api/v1/admin/webhooks/{webhookId}",
+            "GET /api/v1/admin/webhooks/{webhookId}/deliveries",
+            "POST /api/v1/admin/webhooks/{webhookId}/test"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.webhooks.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "webhooks"
+          ]
+        }
+      ]
+    }
+  ]
+}

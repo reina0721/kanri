@@ -32,6 +32,14 @@ type Sessions interface {
 	ClearRestriction(context.Context, access.Principal, int64) (api.RestrictedAccount, error)
 }
 
+type ElevatedBearerWith2FA interface {
+	IssueElevatedBearerWithCode(context.Context, access.Principal, string, string, api.SessionMeta) session.ElevatedBearerOutcome
+}
+
+type AccountUnlocker interface {
+	UnlockAccount(context.Context, access.Principal, int64) (string, error)
+}
+
 type Changes interface {
 	ChangeEmail(context.Context, string, security.EmailChange) security.Change
 	ChangePassword(context.Context, string, string, security.PasswordChange) security.Change
@@ -73,6 +81,7 @@ func Register(routes transport.Routes, s Actions, guard Guard, cookies CookiePol
 		{"PATCH", "/api/v1/me/password", "", guard.RequireSession(e.changePassword)},
 		{"POST", "/api/v1/auth/password-reset", "", e.passwordReset()},
 		{"POST", "/api/v1/admin/users", "admin.users.create", guard.RequirePermission("admin.users.create", e.adminCreateUser)},
+		{"POST", "/api/v1/admin/users/{uid}/unlock", "admin.users.write", guard.RequirePermission("admin.users.write", e.unlockUser)},
 		{"PUT", "/api/v1/admin/users/{uid}/restriction", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.setRestriction)},
 		{"DELETE", "/api/v1/admin/users/{uid}/restriction", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.clearRestriction)},
 	} {
@@ -155,6 +164,12 @@ func (e endpoints) writeSignInResult(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		e.writeError(w, r, stdhttp.StatusConflict, "accounts.not_deactivating", nil)
 	case signin.MagicLinkInvalid:
 		e.writeError(w, r, stdhttp.StatusUnauthorized, "accounts.magic_link_invalid", nil)
+	case signin.MagicLinkDisabled:
+		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.magic_link_disabled", nil)
+	case signin.AccountLocked:
+		e.writeError(w, r, stdhttp.StatusLocked, "accounts.account_locked", nil)
+	case signin.MFAEnrollmentRequired:
+		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.mfa_enrollment_required", nil)
 	case signin.AccountMissing, signin.PasswordMismatch:
 		e.writeError(w, r, stdhttp.StatusUnauthorized, "accounts.invalid_credentials", nil)
 	case signin.TOTPRequired:
@@ -212,7 +227,12 @@ func (e endpoints) issueElevatedBearer(w stdhttp.ResponseWriter, r *stdhttp.Requ
 		return
 	}
 	meta := extractSessionMeta(r, e.actions.PeerExtractor, e.actions.GeoIP, "")
-	out := e.actions.IssueElevatedBearer(r.Context(), principal, in.Password, meta)
+	var out session.ElevatedBearerOutcome
+	if withCode, ok := e.actions.Sessions.(ElevatedBearerWith2FA); ok {
+		out = withCode.IssueElevatedBearerWithCode(r.Context(), principal, in.Password, in.VerificationCode, meta)
+	} else {
+		out = e.actions.IssueElevatedBearer(r.Context(), principal, in.Password, meta)
+	}
 	switch out.Status {
 	case session.ElevatedBearerIssued:
 		e.responder.Created(w, r, ElevatedBearerData{
@@ -226,6 +246,10 @@ func (e endpoints) issueElevatedBearer(w stdhttp.ResponseWriter, r *stdhttp.Requ
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_too_long", map[string]any{"maxBytes": credentials.MaxPasswordBytes})
 	case session.ElevatedBearerPasswordInvalid:
 		e.writeError(w, r, stdhttp.StatusUnauthorized, "accounts.old_password_invalid", nil)
+	case session.ElevatedBearer2FARequired:
+		e.writeError(w, r, stdhttp.StatusUnauthorized, "accounts.mfa_code_required", nil)
+	case session.ElevatedBearer2FAInvalid:
+		e.writeError(w, r, stdhttp.StatusUnauthorized, "accounts.verification_failed", nil)
 	case session.ElevatedBearerRateLimited:
 		e.writeRateLimited(w, r, out.RetryAfterSeconds)
 	default:
@@ -374,6 +398,34 @@ func (e endpoints) clearRestriction(w stdhttp.ResponseWriter, r *stdhttp.Request
 		return
 	}
 	e.responder.OK(w, r, toRestrictionData(res))
+}
+
+func (e endpoints) unlockUser(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	unlocker, ok := e.actions.Sessions.(AccountUnlocker)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
+	if err != nil || uid <= 0 {
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		return
+	}
+	accountID, err := unlocker.UnlockAccount(r.Context(), actor, uid)
+	if api.IsMissing(err) {
+		e.writeError(w, r, stdhttp.StatusNotFound, "accounts.account_not_found", nil)
+		return
+	}
+	if err != nil {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	e.responder.OK(w, r, UnlockAccountData{
+		AccountID: accountID,
+		UID:       uid,
+		Unlocked:  true,
+	})
 }
 
 func toRestrictionData(r api.RestrictedAccount) RestrictionData {

@@ -1,0 +1,5 @@
+{
+  "engine.invalid_input": "無効な検索管理リクエストです。",
+  "engine.forbidden": "全文検索エンジンを管理する権限がありません。",
+  "engine.unavailable": "全文検索エンジンは一時的に利用できません。"
+}

@@ -40,6 +40,7 @@ const (
 	OldPasswordMismatch
 	OldPasswordCheckFailed
 	PasswordTooLong
+	PasswordPolicyFailed
 	PasswordWriteFailed
 	PasswordChanged
 	InvalidRecovery

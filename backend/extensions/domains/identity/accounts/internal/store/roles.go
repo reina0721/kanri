@@ -217,6 +217,97 @@ func (s *Store) ListRestricted(ctx context.Context, state string, page, pageSize
 	return out, total, nil
 }
 
+// GetRestriction returns restriction metadata for a single account (consumed by pats hydration).
+func (s *Store) GetRestriction(ctx context.Context, accountID string) (api.RestrictedAccount, bool, error) {
+	if accountID == "" {
+		return api.RestrictedAccount{}, false, nil
+	}
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return api.RestrictedAccount{}, false, err
+	}
+	var doc document
+	found, err := col.FindOne(ctx, datastore.Eq("UUID", accountID), &doc)
+	if err != nil || !found {
+		return api.RestrictedAccount{}, false, err
+	}
+	return toRestrictedAccount(doc), true, nil
+}
+
+// RecordFailedLogin increments the failed login counter and locks the account when maxAttempts is reached.
+func (s *Store) RecordFailedLogin(ctx context.Context, accountID string, maxAttempts int, lockDurationMs, now int64) (int, *int64, error) {
+	if accountID == "" || maxAttempts <= 0 {
+		return 0, nil, nil
+	}
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return 0, nil, err
+	}
+	var updated document
+	found, err := col.FindOneAndUpdate(
+		ctx,
+		datastore.Eq("UUID", accountID),
+		datastore.NewUpdate().Inc("failedLoginCount", int64(1)).Set("editDateTime", now),
+		&updated,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil || !found {
+		return 0, nil, err
+	}
+	if updated.FailedLoginCount >= maxAttempts {
+		until := now + lockDurationMs
+		if _, err := col.UpdateOne(ctx,
+			datastore.Eq("UUID", accountID),
+			datastore.NewUpdate().Set("lockedUntil", until).Set("editDateTime", now),
+		); err != nil {
+			return updated.FailedLoginCount, nil, err
+		}
+		return updated.FailedLoginCount, &until, nil
+	}
+	return updated.FailedLoginCount, updated.LockedUntil, nil
+}
+
+// ResetFailedLogins clears failed login counters and temporary lockouts after successful authentication.
+func (s *Store) ResetFailedLogins(ctx context.Context, accountID string, now int64) error {
+	if accountID == "" {
+		return nil
+	}
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return err
+	}
+	_, err = col.UpdateOne(ctx,
+		datastore.Eq("UUID", accountID),
+		datastore.NewUpdate().Set("failedLoginCount", 0).Unset("lockedUntil").Set("editDateTime", now),
+	)
+	return err
+}
+
+// UnlockAccountByUID clears temporary failed-login lockout for an employee account.
+func (s *Store) UnlockAccountByUID(ctx context.Context, uid int64, now int64) (string, error) {
+	if uid <= 0 {
+		return "", absentAccount{datastore.ErrNotFound}
+	}
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return "", err
+	}
+	var updated document
+	found, err := col.FindOneAndUpdate(ctx,
+		datastore.Eq("uid", uid),
+		datastore.NewUpdate().Set("failedLoginCount", 0).Unset("lockedUntil").Set("editDateTime", now),
+		&updated,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", absentAccount{datastore.ErrNotFound}
+	}
+	return updated.UUID, nil
+}
+
 func toRestrictedAccount(d document) api.RestrictedAccount {
 	var uid int64
 	if d.UID != nil {

@@ -1,0 +1,98 @@
+// Package api exposes file checkout locks and real-time collaborative editing
+// session contracts.
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+)
+
+var (
+	ErrNotFound         = errors.New("lock or target document not found")
+	ErrForbidden        = errors.New("permission denied")
+	ErrInvalidInput     = errors.New("invalid lock or collab input")
+	ErrLockConflict     = errors.New("file is locked by another user")
+	ErrDisabled         = errors.New("locking or collaborative editing is disabled")
+	ErrRoomFull         = errors.New("collaborative room reached participant capacity")
+	ErrInvalidTicket    = errors.New("invalid or expired collaborative session ticket")
+	ErrUnavailable      = errors.New("locks or collaboration service unavailable")
+)
+
+const (
+	LockKindExclusive = "exclusive"
+	LockKindAdvisory  = "advisory"
+)
+
+// LockCheckResult is an unnamed struct alias matching spaces.LockCheckResult.
+type LockCheckResult = struct {
+	Allowed       bool
+	LockedBy      string
+	LockKind      string
+	LockExpiresAt int64
+}
+
+// Checker is the zero-cycle write-enforcement contract ("locks.checker@1").
+type Checker interface {
+	CheckWriteAllowed(ctx context.Context, spaceID, nodeID, accountID string) (LockCheckResult, error)
+}
+
+// Actor identifies the authenticated caller for lock & collab mutations.
+type Actor struct {
+	AccountID  string
+	SuperAdmin bool
+}
+
+// NodeLock represents an active file checkout lock.
+type NodeLock struct {
+	SpaceID     string
+	NodeID      string
+	HolderID    string
+	Kind        string
+	Reason      string
+	AcquiredAt  int64
+	RenewedAt   int64
+	ExpiresAt   int64
+}
+
+// AcquireLockInput requests a new or refreshed checkout lock.
+type AcquireLockInput struct {
+	SpaceID    string
+	NodeID     string
+	Kind       string
+	Reason     string
+	TTLMinutes int
+	Actor      Actor
+}
+
+// CollabSession describes a short-lived single-use ticket for joining a Yjs room.
+type CollabSession struct {
+	SpaceID      string
+	NodeID       string
+	Ticket       string
+	ExpiresAt    int64
+	Participants int
+	ReadOnly     bool
+}
+
+// ArchiveResult summarizes one archived version committed into kb_node_versions.
+type ArchiveResult struct {
+	SpaceID    string
+	NodeID     string
+	VersionNo  int64
+	RevisionNo int64
+	BlobHash   string
+	SizeBytes  int64
+}
+
+// Store is the domain contract ("locks.store@1") for locks and Yjs collaboration.
+type Store interface {
+	ListSpaceLocks(ctx context.Context, spaceID string, actor Actor) ([]NodeLock, error)
+	GetNodeLock(ctx context.Context, spaceID, nodeID string, actor Actor) (*NodeLock, error)
+	AcquireLock(ctx context.Context, in AcquireLockInput) (NodeLock, error)
+	RenewLock(ctx context.Context, spaceID, nodeID string, ttlMinutes int, actor Actor) (NodeLock, error)
+	ReleaseLock(ctx context.Context, spaceID, nodeID string, force bool, actor Actor) error
+	CreateCollabSession(ctx context.Context, spaceID, nodeID string, actor Actor) (CollabSession, error)
+	ArchiveCollabSnapshot(ctx context.Context, spaceID, nodeID, contentText, changeNote string, actor Actor) (ArchiveResult, error)
+	ServeCollabWS(w http.ResponseWriter, r *http.Request, spaceID, nodeID, ticket string)
+}

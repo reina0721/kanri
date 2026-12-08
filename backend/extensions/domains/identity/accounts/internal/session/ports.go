@@ -8,6 +8,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
 )
@@ -15,6 +16,11 @@ import (
 type Proofs interface {
 	VerifyLoginTOTP(context.Context, string, string, string) error
 	VerifyEmail(context.Context, string, string, string) error
+}
+
+// StepUpProofs optionally verifies an account's active 2FA factor during elevated Bearer issuance.
+type StepUpProofs interface {
+	VerifyAccount(context.Context, string, string, string, string) error
 }
 
 // UsernameMatch is the consumer-owned structural alias for profiles.username-lookup@1.0.0.
@@ -73,4 +79,5 @@ type Accounts struct {
 	SecurityAlert  SecurityAlerter
 	ActiveRegion   ActiveRegionToucher
 	Enqueuer       jobs.Enqueuer
+	RuntimeCfg     runtimecfg.Reader
 }

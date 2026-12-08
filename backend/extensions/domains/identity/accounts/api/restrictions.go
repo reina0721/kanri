@@ -16,7 +16,8 @@ type RestrictedAccount = struct {
 	RestrictedAt      *int64
 }
 
-// Restrictions exposes paginated queries over currently muted or banned accounts.
+// Restrictions exposes paginated queries and point lookups over muted or banned accounts.
 type Restrictions interface {
 	ListRestricted(ctx context.Context, state string, page, pageSize int, now int64) ([]RestrictedAccount, int64, error)
+	GetRestriction(ctx context.Context, accountID string) (RestrictedAccount, bool, error)
 }

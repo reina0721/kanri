@@ -1,0 +1,269 @@
+{
+  "format": 2,
+  "id": "domains.preview",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.preview.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.preview"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.preview.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "preview.renderer"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.preview.converter-bridge",
+      "register": "RegisterConverterBridge",
+      "requires": [
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Providers",
+          "slot": "docconverter.settings-provider",
+          "major": 1,
+          "ids": [
+            "preview-renderer"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.preview.service",
+      "register": "BindService",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Engine",
+          "name": "docconverter.engine",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Blobs",
+          "name": "blobs.store",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Metadata",
+          "name": "spaces.metadata-reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ACL",
+          "name": "acl.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Enqueuer",
+          "name": "jobs.enqueuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Service",
+          "name": "preview.service",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.Converter",
+          "name": "docpreview.converter",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.preview.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Service",
+          "name": "preview.service",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Accounts",
+          "name": "accounts.directory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/status",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/render",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/thumbnail",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.preview.worker",
+      "register": "RegisterWorker",
+      "requires": [
+        {
+          "to": "in.Service",
+          "name": "preview.service",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Enqueuer",
+          "name": "jobs.enqueuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.BlobUses",
+          "slot": "blobs.uses",
+          "major": 1,
+          "ids": [
+            "preview"
+          ]
+        },
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.handlers",
+          "major": 1,
+          "ids": [
+            "preview.render"
+          ]
+        },
+        {
+          "to": "in.Listeners",
+          "slot": "domainevents.listeners",
+          "major": 1,
+          "ids": [
+            "preview.prewarm"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.preview.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "preview"
+          ]
+        }
+      ]
+    }
+  ]
+}

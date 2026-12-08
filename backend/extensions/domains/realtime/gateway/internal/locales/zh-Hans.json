@@ -1,4 +1,5 @@
 {
+  "gateway.channel_forbidden": "无权订阅所请求的实时频道。",
   "gateway.draining": "实时网关正在平滑重启，请稍后重连。",
   "gateway.invalid_channel": "请求的实时频道无效或无权访问。",
   "gateway.invalid_ticket": "实时认证票据无效、已过期或已被使用。",
@@ -6,5 +7,6 @@
   "gateway.rate_limited": "实时连接请求过于频繁，请稍后重试。",
   "gateway.service_unavailable": "实时网关服务暂时不可用。",
   "gateway.too_many_channels": "单连接订阅的频道数量超出上限。",
+  "gateway.too_many_connections": "当前账号同时建立的实时连接数已达上限。",
   "gateway.upgrade_failed": "建立实时流连接失败。"
 }

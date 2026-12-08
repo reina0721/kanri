@@ -13,9 +13,12 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
+	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/api"
@@ -61,12 +64,24 @@ func RegisterSetup(in SetupInputs) error {
 	return in.Descriptors.AddDescriptor(store.Descriptor())
 }
 
+type SchemaInputs struct {
+	Schemas runtimecfg.SchemaSink
+}
+
+func RegisterSchema(in SchemaInputs) error {
+	if in.Schemas == nil {
+		return errors.New("domains.blobs.schema requires runtimecfg schema sink")
+	}
+	return in.Schemas.AddSchema(iblob.StorageQuotasSchema())
+}
+
 type StoreInputs struct {
 	Settings   Settings
 	Router     datastore.Router
 	BlobRouter objectstore.Router
 	Clock      clock.Source
 	Random     io.Reader
+	RuntimeCfg runtimecfg.Reader
 }
 
 type StoreOutputs struct {
@@ -86,30 +101,37 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		return StoreOutputs{}, err
 	}
 	st := store.New(in.Router.For(store.OwnerID), in.BlobRouter, signer, in.Clock, in.Settings.MaxFileBytes)
+	st.SetRuntimeCfg(in.RuntimeCfg)
 	return StoreOutputs{Store: st, Grants: st}, nil
 }
 
 type HTTPInputs struct {
-	Routes     transport.Routes
-	Store      api.Store
-	Grants     api.Grants
-	BlobRouter objectstore.Router
-	Guard      httpapi.Guard
-	Responder  transport.Responder
-	Admission  admission.Policy
-	Clock      clock.Source
+	Routes           transport.Routes
+	Store            api.Store
+	Grants           api.Grants
+	BlobRouter       objectstore.Router
+	Guard            httpapi.Guard
+	Responder        transport.Responder
+	Admission        admission.Policy
+	Clock            clock.Source
+	DLP              httpapi.DLPEvaluator
+	PeerExtractor    geoip.PeerExtractor
+	PreviewConverter docpreview.Converter
 }
 
 func RegisterHTTP(in HTTPInputs) error {
 	return httpapi.Handlers{
-		OwnerID:    store.OwnerID,
-		Store:      in.Store,
-		Grants:     in.Grants,
-		BlobRouter: in.BlobRouter,
-		Guard:      in.Guard,
-		Responder:  in.Responder,
-		Admission:  in.Admission,
-		Clock:      in.Clock,
+		OwnerID:          store.OwnerID,
+		Store:            in.Store,
+		Grants:           in.Grants,
+		BlobRouter:       in.BlobRouter,
+		Guard:            in.Guard,
+		Responder:        in.Responder,
+		Admission:        in.Admission,
+		Clock:            in.Clock,
+		DLP:              in.DLP,
+		PeerExtractor:    in.PeerExtractor,
+		PreviewConverter: in.PreviewConverter,
 	}.Register(in.Routes)
 }
 
@@ -118,15 +140,16 @@ type UsageScanners = gc.UsageScanners
 func NewUsageScanners() *UsageScanners { return gc.NewUsageScanners() }
 
 type GCWorkerInputs struct {
-	Store     api.Store
-	Clock     clock.Source
-	Scanners  *UsageScanners
-	Handlers  jobs.HandlerSink
-	Schedules jobs.ScheduleSink
+	Store      api.Store
+	Clock      clock.Source
+	Scanners   *UsageScanners
+	Handlers   jobs.HandlerSink
+	Schedules  jobs.ScheduleSink
+	RuntimeCfg runtimecfg.Reader
 }
 
 func RegisterGCWorker(in GCWorkerInputs) error {
-	return gc.Register(in.Handlers, in.Schedules, in.Store, in.Scanners, in.Clock)
+	return gc.RegisterWithConfig(in.Handlers, in.Schedules, in.Store, in.Scanners, in.Clock, in.RuntimeCfg)
 }
 
 type IndexInspectionInputs struct {

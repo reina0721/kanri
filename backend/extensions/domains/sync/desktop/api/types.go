@@ -8,12 +8,16 @@ import (
 )
 
 var (
-	ErrNotFound      = errors.New("sync client, plan, or batch not found")
-	ErrForbidden     = errors.New("sync operation forbidden")
-	ErrClientRevoked = errors.New("desktop sync client has been revoked")
-	ErrPlanExpired   = errors.New("sync plan has expired or already been committed")
-	ErrInvalidInput  = errors.New("invalid sync request input")
-	ErrAlreadyRolled = errors.New("sync batch has already been rolled back")
+	ErrNotFound        = errors.New("sync client, plan, or batch not found")
+	ErrForbidden       = errors.New("sync operation forbidden")
+	ErrClientRevoked   = errors.New("desktop sync client has been revoked")
+	ErrPlanExpired     = errors.New("sync plan has expired or already been committed")
+	ErrInvalidInput    = errors.New("invalid sync request input")
+	ErrAlreadyRolled   = errors.New("sync batch has already been rolled back")
+	ErrIPDenied        = errors.New("client ip is not allowed for synchronization")
+	ErrOfflineDisabled = errors.New("mobile offline cache is disabled by site policy")
+	ErrLimitReached    = errors.New("offline cache session limit reached")
+	ErrClientRequired  = errors.New("registered sync client id is required")
 )
 
 const (
@@ -195,28 +199,75 @@ type SpaceCursor struct {
 }
 
 type SyncClient struct {
-	ClientID     string
-	AccountID    string
-	DeviceName   string
-	Platform     string
-	AppVersion   string
-	RootPathHint string
-	SpaceIDs     []string
-	Cursors      map[string]SpaceCursor
-	LastSeenAt   int64
-	CreatedAt    int64
-	RevokedAt    *int64
+	ClientID              string
+	AccountID             string
+	DeviceName            string
+	DeviceKind            string // "desktop" | "mobile"
+	Platform              string // "windows" | "macos" | "linux" | "ios" | "android"
+	OSVersion             string
+	Arch                  string
+	AppVersion            string
+	RootPathHint          string
+	FSCapabilities        []string
+	SpaceIDs              []string
+	Cursors               map[string]SpaceCursor
+	LastIP                string
+	LastSeenAt            int64
+	CreatedAt             int64
+	RevokedAt             *int64
+	RemoteWipePending     bool
+	RemoteWipeRequestedAt *int64
 }
 
 type RegisterClientInput struct {
-	ClientID     string
-	AccountID    string
-	DeviceName   string
-	Platform     string
-	AppVersion   string
-	RootPathHint string
-	SpaceIDs     []string
-	Now          int64
+	ClientID       string
+	AccountID      string
+	DeviceName     string
+	DeviceKind     string
+	Platform       string
+	OSVersion      string
+	Arch           string
+	AppVersion     string
+	RootPathHint   string
+	FSCapabilities []string
+	SpaceIDs       []string
+	LastIP         string
+	Now            int64
+}
+
+type OfflineSession struct {
+	SessionID      string
+	ClientID       string
+	AccountID      string
+	SpaceID        string
+	NodeIDs        []string
+	ACLEpoch       int64
+	KeyFingerprint string
+	CreatedAt      int64
+	LastHeartbeat  int64
+	ExpiresAt      int64
+	RevokedAt      *int64
+}
+
+type CreateOfflineSessionInput struct {
+	ClientID       string
+	AccountID      string
+	SpaceID        string
+	NodeIDs        []string
+	ACLEpoch       int64
+	KeyFingerprint string
+	MaxSessions    int
+	TTLDays        int
+	Now            int64
+}
+
+type OfflineHeartbeatResult struct {
+	SessionID       string
+	Active          bool
+	WipeRequired    bool
+	Reason          string
+	CurrentACLEpoch int64
+	ExpiresAt       int64
 }
 
 type SyncPlanRecord struct {
@@ -267,4 +318,11 @@ type Store interface {
 	ListBatches(ctx context.Context, spaceID string, page, pageSize int) ([]SyncBatchRecord, int64, error)
 	GetBatch(ctx context.Context, spaceID, batchID string) (SyncBatchRecord, error)
 	MarkBatchRolledBack(ctx context.Context, spaceID, batchID string, rollbackRevNo, now int64) error
+	RequestRemoteWipe(ctx context.Context, clientID, callerAccountID string, allowAny bool, now int64) error
+	RecordClientLastIP(ctx context.Context, clientID, clientIP string, now int64)
+	CreateOfflineSession(ctx context.Context, in CreateOfflineSessionInput) (OfflineSession, error)
+	ListOfflineSessions(ctx context.Context, accountID string) ([]OfflineSession, error)
+	GetOfflineSession(ctx context.Context, sessionID, accountID string) (OfflineSession, error)
+	HeartbeatOfflineSession(ctx context.Context, sessionID, accountID string, currentACLEpoch, now int64) (OfflineHeartbeatResult, error)
+	DeleteOfflineSession(ctx context.Context, sessionID, accountID string) error
 }

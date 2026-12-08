@@ -1,5 +1,6 @@
 // Package hub manages live WebSocket/SSE sessions, room/user subscriptions,
-// broker fan-out, throttled video room presence counts, and quiescent draining.
+// platform realtimehub delegation, channel authorization, broker fan-out,
+// throttled video room presence counts, and quiescent draining.
 package hub
 
 import (
@@ -7,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/url"
@@ -17,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/cache"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
@@ -31,13 +34,133 @@ const (
 	MaxChannelsPerSession   = 16
 	DefaultSendBuffer       = 64
 	DefaultPresenceInterval = 4 * time.Second
+	DefaultHeartbeatSeconds = 25
+	DefaultTicketTTLSeconds = 30
+	DefaultMaxConnsAccount  = 10
+	RuntimeConfigNamespace  = "realtime.gateway"
 )
 
 var (
-	ErrDraining        = errors.New("realtime gateway is draining")
-	ErrInvalidChannel  = errors.New("invalid realtime channel")
-	ErrTooManyChannels = errors.New("channel subscription limit exceeded")
+	ErrDraining           = errors.New("realtime gateway is draining")
+	ErrInvalidChannel     = errors.New("invalid realtime channel")
+	ErrChannelForbidden   = errors.New("realtime channel access forbidden")
+	ErrTooManyChannels    = errors.New("channel subscription limit exceeded")
+	ErrTooManyConnections = errors.New("max realtime connections per account exceeded")
 )
+
+// HubSessionHandle structurally matches platform/realtimehub/api.SessionHandle.
+type HubSessionHandle = struct {
+	ID          string
+	AccountID   string
+	Send        <-chan realtime.Envelope
+	Done        <-chan struct{}
+	CloseReason func() string
+	Close       func()
+}
+
+// RealtimeHub structurally matches platform/realtimehub/api.Hub ("realtime.hub@1")
+// without introducing any cross-leaf Go import.
+type RealtimeHub interface {
+	Register(accountID string) (HubSessionHandle, error)
+	Unregister(connID string)
+	JoinRoom(ctx context.Context, connID, roomKey string) error
+	LeaveRoom(ctx context.Context, connID, roomKey string)
+	PublishRoom(ctx context.Context, roomKey, event string, payload []byte) error
+	PublishUser(ctx context.Context, accountID, event string, payload []byte) error
+	RoomOnlineCount(roomKey string) int
+	Drain(ctx context.Context, grace time.Duration) error
+}
+
+// ChannelAuthorizers collects passive channel authorization hooks during assembly.
+type ChannelAuthorizers struct {
+	mu   sync.RWMutex
+	byPx map[string]realtime.ChannelAuthorizer
+}
+
+// NewChannelAuthorizers allocates an empty authorizer registry.
+func NewChannelAuthorizers() *ChannelAuthorizers {
+	return &ChannelAuthorizers{
+		byPx: make(map[string]realtime.ChannelAuthorizer),
+	}
+}
+
+func (*ChannelAuthorizers) AuthorizerPrefix(item realtime.ChannelAuthorizer) string {
+	return item.Prefix
+}
+
+// AddChannelAuthorizer registers one prefix authorizer for slot "realtime.channel-authorizers@1".
+func (c *ChannelAuthorizers) AddChannelAuthorizer(item realtime.ChannelAuthorizer) error {
+	px := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(item.Prefix)), ":")
+	if px == "" {
+		return errors.New("realtime channel authorizer prefix is required")
+	}
+	if item.Authorize == nil {
+		return fmt.Errorf("realtime channel authorizer %q authorize func is required", px)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, exists := c.byPx[px]; exists {
+		return fmt.Errorf("duplicate realtime channel authorizer for prefix %q", px)
+	}
+	c.byPx[px] = realtime.ChannelAuthorizer{
+		Prefix:    px,
+		Authorize: item.Authorize,
+	}
+	return nil
+}
+
+func (c *ChannelAuthorizers) lookup(prefix string) (realtime.ChannelAuthorizer, bool) {
+	if c == nil {
+		return realtime.ChannelAuthorizer{}, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	auth, ok := c.byPx[prefix]
+	return auth, ok
+}
+
+// RuntimeConfigSchema returns the console-editable schema for namespace "realtime.gateway".
+func RuntimeConfigSchema() runtimecfg.SchemaSpec {
+	minConn, maxConn := 1.0, 200.0
+	minTicket, maxTicket := 5.0, 300.0
+	minHB, maxHB := 5.0, 120.0
+	return runtimecfg.SchemaSpec{
+		Namespace: RuntimeConfigNamespace,
+		Owner:     "domains.gateway",
+		Fields: []runtimecfg.FieldSpec{
+			{
+				Key:       "allowedOrigins",
+				Type:      runtimecfg.TypeStringList,
+				Default:   []string{},
+				HotReload: true,
+			},
+			{
+				Key:       "maxConnsPerAccount",
+				Type:      runtimecfg.TypeInt,
+				Default:   DefaultMaxConnsAccount,
+				Min:       &minConn,
+				Max:       &maxConn,
+				HotReload: true,
+			},
+			{
+				Key:       "ticketTtlSeconds",
+				Type:      runtimecfg.TypeInt,
+				Default:   DefaultTicketTTLSeconds,
+				Min:       &minTicket,
+				Max:       &maxTicket,
+				HotReload: true,
+			},
+			{
+				Key:       "heartbeatSeconds",
+				Type:      runtimecfg.TypeInt,
+				Default:   DefaultHeartbeatSeconds,
+				Min:       &minHB,
+				Max:       &maxHB,
+				HotReload: true,
+			},
+		},
+	}
+}
 
 // Settings holds static configuration loaded for domains.gateway.engine.
 type Settings struct {
@@ -89,9 +212,12 @@ func NormalizeOrigin(raw string) (string, bool) {
 // Options configures Engine construction.
 type Options struct {
 	Settings         Settings
+	Hub              RealtimeHub
 	Broker           realtime.Broker
+	RemoteCache      cache.RemoteStore
 	HotCache         hotcache.Factory
 	RuntimeCfg       runtimecfg.Reader
+	Authorizers      *ChannelAuthorizers
 	Clock            clock.Source
 	Random           io.Reader
 	Logger           *slog.Logger
@@ -105,20 +231,26 @@ type brokerSub struct {
 }
 
 type dynamicGatewayConfig struct {
-	AllowedOrigins []string `json:"allowedOrigins"`
+	AllowedOrigins     []string `json:"allowedOrigins"`
+	MaxConnsPerAccount int      `json:"maxConnsPerAccount"`
+	TicketTTLSeconds   int      `json:"ticketTtlSeconds"`
+	HeartbeatSeconds   int      `json:"heartbeatSeconds"`
 }
 
-// Engine coordinates tickets, live room/user channels, broker subscriptions,
-// presence throttling, and graceful drain.
+// Engine coordinates tickets, live room/user channels, platform realtimehub delegation,
+// channel authorization, broker subscriptions, presence throttling, and graceful drain.
 type Engine struct {
 	tickets          *tickets.Store
+	hub              RealtimeHub
 	broker           realtime.Broker
 	runtimeCfg       runtimecfg.Reader
+	authorizers      *ChannelAuthorizers
 	clock            clock.Source
 	random           io.Reader
 	logger           *slog.Logger
 	staticOrigins    []string
 	presenceInterval time.Duration
+	defaultTicketTTL time.Duration
 
 	nextID   atomic.Uint64
 	draining atomic.Bool
@@ -126,6 +258,7 @@ type Engine struct {
 
 	mu               sync.Mutex
 	sessions         map[string]*session
+	accountCounts    map[string]int
 	rooms            map[string]map[string]*session
 	brokerSubs       map[string]*brokerSub
 	presenceLastSent map[string]time.Time
@@ -134,11 +267,16 @@ type Engine struct {
 
 // NewEngine constructs an Engine without starting background goroutines or I/O.
 func NewEngine(opts Options) (*Engine, error) {
+	ticketTTL := opts.TicketTTL
+	if ticketTTL <= 0 {
+		ticketTTL = tickets.DefaultTTL
+	}
 	tStore, err := tickets.NewStore(tickets.Options{
-		HotCache: opts.HotCache,
-		Clock:    opts.Clock,
-		Random:   opts.Random,
-		TTL:      opts.TicketTTL,
+		RemoteCache: opts.RemoteCache,
+		HotCache:    opts.HotCache,
+		Clock:       opts.Clock,
+		Random:      opts.Random,
+		TTL:         ticketTTL,
 	})
 	if err != nil {
 		return nil, err
@@ -149,14 +287,18 @@ func NewEngine(opts Options) (*Engine, error) {
 	}
 	return &Engine{
 		tickets:          tStore,
+		hub:              opts.Hub,
 		broker:           opts.Broker,
 		runtimeCfg:       opts.RuntimeCfg,
+		authorizers:      opts.Authorizers,
 		clock:            opts.Clock,
 		random:           opts.Random,
 		logger:           opts.Logger,
 		staticOrigins:    slices.Clone(opts.Settings.AllowedOrigins),
 		presenceInterval: pInterval,
+		defaultTicketTTL: ticketTTL,
 		sessions:         make(map[string]*session),
+		accountCounts:    make(map[string]int),
 		rooms:            make(map[string]map[string]*session),
 		brokerSubs:       make(map[string]*brokerSub),
 		presenceLastSent: make(map[string]time.Time),
@@ -172,23 +314,55 @@ func (e *Engine) IsDraining() bool {
 	return e.draining.Load()
 }
 
+func (e *Engine) loadDynamicConfig(ctx context.Context) dynamicGatewayConfig {
+	defaults := dynamicGatewayConfig{
+		MaxConnsPerAccount: DefaultMaxConnsAccount,
+		TicketTTLSeconds:   int(e.defaultTicketTTL / time.Second),
+		HeartbeatSeconds:   DefaultHeartbeatSeconds,
+	}
+	if defaults.TicketTTLSeconds <= 0 {
+		defaults.TicketTTLSeconds = DefaultTicketTTLSeconds
+	}
+	if e.runtimeCfg == nil {
+		return defaults
+	}
+	cfg, _, err := runtimecfg.Load(ctx, e.runtimeCfg, RuntimeConfigNamespace, defaults)
+	if err != nil {
+		return defaults
+	}
+	if cfg.MaxConnsPerAccount <= 0 {
+		cfg.MaxConnsPerAccount = DefaultMaxConnsAccount
+	}
+	if cfg.TicketTTLSeconds <= 0 {
+		cfg.TicketTTLSeconds = DefaultTicketTTLSeconds
+	}
+	if cfg.HeartbeatSeconds <= 0 {
+		cfg.HeartbeatSeconds = DefaultHeartbeatSeconds
+	}
+	return cfg
+}
+
 // AllowedOrigins merges static REALTIME_ALLOWED_ORIGINS with optional dynamic runtimecfg overrides.
 func (e *Engine) AllowedOrigins(ctx context.Context) []string {
-	if e.runtimeCfg != nil {
-		cfg, _, err := runtimecfg.Load(ctx, e.runtimeCfg, "realtime.gateway", dynamicGatewayConfig{})
-		if err == nil && len(cfg.AllowedOrigins) > 0 {
-			out := make([]string, 0, len(cfg.AllowedOrigins))
-			for _, item := range cfg.AllowedOrigins {
-				if norm, ok := NormalizeOrigin(item); ok && !slices.Contains(out, norm) {
-					out = append(out, norm)
-				}
+	cfg := e.loadDynamicConfig(ctx)
+	if len(cfg.AllowedOrigins) > 0 {
+		out := make([]string, 0, len(cfg.AllowedOrigins))
+		for _, item := range cfg.AllowedOrigins {
+			if norm, ok := NormalizeOrigin(item); ok && !slices.Contains(out, norm) {
+				out = append(out, norm)
 			}
-			if len(out) > 0 {
-				return out
-			}
+		}
+		if len(out) > 0 {
+			return out
 		}
 	}
 	return slices.Clone(e.staticOrigins)
+}
+
+// HeartbeatInterval returns the active ping/keepalive interval from runtimecfg.
+func (e *Engine) HeartbeatInterval(ctx context.Context) time.Duration {
+	cfg := e.loadDynamicConfig(ctx)
+	return time.Duration(cfg.HeartbeatSeconds) * time.Second
 }
 
 // ValidateChannel enforces channel naming rules and prevents cross-user channel hijacking.
@@ -201,20 +375,57 @@ func (e *Engine) ValidateChannel(channel, accountID string) error {
 	if !ok || rest == "" || len(rest) > 128 {
 		return ErrInvalidChannel
 	}
-	if !isSafeChannelID(rest) {
-		return ErrInvalidChannel
-	}
 	switch prefix {
 	case "user":
-		if accountID == "" || rest != accountID {
+		if !isSafeChannelID(rest) || accountID == "" || rest != accountID {
+			return ErrInvalidChannel
+		}
+		return nil
+	case "space":
+		if !isSafeChannelID(rest) || accountID == "" {
+			return ErrInvalidChannel
+		}
+		return nil
+	case "doc":
+		spID, nodeID, ok := strings.Cut(rest, ":")
+		if !ok || spID == "" || nodeID == "" || !isSafeChannelID(spID) || !isSafeChannelID(nodeID) || accountID == "" {
 			return ErrInvalidChannel
 		}
 		return nil
 	case "video", "room":
+		if !isSafeChannelID(rest) {
+			return ErrInvalidChannel
+		}
 		return nil
 	default:
 		return ErrInvalidChannel
 	}
+}
+
+// AuthorizeChannel validates channel syntax and evaluates registered passive ChannelAuthorizers.
+// Protected prefixes ("space", "doc") are fail-closed unless explicitly approved by an authorizer.
+func (e *Engine) AuthorizeChannel(ctx context.Context, channel, accountID string, superAdmin bool) error {
+	if err := e.ValidateChannel(channel, accountID); err != nil {
+		return err
+	}
+	prefix, _, _ := strings.Cut(strings.TrimSpace(channel), ":")
+	if auth, ok := e.authorizers.lookup(prefix); ok {
+		allowed, err := auth.Authorize(ctx, accountID, strings.TrimSpace(channel), superAdmin)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrChannelForbidden
+		}
+		return nil
+	}
+	if prefix == "space" || prefix == "doc" {
+		if superAdmin {
+			return nil
+		}
+		return ErrChannelForbidden
+	}
+	return nil
 }
 
 func isSafeChannelID(s string) bool {
@@ -228,6 +439,10 @@ func isSafeChannelID(s string) bool {
 }
 
 func (e *Engine) IssueTicket(ctx context.Context, accountID string, uid int64, requestedChannels []string) (api.TicketGrant, error) {
+	return e.IssueTicketWithRole(ctx, accountID, uid, false, requestedChannels)
+}
+
+func (e *Engine) IssueTicketWithRole(ctx context.Context, accountID string, uid int64, superAdmin bool, requestedChannels []string) (api.TicketGrant, error) {
 	if e.IsDraining() {
 		return api.TicketGrant{}, ErrDraining
 	}
@@ -242,7 +457,7 @@ func (e *Engine) IssueTicket(ctx context.Context, accountID string, uid int64, r
 		if ch == "" {
 			continue
 		}
-		if err := e.ValidateChannel(ch, accountID); err != nil {
+		if err := e.AuthorizeChannel(ctx, ch, accountID, superAdmin); err != nil {
 			return api.TicketGrant{}, err
 		}
 		if !slices.Contains(clean, ch) {
@@ -252,7 +467,8 @@ func (e *Engine) IssueTicket(ctx context.Context, accountID string, uid int64, r
 			clean = append(clean, ch)
 		}
 	}
-	return e.tickets.Issue(ctx, accountID, uid, clean)
+	cfg := e.loadDynamicConfig(ctx)
+	return e.tickets.IssueWithOptions(ctx, accountID, uid, superAdmin, clean, time.Duration(cfg.TicketTTLSeconds)*time.Second)
 }
 
 func (e *Engine) RedeemTicket(ctx context.Context, token string) (api.TicketIdentity, bool) {
@@ -260,6 +476,10 @@ func (e *Engine) RedeemTicket(ctx context.Context, token string) (api.TicketIden
 }
 
 func (e *Engine) OpenSession(ctx context.Context, accountID string, uid int64, initialChannels []string) (api.Session, error) {
+	return e.OpenSessionWithRole(ctx, accountID, uid, false, initialChannels)
+}
+
+func (e *Engine) OpenSessionWithRole(ctx context.Context, accountID string, uid int64, superAdmin bool, initialChannels []string) (api.Session, error) {
 	if e.IsDraining() {
 		return nil, ErrDraining
 	}
@@ -275,7 +495,7 @@ func (e *Engine) OpenSession(ctx context.Context, accountID string, uid int64, i
 		if ch == "" {
 			continue
 		}
-		if err := e.ValidateChannel(ch, accountID); err != nil {
+		if err := e.AuthorizeChannel(ctx, ch, accountID, superAdmin); err != nil {
 			return nil, err
 		}
 		if !slices.Contains(dedup, ch) {
@@ -286,25 +506,66 @@ func (e *Engine) OpenSession(ctx context.Context, accountID string, uid int64, i
 		}
 	}
 
+	cfg := e.loadDynamicConfig(ctx)
+	var hubHandle HubSessionHandle
+	hasHub := e.hub != nil
+	if hasHub {
+		h, err := e.hub.Register(accountID)
+		if err != nil {
+			if strings.Contains(err.Error(), "draining") {
+				return nil, ErrDraining
+			}
+			if strings.Contains(err.Error(), "max connections") {
+				return nil, ErrTooManyConnections
+			}
+			return nil, err
+		}
+		hubHandle = h
+	}
+
 	id := "s" + strconv.FormatUint(e.nextID.Add(1), 10)
+	if hasHub && hubHandle.ID != "" {
+		id = hubHandle.ID
+	}
 	sess := &session{
-		id:        id,
-		accountID: accountID,
-		uid:       uid,
-		engine:    e,
-		sendCh:    make(chan api.Frame, DefaultSendBuffer),
-		drainCh:   make(chan struct{}),
-		channels:  make(map[string]bool, len(dedup)),
+		id:         id,
+		accountID:  accountID,
+		uid:        uid,
+		superAdmin: superAdmin,
+		engine:     e,
+		sendCh:     make(chan api.Frame, DefaultSendBuffer),
+		drainCh:    make(chan struct{}),
+		channels:   make(map[string]bool, len(dedup)),
+		hubHandle:  hubHandle,
+		hasHub:     hasHub,
 	}
 
 	e.mu.Lock()
 	if e.draining.Load() {
 		e.mu.Unlock()
+		if hasHub && hubHandle.Close != nil {
+			hubHandle.Close()
+		}
 		return nil, ErrDraining
+	}
+	if accountID != "" && cfg.MaxConnsPerAccount > 0 && e.accountCounts[accountID] >= cfg.MaxConnsPerAccount {
+		e.mu.Unlock()
+		if hasHub && hubHandle.Close != nil {
+			hubHandle.Close()
+		}
+		return nil, ErrTooManyConnections
+	}
+	if accountID != "" {
+		e.accountCounts[accountID]++
 	}
 	e.activeWG.Add(1)
 	e.sessions[id] = sess
 	e.mu.Unlock()
+
+	if hasHub {
+		sess.pumpDone = make(chan struct{})
+		go sess.pumpFromHub()
+	}
 
 	for _, ch := range dedup {
 		if err := sess.Subscribe(ctx, ch); err != nil {
@@ -315,10 +576,14 @@ func (e *Engine) OpenSession(ctx context.Context, accountID string, uid int64, i
 	return sess, nil
 }
 
-// PublishRoom publishes an event to a room channel via broker when configured or locally otherwise.
+// PublishRoom publishes an event to a room channel via platform realtimehub when wired,
+// broker when configured, or locally otherwise.
 func (e *Engine) PublishRoom(ctx context.Context, roomKey, event string, payload []byte) error {
 	if roomKey == "" || event == "" {
 		return ErrInvalidChannel
+	}
+	if e.hub != nil {
+		return e.hub.PublishRoom(ctx, roomKey, event, payload)
 	}
 	return e.publishEnvelope(ctx, roomKey, event, payload)
 }
@@ -327,6 +592,9 @@ func (e *Engine) PublishRoom(ctx context.Context, roomKey, event string, payload
 func (e *Engine) PublishUser(ctx context.Context, accountID, event string, payload []byte) error {
 	if accountID == "" || event == "" {
 		return ErrInvalidChannel
+	}
+	if e.hub != nil {
+		return e.hub.PublishUser(ctx, accountID, event, payload)
 	}
 	return e.publishEnvelope(ctx, "user:"+accountID, event, payload)
 }
@@ -351,6 +619,9 @@ func (e *Engine) publishEnvelope(ctx context.Context, channel, event string, pay
 
 // RoomOnlineCount returns the current number of local active sessions in roomKey.
 func (e *Engine) RoomOnlineCount(roomKey string) int {
+	if e.hub != nil {
+		return e.hub.RoomOnlineCount(roomKey)
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return len(e.rooms[roomKey])
@@ -406,7 +677,7 @@ func (e *Engine) Drain(ctx context.Context, grace time.Duration) error {
 		waitErr = waitCtx.Err()
 	}
 
-	// Release any remaining broker subscriptions once drain completes or times out.
+	// Release any remaining fallback broker subscriptions once drain completes or times out.
 	e.mu.Lock()
 	for ch, sub := range e.brokerSubs {
 		if sub.unsub != nil {
@@ -420,7 +691,7 @@ func (e *Engine) Drain(ctx context.Context, grace time.Duration) error {
 }
 
 func (e *Engine) subscribeSession(ctx context.Context, s *session, channel string) error {
-	if err := e.ValidateChannel(channel, s.accountID); err != nil {
+	if err := e.AuthorizeChannel(ctx, channel, s.accountID, s.superAdmin); err != nil {
 		return err
 	}
 
@@ -446,7 +717,7 @@ func (e *Engine) subscribeSession(ctx context.Context, s *session, channel strin
 	}
 	members[s.id] = s
 
-	if e.broker != nil {
+	if !s.hasHub && e.broker != nil {
 		if sub, exists := e.brokerSubs[channel]; exists {
 			sub.refCount++
 		} else {
@@ -457,13 +728,20 @@ func (e *Engine) subscribeSession(ctx context.Context, s *session, channel strin
 	shouldPresence := strings.HasPrefix(channel, "video:")
 	e.mu.Unlock()
 
-	if needBrokerSub {
+	if s.hasHub {
+		// User personal channel ("user:<accountId>") is already attached by hub.Register(accountID).
+		if !strings.HasPrefix(channel, "user:") {
+			if err := e.hub.JoinRoom(ctx, s.id, channel); err != nil {
+				e.unsubscribeSession(s, channel)
+				return err
+			}
+		}
+	} else if needBrokerSub {
 		chName := channel
 		unsub, err := e.broker.Subscribe(ctx, chName, func(_ context.Context, payload []byte) {
 			e.deliverBrokerPayload(chName, payload)
 		})
 		if err != nil {
-			// Roll back membership cleanly on broker subscribe failure.
 			e.unsubscribeSession(s, channel)
 			return err
 		}
@@ -506,15 +784,20 @@ func (e *Engine) unsubscribeSession(s *session, channel string) {
 			shouldPresence = true
 		}
 	}
-	if sub, exists := e.brokerSubs[channel]; exists {
-		sub.refCount--
-		if sub.refCount <= 0 {
-			unsub = sub.unsub
-			delete(e.brokerSubs, channel)
+	if !s.hasHub {
+		if sub, exists := e.brokerSubs[channel]; exists {
+			sub.refCount--
+			if sub.refCount <= 0 {
+				unsub = sub.unsub
+				delete(e.brokerSubs, channel)
+			}
 		}
 	}
 	e.mu.Unlock()
 
+	if s.hasHub && !strings.HasPrefix(channel, "user:") {
+		e.hub.LeaveRoom(context.Background(), s.id, channel)
+	}
 	if unsub != nil {
 		unsub()
 	}
@@ -531,6 +814,13 @@ func (e *Engine) closeSession(s *session) {
 	}
 	s.closed = true
 	delete(e.sessions, s.id)
+	if s.accountID != "" {
+		if e.accountCounts[s.accountID] > 1 {
+			e.accountCounts[s.accountID]--
+		} else {
+			delete(e.accountCounts, s.accountID)
+		}
+	}
 	channels := make([]string, 0, len(s.channels))
 	for ch := range s.channels {
 		channels = append(channels, ch)
@@ -551,19 +841,29 @@ func (e *Engine) closeSession(s *session) {
 				presenceRooms = append(presenceRooms, ch)
 			}
 		}
-		if sub, exists := e.brokerSubs[ch]; exists {
-			sub.refCount--
-			if sub.refCount <= 0 {
-				if sub.unsub != nil {
-					unsubs = append(unsubs, sub.unsub)
+		if !s.hasHub {
+			if sub, exists := e.brokerSubs[ch]; exists {
+				sub.refCount--
+				if sub.refCount <= 0 {
+					if sub.unsub != nil {
+						unsubs = append(unsubs, sub.unsub)
+					}
+					delete(e.brokerSubs, ch)
 				}
-				delete(e.brokerSubs, ch)
 			}
 		}
 	}
 	e.mu.Unlock()
 
 	s.signalDrain()
+	if s.hasHub {
+		if s.hubHandle.Close != nil {
+			s.hubHandle.Close()
+		}
+		if s.pumpDone != nil {
+			<-s.pumpDone
+		}
+	}
 	for _, fn := range unsubs {
 		fn()
 	}
@@ -696,16 +996,45 @@ func (e *Engine) fanoutFrame(channel string, frame api.Frame) {
 }
 
 type session struct {
-	id        string
-	accountID string
-	uid       int64
-	engine    *Engine
-	sendCh    chan api.Frame
-	drainCh   chan struct{}
-	drainOnce sync.Once
+	id         string
+	accountID  string
+	uid        int64
+	superAdmin bool
+	engine     *Engine
+	sendCh     chan api.Frame
+	drainCh    chan struct{}
+	drainOnce  sync.Once
+
+	hasHub    bool
+	hubHandle HubSessionHandle
+	pumpDone  chan struct{}
 
 	closed   bool
 	channels map[string]bool
+}
+
+func (s *session) pumpFromHub() {
+	defer close(s.pumpDone)
+	for {
+		select {
+		case <-s.hubHandle.Done:
+			s.signalDrain()
+			return
+		case <-s.drainCh:
+			return
+		case env := <-s.hubHandle.Send:
+			frame := envelopeToFrame(env)
+			select {
+			case s.sendCh <- frame:
+			case <-s.drainCh:
+				return
+			case <-s.hubHandle.Done:
+				s.signalDrain()
+				return
+			default:
+			}
+		}
+	}
 }
 
 func (s *session) ID() string                   { return s.id }

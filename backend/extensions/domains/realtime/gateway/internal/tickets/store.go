@@ -1,16 +1,19 @@
 // Package tickets implements a bounded, single-use short-lived ticket store
-// for authenticating cross-origin WebSocket and SSE handshakes.
+// for authenticating cross-origin WebSocket and SSE handshakes across single-node
+// and multi-replica deployments.
 package tickets
 
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/cache"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
@@ -19,6 +22,7 @@ import (
 
 const (
 	CacheNamespaceName = "realtime-gateway-tickets"
+	remoteKeyPrefix    = "rt:ticket:"
 	DefaultTTL         = 30 * time.Second
 	DefaultMaxEntries  = 16384
 )
@@ -32,6 +36,7 @@ type Store struct {
 	maxEntries int
 	clock      clock.Source
 	random     io.Reader
+	remote     cache.RemoteStore
 	cache      hotcache.Namespace
 
 	mu       sync.Mutex
@@ -40,14 +45,24 @@ type Store struct {
 
 // Options configures ticket Store construction.
 type Options struct {
-	HotCache   hotcache.Factory
-	Clock      clock.Source
-	Random     io.Reader
-	TTL        time.Duration
-	MaxEntries int
+	RemoteCache cache.RemoteStore
+	HotCache    hotcache.Factory
+	Clock       clock.Source
+	Random      io.Reader
+	TTL         time.Duration
+	MaxEntries  int
 }
 
-// NewStore creates a bounded ticket store backed by hotcache when available.
+type wireTicket struct {
+	AccountID  string   `json:"accountId"`
+	UID        int64    `json:"uid"`
+	SuperAdmin bool     `json:"superAdmin,omitempty"`
+	Channels   []string `json:"channels,omitempty"`
+	ExpiresAt  int64    `json:"expiresAt"`
+}
+
+// NewStore creates a bounded ticket store backed by distributed RemoteCache (when wired)
+// or local hotcache / bounded map fallback.
 func NewStore(opts Options) (*Store, error) {
 	ttl := opts.TTL
 	if ttl <= 0 {
@@ -62,6 +77,7 @@ func NewStore(opts Options) (*Store, error) {
 		maxEntries: maxEntries,
 		clock:      opts.Clock,
 		random:     opts.Random,
+		remote:     opts.RemoteCache,
 	}
 	if opts.HotCache != nil {
 		ns, err := opts.HotCache.Namespace(hotcache.Spec{
@@ -73,7 +89,7 @@ func NewStore(opts Options) (*Store, error) {
 			return nil, err
 		}
 		s.cache = ns
-	} else {
+	} else if s.remote == nil {
 		s.fallback = make(map[string]api.TicketIdentity, 128)
 	}
 	return s, nil
@@ -81,8 +97,16 @@ func NewStore(opts Options) (*Store, error) {
 
 // Issue generates a cryptographically random one-time ticket bound to accountID/uid.
 func (s *Store) Issue(ctx context.Context, accountID string, uid int64, channels []string) (api.TicketGrant, error) {
+	return s.IssueWithOptions(ctx, accountID, uid, false, channels, s.ttl)
+}
+
+// IssueWithOptions generates a one-time ticket with explicit role flag and TTL override.
+func (s *Store) IssueWithOptions(ctx context.Context, accountID string, uid int64, superAdmin bool, channels []string, ttl time.Duration) (api.TicketGrant, error) {
 	if accountID == "" {
 		return api.TicketGrant{}, errors.New("accountID is required to issue a realtime ticket")
+	}
+	if ttl <= 0 {
+		ttl = s.ttl
 	}
 	var buf [32]byte
 	if _, err := io.ReadFull(entropy.Reader(s.random), buf[:]); err != nil {
@@ -90,12 +114,34 @@ func (s *Store) Issue(ctx context.Context, accountID string, uid int64, channels
 	}
 	token := base64.RawURLEncoding.EncodeToString(buf[:])
 	now := clock.Now(s.clock).UTC()
-	expiresAt := now.Add(s.ttl)
+	expiresAt := now.Add(ttl)
 	rec := api.TicketIdentity{
-		AccountID: accountID,
-		UID:       uid,
-		Channels:  slices.Clone(channels),
-		ExpiresAt: expiresAt,
+		AccountID:  accountID,
+		UID:        uid,
+		SuperAdmin: superAdmin,
+		Channels:   slices.Clone(channels),
+		ExpiresAt:  expiresAt,
+	}
+
+	if s.remote != nil {
+		raw, err := json.Marshal(wireTicket{
+			AccountID:  rec.AccountID,
+			UID:        rec.UID,
+			SuperAdmin: rec.SuperAdmin,
+			Channels:   rec.Channels,
+			ExpiresAt:  rec.ExpiresAt.UnixMilli(),
+		})
+		if err != nil {
+			return api.TicketGrant{}, err
+		}
+		if err := s.remote.Set(ctx, remoteKeyPrefix+token, raw, ttl); err != nil {
+			return api.TicketGrant{}, err
+		}
+		return api.TicketGrant{
+			Ticket:    token,
+			ExpiresAt: expiresAt.UnixMilli(),
+			Channels:  slices.Clone(channels),
+		}, nil
 	}
 
 	s.mu.Lock()
@@ -103,7 +149,7 @@ func (s *Store) Issue(ctx context.Context, accountID string, uid int64, channels
 	if s.cache != nil {
 		s.cache.Set(ctx, token, hotcache.Entry{
 			Value: rec,
-			TTL:   s.ttl,
+			TTL:   ttl,
 		})
 	} else {
 		if len(s.fallback) >= s.maxEntries {
@@ -131,6 +177,32 @@ func (s *Store) Redeem(ctx context.Context, token string) (api.TicketIdentity, b
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if s.remote != nil {
+		key := remoteKeyPrefix + token
+		raw, found, err := s.remote.Get(ctx, key)
+		if err != nil || !found || len(raw) == 0 {
+			return api.TicketIdentity{}, false
+		}
+		if delErr := s.remote.Delete(ctx, key); delErr != nil {
+			return api.TicketIdentity{}, false
+		}
+		var wt wireTicket
+		if err := json.Unmarshal(raw, &wt); err != nil || wt.AccountID == "" {
+			return api.TicketIdentity{}, false
+		}
+		rec := api.TicketIdentity{
+			AccountID:  wt.AccountID,
+			UID:        wt.UID,
+			SuperAdmin: wt.SuperAdmin,
+			Channels:   wt.Channels,
+			ExpiresAt:  time.UnixMilli(wt.ExpiresAt).UTC(),
+		}
+		if !now.Before(rec.ExpiresAt) {
+			return api.TicketIdentity{}, false
+		}
+		return rec, true
+	}
 
 	var rec api.TicketIdentity
 	var ok bool

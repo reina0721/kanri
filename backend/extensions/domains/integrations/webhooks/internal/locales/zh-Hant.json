@@ -1,0 +1,9 @@
+{
+  "webhooks.invalid_input": "無效的 Webhook 目標網址或訂閱參數。",
+  "webhooks.not_found": "找不到指定的 Webhook 訂閱或投遞記錄。",
+  "webhooks.forbidden": "您沒有權限管理此範圍的 Webhook。",
+  "webhooks.disabled": "站點原則目前已停用事件 Webhook。",
+  "webhooks.limit_reached": "Webhook 訂閱數量已達上限。",
+  "webhooks.unavailable": "Webhook 服務暫時無法使用。",
+  "webhooks.rate_limited": "Webhook 管理請求過於頻繁，請稍後重試。"
+}

@@ -1,0 +1,221 @@
+{
+  "format": 2,
+  "id": "domains.approvals",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.approvals.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.approvals"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.approvals.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "library.approvals"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.approvals.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.ACL",
+          "name": "acl.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Metadata",
+          "name": "spaces.metadata-reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.VersionWriter",
+          "name": "spaces.version-writer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Blobs",
+          "name": "blobs.store",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Notifications",
+          "name": "notifications.dispatcher",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Events",
+          "name": "domainevents.dispatcher",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "approvals.store",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.approvals.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "approvals.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Admission",
+          "name": "admission.policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/spaces/{spaceId}/approvals",
+            "POST /api/v1/spaces/{spaceId}/approvals",
+            "GET /api/v1/spaces/{spaceId}/approvals/{requestId}",
+            "GET /api/v1/spaces/{spaceId}/approvals/{requestId}/diff",
+            "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/approve",
+            "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/reject",
+            "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/withdraw"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.approvals.worker",
+      "register": "RegisterWorker",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "approvals.store",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.BlobUses",
+          "slot": "blobs.uses",
+          "major": 1,
+          "ids": [
+            "approvals"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.approvals.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "approvals"
+          ]
+        }
+      ]
+    }
+  ]
+}

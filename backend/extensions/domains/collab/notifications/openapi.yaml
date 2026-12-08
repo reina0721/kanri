@@ -1,0 +1,74 @@
+paths:
+  /api/v1/me/notifications:
+    get:
+      operationId: listMyNotifications
+      summary: List in-app notifications for the current user
+      responses:
+        "200":
+          description: Paginated notification inbox with unread count
+  /api/v1/me/notifications/{notificationId}/read:
+    post:
+      operationId: markNotificationRead
+      summary: Mark a single notification as read
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Marked as read
+  /api/v1/me/notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      summary: Mark all unread notifications as read
+      responses:
+        "200":
+          description: Count of notifications marked as read
+  /api/v1/me/notification-preferences:
+    get:
+      operationId: getNotificationPreferences
+      summary: Get current user notification channel preferences
+      responses:
+        "200":
+          description: Channel preferences
+    put:
+      operationId: updateNotificationPreferences
+      summary: Update current user notification channel preferences
+      responses:
+        "200":
+          description: Updated channel preferences
+  /api/v1/me/push-devices:
+    get:
+      operationId: listMyPushDevices
+      summary: List registered Web Push and mobile push devices
+      responses:
+        "200":
+          description: Registered push devices
+    post:
+      operationId: registerMyPushDevice
+      summary: Register a Web Push subscription or mobile push device token
+      responses:
+        "201":
+          description: Registered push device
+  /api/v1/me/push-devices/{deviceId}:
+    delete:
+      operationId: deleteMyPushDevice
+      summary: Unregister a push notification device
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Push device removed
+  /api/v1/notifications/web-push-key:
+    get:
+      operationId: getWebPushPublicKey
+      summary: Retrieve active VAPID public key for browser Web Push subscription
+      responses:
+        "200":
+          description: VAPID public key metadata

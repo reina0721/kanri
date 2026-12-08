@@ -1,0 +1,9 @@
+{
+  "webhooks.invalid_input": "无效的 Webhook 目标地址或订阅参数。",
+  "webhooks.not_found": "未找到指定的 Webhook 订阅或投递记录。",
+  "webhooks.forbidden": "您没有权限管理此范围的 Webhook。",
+  "webhooks.disabled": "站点策略当前已禁用事件 Webhook。",
+  "webhooks.limit_reached": "Webhook 订阅数量已达到上限。",
+  "webhooks.unavailable": "Webhook 服务暂时不可用。",
+  "webhooks.rate_limited": "Webhook 管理请求过于频繁，请稍后重试。"
+}

@@ -17,5 +17,6 @@
   "acl.not_found": "找不到對應的目標資源、權限規則或範本。",
   "acl.preset_key_taken": "該權限範本識別碼已被佔用。",
   "acl.rate_limited": "權限變更過於頻繁，請稍後再試。",
+  "acl.step_up_required": "修改存取控制規則或安全原則前需要先完成二次安全驗證。",
   "acl.unavailable": "權限服務暫時無法使用。"
 }

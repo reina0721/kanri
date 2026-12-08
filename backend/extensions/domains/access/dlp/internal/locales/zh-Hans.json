@@ -1,0 +1,10 @@
+{
+  "dlp.code_expired": "二次安全验证码已过期，请重新获取。",
+  "dlp.code_invalid": "二次安全验证码不正确。",
+  "dlp.forbidden": "当前凭证类型不支持执行二次安全验证。",
+  "dlp.invalid_input": "提交的二次安全验证参数不合法。",
+  "dlp.mail_unavailable": "邮件发送服务暂不可用，无法发送安全验证码。",
+  "dlp.rate_limited": "安全验证请求过于频繁，请稍后再试。",
+  "dlp.too_many_attempts": "验证码尝试失败次数过多，请重新获取验证码。",
+  "dlp.unavailable": "数据防泄漏策略服务暂时不可用。"
+}

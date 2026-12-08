@@ -41,6 +41,8 @@ type document struct {
 	MemorializedAt          *int64   `ds:"memorializedAt,omitempty"`
 	MemorialReason          string   `ds:"memorialReason,omitempty"`
 	MemorialCommentPolicy   string   `ds:"memorialCommentPolicy,omitempty"`
+	FailedLoginCount        int      `ds:"failedLoginCount,omitempty"`
+	LockedUntil             *int64   `ds:"lockedUntil,omitempty"`
 }
 
 type Store struct {

@@ -1,0 +1,75 @@
+paths:
+  /api/v1/spaces/{spaceId}/approvals:
+    get:
+      operationId: listSpaceApprovals
+      tags: [library, approvals]
+      summary: List document publish approval requests visible to the caller in a space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Paginated approval requests }
+    post:
+      operationId: submitDocumentApproval
+      tags: [library, approvals]
+      summary: Submit a new file or file update draft for manager publish approval
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+      responses:
+        "201": { description: Approval request created }
+  /api/v1/spaces/{spaceId}/approvals/{requestId}:
+    get:
+      operationId: getDocumentApproval
+      tags: [library, approvals]
+      summary: Inspect one document publish approval request
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Approval request metadata }
+  /api/v1/spaces/{spaceId}/approvals/{requestId}/diff:
+    get:
+      operationId: diffDocumentApproval
+      tags: [library, approvals]
+      summary: Compare the pending approval draft against the current official published file version
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Line-by-line draft diff }
+  /api/v1/spaces/{spaceId}/approvals/{requestId}/approve:
+    post:
+      operationId: approveDocumentPublish
+      tags: [library, approvals]
+      summary: Approve a pending request and atomically publish it as a new official file version
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Approval granted and official file version published }
+  /api/v1/spaces/{spaceId}/approvals/{requestId}/reject:
+    post:
+      operationId: rejectDocumentPublish
+      tags: [library, approvals]
+      summary: Reject a pending document publish request with a review comment
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Approval request rejected }
+  /api/v1/spaces/{spaceId}/approvals/{requestId}/withdraw:
+    post:
+      operationId: withdrawDocumentApproval
+      tags: [library, approvals]
+      summary: Withdraw a pending document publish request before it is decided
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Approval request withdrawn }

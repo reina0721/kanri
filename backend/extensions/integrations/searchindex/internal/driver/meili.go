@@ -1,0 +1,198 @@
+package driver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/meilisearch/meilisearch-go"
+	"github.com/reina0721/kanri/backend/contracts/infra/searchindex"
+)
+
+type meiliBackend struct {
+	client    meilisearch.ServiceManager
+	indexName string
+}
+
+type meiliDoc struct {
+	ID        string   `json:"id"`
+	SpaceID   string   `json:"spaceId"`
+	NodeID    string   `json:"nodeId"`
+	Kind      string   `json:"kind"`
+	Name      string   `json:"name"`
+	Path      string   `json:"path"`
+	Tags      []string `json:"tags"`
+	MIMEType  string   `json:"mimeType"`
+	Content   string   `json:"content"`
+	UpdatedAt int64    `json:"updatedAt"`
+}
+
+func newMeiliBackend(cfg searchindex.RuntimeSettings, hc *http.Client) (*meiliBackend, error) {
+	if strings.TrimSpace(cfg.Endpoint) == "" {
+		return nil, errors.New("meilisearch endpoint is required")
+	}
+	idxName := strings.TrimSpace(cfg.IndexName)
+	if idxName == "" {
+		idxName = "kanri_nodes"
+	}
+	opts := []meilisearch.Option{
+		meilisearch.WithAPIKey(cfg.APIKey),
+	}
+	if hc != nil {
+		opts = append(opts, meilisearch.WithCustomClient(hc))
+	}
+	client := meilisearch.New(cfg.Endpoint, opts...)
+	return &meiliBackend{
+		client:    client,
+		indexName: idxName,
+	}, nil
+}
+
+func (m *meiliBackend) Close() error { return nil }
+
+func (m *meiliBackend) ensureFilterable(ctx context.Context) {
+	attrs := []interface{}{"spaceId", "kind"}
+	// Best-effort filterable attribute setup on Meilisearch index.
+	_, _ = m.client.Index(m.indexName).UpdateFilterableAttributes(ctx, &attrs)
+}
+
+func (m *meiliBackend) Index(ctx context.Context, doc searchindex.Document) error {
+	return m.IndexBatch(ctx, []searchindex.Document{doc})
+}
+
+func (m *meiliBackend) IndexBatch(ctx context.Context, docs []searchindex.Document) error {
+	if len(docs) == 0 {
+		return nil
+	}
+	m.ensureFilterable(ctx)
+	items := make([]meiliDoc, 0, len(docs))
+	for _, d := range docs {
+		items = append(items, meiliDoc{
+			ID:        d.ID,
+			SpaceID:   d.SpaceID,
+			NodeID:    d.NodeID,
+			Kind:      d.Kind,
+			Name:      d.Name,
+			Path:      d.Path,
+			Tags:      d.Tags,
+			MIMEType:  d.MIMEType,
+			Content:   d.Content,
+			UpdatedAt: d.UpdatedAt,
+		})
+	}
+	pk := "id"
+	_, err := m.client.Index(m.indexName).AddDocuments(ctx, items, &meilisearch.DocumentOptions{PrimaryKey: &pk})
+	return err
+}
+
+func (m *meiliBackend) Delete(ctx context.Context, id string) error {
+	if strings.TrimSpace(id) == "" {
+		return nil
+	}
+	_, err := m.client.Index(m.indexName).DeleteDocument(ctx, id, nil)
+	return err
+}
+
+func (m *meiliBackend) DeleteBySpace(ctx context.Context, spaceID string) error {
+	if strings.TrimSpace(spaceID) == "" {
+		return nil
+	}
+	filter := fmt.Sprintf("spaceId = %q", spaceID)
+	_, err := m.client.Index(m.indexName).DeleteDocumentsByFilter(ctx, filter, nil)
+	return err
+}
+
+func (m *meiliBackend) Search(ctx context.Context, q searchindex.Query) (searchindex.SearchResult, error) {
+	text := strings.TrimSpace(q.Text)
+	if text == "" {
+		return searchindex.SearchResult{}, nil
+	}
+	limit := int64(q.Limit)
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
+	offset := int64(q.Offset)
+	if offset < 0 {
+		offset = 0
+	}
+	filters := make([]string, 0, 2)
+	if len(q.SpaceIDs) > 0 {
+		quoted := make([]string, 0, len(q.SpaceIDs))
+		for _, sid := range q.SpaceIDs {
+			quoted = append(quoted, fmt.Sprintf("%q", sid))
+		}
+		filters = append(filters, "spaceId IN ["+strings.Join(quoted, ",")+"]")
+	}
+	if kind := strings.TrimSpace(q.Kind); kind != "" {
+		filters = append(filters, fmt.Sprintf("kind = %q", kind))
+	}
+	req := &meilisearch.SearchRequest{
+		Limit:                 limit,
+		Offset:                offset,
+		AttributesToCrop:      []string{"content"},
+		CropLength:            40,
+		AttributesToHighlight: []string{"content", "name"},
+		ShowRankingScore:      true,
+	}
+	if len(filters) > 0 {
+		req.Filter = strings.Join(filters, " AND ")
+	}
+	resp, err := m.client.Index(m.indexName).Search(ctx, text, req)
+	if err != nil {
+		return searchindex.SearchResult{}, err
+	}
+	hits := make([]searchindex.Hit, 0, len(resp.Hits))
+	for _, rawHit := range resp.Hits {
+		var parsed struct {
+			ID           string  `json:"id"`
+			SpaceID      string  `json:"spaceId"`
+			NodeID       string  `json:"nodeId"`
+			Content      string  `json:"content"`
+			RankingScore float64 `json:"_rankingScore"`
+			Formatted    struct {
+				Content string `json:"content"`
+				Name    string `json:"name"`
+			} `json:"_formatted"`
+		}
+		b, mErr := json.Marshal(rawHit)
+		if mErr != nil || json.Unmarshal(b, &parsed) != nil {
+			continue
+		}
+		snippet := strings.TrimSpace(parsed.Formatted.Content)
+		if snippet == "" {
+			snippet = strings.TrimSpace(parsed.Formatted.Name)
+		}
+		if snippet == "" {
+			snippet = truncateSnippet(parsed.Content, 200)
+		}
+		hits = append(hits, searchindex.Hit{
+			ID:      parsed.ID,
+			SpaceID: parsed.SpaceID,
+			NodeID:  parsed.NodeID,
+			Score:   parsed.RankingScore,
+			Snippet: snippet,
+		})
+	}
+	return searchindex.SearchResult{
+		Hits:  hits,
+		Total: resp.EstimatedTotalHits,
+	}, nil
+}
+
+func (m *meiliBackend) Stats(ctx context.Context) (searchindex.Stats, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	st, err := m.client.Index(m.indexName).GetStats(ctx, nil)
+	if err != nil {
+		return searchindex.Stats{Driver: "meilisearch", Ready: false}, err
+	}
+	return searchindex.Stats{
+		Driver:   "meilisearch",
+		DocCount: st.NumberOfDocuments,
+		Ready:    true,
+	}, nil
+}

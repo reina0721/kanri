@@ -12,6 +12,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/fault"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/identifier"
@@ -41,6 +42,7 @@ type Accounts struct {
 	Profiles    Profiles
 	Proofs      Proof
 	Router      datastore.Router
+	RuntimeCfg  runtimecfg.Reader
 }
 
 func writeFailureOutcome(err error) audit.Outcome {
@@ -71,6 +73,9 @@ func (s *Accounts) Register(ctx context.Context, in api.RegistrationInput) api.R
 	}
 	if len(in.Password) > credentials.MaxPasswordBytes {
 		return fail(api.RegistrationPasswordTooLong, nil)
+	}
+	if s.RuntimeCfg != nil && !credentials.ValidatePasswordPolicy(in.Password, credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)) {
+		return fail(api.RegistrationPasswordPolicyFailed, nil)
 	}
 	if !admission.AllowOrigin(ctx, s.Admission, admission.Register) {
 		return fail(api.RegistrationOriginDenied, nil)

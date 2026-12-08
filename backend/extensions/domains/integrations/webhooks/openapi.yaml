@@ -1,0 +1,202 @@
+paths:
+  /api/v1/spaces/{spaceId}/webhooks:
+    get:
+      operationId: listSpaceWebhooks
+      summary: List webhook subscriptions for a space
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Space webhook subscriptions
+    post:
+      operationId: createSpaceWebhook
+      summary: Create a space-scoped event webhook subscription
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Created webhook subscription with signing secret
+  /api/v1/spaces/{spaceId}/webhooks/{webhookId}:
+    patch:
+      operationId: updateSpaceWebhook
+      summary: Update a space webhook subscription
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated webhook subscription
+    delete:
+      operationId: deleteSpaceWebhook
+      summary: Delete a space webhook subscription
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Webhook deleted
+  /api/v1/spaces/{spaceId}/webhooks/{webhookId}/rotate-secret:
+    post:
+      operationId: rotateSpaceWebhookSecret
+      summary: Rotate signing secret for a space webhook subscription
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated subscription with newly generated signing secret
+  /api/v1/spaces/{spaceId}/webhooks/{webhookId}/test:
+    post:
+      operationId: testSpaceWebhook
+      summary: Send a signed connectivity test event to a space webhook
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Test delivery outcome
+  /api/v1/spaces/{spaceId}/webhooks/{webhookId}/deliveries:
+    get:
+      operationId: listSpaceWebhookDeliveries
+      summary: List recent delivery attempts for a space webhook
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated delivery attempts
+  /api/v1/spaces/{spaceId}/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver:
+    post:
+      operationId: redeliverSpaceWebhook
+      summary: Replay a historical webhook delivery attempt
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: deliveryId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Replay delivery outcome
+  /api/v1/admin/webhooks:
+    get:
+      operationId: listGlobalWebhooks
+      summary: List global platform event webhook subscriptions
+      responses:
+        "200":
+          description: Global webhook subscriptions
+    post:
+      operationId: createGlobalWebhook
+      summary: Create a global platform event webhook subscription
+      responses:
+        "201":
+          description: Created global webhook subscription
+  /api/v1/admin/webhooks/{webhookId}:
+    patch:
+      operationId: updateGlobalWebhook
+      summary: Update a global webhook subscription
+      parameters:
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated global webhook subscription
+    delete:
+      operationId: deleteGlobalWebhook
+      summary: Delete a global webhook subscription
+      parameters:
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Global webhook deleted
+  /api/v1/admin/webhooks/{webhookId}/deliveries:
+    get:
+      operationId: listGlobalWebhookDeliveries
+      summary: List recent deliveries for a global webhook subscription
+      parameters:
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated delivery attempts
+  /api/v1/admin/webhooks/{webhookId}/test:
+    post:
+      operationId: testGlobalWebhook
+      summary: Send a signed connectivity test event to a global webhook
+      parameters:
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Test delivery outcome

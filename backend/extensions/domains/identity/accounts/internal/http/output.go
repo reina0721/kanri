@@ -123,6 +123,12 @@ type RestrictionData struct {
 	RestrictedAt      *string `json:"restrictedAt,omitempty"`
 }
 
+type UnlockAccountData struct {
+	AccountID string `json:"accountId"`
+	UID       int64  `json:"uid"`
+	Unlocked  bool   `json:"unlocked"`
+}
+
 type AvailabilityData struct {
 	Email     string `json:"email"`
 	Available bool   `json:"available"`

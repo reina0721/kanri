@@ -10,6 +10,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
@@ -53,6 +54,7 @@ type RegistrationInputs struct {
 	Admission   admission.Policy
 	Clock       clock.Source
 	Random      entropy.Generator
+	RuntimeCfg  runtimecfg.Reader
 }
 
 func BindRegistrationSources(in RegistrationInputs) (result Registration, err error) {
@@ -60,6 +62,7 @@ func BindRegistrationSources(in RegistrationInputs) (result Registration, err er
 		Clock: in.Clock, Random: in.Random, Passwords: in.Passwords.accountWork(),
 		Admission: in.Admission, Audit: in.Audit, Store: in.Credentials,
 		Router: in.Router, Proofs: in.Proofs, Invitations: in.Invitations, Profiles: in.Profiles,
+		RuntimeCfg: in.RuntimeCfg,
 	}, nil
 }
 
@@ -105,6 +108,7 @@ type HTTPInputs struct {
 	UsernameLookup UsernameLookup
 	ActiveRegion   ActiveRegionToucher
 	Enqueuer       jobs.Enqueuer
+	RuntimeCfg     runtimecfg.Reader
 }
 
 func BindHTTPSources(in HTTPInputs) error {
@@ -112,11 +116,12 @@ func BindHTTPSources(in HTTPInputs) error {
 		Clock: in.Clock, Random: in.Random, Passwords: in.Passwords.accountWork(),
 		Admission: in.Admission, Audit: in.Audit, Store: in.Credentials, Proofs: in.Proofs,
 		UsernameLookup: in.UsernameLookup, SecurityAlert: in.SecurityAlert,
-		ActiveRegion: in.ActiveRegion, Enqueuer: in.Enqueuer,
+		ActiveRegion: in.ActiveRegion, Enqueuer: in.Enqueuer, RuntimeCfg: in.RuntimeCfg,
 	}
 	changes := &credentials.Accounts{
 		Clock: in.Clock, Random: in.Random, Passwords: in.Passwords.accountWork(),
 		Admission: in.Admission, Audit: in.Audit, Store: in.Credentials, Proofs: in.Proofs,
+		RuntimeCfg: in.RuntimeCfg,
 	}
 	return endpoint.Register(in.Routes, endpoint.Actions{
 		RegistrationAction: in.Registration,
@@ -145,6 +150,7 @@ type SecurityHTTPInputs struct {
 	UsernameLookup UsernameLookup
 	ActiveRegion   ActiveRegionToucher
 	Enqueuer       jobs.Enqueuer
+	RuntimeCfg     runtimecfg.Reader
 }
 
 func BindSecurityHTTP(in SecurityHTTPInputs) error {
@@ -153,7 +159,7 @@ func BindSecurityHTTP(in SecurityHTTPInputs) error {
 		Admission: in.Admission, Audit: in.Audit, Store: in.Credentials,
 		UsernameLookup: in.UsernameLookup, MagicLink: in.MagicLink,
 		SecurityAlert: in.SecurityAlert, ActiveRegion: in.ActiveRegion,
-		Enqueuer: in.Enqueuer,
+		Enqueuer: in.Enqueuer, RuntimeCfg: in.RuntimeCfg,
 	}
 	return endpoint.RegisterSecurity(in.Routes, endpoint.SecurityActions{
 		Operations:    sessions,

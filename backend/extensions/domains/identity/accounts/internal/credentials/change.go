@@ -11,6 +11,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/fault"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/identifier"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/security"
@@ -20,7 +21,7 @@ func writeFailureOutcome(err error) audit.Outcome {
 	if errors.Is(err, datastore.ErrCommitUnconfirmed) {
 		return audit.Unconfirmed
 	}
-	return writeFailureOutcome(err)
+	return audit.WriteFailure(err)
 }
 
 type Proofs interface {
@@ -29,13 +30,14 @@ type Proofs interface {
 }
 
 type Accounts struct {
-	Clock     clock.Source
-	Random    entropy.Generator
-	Admission admission.Policy
-	Passwords *Passwords
-	Audit     audit.Recorder
-	Store     api.CredentialStore
-	Proofs    Proofs
+	Clock      clock.Source
+	Random     entropy.Generator
+	Admission  admission.Policy
+	Passwords  *Passwords
+	Audit      audit.Recorder
+	Store      api.CredentialStore
+	Proofs     Proofs
+	RuntimeCfg runtimecfg.Reader
 }
 
 func (s *Accounts) ChangeEmail(ctx context.Context, accountID string, in security.EmailChange) (reply security.Change) {
@@ -118,6 +120,9 @@ func (s *Accounts) ChangePassword(ctx context.Context, accountID, currentSession
 	if len(in.Old) > MaxPasswordBytes || len(in.New) > MaxPasswordBytes {
 		return security.Change{Code: security.PasswordTooLong, Disposition: fault.Rejected}
 	}
+	if s.RuntimeCfg != nil && !ValidatePasswordPolicy(in.New, LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)) {
+		return security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected}
+	}
 	account, err := s.Store.ByAccountID(ctx, accountID)
 	if err != nil {
 		return storeFailure(security.PasswordSessionUnavailable, err)
@@ -181,6 +186,9 @@ func (s *Accounts) RecoverPassword(ctx context.Context, in security.PasswordReco
 	}
 	if len(in.New) > MaxPasswordBytes {
 		return security.Change{Code: security.PasswordTooLong, Disposition: fault.Rejected}
+	}
+	if s.RuntimeCfg != nil && !ValidatePasswordPolicy(in.New, LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)) {
+		return security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected}
 	}
 	if !admission.AllowOrigin(ctx, s.Admission, admission.Credentials) {
 		return security.Change{Code: security.RecoveryOriginDenied, Disposition: fault.Rejected}

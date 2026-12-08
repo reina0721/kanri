@@ -12,7 +12,9 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/blobs"
 )
 
 const (
@@ -61,6 +63,10 @@ func (u *UsageScanners) List() []objectstore.BlobUsageScanner {
 }
 
 func Register(handlers jobs.HandlerSink, schedules jobs.ScheduleSink, st api.Store, scanners *UsageScanners, clk clock.Source) error {
+	return RegisterWithConfig(handlers, schedules, st, scanners, clk, nil)
+}
+
+func RegisterWithConfig(handlers jobs.HandlerSink, schedules jobs.ScheduleSink, st api.Store, scanners *UsageScanners, clk clock.Source, cfg runtimecfg.Reader) error {
 	if err := handlers.AddHandler(jobs.HandlerSpec{
 		ID:    HandlerIDGCSweep,
 		Queue: jobs.QueueHeavy,
@@ -79,7 +85,11 @@ func Register(handlers jobs.HandlerSink, schedules jobs.ScheduleSink, st api.Sto
 					}
 				}
 			}
-			_, err := st.RunGCSweep(ctx, referenced, defaultGrace, clock.Now(clk).UnixMilli())
+			grace := blobs.LoadQuotaSettings(ctx, cfg, 0).GCGrace()
+			if grace <= 0 {
+				grace = defaultGrace
+			}
+			_, err := st.RunGCSweep(ctx, referenced, grace, clock.Now(clk).UnixMilli())
 			return err
 		},
 	}); err != nil {

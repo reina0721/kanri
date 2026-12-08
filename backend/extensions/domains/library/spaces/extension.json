@@ -41,6 +41,45 @@
       ]
     },
     {
+      "id": "domains.spaces.metadata-reader",
+      "register": "BindMetadataReader",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "spaces.metadata-reader",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.spaces.channel-auth",
+      "register": "RegisterChannelAuth",
+      "requires": [
+        {
+          "to": "in.ACL",
+          "name": "acl.evaluator",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Authorizers",
+          "slot": "realtime.channel-authorizers",
+          "major": 1,
+          "ids": [
+            "space"
+          ]
+        }
+      ]
+    },
+    {
       "id": "domains.spaces.store",
       "register": "BindStore",
       "requires": [
@@ -82,6 +121,55 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.PolicyEval",
+          "name": "acl.policy-evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.DLP",
+          "name": "dlp.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Teams",
+          "name": "teams.membership",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Events",
+          "name": "domainevents.dispatcher",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Locks",
+          "name": "locks.checker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Search",
+          "name": "search.fulltext-provider",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "provides": [
@@ -93,6 +181,11 @@
         {
           "from": "out.SyncEngine",
           "name": "spaces.sync-engine",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.VersionWriter",
+          "name": "spaces.version-writer",
           "version": "1.0.0"
         }
       ]
@@ -143,6 +236,20 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.PeerExtractor",
+          "name": "webpolicy.client-peer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Accounts",
+          "name": "accounts.directory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -157,6 +264,10 @@
             "PATCH /api/v1/spaces/{spaceId}",
             "DELETE /api/v1/spaces/{spaceId}",
             "GET /api/v1/admin/spaces",
+            "GET /api/v1/spaces/{spaceId}/usage",
+            "GET /api/v1/admin/storage/usage",
+            "GET /api/v1/admin/storage/usage/departments",
+            "POST /api/v1/admin/storage/usage/reconcile",
             "GET /api/v1/spaces/{spaceId}/tree",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/breadcrumbs",
@@ -244,7 +355,8 @@
           "slot": "jobs.heavy-handlers",
           "major": 1,
           "ids": [
-            "spaces.trash-purge"
+            "spaces.trash-purge",
+            "spaces.usage-reconcile"
           ]
         },
         {
@@ -252,7 +364,8 @@
           "slot": "jobs.heavy-schedules",
           "major": 1,
           "ids": [
-            "spaces.trash-purge-schedule"
+            "spaces.trash-purge-schedule",
+            "spaces.usage-reconcile-schedule"
           ]
         }
       ]

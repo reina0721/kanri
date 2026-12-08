@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -12,6 +14,8 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
+	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/api"
@@ -32,17 +36,42 @@ type LocalTokenClaims = objectstore.LocalTokenClaims
 
 type LocalTokenHandler = objectstore.LocalTokenHandler
 
+type DLPCheckIPResult = struct {
+	Allowed bool
+	Reason  string
+}
+
+type DLPEvaluator interface {
+	CheckDownloadIP(ctx context.Context, clientIP string, nodeAllowedCIDRs []string) DLPCheckIPResult
+}
+
 type Handlers struct {
-	OwnerID     string
-	Store       api.Store
-	Grants      api.Grants
-	BlobRouter  objectstore.Router
-	Objects     objectstore.Store
-	LocalTokens LocalTokenHandler
-	Guard       Guard
-	Responder   transport.Responder
-	Admission   admission.Policy
-	Clock       clock.Source
+	OwnerID          string
+	Store            api.Store
+	Grants           api.Grants
+	BlobRouter       objectstore.Router
+	Objects          objectstore.Store
+	LocalTokens      LocalTokenHandler
+	Guard            Guard
+	Responder        transport.Responder
+	Admission        admission.Policy
+	Clock            clock.Source
+	DLP              DLPEvaluator
+	PeerExtractor    geoip.PeerExtractor
+	PreviewConverter docpreview.Converter
+}
+
+func (h Handlers) clientIP(r *http.Request) string {
+	if h.PeerExtractor != nil {
+		if addr, ok := h.PeerExtractor.ClientIP(r); ok && addr.IsValid() {
+			return addr.Unmap().String()
+		}
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
 }
 
 func (h Handlers) ownerID() string {
@@ -390,15 +419,53 @@ func (h Handlers) streamPreview(w http.ResponseWriter, r *http.Request) {
 	disp := formatDisposition("inline", claims.Filename)
 	w.Header().Set("X-Kanri-Preview-Mode", "inline-only")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if h.PreviewConverter != nil && h.PreviewConverter.Supports(claims.MIMEType, claims.Filename) {
+		out, rErr := h.PreviewConverter.Render(r.Context(), docpreview.RenderInput{
+			SHA256:        claims.SHA256,
+			Filename:      claims.Filename,
+			MIMEType:      claims.MIMEType,
+			WatermarkText: claims.WatermarkText,
+		})
+		if rErr == nil && out.Body != nil {
+			defer func() {
+				// Release rendered preview stream after copying response body.
+				_ = out.Body.Close()
+			}()
+			ct := out.MIMEType
+			if ct == "" {
+				ct = "application/pdf"
+			}
+			w.Header().Set("Content-Type", ct)
+			w.Header().Set("Content-Disposition", disp)
+			w.Header().Set("Cache-Control", "private, no-store")
+			if out.Watermarked {
+				w.Header().Set("X-Kanri-Watermarked", "true")
+			}
+			if out.SizeBytes >= 0 {
+				w.Header().Set("Content-Length", strconv.FormatInt(out.SizeBytes, 10))
+			}
+			w.WriteHeader(http.StatusOK)
+			// Ignore stream copy failure after preview response headers have been sent.
+			_, _ = io.Copy(w, out.Body)
+			return
+		}
+	}
 	h.serveObjectStream(w, r, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, "", "private, no-store")
 }
 
 func (h Handlers) streamDownload(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimSpace(r.PathValue("token"))
-	claims, err := h.Grants.VerifyStreamToken(token, api.StreamActionDownload, clock.Now(h.Clock))
+	claims, allowedCIDRs, err := h.Grants.VerifyStreamTokenWithCIDRs(token, api.StreamActionDownload, clock.Now(h.Clock))
 	if err != nil {
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
 		return
+	}
+	if h.DLP != nil {
+		res := h.DLP.CheckDownloadIP(r.Context(), h.clientIP(r), allowedCIDRs)
+		if !res.Allowed {
+			h.writeErr(w, r, http.StatusForbidden, "blobs.download_ip_denied")
+			return
+		}
 	}
 	disp := formatDisposition("attachment", claims.Filename)
 	w.Header().Set("X-Content-Type-Options", "nosniff")

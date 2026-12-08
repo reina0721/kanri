@@ -126,6 +126,30 @@ paths:
       responses:
         "204":
           description: Session revoked
+  /api/v1/admin/users/{uid}/unlock:
+    post:
+      operationId: unlockUserAccount
+      summary: Clear temporary failed-login lockout for a user account
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: User account lockout cleared
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/users/{uid}/restriction:
     put:
       operationId: setUserRestriction

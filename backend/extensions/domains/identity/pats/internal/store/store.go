@@ -23,27 +23,36 @@ const (
 type hydratedAccount struct {
 	UID            int64
 	LifecycleState string
+	MutedUntil     *int64
+	BannedUntil    *int64
 }
 
 // PATStore implements api.Store over an engine-agnostic datastore.Handle.
 type PATStore struct {
-	Handle    datastore.Handle
-	Accounts  api.AccountDirectory
-	Lifecycle api.AccountLifecycle
-	Clock     clock.Source
-	Random    io.Reader
+	Handle       datastore.Handle
+	Accounts     api.AccountDirectory
+	Lifecycle    api.AccountLifecycle
+	Restrictions api.AccountRestrictions
+	Clock        clock.Source
+	Random       io.Reader
 
 	accountCache hotcache.Namespace
 }
 
 // NewPATStore initializes a PATStore and optionally attaches a bounded L1 hydration cache.
 func NewPATStore(handle datastore.Handle, cacheFactory hotcache.Factory, accounts api.AccountDirectory, lifecycle api.AccountLifecycle, clk clock.Source, rng io.Reader) (*PATStore, error) {
+	return NewPATStoreWithRestrictions(handle, cacheFactory, accounts, lifecycle, nil, clk, rng)
+}
+
+// NewPATStoreWithRestrictions initializes a PATStore with optional account restriction hydration.
+func NewPATStoreWithRestrictions(handle datastore.Handle, cacheFactory hotcache.Factory, accounts api.AccountDirectory, lifecycle api.AccountLifecycle, restrictions api.AccountRestrictions, clk clock.Source, rng io.Reader) (*PATStore, error) {
 	st := &PATStore{
-		Handle:    handle,
-		Accounts:  accounts,
-		Lifecycle: lifecycle,
-		Clock:     clk,
-		Random:    rng,
+		Handle:       handle,
+		Accounts:     accounts,
+		Lifecycle:    lifecycle,
+		Restrictions: restrictions,
+		Clock:        clk,
+		Random:       rng,
 	}
 	if cacheFactory != nil {
 		ns, err := cacheFactory.Namespace(hotcache.Spec{
@@ -171,12 +180,14 @@ func (s *PATStore) FindByHash(ctx context.Context, tokenHash string) (api.TokenR
 		if h.LifecycleState != "" {
 			rec.LifecycleState = h.LifecycleState
 		}
+		rec.MutedUntil = h.MutedUntil
+		rec.BannedUntil = h.BannedUntil
 	}
 	return rec, true, nil
 }
 
 func (s *PATStore) hydrateAccount(ctx context.Context, accountID string) (hydratedAccount, bool) {
-	if accountID == "" || (s.Accounts == nil && s.Lifecycle == nil) {
+	if accountID == "" || (s.Accounts == nil && s.Lifecycle == nil && s.Restrictions == nil) {
 		return hydratedAccount{}, false
 	}
 	loaded, err := hotcache.GetOrLoad(ctx, s.accountCache, accountID, func(loadCtx context.Context) (hydratedAccount, error) {
@@ -189,6 +200,28 @@ func (s *PATStore) hydrateAccount(ctx context.Context, accountID string) (hydrat
 		if s.Lifecycle != nil {
 			if lc, ok, err := s.Lifecycle.GetLifecycle(loadCtx, accountID); err == nil && ok {
 				out.LifecycleState = lc.State
+			}
+		}
+		if s.Restrictions != nil {
+			if rs, ok, err := s.Restrictions.GetRestriction(loadCtx, accountID); err == nil && ok {
+				if rs.RestrictionState == "banned" {
+					if rs.BannedUntil != nil {
+						v := *rs.BannedUntil
+						out.BannedUntil = &v
+					} else {
+						perm := int64(1<<62 - 1)
+						out.BannedUntil = &perm
+					}
+				}
+				if rs.RestrictionState == "muted" {
+					if rs.MutedUntil != nil {
+						v := *rs.MutedUntil
+						out.MutedUntil = &v
+					} else {
+						perm := int64(1<<62 - 1)
+						out.MutedUntil = &perm
+					}
+				}
 			}
 		}
 		return out, nil

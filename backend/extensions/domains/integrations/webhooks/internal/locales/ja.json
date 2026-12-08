@@ -1,0 +1,9 @@
+{
+  "webhooks.invalid_input": "無効な Webhook URL またはサブスクリプション設定です。",
+  "webhooks.not_found": "Webhook サブスクリプションまたは配信履歴が見つかりません。",
+  "webhooks.forbidden": "このスコープの Webhook を管理する権限がありません。",
+  "webhooks.disabled": "イベント Webhook は現在サイトポリシーにより無効化されています。",
+  "webhooks.limit_reached": "Webhook サブスクリプションの上限に達しました。",
+  "webhooks.unavailable": "Webhook サービスは一時的に利用できません。",
+  "webhooks.rate_limited": "Webhook リクエストが多すぎます。しばらくしてから再試行してください。"
+}

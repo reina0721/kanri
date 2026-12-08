@@ -1,0 +1,5 @@
+{
+  "notifications.invalid_input": "Invalid notification or push device request.",
+  "notifications.not_found": "Notification or push device was not found.",
+  "notifications.unavailable": "Notification service is temporarily unavailable."
+}

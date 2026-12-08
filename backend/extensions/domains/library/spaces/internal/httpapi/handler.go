@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/locales"
@@ -38,14 +40,28 @@ type PlatformPermCheck interface {
 	AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error)
 }
 
+type AccountSummary = struct {
+	AccountID string
+	UID       int64
+	Email     string
+	Roles     []string
+	CreatedAt int64
+}
+
+type AccountDirectory interface {
+	ByAccountID(ctx context.Context, accountID string) (AccountSummary, bool, error)
+}
+
 type Handlers struct {
-	Store     api.Store
-	PermCheck PlatformPermCheck
-	Guard     Guard
-	Responder transport.Responder
-	Audit     audit.Recorder
-	Admission admission.Policy
-	Clock     clock.Source
+	Store         api.Store
+	PermCheck     PlatformPermCheck
+	Guard         Guard
+	Responder     transport.Responder
+	Audit         audit.Recorder
+	Admission     admission.Policy
+	Clock         clock.Source
+	PeerExtractor geoip.PeerExtractor
+	Accounts      AccountDirectory
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -56,6 +72,10 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.updateSpace)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.archiveSpace)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminListSpaces)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/usage", Handle: h.Guard.RequireSession(h.getSpaceUsage)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/storage/usage", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminGlobalStorageUsage)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/storage/usage/departments", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminDepartmentStorageUsage)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/storage/usage/reconcile", Permission: "admin.storage.write", Handle: h.Guard.RequirePermission("admin.storage.write", h.adminReconcileStorageUsage)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/tree", Handle: h.Guard.RequireSession(h.listTree)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}", Handle: h.Guard.RequireSession(h.getNode)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/breadcrumbs", Handle: h.Guard.RequireSession(h.getBreadcrumbs)},
@@ -94,7 +114,27 @@ func (h Handlers) Register(routes transport.Routes) error {
 	return nil
 }
 
+func (h Handlers) clientIP(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if h.PeerExtractor != nil {
+		if addr, ok := h.PeerExtractor.ClientIP(r); ok && addr.IsValid() {
+			return addr.Unmap().String()
+		}
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
+
 func (h Handlers) actorFor(ctx context.Context, p access.Principal) api.Actor {
+	return h.actorForReq(ctx, nil, p)
+}
+
+func (h Handlers) actorForReq(ctx context.Context, r *http.Request, p access.Principal) api.Actor {
 	super := false
 	if h.PermCheck != nil && p.AccountID != "" && p.AuthMethod != access.AuthPAT {
 		if ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.override-acl"); err == nil && ok {
@@ -102,11 +142,22 @@ func (h Handlers) actorFor(ctx context.Context, p access.Principal) api.Actor {
 		}
 	}
 	wm := fmt.Sprintf("uid:%d", p.UID)
+	var email string
+	if h.Accounts != nil && p.AccountID != "" {
+		if acct, found, err := h.Accounts.ByAccountID(ctx, p.AccountID); err == nil && found {
+			email = acct.Email
+		}
+	}
 	return api.Actor{
-		AccountID:  p.AccountID,
-		SuperAdmin: super,
-		Watermark:  wm,
-		HasScope:   p.HasScope,
+		AccountID:   p.AccountID,
+		UID:         p.UID,
+		SessionID:   p.SessionID,
+		ClientIP:    h.clientIP(r),
+		DisplayName: wm,
+		Email:       email,
+		SuperAdmin:  super,
+		Watermark:   wm,
+		HasScope:    p.HasScope,
 	}
 }
 
@@ -172,6 +223,16 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusForbidden, "spaces.share_unauthorized", nil)
 	case errors.Is(err, api.ErrShareExpired):
 		h.writeErr(w, r, http.StatusGone, "spaces.share_expired", nil)
+	case errors.Is(err, api.ErrQuotaExceeded):
+		h.writeErr(w, r, http.StatusInsufficientStorage, "spaces.quota_exceeded", nil)
+	case errors.Is(err, api.ErrApprovalRequired):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.approval_required", nil)
+	case errors.Is(err, api.ErrStepUpRequired):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.step_up_required", nil)
+	case errors.Is(err, api.ErrDownloadIPDenied):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.download_ip_denied", nil)
+	case errors.Is(err, api.ErrNodeLocked):
+		h.writeErr(w, r, http.StatusLocked, "spaces.node_locked", nil)
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
 	}
@@ -189,22 +250,29 @@ func (h Handlers) admitWrite(w http.ResponseWriter, r *http.Request, accountID s
 // --- DTOs ---
 
 type spaceDTO struct {
-	SpaceID            string   `json:"spaceId"`
-	Slug               string   `json:"slug"`
-	Name               string   `json:"name"`
-	Description        string   `json:"description,omitempty"`
-	Icon               string   `json:"icon,omitempty"`
-	HeadRevision       int64    `json:"headRevision"`
-	ACLEpoch           int64    `json:"aclEpoch"`
-	TrashRetentionDays int      `json:"trashRetentionDays"`
-	MaxFileSizeBytes   int64    `json:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled   bool     `json:"watermarkEnabled"`
-	WatermarkTemplate  string   `json:"watermarkTemplate,omitempty"`
-	OwnerAccountID     string   `json:"ownerAccountId"`
-	ArchivedAt         *string  `json:"archivedAt,omitempty"`
-	CreatedAt          string   `json:"createdAt"`
-	UpdatedAt          string   `json:"updatedAt"`
-	EffectiveCaps      []string `json:"effectiveCapabilities"`
+	SpaceID             string   `json:"spaceId"`
+	Slug                string   `json:"slug"`
+	Name                string   `json:"name"`
+	Description         string   `json:"description,omitempty"`
+	Icon                string   `json:"icon,omitempty"`
+	HeadRevision        int64    `json:"headRevision"`
+	ACLEpoch            int64    `json:"aclEpoch"`
+	TrashRetentionDays  int      `json:"trashRetentionDays"`
+	MaxFileSizeBytes    int64    `json:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled    bool     `json:"watermarkEnabled"`
+	WatermarkTemplate   string   `json:"watermarkTemplate,omitempty"`
+	OwnerAccountID      string   `json:"ownerAccountId"`
+	OwnerTeamID         string   `json:"ownerTeamId,omitempty"`
+	QuotaBytes          int64    `json:"quotaBytes,omitempty"`
+	QuotaWarningPercent int      `json:"quotaWarningPercent,omitempty"`
+	LogicalUsedBytes    int64    `json:"logicalUsedBytes"`
+	TrashUsedBytes      int64    `json:"trashUsedBytes"`
+	HistoryUsedBytes    int64    `json:"historyUsedBytes"`
+	UniquePhysicalBytes int64    `json:"uniquePhysicalBytes"`
+	ArchivedAt          *string  `json:"archivedAt,omitempty"`
+	CreatedAt           string   `json:"createdAt"`
+	UpdatedAt           string   `json:"updatedAt"`
+	EffectiveCaps       []string `json:"effectiveCapabilities"`
 }
 
 type nodeDTO struct {
@@ -236,22 +304,29 @@ func toSpaceDTO(s api.Space) spaceDTO {
 		caps = []string{}
 	}
 	return spaceDTO{
-		SpaceID:            s.SpaceID,
-		Slug:               s.Slug,
-		Name:               s.Name,
-		Description:        s.Description,
-		Icon:               s.Icon,
-		HeadRevision:       s.HeadRevision,
-		ACLEpoch:           s.ACLEpoch,
-		TrashRetentionDays: s.TrashRetentionDays,
-		MaxFileSizeBytes:   s.MaxFileSizeBytes,
-		WatermarkEnabled:   s.WatermarkEnabled,
-		WatermarkTemplate:  s.WatermarkTemplate,
-		OwnerAccountID:     s.OwnerAccountID,
-		ArchivedAt:         fmtOptTime(s.ArchivedAt),
-		CreatedAt:          fmtTime(s.CreatedAt),
-		UpdatedAt:          fmtTime(s.UpdatedAt),
-		EffectiveCaps:      caps,
+		SpaceID:             s.SpaceID,
+		Slug:                s.Slug,
+		Name:                s.Name,
+		Description:         s.Description,
+		Icon:                s.Icon,
+		HeadRevision:        s.HeadRevision,
+		ACLEpoch:            s.ACLEpoch,
+		TrashRetentionDays:  s.TrashRetentionDays,
+		MaxFileSizeBytes:    s.MaxFileSizeBytes,
+		WatermarkEnabled:    s.WatermarkEnabled,
+		WatermarkTemplate:   s.WatermarkTemplate,
+		OwnerAccountID:      s.OwnerAccountID,
+		OwnerTeamID:         s.OwnerTeamID,
+		QuotaBytes:          s.QuotaBytes,
+		QuotaWarningPercent: s.QuotaWarningPercent,
+		LogicalUsedBytes:    s.LogicalUsedBytes,
+		TrashUsedBytes:      s.TrashUsedBytes,
+		HistoryUsedBytes:    s.HistoryUsedBytes,
+		UniquePhysicalBytes: s.UniquePhysicalBytes,
+		ArchivedAt:          fmtOptTime(s.ArchivedAt),
+		CreatedAt:           fmtTime(s.CreatedAt),
+		UpdatedAt:           fmtTime(s.UpdatedAt),
+		EffectiveCaps:       caps,
 	}
 }
 
@@ -336,14 +411,17 @@ func (h Handlers) adminListSpaces(w http.ResponseWriter, r *http.Request, _ acce
 }
 
 type createSpaceRequest struct {
-	Slug               string `json:"slug"`
-	Name               string `json:"name"`
-	Description        string `json:"description,omitempty"`
-	Icon               string `json:"icon,omitempty"`
-	TrashRetentionDays int    `json:"trashRetentionDays,omitempty"`
-	MaxFileSizeBytes   int64  `json:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled   bool   `json:"watermarkEnabled,omitempty"`
-	WatermarkTemplate  string `json:"watermarkTemplate,omitempty"`
+	Slug                string `json:"slug"`
+	Name                string `json:"name"`
+	Description         string `json:"description,omitempty"`
+	Icon                string `json:"icon,omitempty"`
+	TrashRetentionDays  int    `json:"trashRetentionDays,omitempty"`
+	MaxFileSizeBytes    int64  `json:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled    bool   `json:"watermarkEnabled,omitempty"`
+	WatermarkTemplate   string `json:"watermarkTemplate,omitempty"`
+	OwnerTeamID         string `json:"ownerTeamId,omitempty"`
+	QuotaBytes          int64  `json:"quotaBytes,omitempty"`
+	QuotaWarningPercent int    `json:"quotaWarningPercent,omitempty"`
 }
 
 func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -357,16 +435,19 @@ func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.P
 		return
 	}
 	created, err := h.Store.CreateSpace(r.Context(), api.CreateSpaceInput{
-		Slug:               req.Slug,
-		Name:               req.Name,
-		Description:        req.Description,
-		Icon:               req.Icon,
-		TrashRetentionDays: req.TrashRetentionDays,
-		MaxFileSizeBytes:   req.MaxFileSizeBytes,
-		WatermarkEnabled:   req.WatermarkEnabled,
-		WatermarkTemplate:  req.WatermarkTemplate,
-		Actor:              h.actorFor(r.Context(), p),
-		Now:                clock.Now(h.Clock).UnixMilli(),
+		Slug:                req.Slug,
+		Name:                req.Name,
+		Description:         req.Description,
+		Icon:                req.Icon,
+		TrashRetentionDays:  req.TrashRetentionDays,
+		MaxFileSizeBytes:    req.MaxFileSizeBytes,
+		WatermarkEnabled:    req.WatermarkEnabled,
+		WatermarkTemplate:   req.WatermarkTemplate,
+		OwnerTeamID:         req.OwnerTeamID,
+		QuotaBytes:          req.QuotaBytes,
+		QuotaWarningPercent: req.QuotaWarningPercent,
+		Actor:               h.actorForReq(r.Context(), r, p),
+		Now:                 clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -386,13 +467,16 @@ func (h Handlers) getSpace(w http.ResponseWriter, r *http.Request, p access.Prin
 }
 
 type updateSpaceRequest struct {
-	Name               *string `json:"name,omitempty"`
-	Description        *string `json:"description,omitempty"`
-	Icon               *string `json:"icon,omitempty"`
-	TrashRetentionDays *int    `json:"trashRetentionDays,omitempty"`
-	MaxFileSizeBytes   *int64  `json:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled   *bool   `json:"watermarkEnabled,omitempty"`
-	WatermarkTemplate  *string `json:"watermarkTemplate,omitempty"`
+	Name                *string `json:"name,omitempty"`
+	Description         *string `json:"description,omitempty"`
+	Icon                *string `json:"icon,omitempty"`
+	TrashRetentionDays  *int    `json:"trashRetentionDays,omitempty"`
+	MaxFileSizeBytes    *int64  `json:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled    *bool   `json:"watermarkEnabled,omitempty"`
+	WatermarkTemplate   *string `json:"watermarkTemplate,omitempty"`
+	OwnerTeamID         *string `json:"ownerTeamId,omitempty"`
+	QuotaBytes          *int64  `json:"quotaBytes,omitempty"`
+	QuotaWarningPercent *int    `json:"quotaWarningPercent,omitempty"`
 }
 
 func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -406,16 +490,19 @@ func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.P
 		return
 	}
 	updated, err := h.Store.UpdateSpace(r.Context(), api.UpdateSpaceInput{
-		SpaceID:            strings.TrimSpace(r.PathValue("spaceId")),
-		Name:               req.Name,
-		Description:        req.Description,
-		Icon:               req.Icon,
-		TrashRetentionDays: req.TrashRetentionDays,
-		MaxFileSizeBytes:   req.MaxFileSizeBytes,
-		WatermarkEnabled:   req.WatermarkEnabled,
-		WatermarkTemplate:  req.WatermarkTemplate,
-		Actor:              h.actorFor(r.Context(), p),
-		Now:                clock.Now(h.Clock).UnixMilli(),
+		SpaceID:             strings.TrimSpace(r.PathValue("spaceId")),
+		Name:                req.Name,
+		Description:         req.Description,
+		Icon:                req.Icon,
+		TrashRetentionDays:  req.TrashRetentionDays,
+		MaxFileSizeBytes:    req.MaxFileSizeBytes,
+		WatermarkEnabled:    req.WatermarkEnabled,
+		WatermarkTemplate:   req.WatermarkTemplate,
+		OwnerTeamID:         req.OwnerTeamID,
+		QuotaBytes:          req.QuotaBytes,
+		QuotaWarningPercent: req.QuotaWarningPercent,
+		Actor:               h.actorForReq(r.Context(), r, p),
+		Now:                 clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -501,7 +588,7 @@ func (h Handlers) createPreviewSession(w http.ResponseWriter, r *http.Request, p
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
 		return
 	}
-	ps, err := h.Store.CreatePreviewSession(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorFor(r.Context(), p))
+	ps, err := h.Store.CreatePreviewSession(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorForReq(r.Context(), r, p))
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -553,7 +640,7 @@ func (h Handlers) createDownloadSession(w http.ResponseWriter, r *http.Request, 
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
 		return
 	}
-	ds, err := h.Store.CreateDownloadSession(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorFor(r.Context(), p))
+	ds, err := h.Store.CreateDownloadSession(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorForReq(r.Context(), r, p))
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -1111,4 +1198,90 @@ func (h Handlers) removeBookmark(w http.ResponseWriter, r *http.Request, p acces
 		return
 	}
 	h.Responder.NoContent(w, r)
+}
+
+func (h Handlers) getSpaceUsage(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	usage, err := h.Store.GetSpaceUsage(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), h.actorForReq(r.Context(), r, p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"spaceId":             usage.SpaceID,
+		"slug":                usage.Slug,
+		"name":                usage.Name,
+		"ownerTeamId":         usage.OwnerTeamID,
+		"quotaBytes":          usage.QuotaBytes,
+		"effectiveQuotaBytes": usage.EffectiveQuotaBytes,
+		"quotaWarningPercent": usage.QuotaWarningPercent,
+		"logicalUsedBytes":    usage.LogicalUsedBytes,
+		"trashUsedBytes":      usage.TrashUsedBytes,
+		"historyUsedBytes":    usage.HistoryUsedBytes,
+		"uniquePhysicalBytes": usage.UniquePhysicalBytes,
+		"totalLogicalBytes":   usage.TotalLogicalBytes,
+		"usagePercent":        usage.UsagePercent,
+		"warningTriggered":    usage.WarningTriggered,
+		"usageReconciledAt":   fmtTime(usage.UsageReconciledAt),
+	})
+}
+
+func (h Handlers) adminGlobalStorageUsage(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	usage, err := h.Store.GetGlobalStorageUsage(r.Context())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"totalSpaces":         usage.TotalSpaces,
+		"logicalUsedBytes":    usage.LogicalUsedBytes,
+		"trashUsedBytes":      usage.TrashUsedBytes,
+		"historyUsedBytes":    usage.HistoryUsedBytes,
+		"uniquePhysicalBytes": usage.UniquePhysicalBytes,
+		"blobCount":           usage.BlobCount,
+		"globalQuotaBytes":    usage.GlobalQuotaBytes,
+		"warningPercent":      usage.WarningPercent,
+		"usagePercent":        usage.UsagePercent,
+		"warningTriggered":    usage.WarningTriggered,
+		"deduplicationRatio":  usage.DeduplicationRatio,
+	})
+}
+
+func (h Handlers) adminDepartmentStorageUsage(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	rows, err := h.Store.GetDepartmentStorageUsage(r.Context())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(rows))
+	for _, d := range rows {
+		out = append(out, map[string]any{
+			"teamId":                     d.TeamID,
+			"slug":                       d.Slug,
+			"name":                       d.Name,
+			"kind":                       d.Kind,
+			"parentTeamId":               d.ParentTeamID,
+			"memberCount":                d.MemberCount,
+			"spaceCount":                 d.SpaceCount,
+			"directLogicalBytes":         d.DirectLogicalBytes,
+			"directTrashBytes":           d.DirectTrashBytes,
+			"directHistoryBytes":         d.DirectHistoryBytes,
+			"directUniquePhysicalBytes":  d.DirectUniquePhysicalBytes,
+			"subtreeLogicalBytes":        d.SubtreeLogicalBytes,
+			"subtreeTrashBytes":          d.SubtreeTrashBytes,
+			"subtreeHistoryBytes":        d.SubtreeHistoryBytes,
+			"subtreeUniquePhysicalBytes": d.SubtreeUniquePhysicalBytes,
+		})
+	}
+	h.Responder.OK(w, r, out)
+}
+
+func (h Handlers) adminReconcileStorageUsage(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	count, err := h.Store.ReconcileAllUsage(r.Context(), clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"reconciledSpaces": count,
+	})
 }

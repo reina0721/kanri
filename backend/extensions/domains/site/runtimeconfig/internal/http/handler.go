@@ -2,8 +2,10 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	netmail "net/mail"
 	"slices"
 	"strings"
 	"time"
@@ -36,6 +38,18 @@ const (
 type Guard interface {
 	Optional(func(http.ResponseWriter, *http.Request, *access.Principal)) http.HandlerFunc
 	RequirePermission(string, func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+	RequireBearerOnly(string, func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+}
+
+// MailMessage structurally matches integrations/maildelivery.Message.
+type MailMessage = struct{ Recipient, Subject, Text, HTML string }
+
+// MailReceipt structurally matches integrations/maildelivery.Receipt.
+type MailReceipt = struct{ Stage string }
+
+// MailSender structurally matches mail.delivery@2.
+type MailSender interface {
+	Deliver(context.Context, MailMessage) (MailReceipt, error)
 }
 
 // Handlers binds all HTTP routes owned by domains.runtimeconfig.
@@ -47,17 +61,40 @@ type Handlers struct {
 	Audit     audit.Recorder
 	Admission admission.Policy
 	Clock     clock.Source
+	Mail      MailSender
 }
 
 type namespaceViewDTO struct {
-	Namespace  string                `json:"namespace"`
-	Version    int64                 `json:"version"`
-	Values     map[string]any        `json:"values"`
-	Defaults   map[string]any        `json:"defaults"`
-	Schema     runtimecfg.SchemaSpec `json:"schema"`
-	UpdatedBy  string                `json:"updatedBy,omitempty"`
-	ChangeNote string                `json:"changeNote,omitempty"`
-	UpdatedAt  string                `json:"updatedAt,omitempty"`
+	Namespace       string                `json:"namespace"`
+	Version         int64                 `json:"version"`
+	Values          map[string]any        `json:"values"`
+	Defaults        map[string]any        `json:"defaults"`
+	Schema          runtimecfg.SchemaSpec `json:"schema"`
+	RequiresRestart bool                  `json:"requiresRestart,omitempty"`
+	UpdatedBy       string                `json:"updatedBy,omitempty"`
+	ChangeNote      string                `json:"changeNote,omitempty"`
+	UpdatedAt       string                `json:"updatedAt,omitempty"`
+}
+
+type siteConfigDTO struct {
+	SiteName         string `json:"siteName"`
+	SiteTagline      string `json:"siteTagline,omitempty"`
+	LogoURL          string `json:"logoUrl,omitempty"`
+	FaviconURL       string `json:"faviconUrl,omitempty"`
+	PublicBaseURL    string `json:"publicBaseUrl,omitempty"`
+	DefaultLocale    string `json:"defaultLocale"`
+	CustomFooterText string `json:"customFooterText,omitempty"`
+	SupportEmail     string `json:"supportEmail,omitempty"`
+}
+
+type mailTestRequest struct {
+	Recipient string `json:"recipient"`
+}
+
+type mailTestResultDTO struct {
+	Accepted  bool   `json:"accepted"`
+	Stage     string `json:"stage"`
+	Recipient string `json:"recipient"`
 }
 
 type namespaceRevisionDTO struct {
@@ -131,9 +168,26 @@ type evaluateFlagsPayload struct {
 	Flags map[string]runtimecfg.FlagResult `json:"flags"`
 }
 
-// Register contributes all 11 runtimeconfig and feature-flag HTTP routes.
+// Register contributes all 13 runtimeconfig, site branding, mail test, and feature-flag HTTP routes.
 func (h Handlers) Register(routes transport.Routes) error {
 	defs := []transport.Route{
+		{
+			ID:             "GET /api/v1/site/config",
+			Method:         http.MethodGet,
+			Path:           "/api/v1/site/config",
+			OperationOwner: "runtimeconfig",
+			OperationName:  "GET /api/v1/site/config",
+			Handle:         h.Guard.Optional(h.getSiteConfig),
+		},
+		{
+			ID:             "POST /api/v1/admin/mail/test",
+			Method:         http.MethodPost,
+			Path:           "/api/v1/admin/mail/test",
+			OperationOwner: "runtimeconfig",
+			OperationName:  "POST /api/v1/admin/mail/test",
+			Permission:     PermConfigWrite,
+			Handle:         h.Guard.RequireBearerOnly(PermConfigWrite, h.testMailDelivery),
+		},
 		{
 			ID:             "GET /api/v1/admin/runtime-config/schemas",
 			Method:         http.MethodGet,
@@ -375,14 +429,15 @@ func (h Handlers) putNamespace(w http.ResponseWriter, r *http.Request, p access.
 	}
 	transport.ReportResult(r.Context(), transport.Succeeded)
 	h.Responder.OK(w, r, namespaceViewDTO{
-		Namespace:  ns,
-		Version:    saved.Version,
-		Values:     schemas.RedactSensitive(spec, effective),
-		Defaults:   schemas.RedactSensitive(spec, defaults),
-		Schema:     spec,
-		UpdatedBy:  saved.UpdatedBy,
-		ChangeNote: saved.ChangeNote,
-		UpdatedAt:  time.UnixMilli(saved.UpdatedAtMilli).UTC().Format(time.RFC3339),
+		Namespace:       ns,
+		Version:         saved.Version,
+		Values:          schemas.RedactSensitive(spec, effective),
+		Defaults:        schemas.RedactSensitive(spec, defaults),
+		Schema:          spec,
+		RequiresRestart: schemas.RequiresRestart(spec, normalized),
+		UpdatedBy:       saved.UpdatedBy,
+		ChangeNote:      saved.ChangeNote,
+		UpdatedAt:       time.UnixMilli(saved.UpdatedAtMilli).UTC().Format(time.RFC3339),
 	})
 }
 
@@ -482,14 +537,15 @@ func (h Handlers) rollbackNamespace(w http.ResponseWriter, r *http.Request, p ac
 		}
 		transport.ReportResult(r.Context(), transport.Succeeded)
 		h.Responder.OK(w, r, namespaceViewDTO{
-			Namespace:  ns,
-			Version:    saved.Version,
-			Values:     schemas.RedactSensitive(spec, effective),
-			Defaults:   schemas.RedactSensitive(spec, defaults),
-			Schema:     spec,
-			UpdatedBy:  saved.UpdatedBy,
-			ChangeNote: saved.ChangeNote,
-			UpdatedAt:  time.UnixMilli(saved.UpdatedAtMilli).UTC().Format(time.RFC3339),
+			Namespace:       ns,
+			Version:         saved.Version,
+			Values:          schemas.RedactSensitive(spec, effective),
+			Defaults:        schemas.RedactSensitive(spec, defaults),
+			Schema:          spec,
+			RequiresRestart: schemas.RequiresRestart(spec, saved.Values),
+			UpdatedBy:       saved.UpdatedBy,
+			ChangeNote:      saved.ChangeNote,
+			UpdatedAt:       time.UnixMilli(saved.UpdatedAtMilli).UTC().Format(time.RFC3339),
 		})
 	case errors.Is(err, api.ErrRevisionNotFound):
 		ev.Outcome = audit.Denied
@@ -503,6 +559,83 @@ func (h Handlers) rollbackNamespace(w http.ResponseWriter, r *http.Request, p ac
 		transport.ReportResult(r.Context(), transport.Failure(err))
 		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
 	}
+}
+
+func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *access.Principal) {
+	w.Header().Set("Cache-Control", "public, max-age=30")
+	cfg, _, err := api.LoadSiteBranding(r.Context(), h.Store)
+	if err != nil {
+		transport.ReportResult(r.Context(), transport.Failure(err))
+		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
+		return
+	}
+	transport.ReportResult(r.Context(), transport.Succeeded)
+	h.Responder.OK(w, r, siteConfigDTO{
+		SiteName:         cfg.SiteName,
+		SiteTagline:      cfg.SiteTagline,
+		LogoURL:          cfg.LogoURL,
+		FaviconURL:       cfg.FaviconURL,
+		PublicBaseURL:    cfg.PublicBaseURL,
+		DefaultLocale:    cfg.DefaultLocale,
+		CustomFooterText: cfg.CustomFooterText,
+		SupportEmail:     cfg.SupportEmail,
+	})
+}
+
+func (h Handlers) testMailDelivery(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	release, ok := h.admit(w, r, admission.Mail, admission.VerifiedUUID(p.AccountID))
+	if !ok {
+		return
+	}
+	defer release()
+
+	if h.Mail == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.mail_unavailable", nil)
+		return
+	}
+	var body mailTestRequest
+	if !h.Responder.Decode(w, r, &body) {
+		return
+	}
+	recipient := strings.TrimSpace(body.Recipient)
+	addr, err := netmail.ParseAddress(recipient)
+	if err != nil || strings.TrimSpace(addr.Address) == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "runtimeconfig.invalid_recipient", nil)
+		return
+	}
+	branding, _, _ := api.LoadSiteBranding(r.Context(), h.Store)
+	siteName := strings.TrimSpace(branding.SiteName)
+	if siteName == "" {
+		siteName = "Kanri"
+	}
+	receipt, err := h.Mail.Deliver(r.Context(), MailMessage{
+		Recipient: addr.Address,
+		Subject:   siteName + " - Mail Delivery Test",
+		Text:      "This is a connectivity test message from " + siteName + ".",
+		HTML:      "<p>This is a connectivity test message from <strong>" + siteName + "</strong>.</p>",
+	})
+	ev := audit.Event{
+		Action:  audit.Define("runtimeconfig.mail.test"),
+		Actor:   audit.UUID(p.AccountID),
+		Object:  audit.Ref("runtimeconfig_namespace", "mail.delivery"),
+		Outcome: audit.Succeeded,
+	}
+	if err != nil {
+		ev.Outcome = audit.Failed
+		// Audit emission is non-fatal when reporting mail probe failures.
+		_ = audit.Emit(r.Context(), h.Audit, ev)
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "runtimeconfig.mail_test_failed", map[string]any{"stage": receipt.Stage})
+		return
+	}
+	// Audit emission is non-fatal after successful mail probe delivery.
+	_ = audit.Emit(r.Context(), h.Audit, ev)
+	transport.ReportResult(r.Context(), transport.Succeeded)
+	h.Responder.OK(w, r, mailTestResultDTO{
+		Accepted:  receipt.Stage == "accepted",
+		Stage:     receipt.Stage,
+		Recipient: addr.Address,
+	})
 }
 
 func (h Handlers) listFlags(w http.ResponseWriter, r *http.Request, _ access.Principal) {

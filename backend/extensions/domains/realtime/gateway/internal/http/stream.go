@@ -95,9 +95,12 @@ func (h StreamHandlers) DrainHook() realtime.DrainHook {
 	}
 }
 
-func (h StreamHandlers) heartbeat() time.Duration {
+func (h StreamHandlers) heartbeat(ctx context.Context) time.Duration {
 	if h.HeartbeatInterval > 0 {
 		return h.HeartbeatInterval
+	}
+	if d := h.Engine.HeartbeatInterval(ctx); d > 0 {
+		return d
 	}
 	return DefaultHeartbeat
 }
@@ -152,14 +155,14 @@ func (h StreamHandlers) validateOrigin(r *http.Request) bool {
 	return strings.EqualFold(originURL.Host, r.Host)
 }
 
-func (h StreamHandlers) authenticateAndCollectChannels(w http.ResponseWriter, r *http.Request) (accountID string, uid int64, channels []string, ok bool) {
+func (h StreamHandlers) authenticateAndCollectChannels(w http.ResponseWriter, r *http.Request) (accountID string, uid int64, superAdmin bool, channels []string, ok bool) {
 	if h.Engine.IsDraining() {
 		h.writeErr(w, r, http.StatusServiceUnavailable, 5, "gateway.draining")
-		return "", 0, nil, false
+		return "", 0, false, nil, false
 	}
 	if !h.validateOrigin(r) {
 		h.writeErr(w, r, http.StatusForbidden, 0, "gateway.origin_denied")
-		return "", 0, nil, false
+		return "", 0, false, nil, false
 	}
 
 	ticketToken := strings.TrimSpace(r.URL.Query().Get("ticket"))
@@ -168,10 +171,11 @@ func (h StreamHandlers) authenticateAndCollectChannels(w http.ResponseWriter, r 
 		id, valid := h.Engine.RedeemTicket(r.Context(), ticketToken)
 		if !valid {
 			h.writeErr(w, r, http.StatusUnauthorized, 0, "gateway.invalid_ticket")
-			return "", 0, nil, false
+			return "", 0, false, nil, false
 		}
 		accountID = id.AccountID
 		uid = id.UID
+		superAdmin = id.SuperAdmin
 		ticketChannels = id.Channels
 	}
 
@@ -182,7 +186,7 @@ func (h StreamHandlers) authenticateAndCollectChannels(w http.ResponseWriter, r 
 	release, allowed, retryAfter := admission.BeginWithRetry(r.Context(), h.Admission, admission.Interaction, subj)
 	if !allowed {
 		h.writeErr(w, r, http.StatusTooManyRequests, retryAfter, "gateway.rate_limited")
-		return "", 0, nil, false
+		return "", 0, false, nil, false
 	}
 	release()
 
@@ -193,17 +197,21 @@ func (h StreamHandlers) authenticateAndCollectChannels(w http.ResponseWriter, r 
 		if ch == "" || slices.Contains(merged, ch) {
 			continue
 		}
-		if err := h.Engine.ValidateChannel(ch, accountID); err != nil {
-			h.writeErr(w, r, http.StatusUnprocessableEntity, 0, "gateway.invalid_channel")
-			return "", 0, nil, false
+		if err := h.Engine.AuthorizeChannel(r.Context(), ch, accountID, superAdmin); err != nil {
+			if errors.Is(err, hub.ErrChannelForbidden) {
+				h.writeErr(w, r, http.StatusForbidden, 0, "gateway.channel_forbidden")
+			} else {
+				h.writeErr(w, r, http.StatusUnprocessableEntity, 0, "gateway.invalid_channel")
+			}
+			return "", 0, false, nil, false
 		}
 		merged = append(merged, ch)
 		if len(merged) > hub.MaxChannelsPerSession {
 			h.writeErr(w, r, http.StatusUnprocessableEntity, 0, "gateway.too_many_channels")
-			return "", 0, nil, false
+			return "", 0, false, nil, false
 		}
 	}
-	return accountID, uid, merged, true
+	return accountID, uid, superAdmin, merged, true
 }
 
 func parseQueryChannels(r *http.Request) []string {
@@ -222,18 +230,22 @@ func parseQueryChannels(r *http.Request) []string {
 }
 
 func (h StreamHandlers) handleWS(w http.ResponseWriter, r *http.Request) {
-	accountID, uid, channels, ok := h.authenticateAndCollectChannels(w, r)
+	accountID, uid, superAdmin, channels, ok := h.authenticateAndCollectChannels(w, r)
 	if !ok {
 		return
 	}
 
-	sess, err := h.Engine.OpenSession(r.Context(), accountID, uid, channels)
+	sess, err := h.Engine.OpenSessionWithRole(r.Context(), accountID, uid, superAdmin, channels)
 	if err != nil {
 		switch {
 		case errors.Is(err, hub.ErrDraining):
 			h.writeErr(w, r, http.StatusServiceUnavailable, 5, "gateway.draining")
+		case errors.Is(err, hub.ErrTooManyConnections):
+			h.writeErr(w, r, http.StatusTooManyRequests, 5, "gateway.too_many_connections")
 		case errors.Is(err, hub.ErrTooManyChannels):
 			h.writeErr(w, r, http.StatusUnprocessableEntity, 0, "gateway.too_many_channels")
+		case errors.Is(err, hub.ErrChannelForbidden):
+			h.writeErr(w, r, http.StatusForbidden, 0, "gateway.channel_forbidden")
 		case errors.Is(err, hub.ErrInvalidChannel):
 			h.writeErr(w, r, http.StatusUnprocessableEntity, 0, "gateway.invalid_channel")
 		default:
@@ -268,7 +280,7 @@ func (h StreamHandlers) handleWS(w http.ResponseWriter, r *http.Request) {
 		readErrCh <- h.readWSLoop(connCtx, conn, sess, ctrlOutCh)
 	}()
 
-	pingTicker := time.NewTicker(h.heartbeat())
+	pingTicker := time.NewTicker(h.heartbeat(connCtx))
 	defer pingTicker.Stop()
 
 	for {
@@ -371,7 +383,7 @@ func writeWSFrame(ctx context.Context, conn *websocket.Conn, frame wireFrameDTO)
 }
 
 func (h StreamHandlers) handleSSE(w http.ResponseWriter, r *http.Request) {
-	accountID, uid, channels, ok := h.authenticateAndCollectChannels(w, r)
+	accountID, uid, superAdmin, channels, ok := h.authenticateAndCollectChannels(w, r)
 	if !ok {
 		return
 	}
@@ -381,13 +393,17 @@ func (h StreamHandlers) handleSSE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sess, err := h.Engine.OpenSession(r.Context(), accountID, uid, channels)
+	sess, err := h.Engine.OpenSessionWithRole(r.Context(), accountID, uid, superAdmin, channels)
 	if err != nil {
 		switch {
 		case errors.Is(err, hub.ErrDraining):
 			h.writeErr(w, r, http.StatusServiceUnavailable, 5, "gateway.draining")
+		case errors.Is(err, hub.ErrTooManyConnections):
+			h.writeErr(w, r, http.StatusTooManyRequests, 5, "gateway.too_many_connections")
 		case errors.Is(err, hub.ErrTooManyChannels):
 			h.writeErr(w, r, http.StatusUnprocessableEntity, 0, "gateway.too_many_channels")
+		case errors.Is(err, hub.ErrChannelForbidden):
+			h.writeErr(w, r, http.StatusForbidden, 0, "gateway.channel_forbidden")
 		case errors.Is(err, hub.ErrInvalidChannel):
 			h.writeErr(w, r, http.StatusUnprocessableEntity, 0, "gateway.invalid_channel")
 		default:
@@ -407,7 +423,7 @@ func (h StreamHandlers) handleSSE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hbTicker := time.NewTicker(h.heartbeat())
+	hbTicker := time.NewTicker(h.heartbeat(r.Context()))
 	defer hbTicker.Stop()
 
 	for {

@@ -38,16 +38,25 @@ func NewTokenSigner(secret string, baseURL string, random io.Reader) (*TokenSign
 }
 
 type wireClaims struct {
-	A  string `json:"a"`            // action: preview | download
-	H  string `json:"h"`            // sha256
-	F  string `json:"f,omitempty"`  // filename
-	M  string `json:"m,omitempty"`  // mimeType
-	U  string `json:"u,omitempty"`  // accountId
-	W  string `json:"w,omitempty"`  // watermarkText
-	Ex int64  `json:"ex"`           // expiresAt unix millis
+	A  string   `json:"a"`            // action: preview | download
+	H  string   `json:"h"`            // sha256
+	F  string   `json:"f,omitempty"`  // filename
+	M  string   `json:"m,omitempty"`  // mimeType
+	U  string   `json:"u,omitempty"`  // accountId
+	W  string   `json:"w,omitempty"`  // watermarkText
+	C  []string `json:"c,omitempty"`  // allowed download CIDRs
+	Ex int64    `json:"ex"`           // expiresAt unix millis
+}
+
+func (s *TokenSigner) BaseURL() string {
+	return s.baseURL
 }
 
 func (s *TokenSigner) Sign(action string, in api.StreamGrantInput, now time.Time) (api.PresignedGrant, error) {
+	return s.SignWithOptions(action, in, nil, s.baseURL, now)
+}
+
+func (s *TokenSigner) SignWithOptions(action string, in api.StreamGrantInput, allowedCIDRs []string, baseURL string, now time.Time) (api.PresignedGrant, error) {
 	ttl := in.TTL
 	if ttl <= 0 {
 		ttl = 5 * time.Minute
@@ -63,6 +72,7 @@ func (s *TokenSigner) Sign(action string, in api.StreamGrantInput, now time.Time
 		M:  in.MIMEType,
 		U:  in.AccountID,
 		W:  in.WatermarkText,
+		C:  allowedCIDRs,
 		Ex: exp,
 	})
 	if err != nil {
@@ -77,8 +87,12 @@ func (s *TokenSigner) Sign(action string, in api.StreamGrantInput, now time.Time
 	if action == api.StreamActionPreview {
 		pathPrefix = "/api/v1/storage/preview/"
 	}
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		base = s.baseURL
+	}
 	return api.PresignedGrant{
-		URL:       s.baseURL + pathPrefix + tok,
+		URL:       base + pathPrefix + tok,
 		Method:    "GET",
 		Token:     tok,
 		ExpiresAt: exp,
@@ -86,31 +100,36 @@ func (s *TokenSigner) Sign(action string, in api.StreamGrantInput, now time.Time
 }
 
 func (s *TokenSigner) Verify(token string, expectedAction string, now time.Time) (api.StreamClaims, error) {
+	claims, _, err := s.VerifyWithCIDRs(token, expectedAction, now)
+	return claims, err
+}
+
+func (s *TokenSigner) VerifyWithCIDRs(token string, expectedAction string, now time.Time) (api.StreamClaims, []string, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return api.StreamClaims{}, api.ErrInvalidToken
+		return api.StreamClaims{}, nil, api.ErrInvalidToken
 	}
 	mac := hmac.New(sha256.New, s.secret)
 	mac.Write([]byte(parts[0]))
 	wantSig := mac.Sum(nil)
 	gotSig, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil || !hmac.Equal(wantSig, gotSig) {
-		return api.StreamClaims{}, api.ErrInvalidToken
+		return api.StreamClaims{}, nil, api.ErrInvalidToken
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return api.StreamClaims{}, api.ErrInvalidToken
+		return api.StreamClaims{}, nil, api.ErrInvalidToken
 	}
 	var c wireClaims
 	if err := json.Unmarshal(raw, &c); err != nil {
-		return api.StreamClaims{}, api.ErrInvalidToken
+		return api.StreamClaims{}, nil, api.ErrInvalidToken
 	}
 	if c.A != expectedAction || c.Ex <= now.UTC().UnixMilli() {
-		return api.StreamClaims{}, api.ErrInvalidToken
+		return api.StreamClaims{}, nil, api.ErrInvalidToken
 	}
 	normHash, ok := NormalizeSHA256(c.H)
 	if !ok {
-		return api.StreamClaims{}, api.ErrInvalidToken
+		return api.StreamClaims{}, nil, api.ErrInvalidToken
 	}
 	return api.StreamClaims{
 		Action:        c.A,
@@ -120,5 +139,5 @@ func (s *TokenSigner) Verify(token string, expectedAction string, now time.Time)
 		AccountID:     c.U,
 		WatermarkText: c.W,
 		ExpiresAt:     c.Ex,
-	}, nil
+	}, c.C, nil
 }

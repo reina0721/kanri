@@ -1,0 +1,253 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/go-pdf/fpdf"
+	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
+)
+
+// SafeHTTPClient structurally matches outboundhttp.SafeHTTPClient with zero cross-leaf imports.
+type SafeHTTPClient interface {
+	DoWithPolicy(req *http.Request, allowedCIDRs []string, allowHTTPForAllowed bool) (*http.Response, error)
+}
+
+type Engine struct {
+	httpClient   SafeHTTPClient
+	fallbackURL  string
+	fallbackTok  string
+	loadSettings func(ctx context.Context) docpreview.RuntimeSettings
+}
+
+func New(httpClient SafeHTTPClient, fallbackURL, fallbackTok string, loadSettings func(ctx context.Context) docpreview.RuntimeSettings) *Engine {
+	return &Engine{
+		httpClient:   httpClient,
+		fallbackURL:  strings.TrimRight(strings.TrimSpace(fallbackURL), "/"),
+		fallbackTok:  strings.TrimSpace(fallbackTok),
+		loadSettings: loadSettings,
+	}
+}
+
+func (e *Engine) SupportsConvert(mimeType, filename string) bool {
+	ext := strings.ToLower(path.Ext(filename))
+	mt := strings.ToLower(strings.TrimSpace(mimeType))
+	switch ext {
+	case ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".odt", ".ods", ".odp", ".rtf":
+		return true
+	}
+	return mt == "application/pdf" ||
+		strings.Contains(mt, "wordprocessingml") ||
+		strings.Contains(mt, "spreadsheetml") ||
+		strings.Contains(mt, "presentationml") ||
+		mt == "application/msword" ||
+		mt == "application/vnd.ms-excel" ||
+		mt == "application/vnd.ms-powerpoint" ||
+		mt == "application/rtf"
+}
+
+func (e *Engine) ConvertToPDF(ctx context.Context, req docpreview.ConvertRequest) (docpreview.ConvertResult, error) {
+	if len(req.Data) == 0 {
+		return docpreview.ConvertResult{}, errors.New("empty document input")
+	}
+	ext := strings.ToLower(path.Ext(req.Filename))
+	mt := strings.ToLower(strings.TrimSpace(req.MIMEType))
+
+	// Native PDF pass-through with text extraction and page counting.
+	if ext == ".pdf" || mt == "application/pdf" {
+		pages, err := PageCount(ctx, req.Data)
+		if err != nil {
+			pages = 1
+		}
+		txt, _ := ExtractText(req.Data, req.MIMEType, req.Filename)
+		return docpreview.ConvertResult{
+			PDF:           req.Data,
+			PageCount:     pages,
+			ExtractedText: txt,
+		}, nil
+	}
+
+	// Prefer configured external high-fidelity document conversion service (e.g. Gotenberg) when enabled.
+	cfg := e.effectiveSettings(ctx)
+	if cfg.EnableExternalFallback && cfg.ExternalServiceURL != "" && e.httpClient != nil {
+		if pdfBytes, err := e.convertViaExternalService(ctx, cfg, req); err == nil && len(pdfBytes) > 0 {
+			pages, pErr := PageCount(ctx, pdfBytes)
+			if pErr != nil {
+				pages = 1
+			}
+			txt, _ := ExtractText(req.Data, req.MIMEType, req.Filename)
+			if txt == "" {
+				txt, _ = ExtractText(pdfBytes, "application/pdf", req.Filename+".pdf")
+			}
+			return docpreview.ConvertResult{
+				PDF:           pdfBytes,
+				PageCount:     pages,
+				ExtractedText: txt,
+			}, nil
+		}
+	}
+
+	// Pure-Go built-in PDF rendering fallback: extract structured text and render clean paginated PDF via fpdf.
+	txt, err := ExtractText(req.Data, req.MIMEType, req.Filename)
+	if err != nil {
+		return docpreview.ConvertResult{}, err
+	}
+	pdfBytes, err := renderTextToPDF(req.Filename, txt, req.MaxPages)
+	if err != nil {
+		return docpreview.ConvertResult{}, err
+	}
+	pages, pErr := PageCount(ctx, pdfBytes)
+	if pErr != nil {
+		pages = 1
+	}
+	return docpreview.ConvertResult{
+		PDF:           pdfBytes,
+		PageCount:     pages,
+		ExtractedText: txt,
+	}, nil
+}
+
+func (e *Engine) WatermarkPDF(ctx context.Context, req docpreview.WatermarkRequest) ([]byte, error) {
+	return WatermarkPDF(ctx, req)
+}
+
+func (e *Engine) GenerateThumbnail(_ context.Context, req docpreview.ThumbnailRequest) (docpreview.ThumbnailResult, error) {
+	return GenerateThumbnail(req)
+}
+
+func (e *Engine) ExtractText(_ context.Context, data []byte, mimeType, filename string) (string, error) {
+	return ExtractText(data, mimeType, filename)
+}
+
+func (e *Engine) ExtractPagePDF(ctx context.Context, pdfBytes []byte, page int) ([]byte, error) {
+	return ExtractPagePDF(ctx, pdfBytes, page)
+}
+
+func (e *Engine) PageCount(ctx context.Context, pdfBytes []byte) (int, error) {
+	return PageCount(ctx, pdfBytes)
+}
+
+func (e *Engine) effectiveSettings(ctx context.Context) docpreview.RuntimeSettings {
+	out := docpreview.RuntimeSettings{
+		ExternalServiceURL:     e.fallbackURL,
+		ExternalServiceToken:   e.fallbackTok,
+		ExternalTimeoutSeconds: 60,
+		EnableExternalFallback: e.fallbackURL != "",
+	}
+	if e.loadSettings != nil {
+		loaded := e.loadSettings(ctx)
+		if strings.TrimSpace(loaded.ExternalServiceURL) != "" {
+			out.ExternalServiceURL = strings.TrimRight(strings.TrimSpace(loaded.ExternalServiceURL), "/")
+		}
+		if strings.TrimSpace(loaded.ExternalServiceToken) != "" {
+			out.ExternalServiceToken = strings.TrimSpace(loaded.ExternalServiceToken)
+		}
+		if loaded.ExternalTimeoutSeconds > 0 {
+			out.ExternalTimeoutSeconds = loaded.ExternalTimeoutSeconds
+		}
+		if len(loaded.AllowedInternalCIDRs) > 0 {
+			out.AllowedInternalCIDRs = loaded.AllowedInternalCIDRs
+		}
+		out.EnableExternalFallback = loaded.EnableExternalFallback
+	}
+	return out
+}
+
+func (e *Engine) convertViaExternalService(ctx context.Context, cfg docpreview.RuntimeSettings, req docpreview.ConvertRequest) ([]byte, error) {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	filename := strings.TrimSpace(req.Filename)
+	if filename == "" {
+		filename = "document.bin"
+	}
+	part, err := mw.CreateFormFile("files", path.Base(filename))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := part.Write(req.Data); err != nil {
+		return nil, err
+	}
+	if err := mw.Close(); err != nil {
+		return nil, err
+	}
+	timeout := time.Duration(cfg.ExternalTimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = 60 * time.Second
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	endpoint := cfg.ExternalServiceURL + "/forms/libreoffice/convert"
+	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, &body)
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", mw.FormDataContentType())
+	if cfg.ExternalServiceToken != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+cfg.ExternalServiceToken)
+	}
+	resp, err := e.httpClient.DoWithPolicy(httpReq, cfg.AllowedInternalCIDRs, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		// Release HTTP response body after reading converted PDF stream.
+		_ = resp.Body.Close()
+	}()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, errors.New("external document converter returned non-2xx status")
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 128<<20))
+}
+
+func renderTextToPDF(filename, text string, maxPages int) ([]byte, error) {
+	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf.SetMargins(15, 18, 15)
+	pdf.SetAutoPageBreak(true, 18)
+	pdf.AddPage()
+	pdf.SetFont("Helvetica", "B", 13)
+	title := sanitizeASCII(filename)
+	if title == "" {
+		title = "Document Preview"
+	}
+	pdf.MultiCell(0, 7, title, "", "L", false)
+	pdf.Ln(3)
+	pdf.SetFont("Helvetica", "", 10)
+	if strings.TrimSpace(text) == "" {
+		text = "(No extractable text preview available)"
+	}
+	lines := strings.Split(text, "\n")
+	for _, line := range lines {
+		if maxPages > 0 && pdf.PageNo() > maxPages {
+			break
+		}
+		pdf.MultiCell(0, 5.2, sanitizeASCII(line), "", "L", false)
+	}
+	var buf bytes.Buffer
+	if err := pdf.Output(&buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func sanitizeASCII(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r == '\t' {
+			b.WriteString("    ")
+		} else if r >= 32 && r <= 126 {
+			b.WriteRune(r)
+		} else if r >= 160 {
+			b.WriteByte(' ')
+		}
+	}
+	return b.String()
+}

@@ -1,0 +1,127 @@
+paths:
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments:
+    get:
+      operationId: listNodeComments
+      summary: List threaded comments and annotations on a document node
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated comment list
+    post:
+      operationId: createNodeComment
+      summary: Create a document comment, reply, or anchored annotation with ACL-gated @mentions
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Created comment
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}:
+    patch:
+      operationId: updateNodeComment
+      summary: Edit an existing comment body
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated comment
+    delete:
+      operationId: deleteNodeComment
+      summary: Delete a document comment
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Comment deleted
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/resolve:
+    post:
+      operationId: resolveNodeComment
+      summary: Mark a comment thread as resolved
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Resolved comment
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/reopen:
+    post:
+      operationId: reopenNodeComment
+      summary: Reopen a previously resolved comment thread
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Reopened comment

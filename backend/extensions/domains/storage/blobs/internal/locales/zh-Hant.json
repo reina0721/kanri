@@ -1,4 +1,5 @@
 {
+  "blobs.download_ip_denied": "目前網路 IP 不在允許下載的白名單網段內，已拒絕下載。",
   "blobs.forbidden": "您無權操作他人的上傳工作階段。",
   "blobs.hash_mismatch": "上傳檔案的 SHA-256 校驗值或大小與聲明不符，已拒絕儲存。",
   "blobs.invalid_input": "儲存請求參數或雜湊格式無效。",

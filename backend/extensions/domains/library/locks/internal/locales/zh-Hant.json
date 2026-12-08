@@ -1,0 +1,11 @@
+{
+  "locks.invalid_input": "無效的簽出鎖或協同編輯請求。",
+  "locks.not_found": "找不到對應的鎖記錄或目標文件。",
+  "locks.forbidden": "您沒有權限執行此簽出鎖或協同編輯操作。",
+  "locks.conflict": "此檔案目前已由其他使用者鎖定。",
+  "locks.disabled": "文件簽出鎖或即時協同編輯功能目前已停用。",
+  "locks.room_full": "此協同編輯房間已達最大參與人數上限。",
+  "locks.invalid_ticket": "協同編輯工作階段票據無效或已過期。",
+  "locks.unavailable": "簽出鎖與協同編輯服務暫時無法使用。",
+  "locks.rate_limited": "簽出鎖或協同請求過於頻繁，請稍後重試。"
+}

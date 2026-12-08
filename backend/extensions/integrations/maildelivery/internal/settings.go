@@ -8,12 +8,29 @@ import (
 )
 
 type Settings struct {
-	Budget   dependency.Policy
-	Host     string
-	Port     string
-	Username string
-	Password string
-	From     string
+	Budget               dependency.Policy
+	Host                 string
+	Port                 string
+	Username             string
+	Password             string
+	From                 string
+	FromName             string
+	TLSMode              string
+	TimeoutSeconds       int
+	AllowUnauthenticated bool
+}
+
+// DynamicOverlay carries hot-reloaded mail settings contributed from runtimecfg.
+type DynamicOverlay struct {
+	Enabled        bool
+	Host           string
+	Port           int
+	TLSMode        string
+	Username       string
+	Password       string
+	FromAddress    string
+	FromName       string
+	TimeoutSeconds int
 }
 
 func Load(ctx context.Context, s configport.Section) (Settings, error) {

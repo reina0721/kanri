@@ -220,7 +220,7 @@ func TestDescriptorMetadataAndTTLIndex(t *testing.T) {
 	if !slices.Equal(desc.Needs, []storage.StoreKind{storage.KindDatastore}) {
 		t.Fatalf("unexpected Needs: %+v", desc.Needs)
 	}
-	if !slices.Equal(desc.Collections, []string{"sync_clients", "sync_plans", "sync_batches"}) {
+	if !slices.Equal(desc.Collections, []string{"sync_clients", "sync_plans", "sync_batches", "sync_offline_sessions"}) {
 		t.Fatalf("unexpected Collections: %+v", desc.Collections)
 	}
 
@@ -245,8 +245,8 @@ func TestDescriptorMetadataAndTTLIndex(t *testing.T) {
 	if err := desc.Prepare(t.Context(), ds); err != nil {
 		t.Fatal(err)
 	}
-	if len(ds.ensured) != 3 {
-		t.Fatalf("expected 3 ensured schemas, got %d", len(ds.ensured))
+	if len(ds.ensured) != 4 {
+		t.Fatalf("expected 4 ensured schemas, got %d", len(ds.ensured))
 	}
 }
 

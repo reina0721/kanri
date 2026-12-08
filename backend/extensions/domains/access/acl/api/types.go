@@ -125,6 +125,19 @@ type SpaceLifecycle interface {
 	PurgeSpaceRules(ctx context.Context, spaceID string) error
 }
 
+// EffectiveNodePolicy is an unnamed struct alias returned across leaves by acl.policy-evaluator@1.
+type EffectiveNodePolicy = struct {
+	InheritParent    bool
+	RequireStepUp2FA bool
+	ApprovalRequired bool
+	AllowedCIDRs     []string
+}
+
+// PolicyEvaluator is exposed as acl.policy-evaluator@1 for library/spaces and library/approvals.
+type PolicyEvaluator interface {
+	EffectiveNodePolicy(ctx context.Context, spaceID, nodeID string, ancestorIDs []string) (EffectiveNodePolicy, error)
+}
+
 type Rule struct {
 	RuleID            string
 	SpaceID           string
@@ -145,11 +158,26 @@ type Rule struct {
 }
 
 type NodePolicy struct {
-	SpaceID       string
-	NodeID        string
-	InheritParent bool
-	UpdatedBy     string
-	UpdatedAt     int64
+	SpaceID          string
+	NodeID           string
+	InheritParent    bool
+	RequireStepUp2FA bool
+	ApprovalRequired bool
+	AllowedCIDRs     []string
+	UpdatedBy        string
+	UpdatedAt        int64
+}
+
+type UpdateNodePolicyInput struct {
+	SpaceID          string
+	NodeID           string
+	InheritParent    *bool
+	RequireStepUp2FA *bool
+	ApprovalRequired *bool
+	AllowedCIDRs     []string
+	HasAllowedCIDRs  bool
+	ActorID          string
+	Now              int64
 }
 
 type Preset struct {
@@ -217,6 +245,7 @@ type UpdatePresetInput struct {
 type Store interface {
 	Evaluator
 	SpaceLifecycle
+	PolicyEvaluator
 	ListPresets(ctx context.Context) ([]Preset, error)
 	GetPresetByKey(ctx context.Context, key string) (Preset, error)
 	CreatePreset(ctx context.Context, in CreatePresetInput) (Preset, error)
@@ -228,6 +257,8 @@ type Store interface {
 	UpdateRule(ctx context.Context, in UpdateRuleInput) (Rule, error)
 	DeleteRule(ctx context.Context, spaceID, ruleID string, now int64) error
 	SetNodeInheritance(ctx context.Context, spaceID, nodeID string, inheritParent bool, actorID string, now int64) (NodePolicy, error)
+	GetNodePolicy(ctx context.Context, spaceID, nodeID string) (NodePolicy, error)
+	UpdateNodePolicy(ctx context.Context, in UpdateNodePolicyInput) (NodePolicy, error)
 	ListDirectRulesForAccount(ctx context.Context, accountID string) ([]Rule, error)
 	RevokeDirectRulesForAccount(ctx context.Context, accountID string, now int64) (int64, error)
 }

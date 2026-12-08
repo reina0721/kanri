@@ -167,7 +167,8 @@ func (s *Accounts) issueSessionAndAlerts(ctx context.Context, record api.Credent
 	if err != nil {
 		return "", "", 0, err
 	}
-	expiresAt := now + DefaultSessionTTL.Milliseconds()
+	sessionTTL := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg).SessionTTL()
+	expiresAt := now + sessionTTL.Milliseconds()
 	var sessionID string
 	if hasSec {
 		sessionID, err = secStore.CreateSessionWithMeta(ctx, record.UUID, *record.UID, rawToken, meta, now, expiresAt)
@@ -256,15 +257,24 @@ func (s *Accounts) Login(ctx context.Context, in signin.Input) signin.Result {
 	if record.UUID == "" || record.UID == nil {
 		return signin.Result{Decision: signin.CredentialsIncomplete}
 	}
+	now := clock.Now(s.Clock).UnixMilli()
+	loginPolicy := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	if record.IsLocked(now) {
+		return signin.Result{Decision: signin.AccountLocked, LockedUntil: record.LockedUntil, Email: record.Email}
+	}
 	if err := s.Passwords.Compare(ctx, record.Password, in.Password); err != nil {
 		reply := signin.Result{Decision: signin.PasswordMismatch, Email: record.Email, PasswordHint: record.PasswordHint}
 		if fault.Is(err, credentials.ErrPasswordMismatch) {
+			if lockStore, ok := s.Store.(api.AccountLockStore); ok && loginPolicy.MaxFailedLoginAttempts > 0 {
+				if _, until, lockErr := lockStore.RecordFailedLogin(ctx, record.UUID, loginPolicy.MaxFailedLoginAttempts, loginPolicy.LockoutDuration().Milliseconds(), now); lockErr == nil && until != nil && *until > now {
+					return signin.Result{Decision: signin.AccountLocked, LockedUntil: until, Email: record.Email}
+				}
+			}
 			return reply
 		}
 		reply.Decision, reply.Cause = signin.PasswordCheckFailed, err
 		return reply
 	}
-	now := clock.Now(s.Clock).UnixMilli()
 	if record.IsMemorialized() {
 		return signin.Result{Decision: signin.AccountMemorialized, Email: record.Email}
 	}
@@ -308,6 +318,19 @@ func (s *Accounts) Login(ctx context.Context, in signin.Input) signin.Result {
 		}
 	}
 
+	if record.FailedLoginCount > 0 || record.LockedUntil != nil {
+		if lockStore, ok := s.Store.(api.AccountLockStore); ok {
+			// Best-effort counter reset after successful authentication.
+			_ = lockStore.ResetFailedLogins(ctx, record.UUID, now)
+		}
+	}
+
+	if factor == "none" {
+		if loginPolicy.RequireMFAForAllUsers || (loginPolicy.RequireMFAForAdmins && hasAdminRole(record.Roles)) {
+			return signin.Result{Decision: signin.MFAEnrollmentRequired, Email: record.Email}
+		}
+	}
+
 	if deactivating && in.CancelDeactivation {
 		canceled, cancelErr := s.cancelDeactivationOnLogin(ctx, record.UUID, now)
 		if cancelErr != nil {
@@ -337,6 +360,9 @@ func (s *Accounts) Login(ctx context.Context, in signin.Input) signin.Result {
 
 // LoginWithMagicLink verifies a single-use email magic link token and issues a session.
 func (s *Accounts) LoginWithMagicLink(ctx context.Context, in signin.MagicLinkInput) signin.Result {
+	if !credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg).AllowMagicLinkLogin {
+		return signin.Result{Decision: signin.MagicLinkDisabled}
+	}
 	token := strings.TrimSpace(in.Token)
 	if token == "" {
 		return signin.Result{Decision: signin.InvalidInput}

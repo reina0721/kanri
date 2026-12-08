@@ -72,3 +72,13 @@ func (s *Service) VerifyLoginTOTP(ctx context.Context, uuid, token, proof string
 	}
 	return err
 }
+
+// VerifyStepUpTOTP verifies a live RFC 6238 TOTP code (with single-step replay protection)
+// for an already-authenticated account performing a sensitive step-up action.
+func (s *Service) VerifyStepUpTOTP(ctx context.Context, uuid, code string) error {
+	p, err := s.CheckTOTP(ctx, uuid, "", code, false, false)
+	if err != nil {
+		return err
+	}
+	return FromStore(s.Store.ResetTOTP(ctx, p, s.Now().UnixMilli()))
+}

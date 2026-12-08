@@ -1,0 +1,5 @@
+{
+  "notifications.invalid_input": "無効な通知またはプッシュデバイスリクエストです。",
+  "notifications.not_found": "通知またはプッシュデバイスが見つかりません。",
+  "notifications.unavailable": "通知サービスは一時的に利用できません。"
+}

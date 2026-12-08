@@ -22,14 +22,16 @@ import (
 )
 
 // SurfaceLock is the canonical, deterministic snapshot of external HTTP/OpenAPI,
-// runtime configuration, and MongoDB persistence contracts across all leaves.
+// runtime configuration, storage descriptor/driver SPI slots, and persisted
+// datastore record contracts across all leaves.
 type SurfaceLock struct {
-	Schema       int                 `json:"schema"`
-	HTTPRoutes   []RouteSurface      `json:"httpRoutes"`
-	OpenAPIFiles []OpenAPIDigest     `json:"openAPIFiles"`
-	ConfigUnits  []ConfigUnitSurface `json:"configUnits"`
-	DBSetups     []SetupSurface      `json:"dbSetups"`
-	BSONModels   []BSONModelSurface  `json:"bsonModels"`
+	Schema             int                       `json:"schema"`
+	HTTPRoutes         []RouteSurface            `json:"httpRoutes"`
+	OpenAPIFiles       []OpenAPIDigest           `json:"openAPIFiles"`
+	ConfigUnits        []ConfigUnitSurface       `json:"configUnits"`
+	StorageDescriptors []SlotSurface             `json:"storageDescriptors"`
+	StorageDrivers     []SlotSurface             `json:"storageDrivers"`
+	PersistenceModels  []PersistenceModelSurface `json:"persistenceModels"`
 }
 
 type RouteSurface struct {
@@ -49,13 +51,13 @@ type ConfigUnitSurface struct {
 	Keys []string `json:"keys"`
 }
 
-type SetupSurface struct {
+type SlotSurface struct {
 	Leaf string   `json:"leaf"`
 	Unit string   `json:"unit"`
 	IDs  []string `json:"ids"`
 }
 
-type BSONModelSurface struct {
+type PersistenceModelSurface struct {
 	Leaf   string   `json:"leaf"`
 	Pkg    string   `json:"pkg"`
 	Struct string   `json:"struct"`
@@ -64,7 +66,7 @@ type BSONModelSurface struct {
 
 // ScanSurface inspects manifests, OpenAPI fragments, and non-test Go ASTs under backendRoot.
 func ScanSurface(backendRoot string) (SurfaceLock, error) {
-	lock := SurfaceLock{Schema: 1}
+	lock := SurfaceLock{Schema: 2}
 
 	var manifestFiles []string
 	for _, pattern := range []string{"extensions/*/*/extension.json", "extensions/domains/*/*/extension.json"} {
@@ -112,10 +114,18 @@ func ScanSurface(backendRoot string) (SurfaceLock, error) {
 						})
 					}
 					openAPISeen[leafRel] = true
-				case "database.setup":
+				case "storage.descriptors":
 					ids := slices.Clone(c.IDs)
 					slices.Sort(ids)
-					lock.DBSetups = append(lock.DBSetups, SetupSurface{
+					lock.StorageDescriptors = append(lock.StorageDescriptors, SlotSurface{
+						Leaf: leafRel,
+						Unit: u.ID,
+						IDs:  slices.Compact(ids),
+					})
+				case "storage.drivers":
+					ids := slices.Clone(c.IDs)
+					slices.Sort(ids)
+					lock.StorageDrivers = append(lock.StorageDrivers, SlotSurface{
 						Leaf: leafRel,
 						Unit: u.ID,
 						IDs:  slices.Compact(ids),
@@ -136,11 +146,11 @@ func ScanSurface(backendRoot string) (SurfaceLock, error) {
 			}
 		}
 
-		models, err := scanLeafBSONModels(backendRoot, filepath.Dir(mf), leafRel)
+		models, err := scanLeafPersistenceModels(backendRoot, filepath.Dir(mf), leafRel)
 		if err != nil {
 			return SurfaceLock{}, err
 		}
-		lock.BSONModels = append(lock.BSONModels, models...)
+		lock.PersistenceModels = append(lock.PersistenceModels, models...)
 	}
 
 	_ = spi.Manifest{}
@@ -148,7 +158,21 @@ func ScanSurface(backendRoot string) (SurfaceLock, error) {
 	return lock, nil
 }
 
-func scanLeafBSONModels(backendRoot, absLeafDir, leafRel string) ([]BSONModelSurface, error) {
+// isDatastorePersistencePkg reports whether pkgSlash holds datastore-backed record structs
+// that rely on datastore/codec.go's json tag fallback when explicit ds tags are omitted.
+func isDatastorePersistencePkg(pkgSlash string) bool {
+	if !strings.HasPrefix(pkgSlash, "extensions/domains/") &&
+		!strings.HasPrefix(pkgSlash, "extensions/system/auditstore/") &&
+		!strings.HasPrefix(pkgSlash, "extensions/system/jobs/") &&
+		!strings.HasPrefix(pkgSlash, "extensions/system/maintenance/") {
+		return false
+	}
+	return strings.HasSuffix(pkgSlash, "/internal/store") ||
+		strings.Contains(pkgSlash, "/internal/store/") ||
+		strings.HasSuffix(pkgSlash, "/internal/repairrunner")
+}
+
+func scanLeafPersistenceModels(backendRoot, absLeafDir, leafRel string) ([]PersistenceModelSurface, error) {
 	type modelKey struct{ pkg, name string }
 	byModel := map[modelKey]map[string]bool{}
 
@@ -175,6 +199,7 @@ func scanLeafBSONModels(backendRoot, absLeafDir, leafRel string) ([]BSONModelSur
 			return err
 		}
 		pkgSlash := filepath.ToSlash(relPkg)
+		allowJSONFallback := isDatastorePersistencePkg(pkgSlash)
 
 		for _, decl := range file.Decls {
 			gd, ok := decl.(*ast.GenDecl)
@@ -190,7 +215,7 @@ func scanLeafBSONModels(backendRoot, absLeafDir, leafRel string) ([]BSONModelSur
 				if !ok || st.Fields == nil {
 					continue
 				}
-				var bsonFields []string
+				hasExplicitDS := false
 				for _, field := range st.Fields.List {
 					if field.Tag == nil {
 						continue
@@ -199,11 +224,33 @@ func scanLeafBSONModels(backendRoot, absLeafDir, leafRel string) ([]BSONModelSur
 					if unqErr != nil {
 						continue
 					}
-					bsonTag, ok := reflect.StructTag(rawTag).Lookup("bson")
+					if _, ok := reflect.StructTag(rawTag).Lookup("ds"); ok {
+						hasExplicitDS = true
+						break
+					}
+				}
+				if !hasExplicitDS && !allowJSONFallback {
+					continue
+				}
+
+				var fields []string
+				for _, field := range st.Fields.List {
+					if field.Tag == nil {
+						continue
+					}
+					rawTag, unqErr := strconv.Unquote(field.Tag.Value)
+					if unqErr != nil {
+						continue
+					}
+					stTag := reflect.StructTag(rawTag)
+					tagVal, ok := stTag.Lookup("ds")
+					if !ok && (hasExplicitDS || allowJSONFallback) {
+						tagVal, ok = stTag.Lookup("json")
+					}
 					if !ok {
 						continue
 					}
-					name, opts, _ := strings.Cut(bsonTag, ",")
+					name, opts, _ := strings.Cut(tagVal, ",")
 					name = strings.TrimSpace(name)
 					if name == "-" {
 						continue
@@ -212,20 +259,20 @@ func scanLeafBSONModels(backendRoot, absLeafDir, leafRel string) ([]BSONModelSur
 						if strings.Contains(opts, "inline") {
 							name = "<inline>"
 						} else if len(field.Names) > 0 {
-							name = strings.ToLower(field.Names[0].Name)
+							name = field.Names[0].Name
 						}
 					}
 					if name != "" {
-						bsonFields = append(bsonFields, name)
+						fields = append(fields, name)
 					}
 				}
-				if len(bsonFields) > 0 {
+				if len(fields) > 0 {
 					mk := modelKey{pkg: pkgSlash, name: ts.Name.Name}
 					if byModel[mk] == nil {
 						byModel[mk] = map[string]bool{}
 					}
-					for _, bf := range bsonFields {
-						byModel[mk][bf] = true
+					for _, f := range fields {
+						byModel[mk][f] = true
 					}
 				}
 			}
@@ -236,9 +283,9 @@ func scanLeafBSONModels(backendRoot, absLeafDir, leafRel string) ([]BSONModelSur
 		return nil, err
 	}
 
-	var out []BSONModelSurface
+	var out []PersistenceModelSurface
 	for mk, fset := range byModel {
-		out = append(out, BSONModelSurface{
+		out = append(out, PersistenceModelSurface{
 			Leaf:   leafRel,
 			Pkg:    mk.pkg,
 			Struct: mk.name,
@@ -267,13 +314,17 @@ func sortSurface(lock *SurfaceLock) {
 		}
 		return strings.Compare(a.Unit, b.Unit)
 	})
-	slices.SortFunc(lock.DBSetups, func(a, b SetupSurface) int {
-		if c := strings.Compare(a.Leaf, b.Leaf); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Unit, b.Unit)
-	})
-	slices.SortFunc(lock.BSONModels, func(a, b BSONModelSurface) int {
+	sortSlots := func(s []SlotSurface) {
+		slices.SortFunc(s, func(a, b SlotSurface) int {
+			if c := strings.Compare(a.Leaf, b.Leaf); c != 0 {
+				return c
+			}
+			return strings.Compare(a.Unit, b.Unit)
+		})
+	}
+	sortSlots(lock.StorageDescriptors)
+	sortSlots(lock.StorageDrivers)
+	slices.SortFunc(lock.PersistenceModels, func(a, b PersistenceModelSurface) int {
 		if c := strings.Compare(a.Leaf, b.Leaf); c != 0 {
 			return c
 		}

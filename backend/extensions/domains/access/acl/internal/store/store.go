@@ -65,11 +65,31 @@ type ruleDoc struct {
 }
 
 type nodePolicyDoc struct {
-	SpaceID       string `json:"spaceId"`
-	NodeID        string `json:"nodeId"`
-	InheritParent bool   `json:"inheritParent"`
-	UpdatedBy     string `json:"updatedBy,omitempty"`
-	UpdatedAt     int64  `json:"updatedAt"`
+	SpaceID          string   `json:"spaceId"`
+	NodeID           string   `json:"nodeId"`
+	InheritParent    bool     `json:"inheritParent"`
+	RequireStepUp2FA bool     `json:"requireStepUp2FA,omitempty"`
+	ApprovalRequired bool     `json:"approvalRequired,omitempty"`
+	AllowedCIDRs     []string `json:"allowedCidrs,omitempty"`
+	UpdatedBy        string   `json:"updatedBy,omitempty"`
+	UpdatedAt        int64    `json:"updatedAt"`
+}
+
+func toNodePolicy(d nodePolicyDoc) api.NodePolicy {
+	cidrs := d.AllowedCIDRs
+	if cidrs == nil {
+		cidrs = []string{}
+	}
+	return api.NodePolicy{
+		SpaceID:          d.SpaceID,
+		NodeID:           d.NodeID,
+		InheritParent:    d.InheritParent,
+		RequireStepUp2FA: d.RequireStepUp2FA,
+		ApprovalRequired: d.ApprovalRequired,
+		AllowedCIDRs:     cidrs,
+		UpdatedBy:        d.UpdatedBy,
+		UpdatedAt:        d.UpdatedAt,
+	}
 }
 
 type presetDoc struct {
@@ -331,6 +351,7 @@ func (s *Store) loadSpaceSnapshot(ctx context.Context, spaceID string) (engine.S
 		snap := engine.SpaceSnapshot{
 			SpaceID:          spaceID,
 			BreakInheritance: make(map[string]bool),
+			Policies:         make(map[string]api.NodePolicy),
 		}
 		ruleDocs, err := datastore.FindAll[ruleDoc](
 			loadCtx,
@@ -348,14 +369,17 @@ func (s *Store) loadSpaceSnapshot(ctx context.Context, spaceID string) (engine.S
 		policyDocs, err := datastore.FindAll[nodePolicyDoc](
 			loadCtx,
 			st.Collection(colNodePolicies),
-			datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("inheritParent", false)),
+			datastore.Eq("spaceId", spaceID),
 			datastore.WithPrimaryRead(),
 		)
 		if err != nil {
 			return engine.SpaceSnapshot{}, err
 		}
 		for _, d := range policyDocs {
-			snap.BreakInheritance[d.NodeID] = true
+			snap.Policies[d.NodeID] = toNodePolicy(d)
+			if !d.InheritParent {
+				snap.BreakInheritance[d.NodeID] = true
+			}
 		}
 		return snap, nil
 	})
@@ -1053,41 +1077,116 @@ func (s *Store) DeleteRule(ctx context.Context, spaceID, ruleID string, _ int64)
 	return nil
 }
 
-func (s *Store) SetNodeInheritance(ctx context.Context, spaceID, nodeID string, inheritParent bool, actorID string, now int64) (api.NodePolicy, error) {
+func (s *Store) EffectiveNodePolicy(ctx context.Context, spaceID, nodeID string, ancestorIDs []string) (api.EffectiveNodePolicy, error) {
+	snap, err := s.loadSpaceSnapshot(ctx, spaceID)
+	if err != nil {
+		return api.EffectiveNodePolicy{}, err
+	}
+	return engine.EvaluateNodePolicy(snap, nodeID, ancestorIDs), nil
+}
+
+func (s *Store) GetNodePolicy(ctx context.Context, spaceID, nodeID string) (api.NodePolicy, error) {
 	st, err := s.store()
 	if err != nil {
 		return api.NodePolicy{}, err
 	}
+	var doc nodePolicyDoc
+	found, err := st.Collection(colNodePolicies).FindOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
+		&doc,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return api.NodePolicy{}, err
+	}
+	if !found {
+		return api.NodePolicy{
+			SpaceID:       spaceID,
+			NodeID:        nodeID,
+			InheritParent: true,
+			AllowedCIDRs:  []string{},
+		}, nil
+	}
+	return toNodePolicy(doc), nil
+}
+
+func (s *Store) UpdateNodePolicy(ctx context.Context, in api.UpdateNodePolicyInput) (api.NodePolicy, error) {
+	st, err := s.store()
+	if err != nil {
+		return api.NodePolicy{}, err
+	}
+	var cidrs []string
+	if in.HasAllowedCIDRs {
+		var ok bool
+		cidrs, ok = engine.NormalizeAllowedCIDRs(in.AllowedCIDRs)
+		if !ok {
+			return api.NodePolicy{}, api.ErrInvalidInput
+		}
+	}
+	var updated nodePolicyDoc
 	var ep int64
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
-		upd := datastore.NewUpdate().
-			Set("inheritParent", inheritParent).
-			Set("updatedBy", actorID).
-			Set("updatedAt", now).
-			SetOnInsert("spaceId", spaceID).
-			SetOnInsert("nodeId", nodeID)
-		if _, err := st.Collection(colNodePolicies).UpdateOne(
-			txCtx,
-			datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
-			upd,
-			datastore.WithUpsert(true),
-		); err != nil {
+		col := st.Collection(colNodePolicies)
+		filter := datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", in.NodeID))
+		var existing nodePolicyDoc
+		found, err := col.FindOne(txCtx, filter, &existing, datastore.WithOnePrimaryRead())
+		if err != nil {
 			return err
 		}
-		ep, err = s.bumpSpaceEpoch(txCtx, st, spaceID)
+		if !found {
+			existing = nodePolicyDoc{
+				SpaceID:       in.SpaceID,
+				NodeID:        in.NodeID,
+				InheritParent: true,
+				AllowedCIDRs:  []string{},
+			}
+		}
+		if in.InheritParent != nil {
+			existing.InheritParent = *in.InheritParent
+		}
+		if in.RequireStepUp2FA != nil {
+			existing.RequireStepUp2FA = *in.RequireStepUp2FA
+		}
+		if in.ApprovalRequired != nil {
+			existing.ApprovalRequired = *in.ApprovalRequired
+		}
+		if in.HasAllowedCIDRs {
+			existing.AllowedCIDRs = cidrs
+		}
+		existing.UpdatedBy = in.ActorID
+		existing.UpdatedAt = in.Now
+		upd := datastore.NewUpdate().
+			Set("spaceId", existing.SpaceID).
+			Set("nodeId", existing.NodeID).
+			Set("inheritParent", existing.InheritParent).
+			Set("requireStepUp2FA", existing.RequireStepUp2FA).
+			Set("approvalRequired", existing.ApprovalRequired).
+			Set("allowedCidrs", existing.AllowedCIDRs).
+			Set("updatedBy", existing.UpdatedBy).
+			Set("updatedAt", existing.UpdatedAt)
+		if _, err := col.UpdateOne(txCtx, filter, upd, datastore.WithUpsert(true)); err != nil {
+			return err
+		}
+		updated = existing
+		ep, err = s.bumpSpaceEpoch(txCtx, st, in.SpaceID)
 		return err
 	})
 	if err != nil {
 		return api.NodePolicy{}, err
 	}
-	s.invalidateSpace(ctx, spaceID, ep)
-	return api.NodePolicy{
+	s.invalidateSpace(ctx, in.SpaceID, ep)
+	return toNodePolicy(updated), nil
+}
+
+func (s *Store) SetNodeInheritance(ctx context.Context, spaceID, nodeID string, inheritParent bool, actorID string, now int64) (api.NodePolicy, error) {
+	return s.UpdateNodePolicy(ctx, api.UpdateNodePolicyInput{
 		SpaceID:       spaceID,
 		NodeID:        nodeID,
-		InheritParent: inheritParent,
-		UpdatedBy:     actorID,
-		UpdatedAt:     now,
-	}, nil
+		InheritParent: &inheritParent,
+		ActorID:       actorID,
+		Now:           now,
+	})
 }
 
 func (s *Store) ListDirectRulesForAccount(ctx context.Context, accountID string) ([]api.Rule, error) {

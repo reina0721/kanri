@@ -1,0 +1,101 @@
+// Package dlp owns end-to-end Data Loss Prevention enforcement:
+// CIDR allowlists for file downloads and sync clients, plus step-up 2FA grants.
+package dlp
+
+import (
+	"errors"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/admission"
+	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
+	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/transport"
+	"github.com/reina0721/kanri/backend/extensions/domains/access/dlp/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/access/dlp/internal/httpapi"
+	dmaint "github.com/reina0721/kanri/backend/extensions/domains/access/dlp/internal/maintenance"
+	"github.com/reina0721/kanri/backend/extensions/domains/access/dlp/internal/policy"
+	"github.com/reina0721/kanri/backend/extensions/domains/access/dlp/internal/store"
+)
+
+type SetupInputs struct {
+	Descriptors storage.DescriptorSink
+}
+
+func RegisterSetup(in SetupInputs) error {
+	if in.Descriptors == nil {
+		return errors.New("domains.dlp.setup requires storage descriptor receiver")
+	}
+	return in.Descriptors.AddDescriptor(store.Descriptor())
+}
+
+type SchemaInputs struct {
+	Schemas runtimecfg.SchemaSink
+}
+
+func RegisterSchema(in SchemaInputs) error {
+	if in.Schemas == nil {
+		return errors.New("domains.dlp.schema requires runtimecfg schema sink")
+	}
+	return in.Schemas.AddSchema(policy.Schema())
+}
+
+type StoreInputs struct {
+	Router     datastore.Router
+	RuntimeCfg runtimecfg.Reader
+	Proofs     store.StepUpTOTPVerifier
+	Accounts   store.AccountDirectory
+	Mailer     store.MailDelivery
+	Clock      clock.Source
+}
+
+type StoreOutputs struct {
+	Store     api.Store
+	Evaluator api.Evaluator
+}
+
+func BindStore(in StoreInputs) (out StoreOutputs, err error) {
+	if in.Router == nil {
+		return StoreOutputs{}, errors.New("domains.dlp.store requires datastore router")
+	}
+	st := store.New(in.Router.For(store.OwnerID), in.RuntimeCfg, in.Proofs, in.Accounts, in.Mailer, in.Clock)
+	return StoreOutputs{Store: st, Evaluator: st}, nil
+}
+
+type HTTPInputs struct {
+	Routes        transport.Routes
+	Store         api.Store
+	Guard         httpapi.Guard
+	Responder     transport.Responder
+	PeerExtractor geoip.PeerExtractor
+	Audit         audit.Recorder
+	Admission     admission.Policy
+	Clock         clock.Source
+}
+
+func RegisterHTTP(in HTTPInputs) error {
+	return httpapi.Handlers{
+		Store:         in.Store,
+		Guard:         in.Guard,
+		Responder:     in.Responder,
+		PeerExtractor: in.PeerExtractor,
+		Audit:         in.Audit,
+		Admission:     in.Admission,
+		Clock:         in.Clock,
+	}.Register(in.Routes)
+}
+
+type IndexInspectionInputs struct {
+	Router datastore.Router
+	Out    maintenance.InspectionSink
+}
+
+func RegisterIndexInspections(in IndexInspectionInputs) error {
+	if in.Router == nil || in.Out == nil {
+		return errors.New("domains.dlp.index-inspections requires datastore router and inspection sink")
+	}
+	return in.Out.AddInspection(dmaint.Inspection(in.Router.For(store.OwnerID)))
+}

@@ -16,15 +16,23 @@ import (
 	mail "github.com/wneessen/go-mail"
 )
 
+// DynamicSettingsResolver loads hot-reloaded mail settings at send time.
+type DynamicSettingsResolver func(ctx context.Context) (smtpconfig.DynamicOverlay, bool, error)
+
 type Mailer struct {
-	settings smtpconfig.Settings
-	TLS      *tls.Config
-	observer telemetry.Observer
-	gate     dependency.Gate
+	settings        smtpconfig.Settings
+	TLS             *tls.Config
+	observer        telemetry.Observer
+	gate            dependency.Gate
+	dynamicResolver DynamicSettingsResolver
 }
 
 func New(c smtpconfig.Settings) *Mailer {
 	return &Mailer{settings: c, TLS: &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}}
+}
+
+func (m *Mailer) SetDynamicResolver(fn DynamicSettingsResolver) {
+	m.dynamicResolver = fn
 }
 
 func NewObserved(c smtpconfig.Settings, observer telemetry.Observer) *Mailer {
@@ -87,8 +95,42 @@ func (m *Mailer) SubmitMultipart(ctx context.Context, to, subject, text, html st
 		}()
 	}
 	c := m.settings
+	if m.dynamicResolver != nil {
+		if overlay, ok, rErr := m.dynamicResolver(ctx); rErr == nil && ok {
+			if !overlay.Enabled {
+				return "pre_send", errors.New("mail delivery is disabled by runtime configuration")
+			}
+			if overlay.Host != "" {
+				c.Host = overlay.Host
+			}
+			if overlay.Port > 0 {
+				c.Port = strconv.Itoa(overlay.Port)
+			}
+			if overlay.TLSMode != "" {
+				c.TLSMode = overlay.TLSMode
+			}
+			if overlay.Username != "" {
+				c.Username = overlay.Username
+			}
+			if overlay.Password != "" {
+				c.Password = overlay.Password
+			}
+			if overlay.FromAddress != "" {
+				c.From = overlay.FromAddress
+			}
+			if overlay.FromName != "" {
+				c.FromName = overlay.FromName
+			}
+			if overlay.TimeoutSeconds > 0 {
+				c.TimeoutSeconds = overlay.TimeoutSeconds
+			}
+			if overlay.Host != "" && overlay.FromAddress != "" && overlay.Username == "" && overlay.Password == "" {
+				c.AllowUnauthenticated = true
+			}
+		}
+	}
 	port, err := strconv.Atoi(c.Port)
-	if err != nil || c.Host == "" || c.Username == "" || c.Password == "" || c.From == "" {
+	if err != nil || port <= 0 || c.Host == "" || c.From == "" || (!c.AllowUnauthenticated && (c.Username == "" || c.Password == "")) {
 		return "pre_send", errors.New("SMTP configuration is incomplete")
 	}
 	msg, err := message.Render(c.From, to, subject, text, html)
@@ -102,9 +144,20 @@ func (m *Mailer) SubmitMultipart(ctx context.Context, to, subject, text, html st
 	finish = release
 	// The outer cleanup owns the timer so observation sees the delivery outcome
 	// before cancellation, including when client construction fails.
-	deliveryCtx, stop := context.WithTimeout(work, client.Timeout)
+	timeout := client.Timeout
+	if c.TimeoutSeconds > 0 {
+		timeout = time.Duration(c.TimeoutSeconds) * time.Second
+	}
+	deliveryCtx, stop := context.WithTimeout(work, timeout)
 	ctx, cancel = deliveryCtx, stop
-	cSMTP, err := client.New(ctx, c, port, m.TLS)
+	tlsCfg := m.TLS.Clone()
+	if tlsCfg == nil {
+		tlsCfg = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	if tlsCfg.ServerName == "" || tlsCfg.ServerName == m.settings.Host {
+		tlsCfg.ServerName = c.Host
+	}
+	cSMTP, err := client.New(ctx, c, port, tlsCfg)
 	if err != nil {
 		return "pre_send", err
 	}

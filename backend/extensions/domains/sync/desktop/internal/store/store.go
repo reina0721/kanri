@@ -19,9 +19,10 @@ import (
 const (
 	OwnerID = "domains.sync"
 
-	ClientsCollection = "sync_clients"
-	PlansCollection   = "sync_plans"
-	BatchesCollection = "sync_batches"
+	ClientsCollection         = "sync_clients"
+	PlansCollection           = "sync_plans"
+	BatchesCollection         = "sync_batches"
+	OfflineSessionsCollection = "sync_offline_sessions"
 )
 
 type Store struct {
@@ -93,6 +94,24 @@ func Schemas() []datastore.SchemaSpec {
 				},
 			},
 		},
+		{
+			Collection: OfflineSessionsCollection,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "ux_sync_offline_sessionId",
+					Keys:   []datastore.IndexKey{{Field: "sessionId"}},
+					Unique: true,
+				},
+				{
+					Name: "ix_sync_offline_accountId",
+					Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "createdAt", Desc: true}},
+				},
+				{
+					Name: "ix_sync_offline_clientId",
+					Keys: []datastore.IndexKey{{Field: "clientId"}},
+				},
+			},
+		},
 	}
 }
 
@@ -103,7 +122,7 @@ func Descriptor() storage.DomainDescriptor {
 		Group:       "sync",
 		DefaultRole: storage.RoleData,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
-		Collections: []string{ClientsCollection, PlansCollection, BatchesCollection},
+		Collections: []string{ClientsCollection, PlansCollection, BatchesCollection, OfflineSessionsCollection},
 		Order:       48,
 		Prepare: func(ctx context.Context, ds datastore.Store) error {
 			for _, spec := range Schemas() {
@@ -135,17 +154,24 @@ type cursorDoc struct {
 }
 
 type clientDoc struct {
-	ClientID     string               `json:"clientId"`
-	AccountID    string               `json:"accountId"`
-	DeviceName   string               `json:"deviceName"`
-	Platform     string               `json:"platform"`
-	AppVersion   string               `json:"appVersion"`
-	RootPathHint string               `json:"rootPathHint,omitempty"`
-	SpaceIDs     []string             `json:"spaceIds"`
-	Cursors      map[string]cursorDoc `json:"cursors"`
-	LastSeenAt   int64                `json:"lastSeenAt"`
-	CreatedAt    int64                `json:"createdAt"`
-	RevokedAt    *int64               `json:"revokedAt,omitempty"`
+	ClientID              string               `json:"clientId"`
+	AccountID             string               `json:"accountId"`
+	DeviceName            string               `json:"deviceName"`
+	DeviceKind            string               `json:"deviceKind,omitempty"`
+	Platform              string               `json:"platform"`
+	OSVersion             string               `json:"osVersion,omitempty"`
+	Arch                  string               `json:"arch,omitempty"`
+	AppVersion            string               `json:"appVersion"`
+	RootPathHint          string               `json:"rootPathHint,omitempty"`
+	FSCapabilities        []string             `json:"fsCapabilities,omitempty"`
+	SpaceIDs              []string             `json:"spaceIds"`
+	Cursors               map[string]cursorDoc `json:"cursors"`
+	LastIP                string               `json:"lastIp,omitempty"`
+	LastSeenAt            int64                `json:"lastSeenAt"`
+	CreatedAt             int64                `json:"createdAt"`
+	RevokedAt             *int64               `json:"revokedAt,omitempty"`
+	RemoteWipePending     bool                 `json:"remoteWipePending,omitempty"`
+	RemoteWipeRequestedAt *int64               `json:"remoteWipeRequestedAt,omitempty"`
 }
 
 type planOpDoc struct {
@@ -216,18 +242,33 @@ func toClient(d clientDoc) api.SyncClient {
 			UpdatedAt:    v.UpdatedAt,
 		}
 	}
+	fsCaps := d.FSCapabilities
+	if fsCaps == nil {
+		fsCaps = []string{}
+	}
+	deviceKind := d.DeviceKind
+	if deviceKind == "" {
+		deviceKind = "desktop"
+	}
 	return api.SyncClient{
-		ClientID:     d.ClientID,
-		AccountID:    d.AccountID,
-		DeviceName:   d.DeviceName,
-		Platform:     d.Platform,
-		AppVersion:   d.AppVersion,
-		RootPathHint: d.RootPathHint,
-		SpaceIDs:     spaceIDs,
-		Cursors:      cursors,
-		LastSeenAt:   d.LastSeenAt,
-		CreatedAt:    d.CreatedAt,
-		RevokedAt:    d.RevokedAt,
+		ClientID:              d.ClientID,
+		AccountID:             d.AccountID,
+		DeviceName:            d.DeviceName,
+		DeviceKind:            deviceKind,
+		Platform:              d.Platform,
+		OSVersion:             d.OSVersion,
+		Arch:                  d.Arch,
+		AppVersion:            d.AppVersion,
+		RootPathHint:          d.RootPathHint,
+		FSCapabilities:        fsCaps,
+		SpaceIDs:              spaceIDs,
+		Cursors:               cursors,
+		LastIP:                d.LastIP,
+		LastSeenAt:            d.LastSeenAt,
+		CreatedAt:             d.CreatedAt,
+		RevokedAt:             d.RevokedAt,
+		RemoteWipePending:     d.RemoteWipePending,
+		RemoteWipeRequestedAt: d.RemoteWipeRequestedAt,
 	}
 }
 
@@ -281,15 +322,27 @@ func (s *Store) RegisterClient(ctx context.Context, in api.RegisterClientInput) 
 	if in.AccountID == "" || deviceName == "" || len(deviceName) > 120 {
 		return api.SyncClient{}, api.ErrInvalidInput
 	}
-	platform := strings.TrimSpace(in.Platform)
+	platform := strings.ToLower(strings.TrimSpace(in.Platform))
 	if platform == "" {
 		platform = "windows"
 	}
+	deviceKind := strings.ToLower(strings.TrimSpace(in.DeviceKind))
+	if deviceKind == "" {
+		if platform == "ios" || platform == "android" {
+			deviceKind = "mobile"
+		} else {
+			deviceKind = "desktop"
+		}
+	}
+	osVersion := strings.TrimSpace(in.OSVersion)
+	arch := strings.TrimSpace(in.Arch)
+	fsCaps := cleanStrings(in.FSCapabilities)
 	appVersion := strings.TrimSpace(in.AppVersion)
 	if appVersion == "" {
 		appVersion = "0.1.0"
 	}
 	spaceIDs := cleanStrings(in.SpaceIDs)
+	lastIP := strings.TrimSpace(in.LastIP)
 
 	st, err := s.store()
 	if err != nil {
@@ -313,19 +366,29 @@ func (s *Store) RegisterClient(ctx context.Context, in api.RegisterClientInput) 
 			}
 			upd := datastore.NewUpdate().
 				Set("deviceName", deviceName).
+				Set("deviceKind", deviceKind).
 				Set("platform", platform).
+				Set("osVersion", osVersion).
+				Set("arch", arch).
 				Set("appVersion", appVersion).
 				Set("rootPathHint", strings.TrimSpace(in.RootPathHint)).
+				Set("fsCapabilities", fsCaps).
 				Set("spaceIds", spaceIDs).
+				Set("lastIp", lastIP).
 				Set("lastSeenAt", in.Now)
 			if _, err := col.UpdateOne(ctx, datastore.And(datastore.Eq("clientId", clientID), datastore.Eq("accountId", in.AccountID)), upd); err != nil {
 				return api.SyncClient{}, err
 			}
 			existing.DeviceName = deviceName
+			existing.DeviceKind = deviceKind
 			existing.Platform = platform
+			existing.OSVersion = osVersion
+			existing.Arch = arch
 			existing.AppVersion = appVersion
 			existing.RootPathHint = strings.TrimSpace(in.RootPathHint)
+			existing.FSCapabilities = fsCaps
 			existing.SpaceIDs = spaceIDs
+			existing.LastIP = lastIP
 			existing.LastSeenAt = in.Now
 			return toClient(existing), nil
 		}
@@ -335,16 +398,21 @@ func (s *Store) RegisterClient(ctx context.Context, in api.RegisterClientInput) 
 		clientID = "cli_" + newID(in.Now)
 	}
 	doc := clientDoc{
-		ClientID:     clientID,
-		AccountID:    in.AccountID,
-		DeviceName:   deviceName,
-		Platform:     platform,
-		AppVersion:   appVersion,
-		RootPathHint: strings.TrimSpace(in.RootPathHint),
-		SpaceIDs:     spaceIDs,
-		Cursors:      map[string]cursorDoc{},
-		LastSeenAt:   in.Now,
-		CreatedAt:    in.Now,
+		ClientID:       clientID,
+		AccountID:      in.AccountID,
+		DeviceName:     deviceName,
+		DeviceKind:     deviceKind,
+		Platform:       platform,
+		OSVersion:      osVersion,
+		Arch:           arch,
+		AppVersion:     appVersion,
+		RootPathHint:   strings.TrimSpace(in.RootPathHint),
+		FSCapabilities: fsCaps,
+		SpaceIDs:       spaceIDs,
+		Cursors:        map[string]cursorDoc{},
+		LastIP:         lastIP,
+		LastSeenAt:     in.Now,
+		CreatedAt:      in.Now,
 	}
 	if err := col.Insert(ctx, doc); err != nil {
 		return api.SyncClient{}, err
@@ -509,6 +577,11 @@ func (s *Store) RevokeClient(ctx context.Context, clientID, callerAccountID stri
 	if matched == 0 {
 		return api.ErrNotFound
 	}
+	_, _ = st.Collection(OfflineSessionsCollection).UpdateMany(
+		ctx,
+		datastore.And(datastore.Eq("clientId", clientID), datastore.Exists("revokedAt", false)),
+		datastore.NewUpdate().Set("revokedAt", now),
+	)
 	return nil
 }
 
@@ -517,6 +590,11 @@ func (s *Store) RevokeAllClientsForAccount(ctx context.Context, accountID string
 	if err != nil {
 		return err
 	}
+	_, _ = st.Collection(OfflineSessionsCollection).UpdateMany(
+		ctx,
+		datastore.And(datastore.Eq("accountId", accountID), datastore.Exists("revokedAt", false)),
+		datastore.NewUpdate().Set("revokedAt", now),
+	)
 	_, err = st.Collection(ClientsCollection).UpdateMany(
 		ctx,
 		datastore.And(datastore.Eq("accountId", accountID), datastore.Exists("revokedAt", false)),

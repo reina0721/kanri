@@ -24,6 +24,18 @@
           "to": "in.Gates"
         }
       ],
+      "accepts": [
+        {
+          "slot": "mail.settings-provider",
+          "major": 1,
+          "cardinality": "0..1",
+          "afterContributors": true,
+          "factory": "NewSettingsProviders",
+          "method": "AddSettingsProvider",
+          "identity": "SettingsProviderID",
+          "to": "in.DynamicSettings"
+        }
+      ],
       "config": [
         "EMAIL_DELIVERY_DEPENDENCY_POLICY",
         "MAIL_DELIVERY_HOST",

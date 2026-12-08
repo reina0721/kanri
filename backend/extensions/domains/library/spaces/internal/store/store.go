@@ -10,7 +10,9 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
@@ -130,20 +132,28 @@ type ACLLifecycle interface {
 // --- Persisted Documents ---
 
 type spaceDoc struct {
-	SpaceID            string `ds:"spaceId"`
-	Slug               string `ds:"slug"`
-	Name               string `ds:"name"`
-	Description        string `ds:"description,omitempty"`
-	Icon               string `ds:"icon,omitempty"`
-	HeadRevision       int64  `ds:"headRevision"`
-	TrashRetentionDays int    `ds:"trashRetentionDays"`
-	MaxFileSizeBytes   int64  `ds:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled   bool   `ds:"watermarkEnabled"`
-	WatermarkTemplate  string `ds:"watermarkTemplate,omitempty"`
-	OwnerAccountID     string `ds:"ownerAccountId"`
-	ArchivedAt         *int64 `ds:"archivedAt,omitempty"`
-	CreatedAt          int64  `ds:"createdAt"`
-	UpdatedAt          int64  `ds:"updatedAt"`
+	SpaceID             string `ds:"spaceId"`
+	Slug                string `ds:"slug"`
+	Name                string `ds:"name"`
+	Description         string `ds:"description,omitempty"`
+	Icon                string `ds:"icon,omitempty"`
+	HeadRevision        int64  `ds:"headRevision"`
+	TrashRetentionDays  int    `ds:"trashRetentionDays"`
+	MaxFileSizeBytes    int64  `ds:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled    bool   `ds:"watermarkEnabled"`
+	WatermarkTemplate   string `ds:"watermarkTemplate,omitempty"`
+	OwnerAccountID      string `ds:"ownerAccountId"`
+	OwnerTeamID         string `ds:"ownerTeamId,omitempty"`
+	QuotaBytes          int64  `ds:"quotaBytes,omitempty"`
+	QuotaWarningPercent int    `ds:"quotaWarningPercent,omitempty"`
+	LogicalUsedBytes    int64  `ds:"logicalUsedBytes,omitempty"`
+	TrashUsedBytes      int64  `ds:"trashUsedBytes,omitempty"`
+	HistoryUsedBytes    int64  `ds:"historyUsedBytes,omitempty"`
+	UniquePhysicalBytes int64  `ds:"uniquePhysicalBytes,omitempty"`
+	UsageReconciledAt   int64  `ds:"usageReconciledAt,omitempty"`
+	ArchivedAt          *int64 `ds:"archivedAt,omitempty"`
+	CreatedAt           int64  `ds:"createdAt"`
+	UpdatedAt           int64  `ds:"updatedAt"`
 }
 
 type nodeDoc struct {
@@ -400,6 +410,13 @@ type Store struct {
 	aclLifecycle ACLLifecycle
 	realtime     realtime.Publisher
 	clock        clock.Source
+	policyEval   ACLPolicyEvaluator
+	dlp          DLPEvaluator
+	teams        TeamsMembership
+	runtimeCfg   runtimecfg.Reader
+	events       domainevents.Dispatcher
+	locks        LocksChecker
+	search       FulltextSearchProvider
 }
 
 func New(router datastore.Router, blobs BlobStore, blobGrants BlobGrants, acl ACLEvaluator, aclLifecycle ACLLifecycle, rt realtime.Publisher, clk clock.Source) *Store {
@@ -505,23 +522,35 @@ func toSpace(d spaceDoc, epoch int64, caps []string) api.Space {
 	if caps == nil {
 		caps = []string{}
 	}
+	warnPct := d.QuotaWarningPercent
+	if warnPct <= 0 {
+		warnPct = 80
+	}
 	return api.Space{
-		SpaceID:            d.SpaceID,
-		Slug:               d.Slug,
-		Name:               d.Name,
-		Description:        d.Description,
-		Icon:               d.Icon,
-		HeadRevision:       d.HeadRevision,
-		ACLEpoch:           epoch,
-		TrashRetentionDays: d.TrashRetentionDays,
-		MaxFileSizeBytes:   d.MaxFileSizeBytes,
-		WatermarkEnabled:   d.WatermarkEnabled,
-		WatermarkTemplate:  d.WatermarkTemplate,
-		OwnerAccountID:     d.OwnerAccountID,
-		ArchivedAt:         d.ArchivedAt,
-		CreatedAt:          d.CreatedAt,
-		UpdatedAt:          d.UpdatedAt,
-		EffectiveCaps:      caps,
+		SpaceID:             d.SpaceID,
+		Slug:                d.Slug,
+		Name:                d.Name,
+		Description:         d.Description,
+		Icon:                d.Icon,
+		HeadRevision:        d.HeadRevision,
+		ACLEpoch:            epoch,
+		TrashRetentionDays:  d.TrashRetentionDays,
+		MaxFileSizeBytes:    d.MaxFileSizeBytes,
+		WatermarkEnabled:    d.WatermarkEnabled,
+		WatermarkTemplate:   d.WatermarkTemplate,
+		OwnerAccountID:      d.OwnerAccountID,
+		OwnerTeamID:         d.OwnerTeamID,
+		QuotaBytes:          d.QuotaBytes,
+		QuotaWarningPercent: warnPct,
+		LogicalUsedBytes:    max(d.LogicalUsedBytes, 0),
+		TrashUsedBytes:      max(d.TrashUsedBytes, 0),
+		HistoryUsedBytes:    max(d.HistoryUsedBytes, 0),
+		UniquePhysicalBytes: max(d.UniquePhysicalBytes, 0),
+		UsageReconciledAt:   d.UsageReconciledAt,
+		ArchivedAt:          d.ArchivedAt,
+		CreatedAt:           d.CreatedAt,
+		UpdatedAt:           d.UpdatedAt,
+		EffectiveCaps:       caps,
 	}
 }
 
@@ -778,24 +807,37 @@ func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.S
 	if retention > 3650 {
 		return api.Space{}, api.ErrInvalidInput
 	}
+	if in.QuotaBytes < 0 {
+		return api.Space{}, api.ErrInvalidInput
+	}
+	warnPct := in.QuotaWarningPercent
+	if warnPct == 0 {
+		warnPct = 80
+	}
+	if warnPct < 1 || warnPct > 100 {
+		return api.Space{}, api.ErrInvalidInput
+	}
 	spaceID, err := spaces.NewID(time.UnixMilli(in.Now))
 	if err != nil {
 		return api.Space{}, err
 	}
 	doc := spaceDoc{
-		SpaceID:            spaceID,
-		Slug:               slug,
-		Name:               name,
-		Description:        strings.TrimSpace(in.Description),
-		Icon:               strings.TrimSpace(in.Icon),
-		HeadRevision:       0,
-		TrashRetentionDays: retention,
-		MaxFileSizeBytes:   in.MaxFileSizeBytes,
-		WatermarkEnabled:   in.WatermarkEnabled,
-		WatermarkTemplate:  strings.TrimSpace(in.WatermarkTemplate),
-		OwnerAccountID:     in.Actor.AccountID,
-		CreatedAt:          in.Now,
-		UpdatedAt:          in.Now,
+		SpaceID:             spaceID,
+		Slug:                slug,
+		Name:                name,
+		Description:         strings.TrimSpace(in.Description),
+		Icon:                strings.TrimSpace(in.Icon),
+		HeadRevision:        0,
+		TrashRetentionDays:  retention,
+		MaxFileSizeBytes:    in.MaxFileSizeBytes,
+		WatermarkEnabled:    in.WatermarkEnabled,
+		WatermarkTemplate:   strings.TrimSpace(in.WatermarkTemplate),
+		OwnerAccountID:      in.Actor.AccountID,
+		OwnerTeamID:         strings.TrimSpace(in.OwnerTeamID),
+		QuotaBytes:          in.QuotaBytes,
+		QuotaWarningPercent: warnPct,
+		CreatedAt:           in.Now,
+		UpdatedAt:           in.Now,
 	}
 	err = s.withACLLifecycle(
 		ctx,
@@ -821,6 +863,7 @@ func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.S
 	}
 	ep, _ := s.acl.SpaceACLEpoch(ctx, spaceID)
 	dec, _ := s.evalNode(ctx, spaceID, "", nil, in.Actor)
+	s.emitDomainEvent(ctx, "space.created", spaceID, "", in.Actor.AccountID, map[string]any{"slug": slug, "name": name})
 	return toSpace(doc, ep, dec.Capabilities), nil
 }
 
@@ -885,6 +928,21 @@ func (s *Store) UpdateSpace(ctx context.Context, in api.UpdateSpaceInput) (api.S
 	if in.WatermarkTemplate != nil {
 		upd = upd.Set("watermarkTemplate", strings.TrimSpace(*in.WatermarkTemplate))
 	}
+	if in.OwnerTeamID != nil {
+		upd = upd.Set("ownerTeamId", strings.TrimSpace(*in.OwnerTeamID))
+	}
+	if in.QuotaBytes != nil {
+		if *in.QuotaBytes < 0 {
+			return api.Space{}, api.ErrInvalidInput
+		}
+		upd = upd.Set("quotaBytes", *in.QuotaBytes)
+	}
+	if in.QuotaWarningPercent != nil {
+		if *in.QuotaWarningPercent < 1 || *in.QuotaWarningPercent > 100 {
+			return api.Space{}, api.ErrInvalidInput
+		}
+		upd = upd.Set("quotaWarningPercent", *in.QuotaWarningPercent)
+	}
 	st, err := s.store()
 	if err != nil {
 		return api.Space{}, err
@@ -924,6 +982,9 @@ func (s *Store) ArchiveSpace(ctx context.Context, spaceID string, actor api.Acto
 		datastore.Eq("spaceId", spaceID),
 		datastore.NewUpdate().Set("archivedAt", now).Set("updatedAt", now),
 	)
+	if err == nil {
+		s.emitDomainEvent(ctx, "space.archived", spaceID, "", actor.AccountID, nil)
+	}
 	return err
 }
 
@@ -1176,9 +1237,24 @@ func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string
 	}
 	wm := ""
 	if sp.WatermarkEnabled {
-		wm = actor.Watermark
-		if wm == "" {
-			wm = actor.AccountID
+		userName := strings.TrimSpace(actor.DisplayName)
+		if userName == "" {
+			userName = strings.TrimSpace(actor.Watermark)
+		}
+		if userName == "" {
+			userName = actor.AccountID
+		}
+		if strings.TrimSpace(sp.WatermarkTemplate) != "" {
+			wm = spaces.RenderWatermarkTemplate(sp.WatermarkTemplate, spaces.WatermarkVars{
+				UserName:  userName,
+				UID:       actor.UID,
+				Email:     actor.Email,
+				SpaceName: sp.Name,
+				FileName:  doc.Name,
+				Now:       clock.Now(s.clock),
+			})
+		} else {
+			wm = userName
 		}
 	}
 	grant, err := s.blobGrants.IssuePreviewGrant(ctx, StreamGrantInput{
@@ -1259,17 +1335,50 @@ func (s *Store) CreateDownloadSession(ctx context.Context, spaceID, nodeID strin
 	if err != nil {
 		return api.DownloadSession{}, err
 	}
+	var effPolicy EffectiveNodePolicy
+	if s.policyEval != nil {
+		if pol, pErr := s.policyEval.EffectiveNodePolicy(ctx, spaceID, doc.NodeID, doc.AncestorIDs); pErr == nil {
+			effPolicy = pol
+		}
+	}
+	if s.dlp != nil {
+		if res := s.dlp.CheckDownloadIP(ctx, actor.ClientIP, effPolicy.AllowedCIDRs); !res.Allowed {
+			return api.DownloadSession{}, api.ErrDownloadIPDenied
+		}
+		if effPolicy.RequireStepUp2FA && s.dlp.RequireStepUpOnSensitiveDownload(ctx) {
+			st, stErr := s.dlp.CheckStepUp(ctx, actor.AccountID, actor.SessionID, "download", doc.NodeID)
+			if stErr != nil {
+				return api.DownloadSession{}, stErr
+			}
+			if !st.Verified {
+				stSpace, _ := s.dlp.CheckStepUp(ctx, actor.AccountID, actor.SessionID, "download", spaceID)
+				if !stSpace.Verified {
+					return api.DownloadSession{}, api.ErrStepUpRequired
+				}
+			}
+		}
+	}
 	hash, size, mime, ver, err := s.resolveFileBlob(ctx, doc, versionNo, actor, dec)
 	if err != nil {
 		return api.DownloadSession{}, err
 	}
-	grant, err := s.blobGrants.IssueDownloadGrant(ctx, StreamGrantInput{
+	grantInput := StreamGrantInput{
 		SHA256:    hash,
 		Filename:  doc.Name,
 		MIMEType:  mime,
 		AccountID: actor.AccountID,
 		TTL:       defaultStreamGrantTTL,
-	})
+	}
+	var grant PresignedGrant
+	if len(effPolicy.AllowedCIDRs) > 0 {
+		if cidrsSigner, ok := s.blobGrants.(blobGrantsWithCIDRs); ok {
+			grant, err = cidrsSigner.IssueDownloadGrantWithCIDRs(ctx, grantInput, effPolicy.AllowedCIDRs)
+		} else {
+			grant, err = s.blobGrants.IssueDownloadGrant(ctx, grantInput)
+		}
+	} else {
+		grant, err = s.blobGrants.IssueDownloadGrant(ctx, grantInput)
+	}
 	if err != nil {
 		return api.DownloadSession{}, err
 	}
@@ -1305,6 +1414,60 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 			return []api.Node{}, 0, nil
 		}
 		allowedSpaces = ids
+	}
+	if s.search != nil {
+		ftRes, ftErr := s.search.Search(ctx, kw, allowedSpaces, kind, actor.AccountID, actor.SuperAdmin, page, pageSize)
+		if ftErr == nil && len(ftRes.Hits) > 0 {
+			st, err := s.store()
+			if err != nil {
+				return nil, 0, err
+			}
+			hitNodeIDs := make([]string, 0, len(ftRes.Hits))
+			for _, h := range ftRes.Hits {
+				hitNodeIDs = append(hitNodeIDs, h.NodeID)
+			}
+			docs, err := datastore.FindAll[nodeDoc](
+				ctx,
+				st.Collection(colNodes),
+				datastore.And(datastore.In("nodeId", hitNodeIDs...), datastore.Exists("deletedAt", false)),
+				datastore.WithPrimaryRead(),
+			)
+			if err == nil {
+				byID := make(map[string]nodeDoc, len(docs))
+				bySpace := make(map[string][]nodeDoc)
+				for _, d := range docs {
+					byID[d.NodeID] = d
+					bySpace[d.SpaceID] = append(bySpace[d.SpaceID], d)
+				}
+				decisions := make(map[string]ACLDecision, len(docs))
+				for sid, list := range bySpace {
+					targets := make([]ACLNodeTarget, 0, len(list))
+					for _, d := range list {
+						targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
+					}
+					if m, eErr := s.acl.EvaluateBatch(ctx, sid, actor.AccountID, actor.SuperAdmin, targets); eErr == nil {
+						for k, v := range m {
+							decisions[k] = v
+						}
+					}
+				}
+				visible := make([]api.Node, 0, len(ftRes.Hits))
+				for _, hit := range ftRes.Hits {
+					d, ok := byID[hit.NodeID]
+					if !ok {
+						continue
+					}
+					dec := decisions[d.NodeID]
+					if !hasCap(dec, capBrowse) {
+						continue
+					}
+					visible = append(visible, toNode(d, dec))
+				}
+				if len(visible) > 0 {
+					return visible, ftRes.Total, nil
+				}
+			}
+		}
 	}
 	st, err := s.store()
 	if err != nil {
@@ -1499,4 +1662,11 @@ func (m *maintenanceOps) PurgeExpiredTrash(ctx context.Context, now int64) (int6
 		return 0, datastore.ErrUnavailable
 	}
 	return PurgeExpiredTrash(ctx, m.router, m.handle, m.aclLifecycle, now)
+}
+
+func (m *maintenanceOps) ReconcileAllUsage(ctx context.Context, now int64) (int64, error) {
+	if m == nil || m.handle == nil {
+		return 0, datastore.ErrUnavailable
+	}
+	return ReconcileAllUsage(ctx, m.handle, now)
 }

@@ -17,5 +17,6 @@
   "acl.not_found": "未找到对应的目标资源、权限规则或模板。",
   "acl.preset_key_taken": "该权限模板标识已被占用。",
   "acl.rate_limited": "权限变更过于频繁，请稍后再试。",
+  "acl.step_up_required": "修改访问控制规则或安全策略前需要先完成二次安全验证。",
   "acl.unavailable": "权限服务暂时不可用。"
 }

@@ -23,6 +23,20 @@
       ]
     },
     {
+      "id": "domains.sync.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "sync.clients"
+          ]
+        }
+      ]
+    },
+    {
       "id": "domains.sync.store",
       "register": "BindStore",
       "requires": [
@@ -103,6 +117,34 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.DLP",
+          "name": "dlp.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ACL",
+          "name": "acl.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PeerExtractor",
+          "name": "webpolicy.client-peer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -117,6 +159,11 @@
             "PUT /api/v1/sync/clients/{clientId}/cursor",
             "GET /api/v1/admin/sync/clients",
             "DELETE /api/v1/admin/sync/clients/{clientId}",
+            "POST /api/v1/admin/sync/clients/{clientId}/remote-wipe",
+            "POST /api/v1/sync/offline-sessions",
+            "GET /api/v1/sync/offline-sessions",
+            "POST /api/v1/sync/offline-sessions/{sessionId}/heartbeat",
+            "DELETE /api/v1/sync/offline-sessions/{sessionId}",
             "GET /api/v1/spaces/{spaceId}/sync/manifest",
             "GET /api/v1/spaces/{spaceId}/sync/changes",
             "POST /api/v1/spaces/{spaceId}/sync/plan",

@@ -23,6 +23,13 @@ func resetTOTPOn(ctx context.Context, col datastore.Collection, p store.Verified
 		datastore.Eq("enabled", p.Device.Enabled),
 	}
 	upd := datastore.NewUpdate().Set("attempts", 0).Set("editDateTime", now)
+	if p.MatchedStep > 0 {
+		clauses = append(clauses, datastore.Or(
+			datastore.Eq("lastUsedStep", nil),
+			datastore.Lt("lastUsedStep", p.MatchedStep),
+		))
+		upd = upd.Set("lastUsedStep", p.MatchedStep)
+	}
 	if p.BackupHash != "" {
 		clauses = append(clauses, datastore.ArrayContains("backupCodeHash", p.BackupHash))
 		upd = upd.Pull("backupCodeHash", p.BackupHash)

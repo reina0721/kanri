@@ -101,6 +101,12 @@ type GCSweepResult = struct {
 	Deleted       int64
 }
 
+// GlobalPhysicalStats summarizes physical deduplicated blob consumption across the CAS store.
+type GlobalPhysicalStats = struct {
+	UniquePhysicalBytes int64
+	BlobCount           int64
+}
+
 // Store is the core CAS blob & upload session port ("blobs.store@1").
 type Store interface {
 	StatBlobs(ctx context.Context, hashes []string) (map[string]BlobInfo, error)
@@ -112,11 +118,14 @@ type Store interface {
 	CompleteUploadSession(ctx context.Context, accountID, uploadID string, parts []CompletedPart, now int64) (BlobInfo, error)
 	AbortUploadSession(ctx context.Context, accountID, uploadID string, now int64) error
 	RunGCSweep(ctx context.Context, referenced map[string]struct{}, grace time.Duration, now int64) (GCSweepResult, error)
+	GlobalPhysicalStats(ctx context.Context) (GlobalPhysicalStats, error)
 }
 
 // Grants mints and verifies physically isolated preview vs download tokens ("blobs.grants@1").
 type Grants interface {
 	IssuePreviewGrant(ctx context.Context, in StreamGrantInput) (PresignedGrant, error)
 	IssueDownloadGrant(ctx context.Context, in StreamGrantInput) (PresignedGrant, error)
+	IssueDownloadGrantWithCIDRs(ctx context.Context, in StreamGrantInput, allowedCIDRs []string) (PresignedGrant, error)
 	VerifyStreamToken(token string, expectedAction string, now time.Time) (StreamClaims, error)
+	VerifyStreamTokenWithCIDRs(token string, expectedAction string, now time.Time) (StreamClaims, []string, error)
 }

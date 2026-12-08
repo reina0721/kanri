@@ -37,6 +37,7 @@ const (
 	AccountRegistered
 	RegistrationInvalid
 	RegistrationPasswordTooLong
+	RegistrationPasswordPolicyFailed
 	RegistrationOriginDenied
 	RegistrationBusy
 	InvitationCheckFailed

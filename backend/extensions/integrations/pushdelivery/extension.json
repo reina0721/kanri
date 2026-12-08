@@ -1,0 +1,53 @@
+{
+  "format": 2,
+  "id": "integrations.pushdelivery",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.pushdelivery.delivery",
+      "register": "BindDelivery",
+      "load": "LoadSettings",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "config": [
+        "PUSH_VAPID_PUBLIC_KEY",
+        "PUSH_VAPID_PRIVATE_KEY",
+        "PUSH_VAPID_SUBJECT",
+        "PUSH_MOBILE_GATEWAY_URL",
+        "PUSH_MOBILE_GATEWAY_TOKEN"
+      ],
+      "requires": [
+        {
+          "to": "in.HTTPClient",
+          "name": "outboundhttp.safe-client",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "push.settings-provider",
+          "major": 1,
+          "factory": "NewSettingsProviders",
+          "method": "AddSettingsProvider",
+          "identity": "ProviderID",
+          "afterContributors": true,
+          "to": "in.Providers"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "push.delivery",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

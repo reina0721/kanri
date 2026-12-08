@@ -1,0 +1,8 @@
+{
+  "renderer.invalid_input": "無効なプレビューリクエストです。",
+  "renderer.forbidden": "このファイルをプレビューする権限がありません。",
+  "renderer.not_found": "プレビュー対象またはページが見つかりません。",
+  "renderer.unsupported_format": "このファイル形式はオンラインプレビュー変換に対応していません。",
+  "renderer.unavailable": "ドキュメントプレビューサービスは一時的に利用できません。",
+  "renderer.rate_limited": "プレビューリクエストが多すぎます。しばらくしてから再試行してください。"
+}

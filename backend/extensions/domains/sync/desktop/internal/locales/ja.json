@@ -1,11 +1,15 @@
 {
   "desktop.already_rolled_back": "この同期更新はすでにロールバックされています。",
   "desktop.blob_missing": "変更されたファイルの一部がまだアップロードされていません。不足しているファイルをアップロードしてから同期を完了してください。",
+  "desktop.client_required": "サイトポリシーにより登録済みの同期クライアント ID が必要です。",
   "desktop.client_revoked": "このデスクトップ同期デバイスは連携解除または取り消されました。再度サインインしてください。",
   "desktop.conflict": "前回の同期以降に別の場所で変更されたファイルがあります。競合の解決方法を選択してください。",
   "desktop.forbidden": "この同期操作を実行する権限がありません。",
   "desktop.invalid_input": "同期リクエストのパラメーターが無効です。",
+  "desktop.ip_denied": "現在の IP アドレスからは同期を実行できません。",
+  "desktop.limit_reached": "アクティブなオフラインキャッシュセッションの上限に達しました。",
   "desktop.not_found": "指定された同期デバイス、プラン、バッチ、またはスペースが見つかりません。",
+  "desktop.offline_disabled": "モバイルのオフラインキャッシュはサイトポリシーにより無効化されています。",
   "desktop.plan_expired": "この同期プランは期限切れまたはすでに適用済みです。再スキャンしてからもう一度お試しください。",
   "desktop.rate_limited": "同期リクエストが多すぎます。しばらくしてからもう一度お試しください。",
   "desktop.unavailable": "デスクトップ同期サービスは一時的に利用できません。"

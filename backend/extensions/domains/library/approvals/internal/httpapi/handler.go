@@ -1,0 +1,298 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/access"
+	"github.com/reina0721/kanri/backend/contracts/infra/admission"
+	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/transport"
+	"github.com/reina0721/kanri/backend/extensions/domains/library/approvals/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/library/approvals/internal/locales"
+)
+
+var (
+	auditSubmit   = audit.Define("approvals.submit")
+	auditApprove  = audit.Define("approvals.approve")
+	auditReject   = audit.Define("approvals.reject")
+	auditWithdraw = audit.Define("approvals.withdraw")
+)
+
+type Guard interface {
+	RequireSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+	RequireActiveSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+}
+
+type PlatformPermCheck interface {
+	AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error)
+}
+
+type Handlers struct {
+	Store     api.Store
+	PermCheck PlatformPermCheck
+	Guard     Guard
+	Responder transport.Responder
+	Audit     audit.Recorder
+	Admission admission.Policy
+	Clock     clock.Source
+}
+
+func (h Handlers) Register(routes transport.Routes) error {
+	for _, rt := range []transport.Route{
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/approvals", Handle: h.Guard.RequireSession(h.list)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals", Handle: h.Guard.RequireActiveSession(h.submit)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}", Handle: h.Guard.RequireSession(h.get)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/diff", Handle: h.Guard.RequireSession(h.diff)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/approve", Handle: h.Guard.RequireActiveSession(h.approve)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/reject", Handle: h.Guard.RequireActiveSession(h.reject)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/withdraw", Handle: h.Guard.RequireActiveSession(h.withdraw)},
+	} {
+		rt.ID = rt.Method + " " + rt.Path
+		rt.OperationOwner = "approvals"
+		rt.OperationName = rt.ID
+		if err := routes.AddRoute(rt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h Handlers) actorFor(ctx context.Context, p access.Principal) api.Actor {
+	super := false
+	if h.PermCheck != nil && p.AccountID != "" && p.AuthMethod != access.AuthPAT {
+		if ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.override-acl"); err == nil && ok {
+			super = true
+		}
+	}
+	return api.Actor{AccountID: p.AccountID, SuperAdmin: super, HasScope: p.HasScope}
+}
+
+func fmtTime(ms int64) string {
+	if ms <= 0 {
+		return ""
+	}
+	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
+}
+
+func fmtOptTime(ms *int64) *string {
+	if ms == nil || *ms <= 0 {
+		return nil
+	}
+	s := fmtTime(*ms)
+	return &s
+}
+
+func (h Handlers) writeErr(w http.ResponseWriter, r *http.Request, status int, code string) {
+	transport.WriteError(h.Responder, w, r, locales.Catalog(), status, code, nil)
+}
+
+func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, api.ErrInvalidInput):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "approvals.invalid_input")
+	case errors.Is(err, api.ErrNotFound):
+		h.writeErr(w, r, http.StatusNotFound, "approvals.not_found")
+	case errors.Is(err, api.ErrForbidden):
+		h.writeErr(w, r, http.StatusForbidden, "approvals.forbidden")
+	case errors.Is(err, api.ErrAlreadyDecided):
+		h.writeErr(w, r, http.StatusConflict, "approvals.already_decided")
+	case errors.Is(err, api.ErrSelfApproval):
+		h.writeErr(w, r, http.StatusForbidden, "approvals.self_approval_denied")
+	case errors.Is(err, api.ErrConflict):
+		h.writeErr(w, r, http.StatusConflict, "approvals.conflict")
+	case errors.Is(err, api.ErrDisabled):
+		h.writeErr(w, r, http.StatusForbidden, "approvals.disabled")
+	case errors.Is(err, api.ErrLimitReached):
+		h.writeErr(w, r, http.StatusTooManyRequests, "approvals.limit_reached")
+	case errors.Is(err, api.ErrContentTooLarge):
+		h.writeErr(w, r, http.StatusRequestEntityTooLarge, "approvals.content_too_large")
+	case errors.Is(err, api.ErrBlobMissing):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "approvals.blob_missing")
+	default:
+		h.writeErr(w, r, http.StatusServiceUnavailable, "approvals.unavailable")
+	}
+}
+
+func (h Handlers) admitWrite(w http.ResponseWriter, r *http.Request, accountID string) (func(), bool) {
+	release, allowed, retrySec := admission.BeginWithRetry(r.Context(), h.Admission, admission.Interaction, admission.VerifiedUUID(accountID))
+	if !allowed {
+		transport.WriteRetryAfterError(h.Responder, w, r, locales.Catalog(), http.StatusTooManyRequests, retrySec, "approvals.rate_limited", nil)
+		return nil, false
+	}
+	return release, true
+}
+
+func toDTO(req api.Request) map[string]any {
+	return map[string]any{
+		"requestId":           req.RequestID,
+		"spaceId":             req.SpaceID,
+		"nodeId":              req.NodeID,
+		"parentId":            req.ParentID,
+		"targetName":          req.TargetName,
+		"baseVersionNo":       req.BaseVersionNo,
+		"draftBlobHash":       req.DraftBlobHash,
+		"draftSizeBytes":      req.DraftSizeBytes,
+		"draftMimeType":       req.DraftMIMEType,
+		"title":               req.Title,
+		"changeNote":          req.ChangeNote,
+		"status":              req.Status,
+		"submitterAccountId":  req.SubmitterAccountID,
+		"reviewerAccountIds":  req.ReviewerAccountIDs,
+		"decidedBy":           req.DecidedBy,
+		"reviewNote":          req.ReviewNote,
+		"publishedNodeId":     req.PublishedNodeID,
+		"publishedVersionNo":  req.PublishedVersionNo,
+		"publishedRevisionNo": req.PublishedRevisionNo,
+		"expiresAt":           fmtTime(req.ExpiresAt),
+		"createdAt":           fmtTime(req.CreatedAt),
+		"updatedAt":           fmtTime(req.UpdatedAt),
+		"decidedAt":           fmtOptTime(req.DecidedAt),
+	}
+}
+
+type submitRequest struct {
+	NodeID             string   `json:"nodeId,omitempty"`
+	ParentID           string   `json:"parentId,omitempty"`
+	TargetName         string   `json:"targetName,omitempty"`
+	BaseVersionNo      int64    `json:"baseVersionNo,omitempty"`
+	DraftBlobHash      string   `json:"draftBlobHash,omitempty"`
+	Content            *string  `json:"content,omitempty"`
+	MIMEType           string   `json:"mimeType,omitempty"`
+	Title              string   `json:"title,omitempty"`
+	ChangeNote         string   `json:"changeNote,omitempty"`
+	ReviewerAccountIDs []string `json:"reviewerAccountIds,omitempty"`
+}
+
+type decisionRequest struct {
+	ReviewNote string `json:"reviewNote,omitempty"`
+}
+
+func (h Handlers) list(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 30, 100, []string{"createdAt"}, "createdAt", "desc")
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "approvals.invalid_input", nil, fieldErrs...)
+		return
+	}
+	items, total, err := h.Store.List(
+		r.Context(),
+		strings.TrimSpace(r.PathValue("spaceId")),
+		strings.TrimSpace(r.URL.Query().Get("status")),
+		strings.TrimSpace(r.URL.Query().Get("nodeId")),
+		h.actorFor(r.Context(), p),
+		pq.Page,
+		pq.PageSize,
+	)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		out = append(out, toDTO(it))
+	}
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
+func (h Handlers) submit(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req submitRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	created, err := h.Store.Submit(r.Context(), api.SubmitInput{
+		SpaceID:            strings.TrimSpace(r.PathValue("spaceId")),
+		NodeID:             req.NodeID,
+		ParentID:           req.ParentID,
+		TargetName:         req.TargetName,
+		BaseVersionNo:      req.BaseVersionNo,
+		DraftBlobHash:      req.DraftBlobHash,
+		InlineText:         req.Content,
+		MIMEType:           req.MIMEType,
+		Title:              req.Title,
+		ChangeNote:         req.ChangeNote,
+		ReviewerAccountIDs: req.ReviewerAccountIDs,
+		Actor:              h.actorFor(r.Context(), p),
+		Now:                clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditSubmit, Actor: audit.UUID(p.AccountID), Object: audit.Ref("approval", created.RequestID), Outcome: audit.Succeeded})
+	h.Responder.Created(w, r, toDTO(created))
+}
+
+func (h Handlers) get(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	item, err := h.Store.Get(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("requestId")), h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, toDTO(item))
+}
+
+func (h Handlers) diff(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	diff, err := h.Store.Diff(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("requestId")), h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	lines := make([]map[string]any, 0, len(diff.Lines))
+	for _, l := range diff.Lines {
+		lines = append(lines, map[string]any{"op": l.Op, "text": l.Text, "oldLine": l.OldLine, "newLine": l.NewLine})
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"requestId":     diff.RequestID,
+		"nodeId":        diff.NodeID,
+		"baseVersionNo": diff.BaseVersionNo,
+		"lines":         lines,
+	})
+}
+
+func (h Handlers) decide(w http.ResponseWriter, r *http.Request, p access.Principal, action audit.Action, fn func(context.Context, api.DecisionInput) (api.Request, error)) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req decisionRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if !h.Responder.Decode(w, r, &req) {
+			return
+		}
+	}
+	updated, err := fn(r.Context(), api.DecisionInput{
+		SpaceID:    strings.TrimSpace(r.PathValue("spaceId")),
+		RequestID:  strings.TrimSpace(r.PathValue("requestId")),
+		ReviewNote: req.ReviewNote,
+		Actor:      h.actorFor(r.Context(), p),
+		Now:        clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: action, Actor: audit.UUID(p.AccountID), Object: audit.Ref("approval", updated.RequestID), Outcome: audit.Succeeded})
+	h.Responder.OK(w, r, toDTO(updated))
+}
+
+func (h Handlers) approve(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	h.decide(w, r, p, auditApprove, h.Store.Approve)
+}
+
+func (h Handlers) reject(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	h.decide(w, r, p, auditReject, h.Store.Reject)
+}
+
+func (h Handlers) withdraw(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	h.decide(w, r, p, auditWithdraw, h.Store.Withdraw)
+}

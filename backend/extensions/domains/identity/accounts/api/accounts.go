@@ -69,6 +69,19 @@ type Credentials struct {
 	MemorializedAt                   *int64   `json:"-"`
 	MemorialReason                   string   `json:"-"`
 	MemorialCommentPolicy            string   `json:"-"`
+	FailedLoginCount                 int      `json:"-"`
+	LockedUntil                      *int64   `json:"-"`
+}
+
+func (c Credentials) IsLocked(nowMillis int64) bool {
+	return c.LockedUntil != nil && *c.LockedUntil > nowMillis
+}
+
+// AccountLockStore persists failed-login lockout counters and administrative unlocks.
+type AccountLockStore interface {
+	RecordFailedLogin(ctx context.Context, accountID string, maxAttempts int, lockDurationMs, now int64) (failedCount int, lockedUntil *int64, err error)
+	ResetFailedLogins(ctx context.Context, accountID string, now int64) error
+	UnlockAccountByUID(ctx context.Context, uid int64, now int64) (string, error)
 }
 
 func (c Credentials) EffectiveLifecycleState() string {

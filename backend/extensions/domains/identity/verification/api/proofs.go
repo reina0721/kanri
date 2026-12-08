@@ -42,4 +42,5 @@ type FactorStates interface {
 type Proofs interface {
 	Codes
 	FactorStates
+	VerifyStepUpTOTP(ctx context.Context, uuid, code string) error
 }

@@ -51,6 +51,8 @@ func (e endpoints) bootstrapAdmin() stdhttp.HandlerFunc {
 			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
 		case api.RegistrationPasswordTooLong:
 			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_too_long", map[string]any{"maxBytes": credentials.MaxPasswordBytes})
+		case api.RegistrationPasswordPolicyFailed:
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_policy_failed", nil)
 		default:
 			e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
 		}
@@ -90,6 +92,8 @@ func (e endpoints) adminCreateUser(w stdhttp.ResponseWriter, r *stdhttp.Request,
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
 	case api.RegistrationPasswordTooLong:
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_too_long", map[string]any{"maxBytes": credentials.MaxPasswordBytes})
+	case api.RegistrationPasswordPolicyFailed:
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_policy_failed", nil)
 	case api.RegistrationEmailTaken:
 		e.writeError(w, r, stdhttp.StatusConflict, "accounts.email_taken", nil)
 	default:
@@ -136,6 +140,8 @@ func (e endpoints) register() stdhttp.HandlerFunc {
 			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
 		case api.RegistrationPasswordTooLong:
 			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_too_long", map[string]any{"maxBytes": credentials.MaxPasswordBytes})
+		case api.RegistrationPasswordPolicyFailed:
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_policy_failed", nil)
 		case api.RegistrationOriginDenied:
 			e.writeError(w, r, stdhttp.StatusForbidden, "accounts.origin_denied", nil)
 		case api.RegistrationBusy:

@@ -322,3 +322,36 @@ paths:
         - { name: nodeId, in: path, required: true, schema: { type: string } }
       responses:
         "204": { description: Bookmark removed }
+  /api/v1/spaces/{spaceId}/usage:
+    get:
+      operationId: getSpaceStorageUsage
+      tags: [library, spaces]
+      summary: Inspect logical, trash, history, deduplicated physical storage usage and quota status for a space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Space storage usage and quota summary }
+  /api/v1/admin/storage/usage:
+    get:
+      operationId: adminGetGlobalStorageUsage
+      tags: [library, admin]
+      summary: Inspect global storage consumption, deduplication ratio, and hard quota status
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Global storage capacity report }
+  /api/v1/admin/storage/usage/departments:
+    get:
+      operationId: adminGetDepartmentStorageUsage
+      tags: [library, admin]
+      summary: Inspect per-department direct and subtree storage consumption rollups
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Department capacity accounting report }
+  /api/v1/admin/storage/usage/reconcile:
+    post:
+      operationId: adminReconcileStorageUsage
+      tags: [library, admin]
+      summary: Trigger exact recomputation of logical, trash, history, and deduplicated physical storage counters across all spaces
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Reconciliation summary }

@@ -1,0 +1,5 @@
+{
+  "engine.invalid_input": "잘못된 검색 관리 요청입니다.",
+  "engine.forbidden": "전체 텍스트 검색 엔진을 관리할 권한이 없습니다.",
+  "engine.unavailable": "전체 텍스트 검색 엔진을 일시적으로 사용할 수 없습니다."
+}

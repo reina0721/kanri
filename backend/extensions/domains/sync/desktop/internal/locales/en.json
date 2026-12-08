@@ -1,11 +1,15 @@
 {
   "desktop.already_rolled_back": "This sync update has already been rolled back.",
   "desktop.blob_missing": "Some changed files have not finished uploading yet. Please upload missing files before completing sync.",
+  "desktop.client_required": "A registered sync client identifier is required by site policy.",
   "desktop.client_revoked": "This desktop sync device has been unlinked or revoked. Please sign in again.",
   "desktop.conflict": "One or more files were changed elsewhere since your last sync. Choose how to resolve the conflicts.",
   "desktop.forbidden": "You do not have permission to perform this sync operation.",
   "desktop.invalid_input": "Invalid sync request parameters.",
+  "desktop.ip_denied": "Synchronization is not permitted from your current IP address.",
+  "desktop.limit_reached": "Maximum active offline cache sessions limit has been reached.",
   "desktop.not_found": "The requested sync device, plan, batch, or space could not be found.",
+  "desktop.offline_disabled": "Mobile offline cache is disabled by site policy.",
   "desktop.plan_expired": "This sync plan has expired or has already been applied. Please re-scan and try again.",
   "desktop.rate_limited": "Too many sync requests. Please wait a moment and try again.",
   "desktop.unavailable": "Desktop sync service is temporarily unavailable."

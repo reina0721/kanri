@@ -13,14 +13,15 @@ type FactorAccount struct {
 	Password   string
 }
 type TOTPDevice struct {
-	ID       string
-	UUID     string
-	Enabled  bool
-	Secret   string
-	OTPAuth  string
-	Backups  []string
-	Recovery string
-	Created  int64
+	ID           string
+	UUID         string
+	Enabled      bool
+	Secret       string
+	OTPAuth      string
+	Backups      []string
+	Recovery     string
+	Created      int64
+	LastUsedStep int64
 }
 type EmailChallenge struct {
 	ID          string
@@ -34,9 +35,10 @@ type EmailChallenge struct {
 
 // VerifiedTOTP identifies the claimed device and single-use proof the caller checked.
 type VerifiedTOTP struct {
-	Device     TOTPDevice
-	BackupHash string
-	Recovery   bool
+	Device      TOTPDevice
+	BackupHash  string
+	Recovery    bool
+	MatchedStep int64
 }
 type EmailReservationInput struct {
 	Bound                              bool

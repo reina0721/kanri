@@ -1,0 +1,8 @@
+{
+  "comments.invalid_input": "잘못된 댓글 내용 또는 앵커 매개변수입니다.",
+  "comments.not_found": "댓글 또는 대상 문서를 찾을 수 없습니다.",
+  "comments.forbidden": "이 댓글 작업을 수행할 권한이 없습니다.",
+  "comments.disabled": "문서 댓글 기능이 현재 비활성화되어 있습니다.",
+  "comments.unavailable": "문서 댓글 서비스를 일시적으로 사용할 수 없습니다.",
+  "comments.rate_limited": "댓글 요청이 너무 많습니다. 잠시 후 다시 시도하세요."
+}

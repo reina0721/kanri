@@ -12,6 +12,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/internal/locales"
@@ -22,6 +23,7 @@ var (
 	auditRuleUpdate        = audit.Define("acl.rule.update")
 	auditRuleDelete        = audit.Define("acl.rule.delete")
 	auditInheritanceChange = audit.Define("acl.inheritance.set")
+	auditPolicyChange      = audit.Define("acl.policy.set")
 	auditPresetWrite       = audit.Define("acl.preset.write")
 	auditUserRevokeAll     = audit.Define("acl.user.revoke_all")
 )
@@ -51,6 +53,18 @@ type PlatformPermCheck interface {
 	AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error)
 }
 
+// DLPStepUpStatus structurally matches dlp.evaluator@1 StepUpStatus.
+type DLPStepUpStatus = struct {
+	Verified  bool
+	Method    string
+	ExpiresAt int64
+}
+
+type DLPEvaluator interface {
+	CheckStepUp(ctx context.Context, accountID, sessionID, scope, targetID string) (DLPStepUpStatus, error)
+	RequireStepUpOnACLChange(ctx context.Context) bool
+}
+
 type Handlers struct {
 	Store      api.Store
 	Evaluator  api.Evaluator
@@ -61,6 +75,8 @@ type Handlers struct {
 	Audit      audit.Recorder
 	Admission  admission.Policy
 	Clock      clock.Source
+	DLP        DLPEvaluator
+	Events     domainevents.Dispatcher
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -76,6 +92,8 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/acl/rules/{ruleId}", Handle: h.Guard.RequireActiveSession(h.deleteRule)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/acl", Handle: h.Guard.RequireSession(h.getNodeACL)},
 		{Method: http.MethodPut, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/inheritance", Handle: h.Guard.RequireActiveSession(h.setNodeInheritance)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/policy", Handle: h.Guard.RequireSession(h.getNodePolicy)},
+		{Method: http.MethodPut, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/policy", Handle: h.Guard.RequireActiveSession(h.updateNodePolicy)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/rules", Handle: h.Guard.RequireActiveSession(h.createNodeRule)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/acl/effective", Handle: h.Guard.RequireSession(h.explainSpaceACL)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/effective", Handle: h.Guard.RequireSession(h.explainNodeACL)},
@@ -143,6 +161,13 @@ type updateRuleRequest struct {
 
 type setInheritanceRequest struct {
 	InheritParent bool `json:"inheritParent"`
+}
+
+type updateNodePolicyRequest struct {
+	InheritParent    *bool    `json:"inheritParent,omitempty"`
+	RequireStepUp2FA *bool    `json:"requireStepUp2FA,omitempty"`
+	ApprovalRequired *bool    `json:"approvalRequired,omitempty"`
+	AllowedCIDRs     []string `json:"allowedCidrs,omitempty"`
 }
 
 type createPresetRequest struct {
@@ -302,6 +327,36 @@ func (h Handlers) requireManageACL(w http.ResponseWriter, r *http.Request, p acc
 		return nil, false
 	}
 	return ancestors, true
+}
+
+func (h Handlers) requireStepUp(w http.ResponseWriter, r *http.Request, p access.Principal, targetID string) bool {
+	if h.DLP == nil || !h.DLP.RequireStepUpOnACLChange(r.Context()) {
+		return true
+	}
+	st, err := h.DLP.CheckStepUp(r.Context(), p.AccountID, p.SessionID, "acl_change", targetID)
+	if err != nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "acl.unavailable")
+		return false
+	}
+	if !st.Verified {
+		h.writeErr(w, r, http.StatusForbidden, "acl.step_up_required")
+		return false
+	}
+	return true
+}
+
+func (h Handlers) emitACLChanged(ctx context.Context, spaceID, nodeID, actorID, action string) {
+	if h.Events == nil {
+		return
+	}
+	_ = domainevents.Publish(ctx, h.Events, domainevents.Event{
+		Type:           "space.acl_changed",
+		SpaceID:        spaceID,
+		NodeID:         nodeID,
+		ActorAccountID: actorID,
+		OccurredAt:     clock.Now(h.Clock).UnixMilli(),
+		Payload:        map[string]any{"action": action},
+	})
 }
 
 func capLocaleKey(cap string) string {
@@ -578,6 +633,9 @@ func (h Handlers) createSpaceRule(w http.ResponseWriter, r *http.Request, p acce
 	if _, ok := h.requireManageACL(w, r, p, spaceID, ""); !ok {
 		return
 	}
+	if !h.requireStepUp(w, r, p, spaceID) {
+		return
+	}
 	var req createRuleRequest
 	if !h.Responder.Decode(w, r, &req) {
 		return
@@ -598,6 +656,7 @@ func (h Handlers) createSpaceRule(w http.ResponseWriter, r *http.Request, p acce
 		Object:  audit.Ref("space", spaceID),
 		Outcome: audit.Succeeded,
 	})
+	h.emitACLChanged(r.Context(), spaceID, "", p.AccountID, "rule.create")
 	out := make([]ruleDTO, 0, len(created))
 	for _, ru := range created {
 		out = append(out, toRuleDTO(ru))
@@ -615,6 +674,9 @@ func (h Handlers) createNodeRule(w http.ResponseWriter, r *http.Request, p acces
 	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
 	ancestors, ok := h.requireManageACL(w, r, p, spaceID, nodeID)
 	if !ok {
+		return
+	}
+	if !h.requireStepUp(w, r, p, nodeID) {
 		return
 	}
 	var req createRuleRequest
@@ -637,6 +699,7 @@ func (h Handlers) createNodeRule(w http.ResponseWriter, r *http.Request, p acces
 		Object:  audit.Ref("node", nodeID),
 		Outcome: audit.Succeeded,
 	})
+	h.emitACLChanged(r.Context(), spaceID, nodeID, p.AccountID, "rule.create")
 	out := make([]ruleDTO, 0, len(created))
 	for _, ru := range created {
 		out = append(out, toRuleDTO(ru))
@@ -662,6 +725,13 @@ func (h Handlers) updateRule(w http.ResponseWriter, r *http.Request, p access.Pr
 		targetNode = existing.TargetID
 	}
 	if _, ok := h.requireManageACL(w, r, p, spaceID, targetNode); !ok {
+		return
+	}
+	stepTarget := spaceID
+	if targetNode != "" {
+		stepTarget = targetNode
+	}
+	if !h.requireStepUp(w, r, p, stepTarget) {
 		return
 	}
 	var req updateRuleRequest
@@ -701,6 +771,7 @@ func (h Handlers) updateRule(w http.ResponseWriter, r *http.Request, p access.Pr
 		Object:  audit.Ref("acl_rule", updated.RuleID),
 		Outcome: audit.Succeeded,
 	})
+	h.emitACLChanged(r.Context(), spaceID, targetNode, p.AccountID, "rule.update")
 	h.Responder.OK(w, r, toRuleDTO(updated))
 }
 
@@ -724,6 +795,13 @@ func (h Handlers) deleteRule(w http.ResponseWriter, r *http.Request, p access.Pr
 	if _, ok := h.requireManageACL(w, r, p, spaceID, targetNode); !ok {
 		return
 	}
+	stepTarget := spaceID
+	if targetNode != "" {
+		stepTarget = targetNode
+	}
+	if !h.requireStepUp(w, r, p, stepTarget) {
+		return
+	}
 	if err := h.Store.DeleteRule(r.Context(), spaceID, ruleID, clock.Now(h.Clock).UnixMilli()); err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -734,6 +812,7 @@ func (h Handlers) deleteRule(w http.ResponseWriter, r *http.Request, p access.Pr
 		Object:  audit.Ref("acl_rule", ruleID),
 		Outcome: audit.Succeeded,
 	})
+	h.emitACLChanged(r.Context(), spaceID, targetNode, p.AccountID, "rule.delete")
 	h.Responder.NoContent(w, r)
 }
 
@@ -746,6 +825,9 @@ func (h Handlers) setNodeInheritance(w http.ResponseWriter, r *http.Request, p a
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
 	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
 	if _, ok := h.requireManageACL(w, r, p, spaceID, nodeID); !ok {
+		return
+	}
+	if !h.requireStepUp(w, r, p, nodeID) {
 		return
 	}
 	var req setInheritanceRequest
@@ -763,11 +845,108 @@ func (h Handlers) setNodeInheritance(w http.ResponseWriter, r *http.Request, p a
 		Object:  audit.Ref("node", nodeID),
 		Outcome: audit.Succeeded,
 	})
+	h.emitACLChanged(r.Context(), spaceID, nodeID, p.AccountID, "inheritance.set")
 	h.Responder.OK(w, r, map[string]any{
-		"spaceId":       pol.SpaceID,
-		"nodeId":        pol.NodeID,
-		"inheritParent": pol.InheritParent,
-		"updatedAt":     fmtTime(pol.UpdatedAt),
+		"spaceId":          pol.SpaceID,
+		"nodeId":           pol.NodeID,
+		"inheritParent":    pol.InheritParent,
+		"requireStepUp2FA": pol.RequireStepUp2FA,
+		"approvalRequired": pol.ApprovalRequired,
+		"allowedCidrs":     pol.AllowedCIDRs,
+		"updatedAt":        fmtTime(pol.UpdatedAt),
+	})
+}
+
+func (h Handlers) getNodePolicy(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
+	ancestors, ok := h.requireManageACL(w, r, p, spaceID, nodeID)
+	if !ok {
+		return
+	}
+	direct, err := h.Store.GetNodePolicy(r.Context(), spaceID, nodeID)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	effective, err := h.Store.EffectiveNodePolicy(r.Context(), spaceID, nodeID, ancestors)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"spaceId":          direct.SpaceID,
+		"nodeId":           direct.NodeID,
+		"inheritParent":    direct.InheritParent,
+		"requireStepUp2FA": direct.RequireStepUp2FA,
+		"approvalRequired": direct.ApprovalRequired,
+		"allowedCidrs":     direct.AllowedCIDRs,
+		"updatedAt":        fmtTime(direct.UpdatedAt),
+		"effective": map[string]any{
+			"inheritParent":    effective.InheritParent,
+			"requireStepUp2FA": effective.RequireStepUp2FA,
+			"approvalRequired": effective.ApprovalRequired,
+			"allowedCidrs":     effective.AllowedCIDRs,
+		},
+	})
+}
+
+func (h Handlers) updateNodePolicy(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
+	ancestors, ok := h.requireManageACL(w, r, p, spaceID, nodeID)
+	if !ok {
+		return
+	}
+	if !h.requireStepUp(w, r, p, nodeID) {
+		return
+	}
+	var req updateNodePolicyRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	pol, err := h.Store.UpdateNodePolicy(r.Context(), api.UpdateNodePolicyInput{
+		SpaceID:          spaceID,
+		NodeID:           nodeID,
+		InheritParent:    req.InheritParent,
+		RequireStepUp2FA: req.RequireStepUp2FA,
+		ApprovalRequired: req.ApprovalRequired,
+		AllowedCIDRs:     req.AllowedCIDRs,
+		HasAllowedCIDRs:  req.AllowedCIDRs != nil,
+		ActorID:          p.AccountID,
+		Now:              clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	effective, _ := h.Store.EffectiveNodePolicy(r.Context(), spaceID, nodeID, ancestors)
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
+		Action:  auditPolicyChange,
+		Actor:   audit.UUID(p.AccountID),
+		Object:  audit.Ref("node", nodeID),
+		Outcome: audit.Succeeded,
+	})
+	h.emitACLChanged(r.Context(), spaceID, nodeID, p.AccountID, "policy.set")
+	h.Responder.OK(w, r, map[string]any{
+		"spaceId":          pol.SpaceID,
+		"nodeId":           pol.NodeID,
+		"inheritParent":    pol.InheritParent,
+		"requireStepUp2FA": pol.RequireStepUp2FA,
+		"approvalRequired": pol.ApprovalRequired,
+		"allowedCidrs":     pol.AllowedCIDRs,
+		"updatedAt":        fmtTime(pol.UpdatedAt),
+		"effective": map[string]any{
+			"inheritParent":    effective.InheritParent,
+			"requireStepUp2FA": effective.RequireStepUp2FA,
+			"approvalRequired": effective.ApprovalRequired,
+			"allowedCidrs":     effective.AllowedCIDRs,
+		},
 	})
 }
 

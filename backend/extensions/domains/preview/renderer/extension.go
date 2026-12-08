@@ -1,0 +1,204 @@
+// Package renderer owns content-addressed document preview conversion artifacts,
+// thumbnails, per-page PDF slicing, and dynamic server-side PDF watermarking.
+package renderer
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/admission"
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
+	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
+	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/transport"
+	"github.com/reina0721/kanri/backend/extensions/domains/preview/renderer/api"
+	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/preview/renderer/internal/config"
+	"github.com/reina0721/kanri/backend/extensions/domains/preview/renderer/internal/httpapi"
+	pmaint "github.com/reina0721/kanri/backend/extensions/domains/preview/renderer/internal/maintenance"
+	"github.com/reina0721/kanri/backend/extensions/domains/preview/renderer/internal/store"
+)
+
+type SetupInputs struct {
+	Descriptors storage.DescriptorSink
+}
+
+func RegisterSetup(in SetupInputs) error {
+	if in.Descriptors == nil {
+		return errors.New("domains.preview.setup requires storage descriptor sink")
+	}
+	return in.Descriptors.AddDescriptor(store.Descriptor())
+}
+
+type SchemaInputs struct {
+	Schemas runtimecfg.SchemaSink
+}
+
+func RegisterSchema(in SchemaInputs) error {
+	if in.Schemas == nil {
+		return errors.New("domains.preview.schema requires runtimecfg schema sink")
+	}
+	return in.Schemas.AddSchema(cfgpkg.Schema())
+}
+
+type ConverterBridgeInputs struct {
+	RuntimeCfg runtimecfg.Reader
+	Providers  docpreview.SettingsProviderSink
+}
+
+func RegisterConverterBridge(in ConverterBridgeInputs) error {
+	if in.Providers == nil {
+		return errors.New("domains.preview.converter-bridge requires docconverter settings provider sink")
+	}
+	return in.Providers.AddSettingsProvider(docpreview.SettingsProvider{
+		ID: "preview-renderer",
+		Load: func(ctx context.Context) (docpreview.RuntimeSettings, bool, error) {
+			if in.RuntimeCfg == nil {
+				return docpreview.RuntimeSettings{}, false, nil
+			}
+			s := cfgpkg.Load(ctx, in.RuntimeCfg)
+			return cfgpkg.ToConverterRuntimeSettings(s), true, nil
+		},
+	})
+}
+
+type ServiceInputs struct {
+	Router     datastore.Router
+	Engine     docpreview.Engine
+	Blobs      store.BlobStore
+	Metadata   store.MetadataReader
+	ACL        store.ACLEvaluator
+	Enqueuer   jobs.Enqueuer
+	RuntimeCfg runtimecfg.Reader
+	Clock      clock.Source
+}
+
+type ServiceOutputs struct {
+	Service   api.Service
+	Converter docpreview.Converter
+}
+
+func BindService(in ServiceInputs) (out ServiceOutputs, err error) {
+	if in.Router == nil {
+		return ServiceOutputs{}, errors.New("domains.preview.service requires datastore router")
+	}
+	svc := store.New(store.Deps{
+		Handle:     in.Router.For(store.OwnerID),
+		Engine:     in.Engine,
+		Blobs:      in.Blobs,
+		Metadata:   in.Metadata,
+		ACL:        in.ACL,
+		Enqueuer:   in.Enqueuer,
+		RuntimeCfg: in.RuntimeCfg,
+		Clock:      in.Clock,
+	})
+	return ServiceOutputs{
+		Service:   svc,
+		Converter: svc,
+	}, nil
+}
+
+type HTTPInputs struct {
+	Routes    transport.Routes
+	Service   api.Service
+	Guard     httpapi.Guard
+	Responder transport.Responder
+	PermCheck httpapi.PlatformPermCheck
+	Admission admission.Policy
+	Accounts  httpapi.AccountDirectory
+	Clock     clock.Source
+}
+
+func RegisterHTTP(in HTTPInputs) error {
+	return httpapi.Handlers{
+		Service:   in.Service,
+		Guard:     in.Guard,
+		Responder: in.Responder,
+		PermCheck: in.PermCheck,
+		Admission: in.Admission,
+		Accounts:  in.Accounts,
+		Clock:     in.Clock,
+	}.Register(in.Routes)
+}
+
+type WorkerInputs struct {
+	Service    api.Service
+	Enqueuer   jobs.Enqueuer
+	RuntimeCfg runtimecfg.Reader
+	BlobUses   objectstore.BlobUsageSink
+	Handlers   jobs.HandlerSink
+	Listeners  domainevents.ListenerSink
+}
+
+func RegisterWorker(in WorkerInputs) error {
+	if in.Service == nil {
+		return errors.New("domains.preview.worker requires preview service")
+	}
+	if in.BlobUses != nil {
+		if err := in.BlobUses.AddBlobUsageScanner(objectstore.BlobUsageScanner{
+			ID: "preview",
+			ReferencedHashes: func(ctx context.Context) (map[string]struct{}, error) {
+				return in.Service.ReferencedBlobHashes(ctx)
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	if in.Handlers != nil {
+		if svc, ok := in.Service.(*store.Service); ok {
+			if err := in.Handlers.AddHandler(jobs.HandlerSpec{
+				ID:    "preview.render",
+				Queue: jobs.QueueGeneral,
+				Kind:  "preview.render",
+				Lease: 3 * time.Minute,
+				Handle: func(ctx context.Context, job jobs.JobContext) error {
+					return svc.HandleRenderJob(ctx, job.Payload)
+				},
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	if in.Listeners != nil {
+		if svc, ok := in.Service.(*store.Service); ok {
+			if err := in.Listeners.AddListener(domainevents.Listener{
+				ID:         "preview.prewarm",
+				EventTypes: []string{"node.created", "node.updated"},
+				Handle: func(ctx context.Context, evt domainevents.Event) error {
+					cfg := cfgpkg.Load(ctx, in.RuntimeCfg)
+					if !cfg.Enabled || !cfg.PrewarmOnUpload {
+						return nil
+					}
+					sha, _ := evt.Payload["blobHash"].(string)
+					name, _ := evt.Payload["name"].(string)
+					mime, _ := evt.Payload["mimeType"].(string)
+					if sha == "" {
+						return nil
+					}
+					return svc.EnqueueRender(ctx, sha, name, mime)
+				},
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+type IndexInspectionInputs struct {
+	Router datastore.Router
+	Out    maintenance.InspectionSink
+}
+
+func RegisterIndexInspections(in IndexInspectionInputs) error {
+	if in.Router == nil || in.Out == nil {
+		return errors.New("domains.preview.index-inspections requires datastore router and inspection sink")
+	}
+	return in.Out.AddInspection(pmaint.Inspection(in.Router.For(store.OwnerID)))
+}

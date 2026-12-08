@@ -1,0 +1,5 @@
+{
+  "engine.invalid_input": "無效的搜尋管理請求。",
+  "engine.forbidden": "您沒有權限管理全文搜尋引擎。",
+  "engine.unavailable": "全文搜尋引擎暫時無法使用。"
+}

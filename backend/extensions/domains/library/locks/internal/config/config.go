@@ -1,0 +1,105 @@
+package config
+
+import (
+	"context"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+)
+
+const Namespace = "library.collab"
+
+type Settings struct {
+	LocksEnabled            bool
+	DefaultLockTTLMinutes   int
+	MaxLockTTLMinutes       int
+	CollabEnabled           bool
+	ArchiveIntervalSeconds  int
+	MaxRoomParticipants     int
+	MaxUpdateHistoryEntries int
+}
+
+type rawSettings struct {
+	LocksEnabled            bool `json:"locksEnabled"`
+	DefaultLockTTLMinutes   int  `json:"defaultLockTtlMinutes"`
+	MaxLockTTLMinutes       int  `json:"maxLockTtlMinutes"`
+	CollabEnabled           bool `json:"collabEnabled"`
+	ArchiveIntervalSeconds  int  `json:"archiveIntervalSeconds"`
+	MaxRoomParticipants     int  `json:"maxRoomParticipants"`
+	MaxUpdateHistoryEntries int  `json:"maxUpdateHistoryEntries"`
+}
+
+func Defaults() Settings {
+	return Settings{
+		LocksEnabled:            true,
+		DefaultLockTTLMinutes:   30,
+		MaxLockTTLMinutes:       480,
+		CollabEnabled:           true,
+		ArchiveIntervalSeconds:  300,
+		MaxRoomParticipants:     32,
+		MaxUpdateHistoryEntries: 2000,
+	}
+}
+
+func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
+	d := Defaults()
+	raw := rawSettings{
+		LocksEnabled:            d.LocksEnabled,
+		DefaultLockTTLMinutes:   d.DefaultLockTTLMinutes,
+		MaxLockTTLMinutes:       d.MaxLockTTLMinutes,
+		CollabEnabled:           d.CollabEnabled,
+		ArchiveIntervalSeconds:  d.ArchiveIntervalSeconds,
+		MaxRoomParticipants:     d.MaxRoomParticipants,
+		MaxUpdateHistoryEntries: d.MaxUpdateHistoryEntries,
+	}
+	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, raw)
+	out := Settings{
+		LocksEnabled:            loaded.LocksEnabled,
+		DefaultLockTTLMinutes:   loaded.DefaultLockTTLMinutes,
+		MaxLockTTLMinutes:       loaded.MaxLockTTLMinutes,
+		CollabEnabled:           loaded.CollabEnabled,
+		ArchiveIntervalSeconds:  loaded.ArchiveIntervalSeconds,
+		MaxRoomParticipants:     loaded.MaxRoomParticipants,
+		MaxUpdateHistoryEntries: loaded.MaxUpdateHistoryEntries,
+	}
+	if out.DefaultLockTTLMinutes < 1 || out.DefaultLockTTLMinutes > 1440 {
+		out.DefaultLockTTLMinutes = d.DefaultLockTTLMinutes
+	}
+	if out.MaxLockTTLMinutes < out.DefaultLockTTLMinutes || out.MaxLockTTLMinutes > 10080 {
+		out.MaxLockTTLMinutes = d.MaxLockTTLMinutes
+	}
+	if out.ArchiveIntervalSeconds < 30 || out.ArchiveIntervalSeconds > 86400 {
+		out.ArchiveIntervalSeconds = d.ArchiveIntervalSeconds
+	}
+	if out.MaxRoomParticipants < 2 || out.MaxRoomParticipants > 200 {
+		out.MaxRoomParticipants = d.MaxRoomParticipants
+	}
+	if out.MaxUpdateHistoryEntries < 100 || out.MaxUpdateHistoryEntries > 20000 {
+		out.MaxUpdateHistoryEntries = d.MaxUpdateHistoryEntries
+	}
+	return out
+}
+
+func Schema() runtimecfg.SchemaSpec {
+	minTTL := 1.0
+	maxDefTTL := 1440.0
+	maxTTL := 10080.0
+	minArch := 30.0
+	maxArch := 86400.0
+	minPart := 2.0
+	maxPart := 200.0
+	minHist := 100.0
+	maxHist := 20000.0
+	return runtimecfg.SchemaSpec{
+		Namespace: Namespace,
+		Owner:     "domains.locks",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "locksEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "defaultLockTtlMinutes", Type: runtimecfg.TypeInt, Default: 30, Min: &minTTL, Max: &maxDefTTL, HotReload: true},
+			{Key: "maxLockTtlMinutes", Type: runtimecfg.TypeInt, Default: 480, Min: &minTTL, Max: &maxTTL, HotReload: true},
+			{Key: "collabEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "archiveIntervalSeconds", Type: runtimecfg.TypeInt, Default: 300, Min: &minArch, Max: &maxArch, HotReload: true},
+			{Key: "maxRoomParticipants", Type: runtimecfg.TypeInt, Default: 32, Min: &minPart, Max: &maxPart, HotReload: true},
+			{Key: "maxUpdateHistoryEntries", Type: runtimecfg.TypeInt, Default: 2000, Min: &minHist, Max: &maxHist, HotReload: true},
+		},
+	}
+}

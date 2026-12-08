@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -65,12 +66,85 @@ func ValidNote(note string) bool {
 	return utf8.RuneCountInString(strings.TrimSpace(note)) <= 300
 }
 
-// SpaceSnapshot holds all rules and break-inheritance flags for one space,
+// SpaceSnapshot holds all rules and node policies for one space,
 // loaded once and cached per (spaceId, aclEpoch) for O(rules) in-memory evaluation.
 type SpaceSnapshot struct {
 	SpaceID          string
 	Rules            []api.Rule
-	BreakInheritance map[string]bool // nodeId -> true when inheritParent == false
+	BreakInheritance map[string]bool           // nodeId -> true when inheritParent == false
+	Policies         map[string]api.NodePolicy // nodeId -> explicit node policy document
+}
+
+// NormalizeAllowedCIDRs validates and canonicalizes CIDR prefixes or bare IP addresses.
+func NormalizeAllowedCIDRs(raw []string) ([]string, bool) {
+	if len(raw) == 0 {
+		return []string{}, true
+	}
+	if len(raw) > 64 {
+		return nil, false
+	}
+	out := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		s := strings.TrimSpace(entry)
+		if s == "" {
+			continue
+		}
+		var norm string
+		if strings.Contains(s, "/") {
+			pfx, err := netip.ParsePrefix(s)
+			if err != nil {
+				return nil, false
+			}
+			norm = pfx.Masked().String()
+		} else {
+			addr, err := netip.ParseAddr(s)
+			if err != nil {
+				return nil, false
+			}
+			norm = addr.Unmap().String()
+		}
+		if !slices.Contains(out, norm) {
+			out = append(out, norm)
+		}
+	}
+	return out, true
+}
+
+// EvaluateNodePolicy computes effective inherited security & workflow policies along
+// the ancestor chain down to nodeID. Security requirements (RequireStepUp2FA and
+// ApprovalRequired) are monotonically inherited (OR), while nearest non-empty
+// AllowedCIDRs narrows or defines network restrictions for the subtree.
+func EvaluateNodePolicy(snap SpaceSnapshot, nodeID string, ancestorIDs []string) api.EffectiveNodePolicy {
+	out := api.EffectiveNodePolicy{
+		InheritParent: true,
+		AllowedCIDRs:  []string{},
+	}
+	if nodeID != "" && snap.BreakInheritance[nodeID] {
+		out.InheritParent = false
+	}
+	apply := func(id string) {
+		if id == "" {
+			return
+		}
+		pol, ok := snap.Policies[id]
+		if !ok {
+			return
+		}
+		if pol.RequireStepUp2FA {
+			out.RequireStepUp2FA = true
+		}
+		if pol.ApprovalRequired {
+			out.ApprovalRequired = true
+		}
+		if len(pol.AllowedCIDRs) > 0 {
+			out.AllowedCIDRs = slices.Clone(pol.AllowedCIDRs)
+		}
+	}
+	for _, anc := range ancestorIDs {
+		apply(anc)
+	}
+	apply(nodeID)
+	return out
 }
 
 // Principals identifies the caller's resolved identity set.

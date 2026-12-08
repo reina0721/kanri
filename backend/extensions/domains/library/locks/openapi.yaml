@@ -1,0 +1,137 @@
+paths:
+  /api/v1/spaces/{spaceId}/locks:
+    get:
+      operationId: listSpaceLocks
+      summary: List active checkout locks in a space
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Active locks list
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock:
+    get:
+      operationId: getNodeLock
+      summary: Get active checkout lock for a file node
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Lock status
+    post:
+      operationId: acquireNodeLock
+      summary: Acquire an exclusive or advisory checkout lock on a file node
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Acquired lock
+    patch:
+      operationId: renewNodeLock
+      summary: Renew an active checkout lock lease
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Renewed lock
+    delete:
+      operationId: releaseNodeLock
+      summary: Release or force-unlock a file node checkout lock
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Lock released
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/session:
+    post:
+      operationId: createCollabSession
+      summary: Create a short-lived single-use Yjs collaboration WebSocket ticket
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Collaboration session ticket
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/archive:
+    post:
+      operationId: archiveCollabSnapshot
+      summary: Archive collaborative document snapshot into official version history
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Archived file version metadata
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/ws:
+    get:
+      operationId: streamCollabWS
+      summary: Upgrade to Yjs binary CRDT real-time collaboration WebSocket room
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "101":
+          description: Switching Protocols to WebSocket

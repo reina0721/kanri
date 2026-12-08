@@ -1,0 +1,9 @@
+{
+  "webhooks.invalid_input": "잘못된 Webhook 대상 URL 또는 구독 설정입니다.",
+  "webhooks.not_found": "Webhook 구독 또는 전송 기록을 찾을 수 없습니다.",
+  "webhooks.forbidden": "이 범위의 Webhook을 관리할 권한이 없습니다.",
+  "webhooks.disabled": "사이트 정책에 의해 이벤트 Webhook이 현재 비활성화되어 있습니다.",
+  "webhooks.limit_reached": "Webhook 구독 한도에 도달했습니다.",
+  "webhooks.unavailable": "Webhook 서비스를 일시적으로 사용할 수 없습니다.",
+  "webhooks.rate_limited": "Webhook 요청이 너무 많습니다. 잠시 후 다시 시도하세요."
+}

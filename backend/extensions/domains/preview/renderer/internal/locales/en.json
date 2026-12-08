@@ -1,0 +1,8 @@
+{
+  "renderer.invalid_input": "Invalid preview request.",
+  "renderer.forbidden": "You do not have permission to preview this file.",
+  "renderer.not_found": "Preview target or page was not found.",
+  "renderer.unsupported_format": "This file format is not supported for online preview conversion.",
+  "renderer.unavailable": "Document preview service is temporarily unavailable.",
+  "renderer.rate_limited": "Too many preview requests; please retry shortly."
+}

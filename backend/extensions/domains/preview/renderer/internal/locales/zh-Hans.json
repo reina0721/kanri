@@ -1,0 +1,8 @@
+{
+  "renderer.invalid_input": "无效的预览请求。",
+  "renderer.forbidden": "您没有权限预览此文件。",
+  "renderer.not_found": "未找到预览目标或指定页码。",
+  "renderer.unsupported_format": "此文件格式不支持在线预览转换。",
+  "renderer.unavailable": "文档预览服务暂时不可用。",
+  "renderer.rate_limited": "预览请求过于频繁，请稍后重试。"
+}

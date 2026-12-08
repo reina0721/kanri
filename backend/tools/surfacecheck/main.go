@@ -1,6 +1,6 @@
 // Command surfacecheck maintains and verifies backend/docs/specs/surface-lock.json
-// across HTTP routes, OpenAPI fragments, declared configuration keys, database.setup
-// units, and MongoDB BSON document struct tags.
+// across HTTP routes, OpenAPI fragments, declared configuration keys,
+// storage.descriptors and storage.drivers slots, and persisted datastore record tags.
 package main
 
 import (
@@ -75,6 +75,7 @@ func runSurfaceCLI(args []string, stdout, stderr io.Writer) int {
 		diff := DiffSurface(existing, current)
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
+		// Best-effort diagnostic JSON output to CLI stdout; exit status reflects diff.Equal.
 		_ = enc.Encode(diff)
 		if !diff.Equal {
 			if diff.HasBreaking {
@@ -96,6 +97,7 @@ func runSurfaceCLI(args []string, stdout, stderr io.Writer) int {
 			if *upgradeGuide == "" {
 				enc := json.NewEncoder(stderr)
 				enc.SetIndent("", "  ")
+				// Best-effort diagnostic diff printout before returning non-zero exit code.
 				_ = enc.Encode(diff)
 				fmt.Fprintln(stderr, "BREAKING_SURFACE_CHANGE: recording breaking removals/renames requires -upgrade-guide backend/docs/changelog/upgrades/<vX-topic>.md")
 				return 1
@@ -123,12 +125,15 @@ func runSurfaceCLI(args []string, stdout, stderr io.Writer) int {
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
+	// Best-effort summary JSON output after surface lock file has been written.
 	_ = enc.Encode(map[string]any{
-		"recorded":    filepath.ToSlash(targetLock),
-		"httpRoutes":  len(current.HTTPRoutes),
-		"configUnits": len(current.ConfigUnits),
-		"dbSetups":    len(current.DBSetups),
-		"bsonModels":  len(current.BSONModels),
+		"recorded":           filepath.ToSlash(targetLock),
+		"schema":             current.Schema,
+		"httpRoutes":         len(current.HTTPRoutes),
+		"configUnits":        len(current.ConfigUnits),
+		"storageDescriptors": len(current.StorageDescriptors),
+		"storageDrivers":     len(current.StorageDrivers),
+		"persistenceModels":  len(current.PersistenceModels),
 	})
 	return 0
 }

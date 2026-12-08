@@ -1,0 +1,5 @@
+{
+  "engine.invalid_input": "Invalid search administration request.",
+  "engine.forbidden": "You do not have permission to manage the search engine.",
+  "engine.unavailable": "Full-text search engine is temporarily unavailable."
+}

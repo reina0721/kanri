@@ -37,3 +37,77 @@ type Converter interface {
 	Supports(mimeType, filename string) bool
 	Render(ctx context.Context, in RenderInput) (RenderOutput, error)
 }
+
+// ConvertRequest passes raw document bytes to a backend document conversion engine.
+type ConvertRequest struct {
+	Data     []byte
+	Filename string
+	MIMEType string
+	MaxPages int
+}
+
+// ConvertResult returns a converted PDF artifact, page count, and extracted plain text.
+type ConvertResult struct {
+	PDF           []byte
+	PageCount     int
+	ExtractedText string
+}
+
+// WatermarkRequest applies a server-side diagonal tiled watermark onto a PDF stream.
+type WatermarkRequest struct {
+	PDF      []byte
+	Text     string
+	Opacity  float64
+	Rotation int
+	FontSize int
+}
+
+// ThumbnailRequest generates a bounded raster preview thumbnail for an image or document.
+type ThumbnailRequest struct {
+	Data      []byte
+	Filename  string
+	MIMEType  string
+	MaxWidth  int
+	MaxHeight int
+}
+
+// ThumbnailResult holds encoded thumbnail bytes and dimensions.
+type ThumbnailResult struct {
+	Data     []byte
+	MIMEType string
+	Width    int
+	Height   int
+}
+
+// Engine is the low-level pure-Go / external conversion capability ("docconverter.engine@1")
+// implemented by extensions/integrations/docconverter.
+type Engine interface {
+	SupportsConvert(mimeType, filename string) bool
+	ConvertToPDF(ctx context.Context, req ConvertRequest) (ConvertResult, error)
+	WatermarkPDF(ctx context.Context, req WatermarkRequest) ([]byte, error)
+	GenerateThumbnail(ctx context.Context, req ThumbnailRequest) (ThumbnailResult, error)
+	ExtractText(ctx context.Context, data []byte, mimeType, filename string) (string, error)
+	ExtractPagePDF(ctx context.Context, pdfBytes []byte, page int) ([]byte, error)
+	PageCount(ctx context.Context, pdfBytes []byte) (int, error)
+}
+
+// RuntimeSettings holds console-editable dynamic settings for the conversion engine.
+type RuntimeSettings struct {
+	ExternalServiceURL     string
+	ExternalServiceToken   string
+	ExternalTimeoutSeconds int
+	AllowedInternalCIDRs   []string
+	EnableExternalFallback bool
+}
+
+// SettingsProvider is contributed passively by domains/preview/renderer to slot
+// "docconverter.settings-provider@1" to hot-configure conversion settings.
+type SettingsProvider struct {
+	ID   string
+	Load func(ctx context.Context) (RuntimeSettings, bool, error)
+}
+
+// SettingsProviderSink collects passive settings providers during assembly.
+type SettingsProviderSink interface {
+	AddSettingsProvider(SettingsProvider) error
+}

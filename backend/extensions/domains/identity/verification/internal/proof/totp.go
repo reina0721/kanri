@@ -38,8 +38,9 @@ func (s *Service) CheckTOTP(ctx context.Context, uuid, pendingURI, code string, 
 		proof.Recovery = true
 		return proof, nil
 	}
-	ok, checkErr := checkTOTP(ctx, device.Secret, code, now, s.Limits.TOTPWindow)
+	matchedStep, ok, checkErr := checkTOTP(ctx, device.Secret, code, now, s.Limits.TOTPWindow, device.LastUsedStep)
 	if ok {
+		proof.MatchedStep = matchedStep
 		return proof, nil
 	}
 	if allowBackup {
@@ -63,26 +64,28 @@ func (s *Service) CheckTOTP(ctx context.Context, uuid, pendingURI, code string, 
 }
 
 // RFC 6238, six decimal digits, HMAC-SHA1 and 30-second periods.
-func checkTOTP(ctx context.Context, secret, code string, now time.Time, window int) (bool, error) {
+// Rejects any TOTP time step <= lastUsedStep to prevent code replay within the validity window.
+func checkTOTP(ctx context.Context, secret, code string, now time.Time, window int, lastUsedStep int64) (int64, bool, error) {
 	if len(code) != 6 || window < 0 {
-		return false, nil
+		return 0, false, nil
 	}
 	encoding := base32.StdEncoding.WithPadding(base32.NoPadding)
 	key, err := encoding.DecodeString(strings.TrimRight(strings.ToUpper(secret), "="))
 	if err != nil || len(key) == 0 {
-		return false, errors.New("invalid stored TOTP secret")
+		return 0, false, errors.New("invalid stored TOTP secret")
 	}
 	secret = encoding.EncodeToString(key)
 	step := now.Unix() / 30
 	for offset := -window; ; offset++ {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return 0, false, err
 		}
-		if hotp.Validate(code, uint64(step+int64(offset)), secret) {
-			return true, nil
+		candidate := step + int64(offset)
+		if candidate > 0 && candidate > lastUsedStep && hotp.Validate(code, uint64(candidate), secret) {
+			return candidate, true, nil
 		}
 		if offset == window {
-			return false, nil
+			return 0, false, nil
 		}
 	}
 }

@@ -1,0 +1,9 @@
+{
+  "webhooks.invalid_input": "Invalid webhook endpoint URL or subscription payload.",
+  "webhooks.not_found": "Webhook subscription or delivery record was not found.",
+  "webhooks.forbidden": "You do not have permission to manage webhooks for this scope.",
+  "webhooks.disabled": "Event webhooks are currently disabled by site policy.",
+  "webhooks.limit_reached": "Maximum webhook subscription limit has been reached.",
+  "webhooks.unavailable": "Webhook service is temporarily unavailable.",
+  "webhooks.rate_limited": "Too many webhook management requests; please retry shortly."
+}

@@ -60,6 +60,9 @@ const (
 	NotDeactivating
 	MagicLinkInvalid
 	MagicLinkUnavailable
+	MagicLinkDisabled
+	AccountLocked
+	MFAEnrollmentRequired
 	SessionCreateFailed
 )
 
@@ -68,6 +71,7 @@ type Result struct {
 	Cause               error `json:"-"`
 	RetryAfterSeconds   int   `json:"-"`
 	BannedUntil         *int64
+	LockedUntil         *int64
 	ScheduledDeletionAt *int64
 	Email               string
 	PasswordHint        *string `json:"-"`

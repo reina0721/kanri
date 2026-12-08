@@ -1,4 +1,5 @@
 {
+  "gateway.channel_forbidden": "無權訂閱所請求的即時頻道。",
   "gateway.draining": "即時閘道正在平滑重啟，請稍後重連。",
   "gateway.invalid_channel": "請求的即時頻道無效或無權存取。",
   "gateway.invalid_ticket": "即時驗證票據無效、已過期或已被使用。",
@@ -6,5 +7,6 @@
   "gateway.rate_limited": "即時連線請求過於頻繁，請稍後重試。",
   "gateway.service_unavailable": "即時閘道服務暫時不可用。",
   "gateway.too_many_channels": "單一連線訂閱的頻道數量超出上限。",
+  "gateway.too_many_connections": "目前帳號同時建立的即時連線數已達上限。",
   "gateway.upgrade_failed": "建立即時串流連線失敗。"
 }

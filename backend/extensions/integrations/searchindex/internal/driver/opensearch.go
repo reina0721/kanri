@@ -1,0 +1,225 @@
+package driver
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/opensearch-project/opensearch-go/v4"
+	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
+	"github.com/reina0721/kanri/backend/contracts/infra/searchindex"
+)
+
+type opensearchBackend struct {
+	client    *opensearchapi.Client
+	indexName string
+}
+
+func newOpenSearchBackend(cfg searchindex.RuntimeSettings, rt http.RoundTripper) (*opensearchBackend, error) {
+	if strings.TrimSpace(cfg.Endpoint) == "" {
+		return nil, errors.New("opensearch endpoint is required")
+	}
+	idxName := strings.TrimSpace(cfg.IndexName)
+	if idxName == "" {
+		idxName = "kanri_nodes"
+	}
+	osCfg := opensearchapi.Config{
+		Client: opensearch.Config{
+			Addresses: []string{cfg.Endpoint},
+			Username:  cfg.Username,
+			Password:  cfg.Password,
+			Transport: rt,
+		},
+	}
+	if cfg.APIKey != "" && cfg.Username == "" {
+		osCfg.Client.Header = http.Header{
+			"Authorization": []string{"ApiKey " + cfg.APIKey},
+		}
+	}
+	client, err := opensearchapi.NewClient(osCfg)
+	if err != nil {
+		return nil, err
+	}
+	return &opensearchBackend{
+		client:    client,
+		indexName: idxName,
+	}, nil
+}
+
+func (o *opensearchBackend) Close() error { return nil }
+
+func (o *opensearchBackend) Index(ctx context.Context, doc searchindex.Document) error {
+	if strings.TrimSpace(doc.ID) == "" {
+		return errors.New("search document id required")
+	}
+	raw, err := json.Marshal(toBleveDoc(doc))
+	if err != nil {
+		return err
+	}
+	_, err = o.client.Index(ctx, opensearchapi.IndexReq{
+		Index:      o.indexName,
+		DocumentID: doc.ID,
+		Body:       bytes.NewReader(raw),
+	})
+	return err
+}
+
+func (o *opensearchBackend) IndexBatch(ctx context.Context, docs []searchindex.Document) error {
+	if len(docs) == 0 {
+		return nil
+	}
+	var buf bytes.Buffer
+	for _, doc := range docs {
+		if strings.TrimSpace(doc.ID) == "" {
+			continue
+		}
+		meta, _ := json.Marshal(map[string]any{
+			"index": map[string]any{"_index": o.indexName, "_id": doc.ID},
+		})
+		body, _ := json.Marshal(toBleveDoc(doc))
+		buf.Write(meta)
+		buf.WriteByte('\n')
+		buf.Write(body)
+		buf.WriteByte('\n')
+	}
+	if buf.Len() == 0 {
+		return nil
+	}
+	_, err := o.client.Bulk(ctx, opensearchapi.BulkReq{
+		Index: o.indexName,
+		Body:  &buf,
+	})
+	return err
+}
+
+func (o *opensearchBackend) Delete(ctx context.Context, id string) error {
+	if strings.TrimSpace(id) == "" {
+		return nil
+	}
+	_, err := o.client.Document.Delete(ctx, opensearchapi.DocumentDeleteReq{
+		Index:      o.indexName,
+		DocumentID: id,
+	})
+	return err
+}
+
+func (o *opensearchBackend) DeleteBySpace(ctx context.Context, spaceID string) error {
+	if strings.TrimSpace(spaceID) == "" {
+		return nil
+	}
+	body, _ := json.Marshal(map[string]any{
+		"query": map[string]any{
+			"term": map[string]any{"spaceId.keyword": spaceID},
+		},
+	})
+	_, err := o.client.Document.DeleteByQuery(ctx, opensearchapi.DocumentDeleteByQueryReq{
+		Indices: []string{o.indexName},
+		Body:    bytes.NewReader(body),
+	})
+	return err
+}
+
+func (o *opensearchBackend) Search(ctx context.Context, q searchindex.Query) (searchindex.SearchResult, error) {
+	text := strings.TrimSpace(q.Text)
+	if text == "" {
+		return searchindex.SearchResult{}, nil
+	}
+	filters := make([]map[string]any, 0, 2)
+	if len(q.SpaceIDs) > 0 {
+		filters = append(filters, map[string]any{
+			"terms": map[string]any{"spaceId.keyword": q.SpaceIDs},
+		})
+	}
+	if kind := strings.TrimSpace(q.Kind); kind != "" {
+		filters = append(filters, map[string]any{
+			"term": map[string]any{"kind.keyword": kind},
+		})
+	}
+	limit := q.Limit
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
+	offset := q.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	queryObj := map[string]any{
+		"from": offset,
+		"size": limit,
+		"query": map[string]any{
+			"bool": map[string]any{
+				"must": []any{
+					map[string]any{
+						"multi_match": map[string]any{
+							"query":  text,
+							"fields": []string{"name^3", "tags^2", "content^1.5", "path"},
+						},
+					},
+				},
+				"filter": filters,
+			},
+		},
+		"highlight": map[string]any{
+			"fields": map[string]any{
+				"content": map[string]any{"fragment_size": 160, "number_of_fragments": 2},
+				"name":    map[string]any{},
+			},
+		},
+	}
+	raw, _ := json.Marshal(queryObj)
+	resp, err := o.client.Search(ctx, &opensearchapi.SearchReq{
+		Indices: []string{o.indexName},
+		Body:    bytes.NewReader(raw),
+	})
+	if err != nil {
+		return searchindex.SearchResult{}, err
+	}
+	hits := make([]searchindex.Hit, 0, len(resp.Hits.Hits))
+	for _, h := range resp.Hits.Hits {
+		var src bleveDoc
+		if len(h.Source) > 0 {
+			_ = json.Unmarshal(h.Source, &src)
+		}
+		snippet := ""
+		if frags := h.Highlight["content"]; len(frags) > 0 {
+			snippet = strings.Join(frags, " ... ")
+		} else if frags := h.Highlight["name"]; len(frags) > 0 {
+			snippet = strings.Join(frags, " ... ")
+		} else if src.Content != "" {
+			snippet = truncateSnippet(src.Content, 200)
+		}
+		hits = append(hits, searchindex.Hit{
+			ID:      h.ID,
+			SpaceID: src.SpaceID,
+			NodeID:  src.NodeID,
+			Score:   float64(h.Score),
+			Snippet: snippet,
+		})
+	}
+	return searchindex.SearchResult{
+		Hits:  hits,
+		Total: int64(resp.Hits.Total.Value),
+	}, nil
+}
+
+func (o *opensearchBackend) Stats(ctx context.Context) (searchindex.Stats, error) {
+	req := &opensearchapi.IndicesCountReq{
+		Indices: []string{o.indexName},
+	}
+	resp, err := o.client.Indices.Count(ctx, req)
+	if err != nil {
+		return searchindex.Stats{Driver: "opensearch", Ready: false}, err
+	}
+	return searchindex.Stats{
+		Driver:   "opensearch",
+		DocCount: int64(resp.Count),
+		Ready:    true,
+	}, nil
+}
+
+// Keep io import referenced if needed by response consumers.
+var _ = io.Discard

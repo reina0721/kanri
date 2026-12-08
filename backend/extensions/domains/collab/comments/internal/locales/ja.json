@@ -1,0 +1,8 @@
+{
+  "comments.invalid_input": "無効なコメント内容またはアンカーパラメータです。",
+  "comments.not_found": "コメントまたは対象ドキュメントが見つかりません。",
+  "comments.forbidden": "このコメント操作を実行する権限がありません。",
+  "comments.disabled": "ドキュメントコメント機能は現在無効です。",
+  "comments.unavailable": "ドキュメントコメントサービスは一時的に利用できません。",
+  "comments.rate_limited": "コメントリクエストが多すぎます。しばらくしてから再試行してください。"
+}

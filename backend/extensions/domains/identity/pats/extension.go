@@ -30,6 +30,7 @@ import (
 type Guard = httpapi.Guard
 type AccountDirectory = api.AccountDirectory
 type AccountLifecycle = api.AccountLifecycle
+type AccountRestrictions = api.AccountRestrictions
 
 // PATResolverSink structurally matches the sessionguard.pat-resolver@1 contribution sink.
 type PATResolverSink interface {
@@ -59,12 +60,13 @@ func RegisterSchema(in SchemaInputs) error {
 }
 
 type StoreInputs struct {
-	Router    datastore.Router
-	HotCache  hotcache.Factory
-	Accounts  AccountDirectory
-	Lifecycle AccountLifecycle
-	Clock     clock.Source
-	Random    io.Reader
+	Router       datastore.Router
+	HotCache     hotcache.Factory
+	Accounts     AccountDirectory
+	Lifecycle    AccountLifecycle
+	Restrictions AccountRestrictions
+	Clock        clock.Source
+	Random       io.Reader
 }
 
 type StoreOutputs struct {
@@ -76,7 +78,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	if in.Router != nil {
 		handle = in.Router.For(store.OwnerID)
 	}
-	st, err := store.NewPATStore(handle, in.HotCache, in.Accounts, in.Lifecycle, in.Clock, in.Random)
+	st, err := store.NewPATStoreWithRestrictions(handle, in.HotCache, in.Accounts, in.Lifecycle, in.Restrictions, in.Clock, in.Random)
 	if err != nil {
 		return StoreOutputs{}, err
 	}

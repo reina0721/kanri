@@ -1,0 +1,56 @@
+{
+  "format": 2,
+  "id": "integrations.searchindex",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "integrations.searchindex.client",
+      "register": "BindClient",
+      "load": "LoadSettings",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "unitSink": "in.Units",
+      "config": [
+        "SEARCH_DRIVER",
+        "SEARCH_ENDPOINT",
+        "SEARCH_API_KEY",
+        "SEARCH_USERNAME",
+        "SEARCH_PASSWORD",
+        "SEARCH_INDEX_NAME",
+        "SEARCH_DATA_DIR"
+      ],
+      "requires": [
+        {
+          "to": "in.HTTPClient",
+          "name": "outboundhttp.safe-client",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "searchindex.settings-provider",
+          "major": 1,
+          "factory": "NewSettingsProviders",
+          "method": "AddSettingsProvider",
+          "identity": "ProviderID",
+          "afterContributors": true,
+          "to": "in.Providers"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "searchindex.client",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

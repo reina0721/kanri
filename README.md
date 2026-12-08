@@ -1,32 +1,65 @@
-# Kanri — Intuitive Knowledge & Document Repository
+# Kanri — Knowledge and Document Repository
 
-**Kanri** is a modern, enterprise-grade knowledge and document workspace ("资料库") built for ordinary employees and personal teams. Underneath the hood it provides GitHub-level structural rigor—atomic space revisions, immutable file version histories, SHA-256 content-addressable deduplication, soft-delete trash recovery, and clean desktop folder synchronization—without ever exposing confusing git jargon (repositories, branches, commits, rebases) to end users.
+Kanri is a knowledge and document workspace built for teams and organizations. Underneath a plain folder-and-file surface, it provides atomic space revisions, immutable file version histories, SHA-256 content-addressable deduplication, soft-delete trash recovery, fine-grained ACLs, desktop folder synchronization, and a heterogeneous multi-store storage topology.
 
-## Core Design Principles
+## Architecture
 
-1. **Zero Technical Jargon on the Surface, Atomic Order Underneath**: Every space maintains a monotonically increasing revision log and immutable per-file version snapshots backed by MongoDB 8.0 Snapshot Transactions and SHA-256 Content-Addressable Storage (CAS).
-2. **Clean Desktop Folder Sync (Not a Messy Cloud Drive)**: Users organize folders locally on Windows just like normal files; the desktop sync protocol scans local deltas, deduplicates by SHA-256, runs pre-flight permission & conflict checks, and commits changes atomically into a single clean revision with one-click rollback.
-3. **Ultra-Flexible Fine-Grained ACLs**: No rigid admin-vs-user split. Permissions apply down to Space, arbitrary Folder, or Single File for individuals, hierarchical departments/teams, or all authenticated employees—with 12 atomic capabilities, 7 built-in customizable presets, explicit-deny-wins, inheritance breaking (`inheritParent: false`), implicit path traversal (`traverseOnly: true`) with zero sibling leakage, and an Explain diagnostic API.
-4. **Physically Isolated Online Preview vs. Download Gates**: Users with `online_viewer` permission can preview documents inline via short-lived HMAC-signed preview streams (`Cache-Control: no-store`, watermark metadata) while being strictly blocked from both direct downloads (`403`) and desktop sync manifest pulls.
+```mermaid
+flowchart LR
+    Web["web/\nUser Workspace"] --> Server["cmd/server\nREST API & Streaming Gates"]
+    Console["console/\nAdmin Console (/storage, /acl, /system)"] --> Server
+    Desktop["Desktop Sync Clients\n(kr_pat_ Scoped Tokens)"] --> Server
+    Server --> Reg["system/storage\nTopology Registry & Routers"]
+    Reg --> ConfigDB["config role\nconfig.db (SQLite / PG / Mongo)"]
+    Reg --> DataDB["data & jobs roles\ndata.db (SQLite / PG / Mongo)"]
+    Reg --> AuditDB["audit role\naudit.db (SQLite / PG / Mongo)"]
+    Reg --> Blobs["blob role\nLocal os.Root / S3 / R2 / MinIO"]
+    Reg --> CacheBus["cache & pubsub roles\nMemory / Redis / NATS"]
+```
+
+## Capabilities
+
+- **Heterogeneous Multi-Store Topology**: Control-plane configuration (`config.db`), business data (`data.db`), and append-only audit facts (`audit.db`) start physically isolated across three pure-Go SQLite databases via `<dataDir>/topology.json` (Schema v2). Any role or individual domain can be bound to SQLite, PostgreSQL, MongoDB, Memory/Redis cache, Local/S3 blobs, or Memory/Redis/NATS pub/sub, with live probing, dry-run impact previews, and zero-restart handle switching in `/storage`.
+- **Atomic Space Versioning and CAS Blobs**: Every space maintains a monotonically increasing revision log and immutable per-file version snapshots backed by atomic datastore transactions and SHA-256 Content-Addressable Storage (CAS).
+- **Desktop Folder Sync**: Desktop clients scan local deltas, deduplicate by SHA-256, run pre-flight ACL and conflict checks (`plan`), and commit batches atomically into a single space revision with one-click rollback.
+- **Fine-Grained ACL Engine**: Permissions apply to Space, Folder, or Single File for users, hierarchical teams, or all authenticated members—supporting 12 atomic capabilities, 7 built-in customizable presets, explicit-deny-wins, inheritance breaking (`inheritParent: false`), implicit path traversal (`traverseOnly: true`), and an Explain diagnostic endpoint.
+- **Isolated Preview and Download Gates**: Preview streams (`GET /api/v1/storage/preview/{token}`) use short-lived HMAC tokens (`Cache-Control: no-store`, `Content-Disposition: inline`) cryptographically separated from download streams (`GET /api/v1/storage/download/{token}`) and desktop sync pulls.
 
 ## Repository Layout
 
-- `backend/`: Production Go 1.27 backend (`CGO_ENABLED=0`), strictly modularized into zero-cross-leaf extension units, 6 static catalog profiles, 5 executables, 44+ architecture guard tests, and MongoDB 8.0 replica-set E2E compatibility tests.
-- `backend/docs/plans/`: Complete implementation checklists covering:
+- `backend/`: Pure-Go (`CGO_ENABLED=0`) modular backend with four-quadrant extension leaves, 6 static catalog profiles, 5 executables, 53 architecture guard tests, and multi-store E2E tests.
+- `console/`: Web management console covering user/team/space governance, ACL center, RBAC, compliance audit logs, system updates, and visual multi-store topology management (`/storage`).
+- `web/`: End-user knowledge workspace client.
+- `backend/docs/`:
+  - [Architecture Overview](backend/docs/architecture/overview.md)
+  - [Multi-Store Topology and Datastore Spec](backend/docs/specs/storage-topology-and-datastore.md)
+  - [HTTP Envelope, Auth & Streaming Security Spec](backend/docs/specs/http-and-auth.md)
   - [Backend Implemented Features](backend/docs/plans/backend-features-implemented.md)
   - [Backend Unimplemented Roadmap](backend/docs/plans/backend-features-unimplemented.md)
-  - [Web User Client Feature Checklist](backend/docs/plans/web-features-unimplemented.md)
-  - [Windows Desktop Client Feature Checklist](backend/docs/plans/desktop-win-features-unimplemented.md)
-  - [Web Management Console Feature Checklist](backend/docs/plans/console-features-unimplemented.md)
-  - [Known Issues & Defect Backlog](backend/docs/plans/known-issues.md)
+  - [Web User Client Checklist](backend/docs/plans/web-features-unimplemented.md)
+  - [Windows Desktop Client Checklist](backend/docs/plans/desktop-win-features-unimplemented.md)
+  - [Web Management Console Checklist](backend/docs/plans/console-features-unimplemented.md)
+  - [Known Issues](backend/docs/plans/known-issues.md)
 
-## Quick Start (Backend)
+## Quick Start
 
-```bash
+Zero external database services are required for local development (`make run` boots with three isolated SQLite files under `backend/.data/`):
+
+```sh
+cd backend
+make prepare
+make test-l1
+make surface-check
+make doccheck
+make run
+```
+
+For full verification with an optional local MongoDB 8.0 replica set:
+
+```sh
 cd backend
 make dev-db-up
-make test-l1
-KANRI_TEST_MONGODB_URI="mongodb://127.0.0.1:27017/?replicaSet=kanri-test" make verify
+make verify
 make release-host
 make dev-db-down
 ```

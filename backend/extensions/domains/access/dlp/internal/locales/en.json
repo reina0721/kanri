@@ -1,0 +1,10 @@
+{
+  "dlp.code_expired": "The step-up verification code has expired. Please request a new code.",
+  "dlp.code_invalid": "The step-up verification code is invalid.",
+  "dlp.forbidden": "Step-up security verification is not permitted for this credential type.",
+  "dlp.invalid_input": "The step-up verification request is invalid.",
+  "dlp.mail_unavailable": "Email delivery is currently unavailable for step-up verification.",
+  "dlp.rate_limited": "Too many security verification requests. Please try again later.",
+  "dlp.too_many_attempts": "Too many failed verification attempts. Please request a new code.",
+  "dlp.unavailable": "Security policy service is temporarily unavailable."
+}

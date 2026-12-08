@@ -17,5 +17,6 @@
   "acl.not_found": "The requested target, permission rule, or preset was not found.",
   "acl.preset_key_taken": "This permission preset key is already in use.",
   "acl.rate_limited": "Too many permission updates. Please try again later.",
+  "acl.step_up_required": "Recent step-up 2FA verification is required before modifying access control rules.",
   "acl.unavailable": "Permission service is temporarily unavailable."
 }

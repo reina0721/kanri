@@ -1,0 +1,50 @@
+{
+  "format": 2,
+  "id": "platform.domainevents",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "platform.domainevents.bus",
+      "register": "BindBus",
+      "requires": [
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.Logger",
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "accepts": [
+        {
+          "to": "in.Listeners",
+          "slot": "domainevents.listeners",
+          "major": 1,
+          "afterContributors": true,
+          "factory": "NewListeners",
+          "method": "AddListener",
+          "identity": "ListenerID"
+        }
+      ],
+      "provides": [
+        {
+          "from": "dispatcher",
+          "name": "domainevents.dispatcher",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  ]
+}

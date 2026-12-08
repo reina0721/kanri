@@ -25,6 +25,7 @@ type Inputs struct {
 type SafeHTTPClient interface {
 	Do(*http.Request) (*http.Response, error)
 	Fetch(ctx context.Context, rawURL string, headers map[string]string, maxBytes int64) (statusCode int, finalURL string, body []byte, err error)
+	DoWithPolicy(req *http.Request, allowedCIDRs []string, allowHTTPForAllowed bool) (*http.Response, error)
 }
 
 type Outputs struct {
@@ -34,11 +35,11 @@ type Outputs struct {
 
 func Bind(in Inputs) (out Outputs, err error) {
 	client, err := pool.RegisterWithSettings(in.Units, http.DefaultTransport, in.Settings)
-	if err == nil && in.Observer != nil {
-		client.Transport = pool.Observe(client.Transport, in.Observer)
-	}
 	if err != nil {
 		return Outputs{}, err
+	}
+	if in.Observer != nil {
+		client.Transport = pool.Observe(client.Transport, in.Observer)
 	}
 	return Outputs{
 		Client: client,

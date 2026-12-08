@@ -1,0 +1,58 @@
+// Package api exposes the full-text search domain service and structural
+// cross-leaf search provider contract.
+package api
+
+import (
+	"context"
+	"errors"
+)
+
+var (
+	ErrForbidden    = errors.New("search admin access denied")
+	ErrInvalidInput = errors.New("invalid search request")
+	ErrUnavailable  = errors.New("search engine unavailable")
+)
+
+// FulltextHit is an unnamed struct alias matching spaces.FulltextHit.
+type FulltextHit = struct {
+	SpaceID string
+	NodeID  string
+	Score   float64
+	Snippet string
+}
+
+// FulltextSearchResult is an unnamed struct alias matching spaces.FulltextSearchResult.
+type FulltextSearchResult = struct {
+	Hits  []FulltextHit
+	Total int64
+}
+
+// FulltextProvider is exposed as "search.fulltext-provider@1" and consumed by domains/library/spaces.
+type FulltextProvider interface {
+	Search(ctx context.Context, query string, spaceIDs []string, kind string, accountID string, superAdmin bool, page, pageSize int) (FulltextSearchResult, error)
+}
+
+// EngineStatus reports search backend health and reindex telemetry.
+type EngineStatus struct {
+	Enabled         bool
+	Driver          string
+	Ready           bool
+	DocCount        int64
+	LastReindexJob  string
+	LastReindexAt   int64
+	LastReindexDocs int64
+	Status          string
+}
+
+// Service is the full-text indexing & administration contract ("search.service@1").
+type Service interface {
+	FulltextProvider
+	Status(ctx context.Context) (EngineStatus, error)
+	TriggerReindex(ctx context.Context, spaceID string) (jobID string, indexed int64, err error)
+	IndexNode(ctx context.Context, spaceID, nodeID string) error
+	DeleteNode(ctx context.Context, spaceID, nodeID string) error
+	DeleteSpace(ctx context.Context, spaceID string) error
+	ReindexSync(ctx context.Context, spaceID string) (int64, error)
+	EnqueueIndexNode(ctx context.Context, spaceID, nodeID string) error
+	EnqueueDeleteNode(ctx context.Context, spaceID, nodeID string) error
+}

@@ -74,6 +74,23 @@ func TestTOTPStopsAtCancellationDuringScan(t *testing.T) {
 }
 
 func validTOTP(ctx context.Context, secret, code string, now time.Time, window int) bool {
-	ok, _ := checkTOTP(ctx, secret, code, now, window)
+	_, ok, _ := checkTOTP(ctx, secret, code, now, window, 0)
 	return ok
+}
+
+func TestTOTPRejectsReplayedTimeStep(t *testing.T) {
+	now := time.Unix(1234567890, 0).UTC()
+	secret := base32.StdEncoding.EncodeToString([]byte("12345678901234567890"))
+	code := "005924"
+	step, ok, err := checkTOTP(t.Context(), secret, code, now, 1, 0)
+	if err != nil || !ok || step != now.Unix()/30 {
+		t.Fatalf("first TOTP verification failed: ok=%v step=%d err=%v", ok, step, err)
+	}
+	_, okReplay, err := checkTOTP(t.Context(), secret, code, now, 1, step)
+	if err != nil {
+		t.Fatalf("unexpected error on replay check: %v", err)
+	}
+	if okReplay {
+		t.Fatalf("expected replayed TOTP code for step %d to be rejected", step)
+	}
 }

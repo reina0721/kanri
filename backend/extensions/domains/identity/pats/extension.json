@@ -67,6 +67,13 @@
           "to": "in.Lifecycle"
         },
         {
+          "name": "accounts.restrictions",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Restrictions"
+        },
+        {
           "name": "time.clock",
           "range": "1.0",
           "optional": true,
