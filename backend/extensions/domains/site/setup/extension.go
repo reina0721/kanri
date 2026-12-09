@@ -5,6 +5,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
@@ -15,6 +16,7 @@ import (
 )
 
 type Inputs struct {
+	Logger        *slog.Logger
 	Routes        transport.Routes
 	Layers        transport.Layers
 	Probes        transport.Probes
@@ -26,13 +28,14 @@ type Inputs struct {
 }
 
 func Register(in Inputs) error {
-	if in.Routes == nil || in.Layers == nil || in.Probes == nil ||
+	if in.Logger == nil || in.Routes == nil || in.Layers == nil || in.Probes == nil ||
 		in.Coordinator == nil || in.ConfigStore == nil ||
 		in.TopologyStore == nil || in.DriverCatalog == nil || in.Responder == nil {
-		return errors.New("domains.setup.http requires routes, layers, probes, coordinator, config store, topology store, driver catalog, and responder")
+		return errors.New("domains.setup.http requires logger, routes, layers, probes, coordinator, config store, topology store, driver catalog, and responder")
 	}
 
 	h := httpapi.New(httpapi.Dependencies{
+		Logger:        in.Logger,
 		Coordinator:   in.Coordinator,
 		ConfigStore:   in.ConfigStore,
 		TopologyStore: in.TopologyStore,
@@ -41,17 +44,18 @@ func Register(in Inputs) error {
 	})
 
 	routes := []struct {
-		method string
-		path   string
-		fn     http.HandlerFunc
+		method      string
+		path        string
+		fn          http.HandlerFunc
+		timeoutMode transport.TimeoutMode
 	}{
-		{http.MethodGet, "/api/v1/system/setup/status", h.Status()},
-		{http.MethodGet, "/api/v1/system/setup/drivers", h.Drivers()},
-		{http.MethodPost, "/api/v1/system/setup/probe-store", h.ProbeStore()},
-		{http.MethodPost, "/api/v1/system/setup/test-database", h.TestDatabase()},
-		{http.MethodPost, "/api/v1/system/setup/test-cache", h.TestCache()},
-		{http.MethodPost, "/api/v1/system/setup/test-storage", h.TestStorage()},
-		{http.MethodPost, "/api/v1/system/setup/apply", h.Apply()},
+		{http.MethodGet, "/api/v1/system/setup/status", h.Status(), transport.DefaultTimeout},
+		{http.MethodGet, "/api/v1/system/setup/drivers", h.Drivers(), transport.DefaultTimeout},
+		{http.MethodPost, "/api/v1/system/setup/probe-store", h.ProbeStore(), transport.DefaultTimeout},
+		{http.MethodPost, "/api/v1/system/setup/test-database", h.TestDatabase(), transport.DefaultTimeout},
+		{http.MethodPost, "/api/v1/system/setup/test-cache", h.TestCache(), transport.DefaultTimeout},
+		{http.MethodPost, "/api/v1/system/setup/test-storage", h.TestStorage(), transport.DefaultTimeout},
+		{http.MethodPost, "/api/v1/system/setup/apply", h.Apply(), transport.HandlerTimeout},
 	}
 	for _, r := range routes {
 		id := r.method + " " + r.path
@@ -62,6 +66,7 @@ func Register(in Inputs) error {
 			OperationOwner: "setup",
 			OperationName:  id,
 			Handle:         r.fn,
+			TimeoutMode:    r.timeoutMode,
 		}); err != nil {
 			return err
 		}

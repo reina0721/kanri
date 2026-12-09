@@ -138,6 +138,12 @@ func (routes *Routes) BuildWithErrors(layers *Layers, errHandlers *ErrorHandlers
 				bound = perRouteLayers[i].Wrap(bound)
 			}
 		}
+		if r.TimeoutMode == transport.HandlerTimeout {
+			next := bound
+			bound = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				next.ServeHTTP(w, req.WithContext(transport.InheritRequestBudget(req.Context())))
+			})
+		}
 		if err := mountRoute(mux, r.Method, r.Path, bound); err != nil {
 			return nil, fmt.Errorf("route %s owned by %q: %w", key, routes.owners[r.ID], err)
 		}

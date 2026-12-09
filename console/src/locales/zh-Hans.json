@@ -832,6 +832,26 @@
     }
   },
   "setup": {
+    "wait": {
+      "timeout": "{{stage}}超时，本次时限为 {{seconds}} 秒。",
+      "stage": {
+        "probe": "存储预检",
+        "persist": "保存配置",
+        "build": "加载配置",
+        "host": "组装服务",
+        "start": "启动服务",
+        "bootstrap": "创建管理员",
+        "commit": "切换服务",
+        "unknown": "初始化"
+      },
+      "label": "初始化等待时间",
+      "auto": "自动（{{seconds}} 秒）",
+      "custom": "为本次提交指定时间",
+      "range": "等待秒数（1 至 {{max}}）",
+      "unknown": "连接已中断，暂时无法确认本次初始化的结果。",
+      "check": "检查初始化状态",
+      "pending": "服务仍处于初始化模式。"
+    },
     "wizardTitle": "Kanri 首次初始化向导",
     "wizardSubtitle": "无需手写配置文件，4 步完成数据存储、对象存储与超级管理员配置并立即热启动。",
     "stepDb": "数据库",
@@ -920,6 +940,28 @@
     "brandingSectionDesc": "初始化生效后将自动写入 site.branding 运行配置。"
   },
   "storage": {
+    "connection": {
+      "title": "数据库连接",
+      "fields": "分项填写",
+      "raw": "连接字符串",
+      "template": "使用模板",
+      "addHost": "添加主机",
+      "removeHost": "移除主机 {{number}}",
+      "filled": "已填写连接字符串",
+      "password": "密码",
+      "host": "主机",
+      "port": "端口",
+      "database": "数据库名",
+      "username": "用户名",
+      "sslmode": "TLS 模式",
+      "authSource": "认证数据库",
+      "replicaSet": "副本集名",
+      "driverDefault": "驱动默认值",
+      "show": "显示",
+      "hide": "隐藏",
+      "rawOnly": "此连接包含自定义参数，可直接编辑原始字符串以保留它们。",
+      "invalidAddress": "请输入有效主机。端口可留空或填写 1 到 65535 的整数。"
+    },
     "title": "存储拓扑管理",
     "subtitle": "统一管理物理存储实例池、全局默认角色映射、按域精细覆盖与在线无停机热切换",
     "elevatedDesc": "连通性探针测试、新增/编辑/删除物理存储实例以及预览或执行域绑定切换均需解锁高危运维 Bearer 凭证。",

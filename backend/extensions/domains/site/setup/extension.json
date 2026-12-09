@@ -13,6 +13,11 @@
       "register": "Register",
       "requires": [
         {
+          "to": "in.Logger",
+          "name": "telemetry.logger",
+          "range": "1.0"
+        },
+        {
           "to": "in.Coordinator",
           "name": "setup.coordinator",
           "range": "1.0"

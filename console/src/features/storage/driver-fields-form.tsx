@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { ConnectionEditor } from './connection-editor'
 
 interface DriverFieldsFormProps {
   driver?: DriverMeta
@@ -46,6 +47,24 @@ export function DriverFieldsForm({
         const isSecret = field.type === 'secret' || Boolean(field.sensitive)
         const secretStored = Boolean(isSecret && hasSecrets?.[field.key])
         const rawValue = values[field.key]
+
+        if ((driver?.driver === 'postgres' && field.key === 'dsn') ||
+            (driver?.driver === 'mongodb' && field.key === 'uri')) {
+          return (
+            <ConnectionEditor key={inputId} id={inputId} driver={driver.driver}
+              value={typeof rawValue === 'string' ? rawValue : ''}
+              separateCredentials={Boolean(values.username || values.password || hasSecrets?.password)}
+              onChange={(next, imported) => {
+                const config = { ...values, [field.key]: next }
+                if (imported) {
+                  if (imported.username && !config.username) config.username = imported.username
+                  if (!config.password && !hasSecrets?.password) config.password = imported.password
+                }
+                onChange(config)
+              }}
+              disabled={disabled} />
+          )
+        }
 
         if (field.type === 'bool') {
           return (
@@ -118,6 +137,9 @@ export function DriverFieldsForm({
           field.key === 'root' ||
           field.key === 'publicBaseUrl'
 
+        const localize = (driver?.driver === 'mongodb' && (field.key === 'username' || field.key === 'database')) ||
+          ((driver?.driver === 'mongodb' || driver?.driver === 'postgres') && field.key === 'password')
+
         return (
           <div
             key={field.key}
@@ -125,7 +147,7 @@ export function DriverFieldsForm({
           >
             <div className='flex items-center justify-between gap-2'>
               <Label htmlFor={inputId} className='flex items-center gap-1.5 text-xs'>
-                <span className='font-mono'>{field.key}</span>
+                <span className='font-mono'>{localize ? t(`storage.connection.${field.key}`) : field.key}</span>
                 {field.required && !secretStored && <span className='text-destructive'>*</span>}
               </Label>
               {secretStored && (

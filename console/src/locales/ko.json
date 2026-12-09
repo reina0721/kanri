@@ -832,6 +832,26 @@
     }
   },
   "setup": {
+    "wait": {
+      "timeout": "{{stage}} 시간이 초과되었습니다. 이번 제한은 {{seconds}}초입니다.",
+      "stage": {
+        "probe": "저장소 사전 검사",
+        "persist": "설정 저장",
+        "build": "설정 로드",
+        "host": "서비스 구성",
+        "start": "서비스 시작",
+        "bootstrap": "관리자 생성",
+        "commit": "서비스 전환",
+        "unknown": "초기화"
+      },
+      "label": "초기화 대기 시간",
+      "auto": "자동({{seconds}}초)",
+      "custom": "이번 요청의 시간 지정",
+      "range": "대기 시간(1~{{max}}초)",
+      "unknown": "연결이 끊겨 초기화 결과를 확인할 수 없습니다.",
+      "check": "초기화 상태 확인",
+      "pending": "서비스가 아직 초기 설정 모드입니다."
+    },
     "wizardTitle": "Kanri 초기 설정 마법사",
     "wizardSubtitle": "별도의 .env 설정 없이 4단계로 저장소와 최초 슈퍼 관리자를 구성하고 재시작 없이 즉시 가동합니다.",
     "stepDb": "데이터베이스",
@@ -920,6 +940,28 @@
     "brandingSectionDesc": "설정이 완료되면 site.branding 런타임 구성에 자동으로 적용됩니다."
   },
   "storage": {
+    "connection": {
+      "title": "데이터베이스 연결",
+      "fields": "항목별 입력",
+      "raw": "연결 문자열",
+      "template": "템플릿 사용",
+      "addHost": "호스트 추가",
+      "removeHost": "호스트 {{number}} 삭제",
+      "filled": "연결 문자열 입력됨",
+      "password": "비밀번호",
+      "host": "호스트",
+      "port": "포트",
+      "database": "데이터베이스 이름",
+      "username": "사용자 이름",
+      "sslmode": "TLS 모드",
+      "authSource": "인증 데이터베이스",
+      "replicaSet": "복제본 세트 이름",
+      "driverDefault": "드라이버 기본값",
+      "show": "표시",
+      "hide": "숨기기",
+      "rawOnly": "기존 옵션을 유지하려면 연결 문자열에서 직접 편집하세요.",
+      "invalidAddress": "올바른 호스트를 입력하세요. 포트는 비워 두거나 1에서 65535 사이의 정수를 입력하세요."
+    },
     "title": "스토리지 토폴로지",
     "subtitle": "물리 스토어 풀, 전역 역할 바인딩, 도메인별 재정의 및 무중단 실시간 스토어 전환을 관리합니다",
     "elevatedDesc": "연결 테스트, 물리 스토어 추가·편집·삭제, 바인딩 전환 미리보기 및 적용에는 고권한 운영 Bearer 세션이 필요합니다.",

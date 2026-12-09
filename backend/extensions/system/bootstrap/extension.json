@@ -11,6 +11,13 @@
     {
       "id": "system.bootstrap.coordinator",
       "register": "Register",
+      "config": [
+        "KANRI_SETUP_PROBE_BUDGET_PER_STORE",
+        "KANRI_STARTUP_BUDGET",
+        "KANRI_SETUP_FINALIZE_BUDGET",
+        "KANRI_SETUP_MAX_TIMEOUT",
+        "KANRI_SETUP_CLEANUP_GRACE"
+      ],
       "provides": [
         {
           "name": "setup.coordinator",

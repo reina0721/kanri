@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -199,5 +200,19 @@ func TestConcurrentLevelAndWrites(t *testing.T) {
 		if r["correlation_id"] == nil || r["status"] != float64(200) {
 			t.Fatal("interleaved or lost context")
 		}
+	}
+}
+func TestSetupFailureAdmitsOnlyStageClassificationAndBudget(t *testing.T) {
+	var buf bytes.Buffer
+	log := New(&buf, slog.LevelInfo).Logger()
+	log.Error("setup activation failed", "stage", "bootstrap", "reason", "setup.timeout", "timeoutSeconds", 420.5, "target", "fixture-secret", "error", "fixture-secret")
+	log.Error("setup activation failed", "stage", "fixture-secret", "reason", "fixture-secret", "timeoutSeconds", math.Inf(1))
+	log.Error("http request", "stage", "bootstrap", "reason", "setup.timeout", "timeoutSeconds", 420.5)
+	rows := records(t, &buf)
+	if len(rows) != 3 || rows[0]["msg"] != "setup activation failed" || rows[0]["category"] != "configuration" || rows[0]["stage"] != "bootstrap" || rows[0]["reason"] != "setup.timeout" || rows[0]["timeoutSeconds"] != 420.5 {
+		t.Fatal(rows)
+	}
+	if strings.Contains(buf.String(), "fixture-secret") || rows[0]["target"] != nil || rows[1]["stage"] != nil || rows[1]["reason"] != nil || rows[1]["timeoutSeconds"] != nil || rows[2]["stage"] != nil || rows[2]["reason"] != nil || rows[2]["timeoutSeconds"] != nil {
+		t.Fatal("unexpected setup diagnostic data", rows)
 	}
 }

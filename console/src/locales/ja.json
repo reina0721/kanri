@@ -832,6 +832,26 @@
     }
   },
   "setup": {
+    "wait": {
+      "timeout": "{{stage}}がタイムアウトしました。今回の上限は {{seconds}} 秒です。",
+      "stage": {
+        "probe": "ストレージの事前チェック",
+        "persist": "設定の保存",
+        "build": "設定の読み込み",
+        "host": "サービスの構成",
+        "start": "サービスの起動",
+        "bootstrap": "管理者の作成",
+        "commit": "サービスの切り替え",
+        "unknown": "初期化"
+      },
+      "label": "初期化の待ち時間",
+      "auto": "自動（{{seconds}} 秒）",
+      "custom": "今回の待ち時間を指定",
+      "range": "待ち時間（1～{{max}} 秒）",
+      "unknown": "接続が切れたため、初期化の結果を確認できません。",
+      "check": "初期化の状態を確認",
+      "pending": "サービスはまだ初期設定モードです。"
+    },
     "wizardTitle": "Kanri 初期セットアップウィザード",
     "wizardSubtitle": ".env ファイルの手動編集は不要です。4 ステップで初期設定とスーパー管理者作成を完了し、無停止で起動します。",
     "stepDb": "データベース",
@@ -920,6 +940,28 @@
     "brandingSectionDesc": "セットアップ完了後、site.branding ランタイム設定に自動適用されます。"
   },
   "storage": {
+    "connection": {
+      "title": "データベース接続",
+      "fields": "項目別入力",
+      "raw": "接続文字列",
+      "template": "テンプレートを使用",
+      "addHost": "ホストを追加",
+      "removeHost": "ホスト {{number}} を削除",
+      "filled": "接続文字列を入力済み",
+      "password": "パスワード",
+      "host": "ホスト",
+      "port": "ポート",
+      "database": "データベース名",
+      "username": "ユーザー名",
+      "sslmode": "TLS モード",
+      "authSource": "認証データベース",
+      "replicaSet": "レプリカセット名",
+      "driverDefault": "ドライバーの既定値",
+      "show": "表示",
+      "hide": "隠す",
+      "rawOnly": "この接続はオプションを保持するため、接続文字列で編集できます。",
+      "invalidAddress": "有効なホストを入力してください。ポートは空欄または 1 ～ 65535 の整数にしてください。"
+    },
     "title": "ストレージトポロジ",
     "subtitle": "物理ストアプール、論理ロールバインディング、ドメイン別オーバーライドおよび無停止ライブ切替を管理します",
     "elevatedDesc": "接続テスト、物理ストアの追加・編集・削除、バインディング切替のプレビューと適用には特権運用 Bearer セッションが必要です。",

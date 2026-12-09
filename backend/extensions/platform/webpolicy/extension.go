@@ -82,7 +82,7 @@ func BindAdmission(in LayerInputs) error {
 		{ID: "cors", Order: 30, Wrap: cors.CORS(in.Settings)},
 		{ID: "locale", Order: 35, Wrap: localeWrap},
 		{ID: "head", Order: 40, Wrap: middleware.GetHead},
-		{ID: "request-timeout", Order: 50, SkipStreaming: true, Wrap: middleware.Timeout(20 * time.Second)},
+		{ID: "request-timeout", Order: 50, SkipStreaming: true, Wrap: defaultRequestTimeout},
 	} {
 		if err := in.Layers.AddLayer(l); err != nil {
 			return err
@@ -97,4 +97,15 @@ func BindAdmission(in LayerInputs) error {
 		}
 	}
 	return nil
+}
+
+func defaultRequestTimeout(next http.Handler) http.Handler {
+	ordinary := middleware.Timeout(20 * time.Second)(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if transport.UsesRequestBudget(r.Context()) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ordinary.ServeHTTP(w, r)
+	})
 }

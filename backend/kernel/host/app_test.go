@@ -51,6 +51,30 @@ func requireWithin[T any](t *testing.T, c <-chan T) T {
 	}
 }
 
+func TestFailedStartSharesRollbackWindowAndMarksIncompleteRelease(t *testing.T) {
+	startFailure := errors.New("failed to start")
+	releaseFailure := errors.New("failed to close")
+	deadline := time.Now().Add(time.Minute)
+	for _, releaseErr := range []error{nil, releaseFailure} {
+		var released time.Time
+		a := newApp(t, host.Plan{Units: []host.Unit{{ID: "storage", Init: func(_ context.Context, res host.ResourceScope, _ host.TaskScope) error {
+			if err := res.Defer("connection", func(ctx context.Context) error {
+				released, _ = ctx.Deadline()
+				return releaseErr
+			}); err != nil {
+				return err
+			}
+			return startFailure
+		}}}}, host.Options{RollbackContext: func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithDeadline(context.WithoutCancel(ctx), deadline)
+		}})
+		err := a.Start(t.Context())
+		if !errors.Is(err, startFailure) || !released.Equal(deadline) || errors.Is(err, host.ErrCleanupIncomplete) != (releaseErr != nil) {
+			t.Fatalf("release error %v, start result %v, rollback deadline %v", releaseErr, err, released)
+		}
+	}
+}
+
 func TestBarriersRollbackAtEveryAcquisition(t *testing.T) {
 	boom := errors.New("injected acquisition failure")
 	for _, owner := range []string{"A", "B", "C"} {

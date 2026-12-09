@@ -6,6 +6,11 @@
   "setup.invalid_request": "提交的初始化設定或初始管理員資訊格式無效，請檢查後重試。",
   "setup.in_progress": "已有初始化啟用作業正在執行，請稍候。",
   "setup.probe_failed": "{target} 連線預檢未通過，請核對設定並重新測試。",
-  "setup.apply_failed": "儲存並啟用設定失敗，系統已自動復原至未設定狀態。",
-  "setup.unavailable": "暫時無法讀取初始化狀態。"
+  "setup.apply_failed": "儲存或啟用設定失敗。",
+  "setup.unavailable": "暫時無法讀取初始化狀態。",
+  "setup.timeout": "初始化在 {stage} 階段逾時，本次啟用時限為 {timeoutSeconds} 秒。",
+  "setup.canceled": "初始化在 {stage} 階段取消。",
+  "setup.rollback_failed": "初始化在 {stage} 階段失敗，復原未完成。請檢查伺服器日誌和已儲存的設定，處理問題後重新啟動 Kanri。",
+  "setup.invalid_timeout": "請輸入 1 到 {maxTimeoutSeconds} 之間的整數秒數。",
+  "setup.recovery_required": "上次初始化在 {stage} 階段失敗後未能完成復原。請檢查伺服器日誌和已儲存的設定，處理問題並重新啟動 Kanri 後再試。"
 }

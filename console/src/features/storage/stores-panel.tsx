@@ -143,6 +143,8 @@ function StoreEditorDialog({
     () => driversForKind.find((d) => d.driver === driverName) ?? driversForKind[0],
     [driversForKind, driverName],
   )
+  const missingConnection = (activeDriver?.driver === 'postgres' && !configValues.dsn) ||
+    (activeDriver?.driver === 'mongodb' && !configValues.uri)
 
   const handleKindChange = (nextKind: StorageKind) => {
     setKind(nextKind)
@@ -348,7 +350,7 @@ function StoreEditorDialog({
               size='sm'
               variant='outline'
               onClick={() => void handleProbe()}
-              disabled={probing}
+              disabled={probing || missingConnection}
               data-testid='store-probe-btn'
             >
               {probing ? (
@@ -389,7 +391,7 @@ function StoreEditorDialog({
             <Button type='button' variant='outline' onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>
-            <Button type='submit' disabled={saving} data-testid='store-save-btn'>
+            <Button type='submit' disabled={saving || missingConnection} data-testid='store-save-btn'>
               {saving ? (
                 <Loader2 className='mr-1.5 size-4 animate-spin' />
               ) : (
@@ -518,7 +520,7 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
             const roles = store.usedByRoles ?? []
             const owners = store.usedByOwners ?? []
             const inUse = roles.length > 0 || owners.length > 0
-            const configEntries = summarizeStoreConfig(store)
+            const configEntries = summarizeStoreConfig(store, t('storage.connection.filled'))
             const deleteDisabled = store.locked || inUse
             const deleteReason = store.locked
               ? store.lockReason || t('storage.stores.lockedTooltip')

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -133,18 +134,8 @@ func Open(ctx context.Context, id string, spec storage.StoreSpec) (*Store, error
 	} else {
 		opts.SetMaxPoolSize(100)
 	}
-	user, _ := spec.Config["username"].(string)
-	pwd, _ := spec.Config["password"].(string)
-	user = strings.TrimSpace(user)
-	if user != "" || pwd != "" {
-		if user == "" || pwd == "" {
-			return nil, errors.New("mongodb username and password must be provided together")
-		}
-		opts.SetAuth(options.Credential{
-			Username:   user,
-			Password:   pwd,
-			AuthSource: "admin",
-		})
+	if err := applyCredentialOverrides(opts, spec.Config); err != nil {
+		return nil, err
 	}
 	if tlsCfg, err := buildTLSConfig(spec.Config); err != nil {
 		return nil, err
@@ -816,6 +807,36 @@ func mapMongoErr(err error) error {
 		return fmt.Errorf("%w: %v", datastore.ErrDuplicateKey, err)
 	}
 	return err
+}
+
+func applyCredentialOverrides(opts *options.ClientOptions, config map[string]any) error {
+	user, _ := config["username"].(string)
+	password, _ := config["password"].(string)
+	user = strings.TrimSpace(user)
+	if user == "" && password == "" {
+		return nil
+	}
+	if user == "" || password == "" {
+		return errors.New("mongodb username and password must be provided together")
+	}
+	credential := options.Credential{AuthSource: "admin"}
+	if opts.Auth != nil {
+		credential.AuthMechanism = opts.Auth.AuthMechanism
+		credential.AuthMechanismProperties = opts.Auth.AuthMechanismProperties
+	}
+	if _, query, ok := strings.Cut(opts.GetURI(), "?"); ok {
+		// ApplyURI omits Credential when authSource is the only authentication option.
+		for _, option := range strings.FieldsFunc(query, func(r rune) bool { return r == ';' || r == '&' }) {
+			rawKey, rawValue, _ := strings.Cut(option, "=")
+			key, _ := url.QueryUnescape(rawKey) // GetURI returns the successfully parsed URI.
+			if strings.EqualFold(key, "authSource") {
+				credential.AuthSource, _ = url.QueryUnescape(rawValue)
+			}
+		}
+	}
+	credential.Username, credential.Password, credential.PasswordSet = user, password, true
+	opts.SetAuth(credential)
+	return nil
 }
 
 func readInt(v any) int {

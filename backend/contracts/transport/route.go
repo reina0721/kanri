@@ -11,6 +11,7 @@ type Route struct {
 	OperationOwner, OperationName string
 	Permission                    string
 	Streaming                     bool
+	TimeoutMode                   TimeoutMode
 	Handle                        http.Handler
 }
 

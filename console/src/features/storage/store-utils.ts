@@ -10,6 +10,7 @@ import type {
   StorageRole,
   TopologySnapshot,
 } from '@/lib/admin-api'
+import { connectionSummary } from './connection-string'
 
 export const STORAGE_KINDS: StorageKind[] = ['datastore', 'cache', 'blob', 'pubsub']
 
@@ -351,13 +352,15 @@ export function prepareConfigPayload(
 
 export function summarizeStoreConfig(
   store: RedactedStoreSpec,
+  connectionFilled: string,
 ): Array<{ key: string; value: string; masked?: boolean }> {
   const items: Array<{ key: string; value: string; masked?: boolean }> = []
   const cfg = store.config ?? {}
   for (const [key, val] of Object.entries(cfg)) {
     if (val === undefined || val === null || val === '') continue
     const strVal = typeof val === 'boolean' ? (val ? 'true' : 'false') : String(val)
-    items.push({ key, value: strVal })
+    const value = key === 'dsn' || key === 'uri' ? connectionSummary(strVal, cfg.database) ?? connectionFilled : strVal
+    items.push({ key, value })
   }
   const secrets = store.hasSecrets ?? {}
   for (const [key, present] of Object.entries(secrets)) {

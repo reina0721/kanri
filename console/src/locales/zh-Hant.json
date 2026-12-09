@@ -832,6 +832,26 @@
     }
   },
   "setup": {
+    "wait": {
+      "timeout": "{{stage}}逾時，本次時限為 {{seconds}} 秒。",
+      "stage": {
+        "probe": "儲存預檢",
+        "persist": "儲存設定",
+        "build": "載入設定",
+        "host": "組建服務",
+        "start": "啟動服務",
+        "bootstrap": "建立管理員",
+        "commit": "切換服務",
+        "unknown": "初始化"
+      },
+      "label": "初始化等待時間",
+      "auto": "自動（{{seconds}} 秒）",
+      "custom": "為本次提交指定時間",
+      "range": "等待秒數（1 至 {{max}}）",
+      "unknown": "連線已中斷，目前無法確認本次初始化的結果。",
+      "check": "檢查初始化狀態",
+      "pending": "服務仍處於初始化模式。"
+    },
     "wizardTitle": "Kanri 首次初始化精靈",
     "wizardSubtitle": "無需手寫設定檔，4 步完成資料庫、檔案儲存與超級管理員設定並立即熱啟動。",
     "stepDb": "資料庫",
@@ -920,6 +940,28 @@
     "brandingSectionDesc": "初始化生效後將自動寫入 site.branding 執行設定。"
   },
   "storage": {
+    "connection": {
+      "title": "資料庫連線",
+      "fields": "分項填寫",
+      "raw": "連線字串",
+      "template": "使用範本",
+      "addHost": "新增主機",
+      "removeHost": "移除主機 {{number}}",
+      "filled": "已填寫連線字串",
+      "password": "密碼",
+      "host": "主機",
+      "port": "連接埠",
+      "database": "資料庫名稱",
+      "username": "使用者名稱",
+      "sslmode": "TLS 模式",
+      "authSource": "驗證資料庫",
+      "replicaSet": "複本集名稱",
+      "driverDefault": "驅動程式預設值",
+      "show": "顯示",
+      "hide": "隱藏",
+      "rawOnly": "此連線含有自訂選項，可直接編輯原始字串以保留設定。",
+      "invalidAddress": "請輸入有效的主機。連接埠可留空或填入 1 到 65535 的整數。"
+    },
     "title": "儲存拓撲管理",
     "subtitle": "統一管理實體儲存實例池、全域預設角色映射、按域精細覆寫與線上無停機熱切換",
     "elevatedDesc": "連線探針測試、新增/編輯/刪除實體儲存實例以及預覽或執行域繫結切換均需解鎖高危維運 Bearer 憑證。",

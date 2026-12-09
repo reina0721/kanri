@@ -8,17 +8,21 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/setup"
+	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/assemble"
 	"github.com/reina0721/kanri/backend/kernel/host"
 )
+
+const runningShutdownTimeout = 25 * time.Second
 
 var setupModeUnits = []string{
 	"domains.probes.http",
@@ -86,6 +90,7 @@ func RunWithDiagnostics(ctx context.Context, diagnostics io.Writer) (err error) 
 		catalog.NewBindings(&tmp)
 		probeSource = tmp.Source
 	}
+	var values map[string]string
 	if probeSource != nil {
 		probeKeys := []string{
 			"KANRI_TOPOLOGY_CONFIGURED",
@@ -96,16 +101,24 @@ func RunWithDiagnostics(ctx context.Context, diagnostics io.Writer) (err error) 
 			"SERVER_PORT",
 			"KANRI_CONSOLE_URL",
 		}
-		values, probeErr := probeSource(ctx, probeKeys)
-		configured := strings.EqualFold(strings.TrimSpace(values["KANRI_TOPOLOGY_CONFIGURED"]), "true") ||
-			strings.TrimSpace(values["DATABASE_URI"]) != "" ||
-			strings.TrimSpace(values["DATABASE_MODE"]) != ""
-		if probeErr == nil && !configured {
-			return runTwoPhase(ctx, catalog, values, diagnostics, &phase)
+		values, err = probeSource(ctx, append(probeKeys, setup.TimeoutPolicyKeys()...))
+		if err != nil {
+			return err
 		}
 	}
+	policy, err := setup.ParseTimeoutPolicy(values)
+	if err != nil {
+		return err
+	}
+	configured := strings.EqualFold(strings.TrimSpace(values["KANRI_TOPOLOGY_CONFIGURED"]), "true") ||
+		strings.TrimSpace(values["DATABASE_URI"]) != "" || strings.TrimSpace(values["DATABASE_MODE"]) != ""
+	if probeSource != nil && !configured {
+		return runTwoPhase(ctx, catalog, values, policy, diagnostics, &phase)
+	}
 
-	plan, err := assemble.Build(ctx, catalog, nil)
+	runningCoord := setup.NewRunningCoordinator()
+	runningCoord.SetTimeoutPolicy(policy)
+	plan, err := assemble.BuildWithCoordinator(ctx, catalog, nil, runningCoord)
 	if err != nil {
 		return err
 	}
@@ -115,7 +128,7 @@ func RunWithDiagnostics(ctx context.Context, diagnostics io.Writer) (err error) 
 		return err
 	}
 	phase = "start"
-	startup, finishStartup := context.WithTimeout(ctx, startupTimeout(plan))
+	startup, finishStartup := context.WithTimeout(ctx, policy.Startup)
 	err = application.Start(startup)
 	finishStartup()
 	if err != nil {
@@ -126,18 +139,21 @@ func RunWithDiagnostics(ctx context.Context, diagnostics io.Writer) (err error) 
 	if cause != nil {
 		phase = "run"
 	}
-	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), runningShutdownTimeout)
 	defer cancel()
 	return errors.Join(cause, application.Stop(shutdown))
 }
 
-func runTwoPhase(ctx context.Context, fullCatalog assemble.Catalog, initialValues map[string]string, diagnostics io.Writer, phase *string) error {
+func runTwoPhase(ctx context.Context, fullCatalog assemble.Catalog, initialValues map[string]string, policy setup.TimeoutPolicy, diagnostics io.Writer, phase *string) error {
 	requireToken, _ := strconv.ParseBool(strings.TrimSpace(initialValues["KANRI_SETUP_REQUIRE_TOKEN"]))
 	coord, err := setup.NewSetupCoordinator(ctx, requireToken)
 	if err != nil {
 		return err
 	}
 
+	coord.SetTimeoutPolicy(policy)
+	activationLife, cancelActivation := context.WithCancel(ctx)
+	defer cancelActivation()
 	activatedCh := make(chan *host.App, 1)
 	var activateMu sync.Mutex
 	var activated bool
@@ -145,69 +161,66 @@ func runTwoPhase(ctx context.Context, fullCatalog assemble.Catalog, initialValue
 	coord.SetApplyFunc(func(reqCtx context.Context, _ setup.ConfigDocument, admin setup.AdminInitInput) (setup.ApplyResult, error) {
 		activateMu.Lock()
 		defer activateMu.Unlock()
+		if err := activationLife.Err(); err != nil {
+			return setup.ApplyResult{}, &setup.ActivationError{Stage: "build", Err: err}
+		}
 		if activated {
 			return setup.ApplyResult{}, errors.New("instance already activated")
 		}
 
-		// Re-build full catalog using fresh config (including newly written config.json)
-		// with a Running Mode coordinator sharing the existing Switchboard.
+		reqCtx, cancelRequest := context.WithCancel(reqCtx)
+		stopWatching := context.AfterFunc(activationLife, cancelRequest)
+		defer func() {
+			stopWatching()
+			cancelRequest()
+		}()
 		runningCoord := setup.NewRunningCoordinatorWithSwitchboard(coord.Switchboard())
+		runningCoord.SetTimeoutPolicy(policy)
 		runningPlan, buildErr := assemble.BuildWithCoordinator(reqCtx, fullCatalog, nil, runningCoord)
 		if buildErr != nil {
-			if diagnostics != nil {
-				_, _ = fmt.Fprintf(diagnostics, "setup activation build failed: %v\n", buildErr)
-			}
-			return setup.ApplyResult{}, buildErr
+			return setup.ApplyResult{}, activationFailure(reqCtx, diagnostics, "build", buildErr)
 		}
-		runningApp, hostErr := host.New(runningPlan, host.Options{})
+		runningApp, hostErr := host.New(runningPlan, activationHostOptions(policy))
 		if hostErr != nil {
-			if diagnostics != nil {
-				_, _ = fmt.Fprintf(diagnostics, "setup activation host failed: %v\n", hostErr)
-			}
-			return setup.ApplyResult{}, hostErr
+			return setup.ApplyResult{}, activationFailure(reqCtx, diagnostics, "host", hostErr)
 		}
-		startCtx, cancelStart := context.WithTimeout(reqCtx, startupTimeout(runningPlan))
-		startErr := runningApp.Start(startCtx)
-		cancelStart()
-		if startErr != nil {
-			if diagnostics != nil {
-				_, _ = fmt.Fprintf(diagnostics, "setup activation start failed: %v\n", startErr)
-			}
+		if startErr := runningApp.Start(reqCtx); startErr != nil {
 			coord.Switchboard().AbortStage()
-			stopCtx, cancelStop := context.WithTimeout(context.Background(), 10*time.Second)
-			_ = runningApp.Stop(stopCtx) // best-effort rollback stop; primary startErr is returned
-			cancelStop()
-			return setup.ApplyResult{}, startErr
+			if errors.Is(startErr, host.ErrCleanupIncomplete) {
+				startErr = errors.Join(startErr, setup.ErrRollback)
+			}
+			return setup.ApplyResult{}, activationFailure(reqCtx, diagnostics, "start", startErr)
 		}
 
+		abort := func(stage string, cause error) (setup.ApplyResult, error) {
+			coord.Switchboard().AbortStage()
+			stopCtx, cancelStop := setup.CleanupContext(reqCtx, policy.CleanupGrace)
+			defer cancelStop()
+			if stopErr := runningApp.Stop(stopCtx); stopErr != nil {
+				cause = errors.Join(cause, stopErr)
+				if errors.Is(stopErr, host.ErrCleanupIncomplete) {
+					cause = errors.Join(cause, setup.ErrRollback)
+				}
+			}
+			return setup.ApplyResult{}, activationFailure(reqCtx, diagnostics, stage, cause)
+		}
 		staged := coord.Switchboard().StagedHandler()
 		if staged == nil {
-			coord.Switchboard().AbortStage()
-			stopCtx, cancelStop := context.WithTimeout(context.Background(), 10*time.Second)
-			_ = runningApp.Stop(stopCtx) // best-effort rollback stop; primary staging error is returned
-			cancelStop()
-			return setup.ApplyResult{}, errors.New("running HTTP handler was not staged")
+			return abort("start", errors.New("running HTTP handler was not staged"))
 		}
 
 		// Bootstrap initial super_admin in-process against the newly started Running Mode handler.
 		bootRes, bootErr := bootstrapInitialAdmin(reqCtx, staged, admin)
 		if bootErr != nil {
-			if diagnostics != nil {
-				_, _ = fmt.Fprintf(diagnostics, "setup activation bootstrap failed: %v\n", bootErr)
-			}
-			coord.Switchboard().AbortStage()
-			stopCtx, cancelStop := context.WithTimeout(context.Background(), 10*time.Second)
-			_ = runningApp.Stop(stopCtx) // best-effort rollback stop; primary bootErr is returned
-			cancelStop()
-			return setup.ApplyResult{}, bootErr
+			return abort("bootstrap", bootErr)
 		}
 
 		// Atomically switch live HTTP traffic from Setup Mode -> Running Mode.
+		if err := reqCtx.Err(); err != nil {
+			return abort("commit", err)
+		}
 		if commitErr := coord.Switchboard().Commit(); commitErr != nil {
-			stopCtx, cancelStop := context.WithTimeout(context.Background(), 10*time.Second)
-			_ = runningApp.Stop(stopCtx) // best-effort rollback stop; primary commitErr is returned
-			cancelStop()
-			return setup.ApplyResult{}, commitErr
+			return abort("commit", commitErr)
 		}
 		coord.MarkRunning()
 		activated = true
@@ -226,7 +239,7 @@ func runTwoPhase(ctx context.Context, fullCatalog assemble.Catalog, initialValue
 		return err
 	}
 	*phase = "start"
-	startup, finishStartup := context.WithTimeout(ctx, startupTimeout(setupPlan))
+	startup, finishStartup := context.WithTimeout(ctx, policy.Startup)
 	err = setupApp.Start(startup)
 	finishStartup()
 	if err != nil {
@@ -254,19 +267,58 @@ func runTwoPhase(ctx context.Context, fullCatalog assemble.Catalog, initialValue
 		if cause != nil {
 			*phase = "run"
 		}
-		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), runningShutdownTimeout)
 		defer cancel()
 		return errors.Join(cause, runningApp.Stop(shutdown))
 
 	case cause := <-waitDone:
+		cancelActivation()
+		// A concurrent commit may already own the listener when the setup host stops.
+		activateMu.Lock()
+		activateMu.Unlock()
 		*phase = "stop"
 		if cause != nil {
 			*phase = "run"
 		}
 		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
-		return errors.Join(cause, setupApp.Stop(shutdown))
+		select {
+		case runningApp := <-activatedCh:
+			return errors.Join(cause, setupApp.Stop(shutdown), runningApp.Stop(shutdown))
+		default:
+			return errors.Join(cause, setupApp.Stop(shutdown))
+		}
 	}
+}
+
+func activationHostOptions(policy setup.TimeoutPolicy) host.Options {
+	return host.Options{
+		// A staged host can stop during activation rollback or ordinary shutdown.
+		// Each caller sets its own deadline before invoking Stop.
+		ShutdownTimeout: max(policy.CleanupGrace, runningShutdownTimeout),
+		RollbackContext: func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return setup.CleanupContext(ctx, policy.CleanupGrace)
+		},
+	}
+}
+
+func activationFailure(ctx context.Context, diagnostics io.Writer, stage string, err error) error {
+	if cause := ctx.Err(); cause != nil && !errors.Is(err, cause) {
+		err = errors.Join(err, cause)
+	}
+	if diagnostics != nil {
+		reason := "failed"
+		switch {
+		case errors.Is(err, setup.ErrRollback):
+			reason = "rollback incomplete"
+		case errors.Is(err, context.DeadlineExceeded):
+			reason = "deadline exceeded"
+		case errors.Is(err, context.Canceled):
+			reason = "canceled"
+		}
+		_, _ = fmt.Fprintf(diagnostics, "setup activation %s failed: %s\n", stage, reason)
+	}
+	return &setup.ActivationError{Stage: stage, Err: err}
 }
 
 func printSetupBanner(w io.Writer, values map[string]string, coord *setup.Coordinator) {
@@ -322,7 +374,7 @@ func bootstrapInitialAdmin(ctx context.Context, runningHandler http.Handler, adm
 	if err != nil {
 		return setup.ApplyResult{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1/api/v1/auth/bootstrap", bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(transport.InheritRequestBudget(ctx), http.MethodPost, "http://127.0.0.1/api/v1/auth/bootstrap", bytes.NewReader(raw))
 	if err != nil {
 		return setup.ApplyResult{}, err
 	}
@@ -391,19 +443,9 @@ func reportFailure(w io.Writer, phase string, err error) {
 		if field != "" {
 			attrs = append(attrs, slog.String("field", field))
 		}
+	} else if field, ok := err.(*config.FieldError); ok && slices.Contains(setup.TimeoutPolicyKeys(), field.Field) {
+		attrs = append(attrs, slog.String("owner", "system.bootstrap.coordinator"), slog.String("field", field.Field))
 	}
 	logger := slog.New(slog.NewJSONHandler(w, nil))
 	logger.LogAttrs(context.Background(), slog.LevelError, "server stopped", attrs...)
-}
-
-// The full site reserves fifteen seconds for setup outside the owners' budgets.
-func startupTimeout(plan host.Plan) time.Duration {
-	total := 15 * time.Second
-	for _, unit := range plan.Units {
-		if unit.InitBudget > math.MaxInt64-total {
-			return math.MaxInt64
-		}
-		total += max(0, unit.InitBudget)
-	}
-	return total
 }

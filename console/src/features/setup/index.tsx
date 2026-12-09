@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { publicSiteConfigQuery } from '@/lib/site-config'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
   Activity,
@@ -51,6 +51,7 @@ import { Label } from '@/components/ui/label'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { DriverFieldsForm } from '@/features/storage/driver-fields-form'
+import { connectionSummary } from '@/features/storage/connection-string'
 import {
   buildDefaultConfigForDriver,
   driverBadgeLabel,
@@ -273,11 +274,12 @@ function initSlotsFromTopology(topo: TopologyDocument): Record<SetupSlotKey, Slo
   }
 }
 
-function slotSummaryLine(spec: StoreSpec): string {
+function slotSummaryLine(spec: StoreSpec, connectionFilled: string): string {
   const cfg = spec.config ?? {}
   for (const key of ['path', 'dsn', 'uri', 'addr', 'root', 'bucket', 'endpoint']) {
     const val = cfg[key]
     if (typeof val === 'string' && val.trim().length > 0) {
+      if (key === 'dsn' || key === 'uri') return connectionSummary(val, cfg.database) ?? connectionFilled
       return val.trim()
     }
   }
@@ -330,6 +332,7 @@ export function SetupWizardPage() {
   )
   const [probes, setProbes] = useState<Partial<Record<SetupSlotKey, StorageProbeResult>>>({})
   const [probingSlot, setProbingSlot] = useState<SetupSlotKey | 'all' | null>(null)
+  const activeProbe = useRef<{ slot: SetupSlotKey | 'all' } | null>(null)
 
   // Step 2: Super Admin, Setup Token & Optional Site Branding
   const [adminEmail, setAdminEmail] = useState('')
@@ -347,6 +350,10 @@ export function SetupWizardPage() {
 
   // Step 3: Applying
   const [applying, setApplying] = useState(false)
+  const [customWait, setCustomWait] = useState(false)
+  const [waitInput, setWaitInput] = useState('')
+  const [applyError, setApplyError] = useState('')
+  const [statusUncertain, setStatusUncertain] = useState(false)
   const [reloadNonce, setReloadNonce] = useState(0)
 
   useEffect(() => {
@@ -440,6 +447,7 @@ export function SetupWizardPage() {
   }
 
   const updateSlotDriver = (slotKey: SetupSlotKey, nextDriver: string) => {
+    if (activeProbe.current?.slot === slotKey) activeProbe.current = null
     const current = slots[slotKey]
     const meta = findDriverMeta(current.kind, nextDriver)
     const defaults = buildDefaultConfigForDriver(meta)
@@ -463,6 +471,7 @@ export function SetupWizardPage() {
   }
 
   const updateSlotConfig = (slotKey: SetupSlotKey, nextConfig: Record<string, unknown>) => {
+    if (activeProbe.current?.slot === slotKey) activeProbe.current = null
     setSlots((prev) => ({
       ...prev,
       [slotKey]: {
@@ -474,6 +483,8 @@ export function SetupWizardPage() {
   }
 
   const handleProbeSlot = async (slotKey: SetupSlotKey) => {
+    const request = { slot: slotKey }
+    activeProbe.current = request
     setProbingSlot(slotKey)
     try {
       const spec =
@@ -485,17 +496,20 @@ export function SetupWizardPage() {
         setupToken: setupToken.trim() || undefined,
         spec,
       })
+      if (activeProbe.current !== request) return
       setProbes((prev) => ({ ...prev, [slotKey]: res }))
       if (res.ok) toast.success(res.message)
       else toast.error(res.message)
     } catch (err) {
-      toast.error(parseAdminError(err).message)
+      if (activeProbe.current === request) toast.error(parseAdminError(err).message)
     } finally {
       setProbingSlot(null)
     }
   }
 
   const handleProbeRecommendedAll = async () => {
+    const request = { slot: 'all' } as const
+    activeProbe.current = request
     setProbingSlot('all')
     try {
       const keys: SetupSlotKey[] = ['config', 'data', 'audit', 'blob']
@@ -510,13 +524,14 @@ export function SetupWizardPage() {
           spec,
         })
         nextProbes[k] = res
+        if (activeProbe.current !== request) return
         if (!res.ok) allOk = false
       }
       setProbes((prev) => ({ ...prev, ...nextProbes }))
       if (allOk) toast.success(t('setup.topology.verifyAllSuccess'))
       else toast.error(t('setup.topology.verifySomeFailed'))
     } catch (err) {
-      toast.error(parseAdminError(err).message)
+      if (activeProbe.current === request) toast.error(parseAdminError(err).message)
     } finally {
       setProbingSlot(null)
     }
@@ -533,6 +548,13 @@ export function SetupWizardPage() {
       }
     }
     return true
+  }
+
+  const changeTopologyMode = (next: SetupTopologyMode) => {
+    if (next === topologyMode) return
+    activeProbe.current = null
+    setProbes({})
+    setTopologyMode(next)
   }
 
   const canProceedFromStep = (): boolean => {
@@ -584,13 +606,34 @@ export function SetupWizardPage() {
     setStep((s) => Math.min(3, s + 1) as StepIndex)
   }
 
+  const checkActivation = async (showResult = false) => {
+    const latest = await adminAPI.getSetupStatus().catch(() => null)
+    if (latest?.configured) {
+      await bootstrapAuth()
+      void navigate({ to: useAuthStore.getState().profile ? '/' : '/sign-in', replace: true })
+      return true
+    }
+    if (showResult) setApplyError(t(latest ? 'setup.wait.pending' : 'setup.wait.unknown'))
+    return false
+  }
+
+  const waitPolicy = status?.timeoutPolicy
+  const override = waitPolicy && customWait ? Number(waitInput) : undefined
+  const validWait = override === undefined || (
+    Number.isSafeInteger(override) && override >= 1 && override <= (waitPolicy?.maxTimeoutSeconds ?? 0)
+  )
+
   const handleApply = async () => {
+    if (!validWait || applying) return
     setApplying(true)
+    setApplyError('')
+    setStatusUncertain(false)
     try {
       const topology = buildTopologyDocument()
       const res = await adminAPI.applySetup(
         {
           topology,
+          timeoutSeconds: override,
           admin: {
             email: adminEmail.trim(),
             username: adminUsername.trim(),
@@ -627,7 +670,19 @@ export function SetupWizardPage() {
         void navigate({ to: '/', replace: true })
       }
     } catch (err) {
-      toast.error(parseAdminError(err).message)
+      const failure = parseAdminError(err)
+      const ambiguous = !failure.status || ['http.502', 'http.503', 'http.504'].includes(failure.code)
+      const recheck = ambiguous || failure.code === 'setup.already_configured'
+      if (recheck && await checkActivation()) return
+      setStatusUncertain(recheck)
+      let message = ambiguous ? t('setup.wait.unknown') : failure.message
+      if (failure.code === 'setup.timeout' && typeof failure.params?.timeoutSeconds === 'number') {
+        const key = String(failure.params.stage ?? '')
+        const stage = t(`setup.wait.stage.${key}`, { defaultValue: t('setup.wait.stage.unknown') })
+        message = t('setup.wait.timeout', { stage, seconds: failure.params.timeoutSeconds })
+        if (typeof failure.params.target === 'string') message += ` (${failure.params.target})`
+      }
+      setApplyError(failure.requestId ? `${message} (${failure.requestId})` : message)
     } finally {
       setApplying(false)
     }
@@ -693,7 +748,7 @@ export function SetupWizardPage() {
             size='sm'
             variant='outline'
             onClick={() => void handleProbeSlot(slotKey)}
-            disabled={probing}
+            disabled={probingSlot !== null || !isSlotValid(slotKey)}
             data-testid={`setup-probe-${slotKey}`}
           >
             {probing ? (
@@ -754,6 +809,11 @@ export function SetupWizardPage() {
   }
 
   const reviewTopology = buildTopologyDocument()
+  const automaticWait = waitPolicy && Math.min(
+    waitPolicy.maxTimeoutSeconds,
+    waitPolicy.startupSeconds + waitPolicy.finalizeSeconds +
+      Object.keys(reviewTopology.stores).length * waitPolicy.probePerStoreSeconds,
+  )
 
   return (
     <div className='relative flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10'>
@@ -816,7 +876,7 @@ export function SetupWizardPage() {
                 <div className='grid gap-3 sm:grid-cols-2'>
                   <button
                     type='button'
-                    onClick={() => setTopologyMode('recommended')}
+                    onClick={() => changeTopologyMode('recommended')}
                     className={cn(
                       'flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition-all',
                       topologyMode === 'recommended'
@@ -839,7 +899,7 @@ export function SetupWizardPage() {
 
                   <button
                     type='button'
-                    onClick={() => setTopologyMode('custom')}
+                    onClick={() => changeTopologyMode('custom')}
                     className={cn(
                       'flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition-all',
                       topologyMode === 'custom'
@@ -887,7 +947,7 @@ export function SetupWizardPage() {
                         size='sm'
                         variant='outline'
                         onClick={() => void handleProbeRecommendedAll()}
-                        disabled={probingSlot === 'all'}
+                        disabled={probingSlot !== null}
                         data-testid='setup-verify-recommended-btn'
                       >
                         {probingSlot === 'all' ? (
@@ -918,7 +978,7 @@ export function SetupWizardPage() {
                               </Badge>
                             </div>
                             <p className='truncate font-mono text-[11px] text-muted-foreground'>
-                              {spec ? slotSummaryLine(spec) : `${roleKey}.db`}
+                              {spec ? slotSummaryLine(spec, t('storage.connection.filled')) : `${roleKey}.db`}
                             </p>
                             {pr && (
                               <div
@@ -991,7 +1051,7 @@ export function SetupWizardPage() {
                             </Badge>
                           </div>
                           <p className='truncate font-mono text-[11px] text-muted-foreground'>
-                            {spec ? slotSummaryLine(spec) : '—'}
+                            {spec ? slotSummaryLine(spec, t('storage.connection.filled')) : '—'}
                           </p>
                         </div>
                       )
@@ -1008,7 +1068,7 @@ export function SetupWizardPage() {
                         size='sm'
                         variant='outline'
                         onClick={() => void handleProbeSlot('blob')}
-                        disabled={probingSlot === 'blob'}
+                        disabled={probingSlot !== null}
                         data-testid='setup-test-storage'
                       >
                         {probingSlot === 'blob' && (
@@ -1020,7 +1080,7 @@ export function SetupWizardPage() {
                         type='button'
                         size='sm'
                         variant='ghost'
-                        onClick={() => setTopologyMode('custom')}
+                        onClick={() => changeTopologyMode('custom')}
                       >
                         {t('setup.topology.switchToCustomBtn')}
                       </Button>
@@ -1229,7 +1289,7 @@ export function SetupWizardPage() {
                               {spec ? driverBadgeLabel(spec.driver, drivers) : '—'}
                             </Badge>
                             <span className='max-w-[260px] truncate font-mono text-xs font-medium'>
-                              {spec ? slotSummaryLine(spec) : '—'}
+                              {spec ? slotSummaryLine(spec, t('storage.connection.filled')) : '—'}
                             </span>
                           </div>
                         </div>
@@ -1247,6 +1307,42 @@ export function SetupWizardPage() {
                     </span>
                   </div>
                 </div>
+                {waitPolicy && (
+                  <div className='space-y-2 rounded-lg border px-4 py-3 text-sm'>
+                    <Label htmlFor='setup-wait-mode'>{t('setup.wait.label')}</Label>
+                    <select
+                      id='setup-wait-mode'
+                      value={customWait ? 'custom' : 'auto'}
+                      disabled={applying}
+                      onChange={(event) => {
+                        setCustomWait(event.target.value === 'custom')
+                        if (!waitInput) setWaitInput(String(Math.min(Math.ceil(automaticWait ?? 1), Math.floor(waitPolicy.maxTimeoutSeconds))))
+                      }}
+                      className='flex h-9 w-full rounded-md border border-input bg-background px-2 text-sm'
+                    >
+                      <option value='auto'>{t('setup.wait.auto', {
+                        seconds: automaticWait?.toLocaleString(i18n.language, { maximumFractionDigits: 9 }),
+                      })}</option>
+                      <option value='custom'>{t('setup.wait.custom')}</option>
+                    </select>
+                    {customWait && (
+                      <>
+                        <Label htmlFor='setup-wait-seconds'>{t('setup.wait.range', { max: Math.floor(waitPolicy.maxTimeoutSeconds) })}</Label>
+                        <Input id='setup-wait-seconds' type='number' min={1} step={1}
+                          max={Math.floor(waitPolicy.maxTimeoutSeconds)} value={waitInput} disabled={applying}
+                          aria-invalid={!validWait} onChange={(event) => setWaitInput(event.target.value)} />
+                      </>
+                    )}
+                  </div>
+                )}
+                {applyError && (
+                  <div role='alert' className='space-y-2 rounded-lg border px-4 py-3 text-sm'>
+                    <p>{applyError}</p>
+                    {statusUncertain && (
+                      <Button type='button' variant='outline' onClick={() => void checkActivation(true)}>{t('setup.wait.check')}</Button>
+                    )}
+                  </div>
+                )}
                 <p className='text-xs text-muted-foreground'>{t('setup.topology.applyNote')}</p>
               </div>
             )}
@@ -1272,7 +1368,7 @@ export function SetupWizardPage() {
               <Button
                 type='button'
                 onClick={() => void handleApply()}
-                disabled={applying}
+                disabled={applying || !validWait}
                 data-testid='setup-apply-submit'
               >
                 {applying ? (

@@ -2062,6 +2062,14 @@ export interface SetupDefaults {
   consoleUrlHint?: string
 }
 
+export interface SetupTimeoutPolicy {
+  probePerStoreSeconds: number
+  startupSeconds: number
+  finalizeSeconds: number
+  maxTimeoutSeconds: number
+  cleanupGraceSeconds: number
+}
+
 export interface SetupStatus {
   configured: boolean
   mode: 'setup' | 'running'
@@ -2075,6 +2083,7 @@ export interface SetupStatus {
   roles?: RoleBindings
   defaults?: SetupDefaults
   defaultTopology?: TopologyDocument
+  timeoutPolicy?: SetupTimeoutPolicy
 }
 
 export interface SetupProbeResult {
@@ -2118,6 +2127,7 @@ export interface SetupObjectStorageConfig {
 }
 
 export interface SetupApplyPayload {
+  timeoutSeconds?: number
   database?: SetupDatabaseConfig
   cache?: SetupCacheConfig
   objectStorage?: SetupObjectStorageConfig

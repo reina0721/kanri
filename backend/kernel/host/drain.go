@@ -35,18 +35,26 @@ func timed(ctx context.Context, limit time.Duration, fn StopFunc) (err error, pe
 	}
 }
 
-func (a *App) drain(source context.Context, primary error, rollback bool) {
-	budget := a.options.ShutdownTimeout
-	if d, ok := source.Deadline(); ok && !rollback {
-		budget = min(budget, time.Until(d))
+func (a *App) drainContext(source context.Context, rollback bool) (context.Context, context.CancelFunc) {
+	if rollback && a.options.RollbackContext != nil {
+		return a.options.RollbackContext(source)
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(source), budget)
+	deadline := time.Now().Add(a.options.ShutdownTimeout)
+	if d, ok := source.Deadline(); ok && !rollback && d.Before(deadline) {
+		deadline = d
+	}
+	return context.WithDeadline(context.WithoutCancel(source), deadline)
+}
+
+func (a *App) drain(source context.Context, primary error, rollback bool) {
+	ctx, cancel := a.drainContext(source, rollback)
 	defer cancel()
 	var errs []error
 	if primary != nil {
 		errs = append(errs, primary)
 	}
 	blocked := map[string]bool{}
+	var releaseFailed bool
 	a.mu.Lock()
 	a.stopping = true
 	for _, n := range a.order {
@@ -107,6 +115,7 @@ func (a *App) drain(source context.Context, primary error, rollback bool) {
 		r := a.resources[i]
 		meta := r.record
 		if blocked[meta.Node] || ctx.Err() != nil {
+			releaseFailed = true
 			a.mu.Lock()
 			r.record.Status = "retained"
 			a.mu.Unlock()
@@ -124,6 +133,7 @@ func (a *App) drain(source context.Context, primary error, rollback bool) {
 		status := "released"
 		if err != nil {
 			status = "failed"
+			releaseFailed = true
 			errs = append(errs, fmt.Errorf("host: owner %s node %s %s close %s: %w", meta.Owner, meta.Node, meta.Phase, meta.Name, err))
 		}
 		if active {
@@ -145,6 +155,9 @@ func (a *App) drain(source context.Context, primary error, rollback bool) {
 		errs = append([]error{a.fatal}, errs...)
 	}
 	errs = append(errs, a.taskErrors...)
+	if releaseFailed || len(blocked) > 0 {
+		errs = append(errs, ErrCleanupIncomplete)
+	}
 	a.result = errors.Join(errs...)
 	a.state = "Stopped"
 	for _, n := range a.order {

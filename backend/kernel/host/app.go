@@ -37,9 +37,16 @@ type Plan struct {
 type Options struct {
 	// ShutdownTimeout bounds the whole drain; CallbackTimeout optionally limits each quiesce and release.
 	ShutdownTimeout, CallbackTimeout time.Duration
+	// RollbackContext supplies a bounded cleanup window shared with the caller after a failed Start.
+	// When nil, rollback uses ShutdownTimeout independently of the failed startup context.
+	RollbackContext func(context.Context) (context.Context, context.CancelFunc)
 	// Owners maps a split execution node to the extension that declared it.
 	Owners map[string]string
 }
+
+// ErrCleanupIncomplete marks a drain that failed to quiesce work or release resources.
+var ErrCleanupIncomplete = errors.New("host: cleanup incomplete")
+
 type Snapshot struct{ ID, State, Health string }
 type View interface {
 	Snapshot() []Snapshot

@@ -6,6 +6,11 @@
   "setup.invalid_request": "送信された設定内容または管理者情報が無効です。入力内容をご確認ください。",
   "setup.in_progress": "別のセットアップ適用処理が実行中です。完了までお待ちください。",
   "setup.probe_failed": "{target} の接続事前チェックに失敗しました。設定を見直して再テストしてください。",
-  "setup.apply_failed": "設定の有効化に失敗しました。変更は自動的にロールバックされました。",
-  "setup.unavailable": "セットアップ状態を一時的に取得できません。"
+  "setup.apply_failed": "設定の保存または有効化に失敗しました。",
+  "setup.unavailable": "セットアップ状態を一時的に取得できません。",
+  "setup.timeout": "セットアップの {stage} 段階でタイムアウトしました。有効化の制限時間は {timeoutSeconds} 秒です。",
+  "setup.canceled": "セットアップの {stage} 段階で処理がキャンセルされました。",
+  "setup.rollback_failed": "設定の {stage} 段階で失敗し、ロールバックが完了しませんでした。サーバーログと保存済み設定を確認し、原因を解消してから Kanri を再起動してください。",
+  "setup.invalid_timeout": "1 から {maxTimeoutSeconds} までの整数を秒単位で入力してください。",
+  "setup.recovery_required": "前回の設定で {stage} 段階の失敗後にロールバックが完了しませんでした。サーバーログと保存済み設定を確認し、原因を解消して Kanri を再起動してから再試行してください。"
 }

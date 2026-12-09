@@ -34,6 +34,21 @@ paths:
                         type: string
                       configuredAt:
                         type: string
+                      timeoutPolicy:
+                        description: Activation limits returned in setup mode. The automatic budget is the smaller of maxTimeoutSeconds and (number of stores probed * probePerStoreSeconds + startupSeconds + finalizeSeconds). Cleanup has a separate grace period.
+                        type: object
+                        required: [probePerStoreSeconds, startupSeconds, finalizeSeconds, maxTimeoutSeconds, cleanupGraceSeconds]
+                        properties:
+                          probePerStoreSeconds:
+                            type: number
+                          startupSeconds:
+                            type: number
+                          finalizeSeconds:
+                            type: number
+                          maxTimeoutSeconds:
+                            type: number
+                          cleanupGraceSeconds:
+                            type: number
                       defaults:
                         type: object
                         additionalProperties: true
@@ -262,10 +277,19 @@ paths:
           application/json:
             schema:
               type: object
-              required: [database, cache, objectStorage, admin]
+              required: [admin]
               properties:
                 setupToken:
                   type: string
+                timeoutSeconds:
+                  description: Optional total activation budget in whole seconds, up to timeoutPolicy.maxTimeoutSeconds. Omitting this field selects the automatic budget.
+                  type: integer
+                  format: int64
+                  minimum: 1
+                topology:
+                  description: Multi-store topology. When omitted, the server derives the topology from database, cache and objectStorage settings.
+                  type: object
+                  additionalProperties: true
                 database:
                   type: object
                   additionalProperties: true
@@ -323,6 +347,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+        "408":
+          description: Activation canceled before commit (setup.canceled).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
         "409":
           description: System already configured or activation already in progress
           content:
@@ -330,7 +360,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
         "422":
-          description: Validation or preflight connectivity check failed
+          description: Invalid configuration, timeout override outside the server limits (setup.invalid_timeout), or connectivity failure (setup.probe_failed).
           content:
             application/json:
               schema:
@@ -342,7 +372,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
         "500":
-          description: Activation failed and changes were rolled back
+          description: Configuration save or activation failed (setup.apply_failed). If rollback could not complete, setup.rollback_failed identifies the failed activation stage.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "503":
+          description: A previous rollback was incomplete (setup.recovery_required). Check the server logs and saved configuration, resolve the failure, and restart the service before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "504":
+          description: Activation timed out (setup.timeout). Error params include stage and timeoutSeconds, and target when a store probe timed out. Stage values are probe, persist, build, host, start, bootstrap and commit.
           content:
             application/json:
               schema:

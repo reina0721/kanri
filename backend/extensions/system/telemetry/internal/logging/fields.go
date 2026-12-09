@@ -2,6 +2,7 @@ package logging
 
 import (
 	"log/slog"
+	"math"
 	"net/netip"
 	"strings"
 )
@@ -16,7 +17,7 @@ func event(msg string) (string, string) {
 		return msg, "fault"
 	case "using a temporary localhost TLS certificate", "HTTP listening", "metrics listening", "log control listening":
 		return msg, "lifecycle"
-	case "general verification email expiry copy mismatch", "two-factor verification email expiry copy mismatch":
+	case "setup activation failed", "general verification email expiry copy mismatch", "two-factor verification email expiry copy mismatch":
 		return msg, "configuration"
 	case "audit persistence unavailable", "audit journal full", "audit replay unavailable", "audit fact queued":
 		return msg, "audit_health"
@@ -29,7 +30,10 @@ func event(msg string) (string, string) {
 
 const maxAttrs = 32
 
-type fields struct{ method, status, duration, address, tls, count slog.Value }
+type fields struct {
+	method, status, duration, address, tls, count slog.Value
+	stage, reason, timeoutSeconds                 slog.Value
+}
 
 func (f *fields) collect(a slog.Attr, budget *int, depth int) {
 	if *budget == 0 {
@@ -49,6 +53,24 @@ func (f *fields) collect(a slog.Attr, budget *int, depth int) {
 	// Inspect only native values. In particular, never Resolve a LogValuer
 	// or hand a KindAny to a formatter, marshaler or downstream handler.
 	switch a.Key {
+	case "stage":
+		if v.Kind() == slog.KindString {
+			switch v.String() {
+			case "probe", "persist", "build", "host", "start", "bootstrap", "commit":
+				f.stage = slog.StringValue(strings.Clone(v.String()))
+			}
+		}
+	case "reason":
+		if v.Kind() == slog.KindString {
+			switch v.String() {
+			case "setup.probe_failed", "setup.apply_failed", "setup.timeout", "setup.canceled", "setup.rollback_failed", "permission_denied":
+				f.reason = slog.StringValue(strings.Clone(v.String()))
+			}
+		}
+	case "timeoutSeconds":
+		if v.Kind() == slog.KindFloat64 && v.Float64() >= 0 && !math.IsInf(v.Float64(), 1) {
+			f.timeoutSeconds = v
+		}
 	case "method":
 		if v.Kind() != slog.KindString {
 			return
@@ -91,6 +113,10 @@ func (f fields) appendTo(r *slog.Record, msg string) {
 		}
 	}
 	switch msg {
+	case "setup activation failed":
+		add("stage", f.stage)
+		add("reason", f.reason)
+		add("timeoutSeconds", f.timeoutSeconds)
 	case "http request":
 		add("method", f.method)
 		add("status", f.status)

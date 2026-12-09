@@ -832,6 +832,26 @@
     }
   },
   "setup": {
+    "wait": {
+      "timeout": "{{stage}} timed out. The time limit was {{seconds}} seconds.",
+      "stage": {
+        "probe": "Storage preflight",
+        "persist": "Saving configuration",
+        "build": "Loading configuration",
+        "host": "Assembling services",
+        "start": "Starting services",
+        "bootstrap": "Creating the administrator",
+        "commit": "Activating services",
+        "unknown": "Initialization"
+      },
+      "label": "Initialization time limit",
+      "auto": "Automatic ({{seconds}} seconds)",
+      "custom": "Set a limit for this attempt",
+      "range": "Time limit in seconds (1 to {{max}})",
+      "unknown": "The connection was interrupted. The result of this attempt is unknown.",
+      "check": "Check initialization status",
+      "pending": "The service is still in setup mode."
+    },
     "wizardTitle": "Kanri Initial Setup Wizard",
     "wizardSubtitle": "Configure storage and create your first Super Admin in 4 steps—no manual .env files required.",
     "stepDb": "Database",
@@ -920,6 +940,28 @@
     "brandingSectionDesc": "Applied automatically to site.branding after setup launches."
   },
   "storage": {
+    "connection": {
+      "title": "Database connection",
+      "fields": "Connection fields",
+      "raw": "Connection string",
+      "template": "Use a template",
+      "addHost": "Add host",
+      "removeHost": "Remove host {{number}}",
+      "filled": "Connection string entered",
+      "password": "Password",
+      "host": "Host",
+      "port": "Port",
+      "database": "Database",
+      "username": "Username",
+      "sslmode": "TLS mode",
+      "authSource": "Authentication database",
+      "replicaSet": "Replica set",
+      "driverDefault": "Driver default",
+      "show": "Show",
+      "hide": "Hide",
+      "rawOnly": "Edit this connection in string mode to preserve its options.",
+      "invalidAddress": "Enter a valid host and a port between 1 and 65535, or leave the port blank."
+    },
     "title": "Storage Topology",
     "subtitle": "Manage physical storage pools, logical role bindings, per-domain overrides, and zero-downtime live store switching",
     "elevatedDesc": "Probing stores, creating/editing/deleting physical store entries, and previewing or applying binding switches require an Elevated Ops Bearer session.",

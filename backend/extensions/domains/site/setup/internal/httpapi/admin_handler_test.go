@@ -49,7 +49,7 @@ func (fakeResponder) NoContent(w http.ResponseWriter, _ *http.Request) { w.Write
 func (fakeResponder) Error(w http.ResponseWriter, _ *http.Request, spec transport.ErrorSpec) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(spec.Status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": spec.Code, "message": spec.Message}}) // test responder write
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": spec.Code, "message": spec.Message, "params": spec.Params}}) // test responder write
 }
 func (fakeResponder) Decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {

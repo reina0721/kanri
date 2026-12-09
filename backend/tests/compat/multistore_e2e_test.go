@@ -3,9 +3,13 @@ package compat_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
@@ -28,6 +32,124 @@ func extractSessionBearer(headers http.Header) string {
 		}
 	}
 	return ""
+}
+
+// The setup listener must deliver a successful response after its ordinary 25s socket deadline.
+func TestSetupApplyPastOrdinaryWriteDeadlineE2E(t *testing.T) {
+	if testing.Short() {
+		t.Skip("exercises the real listener write deadline")
+	}
+	dataDir := t.TempDir()
+	baseURL, client, _ := startServerfullForTest(t, dataDir, map[string]string{"KANRI_SETUP_MAX_TIMEOUT": "90s"})
+	client.Timeout = 90 * time.Second
+	status, env, _ := doJSONReq(t, client, http.MethodGet, baseURL+"/api/v1/system/setup/status", nil, nil)
+	if status != http.StatusOK {
+		t.Fatalf("setup status = %d", status)
+	}
+	topology := env["data"].(map[string]any)["defaultTopology"].(map[string]any)
+	configID := topology["roles"].(map[string]any)["config"].(string)
+	config := topology["stores"].(map[string]any)[configID].(map[string]any)["config"].(map[string]any)
+	config["busyTimeoutMs"] = 60000
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(config["path"].(string))+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(t.Context(), "CREATE TABLE held_until_probe (id INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	unlocked := make(chan error, 1)
+	release := time.AfterFunc(27*time.Second, func() { unlocked <- tx.Rollback() })
+	defer release.Stop()
+	start := time.Now()
+	status, _, headers := doJSONReq(t, client, http.MethodPost, baseURL+"/api/v1/system/setup/apply", map[string]any{
+		"topology": topology,
+		"admin":    map[string]string{"email": "slow@example.test", "username": "slowadmin", "password": "SlowStorage123!"},
+	}, map[string]string{"Origin": baseURL})
+	if status != http.StatusOK || time.Since(start) < 25*time.Second || extractSessionBearer(headers) == "" {
+		t.Fatalf("long setup returned HTTP %d after %v; session cookie present = %v", status, time.Since(start), extractSessionBearer(headers) != "")
+	}
+	if err := <-unlocked; err != nil {
+		t.Fatalf("unlock storage: %v", err)
+	}
+	status, _, _ = doJSONReq(t, client, http.MethodGet, baseURL+"/api/v1/me", nil, nil)
+	if status != http.StatusOK {
+		t.Fatalf("session after setup = %d", status)
+	}
+}
+
+func TestDisconnectedSetupClientCanRetryE2E(t *testing.T) {
+	dataDir := t.TempDir()
+	baseURL, client, _ := startServerfullForTest(t, dataDir, nil)
+	code, env, _ := doJSONReq(t, client, http.MethodGet, baseURL+"/api/v1/system/setup/status", nil, nil)
+	if code != http.StatusOK {
+		t.Fatalf("setup status = %d", code)
+	}
+	topology := env["data"].(map[string]any)["defaultTopology"].(map[string]any)
+	blocked := maps.Clone(topology)
+	stores := maps.Clone(topology["stores"].(map[string]any))
+	blocked["stores"] = stores
+	id := topology["roles"].(map[string]any)["config"].(string)
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	stores[id] = map[string]any{"kind": "datastore", "driver": "postgres", "config": map[string]any{
+		"dsn": "postgres://fixture@" + listener.Addr().String() + "/fixture?sslmode=disable",
+	}}
+	admin := map[string]string{"email": "retry@example.test", "username": "retryadmin", "password": "RetryStorage123!"}
+	body, err := json.Marshal(map[string]any{"topology": blocked, "admin": admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/v1/system/setup/apply", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	finished := make(chan error, 1)
+	go func() {
+		resp, err := client.Do(req)
+		if resp != nil {
+			resp.Body.Close()
+		}
+		finished <- err
+	}()
+	if err := listener.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	cancel()
+	if err := <-finished; !errors.Is(err, context.Canceled) {
+		t.Fatalf("client cancellation = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "topology.json")); !os.IsNotExist(err) {
+		t.Fatalf("canceled preflight left a topology: %v", err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		code, env, headers := doJSONReq(t, client, http.MethodPost, baseURL+"/api/v1/system/setup/apply", map[string]any{
+			"topology": topology, "admin": admin,
+		}, map[string]string{"Origin": baseURL})
+		if code == http.StatusOK && extractSessionBearer(headers) != "" {
+			return
+		}
+		if code != http.StatusConflict || time.Now().After(deadline) {
+			t.Fatalf("retry after disconnect = %d %v", code, env["error"])
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 func startServerfullForTest(t *testing.T, dataDir string, extraEnv map[string]string) (string, *http.Client, func() error) {

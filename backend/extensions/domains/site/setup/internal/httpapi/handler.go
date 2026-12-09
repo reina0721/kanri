@@ -1,7 +1,8 @@
 package httpapi
 
 import (
-	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 const setupTokenHeader = "X-Kanri-Setup-Token"
 
 type Dependencies struct {
+	Logger         *slog.Logger
 	Coordinator    *setupport.Coordinator
 	ConfigStore    setupport.ConfigStore
 	DatabaseTester setupport.DatabaseTester
@@ -28,10 +30,11 @@ type Dependencies struct {
 }
 
 type Handler struct {
-	deps      Dependencies
-	applying  atomic.Bool
-	tokenMu   sync.Mutex
-	failTimes []time.Time
+	deps          Dependencies
+	applying      atomic.Bool
+	recoveryStage string // Accessed only by the handler holding applying.
+	tokenMu       sync.Mutex
+	failTimes     []time.Time
 }
 
 func New(deps Dependencies) *Handler {
@@ -39,18 +42,19 @@ func New(deps Dependencies) *Handler {
 }
 
 type statusResponse struct {
-	Configured         bool                  `json:"configured"`
-	Mode               string                `json:"mode"`
-	IsLoopbackRequest  bool                  `json:"isLoopbackRequest"`
-	RequiresSetupToken bool                  `json:"requiresSetupToken"`
-	DBMode             string                `json:"dbMode,omitempty"`
-	CacheMode          string                `json:"cacheMode,omitempty"`
-	StorageDriver      string                `json:"storageDriver,omitempty"`
-	ConfiguredAt       string                `json:"configuredAt,omitempty"`
-	StoreCount         int                   `json:"storeCount,omitempty"`
-	Roles              *storage.RoleBindings `json:"roles,omitempty"`
-	Defaults           *setupport.Defaults   `json:"defaults,omitempty"`
-	DefaultTopology    *storage.TopologyDocument `json:"defaultTopology,omitempty"`
+	TimeoutPolicy      *setupport.PublicTimeoutPolicy `json:"timeoutPolicy,omitempty"`
+	Configured         bool                           `json:"configured"`
+	Mode               string                         `json:"mode"`
+	IsLoopbackRequest  bool                           `json:"isLoopbackRequest"`
+	RequiresSetupToken bool                           `json:"requiresSetupToken"`
+	DBMode             string                         `json:"dbMode,omitempty"`
+	CacheMode          string                         `json:"cacheMode,omitempty"`
+	StorageDriver      string                         `json:"storageDriver,omitempty"`
+	ConfiguredAt       string                         `json:"configuredAt,omitempty"`
+	StoreCount         int                            `json:"storeCount,omitempty"`
+	Roles              *storage.RoleBindings          `json:"roles,omitempty"`
+	Defaults           *setupport.Defaults            `json:"defaults,omitempty"`
+	DefaultTopology    *storage.TopologyDocument      `json:"defaultTopology,omitempty"`
 }
 
 type probeStoreSetupRequest struct {
@@ -81,12 +85,13 @@ type adminInitPayload struct {
 }
 
 type applyRequest struct {
-	SetupToken    string                        `json:"setupToken,omitempty"`
-	Database      setupport.DatabaseConfig      `json:"database"`
-	Cache         setupport.CacheConfig         `json:"cache"`
-	ObjectStorage setupport.ObjectStorageConfig `json:"objectStorage"`
-	Topology      *storage.TopologyDocument     `json:"topology,omitempty"`
-	Admin         adminInitPayload              `json:"admin"`
+	TimeoutSeconds *int64                        `json:"timeoutSeconds,omitempty"`
+	SetupToken     string                        `json:"setupToken,omitempty"`
+	Database       setupport.DatabaseConfig      `json:"database"`
+	Cache          setupport.CacheConfig         `json:"cache"`
+	ObjectStorage  setupport.ObjectStorageConfig `json:"objectStorage"`
+	Topology       *storage.TopologyDocument     `json:"topology,omitempty"`
+	Admin          adminInitPayload              `json:"admin"`
 }
 
 type applyResponse struct {
@@ -147,7 +152,9 @@ func (h *Handler) Status() http.HandlerFunc {
 					defTopo = &dt
 				}
 			}
+			policy := h.deps.Coordinator.TimeoutPolicy().Public()
 			h.deps.Responder.OK(w, r, statusResponse{
+				TimeoutPolicy:      &policy,
 				Configured:         false,
 				Mode:               setupport.ModeSetup,
 				IsLoopbackRequest:  loopback,
@@ -280,10 +287,6 @@ func (h *Handler) Apply() http.HandlerFunc {
 			return
 		}
 
-		dbCfg := h.fillDatabaseDefaults(r, in.Database)
-		cacheCfg := normalizeCache(in.Cache)
-		storageCfg := h.fillStorageDefaults(r, in.ObjectStorage)
-
 		if !validAdminInput(in.Admin) {
 			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.invalid_request", nil)
 			return
@@ -300,74 +303,43 @@ func (h *Handler) Apply() http.HandlerFunc {
 			return
 		}
 
-		signingSecret, err := setupport.GenerateSigningSecret()
-		if err != nil {
-			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusInternalServerError, "setup.apply_failed", nil)
+		if h.recoveryStage != "" {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "setup.recovery_required", map[string]any{"stage": h.recoveryStage})
 			return
 		}
 
-		// When a v2 multi-store Topology document is supplied (or TopologyStore is active),
-		// validate & probe all referenced stores and persist <dataDir>/topology.json atomically.
-		var savedTopology bool
-		var topoDoc *storage.TopologyDocument
-		if h.deps.TopologyStore != nil {
-			var td storage.TopologyDocument
-			if in.Topology != nil {
-				td = in.Topology.Clone()
-			} else {
-				var buildErr error
-				td, buildErr = buildTopologyFromSimpleConfigs(r.Context(), h.deps.TopologyStore, dbCfg, cacheCfg, storageCfg)
-				if buildErr != nil {
-					transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusInternalServerError, "setup.apply_failed", nil)
-					return
-				}
-			}
-			td.Version = storage.TopologyVersion
-			td.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
-			td.SigningSecret = signingSecret
-			if err := td.Validate(); err != nil {
+		doc, err := h.prepareConfig(r, in)
+		if err != nil {
+			if errors.Is(err, errInvalidTopology) {
 				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.invalid_request", nil)
-				return
+			} else {
+				h.writeApplyError(w, r, "persist", "", 0, err)
 			}
-			if h.deps.DriverCatalog != nil {
-				dataDir, _ := h.deps.TopologyStore.DataDir(r.Context())
-				for id, spec := range td.Stores {
-					pr := h.deps.DriverCatalog.Probe(r.Context(), spec, storage.OpenOptions{DataDir: dataDir, SigningSecret: signingSecret})
-					if !pr.OK {
-						transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": id, "code": pr.Code})
-						return
-					}
-				}
-			}
-			if err := h.deps.TopologyStore.Save(r.Context(), td); err != nil {
-				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusInternalServerError, "setup.apply_failed", nil)
-				return
-			}
-			savedTopology = true
-			topoDoc = &td
-		} else {
-			if dbRes := probeDatabase(r.Context(), h.deps.DatabaseTester, h.deps.DriverCatalog, h.deps.TopologyStore, dbCfg); !dbRes.OK {
-				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "database", "code": dbRes.Code})
-				return
-			}
-			if cacheRes := probeCache(r.Context(), h.deps.CacheTester, h.deps.DriverCatalog, h.deps.TopologyStore, cacheCfg); !cacheRes.OK {
-				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "cache", "code": cacheRes.Code})
-				return
-			}
-			if storageRes := probeObjectStorage(r.Context(), h.deps.StorageTester, h.deps.DriverCatalog, h.deps.TopologyStore, storageCfg); !storageRes.OK {
-				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.probe_failed", map[string]any{"target": "objectStorage", "code": storageRes.Code})
-				return
-			}
+			return
 		}
-
-		doc := setupport.ConfigDocument{
-			Version:       1,
-			ConfiguredAt:  time.Now().UTC().Format(time.RFC3339),
-			Database:      dbCfg,
-			Cache:         cacheCfg,
-			ObjectStorage: storageCfg,
-			Topology:      topoDoc,
-			SigningSecret: signingSecret,
+		storeCount := 3
+		if doc.Topology != nil {
+			storeCount = len(doc.Topology.Stores)
+		}
+		policy := h.deps.Coordinator.TimeoutPolicy()
+		budget, err := policy.Budget(storeCount, in.TimeoutSeconds)
+		if err != nil {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.invalid_timeout", map[string]any{"maxTimeoutSeconds": int64(policy.MaxTimeout / time.Second)})
+			return
+		}
+		req, cancel, err := transport.WithRequestBudget(w, r, budget, policy.CleanupGrace)
+		if err != nil {
+			h.writeApplyError(w, r, "probe", "", budget, err)
+			return
+		}
+		defer cancel()
+		r = req.WithContext(setupport.WithCleanupBudget(req.Context(), policy.CleanupGrace))
+		if !h.probeApplyStores(w, r, doc, budget) {
+			return
+		}
+		if err := h.saveConfig(r.Context(), doc); err != nil {
+			h.writeApplyError(w, r, "persist", "", budget, err)
+			return
 		}
 
 		admin := setupport.AdminInitInput{
@@ -383,21 +355,30 @@ func (h *Handler) Apply() http.HandlerFunc {
 			admin.Nickname = admin.Username
 		}
 
-		if !savedTopology {
-			if err := h.deps.ConfigStore.Save(r.Context(), doc); err != nil {
-				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusInternalServerError, "setup.apply_failed", nil)
-				return
-			}
+		var res setupport.ApplyResult
+		err = r.Context().Err()
+		if err == nil {
+			res, err = h.deps.Coordinator.Apply(r.Context(), doc, admin)
 		}
-
-		res, err := h.deps.Coordinator.Apply(r.Context(), doc, admin)
 		if err != nil {
-			if savedTopology && h.deps.TopologyStore != nil {
-				_ = h.deps.TopologyStore.Rollback(context.WithoutCancel(r.Context()))
-			} else {
-				_ = h.deps.ConfigStore.Rollback(context.WithoutCancel(r.Context()))
+			cleanup, finish := setupport.CleanupContext(r.Context(), policy.CleanupGrace)
+			rollback := h.deps.ConfigStore.Rollback
+			if doc.Topology != nil {
+				rollback = h.deps.TopologyStore.Rollback
 			}
-			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusInternalServerError, "setup.apply_failed", nil)
+			if rollbackErr := rollback(cleanup); rollbackErr != nil {
+				err = errors.Join(err, setupport.ErrRollback, rollbackErr)
+			}
+			finish()
+			stage := "start"
+			var activation *setupport.ActivationError
+			if errors.As(err, &activation) {
+				stage = activation.Stage
+			}
+			if errors.Is(err, setupport.ErrRollback) {
+				h.recoveryStage = stage
+			}
+			h.writeApplyError(w, r, stage, "", budget, err)
 			return
 		}
 

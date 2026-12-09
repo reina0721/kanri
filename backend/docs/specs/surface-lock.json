@@ -1630,7 +1630,7 @@
     },
     {
       "leaf": "extensions/domains/site/setup",
-      "sha256": "67c299ec8deee6378c1cde8be3d3fb3bffbb1e787c0c4447711ce05e62d5f36b"
+      "sha256": "28697e0ec2c67b1e5924d269cd25a0081bc0de976b52930302bac98d2fb3def7"
     },
     {
       "leaf": "extensions/domains/site/storageadmin",
@@ -1916,6 +1916,17 @@
         "AUDIT_READER_ROLE",
         "AUDIT_READER_USER",
         "AUDIT_RETENTION_DAYS"
+      ]
+    },
+    {
+      "leaf": "extensions/system/bootstrap",
+      "unit": "system.bootstrap.coordinator",
+      "keys": [
+        "KANRI_SETUP_CLEANUP_GRACE",
+        "KANRI_SETUP_FINALIZE_BUDGET",
+        "KANRI_SETUP_MAX_TIMEOUT",
+        "KANRI_SETUP_PROBE_BUDGET_PER_STORE",
+        "KANRI_STARTUP_BUDGET"
       ]
     },
     {

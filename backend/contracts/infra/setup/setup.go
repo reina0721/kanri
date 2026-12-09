@@ -372,6 +372,7 @@ func (s *Switchboard) StopOwned(ctx context.Context, fromRunning bool) error {
 // Coordinator ties Setup Mode routes, HTTP switchboard, and two-phase runtime activation
 // together without any global mutable state.
 type Coordinator struct {
+	timeoutPolicy          TimeoutPolicy
 	mode                   atomic.Value
 	setupToken             string
 	requireTokenOnLoopback bool

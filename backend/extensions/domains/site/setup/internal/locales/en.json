@@ -6,6 +6,11 @@
   "setup.invalid_request": "The submitted setup configuration or administrator details are invalid.",
   "setup.in_progress": "Another setup activation is already in progress. Please wait.",
   "setup.probe_failed": "Connectivity preflight failed for {target}. Please verify your settings and test again.",
-  "setup.apply_failed": "Failed to activate the submitted configuration. Changes were rolled back cleanly.",
-  "setup.unavailable": "Setup status is temporarily unavailable."
+  "setup.apply_failed": "Failed to save or activate the configuration.",
+  "setup.unavailable": "Setup status is temporarily unavailable.",
+  "setup.timeout": "Setup timed out during {stage}. The activation budget was {timeoutSeconds} seconds.",
+  "setup.canceled": "Setup was canceled during {stage}.",
+  "setup.rollback_failed": "Activation failed during {stage} and rollback did not finish. Check the server logs and saved configuration, resolve the failure, then restart Kanri.",
+  "setup.invalid_timeout": "Enter a whole number of seconds between 1 and {maxTimeoutSeconds}.",
+  "setup.recovery_required": "The previous activation could not roll back after {stage}. Check the server logs and saved configuration, resolve the failure, then restart Kanri before retrying."
 }
