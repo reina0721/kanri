@@ -1,0 +1,110 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
+import { cleanup, render } from 'vitest-browser-react'
+import { http, KanriAdminError } from '@/lib/api-client'
+import i18n from '@/lib/i18n'
+import { useAuthStore } from '@/stores/auth-store'
+import { SignInPage } from './sign-in'
+
+const navigate = vi.hoisted(() => vi.fn())
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@tanstack/react-router')>(),
+  useNavigate: () => navigate,
+}))
+
+const adapter = http.defaults.adapter
+const state = useAuthStore.getInitialState()
+const refresh = vi.fn()
+const login = vi.fn()
+const sendEmail = vi.fn()
+const prepare = vi.fn()
+const confirm = vi.fn()
+let mailAvailable = true
+
+async function openSignIn() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const screen = await render(<QueryClientProvider client={client}><SignInPage /></QueryClientProvider>)
+  await userEvent.fill(screen.getByTestId('console-login-identifier'), 'employee')
+  await userEvent.fill(screen.getByTestId('console-login-password'), 'test password')
+  await userEvent.click(screen.getByTestId('console-login-submit'))
+  return screen
+}
+
+describe('two-step sign-in', () => {
+  beforeEach(async () => {
+    vi.resetAllMocks()
+    mailAvailable = true
+    prepare.mockReturnValue({ sent: true, cooldownSeconds: 30, expiresInSeconds: 180 })
+    await i18n.changeLanguage('en')
+    useAuthStore.setState({ ...state, bootstrapped: true, initialized: true, auth: { ...state.auth, refresh } })
+    http.defaults.adapter = async (request) => {
+      const payload = request.data && JSON.parse(request.data)
+      let data: unknown
+      switch (request.url) {
+        case '/api/v1/site/config': data = { auth: { mailDeliveryEnabled: mailAvailable } }; break
+        case '/api/v1/auth/login': data = login(payload); break
+        case '/api/v1/verification/email-codes': data = sendEmail(payload); break
+        case '/api/v1/me/2fa/email/prepare': data = prepare(request.headers.Authorization, payload); break
+        case '/api/v1/me/2fa/email/confirm': data = confirm(request.headers.Authorization, payload); break
+        default: throw new Error(`Unexpected request ${request.url}`)
+      }
+      return { data: { data }, status: 200, statusText: 'OK', headers: {}, config: request }
+    }
+  })
+  afterEach(async () => {
+    await cleanup()
+    http.defaults.adapter = adapter
+    useAuthStore.setState(state)
+  })
+
+  it('uses the login purpose and submits the email code after a username challenge', async () => {
+    login.mockImplementationOnce(() => { throw new KanriAdminError(403, 'accounts.email_code_required', 'Email code required') })
+    const screen = await openSignIn()
+    const send = screen.getByRole('button', { name: i18n.t('factorRecovery.send') })
+    await expect.element(send).toBeDisabled()
+    await userEvent.fill(screen.getByRole('textbox', { name: i18n.t('users.email') }), 'employee@example.test')
+    await userEvent.click(send)
+    expect(sendEmail).toHaveBeenCalledWith({ email: 'employee@example.test', purpose: 'login' })
+    expect(refresh).not.toHaveBeenCalled()
+    await userEvent.fill(screen.getByLabelText(i18n.t('auth.twoFactorCode')), '012345')
+    await userEvent.click(screen.getByTestId('console-login-submit'))
+    expect(login).toHaveBeenLastCalledWith({ identifier: 'employee', password: 'test password', verificationCode: '012345' })
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(navigate).toHaveBeenCalledWith({ to: '/', replace: true })
+  })
+
+  it('uses the authenticator code field for a TOTP challenge', async () => {
+    login.mockImplementationOnce(() => { throw new KanriAdminError(403, 'accounts.totp_required', 'Authenticator code required') })
+    const screen = await openSignIn()
+    await userEvent.fill(screen.getByLabelText(i18n.t('auth.twoFactorCode')), '012345')
+    await userEvent.click(screen.getByTestId('console-login-submit'))
+    expect(login).toHaveBeenLastCalledWith({ identifier: 'employee', password: 'test password', totpCode: '012345' })
+    expect(sendEmail).not.toHaveBeenCalled()
+  })
+
+  it('completes required email enrollment using its grant and returns to sign-in', async () => {
+    login.mockImplementation(() => { throw new KanriAdminError(403, 'accounts.mfa_enrollment_required', 'Enroll', undefined, { enrollmentToken: 'test-enrollment' }) })
+    const screen = await openSignIn()
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('factorRecovery.useEmail') }))
+    await userEvent.fill(screen.getByLabelText(i18n.t('elevated.passwordLabel')), 'test password')
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('factorRecovery.send') }))
+    await expect.element(screen.getByRole('button', { name: i18n.t('factorRecovery.resend') })).toBeDisabled()
+    expect(prepare).toHaveBeenCalledWith('Enrollment test-enrollment', { password: 'test password' })
+    await userEvent.fill(screen.getByLabelText(i18n.t('factorRecovery.code')), '012345')
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+    expect(confirm).toHaveBeenCalledWith('Enrollment test-enrollment', { verificationCode: '012345' })
+    await expect.element(screen.getByTestId('console-login-password')).toHaveValue('')
+    expect(refresh).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('offers the authenticator when delivery is unavailable during required enrollment', async () => {
+    mailAvailable = false
+    login.mockImplementation(() => { throw new KanriAdminError(403, 'accounts.mfa_enrollment_required', 'Enroll', undefined, { enrollmentToken: 'test-enrollment' }) })
+    const screen = await openSignIn()
+    await expect.element(screen.getByRole('button', { name: i18n.t('factorRecovery.useEmail') })).toBeDisabled()
+    await expect.element(screen.getByRole('button', { name: i18n.t('factorRecovery.useApp') })).toBeEnabled()
+    expect(refresh).not.toHaveBeenCalled()
+  })
+})

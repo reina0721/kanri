@@ -29,6 +29,7 @@ const (
 	KeyGenerationFailed
 	PendingWriteFailed
 	EmailMissing
+	FactorMailUnavailable
 	EmailWriteFailed
 	Created
 	ConfirmSession
@@ -49,13 +50,14 @@ const (
 	DisableTOTPWriteFailed
 	DisableEmailWriteFailed
 	TOTPDisabled
+	EmailConfirmed
 	EmailDisabled
 )
 
 type MethodData struct {
-	OTPAuth                     string
-	Backup                      []string
-	Recovery, Email, EmailLower string
+	OTPAuth  string
+	Backup   []string
+	Recovery string
 }
 
 type Factor struct {
@@ -68,7 +70,7 @@ type Factor struct {
 }
 
 func (r Factor) Applied() bool {
-	return r.Code == Created || r.Code == Confirmed || r.Code == EmailDisabled || r.Code == TOTPDisabled
+	return r.Code == EmailConfirmed || r.Code == Created || r.Code == Confirmed || r.Code == EmailDisabled || r.Code == TOTPDisabled
 }
 
 type SendCode uint8
@@ -76,6 +78,8 @@ type SendCode uint8
 const (
 	UnknownSend SendCode = iota
 	InvalidSend
+	SendPasswordInvalid
+	MailNotConfigured
 	SendOriginDenied
 	MailSessionFailed
 	OtherFactor

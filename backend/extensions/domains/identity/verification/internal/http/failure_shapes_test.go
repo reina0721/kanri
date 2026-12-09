@@ -23,6 +23,12 @@ func (f fakeRoutes) AddRoute(r transport.Route) error {
 
 type fakeGuard struct{ principal *access.Principal }
 
+func (g fakeGuard) RequireBearerOnly(_ string, n func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return g.RequireSession(n)
+}
+func (g *fakeServices) ResetEmployee(context.Context, access.Principal, int64, string) error {
+	return nil
+}
 func (g fakeGuard) Optional(next func(http.ResponseWriter, *http.Request, *access.Principal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) { next(w, r, g.principal) }
 }
@@ -81,12 +87,16 @@ func (f *fakeServices) StateByEmail(context.Context, string) api.FactorState { r
 func (f *fakeServices) StateBySession(context.Context, string, string) api.FactorState {
 	return f.state
 }
-func (f *fakeServices) CreateFactor(context.Context, action.Input, bool) action.Factor {
+func (f *fakeServices) ConfirmEmail(context.Context, action.Input) action.Factor { return f.factor }
+func (f *fakeServices) PrepareTOTP(context.Context, action.Input) action.Factor {
 	return f.factor
 }
 func (f *fakeServices) ConfirmTOTP(context.Context, action.Input) action.Factor { return f.factor }
 func (f *fakeServices) DeleteFactor(context.Context, action.Input, bool) action.Factor {
 	return f.factor
+}
+func (f *fakeServices) PrepareEnrollment(context.Context, action.Input) action.Delivery {
+	return f.delivery
 }
 func (f *fakeServices) SendCode(_ context.Context, in action.Input, _ bool) action.Delivery {
 	f.lastLocales = in.Locales
@@ -107,8 +117,8 @@ func TestVerificationModernRoutesI18nAndCooldown(t *testing.T) {
 	if err := Add(routes, fakeGuard{principal: &p}, stubResponder{}, svc, svc, svc); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 9 {
-		t.Fatalf("expected 9 verification routes, got %d", len(routes))
+	if len(routes) != 12 {
+		t.Fatalf("expected 12 verification routes, got %d", len(routes))
 	}
 
 	// 1. GET /api/v1/me/2fa -> 200 OK

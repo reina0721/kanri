@@ -14,5 +14,9 @@
   "verification.daily_verify_limit": "You have reached the daily limit for verification attempts.",
   "verification.rate_limited": "Too many verification requests. Please try again later.",
   "verification.delivery_failed": "Failed to send the verification email. Please try again later.",
-  "verification.service_unavailable": "Verification service is temporarily unavailable. Please try again later."
+  "verification.service_unavailable": "Verification service is temporarily unavailable. Please try again later.",
+  "verification.mail_not_configured": "Email delivery is not configured. Contact your administrator.",
+  "verification.enrollment_required": "Use the two-step enrollment form to set up email verification.",
+  "verification.interactive_required": "An interactive account session is required.",
+  "verification.recovery_forbidden": "Only a super administrator can reset two-factor authentication for another employee."
 }

@@ -54,7 +54,7 @@ export async function get2FAStatusByEmail(email: string): Promise<TwoFactorStatu
 export async function sendEmailVerificationCode(payload: {
   email: string
   purpose: string
-}): Promise<{ sent: boolean; expiresInSeconds?: number }> {
+}): Promise<{ sent: boolean; expiresInSeconds?: number; cooldownSeconds?: number }> {
   return apiRequest('/api/v1/verification/email-codes', {
     method: 'POST',
     body: payload,
@@ -144,16 +144,21 @@ export async function get2FAStatus(): Promise<TwoFactorStatus> {
   return apiRequest<TwoFactorStatus>('/api/v1/me/2fa')
 }
 
-export async function provisionTOTP(): Promise<{ otpAuth: string }> {
-  return apiRequest('/api/v1/me/2fa/totp', { method: 'POST' })
+function enrollmentHeaders(token?: string) {
+  return token ? { Authorization: `Enrollment ${token}` } : undefined
+}
+
+export async function provisionTOTP(token?: string): Promise<{ otpAuth: string }> {
+  return apiRequest('/api/v1/me/2fa/totp', { method: 'POST', headers: enrollmentHeaders(token) })
 }
 
 export async function confirmTOTP(payload: {
   otpAuth: string
   totpCode: string
-}): Promise<{ backupCodes: string[]; recoveryCode: string }> {
+}, token?: string): Promise<{ backupCodes: string[]; recoveryCode: string }> {
   return apiRequest('/api/v1/me/2fa/totp/confirm', {
     method: 'POST',
+    headers: enrollmentHeaders(token),
     body: payload,
   })
 }
@@ -168,8 +173,16 @@ export async function disableTOTP(payload: {
   })
 }
 
-export async function enableEmail2FA(): Promise<{ email: string }> {
-  return apiRequest('/api/v1/me/2fa/email', { method: 'POST' })
+export function prepareEmail2FA(password: string, token?: string) {
+  return apiRequest<{ sent: boolean; expiresInSeconds: number; cooldownSeconds: number }>('/api/v1/me/2fa/email/prepare', {
+    method: 'POST', body: { password }, headers: enrollmentHeaders(token),
+  })
+}
+
+export function confirmEmail2FA(verificationCode: string, token?: string) {
+  return apiRequest<TwoFactorStatus>('/api/v1/me/2fa/email/confirm', {
+    method: 'POST', body: { verificationCode }, headers: enrollmentHeaders(token),
+  })
 }
 
 export async function disableEmail2FA(payload: {

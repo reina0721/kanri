@@ -151,25 +151,29 @@ func LoadSecurityHeaders(ctx context.Context, reader runtimecfg.Reader) (Securit
 
 // SiteBrandingPolicy holds console-editable site identity and public URL settings.
 type SiteBrandingPolicy struct {
-	SiteName         string
-	SiteTagline      string
-	LogoURL          string
-	FaviconURL       string
-	PublicBaseURL    string
-	DefaultLocale    string
-	CustomFooterText string
-	SupportEmail     string
+	SiteName            string
+	SiteTagline         string
+	LogoURL             string
+	FaviconURL          string
+	PublicBaseURL       string
+	DefaultLocale       string
+	CustomFooterText    string
+	SupportEmail        string
+	AnnouncementEnabled bool
+	AnnouncementText    string
 }
 
 type siteBrandingJSON struct {
-	SiteName         string `json:"siteName"`
-	SiteTagline      string `json:"siteTagline"`
-	LogoURL          string `json:"logoUrl"`
-	FaviconURL       string `json:"faviconUrl"`
-	PublicBaseURL    string `json:"publicBaseUrl"`
-	DefaultLocale    string `json:"defaultLocale"`
-	CustomFooterText string `json:"customFooterText"`
-	SupportEmail     string `json:"supportEmail"`
+	SiteName            string `json:"siteName"`
+	SiteTagline         string `json:"siteTagline"`
+	LogoURL             string `json:"logoUrl"`
+	FaviconURL          string `json:"faviconUrl"`
+	PublicBaseURL       string `json:"publicBaseUrl"`
+	DefaultLocale       string `json:"defaultLocale"`
+	CustomFooterText    string `json:"customFooterText"`
+	SupportEmail        string `json:"supportEmail"`
+	AnnouncementEnabled bool   `json:"announcementEnabled"`
+	AnnouncementText    string `json:"announcementText"`
 }
 
 // DefaultSiteBrandingPolicy returns clean defaults for namespace "site.branding".
@@ -184,27 +188,31 @@ func DefaultSiteBrandingPolicy() SiteBrandingPolicy {
 func LoadSiteBranding(ctx context.Context, reader runtimecfg.Reader) (SiteBrandingPolicy, int64, error) {
 	def := DefaultSiteBrandingPolicy()
 	loaded, ver, err := runtimecfg.Load(ctx, reader, "site.branding", siteBrandingJSON{
-		SiteName:         def.SiteName,
-		SiteTagline:      def.SiteTagline,
-		LogoURL:          def.LogoURL,
-		FaviconURL:       def.FaviconURL,
-		PublicBaseURL:    def.PublicBaseURL,
-		DefaultLocale:    def.DefaultLocale,
-		CustomFooterText: def.CustomFooterText,
-		SupportEmail:     def.SupportEmail,
+		SiteName:            def.SiteName,
+		SiteTagline:         def.SiteTagline,
+		LogoURL:             def.LogoURL,
+		FaviconURL:          def.FaviconURL,
+		PublicBaseURL:       def.PublicBaseURL,
+		DefaultLocale:       def.DefaultLocale,
+		CustomFooterText:    def.CustomFooterText,
+		SupportEmail:        def.SupportEmail,
+		AnnouncementEnabled: def.AnnouncementEnabled,
+		AnnouncementText:    def.AnnouncementText,
 	})
 	if err != nil {
 		return def, ver, err
 	}
 	return SiteBrandingPolicy{
-		SiteName:         loaded.SiteName,
-		SiteTagline:      loaded.SiteTagline,
-		LogoURL:          loaded.LogoURL,
-		FaviconURL:       loaded.FaviconURL,
-		PublicBaseURL:    loaded.PublicBaseURL,
-		DefaultLocale:    loaded.DefaultLocale,
-		CustomFooterText: loaded.CustomFooterText,
-		SupportEmail:     loaded.SupportEmail,
+		SiteName:            loaded.SiteName,
+		SiteTagline:         loaded.SiteTagline,
+		LogoURL:             loaded.LogoURL,
+		FaviconURL:          loaded.FaviconURL,
+		PublicBaseURL:       loaded.PublicBaseURL,
+		DefaultLocale:       loaded.DefaultLocale,
+		CustomFooterText:    loaded.CustomFooterText,
+		SupportEmail:        loaded.SupportEmail,
+		AnnouncementEnabled: loaded.AnnouncementEnabled,
+		AnnouncementText:    loaded.AnnouncementText,
 	}, ver, nil
 }
 

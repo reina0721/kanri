@@ -119,3 +119,192 @@ func TestConcurrentEmailAndPasswordChangesCommitOneCredentialSnapshot(t *testing
 		t.Fatal("credential state mixed the two competing changes")
 	}
 }
+
+func TestForcedEnrollmentAndResetFence(t *testing.T) {
+	ctx := t.Context()
+	ds := memds.NewStore("enrollment")
+	s := New(memds.NewRouter(ds).For(OwnerID))
+	uid := int64(42)
+	now := s.nowMillis()
+	account := api.Credentials{UID: &uid, UUID: "employee", EmailLower: "e@example.test", Password: "test-hash", Factor: "none"}
+	if err := ds.Collection(ColUserAuths).Insert(ctx, document(account)); err != nil {
+		t.Fatal(err)
+	}
+	token := "enr_employee.opaque-proof"
+	if err := s.IssueEnrollment(ctx, account, token, now+60000); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.ResolveSessionDirect(ctx, token); err != nil || ok {
+		t.Fatalf("enrollment token became a session %v %v", ok, err)
+	}
+	if _, _, _, _, _, _, err := s.FactorSession(ctx, account.UUID, token); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EnrollEmail(ctx, account.UUID, token, "wrong@example.test", account.Password, 0, now); err == nil {
+		t.Fatal("wrong mailbox accepted")
+	}
+	oldAccount := account
+	if _, err := s.CreateVerifiedSession(ctx, oldAccount, "old-session", api.SessionMeta{}, now, now+60000); err != nil {
+		t.Fatal(err)
+	}
+	id, rev, pending, err := s.BeginFactorReset(ctx, uid, "admin/request-1", now)
+	if err != nil || !pending || rev != 1 {
+		t.Fatal(id, rev, pending, err)
+	}
+	_, joined, pending, err := s.BeginFactorReset(ctx, uid, "admin/request-1", now)
+	if err != nil || rev != joined || !pending {
+		t.Fatal("duplicate reset advanced revision", joined, pending, err)
+	}
+	if _, aliasRev, aliasPending, err := s.BeginFactorReset(ctx, uid, "admin/joins-request-1", now); err != nil || aliasRev != rev || !aliasPending {
+		t.Fatal("second recovery did not join", aliasRev, err)
+	}
+	if err := s.IssueEnrollment(ctx, account, token, now+60000); err == nil {
+		t.Fatal("ticket issued across reset fence")
+	}
+	if err := s.FinishFactorReset(ctx, id, rev, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateVerifiedSession(ctx, oldAccount, "racing-session", api.SessionMeta{}, now, now+60000); err == nil {
+		t.Fatal("login verified before reset issued a session after reset")
+	}
+	if _, ok, err := s.ResolveSessionDirect(ctx, "old-session"); err != nil || ok {
+		t.Fatal("session survived reset")
+	}
+	if err := s.EnrollTOTP(ctx, id, "", 0, now); err == nil {
+		t.Fatal("pre-reset TOTP proof accepted")
+	}
+	if err := s.EnrollEmail(ctx, id, "", account.EmailLower, account.Password, 0, now); err == nil {
+		t.Fatal("pre-reset email proof accepted")
+	}
+	if _, _, _, _, _, _, err := s.FactorSession(ctx, id, token); err == nil {
+		t.Fatal("pre-reset enrollment credential accepted")
+	}
+	account, err = s.ByAccountID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.IssueEnrollment(ctx, account, token, now-1); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, _, _, _, err = s.FactorSession(ctx, id, token); err == nil {
+		t.Fatal("expired enrollment credential accepted")
+	}
+	if err = s.IssueEnrollment(ctx, account, token, now+60000); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.EnrollEmail(ctx, id, token, account.EmailLower, account.Password, rev, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CreateVerifiedSession(ctx, account, "pre-enrollment-session", api.SessionMeta{}, now, now+60000); err == nil {
+		t.Fatal("issued session from password proof predating email enrollment")
+	}
+	if _, _, _, _, _, _, err = s.FactorSession(ctx, id, token); err == nil {
+		t.Fatal("completed ticket accepted twice")
+	}
+	_, _, pending, err = s.BeginFactorReset(ctx, uid, "admin/request-1", now)
+	if err != nil || pending {
+		t.Fatal("completed reset invalidated later enrollment")
+	}
+	if current, err := s.ByAccountID(ctx, id); err != nil || current.Factor != "email" {
+		t.Fatal(current.Factor, err)
+	}
+	_, newRev, pending, err := s.BeginFactorReset(ctx, uid, "admin/request-2", now)
+	if err != nil || !pending {
+		t.Fatal("second reset did not start", err)
+	}
+	if err = s.FinishFactorReset(ctx, id, newRev, now); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.EnrollEmail(ctx, id, "", account.EmailLower, account.Password, newRev, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, oldKey := range []string{"admin/request-1", "admin/joins-request-1", "admin/request-2"} {
+		if _, _, active, err := s.BeginFactorReset(ctx, uid, oldKey, now); err != nil || active {
+			t.Fatal("late request reset newer enrollment", oldKey, active, err)
+		}
+	}
+}
+
+func TestResetRevokesSessionsAcrossWarmResolvers(t *testing.T) {
+	ctx := t.Context()
+	ds := memds.NewStore("shared")
+	handle := memds.NewRouter(ds).For(OwnerID)
+	nodes := make([]*Store, 2)
+	for i := range nodes {
+		var err error
+		nodes[i], err = NewWithCache(handle, fakeCacheFactory{ns: newFakeCacheNamespace()}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	uid := int64(42)
+	account := api.Credentials{UID: &uid, UUID: "employee", Factor: "email", Password: "hash"}
+	if err := ds.Collection(ColUserAuths).Insert(ctx, document(account)); err != nil {
+		t.Fatal(err)
+	}
+	now := nodes[0].nowMillis()
+	expires := now + 60_000
+	parentID, err := nodes[0].CreateVerifiedSession(ctx, account, "parent", api.SessionMeta{}, now, expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nodes[1].CreateElevatedSession(ctx, account, parentID, "elevated", api.SessionMeta{}, now, expires); err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range nodes {
+		for _, token := range []string{"parent", "elevated"} {
+			if _, ok, err := node.ResolveSession(ctx, token); err != nil || !ok {
+				t.Fatalf("could not warm resolver: %v", err)
+			}
+		}
+	}
+	uuid, rev, pending, err := nodes[0].BeginFactorReset(ctx, uid, "reset", now)
+	if err != nil || !pending {
+		t.Fatal(err)
+	}
+	if err := nodes[0].FinishFactorReset(ctx, uuid, rev, now); err != nil {
+		t.Fatal(err)
+	}
+	for i, node := range nodes {
+		for _, token := range []string{"parent", "elevated"} {
+			if _, ok, err := node.ResolveSession(ctx, token); err != nil || ok {
+				t.Errorf("node %d accepted revoked %s session or failed lookup: %v", i, token, err)
+			}
+		}
+	}
+	// The parent guard may have completed before the reset, followed by an up-to-date
+	// account read after it. The old parent must still be rejected at issuance.
+	account, err = nodes[1].ByAccountID(ctx, uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := nodes[1].CreateElevatedSession(ctx, account, parentID, "late", api.SessionMeta{}, now, expires); !api.IsMissing(err) || id != "" {
+		t.Fatalf("revoked parent minted session %q: %v", id, err)
+	}
+	if _, ok, err := nodes[0].ResolveSessionDirect(ctx, "late"); err != nil || ok {
+		t.Fatalf("unexpected child after reset: %v", err)
+	}
+	if err := nodes[0].EnrollTOTP(ctx, uuid, "", rev, now); err != nil {
+		t.Fatal(err)
+	}
+	account, err = nodes[1].ByAccountID(ctx, uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := nodes[1].FinishTOTPLogin(ctx, uuid, "", true, rev, now); !api.IsMissing(err) {
+		t.Fatalf("pre-enrollment proof rotated the current TOTP: %v", err)
+	}
+	if err := nodes[1].DisableFactor(ctx, uuid, "", account.Password, "totp", rev, now); !api.IsMissing(err) {
+		t.Fatalf("pre-enrollment proof disabled the current factor: %v", err)
+	}
+	fresh, err := nodes[1].CreateVerifiedSession(ctx, account, "fresh", api.SessionMeta{}, now, expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nodes[1].CreateElevatedSession(ctx, account, fresh, "fresh-child", api.SessionMeta{}, now, expires); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := nodes[0].ResolveSession(ctx, "fresh-child"); err != nil || !ok {
+		t.Fatalf("new session after enrollment failed: %v", err)
+	}
+}

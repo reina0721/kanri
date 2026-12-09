@@ -691,9 +691,13 @@ components:
             $ref: '#/components/schemas/FeatureFlagEvaluationResult'
     SiteConfigView:
       type: object
-      required: [siteName, defaultLocale, portal, auth, storage, pats, preview, realtime, features]
+      required: [siteName, defaultLocale, announcementEnabled, portal, auth, storage, pats, preview, realtime, features]
       properties:
         siteName:
+          type: string
+        announcementEnabled:
+          type: boolean
+        announcementText:
           type: string
         siteTagline:
           type: string
@@ -711,6 +715,7 @@ components:
           type: string
         portal:
           type: object
+          required: [uploadMultipartThresholdMb, uploadChunkSizeMb, uploadConcurrency, avatarMaxSizeMb, avatarAllowedMimeTypes, directorySearchEnabled, directoryShowEmail, allowPublicShares, shareDefaultExpiryDays, realtimeEnabled, realtimeAutoRefresh, defaultPageSize, searchDebounceMs]
           properties:
             consoleUrl:
               type: string
@@ -746,7 +751,10 @@ components:
               type: integer
         auth:
           type: object
+          required: [mailDeliveryEnabled, allowMagicLinkLogin, passwordMinLength, passwordRequireUppercase, passwordRequireLowercase, passwordRequireDigit, passwordRequireSymbol, requireMfaForAllUsers]
           properties:
+            mailDeliveryEnabled:
+              type: boolean
             allowMagicLinkLogin:
               type: boolean
             passwordMinLength:
@@ -763,12 +771,14 @@ components:
               type: boolean
         storage:
           type: object
+          required: [globalMaxFileBytes]
           properties:
             globalMaxFileBytes:
               type: integer
               format: int64
         pats:
           type: object
+          required: [enabled, maxTokensPerUser, maxExpiryDays]
           properties:
             enabled:
               type: boolean
@@ -778,6 +788,7 @@ components:
               type: integer
         preview:
           type: object
+          required: [enabled, watermarkEnabled, watermarkOpacity, watermarkRotation, watermarkFontSize, maxPages]
           properties:
             enabled:
               type: boolean
@@ -793,11 +804,13 @@ components:
               type: integer
         realtime:
           type: object
+          required: [heartbeatSeconds]
           properties:
             heartbeatSeconds:
               type: integer
         features:
           type: object
+          required: [fulltextSearchEnabled, commentsEnabled, approvalsEnabled, locksEnabled, collabEnabled, notificationsEnabled]
           properties:
             fulltextSearchEnabled:
               type: boolean

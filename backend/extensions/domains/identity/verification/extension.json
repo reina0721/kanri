@@ -59,7 +59,7 @@
       "requires": [
         {
           "name": "verification.factor-storage",
-          "range": "1.0",
+          "range": "2.0",
           "to": "in.Repository"
         },
         {
@@ -145,7 +145,7 @@
       "requires": [
         {
           "name": "verification.committed-delivery",
-          "range": "1.0",
+          "range": "2.0",
           "to": "in.Storage"
         },
         {
@@ -161,7 +161,7 @@
         {
           "to": "in.Mailer",
           "name": "mail.delivery",
-          "range": "2.0"
+          "range": "2.1"
         },
         {
           "to": "in.Logger",
@@ -183,6 +183,11 @@
       "id": "domains.verification.http",
       "register": "BindHTTPSources",
       "requires": [
+        {
+          "name": "rbac.effective-paths",
+          "range": "1.0",
+          "to": "in.AdminRoles"
+        },
         {
           "to": "in.Proofs",
           "name": "verification.proof",
@@ -249,6 +254,9 @@
             "POST /api/v1/me/2fa/totp/confirm",
             "POST /api/v1/me/2fa/totp/disable",
             "POST /api/v1/me/2fa/email",
+            "POST /api/v1/me/2fa/email/prepare",
+            "POST /api/v1/me/2fa/email/confirm",
+            "POST /api/v1/admin/users/{uid}/2fa/reset",
             "POST /api/v1/me/2fa/email/disable",
             "POST /api/v1/verification/email-codes",
             "POST /api/v1/me/2fa/email-codes"
@@ -349,7 +357,7 @@
         {
           "to": "in.Factors",
           "name": "account.factor",
-          "range": "1.0"
+          "range": "2.0"
         },
         {
           "to": "in.Waiter",
@@ -362,7 +370,7 @@
       "provides": [
         {
           "name": "verification.factor-storage",
-          "version": "1.0.0",
+          "version": "2.0.0",
           "from": "repo"
         }
       ]
@@ -387,7 +395,7 @@
       "provides": [
         {
           "name": "verification.committed-delivery",
-          "version": "1.0.0",
+          "version": "2.0.0",
           "from": "delivery"
         }
       ]
@@ -433,7 +441,7 @@
         {
           "to": "in.Mailer",
           "name": "mail.delivery",
-          "range": "2.0"
+          "range": "2.1"
         },
         {
           "to": "in.Responder",

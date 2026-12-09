@@ -6,13 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
@@ -257,10 +255,13 @@ type collabTicket struct {
 }
 
 type collabPeer struct {
-	id        string
-	accountID string
-	readOnly  bool
-	send      chan []byte
+	store      *Store
+	room       *collabRoom
+	maxHistory int
+	id         string
+	accountID  string
+	readOnly   bool
+	send       chan []byte
 }
 
 type collabRoom struct {
@@ -724,115 +725,65 @@ func (s *Store) ArchiveCollabSnapshot(ctx context.Context, spaceID, nodeID, cont
 	}, nil
 }
 
-// ServeCollabWS upgrades an HTTP connection to a Yjs sync-protocol v1 binary
-// WebSocket room with persistent update log replay and cross-replica pub/sub fan-out.
-func (s *Store) ServeCollabWS(w http.ResponseWriter, r *http.Request, spaceID, nodeID, ticket string) {
+// JoinCollabRoom consumes a single-use ticket and reserves a participant slot.
+func (s *Store) JoinCollabRoom(ctx context.Context, spaceID, nodeID, ticket string) (api.CollabPeer, error) {
 	t, ok := s.consumeTicket(spaceID, nodeID, ticket)
 	if !ok {
-		http.Error(w, "invalid or expired ticket", http.StatusUnauthorized)
-		return
+		return nil, api.ErrInvalidTicket
 	}
-	cfg := cfgpkg.Load(r.Context(), s.runtimeCfg)
+	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
 	if !cfg.CollabEnabled {
-		http.Error(w, "collaboration disabled", http.StatusForbidden)
-		return
+		return nil, api.ErrDisabled
 	}
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		InsecureSkipVerify: true,
-	})
-	if err != nil {
-		return
-	}
-	defer func() {
-		// Close WebSocket connection when collaborative editing session terminates.
-		_ = conn.Close(websocket.StatusNormalClosure, "session closed")
-	}()
-	conn.SetReadLimit(4 << 20)
-
 	peer := &collabPeer{
-		id:        randomHex(8),
-		accountID: t.AccountID,
-		readOnly:  t.ReadOnly,
-		send:      make(chan []byte, 64),
+		store:      s,
+		id:         randomHex(8),
+		accountID:  t.AccountID,
+		readOnly:   t.ReadOnly,
+		send:       make(chan []byte, 64),
+		maxHistory: cfg.MaxUpdateHistoryEntries,
 	}
-	room, joined := s.joinRoom(r.Context(), spaceID, nodeID, peer, cfg.MaxRoomParticipants)
-	if !joined {
-		// Reject peer when room capacity limit is reached.
-		_ = conn.Close(websocket.StatusTryAgainLater, "room full")
+	if !s.joinRoom(ctx, spaceID, nodeID, peer, cfg.MaxRoomParticipants) {
+		return nil, api.ErrRoomFull
+	}
+	return peer, nil
+}
+
+func (p *collabPeer) Leave() {
+	p.store.leaveRoom(p.room, p.id)
+}
+
+func (p *collabPeer) Updates() <-chan []byte { return p.send }
+
+func (p *collabPeer) History(ctx context.Context) ([][]byte, error) {
+	return p.store.loadPersistedUpdates(ctx, p.room.spaceID, p.room.nodeID, p.maxHistory)
+}
+
+func (p *collabPeer) SaveSnapshot(ctx context.Context, text string) {
+	if !p.readOnly {
+		p.store.saveSnapshotText(ctx, p.room.spaceID, p.room.nodeID, text)
+	}
+}
+
+func (p *collabPeer) ApplyFrame(ctx context.Context, data []byte) {
+	if len(data) == 0 {
 		return
 	}
-	defer s.leaveRoom(room, peer.id)
-
-	// Replay persisted Yjs binary updates to newly joined client so state converges immediately.
-	if updates, err := s.loadPersistedUpdates(r.Context(), spaceID, nodeID, cfg.MaxUpdateHistoryEntries); err == nil {
-		for _, frame := range updates {
-			if wErr := conn.Write(r.Context(), websocket.MessageBinary, frame); wErr != nil {
-				return
-			}
-		}
-	}
-
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-
-	// Dedicated writer goroutine serializing outbound binary frames.
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case msg, open := <-peer.send:
-				if !open {
-					return
-				}
-				wCtx, wCancel := context.WithTimeout(ctx, 10*time.Second)
-				err := conn.Write(wCtx, websocket.MessageBinary, msg)
-				wCancel()
-				if err != nil {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
-
-	for {
-		msgType, data, err := conn.Read(ctx)
-		if err != nil {
+	// SyncStep2 and SyncUpdate carry document mutations. Other frames include
+	// awareness and state-vector requests, which read-only peers may send.
+	if len(data) >= 2 && data[0] == yjsMsgSync && (data[1] == yjsSyncUpdate || data[1] == yjsSyncStep2) {
+		if p.readOnly {
 			return
 		}
-		if len(data) == 0 {
-			continue
-		}
-		if msgType == websocket.MessageText {
-			// Optional JSON text snapshot sync message from clients saving plain text snapshot.
-			var snap struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			}
-			if !peer.readOnly && json.Unmarshal(data, &snap) == nil && snap.Type == "snapshot" {
-				s.saveSnapshotText(ctx, spaceID, nodeID, snap.Text)
-			}
-			continue
-		}
-		// Binary Yjs sync-protocol v1 frame: [msgType varuint][subType varuint][payload...]
-		isSyncUpdate := len(data) >= 2 && data[0] == yjsMsgSync && (data[1] == yjsSyncUpdate || data[1] == yjsSyncStep2)
-		if isSyncUpdate {
-			if peer.readOnly {
-				continue
-			}
-			s.appendUpdate(ctx, spaceID, nodeID, peer.accountID, data, cfg.MaxUpdateHistoryEntries)
-		}
-		// Broadcast to all other local peers in room.
-		room.broadcastLocal(peer.id, data)
-		// Fan-out across cluster instances via realtime.broker@1.
-		if s.broker != nil {
-			env, _ := json.Marshal(brokerEnvelope{
-				SenderID: s.instanceID + ":" + peer.id,
-				DataB64:  base64.StdEncoding.EncodeToString(data),
-			})
-			_ = s.broker.Publish(ctx, "collab:"+room.key, env)
-		}
+		p.store.appendUpdate(ctx, p.room.spaceID, p.room.nodeID, p.accountID, data, p.maxHistory)
+	}
+	p.room.broadcastLocal(p.id, data)
+	if p.store.broker != nil {
+		env, _ := json.Marshal(brokerEnvelope{
+			SenderID: p.store.instanceID + ":" + p.id,
+			DataB64:  base64.StdEncoding.EncodeToString(data),
+		})
+		_ = p.store.broker.Publish(ctx, "collab:"+p.room.key, env)
 	}
 }
 
@@ -881,9 +832,10 @@ func (s *Store) consumeTicket(spaceID, nodeID, tok string) (collabTicket, bool) 
 	return t, true
 }
 
-func (s *Store) joinRoom(ctx context.Context, spaceID, nodeID string, peer *collabPeer, maxPeers int) (*collabRoom, bool) {
+func (s *Store) joinRoom(ctx context.Context, spaceID, nodeID string, peer *collabPeer, maxPeers int) bool {
 	key := roomKey(spaceID, nodeID)
 	s.roomMu.Lock()
+	defer s.roomMu.Unlock()
 	room, exists := s.rooms[key]
 	if !exists {
 		room = &collabRoom{
@@ -913,40 +865,36 @@ func (s *Store) joinRoom(ctx context.Context, spaceID, nodeID string, peer *coll
 		}
 		s.rooms[key] = room
 	}
-	s.roomMu.Unlock()
 
 	room.mu.Lock()
 	defer room.mu.Unlock()
 	if len(room.peers) >= maxPeers {
-		return nil, false
+		return false
 	}
+	peer.room = room
 	room.peers[peer.id] = peer
-	return room, true
+	return true
 }
 
 func (s *Store) leaveRoom(room *collabRoom, peerID string) {
+	s.roomMu.Lock()
 	room.mu.Lock()
 	if p, ok := room.peers[peerID]; ok {
 		close(p.send)
 		delete(room.peers, peerID)
 	}
-	empty := len(room.peers) == 0
 	var unsub func()
-	if empty {
+	if len(room.peers) == 0 {
 		unsub = room.unsubscribe
 		room.unsubscribe = nil
-	}
-	room.mu.Unlock()
-
-	if empty {
-		if unsub != nil {
-			unsub()
-		}
-		s.roomMu.Lock()
-		if cur, ok := s.rooms[room.key]; ok && cur == room {
+		if s.rooms[room.key] == room {
 			delete(s.rooms, room.key)
 		}
-		s.roomMu.Unlock()
+	}
+	room.mu.Unlock()
+	s.roomMu.Unlock()
+	if unsub != nil {
+		unsub()
 	}
 }
 

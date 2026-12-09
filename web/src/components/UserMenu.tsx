@@ -84,7 +84,7 @@ export default function UserMenu() {
             data-testid="user-menu-settings"
           >
             <Settings className="size-4" />
-            <span>{t('auth.settings')}</span>
+            <span>{t('settings.title')}</span>
           </DropdownMenuItem>
           {isAdmin && (
             <DropdownMenuItem asChild className="cursor-pointer gap-2">

@@ -30,6 +30,7 @@ const (
 	ElevatedBearerRateLimited
 	ElevatedBearer2FARequired
 	ElevatedBearer2FAInvalid
+	ElevatedBearerSessionExpired
 )
 
 type ElevatedBearerOutcome struct {
@@ -62,6 +63,9 @@ func (s *Accounts) IssueElevatedBearerWithCode(ctx context.Context, principal ac
 	if principal.AccountID == "" || principal.AuthMethod == access.AuthPAT {
 		return ElevatedBearerOutcome{Status: ElevatedBearerInvalidInput}
 	}
+	if principal.SessionID == "" {
+		return ElevatedBearerOutcome{Status: ElevatedBearerSessionExpired}
+	}
 	if password == "" {
 		return ElevatedBearerOutcome{Status: ElevatedBearerInvalidInput}
 	}
@@ -83,7 +87,7 @@ func (s *Accounts) IssueElevatedBearerWithCode(ctx context.Context, principal ac
 		event.Outcome = audit.Failed
 		return ElevatedBearerOutcome{Status: ElevatedBearerFailed, Cause: err}
 	}
-	if record.UID == nil || record.IsBanned(clock.Now(s.Clock).UnixMilli()) || record.IsMemorialized() || record.IsDeactivating() || record.IsAnonymized() {
+	if record.FactorResetPending || record.UID == nil || record.IsBanned(clock.Now(s.Clock).UnixMilli()) || record.IsMemorialized() || record.IsDeactivating() || record.IsAnonymized() {
 		return ElevatedBearerOutcome{Status: ElevatedBearerInvalidInput}
 	}
 	if err := s.Passwords.Compare(ctx, record.Password, password); err != nil {
@@ -124,11 +128,14 @@ func (s *Accounts) IssueElevatedBearerWithCode(ctx context.Context, principal ac
 	}
 	meta.UserAgent = ua
 
-	var sessionID string
-	if secStore, ok := s.Store.(api.SessionSecurityStore); ok {
-		sessionID, err = secStore.CreateSessionWithMeta(ctx, record.UUID, *record.UID, rawToken, meta, now, expiresAt)
-	} else {
-		sessionID, err = s.Store.CreateSession(ctx, record.UUID, *record.UID, rawToken, meta.UserAgent, now, expiresAt)
+	issuer, ok := s.Store.(api.ElevatedSessionStore)
+	if !ok {
+		event.Outcome = audit.Failed
+		return ElevatedBearerOutcome{Status: ElevatedBearerFailed}
+	}
+	sessionID, err := issuer.CreateElevatedSession(ctx, record, principal.SessionID, rawToken, meta, now, expiresAt)
+	if api.IsMissing(err) {
+		return ElevatedBearerOutcome{Status: ElevatedBearerSessionExpired}
 	}
 	if err != nil {
 		event.Outcome = audit.WriteFailure(err)

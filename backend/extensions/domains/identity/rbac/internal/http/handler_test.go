@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/builtin"
 )
 
 type fakeRoutes map[string]http.Handler
@@ -183,5 +185,63 @@ func TestRBACModernHTTPContractsAndI18n(t *testing.T) {
 	routes["GET /api/v1/me/permissions"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/me/permissions", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"isSuperAdmin":true`) {
 		t.Fatalf("me/permissions failed: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+type catalogRepo struct {
+	fakeRepo
+	queried     api.SearchQuery
+	permissions []api.PermissionRecord
+	roles       []api.RoleRecord
+}
+
+func (c *catalogRepo) ListPermissions(_ context.Context, q api.SearchQuery) ([]api.PermissionRecord, int64, error) {
+	c.queried = q
+	return c.permissions, int64(len(c.permissions)), nil
+}
+func (c *catalogRepo) ListRoles(_ context.Context, q api.SearchQuery) ([]api.RoleRecord, int64, error) {
+	c.queried = q
+	return c.roles, int64(len(c.roles)), nil
+}
+
+func TestCatalogDescriptionsUseRequestLocaleAndPreserveCustomText(t *testing.T) {
+	const code = "admin.dlp.read"
+	const custom = "Operator description"
+	id := builtin.PermissionID(code)
+	repo := &catalogRepo{
+		permissions: []api.PermissionRecord{
+			{PermissionID: id, Code: code, Description: "View data loss prevention status and policies"},
+			{PermissionID: "custom", Code: code, Description: custom},
+		},
+		roles: []api.RoleRecord{
+			{RoleID: builtin.SuperAdminID, Name: builtin.SuperAdminName, Description: "Legacy platform role"},
+			{RoleID: "custom", Name: "on_call", Description: custom},
+		},
+	}
+	h := New(repo, fakeGuard{}, stubResponder{}, nil, nil)
+	routes := fakeRoutes{}
+	if err := h.Register(routes); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, query, id, text string }{
+		{"/api/v1/admin/rbac/permissions", "数据泄露", id, "查看数据泄露防护状态与策略"},
+		{"/api/v1/admin/rbac/roles", "平台管理员", builtin.SuperAdminID, "拥有全部控制台管理权限的内置平台管理员角色。"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		q := req.URL.Query()
+		q.Set("query", tc.query)
+		req.URL.RawQuery = q.Encode()
+		req = req.WithContext(transport.WithAcceptedLocales(req.Context(), []string{"zh-Hans"}))
+		out := httptest.NewRecorder()
+		routes["GET "+tc.path].ServeHTTP(out, req)
+		var reply struct {
+			Data []struct{ Description string }
+		}
+		if out.Code != http.StatusOK || json.Unmarshal(out.Body.Bytes(), &reply) != nil || len(reply.Data) != 2 || reply.Data[0].Description != tc.text || reply.Data[1].Description != custom {
+			t.Fatalf("%s returned %s", tc.path, out.Body.String())
+		}
+		if !slices.Contains(repo.queried.MatchingIDs, tc.id) || slices.Contains(repo.queried.MatchingIDs, "custom") || repo.queried.Query != tc.query {
+			t.Fatalf("localized query: %+v", repo.queried)
+		}
 	}
 }

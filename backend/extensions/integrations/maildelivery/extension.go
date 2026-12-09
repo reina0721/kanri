@@ -70,6 +70,7 @@ func (p *SettingsProviders) AddSettingsProvider(item SettingsProvider) error {
 }
 
 type Delivery interface {
+	Ready(context.Context) (bool, error)
 	Deliver(context.Context, Message) (Receipt, error)
 }
 
@@ -112,6 +113,10 @@ func BindChannels(in Inputs) (sender Delivery, err error) {
 }
 
 type senderView struct{ transport *delivery.Mailer }
+
+func (s *senderView) Ready(ctx context.Context) (bool, error) {
+	return s.transport.Ready(ctx)
+}
 
 func (s *senderView) Deliver(ctx context.Context, m Message) (Receipt, error) {
 	stage, err := s.transport.SubmitMultipart(ctx, m.Recipient, m.Subject, m.Text, m.HTML)

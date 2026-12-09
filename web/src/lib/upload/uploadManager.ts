@@ -305,7 +305,7 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
       if (entries.length === 0) return
 
       const cfg = useSiteConfigStore.getState().config
-      const limitBytes = maxFileSizeBytes || cfg.storage.maxFileSizeBytes || 0
+      const limitBytes = Math.min(maxFileSizeBytes || Infinity, cfg.storage.globalMaxFileBytes || Infinity)
       const createdTasks: UploadTask[] = []
 
       for (const entry of entries) {

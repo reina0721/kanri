@@ -43,6 +43,7 @@ var scenarios = [...]string{
 	"SendChangePasswordVerificationCode",
 	"SendResetPasswordVerificationCode",
 	"SendLoginVerificationCode",
+	"SendEnableUserEmail2FAVerificationCode",
 	"SendDisableUserEmail2FAVerificationCode",
 	"SendGeneral2FAEmailVerificationCode",
 	"SendGeneralEmailVerificationCode",

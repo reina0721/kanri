@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { publicSiteConfigQuery } from '@/lib/site-config'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Check, Globe, ShieldCheck } from 'lucide-react'
@@ -32,6 +34,7 @@ const LOCALE_OPTIONS = [
 export function BootstrapPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const initialized = useAuthStore((s) => s.initialized)
   const setupStatus = useAuthStore((s) => s.setupStatus)
   const bootstrapped = useAuthStore((s) => s.bootstrapped)
@@ -49,7 +52,6 @@ export function BootstrapPage() {
   const [loading, setLoading] = useState(false)
 
   // Step 2: Initial Site Branding
-  const [brandingBaseValues, setBrandingBaseValues] = useState<Record<string, unknown>>({})
   const [siteName, setSiteName] = useState('Kanri')
   const [publicBaseUrl, setPublicBaseUrl] = useState(() =>
     typeof window !== 'undefined' ? window.location.origin : '',
@@ -100,7 +102,6 @@ export function BootstrapPage() {
       setSupportEmail(email.trim())
       try {
         const current = await adminAPI.getRuntimeConfigNamespace('site.branding')
-        setBrandingBaseValues(current.values ?? {})
         if (typeof current.values?.siteName === 'string' && current.values.siteName.trim()) {
           setSiteName(current.values.siteName)
         }
@@ -137,10 +138,11 @@ export function BootstrapPage() {
     e.preventDefault()
     setSavingBranding(true)
     try {
+      const current = await adminAPI.getRuntimeConfigNamespace('site.branding')
       await adminAPI.putRuntimeConfigNamespace(
         'site.branding',
         {
-          ...brandingBaseValues,
+          ...(current.values ?? {}),
           siteName: siteName.trim() || 'Kanri',
           publicBaseUrl: publicBaseUrl.trim(),
           defaultLocale,
@@ -148,6 +150,7 @@ export function BootstrapPage() {
         },
         t('auth.bootstrapBrandingChangeNote'),
       )
+      await queryClient.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
       toast.success(t('auth.bootstrapComplete'))
       void navigate({ to: '/', replace: true })
     } catch (err) {

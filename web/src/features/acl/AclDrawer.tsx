@@ -23,6 +23,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import * as aclAPI from '@/lib/api/acl'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { resolveApiUrl } from '@/lib/api/client'
 import { isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import { listTeams } from '@/lib/api/syncClients'
@@ -106,6 +107,7 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
   const [policyOpen, setPolicyOpen] = useState(false)
   const [nodePolicy, setNodePolicy] = useState<NodeACLPolicyResponse | null>(null)
   const [policyStepUp, setPolicyStepUp] = useState(false)
+  const approvalsEnabled = useSiteConfigStore((s) => s.config.features.approvalsEnabled)
   const [policyApproval, setPolicyApproval] = useState(false)
   const [policyCidrs, setPolicyCidrs] = useState('')
   const [savingPolicy, setSavingPolicy] = useState(false)
@@ -901,7 +903,7 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                           </div>
                           <div className="flex items-center justify-between gap-3">
                             <span>{t('acl.approvalRequired')}</span>
-                            <Switch checked={policyApproval} onCheckedChange={setPolicyApproval} />
+                            <Switch checked={policyApproval} disabled={!approvalsEnabled && !policyApproval} onCheckedChange={setPolicyApproval} />
                           </div>
                           <div className="space-y-1">
                             <Label className="text-xs">{t('acl.allowedCidrsLabel')}</Label>

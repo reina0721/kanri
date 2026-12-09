@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { KeyRound, Lock, ShieldCheck, Unlock } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { useAuthStore } from '@/stores/auth-store'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
-import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -25,7 +25,10 @@ interface ElevatedBearerBarProps {
   onUnlocked?: (token: string) => void
 }
 
-function formatRemaining(expiresAt: string | null, nowMs: number): string | null {
+function formatRemaining(
+  expiresAt: string | null,
+  nowMs: number
+): string | null {
   if (!expiresAt) return null
   const diffSec = Math.floor((Date.parse(expiresAt) - nowMs) / 1000)
   if (Number.isNaN(diffSec) || diffSec <= 0) return null
@@ -34,7 +37,10 @@ function formatRemaining(expiresAt: string | null, nowMs: number): string | null
   return `${mins}:${String(secs).padStart(2, '0')}`
 }
 
-export function ElevatedBearerBar({ description, onUnlocked }: ElevatedBearerBarProps) {
+export function ElevatedBearerBar({
+  description,
+  onUnlocked,
+}: ElevatedBearerBarProps) {
   const { t } = useTranslation()
   const bearerToken = useAuthStore((s) => s.bearerToken)
   const bearerExpiresAt = useAuthStore((s) => s.bearerExpiresAt)
@@ -45,6 +51,9 @@ export function ElevatedBearerBar({ description, onUnlocked }: ElevatedBearerBar
   const [password, setPassword] = useState('')
   const [manualMode, setManualMode] = useState(false)
   const [manualToken, setManualToken] = useState('')
+  const [factor, setFactor] = useState('')
+  const [code, setCode] = useState('')
+  const [sending, setSending] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -63,14 +72,33 @@ export function ElevatedBearerBar({ description, onUnlocked }: ElevatedBearerBar
   const remaining = formatRemaining(bearerExpiresAt, nowMs)
   const unlocked = Boolean(bearerToken.trim())
 
+  function closeDialog() {
+    setOpen(false)
+    setPassword('')
+    setManualToken('')
+    setCode('')
+    setFactor('')
+  }
+
+  async function sendCode() {
+    setSending(true)
+    try {
+      await adminAPI.sendStepUpCode()
+      toast.success(t('factorRecovery.sent'))
+    } catch (error) {
+      toast.error(parseAdminError(error).message)
+    } finally {
+      setSending(false)
+    }
+  }
+
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault()
     if (manualMode) {
       const trimmed = manualToken.trim()
       if (!trimmed) return
       setBearerToken(trimmed, null)
-      setManualToken('')
-      setOpen(false)
+      closeDialog()
       toast.success(t('elevated.unlockedToast'))
       onUnlocked?.(trimmed)
       return
@@ -78,15 +106,25 @@ export function ElevatedBearerBar({ description, onUnlocked }: ElevatedBearerBar
     if (!password) return
     setSubmitting(true)
     try {
-      const res = await adminAPI.issueElevatedBearer(password)
+      const res = await adminAPI.issueElevatedBearer(
+        password,
+        code || undefined
+      )
       setBearerToken(res.token, res.expiresAt)
       setNowMs(Date.now())
-      setPassword('')
-      setOpen(false)
+      closeDialog()
       toast.success(t('elevated.unlockedToast'))
       onUnlocked?.(res.token)
     } catch (err) {
-      toast.error(parseAdminError(err).message)
+      const issue = parseAdminError(err)
+      if (issue.code === 'accounts.mfa_code_required') {
+        try {
+          setFactor((await adminAPI.getMyFactor()).method)
+        } catch (lookupError) {
+          toast.error(parseAdminError(lookupError).message)
+        }
+      }
+      toast.error(issue.message)
     } finally {
       setSubmitting(false)
     }
@@ -111,7 +149,9 @@ export function ElevatedBearerBar({ description, onUnlocked }: ElevatedBearerBar
           <div className='min-w-0 space-y-0.5'>
             <div className='flex flex-wrap items-center gap-2'>
               <span className='font-medium'>
-                {unlocked ? t('elevated.statusUnlocked') : t('elevated.statusLocked')}
+                {unlocked
+                  ? t('elevated.statusUnlocked')
+                  : t('elevated.statusLocked')}
               </span>
               {unlocked && remaining && (
                 <Badge variant='secondary' className='font-mono text-[11px]'>
@@ -176,7 +216,10 @@ export function ElevatedBearerBar({ description, onUnlocked }: ElevatedBearerBar
         </div>
       </div>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(value) => (value ? setOpen(true) : closeDialog())}
+      >
         <DialogContent className='sm:max-w-md'>
           <DialogHeader>
             <DialogTitle className='flex items-center gap-2'>
@@ -189,7 +232,9 @@ export function ElevatedBearerBar({ description, onUnlocked }: ElevatedBearerBar
           <form onSubmit={(e) => void handleUnlock(e)} className='space-y-4'>
             {!manualMode ? (
               <div className='space-y-1.5'>
-                <Label htmlFor='elevated-password'>{t('elevated.passwordLabel')}</Label>
+                <Label htmlFor='elevated-password'>
+                  {t('elevated.passwordLabel')}
+                </Label>
                 <Input
                   id='elevated-password'
                   type='password'
@@ -203,7 +248,9 @@ export function ElevatedBearerBar({ description, onUnlocked }: ElevatedBearerBar
               </div>
             ) : (
               <div className='space-y-1.5'>
-                <Label htmlFor='elevated-manual-token'>{t('elevated.manualTokenLabel')}</Label>
+                <Label htmlFor='elevated-manual-token'>
+                  {t('elevated.manualTokenLabel')}
+                </Label>
                 <Input
                   id='elevated-manual-token'
                   type='password'
@@ -217,21 +264,52 @@ export function ElevatedBearerBar({ description, onUnlocked }: ElevatedBearerBar
               </div>
             )}
 
+            {!manualMode && factor && (
+              <div className='space-y-2'>
+                <Label htmlFor='elevated-code'>
+                  {t('factorRecovery.code')}
+                </Label>
+                <Input
+                  id='elevated-code'
+                  autoComplete='one-time-code'
+                  value={code}
+                  required
+                  onChange={(e) => setCode(e.target.value)}
+                />
+                {factor === 'email' && (
+                  <Button
+                    type='button'
+                    variant='outline'
+                    onClick={sendCode}
+                    disabled={sending}
+                  >
+                    {t('factorRecovery.send')}
+                  </Button>
+                )}
+              </div>
+            )}
+
             <div className='flex justify-between text-xs'>
               <button
                 type='button'
                 className='text-muted-foreground underline hover:text-foreground'
                 onClick={() => setManualMode((v) => !v)}
               >
-                {manualMode ? t('elevated.usePasswordMode') : t('elevated.useManualMode')}
+                {manualMode
+                  ? t('elevated.usePasswordMode')
+                  : t('elevated.useManualMode')}
               </button>
             </div>
 
             <DialogFooter>
-              <Button type='button' variant='outline' onClick={() => setOpen(false)}>
+              <Button type='button' variant='outline' onClick={closeDialog}>
                 {t('common.cancel')}
               </Button>
-              <Button type='submit' disabled={submitting} data-testid='elevated-submit-btn'>
+              <Button
+                type='submit'
+                disabled={submitting}
+                data-testid='elevated-submit-btn'
+              >
                 {submitting ? t('common.loading') : t('elevated.confirmUnlock')}
               </Button>
             </DialogFooter>

@@ -99,6 +99,7 @@ func TestFactorEmailClaimsAndDelivery(t *testing.T) {
 	}
 
 	now = time.Now()
+	s.Account.UUID, s.Account.Email, s.Account.Method = "old", "old@example.test", "email"
 	y, m, d := now.Date()
 	now = time.Date(y, m, d, 0, 1, 0, 0, now.Location())
 	if err := db.Collection(store.ColGeneralEmail).Insert(ctx, map[string]any{
@@ -205,6 +206,7 @@ func TestProofStoreDistinguishesMissingRowsFromDecodeFailure(t *testing.T) {
 	now := time.Now()
 	f.Now = func() time.Time { return now }
 	const address = "decode@example.test"
+	f.Account.UUID, f.Account.Email, f.Account.Method = "existing", address, "email"
 	missing := f.VerifyEmail(ctx, address, "123456", "login")
 	if !errors.Is(missing, datastore.ErrNotFound) || transport.Failure(missing) != transport.BusinessFailure {
 		t.Fatal("missing challenge did not retain its expected refusal")
@@ -350,5 +352,57 @@ func TestMailClockRolloverUsesInstanceTimezone(t *testing.T) {
 	))
 	if err != nil || n != 1 {
 		t.Fatal("wrong reserved local-day generation")
+	}
+}
+
+func TestEmailProofsRequireTheirOriginalFactorEnrollment(t *testing.T) {
+	const address = "same@example.test"
+	for _, tc := range []struct {
+		purpose   string
+		bound     bool
+		revision  int64
+		accountID string
+		valid     bool
+	}{
+		{"step-up", true, 3, "employee", false},
+		{"update-email", true, 3, "employee", false},
+		{"update-password", true, 3, "employee", false},
+		{"step-up", true, 4, "employee", true},
+		{"login", false, 4, "employee", true},
+		{"login", false, 3, "employee", false},
+		{"login", false, 4, "other-account", false},
+		{"login", false, 0, "", false},
+		{"forgot-password", false, 0, "", true},
+		{"registration", false, 0, "", true},
+		{"update-email", false, 0, "", true},
+	} {
+		t.Run(tc.purpose, func(t *testing.T) {
+			f, db := verificationtest.New(t)
+			f.Account.UUID, f.Account.Token, f.Account.Email, f.Account.Method, f.Account.Revision = "employee", "session", address, "email", 4
+			col := store.ColGeneralEmail
+			doc := map[string]any{"_id": store.NewHexID(), "exclusive": tc.purpose, "used": false, "verificationCode": "001234", "verificationCreatedDate": f.Now().UnixMilli()}
+			if tc.accountID != "" {
+				doc["factorAccountId"] = tc.accountID
+				doc["factorRevision"] = tc.revision
+			}
+			if tc.bound {
+				col = store.ColFactorEmail
+				doc["uuid"] = "employee"
+			} else {
+				doc["emailLowerCase"] = address
+			}
+			if err := db.Collection(col).Insert(t.Context(), doc); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			if tc.bound {
+				err = f.VerifyAccount(t.Context(), "employee", "session", "001234", tc.purpose)
+			} else {
+				err = f.VerifyEmail(t.Context(), address, "001234", tc.purpose)
+			}
+			if (err == nil) != tc.valid {
+				t.Fatalf("revision %d, valid %t: %v", tc.revision, tc.valid, err)
+			}
+		})
 	}
 }

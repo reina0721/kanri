@@ -2,18 +2,9 @@ import { apiRequest } from './client'
 import type { PublicSiteConfig } from './types'
 
 export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
-  branding: {
-    siteName: 'Kanri',
-    tagline: '',
-    logoUrl: '',
-    faviconUrl: '',
-    publicBaseUrl: '',
-    supportEmail: '',
-    announcementEnabled: false,
-    announcementText: '',
-    announcementVariant: 'info',
-    announcementDismissible: true,
-  },
+  siteName: 'Kanri',
+  defaultLocale: '',
+  announcementEnabled: false,
   portal: {
     consoleUrl: '',
     uploadMultipartThresholdMb: 16,
@@ -32,55 +23,36 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
     searchDebounceMs: 250,
   },
   auth: {
+    mailDeliveryEnabled: false,
     allowMagicLinkLogin: false,
-    require2FAForAll: false,
-    minPasswordLength: 8,
-    requireUppercase: false,
-    requireNumber: false,
-    requireSymbol: false,
+    requireMfaForAllUsers: false,
+    passwordMinLength: 8,
+    passwordRequireUppercase: false,
+    passwordRequireLowercase: false,
+    passwordRequireDigit: false,
+    passwordRequireSymbol: false,
   },
-  storage: {
-    maxFileSizeBytes: 512 * 1024 * 1024,
-    defaultSpaceQuotaBytes: 0,
-    quotaWarningPercent: 85,
-  },
-  pats: {
-    enabled: true,
-    maxPerUser: 20,
-    maxTtlDays: 365,
-    defaultTtlDays: 90,
-  },
+  storage: { globalMaxFileBytes: 0 },
+  pats: { enabled: false, maxTokensPerUser: 0, maxExpiryDays: 0 },
   preview: {
-    enabled: true,
-    officeConvertEnabled: false,
-    watermarkOpacity: 0.14,
-    watermarkRotationDeg: -24,
-    watermarkFontSize: 16,
-    thumbnailMaxWidthPx: 480,
+    enabled: false,
+    watermarkEnabled: true,
+    watermarkOpacity: 0.25,
+    watermarkRotation: -35,
+    watermarkFontSize: 28,
+    maxPages: 0,
   },
-  realtime: {
-    enabled: true,
-    heartbeatSeconds: 30,
-  },
+  realtime: { heartbeatSeconds: 25 },
   features: {
-    fullTextSearch: false,
-    comments: false,
-    approvals: false,
-    realtimeCollab: false,
-    notifications: false,
+    fulltextSearchEnabled: false,
+    commentsEnabled: false,
+    approvalsEnabled: false,
+    locksEnabled: false,
+    collabEnabled: false,
+    notificationsEnabled: false,
   },
 }
 
 export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
-  const raw = await apiRequest<Partial<PublicSiteConfig>>('/api/v1/site/config')
-  return {
-    branding: { ...DEFAULT_PUBLIC_SITE_CONFIG.branding, ...(raw?.branding ?? {}) },
-    portal: { ...DEFAULT_PUBLIC_SITE_CONFIG.portal, ...(raw?.portal ?? {}) },
-    auth: { ...DEFAULT_PUBLIC_SITE_CONFIG.auth, ...(raw?.auth ?? {}) },
-    storage: { ...DEFAULT_PUBLIC_SITE_CONFIG.storage, ...(raw?.storage ?? {}) },
-    pats: { ...DEFAULT_PUBLIC_SITE_CONFIG.pats, ...(raw?.pats ?? {}) },
-    preview: { ...DEFAULT_PUBLIC_SITE_CONFIG.preview, ...(raw?.preview ?? {}) },
-    realtime: { ...DEFAULT_PUBLIC_SITE_CONFIG.realtime, ...(raw?.realtime ?? {}) },
-    features: { ...DEFAULT_PUBLIC_SITE_CONFIG.features, ...(raw?.features ?? {}) },
-  }
+  return apiRequest<PublicSiteConfig>('/api/v1/site/config')
 }

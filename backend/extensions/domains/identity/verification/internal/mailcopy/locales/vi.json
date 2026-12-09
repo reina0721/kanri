@@ -48,6 +48,10 @@
     "login_alert": {
       "subject": "Phát hiện đăng nhập mới",
       "instruction": "Chúng tôi phát hiện lượt đăng nhập vào tài khoản Kanri của bạn từ thiết bị hoặc vị trí mới. Nếu không phải bạn, hãy thu hồi các phiên và đổi mật khẩu ngay."
+    },
+    "SendEnableUserEmail2FAVerificationCode": {
+      "subject": "Bật xác thực hai bước qua email",
+      "instruction": "Nhập mã này để bật xác thực hai bước qua email cho tài khoản của bạn."
     }
   }
 }

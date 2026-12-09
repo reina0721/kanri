@@ -1,3 +1,4 @@
+import { SiteFooter } from '@/components/SiteFooter'
 import { WatermarkShield } from '@/components/WatermarkShield'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -141,7 +142,8 @@ export default function ShareLandingPage() {
   const { token } = useParams()
   const navigate = useNavigate()
   const profile = useSessionStore((s) => s.profile)
-  const siteName = useSiteConfigStore((s) => s.config.branding.siteName)
+  const logoUrl = useSiteConfigStore((s) => s.config.logoUrl)
+  const siteName = useSiteConfigStore((s) => s.config.siteName)
 
   const [peek, setPeek] = useState<SharePeekPayload | null>(null)
   const [password, setPassword] = useState('')
@@ -268,7 +270,7 @@ export default function ShareLandingPage() {
       <div className="mx-auto max-w-5xl space-y-6">
         <div className="flex items-center justify-between gap-2 border-b pb-4">
           <div className="flex items-center gap-2">
-            <BookOpenCheck className="size-6 text-primary" />
+            {logoUrl ? <img src={resolveApiUrl(logoUrl)} alt="" className="size-6 object-contain" /> : <BookOpenCheck className="size-6 text-primary" />}
             <h1 className="text-lg font-semibold">
               {siteName ? `${siteName} · ` : ''}
               {data?.kind === 'folder' || peek?.kind === 'folder'
@@ -458,6 +460,7 @@ export default function ShareLandingPage() {
             <SharedFileViewer data={data} />
           </div>
         )}
+        <SiteFooter />
       </div>
     </div>
   )

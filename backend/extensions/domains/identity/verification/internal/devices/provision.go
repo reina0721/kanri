@@ -10,102 +10,98 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/fault"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/action"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/proof"
 )
 
-func (s *Actions) CreateFactor(ctx context.Context, in action.Input, isTOTP bool) (resp action.Factor) {
-	outcome := fault.NoFailure
-	var cause error
-	event := audit.Event{Action: audit.Define("verification.email.enable")}
-	if isTOTP {
-		event.Action = audit.Define("verification.totp.prepare")
-	}
-	defer func() {
-		resp.Disposition, resp.Cause = outcome, cause
-		s.finishAudit(ctx, event, resp.Applied(), outcome)
-	}()
+type enrollmentStep func(context.Context, api.FactorAccount, action.Input, *audit.Event) action.Factor
+
+func (s *Actions) PrepareTOTP(ctx context.Context, in action.Input) action.Factor {
+	return s.withInactiveAccount(ctx, in, audit.Define("verification.totp.prepare"), s.prepareTOTP)
+}
+
+func (s *Actions) ConfirmEmail(ctx context.Context, in action.Input) action.Factor {
+	return s.withInactiveAccount(ctx, in, audit.Define("verification.email.enable"), s.confirmEmail)
+}
+
+func (s *Actions) withInactiveAccount(ctx context.Context, in action.Input, name audit.Action, step enrollmentStep) (r action.Factor) {
+	event := audit.Event{Action: name}
+	defer func() { s.finishAudit(ctx, event, r.Applied(), r.Disposition) }()
 	a, err := s.Devices.Session(ctx, in.UUID, in.Token)
-	resp.Code = action.CreateSession
 	if err != nil {
-		cause = proof.FromStore(err)
-		outcome = fault.Classify(cause)
-		return resp
+		return factorFailure(action.CreateSession, proof.FromStore(err))
 	}
-	event.Actor = audit.UUID(a.UUID)
-	event.Object = audit.Ref("account", a.UUID)
+	event.Actor, event.Object = audit.UUID(a.UUID), audit.Ref("account", a.UUID)
 	if !admission.AllowOrigin(ctx, s.Admission, admission.Credentials) {
-		resp.Code = action.CreateOriginDenied
-		outcome = fault.Rejected
-		return resp
+		return action.Factor{Code: action.CreateOriginDenied, Disposition: fault.Rejected}
 	}
-	release, allowed, retryAfter := admission.BeginWithRetry(ctx, s.Admission, admission.Credentials, admission.VerifiedUUID(a.UUID))
+	release, allowed, retry := admission.BeginWithRetry(ctx, s.Admission, admission.Credentials, admission.VerifiedUUID(a.UUID))
 	if !allowed {
-		resp.Code = action.CreateRateLimited
-		resp.RetryAfterSeconds = retryAfter
-		outcome = fault.Rejected
-		return resp
+		return action.Factor{Code: action.CreateRateLimited, Disposition: fault.Rejected, RetryAfterSeconds: retry}
 	}
 	defer release()
-	if a.Type == "email" || a.Type == "totp" {
-		outcome = fault.Rejected
-		resp.ExistingType = a.Type
-		resp.Code = action.AlreadyEnabled
-		return resp
+	if a.Type == "totp" || a.Type == "email" {
+		return action.Factor{Code: action.AlreadyEnabled, Disposition: fault.Rejected, ExistingType: a.Type}
 	}
-	now := s.Now().UnixMilli()
-	if isTOTP {
-		enabled, err := s.Devices.HasEnabledTOTP(ctx, a.UUID)
-		if err != nil {
-			cause = err
-			outcome = fault.Classify(cause)
-			resp.Code = action.DeviceLookupFailed
-			return resp
-		}
-		if enabled {
-			outcome = fault.Rejected
-			resp.ExistingType = "totp"
-			resp.Code = action.StoredDeviceEnabled
-			return resp
-		}
-		key, err := totp.Generate(totp.GenerateOpts{Issuer: "Kanri", AccountName: cmp.Or(a.Email, a.UUID, "Kanri"), SecretSize: 20, Rand: entropy.Reader(s.Bytes)})
-		if err != nil {
-			cause = err
-			outcome = fault.Classify(cause)
-			resp.Code = action.KeyGenerationFailed
-			return resp
-		}
-		secret := key.Secret()
-		uri := "otpauth://totp/" + url.PathEscape("Kanri:"+a.Email) + "?" + url.Values{"secret": {secret}, "issuer": {"Kanri"}}.Encode()
-		event.Outcome = audit.Unconfirmed
-		err = s.Devices.SavePendingTOTP(ctx, a.UUID, secret, uri, now)
-		if err != nil {
-			event.Outcome = audit.WriteFailure(err)
-			cause = err
-			outcome = fault.Classify(cause)
-			resp.Code = action.PendingWriteFailed
-			return resp
-		}
-		resp.Data = &action.MethodData{OTPAuth: uri}
-	} else {
-		if a.EmailLower == "" {
-			outcome = fault.Rejected
-			resp.Code = action.EmailMissing
-			return resp
-		}
-		event.Outcome = audit.Unconfirmed
-		if err := s.Devices.EnableEmail(ctx, a.UUID, in.Token, now); err != nil {
-			event.Outcome = audit.WriteFailure(err)
-			cause = proof.FromStore(err)
-			outcome = fault.Classify(cause)
-			resp.Code = action.EmailWriteFailed
-			return resp
-		}
-		resp.Data = &action.MethodData{Email: a.Email, EmailLower: a.EmailLower}
-	}
-	resp.Code = action.Created
-	return resp
+	return step(ctx, a, in, &event)
 }
+
+func factorFailure(code action.FactorCode, err error) action.Factor {
+	return action.Factor{Code: code, Cause: err, Disposition: fault.Classify(err)}
+}
+
+func (s *Actions) prepareTOTP(ctx context.Context, a api.FactorAccount, _ action.Input, event *audit.Event) action.Factor {
+	enabled, err := s.Devices.HasEnabledTOTP(ctx, a.UUID)
+	if err != nil {
+		return factorFailure(action.DeviceLookupFailed, err)
+	}
+	if enabled {
+		return action.Factor{Code: action.StoredDeviceEnabled, ExistingType: "totp", Disposition: fault.Rejected}
+	}
+	key, err := totp.Generate(totp.GenerateOpts{Issuer: "Kanri", AccountName: cmp.Or(a.Email, a.UUID, "Kanri"), SecretSize: 20, Rand: entropy.Reader(s.Bytes)})
+	if err != nil {
+		return factorFailure(action.KeyGenerationFailed, err)
+	}
+	secret := key.Secret()
+	uri := "otpauth://totp/" + url.PathEscape("Kanri:"+a.Email) + "?" + url.Values{"secret": {secret}, "issuer": {"Kanri"}}.Encode()
+	event.Outcome = audit.Unconfirmed
+	if err = s.Devices.SavePendingTOTP(ctx, a.UUID, secret, uri, a.Revision, s.Now().UnixMilli()); err != nil {
+		event.Outcome = audit.WriteFailure(err)
+		return factorFailure(action.PendingWriteFailed, err)
+	}
+	return action.Factor{Code: action.Created, Data: &action.MethodData{OTPAuth: uri}}
+}
+
+func (s *Actions) confirmEmail(ctx context.Context, a api.FactorAccount, in action.Input, event *audit.Event) action.Factor {
+	if a.EmailLower == "" {
+		return action.Factor{Code: action.EmailMissing, Disposition: fault.Rejected}
+	}
+	if s.MailReadiness == nil {
+		return action.Factor{Code: action.FactorMailUnavailable, Disposition: fault.Dependency}
+	}
+	ready, err := s.MailReadiness.Ready(ctx)
+	if err != nil {
+		return factorFailure(action.EmailWriteFailed, err)
+	}
+	if !ready {
+		return action.Factor{Code: action.FactorMailUnavailable, Disposition: fault.Dependency}
+	}
+	ch, err := s.CheckEmail(ctx, true, a.UUID, in.Code, "enable-email-2fa")
+	if err != nil {
+		return factorFailure(action.ConfirmProofFailed, err)
+	}
+	if ch.Recipient != a.EmailLower || ch.Revision != a.Revision {
+		return action.Factor{Code: action.ConfirmProofFailed, Disposition: fault.Rejected}
+	}
+	event.Outcome = audit.Unconfirmed
+	if err = s.Devices.ConfirmEmail(ctx, a, in.Token, ch, s.Now().UnixMilli()); err != nil {
+		event.Outcome = audit.WriteFailure(err)
+		return factorFailure(action.EmailWriteFailed, proof.FromStore(err))
+	}
+	return action.Factor{Code: action.EmailConfirmed}
+}
+
 func (s *Actions) ConfirmTOTP(ctx context.Context, in action.Input) (resp action.Factor) {
 	outcome := fault.NoFailure
 	var cause error

@@ -306,10 +306,3 @@ func (h Handlers) archiveCollab(w http.ResponseWriter, r *http.Request, p access
 		"sizeBytes":  res.SizeBytes,
 	})
 }
-
-func (h Handlers) serveCollabWS(w http.ResponseWriter, r *http.Request) {
-	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
-	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
-	ticket := strings.TrimSpace(r.URL.Query().Get("ticket"))
-	h.Store.ServeCollabWS(w, r, spaceID, nodeID, ticket)
-}

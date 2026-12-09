@@ -95,7 +95,7 @@ Every persistence-owning extension contributes one `storage.DomainDescriptor` to
 | `system.auditstore` | `serverfull` | `audit` | `datastore` | `8` | `audit-facts` | — |
 | `system.maintenance` | `datamaintain` | `config` | `datastore` | `9` | `maintenance-checkpoints` | — |
 | `domains.rbac` | `serverfull` | `data` | `datastore` | `10` | `rbac-api-lists`, `rbac-roles`, `rbac_role_assignments` | — |
-| `domains.accounts` | `serverfull` | `data` | `datastore` | `20` | `user-auths`, `user_sessions`, `sequence-values`, `registration-policies`, `entrance-quiz-bank`, `entrance-quiz-passes` | `domains.profiles`, `domains.invitations`, `domains.verification` |
+| `domains.accounts` | `serverfull` | `data` | `datastore` | `20` | `user-auths`, `user_sessions`, `sequence-values`, `registration-policies`, `entrance-quiz-bank`, `entrance-quiz-passes`, `factor-reset-receipts` | `domains.profiles`, `domains.invitations`, `domains.verification` |
 | `domains.profiles` | `serverfull` | `data` | `datastore` | `21` | `user-infos`, `user-settings` | `domains.accounts` |
 | `domains.invitations` | `serverfull` | `data` | `datastore` | `22` | `user-invitation-codes` | `domains.accounts` |
 | `domains.pats` | `serverfull` | `data` | `datastore` | `23` | `personal-access-tokens` | — |

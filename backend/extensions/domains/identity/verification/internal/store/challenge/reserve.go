@@ -67,6 +67,10 @@ func (s *Challenges) reserve(ctx context.Context, in store.EmailReservationInput
 			} else {
 				previousDoc = nil
 			}
+			if (in.Bound || in.Purpose == "login") && previous.AccountID != "" &&
+				previous.AccountID == in.AccountID && previous.Revision > in.Revision {
+				return datastore.ErrNotFound
+			}
 			sends, attempts, allowed := counts(previous, current)
 			if !allowed {
 				return nil
@@ -85,6 +89,11 @@ func (s *Challenges) reserve(ctx context.Context, in store.EmailReservationInput
 					"used":                    false,
 					"createdDateTime":         generation,
 					"editedDateTime":          generation,
+				}
+
+				if in.AccountID != "" || in.Bound {
+					doc["factorAccountId"] = in.AccountID
+					doc["factorRevision"] = in.Revision
 				}
 				if !in.Bound {
 					doc["email"] = in.Email
@@ -108,6 +117,14 @@ func (s *Challenges) reserve(ctx context.Context, in store.EmailReservationInput
 					Set("used", false).
 					Set("createdDateTime", generation).
 					Set("editedDateTime", generation)
+				if in.Bound {
+					upd = upd.Unset("enrollmentEmail")
+				}
+				if in.AccountID != "" || in.Bound {
+					upd = upd.Set("factorAccountId", in.AccountID).Set("factorRevision", in.Revision)
+				} else {
+					upd = upd.Unset("factorAccountId").Unset("factorRevision")
+				}
 				if !in.Bound {
 					upd = upd.Set("email", in.Email)
 				}
@@ -132,6 +149,9 @@ func (s *Challenges) reserve(ctx context.Context, in store.EmailReservationInput
 				datastore.Eq("used", false),
 				datastore.Eq("totalVerifierTimesToday", attempts),
 			}
+			if in.AccountID != "" {
+				matchClauses = append(matchClauses, datastore.Eq("factorAccountId", in.AccountID), datastore.Eq("factorRevision", in.Revision))
+			}
 			receipt = &store.DeliveryReservation{}
 			if id != "" {
 				if err := s.Statements.Reserve(tx, st, id, in.Bound, current); err != nil {
@@ -139,7 +159,19 @@ func (s *Challenges) reserve(ctx context.Context, in store.EmailReservationInput
 				}
 				matchClauses = append(matchClauses, datastore.Eq("deliveryGeneration", id))
 				receipt.ID = id
-				receipt.Finish = func(ctx context.Context, outcome string) error { return s.Statements.Accepted(ctx, id, outcome) }
+				receipt.Finish = func(ctx context.Context, outcome string) error {
+					if in.Purpose != "enable-email-2fa" || !in.Bound {
+						return s.Statements.Accepted(ctx, id, outcome)
+					}
+					// A reserved or uncertain SMTP attempt cannot enable a factor.
+					return st.WithinTx(ctx, func(tx context.Context) error {
+						if err := s.Statements.Accepted(tx, id, outcome); err != nil {
+							return err
+						}
+						matched, err := col.UpdateOne(tx, datastore.And(datastore.Eq(key, in.Owner), datastore.Eq("deliveryGeneration", id), datastore.Eq("used", false)), datastore.NewUpdate().Set("enrollmentEmail", in.Email))
+						return store.Matched(matched, err)
+					})
+				}
 				receipt.Resolve = func(ctx context.Context, outcome string, matched bool, restoreErr error) error {
 					return s.Statements.Rejected(ctx, id, outcome, matched, restoreErr)
 				}

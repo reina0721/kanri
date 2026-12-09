@@ -314,7 +314,7 @@ func (h Handlers) listScopes(w http.ResponseWriter, r *http.Request, _ *access.P
 	accepted := transport.AcceptedLocales(r.Context())
 	out := make([]scopeItemDTO, 0, len(scopes))
 	for _, sc := range scopes {
-		desc, _ := locales.Catalog().Render(accepted, scopeDescriptionKey(sc), nil)
+		_, desc := locales.Catalog().Render(accepted, scopeDescriptionKey(sc), nil)
 		out = append(out, scopeItemDTO{
 			Scope:       sc,
 			Description: desc,

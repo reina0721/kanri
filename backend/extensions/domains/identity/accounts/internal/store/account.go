@@ -14,6 +14,11 @@ import (
 )
 
 type document struct {
+	FactorResetPending      bool     `ds:"factorResetPending,omitempty"`
+	FactorResetKey          string   `ds:"factorResetKey,omitempty"`
+	FactorRevision          int64    `ds:"factorRevision,omitempty"`
+	EnrollmentTokenHash     string   `ds:"enrollmentTokenHash,omitempty"`
+	EnrollmentExpiresAt     int64    `ds:"enrollmentExpiresAt,omitempty"`
 	UUID                    string   `ds:"UUID"`
 	UID                     *int64   `ds:"uid,omitempty"`
 	Email                   string   `ds:"email"`
@@ -257,6 +262,9 @@ func (s *Store) DeleteAccountByUUID(ctx context.Context, accountID string) error
 	}
 	if err := st.WithinTx(ctx, func(txCtx context.Context) error {
 		if _, err := st.Collection(ColUserSessions).DeleteMany(txCtx, datastore.Eq("accountId", accountID)); err != nil {
+			return err
+		}
+		if _, err := st.Collection(ColFactorResetReceipts).DeleteMany(txCtx, datastore.Eq("accountId", accountID)); err != nil {
 			return err
 		}
 		if _, err := st.Collection(ColUserAuths).DeleteOne(txCtx, datastore.Eq("UUID", accountID)); err != nil {

@@ -1,6 +1,6 @@
 import { useDesignModeStore, type ThemeMode } from '@/features/designtoggle/designmode'
 import * as authAPI from '@/lib/api/auth'
-import i18next, { normalizeLocale } from '@/lib/i18n'
+import i18next, { detectInitialLocale, normalizeLocale } from '@/lib/i18n'
 import { create } from 'zustand'
 
 interface UserSettingsState {
@@ -21,22 +21,13 @@ interface UserSettingsState {
   }) => void
 }
 
-function getInitialLocale(): string {
-  if (typeof window !== 'undefined') {
-    const stored = window.localStorage.getItem('kanri-locale')
-    if (stored) return normalizeLocale(stored)
-    if (navigator.language) return normalizeLocale(navigator.language)
-  }
-  return 'zh-Hans'
-}
-
 function normalizeThemeMode(raw?: string): ThemeMode | null {
   if (raw === 'light' || raw === 'dark' || raw === 'system') return raw
   return null
 }
 
 export const useUserSettingsStore = create<UserSettingsState>((set) => ({
-  locale: getInitialLocale(),
+  locale: detectInitialLocale(),
   defaultViewMode: 'list',
   editorMode: 'split',
   autoSave: false,
@@ -70,7 +61,7 @@ export const useUserSettingsStore = create<UserSettingsState>((set) => ({
 
   hydrateFromServer: (settings) => {
     const serverLocale = settings.locale ? normalizeLocale(settings.locale) : null
-    const nextLocale = serverLocale ?? getInitialLocale()
+    const nextLocale = serverLocale ?? normalizeLocale(i18next.language)
     if (typeof window !== 'undefined' && serverLocale) {
       window.localStorage.setItem('kanri-locale', serverLocale)
     }

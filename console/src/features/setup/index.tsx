@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { publicSiteConfigQuery } from '@/lib/site-config'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
@@ -314,6 +316,7 @@ function ProbeBadge({ result }: { result: StorageProbeResult | null | undefined 
 export function SetupWizardPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const bootstrapAuth = useAuthStore((s) => s.auth.bootstrap)
 
   const [loadingStatus, setLoadingStatus] = useState(true)
@@ -616,8 +619,9 @@ export function SetupWizardPage() {
               },
               t('auth.bootstrapBrandingChangeNote'),
             )
+            await queryClient.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
           } catch {
-            // Non-blocking: admin can adjust branding later in System -> Runtime Config.
+            toast.warning(t('setup.brandingWriteFailed'))
           }
         }
         toast.success(t('setup.appliedSuccess'))

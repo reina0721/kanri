@@ -48,6 +48,10 @@
     "login_alert": {
       "subject": "새로운 로그인이 감지되었습니다",
       "instruction": "새로운 기기 또는 지역에서 Kanri 계정 로그인이 감지되었습니다. 본인이 아니라면 즉시 세션을 해지하고 비밀번호를 변경하세요."
+    },
+    "SendEnableUserEmail2FAVerificationCode": {
+      "subject": "이메일 2단계 인증 켜기",
+      "instruction": "이 코드를 입력하여 계정의 이메일 2단계 인증을 활성화하세요."
     }
   }
 }

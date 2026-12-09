@@ -1,5 +1,7 @@
 import { BookOpenCheck, ExternalLink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { SiteFooter } from '@/components/site-branding'
+import { usePublicSiteConfig } from '@/lib/site-config'
 import { useLayout } from '@/context/layout-provider'
 import {
   Sidebar,
@@ -21,6 +23,7 @@ const WEB_APP_URL =
 export function AppSidebar() {
   const { t } = useTranslation()
   const { collapsible, variant } = useLayout()
+  const site = usePublicSiteConfig()
   const navGroups = useKanriNavGroups()
 
   return (
@@ -31,12 +34,12 @@ export function AppSidebar() {
             <SidebarMenuButton size='lg' asChild>
               <a href='/'>
                 <div className='flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground'>
-                  <BookOpenCheck className='size-4' />
+                  {site?.logoUrl ? <img src={site.logoUrl} alt='' className='size-8 object-contain' /> : <BookOpenCheck className='size-4' />}
                 </div>
                 <div className='grid flex-1 text-start text-sm leading-tight'>
-                  <span className='truncate font-semibold'>{t('brand')}</span>
+                  <span className='truncate font-semibold'>{site?.siteName || t('brand')}</span>
                   <span className='truncate text-xs text-muted-foreground'>
-                    {t('brandSub')}
+                    {site?.siteTagline || t('brandSub')}
                   </span>
                 </div>
               </a>
@@ -55,13 +58,14 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild tooltip={t('nav.openWeb')}>
-              <a href={WEB_APP_URL} target='_blank' rel='noopener noreferrer'>
+              <a href={site?.publicBaseUrl || WEB_APP_URL} target='_blank' rel='noopener noreferrer'>
                 <ExternalLink className='size-4' />
                 <span>{t('nav.openWeb')}</span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
+        <SiteFooter />
         <NavUser />
       </SidebarFooter>
       <SidebarRail />

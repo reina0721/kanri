@@ -33,6 +33,7 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+        - enrollmentAuth: []
       responses:
         "201":
           description: Pending TOTP authenticator provisioned
@@ -44,6 +45,7 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+        - enrollmentAuth: []
       responses:
         "200":
           description: TOTP enabled and recovery credentials issued
@@ -61,14 +63,87 @@ paths:
   /api/v1/me/2fa/email:
     post:
       operationId: enableEmailTwoFactor
-      summary: Enable email-based 2FA for the authenticated user
+      deprecated: true
+      summary: Retired direct email enrollment endpoint
       tags: [identity, verification]
       security:
         - sessionCookie: []
         - bearerAuth: []
       responses:
-        "201":
-          description: Email 2FA enabled
+        "410":
+          description: Use the prepare and confirm operations
+  /api/v1/me/2fa/email/prepare:
+    post:
+      operationId: prepareEmailTwoFactor
+      summary: Verify the current password and send an enrollment code to the bound email address
+      tags: [identity, verification]
+      description: Accepts a session or an Authorization header with the Enrollment scheme.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - enrollmentAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Email accepted with expiry and resend cooldown in seconds
+        "503":
+          description: Mail transport unavailable
+  /api/v1/me/2fa/email/confirm:
+    post:
+      operationId: confirmEmailTwoFactor
+      summary: Consume the enrollment code and activate email two-factor authentication
+      tags: [identity, verification]
+      description: Accepts a session or an Authorization header with the Enrollment scheme.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+        - enrollmentAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verificationCode]
+              properties:
+                verificationCode: { type: string }
+      responses:
+        "200":
+          description: Email two-factor authentication enabled
+  /api/v1/admin/users/{uid}/2fa/reset:
+    post:
+      operationId: resetEmployeeTwoFactor
+      summary: Clear the employee's two-factor enrollment and revoke active sessions
+      tags: [identity, verification]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Two-factor enrollment reset
+        "403":
+          description: Built-in super administrator role is required and the target must be a different account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId]
+              properties:
+                requestId: { type: string, format: uuid, description: Reuse this ID when retrying the same reset. }
   /api/v1/me/2fa/email/disable:
     post:
       operationId: disableEmailTwoFactor
@@ -107,3 +182,9 @@ paths:
       responses:
         "200":
           description: Magic login link accepted for delivery
+components:
+  securitySchemes:
+    enrollmentAuth:
+      type: http
+      scheme: Enrollment
+      description: A short-lived password-verified credential for factor preparation and confirmation. The account consumes it on successful enrollment.

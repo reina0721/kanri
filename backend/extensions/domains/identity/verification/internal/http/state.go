@@ -15,12 +15,15 @@ import (
 type State = api.FactorStates
 
 type FactorOperations interface {
-	CreateFactor(ctx context.Context, in action.Input, isTOTP bool) action.Factor
+	ResetEmployee(context.Context, access.Principal, int64, string) error
+	PrepareTOTP(ctx context.Context, in action.Input) action.Factor
+	ConfirmEmail(ctx context.Context, in action.Input) action.Factor
 	ConfirmTOTP(ctx context.Context, in action.Input) action.Factor
 	DeleteFactor(ctx context.Context, in action.Input, isTOTP bool) action.Factor
 }
 
 type Mail interface {
+	PrepareEnrollment(context.Context, action.Input) action.Delivery
 	SendCode(context.Context, action.Input, bool) action.Delivery
 }
 
@@ -32,7 +35,10 @@ func Add(out transport.Routes, guard Guard, resp transport.Responder, state Stat
 	if err := addStates(out, guard, resp, state, policy); err != nil {
 		return err
 	}
-	if err := addDevices(out, guard, resp, s); err != nil {
+	if err := addDevices(out, guard, resp, s, sender); err != nil {
+		return err
+	}
+	if err := addReset(out, guard, resp, s); err != nil {
 		return err
 	}
 	return addSend(out, guard, resp, sender)

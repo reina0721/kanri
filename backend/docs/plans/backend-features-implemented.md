@@ -10,8 +10,9 @@
 - [x] **员工账号后台创建与运维治理 (`POST /api/v1/admin/users`, `/password-reset`, `/sessions`, `/logout-all`, `/unlock`)**：管理员支持创建账号、重置密码（联动会话吊销策略 `security.login.adminPasswordResetRevokeSessions`）、查看活跃会话与一键踢出、手动解锁及受 `security.login.adminBatchImportMaxRows` 约束的批量导入；员工列表接口聚合账号封禁/禁言/锁定状态并支持按状态与邮箱检索。
 - [x] **账号登录/登出/会话管理与动态登录安全策略 (`security.login`)**：Argon2id 密码哈希、单 Cookie (`kanri_session`, `HttpOnly`, `Secure`, `SameSite=Lax`)、写请求 CSRF Origin 校验、可热配置密码复杂度/失败锁定阈值/会话有效期、多设备会话管理与账号清理生命周期。
 - [x] **二次验证与邀请体系 (`verification`, `invitations`, `identity.invitations`)**：TOTP（带时间步 `LastUsedStep` 重放防护）/ 邮箱验证码 / 受 `security.login.allowMagicLinkLogin` 与 `site.branding.publicBaseUrl` 控制的 Magic Link / 敏感操作二次验证 (`step-up`) 流程；支持邀请码分页检索、状态筛选、带备注批量生成（上限受 `identity.invitations.adminBatchMaxCount` 动态控制）、全生命周期详情检视与作废。
+  - 邮箱两步验证经密码复核、投递和一次性验证码确认生效；超级管理员可以审计重置员工因子。强制验证的账号通过限用途凭证重新登记。 [验证接口](../../extensions/domains/identity/verification/openapi.yaml)
 - [x] **细粒度作用域个人访问令牌 (`pats`)**：签发 `kr_pat_` 前缀 PAT，支持 10 项最小权限作用域与运行时作用域白名单交集校验，提供管理员按员工列举、单条及全量吊销接口 (`/api/v1/admin/users/{accountId}/tokens*`)，强制联动账号封禁/禁言状态，PAT 永不继承平台超管 ACL 豁免权。
-- [x] **控制台角色与路径权限 (`rbac`)**：内置受保护 `super_admin` (`*`) 通配角色与全量后台 `admin.*` 权限种子（含 `admin.jobs.*`、`admin.cluster.read`、`admin.maintenance.*`），支持角色元信息修改 (`PATCH /api/v1/admin/rbac/roles/{roleId}`)、当前主体生效权限查询 (`GET /api/v1/me/permissions`)、`rbac.permissions@1` 被动注册与跨实例 `realtime.broker@1` 缓存失效广播。
+- [x] **控制台角色与路径权限 (`rbac`)**：内置受保护 `super_admin` (`*`) 通配角色与全量后台 `admin.*` 权限种子（含 `admin.jobs.*`、`admin.cluster.read`、`admin.maintenance.*`），支持角色元信息修改 (`PATCH /api/v1/admin/rbac/roles/{roleId}`)、当前主体生效权限查询 (`GET /api/v1/me/permissions`)、`rbac.permissions@1` 被动注册与跨实例 `realtime.broker@1` 缓存失效广播。内置权限和超级管理员角色的说明支持五种语言，按当前语言搜索后再分页；自定义角色和权限沿用管理员填写的说明。
 - [x] **员工目录、头像与偏好设置 (`profiles`)**：企业员工名片、模糊搜索员工目录 (`GET /api/v1/users/directory`)、批量账号反查名片 (`POST /api/v1/users/resolve`)、用户名保留与批量反查 (`profiles.username-lookup@1`)、个人头像上传与静态读取 (`POST /api/v1/me/avatar`, `GET /api/v1/avatars/{accountId}/{file}`)、界面语言/主题与编辑器偏好持久化。
 
 ## 2. 组织架构与多级团队 (`domains/org/teams`)
@@ -73,7 +74,7 @@
 ## 9. 站点运行时配置、异构多存储拓扑与工程门禁
 
 - [x] **站点运行时配置、合规审计导出与后台任务/集群/维护控制面 (`domains/site/*`)**：
-  - 公开站点配置投影接口 (`GET /api/v1/site/config`) 按最小白名单下发 `branding`、`portal`（新增 `site.portal` 控制面配置段）、`auth`、`storage`、`pats`、`preview`、`realtime` 与 `features` 运行时只读参数；支持安全响应头动态关闭语义、后台测试发信 (`POST /api/v1/admin/mail/test`) 与全命名空间控制台 Schema（含 `identity.invitations`、`system.cluster`、`system.maintenance` 及扩展 `security.login`、`storage.quotas`）。
+  - 公开站点配置投影接口 (`GET /api/v1/site/config`) 按白名单下发顶层品牌与公告字段、`portal`（新增 `site.portal` 控制面配置段）、`auth`、`storage`、`pats`、`preview`、`realtime` 与 `features` 运行时只读参数；公开邮箱就绪状态及有效免密登录策略，支持安全响应头动态关闭语义、后台测试发信 (`POST /api/v1/admin/mail/test`) 与全命名空间控制台 Schema（含 `identity.invitations`、`system.cluster`、`system.maintenance` 及扩展 `security.login`、`storage.quotas`）。
   - 合规审计支持按命名对象引用（`space:`/`team:`/`node:`/`sync_client:` 等）检索与 `csv`/`json`/`ndjson` 带 SHA-256 摘要流式导出。
   - 新增集群心跳与探针延迟看板 (`domains/site/cluster`：`/api/v1/admin/cluster/nodes`, `/health`)、定时任务检视与手动触发 (`domains/site/jobsadmin`：`/api/v1/admin/jobs*`)、密钥托管元数据与本地签名状态概览 (`GET /api/v1/admin/secrets`)，以及统一持久化 CLI/Console 报告的数据维护 HTTP 控制面 (`system/maintenance` + `domains/site/maintenanceadmin`：`/api/v1/admin/maintenance/*`)。
 - [x] **统一领域事件总线 (`platform/domainevents`)、统一实时网关 (`domains/realtime/gateway`) 与 SSRF 安全出网 (`system/outboundhttp`)**：支持多副本分布式 WS 票据、`fail-closed` 频道鉴权插槽 (`realtime.channel-authorizers@1`)、主服务同端口挂载 `GET /api/v1/realtime/ws` 与 `GET /api/v1/realtime/sse` 并接入优雅停机排空（`Quiesce`），以及带显式内网白名单策略的安全 HTTP 传输 (`DoWithPolicy`)。

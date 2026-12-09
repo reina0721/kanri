@@ -120,7 +120,7 @@ func (s *Service) magicLinkAllowed(ctx context.Context) bool {
 	}
 	loaded, _, err := runtimecfg.Load(ctx, s.RuntimeCfg, "security.login", loginPolicy{AllowMagicLinkLogin: true})
 	if err != nil {
-		return true
+		return false
 	}
 	return loaded.AllowMagicLinkLogin
 }
@@ -141,7 +141,14 @@ func (s *Service) magicLinkURL(ctx context.Context, rawToken string) string {
 // IssueAndSend generates a single-use magic login token, persists only its SHA-256 digest,
 // and delivers the localized magic-link email. Enumeration-safe: never checks account existence.
 func (s *Service) IssueAndSend(ctx context.Context, email string, acceptedLocales []string) IssueResult {
-	if !s.magicLinkAllowed(ctx) {
+	if s.Mailer == nil {
+		return IssueResult{Outcome: IssueDisabled}
+	}
+	available, err := s.Mailer.Ready(ctx)
+	if err != nil {
+		return IssueResult{Outcome: IssueFailed, Cause: err}
+	}
+	if !available || !s.magicLinkAllowed(ctx) {
 		return IssueResult{Outcome: IssueDisabled}
 	}
 	email = strings.TrimSpace(email)

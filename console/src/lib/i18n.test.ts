@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest'
+import i18n, { CONSOLE_LOCALES } from './i18n'
+
+function catalogShape(object: Record<string, unknown>, prefix = ''): Record<string, string[]> {
+  const keys: Record<string, string[]> = {}
+  for (const [key, value] of Object.entries(object)) {
+    const path = prefix ? `${prefix}.${key}` : key
+    if (typeof value === 'string' && value.trim()) {
+      keys[path] = [...new Set(value.match(/{{[^}]+}}/g) ?? [])].sort()
+    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+      Object.assign(keys, catalogShape(value as Record<string, unknown>, path))
+    } else {
+      throw new Error(`Expected a non-empty translation at ${path}`)
+    }
+  }
+  return keys
+}
+
+describe('console translation catalogs', () => {
+  const en = catalogShape(i18n.getResourceBundle('en', 'translation'))
+  it.each(CONSOLE_LOCALES)('preserves keys and placeholders in $code', ({ code }) => {
+    expect(catalogShape(i18n.getResourceBundle(code, 'translation'))).toEqual(en)
+  })
+})

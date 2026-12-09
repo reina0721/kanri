@@ -8,9 +8,10 @@ export async function listMyPATs(): Promise<PersonalAccessToken[]> {
   return unwrapList(data)
 }
 
-export async function listPATScopes(): Promise<PATScopeInfo[]> {
+export async function listPATScopes(signal?: AbortSignal): Promise<PATScopeInfo[]> {
   const data = await apiRequest<{ scopes?: PATScopeInfo[] } | PATScopeInfo[]>(
     '/api/v1/pats/scopes',
+    { signal },
   )
   if (Array.isArray(data)) return data
   return data?.scopes ?? []

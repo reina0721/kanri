@@ -14,5 +14,9 @@
   "verification.daily_verify_limit": "認証試行の1日の上限回数に達しました。",
   "verification.rate_limited": "認証リクエストが多すぎます。しばらくしてから再試行してください。",
   "verification.delivery_failed": "認証メールの送信に失敗しました。しばらくしてから再試行してください。",
-  "verification.service_unavailable": "認証サービスは一時的に利用できません。しばらくしてから再試行してください。"
+  "verification.service_unavailable": "認証サービスは一時的に利用できません。しばらくしてから再試行してください。",
+  "verification.mail_not_configured": "メール配信が設定されていません。管理者にお問い合わせください。",
+  "verification.enrollment_required": "メール認証は二段階の登録手順で有効にしてください。",
+  "verification.interactive_required": "対話型のログインセッションが必要です。",
+  "verification.recovery_forbidden": "他の従業員の二段階認証をリセットできるのはスーパー管理者のみです。"
 }

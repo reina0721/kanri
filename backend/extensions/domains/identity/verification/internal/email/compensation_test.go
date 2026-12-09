@@ -17,6 +17,7 @@ import (
 
 type deliveryFunc func(context.Context, string, string, string) error
 
+func (deliveryFunc) Ready(context.Context) (bool, error) { return true, nil }
 func (f deliveryFunc) Deliver(ctx context.Context, m api.Message) (api.DeliveryResult, error) {
 	return api.DeliveryResult{}, f(ctx, m.Recipient, m.Subject, m.HTML)
 }

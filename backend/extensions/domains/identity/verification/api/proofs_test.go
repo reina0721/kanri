@@ -14,8 +14,8 @@ var _ func(*verification.Runtime) (api.Proofs, error) = verification.RegisterPro
 
 type emailAccounts struct{ verification.AccountState }
 
-func (emailAccounts) FactorByEmail(context.Context, string) (string, string, string, string, string, error) {
-	return "user", "user@example.test", "user@example.test", "email", "", nil
+func (emailAccounts) FactorByEmail(context.Context, string) (string, string, string, string, string, int64, error) {
+	return "user", "user@example.test", "user@example.test", "email", "", 0, nil
 }
 
 func TestProofCapabilityUsesPrivateAccountState(t *testing.T) {

@@ -15,11 +15,17 @@ type AccountPasswords interface {
 	Compare(context.Context, string, string) error
 }
 
+type SuperAdminRoles interface {
+	IsBuiltinSuperAdmin(context.Context, string) (bool, error)
+}
+
 type Actions struct {
-	Random    entropy.Generator
-	Bytes     io.Reader
-	Passwords AccountPasswords
-	Admission admission.Policy
+	MailReadiness api.Readiness
+	AdminRoles    SuperAdminRoles
+	Random        entropy.Generator
+	Bytes         io.Reader
+	Passwords     AccountPasswords
+	Admission     admission.Policy
 	*proof.Service
 	Devices Repository
 }

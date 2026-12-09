@@ -41,7 +41,6 @@ type sessionDoc struct {
 type cachedSession struct {
 	found     bool
 	principal access.Principal
-	expiresAt int64
 }
 
 // CreateSession stores a hashed multi-device session row and returns its UUIDv7 sessionId.
@@ -83,82 +82,74 @@ func (s *Store) CreateSessionWithMeta(ctx context.Context, accountID string, uid
 	return sessionID, nil
 }
 
-// ResolveSession verifies a raw opaque session token using bounded short-TTL L1 caching
-// (15s) when hotcache is wired, while still checking expiry and ban/mute state on every hit.
+// ResolveSession checks the current session on primary storage and caches its principal.
 func (s *Store) ResolveSession(ctx context.Context, rawToken string) (access.Principal, bool, error) {
+	return s.resolveSession(ctx, rawToken, s.sessionCache)
+}
+
+// ResolveSessionDirect also hydrates account restrictions from primary storage.
+func (s *Store) ResolveSessionDirect(ctx context.Context, rawToken string) (access.Principal, bool, error) {
+	return s.resolveSession(ctx, rawToken, nil)
+}
+
+func activeSession(where datastore.Filter, now int64) datastore.Filter {
+	return datastore.And(where, datastore.Eq("revokedAt", nil), datastore.Gt("expiresAt", now))
+}
+
+func (s *Store) resolveSession(ctx context.Context, rawToken string, cache hotcache.Namespace) (access.Principal, bool, error) {
 	if rawToken == "" {
 		return access.Principal{}, false, nil
 	}
-	if s.sessionCache == nil {
-		return s.ResolveSessionDirect(ctx, rawToken)
-	}
-	tokenHash := credentials.HashSessionToken(rawToken)
-	now := s.nowMillis()
-	snap, err := hotcache.GetOrLoadWithTTL(ctx, s.sessionCache, tokenHash, func(loadCtx context.Context) (cachedSession, time.Duration, error) {
-		p, exp, found, err := s.loadSessionPrimary(loadCtx, tokenHash, s.nowMillis())
-		if err != nil {
-			return cachedSession{}, -1, err
-		}
-		if !found {
-			return cachedSession{found: false}, -1, nil
-		}
-		ttl := sessionCacheTTL
-		if rem := time.Duration(exp-s.nowMillis()) * time.Millisecond; rem < ttl {
-			ttl = rem
-		}
-		if ttl <= 0 {
-			return cachedSession{found: false}, -1, nil
-		}
-		return cachedSession{found: true, principal: p, expiresAt: exp}, ttl, nil
-	})
+	st, err := s.store()
 	if err != nil {
 		return access.Principal{}, false, err
 	}
-	if !snap.found || snap.expiresAt <= now {
-		return access.Principal{}, false, nil
+	tokenHash := credentials.HashSessionToken(rawToken)
+	now := s.nowMillis()
+	rows, err := datastore.FindAll[sessionDoc](ctx, st.Collection(ColUserSessions),
+		activeSession(datastore.Eq("tokenHash", tokenHash), now),
+		datastore.WithPrimaryRead(), datastore.WithLimit(1),
+		datastore.WithProjection("sessionId", "accountId", "uid", "lastSeenAt", "expiresAt"))
+	if err != nil || len(rows) == 0 {
+		return access.Principal{}, false, err
+	}
+	doc := rows[0]
+	if cache == nil {
+		return s.loadPrincipal(ctx, st, doc, now)
+	}
+	snap, err := hotcache.GetOrLoadWithTTL(ctx, cache, tokenHash, func(loadCtx context.Context) (cachedSession, time.Duration, error) {
+		p, found, err := s.loadPrincipal(loadCtx, st, doc, now)
+		if err != nil || !found {
+			return cachedSession{}, -1, err
+		}
+		ttl := min(sessionCacheTTL, time.Duration(doc.ExpiresAt-s.nowMillis())*time.Millisecond)
+		if ttl <= 0 {
+			return cachedSession{}, -1, nil
+		}
+		return cachedSession{found: true, principal: p}, ttl, nil
+	})
+	if err != nil || !snap.found || snap.principal.SessionID != doc.SessionID || snap.principal.AccountID != doc.AccountID || doc.ExpiresAt <= s.nowMillis() {
+		return access.Principal{}, false, err
 	}
 	return snap.principal, true, nil
 }
 
-// ResolveSessionDirect verifies a raw opaque session token directly against primary storage,
-// bypassing L1 cache (explicitly wired to sessionguard RequireBearerOnly).
-func (s *Store) ResolveSessionDirect(ctx context.Context, rawToken string) (access.Principal, bool, error) {
-	if rawToken == "" {
-		return access.Principal{}, false, nil
-	}
-	tokenHash := credentials.HashSessionToken(rawToken)
-	p, _, found, err := s.loadSessionPrimary(ctx, tokenHash, s.nowMillis())
-	return p, found, err
-}
-
-func (s *Store) loadSessionPrimary(ctx context.Context, tokenHash string, now int64) (access.Principal, int64, bool, error) {
-	st, err := s.store()
-	if err != nil {
-		return access.Principal{}, 0, false, err
-	}
-	sessionsCol := st.Collection(ColUserSessions)
-	var doc sessionDoc
-	found, err := sessionsCol.FindOne(ctx, datastore.And(
-		datastore.Eq("tokenHash", tokenHash),
-		datastore.Eq("revokedAt", nil),
-		datastore.Gt("expiresAt", now),
-	), &doc)
-	if err != nil || !found {
-		return access.Principal{}, 0, false, err
-	}
-
+func (s *Store) loadPrincipal(ctx context.Context, st datastore.Store, doc sessionDoc, now int64) (access.Principal, bool, error) {
 	// Hydrate current UID, restriction state (mutedUntil / bannedUntil), and lifecycle state from user-auths.
-	var acct struct {
+	type accountState struct {
 		UID              *int64 `json:"uid"`
 		RestrictionState string `json:"restrictionState"`
 		MutedUntil       *int64 `json:"mutedUntil"`
 		BannedUntil      *int64 `json:"bannedUntil"`
 		LifecycleState   string `json:"lifecycleState"`
 	}
-	acctFound, acctErr := st.Collection(ColUserAuths).FindOne(ctx, datastore.Eq("UUID", doc.AccountID), &acct)
-	if acctErr != nil || !acctFound {
-		return access.Principal{}, 0, false, acctErr
+	accounts, err := datastore.FindAll[accountState](ctx, st.Collection(ColUserAuths), datastore.Eq("UUID", doc.AccountID),
+		datastore.WithPrimaryRead(), datastore.WithLimit(1),
+		datastore.WithProjection("uid", "restrictionState", "mutedUntil", "bannedUntil", "lifecycleState"))
+	if err != nil || len(accounts) == 0 {
+		return access.Principal{}, false, err
 	}
+	acct := accounts[0]
 	effectiveUID := doc.UID
 	if acct.UID != nil && *acct.UID > 0 {
 		effectiveUID = *acct.UID
@@ -186,7 +177,7 @@ func (s *Store) loadSessionPrimary(ctx context.Context, tokenHash string, now in
 
 	// Throttled best-effort lastSeenAt touch (at most once per 5 minutes per session).
 	if now-doc.LastSeenAt >= lastSeenThrottleMillis {
-		_, _ = sessionsCol.UpdateOne(ctx,
+		_, _ = st.Collection(ColUserSessions).UpdateOne(ctx,
 			datastore.And(datastore.Eq("sessionId", doc.SessionID), datastore.Eq("revokedAt", nil)),
 			datastore.NewUpdate().Set("lastSeenAt", now),
 		) // best-effort activity timestamp does not affect authentication validity
@@ -199,7 +190,7 @@ func (s *Store) loadSessionPrimary(ctx context.Context, tokenHash string, now in
 		MutedUntil:     mutedUntil,
 		BannedUntil:    bannedUntil,
 		LifecycleState: acct.LifecycleState,
-	}, doc.ExpiresAt, true, nil
+	}, true, nil
 }
 
 // ListActiveSessions lists all non-revoked, non-expired sessions for accountID (newest first).

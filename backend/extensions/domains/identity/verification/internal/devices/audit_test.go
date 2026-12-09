@@ -26,18 +26,24 @@ func TestAuthenticatorAuditAttributesOnlyTheVerifiedSession(t *testing.T) {
 	f.Audit = capture
 	f.Account.UUID, f.Account.Token, f.Account.Email, f.Account.Method = "verified", "session", "fixture@example.test", "none"
 	in := action.Input{UUID: "forged", Token: "no-session"}
-	reply := f.CreateFactor(t.Context(), in, false)
+	reply := f.ConfirmEmail(t.Context(), in)
 	if reply.Applied() || len(capture.events) != 1 || capture.events[0].Actor != (audit.Reference{}) || capture.events[0].Object != (audit.Reference{}) {
 		t.Fatal("unverified actor was attributed")
 	}
 	in.UUID, in.Token = f.Account.UUID, f.Account.Token
-	reply = f.CreateFactor(t.Context(), in, false)
+	f.Account.Password, in.Password = "correct", "correct"
+	f.Mail.Passwords = fakePasswordCheck{}
+	if !f.Mail.PrepareEnrollment(t.Context(), in).Applied() {
+		t.Fatal("prepare email enrollment")
+	}
+	in.Code = f.Capture.Code
+	reply = f.ConfirmEmail(t.Context(), in)
 	if !reply.Applied() || len(capture.events) != 2 || capture.events[1] != (audit.Event{
 		Action: audit.Define("verification.email.enable"), Actor: audit.UUID(in.UUID), Object: audit.Ref("account", in.UUID), Outcome: audit.Succeeded,
 	}) {
 		t.Fatal("missing verified enrollment fact", capture.events)
 	}
-	reply = f.CreateFactor(t.Context(), in, false)
+	reply = f.ConfirmEmail(t.Context(), in)
 	if reply.Applied() || len(capture.events) != 3 || capture.events[2].Outcome != audit.Denied || capture.events[2].Actor != audit.UUID(in.UUID) {
 		t.Fatal("already enabled was counted as a new enrollment")
 	}
@@ -54,13 +60,19 @@ func (s interruptedDeviceStore) Session(context.Context, string, string) (api.Fa
 	}
 	return api.FactorAccount{UUID: "verified", EmailLower: "owner@example.test"}, nil
 }
-func (interruptedDeviceStore) EnableEmail(context.Context, string, string, int64) error {
+
+type validEnrollmentProof struct{ api.FactorRepository }
+
+func (validEnrollmentProof) ClaimEmail(context.Context, bool, string, string, time.Time, int, time.Duration) (api.EmailChallenge, error) {
+	return api.EmailChallenge{Recipient: "owner@example.test", Code: "123456"}, nil
+}
+func (interruptedDeviceStore) ConfirmEmail(context.Context, api.FactorAccount, string, api.EmailChallenge, int64) error {
 	panic("interrupted fixture")
 }
 
 func TestInterruptedFactorDecisionPreservesRecoveryAndAudit(t *testing.T) {
 	in := action.Input{UUID: "untrusted-input", Token: "secret", Password: "password", Code: "123456"}
-	create := func(s *devices.Actions, ctx context.Context) { s.CreateFactor(ctx, in, false) }
+	create := func(s *devices.Actions, ctx context.Context) { s.ConfirmEmail(ctx, in) }
 	for _, tc := range []struct {
 		name, action string
 		verified     bool
@@ -73,7 +85,7 @@ func TestInterruptedFactorDecisionPreservesRecoveryAndAudit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			capture := new(auditCapture)
-			s := devices.Actions{Devices: interruptedDeviceStore{verified: tc.verified}, Service: &proof.Service{Audit: capture, Now: time.Now}}
+			s := devices.Actions{MailReadiness: &verificationtest.MailCapture{}, Devices: interruptedDeviceStore{verified: tc.verified}, Service: &proof.Service{Store: validEnrollmentProof{}, Audit: capture, Now: time.Now}}
 			defer func() {
 				if recovered := recover(); recovered != "interrupted fixture" {
 					t.Fatal("caller did not receive original panic")

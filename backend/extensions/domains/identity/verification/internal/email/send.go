@@ -2,6 +2,7 @@ package email
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -27,6 +28,9 @@ type Sender struct {
 	Challenges Repository
 	Deliveries DeliveryRepository
 	*proof.Service
+	Passwords interface {
+		Compare(context.Context, string, string) error
+	}
 	Templates Templates
 	Mailer    api.Delivery
 }
@@ -77,7 +81,16 @@ func purposeScenario(purpose string, bound bool) (canonicalPurpose string, scena
 	}
 }
 
-func (s *Sender) SendCode(ctx context.Context, in action.Input, bound bool) (resp action.Delivery) {
+func (s *Sender) SendCode(ctx context.Context, in action.Input, bound bool) action.Delivery {
+	return s.sendCode(ctx, in, bound, false)
+}
+
+// PrepareEnrollment requires a password before reserving a code for the account's current mailbox.
+func (s *Sender) PrepareEnrollment(ctx context.Context, in action.Input) action.Delivery {
+	return s.sendCode(ctx, in, true, true)
+}
+
+func (s *Sender) sendCode(ctx context.Context, in action.Input, bound, enrollment bool) (resp action.Delivery) {
 	outcome := fault.Rejected
 	var cause error
 	defer func() { resp.Disposition, resp.Cause = outcome, cause }()
@@ -91,8 +104,26 @@ func (s *Sender) SendCode(ctx context.Context, in action.Input, bound bool) (res
 	resp.TTLSeconds = int(limits.TTL / time.Second)
 	resp.Code = action.InvalidSend
 	canonicalPurpose, scenario, validPurpose := purposeScenario(in.Purpose, bound)
+	if enrollment {
+		canonicalPurpose, scenario, validPurpose = "enable-email-2fa", "SendEnableUserEmail2FAVerificationCode", true
+	}
 	if !validPurpose || (!bound && !s.Challenges.ValidEmail(in.Email)) {
 		return resp
+	}
+	var accountID string
+	var revision int64
+	if canonicalPurpose == "login" {
+		a, err := s.Challenges.AccountByEmail(ctx, owner)
+		if err != nil && fault.Classify(proof.FromStore(err)) != fault.Rejected {
+			cause = err
+			outcome = fault.Classify(err)
+			resp.Code = action.MailSessionFailed
+			return resp
+		}
+		// Keep the send response independent of whether this address has an email factor.
+		if err == nil {
+			accountID, revision = a.UUID, a.Revision
+		}
 	}
 	var subject admission.Subject
 	if bound || in.UUID != "" {
@@ -109,11 +140,24 @@ func (s *Sender) SendCode(ctx context.Context, in action.Input, bound bool) (res
 				subject = admission.VerifiedUUID(a.UUID)
 			}
 			if bound {
+				accountID, revision = a.UUID, a.Revision
+				if enrollment {
+					if status, delay, err := s.authorizeEnrollment(ctx, a, in.Password); status != action.Sent {
+						cause, resp.Code, resp.RetryAfterSeconds = err, status, delay
+						if err != nil {
+							outcome = fault.Classify(err)
+						} else if status == action.MailNotConfigured {
+							outcome = fault.Dependency
+						}
+						return resp
+					}
+					in.Email = a.EmailLower
+				}
 				if a.Type == "totp" {
 					resp.Code = action.OtherFactor
 					return resp
 				}
-				if a.Email == "" || a.Type == "" {
+				if a.Email == "" || (!enrollment && a.Type == "") {
 					resp.Code = action.MailAccountIncomplete
 					return resp
 				}
@@ -155,7 +199,7 @@ func (s *Sender) SendCode(ctx context.Context, in action.Input, bound bool) (res
 		resp.Code = action.MailerMissing
 		return resp
 	}
-	reservation := api.EmailReservationInput{Bound: bound, Owner: owner, Email: in.Email, Purpose: canonicalPurpose, Actor: in.UUID, Code: code}
+	reservation := api.EmailReservationInput{AccountID: accountID, Revision: revision, Bound: bound, Owner: owner, Email: in.Email, Purpose: canonicalPurpose, Actor: in.UUID, Code: code}
 	receipt, err := s.reserve(ctx, reservation, func(previous api.EmailChallenge, now time.Time) (int, int, bool) {
 		resp.Cooling, resp.MaxSends, resp.MaxAttempts = false, false, false
 		sends, attempts := sendCounts(previous, now, limits, &resp)
@@ -172,11 +216,13 @@ func (s *Sender) SendCode(ctx context.Context, in action.Input, bound bool) (res
 		resp.Code = action.SendsExceeded
 	case resp.Cooling:
 		resp.Code = action.Cooldown
+	case enrollment && (receipt == nil || receipt.ID == "" || receipt.Finish == nil):
+		resp.Code, outcome = action.InvalidReservation, fault.Dependency
 	case receipt == nil || receipt.Restore == nil || (s.Deliveries != nil && (receipt.Finish == nil || receipt.Resolve == nil)):
 		outcome = fault.Dependency
 		resp.Code = action.InvalidReservation
 	default:
-		sendErr, restoreErr := s.deliver(ctx, to, mail, receipt)
+		sendErr, restoreErr := s.deliver(ctx, to, mail, receipt, enrollment)
 		if sendErr != nil {
 			cause = sendErr
 			outcome = fault.Classify(cause)
@@ -192,4 +238,41 @@ func (s *Sender) SendCode(ctx context.Context, in action.Input, bound bool) (res
 		resp.Code = action.Sent
 	}
 	return resp
+}
+
+func (s *Sender) authorizeEnrollment(ctx context.Context, a api.FactorAccount, password string) (action.SendCode, int, error) {
+	if a.Type == "totp" || a.Type == "email" {
+		return action.OtherFactor, 0, nil
+	}
+	if !admission.AllowOrigin(ctx, s.Admission, admission.Credentials) {
+		return action.SendOriginDenied, 0, nil
+	}
+	release, ok, delay := admission.BeginWithRetry(ctx, s.Admission, admission.Credentials, admission.VerifiedUUID(a.UUID))
+	if !ok {
+		return action.SendBusy, delay, nil
+	}
+	defer release()
+	if s.Passwords == nil {
+		return action.MailerMissing, 0, errors.New("account password verifier unavailable")
+	}
+	if password == "" {
+		return action.SendPasswordInvalid, 0, nil
+	}
+	if err := s.Passwords.Compare(ctx, a.Password, password); err != nil {
+		if fault.Classify(err) == fault.Rejected {
+			return action.SendPasswordInvalid, 0, err
+		}
+		return action.MailerMissing, 0, err
+	}
+	if s.Mailer == nil {
+		return action.MailNotConfigured, 0, nil
+	}
+	available, err := s.Mailer.Ready(ctx)
+	if err != nil {
+		return action.MailerMissing, 0, err
+	}
+	if !available {
+		return action.MailNotConfigured, 0, nil
+	}
+	return action.Sent, 0, nil
 }

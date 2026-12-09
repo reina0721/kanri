@@ -1,3 +1,4 @@
+import i18next from './i18n'
 import axios, { AxiosError, type AxiosRequestConfig } from 'axios'
 
 export interface PageMeta {
@@ -12,19 +13,21 @@ export class KanriAdminError extends Error {
   status: number
   code: string
   requestId?: string
+  params?: Record<string, unknown>
 
-  constructor(status: number, code: string, message: string, requestId?: string) {
+  constructor(status: number, code: string, message: string, requestId?: string, params?: Record<string, unknown>) {
     super(message)
     this.name = 'KanriAdminError'
     this.status = status
     this.code = code
     this.requestId = requestId
+    this.params = params
   }
 }
 
 export function getConsoleLocale(): string {
   if (typeof window === 'undefined') return 'zh-Hans'
-  return window.localStorage.getItem('kanri-console-locale') || 'zh-Hans'
+  return window.localStorage.getItem('kanri-console-locale') || i18next.language || 'zh-Hans'
 }
 
 export const http = axios.create({
@@ -44,11 +47,11 @@ export function parseAdminError(err: unknown, fallback = '请求失败'): KanriA
   if (err instanceof AxiosError) {
     const status = err.response?.status ?? 0
     const body = err.response?.data as
-      | { error?: { code?: string; message?: string; requestId?: string } }
+      | { error?: { code?: string; message?: string; requestId?: string; params?: Record<string, unknown> } }
       | undefined
     const code = body?.error?.code || `http.${status}`
     const msg = body?.error?.message || err.message || fallback
-    return new KanriAdminError(status, code, msg, body?.error?.requestId)
+    return new KanriAdminError(status, code, msg, body?.error?.requestId, body?.error?.params)
   }
   if (err instanceof Error) return new KanriAdminError(0, 'client.error', err.message)
   return new KanriAdminError(0, 'unknown', fallback)

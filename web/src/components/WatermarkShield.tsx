@@ -77,11 +77,11 @@ export function WatermarkShield({
         ? buildWatermarkSvgDataUri(
             label,
             previewCfg.watermarkOpacity,
-            previewCfg.watermarkRotationDeg,
+            previewCfg.watermarkRotation,
             previewCfg.watermarkFontSize,
           )
         : '',
-    [active, label, previewCfg.watermarkOpacity, previewCfg.watermarkRotationDeg, previewCfg.watermarkFontSize],
+    [active, label, previewCfg.watermarkOpacity, previewCfg.watermarkRotation, previewCfg.watermarkFontSize],
   )
 
   useEffect(() => {

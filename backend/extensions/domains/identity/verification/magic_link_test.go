@@ -48,6 +48,7 @@ type captureDelivery struct {
 	failErr  error
 }
 
+func (*captureDelivery) Ready(context.Context) (bool, error) { return true, nil }
 func (c *captureDelivery) Deliver(_ context.Context, msg api.Message) (api.DeliveryResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

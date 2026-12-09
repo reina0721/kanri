@@ -48,6 +48,10 @@
     "login_alert": {
       "subject": "新しいログインが検出されました",
       "instruction": "新しい端末または地域から Kanri アカウントへのログインが検出されました。心当たりがない場合は、直ちにセッションを取り消し、パスワードを変更してください。"
+    },
+    "SendEnableUserEmail2FAVerificationCode": {
+      "subject": "メールによる二段階認証の有効化",
+      "instruction": "このコードを入力して、アカウントのメールによる二段階認証を有効にしてください。"
     }
   }
 }

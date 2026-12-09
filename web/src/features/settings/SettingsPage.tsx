@@ -1,3 +1,4 @@
+import { FactorEnrollment } from '@/features/auth/FactorEnrollment'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,12 +34,10 @@ import { useUserSettingsStore } from '@/stores/userSettings'
 import {
   AlertTriangle,
   Camera,
-  CheckCircle2,
   Copy,
   KeyRound,
   Laptop,
   Loader2,
-  Mail,
   Monitor,
   Moon,
   ShieldCheck,
@@ -47,7 +46,6 @@ import {
   Trash2,
   User,
 } from 'lucide-react'
-import { QRCodeSVG } from 'qrcode.react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -78,10 +76,7 @@ export function SettingsPage() {
   const [newPassword, setNewPassword] = useState('')
   const [changingPwd, setChangingPwd] = useState(false)
   const [sessions, setSessions] = useState<ActiveSession[]>([])
-  const [twoFA, setTwoFA] = useState<TwoFactorStatus | null>(null)
-  const [pendingOtpAuth, setPendingOtpAuth] = useState<string | null>(null)
-  const [totpConfirmCode, setTotpConfirmCode] = useState('')
-  const [backupCodes, setBackupCodes] = useState<string[] | null>(null)
+  const [twoFA, setTwoFA] = useState<TwoFactorStatus | null>()
   const [disable2faOpen, setDisable2faOpen] = useState(false)
   const [disablePwd, setDisablePwd] = useState('')
   const [disableCode, setDisableCode] = useState('')
@@ -92,9 +87,7 @@ export function SettingsPage() {
   const [scopes, setScopes] = useState<PATScopeInfo[]>([])
   const [patName, setPatName] = useState('')
   const [patScopes, setPatScopes] = useState<string[]>([])
-  const [patExpiresDays, setPatExpiresDays] = useState(
-    String(siteConfig.pats.defaultTtlDays || 90),
-  )
+  const [patExpiresDays, setPatExpiresDays] = useState('')
   const [createdToken, setCreatedToken] = useState<string | null>(null)
   const [creatingPat, setCreatingPat] = useState(false)
 
@@ -110,27 +103,37 @@ export function SettingsPage() {
   }, [profile])
 
   const loadSecurityAndSync = useCallback(async () => {
-    const [sessRes, twoFARes, patRes, scopeRes, clientRes] = await Promise.all([
+    const [sessRes, twoFARes, patRes, clientRes] = await Promise.all([
       authAPI.listMySessions().catch(() => []),
       authAPI.get2FAStatus().catch(() => null),
       siteConfig.pats.enabled ? syncAPI.listMyPATs().catch(() => []) : Promise.resolve([]),
-      siteConfig.pats.enabled ? syncAPI.listPATScopes().catch(() => []) : Promise.resolve([]),
       syncAPI.listMySyncClients().catch(() => []),
     ])
     setSessions(sessRes)
     setTwoFA(twoFARes)
     setPats(patRes)
-    setScopes(scopeRes)
     setClients(clientRes)
-    if (scopeRes.length > 0 && !scopesInitializedRef.current) {
-      scopesInitializedRef.current = true
-      setPatScopes(scopeRes.slice(0, 3).map((s) => s.scope))
-    }
   }, [siteConfig.pats.enabled])
 
   useEffect(() => {
     void loadSecurityAndSync()
   }, [loadSecurityAndSync])
+
+  useEffect(() => {
+    if (!siteConfig.pats.enabled) return
+    const request = new AbortController()
+    void syncAPI.listPATScopes(request.signal).then((items) => {
+      if (request.signal.aborted) return
+      setScopes(items)
+      if (items.length > 0 && !scopesInitializedRef.current) {
+        scopesInitializedRef.current = true
+        setPatScopes(items.slice(0, 3).map((s) => s.scope))
+      }
+    }).catch(() => {
+      if (!request.signal.aborted) setScopes([])
+    })
+    return () => request.abort()
+  }, [i18n.language, siteConfig.pats.enabled])
 
   const handleAvatarSelected = async (file: File | undefined) => {
     if (!file) return
@@ -191,58 +194,9 @@ export function SettingsPage() {
     }
   }
 
-  const handleStartTOTP = async () => {
-    setTwoFABusy(true)
-    try {
-      const res = await authAPI.provisionTOTP()
-      setPendingOtpAuth(res.otpAuth)
-      setTotpConfirmCode('')
-    } catch (err) {
-      toast.error(mapApiError(err).message)
-    } finally {
-      setTwoFABusy(false)
-    }
-  }
-
-  const handleConfirmTOTP = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!pendingOtpAuth || !totpConfirmCode.trim()) return
-    setTwoFABusy(true)
-    try {
-      const res = await authAPI.confirmTOTP({
-        otpAuth: pendingOtpAuth,
-        totpCode: totpConfirmCode.trim(),
-      })
-      setBackupCodes(res.backupCodes ?? [])
-      setPendingOtpAuth(null)
-      setTotpConfirmCode('')
-      const st = await authAPI.get2FAStatus().catch(() => ({ enabled: true, method: 'totp' }))
-      setTwoFA(st)
-      toast.success(t('settings.twoFactorTotpActive'))
-    } catch (err) {
-      toast.error(mapApiError(err).message)
-    } finally {
-      setTwoFABusy(false)
-    }
-  }
-
-  const handleEnableEmail2FA = async () => {
-    setTwoFABusy(true)
-    try {
-      await authAPI.enableEmail2FA()
-      const st = await authAPI.get2FAStatus().catch(() => ({ enabled: true, method: 'email' }))
-      setTwoFA(st)
-      toast.success(t('settings.twoFactorEmailActive'))
-    } catch (err) {
-      toast.error(mapApiError(err).message)
-    } finally {
-      setTwoFABusy(false)
-    }
-  }
-
   const handleSendDisableEmailCode = async () => {
     try {
-      await authAPI.sendMy2FAEmailCode('disable_2fa')
+      await authAPI.sendMy2FAEmailCode('delete-email-2fa')
       toast.success(t('stepUp.emailSent'))
     } catch (err) {
       toast.error(mapApiError(err).message)
@@ -285,12 +239,10 @@ export function SettingsPage() {
     if (!patName.trim() || patScopes.length === 0) return
     setCreatingPat(true)
     try {
-      const maxDays = siteConfig.pats.maxTtlDays || 365
-      const requested = Number(patExpiresDays) > 0 ? Number(patExpiresDays) : siteConfig.pats.defaultTtlDays || 90
       const res = await syncAPI.createMyPAT({
         name: patName.trim(),
         scopes: patScopes,
-        expiresInDays: Math.min(maxDays, requested),
+        expiresInDays: patExpiresDays ? Number(patExpiresDays) : undefined,
       })
       setCreatedToken(res.token)
       setPatName('')
@@ -322,11 +274,26 @@ export function SettingsPage() {
     }
   }
 
+  const scopeTitle = (scope: string) => t(`settings.patScopes.${scope}`, {
+    nsSeparator: false,
+    defaultValue: t('settings.patCustomScope'),
+  })
+  const scopeDescriptions = new Map(scopes.map((s) => [s.scope, s.description]))
   const displayName = profile?.nickname || profile?.username || ''
   const passwordRuleParts: string[] = []
-  if (siteConfig.auth.requireUppercase) passwordRuleParts.push('A-Z')
-  if (siteConfig.auth.requireNumber) passwordRuleParts.push('0-9')
-  if (siteConfig.auth.requireSymbol) passwordRuleParts.push('#!@')
+  if (siteConfig.auth.passwordRequireUppercase) passwordRuleParts.push('A-Z')
+  if (siteConfig.auth.passwordRequireLowercase) passwordRuleParts.push('a-z')
+  if (siteConfig.auth.passwordRequireDigit) passwordRuleParts.push('0-9')
+  if (siteConfig.auth.passwordRequireSymbol) passwordRuleParts.push('#!@')
+
+  let factorStatusLabel = t('common.loading')
+  if (twoFA === null) factorStatusLabel = t('factorRecovery.statusUnavailable')
+  if (twoFA) {
+    factorStatusLabel = t('settings.twoFactorDisabled')
+    if (twoFA.enabled) {
+      factorStatusLabel = twoFA.method === 'email' ? t('settings.twoFactorEmailActive') : t('settings.twoFactorTotpActive')
+    }
+  }
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-6 sm:px-8">
@@ -488,7 +455,7 @@ export function SettingsPage() {
               <h3 className="font-semibold">{t('settings.changePassword')}</h3>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {t('settings.passwordPolicyHint', {
-                  min: siteConfig.auth.minPasswordLength || 8,
+                  min: siteConfig.auth.passwordMinLength,
                   rules: passwordRuleParts.length > 0 ? ` (${passwordRuleParts.join(', ')})` : '',
                 })}
               </p>
@@ -509,7 +476,7 @@ export function SettingsPage() {
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  minLength={siteConfig.auth.minPasswordLength || 8}
+                  minLength={siteConfig.auth.passwordMinLength}
                   required
                 />
               </div>
@@ -525,13 +492,12 @@ export function SettingsPage() {
               <div>
                 <h3 className="font-semibold">{t('settings.twoFactorTitle')}</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {twoFA?.enabled
-                    ? twoFA.method === 'email'
-                      ? t('settings.twoFactorEmailActive')
-                      : t('settings.twoFactorTotpActive')
-                    : t('settings.twoFactorDisabled')}
+                  {factorStatusLabel}
                 </p>
               </div>
+              {twoFA === null && (
+                <Button type="button" size="sm" variant="outline" onClick={() => { setTwoFA(undefined); void loadSecurityAndSync() }}>{t('common.refresh')}</Button>
+              )}
               {twoFA?.enabled ? (
                 <Button
                   type="button"
@@ -542,89 +508,16 @@ export function SettingsPage() {
                 >
                   {t('settings.disable2fa')}
                 </Button>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={twoFABusy}
-                    onClick={() => void handleStartTOTP()}
-                    className="gap-1.5"
-                  >
-                    <Smartphone className="size-3.5" />
-                    {t('settings.enableTotp')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={twoFABusy}
-                    onClick={() => void handleEnableEmail2FA()}
-                    className="gap-1.5"
-                  >
-                    <Mail className="size-3.5" />
-                    {t('settings.enableEmail2fa')}
-                  </Button>
-                </div>
+              ) : twoFA && (
+                <FactorEnrollment
+                  emailAvailable={siteConfig.auth.mailDeliveryEnabled}
+                  onComplete={(method) => {
+                    setTwoFA({ enabled: true, method })
+                    toast.success(method === 'email' ? t('settings.twoFactorEmailActive') : t('settings.twoFactorTotpActive'))
+                  }}
+                />
               )}
             </div>
-
-            {pendingOtpAuth && (
-              <form
-                onSubmit={(e) => void handleConfirmTOTP(e)}
-                className="space-y-4 rounded-xl border bg-muted/20 p-4"
-              >
-                <p className="text-xs text-muted-foreground">{t('settings.totpScanHint')}</p>
-                <div className="flex flex-col sm:flex-row items-center gap-4">
-                  <div className="rounded-xl bg-white p-3 border shadow-xs">
-                    <QRCodeSVG value={pendingOtpAuth} size={156} />
-                  </div>
-                  <div className="flex-1 w-full space-y-2">
-                    <Label className="text-xs">{t('settings.totpConfirmCode')}</Label>
-                    <Input
-                      inputMode="numeric"
-                      value={totpConfirmCode}
-                      onChange={(e) => setTotpConfirmCode(e.target.value)}
-                      placeholder="123456"
-                      required
-                    />
-                    <div className="flex gap-2">
-                      <Button type="submit" size="sm" disabled={twoFABusy}>
-                        {t('settings.totpConfirmButton')}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setPendingOtpAuth(null)}
-                      >
-                        {t('common.cancel')}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </form>
-            )}
-
-            {backupCodes && backupCodes.length > 0 && (
-              <div className="space-y-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs">
-                <div className="flex items-center gap-2 font-semibold text-emerald-800 dark:text-emerald-200">
-                  <CheckCircle2 className="size-4" />
-                  <span>{t('settings.totpBackupTitle')}</span>
-                </div>
-                <p className="text-muted-foreground">{t('settings.totpBackupHint')}</p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 font-mono">
-                  {backupCodes.map((code) => (
-                    <div key={code} className="rounded border bg-background px-2 py-1 text-center">
-                      {code}
-                    </div>
-                  ))}
-                </div>
-                <Button size="sm" variant="outline" onClick={() => setBackupCodes(null)}>
-                  {t('settings.totpBackupSaved')}
-                </Button>
-              </div>
-            )}
 
             {disable2faOpen && twoFA?.enabled && (
               <form
@@ -729,8 +622,8 @@ export function SettingsPage() {
             {siteConfig.pats.enabled && (
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {t('settings.patLimitHint', {
-                  maxPerUser: siteConfig.pats.maxPerUser || 20,
-                  maxDays: siteConfig.pats.maxTtlDays || 365,
+                  maxPerUser: siteConfig.pats.maxTokensPerUser,
+                  maxDays: siteConfig.pats.maxExpiryDays,
                 })}
               </p>
             )}
@@ -767,7 +660,7 @@ export function SettingsPage() {
                       id="pat-expires-input"
                       type="number"
                       min="1"
-                      max={siteConfig.pats.maxTtlDays || 365}
+                      max={siteConfig.pats.maxExpiryDays}
                       value={patExpiresDays}
                       onChange={(e) => setPatExpiresDays(e.target.value)}
                     />
@@ -777,9 +670,6 @@ export function SettingsPage() {
                   <Label className="text-xs">{t('settings.patScopesLabel')}</Label>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {scopes.map((sc) => {
-                      const scopeTitle = t(`settings.patScopes.${sc.scope}`, {
-                        defaultValue: sc.scope,
-                      })
                       const checked = patScopes.includes(sc.scope)
                       return (
                         <label
@@ -804,7 +694,8 @@ export function SettingsPage() {
                             className="mt-0.5 accent-primary"
                           />
                           <div className="min-w-0 space-y-0.5">
-                            <span className="font-medium text-foreground block">{scopeTitle}</span>
+                            <span className="font-medium text-foreground block">{scopeTitle(sc.scope)}</span>
+                            <code className="text-[10px] text-muted-foreground">{sc.scope}</code>
                             {sc.description && (
                               <p className="text-[11px] leading-relaxed text-muted-foreground">
                                 {sc.description}
@@ -816,7 +707,7 @@ export function SettingsPage() {
                     })}
                   </div>
                 </div>
-                <Button type="submit" size="sm" disabled={creatingPat || patScopes.length === 0}>
+                <Button type="submit" size="sm" disabled={creatingPat || patScopes.length === 0 || pats.filter((p) => p.status === 'active').length >= siteConfig.pats.maxTokensPerUser}>
                   {t('settings.patCreate')}
                 </Button>
               </form>
@@ -869,7 +760,11 @@ export function SettingsPage() {
                             key={sc}
                             className="rounded bg-muted-surface px-1.5 py-0.5 text-[11px] text-muted-foreground"
                           >
-                            {t(`settings.patScopes.${sc}`, { defaultValue: sc })}
+                            <span className="block font-medium text-foreground">{scopeTitle(sc)}</span>
+                            <code className="text-[10px]">{sc}</code>
+                            {scopeDescriptions.get(sc) && (
+                              <span className="block">{scopeDescriptions.get(sc)}</span>
+                            )}
                           </span>
                         ))}
                       </div>

@@ -47,9 +47,10 @@ type MailMessage = struct{ Recipient, Subject, Text, HTML string }
 // MailReceipt structurally matches integrations/maildelivery.Receipt.
 type MailReceipt = struct{ Stage string }
 
-// MailSender structurally matches mail.delivery@2.
+// MailSender structurally matches mail.delivery 2.1.
 type MailSender interface {
 	Deliver(context.Context, MailMessage) (MailReceipt, error)
+	Ready(context.Context) (bool, error)
 }
 
 // Handlers binds all HTTP routes owned by domains.runtimeconfig.
@@ -95,6 +96,7 @@ type sitePortalDTO struct {
 }
 
 type siteAuthPolicyDTO struct {
+	MailDeliveryEnabled      bool `json:"mailDeliveryEnabled"`
 	AllowMagicLinkLogin      bool `json:"allowMagicLinkLogin"`
 	PasswordMinLength        int  `json:"passwordMinLength"`
 	PasswordRequireUppercase bool `json:"passwordRequireUppercase"`
@@ -137,21 +139,23 @@ type siteFeaturesPolicyDTO struct {
 }
 
 type siteConfigDTO struct {
-	SiteName         string                `json:"siteName"`
-	SiteTagline      string                `json:"siteTagline,omitempty"`
-	LogoURL          string                `json:"logoUrl,omitempty"`
-	FaviconURL       string                `json:"faviconUrl,omitempty"`
-	PublicBaseURL    string                `json:"publicBaseUrl,omitempty"`
-	DefaultLocale    string                `json:"defaultLocale"`
-	CustomFooterText string                `json:"customFooterText,omitempty"`
-	SupportEmail     string                `json:"supportEmail,omitempty"`
-	Portal           sitePortalDTO         `json:"portal"`
-	Auth             siteAuthPolicyDTO     `json:"auth"`
-	Storage          siteStoragePolicyDTO  `json:"storage"`
-	PATs             sitePATPolicyDTO      `json:"pats"`
-	Preview          sitePreviewPolicyDTO  `json:"preview"`
-	Realtime         siteRealtimePolicyDTO `json:"realtime"`
-	Features         siteFeaturesPolicyDTO `json:"features"`
+	AnnouncementEnabled bool                  `json:"announcementEnabled"`
+	AnnouncementText    string                `json:"announcementText,omitempty"`
+	SiteName            string                `json:"siteName"`
+	SiteTagline         string                `json:"siteTagline,omitempty"`
+	LogoURL             string                `json:"logoUrl,omitempty"`
+	FaviconURL          string                `json:"faviconUrl,omitempty"`
+	PublicBaseURL       string                `json:"publicBaseUrl,omitempty"`
+	DefaultLocale       string                `json:"defaultLocale"`
+	CustomFooterText    string                `json:"customFooterText,omitempty"`
+	SupportEmail        string                `json:"supportEmail,omitempty"`
+	Portal              sitePortalDTO         `json:"portal"`
+	Auth                siteAuthPolicyDTO     `json:"auth"`
+	Storage             siteStoragePolicyDTO  `json:"storage"`
+	PATs                sitePATPolicyDTO      `json:"pats"`
+	Preview             sitePreviewPolicyDTO  `json:"preview"`
+	Realtime            siteRealtimePolicyDTO `json:"realtime"`
+	Features            siteFeaturesPolicyDTO `json:"features"`
 }
 
 type mailTestRequest struct {
@@ -628,70 +632,65 @@ func (h Handlers) rollbackNamespace(w http.ResponseWriter, r *http.Request, p ac
 	}
 }
 
-func (h Handlers) effectiveNamespaceValues(ctx context.Context, namespace string) map[string]any {
-	out := map[string]any{}
-	if h.Schemas != nil {
-		if spec, ok := h.Schemas.Lookup(namespace); ok {
-			for k, v := range schemas.DefaultValues(spec) {
-				out[k] = v
+type publicPolicy map[string]any
+
+func (p publicPolicy) enabled(key string) bool {
+	enabled, _ := p[key].(bool)
+	return enabled
+}
+
+func (p publicPolicy) integer(key string) int64 {
+	switch value := p[key].(type) {
+	case int64:
+		return value
+	case int:
+		return int64(value)
+	case int32:
+		return int64(value)
+	case float64:
+		return int64(value)
+	case float32:
+		return int64(value)
+	}
+	return 0
+}
+
+func (p publicPolicy) number(key string) float64 {
+	switch value := p[key].(type) {
+	case float64:
+		return value
+	case float32:
+		return float64(value)
+	default:
+		return float64(p.integer(key))
+	}
+}
+
+func (h Handlers) publicPolicies(ctx context.Context) (map[string]publicPolicy, error) {
+	policies := make(map[string]publicPolicy)
+	for _, namespace := range []string{"security.login", "storage.quotas", "pats", "preview.renderer", "realtime.gateway", "search.engine", "collab.comments", "library.approvals", "library.collab", "notifications"} {
+		schema, registered := h.Schemas.Lookup(namespace)
+		if !registered {
+			continue
+		}
+		values := schemas.DefaultValues(schema)
+		rec, found, err := h.Store.GetNamespace(ctx, namespace)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			for field := range values {
+				if value, ok := rec.Values[field]; ok {
+					values[field] = value
+				}
 			}
 		}
+		policies[namespace] = values
 	}
-	if h.Store != nil {
-		if rec, found, err := h.Store.GetNamespace(ctx, namespace); err == nil && found {
-			for k, v := range rec.Values {
-				out[k] = v
-			}
-		}
-	}
-	return out
-}
-
-func mapBool(m map[string]any, key string, fallback bool) bool {
-	if v, ok := m[key]; ok {
-		if b, ok := v.(bool); ok {
-			return b
-		}
-	}
-	return fallback
-}
-
-func mapInt64(m map[string]any, key string, fallback int64) int64 {
-	if v, ok := m[key]; ok {
-		switch x := v.(type) {
-		case int:
-			return int64(x)
-		case int32:
-			return int64(x)
-		case int64:
-			return x
-		case float64:
-			return int64(x)
-		case float32:
-			return int64(x)
-		}
-	}
-	return fallback
-}
-
-func mapFloat64(m map[string]any, key string, fallback float64) float64 {
-	if v, ok := m[key]; ok {
-		switch x := v.(type) {
-		case float64:
-			return x
-		case float32:
-			return float64(x)
-		case int:
-			return float64(x)
-		case int64:
-			return float64(x)
-		}
-	}
-	return fallback
+	return policies, nil
 }
 
 func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *access.Principal) {
-	w.Header().Set("Cache-Control", "public, max-age=30")
 	ctx := r.Context()
 	cfg, _, err := api.LoadSiteBranding(ctx, h.Store)
 	if err != nil {
@@ -705,27 +704,31 @@ func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *acces
 		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
 		return
 	}
-	loginVals := h.effectiveNamespaceValues(ctx, "security.login")
-	quotaVals := h.effectiveNamespaceValues(ctx, "storage.quotas")
-	patVals := h.effectiveNamespaceValues(ctx, "pats")
-	previewVals := h.effectiveNamespaceValues(ctx, "preview.renderer")
-	rtVals := h.effectiveNamespaceValues(ctx, "realtime.gateway")
-	searchVals := h.effectiveNamespaceValues(ctx, "search.engine")
-	commentsVals := h.effectiveNamespaceValues(ctx, "collab.comments")
-	approvalsVals := h.effectiveNamespaceValues(ctx, "library.approvals")
-	collabVals := h.effectiveNamespaceValues(ctx, "library.collab")
-	notifVals := h.effectiveNamespaceValues(ctx, "notifications")
+	mailReady := false
+	if h.Mail != nil {
+		ready, err := h.Mail.Ready(ctx)
+		mailReady = err == nil && ready
+	}
+	policies, err := h.publicPolicies(ctx)
+	if err != nil {
+		transport.ReportResult(ctx, transport.Failure(err))
+		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
+		return
+	}
 
 	transport.ReportResult(ctx, transport.Succeeded)
+	w.Header().Set("Cache-Control", "public, max-age=30")
 	h.Responder.OK(w, r, siteConfigDTO{
-		SiteName:         cfg.SiteName,
-		SiteTagline:      cfg.SiteTagline,
-		LogoURL:          cfg.LogoURL,
-		FaviconURL:       cfg.FaviconURL,
-		PublicBaseURL:    cfg.PublicBaseURL,
-		DefaultLocale:    cfg.DefaultLocale,
-		CustomFooterText: cfg.CustomFooterText,
-		SupportEmail:     cfg.SupportEmail,
+		SiteName:            cfg.SiteName,
+		SiteTagline:         cfg.SiteTagline,
+		LogoURL:             cfg.LogoURL,
+		FaviconURL:          cfg.FaviconURL,
+		PublicBaseURL:       cfg.PublicBaseURL,
+		DefaultLocale:       cfg.DefaultLocale,
+		CustomFooterText:    cfg.CustomFooterText,
+		SupportEmail:        cfg.SupportEmail,
+		AnnouncementEnabled: cfg.AnnouncementEnabled,
+		AnnouncementText:    cfg.AnnouncementText,
 		Portal: sitePortalDTO{
 			ConsoleURL:                 portal.ConsoleURL,
 			UploadMultipartThresholdMB: portal.UploadMultipartThresholdMB,
@@ -744,40 +747,41 @@ func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *acces
 			SearchDebounceMs:           portal.SearchDebounceMs,
 		},
 		Auth: siteAuthPolicyDTO{
-			AllowMagicLinkLogin:      mapBool(loginVals, "allowMagicLinkLogin", true),
-			PasswordMinLength:        int(mapInt64(loginVals, "passwordMinLength", 8)),
-			PasswordRequireUppercase: mapBool(loginVals, "passwordRequireUppercase", false),
-			PasswordRequireLowercase: mapBool(loginVals, "passwordRequireLowercase", false),
-			PasswordRequireDigit:     mapBool(loginVals, "passwordRequireDigit", false),
-			PasswordRequireSymbol:    mapBool(loginVals, "passwordRequireSymbol", false),
-			RequireMfaForAllUsers:    mapBool(loginVals, "requireMfaForAllUsers", false),
+			MailDeliveryEnabled:      mailReady,
+			AllowMagicLinkLogin:      mailReady && policies["security.login"].enabled("allowMagicLinkLogin"),
+			PasswordMinLength:        int(policies["security.login"].integer("passwordMinLength")),
+			PasswordRequireUppercase: policies["security.login"].enabled("passwordRequireUppercase"),
+			PasswordRequireLowercase: policies["security.login"].enabled("passwordRequireLowercase"),
+			PasswordRequireDigit:     policies["security.login"].enabled("passwordRequireDigit"),
+			PasswordRequireSymbol:    policies["security.login"].enabled("passwordRequireSymbol"),
+			RequireMfaForAllUsers:    policies["security.login"].enabled("requireMfaForAllUsers"),
 		},
 		Storage: siteStoragePolicyDTO{
-			GlobalMaxFileBytes: mapInt64(quotaVals, "globalMaxFileBytes", 2<<30),
+			GlobalMaxFileBytes: policies["storage.quotas"].integer("globalMaxFileBytes"),
 		},
 		PATs: sitePATPolicyDTO{
-			Enabled:          mapBool(patVals, "enabled", true),
-			MaxTokensPerUser: int(mapInt64(patVals, "maxTokensPerUser", 20)),
-			MaxExpiryDays:    int(mapInt64(patVals, "maxExpiryDays", 365)),
+			Enabled:          policies["pats"].enabled("enabled"),
+			MaxTokensPerUser: int(policies["pats"].integer("maxTokensPerUser")),
+			MaxExpiryDays:    int(policies["pats"].integer("maxExpiryDays")),
 		},
 		Preview: sitePreviewPolicyDTO{
-			Enabled:           mapBool(previewVals, "enabled", true),
-			WatermarkEnabled:  mapBool(previewVals, "watermarkEnabled", false),
-			WatermarkOpacity:  mapFloat64(previewVals, "watermarkOpacity", 0.18),
-			WatermarkRotation: mapFloat64(previewVals, "watermarkRotation", -24),
-			WatermarkFontSize: int(mapInt64(previewVals, "watermarkFontSize", 14)),
-			MaxPages:          int(mapInt64(previewVals, "maxPages", 100)),
+			Enabled:           policies["preview.renderer"].enabled("enabled"),
+			WatermarkEnabled:  policies["preview.renderer"].enabled("watermarkEnabled"),
+			WatermarkOpacity:  policies["preview.renderer"].number("watermarkOpacity"),
+			WatermarkRotation: policies["preview.renderer"].number("watermarkRotation"),
+			WatermarkFontSize: int(policies["preview.renderer"].integer("watermarkFontSize")),
+			MaxPages:          int(policies["preview.renderer"].integer("maxPages")),
 		},
 		Realtime: siteRealtimePolicyDTO{
-			HeartbeatSeconds: int(mapInt64(rtVals, "heartbeatSeconds", 25)),
+			HeartbeatSeconds: int(policies["realtime.gateway"].integer("heartbeatSeconds")),
 		},
 		Features: siteFeaturesPolicyDTO{
-			FulltextSearchEnabled: mapBool(searchVals, "enabled", true),
-			CommentsEnabled:       mapBool(commentsVals, "enabled", true),
-			ApprovalsEnabled:      mapBool(approvalsVals, "enabled", true),
-			LocksEnabled:          mapBool(collabVals, "locksEnabled", true),
-			CollabEnabled:         mapBool(collabVals, "collabEnabled", true),
-			NotificationsEnabled:  mapBool(notifVals, "inAppEnabled", true),
+			FulltextSearchEnabled: policies["search.engine"].enabled("enabled"),
+			CommentsEnabled:       policies["collab.comments"].enabled("enabled"),
+			ApprovalsEnabled:      policies["library.approvals"].enabled("enabled"),
+			LocksEnabled:          policies["library.collab"].enabled("locksEnabled"),
+			CollabEnabled:         policies["library.collab"].enabled("collabEnabled"),
+			NotificationsEnabled:  policies["notifications"].enabled("inAppEnabled"),
 		},
 	})
 }

@@ -2,6 +2,7 @@ import { type QueryClient } from '@tanstack/react-query'
 import { createRootRouteWithContext, Outlet } from '@tanstack/react-router'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
+import { SiteBranding } from '@/components/site-branding'
 import { Toaster } from '@/components/ui/sonner'
 import { NavigationProgress } from '@/components/navigation-progress'
 import { GeneralError } from '@/features/errors/general-error'
@@ -13,6 +14,7 @@ export const Route = createRootRouteWithContext<{
   component: () => {
     return (
       <>
+        <SiteBranding />
         <NavigationProgress />
         <Outlet />
         <Toaster duration={5000} />

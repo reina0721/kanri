@@ -1,0 +1,73 @@
+{
+  "data": {
+    "announcementEnabled": true,
+    "announcementText": "Reading room open",
+    "siteName": "Example Library",
+    "siteTagline": "Research together",
+    "logoUrl": "/logo.png",
+    "faviconUrl": "/favicon.ico",
+    "publicBaseUrl": "https://library.example.test",
+    "defaultLocale": "ja",
+    "customFooterText": "Library Services",
+    "supportEmail": "help@example.test",
+    "portal": {
+      "consoleUrl": "/console",
+      "uploadMultipartThresholdMb": 16,
+      "uploadChunkSizeMb": 8,
+      "uploadConcurrency": 5,
+      "avatarMaxSizeMb": 5,
+      "avatarAllowedMimeTypes": [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif"
+      ],
+      "directorySearchEnabled": true,
+      "directoryShowEmail": true,
+      "allowPublicShares": false,
+      "shareDefaultExpiryDays": 7,
+      "realtimeEnabled": true,
+      "realtimeAutoRefresh": false,
+      "realtimeBaseUrl": "/events",
+      "defaultPageSize": 50,
+      "searchDebounceMs": 250
+    },
+    "auth": {
+      "mailDeliveryEnabled": true,
+      "allowMagicLinkLogin": true,
+      "passwordMinLength": 13,
+      "passwordRequireUppercase": false,
+      "passwordRequireLowercase": true,
+      "passwordRequireDigit": false,
+      "passwordRequireSymbol": false,
+      "requireMfaForAllUsers": true
+    },
+    "storage": {
+      "globalMaxFileBytes": 46137344
+    },
+    "pats": {
+      "enabled": true,
+      "maxTokensPerUser": 3,
+      "maxExpiryDays": 17
+    },
+    "preview": {
+      "enabled": true,
+      "watermarkEnabled": true,
+      "watermarkOpacity": 0.25,
+      "watermarkRotation": 0,
+      "watermarkFontSize": 28,
+      "maxPages": 47
+    },
+    "realtime": {
+      "heartbeatSeconds": 39
+    },
+    "features": {
+      "fulltextSearchEnabled": true,
+      "commentsEnabled": true,
+      "approvalsEnabled": true,
+      "locksEnabled": false,
+      "collabEnabled": true,
+      "notificationsEnabled": false
+    }
+  }
+}

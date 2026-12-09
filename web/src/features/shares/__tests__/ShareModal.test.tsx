@@ -91,6 +91,21 @@ describe('ShareModal enum contract & policy gating', () => {
     },
   )
 
+  it('uses the configured public base and a custom default lifetime', async () => {
+    const config = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
+    config.publicBaseUrl = 'https://example.test/library/'
+    config.portal.shareDefaultExpiryDays = 14
+    useSiteConfigStore.setState({ config })
+    vi.mocked(sharesAPI.createShareLink).mockResolvedValue({
+      shareId: 's', token: 'link', spaceId: 'spc-1', nodeId: mockNode.nodeId,
+      mode: 'preview_only', accessScope: 'internal', viewCount: 0, hasPassword: false,
+    })
+    render(<ShareModal open spaceId="spc-1" node={mockNode} onClose={() => {}} />)
+    expect((await screen.findAllByRole('combobox'))[2]).toHaveValue('14')
+    fireEvent.click(screen.getByRole('button', { name: /生成链接|Create Link/i }))
+    expect(await screen.findByDisplayValue('https://example.test/library/share/link')).toBeInTheDocument()
+  })
+
   it('hides public share scope when siteConfig.portal.allowPublicShares is false', async () => {
     const cfg = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
     cfg.portal.allowPublicShares = false

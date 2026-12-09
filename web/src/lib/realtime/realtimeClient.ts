@@ -155,7 +155,7 @@ export class RealtimeClient {
   private async connect() {
     if (this.stopped) return
     const cfg = useSiteConfigStore.getState().config
-    if (!cfg.portal.realtimeEnabled || !cfg.realtime.enabled) {
+    if (!cfg.portal.realtimeEnabled) {
       useRealtimeStore.getState().setStatus('idle')
       return
     }

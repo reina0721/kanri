@@ -1,5 +1,8 @@
 import { DEFAULT_PUBLIC_SITE_CONFIG, getPublicSiteConfig } from '@/lib/api/siteConfig'
 import type { PublicSiteConfig } from '@/lib/api/types'
+import { resolveApiUrl } from '@/lib/api/client'
+import i18next, { detectInitialLocale } from '@/lib/i18n'
+import { useUserSettingsStore } from './userSettings'
 import { create } from 'zustand'
 
 interface SiteConfigState {
@@ -11,20 +14,25 @@ interface SiteConfigState {
 }
 
 function applyBrandingToDocument(config: PublicSiteConfig) {
-  if (typeof document === 'undefined') return
-  const siteName = config.branding.siteName?.trim() || 'Kanri'
-  document.title = siteName
-  const faviconUrl = config.branding.faviconUrl?.trim()
-  if (faviconUrl) {
-    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-    if (!link) {
-      link = document.createElement('link')
-      link.rel = 'icon'
-      document.head.appendChild(link)
+  document.title = config.siteName?.trim() || DEFAULT_PUBLIC_SITE_CONFIG.siteName
+  let icon = document.querySelector<HTMLLinkElement>('link[data-site-icon]')
+  if (config.faviconUrl) {
+    if (!icon) {
+      icon = document.createElement('link')
+      icon.rel = 'icon'
+      icon.dataset.siteIcon = ''
+      document.head.appendChild(icon)
     }
-    link.href = faviconUrl
+    icon.href = resolveApiUrl(config.faviconUrl)
+  } else {
+    icon?.remove()
   }
+  const locale = detectInitialLocale(config.defaultLocale)
+  if (locale !== i18next.language) void i18next.changeLanguage(locale)
+  useUserSettingsStore.setState({ locale })
 }
+
+let pending: Promise<PublicSiteConfig> | undefined
 
 export const useSiteConfigStore = create<SiteConfigState>((set, get) => ({
   config: DEFAULT_PUBLIC_SITE_CONFIG,
@@ -33,17 +41,20 @@ export const useSiteConfigStore = create<SiteConfigState>((set, get) => ({
 
   loadSiteConfig: async (force = false) => {
     if (get().loaded && !force) return get().config
-    if (get().loading) return get().config
+    if (pending) return pending
     set({ loading: true })
-    try {
-      const config = await getPublicSiteConfig()
-      applyBrandingToDocument(config)
-      set({ config, loaded: true, loading: false })
-      return config
-    } catch {
-      set({ loaded: true, loading: false })
-      return get().config
-    }
+    pending = getPublicSiteConfig()
+      .then((config) => {
+        applyBrandingToDocument(config)
+        set({ config, loaded: true })
+        return config
+      })
+      .catch(() => get().config)
+      .finally(() => {
+        pending = undefined
+        set({ loading: false })
+      })
+    return pending
   },
 
   getConsoleUrl: (subPath = '', fallbackHint = '') => {

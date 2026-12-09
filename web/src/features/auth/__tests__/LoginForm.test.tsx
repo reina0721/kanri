@@ -42,7 +42,11 @@ describe('LoginForm dynamic config & auth modes', () => {
 
   it('renders dynamic site branding and hides Magic Link tab when disabled', () => {
     const cfg = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
-    cfg.branding.siteName = 'Acme Knowledge Hub'
+    cfg.siteName = 'Acme Knowledge Hub'
+    cfg.siteTagline = 'Working together'
+    cfg.customFooterText = 'Member services'
+    cfg.logoUrl = '/brand.svg'
+    cfg.supportEmail = 'member@example.test'
     cfg.auth.allowMagicLinkLogin = false
     useSiteConfigStore.setState({ config: cfg, loaded: true, loading: false })
 
@@ -55,6 +59,10 @@ describe('LoginForm dynamic config & auth modes', () => {
     )
 
     expect(screen.getByRole('heading', { name: /Acme Knowledge Hub/ })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: cfg.siteName })).toHaveAttribute('src', cfg.logoUrl)
+    expect(screen.getByText(cfg.siteTagline)).toBeVisible()
+    expect(screen.getByText(cfg.customFooterText)).toBeVisible()
+    expect(screen.getByRole('link', { name: cfg.supportEmail })).toHaveAttribute('href', 'mailto:' + cfg.supportEmail)
     expect(screen.queryByRole('tab', { name: /Email Link|邮箱快捷登录/i })).not.toBeInTheDocument()
   })
 

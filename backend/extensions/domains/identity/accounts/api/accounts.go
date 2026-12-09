@@ -9,11 +9,14 @@ import (
 
 type Factors interface {
 	ValidEmail(string) bool
-	FactorSession(context.Context, string, string) (string, string, string, string, string, error)
-	FactorByEmail(context.Context, string) (string, string, string, string, string, error)
-	EnrollFactor(context.Context, string, string, string, int64) error
-	FinishTOTPLogin(context.Context, string, string, bool, int64) error
-	DisableFactor(context.Context, string, string, string, string, int64) error
+	FactorSession(context.Context, string, string) (string, string, string, string, string, int64, error)
+	FactorByEmail(context.Context, string) (string, string, string, string, string, int64, error)
+	BeginFactorReset(context.Context, int64, string, int64) (string, int64, bool, error)
+	FinishFactorReset(context.Context, string, int64, int64) error
+	EnrollEmail(context.Context, string, string, string, string, int64, int64) error
+	EnrollTOTP(context.Context, string, string, int64, int64) error
+	FinishTOTPLogin(context.Context, string, string, bool, int64, int64) error
+	DisableFactor(context.Context, string, string, string, string, int64, int64) error
 }
 
 type Roles interface {
@@ -47,6 +50,11 @@ type SessionInfo struct {
 // Credentials carries the values on which the credential compare-and-swap depends.
 // The account store owns the persisted representation.
 type Credentials struct {
+	FactorResetPending               bool     `json:"-"`
+	FactorResetKey                   string   `json:"-"`
+	FactorRevision                   int64    `json:"-"`
+	EnrollmentTokenHash              string   `json:"-"`
+	EnrollmentExpiresAt              int64    `json:"-"`
 	UUID                             string   `json:"-"`
 	UID                              *int64   `json:"-"`
 	Email, EmailLower, Password      string   `json:"-"`

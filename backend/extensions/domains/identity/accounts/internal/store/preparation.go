@@ -17,6 +17,7 @@ func Descriptor() storage.DomainDescriptor {
 		Collections: []string{
 			ColUserAuths,
 			ColUserSessions,
+			ColFactorResetReceipts,
 			ColSequenceValues,
 			ColRegistrationPolicies,
 			ColEntranceQuizBank,

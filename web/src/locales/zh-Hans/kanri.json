@@ -1,4 +1,13 @@
 {
+  "factorRecovery": {
+    "resend": "重新获取验证码",
+    "resendAt": "{{time}} 后可重新获取验证码。",
+    "expiresAt": "验证码有效至 {{time}}。",
+    "statusUnavailable": "无法加载两步验证状态。",
+    "mailUnavailable": "邮件验证暂不可用。请联系管理员在控制台配置邮件服务。",
+    "required": "请先绑定两步验证，再登录",
+    "signInAgain": "验证方式已保存，请重新登录。"
+  },
   "brand": "Kanri 资料空间",
   "common": {
     "save": "保存",
@@ -55,8 +64,7 @@
     "loggingIn": "正在登录...",
     "logout": "退出登录",
     "loginFailed": "登录失败，请检查账号和密码",
-    "adminConsole": "进入管理控制台",
-    "settings": "个人与同步设置"
+    "adminConsole": "进入管理控制台"
   },
   "stepUp": {
     "title": "敏感操作二次验证",
@@ -448,7 +456,7 @@
     "title": "个人与桌面同步设置",
     "profileTab": "个人资料",
     "securityTab": "账号安全",
-    "tokensTab": "访问令牌",
+    "tokensTab": "个人访问令牌",
     "devicesTab": "已关联桌面客户端",
     "avatarTitle": "个人头像",
     "avatarUpload": "上传新头像",
@@ -496,6 +504,7 @@
     "patNamePlaceholder": "例如：我的公司 Windows 笔记本",
     "patExpiresLabel": "有效期（天）",
     "patScopesLabel": "授予的访问权限",
+    "patCustomScope": "自定义权限",
     "patScopes": {
       "profile:read": "读取个人资料",
       "spaces:read": "浏览资料空间与目录",

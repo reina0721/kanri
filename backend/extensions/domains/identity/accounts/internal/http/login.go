@@ -182,7 +182,11 @@ func (e endpoints) writeSignInResult(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	case signin.AccountLocked:
 		e.writeError(w, r, stdhttp.StatusLocked, "accounts.account_locked", nil)
 	case signin.MFAEnrollmentRequired:
-		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.mfa_enrollment_required", nil)
+		var params map[string]any
+		if res.Token != "" {
+			params = map[string]any{"enrollmentToken": res.Token, "expiresAt": formatRFC3339Millis(res.ExpiresAt)}
+		}
+		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.mfa_enrollment_required", params)
 	case signin.AccountMissing, signin.PasswordMismatch:
 		e.writeError(w, r, stdhttp.StatusUnauthorized, "accounts.invalid_credentials", nil)
 	case signin.TOTPRequired:
@@ -255,6 +259,8 @@ func (e endpoints) issueElevatedBearer(w stdhttp.ResponseWriter, r *stdhttp.Requ
 		})
 	case session.ElevatedBearerInvalidInput:
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+	case session.ElevatedBearerSessionExpired:
+		e.writeError(w, r, stdhttp.StatusUnauthorized, "accounts.session_not_found", nil)
 	case session.ElevatedBearerPasswordTooLong:
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_too_long", map[string]any{"maxBytes": credentials.MaxPasswordBytes})
 	case session.ElevatedBearerPasswordInvalid:

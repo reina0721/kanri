@@ -10,6 +10,7 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/builtin"
 )
 
 // memStore is a lightweight transactional in-memory datastore.Store for RBAC unit tests.
@@ -72,9 +73,11 @@ func (m *memStore) InspectSchema(_ context.Context, spec datastore.SchemaSpec) (
 func (m *memStore) CollectionStats(context.Context, []string) ([]datastore.CollectionStat, error) {
 	return nil, nil
 }
-func (m *memStore) Ping(context.Context) error           { return nil }
-func (m *memStore) Capabilities() datastore.Capabilities { return datastore.Capabilities{Driver: "memory", NativeTransactions: true} }
-func (m *memStore) Close(context.Context) error          { return nil }
+func (m *memStore) Ping(context.Context) error { return nil }
+func (m *memStore) Capabilities() datastore.Capabilities {
+	return datastore.Capabilities{Driver: "memory", NativeTransactions: true}
+}
+func (m *memStore) Close(context.Context) error { return nil }
 func (m *memStore) Collection(name string) datastore.Collection {
 	return &memCol{store: m, name: name}
 }
@@ -335,8 +338,8 @@ func (c *memCursor) Next(context.Context) bool {
 	c.idx++
 	return c.idx < len(c.rows)
 }
-func (c *memCursor) Decode(out any) error { return datastore.DecodeDocument(c.rows[c.idx], out) }
-func (c *memCursor) Err() error           { return nil }
+func (c *memCursor) Decode(out any) error        { return datastore.DecodeDocument(c.rows[c.idx], out) }
+func (c *memCursor) Err() error                  { return nil }
 func (c *memCursor) Close(context.Context) error { return nil }
 
 func matchFilter(doc map[string]any, f datastore.Filter) bool {
@@ -568,5 +571,36 @@ func TestRBACPrepareSeedsSuperAdminAndEnforcesInvariants(t *testing.T) {
 	gotAfterRollback, err := repo.GetUserRoles(ctx, 42)
 	if err != nil || !slices.Equal(gotAfterRollback.RoleNames, []string{"editor"}) {
 		t.Fatalf("expected rollback to editor, got %+v err=%v", gotAfterRollback, err)
+	}
+}
+
+func TestCatalogSearchFiltersLocalizedIDsBeforeCountingAndPaging(t *testing.T) {
+	ctx := t.Context()
+	st := newMemStore("rbac")
+	reg := NewPermissionRegistry()
+	if err := reg.AddPermission(PermissionSpec{Code: "custom.read", Category: "identity", Description: "Owner text"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := DescriptorWithPermissions(reg).Prepare(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	router := memRouter{stores: map[string]*memStore{OwnerID: st}}
+	repo := &RBAC{Router: router, Handle: router.For(OwnerID)}
+	q := api.SearchQuery{Query: "Owner", Category: "identity", Page: 1, PageSize: 1, MatchingIDs: []string{builtin.PermissionID("admin.users.read"), builtin.PermissionID("admin.dlp.read")}}
+	found := map[string]string{}
+	for page := 1; page <= 2; page++ {
+		q.Page = page
+		rows, total, err := repo.ListPermissions(ctx, q)
+		if err != nil || total != 2 || len(rows) != 1 {
+			t.Fatalf("page %d: rows %v, total %d, err %v", page, rows, total, err)
+		}
+		found[rows[0].Code] = rows[0].Description
+	}
+	if desc, ok := found["admin.users.read"]; !ok || desc != "" || found["custom.read"] != "Owner text" {
+		t.Fatalf("unexpected stored permission descriptions: %v", found)
+	}
+	roles, total, err := repo.ListRoles(ctx, api.SearchQuery{Query: "平台", Category: "system", Page: 1, PageSize: 10, MatchingIDs: []string{builtin.SuperAdminID}})
+	if err != nil || len(roles) != 1 || total != 1 || roles[0].Name != builtin.SuperAdminName || roles[0].Description != "" {
+		t.Fatalf("role search: rows %v, total %d, err %v", roles, total, err)
 	}
 }

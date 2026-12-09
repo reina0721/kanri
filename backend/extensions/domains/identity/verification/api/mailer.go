@@ -15,6 +15,10 @@ type Message = struct{ Recipient, Subject, Text, HTML string }
 
 // DeliveryResult is the observed result of this one attempt. An interrupted confirmation can be unknown.
 type DeliveryResult = struct{ Stage string }
+type Readiness interface {
+	Ready(context.Context) (bool, error)
+}
 type Delivery interface {
+	Readiness
 	Deliver(context.Context, Message) (DeliveryResult, error)
 }

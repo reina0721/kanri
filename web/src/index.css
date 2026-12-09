@@ -154,11 +154,9 @@
     --markdown-toolbar-border: 214 32% 91%;
     --markdown-toolbar-text: 215 25% 27%;
 
-    /* --muted is a *text/icon* token (consumed via `text-muted`, `border-muted`).
-       `bg-*` surfaces use --muted-surface instead — see theme-tokens.test.ts. */
-    --muted: 215 16% 47%;
-    --muted-surface: 210 40% 96%;
-    --muted-foreground: 215 16% 47%;
+    --muted: 210 40% 96%;
+    --muted-surface: var(--muted);
+    --muted-foreground: 215 16% 44%;
 
     --headline-anchor-icon: 215 20% 65%;
     --headline-anchor-icon-hover: 217 33% 17%;
@@ -234,10 +232,9 @@
     --markdown-toolbar-border: 220 14% 26%;
     --markdown-toolbar-text: 220 8% 78%;
 
-    /* ---- MUTED TEXT / ICONS  (surface = --muted-surface) ---- */
-    --muted: 220 10% 60%;
-    --muted-surface: 222 16% 18%;
-    --muted-foreground: 220 10% 60%;
+    --muted: 222 16% 18%;
+    --muted-surface: var(--muted);
+    --muted-foreground: 220 10% 65%;
 
     --headline-anchor-icon: 220 12% 65%;
     --headline-anchor-icon-hover: 210 20% 96%;
@@ -741,7 +738,7 @@
   }
 
   .asset-item__preview-file {
-    @apply border-surface-border bg-surface-alt text-muted flex h-10 w-10 items-center justify-center rounded border;
+    @apply border-surface-border bg-surface-alt text-muted-foreground flex h-10 w-10 items-center justify-center rounded border;
   }
 
   .asset-item__filename {
@@ -757,7 +754,7 @@
   }
 
   .asset-item__action-button {
-    @apply text-muted! hover:text-brand!;
+    @apply text-muted-foreground! hover:text-brand!;
   }
 
   .asset-item__action-button--save {
@@ -769,7 +766,7 @@
   }
 
   .asset-item__action-button--delete {
-    @apply text-muted! hover:text-error!;
+    @apply text-muted-foreground! hover:text-error!;
   }
 
   /* AssetManager Component */
@@ -810,11 +807,11 @@
   }
 
   .asset-manager__loading {
-    @apply text-muted text-xs;
+    @apply text-muted-foreground text-xs;
   }
 
   .asset-manager__empty {
-    @apply text-muted text-xs italic;
+    @apply text-muted-foreground text-xs italic;
   }
 
   .asset-manager__list {
@@ -822,7 +819,7 @@
   }
 
   .asset-manager__tip {
-    @apply text-muted mt-2 text-xs break-words italic;
+    @apply text-muted-foreground mt-2 text-xs break-words italic;
   }
 
   /** AssetManager Dialog **/
@@ -922,7 +919,7 @@
   }
 
   .editor-title-bar__icon {
-    @apply text-muted ml-1 shrink-0 transition-transform duration-200 ease-in-out sm:absolute sm:top-1/2 sm:-right-6 sm:ml-0 sm:-translate-y-1/2;
+    @apply text-muted-foreground ml-1 shrink-0 transition-transform duration-200 ease-in-out sm:absolute sm:top-1/2 sm:-right-6 sm:ml-0 sm:-translate-y-1/2;
   }
 
   .editor-title-bar__button:hover .editor-title-bar__icon {
@@ -1339,11 +1336,11 @@
   }
 
   .page-dialog__date-btn {
-    @apply text-muted mb-0 h-9 w-9 flex-shrink-0 opacity-40 hover:opacity-100;
+    @apply text-muted-foreground mb-0 h-9 w-9 flex-shrink-0 opacity-40 hover:opacity-100;
   }
 
   .dialog__path {
-    @apply text-muted font-mono text-xs;
+    @apply text-muted-foreground font-mono text-xs;
   }
 
   /* Add / Copy / Create-by-path dialogs */
@@ -1379,7 +1376,7 @@
   /* Delete dialog */
 
   .delete-page-dialog__recursive {
-    @apply text-muted space-y-1 text-sm;
+    @apply text-muted-foreground space-y-1 text-sm;
   }
 
   .delete-page-dialog__recursive-label {
@@ -1459,7 +1456,7 @@
   }
 
   .search__min-length-hint {
-    @apply text-muted mb-1 text-sm empty:mb-0;
+    @apply text-muted-foreground mb-1 text-sm empty:mb-0;
   }
 
   .search__input {
@@ -1467,7 +1464,7 @@
   }
 
   .search__clear-button {
-    @apply text-muted hover:text-interface-text absolute top-1/2 right-1 -translate-y-1/2 text-sm;
+    @apply text-muted-foreground hover:text-interface-text absolute top-1/2 right-1 -translate-y-1/2 text-sm;
   }
 
   .search__body {
@@ -1542,7 +1539,7 @@
   }
 
   .search-result-card__path {
-    @apply text-muted text-xs;
+    @apply text-muted-foreground text-xs;
   }
 
   .tags-result-card__link {
@@ -1642,11 +1639,11 @@
   }
 
   .backlinks__group-title {
-    @apply text-muted mb-1 text-xs font-normal tracking-normal normal-case;
+    @apply text-muted-foreground mb-1 text-xs font-normal tracking-normal normal-case;
   }
 
   .backlinks__subgroup-title {
-    @apply text-muted mt-3 mb-1 text-xs font-medium;
+    @apply text-muted-foreground mt-3 mb-1 text-xs font-medium;
   }
 
   .backlinks__badge {
@@ -1654,7 +1651,7 @@
   }
 
   .backlinks__empty {
-    @apply text-muted text-xs italic;
+    @apply text-muted-foreground text-xs italic;
   }
 
   .backlinks__item--broken a {
@@ -1666,7 +1663,7 @@
   }
 
   .breadcrumbs-nav {
-    @apply text-muted flex w-full items-center gap-2 text-[12px];
+    @apply text-muted-foreground flex w-full items-center gap-2 text-[12px];
   }
 
   .breadcrumbs-nav__icon {
@@ -2748,7 +2745,7 @@
   .page-viewer__content .markdown-collapsible > summary::before,
   .page-history__preview-body .markdown-collapsible > summary::before {
     content: '';
-    @apply border-muted h-1.5 w-1.5 shrink-0 -rotate-45 border-r-2 border-b-2 transition-transform duration-200 motion-reduce:transition-none;
+    @apply border-border h-1.5 w-1.5 shrink-0 -rotate-45 border-r-2 border-b-2 transition-transform duration-200 motion-reduce:transition-none;
   }
 
   .markdown-editor__preview .markdown-collapsible[open] > summary::before,
@@ -2778,7 +2775,7 @@
   }
 
   .sidebar-accordion-section__title {
-    @apply text-muted hover:text-interface-text flex cursor-pointer items-center gap-1 text-xs font-medium tracking-wide uppercase select-none;
+    @apply text-muted-foreground hover:text-interface-text flex cursor-pointer items-center gap-1 text-xs font-medium tracking-wide uppercase select-none;
     background: none;
     border: none;
     padding: 0;
@@ -2786,7 +2783,7 @@
   }
 
   .sidebar-accordion-section__count {
-    @apply text-muted text-xs font-normal normal-case;
+    @apply text-muted-foreground text-xs font-normal normal-case;
   }
 
   .sidebar-accordion-section__actions {
@@ -2794,7 +2791,7 @@
   }
 
   .sidebar-accordion-section__trigger {
-    @apply text-muted hover:text-interface-text flex cursor-pointer items-center justify-center rounded p-0.5 opacity-70 hover:opacity-100;
+    @apply text-muted-foreground hover:text-interface-text flex cursor-pointer items-center justify-center rounded p-0.5 opacity-70 hover:opacity-100;
     background: none;
     border: none;
   }
@@ -2816,7 +2813,7 @@
   }
 
   .tree-view__status--loading {
-    @apply text-muted;
+    @apply text-muted-foreground;
   }
 
   .tree-view__status--error {
@@ -2824,7 +2821,7 @@
   }
 
   .tree-view__action-icon {
-    @apply text-muted hover:text-interface-text cursor-pointer;
+    @apply text-muted-foreground hover:text-interface-text cursor-pointer;
   }
 
   .tree-view__nodes {
@@ -2861,7 +2858,7 @@
   }
 
   .tree-view__pinned-item-unpin {
-    @apply text-muted hover:text-interface-text ml-auto shrink-0 cursor-pointer rounded p-0.5 opacity-70 hover:opacity-100;
+    @apply text-muted-foreground hover:text-interface-text ml-auto shrink-0 cursor-pointer rounded p-0.5 opacity-70 hover:opacity-100;
     background: none;
     border: none;
   }
@@ -2933,7 +2930,7 @@
   }
 
   .tree-node__toggle {
-    @apply text-muted -ml-1 shrink-0 transition-transform;
+    @apply text-muted-foreground -ml-1 shrink-0 transition-transform;
   }
 
   .tree-node__toggle--open {
@@ -2998,11 +2995,11 @@
   }
 
   .tree-node__action-icon {
-    @apply text-muted hover:text-interface-text cursor-pointer;
+    @apply text-muted-foreground hover:text-interface-text cursor-pointer;
   }
 
   .favorite-toggle-button {
-    @apply text-muted hover:text-interface-text shrink-0 cursor-pointer rounded p-0.5 opacity-70 hover:opacity-100;
+    @apply text-muted-foreground hover:text-interface-text shrink-0 cursor-pointer rounded p-0.5 opacity-70 hover:opacity-100;
     background: none;
     border: none;
   }
@@ -3111,7 +3108,7 @@
   }
 
   .settings__section-description {
-    @apply text-muted mb-4 text-sm;
+    @apply text-muted-foreground mb-4 text-sm;
   }
 
   .settings__field {
@@ -3131,7 +3128,7 @@
   }
 
   .settings__preview-label {
-    @apply text-muted text-sm;
+    @apply text-muted-foreground text-sm;
   }
 
   .settings__preview-emoji {
@@ -3147,11 +3144,11 @@
   }
 
   .settings__preview-placeholder {
-    @apply text-muted text-sm italic;
+    @apply text-muted-foreground text-sm italic;
   }
 
   .settings__hint {
-    @apply text-muted mt-1 text-xs;
+    @apply text-muted-foreground mt-1 text-xs;
   }
 
   .settings__status-line {
@@ -3159,11 +3156,11 @@
   }
 
   .settings__status-icon {
-    @apply text-muted h-4 w-4 shrink-0;
+    @apply text-muted-foreground h-4 w-4 shrink-0;
   }
 
   .settings__notice {
-    @apply border-surface-border bg-surface-alt text-muted flex flex-col gap-1 rounded-md border p-3 text-sm;
+    @apply border-surface-border bg-surface-alt text-muted-foreground flex flex-col gap-1 rounded-md border p-3 text-sm;
   }
 
   .settings__actions {
@@ -3219,7 +3216,7 @@
   }
 
   .importer__step--upcoming .importer__step-number {
-    @apply bg-surface text-muted;
+    @apply bg-surface text-muted-foreground;
   }
 
   .importer__step-title {
@@ -3227,7 +3224,7 @@
   }
 
   .importer__step-description {
-    @apply text-muted mt-1 text-xs;
+    @apply text-muted-foreground mt-1 text-xs;
   }
 
   .importer__callout {
@@ -3239,7 +3236,7 @@
   }
 
   .importer__callout-body {
-    @apply text-muted flex flex-col gap-1 text-sm;
+    @apply text-muted-foreground flex flex-col gap-1 text-sm;
   }
 
   .importer__info-grid {
@@ -3255,7 +3252,7 @@
   }
 
   .importer__info-text {
-    @apply text-muted mt-1 text-xs leading-5;
+    @apply text-muted-foreground mt-1 text-xs leading-5;
   }
 
   .importer__status-banner {
@@ -3271,7 +3268,7 @@
   }
 
   .importer__status-meta {
-    @apply text-muted mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs;
+    @apply text-muted-foreground mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs;
   }
 
   .importer__progress {
@@ -3295,7 +3292,7 @@
   }
 
   .importer__summary-label {
-    @apply text-muted text-xs tracking-wide uppercase;
+    @apply text-muted-foreground text-xs tracking-wide uppercase;
   }
 
   .importer__summary-value {
@@ -3311,7 +3308,7 @@
   }
 
   .importer__muted-copy {
-    @apply text-muted italic;
+    @apply text-muted-foreground italic;
   }
 
   .importer__result-toolbar {
@@ -3343,7 +3340,7 @@
   }
 
   .settings__table-body-message {
-    @apply text-muted p-4 text-center;
+    @apply text-muted-foreground p-4 text-center;
   }
 
   .settings__table-row {
@@ -3964,9 +3961,9 @@
       --markdown-toolbar-border: 214 32% 91% !important;
       --markdown-toolbar-text: 215 25% 27% !important;
 
-      --muted: 215 16% 47% !important;
-      --muted-surface: 210 40% 96% !important;
-      --muted-foreground: 215 16% 47% !important;
+      --muted: 210 40% 96% !important;
+      --muted-surface: var(--muted) !important;
+      --muted-foreground: 215 16% 44% !important;
 
       --headline-anchor-icon: 215 20% 65% !important;
       --headline-anchor-icon-hover: 217 33% 17% !important;

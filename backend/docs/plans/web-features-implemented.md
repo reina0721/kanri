@@ -1,13 +1,13 @@
 # Kanri Web 用户端功能清单（已实现）
 
-Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 19、TypeScript、Vite、Zustand、CodeMirror 6、Radix UI、`pdfjs-dist`、`react-zoom-pan-pinch`、`cmdk`、`hash-wasm`、`papaparse`、`diff`、`p-limit` 与 `lowlight` 构建。界面全程采用面向文档与目录的自然语言，内置 5 种语言包（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`）全量键值与占位符自动化对齐校验，所有站点品牌、上传分片、搜索防抖、分享策略、水印样式与实时推送开关均通过 `GET /api/v1/site/config` 从后端管理控制台动态下发。
+Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 19、TypeScript、Vite、Zustand、CodeMirror 6、Radix UI、`pdfjs-dist`、`react-zoom-pan-pinch`、`cmdk`、`hash-wasm`、`papaparse`、`diff`、`p-limit` 与 `lowlight` 构建。界面全程采用面向文档与目录的自然语言，内置 5 种语言包（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`）源码静态用键、词库键集与插值占位符自动校验，所有站点品牌、上传分片、搜索防抖、分享策略、水印样式与实时推送开关均通过 `GET /api/v1/site/config` 从后端管理控制台动态下发。
 
 ---
 
 ## 核心资料浏览、在线阅读与目录操作
 
 - [x] **登录与个人工作台**
-  - 登录页（`LoginForm`）动态读取站点品牌、标语与登录方式配置，支持账号密码登录、TOTP 与邮箱双因素验证（2FA），以及受 `security.login.allowMagicLinkLogin` 控制的免密邮箱登录链接（`/auth/magic-link`、`MagicLinkVerifyPage`）。
+  - 登录页（`LoginForm`）动态读取站点品牌、标语与登录方式配置，支持账号密码登录、TOTP 与邮箱双因素验证（2FA），以及受登录策略与邮件就绪状态共同控制的免密邮箱登录链接（`/auth/magic-link`、`MagicLinkVerifyPage`）。
   - 根路径（`/`）渲染个人工作台（`WorkbenchHomeView`），展示当前员工可访问的资料空间（无权空间不展示）、“我的收藏”快捷入口（含所属空间名称）、空间容量摘要与全空间最近动态流（`GET /api/v1/spaces`、`GET /api/v1/me/bookmarks`、`GET /api/v1/me/activity`）。
 - [x] **目录树与文件列表空间**
   - 顶部面包屑导航（`BreadcrumbsBar`）、左侧可折叠与可拖拽调宽目录树（`TreePanel`，支持分页展开）、右侧网格/列表双视图切换（`FolderView`，对接 `/tree` 与 `/breadcrumbs`）。
@@ -54,7 +54,8 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 侧边栏搜索面板（`SearchPanel`）同步提供实时防抖搜索、类型筛选及结果空间与标签展示。
 - [x] **个人中心、双因素认证、PAT 与桌面同步设备管理**
   - 个人设置页（`SettingsPage`）支持头像上传与实时预览（`POST /api/v1/me/avatar`）、昵称修改、5 语种实时切换与三态主题（跟随系统/浅色/深色）同步至 `/api/v1/me/settings`、按 `security.login` 动态密码策略提示修改密码。
-  - 提供完整双因素认证自服务（TOTP 二维码绑定与恢复码、邮箱验证码 2FA 开关与关闭验证）。
+  - 账号安全页支持验证器登记、恢复码、经密码和实收验证码确认的邮箱登记，以及密码与验证码双重确认的关闭操作。登录需要强制绑定时，员工可先登记验证器或可用的邮箱。 [登记组件](../../../web/src/features/auth/FactorEnrollment.tsx)
+  - PAT 权限卡片及已签发令牌按界面语言显示范围标题与说明，切换语言时刷新服务端说明。默认到期时间由签发端根据后台策略计算。
   - 个人访问令牌（`kr_pat_`）页签按 `security.pats` 配置动态控制启用状态、作用域白名单与有效期上限；同步设备页签展示各设备平台/系统/架构/IP/待擦除标记，支持经 Radix `AlertDialog` 确认后远程解绑（`/api/v1/me/tokens`、`/api/v1/sync/clients`）。
 - [x] **实时更新推送与轻提示**
   - 客户端实时连接器（`RealtimeClient`）通过 `POST /api/v1/realtime/tickets` 换取一次性票据，优先建立 WebSocket（`/api/v1/realtime/ws`）并在代理受限时自动降级至 SSE（`/api/v1/realtime/sse`），带指数退避重连与编辑态保护。

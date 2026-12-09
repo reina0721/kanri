@@ -14,5 +14,9 @@
   "verification.daily_verify_limit": "今日驗證碼驗證嘗試次數已達上限。",
   "verification.rate_limited": "驗證請求過於頻繁，請稍後再試。",
   "verification.delivery_failed": "驗證郵件發送失敗，請稍後再試。",
-  "verification.service_unavailable": "驗證服務暫時無法使用，請稍後再試。"
+  "verification.service_unavailable": "驗證服務暫時無法使用，請稍後再試。",
+  "verification.mail_not_configured": "電子郵件服務尚未設定，請聯絡管理員。",
+  "verification.enrollment_required": "請使用兩步驟登記流程啟用電子郵件驗證。",
+  "verification.interactive_required": "請使用已登入的互動式帳號工作階段。",
+  "verification.recovery_forbidden": "只有超級管理員可以為其他員工重設兩步驟驗證。"
 }

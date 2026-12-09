@@ -56,6 +56,9 @@ func (s *Challenges) ClaimEmail(ctx context.Context, bound bool, owner, purpose 
 		datastore.Eq("used", false),
 		datastore.Gte("verificationCreatedDate", minCreated),
 	)
+	if bound && purpose == "enable-email-2fa" {
+		base = datastore.And(base, datastore.Ne("enrollmentEmail", nil), datastore.Ne("enrollmentEmail", ""))
+	}
 	resetPred := datastore.Or(
 		datastore.Lt("lastVerifierAttemptDate", dayStart),
 		datastore.And(datastore.Eq("lastVerifierAttemptDate", nil), datastore.Lt("verificationCreatedDate", dayStart)),

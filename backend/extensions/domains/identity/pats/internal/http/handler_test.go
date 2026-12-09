@@ -246,6 +246,41 @@ func (m routeMux) AddRoute(rt transport.Route) error {
 	return nil
 }
 
+func TestScopeDescriptionsFollowNegotiatedLanguage(t *testing.T) {
+	mux := http.NewServeMux()
+	h := Handlers{Guard: &testGuard{}, Responder: testResponder{}}
+	if err := h.Register(routeMux{mux: mux}); err != nil {
+		t.Fatal(err)
+	}
+	for locale, want := range map[string]string{
+		"en":      "Read your profile and account metadata.",
+		"zh-Hans": "读取您的个人资料与账号基础信息。",
+		"zh-Hant": "讀取您的個人資料與帳號基本資訊。",
+		"ja":      "プロフィールおよびアカウント基本情報を読み取ります。",
+		"ko":      "프로필 및 계정 기본 정보를 조회합니다.",
+	} {
+		t.Run(locale, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/pats/scopes", nil)
+			req = req.WithContext(transport.WithAcceptedLocales(req.Context(), []string{locale}))
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			var response transport.Envelope[scopeListResponse]
+			if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != http.StatusOK {
+				t.Fatalf("status=%d response=%s err=%v", w.Code, w.Body, err)
+			}
+			for _, item := range response.Data.Scopes {
+				if item.Scope == "profile:read" {
+					if item.Description != want {
+						t.Errorf("description=%q, want %q", item.Description, want)
+					}
+					return
+				}
+			}
+			t.Fatal("profile:read missing")
+		})
+	}
+}
+
 func TestPATLifecycleHandlersExportAndCleanup(t *testing.T) {
 	baseTime := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	clk := &testClock{now: baseTime}

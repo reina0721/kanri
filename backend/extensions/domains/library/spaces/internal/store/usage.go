@@ -12,37 +12,40 @@ import (
 
 const storageQuotasNamespace = "storage.quotas"
 
-type storageQuotaCfg struct {
-	GlobalQuotaBytes       int64 `json:"globalQuotaBytes"`
-	GlobalWarningPercent   int   `json:"globalWarningPercent"`
-	DefaultSpaceQuotaBytes int64 `json:"defaultSpaceQuotaBytes"`
+const defaultQuotaWarningPercent = 80
+
+type spaceQuotaPolicy struct {
+	globalLimit       int64
+	globalWarning     int
+	defaultSpaceLimit int64
 }
 
-func loadStorageQuotaCfg(ctx context.Context, cfg runtimecfg.Reader) storageQuotaCfg {
-	defaults := storageQuotaCfg{
-		GlobalWarningPercent: 80,
+func loadSpaceQuotaPolicy(ctx context.Context, cfg runtimecfg.Reader) spaceQuotaPolicy {
+	var settings struct {
+		GlobalQuotaBytes       int64 `json:"globalQuotaBytes"`
+		GlobalWarningPercent   int   `json:"globalWarningPercent"`
+		DefaultSpaceQuotaBytes int64 `json:"defaultSpaceQuotaBytes"`
 	}
-	loaded, _, _ := runtimecfg.Load(ctx, cfg, storageQuotasNamespace, defaults)
-	if loaded.GlobalWarningPercent < 1 || loaded.GlobalWarningPercent > 100 {
-		loaded.GlobalWarningPercent = 80
+	settings, _, _ = runtimecfg.Load(ctx, cfg, storageQuotasNamespace, settings)
+	warning := settings.GlobalWarningPercent
+	if warning < 1 || warning > 100 {
+		warning = defaultQuotaWarningPercent
 	}
-	if loaded.GlobalQuotaBytes < 0 {
-		loaded.GlobalQuotaBytes = 0
+	return spaceQuotaPolicy{
+		globalLimit:       max(settings.GlobalQuotaBytes, 0),
+		globalWarning:     warning,
+		defaultSpaceLimit: max(settings.DefaultSpaceQuotaBytes, 0),
 	}
-	if loaded.DefaultSpaceQuotaBytes < 0 {
-		loaded.DefaultSpaceQuotaBytes = 0
-	}
-	return loaded
 }
 
-func effectiveSpaceQuota(sp spaceDoc, cfg storageQuotaCfg) (quotaBytes int64, warningPct int) {
+func effectiveSpaceQuota(sp spaceDoc, cfg spaceQuotaPolicy) (quotaBytes int64, warningPct int) {
 	quotaBytes = sp.QuotaBytes
 	if quotaBytes <= 0 {
-		quotaBytes = cfg.DefaultSpaceQuotaBytes
+		quotaBytes = cfg.defaultSpaceLimit
 	}
 	warningPct = sp.QuotaWarningPercent
 	if warningPct < 1 || warningPct > 100 {
-		warningPct = 80
+		warningPct = defaultQuotaWarningPercent
 	}
 	return quotaBytes, warningPct
 }
@@ -52,12 +55,12 @@ func (s *Store) checkSpaceQuota(ctx context.Context, sp spaceDoc, addedBytes int
 	if addedBytes <= 0 {
 		return nil
 	}
-	cfg := loadStorageQuotaCfg(ctx, s.runtimeCfg)
+	cfg := loadSpaceQuotaPolicy(ctx, s.runtimeCfg)
 	effSpaceQuota, _ := effectiveSpaceQuota(sp, cfg)
 	if effSpaceQuota > 0 && (sp.LogicalUsedBytes+sp.TrashUsedBytes+addedBytes) > effSpaceQuota {
 		return api.ErrQuotaExceeded
 	}
-	if cfg.GlobalQuotaBytes > 0 {
+	if cfg.globalLimit > 0 {
 		st, err := s.store()
 		if err != nil {
 			return err
@@ -70,7 +73,7 @@ func (s *Store) checkSpaceQuota(ctx context.Context, sp spaceDoc, addedBytes int
 		for _, item := range allSpaces {
 			totalUsed += max(item.LogicalUsedBytes, 0) + max(item.TrashUsedBytes, 0)
 		}
-		if totalUsed+addedBytes > cfg.GlobalQuotaBytes {
+		if totalUsed+addedBytes > cfg.globalLimit {
 			return api.ErrQuotaExceeded
 		}
 	}
@@ -202,7 +205,7 @@ func (s *Store) GetSpaceUsage(ctx context.Context, spaceID string, actor api.Act
 			}
 		}
 	}
-	cfg := loadStorageQuotaCfg(ctx, s.runtimeCfg)
+	cfg := loadSpaceQuotaPolicy(ctx, s.runtimeCfg)
 	effQuota, warnPct := effectiveSpaceQuota(sp, cfg)
 	totalLogical := max(sp.LogicalUsedBytes, 0) + max(sp.TrashUsedBytes, 0)
 	var pct float64
@@ -237,11 +240,11 @@ func (s *Store) GetGlobalStorageUsage(ctx context.Context) (api.GlobalStorageUsa
 	if err != nil {
 		return api.GlobalStorageUsage{}, err
 	}
-	cfg := loadStorageQuotaCfg(ctx, s.runtimeCfg)
+	cfg := loadSpaceQuotaPolicy(ctx, s.runtimeCfg)
 	out := api.GlobalStorageUsage{
 		TotalSpaces:      int64(len(allSpaces)),
-		GlobalQuotaBytes: cfg.GlobalQuotaBytes,
-		WarningPercent:   cfg.GlobalWarningPercent,
+		GlobalQuotaBytes: cfg.globalLimit,
+		WarningPercent:   cfg.globalWarning,
 	}
 	var spacePhysSum int64
 	for _, sp := range allSpaces {
@@ -261,10 +264,10 @@ func (s *Store) GetGlobalStorageUsage(ctx context.Context) (api.GlobalStorageUsa
 	if out.UniquePhysicalBytes > 0 && totalLogical > 0 {
 		out.DeduplicationRatio = float64(totalLogical) / float64(out.UniquePhysicalBytes)
 	}
-	if cfg.GlobalQuotaBytes > 0 {
+	if cfg.globalLimit > 0 {
 		usedForQuota := out.LogicalUsedBytes + out.TrashUsedBytes
-		out.UsagePercent = float64(usedForQuota) * 100 / float64(cfg.GlobalQuotaBytes)
-		out.WarningTriggered = out.UsagePercent >= float64(cfg.GlobalWarningPercent)
+		out.UsagePercent = float64(usedForQuota) * 100 / float64(cfg.globalLimit)
+		out.WarningTriggered = out.UsagePercent >= float64(cfg.globalWarning)
 	}
 	return out, nil
 }

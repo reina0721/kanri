@@ -231,3 +231,46 @@ func TestReceiptRestoreProtectsGenerationProofAttemptsAndLegacyFields(t *testing
 	}
 	count(t, st.Collection(statement.Collection), datastore.All(), 5)
 }
+
+func TestLateFactorMailCannotReplaceOrRestoreNewerEnrollment(t *testing.T) {
+	ctx := t.Context()
+	st := memds.NewStore("shared")
+	ch := &Challenges{Handle: memds.NewRouter(st).For(store.OwnerID)}
+	wall := time.Now()
+	now := func() time.Time { return wall }
+	for _, in := range []store.EmailReservationInput{
+		{Bound: true, Owner: "employee", Purpose: "step-up", AccountID: "employee", Revision: 1, Code: "001234"},
+		{Owner: "employee@example.test", Email: "employee@example.test", Purpose: "login", AccountID: "employee", Revision: 1, Code: "001234"},
+	} {
+		if err := store.Descriptor().Prepare(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		old, err := ch.reserve(ctx, in, now, allow, "")
+		if err != nil || old == nil {
+			t.Fatal(err)
+		}
+		next := in
+		next.Revision++
+		if _, err := ch.reserve(ctx, next, now, allow, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ch.reserve(ctx, in, now, allow, ""); !errors.Is(err, datastore.ErrNotFound) {
+			t.Fatalf("late send replaced new code: %v", err)
+		}
+		if changed, err := old.Restore(ctx); err != nil || changed {
+			t.Fatalf("late restore changed new code: %v", err)
+		}
+		claimed, err := ch.ClaimEmail(ctx, in.Bound, in.Owner, in.Purpose, wall, 10, time.Hour)
+		if err != nil || claimed.AccountID != in.AccountID || claimed.Revision != next.Revision {
+			t.Fatalf("new code lost: %v", err)
+		}
+		stale := claimed
+		stale.Revision = in.Revision
+		if err := ch.ConsumeEmail(ctx, in.Bound, stale); err == nil {
+			t.Fatal("late consumption changed new code")
+		}
+		if err := ch.ConsumeEmail(ctx, in.Bound, claimed); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

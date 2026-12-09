@@ -1,4 +1,13 @@
 {
+  "factorRecovery": {
+    "resend": "코드 다시 받기",
+    "resendAt": "{{time}} 이후에 코드를 다시 받을 수 있습니다.",
+    "expiresAt": "코드는 {{time}}까지 유효합니다.",
+    "statusUnavailable": "2단계 인증 상태를 불러올 수 없습니다.",
+    "mailUnavailable": "이메일 인증을 사용할 수 없습니다. 관리자에게 콘솔에서 메일 발송을 설정해 달라고 요청하세요.",
+    "required": "로그인하려면 2단계 인증을 설정하세요",
+    "signInAgain": "인증 방법이 저장되었습니다. 다시 로그인하세요."
+  },
   "brand": "Kanri 스페이스",
   "common": {
     "save": "저장",
@@ -55,8 +64,7 @@
     "loggingIn": "로그인 중...",
     "logout": "로그아웃",
     "loginFailed": "계정 정보가 올바르지 않습니다. 다시 확인해 주세요.",
-    "adminConsole": "관리 콘솔",
-    "settings": "프로필 및 동기화 설정"
+    "adminConsole": "관리 콘솔"
   },
   "stepUp": {
     "title": "추가 보안 인증",
@@ -192,7 +200,7 @@
     "download": "다운로드",
     "previewOnlyBadge": "보기 전용 · 다운로드 제한",
     "watermarkNotice": "동적 워터마크 및 다운로드 방지 정책으로 보호됩니다",
-    "versionTag": "v{{version}}",
+    "versionTag": "버전 {{version}}",
     "star": "즐겨찾기",
     "unstar": "즐겨찾기 해제",
     "changeNoteLabel": "변경 메모 (선택)",
@@ -448,7 +456,7 @@
     "title": "프로필 및 동기화 설정",
     "profileTab": "프로필",
     "securityTab": "보안",
-    "tokensTab": "액세스 토큰",
+    "tokensTab": "개인 액세스 토큰",
     "devicesTab": "데스크톱 동기화 기기",
     "avatarTitle": "프로필 사진",
     "avatarUpload": "사진 업로드",
@@ -496,6 +504,7 @@
     "patNamePlaceholder": "예: 회사 Windows 노트북",
     "patExpiresLabel": "유효 기간 (일)",
     "patScopesLabel": "부여할 권한",
+    "patCustomScope": "사용자 지정 권한",
     "patScopes": {
       "profile:read": "프로필 읽기",
       "spaces:read": "스페이스 및 폴더 탐색",

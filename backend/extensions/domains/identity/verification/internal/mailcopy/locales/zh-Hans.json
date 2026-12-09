@@ -48,6 +48,10 @@
     "login_alert": {
       "subject": "检测到新设备或异地登录",
       "instruction": "我们检测到你的 Kanri 账户在新设备或新地区登录。如果这不是你本人操作，请立即撤销会话并修改密码。"
+    },
+    "SendEnableUserEmail2FAVerificationCode": {
+      "subject": "开启邮箱两步验证",
+      "instruction": "请输入此验证码，确认给你的账号开启邮箱两步验证。"
     }
   }
 }

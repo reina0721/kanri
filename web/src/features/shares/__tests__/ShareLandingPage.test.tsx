@@ -41,6 +41,21 @@ describe('ShareLandingPage', () => {
     })
   })
 
+  it('applies public branding even when a share has expired', async () => {
+    const config = { ...DEFAULT_PUBLIC_SITE_CONFIG, siteName: 'Library A', logoUrl: '/brand.svg', customFooterText: 'Member services', supportEmail: 'member@example.test' }
+    useSiteConfigStore.setState({ config })
+    vi.mocked(sharesAPI.peekShareLink).mockResolvedValue({
+      shareId: 'shared', kind: 'file', name: 'Brief', mode: 'preview_only',
+      accessScope: 'public', hasPassword: false, requiresAuth: false, expired: true,
+    })
+    renderShareRoute()
+    expect(await screen.findByRole('heading', { name: /Library A/ })).toBeVisible()
+    expect(screen.getByRole('presentation')).toHaveAttribute('src', config.logoUrl)
+    expect(screen.getByText(config.customFooterText)).toBeVisible()
+    expect(screen.getByRole('link', { name: config.supportEmail })).toHaveAttribute('href', 'mailto:' + config.supportEmail)
+    expect(sharesAPI.accessShareLink).not.toHaveBeenCalled()
+  })
+
   it('shows password unlock screen cleanly without an initial error when hasPassword is true', async () => {
     vi.mocked(sharesAPI.peekShareLink).mockResolvedValue({
       shareId: 'shr-1',

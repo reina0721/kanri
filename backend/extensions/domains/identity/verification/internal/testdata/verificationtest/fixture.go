@@ -16,6 +16,7 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/proof"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store/factor"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/store/statement"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/verification/internal/testdata/memds"
 )
 
@@ -38,8 +39,12 @@ func New(t *testing.T) (*Fixture, *memds.Store) {
 	r := factor.New(router, account)
 	p := proof.New(r, settings.Verification{})
 	capture := &MailCapture{}
-	m := &email.Sender{Service: p, Challenges: r, Mailer: capture, Templates: mailcopy.New()}
-	return &Fixture{Actions: &devices.Actions{Service: p, Devices: r}, Mail: m, Account: account, Capture: capture, Router: router}, st
+	delivery := r.WithDelivery(nil, statement.New(router.For(store.OwnerID)))
+	if err := delivery.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	m := &email.Sender{Service: p, Deliveries: delivery, Challenges: r, Mailer: capture, Templates: mailcopy.New()}
+	return &Fixture{Actions: &devices.Actions{Service: p, Devices: r, MailReadiness: capture}, Mail: m, Account: account, Capture: capture, Router: router}, st
 }
 
 // NewSplit constructs a Fixture where verification and accounts live on separate physical stores
@@ -59,9 +64,15 @@ func NewSplit(t *testing.T) (*Fixture, *memds.Store) {
 	r := factor.New(router, account)
 	p := proof.New(r, settings.Verification{})
 	capture := &MailCapture{}
-	m := &email.Sender{Service: p, Challenges: r, Mailer: capture, Templates: mailcopy.New()}
-	return &Fixture{Actions: &devices.Actions{Service: p, Devices: r}, Mail: m, Account: account, Capture: capture, Router: router}, st
+	delivery := r.WithDelivery(nil, statement.New(router.For(store.OwnerID)))
+	if err := delivery.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	m := &email.Sender{Service: p, Deliveries: delivery, Challenges: r, Mailer: capture, Templates: mailcopy.New()}
+	return &Fixture{Actions: &devices.Actions{Service: p, Devices: r, MailReadiness: capture}, Mail: m, Account: account, Capture: capture, Router: router}, st
 }
+
+func (*MailCapture) Ready(context.Context) (bool, error) { return true, nil }
 
 type MailCapture struct {
 	mu    sync.Mutex

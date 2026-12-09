@@ -1,0 +1,5 @@
+packages:
+  - tools/site-config
+
+allowBuilds:
+  '@swc/core': false

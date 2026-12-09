@@ -33,8 +33,14 @@ type proofRepository struct {
 	consumes       int
 }
 
+func (r *proofRepository) AccountByEmail(_ context.Context, lower string) (api.FactorAccount, error) {
+	return api.FactorAccount{UUID: "user", EmailLower: lower, Type: "email"}, nil
+}
+func (r *proofRepository) Session(context.Context, string, string) (api.FactorAccount, error) {
+	return api.FactorAccount{UUID: "user", Type: "totp"}, nil
+}
 func (r *proofRepository) ClaimEmail(context.Context, bool, string, string, time.Time, int, time.Duration) (api.EmailChallenge, error) {
-	return api.EmailChallenge{Code: r.code}, r.claim
+	return api.EmailChallenge{Code: r.code, AccountID: "user"}, r.claim
 }
 func (r *proofRepository) ConsumeEmail(context.Context, bool, api.EmailChallenge) error {
 	r.consumes++
@@ -43,7 +49,7 @@ func (r *proofRepository) ConsumeEmail(context.Context, bool, api.EmailChallenge
 func (r *proofRepository) ClaimTOTP(context.Context, string, string, time.Time, int, time.Duration) (api.TOTPDevice, error) {
 	return api.TOTPDevice{Secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"}, r.claim
 }
-func (r *proofRepository) CompleteTOTPLogin(context.Context, string, string, api.VerifiedTOTP, func() time.Time) error {
+func (r *proofRepository) CompleteTOTPLogin(context.Context, api.FactorAccount, string, api.VerifiedTOTP, func() time.Time) error {
 	r.consumes++
 	return r.consume
 }

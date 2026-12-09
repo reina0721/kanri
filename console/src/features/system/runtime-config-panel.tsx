@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { publicSiteConfigQuery } from '@/lib/site-config'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { useAuthStore } from '@/stores/auth-store'
@@ -106,12 +107,12 @@ function StringListEditor({
   )
 }
 
-export function RuntimeConfigPanel() {
+export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: string }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const bearerToken = useAuthStore((s) => s.bearerToken)
 
-  const [selectedNs, setSelectedNs] = useState('')
+  const [selectedNs, setSelectedNs] = useState(initialNamespace || '')
   const [viewMode, setViewMode] = useState<'form' | 'json'>('form')
   const [draftValues, setDraftValues] = useState<Record<string, unknown> | null>(null)
   const [draftJson, setDraftJson] = useState<string | null>(null)
@@ -217,6 +218,7 @@ export function RuntimeConfigPanel() {
       toast.success(t('common.success'))
       void qc.invalidateQueries({ queryKey: ['rc-namespace', selectedNs] })
       void qc.invalidateQueries({ queryKey: ['rc-revisions', selectedNs] })
+      void qc.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
     } catch (err) {
       toast.error(parseAdminError(err).message)
     } finally {
@@ -239,6 +241,7 @@ export function RuntimeConfigPanel() {
       toast.success(t('system.runtime.rollbackDone', { version: targetVersion }))
       void qc.invalidateQueries({ queryKey: ['rc-namespace', selectedNs] })
       void qc.invalidateQueries({ queryKey: ['rc-revisions', selectedNs] })
+      void qc.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
     } catch (err) {
       toast.error(parseAdminError(err).message)
     } finally {
@@ -283,12 +286,13 @@ export function RuntimeConfigPanel() {
   const renderFieldControl = (field: adminAPI.RuntimeConfigFieldSchema) => {
     const val = effectiveValues[field.key]
     const fieldType = field.type.toLowerCase()
+    const label = field.descriptionKey ? t(field.descriptionKey, { defaultValue: field.key }) : field.key
 
     if (fieldType === 'bool' || fieldType === 'boolean') {
       return (
         <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
           <div className='space-y-0.5'>
-            <p className='font-mono text-sm font-medium'>{field.key}</p>
+            <p className='font-mono text-sm font-medium'>{label}</p>
             <p className='text-xs text-muted-foreground'>
               {field.hotReload ? t('system.runtime.hotReloadYes') : t('system.runtime.hotReloadNo')}
             </p>
@@ -318,7 +322,7 @@ export function RuntimeConfigPanel() {
       return (
         <div className='space-y-2 rounded-lg border p-3'>
           <Label className='flex items-center gap-2 text-xs'>
-            <span className='font-mono'>{field.key}</span>
+            <span className='font-mono'>{label}</span>
             {field.hotReload && (
               <Badge variant='outline' className='text-[10px]'>
                 {t('system.runtime.hotReloadBadge')}
@@ -368,7 +372,7 @@ export function RuntimeConfigPanel() {
       return (
         <div className='space-y-1.5'>
           <Label className='flex items-center gap-2 text-xs'>
-            <span className='font-mono'>{field.key}</span>
+            <span className='font-mono'>{label}</span>
             {field.hotReload && (
               <Badge variant='outline' className='text-[10px]'>
                 {t('system.runtime.hotReloadBadge')}
@@ -388,7 +392,7 @@ export function RuntimeConfigPanel() {
       return (
         <div className='space-y-1.5'>
           <Label className='flex items-center gap-2 text-xs'>
-            <span className='font-mono'>{field.key}</span>
+            <span className='font-mono'>{label}</span>
             {field.hotReload && (
               <Badge variant='outline' className='text-[10px]'>
                 {t('system.runtime.hotReloadBadge')}
@@ -419,7 +423,7 @@ export function RuntimeConfigPanel() {
       return (
         <div className='space-y-1.5'>
           <Label className='flex items-center gap-2 text-xs'>
-            <span className='font-mono'>{field.key}</span>
+            <span className='font-mono'>{label}</span>
             {field.hotReload && (
               <Badge variant='outline' className='text-[10px]'>
                 {t('system.runtime.hotReloadBadge')}
@@ -449,7 +453,7 @@ export function RuntimeConfigPanel() {
     return (
       <div className='space-y-1.5'>
         <Label className='flex items-center gap-2 text-xs'>
-          <span className='font-mono'>{field.key}</span>
+          <span className='font-mono'>{label}</span>
           {field.hotReload && (
             <Badge variant='outline' className='text-[10px]'>
               {t('system.runtime.hotReloadBadge')}
@@ -457,6 +461,7 @@ export function RuntimeConfigPanel() {
           )}
         </Label>
         <Input
+          aria-label={label}
           type={field.sensitive ? 'password' : 'text'}
           value={typeof val === 'string' ? val : val == null ? '' : JSON.stringify(val)}
           onChange={(e) => updateFieldValue(field.key, e.target.value)}

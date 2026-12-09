@@ -1,4 +1,36 @@
 {
+  "site": {
+    "branding": {
+      "site_name": "Site name",
+      "site_tagline": "Tagline",
+      "logo_url": "Logo URL",
+      "favicon_url": "Favicon URL",
+      "public_base_url": "Public web URL",
+      "default_locale": "Default language",
+      "custom_footer_text": "Footer text",
+      "support_email": "Support email",
+      "announcement_enabled": "Show site announcement",
+      "announcement_text": "Announcement text"
+    }
+  },
+  "factorRecovery": {
+    "resend": "Request a new code",
+    "resendAt": "You can request another code at {{time}}.",
+    "expiresAt": "This code expires at {{time}}.",
+    "mailUnavailable": "Email verification is unavailable. Ask an administrator to configure email delivery in the console.",
+    "required": "Set up two-step verification to sign in",
+    "signInAgain": "Verification method saved. Sign in again.",
+    "send": "Send verification code",
+    "sent": "Check your email for the verification code.",
+    "code": "Verification code",
+    "useApp": "Set up an authenticator app",
+    "useEmail": "Set up email verification",
+    "manualKey": "Enter this setup key in your authenticator app.",
+    "saveCodes": "Save these recovery codes in a safe place before continuing.",
+    "reset": "Reset two-step verification",
+    "resetHint": "Verify the employee’s identity before removing their verification method and recovery codes. Site sign-in policy still applies.",
+    "resetDone": "Two-step verification has been reset."
+  },
   "brand": "Kanri Console",
   "brandSub": "Enterprise Space Governance",
   "nav": {
@@ -40,6 +72,7 @@
     "signInDesc": "Sign in with an administrator account to manage Kanri",
     "emailPlaceholder": "Admin email or username",
     "passwordPlaceholder": "Password",
+    "twoFactorCode": "Two-step verification code",
     "signInButton": "Sign In",
     "signingIn": "Signing in...",
     "goToBootstrap": "First-time setup? Bootstrap Super Admin",
@@ -842,6 +875,7 @@
     "applyButton": "Save & Launch Kanri",
     "applying": "Activating and hot-switching...",
     "applyNote": "Settings will be saved atomically to config.json (0600) and setup endpoints will be permanently locked.",
+    "brandingWriteFailed": "Setup succeeded, but the site branding could not be saved. You can retry in System → Runtime Configuration → site.branding.",
     "appliedSuccess": "Kanri is configured and running!",
     "appliedExistingDb": "Connected to an existing database. Please sign in with your administrator account.",
     "unreachableTitle": "Cannot reach Kanri backend",
@@ -905,6 +939,7 @@
       "capacity": "Capacity & GC"
     },
     "kinds": {
+      "all": "All",
       "datastore": "Datastore",
       "cache": "Cache",
       "blob": "Object Storage",
@@ -944,7 +979,6 @@
     },
     "stores": {
       "filterLabel": "Filter stores by kind",
-      "filterAll": "All",
       "addBtn": "Add Store",
       "addTitle": "Add Physical Store",
       "addDesc": "Register a new physical database, cache, blob, or pub/sub store. Connectivity is verified before persisting.",

@@ -1,4 +1,13 @@
 {
+  "factorRecovery": {
+    "resend": "Request a new code",
+    "resendAt": "You can request another code at {{time}}.",
+    "expiresAt": "This code expires at {{time}}.",
+    "statusUnavailable": "Unable to load your two-step verification status.",
+    "mailUnavailable": "Email verification is unavailable. Ask an administrator to configure email delivery in the console.",
+    "required": "Set up two-step verification to sign in",
+    "signInAgain": "Verification method saved. Sign in again."
+  },
   "brand": "Kanri Space",
   "common": {
     "save": "Save",
@@ -55,8 +64,7 @@
     "loggingIn": "Signing in...",
     "logout": "Sign out",
     "loginFailed": "Invalid credentials. Please try again.",
-    "adminConsole": "Admin Console",
-    "settings": "Profile & Sync Settings"
+    "adminConsole": "Admin Console"
   },
   "stepUp": {
     "title": "Additional Security Verification",
@@ -448,7 +456,7 @@
     "title": "Profile & Sync Settings",
     "profileTab": "Profile",
     "securityTab": "Security",
-    "tokensTab": "Access Tokens",
+    "tokensTab": "Personal access tokens",
     "devicesTab": "Desktop Sync Devices",
     "avatarTitle": "Profile Photo",
     "avatarUpload": "Upload Photo",
@@ -496,6 +504,7 @@
     "patNamePlaceholder": "e.g. Work Windows Laptop",
     "patExpiresLabel": "Expires in (days)",
     "patScopesLabel": "Granted Permissions",
+    "patCustomScope": "Custom permission",
     "patScopes": {
       "profile:read": "Read Profile",
       "spaces:read": "Browse Spaces & Folders",

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import {
   AlertOctagon,
   ArrowRight,
@@ -43,6 +43,7 @@ import { SecretsPanel } from './secrets-panel'
 import { SystemUpdatePanel } from './system-update-panel'
 
 export function SystemOpsPage() {
+  const { namespace } = useSearch({ from: '/_authenticated/system/' })
   const { t } = useTranslation()
   const qc = useQueryClient()
 
@@ -221,7 +222,7 @@ export function SystemOpsPage() {
           </Card>
         )}
 
-        <Tabs defaultValue='runtime' className='space-y-4'>
+        <Tabs key={namespace} defaultValue='runtime' className='space-y-4'>
           <TabsList className='flex-wrap'>
             <TabsTrigger value='runtime' data-testid='system-tab-runtime'>
               {t('system.runtimeTab')}
@@ -247,7 +248,7 @@ export function SystemOpsPage() {
           </TabsList>
 
           <TabsContent value='runtime'>
-            <RuntimeConfigPanel />
+            <RuntimeConfigPanel initialNamespace={namespace} />
           </TabsContent>
 
           <TabsContent value='flags' className='space-y-4'>

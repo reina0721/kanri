@@ -48,6 +48,10 @@
     "login_alert": {
       "subject": "偵測到新裝置或異地登入",
       "instruction": "我哋偵測到你嘅 Kanri 帳戶喺新裝置或新地區登入。如果唔係你本人操作，請立即撤銷工作階段並更改密碼。"
+    },
+    "SendEnableUserEmail2FAVerificationCode": {
+      "subject": "開啟電郵兩步驗證",
+      "instruction": "請輸入呢個驗證碼，確認為你嘅帳戶開啟電郵兩步驗證。"
     }
   }
 }

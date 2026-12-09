@@ -11,6 +11,7 @@ import { mapApiError } from '@/lib/api/errors'
 import * as sharesAPI from '@/lib/api/shares'
 import type { ShareLink, SpaceNode } from '@/lib/api/types'
 import { hasCapability } from '@/lib/capabilities'
+import { BASE_PATH } from '@/lib/config'
 import { formatDateTime } from '@/lib/dateLocale'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { Copy, Link2, Loader2, Lock, Share2, Trash2 } from 'lucide-react'
@@ -27,10 +28,11 @@ interface ShareModalProps {
 
 export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
   const { t, i18n } = useTranslation('kanri')
+  const publicBaseUrl = useSiteConfigStore((s) => s.config.publicBaseUrl)
   const portalCfg = useSiteConfigStore((s) => s.config.portal)
 
   const allowPublicShares = portalCfg.allowPublicShares
-  const defaultExpiryDays = portalCfg.shareDefaultExpiryDays ?? 7
+  const defaultExpiryDays = portalCfg.shareDefaultExpiryDays
   const canDownloadNode = node
     ? hasCapability(node.effectiveCapabilities, 'download')
     : true
@@ -59,9 +61,7 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
 
   useEffect(() => {
     if (open) {
-      setExpiryDays(
-        [1, 7, 30, 0].includes(defaultExpiryDays) ? String(defaultExpiryDays) : '7',
-      )
+      setExpiryDays(String(defaultExpiryDays))
     }
   }, [open, defaultExpiryDays])
 
@@ -100,7 +100,8 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
         maxViews: Number(maxViews) > 0 ? Number(maxViews) : undefined,
       })
       if (created.token) {
-        setCreatedUrl(`${window.location.origin}/share/${created.token}`)
+        const base = publicBaseUrl?.trim().replace(/\/+$/, '') || window.location.origin + BASE_PATH
+        setCreatedUrl(`${base}/share/${encodeURIComponent(created.token)}`)
       }
       setPassword('')
       await loadShares()
@@ -196,6 +197,11 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
                 onChange={(e) => setExpiryDays(e.target.value)}
                 className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
               >
+                {![0, 1, 7, 30].includes(defaultExpiryDays) && (
+                  <option value={defaultExpiryDays}>
+                    {new Intl.NumberFormat(i18n.language, { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(defaultExpiryDays)}
+                  </option>
+                )}
                 <option value="1">{t('share.expiry1d')}</option>
                 <option value="7">{t('share.expiry7d')}</option>
                 <option value="30">{t('share.expiry30d')}</option>

@@ -9,7 +9,7 @@ paths:
         - bearerAuth: []
       responses:
         "200":
-          description: Paginated permission list
+          description: Paginated permission list. Built-in descriptions follow Accept-Language. The query matches permission codes, stored descriptions, and localized built-in descriptions.
     post:
       operationId: createRbacPermission
       summary: Register a new logical RBAC permission code
@@ -48,7 +48,7 @@ paths:
         - bearerAuth: []
       responses:
         "200":
-          description: Paginated role list
+          description: Paginated role list. Built-in descriptions follow Accept-Language. The query matches role names, stored descriptions, and localized built-in descriptions.
     post:
       operationId: createRbacRole
       summary: Create a new RBAC role

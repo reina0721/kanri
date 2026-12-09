@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"errors"
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
@@ -27,7 +28,15 @@ func (f *elevatedFakeStore) ByAccountID(_ context.Context, _ string) (api.Creden
 	return f.rec, nil
 }
 
-func (f *elevatedFakeStore) CreateSession(_ context.Context, _ string, _ int64, rawToken, ua string, _, expiresAt int64) (string, error) {
+type missingParent struct{ error }
+
+func (missingParent) AccountAbsent() bool { return true }
+
+func (f *elevatedFakeStore) CreateElevatedSession(_ context.Context, _ api.Credentials, parentSessionID, rawToken string, meta api.SessionMeta, _, expiresAt int64) (string, error) {
+	if parentSessionID != "cookie-sess-1" {
+		return "", missingParent{errors.New("inactive parent")}
+	}
+	ua := meta.UserAgent
 	f.lastToken = rawToken
 	f.lastExpires = expiresAt
 	f.lastUA = ua
@@ -89,6 +98,12 @@ func TestIssueElevatedBearer(t *testing.T) {
 	badOut := svc.IssueElevatedBearer(context.Background(), principal, "WrongPassword!", api.SessionMeta{})
 	if badOut.Status != ElevatedBearerPasswordInvalid {
 		t.Fatalf("expected invalid password status, got %v", badOut.Status)
+	}
+
+	expired := principal
+	expired.SessionID = "revoked"
+	if out := svc.IssueElevatedBearer(t.Context(), expired, "SuperSecret123!", api.SessionMeta{}); out.Status != ElevatedBearerSessionExpired || out.Token != "" {
+		t.Fatalf("expired parent status %v", out.Status)
 	}
 
 	// 3. Valid password issues 15m Bearer session token and emits audit event.

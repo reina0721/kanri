@@ -115,15 +115,10 @@ export function FilePreviewView({
 
   const checkOrTriggerOfficePreview = useCallback(
     async (force = false) => {
-      if (!isOffice || !previewCfg.officeConvertEnabled) return
+      if (!isOffice || !previewCfg.enabled) return
       setOfficeLoading(true)
       try {
-        let status = force
-          ? await previewAPI.triggerNodePreviewRender(space.spaceId, node.nodeId, true)
-          : await previewAPI.getNodePreviewStatus(space.spaceId, node.nodeId)
-        if (!force && (status.status === 'none' || !status.status)) {
-          status = await previewAPI.triggerNodePreviewRender(space.spaceId, node.nodeId, false)
-        }
+        const status = await previewAPI.triggerNodePreviewRender(space.spaceId, node.nodeId, force)
         setOfficeArtifact(status)
       } catch {
         setOfficeArtifact({ sourceSha256: '', status: 'failed', pageCount: 0 })
@@ -131,13 +126,13 @@ export function FilePreviewView({
         setOfficeLoading(false)
       }
     },
-    [isOffice, previewCfg.officeConvertEnabled, space.spaceId, node.nodeId],
+    [isOffice, previewCfg.enabled, space.spaceId, node.nodeId],
   )
 
   useEffect(() => {
-    if (!isOffice || !previewCfg.officeConvertEnabled) return
+    if (!isOffice || !previewCfg.enabled) return
     void checkOrTriggerOfficePreview(false)
-  }, [isOffice, previewCfg.officeConvertEnabled, checkOrTriggerOfficePreview])
+  }, [isOffice, previewCfg.enabled, checkOrTriggerOfficePreview])
 
   // Poll while Office preview is pending/processing
   useEffect(() => {
@@ -347,7 +342,7 @@ export function FilePreviewView({
             ) : isPdfFile(node.name, session.mimeType, session.previewKind) ? (
               <PdfCanvasViewer src={streamUrl} title={node.name} />
             ) : isOffice ? (
-              previewCfg.officeConvertEnabled ? (
+              previewCfg.enabled ? (
                 officeArtifact?.status === 'ready' && officeArtifact.pageCount > 0 ? (
                   <PdfCanvasViewer
                     title={node.name}

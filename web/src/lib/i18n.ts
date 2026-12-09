@@ -47,10 +47,11 @@ export function getAvailableLanguages() {
   return SUPPORTED_LOCALES.map((l) => ({ code: l.code, name: l.name }))
 }
 
-function detectInitialLocale(): SupportedLocale {
+export function detectInitialLocale(siteDefault?: string): SupportedLocale {
   if (typeof window !== 'undefined') {
     const stored = window.localStorage.getItem('kanri-locale')
     if (stored) return normalizeLocale(stored)
+    if (siteDefault) return normalizeLocale(siteDefault)
     if (navigator.language) return normalizeLocale(navigator.language)
   }
   return 'zh-Hans'

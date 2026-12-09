@@ -1,4 +1,36 @@
 {
+  "site": {
+    "branding": {
+      "site_name": "사이트 이름",
+      "site_tagline": "사이트 소개 문구",
+      "logo_url": "로고 URL",
+      "favicon_url": "파비콘 URL",
+      "public_base_url": "공개 웹 주소",
+      "default_locale": "기본 언어",
+      "custom_footer_text": "바닥글 문구",
+      "support_email": "지원 이메일",
+      "announcement_enabled": "사이트 공지 표시",
+      "announcement_text": "공지 내용"
+    }
+  },
+  "factorRecovery": {
+    "resend": "코드 다시 받기",
+    "resendAt": "{{time}} 이후에 코드를 다시 받을 수 있습니다.",
+    "expiresAt": "코드는 {{time}}까지 유효합니다.",
+    "mailUnavailable": "이메일 인증을 사용할 수 없습니다. 관리자에게 콘솔에서 메일 발송을 설정해 달라고 요청하세요.",
+    "required": "로그인하려면 2단계 인증을 설정하세요",
+    "signInAgain": "인증 방법이 저장되었습니다. 다시 로그인하세요.",
+    "send": "인증 코드 보내기",
+    "sent": "인증 코드를 보냈습니다. 이메일을 확인하세요.",
+    "code": "인증 코드",
+    "useApp": "인증 앱 설정",
+    "useEmail": "이메일 인증 설정",
+    "manualKey": "인증 앱에 이 설정 키를 입력하세요.",
+    "saveCodes": "계속하기 전에 복구 코드를 안전한 곳에 보관하세요.",
+    "reset": "2단계 인증 초기화",
+    "resetHint": "직원 신원을 먼저 확인하세요. 초기화하면 인증 방법과 복구 코드가 무효화되며, 로그인에는 사이트 정책이 적용됩니다.",
+    "resetDone": "2단계 인증을 초기화했습니다."
+  },
   "brand": "Kanri 관리 콘솔",
   "brandSub": "기업 자료 공간 거버넌스",
   "nav": {
@@ -40,6 +72,7 @@
     "signInDesc": "관리자 계정으로 Kanri 콘솔에 로그인하세요",
     "emailPlaceholder": "관리자 이메일 또는 사용자 이름",
     "passwordPlaceholder": "비밀번호",
+    "twoFactorCode": "2단계 인증 코드",
     "signInButton": "로그인",
     "signingIn": "로그인 중...",
     "goToBootstrap": "처음 배포하셨나요? 초기 슈퍼 관리자 설정",
@@ -73,8 +106,8 @@
     "spacesCard": "자료 공간",
     "clientsCard": "등록된 동기화 기기",
     "serviceHealth": "서비스 헬스 프로브",
-    "liveness": "Liveness (/healthz)",
-    "readiness": "Readiness (/readyz)",
+    "liveness": "서비스 가동 상태 (/healthz)",
+    "readiness": "요청 처리 준비 상태 (/readyz)",
     "healthy": "정상",
     "unhealthy": "이상",
     "quickLinks": "빠른 관리 메뉴",
@@ -842,6 +875,7 @@
     "applyButton": "설정 저장 및 Kanri 시작",
     "applying": "활성화 및 무중단 전환 중...",
     "applyNote": "설정은 config.json(0600)에 안전하게 저장되며, 완료 후 초기 설정 API는 영구 잠금됩니다.",
+    "brandingWriteFailed": "초기 설정은 완료되었으나 사이트 브랜드를 저장하지 못했습니다. 시스템 → 런타임 구성 → site.branding에서 다시 설정하세요.",
     "appliedSuccess": "Kanri 초기 설정이 완료되어 즉시 실행 모드로 전환되었습니다!",
     "appliedExistingDb": "기존 데이터베이스에 연결되었습니다. 기존 관리자 계정으로 로그인해 주세요.",
     "unreachableTitle": "Kanri 백엔드에 연결할 수 없습니다",
@@ -905,6 +939,7 @@
       "capacity": "용량 및 GC 관리"
     },
     "kinds": {
+      "all": "전체",
       "datastore": "데이터스토어",
       "cache": "캐시",
       "blob": "오브젝트 스토리지",
@@ -944,7 +979,6 @@
     },
     "stores": {
       "filterLabel": "종류별 스토어 필터",
-      "filterAll": "전체",
       "addBtn": "스토어 추가",
       "addTitle": "물리 스토어 추가",
       "addDesc": "새 데이터베이스, 캐시, 오브젝트 스토리지 또는 Pub/Sub 스토어를 등록합니다. 저장 전 연결을 자동 검증합니다.",

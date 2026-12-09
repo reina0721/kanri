@@ -49,7 +49,7 @@ func removeTOTPOn(ctx context.Context, col datastore.Collection, device store.TO
 	return nil
 }
 
-func (s *Devices) CompleteTOTPLogin(ctx context.Context, uuid, token string, p store.VerifiedTOTP, clk func() time.Time) error {
+func (s *Devices) CompleteTOTPLogin(ctx context.Context, a store.FactorAccount, token string, p store.VerifiedTOTP, clk func() time.Time) error {
 	st, err := s.store()
 	if err != nil {
 		return err
@@ -62,9 +62,9 @@ func (s *Devices) CompleteTOTPLogin(ctx context.Context, uuid, token string, p s
 				if err := removeTOTPOn(tx, col, p.Device); err != nil {
 					return err
 				}
-				return s.Accounts.FinishTOTPLogin(tx, uuid, token, true, now)
+				return s.Accounts.FinishTOTPLogin(tx, a.UUID, token, true, a.Revision, now)
 			}
-			if err := s.Accounts.FinishTOTPLogin(tx, uuid, token, false, now); err != nil {
+			if err := s.Accounts.FinishTOTPLogin(tx, a.UUID, token, false, a.Revision, now); err != nil {
 				return err
 			}
 			return resetTOTPOn(tx, col, p, now)
@@ -77,32 +77,43 @@ func (s *Devices) CompleteTOTPLogin(ctx context.Context, uuid, token string, p s
 		}
 	}
 
-	// Split-store Saga: persist TOTP state change first, then finish in accounts;
-	// compensate verification store on failure.
+	// One-time proofs stay spent when the account changes concurrently.
 	now := clk().UnixMilli()
-	var prevDoc map[string]any
-	if err := st.WithinTx(ctx, func(tx context.Context) error {
-		col := st.Collection(store.ColTOTP)
-		found, err := col.FindOne(tx, datastore.Eq("_id", p.Device.ID), &prevDoc, datastore.WithOnePrimaryRead())
-		if err != nil {
-			return err
-		}
-		if !found {
-			return datastore.ErrNotFound
-		}
-		if p.Recovery {
-			return removeTOTPOn(tx, col, p.Device)
-		}
-		return resetTOTPOn(tx, col, p, now)
-	}); err != nil {
+	finish := func() error { return s.Accounts.FinishTOTPLogin(ctx, a.UUID, token, p.Recovery, a.Revision, now) }
+	if p.Recovery {
+		return retireTOTP(ctx, st, p, now, finish)
+	}
+	if err := resetTOTPOn(ctx, st.Collection(store.ColTOTP), p, now); err != nil {
 		return err
 	}
+	return finish()
+}
 
-	if err := s.Accounts.FinishTOTPLogin(ctx, uuid, token, p.Recovery, now); err != nil {
-		if prevDoc != nil {
-			_, _ = st.Collection(store.ColTOTP).Replace(ctx, datastore.Eq("_id", p.Device.ID), prevDoc, datastore.WithUpsert(true))
+// Keep the device in place until the account write completes. A concurrent reset
+// deletes the row, so compensation cannot recreate an older enrollment.
+func retireTOTP(ctx context.Context, st datastore.Store, p store.VerifiedTOTP, now int64, finish func() error) error {
+	col := st.Collection(store.ColTOTP)
+	err := st.WithinTx(ctx, func(tx context.Context) error {
+		if p.BackupHash != "" {
+			if err := resetTOTPOn(tx, col, p, now); err != nil {
+				return err
+			}
+		}
+		n, err := col.UpdateOne(tx, datastore.And(datastore.Eq("_id", p.Device.ID), datastore.Eq("enabled", true)), datastore.NewUpdate().Unset("enabled"))
+		return store.Matched(n, err)
+	})
+	if err != nil {
+		return err
+	}
+	retiring := datastore.And(datastore.Eq("_id", p.Device.ID), datastore.Eq("enabled", nil))
+	if err := finish(); err != nil {
+		// An unconfirmed account commit may already have retired this factor.
+		if !errors.Is(err, datastore.ErrCommitUnconfirmed) {
+			_, restoreErr := col.UpdateOne(ctx, retiring, datastore.NewUpdate().Set("enabled", true))
+			return errors.Join(err, restoreErr)
 		}
 		return err
 	}
-	return nil
+	_, err = col.DeleteOne(ctx, retiring)
+	return err
 }

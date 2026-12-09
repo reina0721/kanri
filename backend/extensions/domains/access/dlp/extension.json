@@ -69,7 +69,7 @@
         {
           "to": "in.Mailer",
           "name": "mail.delivery",
-          "range": "2.0",
+          "range": { "major": 2, "minMinor": 0, "maxMinor": 1 },
           "optional": true,
           "fallback": "empty"
         },

@@ -992,6 +992,11 @@
       "unit": "domains.accounts.http"
     },
     {
+      "route": "POST /api/v1/admin/users/{uid}/2fa/reset",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
       "route": "POST /api/v1/admin/users/{uid}/logout-all",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.http"
@@ -1087,7 +1092,17 @@
       "unit": "domains.verification.http"
     },
     {
+      "route": "POST /api/v1/me/2fa/email/confirm",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
       "route": "POST /api/v1/me/2fa/email/disable",
+      "leaf": "extensions/domains/identity/verification",
+      "unit": "domains.verification.http"
+    },
+    {
+      "route": "POST /api/v1/me/2fa/email/prepare",
       "leaf": "extensions/domains/identity/verification",
       "unit": "domains.verification.http"
     },
@@ -1516,7 +1531,7 @@
     },
     {
       "leaf": "extensions/domains/identity/accounts",
-      "sha256": "4189fc1485f19a91e54f6bcdd47336bdd0816ee6c4e679881d349f12e701b674"
+      "sha256": "c26acbdbfc33fff625eca7ca34f4f8c542c9b89a037cc80ea6976ff38063caca"
     },
     {
       "leaf": "extensions/domains/identity/invitations",
@@ -1532,11 +1547,11 @@
     },
     {
       "leaf": "extensions/domains/identity/rbac",
-      "sha256": "2adc86e7953a5cd926cf1e832739e62208346c4933bfe70d3a886b2f31f912bf"
+      "sha256": "1f6e09c93589533dd5ca64a22f09c897d8c2b71cd34f5353c82ad06fd71a9e56"
     },
     {
       "leaf": "extensions/domains/identity/verification",
-      "sha256": "6785f1207e34f04f9e5f4d3cd1cec14fba52f34d107c6f17c1ee6d77384d3ab9"
+      "sha256": "d394d77a8d9752a145ea53ba0731087cc3a8eff2bb2e2e49ad249b0d769c7ad8"
     },
     {
       "leaf": "extensions/domains/integrations/webhooks",
@@ -1592,7 +1607,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "7cc59af9d69e5b22fc9887d60894256f53d10b64fc6644aa3d750cb8bbab7958"
+      "sha256": "a1fdfda01f3d0e8913c2549b2617e17f56c808e8a46a04e04c69092b5617631a"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -2468,6 +2483,11 @@
         "editDateTime",
         "email",
         "emailLowerCase",
+        "enrollmentExpiresAt",
+        "enrollmentTokenHash",
+        "factorResetKey",
+        "factorResetPending",
+        "factorRevision",
         "failedLoginCount",
         "lifecycleState",
         "lockedUntil",
@@ -2488,6 +2508,16 @@
         "uid",
         "userCreateDateTime",
         "userDataBootstrapHint"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "pkg": "extensions/domains/identity/accounts/internal/store",
+      "struct": "factorResetReceipt",
+      "fields": [
+        "accountId",
+        "factorRevision",
+        "requestKey"
       ]
     },
     {
@@ -2730,6 +2760,10 @@
       "struct": "EmailChallenge",
       "fields": [
         "_id",
+        "deliveryGeneration",
+        "enrollmentEmail",
+        "factorAccountId",
+        "factorRevision",
         "lastVerifierAttemptDate",
         "totalCreateTimesToday",
         "totalVerifierTimesToday",
@@ -2747,6 +2781,7 @@
         "authenticatorType",
         "email",
         "emailLowerCase",
+        "factorRevision",
         "passwordHashHash"
       ]
     },
@@ -2760,6 +2795,7 @@
         "backupCodeHash",
         "createDateTime",
         "enabled",
+        "factorRevision",
         "lastUsedStep",
         "otpAuth",
         "recoveryCodeHash",
@@ -3047,16 +3083,6 @@
         "usageReconciledAt",
         "watermarkEnabled",
         "watermarkTemplate"
-      ]
-    },
-    {
-      "leaf": "extensions/domains/library/spaces",
-      "pkg": "extensions/domains/library/spaces/internal/store",
-      "struct": "storageQuotaCfg",
-      "fields": [
-        "defaultSpaceQuotaBytes",
-        "globalQuotaBytes",
-        "globalWarningPercent"
       ]
     },
     {

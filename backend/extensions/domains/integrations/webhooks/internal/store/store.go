@@ -1,20 +1,14 @@
 package store
 
 import (
-	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -26,7 +20,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/internal/config"
-	swh "github.com/standard-webhooks/standard-webhooks/libraries/go"
+	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/internal/delivery"
 )
 
 const (
@@ -36,10 +30,6 @@ const (
 )
 
 // Structural cross-leaf ports (unnamed struct aliases, zero cross-leaf Go imports).
-
-type SafeHTTPClient interface {
-	DoWithPolicy(req *http.Request, allowedCIDRs []string, allowHTTPForAllowed bool) (*http.Response, error)
-}
 
 type ACLDecision = struct {
 	Capabilities []string
@@ -142,7 +132,7 @@ func Schemas() []datastore.SchemaSpec {
 
 type Deps struct {
 	Handle     datastore.Handle
-	HTTPClient SafeHTTPClient
+	Sender     delivery.Sender
 	ACL        ACLEvaluator
 	Enqueuer   jobs.Enqueuer
 	RuntimeCfg runtimecfg.Reader
@@ -151,7 +141,7 @@ type Deps struct {
 
 type Store struct {
 	handle     datastore.Handle
-	httpClient SafeHTTPClient
+	sender     delivery.Sender
 	acl        ACLEvaluator
 	enqueuer   jobs.Enqueuer
 	runtimeCfg runtimecfg.Reader
@@ -161,7 +151,7 @@ type Store struct {
 func New(d Deps) *Store {
 	return &Store{
 		handle:     d.Handle,
-		httpClient: d.HTTPClient,
+		sender:     d.Sender,
 		acl:        d.ACL,
 		enqueuer:   d.Enqueuer,
 		runtimeCfg: d.RuntimeCfg,
@@ -677,82 +667,31 @@ func (s *Store) ExecuteDeliveryJob(ctx context.Context, payload []byte) error {
 	return nil
 }
 
-// SignPayload generates Standard Webhooks headers (`webhook-id`, `webhook-timestamp`,
-// `webhook-signature`) and `X-Kanri-Signature-256` HMAC-SHA256 hex digest.
-func SignPayload(secret, msgID string, ts time.Time, payload []byte) (stdSig string, sha256Hex string, err error) {
-	wh, err := swh.NewWebhook(secret)
-	if err != nil {
-		return "", "", err
-	}
-	stdSig, err = wh.Sign(msgID, ts, payload)
-	if err != nil {
-		return "", "", err
-	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(payload)
-	sha256Hex = "sha256=" + hex.EncodeToString(mac.Sum(nil))
-	return stdSig, sha256Hex, nil
-}
-
 func (s *Store) deliverOnce(ctx context.Context, sub subDoc, del deliveryDoc) (deliveryDoc, error) {
 	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
-	now := clock.Now(s.clock)
-	payload := []byte(del.PayloadJSON)
-
-	stdSig, hexSig, sigErr := SignPayload(sub.Secret, del.DeliveryID, now, payload)
-	if sigErr != nil {
-		return s.recordDeliveryResult(ctx, sub, del, 0, 0, "", sigErr.Error(), false, cfg)
-	}
-	if s.httpClient == nil {
-		return s.recordDeliveryResult(ctx, sub, del, 0, 0, "", "outbound safe http client unavailable", false, cfg)
-	}
-	reqCtx, cancel := context.WithTimeout(ctx, time.Duration(cfg.DeliveryTimeoutSeconds)*time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, sub.URL, bytes.NewReader(payload))
-	if err != nil {
-		return s.recordDeliveryResult(ctx, sub, del, 0, 0, "", err.Error(), false, cfg)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Kanri-Webhooks/1.0")
-	req.Header.Set("webhook-id", del.DeliveryID)
-	req.Header.Set("webhook-timestamp", strconv.FormatInt(now.Unix(), 10))
-	req.Header.Set("webhook-signature", stdSig)
-	req.Header.Set("X-Kanri-Event", del.EventType)
-	req.Header.Set("X-Kanri-Delivery", del.DeliveryID)
-	req.Header.Set("X-Kanri-Signature-256", hexSig)
-
-	start := time.Now()
-	resp, err := s.httpClient.DoWithPolicy(req, cfg.AllowedInternalCIDRs, cfg.AllowHTTPForAllowedCIDRs)
-	durMs := time.Since(start).Milliseconds()
-	if err != nil {
-		return s.recordDeliveryResult(ctx, sub, del, 0, durMs, "", err.Error(), false, cfg)
-	}
-	defer func() {
-		// Release webhook target HTTP response body after reading snippet.
-		_ = resp.Body.Close()
-	}()
-	snipBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
-	errMsg := ""
-	if !ok {
-		errMsg = "non-2xx response status " + strconv.Itoa(resp.StatusCode)
-	}
-	return s.recordDeliveryResult(ctx, sub, del, resp.StatusCode, durMs, string(snipBytes), errMsg, ok, cfg)
-}
-
-func (s *Store) recordDeliveryResult(ctx context.Context, sub subDoc, del deliveryDoc, statusCode int, durMs int64, snip, errMsg string, ok bool, cfg cfgpkg.Settings) (deliveryDoc, error) {
+	receipt, sendErr := s.sender.Send(ctx, delivery.Attempt{
+		URL:                      sub.URL,
+		Secret:                   sub.Secret,
+		DeliveryID:               del.DeliveryID,
+		EventType:                del.EventType,
+		Payload:                  []byte(del.PayloadJSON),
+		Timestamp:                clock.Now(s.clock),
+		Timeout:                  time.Duration(cfg.DeliveryTimeoutSeconds) * time.Second,
+		AllowedInternalCIDRs:     cfg.AllowedInternalCIDRs,
+		AllowHTTPForAllowedCIDRs: cfg.AllowHTTPForAllowedCIDRs,
+	})
 	now := clock.Now(s.clock).UnixMilli()
 	del.Attempts++
-	del.StatusCode = statusCode
-	del.DurationMs = durMs
-	del.ResponseSnip = snip
-	del.ErrorMessage = errMsg
+	del.StatusCode = receipt.StatusCode
+	del.DurationMs = receipt.Duration.Milliseconds()
+	del.ResponseSnip = receipt.ResponseSnippet
+	del.ErrorMessage = ""
 	del.CompletedAt = &now
-	if ok {
+	if sendErr == nil {
 		del.Status = api.StatusSucceeded
 	} else {
 		del.Status = api.StatusFailed
+		del.ErrorMessage = sendErr.Error()
 	}
 
 	if st, err := s.ds(); err == nil {
@@ -768,7 +707,7 @@ func (s *Store) recordDeliveryResult(ctx context.Context, sub subDoc, del delive
 				Set("errorMessage", del.ErrorMessage).
 				Set("completedAt", now),
 		)
-		if ok {
+		if sendErr == nil {
 			_, _ = st.Collection(colSubs).UpdateOne(
 				ctx,
 				datastore.Eq("webhookId", sub.WebhookID),
@@ -778,7 +717,7 @@ func (s *Store) recordDeliveryResult(ctx context.Context, sub subDoc, del delive
 			nextFail := sub.ConsecutiveFailures + 1
 			upd := datastore.NewUpdate().
 				Set("consecutiveFailures", nextFail).
-				Set("lastError", errMsg).
+				Set("lastError", del.ErrorMessage).
 				Set("updatedAt", now)
 			if cfg.AutoDisableAfterFailures > 0 && nextFail >= cfg.AutoDisableAfterFailures {
 				upd = upd.Set("enabled", false)
@@ -786,10 +725,7 @@ func (s *Store) recordDeliveryResult(ctx context.Context, sub subDoc, del delive
 			_, _ = st.Collection(colSubs).UpdateOne(ctx, datastore.Eq("webhookId", sub.WebhookID), upd)
 		}
 	}
-	if !ok {
-		return del, errors.New(errMsg)
-	}
-	return del, nil
+	return del, sendErr
 }
 
 func subFilter(spaceID, webhookID string) datastore.Filter {

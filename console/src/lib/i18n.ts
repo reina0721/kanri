@@ -40,10 +40,13 @@ function getInitialLocale(): ConsoleLocale {
 export async function changeConsoleLocale(code: ConsoleLocale) {
   if (typeof window !== 'undefined') {
     window.localStorage.setItem('kanri-console-locale', code)
-    document.documentElement.lang = code
   }
   await i18next.changeLanguage(code)
 }
+
+i18next.on('languageChanged', (lang) => {
+  if (typeof document !== 'undefined') document.documentElement.lang = lang
+})
 
 i18next.use(initReactI18next).init({
   lng: getInitialLocale(),

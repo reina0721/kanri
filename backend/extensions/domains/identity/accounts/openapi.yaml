@@ -46,6 +46,8 @@ paths:
       responses:
         "200":
           description: Authenticated session issued
+        "403":
+          description: A password-authenticated account requiring initial MFA receives accounts.mfa_enrollment_required with enrollmentToken and expiresAt in error.params. Authorization with the Enrollment scheme is limited to factor preparation and confirmation. Complete enrollment, then sign in again.
   /api/v1/auth/elevated-bearer:
     post:
       operationId: issueElevatedBearerSession

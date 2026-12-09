@@ -87,6 +87,12 @@ type IdentifierLookup interface {
 	ByUID(ctx context.Context, uid int64) (Credentials, error)
 }
 
+// ElevatedSessionStore verifies the current parent session in the same transaction
+// that creates the elevated credential.
+type ElevatedSessionStore interface {
+	CreateElevatedSession(ctx context.Context, account Credentials, parentSessionID, rawToken string, meta SessionMeta, now, expiresAt int64) (string, error)
+}
+
 // SessionSecurityStore extends CredentialStore with enriched session metadata and device trust.
 type SessionSecurityStore interface {
 	CreateSessionWithMeta(ctx context.Context, accountID string, uid int64, rawToken string, meta SessionMeta, now, expiresAt int64) (string, error)

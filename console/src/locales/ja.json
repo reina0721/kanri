@@ -1,4 +1,36 @@
 {
+  "site": {
+    "branding": {
+      "site_name": "サイト名",
+      "site_tagline": "キャッチフレーズ",
+      "logo_url": "ロゴ URL",
+      "favicon_url": "ファビコン URL",
+      "public_base_url": "サイトの公開 URL",
+      "default_locale": "既定の言語",
+      "custom_footer_text": "フッターのテキスト",
+      "support_email": "サポート用メールアドレス",
+      "announcement_enabled": "サイトのお知らせを表示",
+      "announcement_text": "お知らせの本文"
+    }
+  },
+  "factorRecovery": {
+    "resend": "コードを再送する",
+    "resendAt": "{{time}} 以降にコードを再送できます。",
+    "expiresAt": "コードの有効期限は {{time}} です。",
+    "mailUnavailable": "メール認証を利用できません。管理者にコンソールでメール配信を設定するよう依頼してください。",
+    "required": "ログインには二段階認証の設定が必要です",
+    "signInAgain": "認証方法を保存しました。もう一度ログインしてください。",
+    "send": "確認コードを送信",
+    "sent": "確認コードを送信しました。メールをご確認ください。",
+    "code": "確認コード",
+    "useApp": "認証アプリを設定",
+    "useEmail": "メール認証を設定",
+    "manualKey": "認証アプリにこの設定キーを入力してください。",
+    "saveCodes": "続行する前に、これらのリカバリーコードを安全な場所に保存してください。",
+    "reset": "二段階認証をリセット",
+    "resetHint": "社員の本人確認を行ってください。リセットすると認証方法とリカバリーコードが無効になります。ログインにはサイトのポリシーが適用されます。",
+    "resetDone": "二段階認証をリセットしました。"
+  },
   "brand": "Kanri 管理コンソール",
   "brandSub": "エンタープライズ資料ガバナンス",
   "nav": {
@@ -40,6 +72,7 @@
     "signInDesc": "管理者アカウントで Kanri コンソールにログインします",
     "emailPlaceholder": "メールアドレスまたはユーザー名",
     "passwordPlaceholder": "パスワード",
+    "twoFactorCode": "2 段階認証コード",
     "signInButton": "ログイン",
     "signingIn": "ログイン中...",
     "goToBootstrap": "初回導入ですか？初期管理者をセットアップ",
@@ -73,8 +106,8 @@
     "spacesCard": "資料空間数",
     "clientsCard": "登録デスクトップ端末",
     "serviceHealth": "サービスヘルスチェック",
-    "liveness": "Liveness (/healthz)",
-    "readiness": "Readiness (/readyz)",
+    "liveness": "稼働状態 (/healthz)",
+    "readiness": "受付準備状態 (/readyz)",
     "healthy": "正常",
     "unhealthy": "異常",
     "quickLinks": "クイックアクション",
@@ -842,6 +875,7 @@
     "applyButton": "設定を保存して Kanri を起動",
     "applying": "有効化および無停止切り替え中...",
     "applyNote": "設定は config.json (0600) に保存され、完了後は初期セットアップ API が永久にロックされます。",
+    "brandingWriteFailed": "初期設定は完了しましたが、サイトのブランド設定を保存できませんでした。「システム → ランタイム設定 → site.branding」で再設定してください。",
     "appliedSuccess": "Kanri の初期設定が完了し、稼働モードへ移行しました！",
     "appliedExistingDb": "既存データベースに接続しました。既存の管理者アカウントでサインインしてください。",
     "unreachableTitle": "Kanri バックエンドに接続できません",
@@ -905,6 +939,7 @@
       "capacity": "容量・GC 管理"
     },
     "kinds": {
+      "all": "すべて",
       "datastore": "データストア",
       "cache": "キャッシュ",
       "blob": "オブジェクト保存",
@@ -944,7 +979,6 @@
     },
     "stores": {
       "filterLabel": "種別でストアを絞り込み",
-      "filterAll": "すべて",
       "addBtn": "ストアを追加",
       "addTitle": "物理ストアを追加",
       "addDesc": "新しいデータベース、キャッシュ、オブジェクト保存または Pub/Sub ストアを登録します。保存前に接続検証を行います。",

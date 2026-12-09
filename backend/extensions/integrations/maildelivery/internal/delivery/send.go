@@ -48,6 +48,67 @@ func NewGated(c smtpconfig.Settings, observer telemetry.Observer, gate dependenc
 
 var errObservedDelivery = errors.New("SMTP delivery failed")
 
+var (
+	errDisabled   = errors.New("mail delivery is disabled by runtime configuration")
+	errIncomplete = errors.New("SMTP configuration is incomplete")
+)
+
+// Ready reports whether the effective settings permit an SMTP delivery attempt.
+func (m *Mailer) Ready(ctx context.Context) (bool, error) {
+	_, _, err := m.resolve(ctx)
+	if errors.Is(err, errDisabled) || errors.Is(err, errIncomplete) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (m *Mailer) resolve(ctx context.Context) (smtpconfig.Settings, int, error) {
+	c := m.settings
+	if m.dynamicResolver != nil {
+		overlay, ok, err := m.dynamicResolver(ctx)
+		if err != nil {
+			return c, 0, err
+		}
+		if ok {
+			if !overlay.Enabled {
+				return c, 0, errDisabled
+			}
+			if overlay.Host != "" {
+				c.Host = overlay.Host
+			}
+			if overlay.Port > 0 {
+				c.Port = strconv.Itoa(overlay.Port)
+			}
+			if overlay.TLSMode != "" {
+				c.TLSMode = overlay.TLSMode
+			}
+			if overlay.Username != "" {
+				c.Username = overlay.Username
+			}
+			if overlay.Password != "" {
+				c.Password = overlay.Password
+			}
+			if overlay.FromAddress != "" {
+				c.From = overlay.FromAddress
+			}
+			if overlay.FromName != "" {
+				c.FromName = overlay.FromName
+			}
+			if overlay.TimeoutSeconds > 0 {
+				c.TimeoutSeconds = overlay.TimeoutSeconds
+			}
+			if overlay.Host != "" && overlay.FromAddress != "" && overlay.Username == "" && overlay.Password == "" {
+				c.AllowUnauthenticated = true
+			}
+		}
+	}
+	port, err := strconv.Atoi(c.Port)
+	if err != nil || port <= 0 || port > 65535 || c.Host == "" || c.From == "" || (!c.AllowUnauthenticated && (c.Username == "" || c.Password == "")) {
+		return c, 0, errIncomplete
+	}
+	return c, port, nil
+}
+
 func (m *Mailer) Send(ctx context.Context, to, subject, html string) error {
 	_, err := m.Submit(ctx, to, subject, html)
 	return err
@@ -94,44 +155,9 @@ func (m *Mailer) SubmitMultipart(ctx context.Context, to, subject, text, html st
 			end(failure)
 		}()
 	}
-	c := m.settings
-	if m.dynamicResolver != nil {
-		if overlay, ok, rErr := m.dynamicResolver(ctx); rErr == nil && ok {
-			if !overlay.Enabled {
-				return "pre_send", errors.New("mail delivery is disabled by runtime configuration")
-			}
-			if overlay.Host != "" {
-				c.Host = overlay.Host
-			}
-			if overlay.Port > 0 {
-				c.Port = strconv.Itoa(overlay.Port)
-			}
-			if overlay.TLSMode != "" {
-				c.TLSMode = overlay.TLSMode
-			}
-			if overlay.Username != "" {
-				c.Username = overlay.Username
-			}
-			if overlay.Password != "" {
-				c.Password = overlay.Password
-			}
-			if overlay.FromAddress != "" {
-				c.From = overlay.FromAddress
-			}
-			if overlay.FromName != "" {
-				c.FromName = overlay.FromName
-			}
-			if overlay.TimeoutSeconds > 0 {
-				c.TimeoutSeconds = overlay.TimeoutSeconds
-			}
-			if overlay.Host != "" && overlay.FromAddress != "" && overlay.Username == "" && overlay.Password == "" {
-				c.AllowUnauthenticated = true
-			}
-		}
-	}
-	port, err := strconv.Atoi(c.Port)
-	if err != nil || port <= 0 || c.Host == "" || c.From == "" || (!c.AllowUnauthenticated && (c.Username == "" || c.Password == "")) {
-		return "pre_send", errors.New("SMTP configuration is incomplete")
+	c, port, err := m.resolve(ctx)
+	if err != nil {
+		return "pre_send", err
 	}
 	msg, err := message.Render(c.From, to, subject, text, html)
 	if err != nil {

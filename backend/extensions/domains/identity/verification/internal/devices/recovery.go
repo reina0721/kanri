@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	gonanoid "github.com/matoous/go-nanoid/v2"
+	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
@@ -134,6 +135,10 @@ func (s *Actions) DeleteFactor(ctx context.Context, in action.Input, isTOTP bool
 		outcome = fault.Classify(cause)
 		return fail(action.DisableProofFailed)
 	}
+	if challenge.Revision != a.Revision || challenge.AccountID != "" && challenge.AccountID != a.UUID {
+		outcome = fault.Rejected
+		return fail(action.DisableProofFailed)
+	}
 	event.Outcome = audit.Unconfirmed
 	err = s.Devices.DisableEmail(ctx, a, in.Token, challenge, s.Now)
 	if err != nil {
@@ -144,3 +149,39 @@ func (s *Actions) DeleteFactor(ctx context.Context, in action.Input, isTOTP bool
 	}
 	return action.Factor{Code: action.EmailDisabled}
 }
+
+func (s *Actions) ResetEmployee(ctx context.Context, actor access.Principal, uid int64, requestID string) (err error) {
+	event := audit.Event{Action: audit.Define("verification.employee.factor_reset"), Actor: audit.UUID(actor.AccountID), Object: audit.UID(uid), Outcome: audit.Denied}
+	defer func() { audit.Emit(ctx, s.Audit, event) }()
+	if actor.AuthMethod != access.AuthBearer || actor.AccountID == "" || actor.UID == uid || requestID == "" || uid < 1 {
+		return rejectedReset{}
+	}
+	if s.AdminRoles == nil {
+		event.Outcome = audit.Failed
+		return errors.New("role authority unavailable")
+	}
+	allowed, err := s.AdminRoles.IsBuiltinSuperAdmin(ctx, actor.AccountID)
+	if err != nil {
+		event.Outcome = audit.Failed
+		return err
+	}
+	if !allowed {
+		return rejectedReset{}
+	}
+	event.Outcome = audit.Unconfirmed
+	err = s.Devices.ResetEmployee(ctx, uid, actor.AccountID+"/"+requestID, s.Now().UnixMilli())
+	if err == nil {
+		event.Outcome = audit.Succeeded
+	} else if fault.Classify(err) == fault.Rejected {
+		event.Outcome = audit.Denied
+	} else {
+		event.Outcome = audit.WriteFailure(err)
+	}
+	return err
+}
+
+type rejectedReset struct{}
+
+func (rejectedReset) Error() string           { return "employee recovery requires a different administrator" }
+func (rejectedReset) BusinessRejected() bool  { return true }
+func (rejectedReset) RecoveryForbidden() bool { return true }

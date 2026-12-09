@@ -10,6 +10,7 @@ import (
 )
 
 type FactorAccount struct {
+	Revision   int64  `ds:"factorRevision,omitempty"`
 	UUID       string `ds:"UUID"`
 	Email      string `ds:"email"`
 	EmailLower string `ds:"emailLowerCase"`
@@ -18,6 +19,7 @@ type FactorAccount struct {
 }
 
 type TOTPDevice struct {
+	Revision     int64    `ds:"factorRevision,omitempty"`
 	ID           string   `ds:"_id,omitempty"`
 	UUID         string   `ds:"UUID"`
 	Enabled      bool     `ds:"enabled"`
@@ -30,6 +32,12 @@ type TOTPDevice struct {
 }
 
 type EmailChallenge struct {
+	DeliveryID string `ds:"deliveryGeneration,omitempty"`
+
+	AccountID string `ds:"factorAccountId,omitempty"`
+
+	Revision    int64  `ds:"factorRevision,omitempty"`
+	Recipient   string `ds:"enrollmentEmail,omitempty"`
 	ID          string `ds:"_id,omitempty"`
 	Code        string `ds:"verificationCode"`
 	Created     int64  `ds:"verificationCreatedDate"`
@@ -48,23 +56,29 @@ type VerifiedTOTP struct {
 }
 
 type EmailReservationInput struct {
+	AccountID string
+
+	Revision                           int64
 	Bound                              bool
 	Owner, Email, Purpose, Actor, Code string
 }
 
 type Accounts interface {
 	ValidEmail(string) bool
-	FactorSession(context.Context, string, string) (string, string, string, string, string, error)
-	FactorByEmail(context.Context, string) (string, string, string, string, string, error)
-	EnrollFactor(context.Context, string, string, string, int64) error
-	FinishTOTPLogin(context.Context, string, string, bool, int64) error
-	DisableFactor(context.Context, string, string, string, string, int64) error
+	FactorSession(context.Context, string, string) (string, string, string, string, string, int64, error)
+	FactorByEmail(context.Context, string) (string, string, string, string, string, int64, error)
+	BeginFactorReset(context.Context, int64, string, int64) (string, int64, bool, error)
+	FinishFactorReset(context.Context, string, int64, int64) error
+	EnrollEmail(context.Context, string, string, string, string, int64, int64) error
+	EnrollTOTP(context.Context, string, string, int64, int64) error
+	FinishTOTPLogin(context.Context, string, string, bool, int64, int64) error
+	DisableFactor(context.Context, string, string, string, string, int64, int64) error
 }
 
 type AccountReader struct{ Accounts }
 
-func account(uuid, email, lower, kind, password string, err error) (FactorAccount, error) {
-	return FactorAccount{uuid, email, lower, kind, password}, err
+func account(uuid, email, lower, kind, password string, revision int64, err error) (FactorAccount, error) {
+	return FactorAccount{UUID: uuid, Email: email, EmailLower: lower, Type: kind, Password: password, Revision: revision}, err
 }
 func (a AccountReader) Session(ctx context.Context, uuid, token string) (FactorAccount, error) {
 	return account(a.FactorSession(ctx, uuid, token))

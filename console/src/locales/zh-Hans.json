@@ -1,4 +1,36 @@
 {
+  "site": {
+    "branding": {
+      "site_name": "站点名称",
+      "site_tagline": "站点标语",
+      "logo_url": "Logo 地址",
+      "favicon_url": "浏览器图标地址",
+      "public_base_url": "公开访问地址",
+      "default_locale": "默认语言",
+      "custom_footer_text": "页脚文字",
+      "support_email": "支持邮箱",
+      "announcement_enabled": "显示站点公告",
+      "announcement_text": "公告内容"
+    }
+  },
+  "factorRecovery": {
+    "resend": "重新获取验证码",
+    "resendAt": "{{time}} 后可重新获取验证码。",
+    "expiresAt": "验证码有效至 {{time}}。",
+    "mailUnavailable": "邮件验证暂不可用。请联系管理员在控制台配置邮件服务。",
+    "required": "请先绑定两步验证，再登录",
+    "signInAgain": "验证方式已保存，请重新登录。",
+    "send": "发送验证码",
+    "sent": "验证码已发送，请查看邮箱。",
+    "code": "验证码",
+    "useApp": "绑定身份验证器",
+    "useEmail": "绑定邮箱验证",
+    "manualKey": "在身份验证器中输入此设置密钥。",
+    "saveCodes": "继续前请将这些恢复码保存到安全位置。",
+    "reset": "紧急重置两步验证",
+    "resetHint": "请先核验员工身份。重置将解除当前验证方式并作废恢复码，登录仍遵循站点策略。",
+    "resetDone": "已重置两步验证。"
+  },
   "brand": "Kanri 管理控制台",
   "brandSub": "企业资料空间治理中心",
   "nav": {
@@ -40,6 +72,7 @@
     "signInDesc": "使用具有管理权限的企业账号登录 Kanri 控制台",
     "emailPlaceholder": "管理员邮箱或用户名",
     "passwordPlaceholder": "密码",
+    "twoFactorCode": "两步验证码",
     "signInButton": "登录控制台",
     "signingIn": "登录中...",
     "goToBootstrap": "首次部署？初始化超级管理员",
@@ -842,6 +875,7 @@
     "applyButton": "保存配置并启动 Kanri",
     "applying": "正在激活并热切换运行态...",
     "applyNote": "配置将安全落盘至本地 config.json（权限 0600），激活成功后所有初始化接口将永久锁定。",
+    "brandingWriteFailed": "初始化已完成，但站点品牌保存失败。请到「系统 → 运行时配置 → site.branding」重新设置。",
     "appliedSuccess": "Kanri 初始化完成，已无缝进入运行态！",
     "appliedExistingDb": "已接入存量数据库并切换至运行态，请使用原有管理员账号登录。",
     "unreachableTitle": "无法连接到 Kanri 后端服务",
@@ -905,6 +939,7 @@
       "capacity": "容量配额与 GC 治理"
     },
     "kinds": {
+      "all": "全部",
       "datastore": "数据库",
       "cache": "缓存",
       "blob": "对象存储",
@@ -944,7 +979,6 @@
     },
     "stores": {
       "filterLabel": "按类型筛选存储实例",
-      "filterAll": "全部",
       "addBtn": "新增存储实例",
       "addTitle": "新增物理存储实例",
       "addDesc": "注册新的物理数据库、缓存、对象存储或事件总线实例；保存前将自动执行连通性探测。",

@@ -12,6 +12,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/builtin"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/locales"
 )
 
@@ -74,6 +75,8 @@ func (h *Handler) listPermissions(w http.ResponseWriter, r *http.Request, _ acce
 		Query:    strings.TrimSpace(r.URL.Query().Get("query")),
 		Category: strings.TrimSpace(r.URL.Query().Get("category")),
 	}
+	accepted := transport.AcceptedLocales(r.Context())
+	q.MatchingIDs = matchingPermissionIDs(accepted, q.Query)
 	rows, total, err := h.Repo.ListPermissions(r.Context(), q)
 	if err != nil {
 		h.writeErr(w, r, http.StatusServiceUnavailable, "rbac.service_unavailable")
@@ -81,7 +84,7 @@ func (h *Handler) listPermissions(w http.ResponseWriter, r *http.Request, _ acce
 	}
 	out := make([]PermissionData, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toPermissionData(row))
+		out = append(out, toPermissionData(accepted, row))
 	}
 	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{
 		Page: pg.Page, PageSize: pg.PageSize, Total: total, HasMore: int64(pg.Page*pg.PageSize) < total,
@@ -130,7 +133,7 @@ func (h *Handler) createPermission(w http.ResponseWriter, r *http.Request, p acc
 		return
 	}
 	audit.Emit(r.Context(), h.Audit, event)
-	h.Responder.Created(w, r, toPermissionData(rec))
+	h.Responder.Created(w, r, toPermissionData(transport.AcceptedLocales(r.Context()), rec))
 }
 
 func (h *Handler) deletePermission(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -174,6 +177,10 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, _ access.Pri
 		Query:    strings.TrimSpace(r.URL.Query().Get("query")),
 		Category: strings.TrimSpace(r.URL.Query().Get("category")),
 	}
+	accepted := transport.AcceptedLocales(r.Context())
+	if descriptionMatches(accepted, q.Query, builtin.SuperAdminDescription) {
+		q.MatchingIDs = []string{builtin.SuperAdminID}
+	}
 	rows, total, err := h.Repo.ListRoles(r.Context(), q)
 	if err != nil {
 		h.writeErr(w, r, http.StatusServiceUnavailable, "rbac.service_unavailable")
@@ -181,7 +188,7 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, _ access.Pri
 	}
 	out := make([]RoleData, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toRoleData(row))
+		out = append(out, toRoleData(accepted, row))
 	}
 	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{
 		Page: pg.Page, PageSize: pg.PageSize, Total: total, HasMore: int64(pg.Page*pg.PageSize) < total,
@@ -231,7 +238,7 @@ func (h *Handler) createRole(w http.ResponseWriter, r *http.Request, p access.Pr
 		return
 	}
 	audit.Emit(r.Context(), h.Audit, event)
-	h.Responder.Created(w, r, toRoleData(rec))
+	h.Responder.Created(w, r, toRoleData(transport.AcceptedLocales(r.Context()), rec))
 }
 
 func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -266,7 +273,7 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, p access.Pr
 	switch {
 	case err == nil:
 		audit.Emit(r.Context(), h.Audit, event)
-		h.Responder.OK(w, r, toRoleData(rec))
+		h.Responder.OK(w, r, toRoleData(transport.AcceptedLocales(r.Context()), rec))
 	case errors.Is(err, api.ErrAbsent):
 		event.Outcome = audit.Denied
 		audit.Emit(r.Context(), h.Audit, event)
@@ -335,7 +342,7 @@ func (h *Handler) setRolePermissions(w http.ResponseWriter, r *http.Request, p a
 	switch {
 	case err == nil:
 		audit.Emit(r.Context(), h.Audit, event)
-		h.Responder.OK(w, r, toRoleData(rec))
+		h.Responder.OK(w, r, toRoleData(transport.AcceptedLocales(r.Context()), rec))
 	case errors.Is(err, api.ErrAbsent):
 		event.Outcome = audit.Denied
 		audit.Emit(r.Context(), h.Audit, event)
@@ -367,7 +374,7 @@ func (h *Handler) getUserRoles(w http.ResponseWriter, r *http.Request, _ access.
 	case err == nil:
 		roles := make([]RoleData, 0, len(rec.Roles))
 		for _, role := range rec.Roles {
-			roles = append(roles, toRoleData(role))
+			roles = append(roles, toRoleData(transport.AcceptedLocales(r.Context()), role))
 		}
 		h.Responder.OK(w, r, UserRolesData{
 			AccountID: rec.AccountID,
@@ -443,35 +450,5 @@ func (h *Handler) getMyPermissions(w http.ResponseWriter, r *http.Request, p acc
 		h.writeErr(w, r, http.StatusNotFound, "rbac.user_not_found")
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "rbac.service_unavailable")
-	}
-}
-
-func toPermissionData(r api.PermissionRecord) PermissionData {
-	return PermissionData{
-		PermissionID: r.PermissionID,
-		Code:         r.Code,
-		Category:     r.Category,
-		Color:        r.Color,
-		Description:  r.Description,
-		Assigned:     r.Assigned,
-		CreatedAt:    formatMillis(r.CreatedAt),
-		UpdatedAt:    formatMillis(r.EditedAt),
-	}
-}
-
-func toRoleData(r api.RoleRecord) RoleData {
-	perms := r.Permissions
-	if perms == nil {
-		perms = []string{}
-	}
-	return RoleData{
-		RoleID:      r.RoleID,
-		Name:        r.Name,
-		Category:    r.Category,
-		Color:       r.Color,
-		Description: r.Description,
-		Permissions: perms,
-		CreatedAt:   formatMillis(r.CreatedAt),
-		UpdatedAt:   formatMillis(r.EditedAt),
 	}
 }

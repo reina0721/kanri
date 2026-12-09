@@ -104,7 +104,7 @@ export function SpaceSwitcher() {
               data-testid="space-switcher-workbench"
             >
               <Home className="size-4 text-primary" />
-              <span>{t('nav.workbench')}</span>
+              <span>{t('workbench.home')}</span>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-xs text-muted-foreground">

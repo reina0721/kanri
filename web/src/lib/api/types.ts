@@ -1,3 +1,5 @@
+import type { components as PublicSiteComponents } from '../../../../backend/extensions/domains/site/runtimeconfig/site-config.generated'
+
 export type Capability =
   | 'browse'
   | 'preview'
@@ -84,91 +86,7 @@ export interface TwoFactorStatus {
   createdAt?: string
 }
 
-export interface SiteBrandingConfig {
-  siteName: string
-  tagline: string
-  logoUrl: string
-  faviconUrl: string
-  publicBaseUrl: string
-  supportEmail: string
-  announcementEnabled: boolean
-  announcementText: string
-  announcementVariant: 'info' | 'warning' | 'danger' | string
-  announcementDismissible: boolean
-}
-
-export interface SitePortalConfig {
-  consoleUrl: string
-  uploadMultipartThresholdMb: number
-  uploadChunkSizeMb: number
-  uploadConcurrency: number
-  avatarMaxSizeMb: number
-  avatarAllowedMimeTypes: string[]
-  directorySearchEnabled: boolean
-  directoryShowEmail: boolean
-  allowPublicShares: boolean
-  shareDefaultExpiryDays: number
-  realtimeEnabled: boolean
-  realtimeAutoRefresh: boolean
-  realtimeBaseUrl: string
-  defaultPageSize: number
-  searchDebounceMs: number
-}
-
-export interface SiteAuthConfig {
-  allowMagicLinkLogin: boolean
-  require2FAForAll: boolean
-  minPasswordLength: number
-  requireUppercase: boolean
-  requireNumber: boolean
-  requireSymbol: boolean
-}
-
-export interface SiteStorageConfig {
-  maxFileSizeBytes: number
-  defaultSpaceQuotaBytes: number
-  quotaWarningPercent: number
-}
-
-export interface SitePATsConfig {
-  enabled: boolean
-  maxPerUser: number
-  maxTtlDays: number
-  defaultTtlDays: number
-}
-
-export interface SitePreviewConfig {
-  enabled: boolean
-  officeConvertEnabled: boolean
-  watermarkOpacity: number
-  watermarkRotationDeg: number
-  watermarkFontSize: number
-  thumbnailMaxWidthPx: number
-}
-
-export interface SiteRealtimeConfig {
-  enabled: boolean
-  heartbeatSeconds: number
-}
-
-export interface SiteFeaturesConfig {
-  fullTextSearch: boolean
-  comments: boolean
-  approvals: boolean
-  realtimeCollab: boolean
-  notifications: boolean
-}
-
-export interface PublicSiteConfig {
-  branding: SiteBrandingConfig
-  portal: SitePortalConfig
-  auth: SiteAuthConfig
-  storage: SiteStorageConfig
-  pats: SitePATsConfig
-  preview: SitePreviewConfig
-  realtime: SiteRealtimeConfig
-  features: SiteFeaturesConfig
-}
+export type PublicSiteConfig = PublicSiteComponents['schemas']['SiteConfigView']
 
 export interface Space {
   spaceId: string

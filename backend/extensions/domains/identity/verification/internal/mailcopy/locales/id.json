@@ -48,6 +48,10 @@
     "login_alert": {
       "subject": "Aktivitas masuk baru terdeteksi",
       "instruction": "Kami mendeteksi aktivitas masuk ke akun Kanri Anda dari perangkat atau lokasi baru. Jika bukan Anda, segera cabut sesi aktif dan ubah kata sandi Anda."
+    },
+    "SendEnableUserEmail2FAVerificationCode": {
+      "subject": "Aktifkan autentikasi dua faktor melalui email",
+      "instruction": "Masukkan kode ini untuk mengaktifkan autentikasi dua faktor melalui email di akun Anda."
     }
   }
 }

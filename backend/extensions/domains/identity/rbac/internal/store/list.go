@@ -9,13 +9,14 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
 )
 
-func safeSearchFilter(q api.SearchQuery, codeField, categoryField, descField string) datastore.Filter {
+func safeSearchFilter(q api.SearchQuery, idField, codeField, categoryField, descField string) datastore.Filter {
 	var clauses []datastore.Filter
 	if q.Query != "" {
-		clauses = append(clauses, datastore.Or(
-			datastore.ContainsFold(codeField, q.Query),
-			datastore.ContainsFold(descField, q.Query),
-		))
+		matches := []datastore.Filter{datastore.ContainsFold(codeField, q.Query), datastore.ContainsFold(descField, q.Query)}
+		if len(q.MatchingIDs) > 0 {
+			matches = append(matches, datastore.In(idField, q.MatchingIDs...))
+		}
+		clauses = append(clauses, datastore.Or(matches...))
 	}
 	if q.Category != "" {
 		clauses = append(clauses, datastore.Eq(categoryField, q.Category))
@@ -29,7 +30,7 @@ func (r *RBAC) ListPermissions(ctx context.Context, q api.SearchQuery) ([]api.Pe
 		return nil, 0, err
 	}
 	col := st.Collection(rbacPaths)
-	filter := safeSearchFilter(q, "apiPath", "apiPathType", "apiPathDescription")
+	filter := safeSearchFilter(q, "apiPathUuid", "apiPath", "apiPathType", "apiPathDescription")
 	start := time.Now()
 	total, err := col.Count(ctx, filter)
 	if r.Observer != nil {
@@ -88,7 +89,7 @@ func (r *RBAC) ListRoles(ctx context.Context, q api.SearchQuery) ([]api.RoleReco
 		return nil, 0, err
 	}
 	col := st.Collection(rbacRoles)
-	filter := safeSearchFilter(q, "roleName", "roleType", "roleDescription")
+	filter := safeSearchFilter(q, "roleUuid", "roleName", "roleType", "roleDescription")
 	start := time.Now()
 	total, err := col.Count(ctx, filter)
 	if r.Observer != nil {

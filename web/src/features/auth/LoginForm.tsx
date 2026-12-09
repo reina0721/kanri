@@ -1,3 +1,4 @@
+import { SiteFooter } from '@/components/SiteFooter'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -5,6 +6,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import DesignToggle from '@/features/designtoggle/DesignToggle'
 import * as authAPI from '@/lib/api/auth'
 import { resolveApiUrl } from '@/lib/api/client'
+import { FactorEnrollment } from './FactorEnrollment'
+import { KanriApiError } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
@@ -29,11 +32,13 @@ export default function LoginForm() {
   const refreshMe = useSessionStore((s) => s.refreshMe)
   const siteConfig = useSiteConfigStore((s) => s.config)
 
+  const [enrollmentToken, setEnrollmentToken] = useState('')
   const [authTab, setAuthTab] = useState<'password' | 'magic'>('password')
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [twoFactorMethod, setTwoFactorMethod] = useState<'none' | 'totp' | 'email'>('none')
   const [totpCode, setTotpCode] = useState('')
+  const [deliveryEmail, setDeliveryEmail] = useState('')
   const [emailCode, setEmailCode] = useState('')
   const [sendingCode, setSendingCode] = useState(false)
   const [cooldown, setCooldown] = useState(0)
@@ -60,7 +65,7 @@ export default function LoginForm() {
     return <Navigate to={redirectTo} replace />
   }
 
-  const brandName = siteConfig.branding.siteName?.trim() || t('brand')
+  const brandName = siteConfig.siteName?.trim() || t('brand')
   const allowMagicLink = siteConfig.auth.allowMagicLinkLogin
 
   const checkEmail2FA = async (rawValue: string) => {
@@ -77,15 +82,15 @@ export default function LoginForm() {
   }
 
   const handleSendEmailCode = async () => {
-    const email = identifier.trim()
+    const email = (identifier.includes('@') ? identifier : deliveryEmail).trim()
     if (!email.includes('@')) {
       toast.error(t('auth.magicLinkPlaceholder'))
       return
     }
     setSendingCode(true)
     try {
-      await authAPI.sendEmailVerificationCode({ email, purpose: 'login' })
-      setCooldown(60)
+      const result = await authAPI.sendEmailVerificationCode({ email, purpose: 'login' })
+      setCooldown(result.cooldownSeconds ?? 0)
       toast.success(t('stepUp.emailSent'))
     } catch (err) {
       toast.error(mapApiError(err).message)
@@ -113,6 +118,11 @@ export default function LoginForm() {
       await refreshMe()
       navigate(redirectTo, { replace: true })
     } catch (err) {
+      if (err instanceof KanriApiError && err.code === 'accounts.mfa_enrollment_required' && typeof err.params?.enrollmentToken === 'string') {
+        setEnrollmentToken(err.params.enrollmentToken)
+        setPassword('')
+        return
+      }
       const mapped = mapApiError(err, t('auth.loginFailed'))
       const codeLower = (mapped.code || '').toLowerCase()
       if (codeLower.includes('email_code') || codeLower.includes('verification_code')) {
@@ -159,9 +169,9 @@ export default function LoginForm() {
 
       <div className="w-full max-w-md space-y-5 rounded-2xl border bg-card p-8 shadow-sm">
         <div className="space-y-2 text-center">
-          {siteConfig.branding.logoUrl ? (
+          {siteConfig.logoUrl ? (
             <img
-              src={resolveApiUrl(siteConfig.branding.logoUrl)}
+              src={resolveApiUrl(siteConfig.logoUrl)}
               alt={brandName}
               className="mx-auto h-12 w-12 rounded-xl object-contain"
             />
@@ -174,11 +184,18 @@ export default function LoginForm() {
             {t('auth.title', { brand: brandName })}
           </h1>
           <p className="text-muted-foreground text-sm">
-            {siteConfig.branding.tagline?.trim() || t('auth.subtitle')}
+            {siteConfig.siteTagline?.trim() || t('auth.subtitle')}
           </p>
         </div>
 
-        <Tabs
+        {enrollmentToken ? (
+          <section className="space-y-3">
+            <h2>{t('factorRecovery.required')}</h2>
+            <FactorEnrollment emailAvailable={siteConfig.auth.mailDeliveryEnabled} enrollmentToken={enrollmentToken}
+              onComplete={method => { setEnrollmentToken(''); setTwoFactorMethod(method); toast.success(t('factorRecovery.signInAgain')) }} />
+            <Button type="button" variant="ghost" onClick={() => setEnrollmentToken('')}>{t('common.cancel')}</Button>
+          </section>
+        ) : <Tabs
           value={allowMagicLink ? authTab : 'password'}
           onValueChange={(v) => {
             setAuthTab(v as 'password' | 'magic')
@@ -239,6 +256,7 @@ export default function LoginForm() {
                     <p className="text-xs text-muted-foreground">
                       {t('auth.twoFactorEmailHint')}
                     </p>
+                    {!identifier.includes('@') && <Input type="email" aria-label={t('auth.magicLinkPlaceholder')} placeholder={t('auth.magicLinkPlaceholder')} value={deliveryEmail} onChange={e => setDeliveryEmail(e.target.value)} />}
                     <div className="flex gap-2">
                       <Input
                         type="text"
@@ -321,8 +339,9 @@ export default function LoginForm() {
               )}
             </TabsContent>
           )}
-        </Tabs>
+        </Tabs>}
       </div>
+      <SiteFooter />
     </div>
   )
 }

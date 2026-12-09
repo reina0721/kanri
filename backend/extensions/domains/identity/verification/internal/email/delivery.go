@@ -35,14 +35,16 @@ func (s *Sender) send(ctx context.Context, to string, mail api.Email) (string, e
 
 // Delivery starts only after the reservation transaction returns. Every live
 // sender error gets the original, full compensation budget before bookkeeping.
-func (s *Sender) deliver(ctx context.Context, to string, mail api.Email, receipt *api.DeliveryReservation) (error, error) {
+func (s *Sender) deliver(ctx context.Context, to string, mail api.Email, receipt *api.DeliveryReservation, enrollment bool) (error, error) {
 	state, sendErr := s.send(ctx, to, mail)
 	finish := context.WithoutCancel(ctx)
 	if sendErr == nil {
 		if receipt.Finish != nil {
 			write, cancel := context.WithTimeout(finish, 5*time.Second)
 			defer cancel()
-			_ = receipt.Finish(write, state)
+			if err := receipt.Finish(write, state); enrollment && err != nil {
+				return err, nil
+			}
 		}
 		return nil, nil
 	}

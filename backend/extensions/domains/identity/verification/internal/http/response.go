@@ -25,10 +25,6 @@ type TOTPConfirmedData struct {
 	RecoveryCode string   `json:"recoveryCode"`
 }
 
-type Email2FAEnabledData struct {
-	Email string `json:"email"`
-}
-
 type TwoFactorDisabledData struct {
 	Disabled bool `json:"disabled"`
 }
@@ -36,6 +32,7 @@ type TwoFactorDisabledData struct {
 type VerificationCodeSentData struct {
 	Sent             bool `json:"sent"`
 	ExpiresInSeconds int  `json:"expiresInSeconds,omitempty"`
+	CooldownSeconds  int  `json:"cooldownSeconds,omitempty"`
 }
 
 func writeError(resp transport.Responder, w http.ResponseWriter, r *http.Request, status int, code string) {
@@ -72,14 +69,14 @@ func writeFactorResult(resp transport.Responder, w http.ResponseWriter, r *http.
 		var data any
 		if res.Data != nil && res.Data.OTPAuth != "" {
 			data = TOTPProvisionData{OTPAuth: res.Data.OTPAuth}
-		} else if res.Data != nil {
-			data = Email2FAEnabledData{Email: res.Data.Email}
 		}
 		if createdStatus {
 			resp.Created(w, r, data)
 		} else {
 			resp.OK(w, r, data)
 		}
+	case action.EmailConfirmed:
+		resp.OK(w, r, TwoFactorStatusData{Enabled: true, Method: "email"})
 	case action.Confirmed:
 		data := TOTPConfirmedData{}
 		if res.Data != nil {
@@ -105,6 +102,8 @@ func writeFactorResult(resp transport.Responder, w http.ResponseWriter, r *http.
 		writeError(resp, w, r, http.StatusConflict, "verification.factor_already_enabled")
 	case action.FactorMismatch:
 		writeError(resp, w, r, http.StatusConflict, "verification.factor_not_enabled")
+	case action.FactorMailUnavailable:
+		writeError(resp, w, r, http.StatusServiceUnavailable, "verification.mail_not_configured")
 	case action.EmailMissing:
 		writeError(resp, w, r, http.StatusUnprocessableEntity, "verification.email_missing")
 	case action.PasswordMismatch:
@@ -124,7 +123,11 @@ func writeSendResult(resp transport.Responder, w http.ResponseWriter, r *http.Re
 	w.Header().Set("Cache-Control", "no-store")
 	switch res.Code {
 	case action.Sent:
-		resp.OK(w, r, VerificationCodeSentData{Sent: true, ExpiresInSeconds: res.TTLSeconds})
+		resp.OK(w, r, VerificationCodeSentData{Sent: true, ExpiresInSeconds: res.TTLSeconds, CooldownSeconds: res.CooldownSeconds})
+	case action.MailNotConfigured:
+		writeError(resp, w, r, http.StatusServiceUnavailable, "verification.mail_not_configured")
+	case action.SendPasswordInvalid:
+		writeError(resp, w, r, http.StatusUnauthorized, "verification.invalid_password")
 	case action.InvalidSend:
 		writeError(resp, w, r, http.StatusUnprocessableEntity, "verification.invalid_input")
 	case action.SendOriginDenied:

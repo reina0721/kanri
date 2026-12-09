@@ -7,8 +7,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
+	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/fault"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
@@ -169,12 +169,7 @@ func (s *Accounts) issueSessionAndAlerts(ctx context.Context, record api.Credent
 	}
 	sessionTTL := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg).SessionTTL()
 	expiresAt := now + sessionTTL.Milliseconds()
-	var sessionID string
-	if hasSec {
-		sessionID, err = secStore.CreateSessionWithMeta(ctx, record.UUID, *record.UID, rawToken, meta, now, expiresAt)
-	} else {
-		sessionID, err = s.Store.CreateSession(ctx, record.UUID, *record.UID, rawToken, meta.UserAgent, now, expiresAt)
-	}
+	sessionID, err := s.createVerifiedSession(ctx, record, rawToken, meta, now, expiresAt)
 	if err != nil {
 		return "", "", 0, err
 	}
@@ -200,6 +195,18 @@ func (s *Accounts) issueSessionAndAlerts(ctx context.Context, record api.Credent
 		_ = s.ActiveRegion.TouchActiveRegion(ctx, record.UUID, meta.GeoCountry, displayRegion(meta), now) // best-effort profile active IP region refresh does not affect authentication
 	}
 	return sessionID, rawToken, expiresAt, nil
+}
+
+func (s *Accounts) createVerifiedSession(ctx context.Context, account api.Credentials, token string, meta api.SessionMeta, now, expiresAt int64) (string, error) {
+	if fenced, ok := s.Store.(interface {
+		CreateVerifiedSession(context.Context, api.Credentials, string, api.SessionMeta, int64, int64) (string, error)
+	}); ok {
+		return fenced.CreateVerifiedSession(ctx, account, token, meta, now, expiresAt)
+	}
+	if secStore, ok := s.Store.(api.SessionSecurityStore); ok {
+		return secStore.CreateSessionWithMeta(ctx, account.UUID, *account.UID, token, meta, now, expiresAt)
+	}
+	return s.Store.CreateSession(ctx, account.UUID, *account.UID, token, meta.UserAgent, now, expiresAt)
 }
 
 func (s *Accounts) cancelDeactivationOnLogin(ctx context.Context, accountID string, now int64) (bool, error) {
@@ -275,6 +282,9 @@ func (s *Accounts) Login(ctx context.Context, in signin.Input) signin.Result {
 		reply.Decision, reply.Cause = signin.PasswordCheckFailed, err
 		return reply
 	}
+	if record.FactorResetPending {
+		return signin.Result{Decision: signin.AccountReadFailed}
+	}
 	if record.IsMemorialized() {
 		return signin.Result{Decision: signin.AccountMemorialized, Email: record.Email}
 	}
@@ -327,7 +337,22 @@ func (s *Accounts) Login(ctx context.Context, in signin.Input) signin.Result {
 
 	if factor == "none" {
 		if loginPolicy.RequireMFAForAllUsers || (loginPolicy.RequireMFAForAdmins && hasAdminRole(record.Roles)) {
-			return signin.Result{Decision: signin.MFAEnrollmentRequired, Email: record.Email}
+			store, ok := s.Store.(interface {
+				IssueEnrollment(context.Context, api.Credentials, string, int64) error
+			})
+			if !ok {
+				return signin.Result{Decision: signin.SessionCreateFailed}
+			}
+			secret, err := credentials.NewOpaqueToken()
+			if err != nil {
+				return signin.Result{Decision: signin.SessionCreateFailed, Cause: err}
+			}
+			token := "enr_" + record.UUID + "." + secret
+			expiresAt := now + loginPolicy.ElevatedTTL().Milliseconds()
+			if err := store.IssueEnrollment(ctx, record, token, expiresAt); err != nil {
+				return signin.Result{Decision: signin.SessionCreateFailed, Cause: err}
+			}
+			return signin.Result{Decision: signin.MFAEnrollmentRequired, Token: token, ExpiresAt: expiresAt}
 		}
 	}
 
@@ -360,7 +385,8 @@ func (s *Accounts) Login(ctx context.Context, in signin.Input) signin.Result {
 
 // LoginWithMagicLink verifies a single-use email magic link token and issues a session.
 func (s *Accounts) LoginWithMagicLink(ctx context.Context, in signin.MagicLinkInput) signin.Result {
-	if !credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg).AllowMagicLinkLogin {
+	loginPolicy := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	if !loginPolicy.AllowMagicLinkLogin {
 		return signin.Result{Decision: signin.MagicLinkDisabled}
 	}
 	token := strings.TrimSpace(in.Token)
@@ -401,11 +427,17 @@ func (s *Accounts) LoginWithMagicLink(ctx context.Context, in signin.MagicLinkIn
 		return signin.Result{Decision: signin.MagicLinkInvalid}
 	}
 	now := clock.Now(s.Clock).UnixMilli()
+	if record.FactorResetPending {
+		return signin.Result{Decision: signin.AccountReadFailed}
+	}
 	if record.IsMemorialized() {
 		return signin.Result{Decision: signin.AccountMemorialized, Email: record.Email}
 	}
 	if record.IsBanned(now) {
 		return signin.Result{Decision: signin.AccountBanned, BannedUntil: record.BannedUntil, Email: record.Email}
+	}
+	if (record.Factor == "" || record.Factor == "none") && (loginPolicy.RequireMFAForAllUsers || (loginPolicy.RequireMFAForAdmins && hasAdminRole(record.Roles))) {
+		return signin.Result{Decision: signin.MFAEnrollmentRequired}
 	}
 	if record.IsDeactivating() {
 		if record.ScheduledDeletionAt == nil || *record.ScheduledDeletionAt <= now {

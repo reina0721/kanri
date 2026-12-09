@@ -47,15 +47,14 @@ web/src/
 
 ## Runtime Configuration
 
-Portal behavior is configured dynamically in the Admin Console (`/system -> Runtime Config`) and served to `web/` through `GET /api/v1/site/config`:
+Administrators edit runtime settings in the Console. The backend publishes the allowed fields through `GET /api/v1/site/config`. Web and Console use the same generated type. After changing the response schema, run `pnpm site-config:generate` in `web/`. The generator runs from [tools/site-config](tools/site-config/package.json). The Web test suite checks the generated declaration against the [OpenAPI contract](../backend/extensions/domains/site/runtimeconfig/openapi.yaml).
 
-- `site.branding`: Site name, tagline, logo/favicon URLs, announcement banner.
-- `site.portal`: Admin Console URL, public share toggle (`allowPublicShares`), default share expiry, default page size, multipart upload threshold/part size/concurrency, search debounce, realtime enable/auto-refresh, and optional realtime gateway base URL.
-- `security.login`: Password policy hints and `allowMagicLinkLogin`.
-- `security.pats`: PAT feature toggle, allowed scopes, and maximum TTL.
-- `storage.quotas`: Maximum single-file upload size.
-- `preview.renderer`: Dynamic watermark opacity, rotation, font size, and Office conversion availability.
-- `realtime.gateway`: Server-side realtime enablement.
+- `site.branding` supplies the site name, tagline, logo, favicon, footer text, support address and default language. Saved language preferences take precedence. The Web announcement banner displays `announcementText` when `announcementEnabled` is on.
+- `site.portal` controls the console URL, share options, page size, multipart uploads, directory visibility, search debounce and realtime connections.
+- `security.login` supplies password rules and MFA policy. Email sign-in requires the corresponding login policy and an available delivery channel.
+- `pats` controls token issuance, active token count and maximum lifetime. The scope picker reads the permitted scopes from `GET /api/v1/pats/scopes`.
+- `storage.quotas` supplies the global file size limit. A lower per-space limit also applies.
+- `preview.renderer` controls document conversion and supplies watermark styles. `realtime.gateway` supplies the connection heartbeat interval.
 
 ## Third-Party Libraries
 

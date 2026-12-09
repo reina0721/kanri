@@ -19,6 +19,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/internal/config"
+	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/internal/http/outbound"
 	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/internal/httpapi"
 	wmaint "github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/internal/store"
@@ -48,7 +49,7 @@ func RegisterSchema(in SchemaInputs) error {
 
 type StoreInputs struct {
 	Router     datastore.Router
-	HTTPClient store.SafeHTTPClient
+	HTTPClient outbound.SafeHTTPClient
 	ACL        store.ACLEvaluator
 	Enqueuer   jobs.Enqueuer
 	RuntimeCfg runtimecfg.Reader
@@ -61,7 +62,7 @@ func BindStore(in StoreInputs) (out api.Store, err error) {
 	}
 	return store.New(store.Deps{
 		Handle:     in.Router.For(store.OwnerID),
-		HTTPClient: in.HTTPClient,
+		Sender:     outbound.Sender{Client: in.HTTPClient},
 		ACL:        in.ACL,
 		Enqueuer:   in.Enqueuer,
 		RuntimeCfg: in.RuntimeCfg,

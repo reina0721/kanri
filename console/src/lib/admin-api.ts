@@ -718,6 +718,7 @@ export const login = (body: {
   identifier?: string
   password: string
   totpCode?: string
+  verificationCode?: string
 }) =>
   apiRequest<{ accountId: string; uid: number; sessionId: string }>({
     method: 'POST',
@@ -1348,12 +1349,24 @@ export interface ElevatedBearerResponse {
   expiresAt: string
 }
 
-export const issueElevatedBearer = (password: string) =>
+export const issueElevatedBearer = (password: string, verificationCode?: string) =>
   apiRequest<ElevatedBearerResponse>({
     method: 'POST',
     url: '/api/v1/auth/elevated-bearer',
-    data: { password },
+    data: { password, verificationCode },
   })
+
+export const getMyFactor = () =>
+  apiRequest<{ enabled: boolean; method: string }>({ url: '/api/v1/me/2fa' })
+
+export const sendStepUpCode = () =>
+  apiRequest<{ sent: boolean }>({ method: 'POST', url: '/api/v1/me/2fa/email-codes', data: { purpose: 'step-up' } })
+
+export const sendLoginCode = (email: string) =>
+  apiRequest<{ sent: boolean }>({ method: 'POST', url: '/api/v1/verification/email-codes', data: { email, purpose: 'login' } })
+
+export const resetEmployeeFactor = (uid: number, bearerToken: string, requestId: string) =>
+  apiRequest<{ reset: boolean }>({ method: 'POST', url: `/api/v1/admin/users/${uid}/2fa/reset`, data: { requestId }, bearerToken })
 
 // --- Runtime Config & Feature Flags & System Update ---
 export async function listRuntimeConfigSchemas(): Promise<RuntimeConfigSchema[]> {

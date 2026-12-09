@@ -1,0 +1,12 @@
+{
+  "name": "@kanri/site-config-types",
+  "private": true,
+  "scripts": {
+    "generate": "openapi-typescript openapi.yaml -o ../../../backend/extensions/domains/site/runtimeconfig/site-config.generated.d.ts",
+    "check": "pnpm run generate --check"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

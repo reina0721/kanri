@@ -209,7 +209,7 @@ func (s *Store) FinalizeDeactivation(ctx context.Context, accountID string, now 
 			Set("lifecycleState", access.LifecycleAnonymized).
 			Set("email", anonEmail).
 			Set("emailLowerCase", strings.ToLower(anonEmail)).
-			Set("passwordHashHash", "").
+			Unset("enrollmentTokenHash").Unset("enrollmentExpiresAt").Set("passwordHashHash", "").
 			Set("token", "").
 			Set("editDateTime", now).
 			Unset("passwordHint").

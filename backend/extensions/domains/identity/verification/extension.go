@@ -156,6 +156,7 @@ func RegisterHTTP(out transport.Routes, state State, p *Runtime, s *Sender, guar
 }
 
 type HTTPInputs struct {
+	AdminRoles  devices.SuperAdminRoles
 	Routes      transport.Routes
 	Proofs      State
 	Runtime     *Runtime
@@ -170,6 +171,7 @@ type HTTPInputs struct {
 
 func BindHTTPSources(in HTTPInputs) error {
 	deviceActions := *in.Runtime.devices
+	deviceActions.AdminRoles = in.AdminRoles
 	deviceActions.Random = in.Random
 	deviceActions.Bytes = in.RandomBytes
 	deviceActions.Passwords = in.Passwords
@@ -177,5 +179,7 @@ func BindHTTPSources(in HTTPInputs) error {
 	send := *in.Sender.sender
 	send.Random = in.Random
 	send.Admission = in.Admission
+	send.Passwords = in.Passwords
+	deviceActions.MailReadiness = send.Mailer
 	return factorhttp.Add(in.Routes, in.Guard, in.Responder, in.Proofs, &deviceActions, &send, in.Admission)
 }

@@ -54,6 +54,9 @@ type receiptGuard struct{ principal access.Principal }
 func (g receiptGuard) Optional(next func(http.ResponseWriter, *http.Request, *access.Principal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) { next(w, r, &g.principal) }
 }
+func (g receiptGuard) RequireBearerOnly(_ string, n func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return g.RequireSession(n)
+}
 func (g receiptGuard) RequireSession(next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) { next(w, r, g.principal) }
 }
@@ -484,7 +487,9 @@ func TestTwoLiveMailFailuresRestoreSecondReservationsBeforeImage(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			for i := range 2 {
-				go func() { results[i] <- f.post(ctx, false, verificationBody) }()
+				go func() {
+					results[i] <- f.post(ctx, false, strings.ReplaceAll(verificationBody, "wire@example.test", "bound@example.test"))
+				}()
 				select {
 				case <-entered[i]:
 				case <-time.After(5 * time.Second):
@@ -513,7 +518,7 @@ func TestTwoLiveMailFailuresRestoreSecondReservationsBeforeImage(t *testing.T) {
 					requireReceiptCount(t, f.st, statementCollection, datastore.And(datastore.Eq("outcome", "unknown"), datastore.Eq("restoration", r)), 1)
 				}
 			}
-			if calls.Load() != 2 || f.runtime.use.VerifyEmail(t.Context(), "wire@example.test", "000001", "login") != nil || f.runtime.use.VerifyEmail(t.Context(), "wire@example.test", "000001", "login") == nil {
+			if calls.Load() != 2 || f.runtime.use.VerifyEmail(t.Context(), "bound@example.test", "000001", "login") != nil || f.runtime.use.VerifyEmail(t.Context(), "bound@example.test", "000001", "login") == nil {
 				t.Fatal("original generation did not retain its validity and one-use semantics")
 			}
 		})

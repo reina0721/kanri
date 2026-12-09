@@ -1,3 +1,5 @@
+import { resolveApiUrl } from '@/lib/api/client'
+import { SiteFooter } from '@/components/SiteFooter'
 import { HotKeyHandler } from '@/components/HotKeyHandler'
 import { KanriDrawerHost } from '@/components/KanriDrawerHost'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
@@ -59,9 +61,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const isMobile = useIsMobile()
 
   const profileAccountId = useSessionStore((s) => s.profile?.accountId)
-  const branding = useSiteConfigStore((s) => s.config.branding)
+  const branding = useSiteConfigStore((s) => s.config)
   const realtimeEnabled = useSiteConfigStore(
-    (s) => s.config.portal.realtimeEnabled && s.config.realtime.enabled,
+    (s) => s.config.portal.realtimeEnabled,
   )
 
   const dialogType = useDialogsStore((s) => s.dialogType)
@@ -206,7 +208,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <Link to="/" className="flex items-center gap-2">
                 {logoUrl ? (
                   <img
-                    src={logoUrl}
+                    src={resolveApiUrl(logoUrl)}
                     alt={siteName}
                     className="h-7 w-7 rounded-lg object-contain"
                   />
@@ -346,6 +348,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               )}
             />
           </div>
+          <SiteFooter />
         </div>
       </div>
     </>

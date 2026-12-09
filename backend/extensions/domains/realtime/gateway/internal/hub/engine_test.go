@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -215,5 +216,25 @@ func TestEngineUnifiedHubChannelAuthAndRemoteTickets(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for user frame via platform realtimehub")
+	}
+}
+
+type gatewayConfig string
+
+func (c gatewayConfig) GetRaw(_ context.Context, namespace string) ([]byte, int64, bool, error) {
+	return []byte(c), 1, namespace == "realtime.gateway", nil
+}
+
+func TestGatewayPolicyHotReload(t *testing.T) {
+	engine := &Engine{defaultTicketTTL: 45 * time.Second, staticOrigins: []string{"https://static.example"}}
+	engine.runtimeCfg = gatewayConfig(`{"allowedOrigins":["https://dynamic.example"],"maxConnsPerAccount":3,"heartbeatSeconds":12,"ticketTtlSeconds":15}`)
+	policy := engine.policy(t.Context())
+	if policy.ticketTTL != 15*time.Second || policy.maxConnsPerAccount != 3 || engine.HeartbeatInterval(t.Context()) != 12*time.Second || !slices.Equal(engine.AllowedOrigins(t.Context()), []string{"https://dynamic.example"}) {
+		t.Fatalf("overrides: %+v", policy)
+	}
+	engine.runtimeCfg = gatewayConfig(`{"heartbeatSeconds":"invalid"}`)
+	policy = engine.policy(t.Context())
+	if policy.ticketTTL != engine.defaultTicketTTL || policy.maxConnsPerAccount != DefaultMaxConnsAccount || engine.HeartbeatInterval(t.Context()) != DefaultHeartbeatSeconds*time.Second || !slices.Equal(engine.AllowedOrigins(t.Context()), engine.staticOrigins) {
+		t.Fatalf("fallback: %+v", policy)
 	}
 }

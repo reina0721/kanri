@@ -44,6 +44,8 @@ type SearchQuery struct {
 	PageSize int
 	Query    string
 	Category string
+	// MatchingIDs are built-in records whose localized description matches Query.
+	MatchingIDs []string
 }
 
 type UpdateRoleInput struct {

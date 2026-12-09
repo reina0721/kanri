@@ -48,6 +48,10 @@
     "login_alert": {
       "subject": "Nouvelle connexion détectée",
       "instruction": "Une connexion à votre compte Kanri depuis un nouvel appareil ou lieu a été détectée. Si ce n’était pas vous, révoquez vos sessions et modifiez immédiatement votre mot de passe."
+    },
+    "SendEnableUserEmail2FAVerificationCode": {
+      "subject": "Activer la double authentification par e-mail",
+      "instruction": "Saisissez ce code pour activer la double authentification par e-mail sur votre compte."
     }
   }
 }

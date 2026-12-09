@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
@@ -189,4 +190,18 @@ func (p *Roles) rolesHavePermission(ctx context.Context, st datastore.Store, rol
 	)
 	found, err := st.Collection(rbacRoles).FindOne(ctx, filter, nil, datastore.WithOnePrimaryRead())
 	return err == nil && found, err
+}
+
+// IsBuiltinSuperAdmin resolves current role assignments from primary storage.
+func (p *Roles) IsBuiltinSuperAdmin(ctx context.Context, accountID string) (bool, error) {
+	st, err := p.Handle.Store()
+	if err != nil {
+		return false, err
+	}
+	summary, found, err := p.Accounts.ByAccountID(ctx, accountID)
+	if !found || err != nil {
+		return false, err
+	}
+	names, err := resolveEffectiveRoleNames(ctx, st, accountID, summary.Roles)
+	return slices.Contains(names, SuperAdminRoleName), err
 }

@@ -173,6 +173,8 @@ func DefaultSiteBrandingSchema() runtimecfg.SchemaSpec {
 			{Key: "publicBaseUrl", Type: runtimecfg.TypeString, Default: def.PublicBaseURL, HotReload: true, DescriptionKey: "site.branding.public_base_url"},
 			{Key: "defaultLocale", Type: runtimecfg.TypeString, Default: def.DefaultLocale, Enum: []string{"en", "zh-Hans", "zh-Hant", "ja", "ko"}, HotReload: true, DescriptionKey: "site.branding.default_locale"},
 			{Key: "customFooterText", Type: runtimecfg.TypeString, Default: def.CustomFooterText, HotReload: true, DescriptionKey: "site.branding.custom_footer_text"},
+			{Key: "announcementEnabled", Type: runtimecfg.TypeBool, Default: def.AnnouncementEnabled, HotReload: true, DescriptionKey: "site.branding.announcement_enabled"},
+			{Key: "announcementText", Type: runtimecfg.TypeString, Default: def.AnnouncementText, HotReload: true, DescriptionKey: "site.branding.announcement_text"},
 			{Key: "supportEmail", Type: runtimecfg.TypeString, Default: def.SupportEmail, HotReload: true, DescriptionKey: "site.branding.support_email"},
 		},
 	}

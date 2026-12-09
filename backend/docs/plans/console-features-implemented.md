@@ -1,6 +1,6 @@
 # Kanri Web 管理控制台功能清单（已实现）
 
-管理控制台（`console/`）基于 React 19、TypeScript、TanStack Router/Query、Zustand、Recharts、`@dnd-kit/core` 与 PapaParse 构建，支持 5 种界面语言（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`，958 项全量键值对齐）与基于 `GET /api/v1/me/permissions` 的侧边栏分权裁切。
+管理控制台（`console/`）基于 React 19、TypeScript、TanStack Router/Query、Zustand、Recharts、`@dnd-kit/core` 与 PapaParse 构建，支持 5 种界面语言（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`，源码静态用键和五语词库对齐校验）与基于 `GET /api/v1/me/permissions` 的侧边栏分权裁切。
 
 ---
 
@@ -9,6 +9,7 @@
 - [x] **首次启动初始化向导（`/bootstrap`、`/setup`）**
   - 登录守卫与登录页自动探测 `GET /api/v1/auth/bootstrap/status`；配置完成且尚未初始化时自动跳转至 `/bootstrap`，初始化完成后隐藏引导入口。
   - `/bootstrap` 提供两步引导：创建首位 `super_admin` 账号（`POST /api/v1/auth/bootstrap`）并配置 `site.branding` 站点名称、公网访问地址、默认语言与支持邮箱；`/setup` 同步支持在首启配置中填写站点品牌信息并持久化至运行配置。
+  - 登录页、侧栏、浏览器标题和图标采用公开站点品牌，保存与回滚配置后重新获取。已有语言偏好优先于站点默认语言。品牌保存失败时，初始化向导保留开户结果并提供品牌配置入口。
 
 ## 2. 员工账号、组织架构与资料空间治理
 
@@ -16,6 +17,7 @@
   - 支持按状态（全部 / 正常 / 禁言 / 封禁 / 锁定）与关键词（姓名、用户名、邮箱）检索与分页，展示账号状态、锁定状态、限制原因与角色标签。
   - 支持单个创建与 RFC-4180 CSV 批量导入（`papaparse` 解析、下载模板、校验预览、受 `security.login.adminBatchImportMaxRows` 动态行数限制、执行进度与失败行 CSV 导出）。
   - 员工详情抽屉涵盖资料编辑、管理员重置密码（默认下线策略读取 `security.login.adminPasswordResetRevokeSessions`）、解除登录锁定、活跃会话列表与强制全部下线、个人访问令牌（PAT）查看与单条/全部吊销、团队归属与直授 ACL 规则查看。
+  - 超级管理员核验员工身份后，可在安全页提权并确认重置其两步验证。请求携带幂等标识，服务端撤销会话并记录审计。 [员工详情](../../../console/src/features/users/user-detail-sheet.tsx)
   - 5 步离职安全回收向导（无 `window.confirm`）：封禁账号并吊销全量会话 → 移出全部部门/项目组 → 吊销桌面同步设备（可选远程擦除）→ 吊销全部 PAT → 清空跨空间直授 ACL 规则。
 - [x] **组织架构树与团队治理（`/teams`）**
   - 基于 `@dnd-kit/core` 的多级部门（`department`）与项目组（`group`）拖拽调级树，支持拖入顶部区域提升为根节点，前后端均校验防成环。

@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "site-config:generate": "pnpm --dir tools/site-config run generate",
+    "site-config:check": "pnpm --dir tools/site-config run check",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
@@ -11,7 +13,8 @@
     "preview": "vite preview",
     "format": "prettier --write \"src/**/*.{css,ts,tsx}\"",
     "format:check": "prettier --check \"src/**/*.{css,ts,tsx}\"",
-    "test": "vitest run",
+    "test:i18n": "i18next-cli status",
+    "test": "pnpm run site-config:check && pnpm run test:i18n && vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
@@ -105,6 +108,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",
     "globals": "^17.13.0",
+    "i18next-cli": "1.97.0",
     "jsdom": "^30.1.3",
     "postcss": "^8.5.32",
     "prettier": "^3.9.10",

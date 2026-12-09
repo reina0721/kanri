@@ -48,6 +48,10 @@
     "login_alert": {
       "subject": "New sign-in detected",
       "instruction": "We detected a sign-in to your Kanri account from a new device or location. If this was not you, revoke your sessions and change your password immediately."
+    },
+    "SendEnableUserEmail2FAVerificationCode": {
+      "subject": "Turn on email two-factor authentication",
+      "instruction": "Enter this code to confirm email two-factor authentication for your account."
     }
   }
 }

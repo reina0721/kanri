@@ -8,6 +8,8 @@
 - **Architecture Decisions**
   - [ADR: Heterogeneous Multi-Store Topology and Vendor-Neutral Datastore Layer](changelog/adr/2026-12-08-heterogeneous-multi-store-topology.md)
   - [ADR: Enterprise Document Preview, Full-Text Search, Collaboration, DLP, and Console-Driven Runtime Configuration](changelog/adr/2026-12-08-enterprise-collaboration-search-preview-and-dlp.md)
+- **Upgrade Guides**
+  - [Email Two-Factor Enrollment](changelog/upgrades/v1-email-factor-enrollment.md)
 - **Feature Checklists**
   - [Backend — Implemented Features](plans/backend-features-implemented.md)
   - [Backend — Unimplemented Roadmap](plans/backend-features-unimplemented.md)

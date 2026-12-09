@@ -5,7 +5,6 @@ package api
 import (
 	"context"
 	"errors"
-	"net/http"
 )
 
 var (
@@ -75,6 +74,16 @@ type CollabSession struct {
 	ReadOnly     bool
 }
 
+// CollabPeer is one admitted participant in a Yjs room. Replay precedes live
+// updates. Leaving or draining the room closes Updates.
+type CollabPeer interface {
+	History(ctx context.Context) ([][]byte, error)
+	Updates() <-chan []byte
+	ApplyFrame(ctx context.Context, data []byte)
+	SaveSnapshot(ctx context.Context, text string)
+	Leave()
+}
+
 // ArchiveResult summarizes one archived version committed into kb_node_versions.
 type ArchiveResult struct {
 	SpaceID    string
@@ -85,7 +94,7 @@ type ArchiveResult struct {
 	SizeBytes  int64
 }
 
-// Store is the domain contract ("locks.store@1") for locks and Yjs collaboration.
+// Store is the domain contract ("locks.store@2") for locks and Yjs collaboration.
 type Store interface {
 	ListSpaceLocks(ctx context.Context, spaceID string, actor Actor) ([]NodeLock, error)
 	GetNodeLock(ctx context.Context, spaceID, nodeID string, actor Actor) (*NodeLock, error)
@@ -94,5 +103,5 @@ type Store interface {
 	ReleaseLock(ctx context.Context, spaceID, nodeID string, force bool, actor Actor) error
 	CreateCollabSession(ctx context.Context, spaceID, nodeID string, actor Actor) (CollabSession, error)
 	ArchiveCollabSnapshot(ctx context.Context, spaceID, nodeID, contentText, changeNote string, actor Actor) (ArchiveResult, error)
-	ServeCollabWS(w http.ResponseWriter, r *http.Request, spaceID, nodeID, ticket string)
+	JoinCollabRoom(ctx context.Context, spaceID, nodeID, ticket string) (CollabPeer, error)
 }

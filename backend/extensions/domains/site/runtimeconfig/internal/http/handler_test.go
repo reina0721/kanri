@@ -410,7 +410,7 @@ func TestSitePortalAndPublicSiteConfigProjection(t *testing.T) {
 	mux := http.NewServeMux()
 	h := Handlers{
 		Store:     svc,
-		Schemas:   schemas.NewSchemas(),
+		Schemas:   testSiteSchemas(t),
 		Guard:     guard,
 		Responder: fakeResponder{},
 	}

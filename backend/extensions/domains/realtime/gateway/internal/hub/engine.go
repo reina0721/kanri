@@ -230,11 +230,11 @@ type brokerSub struct {
 	refCount int
 }
 
-type dynamicGatewayConfig struct {
-	AllowedOrigins     []string `json:"allowedOrigins"`
-	MaxConnsPerAccount int      `json:"maxConnsPerAccount"`
-	TicketTTLSeconds   int      `json:"ticketTtlSeconds"`
-	HeartbeatSeconds   int      `json:"heartbeatSeconds"`
+type gatewayPolicy struct {
+	allowedOrigins     []string
+	maxConnsPerAccount int
+	ticketTTL          time.Duration
+	heartbeat          time.Duration
 }
 
 // Engine coordinates tickets, live room/user channels, platform realtimehub delegation,
@@ -314,40 +314,38 @@ func (e *Engine) IsDraining() bool {
 	return e.draining.Load()
 }
 
-func (e *Engine) loadDynamicConfig(ctx context.Context) dynamicGatewayConfig {
-	defaults := dynamicGatewayConfig{
-		MaxConnsPerAccount: DefaultMaxConnsAccount,
-		TicketTTLSeconds:   int(e.defaultTicketTTL / time.Second),
-		HeartbeatSeconds:   DefaultHeartbeatSeconds,
+func (e *Engine) policy(ctx context.Context) gatewayPolicy {
+	var settings struct {
+		AllowedOrigins     []string `json:"allowedOrigins"`
+		MaxConnsPerAccount int      `json:"maxConnsPerAccount"`
+		TicketTTLSeconds   int      `json:"ticketTtlSeconds"`
+		HeartbeatSeconds   int      `json:"heartbeatSeconds"`
 	}
-	if defaults.TicketTTLSeconds <= 0 {
-		defaults.TicketTTLSeconds = DefaultTicketTTLSeconds
+	settings.TicketTTLSeconds = int(e.defaultTicketTTL / time.Second)
+	settings, _, _ = runtimecfg.Load(ctx, e.runtimeCfg, RuntimeConfigNamespace, settings)
+	if settings.MaxConnsPerAccount <= 0 {
+		settings.MaxConnsPerAccount = DefaultMaxConnsAccount
 	}
-	if e.runtimeCfg == nil {
-		return defaults
+	if settings.TicketTTLSeconds <= 0 {
+		settings.TicketTTLSeconds = DefaultTicketTTLSeconds
 	}
-	cfg, _, err := runtimecfg.Load(ctx, e.runtimeCfg, RuntimeConfigNamespace, defaults)
-	if err != nil {
-		return defaults
+	if settings.HeartbeatSeconds <= 0 {
+		settings.HeartbeatSeconds = DefaultHeartbeatSeconds
 	}
-	if cfg.MaxConnsPerAccount <= 0 {
-		cfg.MaxConnsPerAccount = DefaultMaxConnsAccount
+	return gatewayPolicy{
+		allowedOrigins:     settings.AllowedOrigins,
+		maxConnsPerAccount: settings.MaxConnsPerAccount,
+		ticketTTL:          time.Duration(settings.TicketTTLSeconds) * time.Second,
+		heartbeat:          time.Duration(settings.HeartbeatSeconds) * time.Second,
 	}
-	if cfg.TicketTTLSeconds <= 0 {
-		cfg.TicketTTLSeconds = DefaultTicketTTLSeconds
-	}
-	if cfg.HeartbeatSeconds <= 0 {
-		cfg.HeartbeatSeconds = DefaultHeartbeatSeconds
-	}
-	return cfg
 }
 
 // AllowedOrigins merges static REALTIME_ALLOWED_ORIGINS with optional dynamic runtimecfg overrides.
 func (e *Engine) AllowedOrigins(ctx context.Context) []string {
-	cfg := e.loadDynamicConfig(ctx)
-	if len(cfg.AllowedOrigins) > 0 {
-		out := make([]string, 0, len(cfg.AllowedOrigins))
-		for _, item := range cfg.AllowedOrigins {
+	cfg := e.policy(ctx)
+	if len(cfg.allowedOrigins) > 0 {
+		out := make([]string, 0, len(cfg.allowedOrigins))
+		for _, item := range cfg.allowedOrigins {
 			if norm, ok := NormalizeOrigin(item); ok && !slices.Contains(out, norm) {
 				out = append(out, norm)
 			}
@@ -361,8 +359,8 @@ func (e *Engine) AllowedOrigins(ctx context.Context) []string {
 
 // HeartbeatInterval returns the active ping/keepalive interval from runtimecfg.
 func (e *Engine) HeartbeatInterval(ctx context.Context) time.Duration {
-	cfg := e.loadDynamicConfig(ctx)
-	return time.Duration(cfg.HeartbeatSeconds) * time.Second
+	cfg := e.policy(ctx)
+	return cfg.heartbeat
 }
 
 // ValidateChannel enforces channel naming rules and prevents cross-user channel hijacking.
@@ -467,8 +465,8 @@ func (e *Engine) IssueTicketWithRole(ctx context.Context, accountID string, uid 
 			clean = append(clean, ch)
 		}
 	}
-	cfg := e.loadDynamicConfig(ctx)
-	return e.tickets.IssueWithOptions(ctx, accountID, uid, superAdmin, clean, time.Duration(cfg.TicketTTLSeconds)*time.Second)
+	cfg := e.policy(ctx)
+	return e.tickets.IssueWithOptions(ctx, accountID, uid, superAdmin, clean, cfg.ticketTTL)
 }
 
 func (e *Engine) RedeemTicket(ctx context.Context, token string) (api.TicketIdentity, bool) {
@@ -506,7 +504,7 @@ func (e *Engine) OpenSessionWithRole(ctx context.Context, accountID string, uid 
 		}
 	}
 
-	cfg := e.loadDynamicConfig(ctx)
+	cfg := e.policy(ctx)
 	var hubHandle HubSessionHandle
 	hasHub := e.hub != nil
 	if hasHub {
@@ -548,7 +546,7 @@ func (e *Engine) OpenSessionWithRole(ctx context.Context, accountID string, uid 
 		}
 		return nil, ErrDraining
 	}
-	if accountID != "" && cfg.MaxConnsPerAccount > 0 && e.accountCounts[accountID] >= cfg.MaxConnsPerAccount {
+	if accountID != "" && cfg.maxConnsPerAccount > 0 && e.accountCounts[accountID] >= cfg.maxConnsPerAccount {
 		e.mu.Unlock()
 		if hasHub && hubHandle.Close != nil {
 			hubHandle.Close()

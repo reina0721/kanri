@@ -82,25 +82,25 @@ func (r *Repository) AccountByEmail(ctx context.Context, email string) (api.Fact
 }
 
 func device(v store.TOTPDevice) api.TOTPDevice {
-	return api.TOTPDevice{ID: v.ID, UUID: v.UUID, Enabled: v.Enabled, Secret: v.Secret, OTPAuth: v.OTPAuth, Backups: v.Backups, Recovery: v.Recovery, Created: v.Created}
+	return api.TOTPDevice{Revision: v.Revision, ID: v.ID, UUID: v.UUID, Enabled: v.Enabled, Secret: v.Secret, OTPAuth: v.OTPAuth, Backups: v.Backups, Recovery: v.Recovery, Created: v.Created}
 }
 
 func nativeDevice(v api.TOTPDevice) (store.TOTPDevice, error) {
 	if !store.ValidHexID(v.ID) {
 		return store.TOTPDevice{}, errMalformedID
 	}
-	return store.TOTPDevice{ID: v.ID, UUID: v.UUID, Enabled: v.Enabled, Secret: v.Secret, OTPAuth: v.OTPAuth, Backups: v.Backups, Recovery: v.Recovery, Created: v.Created}, nil
+	return store.TOTPDevice{Revision: v.Revision, ID: v.ID, UUID: v.UUID, Enabled: v.Enabled, Secret: v.Secret, OTPAuth: v.OTPAuth, Backups: v.Backups, Recovery: v.Recovery, Created: v.Created}, nil
 }
 
 func challengeFact(v store.EmailChallenge) api.EmailChallenge {
-	return api.EmailChallenge{ID: v.ID, Code: v.Code, Created: v.Created, LastAttempt: v.LastAttempt, Sends: v.Sends, Attempts: v.Attempts, Used: v.Used}
+	return api.EmailChallenge{DeliveryID: v.DeliveryID, AccountID: v.AccountID, Revision: v.Revision, Recipient: v.Recipient, ID: v.ID, Code: v.Code, Created: v.Created, LastAttempt: v.LastAttempt, Sends: v.Sends, Attempts: v.Attempts, Used: v.Used}
 }
 
 func nativeChallenge(v api.EmailChallenge) (store.EmailChallenge, error) {
 	if !store.ValidHexID(v.ID) {
 		return store.EmailChallenge{}, errMalformedID
 	}
-	return store.EmailChallenge{ID: v.ID, Code: v.Code, Created: v.Created, LastAttempt: v.LastAttempt, Sends: v.Sends, Attempts: v.Attempts, Used: v.Used}, nil
+	return store.EmailChallenge{DeliveryID: v.DeliveryID, AccountID: v.AccountID, Revision: v.Revision, Recipient: v.Recipient, ID: v.ID, Code: v.Code, Created: v.Created, LastAttempt: v.LastAttempt, Sends: v.Sends, Attempts: v.Attempts, Used: v.Used}, nil
 }
 
 func nativeProof(p api.VerifiedTOTP) (store.VerifiedTOTP, error) {
@@ -131,11 +131,18 @@ func (r *Repository) HasEnabledTOTP(ctx context.Context, uuid string) (bool, err
 	v, err := r.devices.HasEnabledTOTP(ctx, uuid)
 	return v, OperationError(err)
 }
-func (r *Repository) SavePendingTOTP(ctx context.Context, uuid, secret, uri string, now int64) error {
-	return OperationError(r.devices.SavePendingTOTP(ctx, uuid, secret, uri, now))
+func (r *Repository) SavePendingTOTP(ctx context.Context, uuid, secret, uri string, revision, now int64) error {
+	return OperationError(r.devices.SavePendingTOTP(ctx, uuid, secret, uri, revision, now))
 }
-func (r *Repository) EnableEmail(ctx context.Context, uuid, token string, now int64) error {
-	return OperationError(r.devices.EnableEmail(ctx, uuid, token, now))
+func (r *Repository) ResetEmployee(ctx context.Context, uid int64, key string, now int64) error {
+	return OperationError(r.devices.ResetEmployee(ctx, uid, key, now))
+}
+func (r *Repository) ConfirmEmail(ctx context.Context, a api.FactorAccount, token string, proof api.EmailChallenge, now int64) error {
+	ch, err := nativeChallenge(proof)
+	if err != nil {
+		return err
+	}
+	return OperationError(r.devices.ConfirmEmail(ctx, store.FactorAccount(a), token, ch, now))
 }
 func (r *Repository) ConfirmTOTP(ctx context.Context, uuid, token string, d api.TOTPDevice, hashes []string, recovery string, now int64) error {
 	v, err := nativeDevice(d)
@@ -151,12 +158,12 @@ func (r *Repository) ResetTOTP(ctx context.Context, p api.VerifiedTOTP, now int6
 	}
 	return OperationError(r.devices.ResetTOTP(ctx, v, now))
 }
-func (r *Repository) CompleteTOTPLogin(ctx context.Context, uuid, token string, p api.VerifiedTOTP, now func() time.Time) error {
+func (r *Repository) CompleteTOTPLogin(ctx context.Context, a api.FactorAccount, token string, p api.VerifiedTOTP, now func() time.Time) error {
 	v, err := nativeProof(p)
 	if err != nil {
 		return err
 	}
-	return OperationError(r.devices.CompleteTOTPLogin(ctx, uuid, token, v, now))
+	return OperationError(r.devices.CompleteTOTPLogin(ctx, store.FactorAccount(a), token, v, now))
 }
 func (r *Repository) DisableTOTP(ctx context.Context, a api.FactorAccount, token string, p api.VerifiedTOTP, now func() time.Time) error {
 	v, err := nativeProof(p)

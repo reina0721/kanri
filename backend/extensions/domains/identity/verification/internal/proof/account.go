@@ -39,7 +39,7 @@ func (s *Service) VerifyAccount(ctx context.Context, uuid, token, proof, purpose
 		}
 		return FromStore(s.Store.ResetTOTP(ctx, p, s.Now().UnixMilli()))
 	case "email", "none", "":
-		return s.emailProof(ctx, true, uuid, proof, purpose)
+		return s.emailProof(ctx, true, uuid, proof, purpose, &a)
 	default:
 		return invalidFactor
 	}
@@ -49,11 +49,18 @@ func (s *Service) VerifyLoginTOTP(ctx context.Context, uuid, token, proof string
 	if token == "" {
 		return invalidFactor
 	}
+	a, err := s.Store.Session(ctx, uuid, token)
+	if err != nil {
+		return FromStore(err)
+	}
+	if a.Type != "totp" {
+		return invalidFactor
+	}
 	p, err := s.CheckTOTP(ctx, uuid, "", proof, true, true)
 	if err != nil {
 		return err
 	}
-	err = FromStore(s.Store.CompleteTOTPLogin(ctx, uuid, token, p, s.Now))
+	err = FromStore(s.Store.CompleteTOTPLogin(ctx, a, token, p, s.Now))
 	if p.Recovery || p.BackupHash != "" {
 		event := audit.Event{Action: audit.Define("verification.totp.recover"), Outcome: audit.Succeeded}
 		if !p.Recovery {

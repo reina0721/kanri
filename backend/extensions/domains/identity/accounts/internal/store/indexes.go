@@ -9,6 +9,7 @@ import (
 const (
 	OwnerID                 = "domains.accounts"
 	ColUserAuths            = "user-auths"
+	ColFactorResetReceipts  = "factor-reset-receipts"
 	ColUserSessions         = "user_sessions"
 	ColSequenceValues       = "sequence-values"
 	ColRegistrationPolicies = "registration-policies"
@@ -61,6 +62,10 @@ func Schemas() []datastore.SchemaSpec {
 					ExpireAfter: 0,
 				},
 			},
+		},
+		{
+			Collection: ColFactorResetReceipts,
+			Indexes:    []datastore.IndexSpec{{Name: "account_reset_request", Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "requestKey"}}, Unique: true}},
 		},
 		{
 			Collection: ColSequenceValues,

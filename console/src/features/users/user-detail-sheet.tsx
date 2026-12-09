@@ -27,6 +27,8 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useAuthStore } from '@/stores/auth-store'
+import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 
 interface UserDetailSheetProps {
@@ -51,6 +53,8 @@ export function UserDetailSheet({
   const { t } = useTranslation()
   const qc = useQueryClient()
 
+  const canResetFactor = useAuthStore(s => s.isSuperAdmin && s.profile?.uid !== user?.uid)
+  const bearer = useAuthStore(s => s.bearerToken)
   const [tab, setTab] = useState('profile')
   const [username, setUsername] = useState(user?.username || '')
   const [nickname, setNickname] = useState(user?.nickname || '')
@@ -64,6 +68,7 @@ export function UserDetailSheet({
 
   const [confirmAction, setConfirmAction] = useState<
     | null
+    | { kind: 'reset-factor'; requestId: string }
     | { kind: 'logout-all' }
     | { kind: 'revoke-all-pats' }
     | { kind: 'remove-all-teams' }
@@ -139,6 +144,16 @@ export function UserDetailSheet({
       void qc.invalidateQueries({ queryKey: ['admin-user-sessions', user?.uid] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const resetFactorMut = useMutation({
+    mutationFn: (requestId: string) => adminAPI.resetEmployeeFactor(user!.uid, bearer, requestId),
+    onSuccess: () => {
+      setConfirmAction(null)
+      toast.success(t('factorRecovery.resetDone'))
+      onUpdated()
+    },
+    onError: error => toast.error(parseAdminError(error).message),
   })
 
   const unlockMut = useMutation({
@@ -313,6 +328,11 @@ export function UserDetailSheet({
                 </TabsContent>
 
                 <TabsContent value='security' className='mt-0 space-y-5'>
+                  {canResetFactor && <div className="space-y-2 rounded-md border p-3">
+                    <p className="font-medium">{t('factorRecovery.reset')}</p>
+                    <ElevatedBearerBar description={t('factorRecovery.resetHint')} />
+                    <Button variant="destructive" type="button" disabled={!bearer} onClick={() => setConfirmAction({ kind: 'reset-factor', requestId: crypto.randomUUID() })}>{t('factorRecovery.reset')}</Button>
+                  </div>}
                   {isLocked && (
                     <div className='flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs'>
                       <div>
@@ -636,7 +656,7 @@ export function UserDetailSheet({
         onOpenChange={(o) => !o && setConfirmAction(null)}
         destructive
         title={
-          confirmAction?.kind === 'logout-all'
+          confirmAction?.kind === 'reset-factor' ? t('factorRecovery.reset') : confirmAction?.kind === 'logout-all'
             ? t('users.detail.logoutAllBtn')
             : confirmAction?.kind === 'revoke-all-pats'
               ? t('users.detail.revokeAllPats')
@@ -650,14 +670,15 @@ export function UserDetailSheet({
         confirmText={t('common.confirm')}
         cancelBtnText={t('common.cancel')}
         isLoading={
-          logoutAllMut.isPending ||
+          resetFactorMut.isPending || logoutAllMut.isPending ||
           revokeAllTokensMut.isPending ||
           removeAllTeamsMut.isPending ||
           revokeAllAclMut.isPending
         }
         handleConfirm={() => {
           if (!confirmAction) return
-          if (confirmAction.kind === 'logout-all') logoutAllMut.mutate()
+          if (confirmAction.kind === 'reset-factor') resetFactorMut.mutate(confirmAction.requestId)
+          else if (confirmAction.kind === 'logout-all') logoutAllMut.mutate()
           else if (confirmAction.kind === 'revoke-all-pats') revokeAllTokensMut.mutate()
           else if (confirmAction.kind === 'remove-all-teams') removeAllTeamsMut.mutate()
           else if (confirmAction.kind === 'revoke-all-acl') revokeAllAclMut.mutate()

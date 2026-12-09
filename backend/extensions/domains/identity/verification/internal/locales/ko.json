@@ -14,5 +14,9 @@
   "verification.daily_verify_limit": "일일 인증 시도 횟수 한도에 도달했습니다.",
   "verification.rate_limited": "인증 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
   "verification.delivery_failed": "인증 이메일 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.",
-  "verification.service_unavailable": "인증 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."
+  "verification.service_unavailable": "인증 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+  "verification.mail_not_configured": "이메일 전송이 구성되지 않았습니다. 관리자에게 문의하세요.",
+  "verification.enrollment_required": "두 단계 등록 절차를 이용해 이메일 인증을 켜세요.",
+  "verification.interactive_required": "대화형 로그인 세션이 필요합니다.",
+  "verification.recovery_forbidden": "최고 관리자만 다른 직원의 2단계 인증을 재설정할 수 있습니다."
 }

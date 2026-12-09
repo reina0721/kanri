@@ -1,4 +1,13 @@
 {
+  "factorRecovery": {
+    "resend": "重新取得驗證碼",
+    "resendAt": "{{time}} 後可重新取得驗證碼。",
+    "expiresAt": "驗證碼有效至 {{time}}。",
+    "statusUnavailable": "無法載入兩步驗證狀態。",
+    "mailUnavailable": "郵件驗證暫時無法使用，請聯絡管理員在控制台設定郵件服務。",
+    "required": "請先設定兩步驟驗證，再登入",
+    "signInAgain": "驗證方式已儲存，請重新登入。"
+  },
   "brand": "Kanri 資料庫空間",
   "common": {
     "save": "儲存",
@@ -55,8 +64,7 @@
     "loggingIn": "登入中...",
     "logout": "登出",
     "loginFailed": "登入失敗，請檢查帳號與密碼",
-    "adminConsole": "前往管理控制台",
-    "settings": "個人與同步設定"
+    "adminConsole": "前往管理控制台"
   },
   "stepUp": {
     "title": "敏感操作二次驗證",
@@ -448,7 +456,7 @@
     "title": "個人與桌面同步設定",
     "profileTab": "個人資料",
     "securityTab": "帳號安全",
-    "tokensTab": "存取權杖",
+    "tokensTab": "個人存取權杖",
     "devicesTab": "已連結桌面用戶端",
     "avatarTitle": "個人頭像",
     "avatarUpload": "上傳新頭像",
@@ -496,6 +504,7 @@
     "patNamePlaceholder": "例如：我的 Windows 筆電",
     "patExpiresLabel": "有效天數（天）",
     "patScopesLabel": "授予的存取權限",
+    "patCustomScope": "自訂權限",
     "patScopes": {
       "profile:read": "讀取個人資料",
       "spaces:read": "瀏覽資料空間與目錄",

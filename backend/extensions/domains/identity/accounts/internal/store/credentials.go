@@ -32,7 +32,7 @@ func (s *Store) changeCredentials(ctx context.Context, previous api.Credentials,
 		return err
 	}
 	filters := []datastore.Filter{
-		datastore.Eq("UUID", previous.UUID),
+		revisionFilter(previous.FactorRevision), datastore.Ne("factorResetPending", true), datastore.Eq("UUID", previous.UUID),
 		datastore.Eq("emailLowerCase", previous.EmailLower),
 		datastore.Eq("passwordHashHash", previous.Password),
 	}
@@ -49,7 +49,7 @@ func (s *Store) changeCredentials(ctx context.Context, previous api.Credentials,
 func (s *Store) SetEmail(ctx context.Context, previous api.Credentials, email string, now int64) error {
 	return s.changeCredentials(ctx, previous,
 		datastore.NewUpdate().
-			Set("email", email).
+			Inc("factorRevision", 1).Unset("enrollmentTokenHash").Unset("enrollmentExpiresAt").Set("email", email).
 			Set("emailLowerCase", strings.ToLower(email)).
 			Set("editDateTime", now),
 	)
@@ -58,7 +58,7 @@ func (s *Store) SetEmail(ctx context.Context, previous api.Credentials, email st
 func (s *Store) SetPassword(ctx context.Context, previous api.Credentials, password, token, _ string, now int64) error {
 	return s.changeCredentials(ctx, previous,
 		datastore.NewUpdate().
-			Set("passwordHashHash", password).
+			Inc("factorRevision", 1).Unset("enrollmentTokenHash").Unset("enrollmentExpiresAt").Set("passwordHashHash", password).
 			Set("token", token).
 			Set("passwordUpdateDateTime", now).
 			Set("editDateTime", now),

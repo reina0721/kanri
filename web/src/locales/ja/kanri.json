@@ -1,4 +1,13 @@
 {
+  "factorRecovery": {
+    "resend": "コードを再送する",
+    "resendAt": "{{time}} 以降にコードを再送できます。",
+    "expiresAt": "コードの有効期限は {{time}} です。",
+    "statusUnavailable": "2 段階認証の状態を読み込めませんでした。",
+    "mailUnavailable": "メール認証を利用できません。管理者にコンソールでメール配信を設定するよう依頼してください。",
+    "required": "ログインには二段階認証の設定が必要です",
+    "signInAgain": "認証方法を保存しました。もう一度ログインしてください。"
+  },
   "brand": "Kanri スペース",
   "common": {
     "save": "保存",
@@ -55,8 +64,7 @@
     "loggingIn": "サインイン中...",
     "logout": "サインアウト",
     "loginFailed": "認証情報が正しくありません。もう一度お試しください。",
-    "adminConsole": "管理コンソール",
-    "settings": "プロフィールと同期設定"
+    "adminConsole": "管理コンソール"
   },
   "stepUp": {
     "title": "追加の本人確認",
@@ -192,7 +200,7 @@
     "download": "ダウンロード",
     "previewOnlyBadge": "閲覧専用 · ダウンロード不可",
     "watermarkNotice": "動的透かしおよびダウンロード制限で保護されています",
-    "versionTag": "v{{version}}",
+    "versionTag": "バージョン {{version}}",
     "star": "お気に入り",
     "unstar": "お気に入り解除",
     "changeNoteLabel": "変更メモ（任意）",
@@ -448,7 +456,7 @@
     "title": "プロフィールと同期設定",
     "profileTab": "プロフィール",
     "securityTab": "セキュリティ",
-    "tokensTab": "アクセストークン",
+    "tokensTab": "個人用アクセストークン",
     "devicesTab": "デスクトップ同期端末",
     "avatarTitle": "プロフィール画像",
     "avatarUpload": "画像をアップロード",
@@ -496,6 +504,7 @@
     "patNamePlaceholder": "例：会社用 Windows ノート PC",
     "patExpiresLabel": "有効日数（日）",
     "patScopesLabel": "許可する範囲",
+    "patCustomScope": "カスタム権限",
     "patScopes": {
       "profile:read": "プロフィール読み取り",
       "spaces:read": "スペース・フォルダー閲覧",

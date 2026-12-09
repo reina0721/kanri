@@ -482,7 +482,7 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
               >
                 {k !== 'all' && <KindIcon kind={k} className='size-3.5' />}
                 <span>
-                  {k === 'all' ? t('storage.stores.filterAll') : t(`storage.kinds.${k}`)}
+                  {t(`storage.kinds.${k}`)}
                 </span>
                 <Badge
                   variant={active ? 'secondary' : 'outline'}

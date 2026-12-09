@@ -19,7 +19,7 @@ export function SystemUnconfiguredView({ mode }: SystemUnconfiguredViewProps) {
   const getConsoleUrl = useSiteConfigStore((s) => s.getConsoleUrl)
 
   const isUnreachable = mode === 'unreachable'
-  const brand = siteConfig.branding.siteName?.trim() || 'Kanri'
+  const brand = siteConfig.siteName?.trim() || 'Kanri'
   const setupUrl = getConsoleUrl('/setup', consoleUrlHint)
 
   return (

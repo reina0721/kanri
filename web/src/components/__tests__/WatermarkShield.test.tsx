@@ -70,7 +70,7 @@ describe('WatermarkShield', () => {
   it('uses dynamic watermark styling from siteConfig.preview', () => {
     const cfg = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
     cfg.preview.watermarkOpacity = 0.28
-    cfg.preview.watermarkRotationDeg = -45
+    cfg.preview.watermarkRotation = -45
     cfg.preview.watermarkFontSize = 18
     useSiteConfigStore.setState({ config: cfg, loaded: true, loading: false })
 

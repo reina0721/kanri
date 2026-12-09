@@ -1,4 +1,36 @@
 {
+  "site": {
+    "branding": {
+      "site_name": "站台名稱",
+      "site_tagline": "站台標語",
+      "logo_url": "標誌網址",
+      "favicon_url": "瀏覽器圖示網址",
+      "public_base_url": "公開存取網址",
+      "default_locale": "預設語言",
+      "custom_footer_text": "頁尾文字",
+      "support_email": "支援信箱",
+      "announcement_enabled": "顯示站台公告",
+      "announcement_text": "公告內容"
+    }
+  },
+  "factorRecovery": {
+    "resend": "重新取得驗證碼",
+    "resendAt": "{{time}} 後可重新取得驗證碼。",
+    "expiresAt": "驗證碼有效至 {{time}}。",
+    "mailUnavailable": "郵件驗證暫時無法使用，請聯絡管理員在控制台設定郵件服務。",
+    "required": "請先設定兩步驟驗證，再登入",
+    "signInAgain": "驗證方式已儲存，請重新登入。",
+    "send": "傳送驗證碼",
+    "sent": "驗證碼已傳送，請查看信箱。",
+    "code": "驗證碼",
+    "useApp": "設定驗證器應用程式",
+    "useEmail": "設定電子郵件驗證",
+    "manualKey": "在驗證器應用程式中輸入此設定金鑰。",
+    "saveCodes": "繼續前請將這些復原碼儲存在安全的位置。",
+    "reset": "緊急重設兩步驟驗證",
+    "resetHint": "請先核驗員工身分。重設將解除目前的驗證方式並使復原碼失效，登入仍遵循站點政策。",
+    "resetDone": "已重設兩步驟驗證。"
+  },
   "brand": "Kanri 管理控制台",
   "brandSub": "企業資料空間治理中心",
   "nav": {
@@ -40,6 +72,7 @@
     "signInDesc": "使用具備管理權限的企業帳號登入 Kanri 控制台",
     "emailPlaceholder": "管理員電子郵件或使用者名稱",
     "passwordPlaceholder": "密碼",
+    "twoFactorCode": "兩步驟驗證碼",
     "signInButton": "登入控制台",
     "signingIn": "登入中...",
     "goToBootstrap": "首次部署？初始化超級管理員",
@@ -842,6 +875,7 @@
     "applyButton": "儲存設定並啟動 Kanri",
     "applying": "正在啟用並熱切換運行態...",
     "applyNote": "設定將安全寫入本機 config.json（權限 0600），啟用成功後初始化介面將永久鎖定。",
+    "brandingWriteFailed": "初始化已完成，但站台品牌儲存失敗。請到「系統 → 執行階段組態 → site.branding」重新設定。",
     "appliedSuccess": "Kanri 初始化完成，已無縫進入運行態！",
     "appliedExistingDb": "已接入既有資料庫並切換至運行態，請使用原有管理員帳號登入。",
     "unreachableTitle": "無法連線至 Kanri 後端服務",
@@ -905,6 +939,7 @@
       "capacity": "容量配額與 GC 治理"
     },
     "kinds": {
+      "all": "全部",
       "datastore": "資料庫",
       "cache": "快取",
       "blob": "物件儲存",
@@ -944,7 +979,6 @@
     },
     "stores": {
       "filterLabel": "依類型篩選儲存實例",
-      "filterAll": "全部",
       "addBtn": "新增儲存實例",
       "addTitle": "新增實體儲存實例",
       "addDesc": "註冊新的實體資料庫、快取、物件儲存或事件匯流排實例；儲存前將自動執行連線探測。",
