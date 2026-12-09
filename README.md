@@ -56,11 +56,13 @@ make doccheck
 make run
 ```
 
-For full verification with an optional local MongoDB 8.0 replica set:
+Full verification uses a dedicated MongoDB 8.0 replica set, a local `mongod` executable for the authorization fixture, and a writable PostgreSQL test database. Set `KANRI_TEST_POSTGRES_DSN` to that database before running the suite.
 
 ```sh
 cd backend
 make dev-db-up
+export KANRI_TEST_MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=kanri-test'
+export KANRI_TEST_MONGO_URI="$KANRI_TEST_MONGODB_URI"
 make verify
 make release-host
 make dev-db-down

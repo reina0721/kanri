@@ -14,12 +14,20 @@ func TestEventAccounting(t *testing.T) {
 `
 	end := `{"Action":"pass","Package":"p","Test":"T"}
 {"Action":"pass","Package":"p"}`
+	empty := `{"Action":"start","Package":"empty"}
+{"Action":"output","Package":"empty","Output":"?   \tempty\t[no test files]\n"}
+{"Action":"skip","Package":"empty"}
+`
 	for _, tc := range []struct {
 		name, input string
 		pass        bool
 	}{
 		{"complete", start + end, true}, {"test-skip", start + strings.Replace(end, "pass", "skip", 1), false},
 		{"test-fail", start + strings.Replace(end, "pass", "fail", 1), false}, {"truncated", start, false},
+		{"no-test-files-alongside-tests", empty + start + end, true},
+		{"only-no-test-files", empty, false},
+		{"unexplained-package-skip", strings.Replace(empty, "[no test files]", "other reason", 1) + start + end, false},
+		{"named-skip-alongside-empty-package", empty + start + strings.Replace(end, "pass", "skip", 1), false},
 		{"empty-package", `{"Action":"start","Package":"p"} {"Action":"skip","Package":"p"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

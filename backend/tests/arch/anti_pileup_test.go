@@ -1,6 +1,7 @@
 package arch_test
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -24,7 +25,7 @@ func TestAntiGlobalPileup(t *testing.T) {
 		absRoot := filepath.Join(root, filepath.FromSlash(relRoot))
 		err := filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
-				if fs.ErrNotExist == err {
+				if relRoot == "extensions/internal" && p == absRoot && errors.Is(err, fs.ErrNotExist) {
 					return nil
 				}
 				return err

@@ -39,18 +39,29 @@ func verify(input io.Reader, output io.Writer) error {
 func verifyMode(input io.Reader, output io.Writer, allowShortSkips bool) error {
 	decoder, encoder := json.NewDecoder(input), json.NewEncoder(output)
 	active := map[testID]int{}
+	emptyPackages := map[string]bool{}
 	packages, tests, passed := 0, 0, 0
 	var failures []error
 	for {
-		var ev event
-		if err := decoder.Decode(&ev); err != nil {
+		var line struct {
+			event
+			Output string
+		}
+		if err := decoder.Decode(&line); err != nil {
 			if errors.Is(err, io.EOF) {
 				break
 			}
 			return fmt.Errorf("invalid Go test event: %w", err)
 		}
+		ev := line.event
 		key := testID{ev.Package, ev.Test}
 		switch ev.Action {
+		case "output":
+			// Go reports packages without test files with a package-level skip.
+			// Only accept the go tool's package-specific summary.
+			if ev.Test == "" && line.Output == "?   \t"+ev.Package+"\t[no test files]\n" {
+				emptyPackages[ev.Package] = true
+			}
 		case "start", "run":
 			active[key]++
 		case "pass", "fail", "skip":
@@ -69,7 +80,11 @@ func verifyMode(input io.Reader, output io.Writer, allowShortSkips bool) error {
 			if err := encoder.Encode(ev); err != nil {
 				return err
 			}
-			if ev.Action == "fail" || (ev.Action == "skip" && !allowShortSkips) {
+			emptyPackage := ev.Test == "" && emptyPackages[ev.Package]
+			if ev.Test == "" {
+				delete(emptyPackages, ev.Package)
+			}
+			if ev.Action == "fail" || (ev.Action == "skip" && !allowShortSkips && !emptyPackage) {
 				failures = append(failures, fmt.Errorf("%s %s %s", ev.Action, ev.Package, ev.Test))
 			}
 		}

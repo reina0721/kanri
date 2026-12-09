@@ -12,9 +12,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/signal"
-	"strconv"
+	"path/filepath"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -23,29 +25,38 @@ import (
 	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
-const helperChildEnv = "KANRI_TEST_RELEASEHOST_CHILD_VER"
-const helperAddrEnv = "KANRI_TEST_RELEASEHOST_ADDR"
+const helperEndpointEnv = "KANRI_TEST_RELEASEHOST_ENDPOINT_FILE"
 
-// TestHelperChildServer acts as a fake Kanri generation binary when invoked as a child process.
-func TestHelperChildServer(t *testing.T) {
-	ver := os.Getenv(helperChildEnv)
-	if ver == "" {
-		return
+// Installed copies of this executable serve the version of their generation.
+func TestMain(m *testing.M) {
+	endpointFile := os.Getenv(helperEndpointEnv)
+	if endpointFile == "" {
+		os.Exit(m.Run())
 	}
+	exe, err := os.Executable()
+	if err != nil {
+		panic(err)
+	}
+	ver := filepath.Base(filepath.Dir(exe))
 	if ver == "1.2.0" {
-		// Simulate startup crash (e.g. broken migration or panic before readiness).
 		os.Exit(1)
 	}
-	addr := os.Getenv(helperAddrEnv)
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	if err := writeAtomicJSON(endpointFile, ln.Addr().String()); err != nil {
+		panic(err)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ready"}`))
+		_, _ = io.WriteString(w, `{"status":"ready"}`)
 	})
 	mux.HandleFunc("/version", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(ver))
+		_, _ = io.WriteString(w, ver)
 	})
-	srv := &http.Server{Addr: addr, Handler: mux}
+	srv := &http.Server{Handler: mux}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
@@ -54,33 +65,52 @@ func TestHelperChildServer(t *testing.T) {
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
 	}()
-	_ = srv.ListenAndServe()
-	os.Exit(0)
+	if err := srv.Serve(ln); err != http.ErrServerClosed {
+		panic(err)
+	}
 }
 
-func buildWrapperTarGz(t *testing.T, ver string, priv ed25519.PrivateKey) release.StageCommit {
+// The supervisor has one probe URL; each generation owns a separate, kernel-assigned port.
+func generationProbe(t *testing.T, rootDir string) string {
+	t.Helper()
+	endpointFile := filepath.Join(rootDir, "test-endpoint.json")
+	t.Setenv(helperEndpointEnv, endpointFile)
+	probe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := os.ReadFile(endpointFile)
+		var addr string
+		if err != nil || json.Unmarshal(data, &addr) != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		http.Redirect(w, r, "http://"+addr+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(probe.Close)
+	return probe.URL
+}
+
+func stageTestGeneration(t *testing.T, agent *Agent, ver string, priv ed25519.PrivateKey) {
 	t.Helper()
 	testExe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	tg := hostTarget()
-	var binName string
-	var binContent []byte
-	if tg.OS == "windows" {
-		t.Skip("POSIX wrapper script used in fast helper test")
+	binContent, err := os.ReadFile(testExe)
+	if err != nil {
+		t.Fatal(err)
 	}
-	binName = "kanri-" + tg.Name()
-	script := "#!/bin/sh\nexec \"" + testExe + "\" -test.run=^TestHelperChildServer$ -ver=\"" + ver + "\"\n"
-	// Pass child version via wrapper env export so no custom CLI flag is needed by testing package.
-	script = "#!/bin/sh\nexport " + helperChildEnv + "=\"" + ver + "\"\nexec \"" + testExe + "\" -test.run=^TestHelperChildServer$\n"
-	binContent = []byte(script)
-
+	tg := hostTarget()
+	binName := "kanri-" + tg.Name()
+	if tg.OS == "windows" {
+		binName += ".exe"
+	}
 	binSum := sha256.Sum256(binContent)
 	binHash := hex.EncodeToString(binSum[:])
 
 	var archiveBuf bytes.Buffer
-	gz := gzip.NewWriter(&archiveBuf)
+	gz, err := gzip.NewWriterLevel(&archiveBuf, gzip.BestSpeed)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tw := tar.NewWriter(gz)
 	if err := tw.WriteHeader(&tar.Header{
 		Name:   binName,
@@ -93,8 +123,12 @@ func buildWrapperTarGz(t *testing.T, ver string, priv ed25519.PrivateKey) releas
 	if _, err := tw.Write(binContent); err != nil {
 		t.Fatal(err)
 	}
-	_ = tw.Close()
-	_ = gz.Close()
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	archiveBytes := archiveBuf.Bytes()
 	arcSum := sha256.Sum256(archiveBytes)
@@ -115,7 +149,7 @@ func buildWrapperTarGz(t *testing.T, ver string, priv ed25519.PrivateKey) releas
 			Bytes:  int64(len(archiveBytes)),
 		},
 		Binaries: []release.BinarySpec{
-			{Command: "server", Profile: "serverfull", File: binName, Role: "daemon", SHA256: binHash, Bytes: int64(len(binContent)), GoVersion: "go1.27.4"},
+			{Command: "server", Profile: "serverfull", File: binName, Role: "daemon", SHA256: binHash, Bytes: int64(len(binContent)), GoVersion: runtime.Version()},
 		},
 	}
 	rawRM, err := json.Marshal(rm)
@@ -126,16 +160,14 @@ func buildWrapperTarGz(t *testing.T, ver string, priv ed25519.PrivateKey) releas
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Attach archiveBytes in closure via test map or return alongside commit.
-	stagedTestArchives[ver] = archiveBytes
-	return release.StageCommit{
-		Manifest:    rm,
-		RawManifest: rawRM,
-		RawSig:      rawSig,
+	commit := release.StageCommit{Manifest: rm, RawManifest: rawRM, RawSig: rawSig}
+	if err := agent.StageBundle(t.Context(), commit, func(dst io.Writer) error {
+		_, err := dst.Write(archiveBytes)
+		return err
+	}); err != nil {
+		t.Fatalf("stage %s: %v", ver, err)
 	}
 }
-
-var stagedTestArchives = map[string][]byte{}
 
 func TestAgentAdvisoryModeAndSupervisorUpgradeAutoRollbackCycle(t *testing.T) {
 	// 1. Verify container/unmanaged auto mode defaults safely to ModeAdvisory.
@@ -148,17 +180,8 @@ func TestAgentAdvisoryModeAndSupervisorUpgradeAutoRollbackCycle(t *testing.T) {
 		t.Fatal("advisory agent allowed RequestSwitch")
 	}
 
-	// 2. Allocate free loopback port for supervised child generations.
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	addr := "127.0.0.1:" + strconv.Itoa(port)
-	t.Setenv(helperAddrEnv, addr)
-
 	rootDir := t.TempDir()
+	probeURL := generationProbe(t, rootDir)
 	pub, priv, err := release.GenerateSigningKey()
 	if err != nil {
 		t.Fatal(err)
@@ -173,18 +196,12 @@ func TestAgentAdvisoryModeAndSupervisorUpgradeAutoRollbackCycle(t *testing.T) {
 	}, nil)
 
 	// Stage initial generation 1.0.0 before starting supervisor.
-	c100 := buildWrapperTarGz(t, "1.0.0", priv)
-	if err := agent.StageBundle(t.Context(), c100, func(dst io.Writer) error {
-		_, err := dst.Write(stagedTestArchives["1.0.0"])
-		return err
-	}); err != nil {
-		t.Fatalf("stage 1.0.0: %v", err)
-	}
+	stageTestGeneration(t, agent, "1.0.0", priv)
 
 	supUnit, err := NewSupervisorUnit(SupervisorSettings{
 		RootDir:           rootDir,
 		TrustedKeys:       trusted,
-		ReadyURL:          "http://" + addr + "/readyz",
+		ReadyURL:          probeURL + "/readyz",
 		HealthTimeout:     2 * time.Second,
 		DrainTimeout:      3 * time.Second,
 		PollInterval:      80 * time.Millisecond,
@@ -209,16 +226,10 @@ func TestAgentAdvisoryModeAndSupervisorUpgradeAutoRollbackCycle(t *testing.T) {
 		_ = app.Stop(stopCtx)
 	}()
 
-	waitForVersion(t, addr, "1.0.0")
+	waitForVersion(t, probeURL, "1.0.0")
 
 	// 3. Stage & upgrade to healthy 1.1.0.
-	c110 := buildWrapperTarGz(t, "1.1.0", priv)
-	if err := agent.StageBundle(t.Context(), c110, func(dst io.Writer) error {
-		_, err := dst.Write(stagedTestArchives["1.1.0"])
-		return err
-	}); err != nil {
-		t.Fatalf("stage 1.1.0: %v", err)
-	}
+	stageTestGeneration(t, agent, "1.1.0", priv)
 	if err := agent.RequestSwitch(t.Context(), release.SwitchIntent{
 		OperationID:   "op-upgrade-110",
 		Action:        release.ActionUpgrade,
@@ -227,16 +238,10 @@ func TestAgentAdvisoryModeAndSupervisorUpgradeAutoRollbackCycle(t *testing.T) {
 		t.Fatalf("RequestSwitch 1.1.0: %v", err)
 	}
 	waitForPhase(t, agent, release.PhaseSucceeded, "1.1.0")
-	waitForVersion(t, addr, "1.1.0")
+	waitForVersion(t, probeURL, "1.1.0")
 
 	// 4. Negative Control: Stage & switch to crashing 1.2.0 -> Supervisor MUST auto-rollback to 1.1.0!
-	c120 := buildWrapperTarGz(t, "1.2.0", priv)
-	if err := agent.StageBundle(t.Context(), c120, func(dst io.Writer) error {
-		_, err := dst.Write(stagedTestArchives["1.2.0"])
-		return err
-	}); err != nil {
-		t.Fatalf("stage 1.2.0: %v", err)
-	}
+	stageTestGeneration(t, agent, "1.2.0", priv)
 	if err := agent.RequestSwitch(t.Context(), release.SwitchIntent{
 		OperationID:   "op-broken-120",
 		Action:        release.ActionUpgrade,
@@ -248,7 +253,7 @@ func TestAgentAdvisoryModeAndSupervisorUpgradeAutoRollbackCycle(t *testing.T) {
 	if st.LastRolledBackFrom != "1.2.0" || st.LastFailureReason != "candidate_exited_early" {
 		t.Fatalf("unexpected auto-rollback metadata: %+v", st)
 	}
-	waitForVersion(t, addr, "1.1.0")
+	waitForVersion(t, probeURL, "1.1.0")
 
 	// 5. Manual offline rollback to cached 1.0.0.
 	if err := agent.RequestSwitch(t.Context(), release.SwitchIntent{
@@ -259,15 +264,15 @@ func TestAgentAdvisoryModeAndSupervisorUpgradeAutoRollbackCycle(t *testing.T) {
 		t.Fatalf("RequestSwitch 1.0.0: %v", err)
 	}
 	waitForPhase(t, agent, release.PhaseSucceeded, "1.0.0")
-	waitForVersion(t, addr, "1.0.0")
+	waitForVersion(t, probeURL, "1.0.0")
 }
 
-func waitForVersion(t *testing.T, addr, want string) {
+func waitForVersion(t *testing.T, probeURL, want string) {
 	t.Helper()
 	hc := &http.Client{Timeout: 500 * time.Millisecond}
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
-		resp, err := hc.Get("http://" + addr + "/version")
+		resp, err := hc.Get(probeURL + "/version")
 		if err == nil {
 			body, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()

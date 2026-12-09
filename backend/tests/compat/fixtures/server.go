@@ -169,36 +169,7 @@ func OpenWithURI(t testing.TB, environment string, db *mongo.Database, uri strin
 		t.Fatal(err)
 	}
 	dataDir := t.TempDir()
-	topo := storage.TopologyDocument{
-		Version: storage.TopologyVersion,
-		Stores: map[string]storage.StoreSpec{
-			"primary-doc": {
-				Kind:   storage.KindDatastore,
-				Driver: "mongodb",
-				Config: map[string]any{"uri": uri, "database": db.Name()},
-			},
-			"mem-cache":   {Kind: storage.KindCache, Driver: "memory"},
-			"local-blobs": {Kind: storage.KindBlob, Driver: "local", Config: map[string]any{"root": filepath.Join(dataDir, "blobs")}},
-			"mem-pubsub":  {Kind: storage.KindPubSub, Driver: "memory"},
-		},
-		Roles: storage.RoleBindings{
-			Config: "primary-doc",
-			Data:   "primary-doc",
-			Audit:  "primary-doc",
-			Jobs:   "primary-doc",
-			Cache:  "mem-cache",
-			Blob:   "local-blobs",
-			PubSub: "mem-pubsub",
-		},
-		Bindings: map[string]storage.DomainBinding{},
-	}
-	rawTopo, err := json.Marshal(topo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dataDir, "topology.json"), rawTopo, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	WriteMongoTopology(t, dataDir, db.Name(), uri)
 	t.Setenv("KANRI_DATA_DIR", dataDir)
 	cert, key, roots := certificate(t)
 	inputs := map[string]string{"SERVER_ENV": environment, "SERVER_HOST": address.IP.String(), "SERVER_PORT": strconv.Itoa(address.Port), "SERVER_TLS_MODE": "direct", "SSL_CERT": cert, "SSL_KEY": key, "KANRI_DATA_DIR": dataDir}
@@ -239,4 +210,39 @@ func OpenWithURI(t testing.TB, environment string, db *mongo.Database, uri strin
 		}
 	}
 	return &Server{URL: "https://" + address.String(), client: client}, stop
+}
+
+// WriteMongoTopology binds all document roles to the caller-owned test database.
+func WriteMongoTopology(t testing.TB, dataDir, database, uri string) {
+	t.Helper()
+	topo := storage.TopologyDocument{
+		Version: storage.TopologyVersion,
+		Stores: map[string]storage.StoreSpec{
+			"primary-doc": {
+				Kind:   storage.KindDatastore,
+				Driver: "mongodb",
+				Config: map[string]any{"uri": uri, "database": database},
+			},
+			"mem-cache":   {Kind: storage.KindCache, Driver: "memory"},
+			"local-blobs": {Kind: storage.KindBlob, Driver: "local", Config: map[string]any{"root": filepath.Join(dataDir, "blobs")}},
+			"mem-pubsub":  {Kind: storage.KindPubSub, Driver: "memory"},
+		},
+		Roles: storage.RoleBindings{
+			Config: "primary-doc",
+			Data:   "primary-doc",
+			Audit:  "primary-doc",
+			Jobs:   "primary-doc",
+			Cache:  "mem-cache",
+			Blob:   "local-blobs",
+			PubSub: "mem-pubsub",
+		},
+		Bindings: map[string]storage.DomainBinding{},
+	}
+	rawTopo, err := json.Marshal(topo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "topology.json"), rawTopo, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

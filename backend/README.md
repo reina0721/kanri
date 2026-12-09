@@ -28,6 +28,8 @@ Default zero-config startup writes `<dataDir>/topology.json` (Schema v2) isolati
 
 ## Common Commands
 
+Full verification uses a writable replica set (`KANRI_TEST_MONGODB_URI` and `KANRI_TEST_MONGO_URI`), PostgreSQL (`KANRI_TEST_POSTGRES_DSN`), and a local `mongod` on `PATH` or at `KANRI_TEST_MONGOD_EXE`. Use dedicated test databases.
+
 ```sh
 make prepare          # Sync workspace and regenerate/check all 6 static catalogs
 make test-l1          # Fast unit tests and static architecture guards

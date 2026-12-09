@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/tests/compat/fixtures"
 	"github.com/reina0721/kanri/backend/tests/support/mongotest"
 	"github.com/reina0721/kanri/backend/tests/support/testcheckout"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -65,7 +66,9 @@ func TestDataMaintenanceCommandUsesOnlySelectedDatabaseWork(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, binary)
 		cmd.Dir = work
-		cmd.Env = append(testcheckout.RuntimeEnv(), "DATABASE_URI="+replica.CredentialURI(dbName, actor, secret), "DATABASE_NAME="+dbName)
+		dataDir := mongotest.PrivateDir(t)
+		fixtures.WriteMongoTopology(t, dataDir, dbName, replica.CredentialURI(dbName, actor, secret))
+		cmd.Env = append(testcheckout.RuntimeEnv(), "KANRI_DATA_DIR="+dataDir)
 		if mode != "" {
 			cmd.Env = append(cmd.Env, "MAINTENANCE_MODE="+mode)
 		}
