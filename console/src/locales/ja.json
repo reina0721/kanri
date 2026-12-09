@@ -956,7 +956,7 @@
       "sslmode": "TLS モード",
       "authSource": "認証データベース",
       "replicaSet": "レプリカセット名",
-      "driverDefault": "ドライバーの既定値",
+      "driverDefault": "ドライバーの既定値（通常は TLS を先に試行）",
       "show": "表示",
       "hide": "隠す",
       "rawOnly": "この接続はオプションを保持するため、接続文字列で編集できます。",

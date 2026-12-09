@@ -956,7 +956,7 @@
       "sslmode": "TLS 模式",
       "authSource": "驗證資料庫",
       "replicaSet": "複本集名稱",
-      "driverDefault": "驅動程式預設值",
+      "driverDefault": "驅動程式預設值（通常先嘗試 TLS）",
       "show": "顯示",
       "hide": "隱藏",
       "rawOnly": "此連線含有自訂選項，可直接編輯原始字串以保留設定。",

@@ -29,6 +29,28 @@ interface ConnectionEditorProps {
 const selectStyle =
   'h-9 w-full rounded-md border border-input bg-background px-2 text-sm'
 
+function PostgresIdentifierInput({ id, value, onChange }: {
+  id: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  const [editingText, setEditingText] = useState<string>()
+  return (
+    <Input
+      id={id}
+      value={editingText ?? value}
+      autoComplete='off'
+      onChange={(event) => {
+        const text = event.currentTarget.value
+        const identifier = text.trim()
+        setEditingText(text === identifier ? undefined : text)
+        onChange(identifier)
+      }}
+      onBlur={() => setEditingText(undefined)}
+    />
+  )
+}
+
 export function ConnectionEditor({
   driver,
   id,
@@ -254,6 +276,12 @@ export function ConnectionEditor({
                     </option>
                   ))}
                 </select>
+              ) : driver === 'postgres' && (key === 'username' || key === 'database') ? (
+                <PostgresIdentifierInput
+                  id={`${id}-${key}`}
+                  value={draft[key]}
+                  onChange={(identifier) => changeField(key, identifier)}
+                />
               ) : (
                 <Input
                   id={`${id}-${key}`}

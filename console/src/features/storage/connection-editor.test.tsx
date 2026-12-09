@@ -138,6 +138,57 @@ function DriverExample({
   )
 }
 
+it('normalizes edited PostgreSQL identifiers for submission while keeping internal spaces editable', async () => {
+  const password = '  p@ss:/%+  '
+  const screen = await render(<DriverExample driver='postgres' initial={{
+    dsn: 'postgres://original@db/old?sslmode=disable', password,
+  }} />)
+  const username = screen.getByLabelText('Username', { exact: true })
+  const database = screen.getByLabelText('Database', { exact: true })
+  const config = () => JSON.parse(screen.getByTestId('config').element().textContent!)
+
+  await userEvent.fill(username, '  team member\u00a0')
+  await expect.element(username).toHaveFocus()
+  expect(config()).toEqual({ dsn: 'postgresql://team%20member@db/old?sslmode=disable', password })
+  await userEvent.clear(database)
+  await expect.element(username).toHaveValue('team member')
+  await userEvent.type(database, '  my database  ')
+  await expect.element(database).toHaveValue('  my database  ')
+  const expected = 'postgresql://team%20member@db/my%20database?sslmode=disable'
+  expect(config()).toEqual({ dsn: expected, password })
+  await userEvent.click(screen.getByRole('button', { name: 'Connection string' }))
+  await expect.element(screen.getByLabelText('DSN')).toHaveValue(expected)
+  await userEvent.click(screen.getByRole('button', { name: 'Connection fields' }))
+  await expect.element(database).toHaveValue('my database')
+})
+
+it('keeps explicitly encoded edge spaces on unrelated edits and normalizes a pasted replacement', async () => {
+  const original = 'postgres://%20original%20@db/%20catalog%20?sslmode=disable'
+  const screen = await render(<Example driver='postgres' initial={original} />)
+  const username = screen.getByLabelText('Username', { exact: true })
+  const database = screen.getByLabelText('Database', { exact: true })
+  await userEvent.click(username)
+  await userEvent.click(database)
+  await userEvent.fill(screen.getByLabelText('Port'), '5433')
+  await expect.element(username).toHaveValue(' original ')
+  await expect.element(database).toHaveValue(' catalog ')
+  await expect.element(screen.getByTestId('payload')).toHaveTextContent(
+    'postgresql://%20original%20@db:5433/%20catalog%20?sslmode=disable'
+  )
+
+  await userEvent.click(username)
+  const input = username.element() as HTMLInputElement
+  input.select()
+  const pasted = '\u00a0copied role  '
+  input.setRangeText(pasted)
+  input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: pasted }))
+  await expect.element(screen.getByTestId('payload')).toHaveTextContent(
+    'postgresql://copied%20role@db:5433/%20catalog%20?sslmode=disable'
+  )
+  await userEvent.tab()
+  await expect.element(username).toHaveValue('copied role')
+})
+
 it('imports encoded Mongo credentials and the authentication database only on explicit conversion', async () => {
   const uri = 'mongodb://a%40b:p%2B%3F@db1,db2/accounts?replicaSet=one'
   const screen = await render(

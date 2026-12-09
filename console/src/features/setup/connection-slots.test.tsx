@@ -85,6 +85,12 @@ it('probes and submits each database slot independently and discards results fro
   for (const slot of [config, data, audit]) {
     await userEvent.click(slot.getByRole('button', { name: 'Use a template' }))
   }
+  // A pasted PostgreSQL role or database may include whitespace from a copied label.
+  const password = '  test:@/%+  '
+  await userEvent.fill(config.getByLabelText('Username'), ' config-reader ')
+  await userEvent.fill(config.getByLabelText('Database'), ' library config ')
+  await userEvent.fill(config.getByLabelText('Password'), password)
+  await userEvent.selectOptions(config.getByLabelText('TLS mode'), 'disable')
   await userEvent.click(config.getByTestId('setup-probe-config'))
   await vi.waitFor(() => expect(finishProbe).toBeDefined())
   await userEvent.fill(
@@ -96,6 +102,12 @@ it('probes and submits each database slot independently and discards results fro
   await expect
     .element(config.getByTestId('setup-probe-result'))
     .not.toBeInTheDocument()
+  await userEvent.click(config.getByTestId('setup-probe-config'))
+  await expect.element(config.getByTestId('setup-probe-result')).toBeVisible()
+  expect(probes[1].config).toMatchObject({
+    dsn: 'postgresql://config-reader@config.example.test:5432/library%20config?sslmode=disable',
+    password,
+  })
   await userEvent.fill(
     data.getByLabelText(/^Database\s*\*?$/),
     'business'
@@ -143,8 +155,8 @@ it('probes and submits each database slot independently and discards results fro
   await userEvent.click(screen.getByTestId('setup-apply-submit'))
   await vi.waitFor(() => expect(submitted).toBeDefined())
   const stores = submitted!.topology.stores
-  expect(stores['data-mongodb']).toEqual(probes[1])
-  expect(stores['config-postgres'].config?.dsn).toContain('config.example.test')
+  expect(stores['config-postgres']).toEqual(probes[1])
+  expect(stores['data-mongodb']).toEqual(probes[2])
   expect(stores['audit-postgres'].config?.dsn).toContain(
     'application_name=private-option'
   )

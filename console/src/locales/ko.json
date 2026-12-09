@@ -956,7 +956,7 @@
       "sslmode": "TLS 모드",
       "authSource": "인증 데이터베이스",
       "replicaSet": "복제본 세트 이름",
-      "driverDefault": "드라이버 기본값",
+      "driverDefault": "드라이버 기본값 (일반적으로 TLS 먼저 시도)",
       "show": "표시",
       "hide": "숨기기",
       "rawOnly": "기존 옵션을 유지하려면 연결 문자열에서 직접 편집하세요.",

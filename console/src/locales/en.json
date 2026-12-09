@@ -956,7 +956,7 @@
       "sslmode": "TLS mode",
       "authSource": "Authentication database",
       "replicaSet": "Replica set",
-      "driverDefault": "Driver default",
+      "driverDefault": "Driver default (usually tries TLS first)",
       "show": "Show",
       "hide": "Hide",
       "rawOnly": "Edit this connection in string mode to preserve its options.",

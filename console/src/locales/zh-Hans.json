@@ -956,7 +956,7 @@
       "sslmode": "TLS 模式",
       "authSource": "认证数据库",
       "replicaSet": "副本集名",
-      "driverDefault": "驱动默认值",
+      "driverDefault": "驱动默认值（通常先尝试 TLS）",
       "show": "显示",
       "hide": "隐藏",
       "rawOnly": "此连接包含自定义参数，可直接编辑原始字符串以保留它们。",
