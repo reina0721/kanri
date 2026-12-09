@@ -4,10 +4,12 @@ End-user knowledge and document workspace for employees and teams, built with Re
 
 ## Quick Start
 
+The development proxy uses `http://127.0.0.1:30000` by default. To use another backend, copy [`.env.example`](.env.example) to `web/.env.local` and set `KANRI_API_TARGET` to the backend origin (for example, `https://api.example.com`). A value set in the shell takes precedence. Restart `pnpm dev` after changing the target.
+
 ```bash
 cd web
 pnpm install
-pnpm dev      # http://localhost:5173 (proxies /api including WS/SSE to http://127.0.0.1:30000)
+pnpm dev      # http://localhost:5173 (proxies /api, including WebSocket and SSE)
 ```
 
 ## Commands

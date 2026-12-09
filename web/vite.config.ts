@@ -1,8 +1,6 @@
 import react from '@vitejs/plugin-react'
 import path from 'path'
-import { defineConfig } from 'vite'
-
-const apiTarget = process.env.KANRI_API_TARGET || 'http://127.0.0.1:30000'
+import { defineConfig, loadEnv } from 'vite'
 
 function manualChunks(id: string): string | undefined {
   const normalizedId = id.replaceAll('\\', '/')
@@ -22,9 +20,11 @@ function manualChunks(id: string): string | undefined {
   return undefined
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.APP_VERSION?.trim() || 'v0.1.0'),
+    __APP_VERSION__: JSON.stringify(
+      process.env.APP_VERSION?.trim() || 'v0.1.0',
+    ),
   },
   plugins: [react()],
   server: {
@@ -33,7 +33,9 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '^/(?:api|healthz|readyz)(?:[/?]|$)': {
-        target: apiTarget,
+        target:
+          loadEnv(mode, import.meta.dirname, 'KANRI_API_TARGET')
+            .KANRI_API_TARGET || 'http://127.0.0.1:30000',
         changeOrigin: false,
         secure: false,
         ws: true,
@@ -53,7 +55,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
-})
+}))

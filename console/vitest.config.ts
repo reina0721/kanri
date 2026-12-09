@@ -29,17 +29,16 @@ function resolveLaunchOptions() {
   return undefined
 }
 
-export default mergeConfig(
-  viteConfig,
-  defineConfig({
-    test: {
-      browser: {
-        enabled: true,
-        provider: playwright({
-          launchOptions: resolveLaunchOptions(),
-        }),
-        instances: [{ browser: 'chromium' }],
-      },
+const testConfig = defineConfig({
+  test: {
+    browser: {
+      enabled: true,
+      provider: playwright({
+        launchOptions: resolveLaunchOptions(),
+      }),
+      instances: [{ browser: 'chromium' }],
     },
-  }),
-)
+  },
+})
+
+export default defineConfig((env) => mergeConfig(viteConfig(env), testConfig))
