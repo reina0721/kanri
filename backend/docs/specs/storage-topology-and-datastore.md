@@ -89,6 +89,12 @@ Every persistence-owning extension contributes one `storage.DomainDescriptor` to
 - `Inspect(ctx, ds)` — reports index conformance (`[]datastore.SchemaReport`) for `cmd/data-maintenance`.
 - `FlushCaches()` — optional hook complementing `datastore.Handle.OnSwitch` to clear domain-local L1 caches after a live binding change.
 
+`WithSchemas(specs, seed)` declares the schema and seed steps for a descriptor. On startup and live rebinding, the registry groups these declarations by resolved store ID. Batch-capable stores prepare their schemas concurrently across physical stores. Domain seeds run in descriptor order after the schema batches succeed and before the registry publishes the target handles.
+
+PostgreSQL batches table and index DDL in dependency order within a transaction. It records each declaration's fingerprint and PostgreSQL object ID in `_kanri_schema_objects`. On restart it checks the catalog, index validity and TTL metadata together. Matching objects require no DDL. Existing indexes without matching metadata are compared against the declared definition before adoption or repair. Roles, permissions and ACL presets are checked by their logical keys, so restart preserves administrator edits and inserts missing defaults.
+
+Each physical PostgreSQL store owns a connection pool. Its default pgx query mode, `exec`, sends parameters with the statement in one database round trip. A deployment can select a different mode with the DSN option `default_query_exec_mode`, for example `default_query_exec_mode=cache_statement` to cache prepared statements on each connection.
+
 | `OwnerID` | Profile Scope | `DefaultRole` | `Needs` | `Order` | Owned Collections | `TxPartners` |
 | --- | --- | --- | --- | --- | --- | --- |
 | `system.jobs` | `serverfull`, `asyncworker` | `jobs` | `datastore` | `5` | `background-jobs`, `background-job-schedules` | — |

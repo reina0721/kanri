@@ -154,10 +154,10 @@ func isAnomalousLogin(prior []api.SessionSignal, current api.SessionMeta) bool {
 	return false
 }
 
-func (s *Accounts) issueSessionAndAlerts(ctx context.Context, record api.Credentials, meta api.SessionMeta, locale string, now int64) (string, string, int64, error) {
+func (s *Accounts) issueSessionAndAlerts(ctx context.Context, record api.Credentials, meta api.SessionMeta, locale string, now int64, sessionTTL time.Duration) (string, string, int64, error) {
 	var prior []api.SessionSignal
 	secStore, hasSec := s.Store.(api.SessionSecurityStore)
-	if hasSec {
+	if hasSec && (meta.DeviceFingerprint != "" || meta.GeoCountry != "" || meta.GeoRegion != "") {
 		// Best-effort read of prior session signals; never block login if anomaly history lookup fails.
 		if rows, err := secStore.ListRecentSessionSignals(ctx, record.UUID, 50); err == nil {
 			prior = rows
@@ -167,7 +167,6 @@ func (s *Accounts) issueSessionAndAlerts(ctx context.Context, record api.Credent
 	if err != nil {
 		return "", "", 0, err
 	}
-	sessionTTL := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg).SessionTTL()
 	expiresAt := now + sessionTTL.Milliseconds()
 	sessionID, err := s.createVerifiedSession(ctx, record, rawToken, meta, now, expiresAt)
 	if err != nil {
@@ -367,7 +366,7 @@ func (s *Accounts) Login(ctx context.Context, in signin.Input) signin.Result {
 	}
 
 	meta := normalizeSessionMeta(in.SessionMeta, in.UserAgent, in.DeviceFingerprint)
-	sessionID, rawToken, expiresAt, err := s.issueSessionAndAlerts(ctx, record, meta, in.Locale, now)
+	sessionID, rawToken, expiresAt, err := s.issueSessionAndAlerts(ctx, record, meta, in.Locale, now, loginPolicy.SessionTTL())
 	if err != nil {
 		return signin.Result{Decision: signin.SessionCreateFailed, Cause: err}
 	}
@@ -459,7 +458,7 @@ func (s *Accounts) LoginWithMagicLink(ctx context.Context, in signin.MagicLinkIn
 		}
 	}
 	meta := normalizeSessionMeta(in.SessionMeta, in.UserAgent, in.DeviceFingerprint)
-	sessionID, rawToken, expiresAt, err := s.issueSessionAndAlerts(ctx, record, meta, in.Locale, now)
+	sessionID, rawToken, expiresAt, err := s.issueSessionAndAlerts(ctx, record, meta, in.Locale, now, loginPolicy.SessionTTL())
 	if err != nil {
 		return signin.Result{Decision: signin.SessionCreateFailed, Cause: err}
 	}
@@ -541,7 +540,8 @@ func (s *Accounts) CancelDeactivation(ctx context.Context, in signin.CancelDeact
 		return signin.Result{Decision: signin.NotDeactivating, Email: record.Email}
 	}
 	meta := normalizeSessionMeta(in.SessionMeta, in.UserAgent, in.DeviceFingerprint)
-	sessionID, rawToken, expiresAt, err := s.issueSessionAndAlerts(ctx, record, meta, in.Locale, now)
+	sessionTTL := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg).SessionTTL()
+	sessionID, rawToken, expiresAt, err := s.issueSessionAndAlerts(ctx, record, meta, in.Locale, now, sessionTTL)
 	if err != nil {
 		return signin.Result{Decision: signin.SessionCreateFailed, Cause: err}
 	}

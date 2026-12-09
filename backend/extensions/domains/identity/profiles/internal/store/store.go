@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
@@ -207,26 +208,7 @@ func Descriptor() storage.DomainDescriptor {
 		Collections: []string{colUserInfos, colUserSettings},
 		TxPartners:  []string{"domains.accounts"},
 		Order:       21,
-		Prepare: func(ctx context.Context, ds datastore.Store) error {
-			for _, spec := range Schemas() {
-				if err := ds.EnsureSchema(ctx, spec); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
-			out := make([]datastore.SchemaReport, 0, len(Schemas()))
-			for _, spec := range Schemas() {
-				rep, err := ds.InspectSchema(ctx, spec)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, rep)
-			}
-			return out, nil
-		},
-	}
+	}.WithSchemas(Schemas(), nil)
 }
 
 func resolveStore(handle datastore.Handle) (datastore.Store, error) {
@@ -526,22 +508,35 @@ func (s *OperationsStore) GetMe(ctx context.Context, accountID string) (api.Prof
 	if err != nil {
 		return api.Profile{}, api.Settings{}, err
 	}
+	var reads sync.WaitGroup
+	startRead := reads.Go
+	if st.InTx(ctx) {
+		// Native transaction connections must be used sequentially.
+		startRead = func(read func()) { read() }
+	}
 	var doc infoDoc
-	found, err := st.Collection(colUserInfos).FindOne(ctx, datastore.Eq("UUID", accountID), &doc, datastore.WithOnePrimaryRead())
-	if err != nil {
-		return api.Profile{}, api.Settings{}, err
+	var found bool
+	var profileErr error
+	startRead(func() {
+		found, profileErr = st.Collection(colUserInfos).FindOne(ctx, datastore.Eq("UUID", accountID), &doc, datastore.WithOnePrimaryRead())
+	})
+	var acct *AccountSummary
+	if s.Accounts != nil {
+		startRead(func() {
+			if a, ok, err := s.Accounts.ByAccountID(ctx, accountID); err == nil && ok {
+				acct = &a
+			}
+		})
+	}
+	var setDoc settingsDoc
+	_, err = st.Collection(colUserSettings).FindOne(ctx, datastore.Eq("UUID", accountID), &setDoc, datastore.WithOnePrimaryRead())
+	reads.Wait()
+	if profileErr != nil {
+		return api.Profile{}, api.Settings{}, profileErr
 	}
 	if !found {
 		return api.Profile{}, api.Settings{}, api.ErrNotFound
 	}
-	var acct *AccountSummary
-	if s.Accounts != nil {
-		if a, ok, err := s.Accounts.ByAccountID(ctx, accountID); err == nil && ok {
-			acct = &a
-		}
-	}
-	var setDoc settingsDoc
-	_, err = st.Collection(colUserSettings).FindOne(ctx, datastore.Eq("UUID", accountID), &setDoc, datastore.WithOnePrimaryRead())
 	if err != nil {
 		return api.Profile{}, api.Settings{}, err
 	}

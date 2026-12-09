@@ -18,24 +18,24 @@ const (
 )
 
 type sessionDoc struct {
-	SessionID         string    `json:"sessionId"`
-	AccountID         string    `json:"accountId"`
-	UID               int64     `json:"uid"`
-	TokenHash         string    `json:"tokenHash"`
-	UserAgent         string    `json:"userAgent,omitempty"`
-	MaskedIP          string    `json:"maskedIp,omitempty"`
-	IPHash            string    `json:"ipHash,omitempty"`
-	GeoCountry        string    `json:"geoCountry,omitempty"`
-	GeoRegion         string    `json:"geoRegion,omitempty"`
-	GeoCity           string    `json:"geoCity,omitempty"`
-	DeviceFingerprint string    `json:"deviceFingerprint,omitempty"`
-	Trusted           bool      `json:"trusted,omitempty"`
-	TrustedAt         *int64    `json:"trustedAt,omitempty"`
-	CreatedAt         int64     `json:"createdAt"`
-	LastSeenAt        int64     `json:"lastSeenAt"`
-	ExpiresAt         int64     `json:"expiresAt"`
-	ExpiresAtDate     time.Time `json:"expiresAtDate,omitempty"`
-	RevokedAt         *int64    `json:"revokedAt,omitempty"`
+	SessionID         string    `ds:"sessionId"`
+	AccountID         string    `ds:"accountId"`
+	UID               int64     `ds:"uid"`
+	TokenHash         string    `ds:"tokenHash"`
+	UserAgent         string    `ds:"userAgent,omitempty"`
+	MaskedIP          string    `ds:"maskedIp,omitempty"`
+	IPHash            string    `ds:"ipHash,omitempty"`
+	GeoCountry        string    `ds:"geoCountry,omitempty"`
+	GeoRegion         string    `ds:"geoRegion,omitempty"`
+	GeoCity           string    `ds:"geoCity,omitempty"`
+	DeviceFingerprint string    `ds:"deviceFingerprint,omitempty"`
+	Trusted           bool      `ds:"trusted,omitempty"`
+	TrustedAt         *int64    `ds:"trustedAt,omitempty"`
+	CreatedAt         int64     `ds:"createdAt"`
+	LastSeenAt        int64     `ds:"lastSeenAt"`
+	ExpiresAt         int64     `ds:"expiresAt"`
+	ExpiresAtDate     time.Time `ds:"expiresAtDate,omitempty"`
+	RevokedAt         *int64    `ds:"revokedAt,omitempty"`
 }
 
 type cachedSession struct {
@@ -55,11 +55,22 @@ func (s *Store) CreateSessionWithMeta(ctx context.Context, accountID string, uid
 	if err != nil {
 		return "", err
 	}
-	sessionID, err := identifier.NewAccountID()
+	doc, err := newSessionDocument(accountID, uid, rawToken, meta, now, expiresAt)
 	if err != nil {
 		return "", err
 	}
-	doc := sessionDoc{
+	if err := col.Insert(ctx, doc); err != nil {
+		return "", err
+	}
+	return doc.SessionID, nil
+}
+
+func newSessionDocument(accountID string, uid int64, rawToken string, meta api.SessionMeta, now, expiresAt int64) (sessionDoc, error) {
+	sessionID, err := identifier.NewAccountID()
+	if err != nil {
+		return sessionDoc{}, err
+	}
+	return sessionDoc{
 		SessionID:         sessionID,
 		AccountID:         accountID,
 		UID:               uid,
@@ -75,11 +86,7 @@ func (s *Store) CreateSessionWithMeta(ctx context.Context, accountID string, uid
 		LastSeenAt:        now,
 		ExpiresAt:         expiresAt,
 		ExpiresAtDate:     time.UnixMilli(expiresAt).UTC(),
-	}
-	if err := col.Insert(ctx, doc); err != nil {
-		return "", err
-	}
-	return sessionID, nil
+	}, nil
 }
 
 // ResolveSession checks the current session on primary storage and caches its principal.
@@ -250,6 +257,7 @@ func (s *Store) ListRecentSessionSignals(ctx context.Context, accountID string, 
 		datastore.Eq("accountId", accountID),
 		datastore.WithSort(datastore.Desc("createdAt")),
 		datastore.WithLimit(int64(limit)),
+		datastore.WithProjection("deviceFingerprint", "geoCountry", "geoRegion", "trusted"),
 	)
 	if err != nil {
 		return nil, err

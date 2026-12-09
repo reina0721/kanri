@@ -1,9 +1,6 @@
 package store
 
 import (
-	"context"
-
-	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 )
 
@@ -16,24 +13,5 @@ func Descriptor() storage.DomainDescriptor {
 		Needs:       []storage.StoreKind{storage.KindDatastore},
 		Collections: []string{colPersonalAccessTokens},
 		Order:       23,
-		Prepare: func(ctx context.Context, ds datastore.Store) error {
-			for _, spec := range Schemas() {
-				if err := ds.EnsureSchema(ctx, spec); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
-			out := make([]datastore.SchemaReport, 0, len(Schemas()))
-			for _, spec := range Schemas() {
-				rep, err := ds.InspectSchema(ctx, spec)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, rep)
-			}
-			return out, nil
-		},
-	}
+	}.WithSchemas(Schemas(), nil)
 }

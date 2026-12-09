@@ -134,12 +134,12 @@ type collabDocRecord struct {
 }
 
 type collabUpdateRecord struct {
-	SpaceID   string `ds:"spaceId"`
-	NodeID    string `ds:"nodeId"`
-	Seq       int64  `ds:"seq"`
-	ActorID   string `ds:"actorId"`
+	SpaceID    string `ds:"spaceId"`
+	NodeID     string `ds:"nodeId"`
+	Seq        int64  `ds:"seq"`
+	ActorID    string `ds:"actorId"`
 	PayloadB64 string `ds:"payloadB64"`
-	CreatedAt int64  `ds:"createdAt"`
+	CreatedAt  int64  `ds:"createdAt"`
 }
 
 func Descriptor() storage.DomainDescriptor {
@@ -150,27 +150,7 @@ func Descriptor() storage.DomainDescriptor {
 		Needs:       []storage.StoreKind{storage.KindDatastore},
 		Collections: []string{colLocks, colCollabDocs, colCollabUpdates},
 		Order:       50,
-		Prepare: func(ctx context.Context, ds datastore.Store) error {
-			for _, spec := range Schemas() {
-				if err := ds.EnsureSchema(ctx, spec); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
-			specs := Schemas()
-			out := make([]datastore.SchemaReport, 0, len(specs))
-			for _, spec := range specs {
-				rep, err := ds.InspectSchema(ctx, spec)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, rep)
-			}
-			return out, nil
-		},
-	}
+	}.WithSchemas(Schemas(), nil)
 }
 
 func Schemas() []datastore.SchemaSpec {

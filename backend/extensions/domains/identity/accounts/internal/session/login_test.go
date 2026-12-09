@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
@@ -15,6 +16,91 @@ type recordedAccount struct {
 	api.CredentialStore
 	credential api.Credentials
 	sessions   int
+}
+
+type loginSignals struct {
+	recordedAccount
+	api.SessionSecurityStore
+	policyJSON   []byte
+	policyReads  int
+	historyReads int
+	alerts       int
+	lifetime     time.Duration
+}
+
+func (s *loginSignals) GetRaw(_ context.Context, _ string) ([]byte, int64, bool, error) {
+	s.policyReads++
+	return s.policyJSON, 1, true, nil
+}
+
+func (s *loginSignals) ListRecentSessionSignals(_ context.Context, _ string, _ int) ([]api.SessionSignal, error) {
+	s.historyReads++
+	return []api.SessionSignal{{GeoCountry: "GB", GeoRegion: "London", DeviceFingerprint: "known"}}, nil
+}
+
+func (s *loginSignals) CreateSessionWithMeta(_ context.Context, _ string, _ int64, _ string, _ api.SessionMeta, now, expires int64) (string, error) {
+	s.sessions++
+	s.lifetime = time.Duration(expires-now) * time.Millisecond
+	return "session", nil
+}
+
+func (s *loginSignals) SendLoginAlert(context.Context, LoginAlertInput) error {
+	s.alerts++
+	return nil
+}
+
+func instrumentedLogin(t testing.TB) (*Accounts, *loginSignals, signin.Input) {
+	t.Helper()
+	pw, err := credentials.NewPasswords(credentials.PasswordSettings{MemoryKiB: 1024, Time: 1, Threads: 1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := signin.Input{Email: "user@example.test", Password: "proof"}
+	hash, err := pw.Hash(t.Context(), in.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := int64(1)
+	st := &loginSignals{policyJSON: []byte(`{"sessionTtlHours":2}`)}
+	st.credential = api.Credentials{UUID: "account", UID: &uid, Email: in.Email, Password: hash}
+	return &Accounts{Store: st, RuntimeCfg: st, SecurityAlert: st, Passwords: pw}, st, in
+}
+
+func TestLoginPolicyAndAnomalyReads(t *testing.T) {
+	s, st, in := instrumentedLogin(t)
+	for _, tc := range []struct {
+		meta          api.SessionMeta
+		reads, alerts int
+	}{
+		{api.SessionMeta{GeoCity: "London", UserAgent: "console"}, 0, 0},
+		{api.SessionMeta{DeviceFingerprint: "known"}, 1, 0},
+		{api.SessionMeta{DeviceFingerprint: "new"}, 1, 1},
+		{api.SessionMeta{GeoCountry: "US"}, 1, 1},
+		{api.SessionMeta{GeoRegion: "new"}, 1, 1},
+	} {
+		st.policyReads, st.historyReads, st.alerts = 0, 0, 0
+		in.SessionMeta = tc.meta
+		result := s.Login(t.Context(), in)
+		if result.Decision != signin.Authenticated || st.policyReads != 1 || st.historyReads != tc.reads || st.alerts != tc.alerts || st.lifetime != 2*time.Hour {
+			t.Fatalf("meta %+v: decision %v, policy %d, history %d, alerts %d, lifetime %v", tc.meta, result.Decision, st.policyReads, st.historyReads, st.alerts, st.lifetime)
+		}
+	}
+	st.policyJSON = []byte(`{"sessionTtlHours":1}`)
+	if result := s.Login(t.Context(), in); result.Decision != signin.Authenticated || st.lifetime != time.Hour {
+		t.Fatalf("updated policy: decision %v, lifetime %v", result.Decision, st.lifetime)
+	}
+}
+
+func BenchmarkConsolePasswordLogin(b *testing.B) {
+	s, st, in := instrumentedLogin(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		if result := s.Login(b.Context(), in); result.Decision != signin.Authenticated {
+			b.Fatal(result.Decision)
+		}
+	}
+	b.ReportMetric(float64(st.historyReads)/float64(b.N), "history-reads/op")
+	b.ReportMetric(float64(st.policyReads)/float64(b.N), "policy-reads/op")
 }
 
 func (s *recordedAccount) ByEmail(context.Context, string) (api.Credentials, error) {

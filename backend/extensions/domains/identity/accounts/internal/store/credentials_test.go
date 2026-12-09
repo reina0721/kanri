@@ -11,6 +11,44 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/testdata/memds"
 )
 
+func TestVerifiedSessionChecksCurrentCredentialsAndLegacyDefaults(t *testing.T) {
+	uid := int64(8)
+	verified := api.Credentials{UUID: "account", UID: &uid, Password: "verified", FactorRevision: 3}
+	for _, tc := range []struct {
+		name    string
+		fields  map[string]any
+		allowed bool
+	}{
+		{"legacy without factor fields", nil, true},
+		{"pending reset", map[string]any{"factorResetPending": true}, false},
+		{"completed reset", map[string]any{"factorResetKey": "new"}, false},
+		{"rotated password", map[string]any{"passwordHashHash": "changed"}, false},
+		{"current factor", map[string]any{"authenticatorType": "email", "factorRevision": 3}, true},
+		{"reenrolled factor", map[string]any{"authenticatorType": "totp", "factorRevision": 4}, false},
+		{"consumed recovery code", map[string]any{"authenticatorType": "none", "factorRevision": 4}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := memds.NewStore("data")
+			s := New(memds.NewRouter(ds).For(OwnerID))
+			row := map[string]any{"UUID": verified.UUID, "uid": uid, "passwordHashHash": verified.Password}
+			for k, value := range tc.fields {
+				row[k] = value
+			}
+			if err := ds.Collection(ColUserAuths).Insert(t.Context(), row); err != nil {
+				t.Fatal(err)
+			}
+			id, err := s.CreateVerifiedSession(t.Context(), verified, "token", api.SessionMeta{}, 1, 1000)
+			if tc.allowed {
+				if err != nil || id == "" {
+					t.Fatalf("expected a session, got %q %v", id, err)
+				}
+			} else if id != "" || !errors.As(err, new(staleFactor)) {
+				t.Fatalf("expected stale credentials, got %q %v", id, err)
+			}
+		})
+	}
+}
+
 func TestCredentialChangesRequireTheOriginalSessionAndLoginState(t *testing.T) {
 	ctx := context.Background()
 	ds := memds.NewStore("main")

@@ -270,6 +270,15 @@ func (s *Service) GetNamespace(ctx context.Context, namespace string) (api.Names
 	return s.backend.GetNamespace(ctx, namespace)
 }
 
+func (s *Service) GetNamespaces(ctx context.Context, namespaces []string) (api.NamespaceSnapshot, error) {
+	for _, namespace := range namespaces {
+		if !schemas.ValidNamespace(namespace) {
+			return nil, api.ErrInvalidInput
+		}
+	}
+	return s.backend.GetNamespaces(ctx, namespaces)
+}
+
 func (s *Service) PutNamespace(ctx context.Context, namespace string, values map[string]any, actorAccountID, changeNote string) (api.NamespaceRecord, error) {
 	if !schemas.ValidNamespace(namespace) {
 		return api.NamespaceRecord{}, api.ErrInvalidInput

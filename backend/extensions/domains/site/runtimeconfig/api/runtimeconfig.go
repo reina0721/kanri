@@ -30,6 +30,26 @@ type NamespaceRecord struct {
 	UpdatedAtMilli int64
 }
 
+// NamespaceSnapshot contains the records returned by one primary read.
+type NamespaceSnapshot map[string]NamespaceRecord
+
+// NamespaceBatchReader reads several committed namespaces in one operation.
+type NamespaceBatchReader interface {
+	GetNamespaces(ctx context.Context, namespaces []string) (NamespaceSnapshot, error)
+}
+
+func (s NamespaceSnapshot) GetRaw(_ context.Context, namespace string) ([]byte, int64, bool, error) {
+	rec, found := s[namespace]
+	if !found {
+		return nil, 0, false, nil
+	}
+	if len(rec.RawJSON) != 0 {
+		return rec.RawJSON, rec.Version, true, nil
+	}
+	raw, err := json.Marshal(rec.Values)
+	return raw, rec.Version, true, err
+}
+
 // NamespaceRevision stores one immutable historical snapshot of a namespace.
 type NamespaceRevision struct {
 	Namespace      string

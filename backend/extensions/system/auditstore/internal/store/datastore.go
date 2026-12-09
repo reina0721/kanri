@@ -82,27 +82,7 @@ func Descriptor() storage.DomainDescriptor {
 		Needs:       []storage.StoreKind{storage.KindDatastore},
 		Collections: []string{factsCollection},
 		Order:       8,
-		Prepare: func(ctx context.Context, ds datastore.Store) error {
-			for _, spec := range Schemas() {
-				if err := ds.EnsureSchema(ctx, spec); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
-			specs := Schemas()
-			out := make([]datastore.SchemaReport, 0, len(specs))
-			for _, spec := range specs {
-				rep, err := ds.InspectSchema(ctx, spec)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, rep)
-			}
-			return out, nil
-		},
-	}
+	}.WithSchemas(Schemas(), nil)
 }
 
 type primary struct {
@@ -119,10 +99,8 @@ func setupDatastore(ctx context.Context, handle datastore.Handle, cfg Settings, 
 	if err != nil {
 		return nil, err
 	}
-	for _, spec := range Schemas() {
-		if err := ds.EnsureSchema(ctx, spec); err != nil {
-			return nil, errors.New("audit retention or read indexes unavailable")
-		}
+	if err := datastore.EnsureSchemas(ctx, ds, Schemas()); err != nil {
+		return nil, errors.New("audit retention or read indexes unavailable")
 	}
 	return &primary{handle: handle, days: cfg.Days, clock: source}, nil
 }

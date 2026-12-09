@@ -103,27 +103,7 @@ func Descriptor() storage.DomainDescriptor {
 		Needs:       []storage.StoreKind{storage.KindDatastore},
 		Collections: []string{colGrants, colChallenges},
 		Order:       45,
-		Prepare: func(ctx context.Context, ds datastore.Store) error {
-			for _, spec := range Schemas() {
-				if err := ds.EnsureSchema(ctx, spec); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
-			specs := Schemas()
-			out := make([]datastore.SchemaReport, 0, len(specs))
-			for _, spec := range specs {
-				rep, err := ds.InspectSchema(ctx, spec)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, rep)
-			}
-			return out, nil
-		},
-	}
+	}.WithSchemas(Schemas(), nil)
 }
 
 type Store struct {

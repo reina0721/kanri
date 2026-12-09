@@ -36,6 +36,18 @@ func newMemBackend() *memBackend {
 	}
 }
 
+func (m *memBackend) GetNamespaces(_ context.Context, namespaces []string) (api.NamespaceSnapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(api.NamespaceSnapshot)
+	for _, namespace := range namespaces {
+		if rec, ok := m.namespaces[namespace]; ok {
+			out[namespace] = rec
+		}
+	}
+	return out, nil
+}
+
 func (m *memBackend) GetNamespace(_ context.Context, namespace string) (api.NamespaceRecord, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

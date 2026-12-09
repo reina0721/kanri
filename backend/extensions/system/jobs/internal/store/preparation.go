@@ -73,20 +73,7 @@ func Descriptor() storage.DomainDescriptor {
 		Needs:       []storage.StoreKind{storage.KindDatastore},
 		Collections: []string{JobsCollection, SchedulesCollection},
 		Order:       5,
-		Prepare:     EnsureIndexes,
-		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
-			specs := Schemas()
-			out := make([]datastore.SchemaReport, 0, len(specs))
-			for _, spec := range specs {
-				rep, err := ds.InspectSchema(ctx, spec)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, rep)
-			}
-			return out, nil
-		},
-	}
+	}.WithSchemas(Schemas(), nil)
 }
 
 // EnsureIndexes idempotently creates all required schemas/indexes on ds.
@@ -94,10 +81,5 @@ func EnsureIndexes(ctx context.Context, ds datastore.Store) error {
 	if ds == nil {
 		return jobs.ErrUnavailable
 	}
-	for _, spec := range Schemas() {
-		if err := ds.EnsureSchema(ctx, spec); err != nil {
-			return err
-		}
-	}
-	return nil
+	return datastore.EnsureSchemas(ctx, ds, Schemas())
 }

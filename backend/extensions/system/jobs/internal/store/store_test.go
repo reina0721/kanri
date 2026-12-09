@@ -6,12 +6,34 @@ import (
 	"testing"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore/memstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/extensions/system/jobs/internal/store"
 )
 
 type manualClock struct{ now time.Time }
+
+type countingTxStore struct {
+	datastore.Store
+	transactions int
+}
+
+func (s *countingTxStore) WithinTx(ctx context.Context, fn func(context.Context) error) error {
+	s.transactions++
+	return s.Store.WithinTx(ctx, fn)
+}
+
+func TestEmptyQueuePollNeedsNoWriteTransaction(t *testing.T) {
+	ds := &countingTxStore{Store: memstore.New("jobs")}
+	jobsStore := store.New(memstore.NewRouter(ds, nil).For(store.OwnerID), &manualClock{now: time.Now()})
+	if err := jobsStore.EnsureIndexes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := jobsStore.Claim(t.Context(), "general", time.Minute, nil); err != nil || found || ds.transactions != 0 {
+		t.Fatalf("empty poll: found=%t transactions=%d err=%v", found, ds.transactions, err)
+	}
+}
 
 func (c *manualClock) Now() time.Time { return c.now }
 

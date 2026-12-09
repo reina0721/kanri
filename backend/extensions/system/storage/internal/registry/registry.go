@@ -373,7 +373,7 @@ func (r *Registry) Init(ctx context.Context, res host.ResourceScope, _ host.Task
 		return errors.Join(err, r.closeAll(context.Background()))
 	}
 
-	// Bind every registered owner's handle & prepare schemas on its resolved datastore.
+	var bindings []boundDescriptor
 	for _, desc := range descs {
 		if !slices.Contains(desc.Needs, storage.KindDatastore) {
 			continue
@@ -385,12 +385,13 @@ func (r *Registry) Init(ctx context.Context, res host.ResourceScope, _ host.Task
 		if !ok || opened.Datastore == nil {
 			return fmt.Errorf("owner %q resolved to missing datastore %q", desc.OwnerID, storeID)
 		}
-		if desc.Prepare != nil {
-			if err := desc.Prepare(ctx, opened.Datastore); err != nil {
-				return fmt.Errorf("prepare schema for %q on store %q: %w", desc.OwnerID, storeID, err)
-			}
-		}
-		r.handleFor(desc.OwnerID).swap(storeID, opened.Datastore)
+		bindings = append(bindings, boundDescriptor{desc, storeID, opened.Datastore})
+	}
+	if err := prepareBindings(ctx, bindings); err != nil {
+		return err
+	}
+	for _, binding := range bindings {
+		r.handleFor(binding.descriptor.OwnerID).swap(binding.storeID, binding.store)
 	}
 
 	// Also populate handles requested via Router.For(ownerID) before Init that weren't in descriptors.
@@ -560,13 +561,18 @@ func (r *Registry) CheckReadiness(ctx context.Context) error {
 	if len(stores) == 0 {
 		return datastore.ErrUnavailable
 	}
-	var errs error
-	for _, st := range stores {
-		if err := st.Ping(ctx); err != nil {
-			errs = errors.Join(errs, fmt.Errorf("store %q: %w", st.ID, err))
-		}
+	slices.SortFunc(stores, func(a, b storage.OpenedStore) int { return cmp.Compare(a.ID, b.ID) })
+	errs := make([]error, len(stores))
+	var probes sync.WaitGroup
+	for i, st := range stores {
+		probes.Go(func() {
+			if err := st.Ping(ctx); err != nil {
+				errs[i] = fmt.Errorf("store %q: %w", st.ID, err)
+			}
+		})
 	}
-	return errs
+	probes.Wait()
+	return errors.Join(errs...)
 }
 
 // --- TopologyManager Implementation ---
@@ -1108,6 +1114,7 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 	}
 
 	// Prepare target schemas BEFORE flipping any live handles.
+	var preparation []boundDescriptor
 	for _, imp := range preview.Impacts {
 		if imp.Kind != storage.KindDatastore {
 			continue
@@ -1116,12 +1123,13 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 		desc, okDesc := r.descByOwner[imp.OwnerID]
 		target, okStore := r.opened[imp.ToStoreID]
 		r.mu.RUnlock()
-		if okDesc && okStore && desc.Prepare != nil && target.Datastore != nil {
-			if err := desc.Prepare(ctx, target.Datastore); err != nil {
-				r.closeMany(context.Background(), newlyOpened)
-				return storage.BindingApplyResult{}, fmt.Errorf("prepare schema for %q on %q: %w", imp.OwnerID, imp.ToStoreID, err)
-			}
+		if okDesc && okStore && target.Datastore != nil {
+			preparation = append(preparation, boundDescriptor{desc, imp.ToStoreID, target.Datastore})
 		}
+	}
+	if err := prepareBindings(ctx, preparation); err != nil {
+		r.closeMany(context.Background(), newlyOpened)
+		return storage.BindingApplyResult{}, err
 	}
 
 	// Atomically persist topology.json.
@@ -1168,9 +1176,9 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 	// Broadcast topology change notice across nodes (best-effort).
 	if broker != nil && len(switched) > 0 {
 		payload, _ := json.Marshal(map[string]any{
-			"event":   "storage.topology.switched",
-			"owners":  switched,
-			"at":      time.Now().UTC().Format(time.RFC3339),
+			"event":  "storage.topology.switched",
+			"owners": switched,
+			"at":     time.Now().UTC().Format(time.RFC3339),
 		})
 		_ = broker.Publish(ctx, "storage:topology-changed", payload)
 	}

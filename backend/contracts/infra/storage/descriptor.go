@@ -36,10 +36,46 @@ type DomainDescriptor struct {
 	Order int
 	// Prepare idempotently ensures tables/collections, indexes, and seed data on ds.
 	Prepare func(ctx context.Context, ds datastore.Store) error
+	// SchemaPlan exposes declarative preparation to hosts that batch work per physical store.
+	SchemaPlan *SchemaPlan
 	// Inspect verifies declared indexes/schemas on ds during maintenance checks.
 	Inspect func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error)
 	// FlushCaches clears domain-local L1 caches after a live store binding switch.
 	FlushCaches func()
+}
+
+type SchemaPlan struct {
+	Schemas []datastore.SchemaSpec
+	Seed    func(context.Context, datastore.Store) error
+}
+
+// WithSchemas provides the individual preparation and inspection callbacks used
+// by maintenance tools as well as the plan used by batch-capable hosts.
+func (d DomainDescriptor) WithSchemas(specs []datastore.SchemaSpec, seed func(context.Context, datastore.Store) error) DomainDescriptor {
+	d.SchemaPlan = &SchemaPlan{Schemas: specs, Seed: seed}
+	d.Prepare = func(ctx context.Context, ds datastore.Store) error {
+		if err := datastore.EnsureSchemas(ctx, ds, specs); err != nil {
+			return err
+		}
+		if seed != nil {
+			return seed(ctx, ds)
+		}
+		return nil
+	}
+	if d.Inspect == nil {
+		d.Inspect = func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
+			reports := make([]datastore.SchemaReport, 0, len(specs))
+			for _, spec := range specs {
+				report, err := ds.InspectSchema(ctx, spec)
+				if err != nil {
+					return nil, err
+				}
+				reports = append(reports, report)
+			}
+			return reports, nil
+		}
+	}
+	return d
 }
 
 // DescriptorSink accepts passive DomainDescriptor contributions ("storage.descriptors@1").
@@ -49,15 +85,15 @@ type DescriptorSink interface {
 
 // ResolvedDomainView describes the effective runtime storage binding for one registered owner.
 type ResolvedDomainView struct {
-	OwnerID         string                 `json:"ownerId"`
-	Group           string                 `json:"group"`
-	DefaultRole     Role                   `json:"defaultRole"`
-	Needs           []StoreKind            `json:"needs"`
-	Collections     []string               `json:"collections,omitempty"`
-	TxPartners      []string               `json:"txPartners,omitempty"`
-	Effective       map[StoreKind]string   `json:"effective"`
-	Overridden      map[StoreKind]bool     `json:"overridden"`
-	Locked          bool                   `json:"locked"`
-	ConsistencyMode ConsistencyMode        `json:"consistencyMode"`
-	SplitPartners   []string               `json:"splitPartners,omitempty"`
+	OwnerID         string               `json:"ownerId"`
+	Group           string               `json:"group"`
+	DefaultRole     Role                 `json:"defaultRole"`
+	Needs           []StoreKind          `json:"needs"`
+	Collections     []string             `json:"collections,omitempty"`
+	TxPartners      []string             `json:"txPartners,omitempty"`
+	Effective       map[StoreKind]string `json:"effective"`
+	Overridden      map[StoreKind]bool   `json:"overridden"`
+	Locked          bool                 `json:"locked"`
+	ConsistencyMode ConsistencyMode      `json:"consistencyMode"`
+	SplitPartners   []string             `json:"splitPartners,omitempty"`
 }

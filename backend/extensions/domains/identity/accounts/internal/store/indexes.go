@@ -102,13 +102,5 @@ func Schemas() []datastore.SchemaSpec {
 }
 
 func Ensure(ctx context.Context, ds datastore.Store) error {
-	if ds == nil {
-		return datastore.ErrUnavailable
-	}
-	for _, spec := range Schemas() {
-		if err := ds.EnsureSchema(ctx, spec); err != nil {
-			return err
-		}
-	}
-	return nil
+	return datastore.EnsureSchemas(ctx, ds, Schemas())
 }

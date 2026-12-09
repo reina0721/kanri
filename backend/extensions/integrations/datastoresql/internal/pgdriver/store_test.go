@@ -4,14 +4,59 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore/conformance"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 )
+
+func TestPostgresExecutionMode(t *testing.T) {
+	t.Setenv("PGSERVICE", "")
+	base := "postgres://example@127.0.0.1/example?sslmode=disable"
+	for _, tc := range []struct {
+		dsn  string
+		mode pgx.QueryExecMode
+	}{
+		{base, pgx.QueryExecModeExec},
+		{base + "&application_name=default_query_exec_mode%3Dcache_statement", pgx.QueryExecModeExec},
+		{base + "&default_query_exec_mode=cache_statement", pgx.QueryExecModeCacheStatement},
+		{"host=127.0.0.1 sslmode=disable default_query_exec_mode='describe_exec'", pgx.QueryExecModeDescribeExec},
+	} {
+		cfg, err := parsePoolConfig(tc.dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.ConnConfig.DefaultQueryExecMode; got != tc.mode {
+			t.Fatalf("execution mode: got %s, want %s", got, tc.mode)
+		}
+	}
+	file := filepath.Join(t.TempDir(), "services.conf")
+	if err := os.WriteFile(file, []byte("[pool]\nhost=127.0.0.1\nsslmode=disable\ndefault_query_exec_mode=cache_statement\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PGSERVICEFILE", file)
+	t.Setenv("PGSERVICE", "pool")
+	cfg, err := parsePoolConfig("dbname=example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeCacheStatement {
+		t.Fatal("lost explicit execution mode from service")
+	}
+	cfg, err = parsePoolConfig("dbname=example default_query_exec_mode=simple_protocol")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeSimpleProtocol {
+		t.Fatal("explicit DSN did not override service")
+	}
+}
 
 func TestPGFilterAndPartialTranslation(t *testing.T) {
 	f := datastore.And(

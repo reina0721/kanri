@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
@@ -212,16 +213,33 @@ func (r *RBAC) GetAccountEffectivePermissions(ctx context.Context, accountID str
 	if err != nil {
 		return api.EffectivePermissionsRecord{}, err
 	}
+	var roleNames []string
+	var roleErr error
+	var reads sync.WaitGroup
+	readAssignments := func() {
+		roleNames, roleErr = assignedRoleNames(ctx, st, accountID)
+	}
+	if st.InTx(ctx) {
+		readAssignments()
+	} else {
+		reads.Go(readAssignments)
+	}
 	summary, found, err := r.Accounts.ByAccountID(ctx, accountID)
+	reads.Wait()
 	if err != nil {
 		return api.EffectivePermissionsRecord{}, err
 	}
 	if !found {
 		return api.EffectivePermissionsRecord{}, api.ErrAbsent
 	}
-	roleNames, err := resolveEffectiveRoleNames(ctx, st, summary.AccountID, summary.Roles)
-	if err != nil {
-		return api.EffectivePermissionsRecord{}, err
+	if summary.AccountID != accountID {
+		roleNames, roleErr = assignedRoleNames(ctx, st, summary.AccountID)
+	}
+	if roleErr != nil {
+		return api.EffectivePermissionsRecord{}, roleErr
+	}
+	if roleNames == nil {
+		roleNames = append([]string{}, summary.Roles...)
 	}
 	out := api.EffectivePermissionsRecord{
 		AccountID:    summary.AccountID,
@@ -256,28 +274,28 @@ func (r *RBAC) GetAccountEffectivePermissions(ctx context.Context, accountID str
 }
 
 func resolveEffectiveRoleNames(ctx context.Context, st datastore.Store, accountID string, fallback []string) ([]string, error) {
+	names, err := assignedRoleNames(ctx, st, accountID)
+	if err != nil || names != nil {
+		return names, err
+	}
+	return append([]string{}, fallback...), nil
+}
+
+func assignedRoleNames(ctx context.Context, st datastore.Store, accountID string) ([]string, error) {
 	assignments, err := datastore.FindAll[roleAssignmentDoc](
 		ctx,
 		st.Collection(rbacAssignments),
 		datastore.Eq("accountId", accountID),
 		datastore.WithPrimaryRead(),
 	)
-	if err != nil {
+	if err != nil || len(assignments) == 0 {
 		return nil, err
 	}
-	if len(assignments) > 0 {
-		names := make([]string, 0, len(assignments))
-		for _, a := range assignments {
-			if a.RoleName != "" {
-				names = append(names, a.RoleName)
-			}
+	names := make([]string, 0, len(assignments))
+	for _, a := range assignments {
+		if a.RoleName != "" {
+			names = append(names, a.RoleName)
 		}
-		return names, nil
 	}
-	if len(fallback) == 0 {
-		return []string{}, nil
-	}
-	out := make([]string, len(fallback))
-	copy(out, fallback)
-	return out, nil
+	return names, nil
 }

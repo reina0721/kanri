@@ -203,53 +203,27 @@ func Descriptor() storage.DomainDescriptor {
 		Collections: []string{colRules, colNodePolicies, colPresets, colEpochs},
 		TxPartners:  []string{spacesOwnerID},
 		Order:       44,
-		Prepare: func(ctx context.Context, ds datastore.Store) error {
-			for _, spec := range Schemas() {
-				if err := ds.EnsureSchema(ctx, spec); err != nil {
-					return err
-				}
-			}
-			// Idempotently seed built-in friendly presets.
-			col := ds.Collection(colPresets)
-			now := time.Now().UTC().UnixMilli()
-			for _, p := range engine.BuiltinPresets(now) {
-				allow := p.AllowCapabilities
-				if allow == nil {
-					allow = []string{}
-				}
-				deny := p.DenyCapabilities
-				if deny == nil {
-					deny = []string{}
-				}
-				upd := datastore.NewUpdate().
-					SetOnInsert("presetId", p.PresetID).
-					SetOnInsert("key", p.Key).
-					SetOnInsert("name", p.Name).
-					SetOnInsert("description", p.Description).
-					SetOnInsert("builtin", true).
-					SetOnInsert("allowCapabilities", allow).
-					SetOnInsert("denyCapabilities", deny).
-					SetOnInsert("createdAt", p.CreatedAt).
-					SetOnInsert("updatedAt", p.UpdatedAt)
-				if _, err := col.UpdateOne(ctx, datastore.Eq("key", p.Key), upd, datastore.WithUpsert(true)); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
-			specs := Schemas()
-			out := make([]datastore.SchemaReport, 0, len(specs))
-			for _, spec := range specs {
-				rep, err := ds.InspectSchema(ctx, spec)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, rep)
-			}
-			return out, nil
-		},
+	}.WithSchemas(Schemas(), seedBuiltinPresets)
+}
+
+func seedBuiltinPresets(ctx context.Context, ds datastore.Store) error {
+	presets := engine.BuiltinPresets(time.Now().UTC().UnixMilli())
+	seeds := make([]datastore.SeedRecord, 0, len(presets))
+	for _, p := range presets {
+		allow := p.AllowCapabilities
+		if allow == nil {
+			allow = []string{}
+		}
+		deny := p.DenyCapabilities
+		if deny == nil {
+			deny = []string{}
+		}
+		seeds = append(seeds, datastore.SeedRecord{Filter: datastore.Eq("key", p.Key), Document: presetDoc{
+			PresetID: p.PresetID, Key: p.Key, Name: p.Name, Description: p.Description, Builtin: true,
+			AllowCapabilities: allow, DenyCapabilities: deny, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		}})
 	}
+	return datastore.EnsureSeeds(ctx, ds, colPresets, seeds)
 }
 
 type Store struct {

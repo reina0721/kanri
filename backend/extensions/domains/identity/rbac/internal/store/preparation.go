@@ -84,29 +84,12 @@ func DescriptorWithPermissions(registry *PermissionRegistry) storage.DomainDescr
 		Needs:       []storage.StoreKind{storage.KindDatastore},
 		Collections: []string{rbacPaths, rbacRoles, rbacAssignments},
 		Order:       10,
-		Prepare: func(ctx context.Context, ds datastore.Store) error {
-			for _, spec := range Schemas() {
-				if err := ds.EnsureSchema(ctx, spec); err != nil {
-					return err
-				}
-			}
-			if err := ensureBootstrapRoles(ctx, ds); err != nil {
-				return err
-			}
-			return ensureBootstrapPermissions(ctx, ds, registry)
-		},
-		Inspect: func(ctx context.Context, ds datastore.Store) ([]datastore.SchemaReport, error) {
-			out := make([]datastore.SchemaReport, 0, len(Schemas()))
-			for _, spec := range Schemas() {
-				rep, err := ds.InspectSchema(ctx, spec)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, rep)
-			}
-			return out, nil
-		},
-	}
+	}.WithSchemas(Schemas(), func(ctx context.Context, ds datastore.Store) error {
+		if err := ensureBootstrapRoles(ctx, ds); err != nil {
+			return err
+		}
+		return ensureBootstrapPermissions(ctx, ds, registry)
+	})
 }
 
 func ensureBootstrapPermissions(ctx context.Context, ds datastore.Store, registry *PermissionRegistry) error {
@@ -123,16 +106,9 @@ func ensureBootstrapPermissions(ctx context.Context, ds datastore.Store, registr
 			all = append(all, extra)
 		}
 	}
-	col := ds.Collection(rbacPaths)
+	records := make([]datastore.SeedRecord, 0, len(all))
 	now := time.Now().UTC().UnixMilli()
 	for _, spec := range all {
-		found, err := col.FindOne(ctx, datastore.Eq("apiPath", spec.Code), nil, datastore.WithOnePrimaryRead())
-		if err != nil {
-			return err
-		}
-		if found {
-			continue
-		}
 		doc := permissionDoc{
 			PermissionID: builtin.PermissionID(spec.Code),
 			Code:         spec.Code,
@@ -142,22 +118,12 @@ func ensureBootstrapPermissions(ctx context.Context, ds datastore.Store, registr
 			Created:      now,
 			Edited:       now,
 		}
-		if err := col.Insert(ctx, doc); err != nil && !errors.Is(err, datastore.ErrDuplicateKey) {
-			return err
-		}
+		records = append(records, datastore.SeedRecord{Filter: datastore.Eq("apiPath", spec.Code), Document: doc})
 	}
-	return nil
+	return datastore.EnsureSeeds(ctx, ds, rbacPaths, records)
 }
 
 func ensureBootstrapRoles(ctx context.Context, ds datastore.Store) error {
-	col := ds.Collection(rbacRoles)
-	found, err := col.FindOne(ctx, datastore.Eq("roleName", SuperAdminRoleName), nil, datastore.WithOnePrimaryRead())
-	if err != nil {
-		return err
-	}
-	if found {
-		return nil
-	}
 	now := time.Now().UTC().UnixMilli()
 	doc := roleDoc{
 		RoleID:      builtin.SuperAdminID,
@@ -168,8 +134,7 @@ func ensureBootstrapRoles(ctx context.Context, ds datastore.Store) error {
 		Created:     now,
 		Edited:      now,
 	}
-	if err := col.Insert(ctx, doc); err != nil && !errors.Is(err, datastore.ErrDuplicateKey) {
-		return err
-	}
-	return nil
+	return datastore.EnsureSeeds(ctx, ds, rbacRoles, []datastore.SeedRecord{
+		{Filter: datastore.Eq("roleName", SuperAdminRoleName), Document: doc},
+	})
 }

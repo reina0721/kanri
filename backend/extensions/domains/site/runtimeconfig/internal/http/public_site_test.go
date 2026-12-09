@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore/memstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/internal/schemas"
@@ -59,11 +61,77 @@ type unreadableSitePolicy struct {
 	api.Store
 }
 
-func (s unreadableSitePolicy) GetNamespace(ctx context.Context, ns string) (api.NamespaceRecord, bool, error) {
-	if ns == "security.login" {
+type countedSiteStore struct {
+	datastore.Store
+	reads        int
+	primaryReads int
+}
+
+func (s *countedSiteStore) Collection(name string) datastore.Collection {
+	return countedSettings{s.Store.Collection(name), s}
+}
+
+type countedSettings struct {
+	datastore.Collection
+	store *countedSiteStore
+}
+
+func (c countedSettings) Find(ctx context.Context, filter datastore.Filter, opts ...datastore.FindOption) (datastore.Cursor, error) {
+	c.store.reads++
+	var options datastore.FindOptions
+	for _, apply := range opts {
+		apply(&options)
+	}
+	if options.PrimaryRead {
+		c.store.primaryReads++
+	}
+	return c.Collection.Find(ctx, filter, opts...)
+}
+
+func (c countedSettings) FindOne(ctx context.Context, filter datastore.Filter, out any, opts ...datastore.FindOneOption) (bool, error) {
+	c.store.reads++
+	return c.Collection.FindOne(ctx, filter, out, opts...)
+}
+
+func TestSiteProjectionReadsOnlyPublicNamespacesInOnePrimaryQuery(t *testing.T) {
+	ctx := t.Context()
+	st := &countedSiteStore{Store: memstore.New("config")}
+	service, err := store.NewService(store.Options{Backend: store.NewDatastoreBackend(memstore.NewRouter(st, nil).For("runtimeconfig"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ns, raw := range map[string]string{"site.branding": `{"siteName":"First"}`, "mail.delivery": "malformed private record"} {
+		if err := st.Collection(store.SettingsCollection).Insert(ctx, map[string]any{"namespace": ns, "version": 1, "rawJson": raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := Handlers{Store: service, Schemas: testSiteSchemas(t), Responder: fakeResponder{}}
+	render := func(name string) {
+		t.Helper()
+		st.reads, st.primaryReads = 0, 0
+		w := httptest.NewRecorder()
+		h.getSiteConfig(w, httptest.NewRequest("GET", "/api/v1/site/config", nil), nil)
+		var got struct{ Data siteConfigDTO }
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != 200 || got.Data.SiteName != name || st.reads != 1 || st.primaryReads != 1 {
+			t.Fatalf("site config: HTTP %d, name %q, reads %d, primary reads %d", w.Code, got.Data.SiteName, st.reads, st.primaryReads)
+		}
+	}
+	render("First")
+	if _, err := st.Collection(store.SettingsCollection).UpdateOne(ctx, datastore.Eq("namespace", "site.branding"),
+		datastore.NewUpdate().Set("rawJson", `{"siteName":"Second"}`)); err != nil {
+		t.Fatal(err)
+	}
+	render("Second")
+}
+
+func (s unreadableSitePolicy) GetNamespace(ctx context.Context, namespace string) (api.NamespaceRecord, bool, error) {
+	if namespace == "security.login" {
 		return api.NamespaceRecord{}, false, errors.New("login policy unavailable")
 	}
-	return s.Store.GetNamespace(ctx, ns)
+	return s.Store.GetNamespace(ctx, namespace)
 }
 
 func TestPublicSiteConfigRejectsUnreadablePolicy(t *testing.T) {
@@ -125,6 +193,11 @@ func TestPublicSiteConfigContract(t *testing.T) {
 	if !reflect.DeepEqual(want, got) {
 		t.Fatalf("public contract differs from shared fixture: %s", body)
 	}
+	h.Store = struct{ api.Store }{svc}
+	if err := json.Unmarshal(render(), &got); err != nil || !reflect.DeepEqual(want, got) {
+		t.Fatalf("single-namespace store differs from shared fixture: %v", err)
+	}
+	h.Store = svc
 	for _, test := range []struct {
 		name string
 		mail MailSender

@@ -668,39 +668,63 @@ func (p publicPolicy) number(key string) float64 {
 	}
 }
 
-func (h Handlers) publicPolicies(ctx context.Context) (map[string]publicPolicy, error) {
+func (h Handlers) readNamespaces(ctx context.Context, namespaces []string) (api.NamespaceSnapshot, error) {
+	if batch, ok := h.Store.(api.NamespaceBatchReader); ok {
+		return batch.GetNamespaces(ctx, namespaces)
+	}
+	records := make(api.NamespaceSnapshot, len(namespaces))
+	for _, name := range namespaces {
+		rec, found, err := h.Store.GetNamespace(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			records[name] = rec
+		}
+	}
+	return records, nil
+}
+
+func (h Handlers) publicPolicies(ctx context.Context) (map[string]publicPolicy, api.NamespaceSnapshot, error) {
 	policies := make(map[string]publicPolicy)
+	namespaces := []string{"site.branding", "site.portal"}
 	for _, namespace := range []string{"security.login", "storage.quotas", "pats", "preview.renderer", "realtime.gateway", "search.engine", "collab.comments", "library.approvals", "library.collab", "notifications"} {
 		schema, registered := h.Schemas.Lookup(namespace)
 		if !registered {
 			continue
 		}
-		values := schemas.DefaultValues(schema)
-		rec, found, err := h.Store.GetNamespace(ctx, namespace)
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			for field := range values {
-				if value, ok := rec.Values[field]; ok {
-					values[field] = value
-				}
+		namespaces = append(namespaces, namespace)
+		policies[namespace] = schemas.DefaultValues(schema)
+	}
+	records, err := h.readNamespaces(ctx, namespaces)
+	if err != nil {
+		return nil, nil, err
+	}
+	for namespace, values := range policies {
+		for field := range values {
+			if value, ok := records[namespace].Values[field]; ok {
+				values[field] = value
 			}
 		}
-		policies[namespace] = values
 	}
-	return policies, nil
+	return policies, records, nil
 }
 
 func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *access.Principal) {
 	ctx := r.Context()
-	cfg, _, err := api.LoadSiteBranding(ctx, h.Store)
+	policies, records, err := h.publicPolicies(ctx)
 	if err != nil {
 		transport.ReportResult(ctx, transport.Failure(err))
 		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
 		return
 	}
-	portal, _, err := api.LoadSitePortal(ctx, h.Store)
+	cfg, _, err := api.LoadSiteBranding(ctx, records)
+	if err != nil {
+		transport.ReportResult(ctx, transport.Failure(err))
+		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
+		return
+	}
+	portal, _, err := api.LoadSitePortal(ctx, records)
 	if err != nil {
 		transport.ReportResult(ctx, transport.Failure(err))
 		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
@@ -710,12 +734,6 @@ func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *acces
 	if h.Mail != nil {
 		ready, err := h.Mail.Ready(ctx)
 		mailReady = err == nil && ready
-	}
-	policies, err := h.publicPolicies(ctx)
-	if err != nil {
-		transport.ReportResult(ctx, transport.Failure(err))
-		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
-		return
 	}
 
 	transport.ReportResult(ctx, transport.Succeeded)

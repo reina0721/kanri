@@ -13,6 +13,7 @@ import (
 // and revision rollback remain completely independent of any specific database engine.
 type Backend interface {
 	GetNamespace(ctx context.Context, namespace string) (api.NamespaceRecord, bool, error)
+	GetNamespaces(ctx context.Context, namespaces []string) (api.NamespaceSnapshot, error)
 	SaveNamespace(ctx context.Context, rec api.NamespaceRecord, rev api.NamespaceRevision) error
 	GetNamespaceRevision(ctx context.Context, namespace string, version int64) (api.NamespaceRevision, bool, error)
 	ListNamespaceRevisions(ctx context.Context, namespace string, page, pageSize int) ([]api.NamespaceRevision, int64, error)
@@ -109,6 +110,30 @@ func (b *DatastoreBackend) GetNamespace(ctx context.Context, namespace string) (
 		return api.NamespaceRecord{}, false, err
 	}
 	return rec, true, nil
+}
+
+func (b *DatastoreBackend) GetNamespaces(ctx context.Context, namespaces []string) (api.NamespaceSnapshot, error) {
+	out := make(api.NamespaceSnapshot, len(namespaces))
+	if len(namespaces) == 0 {
+		return out, nil
+	}
+	st, err := b.store()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[settingDoc](ctx, st.Collection(SettingsCollection),
+		datastore.In("namespace", namespaces...), datastore.WithPrimaryRead())
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		rec, err := decodeSettingDoc(row)
+		if err != nil {
+			return nil, err
+		}
+		out[row.Namespace] = rec
+	}
+	return out, nil
 }
 
 func (b *DatastoreBackend) SaveNamespace(ctx context.Context, rec api.NamespaceRecord, rev api.NamespaceRevision) error {

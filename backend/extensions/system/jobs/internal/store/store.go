@@ -311,23 +311,25 @@ func (s *Store) Claim(ctx context.Context, targetQueue string, defaultLease time
 		}
 		filter := datastore.And(conds...)
 
+		var candidate struct {
+			JobID string `ds:"jobId"`
+		}
+		found, err := col.FindOne(ctx, filter, &candidate,
+			datastore.WithOneSort(datastore.Desc("priority"), datastore.Asc("runAt"), datastore.Asc("createdAt")),
+			datastore.WithOnePrimaryRead(),
+		)
+		if err != nil || !found {
+			return queue.ClaimedJob{}, false, err
+		}
 		var claimed queue.ClaimedJob
 		var gotClaim, transitionedManual bool
-		err := st.WithinTx(ctx, func(txCtx context.Context) error {
-			var doc jobDocument
-			found, err := col.FindOne(txCtx, filter, &doc,
-				datastore.WithOneSort(datastore.Desc("priority"), datastore.Asc("runAt"), datastore.Asc("createdAt")),
-				datastore.WithOnePrimaryRead(),
-			)
-			if err != nil || !found {
-				return err
-			}
-			if err := col.LockForUpdate(txCtx, datastore.Eq("jobId", doc.JobID)); err != nil {
+		err = st.WithinTx(ctx, func(txCtx context.Context) error {
+			if err := col.LockForUpdate(txCtx, datastore.Eq("jobId", candidate.JobID)); err != nil {
 				return err
 			}
 			// Re-read under lock to verify no concurrent worker claimed it first.
 			var locked jobDocument
-			ok, err := col.FindOne(txCtx, datastore.And(datastore.Eq("jobId", doc.JobID), filter), &locked, datastore.WithOnePrimaryRead())
+			ok, err := col.FindOne(txCtx, datastore.And(datastore.Eq("jobId", candidate.JobID), filter), &locked, datastore.WithOnePrimaryRead())
 			if err != nil || !ok {
 				return err
 			}

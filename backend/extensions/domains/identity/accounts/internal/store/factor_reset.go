@@ -99,22 +99,34 @@ func (s *Store) createVerifiedSession(ctx context.Context, account api.Credentia
 	if err != nil {
 		return "", err
 	}
+	if account.UID == nil {
+		return "", staleFactor{}
+	}
+	if guarded, ok := st.(datastore.GuardedInserter); ok && parentSessionID == "" {
+		doc, err := newSessionDocument(account.UUID, *account.UID, token, meta, now, expiresAt)
+		if err != nil {
+			return "", err
+		}
+		inserted, err := guarded.InsertIfPresent(ctx, ColUserSessions, doc, ColUserAuths, verifiedAccountFilter(account))
+		if err != nil {
+			return "", err
+		}
+		if !inserted {
+			return "", staleFactor{}
+		}
+		return doc.SessionID, nil
+	}
 	err = st.WithinTx(ctx, func(tx context.Context) error {
 		col := st.Collection(ColUserAuths)
 		if err := col.LockForUpdate(tx, datastore.Eq("uid", *account.UID)); err != nil {
 			return err
 		}
-		var current document
-		found, err := col.FindOne(tx, datastore.Eq("UUID", account.UUID), &current, datastore.WithOnePrimaryRead())
+		var current struct{}
+		found, err := col.FindOne(tx, verifiedAccountFilter(account), &current, datastore.WithOnePrimaryRead())
 		if err != nil {
 			return err
 		}
-		if !found || current.FactorResetPending || current.FactorResetKey != account.FactorResetKey || current.Password != account.Password {
-			return staleFactor{}
-		}
-		// A recovery code can turn TOTP off during a successful login. Any still-active
-		// factor must be the same enrollment for which the caller checked its proof.
-		if (current.Factor == "totp" || current.Factor == "email") && current.FactorRevision != account.FactorRevision {
+		if !found {
 			return staleFactor{}
 		}
 		if parentSessionID != "" {
@@ -137,4 +149,19 @@ func (s *Store) createVerifiedSession(ctx context.Context, account api.Credentia
 		return err
 	})
 	return id, err
+}
+
+func verifiedAccountFilter(account api.Credentials) datastore.Filter {
+	resetKey := datastore.Eq("factorResetKey", account.FactorResetKey)
+	if account.FactorResetKey == "" {
+		resetKey = datastore.Or(datastore.Eq("factorResetKey", nil), resetKey)
+	}
+	// A recovery code may disable a factor. A factor that is still active
+	// must match the enrollment revision verified by the caller.
+	factor := datastore.Or(datastore.Eq("authenticatorType", nil), datastore.Nin("authenticatorType", "totp", "email"), revisionFilter(account.FactorRevision))
+	return datastore.And(
+		datastore.Eq("uid", *account.UID), datastore.Eq("UUID", account.UUID),
+		datastore.Eq("passwordHashHash", account.Password), resetKey, factor,
+		datastore.Or(datastore.Eq("factorResetPending", nil), datastore.Eq("factorResetPending", false)),
+	)
 }

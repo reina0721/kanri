@@ -59,7 +59,7 @@ func (f *Factory) Probe(ctx context.Context, spec storage.StoreSpec, _ storage.O
 		// Best-effort probe pool shutdown after probe outcome is recorded.
 		_ = st.Close(ctx)
 	}()
-	if err := st.Ping(ctx); err != nil {
+	if err := ctx.Err(); err != nil {
 		return storage.ProbeResult{OK: false, Code: "postgres.ping_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
 	}
 	caps := st.Capabilities()
@@ -109,13 +109,31 @@ type Store struct {
 	pool          *pgxpool.Pool
 	engineVersion string
 
-	mu       sync.RWMutex
-	ensured  map[string]bool
-	ttlRules map[string]ttlRule
-	closed   bool
+	mu          sync.RWMutex
+	ensured     map[string]bool
+	ttlRules    map[string]ttlRule
+	schemaEpoch uint64
+	closed      bool
 
 	sweepCancel context.CancelFunc
 	sweepDone   chan struct{}
+}
+
+func parsePoolConfig(dsn string) (*pgxpool.Config, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil || cfg.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeCacheStatement {
+		return cfg, err
+	}
+	// pgx consumes default_query_exec_mode while building the pool config.
+	// pgconn retains the resolved parameter, including settings from PGSERVICE.
+	resolved, err := pgconn.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if _, explicit := resolved.RuntimeParams["default_query_exec_mode"]; !explicit {
+		cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	}
+	return cfg, nil
 }
 
 func Open(ctx context.Context, id string, spec storage.StoreSpec) (*Store, error) {
@@ -124,7 +142,7 @@ func Open(ctx context.Context, id string, spec storage.StoreSpec) (*Store, error
 	if dsn == "" {
 		return nil, errors.New("postgres store requires non-empty 'dsn'")
 	}
-	poolCfg, err := pgxpool.ParseConfig(dsn)
+	poolCfg, err := parsePoolConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse postgres dsn: %w", err)
 	}
@@ -154,31 +172,20 @@ func Open(ctx context.Context, id string, spec storage.StoreSpec) (*Store, error
 	if err != nil {
 		return nil, fmt.Errorf("connect postgres: %w", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("ping postgres: %w", err)
-	}
 	var ver string
-	if err := pool.QueryRow(ctx, "SHOW server_version").Scan(&ver); err != nil {
+	var initialized bool
+	const metadataStatus = `SELECT current_setting('server_version'),
+		to_regclass(format('%I._kanri_schema_objects', $1::text)) IS NOT NULL AND
+		to_regclass(format('%I._kanri_ttl_specs', $1::text)) IS NOT NULL`
+	if err := pool.QueryRow(ctx, metadataStatus, schema).Scan(&ver, &initialized); err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("query postgres server_version: %w", err)
+		return nil, fmt.Errorf("query postgres metadata: %w", err)
 	}
-	if schema != "public" {
-		if _, err := pool.Exec(ctx, fmt.Sprintf(`CREATE SCHEMA IF NOT EXISTS "%s"`, schema)); err != nil {
+	if !initialized {
+		if err := initMetadata(ctx, pool, schema); err != nil {
 			pool.Close()
-			return nil, fmt.Errorf("ensure postgres schema %q: %w", schema, err)
+			return nil, err
 		}
-	}
-	ttlTable := fmt.Sprintf(`"%s"."_kanri_ttl_specs"`, schema)
-	if _, err := pool.Exec(ctx, fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
-		collection TEXT NOT NULL,
-		index_name TEXT NOT NULL,
-		field TEXT NOT NULL,
-		expire_after_ns BIGINT NOT NULL,
-		PRIMARY KEY (collection, index_name)
-	)`, ttlTable)); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("init postgres ttl metadata table: %w", err)
 	}
 
 	sweepCtx, sweepCancel := context.WithCancel(context.Background())
@@ -297,8 +304,11 @@ func (s *Store) activeTx(ctx context.Context) (pgx.Tx, bool) {
 	if ctx == nil {
 		return nil, false
 	}
-	tx, ok := ctx.Value(txContextKey{store: s}).(pgx.Tx)
-	return tx, ok && tx != nil
+	tx, ok := ctx.Value(txContextKey{store: s}).(*schemaTx)
+	if !ok {
+		return nil, false
+	}
+	return tx.Tx, true
 }
 
 func (s *Store) WithinTx(ctx context.Context, fn func(ctx context.Context) error) error {
@@ -315,15 +325,13 @@ func (s *Store) WithinTx(ctx context.Context, fn func(ctx context.Context) error
 	if err != nil {
 		return err
 	}
-	txCtx := context.WithValue(ctx, txContextKey{store: s}, tx)
+	defer tx.Rollback(ctx)
+	state := &schemaTx{Tx: tx}
+	txCtx := context.WithValue(ctx, txContextKey{store: s}, state)
 	if err := fn(txCtx); err != nil {
-		_ = tx.Rollback(ctx)
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return err
-	}
-	return nil
+	return state.commit(ctx, s)
 }
 
 type pgExecer interface {
@@ -370,7 +378,9 @@ func safeTableIdent(collection string) (string, error) {
 			return "", fmt.Errorf("%w: invalid collection name %q", datastore.ErrInvalidQuery, collection)
 		}
 	}
-	return "col_" + strings.ReplaceAll(collection, "-", "_"), nil
+	table := "col_" + strings.ReplaceAll(collection, "-", "_")
+	// PostgreSQL truncated longer unquoted and quoted identifiers in older releases.
+	return table[:min(len(table), 63)], nil
 }
 
 func (s *Store) qualifiedTable(tbl string) string {
@@ -402,99 +412,30 @@ func (s *Store) ensureTable(ctx context.Context, collection string) (string, err
 	if ok {
 		return tbl, nil
 	}
-	ex, err := s.execer(ctx)
-	if err != nil {
-		return "", err
-	}
-	ddl := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (id TEXT PRIMARY KEY, doc JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`, s.qualifiedTable(tbl))
-	if _, err := ex.Exec(ctx, ddl); err != nil {
-		return "", fmt.Errorf("create postgres table %q: %w", tbl, err)
-	}
-	if !s.InTx(ctx) {
-		s.mu.Lock()
-		s.ensured[tbl] = true
-		s.mu.Unlock()
-	}
-	return tbl, nil
-}
-
-func (s *Store) EnsureSchema(ctx context.Context, spec datastore.SchemaSpec) error {
-	tbl, err := s.ensureTable(ctx, spec.Collection)
-	if err != nil {
-		return err
-	}
-	ex, err := s.execer(ctx)
-	if err != nil {
-		return err
-	}
-	for _, idx := range spec.Indexes {
-		if idx.Name == "" || len(idx.Keys) == 0 {
-			continue
+	err = s.WithinTx(ctx, func(ctx context.Context) error {
+		state := ctx.Value(txContextKey{store: s}).(*schemaTx)
+		if state.tables[tbl] {
+			return nil
 		}
-		idxName := safePGIndexName(tbl, idx.Name)
-		if idx.Multikey {
-			if err := datastore.ValidateFieldPath(idx.Keys[0].Field); err != nil {
-				return err
+		for _, col := range state.prepared {
+			if col.table == tbl {
+				return nil
 			}
-			ddl := fmt.Sprintf(`CREATE INDEX IF NOT EXISTS "%s" ON %s USING GIN ((%s))`,
-				idxName, s.qualifiedTable(tbl), pgJSONBPath(idx.Keys[0].Field))
-			if _, err := ex.Exec(ctx, ddl); err != nil {
-				return fmt.Errorf("create postgres GIN index %q on %q: %w", idx.Name, spec.Collection, err)
-			}
-			continue
 		}
-		keyExprs := make([]string, 0, len(idx.Keys))
-		for _, k := range idx.Keys {
-			if err := datastore.ValidateFieldPath(k.Field); err != nil {
-				return err
-			}
-			expr := "(" + pgTextPath(k.Field) + ")"
-			if k.Field == "_id" {
-				expr = "id"
-			}
-			if k.Desc {
-				expr += " DESC"
-			}
-			keyExprs = append(keyExprs, expr)
+		if err := lockSchema(ctx, state.Tx, s.schema); err != nil {
+			return err
 		}
-		uniqueKW := ""
-		if idx.Unique {
-			uniqueKW = "UNIQUE "
+		ddl := fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s %s", s.qualifiedTable(tbl), tableColumns)
+		if _, err := state.Exec(ctx, ddl); err != nil {
+			return fmt.Errorf("create postgres table %q: %w", tbl, err)
 		}
-		whereClause := ""
-		if !idx.PartialFilter.IsEmpty() {
-			lit, err := buildPGLiteralFilter(idx.PartialFilter)
-			if err != nil {
-				return fmt.Errorf("partial filter for postgres index %q: %w", idx.Name, err)
-			}
-			whereClause = " WHERE " + lit
+		if state.tables == nil {
+			state.tables = make(map[string]bool)
 		}
-		ddl := fmt.Sprintf(`CREATE %sINDEX IF NOT EXISTS "%s" ON %s (%s)%s`,
-			uniqueKW, idxName, s.qualifiedTable(tbl), strings.Join(keyExprs, ", "), whereClause)
-		if _, err := ex.Exec(ctx, ddl); err != nil {
-			return fmt.Errorf("create postgres index %q on %q: %w", idx.Name, spec.Collection, err)
-		}
-		if idx.TTL {
-			rule := ttlRule{
-				collection:  spec.Collection,
-				indexName:   idx.Name,
-				field:       idx.Keys[0].Field,
-				expireAfter: idx.ExpireAfter,
-			}
-			ttlTable := fmt.Sprintf(`"%s"."_kanri_ttl_specs"`, s.schema)
-			if _, err := ex.Exec(ctx,
-				fmt.Sprintf(`INSERT INTO %s (collection, index_name, field, expire_after_ns) VALUES ($1,$2,$3,$4)
-				ON CONFLICT (collection, index_name) DO UPDATE SET field = EXCLUDED.field, expire_after_ns = EXCLUDED.expire_after_ns`, ttlTable),
-				rule.collection, rule.indexName, rule.field, int64(rule.expireAfter),
-			); err != nil {
-				return fmt.Errorf("register postgres ttl rule %q: %w", idx.Name, err)
-			}
-			s.mu.Lock()
-			s.ttlRules[rule.collection+"::"+rule.indexName] = rule
-			s.mu.Unlock()
-		}
-	}
-	return nil
+		state.tables[tbl] = true
+		return nil
+	})
+	return tbl, err
 }
 
 func (s *Store) InspectSchema(ctx context.Context, spec datastore.SchemaSpec) (datastore.SchemaReport, error) {
@@ -746,16 +687,7 @@ func (c *pgCollection) Insert(ctx context.Context, doc any) error {
 	if err != nil {
 		return err
 	}
-	m, err := datastore.EncodeDocument(doc)
-	if err != nil {
-		return err
-	}
-	id, ok := datastore.ExtractID(m)
-	if !ok {
-		id = randomID()
-	}
-	m["_id"] = id
-	raw, err := datastore.MarshalCanonicalJSON(m)
+	id, raw, err := encodeInsert(doc)
 	if err != nil {
 		return err
 	}
