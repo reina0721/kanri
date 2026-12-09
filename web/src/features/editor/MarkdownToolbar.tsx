@@ -17,12 +17,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { uploadAsset } from '@/lib/api/assets'
-import { mapApiError } from '@/lib/api/errors'
-import { isImageFile } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/lib/useIsMobile'
-import { toast } from 'sonner'
 import {
   Bold,
   ClipboardPaste,
@@ -52,8 +48,7 @@ import { MarkdownEditorRef } from './MarkdownEditor'
 
 type Props = {
   editorRef: React.RefObject<MarkdownEditorRef>
-  onAssetVersionChange?: (version: number) => void
-  pageId: string
+  uploadFile: (file: File) => Promise<void>
   previewVisible: boolean
   previewStacked: boolean
   onTogglePreview: () => void
@@ -64,8 +59,7 @@ type Props = {
 
 export default function MarkdownToolbar({
   editorRef,
-  onAssetVersionChange,
-  pageId,
+  uploadFile,
   previewVisible,
   previewStacked,
   onTogglePreview,
@@ -115,16 +109,8 @@ export default function MarkdownToolbar({
     setUploadingAttachment(true)
     try {
       for (const file of Array.from(files)) {
-        const res = await uploadAsset(pageId, file)
-        const snippet = isImageFile(file.name, file.type)
-          ? `![${file.name}](${res.file})`
-          : `[${file.name}](${res.file})`
-        editorRef.current?.insertAtCursor(snippet)
-        toast.success(t('markdownEditor.uploadedToast', { filename: file.name }))
+        await uploadFile(file)
       }
-      onAssetVersionChange?.(Date.now())
-    } catch (err) {
-      toast.error(mapApiError(err).message)
     } finally {
       setUploadingAttachment(false)
       if (fileInputRef.current) fileInputRef.current.value = ''

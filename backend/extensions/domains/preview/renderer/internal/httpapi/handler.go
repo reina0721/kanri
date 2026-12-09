@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -21,30 +23,18 @@ type Guard interface {
 	RequireActiveSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 }
 
-type AccountSummary = struct {
-	AccountID string
-	UID       int64
-	Email     string
-	Roles     []string
-	CreatedAt int64
-}
-
-type AccountDirectory interface {
-	ByAccountID(ctx context.Context, accountID string) (AccountSummary, bool, error)
-}
-
 type PlatformPermCheck interface {
 	AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error)
 }
 
 type Handlers struct {
-	Service   api.Service
-	Guard     Guard
-	Responder transport.Responder
-	PermCheck PlatformPermCheck
-	Admission admission.Policy
-	Accounts  AccountDirectory
-	Clock     clock.Source
+	Service       api.Service
+	Guard         Guard
+	Responder     transport.Responder
+	PermCheck     PlatformPermCheck
+	Admission     admission.Policy
+	PeerExtractor geoip.PeerExtractor
+	Clock         clock.Source
 }
 
 func (h Handlers) isSuperAdmin(ctx context.Context, p access.Principal) bool {
@@ -206,13 +196,20 @@ func (h Handlers) getPreviewPage(w http.ResponseWriter, r *http.Request, p acces
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "renderer.invalid_input")
 		return
 	}
-	actor := api.WatermarkActor{AccountID: p.AccountID}
-	if h.Accounts != nil {
-		if acc, found, aErr := h.Accounts.ByAccountID(r.Context(), p.AccountID); aErr == nil && found {
-			actor.UID = acc.UID
-			actor.Email = acc.Email
-			actor.UserName = acc.Email
+	actor := api.WatermarkActor{AccountID: p.AccountID, UID: p.UID}
+	var peer netip.Addr
+	if h.PeerExtractor != nil {
+		peer, _ = h.PeerExtractor.ClientIP(r)
+	}
+	if !peer.IsValid() {
+		if remote, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+			peer = remote.Addr()
+		} else {
+			peer, _ = netip.ParseAddr(r.RemoteAddr)
 		}
+	}
+	if peer.IsValid() && peer.Zone() == "" {
+		actor.ClientIP = peer.Unmap().String()
 	}
 	pdfBytes, watermarked, err := h.Service.GetNodePreviewPage(r.Context(), spaceID, nodeID, actor, h.isSuperAdmin(r.Context(), p), pageNum)
 	if err != nil {

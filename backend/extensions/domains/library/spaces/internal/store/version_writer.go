@@ -408,6 +408,9 @@ func (s *Store) CommitFileVersion(ctx context.Context, in api.CommitFileInput) (
 		if !fauFound {
 			return api.ConflictError{Reason: "version_mismatch", CurrentVersionNo: cur.CurrentVersionNo, CurrentBlobHash: cur.BlobHash, CurrentPath: fullPath}
 		}
+		if err := s.pruneShareAttachments(txCtx, st, updated); err != nil {
+			return err
+		}
 		revNo, err = s.nextSpaceRevision(txCtx, st, in.SpaceID, now)
 		if err != nil {
 			return err

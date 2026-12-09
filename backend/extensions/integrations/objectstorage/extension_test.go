@@ -70,7 +70,7 @@ func TestBindLocalLifecycleOpensAndClosesRootInHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PresignPut: %v", err)
 	}
-	token := strings.TrimPrefix(grant.URL, "https://cdn.example.test/api/v1/storage/direct/")
+	token := strings.TrimPrefix(grant.URL, "/api/v1/storage/direct/")
 	if _, n, err := ports.LocalTokens.VerifyAndWriteUpload(t.Context(), token, strings.NewReader("hello"), 5); err != nil || n != 5 {
 		t.Fatalf("VerifyAndWriteUpload: n=%d err=%v", n, err)
 	}

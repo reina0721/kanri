@@ -38,7 +38,6 @@ func (*LocalDriverFactory) Meta() storage.DriverMeta {
 		Description: "Jailed local filesystem object store (os.Root) with HMAC-signed direct upload and download tokens.",
 		Fields: []storage.DriverFieldSpec{
 			{Key: "root", Type: "string", Required: true, Placeholder: ".data/blobs"},
-			{Key: "publicBaseUrl", Type: "string", Placeholder: "Optional public URL prefix"},
 		},
 	}
 }
@@ -76,10 +75,8 @@ func (f *LocalDriverFactory) Open(ctx context.Context, id string, spec storage.S
 	if root == "" {
 		return storage.OpenedStore{}, errors.New("local blob store requires non-empty 'root'")
 	}
-	pubBase, _ := spec.Config["publicBaseUrl"].(string)
 	st := localdriver.New(localdriver.Options{
 		RootDir:       root,
-		PublicBaseURL: strings.TrimRight(strings.TrimSpace(pubBase), "/"),
 		SigningSecret: opts.SigningSecret,
 		Clock:         f.clk,
 		Random:        f.rnd,

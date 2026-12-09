@@ -13,7 +13,7 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
-	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
 	"golang.org/x/crypto/bcrypt"
@@ -420,6 +420,9 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 		if !fauFound {
 			return api.ConflictError{Reason: "version_mismatch", CurrentVersionNo: cur.CurrentVersionNo, CurrentBlobHash: cur.BlobHash, CurrentPath: fullPath}
 		}
+		if err := s.pruneShareAttachments(txCtx, st, updated); err != nil {
+			return err
+		}
 		revNo, err = s.nextSpaceRevision(txCtx, st, in.SpaceID, in.Now)
 		if err != nil {
 			return err
@@ -573,6 +576,11 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 		}
 		if !found {
 			return api.ErrNotFound
+		}
+		if updated.PreviewKind != doc.PreviewKind {
+			if err := s.pruneShareAttachments(txCtx, st, updated); err != nil {
+				return err
+			}
 		}
 		if moving {
 			movedAncestors[updated.NodeID] = slices.Clone(newAncestors)
@@ -729,6 +737,7 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 			),
 			datastore.NewUpdate().
 				Set("active", false).
+				Inc("shareEpoch", int64(1)).
 				Set("deletedAt", now).
 				Set("deletedBy", actor.AccountID).
 				Set("deleteBatchId", batchID).
@@ -770,6 +779,7 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 				),
 				datastore.NewUpdate().
 					Set("active", false).
+					Inc("shareEpoch", int64(1)).
 					Set("deletedAt", now).
 					Set("deletedBy", actor.AccountID).
 					Set("deleteBatchId", batchID).
@@ -1358,11 +1368,12 @@ func hashShareToken(raw string) string {
 }
 
 func (s *Store) CreateShare(ctx context.Context, in api.CreateShareInput) (api.ShareLink, string, error) {
+	ctx = hotcache.WithFreshReads(ctx)
 	doc, err := s.loadActiveNode(ctx, in.SpaceID, in.NodeID)
 	if err != nil {
 		return api.ShareLink{}, "", err
 	}
-	dec, err := s.requireVisibleAndCap(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, in.Actor, capShare)
+	dec, err := s.canDelegate(ctx, doc, in.Actor, false)
 	if err != nil {
 		return api.ShareLink{}, "", err
 	}
@@ -1374,7 +1385,7 @@ func (s *Store) CreateShare(ctx context.Context, in api.CreateShareInput) (api.S
 		return api.ShareLink{}, "", api.ErrInvalidInput
 	}
 	// Never allow a user who lacks download permission to mint a download-enabled share link!
-	if mode == api.ShareModePreviewAndDL && !hasCap(dec, capDownload) {
+	if mode == api.ShareModePreviewAndDL && (!hasCap(dec, capDownload) || !in.Actor.ScopeAllowed("files:download")) {
 		return api.ShareLink{}, "", api.ErrForbidden
 	}
 	scope := in.AccessScope
@@ -1384,7 +1395,11 @@ func (s *Store) CreateShare(ctx context.Context, in api.CreateShareInput) (api.S
 	if scope != api.ShareScopeInternal && scope != api.ShareScopePublic {
 		return api.ShareLink{}, "", api.ErrInvalidInput
 	}
-	if scope == api.ShareScopePublic && !s.allowPublicShares(ctx) {
+	policy, err := s.readSharePolicy(ctx)
+	if err != nil {
+		return api.ShareLink{}, "", err
+	}
+	if scope == api.ShareScopePublic && !policy.AllowPublicShares {
 		return api.ShareLink{}, "", api.ErrPublicSharesDisabled
 	}
 	var passHash string
@@ -1412,6 +1427,7 @@ func (s *Store) CreateShare(ctx context.Context, in api.CreateShareInput) (api.S
 		return api.ShareLink{}, "", err
 	}
 	sd := shareDoc{
+		Revision: 1, RootEpoch: doc.ShareEpoch, CreatedWithOverride: in.Actor.SuperAdmin,
 		ShareID:      shareID,
 		TokenHash:    hashShareToken(rawToken),
 		SpaceID:      in.SpaceID,
@@ -1425,7 +1441,24 @@ func (s *Store) CreateShare(ctx context.Context, in api.CreateShareInput) (api.S
 		CreatedBy:    in.Actor.AccountID,
 		CreatedAt:    in.Now,
 	}
-	if err := st.Collection(colShares).Insert(ctx, sd); err != nil {
+	if in.MaxViews < 0 || (in.ExpiresAt != nil && *in.ExpiresAt <= in.Now) {
+		return api.ShareLink{}, "", api.ErrInvalidInput
+	}
+	err = st.WithinTx(ctx, func(tx context.Context) error {
+		root, err := s.loadActiveNode(tx, in.SpaceID, in.NodeID)
+		if err != nil {
+			return err
+		}
+		if root.ShareEpoch != doc.ShareEpoch {
+			return api.ErrConflict
+		}
+		sd.Attachments, err = s.approveAttachments(tx, root, in.AttachmentNodeIDs, in.DocumentVersionNo, in.Actor, in.Actor, mode == api.ShareModePreviewAndDL, policy)
+		if err != nil {
+			return err
+		}
+		return st.Collection(colShares).Insert(tx, sd)
+	})
+	if err != nil {
 		return api.ShareLink{}, "", err
 	}
 	return toShareLink(sd), rawToken, nil
@@ -1433,6 +1466,7 @@ func (s *Store) CreateShare(ctx context.Context, in api.CreateShareInput) (api.S
 
 func toShareLink(d shareDoc) api.ShareLink {
 	return api.ShareLink{
+		Revision: d.Revision, AttachmentNodeIDs: attachmentIDs(d),
 		ShareID:     d.ShareID,
 		SpaceID:     d.SpaceID,
 		NodeID:      d.NodeID,
@@ -1449,16 +1483,22 @@ func toShareLink(d shareDoc) api.ShareLink {
 }
 
 func (s *Store) ListShares(ctx context.Context, spaceID string, actor api.Actor) ([]api.ShareLink, error) {
+	links, _, err := s.ListNodeShares(ctx, spaceID, "", actor, 1, 100)
+	return links, err
+}
+
+func (s *Store) ListNodeShares(ctx context.Context, spaceID, nodeID string, actor api.Actor, page, pageSize int) ([]api.ShareLink, int64, error) {
+	ctx = hotcache.WithFreshReads(ctx)
 	if _, err := s.loadActiveSpace(ctx, spaceID); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	dec, err := s.evalNode(ctx, spaceID, "", nil, actor)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	st, err := s.store()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	filters := []datastore.Filter{
 		datastore.Eq("spaceId", spaceID),
@@ -1467,25 +1507,41 @@ func (s *Store) ListShares(ctx context.Context, spaceID string, actor api.Actor)
 	if !hasCap(dec, capManageACL) {
 		filters = append(filters, datastore.Eq("createdBy", actor.AccountID))
 	}
+	if nodeID != "" {
+		filters = append(filters, datastore.Eq("nodeId", nodeID))
+	}
+	if page < 1 || pageSize < 1 || pageSize > 100 {
+		return nil, 0, api.ErrInvalidInput
+	}
+	total, err := st.Collection(colShares).Count(ctx, datastore.And(filters...))
+	if err != nil {
+		return nil, 0, err
+	}
 	docs, err := datastore.FindAll[shareDoc](
 		ctx,
 		st.Collection(colShares),
 		datastore.And(filters...),
 		datastore.WithSort(datastore.Desc("createdAt")),
-		datastore.WithLimit(100),
+		datastore.WithSkip(int64(page-1)*int64(pageSize)), datastore.WithLimit(int64(pageSize)),
 		datastore.WithPrimaryRead(),
 	)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	epochs, err := currentAttachmentEpochs(ctx, st, spaceID, docs)
+	if err != nil {
+		return nil, 0, err
 	}
 	out := make([]api.ShareLink, 0, len(docs))
 	for _, d := range docs {
+		d.Attachments = currentAttachments(d, epochs)
 		out = append(out, toShareLink(d))
 	}
-	return out, nil
+	return out, total, nil
 }
 
 func (s *Store) RevokeShare(ctx context.Context, spaceID, shareID string, actor api.Actor, now int64) error {
+	ctx = hotcache.WithFreshReads(ctx)
 	st, err := s.store()
 	if err != nil {
 		return err
@@ -1517,86 +1573,33 @@ func (s *Store) RevokeShare(ctx context.Context, spaceID, shareID string, actor 
 	return err
 }
 
-func (s *Store) allowPublicShares(ctx context.Context) bool {
-	if s.runtimeCfg == nil {
-		return true
-	}
-	type portalShareCfg struct {
-		AllowPublicShares bool `json:"allowPublicShares"`
-	}
-	cfg, _, err := runtimecfg.Load(ctx, s.runtimeCfg, "site.portal", portalShareCfg{AllowPublicShares: true})
-	if err != nil {
-		return true
-	}
-	return cfg.AllowPublicShares
-}
-
-func (s *Store) verifyShareAccess(ctx context.Context, rawToken, password, authenticatedAccountID string, now int64) (shareDoc, nodeDoc, spaceDoc, error) {
-	st, err := s.store()
-	if err != nil {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, err
-	}
-	var d shareDoc
-	found, err := st.Collection(colShares).FindOne(
-		ctx,
-		datastore.Eq("tokenHash", hashShareToken(strings.TrimSpace(rawToken))),
-		&d,
-		datastore.WithOnePrimaryRead(),
-	)
-	if err != nil {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, err
-	}
-	if !found {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, api.ErrNotFound
-	}
-	if d.RevokedAt != nil || (d.ExpiresAt != nil && *d.ExpiresAt > 0 && *d.ExpiresAt <= now) || (d.MaxViews > 0 && d.ViewCount >= d.MaxViews) {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, api.ErrShareExpired
-	}
-	if d.AccessScope == api.ShareScopeInternal && authenticatedAccountID == "" {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, api.ErrShareUnauthorized
-	}
-	if d.PasswordHash != "" {
-		if bcrypt.CompareHashAndPassword([]byte(d.PasswordHash), []byte(password)) != nil {
-			return shareDoc{}, nodeDoc{}, spaceDoc{}, api.ErrShareUnauthorized
-		}
-	}
-	sp, err := s.loadActiveSpace(ctx, d.SpaceID)
-	if err != nil {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, err
-	}
-	node, err := s.loadActiveNode(ctx, d.SpaceID, d.NodeID)
-	if err != nil {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, err
-	}
-	return d, node, sp, nil
-}
-
 func (s *Store) renderShareWatermark(sp spaceDoc, node nodeDoc, d shareDoc, actor api.Actor) (bool, string) {
 	enabled := sp.WatermarkEnabled || d.Mode == api.ShareModePreviewOnly
-	if !enabled {
-		return false, ""
+	return enabled, s.watermarkText(sp, node.Name, actor, d.Mode == api.ShareModePreviewOnly)
+}
+
+func (s *Store) watermarkText(sp spaceDoc, fileName string, actor api.Actor, force bool) string {
+	if !sp.WatermarkEnabled && !force {
+		return ""
 	}
-	userName := strings.TrimSpace(actor.DisplayName)
-	if userName == "" {
-		userName = strings.TrimSpace(actor.Watermark)
+	name := strings.TrimSpace(actor.DisplayName)
+	if name == "" {
+		name = strings.TrimSpace(actor.Watermark)
 	}
-	if userName == "" {
-		userName = "Shared Preview"
+	if name == "" {
+		name = actor.AccountID
 	}
-	if strings.TrimSpace(sp.WatermarkTemplate) != "" {
-		return true, spaces.RenderWatermarkTemplate(sp.WatermarkTemplate, spaces.WatermarkVars{
-			UserName:  userName,
-			UID:       actor.UID,
-			Email:     actor.Email,
-			SpaceName: sp.Name,
-			FileName:  node.Name,
-			Now:       clock.Now(s.clock),
-		})
+	if name == "" {
+		name = "Shared Preview"
 	}
-	return true, userName
+	return spaces.RenderWatermarkTemplate(sp.WatermarkTemplate, spaces.WatermarkVars{
+		UserName: name, UID: actor.UID, Email: actor.Email, SpaceName: sp.Name, FileName: fileName,
+		ClientIP: actor.ClientIP, Now: clock.Now(s.clock),
+	})
 }
 
 func (s *Store) PeekShare(ctx context.Context, rawToken, authenticatedAccountID string, now int64) (api.ShareInfo, error) {
+	ctx = hotcache.WithFreshReads(ctx)
 	st, err := s.store()
 	if err != nil {
 		return api.ShareInfo{}, err
@@ -1626,88 +1629,65 @@ func (s *Store) PeekShare(ctx context.Context, rawToken, authenticatedAccountID 
 		Expired:          expired,
 	}
 	if !expired && !requiresAuth && !requiresPassword {
-		if node, err := s.loadActiveNode(ctx, d.SpaceID, d.NodeID); err == nil {
-			info.Kind = node.Kind
-			info.Name = node.Name
+		sp, err := s.loadActiveSpace(ctx, d.SpaceID)
+		if err != nil {
+			return info, err
 		}
+		policy, err := s.readSharePolicy(ctx)
+		if err != nil {
+			return info, err
+		}
+		if sp.ArchivedAt != nil || d.AccessScope == api.ShareScopePublic && !policy.AllowPublicShares {
+			info.Expired = true
+			return info, nil
+		}
+		root, err := s.loadActiveNode(ctx, d.SpaceID, d.NodeID)
+		if err != nil {
+			return info, err
+		}
+		issuer, err := s.activeIssuer(ctx, d, now)
+		if err != nil {
+			return info, err
+		}
+		if root.ShareEpoch != d.RootEpoch {
+			info.Expired = true
+			return info, nil
+		}
+		if _, err = s.canDelegate(ctx, root, issuer, false); err != nil {
+			return info, api.ErrNotFound
+		}
+		info.Kind, info.Name = root.Kind, root.Name
 	}
 	return info, nil
 }
 
-func (s *Store) buildShareFileAccess(ctx context.Context, d shareDoc, sp spaceDoc, node nodeDoc, actor api.Actor) (api.ShareAccessResult, error) {
-	wmEnabled, wmText := s.renderShareWatermark(sp, node, d, actor)
-	out := api.ShareAccessResult{
-		ShareID:          d.ShareID,
-		SpaceID:          d.SpaceID,
-		NodeID:           node.NodeID,
-		Name:             node.Name,
-		Kind:             node.Kind,
-		Mode:             d.Mode,
-		MIMEType:         node.MIMEType,
-		PreviewKind:      node.PreviewKind,
-		SizeBytes:        node.SizeBytes,
-		WatermarkEnabled: wmEnabled,
-		WatermarkText:    wmText,
-	}
-	if node.Kind == api.NodeKindFile {
-		prev, err := s.blobGrants.IssuePreviewGrant(ctx, StreamGrantInput{
-			SHA256:        node.BlobHash,
-			Filename:      node.Name,
-			MIMEType:      node.MIMEType,
-			AccountID:     actor.AccountID,
-			WatermarkText: wmText,
-			TTL:           defaultStreamGrantTTL,
-		})
-		if err != nil {
-			return api.ShareAccessResult{}, err
-		}
-		out.PreviewURL = prev.URL
-		out.ExpiresAt = prev.ExpiresAt
-		if d.Mode == api.ShareModePreviewAndDL {
-			dl, err := s.blobGrants.IssueDownloadGrant(ctx, StreamGrantInput{
-				SHA256:    node.BlobHash,
-				Filename:  node.Name,
-				MIMEType:  node.MIMEType,
-				AccountID: actor.AccountID,
-				TTL:       defaultStreamGrantTTL,
-			})
-			if err != nil {
-				return api.ShareAccessResult{}, err
-			}
-			out.DownloadURL = dl.URL
-		}
-	}
-	return out, nil
-}
-
-func (s *Store) AccessShare(ctx context.Context, rawToken, password string, actor api.Actor, now int64) (api.ShareAccessResult, error) {
-	d, node, sp, err := s.verifyShareAccess(ctx, rawToken, password, actor.AccountID, now)
-	if err != nil {
-		return api.ShareAccessResult{}, err
-	}
-	st, err := s.store()
-	if err != nil {
-		return api.ShareAccessResult{}, err
-	}
-	// View count increment is best-effort telemetry after access authorization succeeds.
-	_, _ = st.Collection(colShares).UpdateOne(ctx, datastore.Eq("shareId", d.ShareID), datastore.NewUpdate().Inc("viewCount", int64(1)))
-	return s.buildShareFileAccess(ctx, d, sp, node, actor)
-}
-
 func (s *Store) ListShareTree(ctx context.Context, rawToken, password, parentID string, actor api.Actor, now int64, page, pageSize int) ([]api.ShareNodeItem, int64, error) {
-	d, rootNode, _, err := s.verifyShareAccess(ctx, rawToken, password, actor.AccountID, now)
+	var items []api.ShareNodeItem
+	var total int64
+	_, err := s.withShareView(ctx, rawToken, password, actor, now, func(d shareAccess, root nodeDoc, _ spaceDoc, issuer api.Actor, _ shareView) error {
+		var err error
+		items, total, err = s.readShareTree(ctx, d, root, parentID, issuer, page, pageSize)
+		return err
+	})
 	if err != nil {
 		return nil, 0, err
 	}
+	return items, total, nil
+}
+
+func (s *Store) readShareTree(ctx context.Context, d shareAccess, rootNode nodeDoc, parentID string, issuer api.Actor, page, pageSize int) ([]api.ShareNodeItem, int64, error) {
 	if rootNode.Kind != api.NodeKindFolder {
 		return nil, 0, api.ErrNotAFolder
+	}
+	if _, err := s.shareTarget(ctx, d, rootNode, rootNode.NodeID, issuer); err != nil {
+		return nil, 0, err
 	}
 	targetParentID := strings.TrimSpace(parentID)
 	if targetParentID == "" {
 		targetParentID = rootNode.NodeID
 	}
 	if targetParentID != rootNode.NodeID {
-		targetNode, err := s.loadActiveNode(ctx, d.SpaceID, targetParentID)
+		targetNode, err := s.shareTarget(ctx, d, rootNode, targetParentID, issuer)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -1727,60 +1707,42 @@ func (s *Store) ListShareTree(ctx context.Context, rawToken, password, parentID 
 		datastore.Eq("parentId", targetParentID),
 		datastore.Exists("deletedAt", false),
 	)
-	col := st.Collection(colNodes)
-	total, err := col.Count(ctx, filter)
-	if err != nil {
-		return nil, 0, err
+	if page < 1 || pageSize < 1 || pageSize > 100 {
+		return nil, 0, api.ErrInvalidInput
 	}
-	skip := int64((page - 1) * pageSize)
-	docs, err := datastore.FindAll[nodeDoc](
-		ctx,
-		col,
-		filter,
-		datastore.WithSort(datastore.Asc("kind"), datastore.Asc("nameLower")),
-		datastore.WithSkip(skip),
-		datastore.WithLimit(int64(pageSize)),
-	)
-	if err != nil {
-		return nil, 0, err
-	}
-	items := make([]api.ShareNodeItem, 0, len(docs))
-	for _, nd := range docs {
-		items = append(items, api.ShareNodeItem{
-			NodeID:      nd.NodeID,
-			ParentID:    nd.ParentID,
-			Name:        nd.Name,
-			Kind:        nd.Kind,
-			SizeBytes:   nd.SizeBytes,
-			MIMEType:    nd.MIMEType,
-			PreviewKind: nd.PreviewKind,
-			UpdatedAt:   nd.UpdatedAt,
-		})
+	start := int64(page-1) * int64(pageSize)
+	items := make([]api.ShareNodeItem, 0, pageSize)
+	var total int64
+	for offset := int64(0); ; offset += shareReadBatchSize {
+		nodes, err := datastore.FindAll[nodeDoc](ctx, st.Collection(colNodes), filter, datastore.WithPrimaryRead(), datastore.WithSort(datastore.Asc("kind"), datastore.Asc("normalizedName"), datastore.Asc("nodeId")), datastore.WithSkip(offset), datastore.WithLimit(shareReadBatchSize))
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(nodes) == 0 {
+			break
+		}
+		targets := make([]ACLNodeTarget, 0, len(nodes))
+		for _, n := range nodes {
+			targets = append(targets, ACLNodeTarget{NodeID: n.NodeID, AncestorIDs: n.AncestorIDs})
+		}
+		decisions, err := s.acl.EvaluateBatch(ctx, d.SpaceID, issuer.AccountID, issuer.SuperAdmin, targets)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, nd := range nodes {
+			if dec := decisions[nd.NodeID]; !hasCap(dec, capPreview) || !hasCap(dec, capShare) {
+				continue
+			}
+			if total >= start && len(items) < pageSize {
+				items = append(items, api.ShareNodeItem{NodeID: nd.NodeID, ParentID: nd.ParentID, Name: nd.Name, Kind: nd.Kind, SizeBytes: nd.SizeBytes, MIMEType: nd.MIMEType, PreviewKind: nd.PreviewKind, UpdatedAt: nd.UpdatedAt})
+			}
+			total++
+		}
+		if len(nodes) < shareReadBatchSize {
+			break
+		}
 	}
 	return items, total, nil
-}
-
-func (s *Store) AccessShareNode(ctx context.Context, rawToken, password, nodeID string, actor api.Actor, now int64) (api.ShareAccessResult, error) {
-	d, rootNode, sp, err := s.verifyShareAccess(ctx, rawToken, password, actor.AccountID, now)
-	if err != nil {
-		return api.ShareAccessResult{}, err
-	}
-	targetID := strings.TrimSpace(nodeID)
-	if targetID == "" {
-		return api.ShareAccessResult{}, api.ErrInvalidInput
-	}
-	targetNode := rootNode
-	if targetID != rootNode.NodeID {
-		loaded, err := s.loadActiveNode(ctx, d.SpaceID, targetID)
-		if err != nil {
-			return api.ShareAccessResult{}, err
-		}
-		if !slices.Contains(loaded.AncestorIDs, rootNode.NodeID) {
-			return api.ShareAccessResult{}, api.ErrNotFound
-		}
-		targetNode = loaded
-	}
-	return s.buildShareFileAccess(ctx, d, sp, targetNode, actor)
 }
 
 // --- Background Workers (Blob References + Expired Trash Purge) ---

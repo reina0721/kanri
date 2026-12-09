@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 )
@@ -216,6 +217,15 @@ func LoadSiteBranding(ctx context.Context, reader runtimecfg.Reader) (SiteBrandi
 	}, ver, nil
 }
 
+type SharePolicy = struct {
+	AllowPublicShares, AllowShareAttachments bool
+	ViewTTL                                  time.Duration
+}
+
+type SharePolicyReader interface {
+	SharePolicy(context.Context) (SharePolicy, error)
+}
+
 // SitePortalPolicy holds console-editable web user portal runtime defaults and feature switches.
 type SitePortalPolicy struct {
 	ConsoleURL                 string
@@ -227,6 +237,8 @@ type SitePortalPolicy struct {
 	DirectorySearchEnabled     bool
 	DirectoryShowEmail         bool
 	AllowPublicShares          bool
+	AllowShareAttachments      bool
+	ShareViewTTLMinutes        int
 	ShareDefaultExpiryDays     int
 	RealtimeEnabled            bool
 	RealtimeAutoRefresh        bool
@@ -245,6 +257,8 @@ type sitePortalJSON struct {
 	DirectorySearchEnabled     bool     `json:"directorySearchEnabled"`
 	DirectoryShowEmail         bool     `json:"directoryShowEmail"`
 	AllowPublicShares          bool     `json:"allowPublicShares"`
+	AllowShareAttachments      bool     `json:"allowShareAttachments"`
+	ShareViewTTLMinutes        int      `json:"shareViewTtlMinutes"`
 	ShareDefaultExpiryDays     int      `json:"shareDefaultExpiryDays"`
 	RealtimeEnabled            bool     `json:"realtimeEnabled"`
 	RealtimeAutoRefresh        bool     `json:"realtimeAutoRefresh"`
@@ -265,6 +279,8 @@ func DefaultSitePortalPolicy() SitePortalPolicy {
 		DirectorySearchEnabled:     true,
 		DirectoryShowEmail:         true,
 		AllowPublicShares:          true,
+		AllowShareAttachments:      true,
+		ShareViewTTLMinutes:        30,
 		ShareDefaultExpiryDays:     7,
 		RealtimeEnabled:            true,
 		RealtimeAutoRefresh:        false,
@@ -287,6 +303,8 @@ func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPo
 		DirectorySearchEnabled:     def.DirectorySearchEnabled,
 		DirectoryShowEmail:         def.DirectoryShowEmail,
 		AllowPublicShares:          def.AllowPublicShares,
+		AllowShareAttachments:      def.AllowShareAttachments,
+		ShareViewTTLMinutes:        def.ShareViewTTLMinutes,
 		ShareDefaultExpiryDays:     def.ShareDefaultExpiryDays,
 		RealtimeEnabled:            def.RealtimeEnabled,
 		RealtimeAutoRefresh:        def.RealtimeAutoRefresh,
@@ -311,6 +329,8 @@ func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPo
 		DirectorySearchEnabled:     loaded.DirectorySearchEnabled,
 		DirectoryShowEmail:         loaded.DirectoryShowEmail,
 		AllowPublicShares:          loaded.AllowPublicShares,
+		AllowShareAttachments:      loaded.AllowShareAttachments,
+		ShareViewTTLMinutes:        loaded.ShareViewTTLMinutes,
 		ShareDefaultExpiryDays:     loaded.ShareDefaultExpiryDays,
 		RealtimeEnabled:            loaded.RealtimeEnabled,
 		RealtimeAutoRefresh:        loaded.RealtimeAutoRefresh,

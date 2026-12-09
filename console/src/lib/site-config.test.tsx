@@ -49,7 +49,10 @@ it('refreshes public branding from the runtime form after saving and restoring a
   let name = fixture.data.siteName
   const schema = {
     namespace: 'site.branding',
-    fields: [{ key: 'siteName', type: 'string', descriptionKey: 'site.branding.site_name' }],
+    fields: [
+      { key: 'siteName', type: 'string', descriptionKey: 'site.branding.site_name' },
+      { key: 'publicBaseUrl', type: 'string', descriptionKey: 'site.branding.public_base_url' },
+    ],
   }
   const namespaceView = () => ({ schema, namespace: schema.namespace, version, values: { siteName: name } })
   const request = vi.spyOn(http, 'request').mockImplementation(async (req) => {
@@ -89,6 +92,7 @@ it('refreshes public branding from the runtime form after saving and restoring a
       <RuntimeConfigPanel initialNamespace='site.branding' />
     </QueryClientProvider>,
   )
+  await expect.element(screen.getByRole('textbox', { name: 'Public web URL' })).toHaveAccessibleDescription(/For local or intranet use, you can leave this empty/)
   await userEvent.fill(screen.getByRole('textbox', { name: 'Site name' }), 'Ocean Archive')
   await userEvent.click(screen.getByRole('button', { name: 'Save & Apply' }))
   await expect.poll(() => document.title).toContain('Ocean Archive')

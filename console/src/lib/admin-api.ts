@@ -947,6 +947,15 @@ export const removeTeamMember = (teamId: string, accountId: string) =>
   })
 
 // --- Spaces ---
+export interface WatermarkPreview {
+  defaultTemplate: string
+  variables: string[]
+  text: string
+}
+
+export const previewSpaceWatermark = (data: { template?: string; spaceName?: string }, signal?: AbortSignal) =>
+  apiRequest<WatermarkPreview>({ method: 'POST', url: '/api/v1/admin/spaces/watermark-preview', data, signal })
+
 export async function adminListSpaces(includeArchived = true): Promise<Space[]> {
   const data = await apiRequest<Space[] | { items?: Space[] }>({
     method: 'GET',

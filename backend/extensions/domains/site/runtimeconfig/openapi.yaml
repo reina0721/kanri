@@ -715,7 +715,7 @@ components:
           type: string
         portal:
           type: object
-          required: [uploadMultipartThresholdMb, uploadChunkSizeMb, uploadConcurrency, avatarMaxSizeMb, avatarAllowedMimeTypes, directorySearchEnabled, directoryShowEmail, allowPublicShares, shareDefaultExpiryDays, realtimeEnabled, realtimeAutoRefresh, defaultPageSize, searchDebounceMs]
+          required: [uploadMultipartThresholdMb, uploadChunkSizeMb, uploadConcurrency, avatarMaxSizeMb, avatarAllowedMimeTypes, directorySearchEnabled, directoryShowEmail, allowPublicShares, allowShareAttachments, shareViewTtlMinutes, shareDefaultExpiryDays, realtimeEnabled, realtimeAutoRefresh, defaultPageSize, searchDebounceMs]
           properties:
             consoleUrl:
               type: string
@@ -737,6 +737,12 @@ components:
               type: boolean
             allowPublicShares:
               type: boolean
+            allowShareAttachments:
+              type: boolean
+            shareViewTtlMinutes:
+              type: integer
+              minimum: 1
+              maximum: 1440
             shareDefaultExpiryDays:
               type: integer
             realtimeEnabled:

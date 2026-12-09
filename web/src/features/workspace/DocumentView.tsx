@@ -28,7 +28,6 @@ import { getCodeLanguage, hasCapability, isMarkdownFile } from '@/lib/capabiliti
 import { useDrawersStore } from '@/stores/drawers'
 import { useFavoritesStore } from '@/stores/favorites'
 import { useLayoutPortalsStore } from '@/stores/layoutPortals'
-import { useSessionStore } from '@/stores/session'
 import { useTreeStore } from '@/stores/tree'
 import {
   Download,
@@ -68,7 +67,6 @@ export function DocumentView({
   const navigate = useNavigate()
   const editorRef = useRef<MarkdownEditorRef | null>(null)
 
-  const profile = useSessionStore((s) => s.profile)
   const upsertNode = useTreeStore((s) => s.upsertNode)
   const openAcl = useDrawersStore((s) => s.openAcl)
   const openHistory = useDrawersStore((s) => s.openHistory)
@@ -84,7 +82,6 @@ export function DocumentView({
   const [changeNote, setChangeNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [serverWatermarkText, setServerWatermarkText] = useState<string | undefined>(undefined)
 
   // Conflict state
   const [conflictOpen, setConflictOpen] = useState(false)
@@ -141,25 +138,6 @@ export function DocumentView({
     void loadContent(controller.signal)
     return () => controller.abort()
   }, [loadContent, node.currentVersionNo])
-
-  // Fetch server-rendered watermark text when watermark or no-download protection is active
-  useEffect(() => {
-    const needsProtection = space.watermarkEnabled || !canDownload
-    if (!needsProtection) {
-      setServerWatermarkText(undefined)
-      return
-    }
-    const controller = new AbortController()
-    nodesAPI
-      .createPreviewSession(space.spaceId, node.nodeId, { signal: controller.signal })
-      .then((res) => {
-        if (!controller.signal.aborted && res.watermarkText) {
-          setServerWatermarkText(res.watermarkText)
-        }
-      })
-      .catch(() => {})
-    return () => controller.abort()
-  }, [space.spaceId, node.nodeId, space.watermarkEnabled, canDownload])
 
   const enterEdit = () => {
     if (!canEdit) return
@@ -350,9 +328,6 @@ export function DocumentView({
     )
   }
 
-  const fallbackWatermark = `${profile?.nickname || profile?.username || ''}${profile?.email ? ` (${profile.email})` : ''}`
-  const effectiveWatermarkText = serverWatermarkText || fallbackWatermark
-
   const codeLang = getCodeLanguage(node.name, doc.mimeType)
   const editorLanguage: 'markdown' | 'json' | 'yaml' | 'plaintext' = isMd
     ? 'markdown'
@@ -412,7 +387,10 @@ export function DocumentView({
             key={`${node.nodeId}-${doc.versionNo}`}
             initialValue={draft}
             onChange={setDraft}
-            pageId={node.parentId || ''}
+            spaceId={space.spaceId}
+            nodeId={node.nodeId}
+            parentId={node.parentId}
+            spaceFileLimit={space.maxFileSizeBytes}
             path={`s/${space.spaceId}/node/${node.nodeId}`}
             mode={isMd ? 'markdown' : 'code'}
             language={editorLanguage}
@@ -595,8 +573,8 @@ export function DocumentView({
       </div>
 
       <WatermarkShield
-        enabled={space.watermarkEnabled}
-        watermarkText={effectiveWatermarkText}
+        enabled={Boolean(doc.watermarkEnabled)}
+        watermarkText={doc.watermarkText}
         disableDownload={!canDownload}
       >
         {isMd ? (

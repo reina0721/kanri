@@ -127,6 +127,7 @@
     "domains.spaces.node-lookup",
     "domains.spaces.setup",
     "domains.spaces.store",
+    "domains.spaces.watermark-renderer",
     "domains.spaces.worker",
     "domains.storageadmin.http",
     "domains.sync.cleanup",

@@ -39,7 +39,7 @@
     "tableInsertAriaLabel": "{{col}} x {{row}} の表を挿入",
     "codeBlockTooltip": "コードブロック",
     "inlineCodeTooltip": "インラインコード（Ctrl+`）",
-    "imageTooltip": "添付ファイル",
+    "imageTooltip": "添付ファイルを挿入 · 同じフォルダーに保存され、編集を取り消しても残ります",
     "attachmentsButton": "添付",
     "undoTooltip": "元に戻す",
     "redoTooltip": "やり直す",

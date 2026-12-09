@@ -12,6 +12,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
@@ -73,6 +74,7 @@ type ServiceInputs struct {
 	Engine     docpreview.Engine
 	Blobs      store.BlobStore
 	Metadata   store.MetadataReader
+	Watermarks store.WatermarkRenderer
 	ACL        store.ACLEvaluator
 	Enqueuer   jobs.Enqueuer
 	RuntimeCfg runtimecfg.Reader
@@ -93,6 +95,7 @@ func BindService(in ServiceInputs) (out ServiceOutputs, err error) {
 		Engine:     in.Engine,
 		Blobs:      in.Blobs,
 		Metadata:   in.Metadata,
+		Watermarks: in.Watermarks,
 		ACL:        in.ACL,
 		Enqueuer:   in.Enqueuer,
 		RuntimeCfg: in.RuntimeCfg,
@@ -105,25 +108,25 @@ func BindService(in ServiceInputs) (out ServiceOutputs, err error) {
 }
 
 type HTTPInputs struct {
-	Routes    transport.Routes
-	Service   api.Service
-	Guard     httpapi.Guard
-	Responder transport.Responder
-	PermCheck httpapi.PlatformPermCheck
-	Admission admission.Policy
-	Accounts  httpapi.AccountDirectory
-	Clock     clock.Source
+	Routes        transport.Routes
+	Service       api.Service
+	Guard         httpapi.Guard
+	Responder     transport.Responder
+	PermCheck     httpapi.PlatformPermCheck
+	Admission     admission.Policy
+	PeerExtractor geoip.PeerExtractor
+	Clock         clock.Source
 }
 
 func RegisterHTTP(in HTTPInputs) error {
 	return httpapi.Handlers{
-		Service:   in.Service,
-		Guard:     in.Guard,
-		Responder: in.Responder,
-		PermCheck: in.PermCheck,
-		Admission: in.Admission,
-		Accounts:  in.Accounts,
-		Clock:     in.Clock,
+		Service:       in.Service,
+		Guard:         in.Guard,
+		Responder:     in.Responder,
+		PermCheck:     in.PermCheck,
+		Admission:     in.Admission,
+		PeerExtractor: in.PeerExtractor,
+		Clock:         in.Clock,
 	}.Register(in.Routes)
 }
 

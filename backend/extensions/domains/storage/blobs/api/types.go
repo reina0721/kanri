@@ -96,6 +96,36 @@ type StreamGrantInput = struct {
 	TTL           time.Duration
 }
 
+// ShareStreamInput identifies the version and share visit that authorize a single stream.
+type ShareStreamInput = struct {
+	Action, SHA256, Filename, MIMEType, AccountID, WatermarkText, ShareID, ViewID, NodeID string
+	VersionNo                                                                             int64
+	TTL                                                                                   time.Duration
+	RequireConversion                                                                     bool
+	ShareRevision                                                                         int64
+}
+
+type ShareStreamCheck = struct {
+	ShareID, ViewID, NodeID, Action, SHA256, AccountID, SessionID, ClientIP, VisitorToken string
+	VersionNo                                                                             int64
+	ShareRevision                                                                         int64
+	RequireConversion                                                                     bool
+	Filename, MIMEType                                                                    string
+}
+
+type ShareStreamClaims struct {
+	StreamClaims
+	ShareID, ViewID, NodeID string
+	VersionNo               int64
+	RequireConversion       bool
+	ShareRevision           int64
+}
+
+type ShareGrants interface {
+	IssueShareStream(ctx context.Context, in ShareStreamInput) (PresignedGrant, error)
+	VerifyShareStream(token, action string, now time.Time) (ShareStreamClaims, error)
+}
+
 // StreamClaims represents a verified preview or download token.
 type StreamClaims = struct {
 	Action        string

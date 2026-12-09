@@ -1,3 +1,5 @@
+import { ShareAttachmentPicker } from './ShareAttachmentPicker'
+import { isMarkdownFile } from '@/lib/capabilities'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -7,9 +9,9 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { mapApiError } from '@/lib/api/errors'
+import { isConflictError, mapApiError } from '@/lib/api/errors'
 import * as sharesAPI from '@/lib/api/shares'
-import type { ShareLink, SpaceNode } from '@/lib/api/types'
+import type { AttachmentCandidate, ShareLink, SpaceNode } from '@/lib/api/types'
 import { hasCapability } from '@/lib/capabilities'
 import { BASE_PATH } from '@/lib/config'
 import { formatDateTime } from '@/lib/dateLocale'
@@ -24,6 +26,13 @@ interface ShareModalProps {
   spaceId: string
   node: SpaceNode | null
   onClose: () => void
+}
+
+function publicShareUrl(baseUrl: string | undefined, sharePath: string): string {
+  if (!baseUrl || !URL.canParse(baseUrl)) return ''
+  const base = new URL(baseUrl)
+  if (base.protocol !== 'http:' && base.protocol !== 'https:') return ''
+  return base.origin + base.pathname.replace(/\/+$/, '') + sharePath
 }
 
 export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
@@ -43,7 +52,10 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
   const [password, setPassword] = useState('')
   const [maxViews, setMaxViews] = useState('0')
   const [creating, setCreating] = useState(false)
-  const [createdUrl, setCreatedUrl] = useState<string | null>(null)
+  const [createdToken, setCreatedToken] = useState<string | null>(null)
+  const sharePath = createdToken ? '/share/' + encodeURIComponent(createdToken) : ''
+  const currentUrl = window.location.origin + BASE_PATH + sharePath
+  const publicUrl = publicShareUrl(publicBaseUrl, sharePath)
   const [links, setLinks] = useState<ShareLink[]>([])
   const [loading, setLoading] = useState(false)
 
@@ -65,11 +77,38 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
     }
   }, [open, defaultExpiryDays])
 
+  const [candidates, setCandidates] = useState<{ versionNo: number; items: AttachmentCandidate[] }>()
+  const [selected, setSelected] = useState<string[]>([])
+  const [editing, setEditing] = useState<{ link: ShareLink; ids: string[] }>()
+  const [saving, setSaving] = useState(false)
+  const [candidateRefresh, setCandidateRefresh] = useState(0)
+  const [candidateError, setCandidateError] = useState('')
+  const canSelect = Boolean(node?.kind === 'file' && isMarkdownFile(node.name, node.mimeType) && portalCfg.allowShareAttachments)
+  useEffect(() => {
+    let current = true
+    setCandidates(undefined)
+    setSelected([])
+    setEditing(undefined)
+    setCandidateError('')
+    if (open && node && canSelect) {
+      sharesAPI.getShareAttachmentCandidates(spaceId, node.nodeId)
+        .then(result => { if (current) setCandidates(result) })
+        .catch(err => { if (current) setCandidateError(mapApiError(err).message) })
+    }
+    return () => { current = false }
+  }, [open, node, spaceId, canSelect, candidateRefresh])
+
+  useEffect(() => {
+    if (mode === 'preview_and_download' && candidates) {
+      setSelected(ids => ids.filter(id => candidates.items.some(item => item.nodeId === id && item.canDownload)))
+    }
+  }, [mode, candidates])
+
   const loadShares = useCallback(async () => {
     if (!open || !spaceId) return
     setLoading(true)
     try {
-      const list = await sharesAPI.listSpaceShares(spaceId)
+      const list = await sharesAPI.listSpaceShares(spaceId, node?.nodeId)
       setLinks(node ? list.filter((l) => l.nodeId === node.nodeId) : list)
     } catch {
       setLinks([])
@@ -79,7 +118,7 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
   }, [open, spaceId, node])
 
   useEffect(() => {
-    setCreatedUrl(null)
+    setCreatedToken(null)
     void loadShares()
   }, [loadShares])
 
@@ -93,20 +132,23 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
         days > 0 ? new Date(Date.now() + days * 86400_000).toISOString() : undefined
       const created = await sharesAPI.createShareLink(spaceId, {
         nodeId: node.nodeId,
+        ...(canSelect && candidates && selected.length ? {
+          attachmentNodeIds: selected,
+          documentVersionNo: candidates.versionNo,
+        } : {}),
         mode: canDownloadNode ? mode : 'preview_only',
         accessScope: allowPublicShares ? accessScope : 'internal',
         password: password.trim() || undefined,
         expiresAt,
         maxViews: Number(maxViews) > 0 ? Number(maxViews) : undefined,
       })
-      if (created.token) {
-        const base = publicBaseUrl?.trim().replace(/\/+$/, '') || window.location.origin + BASE_PATH
-        setCreatedUrl(`${base}/share/${encodeURIComponent(created.token)}`)
-      }
+      setCreatedToken(created.token || null)
       setPassword('')
+      setSelected([])
       await loadShares()
     } catch (err) {
       toast.error(mapApiError(err, t('common.unknownError')).message)
+      if (isConflictError(err)) setCandidateRefresh(n => n + 1)
     } finally {
       setCreating(false)
     }
@@ -229,29 +271,35 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
             </div>
           </div>
 
+          {canSelect && candidateError && <p role="alert">{candidateError}</p>}
+          {canSelect && Boolean(candidates?.items.length) && <ShareAttachmentPicker items={candidates!.items}
+            selected={selected} onChange={setSelected} requireDownload={mode === 'preview_and_download'} allowAdd />}
+
           <Button type="submit" size="sm" disabled={creating} className="w-full gap-1.5">
             <Link2 className="size-3.5" />
             <span>{creating ? t('common.saving') : t('share.createButton')}</span>
           </Button>
         </form>
 
-        {createdUrl && (
+        {createdToken && (
           <div className="space-y-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
             <p className="font-medium text-emerald-800 dark:text-emerald-200">
               {t('share.createdBanner')}
             </p>
-            <div className="flex items-center gap-2">
-              <Input readOnly value={createdUrl} className="h-8 bg-background text-xs font-mono" />
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8 gap-1"
-                onClick={() => void copyText(createdUrl)}
-              >
-                <Copy className="size-3.5" />
-                <span>{t('common.copyLink')}</span>
-              </Button>
-            </div>
+            {(publicUrl && publicUrl !== currentUrl
+              ? [{ url: currentUrl, label: t('share.currentEntry') }, { url: publicUrl, label: t('share.publicEntry') }]
+              : [{ url: currentUrl, label: t('share.currentEntry') }]
+            ).map(({ url, label }) => (
+              <div key={url} className="space-y-1">
+                <span>{label}</span>
+                <div className="flex items-center gap-2">
+                  <Input readOnly aria-label={label} value={url} className="h-8 bg-background text-xs font-mono" />
+                  <Button type="button" size="sm" variant="outline" className="h-8 gap-1" aria-label={t('common.copyLink') + ' · ' + label} onClick={() => void copyText(url)}>
+                    <Copy className="size-3.5" /><span>{t('common.copyLink')}</span>
+                  </Button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
 
@@ -289,6 +337,8 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
                         : ''}
                     </p>
                   </div>
+                  {(canSelect || Boolean(link.attachmentNodeIds?.length)) && <Button type="button" size="sm" variant="outline"
+                    onClick={() => setEditing({ link, ids: link.attachmentNodeIds ?? [] })}>{t('share.attachments')}</Button>}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -303,6 +353,28 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
             </div>
           )}
         </div>
+        {editing && <div className="space-y-2 rounded-lg border p-3">
+          <ShareAttachmentPicker items={candidates?.items ?? []} selected={editing.ids}
+            onChange={ids => setEditing({ ...editing, ids })}
+            requireDownload={editing.link.mode === 'preview_and_download'} allowAdd={canSelect} />
+          <Button type="button" size="sm" disabled={saving} onClick={async () => {
+            setSaving(true)
+            try {
+              await sharesAPI.updateShareAttachments(spaceId, editing.link.shareId, {
+                expectedRevision: editing.link.revision ?? 0,
+                attachmentNodeIds: editing.ids,
+                documentVersionNo: candidates?.versionNo ?? node?.currentVersionNo ?? 0,
+              })
+              setEditing(undefined)
+              await loadShares()
+            } catch (err) {
+              toast.error(mapApiError(err).message)
+              if (isConflictError(err)) setCandidateRefresh(n => n + 1)
+              await loadShares()
+              setEditing(undefined)
+            } finally { setSaving(false) }
+          }}>{t('common.save')}</Button>
+        </div>}
       </DialogContent>
     </Dialog>
   )

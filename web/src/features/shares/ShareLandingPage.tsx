@@ -1,3 +1,6 @@
+import { SharedAttachmentContext } from '@/features/preview/nodeAttachmentContext'
+import type { NodeReference } from '@/lib/nodeUri'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { SiteFooter } from '@/components/SiteFooter'
 import { WatermarkShield } from '@/components/WatermarkShield'
 import { Button } from '@/components/ui/button'
@@ -15,6 +18,7 @@ import {
   isEditableTextFile,
   isImageFile,
   isMarkdownFile,
+  isOfficeFile,
   isPdfFile,
   isVideoFile,
 } from '@/lib/capabilities'
@@ -34,79 +38,119 @@ import {
   Lock,
   LogIn,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 
-function SharedFileViewer({ data }: { data: ShareAccessPayload }) {
-  const { t } = useTranslation('kanri')
-  const [textContent, setTextContent] = useState<string | null>(null)
-  const [textLoading, setTextLoading] = useState(false)
+type RenewShareStream = () => Promise<ShareAccessPayload>
 
-  const previewUrl = data.previewUrl ? resolveApiUrl(data.previewUrl) : ''
-  const isText = Boolean(
-    previewUrl && isEditableTextFile(data.name, data.mimeType, data.previewKind),
-  )
+function SharedTextPreview({ url, data, renew }: { url: string; data: ShareAccessPayload; renew?: RenewShareStream }) {
+  const { t } = useTranslation('kanri')
+  const lastUrl = useRef(url)
+  const [request, setRequest] = useState<{ renew?: RenewShareStream }>({})
+  const [result, setResult] = useState<'loading' | 'error' | 'denied' | { text: string }>('loading')
 
   useEffect(() => {
-    if (!isText || !previewUrl) {
-      setTextContent(null)
-      return
-    }
     const ctrl = new AbortController()
-    setTextLoading(true)
-    fetch(previewUrl, {
-      credentials: previewUrl.startsWith('/') ? 'include' : 'omit',
-      signal: ctrl.signal,
-    })
-      .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
-      .then((txt) => {
-        if (!ctrl.signal.aborted) {
-          setTextContent(txt)
-          setTextLoading(false)
+    async function load() {
+      try {
+        if (request.renew) {
+          const fresh = await request.renew()
+          if (ctrl.signal.aborted) return
+          if (!fresh.previewUrl) {
+            setResult('denied')
+            return
+          }
+          lastUrl.current = resolveApiUrl(fresh.previewUrl)
         }
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) {
-          setTextContent(null)
-          setTextLoading(false)
+        const stream = lastUrl.current
+        const response = await fetch(stream, {
+          credentials: 'same-origin',
+          signal: ctrl.signal,
+        })
+        if (!response.ok) {
+          if (!ctrl.signal.aborted) setResult([401, 403].includes(response.status) ? 'denied' : 'error')
+          return
         }
-      })
+        const text = await response.text()
+        if (!ctrl.signal.aborted) setResult({ text })
+      } catch (err) {
+        if (!ctrl.signal.aborted) {
+          const { status } = mapApiError(err)
+          setResult(status === 401 || status === 403 ? 'denied' : 'error')
+        }
+      }
+    }
+    void load()
     return () => ctrl.abort()
-  }, [isText, previewUrl])
+  }, [request])
+
+  if (result === 'loading') {
+    return <div role="status" aria-label={t('common.loading')} className="flex justify-center py-14"><Loader2 className="size-5 animate-spin" /></div>
+  }
+  if (result === 'error' || result === 'denied') {
+    return (
+      <div role="alert" className="space-y-2 py-10 text-center">
+        <p>{result === 'denied' ? t('viewer.streamDenied') : t('viewer.previewLoadFailed')}</p>
+        <Button variant="outline" size="sm" onClick={() => {
+          setResult('loading')
+          setRequest({ renew: result === 'denied' ? renew : undefined })
+        }}>{t('upload.retry')}</Button>
+      </div>
+    )
+  }
+  if (result.text === '') return <p className="py-10 text-center">{t('viewer.emptyFile')}</p>
+  return isMarkdownFile(data.name, data.mimeType) ? (
+    <div className="page-viewer__content p-3"><MarkdownPreview content={result.text} enableHeadlineLinks={false} /></div>
+  ) : (
+    <StructuredTextPreview name={data.name} mimeType={data.mimeType} content={result.text} />
+  )
+}
+
+function ShareVisitExpiry({ deadline }: { deadline: string }) {
+  const { t } = useTranslation('kanri')
+  const [ended, setEnded] = useState(false)
+  useEffect(() => {
+    const remaining = Date.parse(deadline) - Date.now()
+    if (!Number.isFinite(remaining)) return
+    const timer = window.setTimeout(() => setEnded(true), Math.max(0, remaining))
+    return () => window.clearTimeout(timer)
+  }, [deadline])
+  if (!ended) return null
+  return (
+    <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+      <span>{t('share.visitEnded')}</span>
+      <Button size="sm" variant="outline" onClick={() => window.location.reload()}>{t('share.reopen')}</Button>
+    </div>
+  )
+}
+
+function SharedFileViewer({ data, renew }: { data: ShareAccessPayload; renew?: RenewShareStream }) {
+  const { t } = useTranslation('kanri')
+  const previewUrl = data.previewUrl ? resolveApiUrl(data.previewUrl) : ''
+  const isPdfPreview = isPdfFile(data.name, data.mimeType, data.previewKind) || isOfficeFile(data.name, data.mimeType, data.previewKind)
+  const isText = isEditableTextFile(data.name, data.mimeType, data.previewKind)
 
   return (
     <WatermarkShield
-      enabled={Boolean(data.watermarkEnabled) || data.mode === 'preview_only'}
-      watermarkText={data.watermarkText || 'Kanri Shared Preview'}
+      enabled={Boolean(data.watermarkEnabled)}
+      watermarkText={data.watermarkText}
       disableDownload={data.mode === 'preview_only'}
     >
       <div className="overflow-hidden rounded-xl border bg-card p-4">
         {previewUrl && isImageFile(data.name, data.mimeType, data.previewKind) ? (
-          <ImageLightbox src={previewUrl} alt={data.name} />
-        ) : previewUrl && isPdfFile(data.name, data.mimeType, data.previewKind) ? (
+          <ImageLightbox src={previewUrl} alt={data.name} renewSource={renew && (async () => {
+            const fresh = await renew()
+            if (!fresh.previewUrl) throw new Error(t('viewer.streamDenied'))
+            return resolveApiUrl(fresh.previewUrl)
+          })} />
+        ) : previewUrl && isPdfPreview ? (
           <PdfCanvasViewer src={previewUrl} title={data.name} />
         ) : isText ? (
-          textLoading ? (
-            <div className="flex justify-center py-14 text-muted-foreground">
-              <Loader2 className="size-5 animate-spin" />
-            </div>
-          ) : textContent !== null ? (
-            isMarkdownFile(data.name, data.mimeType) ? (
-              <div className="page-viewer__content p-3">
-                <MarkdownPreview content={textContent} enableHeadlineLinks={false} />
-              </div>
-            ) : (
-              <StructuredTextPreview
-                name={data.name}
-                mimeType={data.mimeType}
-                content={textContent}
-              />
-            )
+          previewUrl ? (
+            <SharedTextPreview key={previewUrl} url={previewUrl} data={data} renew={renew} />
           ) : (
-            <p className="py-12 text-center text-sm text-muted-foreground">
-              {t('viewer.binaryPreviewHint')}
-            </p>
+            <p role="alert" className="py-10 text-center">{t('viewer.previewLoadFailed')}</p>
           )
         ) : previewUrl && isAudioFile(data.name, data.mimeType, data.previewKind) ? (
           <div className="flex justify-center py-10">
@@ -138,8 +182,15 @@ function SharedFileViewer({ data }: { data: ShareAccessPayload }) {
 }
 
 export default function ShareLandingPage() {
-  const { t, i18n } = useTranslation('kanri')
   const { token } = useParams()
+  const account = useSessionStore(s => s.profile?.accountId)
+  return <ShareReader key={`${token}:${account ?? ''}`} token={token ?? ''} />
+}
+
+function ShareReader({ token }: { token: string }) {
+  const { t, i18n } = useTranslation('kanri')
+  const [openingId] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, '0')).join(''))
   const navigate = useNavigate()
   const profile = useSessionStore((s) => s.profile)
   const logoUrl = useSiteConfigStore((s) => s.config.logoUrl)
@@ -160,11 +211,11 @@ export default function ShareLandingPage() {
   const [selectedFile, setSelectedFile] = useState<ShareAccessPayload | null>(null)
 
   const loadFolderChildren = useCallback(
-    async (parentId?: string, pwd?: string) => {
+    async (parentId?: string, pwd?: string, viewToken?: string) => {
       if (!token) return
       setFolderLoading(true)
       try {
-        const res = await sharesAPI.listShareTree(token, { parentId, password: pwd })
+        const res = await sharesAPI.listShareTree(token, { parentId, password: pwd, viewToken })
         setFolderItems(res.items)
       } catch (err) {
         setError(mapApiError(err).message)
@@ -181,13 +232,13 @@ export default function ShareLandingPage() {
       setUnlocking(true)
       setError(null)
       try {
-        const res = await sharesAPI.accessShareLink(token, pwd)
+        const res = await sharesAPI.accessShareLink(token, pwd, openingId)
         setData(res)
-        setUnlockedPassword(pwd)
+        setUnlockedPassword(res.viewToken ? undefined : pwd)
         setSelectedFile(null)
         if (res.kind === 'folder') {
           setFolderTrail([{ nodeId: undefined, name: res.name }])
-          await loadFolderChildren(undefined, pwd)
+          await loadFolderChildren(undefined, res.viewToken ? undefined : pwd, res.viewToken)
         }
       } catch (err) {
         setError(mapApiError(err, t('common.unknownError')).message)
@@ -196,7 +247,7 @@ export default function ShareLandingPage() {
         setLoading(false)
       }
     },
-    [token, loadFolderChildren, t],
+    [token, openingId, loadFolderChildren, t],
   )
 
   useEffect(() => {
@@ -243,12 +294,12 @@ export default function ShareLandingPage() {
     if (item.kind === 'folder') {
       setSelectedFile(null)
       setFolderTrail((prev) => [...prev, { nodeId: item.nodeId, name: item.name }])
-      await loadFolderChildren(item.nodeId, unlockedPassword)
+      await loadFolderChildren(item.nodeId, unlockedPassword, data?.viewToken)
       return
     }
     setFolderLoading(true)
     try {
-      const payload = await sharesAPI.accessShareNode(token, item.nodeId, unlockedPassword)
+      const payload = await sharesAPI.accessShareNode(token, item.nodeId, unlockedPassword, data?.viewToken)
       setSelectedFile(payload)
     } catch (err) {
       setError(mapApiError(err).message)
@@ -262,10 +313,20 @@ export default function ShareLandingPage() {
     const target = nextTrail[nextTrail.length - 1]
     setFolderTrail(nextTrail)
     setSelectedFile(null)
-    await loadFolderChildren(target?.nodeId, unlockedPassword)
+    await loadFolderChildren(target?.nodeId, unlockedPassword, data?.viewToken)
   }
 
+  const [openedAttachment, setOpenedAttachment] = useState<ShareAccessPayload | null>(null)
+  const attachments = useMemo(() => ({
+    open: setOpenedAttachment,
+    load: async (ref: NodeReference) => {
+      if (!data || ref.spaceId !== data.spaceId) throw new Error(t('share.attachmentUnavailable'))
+      return sharesAPI.accessShareNode(token, ref.nodeId, unlockedPassword, data.viewToken)
+    },
+  }), [data, token, unlockedPassword, t])
+
   return (
+    <SharedAttachmentContext.Provider value={attachments}>
     <div className="min-h-screen bg-background p-6">
       <div className="mx-auto max-w-5xl space-y-6">
         <div className="flex items-center justify-between gap-2 border-b pb-4">
@@ -280,6 +341,7 @@ export default function ShareLandingPage() {
           </div>
         </div>
 
+        {data?.viewExpiresAt && <ShareVisitExpiry key={data.viewExpiresAt} deadline={data.viewExpiresAt} />}
         {loading ? (
           <div className="flex justify-center py-20">
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
@@ -389,7 +451,7 @@ export default function ShareLandingPage() {
                     </Button>
                   )}
                 </div>
-                <SharedFileViewer data={selectedFile} />
+                <SharedFileViewer data={selectedFile} renew={() => attachments.load({ spaceId: selectedFile.spaceId, nodeId: selectedFile.nodeId })} />
               </div>
             ) : folderLoading ? (
               <div className="flex justify-center py-16">
@@ -457,11 +519,19 @@ export default function ShareLandingPage() {
               )}
             </div>
 
-            <SharedFileViewer data={data} />
+            <SharedFileViewer data={data} renew={() => attachments.load({ spaceId: data.spaceId, nodeId: data.nodeId })} />
           </div>
         )}
+        {openedAttachment && <Dialog open onOpenChange={open => { if (!open) setOpenedAttachment(null) }}>
+          <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-4xl">
+            <DialogHeader><DialogTitle>{openedAttachment.name}</DialogTitle></DialogHeader>
+            <SharedFileViewer data={openedAttachment} renew={() => attachments.load(openedAttachment)} />
+            {openedAttachment.downloadUrl && <Button asChild><a href={resolveApiUrl(openedAttachment.downloadUrl)}>{t('viewer.download')}</a></Button>}
+          </DialogContent>
+        </Dialog>}
         <SiteFooter />
       </div>
     </div>
+    </SharedAttachmentContext.Provider>
   )
 }

@@ -1,5 +1,9 @@
 {
   "site": {
+    "portal": {
+      "share_view_ttl_minutes": "一次分享閱讀的有效時間（分鐘）",
+      "allow_share_attachments": "允許分享連結存取勾選的 Markdown 附件"
+    },
     "branding": {
       "site_name": "站台名稱",
       "site_tagline": "站台標語",
@@ -94,6 +98,7 @@
     "bootstrapBrandingSkip": "暫時略過，直接進入控制台",
     "bootstrapComplete": "初始化設定已完成",
     "brandingSiteName": "站點 / 組織名稱",
+    "brandingPublicUrlHelp": "選填。用於登入郵件及對外分享連結。本機或內網使用可留空。",
     "brandingPublicUrl": "公開存取根網址",
     "brandingDefaultLocale": "預設語言",
     "brandingSupportEmail": "技術支援信箱"

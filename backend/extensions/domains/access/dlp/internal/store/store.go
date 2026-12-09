@@ -165,7 +165,10 @@ func (s *Store) store() (datastore.Store, error) {
 }
 
 func (s *Store) CheckDownloadIP(ctx context.Context, clientIP string, nodeAllowedCIDRs []string) api.CheckIPResult {
-	cfg := policy.Load(ctx, s.runtimeCfg)
+	cfg, err := policy.Read(ctx, s.runtimeCfg)
+	if err != nil {
+		return api.CheckIPResult{Allowed: false, Reason: "download_policy_unavailable"}
+	}
 	if len(cfg.DownloadAllowedCIDRs) > 0 && !policy.MatchesAllowlist(clientIP, cfg.DownloadAllowedCIDRs) {
 		return api.CheckIPResult{Allowed: false, Reason: "global_download_cidr_denied"}
 	}

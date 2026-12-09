@@ -79,9 +79,11 @@ func (s *memStore) WithinTx(ctx context.Context, fn func(context.Context) error)
 	}
 	return nil
 }
-func (s *memStore) Ping(context.Context) error           { return nil }
-func (s *memStore) Capabilities() datastore.Capabilities { return datastore.Capabilities{Driver: "memory"} }
-func (s *memStore) Close(context.Context) error          { return nil }
+func (s *memStore) Ping(context.Context) error { return nil }
+func (s *memStore) Capabilities() datastore.Capabilities {
+	return datastore.Capabilities{Driver: "memory"}
+}
+func (s *memStore) Close(context.Context) error { return nil }
 func (s *memStore) CollectionStats(context.Context, []string) ([]datastore.CollectionStat, error) {
 	return nil, nil
 }
@@ -547,7 +549,7 @@ func TestSpacesDescriptorPartialUniqueAndInspection(t *testing.T) {
 	if !slices.Equal(desc.TxPartners, []string{"domains.acl"}) {
 		t.Fatalf("expected TxPartners=[domains.acl], got %v", desc.TxPartners)
 	}
-	expectedCols := []string{"kb_spaces", "kb_nodes", "kb_node_versions", "kb_space_revisions", "kb_shares", "kb_bookmarks"}
+	expectedCols := []string{"kb_spaces", "kb_nodes", "kb_node_versions", "kb_space_revisions", "kb_shares", "kb_share_views", "kb_bookmarks"}
 	if !slices.Equal(desc.Collections, expectedCols) {
 		t.Fatalf("unexpected collections: %v", desc.Collections)
 	}

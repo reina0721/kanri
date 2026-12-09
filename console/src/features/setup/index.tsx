@@ -137,7 +137,6 @@ const FALLBACK_DRIVERS: DriverMeta[] = [
     displayName: 'Local Filesystem',
     fields: [
       { key: 'root', type: 'string', required: true, placeholder: '.data/blobs' },
-      { key: 'publicBaseUrl', type: 'string', placeholder: 'Optional public URL prefix' },
     ],
   },
   {
@@ -1170,9 +1169,10 @@ export function SetupWizardPage() {
                         type='url'
                         value={sitePublicUrl}
                         onChange={(e) => setSitePublicUrl(e.target.value)}
-                        placeholder='https://kanri.example.com'
+                        aria-describedby='setup-site-url-hint'
                         data-testid='setup-site-url'
                       />
+                      <p id='setup-site-url-hint' className='text-xs text-muted-foreground'>{t('auth.brandingPublicUrlHelp')}</p>
                     </div>
                     <div className='space-y-1'>
                       <Label htmlFor='setup-site-locale' className='text-xs'>

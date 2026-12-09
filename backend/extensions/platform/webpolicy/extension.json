@@ -140,6 +140,11 @@
           "from": "result.ClientPeer",
           "name": "webpolicy.client-peer",
           "version": "1.0.0"
+        },
+        {
+          "from": "result.CookieTransport",
+          "name": "webpolicy.cookie-transport",
+          "version": "1.0.0"
         }
       ]
     },

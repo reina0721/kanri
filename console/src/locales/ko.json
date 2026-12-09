@@ -1,5 +1,9 @@
 {
   "site": {
+    "portal": {
+      "share_view_ttl_minutes": "공유 열람 유효 시간(분)",
+      "allow_share_attachments": "공유 링크에서 선택한 Markdown 첨부 파일에 접근 허용"
+    },
     "branding": {
       "site_name": "사이트 이름",
       "site_tagline": "사이트 소개 문구",
@@ -94,6 +98,7 @@
     "bootstrapBrandingSkip": "지금 건너뛰고 콘솔로 이동",
     "bootstrapComplete": "초기 설정이 완료되었습니다",
     "brandingSiteName": "사이트 / 조직 이름",
+    "brandingPublicUrlHelp": "선택 사항입니다. 로그인 이메일과 외부 공유 링크에 사용합니다. 로컬 또는 사내망에서는 비워 둘 수 있습니다.",
     "brandingPublicUrl": "공개 기본 URL",
     "brandingDefaultLocale": "기본 언어",
     "brandingSupportEmail": "지원 문의 이메일"

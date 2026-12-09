@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
@@ -43,6 +44,51 @@ func (p *Policy) trusted(a netip.Addr) bool {
 		}
 	}
 	return false
+}
+
+// LocalPlainHTTP permits anonymous HTTP cookies only for a local peer and local destination.
+func (p *Policy) LocalPlainHTTP(r *http.Request) bool {
+	if r == nil || r.TLS != nil {
+		return false
+	}
+	direct, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	proto := r.Header.Values("X-Forwarded-Proto")
+	proxied := p.trusted(direct.Addr().Unmap())
+	if proxied {
+		if len(proto) != 1 || !strings.EqualFold(strings.TrimSpace(proto[0]), "http") {
+			return false
+		}
+	} else if len(proto) > 0 || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-For") != "" {
+		return false
+	}
+	client := p.peer(r)
+	if proxied && p.trusted(client) {
+		return false
+	}
+	if !client.IsPrivate() && !client.IsLoopback() && !client.IsLinkLocalUnicast() {
+		return false
+	}
+	origin := "http://" + r.Host
+	key := originKey(origin)
+	if key == "" {
+		return false
+	}
+	if p.cfg.origins[key] {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
 }
 
 func (p *Policy) peer(r *http.Request) netip.Addr {

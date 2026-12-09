@@ -39,7 +39,7 @@
     "tableInsertAriaLabel": "{{col}} x {{row}} 표 삽입",
     "codeBlockTooltip": "코드 블록",
     "inlineCodeTooltip": "인라인 코드 (Ctrl+`)",
-    "imageTooltip": "첨부 파일",
+    "imageTooltip": "첨부 파일 삽입 · 문서와 같은 폴더에 저장되며 편집을 취소해도 유지됩니다",
     "attachmentsButton": "첨부",
     "undoTooltip": "실행 취소",
     "redoTooltip": "다시 실행",

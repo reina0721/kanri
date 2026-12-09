@@ -194,6 +194,9 @@
     "foldersCreating": "폴더 구조 준비 중..."
   },
   "viewer": {
+    "streamDenied": "미리보기 링크가 만료되었거나 접근이 거부되었습니다.",
+    "previewLoadFailed": "미리보기를 불러오지 못했습니다.",
+    "emptyFile": "빈 파일입니다.",
     "editDoc": "온라인 편집",
     "saveDoc": "최신 버전으로 저장",
     "exitEdit": "편집 종료",
@@ -394,6 +397,12 @@
     }
   },
   "share": {
+    "visitEnded": "이번 열람이 종료되었습니다. 공유를 다시 열면 새 열람으로 집계됩니다.",
+    "reopen": "공유 다시 열기",
+    "attachments": "공유할 첨부 파일",
+    "attachmentUnavailable": "첨부 파일에 접근할 수 없습니다",
+    "currentEntry": "현재 사이트 링크",
+    "publicEntry": "공개 사이트 링크",
     "title": "공유 링크",
     "createTitle": "새 공유 링크 만들기",
     "modeLabel": "접근 모드",

@@ -5,11 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -72,6 +70,10 @@ type SpaceBrief = struct {
 type MetadataReader interface {
 	GetNodeDetail(ctx context.Context, spaceID, nodeID string) (NodeDetail, error)
 	GetSpaceBrief(ctx context.Context, spaceID string) (SpaceBrief, error)
+}
+
+type WatermarkRenderer interface {
+	RenderViewerWatermark(ctx context.Context, template, spaceName, fileName, accountID string, uid int64, clientIP string, now time.Time) string
 }
 
 type ACLEvaluateInput = struct {
@@ -156,6 +158,7 @@ type Deps struct {
 	Engine     docpreview.Engine
 	Blobs      BlobStore
 	Metadata   MetadataReader
+	Watermarks WatermarkRenderer
 	ACL        ACLEvaluator
 	Enqueuer   jobs.Enqueuer
 	RuntimeCfg runtimecfg.Reader
@@ -167,6 +170,7 @@ type Service struct {
 	engine     docpreview.Engine
 	blobs      BlobStore
 	metadata   MetadataReader
+	watermarks WatermarkRenderer
 	acl        ACLEvaluator
 	enqueuer   jobs.Enqueuer
 	runtimeCfg runtimecfg.Reader
@@ -179,6 +183,7 @@ func New(d Deps) *Service {
 		engine:     d.Engine,
 		blobs:      d.Blobs,
 		metadata:   d.Metadata,
+		watermarks: d.Watermarks,
 		acl:        d.ACL,
 		enqueuer:   d.Enqueuer,
 		runtimeCfg: d.RuntimeCfg,
@@ -211,11 +216,16 @@ func isPDF(mimeType, filename string) bool {
 
 // Render implements docpreview.Converter for inline preview streaming in domains/storage/blobs.
 func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpreview.RenderOutput, error) {
-	if s == nil || s.engine == nil || s.blobs == nil {
+	if s == nil {
 		return docpreview.RenderOutput{}, docpreview.ErrUnavailable
 	}
 	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
-	if !cfg.Enabled {
+	nativePDF := isPDF(in.MIMEType, in.Filename)
+	needsWatermark := strings.TrimSpace(in.WatermarkText) != "" && cfg.WatermarkEnabled
+	if in.EnforceWatermarkPolicy && nativePDF && !needsWatermark {
+		return docpreview.RenderOutput{UseOriginalPDF: true}, nil
+	}
+	if !cfg.Enabled || s.engine == nil || s.blobs == nil {
 		return docpreview.RenderOutput{}, docpreview.ErrUnavailable
 	}
 	if !s.engine.SupportsConvert(in.MIMEType, in.Filename) {
@@ -224,9 +234,9 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 
 	var pdfBytes []byte
 	var pageCount int
-	if isPDF(in.MIMEType, in.Filename) {
+	if nativePDF {
 		// If no dynamic watermark is needed for native PDF, let caller stream directly with Range support.
-		if strings.TrimSpace(in.WatermarkText) == "" || !cfg.WatermarkEnabled {
+		if !needsWatermark {
 			return docpreview.RenderOutput{}, docpreview.ErrUnsupportedFormat
 		}
 		raw, _, err := s.blobs.ReadBounded(ctx, in.SHA256, maxSourceReadLen)
@@ -254,7 +264,7 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 	}
 
 	watermarked := false
-	if strings.TrimSpace(in.WatermarkText) != "" && cfg.WatermarkEnabled {
+	if needsWatermark {
 		wmBytes, err := s.engine.WatermarkPDF(ctx, docpreview.WatermarkRequest{
 			PDF:      pdfBytes,
 			Text:     in.WatermarkText,
@@ -265,6 +275,8 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 		if err == nil && len(wmBytes) > 0 {
 			pdfBytes = wmBytes
 			watermarked = true
+		} else if in.EnforceWatermarkPolicy {
+			return docpreview.RenderOutput{}, docpreview.ErrUnavailable
 		}
 	}
 
@@ -451,21 +463,26 @@ func (s *Service) GetNodePreviewPage(ctx context.Context, spaceID, nodeID string
 	}
 
 	watermarked := false
-	if cfg.WatermarkEnabled && s.metadata != nil {
-		if spaceBrief, bErr := s.metadata.GetSpaceBrief(ctx, spaceID); bErr == nil && spaceBrief.Exists && spaceBrief.WatermarkEnabled {
-			wmText := formatWatermark(spaceBrief.WatermarkTemplate, actor, spaceBrief.Name, node.Name, clock.Now(s.clock))
-			if wmText != "" {
-				if wm, wErr := s.engine.WatermarkPDF(ctx, docpreview.WatermarkRequest{
-					PDF:      pageBytes,
-					Text:     wmText,
-					Opacity:  cfg.WatermarkOpacity,
-					Rotation: cfg.WatermarkRotation,
-					FontSize: cfg.WatermarkFontSize,
-				}); wErr == nil && len(wm) > 0 {
-					pageBytes = wm
-					watermarked = true
-				}
+	if cfg.WatermarkEnabled {
+		brief, err := s.metadata.GetSpaceBrief(ctx, spaceID)
+		if err != nil {
+			return nil, false, err
+		}
+		if !brief.Exists {
+			return nil, false, api.ErrNotFound
+		}
+		if brief.WatermarkEnabled {
+			if s.watermarks == nil {
+				return nil, false, api.ErrUnavailable
 			}
+			text := s.watermarks.RenderViewerWatermark(ctx, brief.WatermarkTemplate, brief.Name, node.Name, actor.AccountID, actor.UID, actor.ClientIP, clock.Now(s.clock))
+			wm, err := s.engine.WatermarkPDF(ctx, docpreview.WatermarkRequest{
+				PDF: pageBytes, Text: text, Opacity: cfg.WatermarkOpacity, Rotation: cfg.WatermarkRotation, FontSize: cfg.WatermarkFontSize,
+			})
+			if err != nil || len(wm) == 0 {
+				return nil, false, api.ErrUnavailable
+			}
+			pageBytes, watermarked = wm, true
 		}
 	}
 	return pageBytes, watermarked, nil
@@ -680,41 +697,6 @@ func toArtifactStatus(doc artifactDoc) api.ArtifactStatus {
 		ErrorCode:     doc.ErrorCode,
 		UpdatedAt:     doc.UpdatedAt,
 	}
-}
-
-func formatWatermark(tmpl string, actor api.WatermarkActor, spaceName, fileName string, now time.Time) string {
-	t := strings.TrimSpace(tmpl)
-	if t == "" {
-		t = "{userName} ({uid}) {date}"
-	}
-	userName := strings.TrimSpace(actor.UserName)
-	if userName == "" {
-		userName = strings.TrimSpace(actor.Email)
-	}
-	if userName == "" {
-		userName = actor.AccountID
-	}
-	uidStr := ""
-	if actor.UID > 0 {
-		uidStr = strconv.FormatInt(actor.UID, 10)
-	} else {
-		uidStr = actor.AccountID
-	}
-	utc := now.UTC()
-	rep := strings.NewReplacer(
-		"{userName}", userName,
-		"{uid}", uidStr,
-		"{email}", actor.Email,
-		"{date}", utc.Format("2006-01-02"),
-		"{timestamp}", utc.Format(time.RFC3339),
-		"{spaceName}", spaceName,
-		"{fileName}", fileName,
-	)
-	out := strings.TrimSpace(rep.Replace(t))
-	if out == "" {
-		return fmt.Sprintf("%s %s", userName, utc.Format("2006-01-02"))
-	}
-	return out
 }
 
 // Keep errors import used for clear sentinel wrapping if needed.

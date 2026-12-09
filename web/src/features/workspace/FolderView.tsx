@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
-import type { BreadcrumbItem, Space, SpaceNode } from '@/lib/api/types'
+import type { BreadcrumbItem, Space, SpaceNode, TextContentPayload } from '@/lib/api/types'
 import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
 import { formatRelativeTime } from '@/lib/dateLocale'
@@ -31,7 +31,6 @@ import {
 import { validateWindowsFilename } from '@/lib/windowsFilename'
 import { useDrawersStore } from '@/stores/drawers'
 import { useRealtimeStore } from '@/stores/realtime'
-import { useSessionStore } from '@/stores/session'
 import { ROOT_KEY, useTreeStore } from '@/stores/tree'
 import { useUserSettingsStore } from '@/stores/userSettings'
 import {
@@ -77,7 +76,6 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const folderInputRef = useRef<HTMLInputElement | null>(null)
   const dragDepthRef = useRef(0)
 
-  const profile = useSessionStore((s) => s.profile)
   const defaultViewMode = useUserSettingsStore((s) => s.defaultViewMode)
   const setDefaultViewMode = useUserSettingsStore((s) => s.setDefaultViewMode)
   const refreshNonce = useRealtimeStore((s) => s.refreshNonce)
@@ -97,8 +95,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const openShare = useDrawersStore((s) => s.openShare)
   const enqueueFiles = useUploadQueueStore((s) => s.enqueueFiles)
 
-  const [readmeContent, setReadmeContent] = useState<string | null>(null)
-  const [readmeCanDownload, setReadmeCanDownload] = useState(true)
+  const [readme, setReadme] = useState<TextContentPayload | null>(null)
   const [dragActive, setDragActive] = useState(false)
 
   const [createKind, setCreateKind] = useState<'folder' | 'doc' | null>(null)
@@ -136,7 +133,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
 
   useEffect(() => {
     if (!readmeNode) {
-      setReadmeContent(null)
+      setReadme(null)
       return
     }
     const ctrl = new AbortController()
@@ -144,12 +141,11 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
       .readNodeTextContent(space.spaceId, readmeNode.nodeId, { signal: ctrl.signal })
       .then((res) => {
         if (!ctrl.signal.aborted) {
-          setReadmeContent(res.content)
-          setReadmeCanDownload(res.canDownload)
+          setReadme(res)
         }
       })
       .catch(() => {
-        if (!ctrl.signal.aborted) setReadmeContent(null)
+        if (!ctrl.signal.aborted) setReadme(null)
       })
     return () => ctrl.abort()
   }, [space.spaceId, readmeNode])
@@ -360,7 +356,6 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
     )
   }
 
-  const readmeWatermark = `${profile?.nickname || profile?.username || ''}${profile?.email ? ` (${profile.email})` : ''}`
 
   return (
     <div
@@ -564,18 +559,18 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
         </div>
       )}
 
-      {readmeContent !== null && (
+      {readme !== null && (
         <WatermarkShield
-          enabled={space.watermarkEnabled}
-          watermarkText={readmeWatermark}
-          disableDownload={!readmeCanDownload}
+          enabled={Boolean(readme.watermarkEnabled)}
+          watermarkText={readme.watermarkText}
+          disableDownload={!readme.canDownload}
         >
           <section className="page-viewer__content rounded-xl border bg-card/60 p-6">
             <div className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
               <BookOpen className="size-3.5 text-primary" />
               <span>{t('folder.readmeTitle')}</span>
             </div>
-            <MarkdownPreview content={readmeContent} enableHeadlineLinks={false} />
+            <MarkdownPreview content={readme.content} enableHeadlineLinks={false} />
           </section>
         </WatermarkShield>
       )}

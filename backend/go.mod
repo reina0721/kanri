@@ -49,6 +49,7 @@ require (
 	github.com/unrolled/recovery v0.0.0-20201216141505-359eb4ae5e4b
 	github.com/wneessen/go-mail v0.8.2
 	github.com/xuri/excelize/v2 v2.11.1
+	github.com/yuin/goldmark v1.8.7
 	go.etcd.io/bbolt v1.5.0
 	go.mongodb.org/mongo-driver/v2 v2.10.1
 	go.opentelemetry.io/otel v1.29.0

@@ -15,6 +15,8 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
     directorySearchEnabled: true,
     directoryShowEmail: true,
     allowPublicShares: true,
+    allowShareAttachments: true,
+    shareViewTtlMinutes: 30,
     shareDefaultExpiryDays: 7,
     realtimeEnabled: true,
     realtimeAutoRefresh: false,

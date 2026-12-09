@@ -31,7 +31,6 @@ interface VersionPreviewModalProps {
   spaceId: string
   node: SpaceNode
   versionNo: number
-  watermarkEnabled: boolean
 }
 
 export function VersionPreviewModal({
@@ -40,7 +39,6 @@ export function VersionPreviewModal({
   spaceId,
   node,
   versionNo,
-  watermarkEnabled,
 }: VersionPreviewModalProps) {
   const { t } = useTranslation('kanri')
   const [loading, setLoading] = useState(true)
@@ -111,7 +109,8 @@ export function VersionPreviewModal({
             <p className="py-12 text-center text-sm text-destructive">{error}</p>
           ) : textDoc ? (
             <WatermarkShield
-              enabled={watermarkEnabled}
+              enabled={Boolean(textDoc.watermarkEnabled)}
+              watermarkText={textDoc.watermarkText}
               disableDownload={!textDoc.canDownload}
               compact
             >
@@ -129,7 +128,7 @@ export function VersionPreviewModal({
             </WatermarkShield>
           ) : previewSession ? (
             <WatermarkShield
-              enabled={watermarkEnabled || previewSession.watermarkEnabled}
+              enabled={previewSession.watermarkEnabled}
               watermarkText={previewSession.watermarkText}
               disableDownload={!previewSession.canDownload}
               compact

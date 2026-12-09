@@ -194,6 +194,9 @@
     "foldersCreating": "Preparing folder structure..."
   },
   "viewer": {
+    "streamDenied": "The preview link expired or access was denied.",
+    "previewLoadFailed": "The preview could not be loaded.",
+    "emptyFile": "This file is empty.",
     "editDoc": "Edit Online",
     "saveDoc": "Save to Latest",
     "exitEdit": "Exit Editor",
@@ -394,6 +397,12 @@
     }
   },
   "share": {
+    "visitEnded": "This visit has ended. Reopening the share counts as a new visit.",
+    "reopen": "Reopen share",
+    "attachments": "Shared attachments",
+    "attachmentUnavailable": "Attachment unavailable",
+    "currentEntry": "Current site link",
+    "publicEntry": "Public site link",
     "title": "Share Links",
     "createTitle": "Create Share Link",
     "modeLabel": "Access Mode",

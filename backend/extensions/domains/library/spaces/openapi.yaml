@@ -11,6 +11,7 @@ paths:
       operationId: createSpace
       tags: [library, spaces]
       summary: Create a new knowledge space and grant initial manager permissions to its creator
+      description: Enabling watermarking without supplying watermarkTemplate selects the default template. An explicit empty template renders the viewer name.
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       responses:
         "201": { description: Space created }
@@ -51,6 +52,37 @@ paths:
       responses:
         "200": { description: Restored space metadata }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/spaces/watermark-preview:
+    post:
+      operationId: previewSpaceWatermark
+      tags: [library, admin]
+      summary: Render a space watermark with example viewer data
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                template: { type: string, description: Omit for the new-space default. An empty template uses the viewer name. }
+                spaceName: { type: string }
+      responses:
+        "200":
+          description: Ordered canonical placeholders and the rendered sample
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [defaultTemplate, variables, text]
+                    properties:
+                      defaultTemplate: { type: string }
+                      variables: { type: array, items: { type: string } }
+                      text: { type: string }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/spaces:
     get:
       operationId: adminListSpaces
@@ -131,7 +163,7 @@ paths:
         - { name: spaceId, in: path, required: true, schema: { type: string } }
         - { name: nodeId, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: UTF-8 text content and version metadata }
+        "200": { description: UTF-8 text and version metadata with watermarkEnabled and the final viewer-specific watermarkText. }
     put:
       operationId: updateFileContent
       tags: [library, spaces]
@@ -259,6 +291,74 @@ paths:
         - { name: nodeId, in: path, required: true, schema: { type: string } }
       responses:
         "204": { description: Permanently purged }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/share-attachments:
+    get:
+      operationId: listShareAttachmentCandidates
+      tags: [library, spaces]
+      summary: List selectable direct references and the saved Markdown version
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Direct file references from the saved document
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [versionNo, items]
+                    properties:
+                      versionNo: { type: integer }
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [nodeId, name, mimeType, canDownload]
+                          properties:
+                            nodeId: { type: string }
+                            name: { type: string }
+                            mimeType: { type: string }
+                            canDownload: { type: boolean }
+  /api/v1/spaces/{spaceId}/shares/{shareId}/attachments:
+    put:
+      operationId: updateShareAttachments
+      tags: [library, spaces]
+      summary: Replace the selected attachments for this share at an expected revision
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: shareId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attachmentNodeIds, expectedRevision]
+              properties:
+                attachmentNodeIds: { type: array, uniqueItems: true, items: { type: string } }
+                documentVersionNo: { type: integer, minimum: 0 }
+                expectedRevision: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Saved attachment selection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [revision, attachmentNodeIds]
+                    properties:
+                      revision: { type: integer }
+                      attachmentNodeIds: { type: array, items: { type: string } }
+        "409": { description: The document or share revision has changed }
   /api/v1/spaces/{spaceId}/shares:
     post:
       operationId: createShareLink
@@ -266,6 +366,21 @@ paths:
       summary: Create a controlled preview-only or preview-and-download share link
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeId]
+              properties:
+                nodeId: { type: string }
+                mode: { enum: [preview_only, preview_and_download] }
+                accessScope: { enum: [internal, public] }
+                attachmentNodeIds: { type: array, uniqueItems: true, items: { type: string } }
+                documentVersionNo: { type: integer, minimum: 0 }
+                password: { type: string }
+                expiresAt: { type: string, format: date-time }
+                maxViews: { type: integer, minimum: 0 }
       responses:
         "201": { description: Share link created returning plaintext token once }
     get:
@@ -273,7 +388,11 @@ paths:
       tags: [library, spaces]
       summary: List active share links in a space
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
-      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
       responses:
         "200": { description: Active share links }
   /api/v1/spaces/{spaceId}/shares/{shareId}:
@@ -301,26 +420,68 @@ paths:
       tags: [library, spaces]
       summary: Resolve a share link (with optional password) and mint controlled stream grants
       parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                openingId: { type: string }
+                password: { type: string }
+                viewToken: { type: string }
       responses:
-        "200": { description: Resolved shared file or folder metadata and stream URLs }
+        "200":
+          description: Admitted visit and permitted streams
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/SharedNodeAccess" }
   /api/v1/shares/{token}/tree:
     post:
       operationId: listSharedFolderTree
       tags: [library, spaces]
       summary: Browse child entries within a shared folder link
       parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                viewToken: { type: string }
+                password: { type: string }
+                parentId: { type: string }
       responses:
         "200": { description: Child entries inside the shared folder subtree }
   /api/v1/shares/{token}/nodes/{nodeId}/access:
     post:
       operationId: accessSharedFolderNode
       tags: [library, spaces]
-      summary: Mint controlled preview or download stream grants for a file inside a shared folder
+      summary: Resolve a root file, folder descendant or selected attachment within an admitted view
       parameters:
         - { name: token, in: path, required: true, schema: { type: string } }
         - { name: nodeId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                viewToken: { type: string }
+                password: { type: string }
       responses:
-        "200": { description: Resolved shared child file metadata and stream URLs }
+        "200":
+          description: File metadata and streams within the same visit
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/SharedNodeAccess" }
   /api/v1/search:
     get:
       operationId: searchLibraryNodes
@@ -399,3 +560,25 @@ paths:
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: Reconciliation summary }
+components:
+  schemas:
+    SharedNodeAccess:
+      type: object
+      required: [shareId, spaceId, nodeId, name, kind, mode]
+      properties:
+        shareId: { type: string }
+        spaceId: { type: string }
+        nodeId: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [folder, file] }
+        mode: { type: string, enum: [preview_only, preview_and_download] }
+        mimeType: { type: string }
+        previewKind: { type: string }
+        sizeBytes: { type: integer }
+        previewUrl: { type: string }
+        downloadUrl: { type: string }
+        expiresAt: { type: string, description: Stream expiry, example: "2026-12-09T13:05:00Z" }
+        watermarkEnabled: { type: boolean }
+        watermarkText: { type: string }
+        viewToken: { type: string, description: Opaque token for this visit }
+        viewExpiresAt: { type: string, format: date-time }

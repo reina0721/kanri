@@ -67,7 +67,6 @@ func Build(cfg config.Settings, borrowedHTTP *http.Client, gate dependency.Gate,
 
 	st := localdriver.New(localdriver.Options{
 		RootDir:       cfg.LocalRoot,
-		PublicBaseURL: cfg.PublicBaseURL,
 		SigningSecret: cfg.SigningSecret,
 		Clock:         clk,
 		Random:        rnd,

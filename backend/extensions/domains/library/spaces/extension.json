@@ -59,6 +59,33 @@
       ]
     },
     {
+      "id": "domains.spaces.watermark-renderer",
+      "register": "BindWatermarkRenderer",
+      "requires": [
+        {
+          "to": "in.Accounts",
+          "name": "accounts.directory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ProfileCards",
+          "name": "profiles.cards",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "spaces.watermark-renderer",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
       "id": "domains.spaces.channel-auth",
       "register": "RegisterChannelAuth",
       "requires": [
@@ -170,13 +197,37 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.ShareGrants",
+          "name": "blobs.share-grants",
+          "range": "1.0"
+        },
+        {
+          "to": "in.SharePolicy",
+          "name": "site.share-policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.SharePermissions",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ShareAccounts",
+          "name": "accounts.status-directory",
+          "range": "1.0"
         }
       ],
       "provides": [
         {
           "from": "out.Store",
           "name": "spaces.store",
-          "version": "1.0.0"
+          "version": "2.0.0"
         },
         {
           "from": "out.SyncEngine",
@@ -186,6 +237,11 @@
         {
           "from": "out.VersionWriter",
           "name": "spaces.version-writer",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.ShareAuthorizer",
+          "name": "spaces.share-stream-authorizer",
           "version": "1.0.0"
         }
       ]
@@ -197,7 +253,7 @@
         {
           "to": "in.Store",
           "name": "spaces.store",
-          "range": "1.0"
+          "range": "2.0"
         },
         {
           "to": "in.Guard",
@@ -245,6 +301,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.CookieTransport",
+          "name": "webpolicy.cookie-transport",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Accounts",
           "name": "accounts.directory",
           "range": "1.0",
@@ -272,6 +335,7 @@
             "DELETE /api/v1/spaces/{spaceId}",
             "POST /api/v1/spaces/{spaceId}/unarchive",
             "GET /api/v1/admin/spaces",
+            "POST /api/v1/admin/spaces/watermark-preview",
             "GET /api/v1/spaces/{spaceId}/usage",
             "GET /api/v1/admin/storage/usage",
             "GET /api/v1/admin/storage/usage/departments",
@@ -306,7 +370,9 @@
             "GET /api/v1/me/activity",
             "GET /api/v1/me/bookmarks",
             "PUT /api/v1/me/bookmarks/{spaceId}/{nodeId}",
-            "DELETE /api/v1/me/bookmarks/{spaceId}/{nodeId}"
+            "DELETE /api/v1/me/bookmarks/{spaceId}/{nodeId}",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/share-attachments",
+            "PUT /api/v1/spaces/{spaceId}/shares/{shareId}/attachments"
           ]
         }
       ]

@@ -525,7 +525,6 @@ export function HistoryDrawer({
           spaceId={spaceId}
           node={node}
           versionNo={previewVersionNo}
-          watermarkEnabled={Boolean(activeSpace?.watermarkEnabled)}
         />
       )}
 

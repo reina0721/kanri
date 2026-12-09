@@ -26,6 +26,7 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/httpapi"
 	smaint "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/maintenance"
+	domain "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/store"
 )
 
@@ -58,27 +59,41 @@ func BindMetadataReader(in NodeLookupInputs) (out api.MetadataReader, err error)
 	return store.NewNodeLookup(in.Router.For(store.OwnerID)), nil
 }
 
+type WatermarkInputs struct {
+	Accounts     httpapi.AccountDirectory
+	ProfileCards httpapi.ProfileCards
+}
+
+func BindWatermarkRenderer(in WatermarkInputs) (out api.WatermarkRenderer, err error) {
+	return domain.WatermarkDirectory{Accounts: in.Accounts, Profiles: in.ProfileCards}, nil
+}
+
 type StoreInputs struct {
-	Router       datastore.Router
-	Blobs        store.BlobStore
-	BlobGrants   store.BlobGrants
-	ACL          store.ACLEvaluator
-	ACLLifecycle store.ACLLifecycle
-	Realtime     realtime.Publisher
-	Clock        clock.Source
-	PolicyEval   store.ACLPolicyEvaluator
-	DLP          store.DLPEvaluator
-	Teams        store.TeamsMembership
-	RuntimeCfg   runtimecfg.Reader
-	Events       domainevents.Dispatcher
-	Locks        store.LocksChecker
-	Search       store.FulltextSearchProvider
+	SharePolicy      store.SharePolicyReader
+	ShareGrants      store.ShareGrants
+	ShareAccounts    store.ShareAccounts
+	SharePermissions store.SharePermissions
+	Router           datastore.Router
+	Blobs            store.BlobStore
+	BlobGrants       store.BlobGrants
+	ACL              store.ACLEvaluator
+	ACLLifecycle     store.ACLLifecycle
+	Realtime         realtime.Publisher
+	Clock            clock.Source
+	PolicyEval       store.ACLPolicyEvaluator
+	DLP              store.DLPEvaluator
+	Teams            store.TeamsMembership
+	RuntimeCfg       runtimecfg.Reader
+	Events           domainevents.Dispatcher
+	Locks            store.LocksChecker
+	Search           store.FulltextSearchProvider
 }
 
 type StoreOutputs struct {
-	Store         api.Store
-	SyncEngine    api.SyncEngine
-	VersionWriter api.VersionWriter
+	ShareAuthorizer api.ShareStreamAuthorizer
+	Store           api.Store
+	SyncEngine      api.SyncEngine
+	VersionWriter   api.VersionWriter
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -87,6 +102,8 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	}
 	st := store.New(in.Router, in.Blobs, in.BlobGrants, in.ACL, in.ACLLifecycle, in.Realtime, in.Clock)
 	st.SetExtensions(store.Extensions{
+		SharePolicy: in.SharePolicy,
+		ShareGrants: in.ShareGrants, ShareAccounts: in.ShareAccounts, SharePermissions: in.SharePermissions,
 		PolicyEval: in.PolicyEval,
 		DLP:        in.DLP,
 		Teams:      in.Teams,
@@ -95,35 +112,37 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		Locks:      in.Locks,
 		Search:     in.Search,
 	})
-	return StoreOutputs{Store: st, SyncEngine: st, VersionWriter: st}, nil
+	return StoreOutputs{ShareAuthorizer: st, Store: st, SyncEngine: st, VersionWriter: st}, nil
 }
 
 type HTTPInputs struct {
-	Routes        transport.Routes
-	Store         api.Store
-	Guard         httpapi.Guard
-	Responder     transport.Responder
-	PermCheck     httpapi.PlatformPermCheck
-	Audit         audit.Recorder
-	Admission     admission.Policy
-	Clock         clock.Source
-	PeerExtractor geoip.PeerExtractor
-	Accounts      httpapi.AccountDirectory
-	ProfileCards  httpapi.ProfileCards
+	Routes          transport.Routes
+	Store           api.Store
+	Guard           httpapi.Guard
+	Responder       transport.Responder
+	PermCheck       httpapi.PlatformPermCheck
+	Audit           audit.Recorder
+	Admission       admission.Policy
+	Clock           clock.Source
+	PeerExtractor   geoip.PeerExtractor
+	CookieTransport transport.CookieTransport
+	Accounts        httpapi.AccountDirectory
+	ProfileCards    httpapi.ProfileCards
 }
 
 func RegisterHTTP(in HTTPInputs) error {
 	return httpapi.Handlers{
-		Store:         in.Store,
-		PermCheck:     in.PermCheck,
-		Guard:         in.Guard,
-		Responder:     in.Responder,
-		Audit:         in.Audit,
-		Admission:     in.Admission,
-		Clock:         in.Clock,
-		PeerExtractor: in.PeerExtractor,
-		Accounts:      in.Accounts,
-		ProfileCards:  in.ProfileCards,
+		Store:           in.Store,
+		PermCheck:       in.PermCheck,
+		Guard:           in.Guard,
+		Responder:       in.Responder,
+		Audit:           in.Audit,
+		Admission:       in.Admission,
+		Clock:           in.Clock,
+		PeerExtractor:   in.PeerExtractor,
+		CookieTransport: in.CookieTransport,
+		Accounts:        in.Accounts,
+		ProfileCards:    in.ProfileCards,
 	}.Register(in.Routes)
 }
 

@@ -56,11 +56,14 @@ describe('ShareLandingPage', () => {
     expect(sharesAPI.accessShareLink).not.toHaveBeenCalled()
   })
 
-  it('shows password unlock screen cleanly without an initial error when hasPassword is true', async () => {
+  it.each([
+    ['secret.pdf', 'application/pdf', 'pdf'],
+    ['sheet.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'office'],
+  ])('opens the authorized PDF preview for a password-protected %s', async (name, mimeType, previewKind) => {
     vi.mocked(sharesAPI.peekShareLink).mockResolvedValue({
       shareId: 'shr-1',
       kind: 'file',
-      name: 'secret.pdf',
+      name,
       mode: 'preview_only',
       accessScope: 'public',
       hasPassword: true,
@@ -72,8 +75,9 @@ describe('ShareLandingPage', () => {
       spaceId: 'spc-1',
       nodeId: 'nd-1',
       kind: 'file',
-      name: 'secret.pdf',
-      mimeType: 'application/pdf',
+      name,
+      mimeType,
+      previewKind,
       mode: 'preview_only',
       previewUrl: '/api/v1/blobs/preview/secret.pdf',
       watermarkEnabled: true,
@@ -90,9 +94,53 @@ describe('ShareLandingPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Open|Unlock|查看|解锁/i }))
 
     await waitFor(() => {
-      expect(sharesAPI.accessShareLink).toHaveBeenCalledWith('tok-123', '1234')
+      expect(sharesAPI.accessShareLink).toHaveBeenCalledWith('tok-123', '1234', expect.stringMatching(/^[a-f0-9]{32}$/))
       expect(screen.getByTestId('mock-pdf-viewer')).toBeInTheDocument()
     })
+  })
+
+  it('offers a new opening only after the admitted visit ends', async () => {
+    const file = {
+      shareId: 'share', spaceId: 'space', nodeId: 'pdf', name: 'brief.pdf', kind: 'file' as const,
+      mode: 'preview_only' as const, viewToken: 'visit', viewExpiresAt: new Date(0).toISOString(),
+      previewUrl: '/api/v1/storage/preview/pdf', mimeType: 'application/pdf',
+    }
+    vi.mocked(sharesAPI.peekShareLink).mockResolvedValue({
+      shareId: file.shareId, name: file.name, kind: 'file', mode: 'preview_only', accessScope: 'public',
+      hasPassword: false, requiresAuth: false, expired: false,
+    })
+    vi.mocked(sharesAPI.accessShareLink).mockResolvedValue(file)
+    renderShareRoute()
+    expect(await screen.findByRole('button', { name: /Reopen share|重新打开分享/i })).toBeVisible()
+    expect(sharesAPI.accessShareLink).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([403, 503])('retries a failed text preview after HTTP %i without opening a second visit', async (status) => {
+    const file = {
+      shareId: 'share', spaceId: 'space', nodeId: 'file', name: 'readme.md',
+      mode: 'preview_only' as const, kind: 'file' as const, viewToken: 'visit',
+      mimeType: 'text/markdown', previewUrl: '/api/v1/storage/preview/first',
+    }
+    vi.mocked(sharesAPI.peekShareLink).mockResolvedValue({
+      shareId: file.shareId, name: file.name, kind: 'file', mode: 'preview_only', accessScope: 'public',
+      hasPassword: false, requiresAuth: false, expired: false,
+    })
+    vi.mocked(sharesAPI.accessShareLink).mockResolvedValue(file)
+    vi.mocked(sharesAPI.accessShareNode).mockResolvedValue({ ...file, previewUrl: '/api/v1/storage/preview/renewed' })
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response('', { status })).mockResolvedValueOnce(new Response(''))
+    vi.stubGlobal('fetch', fetcher)
+    try {
+      renderShareRoute()
+      const error = await screen.findByRole('alert')
+      expect(error.textContent).toMatch(status === 403 ? /denied|过期/i : /could not|加载失败/i)
+      fireEvent.click(screen.getByRole('button', { name: /retry|重试/i }))
+      expect(await screen.findByText(/This file is empty|此文件为空/i)).toBeVisible()
+      expect(sharesAPI.accessShareLink).toHaveBeenCalledTimes(1)
+      expect(sharesAPI.accessShareNode).toHaveBeenCalledTimes(status === 403 ? 1 : 0)
+      expect(fetcher.mock.calls[1][0]).toBe(status === 403 ? '/api/v1/storage/preview/renewed' : file.previewUrl)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('prompts login cleanly when requiresAuth is true on internal shares', async () => {
@@ -129,6 +177,7 @@ describe('ShareLandingPage', () => {
       shareId: 'shr-folder',
       spaceId: 'spc-1',
       nodeId: 'fld-1',
+      viewToken: 'admitted-view',
       kind: 'folder',
       name: 'Design Pack',
       mode: 'preview_and_download',
@@ -162,7 +211,7 @@ describe('ShareLandingPage', () => {
     fireEvent.click(childBtn)
 
     await waitFor(() => {
-      expect(sharesAPI.accessShareNode).toHaveBeenCalledWith('tok-folder', 'nd-child-1', undefined)
+      expect(sharesAPI.accessShareNode).toHaveBeenCalledWith('tok-folder', 'nd-child-1', undefined, 'admitted-view')
       expect(screen.getByTestId('mock-pdf-viewer')).toBeInTheDocument()
     })
   })

@@ -39,7 +39,7 @@
     "tableInsertAriaLabel": "Insert table {{col}} x {{row}}",
     "codeBlockTooltip": "Code Block",
     "inlineCodeTooltip": "Inline Code (Ctrl+`)",
-    "imageTooltip": "Asset Manager",
+    "imageTooltip": "Attach file · Saved beside this document, including when editing is cancelled",
     "attachmentsButton": "Attachments",
     "undoTooltip": "Undo",
     "redoTooltip": "Redo",

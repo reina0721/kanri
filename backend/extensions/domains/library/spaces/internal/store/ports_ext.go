@@ -92,19 +92,27 @@ type blobGrantsWithCIDRs interface {
 }
 
 type Extensions struct {
-	PolicyEval ACLPolicyEvaluator
-	DLP        DLPEvaluator
-	Teams      TeamsMembership
-	RuntimeCfg runtimecfg.Reader
-	Events     domainevents.Dispatcher
-	Locks      LocksChecker
-	Search     FulltextSearchProvider
+	SharePolicy      SharePolicyReader
+	ShareGrants      ShareGrants
+	ShareAccounts    ShareAccounts
+	SharePermissions SharePermissions
+	PolicyEval       ACLPolicyEvaluator
+	DLP              DLPEvaluator
+	Teams            TeamsMembership
+	RuntimeCfg       runtimecfg.Reader
+	Events           domainevents.Dispatcher
+	Locks            LocksChecker
+	Search           FulltextSearchProvider
 }
 
 func (s *Store) SetExtensions(ext Extensions) {
 	if s == nil {
 		return
 	}
+	s.sharePolicy = ext.SharePolicy
+	s.shareGrants = ext.ShareGrants
+	s.shareAccounts = ext.ShareAccounts
+	s.sharePermissions = ext.SharePermissions
 	s.policyEval = ext.PolicyEval
 	s.dlp = ext.DLP
 	s.teams = ext.Teams

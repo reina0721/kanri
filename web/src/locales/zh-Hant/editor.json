@@ -39,7 +39,7 @@
     "tableInsertAriaLabel": "插入表格 {{col}} x {{row}}",
     "codeBlockTooltip": "程式碼區塊",
     "inlineCodeTooltip": "行內程式碼（Ctrl+`）",
-    "imageTooltip": "插入圖片或附件",
+    "imageTooltip": "插入附件 · 檔案將儲存在此文件的同層目錄，取消編輯後仍會保留",
     "attachmentsButton": "附件",
     "undoTooltip": "復原",
     "redoTooltip": "重做",

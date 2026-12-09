@@ -1,5 +1,9 @@
 {
   "site": {
+    "portal": {
+      "share_view_ttl_minutes": "Share visit duration (minutes)",
+      "allow_share_attachments": "Allow selected Markdown attachments on share links"
+    },
     "branding": {
       "site_name": "Site name",
       "site_tagline": "Tagline",
@@ -94,6 +98,7 @@
     "bootstrapBrandingSkip": "Skip for now, enter Console",
     "bootstrapComplete": "Initial setup complete",
     "brandingSiteName": "Site / Organization Name",
+    "brandingPublicUrlHelp": "Optional. Used for links in sign-in emails and for public share links. For local or intranet use, you can leave this empty.",
     "brandingPublicUrl": "Public Base URL",
     "brandingDefaultLocale": "Default Language",
     "brandingSupportEmail": "Support Contact Email"

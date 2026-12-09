@@ -194,6 +194,9 @@
     "foldersCreating": "正在创建目录结构..."
   },
   "viewer": {
+    "streamDenied": "预览链接已过期或无权访问。",
+    "previewLoadFailed": "预览内容加载失败。",
+    "emptyFile": "此文件为空。",
     "editDoc": "在线编辑",
     "saveDoc": "保存并更新最新版",
     "exitEdit": "退出编辑",
@@ -394,6 +397,12 @@
     }
   },
   "share": {
+    "visitEnded": "本次访问已结束。重新打开将计为一次新的访问。",
+    "reopen": "重新打开分享",
+    "attachments": "分享附件",
+    "attachmentUnavailable": "附件不可访问",
+    "currentEntry": "当前入口链接",
+    "publicEntry": "对外公开链接",
     "title": "分享链接",
     "createTitle": "生成新的分享链接",
     "modeLabel": "访问权限",

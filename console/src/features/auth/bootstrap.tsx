@@ -53,9 +53,7 @@ export function BootstrapPage() {
 
   // Step 2: Initial Site Branding
   const [siteName, setSiteName] = useState('Kanri')
-  const [publicBaseUrl, setPublicBaseUrl] = useState(() =>
-    typeof window !== 'undefined' ? window.location.origin : '',
-  )
+  const [publicBaseUrl, setPublicBaseUrl] = useState('')
   const [defaultLocale, setDefaultLocale] = useState(() => {
     const lang = i18n.language || 'zh-Hans'
     return LOCALE_OPTIONS.some((o) => o.value === lang) ? lang : 'zh-Hans'
@@ -315,9 +313,10 @@ export function BootstrapPage() {
                     type='url'
                     value={publicBaseUrl}
                     onChange={(e) => setPublicBaseUrl(e.target.value)}
-                    placeholder='https://kanri.example.com'
+                    aria-describedby='boot-base-url-hint'
                     data-testid='bootstrap-public-url'
                   />
+                  <p id='boot-base-url-hint' className='text-xs text-muted-foreground'>{t('auth.brandingPublicUrlHelp')}</p>
                 </div>
                 <div className='space-y-1.5'>
                   <Label htmlFor='boot-locale'>{t('auth.brandingDefaultLocale')}</Label>

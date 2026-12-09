@@ -9,6 +9,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -22,7 +23,7 @@ import {
   replaceFilenameInText,
 } from './editorCommands'
 
-import { useConfigStore } from '@/stores/config'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useEditorStore } from '@/stores/editor'
 import { toast } from 'sonner'
 import { useEditorFileUpload } from './useEditorFileUpload'
@@ -55,14 +56,17 @@ export type MarkdownEditorRef = {
 type Props = {
   initialValue?: string
   onChange: (newValue: string) => void
-  pageId: string
+  nodeId: string
+  spaceId: string
+  parentId?: string
+  spaceFileLimit?: number
   path?: string
   mode?: 'markdown' | 'code'
   language?: 'markdown' | 'json' | 'yaml' | 'plaintext'
 }
 
 const MarkdownEditor = (
-  { initialValue = '', onChange, pageId, path, mode = 'markdown', language = 'markdown' }: Props,
+  { initialValue = '', onChange, nodeId, spaceId, parentId, spaceFileLimit, path, mode = 'markdown', language = 'markdown' }: Props,
   ref: React.ForwardedRef<MarkdownEditorRef>,
 ) => {
   const { t } = useTranslation('editor')
@@ -71,14 +75,13 @@ const MarkdownEditor = (
   const [canRedoState, setCanRedoState] = useState(false)
 
   const editorViewRef = useRef<EditorView | null>(null)
-  const [assetVersion, setAssetVersion] = useState(() => Date.now()) // Initial version based on current timestamp
+  const destination = useMemo(() => ({ spaceId, parentId }), [spaceId, parentId])
 
   const [markdown, setMarkdown] = useState(initialValue)
   const debouncedPreview = useDebounce(markdown, 100)
   const isMobile = useIsMobile()
-  const maxAssetUploadSizeBytes = useConfigStore(
-    (s) => s.maxAssetUploadSizeBytes,
-  )
+  const globalFileLimit = useSiteConfigStore(s => s.config.storage.globalMaxFileBytes)
+  const maxAssetUploadSizeBytes = Math.min(spaceFileLimit || Infinity, globalFileLimit || Infinity)
 
   const {
     previewVisible: showPreview,
@@ -104,7 +107,6 @@ const MarkdownEditor = (
     editorViewRef,
     showPreview: effectiveShowPreview,
     previewContent: debouncedPreview,
-    assetVersion,
   })
 
   // syncFromView pushes the view's document into local state and to the
@@ -118,9 +120,10 @@ const MarkdownEditor = (
     [onChange],
   )
 
-  const { handlePaste, handleDrop } = useEditorFileUpload({
+  const { handlePaste, handleDrop, uploadFileToEditor } = useEditorFileUpload({
     editorViewRef,
-    pageId,
+    destination,
+    maxAssetUploadSizeBytes,
     onDocChange: syncFromView,
   })
 
@@ -179,7 +182,7 @@ const MarkdownEditor = (
       }
     }
     if (!md) return
-    md = await uploadInlineDataUriImages(md, pageId, maxAssetUploadSizeBytes)
+    md = await uploadInlineDataUriImages(md, destination, maxAssetUploadSizeBytes)
     // Re-read after awaits: the editor may have been destroyed, or replaced
     // by a different page's editor (navigation during the async clipboard
     // read), while this was pending — only proceed if it's still the same
@@ -193,7 +196,7 @@ const MarkdownEditor = (
     })
     syncFromView(view)
     view.focus()
-  }, [maxAssetUploadSizeBytes, pageId, syncFromView, t])
+  }, [maxAssetUploadSizeBytes, destination, syncFromView, t])
 
   const pastePlain = useCallback(async () => {
     const startView = editorViewRef.current
@@ -323,16 +326,6 @@ const MarkdownEditor = (
     pastePlain,
   }))
 
-  const onAssetVersionChange = useCallback(
-    (version: number) => {
-      // Update the asset version to trigger a re-render of the preview
-      // This is useful when images or other assets change
-      // The preview will re-render with the new assets
-      setAssetVersion(version)
-    },
-    [setAssetVersion],
-  )
-
   const handleHistoryChange = useCallback((u: boolean, r: boolean) => {
     setCanUndoState(u)
     setCanRedoState(r)
@@ -343,20 +336,18 @@ const MarkdownEditor = (
     return (
       <MarkdownToolbar
         editorRef={ref as React.RefObject<MarkdownEditorRef>}
-        pageId={pageId}
+        uploadFile={uploadFileToEditor}
         onTogglePreview={togglePreview}
         onTogglePreviewLayout={togglePreviewLayout}
         previewVisible={showPreview}
         previewStacked={previewStacked}
-        onAssetVersionChange={onAssetVersionChange}
         canUndo={canUndoState}
         canRedo={canRedoState}
       />
     )
   }, [
     isCodeMode,
-    onAssetVersionChange,
-    pageId,
+    uploadFileToEditor,
     ref,
     showPreview,
     previewStacked,
@@ -373,7 +364,7 @@ const MarkdownEditor = (
           {toolbar && renderToolbar()}
           <MarkdownCodeEditor
             initialValue={markdown}
-            resetKey={pageId}
+            resetKey={nodeId}
             language={language}
             onChange={handleEditorChange}
             onCursorLineChange={onCursorLineChange}
@@ -392,7 +383,7 @@ const MarkdownEditor = (
       isCodeMode,
       language,
       markdown,
-      pageId,
+      nodeId,
       pasteRich,
       lineWrap,
       spellcheck,
@@ -412,12 +403,11 @@ const MarkdownEditor = (
           <MarkdownPreview
             content={debouncedPreview}
             path={path}
-            key={assetVersion}
           />
         </div>
       </div>
     )
-  }, [assetVersion, debouncedPreview, setPreviewRef, path])
+  }, [debouncedPreview, setPreviewRef, path])
 
   return (
     <div className="markdown-editor" onPaste={handlePaste} onDrop={handleDrop}>

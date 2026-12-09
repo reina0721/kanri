@@ -1,4 +1,6 @@
 import { PDF_EXTENSIONS } from '@/lib/config'
+import { parseKanriNodeUri } from '@/lib/nodeUri'
+import type { UrlTransform } from 'react-markdown'
 import { Children, ReactElement, ReactNode, isValidElement } from 'react'
 import { defaultUrlTransform, type ExtraProps } from 'react-markdown'
 
@@ -95,7 +97,10 @@ export function normalizeFootnoteHref(href?: string) {
   return `#${CLOBBER_PREFIX}${href.slice(1)}`
 }
 
-export function transformMarkdownUrl(url: string) {
+export const transformMarkdownUrl: UrlTransform = (url, key, node) => {
+  if ((node.tagName === 'a' && key === 'href') || (node.tagName === 'img' && key === 'src')) {
+    if (parseKanriNodeUri(url)) return url
+  }
   if (WIKILINK_PROTOCOLS.some((protocol) => url.startsWith(protocol))) {
     return url
   }

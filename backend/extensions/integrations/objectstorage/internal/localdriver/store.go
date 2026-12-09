@@ -38,7 +38,6 @@ var (
 
 type Options struct {
 	RootDir       string
-	PublicBaseURL string
 	SigningSecret string
 	Clock         clock.Source
 	Random        io.Reader
@@ -56,7 +55,6 @@ type objectMetadata struct {
 // Store implements objectstore.Store and local signed-URL token handling backed by os.Root.
 type Store struct {
 	rootDir       string
-	publicBaseURL string
 	configuredKey []byte
 	clock         clock.Source
 	random        io.Reader
@@ -73,7 +71,6 @@ func New(opts Options) *Store {
 	}
 	return &Store{
 		rootDir:       opts.RootDir,
-		publicBaseURL: strings.TrimRight(opts.PublicBaseURL, "/"),
 		configuredKey: key,
 		clock:         opts.Clock,
 		random:        opts.Random,
@@ -509,11 +506,11 @@ func (s *Store) VerifyAndWriteUpload(ctx context.Context, token string, r io.Rea
 }
 
 func (s *Store) directUploadURL(token string) string {
-	return s.publicBaseURL + "/api/v1/storage/direct/" + token
+	return "/api/v1/storage/direct/" + token
 }
 
 func (s *Store) objectDownloadURL(token string) string {
-	return s.publicBaseURL + "/api/v1/storage/objects/" + token
+	return "/api/v1/storage/objects/" + token
 }
 
 func (s *Store) tempFilePath(prefix string) (string, error) {
@@ -623,7 +620,7 @@ func writeTempFile(ctx context.Context, root *os.Root, tmpPath string, r io.Read
 		return "", 0, err
 	}
 	cleanup := func() {
-		_ = f.Close()           // Aborted temp file descriptor is closed prior to unlinking.
+		_ = f.Close()            // Aborted temp file descriptor is closed prior to unlinking.
 		_ = root.Remove(tmpPath) // Aborted temporary file is unreachable by any committed object key.
 	}
 
@@ -659,12 +656,12 @@ func writeAtomicBytes(root *os.Root, tmpPath, finalPath string, data []byte) err
 		return err
 	}
 	if _, err := f.Write(data); err != nil {
-		_ = f.Close()           // Failed write temp descriptor is closed before cleanup removal.
+		_ = f.Close()            // Failed write temp descriptor is closed before cleanup removal.
 		_ = root.Remove(tmpPath) // Uncommitted metadata temp file holds partial bytes only.
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		_ = f.Close()           // Failed sync temp descriptor is closed before cleanup removal.
+		_ = f.Close()            // Failed sync temp descriptor is closed before cleanup removal.
 		_ = root.Remove(tmpPath) // Uncommitted metadata temp file holds unreferenced bytes only.
 		return err
 	}

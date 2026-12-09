@@ -44,8 +44,7 @@
       "settings": "in.Settings",
       "config": [
         "STORAGE_SIGNING_SECRET",
-        "STORAGE_MAX_FILE_BYTES",
-        "SERVER_ROOT_URL"
+        "STORAGE_MAX_FILE_BYTES"
       ],
       "requires": [
         {
@@ -87,6 +86,11 @@
           "version": "1.0.0"
         },
         {
+          "from": "out.ShareGrants",
+          "name": "blobs.share-grants",
+          "version": "1.0.0"
+        },
+        {
           "from": "out.Grants",
           "name": "blobs.grants",
           "version": "1.0.0"
@@ -101,6 +105,18 @@
           "to": "in.Store",
           "name": "blobs.store",
           "range": "1.0"
+        },
+        {
+          "to": "in.ShareGrants",
+          "name": "blobs.share-grants",
+          "range": "1.0"
+        },
+        {
+          "to": "in.ShareAuthorizer",
+          "name": "spaces.share-stream-authorizer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         },
         {
           "to": "in.Grants",
@@ -146,6 +162,13 @@
         {
           "to": "in.PeerExtractor",
           "name": "webpolicy.client-peer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.CookieTransport",
+          "name": "webpolicy.cookie-transport",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"

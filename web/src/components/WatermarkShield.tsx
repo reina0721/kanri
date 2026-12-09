@@ -4,7 +4,7 @@ import {
 } from '@/components/watermarkProtectionContext'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { ShieldAlert } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 interface WatermarkShieldProps {
@@ -48,28 +48,8 @@ export function WatermarkShield({
 }: WatermarkShieldProps) {
   const { t } = useTranslation('kanri')
   const previewCfg = useSiteConfigStore((s) => s.config.preview)
-  const active = enabled || disableDownload
-
-  const [minuteTick, setMinuteTick] = useState(() => Math.floor(Date.now() / 60000))
-
-  useEffect(() => {
-    if (!active) return
-    const timer = window.setInterval(() => {
-      setMinuteTick(Math.floor(Date.now() / 60000))
-    }, 60_000)
-    return () => window.clearInterval(timer)
-  }, [active])
-
-  const label = useMemo(() => {
-    const base = watermarkText?.trim() || 'Kanri Protected'
-    const d = new Date(minuteTick * 60000)
-    const dateStr = d.toISOString().slice(0, 16).replace('T', ' ')
-    // Avoid duplicating timestamp if server watermark already carries one
-    if (/\d{4}-\d{2}-\d{2}/.test(base)) {
-      return base
-    }
-    return `${base} · ${dateStr}`
-  }, [watermarkText, minuteTick])
+  const active = enabled && Boolean(watermarkText)
+  const label = watermarkText ?? ''
 
   const bgImage = useMemo(
     () =>
@@ -81,28 +61,34 @@ export function WatermarkShield({
             previewCfg.watermarkFontSize,
           )
         : '',
-    [active, label, previewCfg.watermarkOpacity, previewCfg.watermarkRotation, previewCfg.watermarkFontSize],
+    [
+      active,
+      label,
+      previewCfg.watermarkOpacity,
+      previewCfg.watermarkRotation,
+      previewCfg.watermarkFontSize,
+    ],
   )
 
   useEffect(() => {
-    if (!active) return
+    if (!disableDownload) return
     const onKeyDown = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase()
-      if ((e.ctrlKey || e.metaKey) && (k === 's' || k === 'p' || (disableDownload && k === 'c'))) {
+      if ((e.ctrlKey || e.metaKey) && (k === 's' || k === 'p' || k === 'c')) {
         e.preventDefault()
         e.stopPropagation()
       }
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [active, disableDownload])
+  }, [disableDownload])
 
   const ctxValue = useMemo<WatermarkProtectionState>(
     () => ({ active, disableDownload, watermarkText: label }),
     [active, disableDownload, label],
   )
 
-  if (!active) {
+  if (!active && !disableDownload) {
     return (
       <WatermarkProtectionContext.Provider value={ctxValue}>
         {children}
@@ -110,34 +96,38 @@ export function WatermarkShield({
     )
   }
 
+  const Frame = compact ? 'span' : 'div'
+  const frameClass = compact ? 'relative inline-block max-w-full' : 'relative'
   return (
     <WatermarkProtectionContext.Provider value={ctxValue}>
-      <div
-        className="relative select-none"
-        onContextMenu={(e) => e.preventDefault()}
-        onDragStart={(e) => e.preventDefault()}
+      <Frame
+        className={disableDownload ? frameClass + ' select-none' : frameClass}
+        onContextMenu={disableDownload ? (e) => e.preventDefault() : undefined}
+        onDragStart={disableDownload ? (e) => e.preventDefault() : undefined}
         onCopy={disableDownload ? (e) => e.preventDefault() : undefined}
         data-testid="watermark-shield"
-        data-watermark-active="true"
+        data-watermark-active={active}
       >
-        {!compact && (
+        {active && !compact && (
           <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
             <ShieldAlert className="size-4 shrink-0" />
             <span>{t('viewer.watermarkNotice')}</span>
           </div>
         )}
-        <div className="relative">
+        <Frame className={frameClass}>
           {children}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-20 rounded-lg"
-            style={{
-              backgroundImage: bgImage,
-              backgroundRepeat: 'repeat',
-            }}
-          />
-        </div>
-      </div>
+          {active && (
+            <Frame
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-20 rounded-lg"
+              style={{
+                backgroundImage: bgImage,
+                backgroundRepeat: 'repeat',
+              }}
+            />
+          )}
+        </Frame>
+      </Frame>
     </WatermarkProtectionContext.Provider>
   )
 }

@@ -830,14 +830,21 @@ func (s *Store) GlobalPhysicalStats(ctx context.Context) (api.GlobalPhysicalStat
 	return out, nil
 }
 
+func (s *Store) IssueShareStream(_ context.Context, in api.ShareStreamInput) (api.PresignedGrant, error) {
+	return s.signer.SignShare(in, clock.Now(s.clock))
+}
+
+func (s *Store) VerifyShareStream(token, action string, now time.Time) (api.ShareStreamClaims, error) {
+	return s.signer.VerifyShare(token, action, now)
+}
+
 func (s *Store) IssuePreviewGrant(ctx context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {
 	norm, ok := blobs.NormalizeSHA256(in.SHA256)
 	if !ok {
 		return api.PresignedGrant{}, api.ErrInvalidHash
 	}
 	in.SHA256 = norm
-	baseURL := blobs.ResolvePublicBaseURL(ctx, s.runtimeCfg, s.signer.BaseURL())
-	return s.signer.SignWithOptions(api.StreamActionPreview, in, nil, baseURL, clock.Now(s.clock))
+	return s.signer.Sign(api.StreamActionPreview, in, nil, clock.Now(s.clock))
 }
 
 func (s *Store) IssueDownloadGrant(ctx context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {
@@ -850,8 +857,7 @@ func (s *Store) IssueDownloadGrantWithCIDRs(ctx context.Context, in api.StreamGr
 		return api.PresignedGrant{}, api.ErrInvalidHash
 	}
 	in.SHA256 = norm
-	baseURL := blobs.ResolvePublicBaseURL(ctx, s.runtimeCfg, s.signer.BaseURL())
-	return s.signer.SignWithOptions(api.StreamActionDownload, in, allowedCIDRs, baseURL, clock.Now(s.clock))
+	return s.signer.Sign(api.StreamActionDownload, in, allowedCIDRs, clock.Now(s.clock))
 }
 
 func (s *Store) VerifyStreamToken(token string, expectedAction string, now time.Time) (api.StreamClaims, error) {

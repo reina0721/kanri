@@ -188,6 +188,7 @@ func DefaultSitePortalSchema() runtimecfg.SchemaSpec {
 	minConc, maxConc := 1.0, 8.0
 	minAvatar, maxAvatar := 1.0, 20.0
 	minShareExp, maxShareExp := 0.0, 365.0
+	minView, maxView := 1.0, 1440.0
 	minPage, maxPage := 20.0, 100.0
 	minDebounce, maxDebounce := 100.0, 1000.0
 	return runtimecfg.SchemaSpec{
@@ -203,6 +204,8 @@ func DefaultSitePortalSchema() runtimecfg.SchemaSpec {
 			{Key: "directorySearchEnabled", Type: runtimecfg.TypeBool, Default: def.DirectorySearchEnabled, HotReload: true, DescriptionKey: "site.portal.directory_search_enabled"},
 			{Key: "directoryShowEmail", Type: runtimecfg.TypeBool, Default: def.DirectoryShowEmail, HotReload: true, DescriptionKey: "site.portal.directory_show_email"},
 			{Key: "allowPublicShares", Type: runtimecfg.TypeBool, Default: def.AllowPublicShares, HotReload: true, DescriptionKey: "site.portal.allow_public_shares"},
+			{Key: "allowShareAttachments", Type: runtimecfg.TypeBool, Default: def.AllowShareAttachments, HotReload: true, DescriptionKey: "site.portal.allow_share_attachments"},
+			{Key: "shareViewTtlMinutes", Type: runtimecfg.TypeInt, Default: def.ShareViewTTLMinutes, Min: &minView, Max: &maxView, HotReload: true, DescriptionKey: "site.portal.share_view_ttl_minutes"},
 			{Key: "shareDefaultExpiryDays", Type: runtimecfg.TypeInt, Default: def.ShareDefaultExpiryDays, Min: &minShareExp, Max: &maxShareExp, HotReload: true, DescriptionKey: "site.portal.share_default_expiry_days"},
 			{Key: "realtimeEnabled", Type: runtimecfg.TypeBool, Default: def.RealtimeEnabled, HotReload: true, DescriptionKey: "site.portal.realtime_enabled"},
 			{Key: "realtimeAutoRefresh", Type: runtimecfg.TypeBool, Default: def.RealtimeAutoRefresh, HotReload: true, DescriptionKey: "site.portal.realtime_auto_refresh"},

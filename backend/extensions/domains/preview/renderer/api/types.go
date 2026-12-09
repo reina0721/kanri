@@ -40,6 +40,7 @@ type WatermarkActor struct {
 	UID       int64
 	Email     string
 	UserName  string
+	ClientIP  string
 }
 
 // Service is the domain service contract ("preview.service@1").

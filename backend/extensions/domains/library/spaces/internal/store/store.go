@@ -22,12 +22,13 @@ const (
 	OwnerID    = "domains.spaces"
 	ACLOwnerID = "domains.acl"
 
-	colSpaces    = "kb_spaces"
-	colNodes     = "kb_nodes"
-	colVersions  = "kb_node_versions"
-	colRevisions = "kb_space_revisions"
-	colShares    = "kb_shares"
-	colBookmarks = "kb_bookmarks"
+	colSpaces     = "kb_spaces"
+	colNodes      = "kb_nodes"
+	colVersions   = "kb_node_versions"
+	colRevisions  = "kb_space_revisions"
+	colShares     = "kb_shares"
+	colShareViews = "kb_share_views"
+	colBookmarks  = "kb_bookmarks"
 
 	defaultTrashRetentionDays = 30
 	defaultMaxInlineTextBytes = int64(4 << 20) // 4 MiB for online text viewer/editor & diff
@@ -157,30 +158,32 @@ type spaceDoc struct {
 }
 
 type nodeDoc struct {
-	NodeID           string   `ds:"nodeId"`
-	SpaceID          string   `ds:"spaceId"`
-	ParentID         string   `ds:"parentId"`
-	AncestorIDs      []string `ds:"ancestorIds"`
-	Name             string   `ds:"name"`
-	NormalizedName   string   `ds:"normalizedName"`
-	Kind             string   `ds:"kind"`
-	CurrentVersionNo int64    `ds:"currentVersionNo"`
-	BlobHash         string   `ds:"blobHash,omitempty"`
-	SizeBytes        int64    `ds:"sizeBytes"`
-	MIMEType         string   `ds:"mimeType,omitempty"`
-	PreviewKind      string   `ds:"previewKind,omitempty"`
-	ETag             string   `ds:"etag,omitempty"`
-	Tags             []string `ds:"tags,omitempty"`
-	CreatedBy        string   `ds:"createdBy"`
-	CreatedAt        int64    `ds:"createdAt"`
-	UpdatedBy        string   `ds:"updatedBy"`
-	UpdatedAt        int64    `ds:"updatedAt"`
-	Active           bool     `ds:"active"`
-	DeletedAt        *int64   `ds:"deletedAt,omitempty"`
-	DeletedBy        string   `ds:"deletedBy,omitempty"`
-	DeleteBatchID    string   `ds:"deleteBatchId,omitempty"`
-	OriginalParentID string   `ds:"originalParentId,omitempty"`
-	OriginalPath     string   `ds:"originalPath,omitempty"`
+	AttachmentApprovalSeq int64    `ds:"attachmentApprovalSeq,omitempty"`
+	ShareEpoch            int64    `ds:"shareEpoch,omitempty"`
+	NodeID                string   `ds:"nodeId"`
+	SpaceID               string   `ds:"spaceId"`
+	ParentID              string   `ds:"parentId"`
+	AncestorIDs           []string `ds:"ancestorIds"`
+	Name                  string   `ds:"name"`
+	NormalizedName        string   `ds:"normalizedName"`
+	Kind                  string   `ds:"kind"`
+	CurrentVersionNo      int64    `ds:"currentVersionNo"`
+	BlobHash              string   `ds:"blobHash,omitempty"`
+	SizeBytes             int64    `ds:"sizeBytes"`
+	MIMEType              string   `ds:"mimeType,omitempty"`
+	PreviewKind           string   `ds:"previewKind,omitempty"`
+	ETag                  string   `ds:"etag,omitempty"`
+	Tags                  []string `ds:"tags,omitempty"`
+	CreatedBy             string   `ds:"createdBy"`
+	CreatedAt             int64    `ds:"createdAt"`
+	UpdatedBy             string   `ds:"updatedBy"`
+	UpdatedAt             int64    `ds:"updatedAt"`
+	Active                bool     `ds:"active"`
+	DeletedAt             *int64   `ds:"deletedAt,omitempty"`
+	DeletedBy             string   `ds:"deletedBy,omitempty"`
+	DeleteBatchID         string   `ds:"deleteBatchId,omitempty"`
+	OriginalParentID      string   `ds:"originalParentId,omitempty"`
+	OriginalPath          string   `ds:"originalPath,omitempty"`
 }
 
 type versionDoc struct {
@@ -224,19 +227,23 @@ type revisionDoc struct {
 }
 
 type shareDoc struct {
-	ShareID      string `ds:"shareId"`
-	TokenHash    string `ds:"tokenHash"`
-	SpaceID      string `ds:"spaceId"`
-	NodeID       string `ds:"nodeId"`
-	Mode         string `ds:"mode"`
-	AccessScope  string `ds:"accessScope"`
-	PasswordHash string `ds:"passwordHash,omitempty"`
-	ExpiresAt    *int64 `ds:"expiresAt,omitempty"`
-	MaxViews     int64  `ds:"maxViews,omitempty"`
-	ViewCount    int64  `ds:"viewCount"`
-	CreatedBy    string `ds:"createdBy"`
-	CreatedAt    int64  `ds:"createdAt"`
-	RevokedAt    *int64 `ds:"revokedAt,omitempty"`
+	CreatedWithOverride bool              `ds:"createdWithOverride,omitempty"`
+	RootEpoch           int64             `ds:"rootEpoch,omitempty"`
+	Revision            int64             `ds:"revision,omitempty"`
+	Attachments         []shareAttachment `ds:"attachments,omitempty"`
+	ShareID             string            `ds:"shareId"`
+	TokenHash           string            `ds:"tokenHash"`
+	SpaceID             string            `ds:"spaceId"`
+	NodeID              string            `ds:"nodeId"`
+	Mode                string            `ds:"mode"`
+	AccessScope         string            `ds:"accessScope"`
+	PasswordHash        string            `ds:"passwordHash,omitempty"`
+	ExpiresAt           *int64            `ds:"expiresAt,omitempty"`
+	MaxViews            int64             `ds:"maxViews,omitempty"`
+	ViewCount           int64             `ds:"viewCount"`
+	CreatedBy           string            `ds:"createdBy"`
+	CreatedAt           int64             `ds:"createdAt"`
+	RevokedAt           *int64            `ds:"revokedAt,omitempty"`
 }
 
 type bookmarkDoc struct {
@@ -297,6 +304,13 @@ func Schemas() []datastore.SchemaSpec {
 			},
 		},
 		{
+			Collection: colShareViews,
+			Indexes: []datastore.IndexSpec{
+				{Name: "view_id_unique", Keys: []datastore.IndexKey{{Field: "viewId"}}, Unique: true},
+				{Name: "ttl_share_view", Keys: []datastore.IndexKey{{Field: "expireDate"}}, TTL: true},
+			},
+		},
+		{
 			Collection: colBookmarks,
 			Indexes: []datastore.IndexSpec{
 				{Name: "account_space_node_unique", Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "spaceId"}, {Field: "nodeId"}}, Unique: true},
@@ -312,7 +326,7 @@ func Descriptor() storage.DomainDescriptor {
 		Group:       "library",
 		DefaultRole: storage.RoleData,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
-		Collections: []string{colSpaces, colNodes, colVersions, colRevisions, colShares, colBookmarks},
+		Collections: []string{colSpaces, colNodes, colVersions, colRevisions, colShares, colShareViews, colBookmarks},
 		TxPartners:  []string{ACLOwnerID},
 		Order:       46,
 		Prepare: func(ctx context.Context, ds datastore.Store) error {
@@ -402,21 +416,25 @@ func (l *NodeLookupStore) LookupNode(ctx context.Context, spaceID, nodeID string
 }
 
 type Store struct {
-	router       datastore.Router
-	handle       datastore.Handle
-	blobs        BlobStore
-	blobGrants   BlobGrants
-	acl          ACLEvaluator
-	aclLifecycle ACLLifecycle
-	realtime     realtime.Publisher
-	clock        clock.Source
-	policyEval   ACLPolicyEvaluator
-	dlp          DLPEvaluator
-	teams        TeamsMembership
-	runtimeCfg   runtimecfg.Reader
-	events       domainevents.Dispatcher
-	locks        LocksChecker
-	search       FulltextSearchProvider
+	sharePolicy      SharePolicyReader
+	shareGrants      ShareGrants
+	shareAccounts    ShareAccounts
+	sharePermissions SharePermissions
+	router           datastore.Router
+	handle           datastore.Handle
+	blobs            BlobStore
+	blobGrants       BlobGrants
+	acl              ACLEvaluator
+	aclLifecycle     ACLLifecycle
+	realtime         realtime.Publisher
+	clock            clock.Source
+	policyEval       ACLPolicyEvaluator
+	dlp              DLPEvaluator
+	teams            TeamsMembership
+	runtimeCfg       runtimecfg.Reader
+	events           domainevents.Dispatcher
+	locks            LocksChecker
+	search           FulltextSearchProvider
 }
 
 func New(router datastore.Router, blobs BlobStore, blobGrants BlobGrants, acl ACLEvaluator, aclLifecycle ACLLifecycle, rt realtime.Publisher, clk clock.Source) *Store {
@@ -537,7 +555,7 @@ func toSpace(d spaceDoc, epoch int64, caps []string) api.Space {
 		TrashRetentionDays:  d.TrashRetentionDays,
 		MaxFileSizeBytes:    d.MaxFileSizeBytes,
 		WatermarkEnabled:    d.WatermarkEnabled,
-		WatermarkTemplate:   d.WatermarkTemplate,
+		WatermarkTemplate:   spaces.NormalizeWatermarkTemplate(d.WatermarkTemplate),
 		OwnerAccountID:      d.OwnerAccountID,
 		OwnerTeamID:         d.OwnerTeamID,
 		QuotaBytes:          d.QuotaBytes,
@@ -884,7 +902,7 @@ func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.S
 		TrashRetentionDays:  retention,
 		MaxFileSizeBytes:    in.MaxFileSizeBytes,
 		WatermarkEnabled:    in.WatermarkEnabled,
-		WatermarkTemplate:   strings.TrimSpace(in.WatermarkTemplate),
+		WatermarkTemplate:   spaces.NormalizeWatermarkTemplate(in.WatermarkTemplate),
 		OwnerAccountID:      in.Actor.AccountID,
 		OwnerTeamID:         strings.TrimSpace(in.OwnerTeamID),
 		QuotaBytes:          in.QuotaBytes,
@@ -986,7 +1004,7 @@ func (s *Store) UpdateSpace(ctx context.Context, in api.UpdateSpaceInput) (api.S
 		upd = upd.Set("watermarkEnabled", *in.WatermarkEnabled)
 	}
 	if in.WatermarkTemplate != nil {
-		upd = upd.Set("watermarkTemplate", strings.TrimSpace(*in.WatermarkTemplate))
+		upd = upd.Set("watermarkTemplate", spaces.NormalizeWatermarkTemplate(*in.WatermarkTemplate))
 	}
 	if in.OwnerTeamID != nil {
 		upd = upd.Set("ownerTeamId", strings.TrimSpace(*in.OwnerTeamID))
@@ -1331,28 +1349,7 @@ func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string
 	if err != nil {
 		return api.PreviewSession{}, err
 	}
-	wm := ""
-	if sp.WatermarkEnabled {
-		userName := strings.TrimSpace(actor.DisplayName)
-		if userName == "" {
-			userName = strings.TrimSpace(actor.Watermark)
-		}
-		if userName == "" {
-			userName = actor.AccountID
-		}
-		if strings.TrimSpace(sp.WatermarkTemplate) != "" {
-			wm = spaces.RenderWatermarkTemplate(sp.WatermarkTemplate, spaces.WatermarkVars{
-				UserName:  userName,
-				UID:       actor.UID,
-				Email:     actor.Email,
-				SpaceName: sp.Name,
-				FileName:  doc.Name,
-				Now:       clock.Now(s.clock),
-			})
-		} else {
-			wm = userName
-		}
-	}
+	wm := s.watermarkText(sp, doc.Name, actor, false)
 	grant, err := s.blobGrants.IssuePreviewGrant(ctx, StreamGrantInput{
 		SHA256:        hash,
 		Filename:      doc.Name,
@@ -1402,16 +1399,22 @@ func (s *Store) ReadTextContent(ctx context.Context, spaceID, nodeID string, ver
 	if err != nil {
 		return api.TextContent{}, api.ErrContentTooLarge
 	}
+	sp, err := s.loadActiveSpace(ctx, spaceID)
+	if err != nil {
+		return api.TextContent{}, err
+	}
 	return api.TextContent{
-		NodeID:      doc.NodeID,
-		VersionNo:   ver,
-		Name:        doc.Name,
-		MIMEType:    mime,
-		PreviewKind: doc.PreviewKind,
-		SizeBytes:   size,
-		Content:     string(data),
-		CanEdit:     hasCap(dec, capEdit),
-		CanDownload: hasCap(dec, capDownload),
+		WatermarkEnabled: sp.WatermarkEnabled,
+		WatermarkText:    s.watermarkText(sp, doc.Name, actor, false),
+		NodeID:           doc.NodeID,
+		VersionNo:        ver,
+		Name:             doc.Name,
+		MIMEType:         mime,
+		PreviewKind:      doc.PreviewKind,
+		SizeBytes:        size,
+		Content:          string(data),
+		CanEdit:          hasCap(dec, capEdit),
+		CanDownload:      hasCap(dec, capDownload),
 	}, nil
 }
 
@@ -1433,26 +1436,12 @@ func (s *Store) CreateDownloadSession(ctx context.Context, spaceID, nodeID strin
 	}
 	var effPolicy EffectiveNodePolicy
 	if s.policyEval != nil {
-		if pol, pErr := s.policyEval.EffectiveNodePolicy(ctx, spaceID, doc.NodeID, doc.AncestorIDs); pErr == nil {
-			effPolicy = pol
+		if p, e := s.policyEval.EffectiveNodePolicy(ctx, spaceID, doc.NodeID, doc.AncestorIDs); e == nil {
+			effPolicy = p
 		}
 	}
-	if s.dlp != nil {
-		if res := s.dlp.CheckDownloadIP(ctx, actor.ClientIP, effPolicy.AllowedCIDRs); !res.Allowed {
-			return api.DownloadSession{}, api.ErrDownloadIPDenied
-		}
-		if effPolicy.RequireStepUp2FA && s.dlp.RequireStepUpOnSensitiveDownload(ctx) {
-			st, stErr := s.dlp.CheckStepUp(ctx, actor.AccountID, actor.SessionID, "download", doc.NodeID)
-			if stErr != nil {
-				return api.DownloadSession{}, stErr
-			}
-			if !st.Verified {
-				stSpace, _ := s.dlp.CheckStepUp(ctx, actor.AccountID, actor.SessionID, "download", spaceID)
-				if !stSpace.Verified {
-					return api.DownloadSession{}, api.ErrStepUpRequired
-				}
-			}
-		}
+	if err := s.checkDownloadPolicy(ctx, doc, actor, effPolicy); err != nil {
+		return api.DownloadSession{}, err
 	}
 	hash, size, mime, ver, err := s.resolveFileBlob(ctx, doc, versionNo, actor, dec)
 	if err != nil {

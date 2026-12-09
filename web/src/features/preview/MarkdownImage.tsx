@@ -1,17 +1,13 @@
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
-import { parseKanriNodeUri } from '@/lib/api/assets'
-import { resolveApiUrl } from '@/lib/api/client'
-import { createPreviewSession } from '@/lib/api/nodes'
 import { versionAssetSrc } from '@/lib/assetSrc'
 import { DIALOG_IMAGE_PREVIEW } from '@/lib/registries'
 import { useDialogsStore } from '@/stores/dialogs'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 
 type MarkdownImageProps = React.ImgHTMLAttributes<HTMLImageElement> & {
   resolveAssetUrl?: (src: string) => string
 }
 
-const nodePreviewCache = new Map<string, { url: string; expiresAt: number }>()
 
 function shouldOpenPreview(e: React.MouseEvent<HTMLImageElement>) {
   if (e.button !== 0) return false
@@ -33,43 +29,7 @@ export function MarkdownImage({
 }: MarkdownImageProps) {
   const openDialog = useDialogsStore((s) => s.openDialog)
   const protection = useWatermarkProtection()
-  const kanriNodeRef = useMemo(() => parseKanriNodeUri(src), [src])
-  const [dynamicUrl, setDynamicUrl] = useState<string>('')
-
-  useEffect(() => {
-    if (!kanriNodeRef) {
-      setDynamicUrl('')
-      return
-    }
-    const cacheKey = `${kanriNodeRef.spaceId}:${kanriNodeRef.nodeId}`
-    const cached = nodePreviewCache.get(cacheKey)
-    if (cached && cached.expiresAt > Date.now() + 15_000) {
-      setDynamicUrl(cached.url)
-      return
-    }
-    let cancelled = false
-    createPreviewSession(kanriNodeRef.spaceId, kanriNodeRef.nodeId)
-      .then((res) => {
-        if (cancelled) return
-        const url = resolveApiUrl(res.streamUrl)
-        const exp = res.expiresAt ? Date.parse(res.expiresAt) : Date.now() + 240_000
-        nodePreviewCache.set(cacheKey, {
-          url,
-          expiresAt: Number.isNaN(exp) ? Date.now() + 240_000 : exp,
-        })
-        setDynamicUrl(url)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [kanriNodeRef])
-
-  const resolvedSrc = useMemo(() => {
-    if (kanriNodeRef) return dynamicUrl
-    return resolveAssetUrl?.(src) ?? src
-  }, [kanriNodeRef, dynamicUrl, resolveAssetUrl, src])
-
+  const resolvedSrc = resolveAssetUrl?.(src) ?? src
   const versionedSrc = useMemo(
     () => (resolvedSrc ? versionAssetSrc(resolvedSrc) : ''),
     [resolvedSrc],

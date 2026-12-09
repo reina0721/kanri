@@ -11,6 +11,7 @@ interface ImageLightboxProps {
   src: string
   alt?: string
   allowFullscreen?: boolean
+  renewSource?: () => Promise<string>
   className?: string
 }
 
@@ -19,14 +20,27 @@ function LightboxStage({
   alt,
   allowFullscreen,
   onOpenFullscreen,
+  renewSource,
 }: {
   src: string
   alt?: string
   allowFullscreen?: boolean
   onOpenFullscreen?: () => void
+  renewSource?: () => Promise<string>
 }) {
   const { t } = useTranslation('kanri')
   const [rotation, setRotation] = useState(0)
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [image, setImage] = useState({ src, attempt: 0 })
+  const retry = async () => {
+    setLoadState('loading')
+    try {
+      const next = renewSource ? await renewSource() : src
+      setImage((previous) => ({ src: next, attempt: previous.attempt + 1 }))
+    } catch {
+      setLoadState('error')
+    }
+  }
 
   return (
     <TransformWrapper
@@ -106,13 +120,25 @@ function LightboxStage({
             </div>
           </div>
 
-          <div className="flex min-h-[320px] max-h-[72vh] items-center justify-center overflow-hidden bg-muted/30 p-4">
+          <div className="relative flex min-h-[320px] max-h-[72vh] items-center justify-center overflow-hidden bg-muted/30 p-4">
+            {loadState === 'loading' && (
+              <p role="status" className="absolute text-sm text-muted-foreground">{t('common.loading')}</p>
+            )}
+            {loadState === 'error' && (
+              <div role="alert" className="z-10 space-y-2 text-center text-sm">
+                <p>{t('viewer.previewLoadFailed')}</p>
+                <Button variant="outline" size="sm" onClick={() => void retry()}>{t('upload.retry')}</Button>
+              </div>
+            )}
             <TransformComponent
-              wrapperClass="!w-full !h-full flex items-center justify-center"
+              wrapperClass={loadState === 'ready' ? '!w-full !h-full flex items-center justify-center' : '!absolute invisible'}
               contentClass="flex items-center justify-center"
             >
               <img
-                src={src}
+                key={image.attempt}
+                src={image.src}
+                onLoad={() => setLoadState('ready')}
+                onError={() => setLoadState('error')}
                 alt={alt || ''}
                 draggable={false}
                 style={{ transform: `rotate(${rotation}deg)` }}
@@ -130,6 +156,7 @@ export function ImageLightbox({
   src,
   alt,
   allowFullscreen = true,
+  renewSource,
   className,
 }: ImageLightboxProps) {
   const [fullscreenOpen, setFullscreenOpen] = useState(false)
@@ -138,9 +165,11 @@ export function ImageLightbox({
   return (
     <div className={className} data-testid="image-lightbox">
       <LightboxStage
+        key={src}
         src={src}
         alt={alt}
         allowFullscreen={allowFullscreen}
+        renewSource={renewSource}
         onOpenFullscreen={() => setFullscreenOpen(true)}
       />
 
@@ -154,7 +183,7 @@ export function ImageLightbox({
               watermarkText={protection.watermarkText}
               compact
             >
-              <LightboxStage src={src} alt={alt} allowFullscreen={false} />
+              <LightboxStage key={src} src={src} alt={alt} allowFullscreen={false} renewSource={renewSource} />
             </WatermarkShield>
           </DialogContent>
         </Dialog>

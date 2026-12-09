@@ -46,12 +46,17 @@ func Schema() runtimecfg.SchemaSpec {
 func floatPtr(v float64) *float64 { return &v }
 
 func Load(ctx context.Context, cfg runtimecfg.Reader) Settings {
+	settings, _ := Read(ctx, cfg)
+	return settings
+}
+
+func Read(ctx context.Context, cfg runtimecfg.Reader) (Settings, error) {
 	defaults := rawSettings{
 		StepUpTTLMinutes:                 15,
 		RequireStepUpOnACLChange:         false,
 		RequireStepUpOnSensitiveDownload: true,
 	}
-	loaded, _, _ := runtimecfg.Load(ctx, cfg, Namespace, defaults)
+	loaded, _, err := runtimecfg.Load(ctx, cfg, Namespace, defaults)
 	ttl := loaded.StepUpTTLMinutes
 	if ttl < 1 || ttl > 120 {
 		ttl = 15
@@ -63,7 +68,7 @@ func Load(ctx context.Context, cfg runtimecfg.Reader) Settings {
 		StepUpTTLMinutes:                 ttl,
 		RequireStepUpOnACLChange:         loaded.RequireStepUpOnACLChange,
 		RequireStepUpOnSensitiveDownload: loaded.RequireStepUpOnSensitiveDownload,
-	}
+	}, err
 }
 
 // ParseCIDRList splits comma, semicolon, or whitespace-separated CIDR or IP tokens.

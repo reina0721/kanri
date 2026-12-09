@@ -1,5 +1,9 @@
 {
   "site": {
+    "portal": {
+      "share_view_ttl_minutes": "一次分享阅读的有效时间（分钟）",
+      "allow_share_attachments": "允许分享链接访问勾选的 Markdown 附件"
+    },
     "branding": {
       "site_name": "站点名称",
       "site_tagline": "站点标语",
@@ -94,6 +98,7 @@
     "bootstrapBrandingSkip": "暂时跳过，直接进入控制台",
     "bootstrapComplete": "初始化配置已完成",
     "brandingSiteName": "站点 / 组织名称",
+    "brandingPublicUrlHelp": "选填。用于登录邮件及对外分享链接。本地或内网使用可留空。",
     "brandingPublicUrl": "公网访问根地址",
     "brandingDefaultLocale": "默认语言",
     "brandingSupportEmail": "技术支持邮箱"

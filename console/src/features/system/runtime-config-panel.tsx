@@ -462,11 +462,15 @@ export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: st
         </Label>
         <Input
           aria-label={label}
+          aria-describedby={selectedNs === 'site.branding' && field.key === 'publicBaseUrl' ? 'public-base-url-hint' : undefined}
           type={field.sensitive ? 'password' : 'text'}
           value={typeof val === 'string' ? val : val == null ? '' : JSON.stringify(val)}
           onChange={(e) => updateFieldValue(field.key, e.target.value)}
           className='font-mono text-sm'
         />
+        {selectedNs === 'site.branding' && field.key === 'publicBaseUrl' && (
+          <p id='public-base-url-hint' className='text-xs text-muted-foreground'>{t('auth.brandingPublicUrlHelp')}</p>
+        )}
       </div>
     )
   }

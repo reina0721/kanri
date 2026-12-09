@@ -59,6 +59,14 @@ type Factory interface {
 	Namespace(spec Spec) (Namespace, error)
 }
 
+type freshReadKey struct{}
+
+// WithFreshReads makes typed cache loads in this operation read their source directly.
+// Nested providers receive the same context, including when a source returns an error.
+func WithFreshReads(ctx context.Context) context.Context {
+	return context.WithValue(ctx, freshReadKey{}, true)
+}
+
 // GetOrLoad fetches or coalesces a typed value using the namespace's DefaultTTL
 // without requiring byte-size estimation. If ns is nil, load executes directly.
 func GetOrLoad[T any](ctx context.Context, ns Namespace, key string, load func(context.Context) (T, error)) (T, error) {
@@ -96,7 +104,7 @@ func GetOrLoadWithTTL[T any](ctx context.Context, ns Namespace, key string, load
 // Load fetches or coalesces a typed value with explicit byte weight and TTL override.
 // If ns is nil, load executes directly.
 func Load[T any](ctx context.Context, ns Namespace, key string, load func(context.Context) (T, int64, time.Duration, error)) (T, error) {
-	if ns == nil {
+	if ns == nil || ctx.Value(freshReadKey{}) == true {
 		v, _, _, err := load(ctx)
 		return v, err
 	}

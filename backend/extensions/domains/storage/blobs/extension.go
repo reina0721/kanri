@@ -32,7 +32,6 @@ import (
 type Settings struct {
 	SigningSecret string
 	MaxFileBytes  int64
-	PublicBaseURL string
 }
 
 func LoadSettings(_ context.Context, s configport.Section) (Settings, error) {
@@ -46,9 +45,6 @@ func LoadSettings(_ context.Context, s configport.Section) (Settings, error) {
 			return Settings{}, errors.New("STORAGE_MAX_FILE_BYTES must be a positive integer byte count")
 		}
 		out.MaxFileBytes = n
-	}
-	if v, ok := s.Lookup("SERVER_ROOT_URL"); ok {
-		out.PublicBaseURL = strings.TrimRight(strings.TrimSpace(v), "/")
 	}
 	return out, nil
 }
@@ -85,8 +81,9 @@ type StoreInputs struct {
 }
 
 type StoreOutputs struct {
-	Store  api.Store
-	Grants api.Grants
+	Store       api.Store
+	Grants      api.Grants
+	ShareGrants api.ShareGrants
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -96,13 +93,13 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	if in.BlobRouter == nil {
 		return StoreOutputs{}, errors.New("domains.blobs.store requires objectstore router")
 	}
-	signer, err := iblob.NewTokenSigner(in.Settings.SigningSecret, in.Settings.PublicBaseURL, in.Random)
+	signer, err := iblob.NewTokenSigner(in.Settings.SigningSecret, in.Random)
 	if err != nil {
 		return StoreOutputs{}, err
 	}
 	st := store.New(in.Router.For(store.OwnerID), in.BlobRouter, signer, in.Clock, in.Settings.MaxFileBytes)
 	st.SetRuntimeCfg(in.RuntimeCfg)
-	return StoreOutputs{Store: st, Grants: st}, nil
+	return StoreOutputs{Store: st, Grants: st, ShareGrants: st}, nil
 }
 
 type HTTPInputs struct {
@@ -116,6 +113,9 @@ type HTTPInputs struct {
 	Clock            clock.Source
 	DLP              httpapi.DLPEvaluator
 	PeerExtractor    geoip.PeerExtractor
+	CookieTransport  transport.CookieTransport
+	ShareGrants      api.ShareGrants
+	ShareAuthorizer  httpapi.ShareAuthorizer
 	PreviewConverter docpreview.Converter
 }
 
@@ -131,6 +131,9 @@ func RegisterHTTP(in HTTPInputs) error {
 		Clock:            in.Clock,
 		DLP:              in.DLP,
 		PeerExtractor:    in.PeerExtractor,
+		CookieTransport:  in.CookieTransport,
+		ShareGrants:      in.ShareGrants,
+		ShareAuthorizer:  in.ShareAuthorizer,
 		PreviewConverter: in.PreviewConverter,
 	}.Register(in.Routes)
 }

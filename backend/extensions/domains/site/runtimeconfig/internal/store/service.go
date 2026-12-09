@@ -192,31 +192,46 @@ func (s *Service) invalidateFlag(ctx context.Context, key string) {
 	}
 }
 
+type uncachedReader struct{ backend Backend }
+
+func (reader uncachedReader) GetRaw(ctx context.Context, namespace string) ([]byte, int64, bool, error) {
+	rec, found, err := reader.backend.GetNamespace(ctx, namespace)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	if !found {
+		return nil, 0, false, nil
+	}
+	raw := rec.RawJSON
+	if len(raw) == 0 {
+		raw, err = json.Marshal(rec.Values)
+		if err != nil {
+			return nil, 0, false, err
+		}
+	}
+	return raw, rec.Version, true, nil
+}
+
+// SharePolicy reads committed settings for each external access decision.
+func (s *Service) SharePolicy(ctx context.Context) (api.SharePolicy, error) {
+	cfg, _, err := api.LoadSitePortal(ctx, uncachedReader{s.backend})
+	if err != nil {
+		return api.SharePolicy{}, err
+	}
+	if cfg.ShareViewTTLMinutes < 1 || cfg.ShareViewTTLMinutes > 1440 {
+		return api.SharePolicy{}, api.ErrInvalidInput
+	}
+	return api.SharePolicy{AllowPublicShares: cfg.AllowPublicShares, AllowShareAttachments: cfg.AllowShareAttachments, ViewTTL: time.Duration(cfg.ShareViewTTLMinutes) * time.Minute}, nil
+}
+
 // GetRaw implements runtimecfg.Reader with bounded L1 hotcache caching.
 func (s *Service) GetRaw(ctx context.Context, namespace string) ([]byte, int64, bool, error) {
 	if !schemas.ValidNamespace(namespace) {
 		return nil, 0, false, api.ErrInvalidInput
 	}
 	entry, err := hotcache.GetOrLoad(ctx, s.settingsCache, namespace, func(loadCtx context.Context) (cachedNamespace, error) {
-		rec, found, err := s.backend.GetNamespace(loadCtx, namespace)
-		if err != nil {
-			return cachedNamespace{}, err
-		}
-		if !found {
-			return cachedNamespace{found: false}, nil
-		}
-		raw := rec.RawJSON
-		if len(raw) == 0 {
-			raw, err = json.Marshal(rec.Values)
-			if err != nil {
-				return cachedNamespace{}, err
-			}
-		}
-		return cachedNamespace{
-			found:   true,
-			version: rec.Version,
-			raw:     slices.Clone(raw),
-		}, nil
+		raw, version, found, err := (uncachedReader{s.backend}).GetRaw(loadCtx, namespace)
+		return cachedNamespace{raw: slices.Clone(raw), version: version, found: found}, err
 	})
 	if err != nil {
 		return nil, 0, false, err

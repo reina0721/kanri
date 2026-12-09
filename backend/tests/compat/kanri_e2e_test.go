@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -138,6 +140,7 @@ func sha256Hex(b []byte) string {
 //     direct blob upload + SHA-256 verification, atomic single-revision commit, incremental
 //     changes + ACL epoch invalidation, batch rollback, remote device revocation).
 func TestKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t *testing.T) {
+	t.Chdir(t.TempDir())
 	_, db := mongotest.MongoDatabase(t, 0)
 	blobDir := t.TempDir()
 	srv := fixtures.StartWithConfig(t, "dev", db, map[string]string{
@@ -148,6 +151,7 @@ func TestKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t *testing.T) {
 }
 
 func TestKanriEndToEndEmbeddedStandalone(t *testing.T) {
+	t.Chdir(t.TempDir())
 	blobDir := t.TempDir()
 	embeddedPath := t.TempDir() + "/kanri.embedded.db"
 	srv := fixtures.StartEmbedded(t, "dev", embeddedPath, map[string]string{
@@ -335,10 +339,13 @@ func runKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t *testing.T, srv *fixtures
 	}, nil)
 
 	// Viewer CAN open a preview session & stream via /preview/{token} with inline + no-store!
+	admin.mustJSON(http.StatusOK, http.MethodPut, "/api/v1/admin/runtime-config/site.branding", map[string]any{
+		"values": map[string]any{"publicBaseUrl": "https://public.example.test/outside"},
+	}, nil)
 	prevSess := viewer.mustJSON(http.StatusCreated, http.MethodPost, "/api/v1/spaces/"+spaceID+"/nodes/"+guideID+"/preview-session", nil, nil)
 	prevData := mustDataMap(t, prevSess)
 	streamURL, _ := prevData["streamUrl"].(string)
-	if !strings.Contains(streamURL, "/api/v1/storage/preview/") {
+	if !strings.HasPrefix(streamURL, "/api/v1/storage/preview/") {
 		t.Fatalf("unexpected preview streamUrl: %q", streamURL)
 	}
 	prevStatus, prevBytes, prevHeaders := viewer.doJSON(http.MethodGet, streamURL, nil, nil)
@@ -353,6 +360,16 @@ func runKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t *testing.T, srv *fixtures
 	tamperedDL := strings.Replace(streamURL, "/api/v1/storage/preview/", "/api/v1/storage/download/", 1)
 	if st, _, _ := viewer.doJSON(http.MethodGet, tamperedDL, nil, nil); st != http.StatusForbidden {
 		t.Fatalf("replaying preview token on download gate expected 403, got %d", st)
+	}
+
+	download := mustDataMap(t, admin.mustJSON(http.StatusCreated, http.MethodPost, "/api/v1/spaces/"+spaceID+"/nodes/"+guideID+"/download-session", nil, nil))
+	downloadURL, _ := download["downloadUrl"].(string)
+	if !strings.HasPrefix(downloadURL, "/api/v1/storage/download/") {
+		t.Fatal("download did not use the API entry point")
+	}
+	status, downloaded, headers := admin.doJSON(http.MethodGet, downloadURL, nil, nil)
+	if status != http.StatusOK || !bytes.Equal(downloaded, prevBytes) || !strings.Contains(headers.Get("Content-Disposition"), "attachment") {
+		t.Fatalf("download bytes or disposition differ from the source: status=%d", status)
 	}
 
 	// Viewer CANNOT open a download session (403)!
@@ -527,8 +544,12 @@ func runKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t *testing.T, srv *fixtures
 		t.Fatalf("expected downloadable Guide.md in sync manifest, got %v", manifestItems)
 	}
 
-	// Desktop dry-run Plan: local user added folder Public/Specs and file Public/Specs/arch.md!
-	localContent := []byte("# Desktop Synced Architecture\nClean single revision!\n")
+	// The desktop uploads a real PNG through the same public-base-independent local URL.
+	var pngFile bytes.Buffer
+	if err := png.Encode(&pngFile, image.NewNRGBA(image.Rect(0, 0, 2, 3))); err != nil {
+		t.Fatal(err)
+	}
+	localContent := pngFile.Bytes()
 	localHash := sha256Hex(localContent)
 	planData := mustDataMap(t, aliceSync.mustJSON(http.StatusOK, http.MethodPost, "/api/v1/spaces/"+spaceID+"/sync/plan", map[string]any{
 		"clientId":     clientID,
@@ -537,10 +558,10 @@ func runKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t *testing.T, srv *fixtures
 			{"op": "mkdir", "path": "Public/Specs"},
 			{
 				"op":        "upsert_file",
-				"path":      "Public/Specs/arch.md",
+				"path":      "Public/Specs/map.png",
 				"blobHash":  localHash,
 				"sizeBytes": len(localContent),
-				"mimeType":  "text/markdown",
+				"mimeType":  "image/png",
 			},
 		},
 	}, nil))
@@ -583,6 +604,26 @@ func runKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t *testing.T, srv *fixtures
 	changesBefore := mustDataMap(t, aliceSync.mustJSON(http.StatusOK, http.MethodGet, "/api/v1/spaces/"+spaceID+"/sync/changes?sinceRevision="+itoa(headRev)+"&aclEpoch="+itoa(aclEpoch), nil, nil))
 	if len(changesBefore["changes"].([]any)) < 2 || changesBefore["aclChanged"] != false {
 		t.Fatalf("unexpected incremental changes: %v", changesBefore)
+	}
+
+	var imageID string
+	for _, entry := range changesBefore["changes"].([]any) {
+		file := entry.(map[string]any)
+		if file["path"] == "Public/Specs/map.png" {
+			imageID, _ = file["nodeId"].(string)
+		}
+	}
+	if imageID == "" {
+		t.Fatal("committed desktop image missing from change feed")
+	}
+	imageSession := mustDataMap(t, viewer.mustJSON(http.StatusCreated, http.MethodPost, "/api/v1/spaces/"+spaceID+"/nodes/"+imageID+"/preview-session", nil, nil))
+	imageURL, _ := imageSession["streamUrl"].(string)
+	if !strings.HasPrefix(imageURL, "/api/v1/storage/preview/") {
+		t.Fatal("image preview did not use the local API")
+	}
+	imageStatus, imageBytes, imageHeaders := viewer.doJSON(http.MethodGet, imageURL, nil, nil)
+	if imageStatus != http.StatusOK || imageHeaders.Get("Content-Type") != "image/png" || !bytes.Equal(imageBytes, localContent) {
+		t.Fatalf("PNG stream status=%d type=%q bytes=%d", imageStatus, imageHeaders.Get("Content-Type"), len(imageBytes))
 	}
 
 	// Mutate an ACL rule -> ACLEpoch bumps -> sync/changes alerts client fullResyncRequired=true!

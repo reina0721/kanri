@@ -1,0 +1,59 @@
+import type { AttachmentCandidate } from '@/lib/api/types'
+import { useTranslation } from 'react-i18next'
+
+interface Props {
+  items: AttachmentCandidate[]
+  selected: string[]
+  onChange: (ids: string[]) => void
+  allowAdd: boolean
+  requireDownload: boolean
+}
+
+export function ShareAttachmentPicker({
+  items,
+  selected,
+  onChange,
+  requireDownload,
+  allowAdd,
+}: Props) {
+  const { t } = useTranslation('kanri')
+  const missing = selected.filter(
+    (id) => !items.some((item) => item.nodeId === id),
+  )
+  const choices = [
+    ...items,
+    ...missing.map((nodeId) => ({
+      nodeId,
+      name: t('share.attachmentUnavailable'),
+      canDownload: false,
+    })),
+  ]
+  return (
+    <fieldset className="space-y-1 text-xs">
+      <legend className="mb-1 font-medium">{t('share.attachments')}</legend>
+      {choices.map((item) => {
+        const checked = selected.includes(item.nodeId)
+        return (
+          <label key={item.nodeId} className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={checked}
+              disabled={
+                !checked &&
+                (!allowAdd || (requireDownload && !item.canDownload))
+              }
+              onChange={() =>
+                onChange(
+                  checked
+                    ? selected.filter((id) => id !== item.nodeId)
+                    : [...selected, item.nodeId],
+                )
+              }
+            />
+            {item.name}
+          </label>
+        )
+      })}
+    </fieldset>
+  )
+}

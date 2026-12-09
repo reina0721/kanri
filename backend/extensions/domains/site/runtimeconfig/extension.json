@@ -69,6 +69,11 @@
           "name": "runtimecfg.store",
           "version": "1.0.0",
           "from": "out.Store"
+        },
+        {
+          "name": "site.share-policy",
+          "version": "1.0.0",
+          "from": "out.SharePolicy"
         }
       ]
     },

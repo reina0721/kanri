@@ -5,25 +5,26 @@ package api
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 var (
-	ErrNotFound          = errors.New("space or node not found")
-	ErrForbidden         = errors.New("permission denied")
-	ErrConflict          = errors.New("version or name conflict")
-	ErrSlugTaken         = errors.New("space slug already exists")
-	ErrInvalidInput      = errors.New("invalid space or node input")
-	ErrInvalidName       = errors.New("filename violates cross-platform naming rules")
-	ErrNotAFolder        = errors.New("target node is not a folder")
-	ErrNotAFile          = errors.New("target node is not a file")
-	ErrMoveIntoSelf      = errors.New("cannot move folder into itself or a descendant")
-	ErrContentTooLarge   = errors.New("file exceeds inline text size limit")
-	ErrBlobMissing       = errors.New("referenced content blob does not exist")
-	ErrShareUnauthorized = errors.New("share password required or invalid")
-	ErrShareExpired      = errors.New("share link has expired or reached its limit")
-	ErrQuotaExceeded     = errors.New("storage quota exceeded")
-	ErrApprovalRequired  = errors.New("directory requires publish approval before modifying files")
-	ErrStepUpRequired    = errors.New("step-up 2fa verification required for this download")
+	ErrNotFound             = errors.New("space or node not found")
+	ErrForbidden            = errors.New("permission denied")
+	ErrConflict             = errors.New("version or name conflict")
+	ErrSlugTaken            = errors.New("space slug already exists")
+	ErrInvalidInput         = errors.New("invalid space or node input")
+	ErrInvalidName          = errors.New("filename violates cross-platform naming rules")
+	ErrNotAFolder           = errors.New("target node is not a folder")
+	ErrNotAFile             = errors.New("target node is not a file")
+	ErrMoveIntoSelf         = errors.New("cannot move folder into itself or a descendant")
+	ErrContentTooLarge      = errors.New("file exceeds inline text size limit")
+	ErrBlobMissing          = errors.New("referenced content blob does not exist")
+	ErrShareUnauthorized    = errors.New("share password required or invalid")
+	ErrShareExpired         = errors.New("share link has expired or reached its limit")
+	ErrQuotaExceeded        = errors.New("storage quota exceeded")
+	ErrApprovalRequired     = errors.New("directory requires publish approval before modifying files")
+	ErrStepUpRequired       = errors.New("step-up 2fa verification required for this download")
 	ErrDownloadIPDenied     = errors.New("client ip is not allowed to download this file")
 	ErrNodeLocked           = errors.New("file is currently checked out by another user")
 	ErrPublicSharesDisabled = errors.New("public share links are disabled by administrator policy")
@@ -102,6 +103,10 @@ type SpaceBrief = struct {
 	Name              string
 	WatermarkEnabled  bool
 	WatermarkTemplate string
+}
+
+type WatermarkRenderer interface {
+	RenderViewerWatermark(ctx context.Context, template, spaceName, fileName, accountID string, uid int64, clientIP string, now time.Time) string
 }
 
 // MetadataReader is exposed as spaces.metadata-reader@1 with zero cross-domain dependencies.
@@ -333,33 +338,39 @@ type DownloadSession struct {
 }
 
 type TextContent struct {
-	NodeID      string
-	VersionNo   int64
-	Name        string
-	MIMEType    string
-	PreviewKind string
-	SizeBytes   int64
-	Content     string
-	CanEdit     bool
-	CanDownload bool
+	WatermarkEnabled bool
+	WatermarkText    string
+	NodeID           string
+	VersionNo        int64
+	Name             string
+	MIMEType         string
+	PreviewKind      string
+	SizeBytes        int64
+	Content          string
+	CanEdit          bool
+	CanDownload      bool
 }
 
 type ShareLink struct {
-	ShareID     string
-	SpaceID     string
-	NodeID      string
-	Mode        string
-	AccessScope string
-	HasPassword bool
-	ExpiresAt   *int64
-	MaxViews    int64
-	ViewCount   int64
-	CreatedBy   string
-	CreatedAt   int64
-	RevokedAt   *int64
+	Revision          int64
+	AttachmentNodeIDs []string
+	ShareID           string
+	SpaceID           string
+	NodeID            string
+	Mode              string
+	AccessScope       string
+	HasPassword       bool
+	ExpiresAt         *int64
+	MaxViews          int64
+	ViewCount         int64
+	CreatedBy         string
+	CreatedAt         int64
+	RevokedAt         *int64
 }
 
 type ShareAccessResult struct {
+	ViewToken        string
+	ViewExpiresAt    int64
 	ShareID          string
 	SpaceID          string
 	NodeID           string
@@ -419,15 +430,16 @@ type Bookmark struct {
 }
 
 type Actor struct {
-	AccountID   string
-	UID         int64
-	SessionID   string
-	ClientIP    string
-	DisplayName string
-	Email       string
-	SuperAdmin  bool
-	Watermark   string
-	HasScope    func(string) bool
+	ShareAdmission ShareAdmission
+	AccountID      string
+	UID            int64
+	SessionID      string
+	ClientIP       string
+	DisplayName    string
+	Email          string
+	SuperAdmin     bool
+	Watermark      string
+	HasScope       func(string) bool
 }
 
 func (a Actor) ScopeAllowed(scope string) bool {
@@ -503,15 +515,15 @@ type UpdateFileContentInput struct {
 }
 
 type UpdateNodeInput struct {
-	SpaceID         string
-	NodeID          string
-	Name            *string
-	TargetParentID  *string
-	MoveToRoot      bool
-	Tags            []string
-	HasTags         bool
-	Actor           Actor
-	Now             int64
+	SpaceID        string
+	NodeID         string
+	Name           *string
+	TargetParentID *string
+	MoveToRoot     bool
+	Tags           []string
+	HasTags        bool
+	Actor          Actor
+	Now            int64
 }
 
 type CopyNodeInput struct {
@@ -524,15 +536,17 @@ type CopyNodeInput struct {
 }
 
 type CreateShareInput struct {
-	SpaceID     string
-	NodeID      string
-	Mode        string
-	AccessScope string
-	Password    string
-	ExpiresAt   *int64
-	MaxViews    int64
-	Actor       Actor
-	Now         int64
+	AttachmentNodeIDs []string
+	DocumentVersionNo int64
+	SpaceID           string
+	NodeID            string
+	Mode              string
+	AccessScope       string
+	Password          string
+	ExpiresAt         *int64
+	MaxViews          int64
+	Actor             Actor
+	Now               int64
 }
 
 type ConflictError struct {
@@ -605,12 +619,12 @@ type SyncPushOp = struct {
 }
 
 type SyncConflict = struct {
-	Op               string
-	Path             string
-	Reason           string
-	RemoteNodeID     string
-	RemoteVersionNo  int64
-	RemoteBlobHash   string
+	Op              string
+	Path            string
+	Reason          string
+	RemoteNodeID    string
+	RemoteVersionNo int64
+	RemoteBlobHash  string
 }
 
 type SyncDenied = struct {
@@ -649,17 +663,17 @@ type SyncCommitInput = struct {
 }
 
 type SyncCommitResult = struct {
-	SpaceID        string
-	RevisionNo     int64
-	ACLEpoch       int64
-	AddedCount     int
-	ModifiedCount  int
-	MovedCount     int
-	DeletedCount   int
-	SkippedCount   int
-	RenamedPaths   map[string]string
-	Conflicts      []SyncConflict
-	DeniedOps      []SyncDenied
+	SpaceID       string
+	RevisionNo    int64
+	ACLEpoch      int64
+	AddedCount    int
+	ModifiedCount int
+	MovedCount    int
+	DeletedCount  int
+	SkippedCount  int
+	RenamedPaths  map[string]string
+	Conflicts     []SyncConflict
+	DeniedOps     []SyncDenied
 }
 
 // SyncEngine is exposed as spaces.sync-engine@1 exclusively for domains/sync/desktop.
@@ -672,6 +686,7 @@ type SyncEngine interface {
 }
 
 type Store interface {
+	ShareManagement
 	NodeLookup
 	MetadataReader
 	VersionWriter

@@ -437,3 +437,37 @@ func TestDistributedStoreDelegationFallbackAndOpenAPIClass(t *testing.T) {
 		t.Fatalf("local fallback 2nd attempt should enforce local 2s refill: ok=%t retry=%d", ok, retry)
 	}
 }
+
+func TestAnonymousCookiesRequireALocalHTTPEntry(t *testing.T) {
+	p := configured(t, section{"ADMISSION_TRUSTED_PROXIES": "127.0.0.1/32", "ADMISSION_ALLOWED_ORIGINS": "http://archives.lan"}, nil)
+	for _, tc := range []struct {
+		url, remote, proto, forwarded string
+		local                         bool
+	}{
+		{"http://192.168.1.5/", "192.168.1.9:80", "", "", true},
+		{"https://192.168.1.5/", "192.168.1.9:80", "http", "", false},
+		{"http://192.168.1.5/", "127.0.0.1:80", "http", "", false},
+		{"http://192.168.1.5/", "127.0.0.1:80", "http", "invalid", false},
+		{"http://192.168.1.5/", "127.0.0.1:80", "https", "192.168.1.9", false},
+		{"http://192.168.1.5/", "127.0.0.1:80", "", "192.168.1.9", false},
+		{"http://192.168.1.5/", "127.0.0.1:80", "http,https", "192.168.1.9", false},
+		{"http://192.168.1.5/", "127.0.0.1:80", "http", "192.168.1.9", true},
+		{"http://192.168.1.5/", "127.0.0.1:80", "http", "198.51.100.3", false},
+		{"http://archives.lan/", "192.168.1.9:80", "", "", true},
+		{"http://unconfigured.example/", "192.168.1.9:80", "", "", false},
+		{"http://192.168.1.5/", "192.168.1.9:80", "http", "192.168.1.12", false},
+		{"http://192.168.1.5/", "198.51.100.5:80", "", "", false},
+	} {
+		r := httptest.NewRequest("GET", tc.url, nil)
+		r.RemoteAddr = tc.remote
+		if tc.proto != "" {
+			r.Header.Set("X-Forwarded-Proto", tc.proto)
+		}
+		if tc.forwarded != "" {
+			r.Header.Set("X-Forwarded-For", tc.forwarded)
+		}
+		if p.LocalPlainHTTP(r) != tc.local {
+			t.Errorf("origin=%s peer=%s proto=%q expected local=%t", tc.url, tc.remote, tc.proto, tc.local)
+		}
+	}
+}

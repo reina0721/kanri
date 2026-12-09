@@ -147,6 +147,8 @@ export interface BreadcrumbItem {
 }
 
 export interface TextContentPayload {
+  watermarkEnabled?: boolean
+  watermarkText?: string
   nodeId: string
   versionNo: number
   name: string
@@ -327,7 +329,16 @@ export interface ACLExplainResponse {
   blockedAncestorRules: ACLRule[]
 }
 
+export interface AttachmentCandidate {
+  nodeId: string
+  name: string
+  mimeType?: string
+  canDownload: boolean
+}
+
 export interface ShareLink {
+  revision?: number
+  attachmentNodeIds?: string[]
   shareId: string
   token?: string
   spaceId: string
@@ -356,6 +367,8 @@ export interface SharePeekPayload {
 }
 
 export interface ShareAccessPayload {
+  viewToken?: string
+  viewExpiresAt?: string
   shareId: string
   spaceId: string
   nodeId: string

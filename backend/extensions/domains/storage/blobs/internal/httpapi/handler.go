@@ -29,6 +29,7 @@ const (
 )
 
 type Guard interface {
+	Optional(func(http.ResponseWriter, *http.Request, *access.Principal)) http.HandlerFunc
 	RequireActiveSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 	RequirePermission(string, func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 }
@@ -46,7 +47,13 @@ type DLPEvaluator interface {
 	CheckDownloadIP(ctx context.Context, clientIP string, nodeAllowedCIDRs []string) DLPCheckIPResult
 }
 
+type ShareAuthorizer interface {
+	AuthorizeShareStream(context.Context, api.ShareStreamCheck) error
+}
+
 type Handlers struct {
+	ShareGrants      api.ShareGrants
+	ShareAuthorizer  ShareAuthorizer
 	OwnerID          string
 	Store            api.Store
 	Grants           api.Grants
@@ -59,6 +66,7 @@ type Handlers struct {
 	Clock            clock.Source
 	DLP              DLPEvaluator
 	PeerExtractor    geoip.PeerExtractor
+	CookieTransport  transport.CookieTransport
 	PreviewConverter docpreview.Converter
 }
 
@@ -462,27 +470,47 @@ func (h Handlers) localObjectGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h Handlers) streamPreview(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.PathValue("token"), blobs.ShareTokenPrefix) {
+		h.shareStream(w, r, api.StreamActionPreview)
+		return
+	}
 	token := strings.TrimSpace(r.PathValue("token"))
 	claims, err := h.Grants.VerifyStreamToken(token, api.StreamActionPreview, clock.Now(h.Clock))
 	if err != nil {
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
 		return
 	}
+	h.servePreview(w, r, claims, false, false)
+}
+
+func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims api.StreamClaims, shared, requireConversion bool) {
 	disp := formatDisposition("inline", claims.Filename)
 	w.Header().Set("X-Kanri-Preview-Mode", "inline-only")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if h.PreviewConverter != nil && h.PreviewConverter.Supports(claims.MIMEType, claims.Filename) {
+	nativePDF := strings.EqualFold(strings.TrimSpace(claims.MIMEType), "application/pdf") || strings.HasSuffix(strings.ToLower(claims.Filename), ".pdf")
+	scopedPDF := shared && nativePDF && strings.TrimSpace(claims.WatermarkText) != ""
+	needsRenderedPDF := requireConversion || scopedPDF
+	originalAllowed := !needsRenderedPDF
+	if h.PreviewConverter != nil && (scopedPDF || h.PreviewConverter.Supports(claims.MIMEType, claims.Filename)) {
 		out, rErr := h.PreviewConverter.Render(r.Context(), docpreview.RenderInput{
-			SHA256:        claims.SHA256,
-			Filename:      claims.Filename,
-			MIMEType:      claims.MIMEType,
-			WatermarkText: claims.WatermarkText,
+			SHA256:                 claims.SHA256,
+			Filename:               claims.Filename,
+			MIMEType:               claims.MIMEType,
+			WatermarkText:          claims.WatermarkText,
+			EnforceWatermarkPolicy: shared,
 		})
-		if rErr == nil && out.Body != nil {
+		if scopedPDF && !requireConversion && rErr == nil && out.UseOriginalPDF && out.Body == nil {
+			originalAllowed = true
+		}
+		if out.Body != nil {
 			defer func() {
-				// Release rendered preview stream after copying response body.
+				// Release the converter output after streaming or rejecting it.
 				_ = out.Body.Close()
 			}()
+		}
+		validFormat := !needsRenderedPDF || out.MIMEType == "application/pdf"
+		validWatermark := !scopedPDF || out.Watermarked
+		if rErr == nil && out.Body != nil && validFormat && validWatermark {
 			ct := out.MIMEType
 			if ct == "" {
 				ct = "application/pdf"
@@ -502,10 +530,21 @@ func (h Handlers) streamPreview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if shared {
+		if !originalAllowed {
+			h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+			return
+		}
+		claims.MIMEType = inlineMediaType(claims.MIMEType)
+	}
 	h.serveObjectStream(w, r, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, "", "private, no-store")
 }
 
 func (h Handlers) streamDownload(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.PathValue("token"), blobs.ShareTokenPrefix) {
+		h.shareStream(w, r, api.StreamActionDownload)
+		return
+	}
 	token := strings.TrimSpace(r.PathValue("token"))
 	claims, allowedCIDRs, err := h.Grants.VerifyStreamTokenWithCIDRs(token, api.StreamActionDownload, clock.Now(h.Clock))
 	if err != nil {

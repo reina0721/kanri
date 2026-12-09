@@ -21,7 +21,6 @@ func newOpenedStore(t *testing.T, clk *fixedClock) *Store {
 	t.Helper()
 	st := New(Options{
 		RootDir:       t.TempDir(),
-		PublicBaseURL: "https://media.example.test",
 		SigningSecret: "unit-test-signing-secret-32bytes!",
 		Clock:         clk,
 	})
@@ -147,10 +146,10 @@ func TestLocalStoreMultipartCompleteAndAbort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PresignUploadPart: %v", err)
 	}
-	if grant2.Method != http.MethodPut || !strings.HasPrefix(grant2.URL, "https://media.example.test/api/v1/storage/direct/") {
+	if grant2.Method != http.MethodPut || !strings.HasPrefix(grant2.URL, "/api/v1/storage/direct/") {
 		t.Fatalf("unexpected presign grant: %+v", grant2)
 	}
-	token2 := strings.TrimPrefix(grant2.URL, "https://media.example.test/api/v1/storage/direct/")
+	token2 := strings.TrimPrefix(grant2.URL, "/api/v1/storage/direct/")
 	etag2, n2, err := st.VerifyAndWriteUpload(t.Context(), token2, strings.NewReader("SECOND-PART"), 11)
 	if err != nil || n2 != 11 || etag2 == "" {
 		t.Fatalf("VerifyAndWriteUpload part 2: etag=%q n=%d err=%v", etag2, n2, err)
@@ -239,7 +238,7 @@ func TestLocalStoreTokenSecurityAndTraversalRejection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PresignPut: %v", err)
 	}
-	putToken := strings.TrimPrefix(putGrant.URL, "https://media.example.test/api/v1/storage/direct/")
+	putToken := strings.TrimPrefix(putGrant.URL, "/api/v1/storage/direct/")
 
 	// Tampered token rejected
 	tampered := putToken[:len(putToken)-1] + "A"
@@ -269,7 +268,7 @@ func TestLocalStoreTokenSecurityAndTraversalRejection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PresignGet: %v", err)
 	}
-	getToken := strings.TrimPrefix(getGrant.URL, "https://media.example.test/api/v1/storage/objects/")
+	getToken := strings.TrimPrefix(getGrant.URL, "/api/v1/storage/objects/")
 	key, ct, disp, err := st.VerifyDownload(getToken)
 	if err != nil || key != "avatars/u1.webp" || ct != "image/webp" || disp != `inline; filename="u1.webp"` {
 		t.Fatalf("VerifyDownload got (%q,%q,%q,%v)", key, ct, disp, err)

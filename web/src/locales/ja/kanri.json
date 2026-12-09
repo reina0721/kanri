@@ -194,6 +194,9 @@
     "foldersCreating": "フォルダー構造を作成中..."
   },
   "viewer": {
+    "streamDenied": "プレビューリンクの期限が切れたか、アクセスが拒否されました。",
+    "previewLoadFailed": "プレビューを読み込めませんでした。",
+    "emptyFile": "このファイルは空です。",
     "editDoc": "オンライン編集",
     "saveDoc": "最新版として保存",
     "exitEdit": "編集を終了",
@@ -394,6 +397,12 @@
     }
   },
   "share": {
+    "visitEnded": "今回の閲覧は終了しました。共有を開き直すと、新しい閲覧として数えられます。",
+    "reopen": "共有を開き直す",
+    "attachments": "共有する添付ファイル",
+    "attachmentUnavailable": "添付ファイルにアクセスできません",
+    "currentEntry": "現在のサイトのリンク",
+    "publicEntry": "公開サイトのリンク",
     "title": "共有リンク",
     "createTitle": "共有リンクを作成",
     "modeLabel": "アクセスモード",

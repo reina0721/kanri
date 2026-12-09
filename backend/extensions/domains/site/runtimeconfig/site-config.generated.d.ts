@@ -46,6 +46,8 @@ export interface components {
                 directorySearchEnabled: boolean;
                 directoryShowEmail: boolean;
                 allowPublicShares: boolean;
+                allowShareAttachments: boolean;
+                shareViewTtlMinutes: number;
                 shareDefaultExpiryDays: number;
                 realtimeEnabled: boolean;
                 realtimeAutoRefresh: boolean;

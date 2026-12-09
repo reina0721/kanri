@@ -17,6 +17,7 @@ import {
   VideoHTMLAttributes,
   isValidElement,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -36,6 +37,9 @@ import { extractTocEntries } from './extractTocEntries'
 import Headline from './Headline'
 import MarkdownCodeBlock from './MarkdownCodeBlock'
 import MarkdownInlineCode from './MarkdownInlineCode'
+import { parseKanriNodeUri } from '@/lib/nodeUri'
+import { MarkdownNodeAttachment } from './MarkdownNodeAttachment'
+import { SharedAttachmentContext } from './nodeAttachmentContext'
 import { MarkdownImage } from './MarkdownImage'
 import { MarkdownLink } from './MarkdownLink'
 import { MarkdownPdfEmbed } from './MarkdownPdfEmbed'
@@ -82,7 +86,8 @@ export default function MarkdownPreview({
   tocClickable = true,
   onStickyTocChange,
 }: Props) {
-  const treeById = useTreeStore((s) => s.byId)
+  const share = useContext(SharedAttachmentContext)
+  const treeById = useTreeStore((s) => share ? null : s.byId)
   const designMode = useDesignModeStore((state) => state.mode)
   const prefersLight = useSyncExternalStore(
     (onStoreChange) => {
@@ -139,6 +144,8 @@ export default function MarkdownPreview({
         ClassAttributes<HTMLImageElement> &
         ImgHTMLAttributes<HTMLImageElement>) => {
         void node
+        const ref = parseKanriNodeUri(props.src)
+        if (ref) return <MarkdownNodeAttachment {...ref} embed label={props.alt} width={props.width} />
         if (isPdfSrc(props.src)) {
           return (
             <MarkdownPdfEmbed {...props} resolveAssetUrl={resolveAssetUrl} />
@@ -409,7 +416,7 @@ export default function MarkdownPreview({
   )
 
   const wikiTitleIndex = useMemo(
-    () => buildWikiTitleIndex(treeById),
+    () => buildWikiTitleIndex(treeById ?? {}),
     [treeById],
   )
 

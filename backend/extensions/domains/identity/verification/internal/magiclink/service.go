@@ -127,7 +127,7 @@ func (s *Service) magicLinkAllowed(ctx context.Context) bool {
 
 func (s *Service) magicLinkURL(ctx context.Context, rawToken string) string {
 	base := normalizeRootURL(s.Settings.RootURL)
-	if base == defaultBaseOrigin && s.RuntimeCfg != nil {
+	if s.RuntimeCfg != nil {
 		type brandingPolicy struct {
 			PublicBaseURL string `json:"publicBaseUrl"`
 		}

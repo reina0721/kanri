@@ -1,4 +1,4 @@
-import { uploadAsset } from '@/lib/api/assets'
+import { uploadAsset, type AttachmentDestination } from '@/lib/api/assets'
 
 // Matches markdown image references whose source is an inline base64 data URI,
 // e.g. from `![alt](data:image/png;base64,AAAA...)`.
@@ -30,7 +30,7 @@ function dataUriToFile(mimeType: string, base64: string, name: string): File {
  */
 export async function uploadInlineDataUriImages(
   markdown: string,
-  pageId: string,
+  destination: AttachmentDestination,
   maxAssetUploadSizeBytes: number,
 ): Promise<string> {
   const matches = Array.from(markdown.matchAll(DATA_URI_IMAGE_RE))
@@ -60,7 +60,7 @@ export async function uploadInlineDataUriImages(
         result = result.replace(fullMatch, alt)
         continue
       }
-      const res = await uploadAsset(pageId, file)
+      const res = await uploadAsset(destination, file)
       result = result.replace(fullMatch, `![${alt}](${res.file})`)
     } catch {
       result = result.replace(fullMatch, alt)

@@ -22,7 +22,7 @@ export function KanriDrawerHost() {
         />
       )}
       {active.type === 'share' && (
-        <ShareModal open spaceId={active.spaceId} node={active.node} onClose={close} />
+        <ShareModal key={`${active.spaceId}/${active.node.nodeId}`} open spaceId={active.spaceId} node={active.node} onClose={close} />
       )}
     </>
   )

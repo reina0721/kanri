@@ -14,11 +14,10 @@ import (
 )
 
 type TokenSigner struct {
-	secret  []byte
-	baseURL string
+	secret []byte
 }
 
-func NewTokenSigner(secret string, baseURL string, random io.Reader) (*TokenSigner, error) {
+func NewTokenSigner(secret string, random io.Reader) (*TokenSigner, error) {
 	key := []byte(strings.TrimSpace(secret))
 	if len(key) < 16 {
 		buf := make([]byte, 32)
@@ -31,71 +30,69 @@ func NewTokenSigner(secret string, baseURL string, random io.Reader) (*TokenSign
 		}
 		key = buf
 	}
-	return &TokenSigner{
-		secret:  key,
-		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-	}, nil
+	return &TokenSigner{secret: key}, nil
 }
 
 type wireClaims struct {
-	A  string   `json:"a"`            // action: preview | download
-	H  string   `json:"h"`            // sha256
-	F  string   `json:"f,omitempty"`  // filename
-	M  string   `json:"m,omitempty"`  // mimeType
-	U  string   `json:"u,omitempty"`  // accountId
-	W  string   `json:"w,omitempty"`  // watermarkText
-	C  []string `json:"c,omitempty"`  // allowed download CIDRs
-	Ex int64    `json:"ex"`           // expiresAt unix millis
+	A                 string   `json:"a"`           // action: preview | download
+	H                 string   `json:"h"`           // sha256
+	F                 string   `json:"f,omitempty"` // filename
+	M                 string   `json:"m,omitempty"` // mimeType
+	U                 string   `json:"u,omitempty"` // accountId
+	W                 string   `json:"w,omitempty"` // watermarkText
+	C                 []string `json:"c,omitempty"` // allowed download CIDRs
+	Ex                int64    `json:"ex"`          // expiresAt unix millis
+	ShareID           string   `json:"share,omitempty"`
+	ViewID            string   `json:"view,omitempty"`
+	NodeID            string   `json:"node,omitempty"`
+	VersionNo         int64    `json:"version,omitempty"`
+	RequireConversion bool     `json:"convert,omitempty"`
+	ShareRevision     int64    `json:"rev,omitempty"`
 }
 
-func (s *TokenSigner) BaseURL() string {
-	return s.baseURL
+func (s *TokenSigner) Sign(action string, in api.StreamGrantInput, allowedCIDRs []string, now time.Time) (api.PresignedGrant, error) {
+	return s.sign(wireClaims{A: action, H: in.SHA256, F: in.Filename, M: in.MIMEType, U: in.AccountID, W: in.WatermarkText, C: allowedCIDRs}, "", in.TTL, now)
 }
 
-func (s *TokenSigner) Sign(action string, in api.StreamGrantInput, now time.Time) (api.PresignedGrant, error) {
-	return s.SignWithOptions(action, in, nil, s.baseURL, now)
+const ShareTokenPrefix = "share1."
+
+func (s *TokenSigner) SignShare(in api.ShareStreamInput, now time.Time) (api.PresignedGrant, error) {
+	hash, ok := NormalizeSHA256(in.SHA256)
+	if !ok || (in.Action != api.StreamActionPreview && in.Action != api.StreamActionDownload) || in.ShareID == "" || in.ViewID == "" || in.NodeID == "" || in.VersionNo <= 0 || in.ShareRevision < 0 {
+		return api.PresignedGrant{}, api.ErrInvalidToken
+	}
+	return s.sign(wireClaims{
+		A: in.Action, H: hash, F: in.Filename, M: in.MIMEType, U: in.AccountID, W: in.WatermarkText,
+		ShareID: in.ShareID, ViewID: in.ViewID, NodeID: in.NodeID, VersionNo: in.VersionNo, RequireConversion: in.RequireConversion, ShareRevision: in.ShareRevision,
+	}, ShareTokenPrefix, in.TTL, now)
 }
 
-func (s *TokenSigner) SignWithOptions(action string, in api.StreamGrantInput, allowedCIDRs []string, baseURL string, now time.Time) (api.PresignedGrant, error) {
-	ttl := in.TTL
+func (s *TokenSigner) sign(claims wireClaims, prefix string, ttl time.Duration, now time.Time) (api.PresignedGrant, error) {
 	if ttl <= 0 {
 		ttl = 5 * time.Minute
 	}
 	if ttl > 30*time.Minute {
 		ttl = 30 * time.Minute
 	}
-	exp := now.Add(ttl).UTC().UnixMilli()
-	payload, err := json.Marshal(wireClaims{
-		A:  action,
-		H:  in.SHA256,
-		F:  in.Filename,
-		M:  in.MIMEType,
-		U:  in.AccountID,
-		W:  in.WatermarkText,
-		C:  allowedCIDRs,
-		Ex: exp,
-	})
+	claims.Ex = now.Add(ttl).UTC().UnixMilli()
+	payload, err := json.Marshal(claims)
 	if err != nil {
 		return api.PresignedGrant{}, err
 	}
-	encoded := base64.RawURLEncoding.EncodeToString(payload)
+	encoded := prefix + base64.RawURLEncoding.EncodeToString(payload)
 	mac := hmac.New(sha256.New, s.secret)
 	mac.Write([]byte(encoded))
 	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	tok := encoded + "." + sig
 	pathPrefix := "/api/v1/storage/download/"
-	if action == api.StreamActionPreview {
+	if claims.A == api.StreamActionPreview {
 		pathPrefix = "/api/v1/storage/preview/"
 	}
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if base == "" {
-		base = s.baseURL
-	}
 	return api.PresignedGrant{
-		URL:       base + pathPrefix + tok,
+		URL:       pathPrefix + tok,
 		Method:    "GET",
 		Token:     tok,
-		ExpiresAt: exp,
+		ExpiresAt: claims.Ex,
 	}, nil
 }
 
@@ -105,33 +102,50 @@ func (s *TokenSigner) Verify(token string, expectedAction string, now time.Time)
 }
 
 func (s *TokenSigner) VerifyWithCIDRs(token string, expectedAction string, now time.Time) (api.StreamClaims, []string, error) {
-	parts := strings.Split(token, ".")
+	c, cidrs, err := s.verify(token, "", expectedAction, now)
+	return c.StreamClaims, cidrs, err
+}
+
+func (s *TokenSigner) VerifyShare(token, expectedAction string, now time.Time) (api.ShareStreamClaims, error) {
+	c, _, err := s.verify(token, ShareTokenPrefix, expectedAction, now)
+	if err != nil || c.ShareID == "" || c.ViewID == "" || c.NodeID == "" || c.VersionNo <= 0 || c.ShareRevision < 0 {
+		return api.ShareStreamClaims{}, api.ErrInvalidToken
+	}
+	return c, nil
+}
+
+func (s *TokenSigner) verify(token, prefix, expectedAction string, now time.Time) (api.ShareStreamClaims, []string, error) {
+	body, ok := strings.CutPrefix(token, prefix)
+	if !ok {
+		return api.ShareStreamClaims{}, nil, api.ErrInvalidToken
+	}
+	parts := strings.Split(body, ".")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return api.StreamClaims{}, nil, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, nil, api.ErrInvalidToken
 	}
 	mac := hmac.New(sha256.New, s.secret)
-	mac.Write([]byte(parts[0]))
+	mac.Write([]byte(prefix + parts[0]))
 	wantSig := mac.Sum(nil)
 	gotSig, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil || !hmac.Equal(wantSig, gotSig) {
-		return api.StreamClaims{}, nil, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, nil, api.ErrInvalidToken
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return api.StreamClaims{}, nil, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, nil, api.ErrInvalidToken
 	}
 	var c wireClaims
 	if err := json.Unmarshal(raw, &c); err != nil {
-		return api.StreamClaims{}, nil, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, nil, api.ErrInvalidToken
 	}
 	if c.A != expectedAction || c.Ex <= now.UTC().UnixMilli() {
-		return api.StreamClaims{}, nil, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, nil, api.ErrInvalidToken
 	}
 	normHash, ok := NormalizeSHA256(c.H)
 	if !ok {
-		return api.StreamClaims{}, nil, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, nil, api.ErrInvalidToken
 	}
-	return api.StreamClaims{
+	claims := api.StreamClaims{
 		Action:        c.A,
 		SHA256:        normHash,
 		Filename:      c.F,
@@ -139,5 +153,10 @@ func (s *TokenSigner) VerifyWithCIDRs(token string, expectedAction string, now t
 		AccountID:     c.U,
 		WatermarkText: c.W,
 		ExpiresAt:     c.Ex,
+	}
+	return api.ShareStreamClaims{
+		StreamClaims: claims,
+		ShareID:      c.ShareID, ViewID: c.ViewID, NodeID: c.NodeID,
+		VersionNo: c.VersionNo, RequireConversion: c.RequireConversion, ShareRevision: c.ShareRevision,
 	}, c.C, nil
 }

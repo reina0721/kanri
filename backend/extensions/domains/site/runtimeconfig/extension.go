@@ -51,9 +51,10 @@ type StoreInputs struct {
 }
 
 type StoreOutputs struct {
-	Reader runtimecfg.Reader
-	Flags  runtimecfg.FlagEvaluator
-	Store  api.Store
+	SharePolicy api.SharePolicyReader
+	Reader      runtimecfg.Reader
+	Flags       runtimecfg.FlagEvaluator
+	Store       api.Store
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -77,9 +78,10 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		}
 	}
 	return StoreOutputs{
-		Reader: svc,
-		Flags:  svc,
-		Store:  svc,
+		SharePolicy: svc,
+		Reader:      svc,
+		Flags:       svc,
+		Store:       svc,
 	}, nil
 }
 

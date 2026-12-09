@@ -2,7 +2,6 @@ package blobs
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
@@ -10,12 +9,11 @@ import (
 
 const (
 	StorageQuotasNamespace = "storage.quotas"
-	SiteBrandingNamespace  = "site.branding"
 
-	DefaultMaxFileBytes               = int64(2) << 30
-	DefaultGCGraceHours               = 24
-	DefaultGCSweepIntervalHours       = 6
-	DefaultTrashPurgeIntervalHours    = 6
+	DefaultMaxFileBytes                = int64(2) << 30
+	DefaultGCGraceHours                = 24
+	DefaultGCSweepIntervalHours        = 6
+	DefaultTrashPurgeIntervalHours     = 6
 	DefaultUsageReconcileIntervalHours = 12
 )
 
@@ -39,10 +37,6 @@ type rawQuotaSettings struct {
 	GCSweepIntervalHours        int   `json:"gcSweepIntervalHours"`
 	TrashPurgeIntervalHours     int   `json:"trashPurgeIntervalHours"`
 	UsageReconcileIntervalHours int   `json:"usageReconcileIntervalHours"`
-}
-
-type rawSiteBranding struct {
-	PublicBaseURL string `json:"publicBaseUrl"`
 }
 
 func StorageQuotasSchema() runtimecfg.SchemaSpec {
@@ -127,12 +121,4 @@ func (q QuotaSettings) GCSweepInterval() time.Duration {
 		return DefaultGCSweepIntervalHours * time.Hour
 	}
 	return time.Duration(q.GCSweepIntervalHours) * time.Hour
-}
-
-func ResolvePublicBaseURL(ctx context.Context, cfg runtimecfg.Reader, fallback string) string {
-	loaded, _, _ := runtimecfg.Load(ctx, cfg, SiteBrandingNamespace, rawSiteBranding{})
-	if clean := strings.TrimRight(strings.TrimSpace(loaded.PublicBaseURL), "/"); clean != "" {
-		return clean
-	}
-	return strings.TrimRight(strings.TrimSpace(fallback), "/")
 }

@@ -757,7 +757,8 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 					if err != nil {
 						return err
 					}
-					if _, err := nodesCol.UpdateOne(
+					var updated nodeDoc
+					ok, err := nodesCol.FindOneAndUpdate(
 						txCtx,
 						datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", existing.NodeID)),
 						datastore.NewUpdate().
@@ -769,7 +770,15 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 							Set("etag", bInfo.SHA256).
 							Set("updatedBy", in.AccountID).
 							Set("updatedAt", in.Now),
-					); err != nil {
+						&updated, datastore.WithReturnAfter(true),
+					)
+					if err != nil {
+						return err
+					}
+					if !ok {
+						return api.ErrConflict
+					}
+					if err := s.pruneShareAttachments(txCtx, st, updated); err != nil {
 						return err
 					}
 					if err := versionsCol.Insert(txCtx, versionDoc{
@@ -891,6 +900,7 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 					datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", target.NodeID)),
 					datastore.NewUpdate().
 						Set("active", false).
+						Inc("shareEpoch", int64(1)).
 						Set("deletedAt", in.Now).
 						Set("deletedBy", in.AccountID).
 						Set("deleteBatchId", batchID).
@@ -930,6 +940,7 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 						),
 						datastore.NewUpdate().
 							Set("active", false).
+							Inc("shareEpoch", int64(1)).
 							Set("deletedAt", in.Now).
 							Set("deletedBy", in.AccountID).
 							Set("deleteBatchId", batchID).
@@ -1069,6 +1080,7 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 					),
 					datastore.NewUpdate().
 						Set("active", false).
+						Inc("shareEpoch", int64(1)).
 						Set("deletedAt", now).
 						Set("deletedBy", accountID).
 						Set("originalParentId", ch.ParentID).
@@ -1088,7 +1100,8 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 					if cErr == nil && cFound {
 						nextVer := cur.CurrentVersionNo + 1
 						verID, _ := spaces.NewID(time.UnixMilli(now))
-						_, _ = txNodes.UpdateOne(
+						var updated nodeDoc
+						ok, err := txNodes.FindOneAndUpdate(
 							txCtx,
 							datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", ch.NodeID)),
 							datastore.NewUpdate().
@@ -1097,7 +1110,17 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 								Set("etag", ch.OldBlobHash).
 								Set("updatedBy", accountID).
 								Set("updatedAt", now),
+							&updated, datastore.WithReturnAfter(true),
 						)
+						if err != nil {
+							return err
+						}
+						if !ok {
+							return api.ErrConflict
+						}
+						if err := s.pruneShareAttachments(txCtx, st, updated); err != nil {
+							return err
+						}
 						_ = txVersions.Insert(txCtx, versionDoc{
 							VersionID: verID, SpaceID: spaceID, NodeID: ch.NodeID, VersionNo: nextVer, RevisionNo: newRevNo,
 							BlobHash: ch.OldBlobHash, SizeBytes: cur.SizeBytes, MIMEType: cur.MIMEType,

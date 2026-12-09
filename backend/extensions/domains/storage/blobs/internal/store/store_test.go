@@ -217,8 +217,10 @@ func (c *memCollection) DeleteOne(_ context.Context, filter datastore.Filter) (i
 	return 0, nil
 }
 
-func (c *memCollection) DeleteMany(_ context.Context, _ datastore.Filter) (int64, error) { return 0, nil }
-func (c *memCollection) LockForUpdate(_ context.Context, _ datastore.Filter) error       { return nil }
+func (c *memCollection) DeleteMany(_ context.Context, _ datastore.Filter) (int64, error) {
+	return 0, nil
+}
+func (c *memCollection) LockForUpdate(_ context.Context, _ datastore.Filter) error { return nil }
 
 type memDS struct {
 	mu      sync.Mutex
@@ -256,9 +258,11 @@ func (m *memDS) InspectSchema(_ context.Context, spec datastore.SchemaSpec) (dat
 func (m *memDS) CollectionStats(context.Context, []string) ([]datastore.CollectionStat, error) {
 	return nil, nil
 }
-func (m *memDS) Ping(context.Context) error           { return nil }
-func (m *memDS) Capabilities() datastore.Capabilities { return datastore.Capabilities{Driver: "memory"} }
-func (m *memDS) Close(context.Context) error          { return nil }
+func (m *memDS) Ping(context.Context) error { return nil }
+func (m *memDS) Capabilities() datastore.Capabilities {
+	return datastore.Capabilities{Driver: "memory"}
+}
+func (m *memDS) Close(context.Context) error { return nil }
 
 type staticHandle struct{ st datastore.Store }
 
@@ -272,7 +276,7 @@ type memObjectStore struct {
 	data map[string][]byte
 }
 
-func newMemObjectStore() *memObjectStore { return &memObjectStore{data: make(map[string][]byte)} }
+func newMemObjectStore() *memObjectStore     { return &memObjectStore{data: make(map[string][]byte)} }
 func (m *memObjectStore) DriverName() string { return "mem" }
 func (m *memObjectStore) PutObject(_ context.Context, in objectstore.PutInput) (objectstore.ObjectInfo, error) {
 	raw, err := io.ReadAll(in.Body)
@@ -381,7 +385,7 @@ func TestStoreLifecycleAndLiveBlobRouterSwitch(t *testing.T) {
 	objB := newMemObjectStore()
 	router := &switchableBlobRouter{active: objA}
 
-	signer, err := blobs.NewTokenSigner("0123456789abcdef0123456789abcdef", "https://kanri.test", nil)
+	signer, err := blobs.NewTokenSigner("0123456789abcdef0123456789abcdef", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

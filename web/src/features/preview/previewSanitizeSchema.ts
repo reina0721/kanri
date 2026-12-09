@@ -1,3 +1,4 @@
+import { KANRI_NODE_PROTOCOL } from '@/lib/nodeUri'
 import { defaultSchema } from 'rehype-sanitize'
 
 // Sanitizer schema for rendered markdown: the default GitHub schema plus
@@ -11,10 +12,11 @@ export const previewSanitizeSchema = {
     ...defaultSchema.protocols,
     href: [
       ...(defaultSchema.protocols?.href ?? []),
+      KANRI_NODE_PROTOCOL,
       'wikilink-notfound',
       'wikilink-ambiguous',
     ],
-    src: [...(defaultSchema.protocols?.src ?? []), 'http', 'https', 'kanri-node'],
+    src: [...(defaultSchema.protocols?.src ?? []), 'http', 'https', KANRI_NODE_PROTOCOL],
   },
   tagNames: [...(defaultSchema.tagNames || []), 'audio', 'video', 'mark'],
   attributes: {

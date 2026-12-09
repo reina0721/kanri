@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
@@ -39,24 +39,12 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
 
-const WATERMARK_VARS = ['{{user}}', '{{email}}', '{{uid}}', '{{date}}', '{{ip}}'] as const
-
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
   const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
   const val = bytes / 1024 ** idx
   return `${val >= 100 || idx === 0 ? Math.round(val) : val.toFixed(1)} ${units[idx]}`
-}
-
-function renderWatermarkPreview(tpl: string): string {
-  const source = tpl.trim() || '{{user}} · {{email}} · {{date}}'
-  return source
-    .replace(/\{\{user\}\}/g, 'alice')
-    .replace(/\{\{email\}\}/g, 'alice@kanri.local')
-    .replace(/\{\{uid\}\}/g, '10002')
-    .replace(/\{\{date\}\}/g, new Date().toISOString().slice(0, 10))
-    .replace(/\{\{ip\}\}/g, '10.24.8.15')
 }
 
 export function SpacesPage() {
@@ -73,7 +61,7 @@ export function SpacesPage() {
   const [description, setDescription] = useState('')
   const [ownerTeamId, setOwnerTeamId] = useState('')
   const [watermarkEnabled, setWatermarkEnabled] = useState(false)
-  const [watermarkTemplate, setWatermarkTemplate] = useState('{{user}} · {{date}}')
+  const [watermarkTemplate, setWatermarkTemplate] = useState<string | undefined>(undefined)
   const [retentionDays, setRetentionDays] = useState('30')
   const [maxFileSizeMB, setMaxFileSizeMB] = useState('')
   const [quotaGB, setQuotaGB] = useState('')
@@ -97,6 +85,29 @@ export function SpacesPage() {
     queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
   })
 
+  const previewOpen = modalOpen && watermarkEnabled
+  const catalog = useQuery({
+    queryKey: ['space-watermark-catalog'],
+    queryFn: ({ signal }) => adminAPI.previewSpaceWatermark({}, signal),
+    enabled: previewOpen,
+    staleTime: Infinity,
+  })
+  const effectiveTemplate = watermarkTemplate ?? catalog.data?.defaultTemplate ?? ''
+  const [previewInput, setPreviewInput] = useState<{ template?: string; spaceName: string }>({ spaceName: '' })
+  useEffect(() => {
+    if (!previewOpen) return
+    const timer = window.setTimeout(() => setPreviewInput({ template: watermarkTemplate, spaceName: name }), 180)
+    return () => window.clearTimeout(timer)
+  }, [previewOpen, watermarkTemplate, name])
+  const sample = useQuery({
+    queryKey: ['space-watermark-sample', previewInput],
+    queryFn: ({ signal }) => adminAPI.previewSpaceWatermark(previewInput, signal),
+    enabled: previewOpen && (previewInput.template !== undefined || previewInput.spaceName !== ''),
+    gcTime: 0,
+  })
+  const current = previewInput.template === watermarkTemplate && previewInput.spaceName === name
+  const result = previewInput.template === undefined && previewInput.spaceName === '' ? catalog : sample
+
   const teams = useMemo(() => teamsQ.data ?? [], [teamsQ.data])
   const teamsById = useMemo(
     () => Object.fromEntries(teams.map((tm) => [tm.teamId, tm])),
@@ -114,7 +125,7 @@ export function SpacesPage() {
     setDescription('')
     setOwnerTeamId('')
     setWatermarkEnabled(false)
-    setWatermarkTemplate('{{user}} · {{date}}')
+    setWatermarkTemplate(undefined)
     setRetentionDays('30')
     setMaxFileSizeMB('')
     setQuotaGB('')
@@ -129,7 +140,7 @@ export function SpacesPage() {
     setDescription(sp.description || '')
     setOwnerTeamId(sp.ownerTeamId || '')
     setWatermarkEnabled(sp.watermarkEnabled)
-    setWatermarkTemplate(sp.watermarkTemplate || '{{user}} · {{date}}')
+    setWatermarkTemplate(sp.watermarkTemplate ?? '')
     setRetentionDays(String(sp.trashRetentionDays || 30))
     setMaxFileSizeMB(
       sp.maxFileSizeBytes && sp.maxFileSizeBytes > 0
@@ -161,7 +172,7 @@ export function SpacesPage() {
           description: description.trim(),
           ownerTeamId,
           watermarkEnabled,
-          watermarkTemplate: watermarkEnabled ? watermarkTemplate.trim() : '',
+          watermarkTemplate: watermarkTemplate?.trim(),
           trashRetentionDays: Number(retentionDays) || 30,
           maxFileSizeBytes,
           quotaBytes,
@@ -174,7 +185,7 @@ export function SpacesPage() {
         description: description.trim() || undefined,
         ownerTeamId: ownerTeamId || undefined,
         watermarkEnabled,
-        watermarkTemplate: watermarkEnabled ? watermarkTemplate.trim() || undefined : undefined,
+        watermarkTemplate: watermarkEnabled ? watermarkTemplate?.trim() : undefined,
         trashRetentionDays: Number(retentionDays) || 30,
         maxFileSizeBytes: maxFileSizeBytes || undefined,
         quotaBytes: quotaBytes || undefined,
@@ -564,19 +575,19 @@ export function SpacesPage() {
                   <div className='space-y-2 border-t pt-3'>
                     <Label>{t('spaces.watermarkTemplate')}</Label>
                     <Input
-                      value={watermarkTemplate}
+                      value={effectiveTemplate}
                       onChange={(e) => setWatermarkTemplate(e.target.value)}
-                      placeholder='{{user}} · {{email}} · {{date}}'
+                      placeholder={catalog.data?.defaultTemplate}
                       className='font-mono text-xs'
                       data-testid='space-form-watermark-template'
                     />
                     <div className='flex flex-wrap gap-1'>
-                      {WATERMARK_VARS.map((v) => (
+                      {catalog.data?.variables.map((v) => (
                         <button
                           key={v}
                           type='button'
                           onClick={() =>
-                            setWatermarkTemplate((prev) => (prev ? `${prev} ${v}` : v))
+                            setWatermarkTemplate([effectiveTemplate, v].filter(Boolean).join(' '))
                           }
                           className='rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] hover:bg-muted/80'
                         >
@@ -587,7 +598,7 @@ export function SpacesPage() {
                     <div className='rounded border border-dashed bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground'>
                       {t('spaces.watermarkPreview')}:{' '}
                       <span className='font-medium text-foreground'>
-                        {renderWatermarkPreview(watermarkTemplate)}
+                        {current && result.error ? parseAdminError(result.error).message : current && result.data ? result.data.text : t('common.loading')}
                       </span>
                     </div>
                   </div>

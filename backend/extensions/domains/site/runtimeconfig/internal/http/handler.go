@@ -87,6 +87,8 @@ type sitePortalDTO struct {
 	DirectorySearchEnabled     bool     `json:"directorySearchEnabled"`
 	DirectoryShowEmail         bool     `json:"directoryShowEmail"`
 	AllowPublicShares          bool     `json:"allowPublicShares"`
+	AllowShareAttachments      bool     `json:"allowShareAttachments"`
+	ShareViewTTLMinutes        int      `json:"shareViewTtlMinutes"`
 	ShareDefaultExpiryDays     int      `json:"shareDefaultExpiryDays"`
 	RealtimeEnabled            bool     `json:"realtimeEnabled"`
 	RealtimeAutoRefresh        bool     `json:"realtimeAutoRefresh"`
@@ -739,6 +741,8 @@ func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *acces
 			DirectorySearchEnabled:     portal.DirectorySearchEnabled,
 			DirectoryShowEmail:         portal.DirectoryShowEmail,
 			AllowPublicShares:          portal.AllowPublicShares,
+			AllowShareAttachments:      portal.AllowShareAttachments,
+			ShareViewTTLMinutes:        portal.ShareViewTTLMinutes,
 			ShareDefaultExpiryDays:     portal.ShareDefaultExpiryDays,
 			RealtimeEnabled:            portal.RealtimeEnabled,
 			RealtimeAutoRefresh:        portal.RealtimeAutoRefresh,

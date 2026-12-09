@@ -3,7 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
+	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
 	"net"
 	"net/http"
 	"strconv"
@@ -15,6 +15,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/locales"
@@ -24,10 +25,10 @@ var (
 	auditSpaceCreate    = audit.Define("spaces.create")
 	auditSpaceArchive   = audit.Define("spaces.archive")
 	auditSpaceUnarchive = audit.Define("spaces.unarchive")
-	auditNodeDelete   = audit.Define("spaces.node.delete")
-	auditNodePurge    = audit.Define("spaces.node.purge")
-	auditShareCreate  = audit.Define("spaces.share.create")
-	auditShareRevoke  = audit.Define("spaces.share.revoke")
+	auditNodeDelete     = audit.Define("spaces.node.delete")
+	auditNodePurge      = audit.Define("spaces.node.purge")
+	auditShareCreate    = audit.Define("spaces.share.create")
+	auditShareRevoke    = audit.Define("spaces.share.revoke")
 )
 
 type Guard interface {
@@ -41,45 +42,23 @@ type PlatformPermCheck interface {
 	AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error)
 }
 
-type AccountSummary = struct {
-	AccountID string
-	UID       int64
-	Email     string
-	Roles     []string
-	CreatedAt int64
-}
-
-type AccountDirectory interface {
-	ByAccountID(ctx context.Context, accountID string) (AccountSummary, bool, error)
-}
-
-// ProfileCard structurally matches profiles.cards@1 without importing domains/identity/profiles.
-type ProfileCard = struct {
-	AccountID  string
-	UID        int64
-	Username   string
-	Nickname   string
-	Avatar     string
-	JobTitle   string
-	Department string
-	Signature  string
-}
-
-type ProfileCards interface {
-	BatchByAccountIDs(ctx context.Context, accountIDs []string) (map[string]ProfileCard, error)
-}
+type AccountSummary = spaces.AccountSummary
+type AccountDirectory = spaces.AccountDirectory
+type ProfileCard = spaces.ProfileCard
+type ProfileCards = spaces.ProfileCards
 
 type Handlers struct {
-	Store         api.Store
-	PermCheck     PlatformPermCheck
-	Guard         Guard
-	Responder     transport.Responder
-	Audit         audit.Recorder
-	Admission     admission.Policy
-	Clock         clock.Source
-	PeerExtractor geoip.PeerExtractor
-	Accounts      AccountDirectory
-	ProfileCards  ProfileCards
+	Store           api.Store
+	PermCheck       PlatformPermCheck
+	Guard           Guard
+	Responder       transport.Responder
+	Audit           audit.Recorder
+	Admission       admission.Policy
+	Clock           clock.Source
+	PeerExtractor   geoip.PeerExtractor
+	CookieTransport transport.CookieTransport
+	Accounts        AccountDirectory
+	ProfileCards    ProfileCards
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -90,6 +69,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.updateSpace)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.archiveSpace)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/unarchive", Handle: h.Guard.RequireActiveSession(h.unarchiveSpace)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/spaces/watermark-preview", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.previewWatermark)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminListSpaces)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/usage", Handle: h.Guard.RequireSession(h.getSpaceUsage)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/storage/usage", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminGlobalStorageUsage)},
@@ -114,6 +94,8 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/trash", Handle: h.Guard.RequireSession(h.listTrash)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/trash/{nodeId}/restore", Handle: h.Guard.RequireActiveSession(h.restoreTrashNode)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/trash/{nodeId}", Handle: h.Guard.RequireActiveSession(h.purgeTrashNode)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/share-attachments", Handle: h.Guard.RequireSession(h.attachmentCandidates)},
+		{Method: http.MethodPut, Path: "/api/v1/spaces/{spaceId}/shares/{shareId}/attachments", Handle: h.Guard.RequireActiveSession(h.setAttachments)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/shares", Handle: h.Guard.RequireActiveSession(h.createShare)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/shares", Handle: h.Guard.RequireSession(h.listShares)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/shares/{shareId}", Handle: h.Guard.RequireActiveSession(h.revokeShare)},
@@ -164,34 +146,16 @@ func (h Handlers) actorForReq(ctx context.Context, r *http.Request, p access.Pri
 			super = true
 		}
 	}
-	wm := fmt.Sprintf("uid:%d", p.UID)
-	displayName := wm
-	var email string
-	if h.Accounts != nil && p.AccountID != "" {
-		if acct, found, err := h.Accounts.ByAccountID(ctx, p.AccountID); err == nil && found {
-			email = acct.Email
-		}
-	}
-	if h.ProfileCards != nil && p.AccountID != "" {
-		if cards, err := h.ProfileCards.BatchByAccountIDs(ctx, []string{p.AccountID}); err == nil {
-			if card, ok := cards[p.AccountID]; ok {
-				if n := strings.TrimSpace(card.Nickname); n != "" {
-					displayName = n
-				} else if u := strings.TrimSpace(card.Username); u != "" {
-					displayName = u
-				}
-			}
-		}
-	}
+	viewer := (spaces.WatermarkDirectory{Accounts: h.Accounts, Profiles: h.ProfileCards}).Viewer(ctx, p.AccountID, p.UID)
 	return api.Actor{
 		AccountID:   p.AccountID,
 		UID:         p.UID,
 		SessionID:   p.SessionID,
 		ClientIP:    h.clientIP(r),
-		DisplayName: displayName,
-		Email:       email,
+		DisplayName: viewer.UserName,
+		Email:       viewer.Email,
 		SuperAdmin:  super,
-		Watermark:   displayName,
+		Watermark:   viewer.UserName,
 		HasScope:    p.HasScope,
 	}
 }
@@ -454,17 +418,17 @@ func (h Handlers) adminListSpaces(w http.ResponseWriter, r *http.Request, _ acce
 }
 
 type createSpaceRequest struct {
-	Slug                string `json:"slug"`
-	Name                string `json:"name"`
-	Description         string `json:"description,omitempty"`
-	Icon                string `json:"icon,omitempty"`
-	TrashRetentionDays  int    `json:"trashRetentionDays,omitempty"`
-	MaxFileSizeBytes    int64  `json:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled    bool   `json:"watermarkEnabled,omitempty"`
-	WatermarkTemplate   string `json:"watermarkTemplate,omitempty"`
-	OwnerTeamID         string `json:"ownerTeamId,omitempty"`
-	QuotaBytes          int64  `json:"quotaBytes,omitempty"`
-	QuotaWarningPercent int    `json:"quotaWarningPercent,omitempty"`
+	Slug                string  `json:"slug"`
+	Name                string  `json:"name"`
+	Description         string  `json:"description,omitempty"`
+	Icon                string  `json:"icon,omitempty"`
+	TrashRetentionDays  int     `json:"trashRetentionDays,omitempty"`
+	MaxFileSizeBytes    int64   `json:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled    bool    `json:"watermarkEnabled,omitempty"`
+	WatermarkTemplate   *string `json:"watermarkTemplate,omitempty"`
+	OwnerTeamID         string  `json:"ownerTeamId,omitempty"`
+	QuotaBytes          int64   `json:"quotaBytes,omitempty"`
+	QuotaWarningPercent int     `json:"quotaWarningPercent,omitempty"`
 }
 
 func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -477,6 +441,12 @@ func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.P
 	if !h.Responder.Decode(w, r, &req) {
 		return
 	}
+	template := ""
+	if req.WatermarkTemplate != nil {
+		template = *req.WatermarkTemplate
+	} else if req.WatermarkEnabled {
+		template = spaces.DefaultWatermarkTemplate
+	}
 	created, err := h.Store.CreateSpace(r.Context(), api.CreateSpaceInput{
 		Slug:                req.Slug,
 		Name:                req.Name,
@@ -485,7 +455,7 @@ func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.P
 		TrashRetentionDays:  req.TrashRetentionDays,
 		MaxFileSizeBytes:    req.MaxFileSizeBytes,
 		WatermarkEnabled:    req.WatermarkEnabled,
-		WatermarkTemplate:   req.WatermarkTemplate,
+		WatermarkTemplate:   template,
 		OwnerTeamID:         req.OwnerTeamID,
 		QuotaBytes:          req.QuotaBytes,
 		QuotaWarningPercent: req.QuotaWarningPercent,
@@ -674,21 +644,23 @@ func (h Handlers) readTextContent(w http.ResponseWriter, r *http.Request, p acce
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
 		return
 	}
-	tc, err := h.Store.ReadTextContent(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorFor(r.Context(), p))
+	tc, err := h.Store.ReadTextContent(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorForReq(r.Context(), r, p))
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
 	}
 	h.Responder.OK(w, r, map[string]any{
-		"nodeId":      tc.NodeID,
-		"versionNo":   tc.VersionNo,
-		"name":        tc.Name,
-		"mimeType":    tc.MIMEType,
-		"previewKind": tc.PreviewKind,
-		"sizeBytes":   tc.SizeBytes,
-		"content":     tc.Content,
-		"canEdit":     tc.CanEdit,
-		"canDownload": tc.CanDownload,
+		"nodeId":           tc.NodeID,
+		"versionNo":        tc.VersionNo,
+		"name":             tc.Name,
+		"mimeType":         tc.MIMEType,
+		"previewKind":      tc.PreviewKind,
+		"sizeBytes":        tc.SizeBytes,
+		"content":          tc.Content,
+		"watermarkEnabled": tc.WatermarkEnabled,
+		"watermarkText":    tc.WatermarkText,
+		"canEdit":          tc.CanEdit,
+		"canDownload":      tc.CanDownload,
 	})
 }
 
@@ -1066,12 +1038,14 @@ func (h Handlers) purgeTrashNode(w http.ResponseWriter, r *http.Request, p acces
 }
 
 type createShareRequest struct {
-	NodeID      string  `json:"nodeId"`
-	Mode        string  `json:"mode,omitempty"`
-	AccessScope string  `json:"accessScope,omitempty"`
-	Password    string  `json:"password,omitempty"`
-	ExpiresAt   *string `json:"expiresAt,omitempty"`
-	MaxViews    int64   `json:"maxViews,omitempty"`
+	AttachmentNodeIDs []string `json:"attachmentNodeIds,omitempty"`
+	DocumentVersionNo int64    `json:"documentVersionNo,omitempty"`
+	NodeID            string   `json:"nodeId"`
+	Mode              string   `json:"mode,omitempty"`
+	AccessScope       string   `json:"accessScope,omitempty"`
+	Password          string   `json:"password,omitempty"`
+	ExpiresAt         *string  `json:"expiresAt,omitempty"`
+	MaxViews          int64    `json:"maxViews,omitempty"`
 }
 
 func (h Handlers) createShare(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -1095,6 +1069,7 @@ func (h Handlers) createShare(w http.ResponseWriter, r *http.Request, p access.P
 		expPtr = &ms
 	}
 	sh, rawToken, err := h.Store.CreateShare(r.Context(), api.CreateShareInput{
+		AttachmentNodeIDs: req.AttachmentNodeIDs, DocumentVersionNo: req.DocumentVersionNo,
 		SpaceID:     strings.TrimSpace(r.PathValue("spaceId")),
 		NodeID:      strings.TrimSpace(req.NodeID),
 		Mode:        req.Mode,
@@ -1102,7 +1077,7 @@ func (h Handlers) createShare(w http.ResponseWriter, r *http.Request, p access.P
 		Password:    req.Password,
 		ExpiresAt:   expPtr,
 		MaxViews:    req.MaxViews,
-		Actor:       h.actorFor(r.Context(), p),
+		Actor:       h.actorFor(hotcache.WithFreshReads(r.Context()), p),
 		Now:         clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {
@@ -1112,21 +1087,27 @@ func (h Handlers) createShare(w http.ResponseWriter, r *http.Request, p access.P
 	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditShareCreate, Actor: audit.UUID(p.AccountID), Object: audit.Ref("share", sh.ShareID), Outcome: audit.Succeeded})
 	w.Header().Set("Cache-Control", "no-store")
 	h.Responder.Created(w, r, map[string]any{
-		"shareId":     sh.ShareID,
-		"token":       rawToken,
-		"spaceId":     sh.SpaceID,
-		"nodeId":      sh.NodeID,
-		"mode":        sh.Mode,
-		"accessScope": sh.AccessScope,
-		"hasPassword": sh.HasPassword,
-		"expiresAt":   fmtOptTime(sh.ExpiresAt),
-		"maxViews":    sh.MaxViews,
-		"createdAt":   fmtTime(sh.CreatedAt),
+		"shareId":           sh.ShareID,
+		"token":             rawToken,
+		"spaceId":           sh.SpaceID,
+		"nodeId":            sh.NodeID,
+		"mode":              sh.Mode,
+		"accessScope":       sh.AccessScope,
+		"hasPassword":       sh.HasPassword,
+		"attachmentNodeIds": sh.AttachmentNodeIDs, "revision": sh.Revision,
+		"expiresAt": fmtOptTime(sh.ExpiresAt),
+		"maxViews":  sh.MaxViews,
+		"createdAt": fmtTime(sh.CreatedAt),
 	})
 }
 
 func (h Handlers) listShares(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	list, err := h.Store.ListShares(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), h.actorFor(r.Context(), p))
+	pq, fields := transport.ParseOffsetPage(r.URL.Query(), 100, 100, []string{"createdAt"}, "createdAt", "desc")
+	if len(fields) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fields...)
+		return
+	}
+	list, total, err := h.Store.ListNodeShares(r.Context(), r.PathValue("spaceId"), r.URL.Query().Get("nodeId"), h.actorFor(hotcache.WithFreshReads(r.Context()), p), pq.Page, pq.PageSize)
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -1134,26 +1115,27 @@ func (h Handlers) listShares(w http.ResponseWriter, r *http.Request, p access.Pr
 	out := make([]map[string]any, 0, len(list))
 	for _, sh := range list {
 		out = append(out, map[string]any{
-			"shareId":     sh.ShareID,
-			"spaceId":     sh.SpaceID,
-			"nodeId":      sh.NodeID,
-			"mode":        sh.Mode,
-			"accessScope": sh.AccessScope,
-			"hasPassword": sh.HasPassword,
-			"expiresAt":   fmtOptTime(sh.ExpiresAt),
-			"maxViews":    sh.MaxViews,
-			"viewCount":   sh.ViewCount,
-			"createdBy":   sh.CreatedBy,
-			"createdAt":   fmtTime(sh.CreatedAt),
+			"shareId":           sh.ShareID,
+			"spaceId":           sh.SpaceID,
+			"nodeId":            sh.NodeID,
+			"mode":              sh.Mode,
+			"accessScope":       sh.AccessScope,
+			"hasPassword":       sh.HasPassword,
+			"attachmentNodeIds": sh.AttachmentNodeIDs, "revision": sh.Revision,
+			"expiresAt": fmtOptTime(sh.ExpiresAt),
+			"maxViews":  sh.MaxViews,
+			"viewCount": sh.ViewCount,
+			"createdBy": sh.CreatedBy,
+			"createdAt": fmtTime(sh.CreatedAt),
 		})
 	}
-	h.Responder.OK(w, r, out)
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
 }
 
 func (h Handlers) revokeShare(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
 	shareID := strings.TrimSpace(r.PathValue("shareId"))
-	if err := h.Store.RevokeShare(r.Context(), spaceID, shareID, h.actorFor(r.Context(), p), clock.Now(h.Clock).UnixMilli()); err != nil {
+	if err := h.Store.RevokeShare(r.Context(), spaceID, shareID, h.actorFor(hotcache.WithFreshReads(r.Context()), p), clock.Now(h.Clock).UnixMilli()); err != nil {
 		h.mapErr(w, r, err)
 		return
 	}
@@ -1162,12 +1144,15 @@ func (h Handlers) revokeShare(w http.ResponseWriter, r *http.Request, p access.P
 }
 
 type accessShareRequest struct {
-	Password string `json:"password,omitempty"`
+	ViewToken string `json:"viewToken,omitempty"`
+	OpeningID string `json:"openingId,omitempty"`
+	Password  string `json:"password,omitempty"`
 }
 
 type shareTreeRequest struct {
-	Password string `json:"password,omitempty"`
-	ParentID string `json:"parentId,omitempty"`
+	ViewToken string `json:"viewToken,omitempty"`
+	Password  string `json:"password,omitempty"`
+	ParentID  string `json:"parentId,omitempty"`
 }
 
 func (h Handlers) shareActorFor(ctx context.Context, r *http.Request, p *access.Principal) api.Actor {
@@ -1178,7 +1163,7 @@ func (h Handlers) shareActorFor(ctx context.Context, r *http.Request, p *access.
 }
 
 func toShareAccessDTO(res api.ShareAccessResult) map[string]any {
-	return map[string]any{
+	dto := map[string]any{
 		"shareId":          res.ShareID,
 		"spaceId":          res.SpaceID,
 		"nodeId":           res.NodeID,
@@ -1194,10 +1179,23 @@ func toShareAccessDTO(res api.ShareAccessResult) map[string]any {
 		"watermarkEnabled": res.WatermarkEnabled,
 		"watermarkText":    res.WatermarkText,
 	}
+	if res.ViewToken != "" {
+		dto["viewToken"] = res.ViewToken
+		dto["viewExpiresAt"] = fmtTime(res.ViewExpiresAt)
+	}
+	return dto
 }
 
 func (h Handlers) peekShare(w http.ResponseWriter, r *http.Request, p *access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
+	if _, err := h.visitorToken(w, r); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	if p != nil && !p.HasScope("files:preview") {
+		h.mapErr(w, r, api.ErrForbidden)
+		return
+	}
 	var acctID string
 	if p != nil {
 		acctID = p.AccountID
@@ -1213,6 +1211,7 @@ func (h Handlers) peekShare(w http.ResponseWriter, r *http.Request, p *access.Pr
 		"mode":             info.Mode,
 		"requiresAuth":     info.RequiresAuth,
 		"requiresPassword": info.RequiresPassword,
+		"hasPassword":      info.RequiresPassword,
 		"expired":          info.Expired,
 		"kind":             info.Kind,
 		"name":             info.Name,
@@ -1221,22 +1220,48 @@ func (h Handlers) peekShare(w http.ResponseWriter, r *http.Request, p *access.Pr
 
 func (h Handlers) accessShare(w http.ResponseWriter, r *http.Request, p *access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
+	accountID := ""
+	if p != nil {
+		accountID = p.AccountID
+	}
+	release, ok := h.admitWrite(w, r, accountID)
+	if !ok {
+		return
+	}
+	defer release()
 	var req accessShareRequest
 	if r.Body != nil && r.ContentLength != 0 {
 		if !h.Responder.Decode(w, r, &req) {
 			return
 		}
 	}
-	res, err := h.Store.AccessShare(r.Context(), strings.TrimSpace(r.PathValue("token")), req.Password, h.shareActorFor(r.Context(), r, p), clock.Now(h.Clock).UnixMilli())
+	actor, err := h.viewer(w, r, p, req.ViewToken, req.OpeningID, false)
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
+	}
+	res, err := h.Store.AccessShare(r.Context(), strings.TrimSpace(r.PathValue("token")), req.Password, actor, clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	if res.ViewToken != "" {
+		h.setShareViewCookie(w, r, res.ViewToken, res.ViewExpiresAt)
 	}
 	h.Responder.OK(w, r, toShareAccessDTO(res))
 }
 
 func (h Handlers) listShareTree(w http.ResponseWriter, r *http.Request, p *access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
+	accountID := ""
+	if p != nil {
+		accountID = p.AccountID
+	}
+	release, ok := h.admitWrite(w, r, accountID)
+	if !ok {
+		return
+	}
+	defer release()
 	var req shareTreeRequest
 	if r.Body != nil && r.ContentLength != 0 {
 		if !h.Responder.Decode(w, r, &req) {
@@ -1248,7 +1273,12 @@ func (h Handlers) listShareTree(w http.ResponseWriter, r *http.Request, p *acces
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fieldErrs...)
 		return
 	}
-	items, total, err := h.Store.ListShareTree(r.Context(), strings.TrimSpace(r.PathValue("token")), req.Password, req.ParentID, h.shareActorFor(r.Context(), r, p), clock.Now(h.Clock).UnixMilli(), pq.Page, pq.PageSize)
+	actor, err := h.viewer(w, r, p, req.ViewToken, "", true)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	items, total, err := h.Store.ListShareTree(r.Context(), strings.TrimSpace(r.PathValue("token")), req.Password, req.ParentID, actor, clock.Now(h.Clock).UnixMilli(), pq.Page, pq.PageSize)
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -1271,13 +1301,27 @@ func (h Handlers) listShareTree(w http.ResponseWriter, r *http.Request, p *acces
 
 func (h Handlers) accessShareNode(w http.ResponseWriter, r *http.Request, p *access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
+	accountID := ""
+	if p != nil {
+		accountID = p.AccountID
+	}
+	release, ok := h.admitWrite(w, r, accountID)
+	if !ok {
+		return
+	}
+	defer release()
 	var req accessShareRequest
 	if r.Body != nil && r.ContentLength != 0 {
 		if !h.Responder.Decode(w, r, &req) {
 			return
 		}
 	}
-	res, err := h.Store.AccessShareNode(r.Context(), strings.TrimSpace(r.PathValue("token")), req.Password, strings.TrimSpace(r.PathValue("nodeId")), h.shareActorFor(r.Context(), r, p), clock.Now(h.Clock).UnixMilli())
+	actor, err := h.viewer(w, r, p, req.ViewToken, "", true)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	res, err := h.Store.AccessShareNode(r.Context(), strings.TrimSpace(r.PathValue("token")), req.Password, strings.TrimSpace(r.PathValue("nodeId")), actor, clock.Now(h.Clock).UnixMilli())
 	if err != nil {
 		h.mapErr(w, r, err)
 		return

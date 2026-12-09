@@ -1,5 +1,9 @@
 {
   "site": {
+    "portal": {
+      "share_view_ttl_minutes": "共有閲覧の有効時間（分）",
+      "allow_share_attachments": "共有リンクで選択した Markdown 添付ファイルへのアクセスを許可"
+    },
     "branding": {
       "site_name": "サイト名",
       "site_tagline": "キャッチフレーズ",
@@ -94,6 +98,7 @@
     "bootstrapBrandingSkip": "今はスキップしてコンソールへ進む",
     "bootstrapComplete": "初期セットアップが完了しました",
     "brandingSiteName": "サイト / 組織名",
+    "brandingPublicUrlHelp": "任意。ログインメールと外部共有用のリンクに使います。ローカルやイントラネットでは空欄にできます。",
     "brandingPublicUrl": "公開ベース URL",
     "brandingDefaultLocale": "既定言語",
     "brandingSupportEmail": "サポート連絡先メール"

@@ -332,13 +332,17 @@ export function FilePreviewView({
         </div>
       ) : (
         <WatermarkShield
-          enabled={session.watermarkEnabled || space.watermarkEnabled}
+          enabled={session.watermarkEnabled}
           watermarkText={session.watermarkText}
           disableDownload={!session.canDownload}
         >
           <div className="overflow-hidden rounded-xl border bg-card p-4">
             {isImageFile(node.name, session.mimeType, session.previewKind) ? (
-              <ImageLightbox src={streamUrl} alt={node.name} />
+              <ImageLightbox
+                src={streamUrl}
+                alt={node.name}
+                renewSource={async () => resolveApiUrl((await nodesAPI.createPreviewSession(space.spaceId, node.nodeId)).streamUrl)}
+              />
             ) : isPdfFile(node.name, session.mimeType, session.previewKind) ? (
               <PdfCanvasViewer src={streamUrl} title={node.name} />
             ) : isOffice ? (

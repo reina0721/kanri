@@ -21,6 +21,8 @@ type RenderInput struct {
 	MIMEType      string
 	SizeBytes     int64
 	WatermarkText string
+	// EnforceWatermarkPolicy requires successful marking when configured for the document.
+	EnforceWatermarkPolicy bool
 }
 
 // RenderOutput holds the rendered inline preview stream and its content metadata.
@@ -30,6 +32,8 @@ type RenderOutput struct {
 	SizeBytes   int64
 	PageCount   int
 	Watermarked bool
+	// UseOriginalPDF permits serving the native PDF when its watermark policy requires no transformation.
+	UseOriginalPDF bool
 }
 
 // Converter transforms a document blob into an inline-viewable preview asset.

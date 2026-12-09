@@ -194,6 +194,9 @@
     "foldersCreating": "正在建立資料夾結構..."
   },
   "viewer": {
+    "streamDenied": "預覽連結已過期或無權存取。",
+    "previewLoadFailed": "預覽內容載入失敗。",
+    "emptyFile": "此檔案為空。",
     "editDoc": "線上編輯",
     "saveDoc": "儲存並更新最新版",
     "exitEdit": "退出編輯",
@@ -394,6 +397,12 @@
     }
   },
   "share": {
+    "visitEnded": "本次瀏覽已結束。重新開啟將計為一次新的瀏覽。",
+    "reopen": "重新開啟分享",
+    "attachments": "分享附件",
+    "attachmentUnavailable": "無法存取附件",
+    "currentEntry": "目前入口連結",
+    "publicEntry": "對外公開連結",
     "title": "分享連結",
     "createTitle": "產生新的分享連結",
     "modeLabel": "存取權限",

@@ -159,7 +159,7 @@ func (d statusDirectoryView) BatchStatusByAccountIDs(ctx context.Context, accoun
 	if err != nil {
 		return nil, err
 	}
-	rows, err := datastore.FindAll[document](ctx, col, datastore.In("UUID", accountIDs...))
+	rows, err := datastore.FindAll[document](ctx, col, datastore.In("UUID", accountIDs...), datastore.WithPrimaryRead())
 	if err != nil {
 		return nil, err
 	}

@@ -8,7 +8,6 @@ type Options = {
   // The rendered preview inputs; the preview is re-aligned to the cursor
   // line whenever either changes.
   previewContent: string
-  assetVersion: number
 }
 
 // usePreviewScrollSync keeps the preview scrolled to the block that renders
@@ -17,7 +16,6 @@ export function usePreviewScrollSync({
   editorViewRef,
   showPreview,
   previewContent,
-  assetVersion,
 }: Options) {
   const previewRef = useRef<HTMLDivElement | null>(null)
   const rafRef = useRef<number | null>(null)
@@ -131,7 +129,7 @@ export function usePreviewScrollSync({
     if (currentLine == null) return
 
     scrollPreviewToLine(currentLine, 'auto')
-  }, [assetVersion, previewContent, scrollPreviewToLine, showPreview])
+  }, [previewContent, scrollPreviewToLine, showPreview])
 
   useEffect(() => {
     if (!showPreview) return
@@ -152,7 +150,7 @@ export function usePreviewScrollSync({
     return () => {
       observer.disconnect()
     }
-  }, [assetVersion, previewContent, scrollPreviewToLine, showPreview])
+  }, [previewContent, scrollPreviewToLine, showPreview])
 
   return { setPreviewRef, onCursorLineChange }
 }

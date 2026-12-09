@@ -612,6 +612,11 @@
       "unit": "domains.preview.http"
     },
     {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/share-attachments",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
       "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/thumbnail",
       "leaf": "extensions/domains/preview/renderer",
       "unit": "domains.preview.http"
@@ -915,6 +920,11 @@
       "route": "POST /api/v1/admin/search/reindex",
       "leaf": "extensions/domains/search/engine",
       "unit": "domains.search.http"
+    },
+    {
+      "route": "POST /api/v1/admin/spaces/watermark-preview",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
     },
     {
       "route": "POST /api/v1/admin/storage/bindings/preview",
@@ -1502,6 +1512,11 @@
       "unit": "domains.spaces.http"
     },
     {
+      "route": "PUT /api/v1/spaces/{spaceId}/shares/{shareId}/attachments",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
       "route": "PUT /api/v1/storage/direct/{token}",
       "leaf": "extensions/domains/storage/blobs",
       "unit": "domains.blobs.http"
@@ -1567,7 +1582,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "d9af94b96774767783e8c28ea8a6afd1a177348ce678b7c3a6cc1ef6012b7143"
+      "sha256": "665387f67bc911028c1ea7620d27814c201c8728585877eb86db99be79be2214"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -1607,7 +1622,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "a1fdfda01f3d0e8913c2549b2617e17f56c808e8a46a04e04c69092b5617631a"
+      "sha256": "deed37a474bffc6a6eefac488cd7353a929a64af90131a0c7723ebdc008db3af"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -1713,7 +1728,6 @@
       "leaf": "extensions/domains/storage/blobs",
       "unit": "domains.blobs.store",
       "keys": [
-        "SERVER_ROOT_URL",
         "STORAGE_MAX_FILE_BYTES",
         "STORAGE_SIGNING_SECRET"
       ]
@@ -2979,6 +2993,7 @@
       "fields": [
         "active",
         "ancestorIds",
+        "attachmentApprovalSeq",
         "blobHash",
         "createdAt",
         "createdBy",
@@ -2996,6 +3011,7 @@
         "originalPath",
         "parentId",
         "previewKind",
+        "shareEpoch",
         "sizeBytes",
         "spaceId",
         "tags",
@@ -3039,21 +3055,49 @@
     {
       "leaf": "extensions/domains/library/spaces",
       "pkg": "extensions/domains/library/spaces/internal/store",
+      "struct": "shareAttachment",
+      "fields": [
+        "documentVersion",
+        "epoch",
+        "nodeId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "pkg": "extensions/domains/library/spaces/internal/store",
       "struct": "shareDoc",
       "fields": [
         "accessScope",
+        "attachments",
         "createdAt",
         "createdBy",
+        "createdWithOverride",
         "expiresAt",
         "maxViews",
         "mode",
         "nodeId",
         "passwordHash",
+        "revision",
         "revokedAt",
+        "rootEpoch",
         "shareId",
         "spaceId",
         "tokenHash",
         "viewCount"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "pkg": "extensions/domains/library/spaces/internal/store",
+      "struct": "shareView",
+      "fields": [
+        "accountId",
+        "expireDate",
+        "expiresAt",
+        "sessionId",
+        "shareId",
+        "viewId",
+        "visitorHash"
       ]
     },
     {

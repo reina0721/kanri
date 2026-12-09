@@ -1,11 +1,15 @@
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
-import type { ShareAccessPayload, ShareLink, SharePeekPayload, ShareTreeNode } from './types'
+import type { AttachmentCandidate, ShareAccessPayload, ShareLink, SharePeekPayload, ShareTreeNode } from './types'
 
-export async function listSpaceShares(spaceId: string): Promise<ShareLink[]> {
-  const data = await apiRequest<ShareLink[] | { items?: ShareLink[] }>(
-    `/api/v1/spaces/${encodeURIComponent(spaceId)}/shares`,
-  )
-  return unwrapList(data)
+export async function listSpaceShares(spaceId: string, nodeId?: string): Promise<ShareLink[]> {
+  const items: ShareLink[] = []
+  for (let page = 1; ; page++) {
+    const res = await apiRequestWithMeta<ShareLink[] | { items?: ShareLink[] }>(
+      `/api/v1/spaces/${encodeURIComponent(spaceId)}/shares`, { query: { nodeId, page } },
+    )
+    items.push(...unwrapList(res.data))
+    if (!res.page?.hasMore) return items
+  }
 }
 
 export async function createShareLink(
@@ -17,12 +21,31 @@ export async function createShareLink(
     password?: string
     expiresAt?: string
     maxViews?: number
+    attachmentNodeIds?: string[]
+    documentVersionNo?: number
   },
 ): Promise<ShareLink> {
   return apiRequest<ShareLink>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/shares`, {
     method: 'POST',
     body: payload,
   })
+}
+
+export function getShareAttachmentCandidates(spaceId: string, nodeId: string) {
+  return apiRequest<{ versionNo: number; items: AttachmentCandidate[] }>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/share-attachments`,
+  )
+}
+
+export function updateShareAttachments(spaceId: string, shareId: string, body: {
+  attachmentNodeIds: string[]
+  documentVersionNo: number
+  expectedRevision: number
+}) {
+  return apiRequest<{ revision: number; attachmentNodeIds: string[] }>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/shares/${encodeURIComponent(shareId)}/attachments`,
+    { method: 'PUT', body },
+  )
 }
 
 export async function revokeShareLink(spaceId: string, shareId: string): Promise<void> {
@@ -39,16 +62,17 @@ export async function peekShareLink(token: string): Promise<SharePeekPayload> {
 export async function accessShareLink(
   token: string,
   password?: string,
+  openingId?: string,
 ): Promise<ShareAccessPayload> {
   return apiRequest<ShareAccessPayload>(`/api/v1/shares/${encodeURIComponent(token)}/access`, {
     method: 'POST',
-    body: password ? { password } : {},
+    body: { password, openingId },
   })
 }
 
 export async function listShareTree(
   token: string,
-  payload?: { password?: string; parentId?: string; page?: number; pageSize?: number },
+  payload?: { password?: string; viewToken?: string; parentId?: string; page?: number; pageSize?: number },
 ): Promise<{ items: ShareTreeNode[]; page?: PageMeta }> {
   const res = await apiRequestWithMeta<ShareTreeNode[] | { items?: ShareTreeNode[] }>(
     `/api/v1/shares/${encodeURIComponent(token)}/tree`,
@@ -60,6 +84,7 @@ export async function listShareTree(
       },
       body: {
         password: payload?.password || undefined,
+        viewToken: payload?.viewToken,
         parentId: payload?.parentId || undefined,
       },
     },
@@ -71,12 +96,13 @@ export async function accessShareNode(
   token: string,
   nodeId: string,
   password?: string,
+  viewToken?: string,
 ): Promise<ShareAccessPayload> {
   return apiRequest<ShareAccessPayload>(
     `/api/v1/shares/${encodeURIComponent(token)}/nodes/${encodeURIComponent(nodeId)}/access`,
     {
       method: 'POST',
-      body: password ? { password } : {},
+      body: { password, viewToken },
     },
   )
 }

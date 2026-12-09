@@ -97,7 +97,7 @@ func (b *DatastoreBackend) GetNamespace(ctx context.Context, namespace string) (
 		return api.NamespaceRecord{}, false, err
 	}
 	var doc settingDoc
-	found, err := st.Collection(SettingsCollection).FindOne(ctx, datastore.Eq("namespace", namespace), &doc)
+	found, err := st.Collection(SettingsCollection).FindOne(ctx, datastore.Eq("namespace", namespace), &doc, datastore.WithOnePrimaryRead())
 	if err != nil {
 		return api.NamespaceRecord{}, false, err
 	}

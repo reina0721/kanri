@@ -1,7 +1,7 @@
-import { uploadAsset, UploadAssetResponse } from '@/lib/api/assets'
+import { uploadAsset, type AttachmentDestination } from '@/lib/api/assets'
 import { mapApiError } from '@/lib/api/errors'
-import { formatBytes, IMAGE_EXTENSIONS, PDF_EXTENSIONS } from '@/lib/config'
-import { useConfigStore } from '@/stores/config'
+import { formatBytes } from '@/lib/config'
+import { attachmentMarkdown } from './attachmentMarkdown'
 import { EditorView } from '@codemirror/view'
 import { ClipboardEvent, DragEvent, RefObject, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +9,8 @@ import { toast } from 'sonner'
 
 type Options = {
   editorViewRef: RefObject<EditorView | null>
-  pageId: string
+  destination: AttachmentDestination
+  maxAssetUploadSizeBytes: number
   // Called after an upload's markdown reference was inserted into the view.
   onDocChange: (view: EditorView) => void
 }
@@ -18,14 +19,11 @@ type Options = {
 // assets and inserts a markdown reference to each.
 export function useEditorFileUpload({
   editorViewRef,
-  pageId,
+  destination,
+  maxAssetUploadSizeBytes,
   onDocChange,
 }: Options) {
   const { t } = useTranslation('editor')
-  const maxAssetUploadSizeBytes = useConfigStore(
-    (s) => s.maxAssetUploadSizeBytes,
-  )
-
   // Uploads a single file and inserts its markdown reference into the editor.
   // Shared by paste-of-files and the drag-and-drop handler below. `insertPos`
   // pins the insertion to a specific document offset (the drop point); when
@@ -33,6 +31,8 @@ export function useEditorFileUpload({
   // instead, which is what paste wants.
   const uploadFileToEditor = useCallback(
     async (file: File, insertPos?: number) => {
+      const view = editorViewRef.current
+      if (!view) return
       if (file.size > maxAssetUploadSizeBytes) {
         toast.error(
           t('markdownEditor.fileTooLarge', {
@@ -43,29 +43,10 @@ export function useEditorFileUpload({
       }
 
       try {
-        const res: UploadAssetResponse = await uploadAsset(pageId, file)
-
-        toast.success(
-          t('markdownEditor.uploadedToast', { filename: file.name }),
-        )
-
-        // The result of uploadAsset looks like this:
-        // {"file":"/assets/0NmpvSivg/preview-scrollbar.gif"}
-        const uploadedFile = res.file
-        const ext = file.name.split('.').pop()?.toLowerCase()
-
-        const isImage =
-          file.type.startsWith('image/') || IMAGE_EXTENSIONS.includes(ext ?? '')
-        const isPdf =
-          file.type === 'application/pdf' || PDF_EXTENSIONS.includes(ext ?? '')
-
-        const markdown =
-          isImage || isPdf
-            ? `![${file.name}](${uploadedFile})\n`
-            : `[${file.name}](${uploadedFile})\n`
-
-        const view = editorViewRef.current
-        if (!view) return
+        const res = await uploadAsset(destination, file)
+        toast.success(t('markdownEditor.uploadedToast', { filename: res.name }))
+        if (editorViewRef.current !== view) return
+        const markdown = attachmentMarkdown(res.name, file.type, res.file)
         // The document may have changed while the upload was in flight;
         // clamp a caller-supplied drop position to the current doc length
         // so it can't land out of range.
@@ -90,7 +71,7 @@ export function useEditorFileUpload({
         )
       }
     },
-    [editorViewRef, maxAssetUploadSizeBytes, onDocChange, pageId, t],
+    [editorViewRef, maxAssetUploadSizeBytes, onDocChange, destination, t],
   )
 
   // Handles paste requests.
@@ -160,5 +141,5 @@ export function useEditorFileUpload({
     [editorViewRef, uploadFileToEditor],
   )
 
-  return { handlePaste, handleDrop }
+  return { handlePaste, handleDrop, uploadFileToEditor }
 }

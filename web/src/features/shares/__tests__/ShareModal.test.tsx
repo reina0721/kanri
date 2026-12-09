@@ -7,10 +7,17 @@ import { useSiteConfigStore } from '@/stores/siteConfig'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('@/lib/config', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/config')>(),
+  BASE_PATH: '/intranet',
+}))
+
 vi.mock('@/lib/api/shares', () => ({
   listSpaceShares: vi.fn(),
   createShareLink: vi.fn(),
   revokeShareLink: vi.fn(),
+  getShareAttachmentCandidates: vi.fn(),
+  updateShareAttachments: vi.fn(),
 }))
 
 const mockNode: SpaceNode = {
@@ -29,12 +36,30 @@ const mockNode: SpaceNode = {
 describe('ShareModal enum contract & policy gating', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(sharesAPI.getShareAttachmentCandidates).mockResolvedValue({ versionNo: 1, items: [] })
     vi.mocked(sharesAPI.listSpaceShares).mockResolvedValue([])
     useSiteConfigStore.setState({
       config: structuredClone(DEFAULT_PUBLIC_SITE_CONFIG),
       loaded: true,
       loading: false,
     })
+  })
+
+  it('only grants the selected references from the saved version', async () => {
+    vi.mocked(sharesAPI.getShareAttachmentCandidates).mockResolvedValue({
+      versionNo: 7, items: [
+        { nodeId: 'img', name: 'image.png', canDownload: true },
+        { nodeId: 'pdf', name: 'private.pdf', canDownload: false },
+      ],
+    })
+    vi.mocked(sharesAPI.createShareLink).mockResolvedValue({ shareId: 's' } as Awaited<ReturnType<typeof sharesAPI.createShareLink>>)
+    render(<ShareModal open spaceId="spc-1" node={mockNode} onClose={() => {}} />)
+    const checkbox = await screen.findByRole('checkbox', { name: 'image.png' })
+    expect(checkbox).not.toBeChecked()
+    fireEvent.click(checkbox)
+    fireEvent.click(screen.getByRole('button', { name: /生成链接|Create Link/i }))
+    await waitFor(() => expect(sharesAPI.createShareLink).toHaveBeenCalledWith('spc-1',
+      expect.objectContaining({ documentVersionNo: 7, attachmentNodeIds: ['img'] })))
   })
 
   it('never renders legacy invalid share enum values in select options', async () => {
@@ -103,7 +128,20 @@ describe('ShareModal enum contract & policy gating', () => {
     render(<ShareModal open spaceId="spc-1" node={mockNode} onClose={() => {}} />)
     expect((await screen.findAllByRole('combobox'))[2]).toHaveValue('14')
     fireEvent.click(screen.getByRole('button', { name: /生成链接|Create Link/i }))
-    expect(await screen.findByDisplayValue('https://example.test/library/share/link')).toBeInTheDocument()
+    const current = await screen.findByDisplayValue(window.location.origin + '/intranet/share/link')
+    const canonical = screen.getByDisplayValue('https://example.test/library/share/link')
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }))
+    try {
+      const copyButtons = screen.getAllByRole('button', { name: /Copy link|复制链接/i })
+      expect(copyButtons).toHaveLength(2)
+      fireEvent.click(copyButtons[0])
+      expect(writeText).toHaveBeenLastCalledWith((current as HTMLInputElement).value)
+      fireEvent.click(copyButtons[1])
+      expect(writeText).toHaveBeenLastCalledWith((canonical as HTMLInputElement).value)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('hides public share scope when siteConfig.portal.allowPublicShares is false', async () => {

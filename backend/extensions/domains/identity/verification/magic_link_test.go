@@ -134,6 +134,12 @@ func extractTokenFromMessage(t *testing.T, text string) string {
 	return ""
 }
 
+type testBrandingReader struct{}
+
+func (testBrandingReader) GetRaw(_ context.Context, namespace string) ([]byte, int64, bool, error) {
+	return []byte(`{"publicBaseUrl":"https://public.example.test/library/"}`), 1, namespace == "site.branding", nil
+}
+
 func TestMagicLinkLifecycleSingleUseRaceAndAlertsDatastore(t *testing.T) {
 	ctx := t.Context()
 	st := memds.NewStore("magic-link")
@@ -168,13 +174,14 @@ func TestMagicLinkLifecycleSingleUseRaceAndAlertsDatastore(t *testing.T) {
 	mailer := &captureDelivery{}
 	routes := testRoutes{}
 	outs, err := BindMagicLink(MagicLinkInputs{
-		Settings:  settings,
-		Storage:   storage,
-		Templates: templates,
-		Mailer:    mailer,
-		Responder: testResponder{},
-		Routes:    routes,
-		Clock:     clk,
+		Settings:   settings,
+		RuntimeCfg: testBrandingReader{},
+		Storage:    storage,
+		Templates:  templates,
+		Mailer:     mailer,
+		Responder:  testResponder{},
+		Routes:     routes,
+		Clock:      clk,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +207,7 @@ func TestMagicLinkLifecycleSingleUseRaceAndAlertsDatastore(t *testing.T) {
 		t.Fatalf("magic link request failed: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	msg, ok := mailer.Last()
-	if !ok || msg.Recipient != "Alice@Example.Test" || !strings.Contains(msg.Text, "https://app.kanri.test/auth/magic-link?token=") {
+	if !ok || msg.Recipient != "Alice@Example.Test" || !strings.Contains(msg.Text, "https://public.example.test/library/auth/magic-link?token=") {
 		t.Fatalf("unexpected delivered magic link mail: %+v", msg)
 	}
 	rawToken := extractTokenFromMessage(t, msg.Text)
