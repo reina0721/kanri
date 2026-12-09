@@ -29,12 +29,88 @@
 | [ISS-011](#iss-011-邮箱两步验证跳过发信校验与确认直接开启且无法关闭) | `P0` | `security` / `bug` / `contract` | `web`, `backend`, `console` | `fixed` | 未配置邮件服务且无验证码确认流程即可一键开启邮箱 2FA，开启后因无邮件通道与关闭接口 `purpose` 契约漂移导致彻底无法关闭甚至锁死账号 |
 | [ISS-012](#iss-012-web-与-console-存在缺失-i18n-键及残留硬编码文案) | `P2` | `i18n` / `ux` | `web`, `console` | `fixed` | Web 空间切换器直接裸露 `nav.workbench` 缺失键；日/韩语局部未译、Console 登录页存在硬编码 `2FA Code`，且缺少 i18n 漏键自动守卫 |
 | [ISS-013](#iss-013-站点品牌与公开运行时配置契约失配导致前端未生效) | `P1` | `contract` / `bug` / `ux` | `web`, `console`, `backend` | `fixed` | Setup 与 `site.branding` 配置的产品名等站点信息在前端完全不生效：后端 `GET /api/v1/site/config` 与 Web `PublicSiteConfig` 存在大面积结构与字段名失配，Console 亦未消费站点品牌配置 |
+| [ISS-014](#iss-014-公开地址错误污染同源预览下载流导致分享预览与图片加载失败) | `P1` | `architecture` / `bug` / `ux` | `backend`, `web`, `console` | `open` | `site.branding.publicBaseUrl` 被强行拼入同源预览/下载流 URL，导致本地/内网调试下分享页 `.md` 预览误报格式不支持、已上传图片裂图且全屏灯箱空白 |
+| [ISS-015](#iss-015-markdown-编辑器附件协议被清洗剥离且非图片附件交互与渲染缺失) | `P1` | `bug` / `ux` | `web` | `open` | Markdown 预览管线清洗吞掉 `kanri-node://` 导致插入图片全部裂图；非图片附件无链接解析与卡片渲染、PDF 误走图片标签，且「附件」按钮定位与副作用不清晰 |
+| [ISS-016](#iss-016-资料空间水印模板前后端占位符语法不一致导致字面量泄漏) | `P2` | `contract` / `bug` | `console`, `backend` | `open` | Console 默认生成双花括号 `{{user}} · {{date}}` 而后端仅替换单花括号 `{userName}` / `{date}`，导致文档与分享预览水印显示畸形字面量 `{{user}} · {2026-12-09}` |
 
 ---
 
 ## 待修复清单
 
-当前无待修复条目。
+### ISS-014 公开地址错误污染同源预览下载流导致分享预览与图片加载失败
+
+- **状态**：`open`
+- **级别**：`P1`（核心预览/分享链路阻断 / 架构边界错位）
+- **影响端**：`backend`、`web`、`console`
+- **提出日期**：2026-12-09
+- **复现现象**：
+  - 管理员在初始化向导或 `site.branding` 运行时配置中填写了公开访问地址（例如示例占位域名 `https://kanri.example.com/`），随后在本地 `http://localhost:5173` 或内网环境测试时：
+    - 生成分享链接并访问（如 `/share/ks_...`）：页面可拉取文件名与大小元数据，但正文预览区对纯 Markdown 文件（`.md`）误报「无法直接在线预览该格式文件」；
+    - 在资料空间中点击已上传的 `.png` 图片：内联预览区展示浏览器破损图片图标，点击全屏放大弹出完全空白灯箱。
+- **根因定位**：
+  - **1. 后端将「带外规范域名（`publicBaseUrl`）」错误强拼进「浏览器同源流地址」**：
+    - [backend/extensions/domains/storage/blobs/internal/store/store.go](../../extensions/domains/storage/blobs/internal/store/store.go#L833-L855) 签发预览流（`IssuePreviewGrant`）与下载流（`IssueDownloadGrantWithCIDRs`）时，经 [schema.go](../../extensions/domains/storage/blobs/internal/blobs/schema.go#L132-L138) 读取 `site.branding.publicBaseUrl`（回退 `SERVER_ROOT_URL`），并在 [token.go](../../extensions/domains/storage/blobs/internal/blobs/token.go#L86-L99) 拼成绝对 URL（`https://kanri.example.com/api/v1/storage/preview/{token}`）。
+    - Web 端 [web/src/lib/api/client.ts](../../../web/src/lib/api/client.ts#L69-L77) 的 `resolveApiUrl` 对 `^https?://` 直接原样放行，导致浏览器在 `http://localhost:5173` 下向不可达或跨源的 `https://kanri.example.com/...` 发起 `fetch` / `<img>` 请求全部失败。本地对象存储直传/直读 [localdriver/store.go](../../extensions/integrations/objectstorage/internal/localdriver/store.go#L510-L517) 同样存在将 `publicBaseUrl` 拼死在内置 `/api/v1/storage/...` 路径前的风险。
+    - 架构原则错位：动态配置 `publicBaseUrl` 只应在**脱离当前浏览器上下文的带外链接**（邮件 Magic Link、通知邮件跳转、外部系统回调、生产对外分享链接）按场景生效，绝不应强制要求本地开发/内网测试搭建域名与 Nginx 反代；浏览器已连通的同源媒体流与下载流应默认返回相对路径（`/api/v1/storage/preview/{token}`、`/api/v1/storage/download/{token}`），天然适配 `localhost` 代理、局域网 IP、单域名与多入口反代，仅在对接独立外部对象存储直链（如 S3/R2 预签名 URL）时才返回绝对 URL。
+  - **2. 前端错误处理掩盖真实网络失败**：
+    - [web/src/features/shares/ShareLandingPage.tsx](../../../web/src/features/shares/ShareLandingPage.tsx#L58-L75) 拉取文本/Markdown 预览流失败时在 `.catch()` 中静默吞错并将 `textContent` 置空，导致 [L107-L109](../../../web/src/features/shares/ShareLandingPage.tsx#L107-L109) 误渲染「无法直接在线预览该格式文件」（`viewer.binaryPreviewHint`）。
+    - [web/src/features/preview/ImageLightbox.tsx](../../../web/src/features/preview/ImageLightbox.tsx#L114-L120) 缺少图片加载失败（`onError`）与加载态反馈，失败时内联裂图、全屏空白。
+  - **3. 初始化与分享链接的公开地址引导缺位**：
+    - [console/src/features/setup/index.tsx](../../../console/src/features/setup/index.tsx#L1164-L1176) 占位符为 `https://kanri.example.com`，未说明「本地测试请留空」及其精确作用范围；[console/src/features/auth/bootstrap.tsx](../../../console/src/features/auth/bootstrap.tsx#L56-L58) 则默认预填当前浏览器 `origin`；[web/src/features/shares/ShareModal.tsx](../../../web/src/features/shares/ShareModal.tsx#L102-L105) 优先使用 `publicBaseUrl` 拼接分享链接，若管理员误填未上线域名，生成的分享链接也会直接指向死链。
+- **验收标准**：
+  - [ ] 后端 `IssuePreviewGrant` / `IssueDownloadGrantWithCIDRs` 对内置流端点 `/api/v1/storage/{preview,download}/{token}` 默认签发同源相对路径，彻底解除与 `site.branding.publicBaseUrl` 的隐式耦合；`publicBaseUrl` 仅按场景应用于邮件 Magic Link 等带外绝对链接。
+  - [ ] 即使 `site.branding.publicBaseUrl` 填入了外部域名或留空，在 `http://localhost:5173` / 内网 IP 下打开分享链接在线预览 `.md` 文档、打开空间内已上传 `.png` / `.jpg` 图片及其全屏灯箱、以及下载原文件均正常可用，不要求本地配置域名与反代。
+  - [ ] [ShareLandingPage.tsx](../../../web/src/features/shares/ShareLandingPage.tsx) 区分「不支持在线预览的格式」与「内容拉取失败（网络/权限/服务异常）」，后者展示准确错误与重试入口；[ImageLightbox.tsx](../../../web/src/features/preview/ImageLightbox.tsx) 补齐加载态与失败提示。
+  - [ ] `/setup`、`/bootstrap` 与 Console `site.branding` 明确标注 `publicBaseUrl` 为选填项及作用边界（仅用于带外规范链接，本地/内网调试可留空）；分享弹窗合理区分当前可访问入口与对外规范域名，避免在本地调试误产不可达死链。
+  - [ ] 补齐前后端回归测试：配置外部 `publicBaseUrl` 时断言 `preview-session`、`download-session` 与 `shares/{token}/access` 返回相对流路径，且 Magic Link 仍正确拼接 `publicBaseUrl`。
+
+---
+
+### ISS-015 Markdown 编辑器附件协议被清洗剥离且非图片附件交互与渲染缺失
+
+- **状态**：`open`
+- **级别**：`P1`（文档图文与附件能力不可用 / 交互混乱）
+- **影响端**：`web`
+- **提出日期**：2026-12-09
+- **复现现象**：
+  - 在 Markdown 编辑器中点击工具栏「附件」上传图片（`.png`），编辑区插入 `![文件名.png](kanri-node://...)`，但右侧实时预览区显示破损图片图标。
+  - 上传非图片文件（如 `download.zip`）时出现以图片语法 `![download.zip](kanri-node://...)` 展示为破损图片图标的现象，且用户不明确「附件」到底把文件存到了哪里、与空间文件树是什么关系。
+- **根因定位**：
+  - **1. `kanri-node://` 协议在 Markdown 预览管线中被双重剥离**：
+    - [web/src/features/preview/previewHelpers.ts](../../../web/src/features/preview/previewHelpers.ts#L98-L104) 中 `transformMarkdownUrl` 仅放行 `wikilink-notfound:` 与 `wikilink-ambiguous:`，其余 URL 一律交由 `react-markdown` 的 `defaultUrlTransform`，直接把 **`kanri-node://...` 清空为 `""`**。导致 [MarkdownImage.tsx](../../../web/src/features/preview/MarkdownImage.tsx#L36-L66) 收到的 `src` 为空，从未触发 `createPreviewSession`，所有内联图片必裂图。
+    - [web/src/features/preview/previewSanitizeSchema.ts](../../../web/src/features/preview/previewSanitizeSchema.ts#L12-L18) 仅将 `'kanri-node'` 加入 `protocols.src`，遗漏了 `protocols.href`，导致非图片附件链接 `[name](kanri-node://...)` 会被 `rehype-sanitize` 直接剥掉 `href` 属性变为不可点击的纯文本。
+  - **2. 非图片附件与 PDF 缺少对应的 `kanri-node://` 渲染与点击处理**：
+    - [web/src/features/preview/MarkdownLink.tsx](../../../web/src/features/preview/MarkdownLink.tsx#L13-L56) 未解析 `parseKanriNodeUri(href)`，点击非图片附件链接不会打开对应节点或触发受控下载，而是错误路由到 `/kanri-node://...`（404）。
+    - [web/src/features/editor/useEditorFileUpload.ts](../../../web/src/features/editor/useEditorFileUpload.ts#L57-L65) 对 PDF 插入 `![name.pdf](kanri-node://...)`，但 [MarkdownPreview.tsx](../../../web/src/features/preview/MarkdownPreview.tsx#L142-L147) 的 `isPdfSrc(props.src)` 按 URL 后缀判定，而 `kanri-node://<spaceId>/<nodeId>` 无 `.pdf` 后缀，导致 PDF 同样误落 `MarkdownImage` 渲染为破损图片。
+    - `MarkdownImage` 对指向非图片节点的 `![...](kanri-node://...)` 也没有按真实 `mimeType` 自动降级为附件卡片，一旦编辑区存在带 `!` 的非图片节点引用就会渲染为破损 `<img>`。
+  - **3. 「附件」按钮产品语义模糊、上传副作用隐蔽**：
+    - [web/src/features/editor/MarkdownToolbar.tsx](../../../web/src/features/editor/MarkdownToolbar.tsx#L113-L132) 与 [L379-L396](../../../web/src/features/editor/MarkdownToolbar.tsx#L379-L396) 的按钮提示仍沿用旧版文案「附件管理器」（`toolbar.imageTooltip`），实际点击直接弹出系统文件选择器而非附件管理面板，且未在文案或交互上区分「插入图片」与「插入文件附件」，插入片段也未做换行分隔。
+    - [web/src/lib/api/assets.ts](../../../web/src/lib/api/assets.ts#L38-L66) 直接在当前文档同级目录创建带毫秒时间戳前缀的可见节点（`${Date.now()}-${file.name}`），既未向用户说明文件落盘位置，也会直接污染侧边栏目录树（且未同步刷新树状态）。
+- **验收标准**：
+  - [ ] 在 [previewHelpers.ts](../../../web/src/features/preview/previewHelpers.ts#L98-L104) 与 [previewSanitizeSchema.ts](../../../web/src/features/preview/previewSanitizeSchema.ts#L12-L18) 中同时安全放行 `kanri-node://`（覆盖 `src` 与 `href`），确保图片与非图片附件 URI 完整抵达渲染组件。
+  - [ ] 图片类附件插入 `![name](kanri-node://...)` 后在编辑器实时预览与阅读视图正常显示（同时结合 `ISS-014` 相对流路径确保本地与生产均可加载）；非图片附件（如 `.zip`、Office、PDF 等）统一按链接语法 `[name](kanri-node://...)` 插入并补齐换行隔离。
+  - [ ] [MarkdownLink.tsx](../../../web/src/features/preview/MarkdownLink.tsx) 识别 `kanri-node://` 并渲染为带文件图标的附件链接/芯片，点击可跳转节点详情或发起受控下载；[MarkdownImage.tsx](../../../web/src/features/preview/MarkdownImage.tsx) 在解析到的 `session.mimeType` 非图片（或为 PDF）时自动降级为附件卡片/PDF 预览，杜绝非图片展示为破损 `<img>`。
+  - [ ] 明确「附件」功能定位与工具栏提示（修正误导性的「附件管理器」文案，说明上传将作为当前空间文件节点保存并引用，同步更新侧边栏目录或规划独立附件归档目录）。
+  - [ ] 补齐 Markdown 预览与编辑上传单元测试，覆盖图片、`.zip` 压缩包与 `.pdf` 附件经 `kanri-node://` 插入并经 `MarkdownPreview` 渲染的完整链路。
+
+---
+
+### ISS-016 资料空间水印模板前后端占位符语法不一致导致字面量泄漏
+
+- **状态**：`open`
+- **级别**：`P2`（前后端契约不一致 / 视觉缺陷）
+- **影响端**：`console`、`backend`
+- **提出日期**：2026-12-09
+- **复现现象**：
+  - 开启资料空间防泄密水印后，文档阅读页、图片预览与公开分享页的水印平铺文字全部显示为 `{{user}} · {2026-12-09}`，用户名占位符未被替换，且日期两侧残留多余花括号。
+- **根因定位**：
+  - 后端 [backend/extensions/domains/library/spaces/internal/spaces/watermark.go](../../extensions/domains/library/spaces/internal/spaces/watermark.go#L9-L45) 定义的合法占位符为**单花括号** `{userName}`、`{uid}`、`{email}`、`{date}`、`{timestamp}`、`{spaceName}`、`{fileName}`。
+  - Console 空间表单 [console/src/features/spaces/index.tsx](../../../console/src/features/spaces/index.tsx#L42-L132) 却默认填入并向管理员提供**双花括号且命名不同的变量** `['{{user}}', '{{email}}', '{{uid}}', '{{date}}', '{{ip}}']`（默认模板 `'{{user}} · {{date}}'`）。
+  - 后端 `strings.NewReplacer` 替换时仅命中内层 `{date}` 生成 `{2026-12-09}`，而 `{{user}}` 与 `{userName}` 不匹配导致原文透出。
+- **验收标准**：
+  - [ ] 统一前后端水印占位符语法（以 `{userName}`、`{uid}`、`{email}`、`{date}`、`{timestamp}`、`{spaceName}`、`{fileName}` 为单一事实源），修正 Console [spaces/index.tsx](../../../console/src/features/spaces/index.tsx) 默认模板、快捷变量按钮与本地示例预览，移除后端未支持的 `{{ip}}` 或补齐后端变量。
+  - [ ] 后端 `RenderWatermarkTemplate` 对存量已保存的双花括号模板（`{{user}}`、`{{date}}`、`{{email}}`、`{{uid}}`）做向后兼容归一化，确保既有空间立即恢复正常显示。
+  - [ ] 补齐前后端水印渲染单元测试，断言常见模板输出不含残留的 `{` / `}` 占位符字面量。
 
 ## 已完成清单
 
