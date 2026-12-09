@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -85,7 +86,7 @@ type adminInitPayload struct {
 }
 
 type applyRequest struct {
-	TimeoutSeconds *int64                        `json:"timeoutSeconds,omitempty"`
+	TimeoutSeconds json.RawMessage               `json:"timeoutSeconds,omitempty"`
 	SetupToken     string                        `json:"setupToken,omitempty"`
 	Database       setupport.DatabaseConfig      `json:"database"`
 	Cache          setupport.CacheConfig         `json:"cache"`
@@ -322,7 +323,7 @@ func (h *Handler) Apply() http.HandlerFunc {
 			storeCount = len(doc.Topology.Stores)
 		}
 		policy := h.deps.Coordinator.TimeoutPolicy()
-		budget, err := policy.Budget(storeCount, in.TimeoutSeconds)
+		budget, err := in.budget(policy, storeCount)
 		if err != nil {
 			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "setup.invalid_timeout", map[string]any{"maxTimeoutSeconds": int64(policy.MaxTimeout / time.Second)})
 			return

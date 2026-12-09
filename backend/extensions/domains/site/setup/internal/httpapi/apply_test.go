@@ -48,10 +48,11 @@ func TestApplyRejectsInvalidBudgetBeforeActivation(t *testing.T) {
 		called = true
 		return setupport.ApplyResult{}, nil
 	})
-	for _, input := range []string{`,"timeoutSeconds":0`, `,"timeoutSeconds":9223372036854775807`} {
-		rec := applyRequestForTest(t, h, t.Context(), input)
-		if rec.Code != http.StatusUnprocessableEntity || called {
-			t.Fatalf("budget %s: status %d activation %t", input, rec.Code, called)
+	for _, input := range []string{"0", "-1", "9223372036854775807", "1.5", "null", `"30"`, "true"} {
+		rec := applyRequestForTest(t, h, t.Context(), `,"timeoutSeconds":`+input)
+		readApplyError(t, rec, http.StatusUnprocessableEntity, "setup.invalid_timeout")
+		if called {
+			t.Fatalf("activated with invalid timeout %s", input)
 		}
 	}
 }

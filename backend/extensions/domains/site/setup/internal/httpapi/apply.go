@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
@@ -16,6 +17,17 @@ import (
 )
 
 var errInvalidTopology = errors.New("invalid setup topology")
+
+func (in applyRequest) budget(policy setupport.TimeoutPolicy, storeCount int) (time.Duration, error) {
+	if in.TimeoutSeconds == nil {
+		return policy.Budget(storeCount, nil)
+	}
+	var seconds int64
+	if err := json.Unmarshal(in.TimeoutSeconds, &seconds); err != nil {
+		return 0, err
+	}
+	return policy.Budget(storeCount, &seconds)
+}
 
 func (h *Handler) prepareConfig(r *http.Request, in applyRequest) (setupport.ConfigDocument, error) {
 	secret, err := setupport.GenerateSigningSecret()
