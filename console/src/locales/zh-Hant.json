@@ -967,6 +967,8 @@
     "elevatedDesc": "連線探針測試、新增/編輯/刪除實體儲存實例以及預覽或執行域繫結切換均需解鎖高危維運 Bearer 憑證。",
     "loadFailed": "載入儲存拓撲快照失敗",
     "lockedBadge": "已鎖定",
+    "highRttWarningTitle": "偵測到高資料庫網路往返延遲（{{latencyMs}}ms）",
+    "highRttWarningDesc": "單次 RTT 超過 30ms 會明顯放大多查詢與交易寫入耗時。建議將 Kanri 與資料庫部署於同一區域/VPC 內（RTT < 5ms），或在本機部署使用內嵌 SQLite。",
     "kpi": {
       "totalStores": "實體儲存實例",
       "healthyStores": "健康就緒實例",

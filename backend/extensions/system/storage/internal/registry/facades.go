@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
@@ -22,7 +23,7 @@ func (r *Registry) DefaultBlobFacade() objectstore.Store { return &defaultBlobFa
 func (r *Registry) DefaultLocalTokensFacade() objectstore.LocalTokenHandler {
 	return &defaultLocalTokensFacade{reg: r}
 }
-func (r *Registry) DefaultBrokerFacade() realtime.Broker { return &defaultBrokerFacade{reg: r} }
+func (r *Registry) DefaultBrokerFacade() realtime.Broker { return r.brokerFacade }
 
 type defaultCacheFacade struct{ reg *Registry }
 
@@ -47,9 +48,22 @@ func (f *defaultCacheFacade) Delete(ctx context.Context, keys ...string) error {
 
 type defaultRateFacade struct{ reg *Registry }
 
+var _ admission.MultiDistributedStore = (*defaultRateFacade)(nil)
+
+func (f *defaultRateFacade) Enabled() bool {
+	return f.reg.resolveRateStore() != nil
+}
+
 func (f *defaultRateFacade) Allow(ctx context.Context, bucketKey string, limit int, window time.Duration) (bool, time.Duration, error) {
 	if s := f.reg.resolveRateStore(); s != nil {
 		return s.Allow(ctx, bucketKey, limit, window)
+	}
+	return true, 0, errRateStoreDisabled
+}
+
+func (f *defaultRateFacade) AllowMulti(ctx context.Context, quotas []admission.RateQuota) (bool, time.Duration, error) {
+	if s := f.reg.resolveRateStore(); s != nil {
+		return admission.AllowMulti(ctx, s, quotas)
 	}
 	return true, 0, errRateStoreDisabled
 }
@@ -174,7 +188,31 @@ func (f *defaultLocalTokensFacade) PutMultipartPart(ctx context.Context, key, up
 	return h.PutMultipartPart(ctx, key, uploadID, partNumber, r)
 }
 
-type defaultBrokerFacade struct{ reg *Registry }
+type trackedBrokerSub struct {
+	channel     string
+	handler     func(ctx context.Context, payload []byte)
+	cancelInner func()
+	closed      bool
+}
+
+type defaultBrokerFacade struct {
+	reg    *Registry
+	mu     sync.Mutex
+	nextID uint64
+	subs   map[uint64]*trackedBrokerSub
+}
+
+func newDefaultBrokerFacade(reg *Registry) *defaultBrokerFacade {
+	return &defaultBrokerFacade{
+		reg:  reg,
+		subs: make(map[uint64]*trackedBrokerSub),
+	}
+}
+
+// Active reports whether an underlying pub/sub broker is currently open and bound.
+func (f *defaultBrokerFacade) Active() bool {
+	return f != nil && f.reg != nil && f.reg.PubSubRouter().For("") != nil
+}
 
 func (f *defaultBrokerFacade) Publish(ctx context.Context, channel string, payload []byte) error {
 	if b := f.reg.PubSubRouter().For(""); b != nil {
@@ -182,9 +220,87 @@ func (f *defaultBrokerFacade) Publish(ctx context.Context, channel string, paylo
 	}
 	return nil
 }
+
 func (f *defaultBrokerFacade) Subscribe(ctx context.Context, channel string, handler func(ctx context.Context, payload []byte)) (func(), error) {
+	var cancelInner func()
 	if b := f.reg.PubSubRouter().For(""); b != nil {
-		return b.Subscribe(ctx, channel, handler)
+		unsub, err := b.Subscribe(ctx, channel, handler)
+		if err != nil {
+			return nil, err
+		}
+		cancelInner = unsub
 	}
-	return func() {}, nil
+	f.mu.Lock()
+	f.nextID++
+	id := f.nextID
+	sub := &trackedBrokerSub{
+		channel:     channel,
+		handler:     handler,
+		cancelInner: cancelInner,
+	}
+	f.subs[id] = sub
+	f.mu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			f.mu.Lock()
+			s, ok := f.subs[id]
+			if ok {
+				s.closed = true
+				delete(f.subs, id)
+			}
+			f.mu.Unlock()
+			if ok && s.cancelInner != nil {
+				s.cancelInner()
+			}
+		})
+	}, nil
+}
+
+// ResubscribeAll re-attaches all tracked subscriptions onto the currently active
+// pub/sub broker after an in-place KindPubSub UpsertStore swap.
+func (f *defaultBrokerFacade) ResubscribeAll(ctx context.Context) {
+	if f == nil || f.reg == nil {
+		return
+	}
+	b := f.reg.PubSubRouter().For("")
+	f.mu.Lock()
+	snapshot := make([]*trackedBrokerSub, 0, len(f.subs))
+	for _, s := range f.subs {
+		snapshot = append(snapshot, s)
+	}
+	f.mu.Unlock()
+
+	for _, s := range snapshot {
+		f.mu.Lock()
+		if s.closed {
+			f.mu.Unlock()
+			continue
+		}
+		oldCancel := s.cancelInner
+		s.cancelInner = nil
+		f.mu.Unlock()
+
+		if oldCancel != nil {
+			oldCancel()
+		}
+		if b == nil {
+			continue
+		}
+		unsub, err := b.Subscribe(ctx, s.channel, s.handler)
+		if err != nil {
+			continue
+		}
+		f.mu.Lock()
+		if s.closed {
+			f.mu.Unlock()
+			if unsub != nil {
+				unsub()
+			}
+			continue
+		}
+		s.cancelInner = unsub
+		f.mu.Unlock()
+	}
 }

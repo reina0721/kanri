@@ -36,6 +36,7 @@ export function StorageTopologyPage() {
   const topologyQ = useQuery({
     queryKey: ['admin-storage-topology'],
     queryFn: () => adminAPI.getAdminStorageTopology(),
+    staleTime: 10_000,
   })
 
   const snapshot = topologyQ.data

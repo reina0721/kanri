@@ -13,8 +13,10 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/internal/httpapi"
@@ -66,9 +68,11 @@ func RegisterNames(in NamesInputs) (out NamesOutputs, err error) {
 }
 
 type PublicInputs struct {
+	Units  spi.UnitSink
 	Router datastore.Router
 	Cache  hotcache.Factory
 	Clock  clock.Source
+	Broker realtime.Broker
 }
 
 type PublicOutputs struct {
@@ -82,11 +86,16 @@ func BindPublic(in PublicInputs) (out PublicOutputs, err error) {
 		return PublicOutputs{}, errors.New("domains.profiles.public requires datastore router")
 	}
 	handle := in.Router.For(store.OwnerID)
-	ps, err := store.NewPublicStore(handle, in.Cache, in.Clock)
+	ps, err := store.NewPublicStoreWithBroker(handle, in.Cache, in.Clock, in.Broker)
 	if err != nil {
 		return PublicOutputs{}, err
 	}
 	handle.OnSwitch(ps.PurgeCaches)
+	if in.Units != nil && in.Broker != nil {
+		if err := in.Units.Add(ps.Unit("domains.profiles.public")); err != nil {
+			return PublicOutputs{}, err
+		}
+	}
 	return PublicOutputs{Cards: ps, Preferences: ps, CardInvalidator: ps}, nil
 }
 
@@ -131,8 +140,8 @@ type HTTPInputs struct {
 	Clock      clock.Source
 }
 
-func BindRoutes(in HTTPInputs) error {
-	return httpapi.Handlers{
+func BindRoutes(in HTTPInputs) (out api.MeProvider, err error) {
+	h := httpapi.Handlers{
 		Store:      in.Operations,
 		Names:      in.Names,
 		Cards:      in.Cards,
@@ -143,7 +152,11 @@ func BindRoutes(in HTTPInputs) error {
 		Audit:      in.Audit,
 		Admission:  in.Admission,
 		Clock:      in.Clock,
-	}.Register(in.Routes)
+	}
+	if err := h.Register(in.Routes); err != nil {
+		return nil, err
+	}
+	return h, nil
 }
 
 type IndexInspectionInputs struct {

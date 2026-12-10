@@ -16,6 +16,7 @@ import (
 
 type Settings struct {
 	Database, Reader, Role, Journal string
+	DeliveryMode                    string // "auto" (default) | "sync_first" | "journal_first"
 	Days, Capacity                  int
 }
 
@@ -27,6 +28,14 @@ type txAwareDestination interface {
 	inTx(context.Context) bool
 }
 
+type remoteAwareDestination interface {
+	isRemote() bool
+}
+
+type batchDestination interface {
+	putBatch(context.Context, []audit.Fact) error
+}
+
 type Store struct {
 	clock         clock.Source
 	requests      chan journalRequest
@@ -36,6 +45,7 @@ type Store struct {
 	settings      Settings
 	log           *slog.Logger
 	mu            sync.RWMutex
+	replayMu      sync.Mutex
 	primary       destination
 	journal       *journal
 	wake          chan struct{}
@@ -144,6 +154,19 @@ func (s *Store) Store(ctx context.Context, f audit.Fact) error {
 		outcome = "staged"
 		return nil
 	}
+	if s.preferJournalFirst() {
+		err := s.submit(ctx, journalRequest{fact: f})
+		if err == nil {
+			outcome = "queued_wal"
+			s.alarm(ctx, 0)
+			return nil
+		}
+		if err == errConflict {
+			s.alarm(ctx, 3)
+			return audit.ErrUnconfirmed
+		}
+		// If local WAL is full or unavailable, fall through to direct primary write.
+	}
 	budget, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
 	err := s.primary.put(budget, f)
 	cancel()
@@ -168,6 +191,51 @@ func (s *Store) Store(ctx context.Context, f audit.Fact) error {
 	outcome = "queued"
 	s.alarm(ctx, 1)
 	return nil
+}
+
+func (s *Store) preferJournalFirst() bool {
+	switch s.settings.DeliveryMode {
+	case "journal_first":
+		return true
+	case "sync_first":
+		return false
+	default:
+		if ra, ok := s.primary.(remoteAwareDestination); ok {
+			return ra.isRemote()
+		}
+		return false
+	}
+}
+
+// Quiesce drains any pending WAL-queued audit facts to primary storage within ctx's deadline.
+func (s *Store) Quiesce(ctx context.Context) error {
+	after := ""
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		next, more, err := s.replayBatch(ctx, after)
+		if err != nil {
+			if errors.Is(err, errConflict) {
+				// Permanently conflicting entries stay quarantined past cursor `next`.
+				if !more {
+					return nil
+				}
+				after = next
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return errors.Join(err, ctx.Err())
+			case <-time.After(50 * time.Millisecond):
+				continue
+			}
+		}
+		if !more {
+			return nil
+		}
+		after = next
+	}
 }
 
 func (s *Store) observe(ctx context.Context, sample telemetry.Sample) {

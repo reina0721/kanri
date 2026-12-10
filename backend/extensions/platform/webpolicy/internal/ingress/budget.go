@@ -187,21 +187,29 @@ func windowForQuota(ratePerSec float64, burst int) (int, time.Duration) {
 	return burst, win
 }
 
-func (p *Policy) checkDistributed(ctx context.Context, c admission.Class, s *bucketSet, subject admission.Subject) (used bool, allowed bool, retryAfter time.Duration) {
+func (p *Policy) distributedEnabled() bool {
 	if p.distributed == nil {
+		return false
+	}
+	type enabledChecker interface{ Enabled() bool }
+	if ec, ok := p.distributed.(enabledChecker); ok {
+		return ec.Enabled()
+	}
+	return true
+}
+
+func (p *Policy) checkDistributed(ctx context.Context, c admission.Class, s *bucketSet, subject admission.Subject) (used bool, allowed bool, retryAfter time.Duration) {
+	if !p.distributedEnabled() {
 		return false, true, 0
 	}
+	quotas := make([]admission.RateQuota, 0, 2)
 	if digest, verified := subject.Key(); verified && s.accountRate > 0 {
 		limit, window := windowForQuota(s.accountRate, s.accountBurst)
-		key := "admission:" + string(c) + ":acct:" + hex.EncodeToString(digest[:])
-		ok, retry, err := p.distributed.Allow(ctx, key, limit, window)
-		if err != nil {
-			return false, true, 0
-		}
-		if !ok {
-			return true, false, retry
-		}
-		used = true
+		quotas = append(quotas, admission.RateQuota{
+			BucketKey: "admission:" + string(c) + ":acct:" + hex.EncodeToString(digest[:]),
+			Limit:     limit,
+			Window:    window,
+		})
 	}
 	if s.peerRate > 0 {
 		limit, window := windowForQuota(s.peerRate, s.peerBurst)
@@ -210,17 +218,26 @@ func (p *Policy) checkDistributed(ctx context.Context, c admission.Class, s *buc
 		if peer.IsValid() {
 			peerKey = peer.String()
 		}
-		key := "admission:" + string(c) + ":peer:" + peerKey
-		ok, retry, err := p.distributed.Allow(ctx, key, limit, window)
-		if err != nil {
-			return false, true, 0
-		}
-		if !ok {
-			return true, false, retry
-		}
-		used = true
+		quotas = append(quotas, admission.RateQuota{
+			BucketKey: "admission:" + string(c) + ":peer:" + peerKey,
+			Limit:     limit,
+			Window:    window,
+		})
 	}
-	return used, true, 0
+	if len(quotas) == 0 {
+		return false, true, 0
+	}
+	distCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	ok, retry, err := admission.AllowMulti(distCtx, p.distributed, quotas)
+	if err != nil {
+		// Fail open to local token buckets when remote rate-limit store is slow or unreachable.
+		return false, true, 0
+	}
+	if !ok {
+		return true, false, retry
+	}
+	return true, true, 0
 }
 
 func (p *Policy) BeginDecision(ctx context.Context, c admission.Class, subject admission.Subject) admission.Decision {
@@ -237,12 +254,24 @@ func (p *Policy) BeginDecision(ctx context.Context, c admission.Class, subject a
 		return admission.Decision{Allowed: s.cfg.Mode != "enforce", RetryAfter: time.Second, Release: noop}
 	}
 
+	// Fast-reject concurrency overload before spending a remote Redis RTT and burning
+	// distributed rate-limit tokens on requests that cannot be admitted locally.
+	if s.cfg.MaxInFlight > 0 {
+		s.Lock()
+		overloaded := s.active >= s.cfg.MaxInFlight
+		s.Unlock()
+		if overloaded && s.cfg.Mode == "enforce" {
+			p.observe(ctx, "admission.rate", c, "concurrency")
+			return admission.Decision{Allowed: false, RetryAfter: time.Second, Release: noop}
+		}
+	}
+
 	var (
 		usedDist  bool
 		distAllow bool
 		distRetry time.Duration
 	)
-	if p.distributed != nil && (s.peerRate > 0 || s.accountRate > 0) {
+	if p.distributedEnabled() && (s.peerRate > 0 || s.accountRate > 0) {
 		usedDist, distAllow, distRetry = p.checkDistributed(ctx, c, s, subject)
 	}
 

@@ -108,6 +108,41 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Users",
+          "name": "profiles.operations",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Teams",
+          "name": "teams.store",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Spaces",
+          "name": "spaces.store",
+          "range": "2.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.SyncClients",
+          "name": "sync.store",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -117,7 +152,8 @@
           "major": 1,
           "ids": [
             "GET /api/v1/admin/cluster/nodes",
-            "GET /api/v1/admin/cluster/health"
+            "GET /api/v1/admin/cluster/health",
+            "GET /api/v1/admin/dashboard/summary"
           ]
         }
       ]

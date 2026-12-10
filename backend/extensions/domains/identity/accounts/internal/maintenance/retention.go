@@ -21,7 +21,6 @@ func Retention(handle datastore.Handle) port.Retention {
 			if err != nil {
 				return nil, err
 			}
-			col := st.Collection(store.ColUserAuths)
 			const group = "retention-accounts-auth"
 			specs := []struct {
 				class  string
@@ -38,13 +37,14 @@ func Retention(handle datastore.Handle) port.Retention {
 					datastore.Ne("authenticatorType", "none"),
 				)},
 			}
-			out := make([]port.Tally, 0, len(specs))
-			for _, s := range specs {
-				n, err := col.Count(ctx, s.filter)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, port.Tally{Group: group, Class: s.class, Count: n})
+			out := make([]port.Tally, len(specs))
+			ops := make([]datastore.ReadOp, len(specs))
+			for i, s := range specs {
+				out[i] = port.Tally{Group: group, Class: s.class}
+				ops[i] = datastore.CountOp(store.ColUserAuths, s.filter, &out[i].Count)
+			}
+			if err := datastore.ExecuteReadBatch(ctx, st, ops); err != nil {
+				return nil, err
 			}
 			return out, nil
 		},

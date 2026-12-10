@@ -117,6 +117,7 @@ func (s *stubStore) AdminListClients(_ context.Context, _ string, _ bool, _, _ i
 	}
 	return out, int64(len(out)), nil
 }
+func (s *stubStore) CountClients(_ context.Context) (int64, error) { return int64(len(s.clients)), nil }
 func (s *stubStore) VerifyActiveClient(_ context.Context, clientID, accountID string, _ int64) error {
 	c, ok := s.clients[clientID]
 	if !ok {

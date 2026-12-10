@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import * as adminAPI from '@/lib/admin-api'
 import { KanriAdminError } from '@/lib/api-client'
+import { PUBLIC_SITE_CONFIG_QUERY_KEY, queryClient } from '@/lib/query-client'
 
 interface AuthState {
   initialized: boolean
@@ -42,6 +43,52 @@ async function readIdentity() {
 
 async function readBootstrapState(generation: number) {
   const guest = { profile: null, permissions: [], isSuperAdmin: false }
+  try {
+    const snap = await adminAPI.getBootstrapSnapshot()
+    if (generation !== authGeneration) {
+      return { ...guest, setupStatus: snap.setup, bootstrapped: false, backendUnreachable: false }
+    }
+    if (snap.siteConfig) {
+      queryClient.setQueryData(PUBLIC_SITE_CONFIG_QUERY_KEY, snap.siteConfig)
+    }
+    const base = {
+      ...guest,
+      setupStatus: snap.setup,
+      bootstrapped: snap.bootstrapped,
+      backendUnreachable: false,
+    }
+    if (!snap.setup.configured) {
+      return { ...base, bootstrapped: false }
+    }
+    if (snap.session?.authenticated) {
+      if (snap.me) {
+        const perms = snap.permissions?.permissions ?? []
+        const isSuperAdmin =
+          Boolean(snap.permissions?.isSuperAdmin) ||
+          perms.includes('*') ||
+          (snap.me.profile.roles ?? []).includes('super_admin')
+        return {
+          ...base,
+          profile: snap.me.profile,
+          permissions: perms,
+          isSuperAdmin,
+          bootstrapped: true,
+        }
+      }
+      const identity = await readIdentity().catch(() => guest)
+      if (generation !== authGeneration) return base
+      return { ...base, ...identity, bootstrapped: true }
+    }
+    return base
+  } catch (err) {
+    // Fallback for legacy backends or unit tests mocking individual endpoints.
+    if (!(err instanceof KanriAdminError && err.status === 404)) {
+      const backendUnreachable =
+        err instanceof KanriAdminError ? err.status === 0 || err.status >= 500 : true
+      return { ...guest, setupStatus: null, bootstrapped: null, backendUnreachable }
+    }
+  }
+
   let setupStatus: adminAPI.SetupStatus
   try {
     setupStatus = await adminAPI.getSetupStatus()
@@ -108,10 +155,14 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       return pendingBootstrap
     },
     refresh: async () => {
+      const prevAccountId = get().profile?.accountId
       const generation = beginAuthChange()
       try {
         const identity = await readIdentity()
         if (generation !== authGeneration) return
+        if (prevAccountId !== identity.profile.accountId) {
+          queryClient.clear()
+        }
         set((s) => ({
           ...identity,
           initialized: true,
@@ -130,11 +181,13 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     clearBearerSession: () => set({ bearerToken: '', bearerExpiresAt: null }),
     logout: async () => {
       beginAuthChange()
+      queryClient.clear()
       await adminAPI.logout().catch(() => {})
       get().auth.reset()
     },
     reset: () => {
       beginAuthChange()
+      queryClient.clear()
       set((s) => ({
         initialized: true,
         loading: false,

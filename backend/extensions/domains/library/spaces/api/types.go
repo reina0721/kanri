@@ -685,6 +685,20 @@ type SyncEngine interface {
 	RollbackSyncRevision(ctx context.Context, spaceID string, revisionNo int64, accountID string, superAdmin bool, now int64) (int64, error)
 }
 
+type DashboardStorageSummary = struct {
+	TotalSpaces         int64
+	UniquePhysicalBytes int64
+	LogicalUsedBytes    int64
+	TrashUsedBytes      int64
+	HistoryUsedBytes    int64
+	BlobCount           int64
+	DeduplicationRatio  float64
+	GlobalQuotaBytes    int64
+	UsagePercent        float64
+	WarningPercent      int
+	WarningTriggered    bool
+}
+
 type Store interface {
 	ShareManagement
 	NodeLookup
@@ -700,6 +714,7 @@ type Store interface {
 	UnarchiveSpace(ctx context.Context, spaceID string, actor Actor, now int64) (Space, error)
 	GetSpaceUsage(ctx context.Context, spaceID string, actor Actor) (SpaceUsage, error)
 	GetGlobalStorageUsage(ctx context.Context) (GlobalStorageUsage, error)
+	DashboardStorageSummary(ctx context.Context) (DashboardStorageSummary, error)
 	GetDepartmentStorageUsage(ctx context.Context) ([]DepartmentStorageUsage, error)
 	ReconcileAllUsage(ctx context.Context, now int64) (int64, error)
 	ListTree(ctx context.Context, spaceID, parentID, relPath string, actor Actor, page, pageSize int) ([]Node, int64, error)

@@ -71,7 +71,7 @@ export function SpacesPage() {
   const [unarchiveTarget, setUnarchiveTarget] = useState<adminAPI.Space | null>(null)
 
   const spacesQ = useQuery({
-    queryKey: ['admin-spaces'],
+    queryKey: ['admin-spaces', { includeArchived: true }],
     queryFn: () => adminAPI.adminListSpaces(true),
   })
 
@@ -81,7 +81,7 @@ export function SpacesPage() {
   })
 
   const usersQ = useQuery({
-    queryKey: ['admin-users-for-spaces'],
+    queryKey: ['admin-users', 'lookup'],
     queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
   })
 
@@ -196,6 +196,9 @@ export function SpacesPage() {
       toast.success(t('common.success'))
       setModalOpen(false)
       void qc.invalidateQueries({ queryKey: ['admin-spaces'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-global'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -206,6 +209,9 @@ export function SpacesPage() {
       toast.success(t('common.success'))
       setArchiveTarget(null)
       void qc.invalidateQueries({ queryKey: ['admin-spaces'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-global'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -216,6 +222,9 @@ export function SpacesPage() {
       toast.success(t('spaces.unarchivedToast'))
       setUnarchiveTarget(null)
       void qc.invalidateQueries({ queryKey: ['admin-spaces'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-global'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })

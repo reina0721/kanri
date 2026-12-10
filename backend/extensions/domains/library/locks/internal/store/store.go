@@ -14,11 +14,13 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/locks/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/library/locks/internal/config"
+	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
 const (
@@ -26,6 +28,9 @@ const (
 	colLocks         = "kb_node_locks"
 	colCollabDocs    = "kb_collab_docs"
 	colCollabUpdates = "kb_collab_updates"
+
+	locksInvalidChannel = "locks:space-invalidated"
+	locksCacheTTL       = 120 * time.Second
 
 	yjsMsgSync      = 0
 	yjsMsgAwareness = 1
@@ -178,31 +183,135 @@ func Schemas() []datastore.SchemaSpec {
 }
 
 // CheckerStore implements the zero-cycle locks.checker@1 capability using only datastore.
+// When both HotCache and Broker are wired, active locks per space are cached coherently in L1
+// and invalidated on AcquireLock/RenewLock/ReleaseLock across all nodes; without a broker it
+// reads the primary datastore directly.
 type CheckerStore struct {
 	handle datastore.Handle
 	clock  clock.Source
+	cache  hotcache.Namespace
+	broker realtime.Broker
+}
+
+type lockInvalidMsg struct {
+	SpaceID string `json:"spaceId"`
 }
 
 func NewChecker(handle datastore.Handle, clk clock.Source) *CheckerStore {
 	return &CheckerStore{handle: handle, clock: clk}
 }
 
+func (c *CheckerStore) ConfigureCoherentCache(factory hotcache.Factory, broker realtime.Broker) error {
+	if c == nil || factory == nil || broker == nil {
+		return nil
+	}
+	ns, err := factory.Namespace(hotcache.Spec{
+		Name:       "locks-space-active",
+		MaxEntries: 1024,
+		DefaultTTL: locksCacheTTL,
+	})
+	if err != nil {
+		return err
+	}
+	c.cache = ns
+	c.broker = broker
+	return nil
+}
+
+func (c *CheckerStore) PurgeCaches() {
+	if c != nil && c.cache != nil {
+		c.cache.Purge()
+	}
+}
+
+func (c *CheckerStore) InvalidateSpace(spaceID string) {
+	if c == nil || c.cache == nil {
+		return
+	}
+	if spaceID == "" {
+		c.cache.Purge()
+		return
+	}
+	c.cache.Delete(spaceID)
+}
+
+func (c *CheckerStore) InvalidationUnit(id string) host.Unit {
+	return host.Unit{
+		ID: id,
+		Start: func(ctx context.Context, res host.ResourceScope, _ host.TaskScope) error {
+			if c == nil || c.broker == nil || c.cache == nil {
+				return nil
+			}
+			unsub, err := c.broker.Subscribe(ctx, locksInvalidChannel, func(_ context.Context, payload []byte) {
+				var msg lockInvalidMsg
+				if err := json.Unmarshal(payload, &msg); err != nil || msg.SpaceID == "" {
+					c.cache.Purge()
+					return
+				}
+				c.cache.Delete(msg.SpaceID)
+			})
+			if err != nil {
+				return err
+			}
+			return res.Defer("locks-cache-unsub", func(context.Context) error {
+				unsub()
+				return nil
+			})
+		},
+	}
+}
+
 func (c *CheckerStore) CheckWriteAllowed(ctx context.Context, spaceID, nodeID, accountID string) (api.LockCheckResult, error) {
 	if c == nil || c.handle == nil {
 		return api.LockCheckResult{Allowed: true}, nil
 	}
-	st, err := c.handle.Store()
-	if err != nil {
-		return api.LockCheckResult{Allowed: true}, nil
-	}
 	var doc lockDoc
-	found, err := st.Collection(colLocks).FindOne(
-		ctx,
-		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
-		&doc,
-		datastore.WithOnePrimaryRead(),
-	)
-	if err != nil || !found {
+	var found bool
+	if c.cache != nil && c.broker != nil && spaceID != "" {
+		byNode, err := hotcache.GetOrLoad(ctx, c.cache, spaceID, func(loadCtx context.Context) (map[string]lockDoc, error) {
+			st, stErr := c.handle.Store()
+			if stErr != nil {
+				return nil, stErr
+			}
+			docs, qErr := datastore.FindAll[lockDoc](
+				loadCtx,
+				st.Collection(colLocks),
+				datastore.And(
+					datastore.Eq("spaceId", spaceID),
+					datastore.Gt("expiresAt", clock.Now(c.clock).UnixMilli()),
+				),
+				datastore.WithPrimaryRead(),
+			)
+			if qErr != nil {
+				return nil, qErr
+			}
+			m := make(map[string]lockDoc, len(docs))
+			for _, d := range docs {
+				m[d.NodeID] = d
+			}
+			return m, nil
+		})
+		if err != nil {
+			return api.LockCheckResult{Allowed: true}, nil
+		}
+		doc, found = byNode[nodeID]
+	} else {
+		st, err := c.handle.Store()
+		if err != nil {
+			return api.LockCheckResult{Allowed: true}, nil
+		}
+		var errFind error
+		found, errFind = st.Collection(colLocks).FindOne(
+			ctx,
+			datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
+			&doc,
+			datastore.WithOnePrimaryRead(),
+		)
+		if errFind != nil {
+			return api.LockCheckResult{Allowed: true}, nil
+		}
+	}
+	if !found {
 		return api.LockCheckResult{Allowed: true}, nil
 	}
 	now := clock.Now(c.clock).UnixMilli()
@@ -269,6 +378,7 @@ type Deps struct {
 	Events        domainevents.Dispatcher
 	RuntimeCfg    runtimecfg.Reader
 	Clock         clock.Source
+	Checker       api.Checker
 }
 
 type Store struct {
@@ -282,6 +392,7 @@ type Store struct {
 	events        domainevents.Dispatcher
 	runtimeCfg    runtimecfg.Reader
 	clock         clock.Source
+	checker       api.Checker
 	instanceID    string
 
 	ticketMu sync.Mutex
@@ -303,9 +414,27 @@ func New(d Deps) *Store {
 		events:        d.Events,
 		runtimeCfg:    d.RuntimeCfg,
 		clock:         d.Clock,
+		checker:       d.Checker,
 		instanceID:    randomHex(8),
 		tickets:       make(map[string]collabTicket),
 		rooms:         make(map[string]*collabRoom),
+	}
+}
+
+func (s *Store) invalidateSpaceLocks(ctx context.Context, spaceID string) {
+	if s == nil {
+		return
+	}
+	if inv, ok := s.checker.(interface{ InvalidateSpace(string) }); ok {
+		inv.InvalidateSpace(spaceID)
+	}
+	if s.broker != nil {
+		if raw, err := json.Marshal(lockInvalidMsg{SpaceID: spaceID}); err == nil {
+			pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			// Best-effort cross-node lock invalidation; detached from client cancellation.
+			_ = s.broker.Publish(pubCtx, locksInvalidChannel, raw)
+			cancel()
+		}
 	}
 }
 
@@ -485,6 +614,7 @@ func (s *Store) AcquireLock(ctx context.Context, in api.AcquireLockInput) (api.N
 	if err != nil {
 		return api.NodeLock{}, err
 	}
+	s.invalidateSpaceLocks(ctx, in.SpaceID)
 	s.notifyLockEvent(ctx, "node.locked", doc, in.Actor.AccountID)
 	return toNodeLock(doc), nil
 }
@@ -534,6 +664,7 @@ func (s *Store) RenewLock(ctx context.Context, spaceID, nodeID string, ttlMinute
 	if err != nil {
 		return api.NodeLock{}, err
 	}
+	s.invalidateSpaceLocks(ctx, spaceID)
 	return toNodeLock(existing), nil
 }
 
@@ -570,6 +701,7 @@ func (s *Store) ReleaseLock(ctx context.Context, spaceID, nodeID string, force b
 	if err != nil {
 		return err
 	}
+	s.invalidateSpaceLocks(ctx, spaceID)
 	s.notifyLockEvent(ctx, "node.unlocked", existing, actor.AccountID)
 	return nil
 }
@@ -589,7 +721,12 @@ func (s *Store) CreateCollabSession(ctx context.Context, spaceID, nodeID string,
 	}
 	// If writable, respect exclusive locks held by another user.
 	if !readOnly {
-		chk, _ := NewChecker(s.handle, s.clock).CheckWriteAllowed(ctx, spaceID, nodeID, actor.AccountID)
+		var chk api.LockCheckResult
+		if s.checker != nil {
+			chk, _ = s.checker.CheckWriteAllowed(ctx, spaceID, nodeID, actor.AccountID)
+		} else {
+			chk, _ = NewChecker(s.handle, s.clock).CheckWriteAllowed(ctx, spaceID, nodeID, actor.AccountID)
+		}
 		if !chk.Allowed {
 			return api.CollabSession{}, api.ErrLockConflict
 		}

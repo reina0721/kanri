@@ -16,15 +16,20 @@ import (
 )
 
 type Inputs struct {
-	Logger        *slog.Logger
-	Routes        transport.Routes
-	Layers        transport.Layers
-	Probes        transport.Probes
-	Coordinator   *setupport.Coordinator
-	ConfigStore   setupport.ConfigStore
-	TopologyStore storage.TopologyStore
-	DriverCatalog storage.DriverCatalog
-	Responder     transport.Responder
+	Logger          *slog.Logger
+	Routes          transport.Routes
+	Layers          transport.Layers
+	Probes          transport.Probes
+	Coordinator     *setupport.Coordinator
+	ConfigStore     setupport.ConfigStore
+	TopologyStore   storage.TopologyStore
+	DriverCatalog   storage.DriverCatalog
+	Responder       transport.Responder
+	Guard           httpapi.BootstrapGuard
+	SiteConfig      httpapi.SiteConfigProvider
+	BootstrapStatus httpapi.BootstrapStatusChecker
+	ProfilesMe      httpapi.MeProvider
+	Permissions     httpapi.PermissionsProvider
 }
 
 func Register(in Inputs) error {
@@ -35,12 +40,17 @@ func Register(in Inputs) error {
 	}
 
 	h := httpapi.New(httpapi.Dependencies{
-		Logger:        in.Logger,
-		Coordinator:   in.Coordinator,
-		ConfigStore:   in.ConfigStore,
-		TopologyStore: in.TopologyStore,
-		DriverCatalog: in.DriverCatalog,
-		Responder:     in.Responder,
+		Logger:          in.Logger,
+		Coordinator:     in.Coordinator,
+		ConfigStore:     in.ConfigStore,
+		TopologyStore:   in.TopologyStore,
+		DriverCatalog:   in.DriverCatalog,
+		Responder:       in.Responder,
+		Guard:           in.Guard,
+		SiteConfig:      in.SiteConfig,
+		BootstrapStatus: in.BootstrapStatus,
+		ProfilesMe:      in.ProfilesMe,
+		Permissions:     in.Permissions,
 	})
 
 	routes := []struct {
@@ -49,6 +59,7 @@ func Register(in Inputs) error {
 		fn          http.HandlerFunc
 		timeoutMode transport.TimeoutMode
 	}{
+		{http.MethodGet, "/api/v1/bootstrap", h.Bootstrap(), transport.DefaultTimeout},
 		{http.MethodGet, "/api/v1/system/setup/status", h.Status(), transport.DefaultTimeout},
 		{http.MethodGet, "/api/v1/system/setup/drivers", h.Drivers(), transport.DefaultTimeout},
 		{http.MethodPost, "/api/v1/system/setup/probe-store", h.ProbeStore(), transport.DefaultTimeout},

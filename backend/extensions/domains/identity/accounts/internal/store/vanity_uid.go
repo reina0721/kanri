@@ -108,6 +108,10 @@ func (s *Store) SwapUID(ctx context.Context, accountID string, newUID int64) (in
 		return 0, err
 	}
 
+	if oldUID > 0 {
+		s.invalidateDirectoryEntry(accountID, oldUID)
+	}
+	s.invalidateDirectoryEntry(accountID, newUID)
 	s.invalidateAccountSessions(ctx, accountID)
 	return oldUID, nil
 }

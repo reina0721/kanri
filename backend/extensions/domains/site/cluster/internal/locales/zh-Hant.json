@@ -1,3 +1,4 @@
 {
-  "cluster.unavailable": "叢集節點註冊表暫時無法使用，請稍後再試。"
+  "cluster.unavailable": "叢集節點註冊表暫時無法使用，請稍後再試。",
+  "cluster.forbidden": "您沒有權限檢視管理後台概覽。"
 }

@@ -76,7 +76,7 @@ export function UserDetailSheet({
   >(null)
 
   const loginCfgQ = useQuery({
-    queryKey: ['runtime-config', 'security.login'],
+    queryKey: ['rc-namespace', 'security.login'],
     queryFn: () => adminAPI.getRuntimeConfigNamespace('security.login'),
     enabled: open && Boolean(user),
     retry: false,
@@ -201,6 +201,8 @@ export function UserDetailSheet({
       setConfirmAction(null)
       void qc.invalidateQueries({ queryKey: ['admin-user-teams', user?.accountId] })
       void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+      void qc.invalidateQueries({ queryKey: ['team-members'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -211,6 +213,7 @@ export function UserDetailSheet({
       toast.success(t('acl.revokedDirectToast', { count: res.revokedCount }))
       setConfirmAction(null)
       void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit', user?.accountId] })
+      void qc.invalidateQueries({ queryKey: ['target-acl'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -221,6 +224,7 @@ export function UserDetailSheet({
     onSuccess: () => {
       toast.success(t('common.success'))
       void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit', user?.accountId] })
+      void qc.invalidateQueries({ queryKey: ['target-acl'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })

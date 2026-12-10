@@ -10,6 +10,7 @@ import (
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	jobsport "github.com/reina0721/kanri/backend/contracts/infra/jobs"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/contracts/spi"
@@ -49,28 +50,56 @@ func RegisterSetup(in SetupInputs) error {
 	return in.Descriptors.AddDescriptor(store.Descriptor())
 }
 
+type routedBroker struct {
+	router realtime.Router
+	owner  string
+}
+
+func (b routedBroker) Publish(ctx context.Context, channel string, payload []byte) error {
+	if br := b.router.For(b.owner); br != nil {
+		return br.Publish(ctx, channel, payload)
+	}
+	return nil
+}
+
+func (b routedBroker) Subscribe(ctx context.Context, channel string, handler func(context.Context, []byte)) (func(), error) {
+	if br := b.router.For(b.owner); br != nil {
+		return br.Subscribe(ctx, channel, handler)
+	}
+	return func() {}, nil
+}
+
+func resolveBroker(router realtime.Router) realtime.Broker {
+	if router == nil {
+		return nil
+	}
+	return routedBroker{router: router, owner: store.OwnerID}
+}
+
 type EnqueuerInputs struct {
 	Router datastore.Router
 	Clock  clock.Source
+	PubSub realtime.Router
 }
 
 func BindEnqueuer(in EnqueuerInputs) (enqueuer jobsport.Enqueuer, err error) {
 	if in.Router == nil {
 		return nil, errors.New("system.jobs.enqueuer requires datastore router")
 	}
-	return store.New(in.Router.For(store.OwnerID), in.Clock), nil
+	return store.NewWithBroker(in.Router.For(store.OwnerID), in.Clock, resolveBroker(in.PubSub)), nil
 }
 
 type InspectorInputs struct {
 	Router datastore.Router
 	Clock  clock.Source
+	PubSub realtime.Router
 }
 
 func BindInspector(in InspectorInputs) (inspector jobsport.Inspector, err error) {
 	if in.Router == nil {
 		return nil, errors.New("system.jobs.inspector requires datastore router")
 	}
-	return store.New(in.Router.For(store.OwnerID), in.Clock), nil
+	return store.NewWithBroker(in.Router.For(store.OwnerID), in.Clock, resolveBroker(in.PubSub)), nil
 }
 
 type GeneralWorkerInputs struct {
@@ -78,6 +107,7 @@ type GeneralWorkerInputs struct {
 	Settings  GeneralSettings
 	Router    datastore.Router
 	Clock     clock.Source
+	PubSub    realtime.Router
 	Logger    *slog.Logger
 	Observer  telemetry.Observer
 	Handlers  *Handlers
@@ -88,6 +118,7 @@ func BindGeneralWorker(in GeneralWorkerInputs) error {
 	if in.Units == nil || in.Router == nil {
 		return errors.New("system.jobs.general-worker requires unit sink and datastore router")
 	}
+	broker := resolveBroker(in.PubSub)
 	unit, err := worker.Unit(
 		worker.Options{
 			UnitID:       "system.jobs.general-worker",
@@ -95,8 +126,9 @@ func BindGeneralWorker(in GeneralWorkerInputs) error {
 			Enabled:      in.Settings.Enabled,
 			Concurrency:  in.Settings.Concurrency,
 			PollInterval: in.Settings.PollInterval,
+			Broker:       broker,
 		},
-		store.New(in.Router.For(store.OwnerID), in.Clock),
+		store.NewWithBroker(in.Router.For(store.OwnerID), in.Clock, broker),
 		in.Handlers,
 		in.Schedules,
 		in.Clock,
@@ -114,6 +146,7 @@ type MediaWorkerInputs struct {
 	Settings MediaSettings
 	Router   datastore.Router
 	Clock    clock.Source
+	PubSub   realtime.Router
 	Logger   *slog.Logger
 	Observer telemetry.Observer
 	Handlers *Handlers
@@ -123,6 +156,7 @@ func BindMediaWorker(in MediaWorkerInputs) error {
 	if in.Units == nil || in.Router == nil {
 		return errors.New("system.jobs.media-worker requires unit sink and datastore router")
 	}
+	broker := resolveBroker(in.PubSub)
 	unit, err := worker.Unit(
 		worker.Options{
 			UnitID:       "system.jobs.media-worker",
@@ -130,8 +164,9 @@ func BindMediaWorker(in MediaWorkerInputs) error {
 			Enabled:      true,
 			Concurrency:  in.Settings.Concurrency,
 			PollInterval: in.Settings.PollInterval,
+			Broker:       broker,
 		},
-		store.New(in.Router.For(store.OwnerID), in.Clock),
+		store.NewWithBroker(in.Router.For(store.OwnerID), in.Clock, broker),
 		in.Handlers,
 		nil,
 		in.Clock,
@@ -149,6 +184,7 @@ type HeavyWorkerInputs struct {
 	Settings  HeavySettings
 	Router    datastore.Router
 	Clock     clock.Source
+	PubSub    realtime.Router
 	Logger    *slog.Logger
 	Observer  telemetry.Observer
 	Handlers  *Handlers
@@ -159,6 +195,7 @@ func BindHeavyWorker(in HeavyWorkerInputs) error {
 	if in.Units == nil || in.Router == nil {
 		return errors.New("system.jobs.heavy-worker requires unit sink and datastore router")
 	}
+	broker := resolveBroker(in.PubSub)
 	unit, err := worker.Unit(
 		worker.Options{
 			UnitID:       "system.jobs.heavy-worker",
@@ -166,8 +203,9 @@ func BindHeavyWorker(in HeavyWorkerInputs) error {
 			Enabled:      in.Settings.Enabled,
 			Concurrency:  in.Settings.Concurrency,
 			PollInterval: in.Settings.PollInterval,
+			Broker:       broker,
 		},
-		store.New(in.Router.For(store.OwnerID), in.Clock),
+		store.NewWithBroker(in.Router.For(store.OwnerID), in.Clock, broker),
 		in.Handlers,
 		in.Schedules,
 		in.Clock,

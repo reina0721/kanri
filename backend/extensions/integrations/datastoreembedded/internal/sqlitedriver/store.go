@@ -48,28 +48,38 @@ func (f *Factory) Probe(ctx context.Context, spec storage.StoreSpec, opts storag
 	if err != nil {
 		return storage.ProbeResult{OK: false, Code: "sqlite.invalid_config", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
 	}
-	st, err := Open(ctx, "probe", dbPath, resolveBusyTimeout(spec))
+	if dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file:") {
+		if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o750); err != nil {
+				return storage.ProbeResult{OK: false, Code: "sqlite.open_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
+			}
+		}
+	}
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		return storage.ProbeResult{OK: false, Code: "sqlite.open_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
 	}
 	defer func() {
-		// Best-effort probe connection close after ping outcome is recorded.
-		_ = st.Close(ctx)
+		// Ephemeral probe connection cleanup after probe outcome is captured.
+		_ = db.Close()
 	}()
-	if err := st.Ping(ctx); err != nil {
+	db.SetMaxOpenConns(1)
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var ver string
+	if err := db.QueryRowContext(probeCtx, `SELECT sqlite_version()`).Scan(&ver); err != nil {
 		return storage.ProbeResult{OK: false, Code: "sqlite.ping_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
 	}
-	caps := st.Capabilities()
 	return storage.ProbeResult{
 		OK:            true,
 		Code:          "sqlite.ok",
 		Message:       "SQLite store reachable",
 		LatencyMs:     time.Since(start).Milliseconds(),
-		EngineVersion: caps.EngineVersion,
+		EngineVersion: "sqlite-" + ver,
 		Details: map[string]any{
 			"path":               dbPath,
-			"nativeTransactions": caps.NativeTransactions,
-			"partialUnique":      caps.NativePartialUnique,
+			"nativeTransactions": true,
+			"partialUnique":      true,
 		},
 	}
 }
@@ -295,7 +305,8 @@ func (s *Store) WithinTx(ctx context.Context, fn func(ctx context.Context) error
 	if err != nil {
 		return err
 	}
-	txCtx := context.WithValue(ctx, txContextKey{store: s}, tx)
+	txCtx, scope := datastore.BeginCommitScope(ctx)
+	txCtx = context.WithValue(txCtx, txContextKey{store: s}, tx)
 	if err := fn(txCtx); err != nil {
 		_ = tx.Rollback()
 		return err
@@ -303,6 +314,7 @@ func (s *Store) WithinTx(ctx context.Context, fn func(ctx context.Context) error
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	scope.Commit()
 	return nil
 }
 

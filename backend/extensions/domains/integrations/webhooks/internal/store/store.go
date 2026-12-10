@@ -15,12 +15,15 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/internal/delivery"
+	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
 const (
@@ -116,8 +119,12 @@ type Deps struct {
 	ACL        ACLEvaluator
 	Enqueuer   jobs.Enqueuer
 	RuntimeCfg runtimecfg.Reader
+	Cache      hotcache.Factory
 	Clock      clock.Source
+	Broker     realtime.Broker
 }
+
+const webhooksInvalidChannel = "webhooks:subs-invalidated"
 
 type Store struct {
 	handle     datastore.Handle
@@ -125,17 +132,69 @@ type Store struct {
 	acl        ACLEvaluator
 	enqueuer   jobs.Enqueuer
 	runtimeCfg runtimecfg.Reader
+	subCache   hotcache.Namespace
 	clock      clock.Source
+	broker     realtime.Broker
 }
 
 func New(d Deps) *Store {
+	var subCache hotcache.Namespace
+	if d.Cache != nil {
+		if ns, err := d.Cache.Namespace(hotcache.Spec{
+			Name:       "webhooks-active-subs",
+			MaxEntries: 16,
+			DefaultTTL: 120 * time.Second,
+		}); err == nil {
+			subCache = ns
+		}
+	}
 	return &Store{
 		handle:     d.Handle,
 		sender:     d.Sender,
 		acl:        d.ACL,
 		enqueuer:   d.Enqueuer,
 		runtimeCfg: d.RuntimeCfg,
+		subCache:   subCache,
 		clock:      d.Clock,
+		broker:     d.Broker,
+	}
+}
+
+func (s *Store) Unit(id string) host.Unit {
+	return host.Unit{
+		ID: id,
+		Start: func(ctx context.Context, res host.ResourceScope, _ host.TaskScope) error {
+			if s == nil || s.broker == nil {
+				return nil
+			}
+			unsub, err := s.broker.Subscribe(ctx, webhooksInvalidChannel, func(_ context.Context, _ []byte) {
+				if s.subCache != nil {
+					s.subCache.Purge()
+				}
+			})
+			if err != nil {
+				return err
+			}
+			return res.Defer("webhooks-subs-invalidation-unsub", func(context.Context) error {
+				unsub()
+				return nil
+			})
+		},
+	}
+}
+
+func (s *Store) PurgeCaches() {
+	if s == nil {
+		return
+	}
+	if s.subCache != nil {
+		s.subCache.Purge()
+	}
+	if s.broker != nil {
+		pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		// Best-effort cross-node webhook subscription cache purge; local cache is already cleared.
+		_ = s.broker.Publish(pubCtx, webhooksInvalidChannel, []byte(`{"purgeAll":true}`))
+		cancel()
 	}
 }
 
@@ -312,6 +371,7 @@ func (s *Store) Create(ctx context.Context, in api.CreateInput) (api.Subscriptio
 	if err := st.Collection(colSubs).Insert(ctx, doc); err != nil {
 		return api.Subscription{}, err
 	}
+	s.PurgeCaches()
 	return toSub(doc, true), nil
 }
 
@@ -355,6 +415,7 @@ func (s *Store) Update(ctx context.Context, in api.UpdateInput) (api.Subscriptio
 	if !found {
 		return api.Subscription{}, api.ErrNotFound
 	}
+	s.PurgeCaches()
 	return toSub(updated, false), nil
 }
 
@@ -374,6 +435,7 @@ func (s *Store) Delete(ctx context.Context, spaceID, webhookID string, actor api
 		return api.ErrNotFound
 	}
 	_, _ = st.Collection(colDeliveries).DeleteMany(ctx, datastore.Eq("webhookId", webhookID))
+	s.PurgeCaches()
 	return nil
 }
 
@@ -401,6 +463,7 @@ func (s *Store) RotateSecret(ctx context.Context, spaceID, webhookID string, act
 	if !found {
 		return api.Subscription{}, api.ErrNotFound
 	}
+	s.PurgeCaches()
 	return toSub(updated, true), nil
 }
 
@@ -542,6 +605,16 @@ type deliverJobPayload struct {
 	DeliveryID string `json:"deliveryId"`
 }
 
+func (s *Store) activeSubscriptions(ctx context.Context, st datastore.Store) ([]subDoc, error) {
+	load := func(loadCtx context.Context) ([]subDoc, error) {
+		return datastore.FindAll[subDoc](loadCtx, st.Collection(colSubs), datastore.Eq("enabled", true))
+	}
+	if s.subCache == nil {
+		return load(ctx)
+	}
+	return hotcache.GetOrLoad(ctx, s.subCache, "enabled", load)
+}
+
 func (s *Store) HandleDomainEvent(ctx context.Context, evt domainevents.Event) error {
 	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
 	if !cfg.Enabled {
@@ -551,23 +624,13 @@ func (s *Store) HandleDomainEvent(ctx context.Context, evt domainevents.Event) e
 	if err != nil {
 		return nil
 	}
-	var scopeFilter datastore.Filter
-	if evt.SpaceID != "" {
-		scopeFilter = datastore.Or(
-			datastore.Eq("scope", "global"),
-			datastore.And(datastore.Eq("scope", "space"), datastore.Eq("spaceId", evt.SpaceID)),
-		)
-	} else {
-		scopeFilter = datastore.Eq("scope", "global")
-	}
-	cur, err := st.Collection(colSubs).Find(ctx, datastore.And(datastore.Eq("enabled", true), scopeFilter))
+	subs, err := s.activeSubscriptions(ctx, st)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		// Release webhook fanout cursor after enqueueing matching subscriptions.
-		_ = cur.Close(ctx)
-	}()
+	if len(subs) == 0 {
+		return nil
+	}
 
 	now := evt.OccurredAt
 	if now <= 0 {
@@ -576,6 +639,22 @@ func (s *Store) HandleDomainEvent(ctx context.Context, evt domainevents.Event) e
 	evtID := evt.ID
 	if evtID == "" {
 		evtID = "evt_" + randomHex(12)
+	}
+	var matched []subDoc
+	for _, sub := range subs {
+		if sub.Scope == "space" && (evt.SpaceID == "" || sub.SpaceID != evt.SpaceID) {
+			continue
+		}
+		if sub.Scope != "global" && sub.Scope != "space" {
+			continue
+		}
+		if !matchesEvent(sub.Events, evt.Type) {
+			continue
+		}
+		matched = append(matched, sub)
+	}
+	if len(matched) == 0 {
+		return nil
 	}
 	payloadBytes, _ := json.Marshal(map[string]any{
 		"id":             evtID,
@@ -587,14 +666,13 @@ func (s *Store) HandleDomainEvent(ctx context.Context, evt domainevents.Event) e
 		"data":           evt.Payload,
 	})
 
-	for cur.Next(ctx) {
-		var sub subDoc
-		if err := cur.Decode(&sub); err != nil {
-			continue
-		}
-		if !matchesEvent(sub.Events, evt.Type) {
-			continue
-		}
+	type queuedDelivery struct {
+		sub subDoc
+		del deliveryDoc
+	}
+	deliveries := make([]queuedDelivery, 0, len(matched))
+	batchDocs := make([]any, 0, len(matched))
+	for _, sub := range matched {
 		del := deliveryDoc{
 			DeliveryID:  "del_" + randomHex(12),
 			WebhookID:   sub.WebhookID,
@@ -604,21 +682,27 @@ func (s *Store) HandleDomainEvent(ctx context.Context, evt domainevents.Event) e
 			Status:      api.StatusPending,
 			CreatedAt:   now,
 		}
-		_ = st.Collection(colDeliveries).Insert(ctx, del)
-		jobRaw, _ := json.Marshal(deliverJobPayload{WebhookID: sub.WebhookID, DeliveryID: del.DeliveryID})
+		deliveries = append(deliveries, queuedDelivery{sub: sub, del: del})
+		batchDocs = append(batchDocs, del)
+	}
+	if err := datastore.InsertBatch(ctx, st, colDeliveries, batchDocs); err != nil {
+		return err
+	}
+	for _, item := range deliveries {
+		jobRaw, _ := json.Marshal(deliverJobPayload{WebhookID: item.sub.WebhookID, DeliveryID: item.del.DeliveryID})
 		if s.enqueuer != nil {
 			_, _ = s.enqueuer.Enqueue(ctx, jobs.Request{
 				Queue:       jobs.QueueGeneral,
 				Kind:        "webhook.deliver",
-				DedupeKey:   "webhook.del:" + del.DeliveryID,
+				DedupeKey:   "webhook.del:" + item.del.DeliveryID,
 				Payload:     jobRaw,
 				MaxAttempts: cfg.MaxRetries,
 			})
 		} else {
-			_, _ = s.deliverOnce(ctx, sub, del)
+			_, _ = s.deliverOnce(ctx, item.sub, item.del)
 		}
 	}
-	return cur.Err()
+	return nil
 }
 
 func (s *Store) ExecuteDeliveryJob(ctx context.Context, payload []byte) error {
@@ -632,7 +716,7 @@ func (s *Store) ExecuteDeliveryJob(ctx context.Context, payload []byte) error {
 	}
 	var sub subDoc
 	found, err := st.Collection(colSubs).FindOne(ctx, datastore.Eq("webhookId", p.WebhookID), &sub)
-	if err != nil || !found {
+	if err != nil || !found || !sub.Enabled {
 		return nil
 	}
 	var del deliveryDoc
@@ -699,10 +783,15 @@ func (s *Store) deliverOnce(ctx context.Context, sub subDoc, del deliveryDoc) (d
 				Set("consecutiveFailures", nextFail).
 				Set("lastError", del.ErrorMessage).
 				Set("updatedAt", now)
+			autoDisabled := false
 			if cfg.AutoDisableAfterFailures > 0 && nextFail >= cfg.AutoDisableAfterFailures {
 				upd = upd.Set("enabled", false)
+				autoDisabled = true
 			}
 			_, _ = st.Collection(colSubs).UpdateOne(ctx, datastore.Eq("webhookId", sub.WebhookID), upd)
+			if autoDisabled {
+				s.PurgeCaches()
+			}
 		}
 	}
 	return del, sendErr

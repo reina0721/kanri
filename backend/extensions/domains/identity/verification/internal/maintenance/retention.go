@@ -22,32 +22,28 @@ func Retention(handle datastore.Handle, general, factor time.Duration, invalid e
 			if err != nil {
 				return nil, err
 			}
-			var counts []port.Tally
+			genRows, genOps := buildChallengeRetentionOps(store.ColGeneralEmail, "retention-verification-general", general, asOf)
+			facRows, facOps := buildChallengeRetentionOps(store.ColFactorEmail, "retention-verification-factor", factor, asOf)
+			totpRows, totpOps := buildTOTPRetentionOps(store.ColTOTP)
 
-			genRows, err := countChallengeRetention(ctx, st.Collection(store.ColGeneralEmail), "retention-verification-general", general, asOf)
-			if err != nil {
+			allOps := make([]datastore.ReadOp, 0, len(genOps)+len(facOps)+len(totpOps))
+			allOps = append(allOps, genOps...)
+			allOps = append(allOps, facOps...)
+			allOps = append(allOps, totpOps...)
+			if err := datastore.ExecuteReadBatch(ctx, st, allOps); err != nil {
 				return nil, err
 			}
+
+			counts := make([]port.Tally, 0, len(genRows)+len(facRows)+len(totpRows))
 			counts = append(counts, genRows...)
-
-			facRows, err := countChallengeRetention(ctx, st.Collection(store.ColFactorEmail), "retention-verification-factor", factor, asOf)
-			if err != nil {
-				return nil, err
-			}
 			counts = append(counts, facRows...)
-
-			totpRows, err := countTOTPRetention(ctx, st.Collection(store.ColTOTP))
-			if err != nil {
-				return nil, err
-			}
 			counts = append(counts, totpRows...)
-
 			return counts, nil
 		},
 	}
 }
 
-func countChallengeRetention(ctx context.Context, col datastore.Collection, group string, ttl time.Duration, asOf time.Time) ([]port.Tally, error) {
+func buildChallengeRetentionOps(collection, group string, ttl time.Duration, asOf time.Time) ([]port.Tally, []datastore.ReadOp) {
 	y, m, d := asOf.Date()
 	day := time.Date(y, m, d, 0, 0, 0, 0, asOf.Location()).UnixMilli()
 	cutoff := asOf.Add(-ttl).UnixMilli()
@@ -76,18 +72,16 @@ func countChallengeRetention(ctx context.Context, col datastore.Collection, grou
 		))},
 		{"unknownAttemptTime", datastore.And(datastore.Eq("lastVerifierAttemptDate", nil), datastore.Eq("verificationCreatedDate", nil))},
 	}
-	out := make([]port.Tally, 0, len(specs))
-	for _, s := range specs {
-		n, err := col.Count(ctx, s.filter)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, port.Tally{Group: group, Class: s.class, Count: n})
+	out := make([]port.Tally, len(specs))
+	ops := make([]datastore.ReadOp, len(specs))
+	for i, s := range specs {
+		out[i] = port.Tally{Group: group, Class: s.class}
+		ops[i] = datastore.CountOp(collection, s.filter, &out[i].Count)
 	}
-	return out, nil
+	return out, ops
 }
 
-func countTOTPRetention(ctx context.Context, col datastore.Collection) ([]port.Tally, error) {
+func buildTOTPRetentionOps(collection string) ([]port.Tally, []datastore.ReadOp) {
 	const group = "retention-verification-totp"
 	specs := []struct {
 		class  string
@@ -102,13 +96,11 @@ func countTOTPRetention(ctx context.Context, col datastore.Collection) ([]port.T
 		{"backupMaterialPresent", datastore.And(datastore.Ne("backupCodeHash", nil), datastore.IsType("backupCodeHash", datastore.ValueArray))},
 		{"recoveryMaterialPresent", datastore.And(datastore.Ne("recoveryCodeHash", nil), datastore.Ne("recoveryCodeHash", ""))},
 	}
-	out := make([]port.Tally, 0, len(specs))
-	for _, s := range specs {
-		n, err := col.Count(ctx, s.filter)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, port.Tally{Group: group, Class: s.class, Count: n})
+	out := make([]port.Tally, len(specs))
+	ops := make([]datastore.ReadOp, len(specs))
+	for i, s := range specs {
+		out[i] = port.Tally{Group: group, Class: s.class}
+		ops[i] = datastore.CountOp(collection, s.filter, &out[i].Count)
 	}
-	return out, nil
+	return out, ops
 }

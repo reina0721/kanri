@@ -307,6 +307,7 @@ type Store interface {
 	RegisterClient(ctx context.Context, in RegisterClientInput) (SyncClient, error)
 	ListClientsForAccount(ctx context.Context, accountID string, includeRevoked bool) ([]SyncClient, error)
 	AdminListClients(ctx context.Context, accountID string, includeRevoked bool, page, pageSize int) ([]SyncClient, int64, error)
+	CountClients(ctx context.Context) (int64, error)
 	VerifyActiveClient(ctx context.Context, clientID, accountID string, now int64) error
 	UpdateClientCursor(ctx context.Context, clientID, accountID, spaceID string, lastRevision, lastACLEpoch, now int64) (SyncClient, error)
 	RevokeClient(ctx context.Context, clientID, callerAccountID string, allowAny bool, now int64) error

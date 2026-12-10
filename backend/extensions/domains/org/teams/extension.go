@@ -13,7 +13,9 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/org/teams/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/org/teams/internal/httpapi"
@@ -33,9 +35,11 @@ func RegisterSetup(in SetupInputs) error {
 }
 
 type StoreInputs struct {
+	Units  spi.UnitSink
 	Router datastore.Router
 	Cache  hotcache.Factory
 	Clock  clock.Source
+	Broker realtime.Broker
 }
 
 type StoreOutputs struct {
@@ -48,11 +52,16 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		return StoreOutputs{}, errors.New("domains.teams.store requires datastore router")
 	}
 	handle := in.Router.For(store.OwnerID)
-	st, err := store.New(handle, in.Cache, in.Clock)
+	st, err := store.NewWithBroker(handle, in.Cache, in.Clock, in.Broker)
 	if err != nil {
 		return StoreOutputs{}, err
 	}
 	handle.OnSwitch(st.PurgeCaches)
+	if in.Units != nil && in.Broker != nil {
+		if err := in.Units.Add(st.Unit("domains.teams.store")); err != nil {
+			return StoreOutputs{}, err
+		}
+	}
 	return StoreOutputs{Store: st, Membership: st}, nil
 }
 

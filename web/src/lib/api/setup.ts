@@ -1,4 +1,5 @@
 import { apiRequest } from './client'
+import type { PublicSiteConfig, SessionStatus, UserProfile, UserSettings } from './types'
 
 export interface SetupDefaults {
   dataDir: string
@@ -24,6 +25,24 @@ export interface SetupStatus {
   defaults?: SetupDefaults
 }
 
+export interface BootstrapSnapshot {
+  setup: SetupStatus
+  bootstrapped: boolean
+  siteConfig: PublicSiteConfig | null
+  session: SessionStatus
+  me: { profile: UserProfile; settings: UserSettings } | null
+  permissions?: {
+    accountId: string
+    roleNames: string[]
+    permissions: string[]
+    isSuperAdmin: boolean
+  } | null
+}
+
 export async function getSetupStatus(): Promise<SetupStatus> {
   return apiRequest<SetupStatus>('/api/v1/system/setup/status')
+}
+
+export async function getBootstrapSnapshot(): Promise<BootstrapSnapshot> {
+  return apiRequest<BootstrapSnapshot>('/api/v1/bootstrap')
 }

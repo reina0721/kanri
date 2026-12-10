@@ -89,11 +89,11 @@ export function AclCenterPage() {
     queryFn: () => adminAPI.listACLPresets(),
   })
   const spacesQ = useQuery({
-    queryKey: ['admin-spaces'],
+    queryKey: ['admin-spaces', { includeArchived: false }],
     queryFn: () => adminAPI.adminListSpaces(false),
   })
   const usersQ = useQuery({
-    queryKey: ['admin-users-all'],
+    queryKey: ['admin-users', 'lookup'],
     queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
   })
   const teamsQ = useQuery({
@@ -201,6 +201,7 @@ export function AclCenterPage() {
       toast.success(t('common.success'))
       setRuleNote('')
       void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -218,6 +219,7 @@ export function AclCenterPage() {
       toast.success(t('common.success'))
       setEditingRule(null)
       void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -260,7 +262,8 @@ export function AclCenterPage() {
     try {
       await adminAPI.deleteACLRule(targetSpaceId, ruleId)
       toast.success(t('common.success'))
-      void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
+      void qc.invalidateQueries({ queryKey: ['target-acl', targetSpaceId] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit'] })
       if (refreshAudit && auditAccountId) {
         const next = await adminAPI.auditUserACL(auditAccountId)
         setAuditRes(next)
@@ -296,6 +299,8 @@ export function AclCenterPage() {
       const res = await adminAPI.revokeAllUserDirectACL(auditAccountId)
       toast.success(t('acl.revokedDirectToast', { count: res.revokedCount }))
       setConfirmRevokeAllAudit(false)
+      void qc.invalidateQueries({ queryKey: ['target-acl'] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit'] })
       await handleLoadAudit()
     } catch (err) {
       toast.error(parseAdminError(err).message)

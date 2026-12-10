@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BookOpenCheck,
@@ -286,30 +287,53 @@ function slotSummaryLine(spec: StoreSpec, connectionFilled: string): string {
   return spec.driver
 }
 
-function ProbeBadge({ result }: { result: StorageProbeResult | null | undefined }) {
+function ProbeBadge({
+  result,
+  showHighRttWarning = false,
+}: {
+  result: StorageProbeResult | null | undefined
+  showHighRttWarning?: boolean
+}) {
+  const { t } = useTranslation()
   if (!result) return null
   return (
-    <div
-      className={cn(
-        'flex items-start gap-2 rounded-lg border px-3 py-2 text-xs',
-        result.ok
-          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-          : 'border-destructive/30 bg-destructive/10 text-destructive',
-      )}
-      data-testid='setup-probe-result'
-    >
-      {result.ok ? (
-        <CheckCircle2 className='mt-0.5 size-4 shrink-0' />
-      ) : (
-        <XCircle className='mt-0.5 size-4 shrink-0' />
-      )}
-      <div className='space-y-0.5'>
-        <p className='font-medium'>{result.message}</p>
-        <p className='font-mono text-[11px] opacity-80'>
-          {result.code} · {result.latencyMs}ms
-          {result.engineVersion ? ` · ${result.engineVersion}` : ''}
-        </p>
+    <div className='space-y-2'>
+      <div
+        className={cn(
+          'flex items-start gap-2 rounded-lg border px-3 py-2 text-xs',
+          result.ok
+            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+            : 'border-destructive/30 bg-destructive/10 text-destructive',
+        )}
+        data-testid='setup-probe-result'
+      >
+        {result.ok ? (
+          <CheckCircle2 className='mt-0.5 size-4 shrink-0' />
+        ) : (
+          <XCircle className='mt-0.5 size-4 shrink-0' />
+        )}
+        <div className='space-y-0.5'>
+          <p className='font-medium'>{result.message}</p>
+          <p className='font-mono text-[11px] opacity-80'>
+            {result.code} · {result.latencyMs}ms
+            {result.engineVersion ? ` · ${result.engineVersion}` : ''}
+          </p>
+        </div>
       </div>
+      {showHighRttWarning && result.ok && result.latencyMs > 30 && (
+        <div
+          className='flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200'
+          data-testid='high-rtt-warning'
+        >
+          <AlertTriangle className='mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400' />
+          <div className='space-y-0.5'>
+            <p className='font-medium'>
+              {t('storage.highRttWarningTitle', { latencyMs: result.latencyMs })}
+            </p>
+            <p className='text-[11px] opacity-90'>{t('storage.highRttWarningDesc')}</p>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -361,8 +385,11 @@ export function SetupWizardPage() {
 
     const load = async () => {
       try {
+        const cachedSetup = reloadNonce === 0 ? useAuthStore.getState().setupStatus : null
         const [st, fetchedDrivers] = await Promise.all([
-          adminAPI.getSetupStatus(),
+          cachedSetup && !cachedSetup.configured
+            ? Promise.resolve(cachedSetup)
+            : adminAPI.getSetupStatus(),
           adminAPI.listSetupStorageDrivers().catch(() => [] as DriverMeta[]),
         ])
         if (cancelled) return
@@ -758,7 +785,12 @@ export function SetupWizardPage() {
             )}
             {t('setup.testConnectionBtn')}
           </Button>
-          <ProbeBadge result={probes[slotKey]} />
+          <ProbeBadge
+            result={probes[slotKey]}
+            showHighRttWarning={
+              slot.kind === 'datastore' && (activeDriver?.driver ?? slot.driver) !== 'sqlite'
+            }
+          />
         </div>
       </div>
     )

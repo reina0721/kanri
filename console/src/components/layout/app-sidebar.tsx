@@ -17,6 +17,9 @@ import { useKanriNavGroups } from './data/sidebar-data'
 import { NavGroup } from './nav-group'
 import { NavUser } from './nav-user'
 
+const deploymentWebUrl =
+  document.querySelector<HTMLMetaElement>('meta[name="kanri-web-url"]')?.content
+
 const WEB_APP_URL =
   (import.meta.env.VITE_WEB_URL as string | undefined) || 'http://localhost:5173'
 
@@ -58,7 +61,7 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild tooltip={t('nav.openWeb')}>
-              <a href={site?.publicBaseUrl || WEB_APP_URL} target='_blank' rel='noopener noreferrer'>
+              <a href={deploymentWebUrl || site?.publicBaseUrl || WEB_APP_URL} target='_blank' rel='noopener noreferrer'>
                 <ExternalLink className='size-4' />
                 <span>{t('nav.openWeb')}</span>
               </a>

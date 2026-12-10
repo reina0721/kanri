@@ -7,6 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nats-io/nats.go"
+	"github.com/redis/go-redis/v9"
+
 	"github.com/reina0721/kanri/backend/contracts/infra/dependency"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 )
@@ -97,14 +100,42 @@ func (f *DriverFactory) Probe(ctx context.Context, spec storage.StoreSpec, _ sto
 	if err != nil {
 		return storage.ProbeResult{OK: false, Code: "pubsub.invalid_config", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
 	}
-	b := New(cfg, nil)
 	pCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := b.Open(pCtx); err != nil {
-		return storage.ProbeResult{OK: false, Code: "pubsub.open_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
+	switch cfg.Driver {
+	case DriverMemory, "":
+		// In-process memory broker requires no external network probe.
+	case DriverRedis:
+		client := redis.NewClient(&redis.Options{Addr: cfg.Addr, Password: cfg.Password, DB: cfg.DB})
+		defer func() {
+			// Ephemeral Redis probe client cleanup after Ping completes.
+			_ = client.Close()
+		}()
+		if err := client.Ping(pCtx).Err(); err != nil {
+			return storage.ProbeResult{OK: false, Code: "pubsub.ping_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
+		}
+	case DriverNATS:
+		timeout := 5 * time.Second
+		if dl, ok := pCtx.Deadline(); ok {
+			if rem := time.Until(dl); rem > 0 && rem < timeout {
+				timeout = rem
+			}
+		}
+		if err := pCtx.Err(); err != nil {
+			return storage.ProbeResult{OK: false, Code: "pubsub.ping_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
+		}
+		nOpts := []nats.Option{nats.Timeout(timeout), nats.MaxReconnects(0)}
+		if cfg.Password != "" {
+			nOpts = append(nOpts, nats.Token(cfg.Password))
+		}
+		nc, err := nats.Connect(cfg.Addr, nOpts...)
+		if err != nil {
+			return storage.ProbeResult{OK: false, Code: "pubsub.ping_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
+		}
+		nc.Close()
+	default:
+		return storage.ProbeResult{OK: false, Code: "pubsub.unknown_driver", Message: ErrUnknownDriver.Error(), LatencyMs: time.Since(start).Milliseconds()}
 	}
-	// Best-effort probe broker shutdown after Open succeeded.
-	_ = b.Close(context.Background())
 	return storage.ProbeResult{
 		OK:            true,
 		Code:          "pubsub.ok",

@@ -146,18 +146,25 @@ func (h Handlers) actorForReq(ctx context.Context, r *http.Request, p access.Pri
 			super = true
 		}
 	}
-	viewer := (spaces.WatermarkDirectory{Accounts: h.Accounts, Profiles: h.ProfileCards}).Viewer(ctx, p.AccountID, p.UID)
 	return api.Actor{
-		AccountID:   p.AccountID,
-		UID:         p.UID,
-		SessionID:   p.SessionID,
-		ClientIP:    h.clientIP(r),
-		DisplayName: viewer.UserName,
-		Email:       viewer.Email,
-		SuperAdmin:  super,
-		Watermark:   viewer.UserName,
-		HasScope:    p.HasScope,
+		AccountID:  p.AccountID,
+		UID:        p.UID,
+		SessionID:  p.SessionID,
+		ClientIP:   h.clientIP(r),
+		SuperAdmin: super,
+		HasScope:   p.HasScope,
 	}
+}
+
+// actorForWatermarkReq hydrates DisplayName/Email/Watermark only on routes that render watermarks
+// or share creator cards, avoiding redundant account/profile lookups on list/tree/edit hot paths.
+func (h Handlers) actorForWatermarkReq(ctx context.Context, r *http.Request, p access.Principal) api.Actor {
+	actor := h.actorForReq(ctx, r, p)
+	viewer := (spaces.WatermarkDirectory{Accounts: h.Accounts, Profiles: h.ProfileCards}).Viewer(ctx, p.AccountID, p.UID)
+	actor.DisplayName = viewer.UserName
+	actor.Email = viewer.Email
+	actor.Watermark = viewer.UserName
+	return actor
 }
 
 func fmtTime(ms int64) string {
@@ -617,7 +624,7 @@ func (h Handlers) createPreviewSession(w http.ResponseWriter, r *http.Request, p
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
 		return
 	}
-	ps, err := h.Store.CreatePreviewSession(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorForReq(r.Context(), r, p))
+	ps, err := h.Store.CreatePreviewSession(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorForWatermarkReq(r.Context(), r, p))
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -644,7 +651,7 @@ func (h Handlers) readTextContent(w http.ResponseWriter, r *http.Request, p acce
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
 		return
 	}
-	tc, err := h.Store.ReadTextContent(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorForReq(r.Context(), r, p))
+	tc, err := h.Store.ReadTextContent(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorForWatermarkReq(r.Context(), r, p))
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -1077,7 +1084,7 @@ func (h Handlers) createShare(w http.ResponseWriter, r *http.Request, p access.P
 		Password:    req.Password,
 		ExpiresAt:   expPtr,
 		MaxViews:    req.MaxViews,
-		Actor:       h.actorFor(hotcache.WithFreshReads(r.Context()), p),
+		Actor:       h.actorForWatermarkReq(hotcache.WithFreshReads(r.Context()), r, p),
 		Now:         clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {
@@ -1155,9 +1162,12 @@ type shareTreeRequest struct {
 	ParentID  string `json:"parentId,omitempty"`
 }
 
-func (h Handlers) shareActorFor(ctx context.Context, r *http.Request, p *access.Principal) api.Actor {
+func (h Handlers) shareActorFor(ctx context.Context, r *http.Request, p *access.Principal, hydrateWatermark bool) api.Actor {
 	if p == nil {
 		return api.Actor{ClientIP: h.clientIP(r)}
+	}
+	if hydrateWatermark {
+		return h.actorForWatermarkReq(ctx, r, *p)
 	}
 	return h.actorForReq(ctx, r, *p)
 }
@@ -1235,7 +1245,7 @@ func (h Handlers) accessShare(w http.ResponseWriter, r *http.Request, p *access.
 			return
 		}
 	}
-	actor, err := h.viewer(w, r, p, req.ViewToken, req.OpeningID, false)
+	actor, err := h.viewer(w, r, p, req.ViewToken, req.OpeningID, false, true)
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -1273,7 +1283,7 @@ func (h Handlers) listShareTree(w http.ResponseWriter, r *http.Request, p *acces
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fieldErrs...)
 		return
 	}
-	actor, err := h.viewer(w, r, p, req.ViewToken, "", true)
+	actor, err := h.viewer(w, r, p, req.ViewToken, "", true, false)
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -1316,7 +1326,7 @@ func (h Handlers) accessShareNode(w http.ResponseWriter, r *http.Request, p *acc
 			return
 		}
 	}
-	actor, err := h.viewer(w, r, p, req.ViewToken, "", true)
+	actor, err := h.viewer(w, r, p, req.ViewToken, "", true, true)
 	if err != nil {
 		h.mapErr(w, r, err)
 		return

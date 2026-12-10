@@ -46,6 +46,13 @@
           "to": "in.TopologyStore"
         },
         {
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Observer"
+        },
+        {
           "name": "outboundhttp.client",
           "range": "1.0",
           "optional": true,

@@ -39,6 +39,7 @@
     {
       "id": "domains.locks.checker",
       "register": "BindChecker",
+      "unitSink": "in.Units",
       "requires": [
         {
           "to": "in.Router",
@@ -51,6 +52,20 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.HotCache",
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "provides": [
@@ -94,6 +109,13 @@
         {
           "to": "in.Blobs",
           "name": "blobs.store",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Checker",
+          "name": "locks.checker",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"

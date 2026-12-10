@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -36,6 +37,47 @@ end
 local next_count = redis.call("INCR", key)
 if next_count == 1 or pttl < 0 then
 	redis.call("PEXPIRE", key, window_ms)
+end
+return {1, 0}
+`
+
+const rateLimitMultiLua = `
+local n = #KEYS
+local planned = {}
+local denied = false
+local max_pttl = 0
+for i = 1, n do
+	local key = KEYS[i]
+	local limit = tonumber(ARGV[(i - 1) * 2 + 1])
+	local window_ms = tonumber(ARGV[(i - 1) * 2 + 2])
+	if not limit or not window_ms or limit < 1 or window_ms < 1 then
+		return redis.error_reply("ERR invalid rate limit arguments")
+	end
+	local current = tonumber(redis.call("GET", key) or "0")
+	local pttl = redis.call("PTTL", key)
+	if current > 0 and pttl == -1 then
+		redis.call("PEXPIRE", key, window_ms)
+		pttl = window_ms
+	end
+	local pending = planned[key] or 0
+	if current + pending >= limit then
+		if pttl < 1 then pttl = window_ms end
+		denied = true
+		if pttl > max_pttl then max_pttl = pttl end
+	end
+	planned[key] = pending + 1
+end
+if denied then
+	return {0, max_pttl}
+end
+for i = 1, n do
+	local key = KEYS[i]
+	local window_ms = tonumber(ARGV[(i - 1) * 2 + 2])
+	local pttl = redis.call("PTTL", key)
+	local next_count = redis.call("INCR", key)
+	if next_count == 1 or pttl < 0 then
+		redis.call("PEXPIRE", key, window_ms)
+	end
 end
 return {1, 0}
 `
@@ -187,7 +229,11 @@ func (f *RedisDriverFactory) Open(ctx context.Context, id string, spec storage.S
 	if err := st.Open(ctx); err != nil {
 		return storage.OpenedStore{}, err
 	}
-	rateLimiter := &redisRateAdapter{store: st, script: redis.NewScript(rateLimitLua)}
+	rateLimiter := &redisRateAdapter{
+		store:       st,
+		script:      redis.NewScript(rateLimitLua),
+		multiScript: redis.NewScript(rateLimitMultiLua),
+	}
 	return storage.OpenedStore{
 		ID:            id,
 		Kind:          storage.KindCache,
@@ -209,12 +255,84 @@ func (f *RedisDriverFactory) Open(ctx context.Context, id string, spec storage.S
 }
 
 type redisRateAdapter struct {
-	store  *Store
-	script *redis.Script
+	store       *Store
+	script      *redis.Script
+	multiScript *redis.Script
+	crossSlot   atomic.Bool
 }
 
 var _ admission.DistributedStore = (*redisRateAdapter)(nil)
+var _ admission.MultiDistributedStore = (*redisRateAdapter)(nil)
 var _ cache.RemoteStore = (*Store)(nil)
+
+func (r *redisRateAdapter) allowSequential(ctx context.Context, quotas []admission.RateQuota) (bool, time.Duration, error) {
+	for _, q := range quotas {
+		ok, retry, err := r.Allow(ctx, q.BucketKey, q.Limit, q.Window)
+		if err != nil {
+			return false, 0, err
+		}
+		if !ok {
+			return false, retry, nil
+		}
+	}
+	return true, 0, nil
+}
+
+func (r *redisRateAdapter) AllowMulti(ctx context.Context, quotas []admission.RateQuota) (bool, time.Duration, error) {
+	if len(quotas) == 0 {
+		return true, 0, nil
+	}
+	if len(quotas) == 1 {
+		return r.Allow(ctx, quotas[0].BucketKey, quotas[0].Limit, quotas[0].Window)
+	}
+	if r.crossSlot.Load() {
+		return r.allowSequential(ctx, quotas)
+	}
+	client, err := r.store.activeClient()
+	if err != nil {
+		return false, 0, err
+	}
+	keys := make([]string, len(quotas))
+	argv := make([]any, 0, len(quotas)*2)
+	for i, q := range quotas {
+		if strings.TrimSpace(q.BucketKey) == "" || q.Limit <= 0 || q.Window <= 0 {
+			return false, 0, errors.New("ratestore: invalid allow argument")
+		}
+		windowMs := q.Window.Milliseconds()
+		if windowMs < 1 {
+			windowMs = 1
+		}
+		keys[i] = r.store.QualifyKey("rl:" + q.BucketKey)
+		argv = append(argv, q.Limit, windowMs)
+	}
+	callCtx, end, gateErr := dependency.Begin(ctx, r.store.gate)
+	if gateErr != nil {
+		return false, 0, gateErr
+	}
+	raw, err := r.multiScript.Run(callCtx, client, keys, argv...).Slice()
+	if err != nil {
+		if strings.Contains(err.Error(), "CROSSSLOT") {
+			end(true)
+			r.crossSlot.Store(true)
+			return r.allowSequential(ctx, quotas)
+		}
+		end(false)
+		return false, 0, err
+	}
+	end(true)
+	if len(raw) != 2 {
+		return false, 0, fmt.Errorf("ratestore: malformed reply len=%d", len(raw))
+	}
+	allowed, _ := raw[0].(int64)
+	retryMs, _ := raw[1].(int64)
+	if allowed == 1 {
+		return true, 0, nil
+	}
+	if retryMs < 0 {
+		retryMs = 0
+	}
+	return false, time.Duration(retryMs) * time.Millisecond, nil
+}
 
 func (r *redisRateAdapter) Allow(ctx context.Context, bucketKey string, limit int, window time.Duration) (bool, time.Duration, error) {
 	if strings.TrimSpace(bucketKey) == "" || limit <= 0 || window <= 0 {
@@ -229,10 +347,16 @@ func (r *redisRateAdapter) Allow(ctx context.Context, bucketKey string, limit in
 		windowMs = 1
 	}
 	qualified := r.store.QualifyKey("rl:" + bucketKey)
-	raw, err := r.script.Run(ctx, client, []string{qualified}, limit, windowMs).Slice()
+	callCtx, end, gateErr := dependency.Begin(ctx, r.store.gate)
+	if gateErr != nil {
+		return false, 0, gateErr
+	}
+	raw, err := r.script.Run(callCtx, client, []string{qualified}, limit, windowMs).Slice()
 	if err != nil {
+		end(false)
 		return false, 0, err
 	}
+	end(true)
 	if len(raw) != 2 {
 		return false, 0, fmt.Errorf("ratestore: malformed reply len=%d", len(raw))
 	}

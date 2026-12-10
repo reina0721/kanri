@@ -967,6 +967,8 @@
     "elevatedDesc": "Probing stores, creating/editing/deleting physical store entries, and previewing or applying binding switches require an Elevated Ops Bearer session.",
     "loadFailed": "Failed to load storage topology",
     "lockedBadge": "Locked",
+    "highRttWarningTitle": "High database RTT detected ({{latencyMs}}ms)",
+    "highRttWarningDesc": "Network round-trip latency above 30ms amplifies multi-query and transactional request latency. Co-locate Kanri in the same region/VPC as your database (< 5ms RTT) or use embedded SQLite for local deployments.",
     "kpi": {
       "totalStores": "Total Stores",
       "healthyStores": "Healthy Stores",

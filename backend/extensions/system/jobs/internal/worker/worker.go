@@ -13,6 +13,7 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/extensions/system/jobs/internal/queue"
 	"github.com/reina0721/kanri/backend/kernel/host"
@@ -39,6 +40,18 @@ type QueueStore interface {
 	EnsureScheduleDue(ctx context.Context, spec jobs.ScheduleSpec, now time.Time) (string, bool, error)
 }
 
+// ScheduleLister is an optional QueueStore facet used to prime in-memory nextDueAt timestamps
+// once on startup so idle interval schedules do not poll the datastore every tick.
+type ScheduleLister interface {
+	ListSchedules(ctx context.Context) ([]jobs.ScheduleRecord, error)
+}
+
+// ScheduleRegistrar is an optional QueueStore facet used to seed missing schedule metadata rows
+// on fresh databases so ListSchedules and TriggerSchedule work immediately after boot.
+type ScheduleRegistrar interface {
+	RegisterMissingSchedules(ctx context.Context, specs []jobs.ScheduleSpec, nextRuns []time.Time, now time.Time) error
+}
+
 // Options configures a worker pool host unit.
 type Options struct {
 	UnitID        string
@@ -52,6 +65,7 @@ type Options struct {
 	ClaimTimeout  time.Duration
 	SettleTimeout time.Duration
 	ScheduleTick  time.Duration
+	Broker        realtime.Broker
 }
 
 type compiledSchedule struct {
@@ -69,6 +83,8 @@ type pool struct {
 	waiter     clock.Waiter
 	logger     *slog.Logger
 	observer   telemetry.Observer
+	wakeCh     chan struct{}
+	unsubWake  func()
 
 	mu        sync.Mutex
 	started   bool
@@ -175,6 +191,7 @@ func Unit(
 		waiter:     waiter,
 		logger:     logger,
 		observer:   observer,
+		wakeCh:     make(chan struct{}, 1),
 		drained:    make(chan struct{}),
 	}
 
@@ -230,11 +247,18 @@ func (p *pool) start(_ context.Context, resources host.ResourceScope, tasks host
 
 	var launchErr error
 	if len(p.handlers) > 0 {
-		for i := range p.cfg.Concurrency {
-			if err := launch(fmt.Sprintf("%s-worker-%d", p.cfg.Queue, i), p.workerLoop); err != nil {
-				launchErr = err
-				break
+		if p.cfg.Broker != nil {
+			unsub, subErr := p.cfg.Broker.Subscribe(context.Background(), "jobs:wake:"+p.cfg.Queue, func(context.Context, []byte) {
+				p.signalWake()
+			})
+			if subErr == nil {
+				p.mu.Lock()
+				p.unsubWake = unsub
+				p.mu.Unlock()
 			}
+		}
+		if err := launch(p.cfg.Queue+"-dispatcher", p.dispatcherLoop); err != nil {
+			launchErr = err
 		}
 	}
 	if launchErr == nil && len(p.schedules) > 0 {
@@ -271,11 +295,23 @@ func (p *pool) stopAll() bool {
 	cancels := p.cancels
 	p.cancels = nil
 	started := p.started
+	unsub := p.unsubWake
+	p.unsubWake = nil
 	p.mu.Unlock()
+	if unsub != nil {
+		unsub()
+	}
 	for _, cancel := range cancels {
 		cancel()
 	}
 	return started
+}
+
+func (p *pool) signalWake() {
+	select {
+	case p.wakeCh <- struct{}{}:
+	default:
+	}
 }
 
 func (p *pool) isStopping() bool {
@@ -296,46 +332,172 @@ func (p *pool) quiesce(ctx context.Context) error {
 	}
 }
 
-func (p *pool) workerLoop(ctx context.Context) {
+func (p *pool) idleBackoffCap() time.Duration {
+	if p.cfg.PollInterval < 500*time.Millisecond {
+		// Preserve tight polling cadence for short-interval unit tests.
+		return min(p.cfg.PollInterval*4, 200*time.Millisecond)
+	}
+	return max(30*time.Second, p.cfg.PollInterval)
+}
+
+func (p *pool) waitOrWake(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-p.wakeCh:
+		return nil
+	default:
+	}
+	if p.waiter == nil {
+		timer := time.NewTimer(d)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-p.wakeCh:
+			return nil
+		case <-timer.C:
+			return nil
+		}
+	}
+	waitCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan struct{})
+	var wakeWG sync.WaitGroup
+	wakeWG.Add(1)
+	go func() {
+		defer wakeWG.Done()
+		select {
+		case <-p.wakeCh:
+			cancel()
+		case <-done:
+		case <-ctx.Done():
+		}
+	}()
+	_ = clock.Wait(waitCtx, p.waiter, d)
+	close(done)
+	wakeWG.Wait()
+	return ctx.Err()
+}
+
+// dispatcherLoop runs a single queue coordinator that claims jobs only when a worker
+// slot is free, backs off exponentially while idle, and wakes immediately on Enqueue notices.
+func (p *pool) dispatcherLoop(ctx context.Context) {
+	sem := make(chan struct{}, p.cfg.Concurrency)
+	var workersWG sync.WaitGroup
+	defer workersWG.Wait()
+
+	backoff := p.cfg.PollInterval
+	maxBackoff := p.idleBackoffCap()
+
 	for ctx.Err() == nil {
+		// Reserve a worker slot before issuing a datastore Claim RTT.
+		select {
+		case <-ctx.Done():
+			return
+		case sem <- struct{}{}:
+		}
+
 		claimCtx, cancel := context.WithTimeout(ctx, p.cfg.ClaimTimeout)
 		claim, found, err := p.store.Claim(claimCtx, p.cfg.Queue, p.cfg.DefaultLease, p.kindLeases)
 		cancel()
 		if err != nil {
+			<-sem
 			if ctx.Err() != nil {
 				return
 			}
 			p.logWarn("job claim failed", "queue", p.cfg.Queue, "error", err)
-			if waitErr := clock.Wait(ctx, p.waiter, p.cfg.PollInterval); waitErr != nil {
+			if waitErr := p.waitOrWake(ctx, backoff); waitErr != nil {
 				return
 			}
+			backoff = min(backoff*2, maxBackoff)
 			continue
 		}
 		if !found {
-			if waitErr := clock.Wait(ctx, p.waiter, p.cfg.PollInterval); waitErr != nil {
+			<-sem
+			if waitErr := p.waitOrWake(ctx, backoff); waitErr != nil {
 				return
 			}
+			backoff = min(backoff*2, maxBackoff)
 			continue
 		}
-		p.executeClaim(ctx, claim)
+
+		// Queue is active: reset backoff immediately and execute concurrently up to Concurrency.
+		backoff = p.cfg.PollInterval
+		workersWG.Add(1)
+		go func(c queue.ClaimedJob) {
+			defer workersWG.Done()
+			defer func() {
+				<-sem
+				// Wake dispatcher in case slots were saturated and more work is waiting.
+				p.signalWake()
+			}()
+			p.executeClaim(ctx, c)
+		}(claim)
 	}
 }
 
 func (p *pool) scheduleLoop(ctx context.Context) {
-	nextCron := make([]time.Time, len(p.schedules))
+	nextDue := make([]time.Time, len(p.schedules))
 	startNow := clock.Now(p.clock).UTC()
-	for i, entry := range p.schedules {
-		if entry.cron != nil {
-			nextCron[i] = entry.cron.Next(startNow)
+
+	// Prime persisted nextRunAt timestamps once at startup (1 RTT total) so idle
+	// interval schedules do not issue repeated EnsureScheduleDue + duplicate-key writes.
+	persisted := map[string]time.Time{}
+	if lister, ok := p.store.(ScheduleLister); ok {
+		listCtx, cancel := context.WithTimeout(ctx, p.cfg.ClaimTimeout)
+		recs, err := lister.ListSchedules(listCtx)
+		cancel()
+		if err == nil {
+			for _, rec := range recs {
+				if !rec.NextRunAt.IsZero() {
+					persisted[rec.ScheduleID] = rec.NextRunAt.UTC()
+				}
+			}
 		}
 	}
+
+	var missingSpecs []jobs.ScheduleSpec
+	var missingNextRuns []time.Time
+	for i, entry := range p.schedules {
+		if t, ok := persisted[entry.spec.ID]; ok {
+			nextDue[i] = t
+			continue
+		}
+		if entry.cron != nil {
+			nextDue[i] = entry.cron.Next(startNow)
+		} else if entry.spec.Interval >= time.Minute {
+			// Short-interval schedules (< 1m, e.g. tests) run immediately; long housekeeping
+			// intervals (>= 1m) wait briefly after cold boot so startup stays quiet.
+			nextDue[i] = startNow.Add(min(entry.spec.Interval, 2*time.Minute))
+		} else {
+			nextDue[i] = startNow
+		}
+		if nextDue[i].After(startNow) {
+			missingSpecs = append(missingSpecs, entry.spec)
+			missingNextRuns = append(missingNextRuns, nextDue[i])
+		}
+	}
+	if len(missingSpecs) > 0 {
+		if reg, ok := p.store.(ScheduleRegistrar); ok {
+			seedCtx, cancel := context.WithTimeout(ctx, p.cfg.ClaimTimeout)
+			// Best-effort cold-boot schedule metadata seeding; schedules will still self-register on first run.
+			_ = reg.RegisterMissingSchedules(seedCtx, missingSpecs, missingNextRuns, startNow)
+			cancel()
+		}
+	}
+
 	for ctx.Err() == nil {
 		now := clock.Now(p.clock).UTC()
+		earliestNext := now.Add(max(p.cfg.ScheduleTick, 30*time.Second))
 		for i, entry := range p.schedules {
 			if ctx.Err() != nil {
 				return
 			}
-			if entry.cron != nil && now.Before(nextCron[i]) {
+			if now.Before(nextDue[i]) {
+				if nextDue[i].Before(earliestNext) {
+					earliestNext = nextDue[i]
+				}
 				continue
 			}
 			callCtx, cancel := context.WithTimeout(ctx, p.cfg.ClaimTimeout)
@@ -352,12 +514,25 @@ func (p *pool) scheduleLoop(ctx context.Context) {
 					return
 				}
 				p.logWarn("schedule trigger failed", "scheduleId", entry.spec.ID, "kind", entry.spec.Kind, "error", err)
+				retryAt := now.Add(max(p.cfg.ScheduleTick, 5*time.Second))
+				nextDue[i] = retryAt
+				if retryAt.Before(earliestNext) {
+					earliestNext = retryAt
+				}
 				continue
 			}
 			if entry.cron != nil {
-				nextCron[i] = entry.cron.Next(now)
+				nextDue[i] = entry.cron.Next(now)
+			} else if spec.Interval > 0 {
+				nextDue[i] = now.Add(spec.Interval)
+			} else {
+				nextDue[i] = now.Add(p.cfg.ScheduleTick)
+			}
+			if nextDue[i].Before(earliestNext) {
+				earliestNext = nextDue[i]
 			}
 			if triggered {
+				p.signalWake()
 				p.logDebug("scheduled job enqueued", "scheduleId", entry.spec.ID, "jobId", jobID, "kind", entry.spec.Kind)
 				if p.observer != nil {
 					p.observer.Record(context.Background(), telemetry.Sample{
@@ -368,7 +543,18 @@ func (p *pool) scheduleLoop(ctx context.Context) {
 				}
 			}
 		}
-		if err := clock.Wait(ctx, p.waiter, p.cfg.ScheduleTick); err != nil {
+		waitDur := earliestNext.Sub(clock.Now(p.clock).UTC())
+		if p.waiter != nil {
+			waitDur = p.cfg.ScheduleTick
+		} else {
+			if waitDur < p.cfg.ScheduleTick {
+				waitDur = p.cfg.ScheduleTick
+			}
+			if waitDur > 30*time.Second {
+				waitDur = 30 * time.Second
+			}
+		}
+		if err := clock.Wait(ctx, p.waiter, waitDur); err != nil {
 			return
 		}
 	}

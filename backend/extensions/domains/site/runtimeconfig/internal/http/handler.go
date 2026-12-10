@@ -250,7 +250,9 @@ func (h Handlers) Register(routes transport.Routes) error {
 			Path:           "/api/v1/site/config",
 			OperationOwner: "runtimeconfig",
 			OperationName:  "GET /api/v1/site/config",
-			Handle:         h.Guard.Optional(h.getSiteConfig),
+			Handle: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				h.getSiteConfig(w, r, nil)
+			}),
 		},
 		{
 			ID:             "POST /api/v1/admin/mail/test",
@@ -710,35 +712,26 @@ func (h Handlers) publicPolicies(ctx context.Context) (map[string]publicPolicy, 
 	return policies, records, nil
 }
 
-func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *access.Principal) {
-	ctx := r.Context()
+// BuildSiteConfig assembles the public site configuration payload from cached runtime namespaces.
+func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 	policies, records, err := h.publicPolicies(ctx)
 	if err != nil {
-		transport.ReportResult(ctx, transport.Failure(err))
-		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
-		return
+		return nil, err
 	}
 	cfg, _, err := api.LoadSiteBranding(ctx, records)
 	if err != nil {
-		transport.ReportResult(ctx, transport.Failure(err))
-		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
-		return
+		return nil, err
 	}
 	portal, _, err := api.LoadSitePortal(ctx, records)
 	if err != nil {
-		transport.ReportResult(ctx, transport.Failure(err))
-		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
-		return
+		return nil, err
 	}
 	mailReady := false
 	if h.Mail != nil {
 		ready, err := h.Mail.Ready(ctx)
 		mailReady = err == nil && ready
 	}
-
-	transport.ReportResult(ctx, transport.Succeeded)
-	w.Header().Set("Cache-Control", "public, max-age=30")
-	h.Responder.OK(w, r, siteConfigDTO{
+	return siteConfigDTO{
 		SiteName:            cfg.SiteName,
 		SiteTagline:         cfg.SiteTagline,
 		LogoURL:             cfg.LogoURL,
@@ -805,7 +798,20 @@ func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *acces
 			CollabEnabled:         policies["library.collab"].enabled("collabEnabled"),
 			NotificationsEnabled:  policies["notifications"].enabled("inAppEnabled"),
 		},
-	})
+	}, nil
+}
+
+func (h Handlers) getSiteConfig(w http.ResponseWriter, r *http.Request, _ *access.Principal) {
+	ctx := r.Context()
+	dto, err := h.BuildSiteConfig(ctx)
+	if err != nil {
+		transport.ReportResult(ctx, transport.Failure(err))
+		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
+		return
+	}
+	transport.ReportResult(ctx, transport.Succeeded)
+	w.Header().Set("Cache-Control", "public, max-age=30")
+	h.Responder.OK(w, r, dto)
 }
 
 func (h Handlers) testMailDelivery(w http.ResponseWriter, r *http.Request, p access.Principal) {

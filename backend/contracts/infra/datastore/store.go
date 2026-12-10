@@ -17,9 +17,12 @@ type Capabilities struct {
 }
 
 // IndexKey specifies one ordered key in an IndexSpec.
+// KeyType is optional; when set (ValueNumber or ValueBool), SQL JSONB drivers
+// build typed expression indexes matching numeric/boolean filter casts.
 type IndexKey struct {
-	Field string `json:"field"`
-	Desc  bool   `json:"desc,omitempty"`
+	Field   string    `json:"field"`
+	Desc    bool      `json:"desc,omitempty"`
+	KeyType ValueType `json:"keyType,omitempty"`
 }
 
 // IndexSpec declares an engine-agnostic index on a logical collection.
@@ -77,6 +80,7 @@ func WithProjection(fields ...string) FindOption {
 type FindOneOptions struct {
 	Sort        []SortKey
 	PrimaryRead bool
+	Projection  []string
 }
 
 type FindOneOption func(*FindOneOptions)
@@ -85,6 +89,9 @@ func WithOneSort(keys ...SortKey) FindOneOption {
 	return func(o *FindOneOptions) { o.Sort = append(o.Sort, keys...) }
 }
 func WithOnePrimaryRead() FindOneOption { return func(o *FindOneOptions) { o.PrimaryRead = true } }
+func WithOneProjection(fields ...string) FindOneOption {
+	return func(o *FindOneOptions) { o.Projection = append(o.Projection, fields...) }
+}
 
 // WriteOptions configures Replace and UpdateOne.
 type WriteOptions struct {

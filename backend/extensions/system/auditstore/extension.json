@@ -26,7 +26,8 @@
         "AUDIT_READER_ROLE",
         "AUDIT_RETENTION_DAYS",
         "AUDIT_JOURNAL_PATH",
-        "AUDIT_JOURNAL_CAPACITY"
+        "AUDIT_JOURNAL_CAPACITY",
+        "AUDIT_DELIVERY_MODE"
       ],
       "requires": [
         {

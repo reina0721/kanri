@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	sessionCacheTTL        = 15 * time.Second
+	sessionCacheTTL        = 60 * time.Second
 	lastSeenThrottleMillis = int64(5 * time.Minute / time.Millisecond)
 )
 
@@ -39,8 +39,11 @@ type sessionDoc struct {
 }
 
 type cachedSession struct {
-	found     bool
-	principal access.Principal
+	found      bool
+	expiresAt  int64
+	lastSeenAt int64
+	loadedAt   int64
+	principal  access.Principal
 }
 
 // CreateSession stores a hashed multi-device session row and returns its UUIDv7 sessionId.
@@ -103,6 +106,21 @@ func activeSession(where datastore.Filter, now int64) datastore.Filter {
 	return datastore.And(where, datastore.Eq("revokedAt", nil), datastore.Gt("expiresAt", now))
 }
 
+func (s *Store) hasActiveBroker() bool {
+	if s.broker == nil {
+		return false
+	}
+	type activeChecker interface{ Active() bool }
+	if ac, ok := s.broker.(activeChecker); ok {
+		return ac.Active()
+	}
+	return true
+}
+
+func (s *Store) useCoherentSessionCache() bool {
+	return s.sessionCache != nil && s.hasActiveBroker() && s.validationMode != ValidationModeStrictPrimary
+}
+
 func (s *Store) resolveSession(ctx context.Context, rawToken string, cache hotcache.Namespace) (access.Principal, bool, error) {
 	if rawToken == "" {
 		return access.Principal{}, false, nil
@@ -113,6 +131,53 @@ func (s *Store) resolveSession(ctx context.Context, rawToken string, cache hotca
 	}
 	tokenHash := credentials.HashSessionToken(rawToken)
 	now := s.nowMillis()
+
+	// Coherent L1-first path (0 DB RTT on cache hit): safe only when an active realtime.Broker
+	// is wired so revocations, factor resets, and restrictions immediately evict L1 across all nodes.
+	// RequireBearerOnly passes cache == nil and ALWAYS bypasses this path.
+	if cache != nil && s.useCoherentSessionCache() {
+		snap, err := hotcache.GetOrLoadWithTTL(ctx, cache, tokenHash, func(loadCtx context.Context) (cachedSession, time.Duration, error) {
+			loadedAt := s.nowMillis()
+			rows, qErr := datastore.FindAll[sessionDoc](loadCtx, st.Collection(ColUserSessions),
+				activeSession(datastore.Eq("tokenHash", tokenHash), now),
+				datastore.WithPrimaryRead(), datastore.WithLimit(1),
+				datastore.WithProjection("sessionId", "accountId", "uid", "lastSeenAt", "expiresAt"))
+			if qErr != nil || len(rows) == 0 {
+				return cachedSession{}, -1, qErr
+			}
+			doc := rows[0]
+			p, found, pErr := s.loadPrincipal(loadCtx, st, doc, now)
+			if pErr != nil || !found {
+				return cachedSession{}, -1, pErr
+			}
+			ttl := min(sessionCacheTTL, time.Duration(doc.ExpiresAt-s.nowMillis())*time.Millisecond)
+			if ttl <= 0 {
+				return cachedSession{}, -1, nil
+			}
+			return cachedSession{found: true, expiresAt: doc.ExpiresAt, lastSeenAt: doc.LastSeenAt, loadedAt: loadedAt, principal: p}, ttl, nil
+		})
+		if err != nil {
+			return access.Principal{}, false, err
+		}
+		if snap.found && !s.isSessionRevoked(snap.principal.AccountID, snap.loadedAt) {
+			if snap.expiresAt <= s.nowMillis() {
+				return access.Principal{}, false, nil
+			}
+			if now-snap.lastSeenAt >= lastSeenThrottleMillis {
+				s.queueLastSeen(snap.principal.SessionID, now)
+			}
+			return snap.principal, true, nil
+		}
+		if snap.found {
+			// Entry predates an account-level revocation watermark; evict and verify against primary DB.
+			cache.Delete(tokenHash)
+		} else {
+			return access.Principal{}, false, nil
+		}
+	}
+
+	// Strict primary path (RequireBearerOnly, AUTH_SESSION_VALIDATION_MODE=strict_primary,
+	// brokerless deployments, or post-revocation watermark re-verification): never serves L1 cached Principal.
 	rows, err := datastore.FindAll[sessionDoc](ctx, st.Collection(ColUserSessions),
 		activeSession(datastore.Eq("tokenHash", tokenHash), now),
 		datastore.WithPrimaryRead(), datastore.WithLimit(1),
@@ -121,24 +186,14 @@ func (s *Store) resolveSession(ctx context.Context, rawToken string, cache hotca
 		return access.Principal{}, false, err
 	}
 	doc := rows[0]
-	if cache == nil {
-		return s.loadPrincipal(ctx, st, doc, now)
-	}
-	snap, err := hotcache.GetOrLoadWithTTL(ctx, cache, tokenHash, func(loadCtx context.Context) (cachedSession, time.Duration, error) {
-		p, found, err := s.loadPrincipal(loadCtx, st, doc, now)
-		if err != nil || !found {
-			return cachedSession{}, -1, err
-		}
-		ttl := min(sessionCacheTTL, time.Duration(doc.ExpiresAt-s.nowMillis())*time.Millisecond)
-		if ttl <= 0 {
-			return cachedSession{}, -1, nil
-		}
-		return cachedSession{found: true, principal: p}, ttl, nil
-	})
-	if err != nil || !snap.found || snap.principal.SessionID != doc.SessionID || snap.principal.AccountID != doc.AccountID || doc.ExpiresAt <= s.nowMillis() {
+	p, found, err := s.loadPrincipal(ctx, st, doc, now)
+	if err != nil || !found {
 		return access.Principal{}, false, err
 	}
-	return snap.principal, true, nil
+	if now-doc.LastSeenAt >= lastSeenThrottleMillis {
+		s.queueLastSeen(doc.SessionID, now)
+	}
+	return p, true, nil
 }
 
 func (s *Store) loadPrincipal(ctx context.Context, st datastore.Store, doc sessionDoc, now int64) (access.Principal, bool, error) {
@@ -182,12 +237,9 @@ func (s *Store) loadPrincipal(ctx context.Context, st datastore.Store, doc sessi
 		}
 	}
 
-	// Throttled best-effort lastSeenAt touch (at most once per 5 minutes per session).
+	// Coalesce lastSeenAt updates off the synchronous auth request path (flushed asynchronously every 30s).
 	if now-doc.LastSeenAt >= lastSeenThrottleMillis {
-		_, _ = st.Collection(ColUserSessions).UpdateOne(ctx,
-			datastore.And(datastore.Eq("sessionId", doc.SessionID), datastore.Eq("revokedAt", nil)),
-			datastore.NewUpdate().Set("lastSeenAt", now),
-		) // best-effort activity timestamp does not affect authentication validity
+		s.queueLastSeen(doc.SessionID, now)
 	}
 
 	return access.Principal{
@@ -323,8 +375,11 @@ func (s *Store) RevokeSession(ctx context.Context, sessionID string, now int64) 
 	if err != nil || !found {
 		return err
 	}
-	if s.sessionCache != nil && prev.TokenHash != "" {
-		s.sessionCache.Delete(prev.TokenHash)
+	if prev.TokenHash != "" {
+		if s.sessionCache != nil {
+			s.sessionCache.Delete(prev.TokenHash)
+		}
+		s.broadcastSessionInvalidation(sessionInvalidationMsg{TokenHashes: []string{prev.TokenHash}})
 	}
 	return nil
 }
@@ -352,14 +407,17 @@ func (s *Store) RevokeOwnedSession(ctx context.Context, accountID, sessionID str
 	if err != nil || !found {
 		return false, err
 	}
-	if s.sessionCache != nil && prev.TokenHash != "" {
-		s.sessionCache.Delete(prev.TokenHash)
+	if prev.TokenHash != "" {
+		if s.sessionCache != nil {
+			s.sessionCache.Delete(prev.TokenHash)
+		}
+		s.broadcastSessionInvalidation(sessionInvalidationMsg{TokenHashes: []string{prev.TokenHash}})
 	}
 	return true, nil
 }
 
 // RevokeAllSessions revokes every active session for accountID except optional exceptSessionID,
-// and immediately invalidates all affected session cache entries.
+// and immediately invalidates all affected session cache entries locally and across replicas.
 func (s *Store) RevokeAllSessions(ctx context.Context, accountID, exceptSessionID string, now int64) error {
 	if accountID == "" {
 		return nil
@@ -378,11 +436,22 @@ func (s *Store) RevokeAllSessions(ctx context.Context, accountID, exceptSessionI
 	filter := datastore.And(filters...)
 	var hashes []string
 	var purgeAll bool
-	if s.sessionCache != nil {
+	if s.sessionCache != nil || s.broker != nil {
 		hashes, purgeAll = s.collectTokenHashes(ctx, filter)
 	}
 	if _, err := col.UpdateMany(ctx, filter, datastore.NewUpdate().Set("revokedAt", now)); err != nil {
 		return err
+	}
+	datastore.AfterCommit(ctx, func() {
+		s.evictAndBroadcastSessions(accountID, hashes, purgeAll)
+	})
+	return nil
+}
+
+func (s *Store) evictAndBroadcastSessions(accountID string, hashes []string, purgeAll bool) {
+	revAt := s.nowMillis()
+	if accountID != "" {
+		s.markAccountRevoked(accountID, revAt)
 	}
 	if s.sessionCache != nil {
 		if purgeAll {
@@ -393,24 +462,36 @@ func (s *Store) RevokeAllSessions(ctx context.Context, accountID, exceptSessionI
 			}
 		}
 	}
-	return nil
+	s.broadcastSessionInvalidation(sessionInvalidationMsg{
+		TokenHashes: hashes,
+		AccountID:   accountID,
+		RevokedAt:   revAt,
+		PurgeAll:    purgeAll,
+	})
 }
 
 func (s *Store) invalidateAccountSessions(ctx context.Context, accountID string) {
-	if s.sessionCache == nil || accountID == "" {
+	if accountID == "" {
+		return
+	}
+	datastore.AfterCommit(ctx, func() {
+		s.invalidateAccountSessionsNow(context.Background(), accountID)
+	})
+}
+
+func (s *Store) invalidateAccountSessionsNow(ctx context.Context, accountID string) {
+	if accountID == "" {
+		return
+	}
+	s.invalidateDirectoryEntry(accountID, 0)
+	if s.sessionCache == nil && s.broker == nil {
 		return
 	}
 	hashes, purgeAll := s.collectTokenHashes(ctx, datastore.And(
 		datastore.Eq("accountId", accountID),
 		datastore.Eq("revokedAt", nil),
 	))
-	if purgeAll {
-		s.sessionCache.Purge()
-		return
-	}
-	for _, h := range hashes {
-		s.sessionCache.Delete(h)
-	}
+	s.evictAndBroadcastSessions(accountID, hashes, purgeAll)
 }
 
 func (s *Store) collectTokenHashes(ctx context.Context, filter datastore.Filter) ([]string, bool) {
@@ -421,7 +502,7 @@ func (s *Store) collectTokenHashes(ctx context.Context, filter datastore.Filter)
 	}
 	rows, err := datastore.FindAll[struct {
 		TokenHash string `json:"tokenHash"`
-	}](ctx, col, filter, datastore.WithLimit(maxExact+1))
+	}](ctx, col, filter, datastore.WithPrimaryRead(), datastore.WithLimit(maxExact+1), datastore.WithProjection("tokenHash"))
 	if err != nil {
 		return nil, true
 	}

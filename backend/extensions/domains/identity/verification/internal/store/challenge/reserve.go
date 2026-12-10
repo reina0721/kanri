@@ -46,6 +46,7 @@ func (s *Challenges) reserve(ctx context.Context, in store.EmailReservationInput
 		return nil, errors.New("verification mail requires a committed reservation")
 	}
 	col, key := s.challenges(st, in.Bound)
+	// rtt-guard:bounded fixed 4-attempt optimistic concurrency retry
 	for range 4 {
 		var receipt *store.DeliveryReservation
 		err := st.WithinTx(ctx, func(tx context.Context) error {

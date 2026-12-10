@@ -87,16 +87,18 @@ export function CapacityGcPanel() {
   const gcStatsQ = useQuery({
     queryKey: ['admin-storage-gc-stats'],
     queryFn: () => adminAPI.getStorageGCStats(),
+    staleTime: 10_000,
   })
 
   const spacesQ = useQuery({
-    queryKey: ['admin-spaces'],
+    queryKey: ['admin-spaces', { includeArchived: true }],
     queryFn: () => adminAPI.adminListSpaces(true),
   })
 
   const schedulesQ = useQuery({
     queryKey: ['admin-job-schedules'],
     queryFn: () => adminAPI.listJobSchedules(),
+    staleTime: 10_000,
   })
 
   const jobsQ = useQuery({
@@ -107,6 +109,7 @@ export function CapacityGcPanel() {
         page: 1,
         pageSize: 20,
       }),
+    staleTime: 10_000,
   })
 
   const reconcileMut = useMutation({
@@ -116,6 +119,7 @@ export function CapacityGcPanel() {
       void qc.invalidateQueries({ queryKey: ['admin-storage-usage-global'] })
       void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
       void qc.invalidateQueries({ queryKey: ['admin-spaces'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })

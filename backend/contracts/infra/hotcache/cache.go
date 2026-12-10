@@ -59,12 +59,50 @@ type Factory interface {
 	Namespace(spec Spec) (Namespace, error)
 }
 
+// EpochGuard is an optional Namespace capability that exposes a monotonic
+// invalidation epoch so batch loaders (Get + DB FindAll + Set) can avoid
+// writing stale pre-invalidation snapshots back into L1 after concurrent
+// Delete or Purge calls.
+type EpochGuard interface {
+	Epoch() uint64
+	SetIfEpoch(ctx context.Context, key string, entry Entry, expectedEpoch uint64) bool
+}
+
 type freshReadKey struct{}
 
 // WithFreshReads makes typed cache loads in this operation read their source directly.
 // Nested providers receive the same context, including when a source returns an error.
 func WithFreshReads(ctx context.Context) context.Context {
 	return context.WithValue(ctx, freshReadKey{}, true)
+}
+
+// IsFreshRead reports whether ctx requests bypassing instance-local L1 cache reads/writes.
+func IsFreshRead(ctx context.Context) bool {
+	return ctx != nil && ctx.Value(freshReadKey{}) == true
+}
+
+// Epoch returns the namespace's current invalidation epoch, or 0 if unsupported.
+func Epoch(ns Namespace) uint64 {
+	if ns == nil {
+		return 0
+	}
+	if eg, ok := ns.(EpochGuard); ok {
+		return eg.Epoch()
+	}
+	return 0
+}
+
+// SetIfEpoch writes entry into ns only when ctx does not request fresh reads and
+// no invalidation (Delete or Purge) occurred since expectedEpoch was captured.
+func SetIfEpoch(ctx context.Context, ns Namespace, key string, entry Entry, expectedEpoch uint64) bool {
+	if ns == nil || IsFreshRead(ctx) {
+		return false
+	}
+	if eg, ok := ns.(EpochGuard); ok {
+		return eg.SetIfEpoch(ctx, key, entry, expectedEpoch)
+	}
+	ns.Set(ctx, key, entry)
+	return true
 }
 
 // GetOrLoad fetches or coalesces a typed value using the namespace's DefaultTTL

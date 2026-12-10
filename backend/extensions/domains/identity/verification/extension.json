@@ -425,6 +425,7 @@
       "register": "BindMagicLink",
       "load": "LoadMagicLinkSettings",
       "config": [
+        "KANRI_WEB_URL",
         "SERVER_ROOT_URL"
       ],
       "requires": [

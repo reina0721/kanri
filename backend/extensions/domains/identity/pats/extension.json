@@ -135,6 +135,13 @@
           "to": "in.Clock"
         },
         {
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Broker"
+        },
+        {
           "name": "telemetry.logger",
           "range": "1.0",
           "optional": true,

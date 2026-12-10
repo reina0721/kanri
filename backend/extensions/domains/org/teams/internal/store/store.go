@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -10,19 +11,27 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/org/teams/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/org/teams/internal/teams"
+	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
 const (
-	OwnerID        = "domains.teams"
-	colTeams       = "org_teams"
-	colTeamMembers = "org_team_members"
-	colTeamState   = "org_team_state"
-	epochDocID     = "membership_epoch"
-	cacheTTL       = 30 * time.Second
+	OwnerID                   = "domains.teams"
+	colTeams                  = "org_teams"
+	colTeamMembers            = "org_team_members"
+	colTeamState              = "org_team_state"
+	epochDocID                = "membership_epoch"
+	cacheTTL                  = 30 * time.Second
+	membershipInvalidChannel  = "teams:membership-invalidated"
 )
+
+type membershipInvalidMsg struct {
+	AccountID string `json:"accountId,omitempty"`
+	PurgeAll  bool   `json:"purgeAll,omitempty"`
+}
 
 type teamDoc struct {
 	TeamID          string   `ds:"teamId"`
@@ -117,10 +126,15 @@ type Store struct {
 	handle datastore.Handle
 	cache  hotcache.Namespace
 	clock  clock.Source
+	broker realtime.Broker
 }
 
 func New(handle datastore.Handle, factory hotcache.Factory, clk clock.Source) (*Store, error) {
-	s := &Store{handle: handle, clock: clk}
+	return NewWithBroker(handle, factory, clk, nil)
+}
+
+func NewWithBroker(handle datastore.Handle, factory hotcache.Factory, clk clock.Source, broker realtime.Broker) (*Store, error) {
+	s := &Store{handle: handle, clock: clk, broker: broker}
 	if factory != nil {
 		ns, err := factory.Namespace(hotcache.Spec{
 			Name:       "teams-membership",
@@ -133,6 +147,38 @@ func New(handle datastore.Handle, factory hotcache.Factory, clk clock.Source) (*
 		s.cache = ns
 	}
 	return s, nil
+}
+
+// Unit subscribes to cross-node team membership invalidations so ACL evaluation
+// across replicas observes membership changes immediately instead of waiting 30s.
+func (s *Store) Unit(id string) host.Unit {
+	return host.Unit{
+		ID: id,
+		Start: func(ctx context.Context, res host.ResourceScope, _ host.TaskScope) error {
+			if s == nil || s.broker == nil {
+				return nil
+			}
+			unsub, err := s.broker.Subscribe(ctx, membershipInvalidChannel, func(_ context.Context, payload []byte) {
+				if s.cache == nil {
+					return
+				}
+				var msg membershipInvalidMsg
+				if err := json.Unmarshal(payload, &msg); err != nil || msg.PurgeAll || msg.AccountID == "" {
+					s.cache.Purge()
+					return
+				}
+				s.cache.Delete("m:" + msg.AccountID)
+				s.cache.Delete("epoch")
+			})
+			if err != nil {
+				return err
+			}
+			return res.Defer("teams-membership-invalidation-unsub", func(context.Context) error {
+				unsub()
+				return nil
+			})
+		},
+	}
 }
 
 func (s *Store) store() (datastore.Store, error) {
@@ -178,15 +224,23 @@ func (s *Store) PurgeCaches() {
 }
 
 func (s *Store) invalidateCache(accountID string) {
-	if s.cache == nil {
-		return
+	if s.cache != nil {
+		if accountID == "" {
+			s.cache.Purge()
+		} else {
+			s.cache.Delete("m:" + accountID)
+			s.cache.Delete("epoch")
+		}
 	}
-	if accountID == "" {
-		s.cache.Purge()
-		return
+	if s.broker != nil {
+		msg := membershipInvalidMsg{AccountID: accountID, PurgeAll: accountID == ""}
+		if raw, err := json.Marshal(msg); err == nil {
+			pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// Best-effort cross-node team membership invalidation; local cache is already evicted.
+			_ = s.broker.Publish(pubCtx, membershipInvalidChannel, raw)
+			cancel()
+		}
 	}
-	s.cache.Delete("m:" + accountID)
-	s.cache.Delete("epoch")
 }
 
 func (s *Store) MembershipEpoch(ctx context.Context) (int64, error) {
@@ -440,6 +494,7 @@ func (s *Store) UpdateTeam(ctx context.Context, in api.UpdateTeamInput) (api.Tea
 				rebuilt := make([]string, 0, len(newAncestors)+len(d.AncestorTeamIDs)-idx)
 				rebuilt = append(rebuilt, newAncestors...)
 				rebuilt = append(rebuilt, d.AncestorTeamIDs[idx:]...)
+				// rtt-guard:bounded per-descendant ancestor path rewrite on team reparent
 				if _, err := teamsCol.UpdateOne(
 					txCtx,
 					datastore.Eq("teamId", d.TeamID),
@@ -459,6 +514,14 @@ func (s *Store) UpdateTeam(ctx context.Context, in api.UpdateTeamInput) (api.Tea
 	}
 	s.invalidateCache("")
 	return toTeam(updated), nil
+}
+
+func (s *Store) CountTeams(ctx context.Context) (int64, error) {
+	st, err := s.store()
+	if err != nil {
+		return 0, err
+	}
+	return st.Collection(colTeams).Count(ctx, datastore.All())
 }
 
 func (s *Store) DeleteTeam(ctx context.Context, teamID string, _ int64) error {
@@ -922,6 +985,9 @@ func (s *Store) BatchMutateMembers(ctx context.Context, teamID string, add []api
 	var addedCount, removedCount int
 	touched := make([]string, 0, len(add)+len(remove))
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		addedCount = 0
+		removedCount = 0
+		touched = touched[:0]
 		teamsCol := st.Collection(colTeams)
 		membersCol := st.Collection(colTeamMembers)
 		var tDoc teamDoc
@@ -932,51 +998,120 @@ func (s *Store) BatchMutateMembers(ctx context.Context, teamID string, add []api
 		if !found {
 			return api.ErrNotFound
 		}
-		for _, entry := range add {
-			aid := strings.TrimSpace(entry.AccountID)
-			role := entry.Role
-			if role == "" {
-				role = api.RoleMember
+		var memberDelta int64
+		if len(add) > 0 {
+			addByID := make(map[string]string, len(add))
+			addOrder := make([]string, 0, len(add))
+			for _, entry := range add {
+				aid := strings.TrimSpace(entry.AccountID)
+				if aid == "" {
+					continue
+				}
+				role := entry.Role
+				if role == "" {
+					role = api.RoleMember
+				}
+				if _, seen := addByID[aid]; !seen {
+					addOrder = append(addOrder, aid)
+				}
+				addByID[aid] = role
 			}
-			var existing memberDoc
-			existed, err := membersCol.FindOne(txCtx, datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("accountId", aid)), &existing, datastore.WithOnePrimaryRead())
+			existingRows, err := datastore.FindAll[memberDoc](
+				txCtx,
+				membersCol,
+				datastore.And(datastore.Eq("teamId", teamID), datastore.In("accountId", addOrder...)),
+				datastore.WithPrimaryRead(),
+			)
 			if err != nil {
 				return err
 			}
-			if existed {
-				if _, err := membersCol.UpdateOne(txCtx, datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("accountId", aid)), datastore.NewUpdate().Set("role", role)); err != nil {
-					return err
-				}
-			} else {
-				if err := membersCol.Insert(txCtx, memberDoc{
-					TeamID:    teamID,
-					AccountID: aid,
-					Role:      role,
-					AddedBy:   actorID,
-					AddedAt:   now,
-				}); err != nil {
-					return err
-				}
-				if _, err := teamsCol.UpdateOne(txCtx, datastore.Eq("teamId", teamID), datastore.NewUpdate().Inc("memberCount", int64(1)).Set("updatedAt", now)); err != nil {
-					return err
-				}
+			existingMap := make(map[string]memberDoc, len(existingRows))
+			for _, row := range existingRows {
+				existingMap[row.AccountID] = row
 			}
-			addedCount++
-			touched = append(touched, aid)
-		}
-		for _, rawID := range remove {
-			aid := strings.TrimSpace(rawID)
-			if aid == "" {
-				continue
-			}
-			deleted, err := membersCol.DeleteOne(txCtx, datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("accountId", aid)))
-			if err != nil {
-				return err
-			}
-			if deleted > 0 {
-				_ = s.decrementMemberCount(txCtx, st, teamID, now)
-				removedCount++
+			toInsert := make([]any, 0, len(addOrder))
+			roleUpdates := map[string][]string{}
+			for _, aid := range addOrder {
+				role := addByID[aid]
+				if _, existed := existingMap[aid]; existed {
+					roleUpdates[role] = append(roleUpdates[role], aid)
+				} else {
+					toInsert = append(toInsert, memberDoc{
+						TeamID:    teamID,
+						AccountID: aid,
+						Role:      role,
+						AddedBy:   actorID,
+						AddedAt:   now,
+					})
+				}
+				addedCount++
 				touched = append(touched, aid)
+			}
+			if len(toInsert) > 0 {
+				if err := datastore.InsertBatch(txCtx, st, colTeamMembers, toInsert); err != nil {
+					return err
+				}
+				memberDelta += int64(len(toInsert))
+			}
+			// rtt-guard:bounded grouped by distinct team role enum (at most 2-3 roles)
+			for role, ids := range roleUpdates {
+				if _, err := membersCol.UpdateMany(
+					txCtx,
+					datastore.And(datastore.Eq("teamId", teamID), datastore.In("accountId", ids...)),
+					datastore.NewUpdate().Set("role", role),
+				); err != nil {
+					return err
+				}
+			}
+		}
+		if len(remove) > 0 {
+			removeIDs := make([]string, 0, len(remove))
+			for _, rawID := range remove {
+				aid := strings.TrimSpace(rawID)
+				if aid != "" && !slices.Contains(removeIDs, aid) {
+					removeIDs = append(removeIDs, aid)
+				}
+			}
+			if len(removeIDs) > 0 {
+				deleted, err := membersCol.DeleteMany(
+					txCtx,
+					datastore.And(datastore.Eq("teamId", teamID), datastore.In("accountId", removeIDs...)),
+				)
+				if err != nil {
+					return err
+				}
+				if deleted > 0 {
+					removedCount += int(deleted)
+					memberDelta -= deleted
+					touched = append(touched, removeIDs...)
+				}
+			}
+		}
+		if memberDelta > 0 {
+			if _, err := teamsCol.UpdateOne(
+				txCtx,
+				datastore.Eq("teamId", teamID),
+				datastore.NewUpdate().Inc("memberCount", memberDelta).Set("updatedAt", now),
+			); err != nil {
+				return err
+			}
+		} else if memberDelta < 0 {
+			matched, err := teamsCol.UpdateOne(
+				txCtx,
+				datastore.And(datastore.Eq("teamId", teamID), datastore.Gte("memberCount", -memberDelta)),
+				datastore.NewUpdate().Inc("memberCount", memberDelta).Set("updatedAt", now),
+			)
+			if err != nil {
+				return err
+			}
+			if matched == 0 {
+				if _, err := teamsCol.UpdateOne(
+					txCtx,
+					datastore.Eq("teamId", teamID),
+					datastore.NewUpdate().Set("memberCount", int64(0)).Set("updatedAt", now),
+				); err != nil {
+					return err
+				}
 			}
 		}
 		if addedCount > 0 || removedCount > 0 {

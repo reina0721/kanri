@@ -133,8 +133,13 @@ type DirectoryQuery struct {
 	IncludeEmail bool
 }
 
+type MeProvider interface {
+	BuildMePayload(ctx context.Context, accountID string) (any, error)
+}
+
 type Store interface {
 	GetMe(ctx context.Context, accountID string) (Profile, Settings, error)
+	CountUsers(ctx context.Context) (int64, error)
 	UpdateProfile(ctx context.Context, accountID string, uid int64, patch ProfilePatch) (Profile, error)
 	GetSettings(ctx context.Context, accountID string) (Settings, error)
 	UpdateSettings(ctx context.Context, accountID string, uid int64, fields map[string]any, now int64) (Settings, error)

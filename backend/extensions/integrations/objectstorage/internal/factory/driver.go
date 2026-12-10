@@ -161,12 +161,14 @@ func parseS3Options(spec storage.StoreSpec, httpClient *http.Client, gate depend
 	}
 	accessKey, _ := spec.Config["accessKeyId"].(string)
 	secretKey, _ := spec.Config["secretAccessKey"].(string)
-	pathStyle := false
+	pathStyle := true
 	switch v := spec.Config["pathStyle"].(type) {
 	case bool:
 		pathStyle = v
 	case string:
-		pathStyle, _ = strconv.ParseBool(strings.TrimSpace(v))
+		if parsed, parseErr := strconv.ParseBool(strings.TrimSpace(v)); parseErr == nil {
+			pathStyle = parsed
+		}
 	}
 	return s3driver.Options{
 		Endpoint:        strings.TrimSpace(endpoint),
@@ -194,13 +196,6 @@ func (f *S3DriverFactory) Probe(ctx context.Context, spec storage.StoreSpec, opt
 	st := s3driver.New(s3Opts)
 	pCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	if err := st.Open(pCtx); err != nil {
-		return storage.ProbeResult{OK: false, Code: "blob.s3.open_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
-	}
-	defer func() {
-		// Best-effort probe store close after connectivity probe completes.
-		_ = st.Close()
-	}()
 	if _, err := st.ListPrefix(pCtx, ".kanri-probe/", 1, ""); err != nil {
 		return storage.ProbeResult{OK: false, Code: "blob.s3.probe_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
 	}

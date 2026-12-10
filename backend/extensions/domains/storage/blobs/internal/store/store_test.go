@@ -39,6 +39,20 @@ func matchFilter(doc map[string]any, f datastore.Filter) bool {
 			return f.Value == nil
 		}
 		return v == f.Value
+	case datastore.OpNe:
+		v, ok := doc[f.Field]
+		if !ok {
+			return f.Value != nil
+		}
+		return v != f.Value
+	case datastore.OpLte:
+		v, ok := doc[f.Field]
+		if !ok {
+			return false
+		}
+		lhs, okL := toInt64Test(v)
+		rhs, okR := toInt64Test(f.Value)
+		return okL && okR && lhs <= rhs
 	case datastore.OpIn:
 		v, ok := doc[f.Field]
 		if !ok {
@@ -52,6 +66,19 @@ func matchFilter(doc map[string]any, f datastore.Filter) bool {
 		return false
 	default:
 		return false
+	}
+}
+
+func toInt64Test(v any) (int64, bool) {
+	switch x := v.(type) {
+	case int64:
+		return x, true
+	case int:
+		return int64(x), true
+	case float64:
+		return int64(x), true
+	default:
+		return 0, false
 	}
 }
 
@@ -217,8 +244,20 @@ func (c *memCollection) DeleteOne(_ context.Context, filter datastore.Filter) (i
 	return 0, nil
 }
 
-func (c *memCollection) DeleteMany(_ context.Context, _ datastore.Filter) (int64, error) {
-	return 0, nil
+func (c *memCollection) DeleteMany(_ context.Context, filter datastore.Filter) (int64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	kept := make([]map[string]any, 0, len(c.docs))
+	var n int64
+	for _, d := range c.docs {
+		if matchFilter(d, filter) {
+			n++
+			continue
+		}
+		kept = append(kept, d)
+	}
+	c.docs = kept
+	return n, nil
 }
 func (c *memCollection) LockForUpdate(_ context.Context, _ datastore.Filter) error { return nil }
 

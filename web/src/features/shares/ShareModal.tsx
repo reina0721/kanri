@@ -55,7 +55,10 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
   const [createdToken, setCreatedToken] = useState<string | null>(null)
   const sharePath = createdToken ? '/share/' + encodeURIComponent(createdToken) : ''
   const currentUrl = window.location.origin + BASE_PATH + sharePath
-  const publicUrl = publicShareUrl(publicBaseUrl, sharePath)
+  const deploymentUrl = document.querySelector<HTMLMetaElement>(
+    'meta[name="kanri-web-url"]',
+  )?.content
+  const publicUrl = publicShareUrl(publicBaseUrl || deploymentUrl || '', sharePath)
   const [links, setLinks] = useState<ShareLink[]>([])
   const [loading, setLoading] = useState(false)
 

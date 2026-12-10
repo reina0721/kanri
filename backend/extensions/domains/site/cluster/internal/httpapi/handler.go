@@ -4,6 +4,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
@@ -17,7 +18,42 @@ import (
 const PermClusterRead = "admin.cluster.read"
 
 type Guard interface {
+	RequireSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 	RequirePermission(string, func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+}
+
+type PlatformPermCheck interface {
+	AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error)
+}
+
+type UserCounter interface {
+	CountUsers(ctx context.Context) (int64, error)
+}
+
+type TeamCounter interface {
+	CountTeams(ctx context.Context) (int64, error)
+}
+
+type SyncClientCounter interface {
+	CountClients(ctx context.Context) (int64, error)
+}
+
+type SpaceStorageSummary = struct {
+	TotalSpaces         int64
+	UniquePhysicalBytes int64
+	LogicalUsedBytes    int64
+	TrashUsedBytes      int64
+	HistoryUsedBytes    int64
+	BlobCount           int64
+	DeduplicationRatio  float64
+	GlobalQuotaBytes    int64
+	UsagePercent        float64
+	WarningPercent      int
+	WarningTriggered    bool
+}
+
+type SpaceSummaryProvider interface {
+	DashboardStorageSummary(ctx context.Context) (SpaceStorageSummary, error)
 }
 
 type ProbeResult = struct {
@@ -33,12 +69,17 @@ type ProbeInspector interface {
 }
 
 type Handlers struct {
-	Store      *store.Store
-	Guard      Guard
-	Responder  transport.Responder
-	Probes     ProbeInspector
-	RuntimeCfg runtimecfg.Reader
-	Clock      clock.Source
+	Store       *store.Store
+	Guard       Guard
+	PermCheck   PlatformPermCheck
+	Responder   transport.Responder
+	Probes      ProbeInspector
+	RuntimeCfg  runtimecfg.Reader
+	Clock       clock.Source
+	Users       UserCounter
+	Teams       TeamCounter
+	Spaces      SpaceSummaryProvider
+	SyncClients SyncClientCounter
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -60,6 +101,14 @@ func (h Handlers) Register(routes transport.Routes) error {
 			OperationName:  "GET /api/v1/admin/cluster/health",
 			Permission:     PermClusterRead,
 			Handle:         h.Guard.RequirePermission(PermClusterRead, h.getHealth),
+		},
+		{
+			ID:             "GET /api/v1/admin/dashboard/summary",
+			Method:         http.MethodGet,
+			Path:           "/api/v1/admin/dashboard/summary",
+			OperationOwner: "cluster",
+			OperationName:  "GET /api/v1/admin/dashboard/summary",
+			Handle:         h.Guard.RequireSession(h.getDashboardSummary),
 		},
 	} {
 		if err := routes.AddRoute(rt); err != nil {
@@ -182,5 +231,200 @@ func (h Handlers) getHealth(w http.ResponseWriter, r *http.Request, _ access.Pri
 			})
 		}
 	}
+	h.Responder.OK(w, r, resp)
+}
+
+type dashboardClusterSummaryDTO struct {
+	OnlineCount  int `json:"onlineCount"`
+	StaleCount   int `json:"staleCount"`
+	OfflineCount int `json:"offlineCount"`
+	TotalCount   int `json:"totalCount"`
+}
+
+type dashboardStorageSummaryDTO struct {
+	TotalSpaces         int64   `json:"totalSpaces"`
+	UniquePhysicalBytes int64   `json:"uniquePhysicalBytes"`
+	LogicalUsedBytes    int64   `json:"logicalUsedBytes"`
+	TrashUsedBytes      int64   `json:"trashUsedBytes"`
+	HistoryUsedBytes    int64   `json:"historyUsedBytes"`
+	BlobCount           int64   `json:"blobCount"`
+	DeduplicationRatio  float64 `json:"deduplicationRatio"`
+	GlobalQuotaBytes    int64   `json:"globalQuotaBytes"`
+	UsagePercent        float64 `json:"usagePercent"`
+	WarningPercent      int     `json:"warningPercent"`
+	WarningTriggered    bool    `json:"warningTriggered"`
+}
+
+type dashboardHealthSummaryDTO struct {
+	Live      bool   `json:"live"`
+	Ready     bool   `json:"ready"`
+	CheckedAt string `json:"checkedAt"`
+}
+
+type dashboardSummaryResponse struct {
+	UsersCount       *int64                      `json:"usersCount,omitempty"`
+	TeamsCount       *int64                      `json:"teamsCount,omitempty"`
+	SpacesCount      *int64                      `json:"spacesCount,omitempty"`
+	SyncClientsCount *int64                      `json:"syncClientsCount,omitempty"`
+	Storage          *dashboardStorageSummaryDTO `json:"storage,omitempty"`
+	Cluster          *dashboardClusterSummaryDTO `json:"cluster,omitempty"`
+	Health           dashboardHealthSummaryDTO   `json:"health"`
+}
+
+var consoleSubAdminReadPerms = []string{
+	"admin.audit.read",
+	"admin.rbac.read",
+	"admin.rbac.roles.read",
+	"admin.rbac.users.read",
+	"admin.rbac.permissions.read",
+	"admin.runtimeconfig.read",
+	"admin.featureflags.read",
+	"admin.invitations.read",
+	"admin.secrets.read",
+	"admin.maintenance.read",
+	"admin.system_update.read",
+	"admin.jobs.read",
+	"admin.accounts.moderate",
+	"admin.acl.presets.write",
+}
+
+func (h Handlers) canRead(ctx context.Context, p access.Principal, perm string) bool {
+	if h.PermCheck == nil {
+		return false
+	}
+	ok, err := h.PermCheck.AllowedPermission(ctx, p, perm)
+	return err == nil && ok
+}
+
+func (h Handlers) getDashboardSummary(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ctx := r.Context()
+
+	if h.PermCheck == nil {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "cluster.unavailable", nil)
+		return
+	}
+
+	allowUsers := h.canRead(ctx, p, "admin.users.read")
+	allowTeams := h.canRead(ctx, p, "admin.teams.read")
+	allowSpaces := h.canRead(ctx, p, "admin.spaces.read")
+	allowStorage := h.canRead(ctx, p, "admin.storage.read")
+	allowSync := h.canRead(ctx, p, "admin.sync.clients.read")
+	allowCluster := h.canRead(ctx, p, PermClusterRead)
+
+	hasAnyAdminAccess := allowUsers || allowTeams || allowSpaces || allowStorage || allowSync || allowCluster
+	if !hasAnyAdminAccess {
+		for _, perm := range consoleSubAdminReadPerms {
+			if h.canRead(ctx, p, perm) {
+				hasAnyAdminAccess = true
+				break
+			}
+		}
+	}
+	if !hasAnyAdminAccess {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusForbidden, "cluster.forbidden", nil)
+		return
+	}
+
+	now := clock.Now(h.Clock).UTC()
+	resp := dashboardSummaryResponse{
+		Health: dashboardHealthSummaryDTO{
+			Live:      true,
+			Ready:     true,
+			CheckedAt: now.Format(time.RFC3339),
+		},
+	}
+
+	var wg sync.WaitGroup
+	if allowUsers && h.Users != nil {
+		wg.Go(func() {
+			if n, err := h.Users.CountUsers(ctx); err == nil {
+				v := n
+				resp.UsersCount = &v
+			}
+		})
+	}
+	if allowTeams && h.Teams != nil {
+		wg.Go(func() {
+			if n, err := h.Teams.CountTeams(ctx); err == nil {
+				v := n
+				resp.TeamsCount = &v
+			}
+		})
+	}
+	if (allowSpaces || allowStorage) && h.Spaces != nil {
+		wg.Go(func() {
+			if sum, err := h.Spaces.DashboardStorageSummary(ctx); err == nil {
+				if allowSpaces {
+					v := sum.TotalSpaces
+					resp.SpacesCount = &v
+				}
+				if allowStorage {
+					resp.Storage = &dashboardStorageSummaryDTO{
+						TotalSpaces:         sum.TotalSpaces,
+						UniquePhysicalBytes: sum.UniquePhysicalBytes,
+						LogicalUsedBytes:    sum.LogicalUsedBytes,
+						TrashUsedBytes:      sum.TrashUsedBytes,
+						HistoryUsedBytes:    sum.HistoryUsedBytes,
+						BlobCount:           sum.BlobCount,
+						DeduplicationRatio:  sum.DeduplicationRatio,
+						GlobalQuotaBytes:    sum.GlobalQuotaBytes,
+						UsagePercent:        sum.UsagePercent,
+						WarningPercent:      sum.WarningPercent,
+						WarningTriggered:    sum.WarningTriggered,
+					}
+				}
+			}
+		})
+	}
+	if allowSync && h.SyncClients != nil {
+		wg.Go(func() {
+			if n, err := h.SyncClients.CountClients(ctx); err == nil {
+				v := n
+				resp.SyncClientsCount = &v
+			}
+		})
+	}
+	if allowCluster && h.Store != nil {
+		wg.Go(func() {
+			rows, err := h.Store.ListNodes(ctx)
+			if err != nil {
+				return
+			}
+			policy := store.LoadPolicy(ctx, h.RuntimeCfg)
+			staleCutoff := time.Duration(policy.StaleThresholdSeconds) * time.Second
+			c := &dashboardClusterSummaryDTO{TotalCount: len(rows)}
+			for _, n := range rows {
+				status := n.Status
+				if status != store.StatusOffline {
+					if now.Sub(n.LastHeartbeatAt.UTC()) > staleCutoff {
+						status = store.StatusStale
+					} else {
+						status = store.StatusOnline
+					}
+				}
+				switch status {
+				case store.StatusOnline:
+					c.OnlineCount++
+				case store.StatusStale:
+					c.StaleCount++
+				default:
+					c.OfflineCount++
+				}
+			}
+			resp.Cluster = c
+		})
+	}
+	if h.Probes != nil {
+		wg.Go(func() {
+			for _, pr := range h.Probes.Inspect(ctx) {
+				if !pr.OK {
+					resp.Health.Ready = false
+					break
+				}
+			}
+		})
+	}
+	wg.Wait()
 	h.Responder.OK(w, r, resp)
 }

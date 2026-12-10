@@ -20,11 +20,25 @@ import (
 )
 
 func (s *Store) nextSpaceRevision(txCtx context.Context, st datastore.Store, spaceID string, now int64) (int64, error) {
+	return s.advanceSpaceRevisionAndUsage(txCtx, st, spaceID, now, 0, 0, 0)
+}
+
+func (s *Store) advanceSpaceRevisionAndUsage(txCtx context.Context, st datastore.Store, spaceID string, now, logicalDelta, trashDelta, historyDelta int64) (int64, error) {
+	upd := datastore.NewUpdate().Inc("headRevision", int64(1)).Set("updatedAt", now)
+	if logicalDelta != 0 {
+		upd = upd.Inc("logicalUsedBytes", logicalDelta)
+	}
+	if trashDelta != 0 {
+		upd = upd.Inc("trashUsedBytes", trashDelta)
+	}
+	if historyDelta != 0 {
+		upd = upd.Inc("historyUsedBytes", historyDelta)
+	}
 	var updated spaceDoc
 	found, err := st.Collection(colSpaces).FindOneAndUpdate(
 		txCtx,
 		datastore.Eq("spaceId", spaceID),
-		datastore.NewUpdate().Inc("headRevision", int64(1)).Set("updatedAt", now),
+		upd,
 		&updated,
 		datastore.WithReturnAfter(true),
 	)
@@ -34,6 +48,9 @@ func (s *Store) nextSpaceRevision(txCtx context.Context, st datastore.Store, spa
 	if !found {
 		return 0, api.ErrNotFound
 	}
+	datastore.AfterCommit(txCtx, func() {
+		s.invalidateSpaceMeta(spaceID)
+	})
 	return updated.HeadRevision, nil
 }
 
@@ -118,6 +135,7 @@ func (s *Store) CreateFolder(ctx context.Context, in api.CreateFolderInput) (api
 		UpdatedAt:        in.Now,
 	}
 	var revNo int64
+	cacheEpoch := hotcache.Epoch(s.spaceCache)
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		if err := st.Collection(colNodes).Insert(txCtx, doc); err != nil {
 			if errors.Is(err, datastore.ErrDuplicateKey) {
@@ -141,6 +159,7 @@ func (s *Store) CreateFolder(ctx context.Context, in api.CreateFolderInput) (api
 	if err != nil {
 		return api.Node{}, err
 	}
+	s.cacheNodeName(ctx, in.SpaceID, doc.NodeID, doc.Name, cacheEpoch)
 	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize)
 	dec, _ := s.evalNode(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, in.Actor)
 	return toNode(doc, dec), nil
@@ -262,12 +281,9 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 			return err
 		}
 		var revErr error
-		revNo, revErr = s.nextSpaceRevision(txCtx, st, in.SpaceID, in.Now)
+		revNo, revErr = s.advanceSpaceRevisionAndUsage(txCtx, st, in.SpaceID, in.Now, blobInfo.SizeBytes, 0, 0)
 		if revErr != nil {
 			return revErr
-		}
-		if err := s.adjustSpaceUsageTx(txCtx, st, in.SpaceID, blobInfo.SizeBytes, 0, 0); err != nil {
-			return err
 		}
 		if err := st.Collection(colVersions).Insert(txCtx, versionDoc{
 			VersionID:      versionID,
@@ -363,54 +379,42 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 	if in.InlineText != nil {
 		source = api.SourceWebEdit
 	}
+	if in.BaseVersionNo > 0 && doc.CurrentVersionNo != in.BaseVersionNo {
+		return api.Node{}, api.ConflictError{
+			Reason:           "version_mismatch",
+			CurrentVersionNo: doc.CurrentVersionNo,
+			CurrentBlobHash:  doc.BlobHash,
+			CurrentPath:      s.buildNodePath(ctx, in.SpaceID, doc),
+		}
+	}
 	fullPath := s.buildNodePath(ctx, in.SpaceID, doc)
+	expectedVer := doc.CurrentVersionNo
+	nextVer := expectedVer + 1
 	var updated nodeDoc
 	var revNo int64
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		nodesCol := st.Collection(colNodes)
-		var cur nodeDoc
-		found, err := nodesCol.FindOne(
-			txCtx,
-			datastore.And(
-				datastore.Eq("spaceId", in.SpaceID),
-				datastore.Eq("nodeId", in.NodeID),
-				datastore.Exists("deletedAt", false),
-			),
-			&cur,
-			datastore.WithOnePrimaryRead(),
-		)
-		if err != nil {
-			return err
+		upd := datastore.NewUpdate().
+			Set("currentVersionNo", nextVer).
+			Set("blobHash", blobInfo.SHA256).
+			Set("sizeBytes", blobInfo.SizeBytes).
+			Set("mimeType", mimeType).
+			Set("etag", blobInfo.SHA256).
+			Set("updatedBy", in.Actor.AccountID).
+			Set("updatedAt", in.Now)
+		if mimeType != doc.MIMEType {
+			upd = upd.Set("previewKind", spaces.ClassifyPreviewKind(doc.Name, mimeType))
 		}
-		if !found {
-			return api.ErrNotFound
-		}
-		if in.BaseVersionNo > 0 && cur.CurrentVersionNo != in.BaseVersionNo {
-			return api.ConflictError{
-				Reason:           "version_mismatch",
-				CurrentVersionNo: cur.CurrentVersionNo,
-				CurrentBlobHash:  cur.BlobHash,
-				CurrentPath:      fullPath,
-			}
-		}
-		nextVer := cur.CurrentVersionNo + 1
 		fauFound, err := nodesCol.FindOneAndUpdate(
 			txCtx,
 			datastore.And(
 				datastore.Eq("spaceId", in.SpaceID),
 				datastore.Eq("nodeId", in.NodeID),
-				datastore.Eq("currentVersionNo", cur.CurrentVersionNo),
+				datastore.Eq("currentVersionNo", expectedVer),
+				datastore.Eq("active", true),
 				datastore.Exists("deletedAt", false),
 			),
-			datastore.NewUpdate().
-				Set("currentVersionNo", nextVer).
-				Set("blobHash", blobInfo.SHA256).
-				Set("sizeBytes", blobInfo.SizeBytes).
-				Set("mimeType", mimeType).
-				Set("previewKind", spaces.ClassifyPreviewKind(cur.Name, mimeType)).
-				Set("etag", blobInfo.SHA256).
-				Set("updatedBy", in.Actor.AccountID).
-				Set("updatedAt", in.Now),
+			upd,
 			&updated,
 			datastore.WithReturnAfter(true),
 		)
@@ -418,22 +422,36 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 			return err
 		}
 		if !fauFound {
+			var cur nodeDoc
+			found, qErr := nodesCol.FindOne(
+				txCtx,
+				datastore.And(
+					datastore.Eq("spaceId", in.SpaceID),
+					datastore.Eq("nodeId", in.NodeID),
+					datastore.Exists("deletedAt", false),
+				),
+				&cur,
+				datastore.WithOnePrimaryRead(),
+			)
+			if qErr != nil {
+				return qErr
+			}
+			if !found {
+				return api.ErrNotFound
+			}
 			return api.ConflictError{Reason: "version_mismatch", CurrentVersionNo: cur.CurrentVersionNo, CurrentBlobHash: cur.BlobHash, CurrentPath: fullPath}
 		}
 		if err := s.pruneShareAttachments(txCtx, st, updated); err != nil {
 			return err
 		}
-		revNo, err = s.nextSpaceRevision(txCtx, st, in.SpaceID, in.Now)
+		revNo, err = s.advanceSpaceRevisionAndUsage(txCtx, st, in.SpaceID, in.Now, blobInfo.SizeBytes-doc.SizeBytes, 0, doc.SizeBytes)
 		if err != nil {
-			return err
-		}
-		if err := s.adjustSpaceUsageTx(txCtx, st, in.SpaceID, blobInfo.SizeBytes-cur.SizeBytes, 0, cur.SizeBytes); err != nil {
 			return err
 		}
 		if err := st.Collection(colVersions).Insert(txCtx, versionDoc{
 			VersionID:      versionID,
 			SpaceID:        in.SpaceID,
-			NodeID:         cur.NodeID,
+			NodeID:         doc.NodeID,
 			VersionNo:      nextVer,
 			RevisionNo:     revNo,
 			BlobHash:       blobInfo.SHA256,
@@ -446,14 +464,18 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 		}); err != nil {
 			return err
 		}
-		return s.recordRevision(txCtx, st, in.SpaceID, revNo, in.Actor.AccountID, source, "", "Update "+cur.Name, []revisionChangeDoc{{
+		curPath := fullPath
+		if updated.Name != doc.Name || updated.ParentID != doc.ParentID {
+			curPath = s.buildNodePath(txCtx, in.SpaceID, updated)
+		}
+		return s.recordRevision(txCtx, st, in.SpaceID, revNo, in.Actor.AccountID, source, "", "Update "+updated.Name, []revisionChangeDoc{{
 			Op:          "modify",
-			NodeID:      cur.NodeID,
+			NodeID:      updated.NodeID,
 			Kind:        api.NodeKindFile,
-			Path:        fullPath,
-			ParentID:    cur.ParentID,
+			Path:        curPath,
+			ParentID:    updated.ParentID,
 			VersionNo:   nextVer,
-			OldBlobHash: cur.BlobHash,
+			OldBlobHash: doc.BlobHash,
 			NewBlobHash: blobInfo.SHA256,
 			SizeBytes:   blobInfo.SizeBytes,
 		}}, in.Now)
@@ -597,6 +619,7 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 				if err != nil {
 					return err
 				}
+				// rtt-guard:bounded per-descendant ancestor path rewrite on folder move
 				for _, d := range descendants {
 					idx := slices.Index(d.AncestorIDs, doc.NodeID)
 					if idx < 0 {
@@ -662,6 +685,9 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 		return api.Node{}, err
 	}
 	if revNo > 0 {
+		if in.Name != nil {
+			s.invalidateNodeName(in.SpaceID, updated.NodeID)
+		}
 		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize)
 		s.emitDomainEvent(ctx, "node.moved", in.SpaceID, updated.NodeID, in.Actor.AccountID, map[string]any{
 			"name": updated.Name, "oldPath": oldPath, "newPath": newPath,
@@ -770,6 +796,23 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 			for _, f := range descFiles {
 				deletedBytes += max(f.SizeBytes, 0)
 			}
+			descFolders, dfErr := datastore.FindAll[struct {
+				NodeID string `json:"nodeId"`
+			}](
+				txCtx,
+				nodesCol,
+				datastore.And(
+					datastore.Eq("spaceId", spaceID),
+					datastore.ArrayContains("ancestorIds", doc.NodeID),
+					datastore.Eq("kind", api.NodeKindFolder),
+					datastore.Exists("deletedAt", false),
+				),
+				datastore.WithProjection("nodeId"),
+				datastore.WithPrimaryRead(),
+			)
+			if dfErr != nil {
+				return dfErr
+			}
 			if _, err := nodesCol.UpdateMany(
 				txCtx,
 				datastore.And(
@@ -787,6 +830,19 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 					Set("updatedAt", now),
 			); err != nil {
 				return err
+			}
+			if len(descFolders) > 0 {
+				folderIDs := make([]string, 0, len(descFolders))
+				for _, df := range descFolders {
+					if df.NodeID != "" {
+						folderIDs = append(folderIDs, df.NodeID)
+					}
+				}
+				datastore.AfterCommit(txCtx, func() {
+					for _, fid := range folderIDs {
+						s.invalidateNodeName(spaceID, fid)
+					}
+				})
 			}
 		}
 		if err := s.adjustSpaceUsageTx(txCtx, st, spaceID, -deletedBytes, deletedBytes, 0); err != nil {
@@ -808,6 +864,7 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 	if err != nil {
 		return err
 	}
+	s.invalidateNodeName(spaceID, doc.NodeID)
 	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceWebOrganize)
 	s.emitDomainEvent(ctx, "node.deleted", spaceID, doc.NodeID, actor.AccountID, map[string]any{
 		"name": doc.Name, "kind": doc.Kind, "path": oldPath,
@@ -1219,6 +1276,7 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 				if err != nil {
 					return err
 				}
+				// rtt-guard:bounded per-descendant ancestor path restore on folder undelete
 				for _, c := range children {
 					if c.Kind == api.NodeKindFile {
 						restoredBytes += max(c.SizeBytes, 0)
@@ -1246,6 +1304,12 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 			}
 			if err := s.adjustSpaceUsageTx(txCtx, txStore, spaceID, restoredBytes, -restoredBytes, 0); err != nil {
 				return err
+			}
+			if restored.Kind == api.NodeKindFolder {
+				restoredID := restored.NodeID
+				datastore.AfterCommit(txCtx, func() {
+					s.invalidateNodeName(spaceID, restoredID)
+				})
 			}
 			revNo, err = s.nextSpaceRevision(txCtx, txStore, spaceID, now)
 			if err != nil {
@@ -1782,6 +1846,7 @@ func PurgeExpiredTrash(ctx context.Context, router datastore.Router, handle data
 		return 0, err
 	}
 	var totalPurged int64
+	// rtt-guard:bounded background maintenance job purging expired trash per space
 	for _, sp := range allSpaces {
 		days := sp.TrashRetentionDays
 		if days <= 0 {
@@ -1789,7 +1854,9 @@ func PurgeExpiredTrash(ctx context.Context, router datastore.Router, handle data
 		}
 		cutoff := now - int64(days)*int64(24*time.Hour/time.Millisecond)
 		rows, err := datastore.FindAll[struct {
-			NodeID string `json:"nodeId"`
+			NodeID    string `ds:"nodeId"`
+			Kind      string `ds:"kind"`
+			SizeBytes int64  `ds:"sizeBytes"`
 		}](
 			ctx,
 			st.Collection(colNodes),
@@ -1798,16 +1865,20 @@ func PurgeExpiredTrash(ctx context.Context, router datastore.Router, handle data
 				datastore.Exists("deletedAt", true),
 				datastore.Lte("deletedAt", cutoff),
 			),
-			datastore.WithProjection("nodeId"),
+			datastore.WithProjection("nodeId", "kind", "sizeBytes"),
 			datastore.WithPrimaryRead(),
 		)
 		if err != nil {
 			return totalPurged, err
 		}
 		ids := make([]string, 0, len(rows))
+		var purgedTrashBytes int64
 		for _, row := range rows {
 			if row.NodeID != "" {
 				ids = append(ids, row.NodeID)
+				if row.Kind == api.NodeKindFile {
+					purgedTrashBytes += max(row.SizeBytes, 0)
+				}
 			}
 		}
 		if len(ids) == 0 {
@@ -1831,8 +1902,14 @@ func PurgeExpiredTrash(ctx context.Context, router datastore.Router, handle data
 				if _, err := txStore.Collection(colNodes).DeleteMany(txCtx, delFilter); err != nil {
 					return err
 				}
+				// Best-effort cleanup of orphaned versions and shares after expired nodes were removed.
 				_, _ = txStore.Collection(colVersions).DeleteMany(txCtx, delFilter)
 				_, _ = txStore.Collection(colShares).DeleteMany(txCtx, delFilter)
+				if purgedTrashBytes > 0 {
+					if err := adjustSpaceUsageRawTx(txCtx, txStore, sp.SpaceID, 0, -purgedTrashBytes, 0); err != nil {
+						return err
+					}
+				}
 				return nil
 			},
 			aclHook,

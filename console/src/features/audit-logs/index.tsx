@@ -103,7 +103,7 @@ export function AuditLogsPage() {
   } | null>(null)
 
   const usersQ = useQuery({
-    queryKey: ['admin-users-for-audit'],
+    queryKey: ['admin-users', 'lookup'],
     queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
   })
 

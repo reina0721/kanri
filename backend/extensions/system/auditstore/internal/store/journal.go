@@ -136,18 +136,30 @@ func (j *journal) batch(after string, limit int) ([]pending, error) {
 	return result, err
 }
 func (j *journal) confirm(id string) error {
+	return j.confirmBatch([]string{id})
+}
+
+func (j *journal) confirmBatch(ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
 	return j.db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(pendingName))
-		key := []byte(id)
-		if b.Get(key) == nil {
-			return nil
+		for _, id := range ids {
+			key := []byte(id)
+			if b.Get(key) == nil {
+				continue
+			}
+			if b.Sequence() == 0 {
+				return errJournal
+			}
+			if err := b.Delete(key); err != nil {
+				return err
+			}
+			if err := b.SetSequence(b.Sequence() - 1); err != nil {
+				return err
+			}
 		}
-		if b.Sequence() == 0 {
-			return errJournal
-		}
-		if err := b.Delete(key); err != nil {
-			return err
-		}
-		return b.SetSequence(b.Sequence() - 1)
+		return nil
 	})
 }

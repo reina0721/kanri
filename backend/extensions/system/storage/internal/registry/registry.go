@@ -20,6 +20,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
@@ -179,21 +180,27 @@ func (h *dsHandle) OnSwitch(fn func()) func() {
 	}
 }
 
-func (h *dsHandle) swap(storeID string, st datastore.Store) bool {
+func (h *dsHandle) swap(storeID string, st datastore.Store) []func() {
 	prev := h.slot.Swap(&activeDatastoreSlot{storeID: storeID, store: st})
-	changed := prev != nil && prev.storeID != storeID
-	if changed {
-		h.mu.Lock()
-		cbs := make([]func(), 0, len(h.callbacks))
-		for _, fn := range h.callbacks {
-			cbs = append(cbs, fn)
-		}
-		h.mu.Unlock()
-		for _, fn := range cbs {
+	changed := prev != nil && (prev.storeID != storeID || prev.store != st)
+	if !changed {
+		return nil
+	}
+	h.mu.Lock()
+	cbs := make([]func(), 0, len(h.callbacks))
+	for _, fn := range h.callbacks {
+		cbs = append(cbs, fn)
+	}
+	h.mu.Unlock()
+	return cbs
+}
+
+func runSwitchCallbacks(cbs []func()) {
+	for _, fn := range cbs {
+		if fn != nil {
 			fn()
 		}
 	}
-	return changed
 }
 
 // DriverCatalog implements storage.DriverCatalog over a DriverCollection.
@@ -244,18 +251,22 @@ type Registry struct {
 	drvCol    *DriverCollection
 	catalog   storage.DriverCatalog
 	descCol   *DescriptorCollection
+	observer  telemetry.Observer
 
-	mu          sync.RWMutex
-	drivers     map[string]storage.DriverFactory
-	descriptors []storage.DomainDescriptor
-	descByOwner map[string]storage.DomainDescriptor
-	doc         storage.TopologyDocument
-	dataDir     string
-	configPath  string
-	opened      map[string]storage.OpenedStore
-	health      map[string]storage.StoreHealth
-	dsHandles   map[string]*dsHandle
-	quiescing   bool
+	mutMu        sync.Mutex
+	mu           sync.RWMutex
+	drivers      map[string]storage.DriverFactory
+	descriptors  []storage.DomainDescriptor
+	descByOwner  map[string]storage.DomainDescriptor
+	doc          storage.TopologyDocument
+	dataDir      string
+	configPath   string
+	opened       map[string]storage.OpenedStore
+	health       map[string]storage.StoreHealth
+	dsHandles    map[string]*dsHandle
+	quiescing    bool
+	activePubSub string
+	brokerFacade *defaultBrokerFacade
 }
 
 var _ storage.TopologyManager = (*Registry)(nil)
@@ -264,8 +275,15 @@ func New(topoStore storage.TopologyStore, httpClient *http.Client, drivers *Driv
 	return NewWithCatalog(topoStore, httpClient, NewDriverCatalog(drivers), descriptors)
 }
 
+// SetObserver attaches an optional telemetry.Observer to record datastore RTT samples.
+func (r *Registry) SetObserver(obs telemetry.Observer) {
+	if r != nil {
+		r.observer = obs
+	}
+}
+
 func NewWithCatalog(topoStore storage.TopologyStore, httpClient *http.Client, catalog storage.DriverCatalog, descriptors *DescriptorCollection) *Registry {
-	return &Registry{
+	reg := &Registry{
 		topoStore:   topoStore,
 		http:        httpClient,
 		catalog:     catalog,
@@ -275,6 +293,8 @@ func NewWithCatalog(topoStore storage.TopologyStore, httpClient *http.Client, ca
 		health:      map[string]storage.StoreHealth{},
 		dsHandles:   map[string]*dsHandle{},
 	}
+	reg.brokerFacade = newDefaultBrokerFacade(reg)
+	return reg
 }
 
 func (r *Registry) Init(ctx context.Context, res host.ResourceScope, _ host.TaskScope) error {
@@ -328,6 +348,7 @@ func (r *Registry) Init(ctx context.Context, res host.ResourceScope, _ host.Task
 	r.dataDir = dataDir
 	r.configPath = configPath
 	r.doc = doc
+	r.activePubSub = doc.Roles.Get(storage.RolePubSub)
 	r.mu.Unlock()
 
 	// Open all referenced stores whose kind is active in this profile (either at least
@@ -343,27 +364,57 @@ func (r *Registry) Init(ctx context.Context, res host.ResourceScope, _ host.Task
 	}
 
 	referenced := r.referencedStoreIDs(doc, descs)
-	openedOrder := make([]string, 0, len(referenced))
+	toOpen := make([]string, 0, len(referenced))
 	for _, storeID := range referenced {
 		spec := doc.Stores[storeID]
 		if !activeKinds[spec.Kind] {
 			continue
 		}
-		opened, err := r.openOne(ctx, storeID, spec, doc.SigningSecret)
-		if err != nil {
-			r.closeMany(context.Background(), openedOrder)
-			return fmt.Errorf("open store %q (%s/%s): %w", storeID, spec.Kind, spec.Driver, err)
+		toOpen = append(toOpen, storeID)
+	}
+	type openOutcome struct {
+		storeID string
+		spec    storage.StoreSpec
+		opened  storage.OpenedStore
+		err     error
+	}
+	outcomes := make([]openOutcome, len(toOpen))
+	var openWG sync.WaitGroup
+	for i, storeID := range toOpen {
+		spec := doc.Stores[storeID]
+		openWG.Add(1)
+		go func(idx int, id string, sp storage.StoreSpec) {
+			defer openWG.Done()
+			opened, err := r.openOne(ctx, id, sp, doc.SigningSecret)
+			outcomes[idx] = openOutcome{storeID: id, spec: sp, opened: opened, err: err}
+		}(i, storeID, spec)
+	}
+	openWG.Wait()
+
+	var firstOpenErr error
+	openedOrder := make([]string, 0, len(outcomes))
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	for _, out := range outcomes {
+		if out.err != nil {
+			if firstOpenErr == nil {
+				firstOpenErr = fmt.Errorf("open store %q (%s/%s): %w", out.storeID, out.spec.Kind, out.spec.Driver, out.err)
+			}
+			continue
 		}
 		r.mu.Lock()
-		r.opened[storeID] = opened
-		r.health[storeID] = storage.StoreHealth{
+		r.opened[out.storeID] = out.opened
+		r.health[out.storeID] = storage.StoreHealth{
 			State:         "ready",
 			Message:       "connected",
-			EngineVersion: opened.EngineVersion,
-			CheckedAt:     time.Now().UTC().Format(time.RFC3339),
+			EngineVersion: out.opened.EngineVersion,
+			CheckedAt:     nowStr,
 		}
 		r.mu.Unlock()
-		openedOrder = append(openedOrder, storeID)
+		openedOrder = append(openedOrder, out.storeID)
+	}
+	if firstOpenErr != nil {
+		r.closeMany(context.Background(), openedOrder)
+		return firstOpenErr
 	}
 
 	// Register lifecycle cleanup before preparing schemas so partial init failures also drain cleanly.
@@ -390,8 +441,9 @@ func (r *Registry) Init(ctx context.Context, res host.ResourceScope, _ host.Task
 	if err := prepareBindings(ctx, bindings); err != nil {
 		return err
 	}
+	var initSwitchCBs []func()
 	for _, binding := range bindings {
-		r.handleFor(binding.descriptor.OwnerID).swap(binding.storeID, binding.store)
+		initSwitchCBs = append(initSwitchCBs, r.handleFor(binding.descriptor.OwnerID).swap(binding.storeID, binding.store)...)
 	}
 
 	// Also populate handles requested via Router.For(ownerID) before Init that weren't in descriptors.
@@ -406,10 +458,11 @@ func (r *Registry) Init(ctx context.Context, res host.ResourceScope, _ host.Task
 		}
 		storeID, _, _ := doc.ResolveStoreID(ownerID, role, storage.KindDatastore)
 		if opened, ok := r.opened[storeID]; ok && opened.Datastore != nil {
-			h.swap(storeID, opened.Datastore)
+			initSwitchCBs = append(initSwitchCBs, h.swap(storeID, opened.Datastore)...)
 		}
 	}
 	r.mu.Unlock()
+	runSwitchCallbacks(initSwitchCBs)
 	return nil
 }
 
@@ -489,7 +542,14 @@ func (r *Registry) openOne(ctx context.Context, id string, spec storage.StoreSpe
 	if err != nil {
 		return storage.OpenedStore{}, err
 	}
-	return f.Open(ctx, id, spec, r.openOptions(signingSecret))
+	opened, err := f.Open(ctx, id, spec, r.openOptions(signingSecret))
+	if err != nil {
+		return storage.OpenedStore{}, err
+	}
+	if opened.Datastore != nil {
+		opened.Datastore = wrapObservedStore(opened.Datastore, r.observer)
+	}
+	return opened, nil
 }
 
 func (r *Registry) referencedStoreIDs(doc storage.TopologyDocument, descs []storage.DomainDescriptor) []string {
@@ -524,8 +584,8 @@ func (r *Registry) referencedStoreIDs(doc storage.TopologyDocument, descs []stor
 
 func (r *Registry) handleFor(ownerID string) *dsHandle {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	h, ok := r.dsHandles[ownerID]
+	var switchCBs []func()
 	if !ok {
 		h = newDSHandle(ownerID)
 		r.dsHandles[ownerID] = h
@@ -537,10 +597,12 @@ func (r *Registry) handleFor(ownerID string) *dsHandle {
 			}
 			storeID, _, _ := r.doc.ResolveStoreID(ownerID, role, storage.KindDatastore)
 			if opened, ok := r.opened[storeID]; ok && opened.Datastore != nil {
-				h.swap(storeID, opened.Datastore)
+				switchCBs = h.swap(storeID, opened.Datastore)
 			}
 		}
 	}
+	r.mu.Unlock()
+	runSwitchCallbacks(switchCBs)
 	return h
 }
 
@@ -606,39 +668,53 @@ func (r *Registry) Snapshot(ctx context.Context) (storage.TopologySnapshot, erro
 
 	envOverrides := r.topoStore.EnvOverrides(ctx)
 
-	// Refresh lightweight health snapshot for opened stores.
-	healthMap := map[string]storage.StoreHealth{}
+	// Refresh lightweight health snapshot for all opened stores concurrently.
+	healthMap := make(map[string]storage.StoreHealth, len(doc.Stores))
+	var healthMu sync.Mutex
+	var pingWG sync.WaitGroup
 	for id := range doc.Stores {
 		st, isOpen := openedCopy[id]
 		if !isOpen {
+			healthMu.Lock()
 			healthMap[id] = storage.StoreHealth{State: "idle", Message: "not bound to any active role or domain"}
+			healthMu.Unlock()
 			continue
 		}
-		start := time.Now()
-		pCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		err := error(nil)
-		if st.Ping != nil {
-			err = st.Ping(pCtx)
-		}
-		cancel()
-		if err != nil {
-			healthMap[id] = storage.StoreHealth{
-				State:         "error",
-				Message:       err.Error(),
-				LatencyMs:     time.Since(start).Milliseconds(),
-				EngineVersion: st.EngineVersion,
-				CheckedAt:     time.Now().UTC().Format(time.RFC3339),
+		pingWG.Add(1)
+		go func(storeID string, opened storage.OpenedStore) {
+			defer pingWG.Done()
+			start := time.Now()
+			pCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			var err error
+			if opened.Ping != nil {
+				err = opened.Ping(pCtx)
 			}
-		} else {
-			healthMap[id] = storage.StoreHealth{
+			cancel()
+			latencyMs := time.Since(start).Milliseconds()
+			if err == nil {
+				if obs, ok := opened.Datastore.(latencyReporter); ok {
+					if ewma := obs.EWMALatencyMs(); ewma > latencyMs {
+						latencyMs = ewma
+					}
+				}
+			}
+			h := storage.StoreHealth{
 				State:         "ready",
 				Message:       "connected",
-				LatencyMs:     time.Since(start).Milliseconds(),
-				EngineVersion: st.EngineVersion,
+				LatencyMs:     latencyMs,
+				EngineVersion: opened.EngineVersion,
 				CheckedAt:     time.Now().UTC().Format(time.RFC3339),
 			}
-		}
+			if err != nil {
+				h.State = "error"
+				h.Message = err.Error()
+			}
+			healthMu.Lock()
+			healthMap[storeID] = h
+			healthMu.Unlock()
+		}(id, st)
 	}
+	pingWG.Wait()
 
 	roleUsage := map[string][]storage.Role{}
 	allRoles := []storage.Role{storage.RoleConfig, storage.RoleData, storage.RoleAudit, storage.RoleJobs, storage.RoleCache, storage.RoleBlob, storage.RolePubSub}
@@ -783,6 +859,9 @@ func (r *Registry) ProbeStore(ctx context.Context, storeID string, spec storage.
 }
 
 func (r *Registry) UpsertStore(ctx context.Context, storeID string, spec storage.StoreSpec) (storage.RedactedStoreSpec, error) {
+	r.mutMu.Lock()
+	defer r.mutMu.Unlock()
+
 	storeID = strings.TrimSpace(storeID)
 	if !storage.ValidStoreID(storeID) {
 		return storage.RedactedStoreSpec{}, fmt.Errorf("%w: %q", ErrInvalidStoreID, storeID)
@@ -836,7 +915,11 @@ func (r *Registry) UpsertStore(ctx context.Context, storeID string, spec storage
 		return storage.RedactedStoreSpec{}, err
 	}
 
-	var oldToClose *storage.OpenedStore
+	var (
+		oldToClose    *storage.OpenedStore
+		switchCBs     []func()
+		pubsubSwapped bool
+	)
 	r.mu.Lock()
 	r.doc = nextDoc
 	if replacement != nil {
@@ -849,8 +932,19 @@ func (r *Registry) UpsertStore(ctx context.Context, storeID string, spec storage
 		if replacement.Datastore != nil {
 			for _, h := range r.dsHandles {
 				if h.StoreID() == storeID {
-					h.swap(storeID, replacement.Datastore)
+					switchCBs = append(switchCBs, h.swap(storeID, replacement.Datastore)...)
 				}
+			}
+		}
+		if replacement.Kind == storage.KindPubSub && (r.activePubSub == storeID || r.doc.Roles.Get(storage.RolePubSub) == storeID) {
+			pubsubSwapped = true
+			// Also collect all OnSwitch callbacks so domain L1 caches purge across the broker reconnection gap.
+			for _, h := range r.dsHandles {
+				h.mu.Lock()
+				for _, fn := range h.callbacks {
+					switchCBs = append(switchCBs, fn)
+				}
+				h.mu.Unlock()
 			}
 		}
 	}
@@ -869,6 +963,11 @@ func (r *Registry) UpsertStore(ctx context.Context, storeID string, spec storage
 	localKeys := append([]string(nil), r.doc.LocalKeys...)
 	r.mu.Unlock()
 
+	if pubsubSwapped {
+		r.brokerFacade.ResubscribeAll(ctx)
+	}
+	runSwitchCallbacks(switchCBs)
+
 	if oldToClose != nil && oldToClose.Close != nil {
 		// Best-effort close of superseded store instance after live handles were swapped.
 		_ = oldToClose.Close(context.Background())
@@ -878,6 +977,9 @@ func (r *Registry) UpsertStore(ctx context.Context, storeID string, spec storage
 }
 
 func (r *Registry) DeleteStore(ctx context.Context, storeID string) error {
+	r.mutMu.Lock()
+	defer r.mutMu.Unlock()
+
 	storeID = strings.TrimSpace(storeID)
 	r.mu.RLock()
 	if _, ok := r.doc.Stores[storeID]; !ok {
@@ -947,8 +1049,22 @@ func (r *Registry) PreviewBindings(ctx context.Context, roles storage.RoleBindin
 		}
 	}
 
-	// Evaluate every domain whose effective binding changes.
-	probed := map[string]storage.ProbeResult{}
+	// Collect all unique target stores and deduplicated collections across changed bindings
+	// so each target store is probed and queried at most once (and concurrently across stores).
+	type bindingDiff struct {
+		desc       storage.DomainDescriptor
+		kind       storage.StoreKind
+		fromID     string
+		toID       string
+		beforeCons storage.ConsistencyMode
+		afterCons  storage.ConsistencyMode
+		afterSplit []string
+		locked     bool
+		lockReason string
+	}
+	var diffs []bindingDiff
+	uniqueTargets := map[string]bool{}
+	targetCollections := map[string]map[string]bool{}
 	for _, d := range descs {
 		beforeCons, _ := r.computeConsistency(curDoc, d)
 		afterCons, afterSplit := r.computeConsistency(nextDoc, d)
@@ -965,45 +1081,101 @@ func (r *Registry) PreviewBindings(ctx context.Context, roles storage.RoleBindin
 				res.Allowed = false
 				res.BlockedReasons = append(res.BlockedReasons, fmt.Sprintf("bindings.%s is locked by localKeys", d.OwnerID))
 			}
-			pr, ok := probed[toID]
-			if !ok {
-				pr = r.ProbeStore(ctx, toID, nextDoc.Stores[toID])
-				probed[toID] = pr
+			uniqueTargets[toID] = true
+			if k == storage.KindDatastore && len(d.Collections) > 0 {
+				if targetCollections[toID] == nil {
+					targetCollections[toID] = map[string]bool{}
+				}
+				for _, col := range d.Collections {
+					targetCollections[toID][col] = true
+				}
 			}
-			if !pr.OK {
-				res.Allowed = false
-				res.BlockedReasons = append(res.BlockedReasons, fmt.Sprintf("target store %q probe failed: %s", toID, pr.Message))
-			}
-			impact := storage.BindingChangeImpact{
-				OwnerID:           d.OwnerID,
-				Kind:              k,
-				FromStoreID:       fromID,
-				ToStoreID:         toID,
-				TargetProbe:       pr,
-				ConsistencyBefore: beforeCons,
-				ConsistencyAfter:  afterCons,
-				SplitPartners:     afterSplit,
-				RequiresRestart:   d.DefaultRole == storage.RoleConfig || k == storage.KindPubSub,
-				Locked:            locked,
-				LockReason:        lockReason,
-			}
-			if impact.RequiresRestart {
-				res.RequiresRestart = true
-			}
-			// Inspect target collection stats if datastore is reachable.
-			if k == storage.KindDatastore && pr.OK && len(d.Collections) > 0 {
-				if stats, err := r.inspectTargetStats(ctx, toID, nextDoc.Stores[toID], nextDoc.SigningSecret, d.Collections); err == nil {
-					impact.TargetCollections = stats
+			diffs = append(diffs, bindingDiff{
+				desc:       d,
+				kind:       k,
+				fromID:     fromID,
+				toID:       toID,
+				beforeCons: beforeCons,
+				afterCons:  afterCons,
+				afterSplit: afterSplit,
+				locked:     locked,
+				lockReason: lockReason,
+			})
+		}
+	}
+
+	// Probe each unique target store concurrently, then fetch collection stats once per reachable datastore.
+	probed := make(map[string]storage.ProbeResult, len(uniqueTargets))
+	statsByStore := make(map[string]map[string]datastore.CollectionStat, len(targetCollections))
+	var probeMu sync.Mutex
+	var probeWG sync.WaitGroup
+	for toID := range uniqueTargets {
+		probeWG.Add(1)
+		go func(id string) {
+			defer probeWG.Done()
+			spec := nextDoc.Stores[id]
+			pr := r.ProbeStore(ctx, id, spec)
+			var colMap map[string]datastore.CollectionStat
+			if pr.OK && len(targetCollections[id]) > 0 {
+				cols := make([]string, 0, len(targetCollections[id]))
+				for c := range targetCollections[id] {
+					cols = append(cols, c)
+				}
+				sort.Strings(cols)
+				if stats, err := r.inspectTargetStats(ctx, id, spec, nextDoc.SigningSecret, cols); err == nil {
+					colMap = make(map[string]datastore.CollectionStat, len(stats))
 					for _, st := range stats {
-						if st.EstimatedCount > 0 {
-							impact.TargetHasData = true
-							break
-						}
+						colMap[st.Name] = st
 					}
 				}
 			}
-			res.Impacts = append(res.Impacts, impact)
+			probeMu.Lock()
+			probed[id] = pr
+			if colMap != nil {
+				statsByStore[id] = colMap
+			}
+			probeMu.Unlock()
+		}(toID)
+	}
+	probeWG.Wait()
+
+	for _, diff := range diffs {
+		pr := probed[diff.toID]
+		if !pr.OK {
+			res.Allowed = false
+			res.BlockedReasons = append(res.BlockedReasons, fmt.Sprintf("target store %q probe failed: %s", diff.toID, pr.Message))
 		}
+		impact := storage.BindingChangeImpact{
+			OwnerID:           diff.desc.OwnerID,
+			Kind:              diff.kind,
+			FromStoreID:       diff.fromID,
+			ToStoreID:         diff.toID,
+			TargetProbe:       pr,
+			ConsistencyBefore: diff.beforeCons,
+			ConsistencyAfter:  diff.afterCons,
+			SplitPartners:     diff.afterSplit,
+			RequiresRestart:   diff.desc.DefaultRole == storage.RoleConfig || diff.kind == storage.KindPubSub,
+			Locked:            diff.locked,
+			LockReason:        diff.lockReason,
+		}
+		if impact.RequiresRestart {
+			res.RequiresRestart = true
+		}
+		if diff.kind == storage.KindDatastore && pr.OK && len(diff.desc.Collections) > 0 {
+			if colMap, ok := statsByStore[diff.toID]; ok {
+				stats := make([]datastore.CollectionStat, 0, len(diff.desc.Collections))
+				for _, colName := range diff.desc.Collections {
+					if st, found := colMap[colName]; found {
+						stats = append(stats, st)
+						if st.EstimatedCount > 0 {
+							impact.TargetHasData = true
+						}
+					}
+				}
+				impact.TargetCollections = stats
+			}
+		}
+		res.Impacts = append(res.Impacts, impact)
 	}
 	return res, nil
 }
@@ -1032,6 +1204,9 @@ func (r *Registry) inspectTargetStats(ctx context.Context, storeID string, spec 
 }
 
 func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings, bindings map[string]storage.DomainBinding) (storage.BindingApplyResult, error) {
+	r.mutMu.Lock()
+	defer r.mutMu.Unlock()
+
 	preview, err := r.PreviewBindings(ctx, roles, bindings)
 	if err != nil {
 		return storage.BindingApplyResult{}, err
@@ -1138,20 +1313,39 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 		return storage.BindingApplyResult{}, err
 	}
 
-	// Atomically swap live domain datastore handles and flush L1 caches.
+	// Atomically swap live domain datastore handles and collect OnSwitch callbacks
+	// to invoke strictly after releasing r.mu (avoiding re-entrant RLock deadlocks
+	// when callbacks publish invalidations through defaultBrokerFacade).
 	switched := make([]string, 0, len(preview.Impacts))
+	var switchCBs []func()
 	r.mu.Lock()
 	r.doc = nextDoc
 	for _, imp := range preview.Impacts {
 		if imp.Kind == storage.KindDatastore {
 			if target, ok := r.opened[imp.ToStoreID]; ok && target.Datastore != nil {
 				if h, ok := r.dsHandles[imp.OwnerID]; ok {
-					h.swap(imp.ToStoreID, target.Datastore)
+					switchCBs = append(switchCBs, h.swap(imp.ToStoreID, target.Datastore)...)
 				}
 			}
 		}
 		if !slices.Contains(switched, imp.OwnerID) {
 			switched = append(switched, imp.OwnerID)
+		}
+	}
+	// Also update any dynamically requested datastore handles that lack a DomainDescriptor.
+	for ownerID, h := range r.dsHandles {
+		role := storage.RoleData
+		if desc, ok := r.descByOwner[ownerID]; ok && desc.DefaultRole != "" {
+			role = desc.DefaultRole
+		}
+		storeID, _, _ := nextDoc.ResolveStoreID(ownerID, role, storage.KindDatastore)
+		if target, ok := r.opened[storeID]; ok && target.Datastore != nil {
+			if cbs := h.swap(storeID, target.Datastore); len(cbs) > 0 {
+				switchCBs = append(switchCBs, cbs...)
+				if !slices.Contains(switched, ownerID) {
+					switched = append(switched, ownerID)
+				}
+			}
 		}
 	}
 	// Close any stores no longer referenced by any role or binding.
@@ -1165,6 +1359,8 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 	}
 	broker := r.resolvePubSubLocked("")
 	r.mu.Unlock()
+
+	runSwitchCallbacks(switchCBs)
 
 	for _, st := range unreferenced {
 		if st.Close != nil {
@@ -1345,6 +1541,13 @@ func (r *Registry) resolvePubSubLocked(ownerID string) realtime.Broker {
 	id, _, _ := r.doc.ResolveStoreID(ownerID, storage.RolePubSub, storage.KindPubSub)
 	if st, ok := r.opened[id]; ok && st.PubSub != nil {
 		return st.PubSub
+	}
+	// When a pending RequiresRestart binding changed Roles.PubSub to an unopened store,
+	// keep serving the live runtime pubsub store until process restart.
+	if r.activePubSub != "" {
+		if st, ok := r.opened[r.activePubSub]; ok && st.PubSub != nil {
+			return st.PubSub
+		}
 	}
 	return nil
 }

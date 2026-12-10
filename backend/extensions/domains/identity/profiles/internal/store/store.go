@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,16 +13,18 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/internal/profile"
+	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
 const (
 	OwnerID         = "domains.profiles"
 	colUserInfos    = "user-infos"
 	colUserSettings = "user-settings"
-	cardCacheTTL    = 60 * time.Second
+	cardCacheTTL    = 120 * time.Second
 )
 
 type AccountSummary = struct {
@@ -171,7 +174,7 @@ func Schemas() []datastore.SchemaSpec {
 			Collection: colUserInfos,
 			Indexes: []datastore.IndexSpec{
 				{Name: "UUID_unique", Keys: []datastore.IndexKey{{Field: "UUID"}}, Unique: true},
-				{Name: "uid_unique", Keys: []datastore.IndexKey{{Field: "uid"}}, Unique: true},
+				{Name: "uid_unique", Keys: []datastore.IndexKey{{Field: "uid", KeyType: datastore.ValueNumber}}, Unique: true},
 				{Name: "username_unique", Keys: []datastore.IndexKey{{Field: "username"}}, Unique: true},
 				{
 					Name:   "usernameLowerCase_unique_partial",
@@ -184,7 +187,7 @@ func Schemas() []datastore.SchemaSpec {
 				},
 				{
 					Name: "editDateTime_UUID_desc",
-					Keys: []datastore.IndexKey{{Field: "editDateTime", Desc: true}, {Field: "UUID", Desc: true}},
+					Keys: []datastore.IndexKey{{Field: "editDateTime", Desc: true, KeyType: datastore.ValueNumber}, {Field: "UUID", Desc: true}},
 				},
 			},
 		},
@@ -192,7 +195,7 @@ func Schemas() []datastore.SchemaSpec {
 			Collection: colUserSettings,
 			Indexes: []datastore.IndexSpec{
 				{Name: "UUID_unique", Keys: []datastore.IndexKey{{Field: "UUID"}}, Unique: true},
-				{Name: "uid_unique", Keys: []datastore.IndexKey{{Field: "uid"}}, Unique: true},
+				{Name: "uid_unique", Keys: []datastore.IndexKey{{Field: "uid", KeyType: datastore.ValueNumber}}, Unique: true},
 			},
 		},
 	}
@@ -345,14 +348,27 @@ func (s NameStore) BatchByUsernames(ctx context.Context, usernames []string) (ma
 	return out, nil
 }
 
+const cardInvalidationChannel = "profiles:card-invalidated"
+
+type cardInvalidationMsg struct {
+	AccountID string `json:"accountId,omitempty"`
+	UID       int64  `json:"uid,omitempty"`
+	PurgeAll  bool   `json:"purgeAll,omitempty"`
+}
+
 type PublicStore struct {
 	Handle datastore.Handle
 	Cache  hotcache.Namespace
 	Clock  clock.Source
+	Broker realtime.Broker
 }
 
 func NewPublicStore(handle datastore.Handle, factory hotcache.Factory, clk clock.Source) (*PublicStore, error) {
-	ps := &PublicStore{Handle: handle, Clock: clk}
+	return NewPublicStoreWithBroker(handle, factory, clk, nil)
+}
+
+func NewPublicStoreWithBroker(handle datastore.Handle, factory hotcache.Factory, clk clock.Source, broker realtime.Broker) (*PublicStore, error) {
+	ps := &PublicStore{Handle: handle, Clock: clk, Broker: broker}
 	if factory != nil {
 		ns, err := factory.Namespace(hotcache.Spec{
 			Name:       "profiles-card",
@@ -367,27 +383,85 @@ func NewPublicStore(handle datastore.Handle, factory hotcache.Factory, clk clock
 	return ps, nil
 }
 
+// Unit subscribes to cross-node profile card invalidations so edits and anonymization
+// evict peer L1 caches immediately instead of serving stale PII for up to 120s.
+func (s *PublicStore) Unit(id string) host.Unit {
+	return host.Unit{
+		ID: id,
+		Start: func(ctx context.Context, res host.ResourceScope, _ host.TaskScope) error {
+			if s == nil || s.Broker == nil {
+				return nil
+			}
+			unsub, err := s.Broker.Subscribe(ctx, cardInvalidationChannel, func(_ context.Context, payload []byte) {
+				if s.Cache == nil {
+					return
+				}
+				var msg cardInvalidationMsg
+				if err := json.Unmarshal(payload, &msg); err != nil || msg.PurgeAll || (msg.AccountID == "" && msg.UID <= 0) {
+					s.Cache.Purge()
+					return
+				}
+				if msg.AccountID != "" {
+					s.Cache.Delete("aid:" + msg.AccountID)
+				}
+				if msg.UID > 0 {
+					s.Cache.Delete(fmt.Sprintf("uid:%d", msg.UID))
+				}
+			})
+			if err != nil {
+				return err
+			}
+			return res.Defer("profiles-card-invalidation-unsub", func(context.Context) error {
+				unsub()
+				return nil
+			})
+		},
+	}
+}
+
 // PurgeCaches clears the L1 profile-card cache after a live store binding switch.
 func (s *PublicStore) PurgeCaches() {
-	if s != nil && s.Cache != nil {
+	if s == nil {
+		return
+	}
+	if s.Cache != nil {
 		s.Cache.Purge()
+	}
+	if s.Broker != nil {
+		if raw, err := json.Marshal(cardInvalidationMsg{PurgeAll: true}); err == nil {
+			pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// Best-effort cross-node purge broadcast; local cache is already cleared.
+			_ = s.Broker.Publish(pubCtx, cardInvalidationChannel, raw)
+			cancel()
+		}
 	}
 }
 
 func (s *PublicStore) InvalidateCard(accountID string, uid int64) {
-	if s == nil || s.Cache == nil {
+	if s == nil {
 		return
 	}
-	if accountID != "" {
-		s.Cache.Delete("aid:" + accountID)
+	if s.Cache != nil {
+		if accountID != "" {
+			s.Cache.Delete("aid:" + accountID)
+		}
+		if uid > 0 {
+			s.Cache.Delete(fmt.Sprintf("uid:%d", uid))
+		}
 	}
-	if uid > 0 {
-		s.Cache.Delete(fmt.Sprintf("uid:%d", uid))
+	if s.Broker != nil && (accountID != "" || uid > 0) {
+		if raw, err := json.Marshal(cardInvalidationMsg{AccountID: accountID, UID: uid}); err == nil {
+			pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// Best-effort cross-node card invalidation; local cache is already evicted.
+			_ = s.Broker.Publish(pubCtx, cardInvalidationChannel, raw)
+			cancel()
+		}
 	}
 }
 
 func (s *PublicStore) BatchByAccountIDs(ctx context.Context, accountIDs []string) (map[string]api.ProfileCard, error) {
 	out := make(map[string]api.ProfileCard, len(accountIDs))
+	fresh := hotcache.IsFreshRead(ctx)
 	missing := make([]string, 0, len(accountIDs))
 	for _, id := range accountIDs {
 		if id == "" {
@@ -396,7 +470,7 @@ func (s *PublicStore) BatchByAccountIDs(ctx context.Context, accountIDs []string
 		if _, seen := out[id]; seen {
 			continue
 		}
-		if s.Cache != nil {
+		if s.Cache != nil && !fresh {
 			if raw, ok := s.Cache.Get(ctx, "aid:"+id); ok {
 				if card, cast := raw.(api.ProfileCard); cast {
 					out[id] = card
@@ -411,6 +485,7 @@ func (s *PublicStore) BatchByAccountIDs(ctx context.Context, accountIDs []string
 	if len(missing) == 0 {
 		return out, nil
 	}
+	cacheEpoch := hotcache.Epoch(s.Cache)
 	st, err := resolveStore(s.Handle)
 	if err != nil {
 		return nil, err
@@ -423,8 +498,8 @@ func (s *PublicStore) BatchByAccountIDs(ctx context.Context, accountIDs []string
 		card := toCard(doc)
 		out[doc.UUID] = card
 		if s.Cache != nil {
-			s.Cache.Set(ctx, "aid:"+doc.UUID, hotcache.Entry{Value: card, TTL: cardCacheTTL})
-			s.Cache.Set(ctx, fmt.Sprintf("uid:%d", doc.UID), hotcache.Entry{Value: card, TTL: cardCacheTTL})
+			hotcache.SetIfEpoch(ctx, s.Cache, "aid:"+doc.UUID, hotcache.Entry{Value: card, TTL: cardCacheTTL}, cacheEpoch)
+			hotcache.SetIfEpoch(ctx, s.Cache, fmt.Sprintf("uid:%d", doc.UID), hotcache.Entry{Value: card, TTL: cardCacheTTL}, cacheEpoch)
 		}
 	}
 	return out, nil
@@ -432,6 +507,7 @@ func (s *PublicStore) BatchByAccountIDs(ctx context.Context, accountIDs []string
 
 func (s *PublicStore) BatchByUIDs(ctx context.Context, uids []int64) (map[int64]api.ProfileCard, error) {
 	out := make(map[int64]api.ProfileCard, len(uids))
+	fresh := hotcache.IsFreshRead(ctx)
 	missing := make([]int64, 0, len(uids))
 	for _, uid := range uids {
 		if uid <= 0 {
@@ -440,7 +516,7 @@ func (s *PublicStore) BatchByUIDs(ctx context.Context, uids []int64) (map[int64]
 		if _, seen := out[uid]; seen {
 			continue
 		}
-		if s.Cache != nil {
+		if s.Cache != nil && !fresh {
 			if raw, ok := s.Cache.Get(ctx, fmt.Sprintf("uid:%d", uid)); ok {
 				if card, cast := raw.(api.ProfileCard); cast {
 					out[uid] = card
@@ -455,6 +531,7 @@ func (s *PublicStore) BatchByUIDs(ctx context.Context, uids []int64) (map[int64]
 	if len(missing) == 0 {
 		return out, nil
 	}
+	cacheEpoch := hotcache.Epoch(s.Cache)
 	st, err := resolveStore(s.Handle)
 	if err != nil {
 		return nil, err
@@ -467,8 +544,8 @@ func (s *PublicStore) BatchByUIDs(ctx context.Context, uids []int64) (map[int64]
 		card := toCard(doc)
 		out[doc.UID] = card
 		if s.Cache != nil {
-			s.Cache.Set(ctx, "aid:"+doc.UUID, hotcache.Entry{Value: card, TTL: cardCacheTTL})
-			s.Cache.Set(ctx, fmt.Sprintf("uid:%d", doc.UID), hotcache.Entry{Value: card, TTL: cardCacheTTL})
+			hotcache.SetIfEpoch(ctx, s.Cache, "aid:"+doc.UUID, hotcache.Entry{Value: card, TTL: cardCacheTTL}, cacheEpoch)
+			hotcache.SetIfEpoch(ctx, s.Cache, fmt.Sprintf("uid:%d", doc.UID), hotcache.Entry{Value: card, TTL: cardCacheTTL}, cacheEpoch)
 		}
 	}
 	return out, nil
@@ -503,6 +580,14 @@ type OperationsStore struct {
 	Clock         clock.Source
 }
 
+func (s *OperationsStore) CountUsers(ctx context.Context) (int64, error) {
+	st, err := resolveStore(s.Handle)
+	if err != nil {
+		return 0, err
+	}
+	return st.Collection(colUserInfos).Count(ctx, datastore.All())
+}
+
 func (s *OperationsStore) GetMe(ctx context.Context, accountID string) (api.Profile, api.Settings, error) {
 	st, err := resolveStore(s.Handle)
 	if err != nil {
@@ -514,12 +599,6 @@ func (s *OperationsStore) GetMe(ctx context.Context, accountID string) (api.Prof
 		// Native transaction connections must be used sequentially.
 		startRead = func(read func()) { read() }
 	}
-	var doc infoDoc
-	var found bool
-	var profileErr error
-	startRead(func() {
-		found, profileErr = st.Collection(colUserInfos).FindOne(ctx, datastore.Eq("UUID", accountID), &doc, datastore.WithOnePrimaryRead())
-	})
 	var acct *AccountSummary
 	if s.Accounts != nil {
 		startRead(func() {
@@ -528,17 +607,30 @@ func (s *OperationsStore) GetMe(ctx context.Context, accountID string) (api.Prof
 			}
 		})
 	}
+	var doc infoDoc
+	var found bool
 	var setDoc settingsDoc
-	_, err = st.Collection(colUserSettings).FindOne(ctx, datastore.Eq("UUID", accountID), &setDoc, datastore.WithOnePrimaryRead())
+	var profileErr error
+	if _, ok := st.(datastore.ReadBatcher); ok {
+		err = datastore.ExecuteReadBatch(ctx, st, []datastore.ReadOp{
+			datastore.FindOneOp(colUserInfos, datastore.Eq("UUID", accountID), &doc, &found, datastore.WithOnePrimaryRead()),
+			datastore.FindOneOp(colUserSettings, datastore.Eq("UUID", accountID), &setDoc, nil, datastore.WithOnePrimaryRead()),
+		})
+	} else {
+		startRead(func() {
+			found, profileErr = st.Collection(colUserInfos).FindOne(ctx, datastore.Eq("UUID", accountID), &doc, datastore.WithOnePrimaryRead())
+		})
+		_, err = st.Collection(colUserSettings).FindOne(ctx, datastore.Eq("UUID", accountID), &setDoc, datastore.WithOnePrimaryRead())
+	}
 	reads.Wait()
 	if profileErr != nil {
 		return api.Profile{}, api.Settings{}, profileErr
 	}
-	if !found {
-		return api.Profile{}, api.Settings{}, api.ErrNotFound
-	}
 	if err != nil {
 		return api.Profile{}, api.Settings{}, err
+	}
+	if !found {
+		return api.Profile{}, api.Settings{}, api.ErrNotFound
 	}
 	return toProfile(doc, acct), defaultSettings(setDoc), nil
 }
@@ -688,21 +780,17 @@ func (s *OperationsStore) SearchDirectory(ctx context.Context, q api.DirectoryQu
 		clauses = append(clauses, datastore.Or(orClauses...))
 	}
 	filter := datastore.And(clauses...)
-	col := st.Collection(colUserInfos)
-	total, err := col.Count(ctx, filter)
-	if err != nil {
-		return nil, 0, err
-	}
 	skip := int64((q.Page - 1) * q.PageSize)
-	docs, err := datastore.FindAll[infoDoc](
-		ctx,
-		col,
-		filter,
-		datastore.WithSort(datastore.Asc("uid")),
-		datastore.WithSkip(skip),
-		datastore.WithLimit(int64(q.PageSize)),
-	)
-	if err != nil {
+	var total int64
+	var docs []infoDoc
+	if err := datastore.ExecuteReadBatch(ctx, st, []datastore.ReadOp{
+		datastore.CountOp(colUserInfos, filter, &total),
+		datastore.FindAllOp(colUserInfos, filter, &docs,
+			datastore.WithSort(datastore.Asc("uid")),
+			datastore.WithSkip(skip),
+			datastore.WithLimit(int64(q.PageSize)),
+		),
+	}); err != nil {
 		return nil, 0, err
 	}
 	var acctMap map[string]AccountSummary
@@ -764,22 +852,18 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 		clauses = append(clauses, datastore.Or(orClauses...))
 	}
 	filter := datastore.And(clauses...)
-	col := st.Collection(colUserInfos)
-	total, err := col.Count(ctx, filter)
-	if err != nil {
-		return nil, 0, err
-	}
 	skip := int64((q.Page - 1) * q.PageSize)
-	docs, err := datastore.FindAll[infoDoc](
-		ctx,
-		col,
-		filter,
-		datastore.WithSort(datastore.Asc("uid")),
-		datastore.WithSkip(skip),
-		datastore.WithLimit(int64(q.PageSize)),
-		datastore.WithPrimaryRead(),
-	)
-	if err != nil {
+	var total int64
+	var docs []infoDoc
+	if err := datastore.ExecuteReadBatch(ctx, st, []datastore.ReadOp{
+		datastore.CountOp(colUserInfos, filter, &total),
+		datastore.FindAllOp(colUserInfos, filter, &docs,
+			datastore.WithSort(datastore.Asc("uid")),
+			datastore.WithSkip(skip),
+			datastore.WithLimit(int64(q.PageSize)),
+			datastore.WithPrimaryRead(),
+		),
+	}); err != nil {
 		return nil, 0, err
 	}
 	ids := make([]string, 0, len(docs))
@@ -787,15 +871,30 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 		ids = append(ids, doc.UUID)
 	}
 	var acctMap map[string]AccountSummary
-	if s.Accounts != nil && len(ids) > 0 {
-		if m, err := s.Accounts.BatchByAccountIDs(ctx, ids); err == nil {
-			acctMap = m
-		}
-	}
 	var statusMap map[string]AccountAdminStatus
-	if s.AccountStatus != nil && len(ids) > 0 {
-		if m, err := s.AccountStatus.BatchStatusByAccountIDs(ctx, ids); err == nil {
-			statusMap = m
+	var acctErr, statusErr error
+	if len(ids) > 0 {
+		var wg sync.WaitGroup
+		startRead := wg.Go
+		if st.InTx(ctx) {
+			startRead = func(fn func()) { fn() }
+		}
+		if s.Accounts != nil {
+			startRead(func() {
+				acctMap, acctErr = s.Accounts.BatchByAccountIDs(ctx, ids)
+			})
+		}
+		if s.AccountStatus != nil {
+			startRead(func() {
+				statusMap, statusErr = s.AccountStatus.BatchStatusByAccountIDs(ctx, ids)
+			})
+		}
+		wg.Wait()
+		if acctErr != nil {
+			return nil, 0, acctErr
+		}
+		if statusErr != nil {
+			return nil, 0, statusErr
 		}
 	}
 	items := make([]api.Profile, 0, len(docs))

@@ -454,6 +454,7 @@ func (s *Store) ensureFolderPathTx(txCtx context.Context, st datastore.Store, sp
 	ancestors := []string{}
 	pathParts := make([]string, 0, len(segs))
 	nodesCol := st.Collection(colNodes)
+	// rtt-guard:bounded bounded by folder path depth, sequentially creating parent->child inside one tx
 	for _, seg := range segs {
 		disp, norm, ok := spaces.ValidateNodeName(seg)
 		if !ok {
@@ -638,6 +639,7 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 			return revErr
 		}
 
+		// rtt-guard:bounded ordered sync push mutations inside one tx where later ops depend on earlier ops
 		for _, op := range execOps {
 			segs, ok := spaces.SplitRelPath(op.Path)
 			if !ok {
@@ -841,6 +843,10 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 				}
 				movedAncestors[src.NodeID] = dstAnc
 				if src.Kind == api.NodeKindFolder {
+					srcID := src.NodeID
+					datastore.AfterCommit(txCtx, func() {
+						s.invalidateNodeName(in.SpaceID, srcID)
+					})
 					descs, dErr := datastore.FindAll[nodeDoc](
 						txCtx,
 						nodesCol,
@@ -916,21 +922,33 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 					trashDelta += max(target.SizeBytes, 0)
 				}
 				if target.Kind == api.NodeKindFolder {
-					descFiles, _ := datastore.FindAll[nodeDoc](
+					targetID := target.NodeID
+					descNodes, _ := datastore.FindAll[nodeDoc](
 						txCtx,
 						nodesCol,
 						datastore.And(
 							datastore.Eq("spaceId", in.SpaceID),
 							datastore.ArrayContains("ancestorIds", target.NodeID),
-							datastore.Eq("kind", api.NodeKindFile),
 							datastore.Exists("deletedAt", false),
 						),
+						datastore.WithProjection("nodeId", "kind", "sizeBytes"),
 						datastore.WithPrimaryRead(),
 					)
-					for _, f := range descFiles {
-						logicalDelta -= max(f.SizeBytes, 0)
-						trashDelta += max(f.SizeBytes, 0)
+					delFolderIDs := []string{targetID}
+					for _, dn := range descNodes {
+						if dn.Kind == api.NodeKindFile {
+							logicalDelta -= max(dn.SizeBytes, 0)
+							trashDelta += max(dn.SizeBytes, 0)
+						} else if dn.Kind == api.NodeKindFolder && dn.NodeID != "" {
+							delFolderIDs = append(delFolderIDs, dn.NodeID)
+						}
 					}
+					datastore.AfterCommit(txCtx, func() {
+						for _, fid := range delFolderIDs {
+							s.invalidateNodeName(in.SpaceID, fid)
+						}
+					})
+					// Best-effort cascade soft-delete for descendants of deleted folder.
 					_, _ = nodesCol.UpdateMany(
 						txCtx,
 						datastore.And(
@@ -1034,17 +1052,29 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 			return 0, err
 		}
 	} else {
+		nodeIDs := make([]string, 0, len(rev.Changes))
 		for _, ch := range rev.Changes {
-			var nd nodeDoc
-			nFound, err := nodesCol.FindOne(
+			if ch.NodeID != "" && !slices.Contains(nodeIDs, ch.NodeID) {
+				nodeIDs = append(nodeIDs, ch.NodeID)
+			}
+		}
+		nodeByID := make(map[string]nodeDoc, len(nodeIDs))
+		if len(nodeIDs) > 0 {
+			rows, err := datastore.FindAll[nodeDoc](
 				ctx,
-				datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", ch.NodeID)),
-				&nd,
-				datastore.WithOnePrimaryRead(),
+				nodesCol,
+				datastore.And(datastore.Eq("spaceId", spaceID), datastore.In("nodeId", nodeIDs...)),
+				datastore.WithPrimaryRead(),
 			)
 			if err != nil {
 				return 0, err
 			}
+			for _, row := range rows {
+				nodeByID[row.NodeID] = row
+			}
+		}
+		for _, ch := range rev.Changes {
+			nd, nFound := nodeByID[ch.NodeID]
 			if !nFound {
 				if _, rErr := s.requireVisibleAndCap(ctx, spaceID, "", nil, actor, capHistoryRestore); rErr != nil {
 					return 0, rErr
@@ -1066,12 +1096,16 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 			return revErr
 		}
 		var rollbackChanges []revisionChangeDoc
+		var rbLogicalDelta, rbTrashDelta int64
+		var invalidFolderIDs []string
 		// Reverse operations in reverse order.
+		// rtt-guard:bounded ordered reverse-replay of revision changes inside one tx
 		for i := len(rev.Changes) - 1; i >= 0; i-- {
 			ch := rev.Changes[i]
 			switch ch.Op {
 			case "add", "mkdir":
-				_, _ = txNodes.UpdateOne(
+				var cur nodeDoc
+				matched, _ := txNodes.FindOneAndUpdate(
 					txCtx,
 					datastore.And(
 						datastore.Eq("spaceId", spaceID),
@@ -1086,7 +1120,17 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 						Set("originalParentId", ch.ParentID).
 						Set("originalPath", ch.Path).
 						Set("updatedAt", now),
+					&cur,
+					datastore.WithReturnAfter(false),
 				)
+				if matched {
+					if cur.Kind == api.NodeKindFile {
+						rbLogicalDelta -= max(cur.SizeBytes, 0)
+						rbTrashDelta += max(cur.SizeBytes, 0)
+					} else if cur.Kind == api.NodeKindFolder {
+						invalidFolderIDs = append(invalidFolderIDs, cur.NodeID)
+					}
+				}
 				rollbackChanges = append(rollbackChanges, revisionChangeDoc{Op: "delete", NodeID: ch.NodeID, Kind: ch.Kind, Path: ch.Path, ParentID: ch.ParentID})
 			case "modify":
 				if ch.OldBlobHash != "" {
@@ -1176,6 +1220,7 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 							Set("updatedAt", now),
 					)
 					if cur.Kind == api.NodeKindFolder {
+						invalidFolderIDs = append(invalidFolderIDs, cur.NodeID)
 						descs, dErr := datastore.FindAll[nodeDoc](
 							txCtx,
 							txNodes,
@@ -1213,7 +1258,8 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 					})
 				}
 			case "delete":
-				_, _ = txNodes.UpdateOne(
+				var restoredDoc nodeDoc
+				matched, _ := txNodes.FindOneAndUpdate(
 					txCtx,
 					datastore.And(
 						datastore.Eq("spaceId", spaceID),
@@ -1229,9 +1275,30 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 						Unset("deleteBatchId").
 						Unset("originalParentId").
 						Unset("originalPath"),
+					&restoredDoc,
+					datastore.WithReturnAfter(true),
 				)
+				if matched {
+					if restoredDoc.Kind == api.NodeKindFile {
+						rbLogicalDelta += max(restoredDoc.SizeBytes, 0)
+						rbTrashDelta -= max(restoredDoc.SizeBytes, 0)
+					} else if restoredDoc.Kind == api.NodeKindFolder {
+						invalidFolderIDs = append(invalidFolderIDs, restoredDoc.NodeID)
+					}
+				}
 				rollbackChanges = append(rollbackChanges, revisionChangeDoc{Op: "restore", NodeID: ch.NodeID, Kind: ch.Kind, Path: ch.Path, ParentID: ch.ParentID, NewBlobHash: ch.OldBlobHash})
 			}
+		}
+		if len(invalidFolderIDs) > 0 {
+			folderIDs := slices.Clone(invalidFolderIDs)
+			datastore.AfterCommit(txCtx, func() {
+				for _, fid := range folderIDs {
+					s.invalidateNodeName(spaceID, fid)
+				}
+			})
+		}
+		if err := s.adjustSpaceUsageTx(txCtx, st, spaceID, rbLogicalDelta, rbTrashDelta, 0); err != nil {
+			return err
 		}
 		return s.recordRevision(txCtx, st, spaceID, newRevNo, accountID, api.SourceRestore, "", "Rollback revision "+formatInt64(revisionNo), rollbackChanges, now)
 	})

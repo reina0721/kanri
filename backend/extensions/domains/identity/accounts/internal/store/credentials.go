@@ -47,12 +47,23 @@ func (s *Store) changeCredentials(ctx context.Context, previous api.Credentials,
 }
 
 func (s *Store) SetEmail(ctx context.Context, previous api.Credentials, email string, now int64) error {
-	return s.changeCredentials(ctx, previous,
+	if err := s.changeCredentials(ctx, previous,
 		datastore.NewUpdate().
 			Inc("factorRevision", 1).Unset("enrollmentTokenHash").Unset("enrollmentExpiresAt").Set("email", email).
 			Set("emailLowerCase", strings.ToLower(email)).
 			Set("editDateTime", now),
-	)
+	); err != nil {
+		return err
+	}
+	var uid int64
+	if previous.UID != nil {
+		uid = *previous.UID
+	}
+	datastore.AfterCommit(ctx, func() {
+		s.invalidateDirectoryEntry(previous.UUID, uid)
+		s.invalidateAccountSessionsNow(context.Background(), previous.UUID)
+	})
+	return nil
 }
 
 func (s *Store) SetPassword(ctx context.Context, previous api.Credentials, password, token, _ string, now int64) error {

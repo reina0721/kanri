@@ -86,3 +86,7 @@ type Repository interface {
 	SetUserRoles(ctx context.Context, uid int64, roles []string, now int64) error
 	GetAccountEffectivePermissions(ctx context.Context, accountID string) (EffectivePermissionsRecord, error)
 }
+
+type MyPermissionsProvider interface {
+	BuildMyPermissions(ctx context.Context, accountID string) (any, error)
+}

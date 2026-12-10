@@ -116,6 +116,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const canManageAcl = !isTraverseOnly && hasCapability(caps, 'manage_acl')
 
   useEffect(() => {
+    useTreeStore.getState().setSpace(space.spaceId)
     void loadChildren(space.spaceId, folder?.nodeId)
   }, [space.spaceId, folder?.nodeId, refreshNonce, loadChildren])
 

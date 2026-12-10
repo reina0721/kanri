@@ -8,18 +8,24 @@ import (
 )
 
 type journalRequest struct {
-	fact   audit.Fact
-	remove string
-	ctx    context.Context
-	reply  chan error
+	fact        audit.Fact
+	remove      string
+	removeBatch []string
+	ctx         context.Context
+	reply       chan error
 }
 
 func (s *Store) submit(ctx context.Context, work journalRequest) error {
-	select {
-	case s.admitted <- struct{}{}:
-		defer func() { <-s.admitted }()
-	default:
-		return errJournal
+	// Internal replay compaction (remove/removeBatch) frees journal space and must not
+	// be starved by concurrent external Store() writers saturating s.admitted.
+	isCompaction := work.remove != "" || len(work.removeBatch) > 0
+	if !isCompaction {
+		select {
+		case s.admitted <- struct{}{}:
+			defer func() { <-s.admitted }()
+		default:
+			return errJournal
+		}
 	}
 	wait, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
 	defer cancel()
@@ -54,6 +60,9 @@ func (s *Store) RunJournal(ctx context.Context) error {
 		if s.journal == nil {
 			return errJournal
 		}
+		if len(work.removeBatch) > 0 {
+			return s.journal.confirmBatch(work.removeBatch)
+		}
 		if work.remove != "" {
 			return s.journal.confirm(work.remove)
 		}
@@ -74,7 +83,7 @@ func (s *Store) runWriter(ctx context.Context, persist func(journalRequest) erro
 			err := errJournal
 			if work.ctx.Err() == nil && ctx.Err() == nil {
 				err = persist(work)
-				if err == nil && work.remove == "" {
+				if err == nil && work.remove == "" && len(work.removeBatch) == 0 {
 					select {
 					case s.wake <- struct{}{}:
 					default:

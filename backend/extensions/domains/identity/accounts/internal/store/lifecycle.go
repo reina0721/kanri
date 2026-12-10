@@ -109,6 +109,7 @@ func (s *Store) RequestDeactivation(ctx context.Context, accountID string, cooli
 		return api.DeactivationRecord{}, absentAccount{datastore.ErrNotFound}
 	}
 	if err := s.RevokeAllSessions(ctx, accountID, "", now); err != nil {
+		s.invalidateAccountSessions(ctx, accountID)
 		return api.DeactivationRecord{}, err
 	}
 	var uid int64
@@ -199,7 +200,10 @@ func (s *Store) FinalizeDeactivation(ctx context.Context, accountID string, now 
 		return false, err
 	}
 	anonEmail := "deleted-" + accountID + "@anonymized.invalid"
-	matched, err := col.UpdateOne(ctx,
+	var prev struct {
+		UID *int64 `json:"uid"`
+	}
+	found, err := col.FindOneAndUpdate(ctx,
 		datastore.And(
 			datastore.Eq("UUID", accountID),
 			datastore.Eq("lifecycleState", access.LifecycleDeactivating),
@@ -216,14 +220,24 @@ func (s *Store) FinalizeDeactivation(ctx context.Context, accountID string, now 
 			Unset("deactivationRequestedAt").
 			Unset("coolingOffDays").
 			Unset("scheduledDeletionAt"),
+		&prev,
+		datastore.WithReturnAfter(false),
 	)
 	if err != nil {
 		return false, err
 	}
-	if matched != 1 {
+	if !found {
 		return false, nil
 	}
+	var uid int64
+	if prev.UID != nil {
+		uid = *prev.UID
+	}
+	datastore.AfterCommit(ctx, func() {
+		s.invalidateDirectoryEntry(accountID, uid)
+	})
 	if err := s.RevokeAllSessions(ctx, accountID, "", now); err != nil {
+		s.invalidateAccountSessions(ctx, accountID)
 		return true, err
 	}
 	return true, nil
@@ -272,6 +286,7 @@ func (s *Store) SetMemorialized(ctx context.Context, uid int64, reason, commentP
 		return api.MemorialRecord{}, absentAccount{datastore.ErrNotFound}
 	}
 	if err := s.RevokeAllSessions(ctx, updated.UUID, "", now); err != nil {
+		s.invalidateAccountSessions(ctx, updated.UUID)
 		return api.MemorialRecord{}, err
 	}
 	return toMemorialRecord(updated), nil

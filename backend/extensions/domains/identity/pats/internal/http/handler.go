@@ -403,6 +403,9 @@ func (h Handlers) adminRevokeAllUserTokens(w http.ResponseWriter, r *http.Reques
 				h.Invalidator.InvalidateHash(hash)
 			}
 		}
+		if ai, ok := h.Invalidator.(interface{ InvalidateAccount(string) }); ok {
+			ai.InvalidateAccount(accountID)
+		}
 	}
 	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
 		Action:  auditAdminTokenRevokeAll,

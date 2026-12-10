@@ -152,3 +152,38 @@ func (p *primary) inTx(ctx context.Context) bool {
 	}
 	return ds.InTx(ctx)
 }
+
+func (p *primary) isRemote() bool {
+	if p == nil || p.handle == nil {
+		return false
+	}
+	ds, err := p.handle.Store()
+	if err != nil {
+		return false
+	}
+	switch ds.Driver() {
+	case "postgres", "mongodb":
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *primary) putBatch(ctx context.Context, facts []audit.Fact) error {
+	if len(facts) == 0 {
+		return nil
+	}
+	if p == nil || p.handle == nil {
+		return datastore.ErrUnavailable
+	}
+	ds, err := p.handle.Store()
+	if err != nil {
+		return err
+	}
+	confirmed := clock.Now(p.clock)
+	docs := make([]any, len(facts))
+	for i, f := range facts {
+		docs[i] = entry(f, p.days, confirmed)
+	}
+	return datastore.InsertBatch(ctx, ds, factsCollection, docs)
+}

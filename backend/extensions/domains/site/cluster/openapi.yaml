@@ -31,3 +31,18 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/dashboard/summary:
+    get:
+      operationId: getAdminDashboardSummary
+      summary: Read aggregated admin dashboard overview counts, global storage summary, cluster node counts, and readiness state in a single round trip
+      tags: [system, cluster, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Aggregated admin dashboard overview snapshot
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"

@@ -420,6 +420,14 @@ func (s *Store) ListClientsForAccount(ctx context.Context, accountID string, inc
 	return out, nil
 }
 
+func (s *Store) CountClients(ctx context.Context) (int64, error) {
+	st, err := s.store()
+	if err != nil {
+		return 0, err
+	}
+	return st.Collection(ClientsCollection).Count(ctx, datastore.Exists("revokedAt", false))
+}
+
 func (s *Store) AdminListClients(ctx context.Context, accountID string, includeRevoked bool, page, pageSize int) ([]api.SyncClient, int64, error) {
 	if page <= 0 {
 		page = 1

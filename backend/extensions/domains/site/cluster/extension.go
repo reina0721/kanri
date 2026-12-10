@@ -27,6 +27,11 @@ import (
 
 type Guard = httpapi.Guard
 type ProbeInspector = httpapi.ProbeInspector
+type PlatformPermCheck = httpapi.PlatformPermCheck
+type UserCounter = httpapi.UserCounter
+type TeamCounter = httpapi.TeamCounter
+type SpaceSummaryProvider = httpapi.SpaceSummaryProvider
+type SyncClientCounter = httpapi.SyncClientCounter
 
 type SetupInputs struct {
 	Descriptors storage.DescriptorSink
@@ -72,13 +77,18 @@ func BindHeartbeat(in HeartbeatInputs) error {
 }
 
 type RouteInputs struct {
-	Routes     transport.Routes
-	Router     datastore.Router
-	Guard      Guard
-	Responder  transport.Responder
-	Probes     ProbeInspector
-	RuntimeCfg runtimecfg.Reader
-	Clock      clock.Source
+	Routes      transport.Routes
+	Router      datastore.Router
+	Guard       Guard
+	PermCheck   PlatformPermCheck
+	Responder   transport.Responder
+	Probes      ProbeInspector
+	RuntimeCfg  runtimecfg.Reader
+	Clock       clock.Source
+	Users       UserCounter
+	Teams       TeamCounter
+	Spaces      SpaceSummaryProvider
+	SyncClients SyncClientCounter
 }
 
 func RegisterRoutes(in RouteInputs) error {
@@ -87,12 +97,17 @@ func RegisterRoutes(in RouteInputs) error {
 	}
 	repo := store.New(in.Router.For(store.OwnerID), in.Clock)
 	return httpapi.Handlers{
-		Store:      repo,
-		Guard:      in.Guard,
-		Responder:  in.Responder,
-		Probes:     in.Probes,
-		RuntimeCfg: in.RuntimeCfg,
-		Clock:      in.Clock,
+		Store:       repo,
+		Guard:       in.Guard,
+		PermCheck:   in.PermCheck,
+		Responder:   in.Responder,
+		Probes:      in.Probes,
+		RuntimeCfg:  in.RuntimeCfg,
+		Clock:       in.Clock,
+		Users:       in.Users,
+		Teams:       in.Teams,
+		Spaces:      in.Spaces,
+		SyncClients: in.SyncClients,
 	}.Register(in.Routes)
 }
 

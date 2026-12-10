@@ -197,6 +197,11 @@
       "unit": "domains.cluster.http"
     },
     {
+      "route": "GET /api/v1/admin/dashboard/summary",
+      "leaf": "extensions/domains/site/cluster",
+      "unit": "domains.cluster.http"
+    },
+    {
       "route": "GET /api/v1/admin/feature-flags",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
@@ -400,6 +405,11 @@
       "route": "GET /api/v1/avatars/{accountId}/{file}",
       "leaf": "extensions/domains/identity/profiles",
       "unit": "domains.profiles.http"
+    },
+    {
+      "route": "GET /api/v1/bootstrap",
+      "leaf": "extensions/domains/site/setup",
+      "unit": "domains.setup.http"
     },
     {
       "route": "GET /api/v1/feature-flags/evaluate",
@@ -1606,7 +1616,7 @@
     },
     {
       "leaf": "extensions/domains/site/cluster",
-      "sha256": "510ebeb6ec1ab52affe0d42dfb7763fd748bc20ba5261513df76d907f3d37eaa"
+      "sha256": "ed1be5207b3ef048c49451ee4216f3fdba53b4c63ef9eddb6c0a15e86f6f7c75"
     },
     {
       "leaf": "extensions/domains/site/jobsadmin",
@@ -1630,7 +1640,7 @@
     },
     {
       "leaf": "extensions/domains/site/setup",
-      "sha256": "28697e0ec2c67b1e5924d269cd25a0081bc0de976b52930302bac98d2fb3def7"
+      "sha256": "af59e78a873e8f6801c4d445945e15229cdbd140a75a22b4aa740dbf2d5171bb"
     },
     {
       "leaf": "extensions/domains/site/storageadmin",
@@ -1661,6 +1671,13 @@
       ]
     },
     {
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.store",
+      "keys": [
+        "AUTH_SESSION_VALIDATION_MODE"
+      ]
+    },
+    {
       "leaf": "extensions/domains/identity/verification",
       "unit": "domains.verification.delivery-ops",
       "keys": [
@@ -1674,6 +1691,7 @@
       "leaf": "extensions/domains/identity/verification",
       "unit": "domains.verification.magic-link",
       "keys": [
+        "KANRI_WEB_URL",
         "SERVER_ROOT_URL"
       ]
     },
@@ -1911,6 +1929,7 @@
       "unit": "system.auditstore.sink",
       "keys": [
         "AUDIT_DATABASE",
+        "AUDIT_DELIVERY_MODE",
         "AUDIT_JOURNAL_CAPACITY",
         "AUDIT_JOURNAL_PATH",
         "AUDIT_READER_ROLE",
@@ -2319,6 +2338,14 @@
     {
       "leaf": "extensions/domains/access/acl",
       "pkg": "extensions/domains/access/acl/internal/store",
+      "struct": "aclInvalidationMsg",
+      "fields": [
+        "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/access/acl",
+      "pkg": "extensions/domains/access/acl/internal/store",
       "struct": "epochDoc",
       "fields": [
         "epoch",
@@ -2497,6 +2524,17 @@
     {
       "leaf": "extensions/domains/identity/accounts",
       "pkg": "extensions/domains/identity/accounts/internal/store",
+      "struct": "directoryInvalidationMsg",
+      "fields": [
+        "accountId",
+        "purgeAll",
+        "resetHasAny",
+        "uid"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "pkg": "extensions/domains/identity/accounts/internal/store",
       "struct": "document",
       "fields": [
         "UUID",
@@ -2624,6 +2662,17 @@
     {
       "leaf": "extensions/domains/identity/accounts",
       "pkg": "extensions/domains/identity/accounts/internal/store",
+      "struct": "sessionInvalidationMsg",
+      "fields": [
+        "accountId",
+        "purgeAll",
+        "revokedAt",
+        "tokenHashes"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/accounts",
+      "pkg": "extensions/domains/identity/accounts/internal/store",
       "struct": "summaryDoc",
       "fields": [
         "UUID",
@@ -2676,6 +2725,16 @@
         "tokenHash",
         "tokenId",
         "tokenPrefix",
+        "uid"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/profiles",
+      "pkg": "extensions/domains/identity/profiles/internal/store",
+      "struct": "cardInvalidationMsg",
+      "fields": [
+        "accountId",
+        "purgeAll",
         "uid"
       ]
     },
@@ -2987,6 +3046,14 @@
       ]
     },
     {
+      "leaf": "extensions/domains/library/locks",
+      "pkg": "extensions/domains/library/locks/internal/store",
+      "struct": "lockInvalidMsg",
+      "fields": [
+        "spaceId"
+      ]
+    },
+    {
       "leaf": "extensions/domains/library/spaces",
       "pkg": "extensions/domains/library/spaces/internal/store",
       "struct": "bookmarkDoc",
@@ -3143,6 +3210,14 @@
     {
       "leaf": "extensions/domains/library/spaces",
       "pkg": "extensions/domains/library/spaces/internal/store",
+      "struct": "spaceMetaInvalidMsg",
+      "fields": [
+        "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/spaces",
+      "pkg": "extensions/domains/library/spaces/internal/store",
       "struct": "versionDoc",
       "fields": [
         "actorAccountId",
@@ -3178,6 +3253,15 @@
         "addedBy",
         "role",
         "teamId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/org/teams",
+      "pkg": "extensions/domains/org/teams/internal/store",
+      "struct": "membershipInvalidMsg",
+      "fields": [
+        "accountId",
+        "purgeAll"
       ]
     },
     {

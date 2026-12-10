@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -206,8 +207,19 @@ func (h Handlers) admitWrite(w http.ResponseWriter, r *http.Request, accountID s
 	return release, true
 }
 
+func (h Handlers) BuildMePayload(ctx context.Context, accountID string) (any, error) {
+	prof, set, err := h.Store.GetMe(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	return meResponse{
+		Profile:  toProfileDTO(prof, true),
+		Settings: toSettingsDTO(set),
+	}, nil
+}
+
 func (h Handlers) getMe(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	prof, set, err := h.Store.GetMe(r.Context(), p.AccountID)
+	payload, err := h.BuildMePayload(r.Context(), p.AccountID)
 	if err != nil {
 		if errors.Is(err, api.ErrNotFound) {
 			h.writeErr(w, r, http.StatusNotFound, "profiles.not_found")
@@ -216,10 +228,7 @@ func (h Handlers) getMe(w http.ResponseWriter, r *http.Request, p access.Princip
 		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
 		return
 	}
-	h.Responder.OK(w, r, meResponse{
-		Profile:  toProfileDTO(prof, true),
-		Settings: toSettingsDTO(set),
-	})
+	h.Responder.OK(w, r, payload)
 }
 
 func validateProfilePatch(req patchProfileRequest, now int64) (api.ProfilePatch, bool) {

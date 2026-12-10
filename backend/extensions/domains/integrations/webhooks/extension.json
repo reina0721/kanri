@@ -39,6 +39,7 @@
     {
       "id": "domains.webhooks.store",
       "register": "BindStore",
+      "unitSink": "in.Units",
       "requires": [
         {
           "to": "in.Router",
@@ -74,11 +75,25 @@
           "fallback": "empty"
         },
         {
+          "to": "in.Cache",
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Clock",
           "name": "time.clock",
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "provides": [

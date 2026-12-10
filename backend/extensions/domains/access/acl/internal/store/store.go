@@ -16,17 +16,23 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/internal/engine"
+	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
 const (
-	OwnerID         = "domains.acl"
-	spacesOwnerID   = "domains.spaces"
-	colRules        = "acl_rules"
-	colNodePolicies = "acl_node_policies"
-	colPresets      = "acl_presets"
-	colEpochs       = "acl_epochs"
-	snapCacheTTL    = 20 * time.Second
+	OwnerID                = "domains.acl"
+	spacesOwnerID          = "domains.spaces"
+	colRules               = "acl_rules"
+	colNodePolicies        = "acl_node_policies"
+	colPresets             = "acl_presets"
+	colEpochs              = "acl_epochs"
+	snapCacheTTL           = 120 * time.Second
+	aclInvalidationChannel = "acl:space-invalidated"
 )
+
+type aclInvalidationMsg struct {
+	SpaceID string `json:"spaceId,omitempty"`
+}
 
 type TeamSummary = struct {
 	TeamID          string
@@ -231,11 +237,16 @@ type Store struct {
 	teams    TeamsMembership
 	cache    hotcache.Namespace
 	realtime realtime.Publisher
+	broker   realtime.Broker
 	clock    clock.Source
 }
 
 func New(handle datastore.Handle, teams TeamsMembership, factory hotcache.Factory, rt realtime.Publisher, clk clock.Source) (*Store, error) {
-	s := &Store{handle: handle, teams: teams, realtime: rt, clock: clk}
+	return NewWithBroker(handle, teams, factory, rt, nil, clk)
+}
+
+func NewWithBroker(handle datastore.Handle, teams TeamsMembership, factory hotcache.Factory, rt realtime.Publisher, broker realtime.Broker, clk clock.Source) (*Store, error) {
+	s := &Store{handle: handle, teams: teams, realtime: rt, broker: broker, clock: clk}
 	if factory != nil {
 		ns, err := factory.Namespace(hotcache.Spec{
 			Name:       "acl-space-snapshots",
@@ -250,6 +261,37 @@ func New(handle datastore.Handle, teams TeamsMembership, factory hotcache.Factor
 	return s, nil
 }
 
+// Unit attaches cross-node ACL snapshot cache invalidation to the host lifecycle.
+func (s *Store) Unit(id string) host.Unit {
+	return host.Unit{
+		ID: id,
+		Start: func(ctx context.Context, res host.ResourceScope, _ host.TaskScope) error {
+			if s.broker == nil {
+				return nil
+			}
+			unsub, err := s.broker.Subscribe(ctx, aclInvalidationChannel, func(_ context.Context, payload []byte) {
+				if s.cache == nil {
+					return
+				}
+				var msg aclInvalidationMsg
+				if err := json.Unmarshal(payload, &msg); err != nil || msg.SpaceID == "" {
+					s.cache.Purge()
+					return
+				}
+				s.cache.Delete("snap:" + msg.SpaceID)
+				s.cache.Delete("epoch:" + msg.SpaceID)
+			})
+			if err != nil {
+				return err
+			}
+			return res.Defer("acl-cache-invalidation-unsub", func(context.Context) error {
+				unsub()
+				return nil
+			})
+		},
+	}
+}
+
 func (s *Store) store() (datastore.Store, error) {
 	if s == nil || s.handle == nil {
 		return nil, datastore.ErrUnavailable
@@ -257,10 +299,18 @@ func (s *Store) store() (datastore.Store, error) {
 	return s.handle.Store()
 }
 
-// PurgeCaches flushes cached ACL snapshots and space epochs (e.g. on live store switch).
+// PurgeCaches flushes cached ACL snapshots and space epochs locally and across nodes.
 func (s *Store) PurgeCaches() {
 	if s.cache != nil {
 		s.cache.Purge()
+	}
+	if s.broker != nil {
+		if raw, err := json.Marshal(aclInvalidationMsg{SpaceID: ""}); err == nil {
+			pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// Best-effort cluster purge broadcast; local L1 cache is already cleared.
+			_ = s.broker.Publish(pubCtx, aclInvalidationChannel, raw)
+			cancel()
+		}
 	}
 }
 
@@ -278,14 +328,85 @@ func (s *Store) bumpSpaceEpoch(ctx context.Context, st datastore.Store, spaceID 
 }
 
 func (s *Store) invalidateSpace(ctx context.Context, spaceID string, newEpoch int64) {
-	if s.cache != nil {
-		s.cache.Delete("snap:" + spaceID)
-		s.cache.Delete("epoch:" + spaceID)
+	datastore.AfterCommit(ctx, func() {
+		if s.cache != nil {
+			s.cache.Delete("snap:" + spaceID)
+			s.cache.Delete("epoch:" + spaceID)
+		}
+		if s.broker != nil {
+			if raw, err := json.Marshal(aclInvalidationMsg{SpaceID: spaceID}); err == nil {
+				pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				// Best-effort cross-node ACL invalidation; local cache is already evicted.
+				_ = s.broker.Publish(pubCtx, aclInvalidationChannel, raw)
+				cancel()
+			}
+		}
+		if s.realtime != nil && spaceID != "" {
+			payload, _ := json.Marshal(map[string]any{"spaceId": spaceID, "aclEpoch": newEpoch})
+			rtCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// Best-effort realtime room notification after commit.
+			_ = realtime.PublishRoom(rtCtx, s.realtime, "space:"+spaceID, "space.acl_changed", payload)
+			cancel()
+		}
+	})
+}
+
+// SpaceACLEpochs batch-loads ACL epochs for multiple spaces in at most 1 datastore RTT.
+func (s *Store) SpaceACLEpochs(ctx context.Context, spaceIDs []string) (map[string]int64, error) {
+	out := make(map[string]int64, len(spaceIDs))
+	if len(spaceIDs) == 0 {
+		return out, nil
 	}
-	if s.realtime != nil && spaceID != "" {
-		payload, _ := json.Marshal(map[string]any{"spaceId": spaceID, "aclEpoch": newEpoch})
-		_ = realtime.PublishRoom(ctx, s.realtime, "space:"+spaceID, "space.acl_changed", payload)
+	var teamEp int64
+	if s.teams != nil {
+		te, err := s.teams.MembershipEpoch(ctx)
+		if err != nil {
+			return nil, err
+		}
+		teamEp = te
 	}
+	fresh := hotcache.IsFreshRead(ctx)
+	var missing []string
+	seen := make(map[string]bool, len(spaceIDs))
+	for _, id := range spaceIDs {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if s.cache != nil && !fresh {
+			if v, ok := s.cache.Get(ctx, "epoch:"+id); ok {
+				if ep, ok := v.(int64); ok {
+					out[id] = ep*1_000_000 + teamEp
+					continue
+				}
+			}
+		}
+		missing = append(missing, id)
+	}
+	if len(missing) > 0 {
+		cacheEpoch := hotcache.Epoch(s.cache)
+		st, err := s.store()
+		if err != nil {
+			return nil, err
+		}
+		docs, err := datastore.FindAll[epochDoc](ctx, st.Collection(colEpochs),
+			datastore.In("spaceId", missing...), datastore.WithPrimaryRead())
+		if err != nil {
+			return nil, err
+		}
+		bySpace := make(map[string]int64, len(docs))
+		for _, d := range docs {
+			bySpace[d.SpaceID] = d.Epoch
+		}
+		for _, id := range missing {
+			ep := bySpace[id]
+			if s.cache != nil {
+				hotcache.SetIfEpoch(ctx, s.cache, "epoch:"+id, hotcache.Entry{Value: ep}, cacheEpoch)
+			}
+			out[id] = ep*1_000_000 + teamEp
+		}
+	}
+	return out, nil
 }
 
 func (s *Store) SpaceACLEpoch(ctx context.Context, spaceID string) (int64, error) {
@@ -309,9 +430,11 @@ func (s *Store) SpaceACLEpoch(ctx context.Context, spaceID string) (int64, error
 	}
 	var teamEp int64
 	if s.teams != nil {
-		if te, err := s.teams.MembershipEpoch(ctx); err == nil {
-			teamEp = te
+		te, err := s.teams.MembershipEpoch(ctx)
+		if err != nil {
+			return 0, err
 		}
+		teamEp = te
 	}
 	return spaceEp*1_000_000 + teamEp, nil
 }
@@ -322,41 +445,80 @@ func (s *Store) loadSpaceSnapshot(ctx context.Context, spaceID string) (engine.S
 		if err != nil {
 			return engine.SpaceSnapshot{}, err
 		}
-		snap := engine.SpaceSnapshot{
-			SpaceID:          spaceID,
-			BreakInheritance: make(map[string]bool),
-			Policies:         make(map[string]api.NodePolicy),
-		}
-		ruleDocs, err := datastore.FindAll[ruleDoc](
-			loadCtx,
-			st.Collection(colRules),
-			datastore.Eq("spaceId", spaceID),
-			datastore.WithPrimaryRead(),
-		)
-		if err != nil {
+		var ruleDocs []ruleDoc
+		var policyDocs []nodePolicyDoc
+		if err := datastore.ExecuteReadBatch(loadCtx, st, []datastore.ReadOp{
+			datastore.FindAllOp(colRules, datastore.Eq("spaceId", spaceID), &ruleDocs, datastore.WithPrimaryRead()),
+			datastore.FindAllOp(colNodePolicies, datastore.Eq("spaceId", spaceID), &policyDocs, datastore.WithPrimaryRead()),
+		}); err != nil {
 			return engine.SpaceSnapshot{}, err
 		}
-		snap.Rules = make([]api.Rule, 0, len(ruleDocs))
-		for _, d := range ruleDocs {
-			snap.Rules = append(snap.Rules, toRule(d))
+		return buildSpaceSnapshot(spaceID, ruleDocs, policyDocs), nil
+	})
+}
+
+func buildSpaceSnapshot(spaceID string, ruleDocs []ruleDoc, policyDocs []nodePolicyDoc) engine.SpaceSnapshot {
+	snap := engine.SpaceSnapshot{
+		SpaceID:          spaceID,
+		BreakInheritance: make(map[string]bool),
+		Policies:         make(map[string]api.NodePolicy),
+		Rules:            make([]api.Rule, 0, len(ruleDocs)),
+	}
+	for _, d := range ruleDocs {
+		snap.Rules = append(snap.Rules, toRule(d))
+	}
+	for _, d := range policyDocs {
+		snap.Policies[d.NodeID] = toNodePolicy(d)
+		if !d.InheritParent {
+			snap.BreakInheritance[d.NodeID] = true
 		}
-		policyDocs, err := datastore.FindAll[nodePolicyDoc](
-			loadCtx,
-			st.Collection(colNodePolicies),
-			datastore.Eq("spaceId", spaceID),
-			datastore.WithPrimaryRead(),
-		)
-		if err != nil {
-			return engine.SpaceSnapshot{}, err
-		}
-		for _, d := range policyDocs {
-			snap.Policies[d.NodeID] = toNodePolicy(d)
-			if !d.InheritParent {
-				snap.BreakInheritance[d.NodeID] = true
+	}
+	return snap
+}
+
+func (s *Store) loadSpaceSnapshotsBatch(ctx context.Context, st datastore.Store, spaceIDs []string) (map[string]engine.SpaceSnapshot, error) {
+	out := make(map[string]engine.SpaceSnapshot, len(spaceIDs))
+	fresh := hotcache.IsFreshRead(ctx)
+	var missing []string
+	for _, id := range spaceIDs {
+		if s.cache != nil && !fresh {
+			if v, ok := s.cache.Get(ctx, "snap:"+id); ok {
+				if snap, ok := v.(engine.SpaceSnapshot); ok {
+					out[id] = snap
+					continue
+				}
 			}
 		}
-		return snap, nil
-	})
+		missing = append(missing, id)
+	}
+	if len(missing) == 0 {
+		return out, nil
+	}
+	cacheEpoch := hotcache.Epoch(s.cache)
+	var allRules []ruleDoc
+	var allPolicies []nodePolicyDoc
+	if err := datastore.ExecuteReadBatch(ctx, st, []datastore.ReadOp{
+		datastore.FindAllOp(colRules, datastore.In("spaceId", missing...), &allRules, datastore.WithPrimaryRead()),
+		datastore.FindAllOp(colNodePolicies, datastore.In("spaceId", missing...), &allPolicies, datastore.WithPrimaryRead()),
+	}); err != nil {
+		return nil, err
+	}
+	rulesBySpace := make(map[string][]ruleDoc, len(missing))
+	for _, r := range allRules {
+		rulesBySpace[r.SpaceID] = append(rulesBySpace[r.SpaceID], r)
+	}
+	polsBySpace := make(map[string][]nodePolicyDoc, len(missing))
+	for _, p := range allPolicies {
+		polsBySpace[p.SpaceID] = append(polsBySpace[p.SpaceID], p)
+	}
+	for _, id := range missing {
+		snap := buildSpaceSnapshot(id, rulesBySpace[id], polsBySpace[id])
+		if s.cache != nil {
+			hotcache.SetIfEpoch(ctx, s.cache, "snap:"+id, hotcache.Entry{Value: snap}, cacheEpoch)
+		}
+		out[id] = snap
+	}
+	return out, nil
 }
 
 func (s *Store) resolvePrincipals(ctx context.Context, accountID string) (engine.Principals, error) {
@@ -488,11 +650,18 @@ func (s *Store) AccessibleSpaceIDs(ctx context.Context, accountID string) ([]str
 			seen[row.SpaceID] = struct{}{}
 		}
 	}
-	out := make([]string, 0, len(seen))
+	candidates := make([]string, 0, len(seen))
 	for spaceID := range seen {
-		// Verify caller actually retains browse on root or at least one deep descendant.
-		snap, err := s.loadSpaceSnapshot(ctx, spaceID)
-		if err != nil {
+		candidates = append(candidates, spaceID)
+	}
+	snaps, err := s.loadSpaceSnapshotsBatch(ctx, st, candidates)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(candidates))
+	for _, spaceID := range candidates {
+		snap, ok := snaps[spaceID]
+		if !ok {
 			continue
 		}
 		evRoot := engine.EvaluateNode(snap, princ, "", nil, now, false)
@@ -592,6 +761,7 @@ func (s *Store) SyncNodeAncestors(ctx context.Context, spaceID string, nodeAnces
 	var ep int64
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		rulesCol := st.Collection(colRules)
+		// rtt-guard:bounded per-moved-subtree node ancestor rewrite inside single space transaction
 		for nodeID, anc := range nodeAncestors {
 			cleanAnc := anc
 			if cleanAnc == nil {
@@ -921,8 +1091,8 @@ func (s *Store) CreateRules(ctx context.Context, inputs []api.CreateRuleInput) (
 	var created []api.Rule
 	var ep int64
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
-		rulesCol := st.Collection(colRules)
 		created = make([]api.Rule, 0, len(inputs))
+		batchDocs := make([]any, 0, len(inputs))
 		for _, in := range inputs {
 			if in.SpaceID != spaceID || !engine.ValidPrincipal(in.PrincipalKind, in.PrincipalID) || !engine.ValidEffect(in.Effect) || !engine.ValidNote(in.Note) {
 				return api.ErrInvalidInput
@@ -961,10 +1131,11 @@ func (s *Store) CreateRules(ctx context.Context, inputs []api.CreateRuleInput) (
 				CreatedAt:         in.Now,
 				UpdatedAt:         in.Now,
 			}
-			if err := rulesCol.Insert(txCtx, doc); err != nil {
-				return err
-			}
+			batchDocs = append(batchDocs, doc)
 			created = append(created, toRule(doc))
+		}
+		if err := datastore.InsertBatch(txCtx, st, colRules, batchDocs); err != nil {
+			return err
 		}
 		var epErr error
 		ep, epErr = s.bumpSpaceEpoch(txCtx, st, spaceID)
@@ -1201,17 +1372,6 @@ func (s *Store) ListDirectRulesForAccount(ctx context.Context, accountID string)
 }
 
 func (s *Store) RevokeDirectRulesForAccount(ctx context.Context, accountID string, _ int64) (int64, error) {
-	rules, err := s.ListDirectRulesForAccount(ctx, accountID)
-	if err != nil {
-		return 0, err
-	}
-	if len(rules) == 0 {
-		return 0, nil
-	}
-	spaces := make(map[string]struct{})
-	for _, r := range rules {
-		spaces[r.SpaceID] = struct{}{}
-	}
 	st, err := s.store()
 	if err != nil {
 		return 0, err
@@ -1219,14 +1379,31 @@ func (s *Store) RevokeDirectRulesForAccount(ctx context.Context, accountID strin
 	var deleted int64
 	var epochs map[string]int64
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
-		epochs = make(map[string]int64, len(spaces))
-		cnt, err := st.Collection(colRules).DeleteMany(
-			txCtx,
-			datastore.And(
-				datastore.Eq("principalKind", api.PrincipalUser),
-				datastore.Eq("principalId", accountID),
-			),
+		filter := datastore.And(
+			datastore.Eq("principalKind", api.PrincipalUser),
+			datastore.Eq("principalId", accountID),
 		)
+		// Query affected spaces INSIDE the transaction so concurrently added rules
+		// cannot be deleted without bumping their space epoch & invalidating cache.
+		rows, findErr := datastore.FindAll[struct {
+			SpaceID string `json:"spaceId"`
+		}](txCtx, st.Collection(colRules), filter, datastore.WithPrimaryRead(), datastore.WithProjection("spaceId"))
+		if findErr != nil {
+			return findErr
+		}
+		if len(rows) == 0 {
+			deleted = 0
+			epochs = nil
+			return nil
+		}
+		spaces := make(map[string]struct{}, len(rows))
+		for _, r := range rows {
+			if r.SpaceID != "" {
+				spaces[r.SpaceID] = struct{}{}
+			}
+		}
+		epochs = make(map[string]int64, len(spaces))
+		cnt, err := st.Collection(colRules).DeleteMany(txCtx, filter)
 		if err != nil {
 			return err
 		}

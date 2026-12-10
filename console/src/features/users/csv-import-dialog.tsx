@@ -62,7 +62,7 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
   const cancelRef = useRef(false)
 
   const loginCfgQ = useQuery({
-    queryKey: ['runtime-config', 'security.login'],
+    queryKey: ['rc-namespace', 'security.login'],
     queryFn: () => adminAPI.getRuntimeConfigNamespace('security.login'),
     enabled: open,
     retry: false,

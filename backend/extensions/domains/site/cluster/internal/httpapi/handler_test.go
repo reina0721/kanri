@@ -18,6 +18,10 @@ func (f fakeRoutes) AddRoute(r transport.Route) error { f[r.ID] = r.Handle; retu
 
 type fakeGuard struct{}
 
+func (fakeGuard) RequireSession(next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { next(w, r, access.Principal{AccountID: "a1", UID: 1}) }
+}
+
 func (fakeGuard) RequirePermission(_ string, next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) { next(w, r, access.Principal{AccountID: "a1", UID: 1}) }
 }
@@ -60,5 +64,84 @@ func TestClusterHealthProbeBreakdown(t *testing.T) {
 	routes["GET /api/v1/admin/cluster/health"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/cluster/health", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ready":false`) || !strings.Contains(rec.Body.String(), `"storage.write"`) {
 		t.Fatalf("unexpected cluster health response: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+type mapPermCheck map[string]bool
+
+func (m mapPermCheck) AllowedPermission(_ context.Context, _ access.Principal, perm string) (bool, error) {
+	return m[perm], nil
+}
+
+type fakeSpaceSummary struct{}
+
+func (fakeSpaceSummary) DashboardStorageSummary(context.Context) (SpaceStorageSummary, error) {
+	return SpaceStorageSummary{TotalSpaces: 7, UniquePhysicalBytes: 1024}, nil
+}
+
+func TestDashboardSummaryPermissionsAndFailClosed(t *testing.T) {
+	// 1. Fail-closed when PermCheck is nil (503, never fail-open).
+	routes := fakeRoutes{}
+	hNil := Handlers{Guard: fakeGuard{}, Responder: stubResponder{}, Spaces: fakeSpaceSummary{}}
+	if err := hNil.Register(routes); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	routes["GET /api/v1/admin/dashboard/summary"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/dashboard/summary", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when PermCheck is nil, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. admin.spaces.read must expose spacesCount but NEVER leak global storage telemetry (P1-1).
+	routes = fakeRoutes{}
+	hSpacesOnly := Handlers{
+		Guard:     fakeGuard{},
+		Responder: stubResponder{},
+		PermCheck: mapPermCheck{"admin.spaces.read": true},
+		Spaces:    fakeSpaceSummary{},
+	}
+	if err := hSpacesOnly.Register(routes); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	routes["GET /api/v1/admin/dashboard/summary"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/dashboard/summary", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"spacesCount":7`) || strings.Contains(rec.Body.String(), `"storage":`) {
+		t.Fatalf("admin.spaces.read must not leak storage block: %s", rec.Body.String())
+	}
+
+	// 3. Restricted sub-admin holding admin.audit.read receives 200 with health and nil counters (P1-2).
+	routes = fakeRoutes{}
+	hAuditSubAdmin := Handlers{
+		Guard:     fakeGuard{},
+		Responder: stubResponder{},
+		PermCheck: mapPermCheck{"admin.audit.read": true},
+		Spaces:    fakeSpaceSummary{},
+	}
+	if err := hAuditSubAdmin.Register(routes); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	routes["GET /api/v1/admin/dashboard/summary"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/dashboard/summary", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"live":true`) || strings.Contains(rec.Body.String(), `"spacesCount":`) {
+		t.Fatalf("audit sub-admin should get 200 with health only: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. Non-admin holding zero console permissions receives 403.
+	routes = fakeRoutes{}
+	hNoAdmin := Handlers{
+		Guard:     fakeGuard{},
+		Responder: stubResponder{},
+		PermCheck: mapPermCheck{},
+	}
+	if err := hNoAdmin.Register(routes); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	routes["GET /api/v1/admin/dashboard/summary"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/dashboard/summary", nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-admin, got %d %s", rec.Code, rec.Body.String())
 	}
 }

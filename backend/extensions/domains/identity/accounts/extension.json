@@ -89,6 +89,13 @@
     {
       "id": "domains.accounts.store",
       "register": "BindStore",
+      "load": "LoadStoreSettings",
+      "loadMode": "section",
+      "settings": "in.Settings",
+      "unitSink": "in.Units",
+      "config": [
+        "AUTH_SESSION_VALIDATION_MODE"
+      ],
       "requires": [
         {
           "to": "in.Router",
@@ -98,6 +105,13 @@
         {
           "to": "in.Cache",
           "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
@@ -156,6 +170,11 @@
         {
           "from": "result.SessionLock",
           "name": "accounts.session-lock",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.BootstrapStatus",
+          "name": "accounts.bootstrap-status",
           "version": "1.0.0"
         },
         {

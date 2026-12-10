@@ -21,7 +21,7 @@ const (
 	SettingsCacheName   = "runtimecfg-settings"
 	FlagsCacheName      = "runtimecfg-flags"
 	InvalidationChannel = "runtimecfg:invalidate"
-	DefaultCacheTTL     = 10 * time.Second
+	DefaultCacheTTL     = 120 * time.Second
 	DefaultMaxEntries   = 512
 )
 
@@ -29,6 +29,7 @@ type cachedNamespace struct {
 	found   bool
 	version int64
 	raw     []byte
+	record  api.NamespaceRecord
 }
 
 type cachedFlag struct {
@@ -174,8 +175,10 @@ func (s *Service) invalidateNamespace(ctx context.Context, namespace string) {
 	}
 	if s.broker != nil {
 		if raw, err := json.Marshal(invalidationMessage{Kind: "namespace", Key: namespace}); err == nil {
-			// Best-effort cross-node cache invalidation; L1 short TTL bounds staleness on broker failure.
-			_ = s.broker.Publish(ctx, InvalidationChannel, raw)
+			pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			// Best-effort cross-node cache invalidation; detached from caller cancellation.
+			_ = s.broker.Publish(pubCtx, InvalidationChannel, raw)
+			cancel()
 		}
 	}
 }
@@ -186,8 +189,10 @@ func (s *Service) invalidateFlag(ctx context.Context, key string) {
 	}
 	if s.broker != nil {
 		if raw, err := json.Marshal(invalidationMessage{Kind: "flag", Key: key}); err == nil {
-			// Best-effort cross-node cache invalidation; L1 short TTL bounds staleness on broker failure.
-			_ = s.broker.Publish(ctx, InvalidationChannel, raw)
+			pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			// Best-effort cross-node cache invalidation; detached from caller cancellation.
+			_ = s.broker.Publish(pubCtx, InvalidationChannel, raw)
+			cancel()
 		}
 	}
 }
@@ -230,8 +235,22 @@ func (s *Service) GetRaw(ctx context.Context, namespace string) ([]byte, int64, 
 		return nil, 0, false, api.ErrInvalidInput
 	}
 	entry, err := hotcache.GetOrLoad(ctx, s.settingsCache, namespace, func(loadCtx context.Context) (cachedNamespace, error) {
-		raw, version, found, err := (uncachedReader{s.backend}).GetRaw(loadCtx, namespace)
-		return cachedNamespace{raw: slices.Clone(raw), version: version, found: found}, err
+		rec, found, err := s.backend.GetNamespace(loadCtx, namespace)
+		if err != nil {
+			return cachedNamespace{}, err
+		}
+		if !found {
+			return cachedNamespace{found: false}, nil
+		}
+		raw := rec.RawJSON
+		if len(raw) == 0 {
+			raw, err = json.Marshal(rec.Values)
+			if err != nil {
+				return cachedNamespace{}, err
+			}
+			rec.RawJSON = raw
+		}
+		return cachedNamespace{raw: slices.Clone(raw), version: rec.Version, found: true, record: rec}, nil
 	})
 	if err != nil {
 		return nil, 0, false, err
@@ -276,7 +295,53 @@ func (s *Service) GetNamespaces(ctx context.Context, namespaces []string) (api.N
 			return nil, api.ErrInvalidInput
 		}
 	}
-	return s.backend.GetNamespaces(ctx, namespaces)
+	if s.settingsCache == nil || hotcache.IsFreshRead(ctx) {
+		return s.backend.GetNamespaces(ctx, namespaces)
+	}
+	out := make(api.NamespaceSnapshot, len(namespaces))
+	var missing []string
+	for _, ns := range namespaces {
+		if v, hit := s.settingsCache.Get(ctx, ns); hit {
+			if cached, ok := v.(cachedNamespace); ok {
+				if cached.found {
+					rec := cached.record
+					rec.Values = api.CloneValues(rec.Values)
+					rec.RawJSON = slices.Clone(rec.RawJSON)
+					out[ns] = rec
+				}
+				continue
+			}
+		}
+		missing = append(missing, ns)
+	}
+	if len(missing) == 0 {
+		return out, nil
+	}
+	cacheEpoch := hotcache.Epoch(s.settingsCache)
+	loaded, err := s.backend.GetNamespaces(ctx, missing)
+	if err != nil {
+		return nil, err
+	}
+	for _, ns := range missing {
+		rec, found := loaded[ns]
+		if !found {
+			hotcache.SetIfEpoch(ctx, s.settingsCache, ns, hotcache.Entry{Value: cachedNamespace{found: false}}, cacheEpoch)
+			continue
+		}
+		raw := rec.RawJSON
+		if len(raw) == 0 {
+			if encoded, encErr := json.Marshal(rec.Values); encErr == nil {
+				raw = encoded
+				rec.RawJSON = raw
+			}
+		}
+		stored := rec
+		stored.Values = api.CloneValues(rec.Values)
+		stored.RawJSON = slices.Clone(raw)
+		hotcache.SetIfEpoch(ctx, s.settingsCache, ns, hotcache.Entry{Value: cachedNamespace{found: true, version: rec.Version, raw: slices.Clone(raw), record: stored}}, cacheEpoch)
+		out[ns] = rec
+	}
+	return out, nil
 }
 
 func (s *Service) PutNamespace(ctx context.Context, namespace string, values map[string]any, actorAccountID, changeNote string) (api.NamespaceRecord, error) {

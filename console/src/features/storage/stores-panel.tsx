@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
+  AlertTriangle,
   CheckCircle2,
   Cpu,
   Database,
@@ -385,6 +386,24 @@ function StoreEditorDialog({
                 </div>
               </div>
             )}
+
+            {kind === 'datastore' &&
+              driverName !== 'sqlite' &&
+              probeResult?.ok &&
+              probeResult.latencyMs > 30 && (
+              <div
+                className='flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200'
+                data-testid='high-rtt-warning'
+              >
+                <AlertTriangle className='mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400' />
+                <div className='space-y-0.5'>
+                  <p className='font-medium'>
+                    {t('storage.highRttWarningTitle', { latencyMs: probeResult.latencyMs })}
+                  </p>
+                  <p className='text-[11px] opacity-90'>{t('storage.highRttWarningDesc')}</p>
+                </div>
+              </div>
+            )}
           </div>
 
           <DialogFooter>
@@ -466,8 +485,37 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
     setEditorOpen(true)
   }
 
+  const highRttDatastores = useMemo(
+    () =>
+      stores.filter(
+        (s) =>
+          s.kind === 'datastore' &&
+          s.driver !== 'sqlite' &&
+          s.health.state === 'ready' &&
+          s.health.latencyMs !== undefined &&
+          s.health.latencyMs > 30,
+      ),
+    [stores],
+  )
+
   return (
     <div className='space-y-4'>
+      {highRttDatastores.length > 0 && (
+        <div
+          className='flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200'
+          data-testid='stores-high-rtt-banner'
+        >
+          <AlertTriangle className='mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400' />
+          <div className='space-y-0.5'>
+            <p className='font-medium'>
+              {t('storage.highRttWarningTitle', {
+                latencyMs: Math.max(...highRttDatastores.map((s) => s.health.latencyMs ?? 0)),
+              })}
+            </p>
+            <p className='opacity-90'>{t('storage.highRttWarningDesc')}</p>
+          </div>
+        </div>
+      )}
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <div className='flex flex-wrap items-center gap-1.5' role='group' aria-label={t('storage.stores.filterLabel')}>
           {(['all', ...STORAGE_KINDS] as const).map((k) => {

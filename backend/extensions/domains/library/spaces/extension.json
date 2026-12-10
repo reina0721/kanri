@@ -109,6 +109,7 @@
     {
       "id": "domains.spaces.store",
       "register": "BindStore",
+      "unitSink": "in.Units",
       "requires": [
         {
           "to": "in.Router",
@@ -138,6 +139,20 @@
         {
           "to": "in.Realtime",
           "name": "realtime.publish",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Cache",
+          "name": "hotcache.factory",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
@@ -389,6 +404,13 @@
         {
           "to": "in.ACLLifecycle",
           "name": "acl.space-lifecycle",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"

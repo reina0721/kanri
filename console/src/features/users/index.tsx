@@ -107,6 +107,7 @@ export function UsersPage() {
       setPassword('')
       setSelectedRoles([])
       void qc.invalidateQueries({ queryKey: ['admin-users'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -647,7 +648,10 @@ export function UsersPage() {
         <CsvImportDialog
           open={csvOpen}
           onOpenChange={setCsvOpen}
-          onCompleted={() => void qc.invalidateQueries({ queryKey: ['admin-users'] })}
+          onCompleted={() => {
+            void qc.invalidateQueries({ queryKey: ['admin-users'] })
+            void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
+          }}
         />
 
         <OffboardDialog
@@ -655,7 +659,18 @@ export function UsersPage() {
           user={offboardUser}
           open={offboardUser !== null}
           onOpenChange={(o) => !o && setOffboardUser(null)}
-          onCompleted={() => void qc.invalidateQueries({ queryKey: ['admin-users'] })}
+          onCompleted={() => {
+            void qc.invalidateQueries({ queryKey: ['admin-users'] })
+            void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
+            void qc.invalidateQueries({ queryKey: ['admin-user-sessions'] })
+            void qc.invalidateQueries({ queryKey: ['admin-user-tokens'] })
+            void qc.invalidateQueries({ queryKey: ['admin-user-teams'] })
+            void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit'] })
+            void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+            void qc.invalidateQueries({ queryKey: ['team-members'] })
+            void qc.invalidateQueries({ queryKey: ['admin-sync-clients'] })
+            void qc.invalidateQueries({ queryKey: ['target-acl'] })
+          }}
         />
       </Main>
     </>

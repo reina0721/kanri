@@ -967,6 +967,8 @@
     "elevatedDesc": "연결 테스트, 물리 스토어 추가·편집·삭제, 바인딩 전환 미리보기 및 적용에는 고권한 운영 Bearer 세션이 필요합니다.",
     "loadFailed": "스토리지 토폴로지를 불러오지 못했습니다",
     "lockedBadge": "잠김",
+    "highRttWarningTitle": "높은 데이터베이스 RTT가 감지되었습니다 ({{latencyMs}}ms)",
+    "highRttWarningDesc": "네트워크 왕복 지연(RTT)이 30ms를 초과하면 다중 쿼리 및 트랜잭션 응답 시간이 크게 증가합니다. Kanri와 데이터베이스를 동일한 리전/VPC에 배치(5ms 미만)하거나 로컬 환경에서는 내장 SQLite 사용을 권장합니다.",
     "kpi": {
       "totalStores": "전체 물리 스토어",
       "healthyStores": "정상 스토어",

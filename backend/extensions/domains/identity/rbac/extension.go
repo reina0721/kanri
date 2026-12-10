@@ -10,6 +10,7 @@ import (
 
 type Protection = endpoint.Guard
 type Repository = api.Repository
+type MyPermissionsProvider = api.MyPermissionsProvider
 
 type RouteInputs struct {
 	Routes     transport.Routes
@@ -20,7 +21,10 @@ type RouteInputs struct {
 	Clock      clock.Source
 }
 
-func RegisterRoutes(in RouteInputs) error {
+func RegisterRoutes(in RouteInputs) (out api.MyPermissionsProvider, err error) {
 	h := endpoint.New(in.Repository, in.Decisions, in.Responder, in.Audit, in.Clock)
-	return h.Register(in.Routes)
+	if err := h.Register(in.Routes); err != nil {
+		return nil, err
+	}
+	return h, nil
 }

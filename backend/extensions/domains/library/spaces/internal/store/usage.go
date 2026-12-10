@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
@@ -57,7 +58,7 @@ func (s *Store) checkSpaceQuota(ctx context.Context, sp spaceDoc, addedBytes int
 	}
 	cfg := loadSpaceQuotaPolicy(ctx, s.runtimeCfg)
 	effSpaceQuota, _ := effectiveSpaceQuota(sp, cfg)
-	if effSpaceQuota > 0 && (sp.LogicalUsedBytes+sp.TrashUsedBytes+addedBytes) > effSpaceQuota {
+	if effSpaceQuota > 0 && (max(sp.LogicalUsedBytes, 0)+max(sp.TrashUsedBytes, 0)+addedBytes) > effSpaceQuota {
 		return api.ErrQuotaExceeded
 	}
 	if cfg.globalLimit > 0 {
@@ -65,13 +66,17 @@ func (s *Store) checkSpaceQuota(ctx context.Context, sp spaceDoc, addedBytes int
 		if err != nil {
 			return err
 		}
-		allSpaces, err := datastore.FindAll[spaceDoc](ctx, st.Collection(colSpaces), datastore.All(), datastore.WithPrimaryRead())
+		buckets, err := datastore.GroupCount(ctx, st, datastore.GroupCountSpec{
+			Collection: colSpaces,
+			Filter:     datastore.All(),
+			SumFields:  []string{"logicalUsedBytes", "trashUsedBytes"},
+		})
 		if err != nil {
 			return err
 		}
 		var totalUsed int64
-		for _, item := range allSpaces {
-			totalUsed += max(item.LogicalUsedBytes, 0) + max(item.TrashUsedBytes, 0)
+		for _, b := range buckets {
+			totalUsed += max(b.Sums["logicalUsedBytes"], 0) + max(b.Sums["trashUsedBytes"], 0)
 		}
 		if totalUsed+addedBytes > cfg.globalLimit {
 			return api.ErrQuotaExceeded
@@ -80,7 +85,7 @@ func (s *Store) checkSpaceQuota(ctx context.Context, sp spaceDoc, addedBytes int
 	return nil
 }
 
-func (s *Store) adjustSpaceUsageTx(txCtx context.Context, st datastore.Store, spaceID string, logicalDelta, trashDelta, historyDelta int64) error {
+func adjustSpaceUsageRawTx(txCtx context.Context, st datastore.Store, spaceID string, logicalDelta, trashDelta, historyDelta int64) error {
 	if logicalDelta == 0 && trashDelta == 0 && historyDelta == 0 {
 		return nil
 	}
@@ -94,8 +99,51 @@ func (s *Store) adjustSpaceUsageTx(txCtx context.Context, st datastore.Store, sp
 	if historyDelta != 0 {
 		upd = upd.Inc("historyUsedBytes", historyDelta)
 	}
-	_, err := st.Collection(colSpaces).UpdateOne(txCtx, datastore.Eq("spaceId", spaceID), upd)
-	return err
+	var updated spaceDoc
+	found, err := st.Collection(colSpaces).FindOneAndUpdate(
+		txCtx,
+		datastore.Eq("spaceId", spaceID),
+		upd,
+		&updated,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil || !found {
+		return err
+	}
+	// Clamp any negative drift back to zero so cross-space GroupCount sums stay accurate.
+	clamp := datastore.NewUpdate()
+	needClamp := false
+	if updated.LogicalUsedBytes < 0 {
+		clamp = clamp.Set("logicalUsedBytes", int64(0))
+		needClamp = true
+	}
+	if updated.TrashUsedBytes < 0 {
+		clamp = clamp.Set("trashUsedBytes", int64(0))
+		needClamp = true
+	}
+	if updated.HistoryUsedBytes < 0 {
+		clamp = clamp.Set("historyUsedBytes", int64(0))
+		needClamp = true
+	}
+	if needClamp {
+		if _, err := st.Collection(colSpaces).UpdateOne(txCtx, datastore.Eq("spaceId", spaceID), clamp); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) adjustSpaceUsageTx(txCtx context.Context, st datastore.Store, spaceID string, logicalDelta, trashDelta, historyDelta int64) error {
+	if logicalDelta == 0 && trashDelta == 0 && historyDelta == 0 {
+		return nil
+	}
+	if err := adjustSpaceUsageRawTx(txCtx, st, spaceID, logicalDelta, trashDelta, historyDelta); err != nil {
+		return err
+	}
+	datastore.AfterCommit(txCtx, func() {
+		s.invalidateSpaceMeta(spaceID)
+	})
+	return nil
 }
 
 func computeSpaceUsageFromStore(ctx context.Context, st datastore.Store, spaceID string) (logical, trash, history, uniquePhysical int64, err error) {
@@ -159,6 +207,7 @@ func ReconcileAllUsage(ctx context.Context, handle datastore.Handle, now int64) 
 		return 0, err
 	}
 	var count int64
+	// rtt-guard:bounded background maintenance job reconciling per-space usage counters
 	for _, sp := range allSpaces {
 		logical, trash, history, uniquePhys, err := computeSpaceUsageFromStore(ctx, st, sp.SpaceID)
 		if err != nil {
@@ -182,7 +231,11 @@ func ReconcileAllUsage(ctx context.Context, handle datastore.Handle, now int64) 
 }
 
 func (s *Store) ReconcileAllUsage(ctx context.Context, now int64) (int64, error) {
-	return ReconcileAllUsage(ctx, s.handle, now)
+	n, err := ReconcileAllUsage(ctx, s.handle, now)
+	if err == nil && n > 0 {
+		s.invalidateSpaceMeta("")
+	}
+	return n, err
 }
 
 func (s *Store) GetSpaceUsage(ctx context.Context, spaceID string, actor api.Actor) (api.SpaceUsage, error) {
@@ -236,29 +289,47 @@ func (s *Store) GetGlobalStorageUsage(ctx context.Context) (api.GlobalStorageUsa
 	if err != nil {
 		return api.GlobalStorageUsage{}, err
 	}
-	allSpaces, err := datastore.FindAll[spaceDoc](ctx, st.Collection(colSpaces), datastore.All(), datastore.WithPrimaryRead())
-	if err != nil {
-		return api.GlobalStorageUsage{}, err
+	var buckets []datastore.GroupBucket
+	var groupErr error
+	var physStats BlobGlobalPhysicalStats
+	var hasPhys bool
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		buckets, groupErr = datastore.GroupCount(ctx, st, datastore.GroupCountSpec{
+			Collection: colSpaces,
+			Filter:     datastore.All(),
+			SumFields:  []string{"logicalUsedBytes", "trashUsedBytes", "historyUsedBytes", "uniquePhysicalBytes"},
+		})
+	})
+	if phys, ok := s.blobs.(blobPhysicalStatsProvider); ok {
+		wg.Go(func() {
+			if stats, pErr := phys.GlobalPhysicalStats(ctx); pErr == nil {
+				physStats = stats
+				hasPhys = true
+			}
+		})
+	}
+	wg.Wait()
+	if groupErr != nil {
+		return api.GlobalStorageUsage{}, groupErr
 	}
 	cfg := loadSpaceQuotaPolicy(ctx, s.runtimeCfg)
 	out := api.GlobalStorageUsage{
-		TotalSpaces:      int64(len(allSpaces)),
 		GlobalQuotaBytes: cfg.globalLimit,
 		WarningPercent:   cfg.globalWarning,
 	}
 	var spacePhysSum int64
-	for _, sp := range allSpaces {
-		out.LogicalUsedBytes += max(sp.LogicalUsedBytes, 0)
-		out.TrashUsedBytes += max(sp.TrashUsedBytes, 0)
-		out.HistoryUsedBytes += max(sp.HistoryUsedBytes, 0)
-		spacePhysSum += max(sp.UniquePhysicalBytes, 0)
+	for _, b := range buckets {
+		out.TotalSpaces += b.Count
+		out.LogicalUsedBytes += max(b.Sums["logicalUsedBytes"], 0)
+		out.TrashUsedBytes += max(b.Sums["trashUsedBytes"], 0)
+		out.HistoryUsedBytes += max(b.Sums["historyUsedBytes"], 0)
+		spacePhysSum += max(b.Sums["uniquePhysicalBytes"], 0)
 	}
 	out.UniquePhysicalBytes = spacePhysSum
-	if phys, ok := s.blobs.(blobPhysicalStatsProvider); ok {
-		if stats, err := phys.GlobalPhysicalStats(ctx); err == nil {
-			out.UniquePhysicalBytes = stats.UniquePhysicalBytes
-			out.BlobCount = stats.BlobCount
-		}
+	if hasPhys {
+		out.UniquePhysicalBytes = physStats.UniquePhysicalBytes
+		out.BlobCount = physStats.BlobCount
 	}
 	totalLogical := out.LogicalUsedBytes + out.TrashUsedBytes + out.HistoryUsedBytes
 	if out.UniquePhysicalBytes > 0 && totalLogical > 0 {
@@ -270,6 +341,26 @@ func (s *Store) GetGlobalStorageUsage(ctx context.Context) (api.GlobalStorageUsa
 		out.WarningTriggered = out.UsagePercent >= float64(cfg.globalWarning)
 	}
 	return out, nil
+}
+
+func (s *Store) DashboardStorageSummary(ctx context.Context) (api.DashboardStorageSummary, error) {
+	u, err := s.GetGlobalStorageUsage(ctx)
+	if err != nil {
+		return api.DashboardStorageSummary{}, err
+	}
+	return api.DashboardStorageSummary{
+		TotalSpaces:         u.TotalSpaces,
+		UniquePhysicalBytes: u.UniquePhysicalBytes,
+		LogicalUsedBytes:    u.LogicalUsedBytes,
+		TrashUsedBytes:      u.TrashUsedBytes,
+		HistoryUsedBytes:    u.HistoryUsedBytes,
+		BlobCount:           u.BlobCount,
+		DeduplicationRatio:  u.DeduplicationRatio,
+		GlobalQuotaBytes:    u.GlobalQuotaBytes,
+		UsagePercent:        u.UsagePercent,
+		WarningPercent:      u.WarningPercent,
+		WarningTriggered:    u.WarningTriggered,
+	}, nil
 }
 
 func (s *Store) GetDepartmentStorageUsage(ctx context.Context) ([]api.DepartmentStorageUsage, error) {

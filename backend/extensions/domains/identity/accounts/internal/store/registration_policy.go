@@ -163,12 +163,14 @@ func (s *Store) ReplaceQuizQuestions(ctx context.Context, questions []api.QuizQu
 		if _, err := col.DeleteMany(wctx, datastore.All()); err != nil {
 			return err
 		}
-		for _, doc := range docs {
-			if err := col.Insert(wctx, doc); err != nil {
-				return err
-			}
+		if len(docs) == 0 {
+			return nil
 		}
-		return nil
+		batch := make([]any, len(docs))
+		for i := range docs {
+			batch[i] = docs[i]
+		}
+		return datastore.InsertBatch(wctx, st, ColEntranceQuizBank, batch)
 	}); err != nil {
 		return nil, err
 	}

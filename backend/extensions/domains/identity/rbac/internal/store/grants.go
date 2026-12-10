@@ -59,13 +59,17 @@ func replaceRoleAssignments(ctx context.Context, st datastore.Store, accountID s
 	if _, err := assignCol.DeleteMany(ctx, datastore.Eq("accountId", accountID)); err != nil {
 		return nil, err
 	}
-	for _, role := range roles {
-		if err := assignCol.Insert(ctx, roleAssignmentDoc{
-			AccountID: accountID,
-			RoleUUID:  role.RoleID,
-			RoleName:  role.Name,
-			UpdatedAt: now,
-		}); err != nil {
+	if len(roles) > 0 {
+		batch := make([]any, 0, len(roles))
+		for _, role := range roles {
+			batch = append(batch, roleAssignmentDoc{
+				AccountID: accountID,
+				RoleUUID:  role.RoleID,
+				RoleName:  role.Name,
+				UpdatedAt: now,
+			})
+		}
+		if err := datastore.InsertBatch(ctx, st, rbacAssignments, batch); err != nil {
 			return prev, err
 		}
 	}
@@ -78,12 +82,14 @@ func restoreRoleAssignments(ctx context.Context, st datastore.Store, accountID s
 		if _, err := assignCol.DeleteMany(tx, datastore.Eq("accountId", accountID)); err != nil {
 			return err
 		}
-		for _, item := range prev {
-			if err := assignCol.Insert(tx, item); err != nil {
-				return err
-			}
+		if len(prev) == 0 {
+			return nil
 		}
-		return nil
+		batch := make([]any, len(prev))
+		for i := range prev {
+			batch[i] = prev[i]
+		}
+		return datastore.InsertBatch(tx, st, rbacAssignments, batch)
 	})
 }
 
@@ -157,6 +163,9 @@ func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now 
 	if r.Grants != nil {
 		if err := accountError(r.Grants.SetRoles(ctx, summary.AccountID, accountRoles, now)); err != nil {
 			restoreRoleAssignments(ctx, st, summary.AccountID, prevAssignments)
+			if r.Cache != nil {
+				r.Cache.InvalidateAccount(summary.AccountID)
+			}
 			return err
 		}
 	}

@@ -118,6 +118,7 @@ type namespace struct {
 
 	genMu    sync.Mutex
 	purgeGen uint64
+	invEpoch uint64
 	inFlight map[string]int
 	keyGen   map[string]uint64
 }
@@ -323,7 +324,7 @@ func (n *namespace) enforceEntryCapWhenWeighted(ctx context.Context) {
 }
 
 func (n *namespace) Get(ctx context.Context, key string) (any, bool) {
-	if !n.factory.enabled {
+	if !n.factory.enabled || hotcache.IsFreshRead(ctx) {
 		return nil, false
 	}
 	it, ok := n.cache.GetIfPresent(key)
@@ -332,6 +333,44 @@ func (n *namespace) Get(ctx context.Context, key string) (any, bool) {
 	}
 	n.record(ctx, "hit", 0)
 	return it.value, true
+}
+
+func (n *namespace) Epoch() uint64 {
+	n.genMu.Lock()
+	ep := n.invEpoch
+	n.genMu.Unlock()
+	return ep
+}
+
+func (n *namespace) SetIfEpoch(ctx context.Context, key string, entry hotcache.Entry, expectedEpoch uint64) bool {
+	if !n.factory.enabled || hotcache.IsFreshRead(ctx) {
+		return false
+	}
+	ttl := entry.TTL
+	if ttl == 0 {
+		ttl = n.defaultTTL
+	}
+	if ttl <= 0 {
+		return false
+	}
+	size, fits := n.normalizeWeight(entry.Bytes)
+	if !fits {
+		n.record(ctx, "oversize", 0)
+		return false
+	}
+	n.genMu.Lock()
+	if n.invEpoch != expectedEpoch {
+		n.genMu.Unlock()
+		n.record(ctx, "superseded", 0)
+		return false
+	}
+	if n.inFlight[key] > 0 {
+		n.keyGen[key]++
+	}
+	n.cache.Set(key, cachedItem{value: entry.Value, bytes: size, ttl: ttl})
+	n.genMu.Unlock()
+	n.enforceEntryCapWhenWeighted(ctx)
+	return true
 }
 
 func (n *namespace) Set(ctx context.Context, key string, entry hotcache.Entry) {
@@ -361,6 +400,7 @@ func (n *namespace) Set(ctx context.Context, key string, entry hotcache.Entry) {
 
 func (n *namespace) Delete(key string) {
 	n.genMu.Lock()
+	n.invEpoch++
 	if n.inFlight[key] > 0 {
 		n.keyGen[key]++
 	}
@@ -371,6 +411,7 @@ func (n *namespace) Delete(key string) {
 
 func (n *namespace) Purge() {
 	n.genMu.Lock()
+	n.invEpoch++
 	n.purgeGen++
 	clear(n.keyGen)
 	n.cache.InvalidateAll()

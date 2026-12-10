@@ -20,8 +20,17 @@ func Load(ctx context.Context, s config.Section) (Settings, error) {
 	result.Journal, _ = s.Lookup("AUDIT_JOURNAL_PATH")
 	retention, _ := s.Lookup("AUDIT_RETENTION_DAYS")
 	capacity, _ := s.Lookup("AUDIT_JOURNAL_CAPACITY")
+	deliveryMode, _ := s.Lookup("AUDIT_DELIVERY_MODE")
 	if result == (Settings{}) && retention == "" && capacity == "" {
 		return result, ctx.Err()
+	}
+	switch strings.ToLower(strings.TrimSpace(deliveryMode)) {
+	case "", "auto":
+		result.DeliveryMode = "auto"
+	case "sync_first", "journal_first":
+		result.DeliveryMode = strings.ToLower(strings.TrimSpace(deliveryMode))
+	default:
+		return Settings{}, &config.FieldError{Field: "AUDIT_DELIVERY_MODE"}
 	}
 	name := func(value string) bool {
 		if len(value) == 0 || len(value) > 63 {

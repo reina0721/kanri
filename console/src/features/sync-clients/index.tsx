@@ -43,12 +43,12 @@ export function SyncClientsPage() {
   })
 
   const usersQ = useQuery({
-    queryKey: ['admin-users-for-sync'],
+    queryKey: ['admin-users', 'lookup'],
     queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
   })
 
   const spacesQ = useQuery({
-    queryKey: ['admin-spaces'],
+    queryKey: ['admin-spaces', { includeArchived: true }],
     queryFn: () => adminAPI.adminListSpaces(true),
   })
 
@@ -58,6 +58,7 @@ export function SyncClientsPage() {
       toast.success(t('syncClients.revoked'))
       setRevokeTarget(null)
       void qc.invalidateQueries({ queryKey: ['admin-sync-clients'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -68,6 +69,7 @@ export function SyncClientsPage() {
       toast.success(t('syncClients.wipedToast'))
       setWipeTarget(null)
       void qc.invalidateQueries({ queryKey: ['admin-sync-clients'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })

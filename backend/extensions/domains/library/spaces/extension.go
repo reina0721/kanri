@@ -16,12 +16,14 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/httpapi"
@@ -69,6 +71,7 @@ func BindWatermarkRenderer(in WatermarkInputs) (out api.WatermarkRenderer, err e
 }
 
 type StoreInputs struct {
+	Units            spi.UnitSink
 	SharePolicy      store.SharePolicyReader
 	ShareGrants      store.ShareGrants
 	ShareAccounts    store.ShareAccounts
@@ -79,6 +82,8 @@ type StoreInputs struct {
 	ACL              store.ACLEvaluator
 	ACLLifecycle     store.ACLLifecycle
 	Realtime         realtime.Publisher
+	Broker           realtime.Broker
+	Cache            hotcache.Factory
 	Clock            clock.Source
 	PolicyEval       store.ACLPolicyEvaluator
 	DLP              store.DLPEvaluator
@@ -111,7 +116,15 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		Events:     in.Events,
 		Locks:      in.Locks,
 		Search:     in.Search,
+		Cache:      in.Cache,
+		Broker:     in.Broker,
 	})
+	in.Router.For(store.OwnerID).OnSwitch(st.PurgeCaches)
+	if in.Units != nil {
+		if err := in.Units.Add(st.Unit("domains.spaces.store")); err != nil {
+			return StoreOutputs{}, err
+		}
+	}
 	return StoreOutputs{ShareAuthorizer: st, Store: st, SyncEngine: st, VersionWriter: st}, nil
 }
 
@@ -188,13 +201,14 @@ func RegisterChannelAuth(in ChannelAuthInputs) error {
 type MaintenanceOpsInputs struct {
 	Router       datastore.Router
 	ACLLifecycle store.ACLLifecycle
+	Broker       realtime.Broker
 }
 
 func BindMaintenanceOps(in MaintenanceOpsInputs) (out api.MaintenanceOps, err error) {
 	if in.Router == nil {
 		return nil, errors.New("domains.spaces.maintenance-ops requires datastore router")
 	}
-	return store.NewMaintenanceOps(in.Router, in.ACLLifecycle), nil
+	return store.NewMaintenanceOpsWithBroker(in.Router, in.ACLLifecycle, in.Broker), nil
 }
 
 type WorkerInputs struct {

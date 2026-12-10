@@ -157,6 +157,13 @@
           ],
           "to": "in.Routes"
         }
+      ],
+      "provides": [
+        {
+          "name": "runtimeconfig.site-config",
+          "version": "1.0.0",
+          "from": "out"
+        }
       ]
     },
     {

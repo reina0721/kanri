@@ -28,6 +28,16 @@ interface SessionState {
 const DEFAULT_CONSOLE_URL =
   import.meta.env.VITE_CONSOLE_URL || '/console/setup'
 
+let pendingBootstrap: Promise<void> | null = null
+let authEpoch = 0
+
+function classifyBootstrapError(err: unknown): SystemState {
+  if (err instanceof KanriApiError && err.code === 'setup.not_configured') {
+    return 'unconfigured'
+  }
+  return 'unreachable'
+}
+
 export const useSessionStore = create<SessionState>((set) => ({
   initialized: false,
   isLoading: false,
@@ -37,16 +47,111 @@ export const useSessionStore = create<SessionState>((set) => ({
   settings: null,
 
   bootstrap: async () => {
+    if (pendingBootstrap) {
+      return pendingBootstrap
+    }
+    const epoch = authEpoch
     set({ isLoading: true })
-    try {
-      const setupStatus = await setupAPI.getSetupStatus()
-      if (!setupStatus.configured) {
+    const run = (async () => {
+      try {
+        const snap = await setupAPI.getBootstrapSnapshot()
+        if (epoch !== authEpoch) return
+        if (!snap.setup.configured) {
+          set({
+            systemState: 'unconfigured',
+            consoleUrlHint:
+              import.meta.env.VITE_CONSOLE_URL ||
+              snap.setup.defaults?.consoleUrlHint ||
+              DEFAULT_CONSOLE_URL,
+            profile: null,
+            settings: null,
+            initialized: true,
+            isLoading: false,
+          })
+          return
+        }
         set({
-          systemState: 'unconfigured',
+          systemState: 'ready',
+          consoleUrlHint:
+            import.meta.env.VITE_CONSOLE_URL ||
+            snap.setup.defaults?.consoleUrlHint ||
+            DEFAULT_CONSOLE_URL,
+        })
+        if (snap.siteConfig) {
+          useSiteConfigStore.getState().hydrateSiteConfig(snap.siteConfig)
+        } else {
+          await useSiteConfigStore.getState().loadSiteConfig(true)
+        }
+        if (epoch !== authEpoch) return
+        if (snap.session?.authenticated) {
+          if (snap.me) {
+            set({
+              profile: snap.me.profile,
+              settings: snap.me.settings,
+              initialized: true,
+              isLoading: false,
+            })
+            return
+          }
+          try {
+            const me = await authAPI.getMe()
+            if (epoch !== authEpoch) return
+            set({
+              profile: me.profile,
+              settings: me.settings,
+              initialized: true,
+              isLoading: false,
+            })
+            return
+          } catch {
+            if (epoch !== authEpoch) return
+          }
+        }
+        set({ profile: null, settings: null, initialized: true, isLoading: false })
+        return
+      } catch (err) {
+        if (epoch !== authEpoch) return
+        // Fallback for legacy backends or unit tests mocking individual endpoints.
+        if (!(err instanceof KanriApiError && err.status === 404)) {
+          set({
+            systemState: classifyBootstrapError(err),
+            profile: null,
+            settings: null,
+            initialized: true,
+            isLoading: false,
+          })
+          return
+        }
+      }
+
+      try {
+        const setupStatus = await setupAPI.getSetupStatus()
+        if (epoch !== authEpoch) return
+        if (!setupStatus.configured) {
+          set({
+            systemState: 'unconfigured',
+            consoleUrlHint:
+              import.meta.env.VITE_CONSOLE_URL ||
+              setupStatus.defaults?.consoleUrlHint ||
+              DEFAULT_CONSOLE_URL,
+            profile: null,
+            settings: null,
+            initialized: true,
+            isLoading: false,
+          })
+          return
+        }
+        set({
+          systemState: 'ready',
           consoleUrlHint:
             import.meta.env.VITE_CONSOLE_URL ||
             setupStatus.defaults?.consoleUrlHint ||
             DEFAULT_CONSOLE_URL,
+        })
+      } catch (err) {
+        if (epoch !== authEpoch) return
+        set({
+          systemState: classifyBootstrapError(err),
           profile: null,
           settings: null,
           initialized: true,
@@ -54,45 +159,37 @@ export const useSessionStore = create<SessionState>((set) => ({
         })
         return
       }
-      set({
-        systemState: 'ready',
-        consoleUrlHint:
-          import.meta.env.VITE_CONSOLE_URL ||
-          setupStatus.defaults?.consoleUrlHint ||
-          DEFAULT_CONSOLE_URL,
-      })
-    } catch (err) {
-      const isGatewayError =
-        err instanceof KanriApiError ? err.status >= 500 : true
-      set({
-        systemState: isGatewayError ? 'unreachable' : 'unconfigured',
-        profile: null,
-        settings: null,
-        initialized: true,
-        isLoading: false,
-      })
-      return
-    }
 
-    // Load dynamic site configuration (branding, portal limits, feature flags)
-    await useSiteConfigStore.getState().loadSiteConfig(true)
+      // Load dynamic site configuration (branding, portal limits, feature flags)
+      await useSiteConfigStore.getState().loadSiteConfig(true)
+      if (epoch !== authEpoch) return
 
-    try {
-      const status = await authAPI.getSessionStatus()
-      if (!status.authenticated) {
+      try {
+        const status = await authAPI.getSessionStatus()
+        if (epoch !== authEpoch) return
+        if (!status.authenticated) {
+          set({ profile: null, settings: null, initialized: true, isLoading: false })
+          return
+        }
+        const me = await authAPI.getMe()
+        if (epoch !== authEpoch) return
+        set({
+          profile: me.profile,
+          settings: me.settings,
+          initialized: true,
+          isLoading: false,
+        })
+      } catch {
+        if (epoch !== authEpoch) return
         set({ profile: null, settings: null, initialized: true, isLoading: false })
-        return
       }
-      const me = await authAPI.getMe()
-      set({
-        profile: me.profile,
-        settings: me.settings,
-        initialized: true,
-        isLoading: false,
-      })
-    } catch {
-      set({ profile: null, settings: null, initialized: true, isLoading: false })
-    }
+    })().finally(() => {
+      if (pendingBootstrap === run) {
+        pendingBootstrap = null
+      }
+    })
+    pendingBootstrap = run
+    return run
   },
 
   refreshMe: async () => {
@@ -108,6 +205,8 @@ export const useSessionStore = create<SessionState>((set) => ({
   setSettings: (settings) => set({ settings }),
 
   logout: async () => {
+    authEpoch += 1
+    pendingBootstrap = null
     try {
       await authAPI.logout()
     } catch {
@@ -117,7 +216,7 @@ export const useSessionStore = create<SessionState>((set) => ({
       useDrawersStore.getState().close()
       useUserDirectoryStore.getState().reset()
       useRealtimeStore.getState().reset()
-      set({ profile: null, settings: null, initialized: true })
+      set({ profile: null, settings: null, initialized: true, isLoading: false })
     }
   },
 }))

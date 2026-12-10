@@ -56,7 +56,7 @@ export function TeamsPage() {
   })
 
   const usersQ = useQuery({
-    queryKey: ['admin-users-for-teams'],
+    queryKey: ['admin-users', 'lookup'],
     queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
   })
 
@@ -91,6 +91,9 @@ export function TeamsPage() {
       setFormOpen(false)
       setSelectedTeamId(saved.teamId)
       void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-teams'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -102,6 +105,9 @@ export function TeamsPage() {
       if (selectedTeamId === deletedId) setSelectedTeamId(null)
       setDeleteTeamTarget(null)
       void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-teams'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -117,6 +123,8 @@ export function TeamsPage() {
       setConfirmBatchRemove(false)
       void qc.invalidateQueries({ queryKey: ['team-members', selectedTeamId] })
       void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-teams'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -187,6 +195,8 @@ export function TeamsPage() {
       await adminAPI.updateTeam(teamId, { parentTeamId: newParentTeamId })
       toast.success(t('teams.reparentSuccess'))
       void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-teams'] })
     } catch (err) {
       toast.error(parseAdminError(err).message)
     }
@@ -201,6 +211,8 @@ export function TeamsPage() {
       setAddAccountId('')
       void qc.invalidateQueries({ queryKey: ['team-members', selectedTeamId] })
       void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-teams'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
     } catch (err) {
       toast.error(parseAdminError(err).message)
     }
@@ -212,6 +224,7 @@ export function TeamsPage() {
       await adminAPI.upsertTeamMember(selectedTeamId, accountId, nextRole)
       toast.success(t('common.success'))
       void qc.invalidateQueries({ queryKey: ['team-members', selectedTeamId] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-teams'] })
     } catch (err) {
       toast.error(parseAdminError(err).message)
     }
@@ -225,6 +238,8 @@ export function TeamsPage() {
       setSelectedMemberIds((prev) => prev.filter((id) => id !== accountId))
       void qc.invalidateQueries({ queryKey: ['team-members', selectedTeamId] })
       void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-teams'] })
+      void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
     } catch (err) {
       toast.error(parseAdminError(err).message)
     }

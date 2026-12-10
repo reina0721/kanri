@@ -41,6 +41,41 @@
           "to": "in.Responder",
           "name": "webpolicy.responder",
           "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.SiteConfig",
+          "name": "runtimeconfig.site-config",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.BootstrapStatus",
+          "name": "accounts.bootstrap-status",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ProfilesMe",
+          "name": "profiles.me-provider",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Permissions",
+          "name": "rbac.my-permissions",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -49,6 +84,7 @@
           "slot": "transport.http.routes",
           "major": 1,
           "ids": [
+            "GET /api/v1/bootstrap",
             "GET /api/v1/system/setup/status",
             "GET /api/v1/system/setup/drivers",
             "POST /api/v1/system/setup/probe-store",

@@ -35,6 +35,14 @@ func LoadSettings(ctx context.Context, section configport.Section) (Settings, er
 	if err := ctx.Err(); err != nil {
 		return Settings{}, err
 	}
+	if raw, _ := section.Lookup("KANRI_WEB_URL"); strings.TrimSpace(raw) != "" {
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+			u.User != nil || (u.Path != "" && u.Path != "/") || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+			return Settings{}, configport.InvalidField(section, "KANRI_WEB_URL")
+		}
+		return Settings{RootURL: u.Scheme + "://" + u.Host}, nil
+	}
 	raw, _ := section.Lookup("SERVER_ROOT_URL")
 	return Settings{RootURL: normalizeRootURL(raw)}, nil
 }

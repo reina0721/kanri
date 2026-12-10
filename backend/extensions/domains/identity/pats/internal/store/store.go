@@ -75,6 +75,18 @@ func (s *PATStore) PurgeCaches() {
 	}
 }
 
+// InvalidateAccount evicts one account's hydrated lifecycle/restriction state from L1.
+func (s *PATStore) InvalidateAccount(accountID string) {
+	if s == nil || s.accountCache == nil {
+		return
+	}
+	if accountID == "" {
+		s.accountCache.Purge()
+		return
+	}
+	s.accountCache.Delete(accountID)
+}
+
 func (s *PATStore) col() (datastore.Collection, error) {
 	if s == nil || s.Handle == nil {
 		return nil, errors.New("pat store datastore unavailable")
@@ -173,7 +185,11 @@ func (s *PATStore) FindByHash(ctx context.Context, tokenHash string) (api.TokenR
 		return api.TokenRecord{}, false, nil
 	}
 	rec := doc.toAPI()
-	if h, ok := s.hydrateAccount(ctx, rec.AccountID); ok {
+	h, ok, err := s.hydrateAccount(ctx, rec.AccountID)
+	if err != nil {
+		return api.TokenRecord{}, false, err
+	}
+	if ok {
 		if h.UID > 0 {
 			rec.UID = h.UID
 		}
@@ -186,24 +202,36 @@ func (s *PATStore) FindByHash(ctx context.Context, tokenHash string) (api.TokenR
 	return rec, true, nil
 }
 
-func (s *PATStore) hydrateAccount(ctx context.Context, accountID string) (hydratedAccount, bool) {
+func (s *PATStore) hydrateAccount(ctx context.Context, accountID string) (hydratedAccount, bool, error) {
 	if accountID == "" || (s.Accounts == nil && s.Lifecycle == nil && s.Restrictions == nil) {
-		return hydratedAccount{}, false
+		return hydratedAccount{}, false, nil
 	}
 	loaded, err := hotcache.GetOrLoad(ctx, s.accountCache, accountID, func(loadCtx context.Context) (hydratedAccount, error) {
 		var out hydratedAccount
 		if s.Accounts != nil {
-			if acct, ok, err := s.Accounts.ByAccountID(loadCtx, accountID); err == nil && ok {
+			acct, ok, err := s.Accounts.ByAccountID(loadCtx, accountID)
+			if err != nil {
+				return hydratedAccount{}, err
+			}
+			if ok {
 				out.UID = acct.UID
 			}
 		}
 		if s.Lifecycle != nil {
-			if lc, ok, err := s.Lifecycle.GetLifecycle(loadCtx, accountID); err == nil && ok {
+			lc, ok, err := s.Lifecycle.GetLifecycle(loadCtx, accountID)
+			if err != nil {
+				return hydratedAccount{}, err
+			}
+			if ok {
 				out.LifecycleState = lc.State
 			}
 		}
 		if s.Restrictions != nil {
-			if rs, ok, err := s.Restrictions.GetRestriction(loadCtx, accountID); err == nil && ok {
+			rs, ok, err := s.Restrictions.GetRestriction(loadCtx, accountID)
+			if err != nil {
+				return hydratedAccount{}, err
+			}
+			if ok {
 				if rs.RestrictionState == "banned" {
 					if rs.BannedUntil != nil {
 						v := *rs.BannedUntil
@@ -227,9 +255,9 @@ func (s *PATStore) hydrateAccount(ctx context.Context, accountID string) (hydrat
 		return out, nil
 	})
 	if err != nil {
-		return hydratedAccount{}, false
+		return hydratedAccount{}, false, err
 	}
-	return loaded, true
+	return loaded, true, nil
 }
 
 func (s *PATStore) RevokeToken(ctx context.Context, accountID, tokenID string, now int64) (api.TokenRecord, error) {
@@ -270,9 +298,6 @@ func (s *PATStore) RevokeAllForAccount(ctx context.Context, accountID string, no
 			hashes = append(hashes, rec.TokenHash)
 		}
 	}
-	if len(hashes) == 0 {
-		return hashes, nil
-	}
 	filter := datastore.And(
 		datastore.Eq("accountId", accountID),
 		datastore.Eq("revokedAt", nil),
@@ -294,6 +319,7 @@ func (s *PATStore) BatchUpdateLastUsed(ctx context.Context, updates map[string]i
 	if err != nil {
 		return err
 	}
+	// rtt-guard:bounded distinct per-token lastUsedAt timestamps flushed asynchronously
 	for tokenID, ts := range updates {
 		if tokenID == "" || ts <= 0 {
 			continue

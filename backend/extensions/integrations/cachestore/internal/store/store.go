@@ -79,9 +79,12 @@ func (s *Store) Open(ctx context.Context) error {
 	s.mu.RUnlock()
 
 	client := redis.NewClient(&redis.Options{
-		Addr:     s.cfg.Addr,
-		Password: s.cfg.Password,
-		DB:       s.cfg.DB,
+		Addr:            s.cfg.Addr,
+		Password:        s.cfg.Password,
+		DB:              s.cfg.DB,
+		PoolSize:        32,
+		MinIdleConns:    4,
+		ConnMaxIdleTime: 10 * time.Minute,
 	})
 
 	callCtx, finish, err := dependency.Begin(ctx, s.gate)

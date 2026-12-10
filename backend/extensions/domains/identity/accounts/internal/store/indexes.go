@@ -23,22 +23,22 @@ func Schemas() []datastore.SchemaSpec {
 			Collection: ColUserAuths,
 			Indexes: []datastore.IndexSpec{
 				{Name: "UUID_1", Keys: []datastore.IndexKey{{Field: "UUID"}}, Unique: true},
-				{Name: "uid_1", Keys: []datastore.IndexKey{{Field: "uid"}}, Unique: true},
+				{Name: "uid_1", Keys: []datastore.IndexKey{{Field: "uid", KeyType: datastore.ValueNumber}}, Unique: true},
 				{Name: "email_1", Keys: []datastore.IndexKey{{Field: "email"}}, Unique: true},
 				{Name: "emailLowerCase_1", Keys: []datastore.IndexKey{{Field: "emailLowerCase"}}, Unique: true},
 				{
 					Name: "account_restriction_state",
 					Keys: []datastore.IndexKey{
 						{Field: "restrictionState"},
-						{Field: "restrictedAt", Desc: true},
-						{Field: "uid"},
+						{Field: "restrictedAt", Desc: true, KeyType: datastore.ValueNumber},
+						{Field: "uid", KeyType: datastore.ValueNumber},
 					},
 				},
 				{
 					Name: "account_lifecycle_scheduled_deletion",
 					Keys: []datastore.IndexKey{
 						{Field: "lifecycleState"},
-						{Field: "scheduledDeletionAt"},
+						{Field: "scheduledDeletionAt", KeyType: datastore.ValueNumber},
 					},
 				},
 			},

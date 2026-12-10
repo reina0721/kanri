@@ -133,6 +133,7 @@ func (m *memTeamStore) ListTeams(_ context.Context, _ string, _ *string, _, _ in
 	}
 	return out, int64(len(out)), nil
 }
+func (m *memTeamStore) CountTeams(_ context.Context) (int64, error) { return int64(len(m.teams)), nil }
 func (m *memTeamStore) UpdateTeam(_ context.Context, in api.UpdateTeamInput) (api.Team, error) {
 	t, ok := m.teams[in.TeamID]
 	if !ok {

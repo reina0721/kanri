@@ -12,10 +12,12 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/locks/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/library/locks/internal/config"
@@ -47,15 +49,29 @@ func RegisterSchema(in SchemaInputs) error {
 }
 
 type CheckerInputs struct {
-	Router datastore.Router
-	Clock  clock.Source
+	Router   datastore.Router
+	Clock    clock.Source
+	HotCache hotcache.Factory
+	Broker   realtime.Broker
+	Units    spi.UnitSink
 }
 
 func BindChecker(in CheckerInputs) (out api.Checker, err error) {
 	if in.Router == nil {
 		return nil, errors.New("domains.locks.checker requires datastore router")
 	}
-	return store.NewChecker(in.Router.For(store.OwnerID), in.Clock), nil
+	handle := in.Router.For(store.OwnerID)
+	chk := store.NewChecker(handle, in.Clock)
+	if err := chk.ConfigureCoherentCache(in.HotCache, in.Broker); err != nil {
+		return nil, err
+	}
+	handle.OnSwitch(chk.PurgeCaches)
+	if in.Units != nil && in.Broker != nil && in.HotCache != nil {
+		if err := in.Units.Add(chk.InvalidationUnit("domains.locks.checker")); err != nil {
+			return nil, err
+		}
+	}
+	return chk, nil
 }
 
 type StoreInputs struct {
@@ -69,6 +85,7 @@ type StoreInputs struct {
 	Events        domainevents.Dispatcher
 	RuntimeCfg    runtimecfg.Reader
 	Clock         clock.Source
+	Checker       api.Checker
 	Drain         realtime.DrainSink
 }
 
@@ -87,6 +104,7 @@ func BindStore(in StoreInputs) (out api.Store, err error) {
 		Events:        in.Events,
 		RuntimeCfg:    in.RuntimeCfg,
 		Clock:         in.Clock,
+		Checker:       in.Checker,
 	})
 	if in.Drain != nil {
 		if err := in.Drain.AddDrainHook(realtime.DrainHook{

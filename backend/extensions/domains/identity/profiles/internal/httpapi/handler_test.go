@@ -111,6 +111,7 @@ func (m *memStore) SearchDirectory(_ context.Context, _ api.DirectoryQuery) ([]a
 func (m *memStore) AdminListUsers(_ context.Context, _ api.AdminUsersQuery) ([]api.Profile, int64, error) {
 	return []api.Profile{m.prof}, 1, nil
 }
+func (m *memStore) CountUsers(_ context.Context) (int64, error) { return 1, nil }
 func (m *memStore) AdminUpdateProfile(_ context.Context, uid int64, patch api.ProfilePatch) (api.Profile, error) {
 	if uid != m.prof.UID {
 		return api.Profile{}, api.ErrNotFound

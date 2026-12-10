@@ -66,6 +66,7 @@
     {
       "id": "domains.profiles.public",
       "register": "BindPublic",
+      "unitSink": "in.Units",
       "requires": [
         {
           "to": "in.Router",
@@ -85,6 +86,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "provides": [
@@ -240,6 +248,13 @@
             "GET /api/v1/admin/users",
             "PATCH /api/v1/admin/users/{uid}/profile"
           ]
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "profiles.me-provider",
+          "version": "1.0.0"
         }
       ]
     },

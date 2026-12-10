@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 )
 
@@ -91,6 +94,10 @@ type blobGrantsWithCIDRs interface {
 	IssueDownloadGrantWithCIDRs(ctx context.Context, in StreamGrantInput, allowedCIDRs []string) (PresignedGrant, error)
 }
 
+type batchACLEpochs interface {
+	SpaceACLEpochs(ctx context.Context, spaceIDs []string) (map[string]int64, error)
+}
+
 type Extensions struct {
 	SharePolicy      SharePolicyReader
 	ShareGrants      ShareGrants
@@ -103,6 +110,8 @@ type Extensions struct {
 	Events           domainevents.Dispatcher
 	Locks            LocksChecker
 	Search           FulltextSearchProvider
+	Cache            hotcache.Factory
+	Broker           realtime.Broker
 }
 
 func (s *Store) SetExtensions(ext Extensions) {
@@ -120,4 +129,14 @@ func (s *Store) SetExtensions(ext Extensions) {
 	s.events = ext.Events
 	s.locks = ext.Locks
 	s.search = ext.Search
+	s.broker = ext.Broker
+	if ext.Cache != nil && s.spaceCache == nil {
+		if ns, err := ext.Cache.Namespace(hotcache.Spec{
+			Name:       "spaces-meta",
+			MaxEntries: 1024,
+			DefaultTTL: 120 * time.Second,
+		}); err == nil {
+			s.spaceCache = ns
+		}
+	}
 }

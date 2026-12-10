@@ -86,24 +86,34 @@ func (s *Store) WithinTx(ctx context.Context, fn func(ctx context.Context) error
 	if s.InTx(ctx) {
 		return fn(ctx)
 	}
-	s.txMu.Lock()
-	defer s.txMu.Unlock()
+	var scope datastore.CommitScope
+	err := func() error {
+		s.txMu.Lock()
+		defer s.txMu.Unlock()
 
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return datastore.ErrUnavailable
-	}
-	snap := cloneCols(s.cols)
-	s.mu.Unlock()
-
-	txCtx := context.WithValue(ctx, txKey{store: s}, &txState{snapshot: snap})
-	if err := fn(txCtx); err != nil {
 		s.mu.Lock()
-		s.cols = snap
+		if s.closed {
+			s.mu.Unlock()
+			return datastore.ErrUnavailable
+		}
+		snap := cloneCols(s.cols)
 		s.mu.Unlock()
+
+		var txCtx context.Context
+		txCtx, scope = datastore.BeginCommitScope(ctx)
+		txCtx = context.WithValue(txCtx, txKey{store: s}, &txState{snapshot: snap})
+		if err := fn(txCtx); err != nil {
+			s.mu.Lock()
+			s.cols = snap
+			s.mu.Unlock()
+			return err
+		}
+		return nil
+	}()
+	if err != nil {
 		return err
 	}
+	scope.Commit()
 	return nil
 }
 

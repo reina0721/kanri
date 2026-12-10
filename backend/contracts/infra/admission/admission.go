@@ -30,6 +30,40 @@ type DistributedStore interface {
 	Allow(ctx context.Context, bucketKey string, limit int, window time.Duration) (allowed bool, retryAfter time.Duration, err error)
 }
 
+// RateQuota describes one fixed-window quota check inside AllowMulti.
+type RateQuota struct {
+	BucketKey string
+	Limit     int
+	Window    time.Duration
+}
+
+// MultiDistributedStore is an optional DistributedStore capability evaluating multiple
+// quotas in a single network round trip (e.g. one Redis Lua script).
+type MultiDistributedStore interface {
+	AllowMulti(ctx context.Context, quotas []RateQuota) (allowed bool, retryAfter time.Duration, err error)
+}
+
+// AllowMulti evaluates all quotas atomically when supported by store, falling back to
+// sequential Allow calls otherwise.
+func AllowMulti(ctx context.Context, store DistributedStore, quotas []RateQuota) (bool, time.Duration, error) {
+	if store == nil || len(quotas) == 0 {
+		return true, 0, nil
+	}
+	if multi, ok := store.(MultiDistributedStore); ok {
+		return multi.AllowMulti(ctx, quotas)
+	}
+	for _, q := range quotas {
+		ok, retry, err := store.Allow(ctx, q.BucketKey, q.Limit, q.Window)
+		if err != nil {
+			return false, 0, err
+		}
+		if !ok {
+			return false, retry, nil
+		}
+	}
+	return true, 0, nil
+}
+
 // The zero subject represents anonymous work. Values are comparable and hold
 // no supplied credential or original identifier.
 type Subject struct{ digest [32]byte }

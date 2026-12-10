@@ -47,6 +47,7 @@ func (f *Factory) Meta() storage.DriverMeta {
 			{Key: "username", Type: "string", Placeholder: "Optional username"},
 			{Key: "password", Type: "secret", Sensitive: true, Placeholder: "Optional password"},
 			{Key: "maxPoolSize", Type: "int", Default: 100, Placeholder: "100"},
+			{Key: "minPoolSize", Type: "int", Default: 4, Placeholder: "4"},
 			{Key: "tlsCaBase64", Type: "multiline", Placeholder: "Optional base64 PEM CA"},
 			{Key: "tlsCertBase64", Type: "multiline", Placeholder: "Optional base64 PEM client cert"},
 			{Key: "tlsKeyBase64", Type: "secret", Sensitive: true, Placeholder: "Optional base64 PEM client key"},
@@ -58,28 +59,47 @@ func (f *Factory) Probe(ctx context.Context, spec storage.StoreSpec, _ storage.O
 	start := time.Now()
 	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	st, err := Open(probeCtx, "probe", spec)
+	opts, dbName, err := buildClientOptions(spec, true)
 	if err != nil {
-		return storage.ProbeResult{OK: false, Code: "mongodb.open_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
+		return storage.ProbeResult{OK: false, Code: "mongodb.invalid_config", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
+	}
+	client, err := mongo.Connect(opts)
+	if err != nil {
+		return storage.ProbeResult{OK: false, Code: "mongodb.open_failed", Message: fmt.Sprintf("connect mongodb: %v", err), LatencyMs: time.Since(start).Milliseconds()}
 	}
 	defer func() {
-		// Best-effort probe connection teardown after probe outcome is recorded.
-		_ = st.Close(context.Background())
+		discCtx, discCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		// Probe client is ephemeral; disconnect error after result capture does not affect probe state.
+		_ = client.Disconnect(discCtx)
+		discCancel()
 	}()
-	if err := st.Ping(probeCtx); err != nil {
-		return storage.ProbeResult{OK: false, Code: "mongodb.ping_failed", Message: err.Error(), LatencyMs: time.Since(start).Milliseconds()}
+	pingStart := time.Now()
+	var buildInfo struct {
+		Version string `bson:"version"`
 	}
-	caps := st.Capabilities()
+	if err := client.Database("admin").RunCommand(probeCtx, bson.D{{Key: "buildInfo", Value: 1}}).Decode(&buildInfo); err != nil {
+		// Least-privilege users may lack admin.buildInfo permission; fall back to Primary ping (matching Open).
+		if pingErr := client.Ping(probeCtx, readpref.Primary()); pingErr != nil {
+			return storage.ProbeResult{OK: false, Code: "mongodb.ping_failed", Message: pingErr.Error(), LatencyMs: time.Since(pingStart).Milliseconds()}
+		}
+	} else if pingErr := client.Ping(probeCtx, readpref.Primary()); pingErr != nil {
+		// Confirm a writable Primary is elected even when SecondaryPreferred served buildInfo.
+		return storage.ProbeResult{OK: false, Code: "mongodb.ping_failed", Message: pingErr.Error(), LatencyMs: time.Since(pingStart).Milliseconds()}
+	}
+	ver := "mongodb"
+	if buildInfo.Version != "" {
+		ver = "mongodb-" + buildInfo.Version
+	}
 	return storage.ProbeResult{
 		OK:            true,
 		Code:          "mongodb.ok",
 		Message:       "MongoDB store reachable",
-		LatencyMs:     time.Since(start).Milliseconds(),
-		EngineVersion: caps.EngineVersion,
+		LatencyMs:     time.Since(pingStart).Milliseconds(),
+		EngineVersion: ver,
 		Details: map[string]any{
-			"database":           st.dbName,
-			"nativeTransactions": caps.NativeTransactions,
-			"nativeTtl":          caps.NativeTTL,
+			"database":           dbName,
+			"nativeTransactions": true,
+			"nativeTtl":          true,
 		},
 	}
 }
@@ -111,11 +131,11 @@ type Store struct {
 	closed bool
 }
 
-func Open(ctx context.Context, id string, spec storage.StoreSpec) (*Store, error) {
+func buildClientOptions(spec storage.StoreSpec, probeOnly bool) (*options.ClientOptions, string, error) {
 	uri, _ := spec.Config["uri"].(string)
 	uri = strings.TrimSpace(uri)
 	if uri == "" {
-		return nil, errors.New("mongodb store requires non-empty 'uri'")
+		return nil, "", errors.New("mongodb store requires non-empty 'uri'")
 	}
 	dbName, _ := spec.Config["database"].(string)
 	dbName = strings.TrimSpace(dbName)
@@ -123,40 +143,76 @@ func Open(ctx context.Context, id string, spec storage.StoreSpec) (*Store, error
 		dbName = "kanri"
 	}
 
-	opts := options.Client().
-		ApplyURI(uri).
-		SetReadPreference(readpref.SecondaryPreferred()).
-		SetMaxConnIdleTime(90 * time.Second).
-		SetMaxConnecting(2)
+	opts := options.Client().ApplyURI(uri)
+	if opts.ReadPreference == nil {
+		opts.SetReadPreference(readpref.SecondaryPreferred())
+	}
 
-	if maxPool := readInt(spec.Config["maxPoolSize"]); maxPool > 0 {
-		opts.SetMaxPoolSize(uint64(maxPool))
+	if probeOnly {
+		opts.SetMinPoolSize(0).SetMaxPoolSize(2).SetMaxConnecting(2)
 	} else {
-		opts.SetMaxPoolSize(100)
+		if opts.MaxConnIdleTime == nil {
+			opts.SetMaxConnIdleTime(10 * time.Minute)
+		}
+		if opts.MaxConnecting == nil {
+			opts.SetMaxConnecting(8)
+		}
+		maxPool := 100
+		if _, hasMax := spec.Config["maxPoolSize"]; hasMax {
+			if parsed := readInt(spec.Config["maxPoolSize"]); parsed > 0 {
+				maxPool = parsed
+			}
+			opts.SetMaxPoolSize(uint64(maxPool))
+		} else if opts.MaxPoolSize == nil {
+			opts.SetMaxPoolSize(uint64(maxPool))
+		} else {
+			maxPool = int(*opts.MaxPoolSize)
+		}
+		if _, hasMin := spec.Config["minPoolSize"]; hasMin {
+			minPool := readInt(spec.Config["minPoolSize"])
+			if minPool < 0 {
+				minPool = 0
+			}
+			if minPool > maxPool {
+				minPool = maxPool
+			}
+			opts.SetMinPoolSize(uint64(minPool))
+		} else if opts.MinPoolSize == nil {
+			opts.SetMinPoolSize(uint64(min(4, maxPool)))
+		}
 	}
 	if err := applyCredentialOverrides(opts, spec.Config); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if tlsCfg, err := buildTLSConfig(spec.Config); err != nil {
-		return nil, err
+		return nil, "", err
 	} else if tlsCfg != nil {
 		opts.SetTLSConfig(tlsCfg)
+	}
+	return opts, dbName, nil
+}
+
+func Open(ctx context.Context, id string, spec storage.StoreSpec) (*Store, error) {
+	opts, dbName, err := buildClientOptions(spec, false)
+	if err != nil {
+		return nil, err
 	}
 
 	client, err := mongo.Connect(opts)
 	if err != nil {
 		return nil, fmt.Errorf("connect mongodb: %w", err)
 	}
-	if err := client.Ping(ctx, readpref.Primary()); err != nil {
-		// Best-effort disconnect on ping failure; primary ping error is returned.
-		_ = client.Disconnect(context.Background())
-		return nil, fmt.Errorf("ping mongodb primary: %w", err)
-	}
 	var buildInfo struct {
 		Version string `bson:"version"`
 	}
 	ver := "mongodb"
-	if err := client.Database("admin").RunCommand(ctx, bson.D{{Key: "buildInfo", Value: 1}}).Decode(&buildInfo); err == nil && buildInfo.Version != "" {
+	if err := client.Database("admin").RunCommand(ctx, bson.D{{Key: "buildInfo", Value: 1}}).Decode(&buildInfo); err != nil {
+		if pingErr := client.Ping(ctx, readpref.Primary()); pingErr != nil {
+			// Best-effort client cleanup on open failure; primary ping error is returned.
+			_ = client.Disconnect(context.Background())
+			return nil, fmt.Errorf("ping mongodb primary: %w", pingErr)
+		}
+	} else if buildInfo.Version != "" {
 		ver = "mongodb-" + buildInfo.Version
 	}
 	return &Store{
@@ -269,7 +325,9 @@ func (s *Store) WithinTx(ctx context.Context, fn func(ctx context.Context) error
 		SetReadConcern(readconcern.Snapshot()).
 		SetReadPreference(readpref.Primary()).
 		SetWriteConcern(writeconcern.Majority())
-	_, err = sess.WithTransaction(ctx, func(txCtx context.Context) (any, error) {
+	scopedCtx, scope := datastore.BeginCommitScope(ctx)
+	_, err = sess.WithTransaction(scopedCtx, func(txCtx context.Context) (any, error) {
+		scope.Reset()
 		return nil, fn(txCtx)
 	}, txOpts)
 	if err != nil {
@@ -279,6 +337,7 @@ func (s *Store) WithinTx(ctx context.Context, fn func(ctx context.Context) error
 		}
 		return mapMongoErr(err)
 	}
+	scope.Commit()
 	return nil
 }
 
@@ -359,6 +418,9 @@ func (s *Store) InspectSchema(ctx context.Context, spec datastore.SchemaSpec) (d
 }
 
 func (s *Store) CollectionStats(ctx context.Context, names []string) ([]datastore.CollectionStat, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
 	existing := map[string]bool{}
 	colNames, err := s.db.ListCollectionNames(ctx, bson.D{})
 	if err != nil {
@@ -367,17 +429,52 @@ func (s *Store) CollectionStats(ctx context.Context, names []string) ([]datastor
 	for _, n := range colNames {
 		existing[n] = true
 	}
-	out := make([]datastore.CollectionStat, 0, len(names))
-	for _, name := range names {
+	out := make([]datastore.CollectionStat, len(names))
+	if s.InTx(ctx) || mongo.SessionFromContext(ctx) != nil {
+		for i, name := range names {
+			if !existing[name] {
+				out[i] = datastore.CollectionStat{Name: name, Exists: false, EstimatedCount: 0}
+				continue
+			}
+			cnt, cErr := s.db.Collection(name).EstimatedDocumentCount(ctx)
+			if cErr != nil {
+				return nil, cErr
+			}
+			out[i] = datastore.CollectionStat{Name: name, Exists: true, EstimatedCount: cnt}
+		}
+		return out, nil
+	}
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		firstErr error
+	)
+	sem := make(chan struct{}, 8)
+	for i, name := range names {
 		if !existing[name] {
-			out = append(out, datastore.CollectionStat{Name: name, Exists: false, EstimatedCount: 0})
+			out[i] = datastore.CollectionStat{Name: name, Exists: false, EstimatedCount: 0}
 			continue
 		}
-		cnt, err := s.db.Collection(name).EstimatedDocumentCount(ctx)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, datastore.CollectionStat{Name: name, Exists: true, EstimatedCount: cnt})
+		wg.Add(1)
+		go func(idx int, colName string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			cnt, cErr := s.db.Collection(colName).EstimatedDocumentCount(ctx)
+			if cErr != nil {
+				mu.Lock()
+				if firstErr == nil {
+					firstErr = cErr
+				}
+				mu.Unlock()
+				return
+			}
+			out[idx] = datastore.CollectionStat{Name: colName, Exists: true, EstimatedCount: cnt}
+		}(i, name)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
 	}
 	return out, nil
 }
@@ -410,6 +507,9 @@ func (c *mongoCollection) FindOne(ctx context.Context, filter datastore.Filter, 
 	fo := options.FindOne()
 	if len(o.Sort) > 0 {
 		fo.SetSort(translateMongoSort(o.Sort))
+	}
+	if len(o.Projection) > 0 {
+		fo.SetProjection(translateMongoProjection(o.Projection))
 	}
 	var raw bson.M
 	err = c.col(o.PrimaryRead).FindOne(ctx, mf, fo).Decode(&raw)
@@ -445,6 +545,9 @@ func (c *mongoCollection) Find(ctx context.Context, filter datastore.Filter, opt
 	}
 	if o.Limit > 0 {
 		fo.SetLimit(o.Limit)
+	}
+	if len(o.Projection) > 0 {
+		fo.SetProjection(translateMongoProjection(o.Projection))
 	}
 	cur, err := c.col(o.PrimaryRead).Find(ctx, mf, fo)
 	if err != nil {

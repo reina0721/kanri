@@ -2,12 +2,16 @@ package router
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/felixge/httpsnoop"
 	"github.com/go-chi/chi/v5"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/system/http/internal/negotiation"
@@ -112,7 +116,9 @@ func (routes *Routes) BuildWithErrors(layers *Layers, errHandlers *ErrorHandlers
 			info, _ := operation.From(r.Context())
 			info.Owner, info.Name = "system.http.accept", "unmatched"
 			info.CorrelationID = operation.NewCorrelationID()
-			next.ServeHTTP(w, r.WithContext(transport.BeginRequest(r.Context(), info)))
+			reqCtx := transport.BeginRequest(r.Context(), info)
+			tw := wrapServerTimingWriter(w, reqCtx, r)
+			next.ServeHTTP(tw, r.WithContext(reqCtx))
 		})
 	})
 	var perRouteLayers []transport.Layer
@@ -161,4 +167,62 @@ func (routes *Routes) BuildWithErrors(layers *Layers, errHandlers *ErrorHandlers
 	}
 	negotiation.Install(mux, routes.items, fallback)
 	return mux, nil
+}
+
+// suppressServerTiming returns true for unauthenticated auth/credential routes so
+// exact DB RTT counts cannot act as an account-existence or 2FA-enrollment oracle.
+func suppressServerTiming(r *http.Request) bool {
+	if r == nil || r.URL == nil {
+		return false
+	}
+	return strings.HasPrefix(r.URL.Path, "/api/v1/auth/")
+}
+
+func wrapServerTimingWriter(w http.ResponseWriter, reqCtx context.Context, r *http.Request) http.ResponseWriter {
+	if suppressServerTiming(r) {
+		return w
+	}
+	var wroteHeader bool
+	emit := func() {
+		if wroteHeader {
+			return
+		}
+		wroteHeader = true
+		rtts, dur := transport.DatastoreRTTStats(reqCtx)
+		durMs := float64(dur) / float64(time.Millisecond)
+		w.Header().Add("Server-Timing", fmt.Sprintf(`db;dur=%.2f;desc="rtts=%d"`, durMs, rtts))
+	}
+	return httpsnoop.Wrap(w, httpsnoop.Hooks{
+		WriteHeader: func(next httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
+			return func(code int) {
+				if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+					next(code)
+					return
+				}
+				if wroteHeader {
+					return
+				}
+				emit()
+				next(code)
+			}
+		},
+		Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
+			return func(p []byte) (int, error) {
+				emit()
+				return next(p)
+			}
+		},
+		WriteString: func(next httpsnoop.WriteStringFunc) httpsnoop.WriteStringFunc {
+			return func(s string) (int, error) {
+				emit()
+				return next(s)
+			}
+		},
+		ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
+			return func(src io.Reader) (int64, error) {
+				emit()
+				return next(src)
+			}
+		},
+	})
 }

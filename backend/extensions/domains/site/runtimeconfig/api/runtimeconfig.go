@@ -38,6 +38,11 @@ type NamespaceBatchReader interface {
 	GetNamespaces(ctx context.Context, namespaces []string) (NamespaceSnapshot, error)
 }
 
+// SiteConfigProvider returns the public site configuration payload for BFF aggregation.
+type SiteConfigProvider interface {
+	BuildSiteConfig(ctx context.Context) (any, error)
+}
+
 func (s NamespaceSnapshot) GetRaw(_ context.Context, namespace string) ([]byte, int64, bool, error) {
 	rec, found := s[namespace]
 	if !found {

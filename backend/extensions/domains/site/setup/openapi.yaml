@@ -1,4 +1,59 @@
 paths:
+  /api/v1/bootstrap:
+    get:
+      operationId: getBootstrapSnapshot
+      summary: Read aggregated startup snapshot (setup status, site config, session status, profile/settings, and effective permissions) in a single round trip
+      tags: [system, setup]
+      responses:
+        "200":
+          description: Unified client bootstrap snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [setup, bootstrapped, session]
+                    properties:
+                      setup:
+                        type: object
+                        additionalProperties: true
+                      bootstrapped:
+                        type: boolean
+                      siteConfig:
+                        type: object
+                        nullable: true
+                        additionalProperties: true
+                      session:
+                        type: object
+                        required: [authenticated]
+                        properties:
+                          authenticated:
+                            type: boolean
+                          accountId:
+                            type: string
+                          uid:
+                            type: integer
+                          sessionId:
+                            type: string
+                          authMethod:
+                            type: string
+                      me:
+                        type: object
+                        nullable: true
+                        additionalProperties: true
+                      permissions:
+                        type: object
+                        nullable: true
+                        additionalProperties: true
+        "503":
+          description: Setup status unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /api/v1/system/setup/status:
     get:
       operationId: getSystemSetupStatus

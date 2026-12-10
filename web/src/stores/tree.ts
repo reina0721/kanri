@@ -38,7 +38,11 @@ interface TreeState {
   loadingParents: Record<string, boolean>
   error: string | null
   setSpace: (spaceId: string | null) => void
-  loadChildren: (spaceId: string, parentId?: string) => Promise<SpaceNode[]>
+  loadChildren: (
+    spaceId: string,
+    parentId?: string,
+    options?: { force?: boolean },
+  ) => Promise<SpaceNode[]>
   loadMoreChildren: (spaceId: string, parentId?: string) => Promise<SpaceNode[]>
   reloadAllLoaded: (spaceId: string) => Promise<void>
   toggleExpand: (spaceId: string, folderId: string) => Promise<void>
@@ -46,6 +50,22 @@ interface TreeState {
   upsertNode: (node: SpaceNode) => void
   removeNode: (nodeId: string) => void
   reset: () => void
+}
+
+interface InFlightLoad {
+  promise: Promise<SpaceNode[]>
+  generation: number
+  seq: number
+}
+
+let spaceGeneration = 0
+const loadSeqByKey = new Map<string, number>()
+const inFlightLoads = new Map<string, InFlightLoad>()
+
+function nextLoadSeq(inflightKey: string): number {
+  const next = (loadSeqByKey.get(inflightKey) ?? 0) + 1
+  loadSeqByKey.set(inflightKey, next)
+  return next
 }
 
 export const useTreeStore = create<TreeState>((set, get) => ({
@@ -62,6 +82,9 @@ export const useTreeStore = create<TreeState>((set, get) => ({
 
   setSpace: (spaceId) => {
     if (get().spaceId === spaceId) return
+    spaceGeneration += 1
+    inFlightLoads.clear()
+    loadSeqByKey.clear()
     set({
       spaceId,
       childrenByParent: {},
@@ -75,66 +98,113 @@ export const useTreeStore = create<TreeState>((set, get) => ({
     })
   },
 
-  loadChildren: async (spaceId, parentId) => {
+  loadChildren: async (spaceId, parentId, options) => {
     const key = parentId || ROOT_KEY
+    const currentSpace = get().spaceId
+    if (currentSpace === null) {
+      set({ spaceId })
+    } else if (currentSpace !== spaceId) {
+      return []
+    }
+    const reqGen = spaceGeneration
+    const inflightKey = `${spaceId}:${key}`
+    if (!options?.force) {
+      const existing = inFlightLoads.get(inflightKey)
+      if (existing && existing.generation === reqGen) {
+        return existing.promise
+      }
+    }
+    const reqSeq = nextLoadSeq(inflightKey)
     const pageSize = Math.max(
       20,
       Math.min(100, useSiteConfigStore.getState().config.portal.defaultPageSize || 50),
     )
-    set((s) => ({
-      spaceId,
-      loadingParents: { ...s.loadingParents, [key]: true },
-      error: null,
-    }))
-    try {
-      const { items, page } = await nodesAPI.listTree(spaceId, {
-        parentId: parentId || undefined,
-        page: 1,
-        pageSize,
-      })
-      const sorted = sortNodes(items)
-      set((s) => {
-        if (s.spaceId !== spaceId) return {}
-        const nextNodesById = { ...s.nodesById }
-        const nextById = { ...s.byId }
-        for (const item of sorted) {
-          nextNodesById[item.nodeId] = item
-          nextById[item.nodeId] = toPageNode(item)
+    set((s) => {
+      if (s.spaceId !== spaceId || spaceGeneration !== reqGen) return {}
+      return {
+        loadingParents: { ...s.loadingParents, [key]: true },
+        error: null,
+      }
+    })
+    const promise = (async () => {
+      try {
+        const { items, page } = await nodesAPI.listTree(spaceId, {
+          parentId: parentId || undefined,
+          page: 1,
+          pageSize,
+        })
+        const sorted = sortNodes(items)
+        set((s) => {
+          if (
+            s.spaceId !== spaceId ||
+            spaceGeneration !== reqGen ||
+            loadSeqByKey.get(inflightKey) !== reqSeq
+          ) {
+            return {}
+          }
+          const nextNodesById = { ...s.nodesById }
+          const nextById = { ...s.byId }
+          for (const item of sorted) {
+            nextNodesById[item.nodeId] = item
+            nextById[item.nodeId] = toPageNode(item)
+          }
+          return {
+            childrenByParent: { ...s.childrenByParent, [key]: sorted },
+            hasMoreByParent: { ...s.hasMoreByParent, [key]: Boolean(page?.hasMore) },
+            pageByParent: { ...s.pageByParent, [key]: 1 },
+            nodesById: nextNodesById,
+            byId: nextById,
+            loadingParents: { ...s.loadingParents, [key]: false },
+          }
+        })
+        return sorted
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to load tree'
+        set((s) => {
+          if (
+            s.spaceId !== spaceId ||
+            spaceGeneration !== reqGen ||
+            loadSeqByKey.get(inflightKey) !== reqSeq
+          ) {
+            return {}
+          }
+          return {
+            error: msg,
+            loadingParents: { ...s.loadingParents, [key]: false },
+          }
+        })
+        return []
+      } finally {
+        const cur = inFlightLoads.get(inflightKey)
+        if (cur && cur.generation === reqGen && cur.seq === reqSeq) {
+          inFlightLoads.delete(inflightKey)
         }
-        return {
-          childrenByParent: { ...s.childrenByParent, [key]: sorted },
-          hasMoreByParent: { ...s.hasMoreByParent, [key]: Boolean(page?.hasMore) },
-          pageByParent: { ...s.pageByParent, [key]: 1 },
-          nodesById: nextNodesById,
-          byId: nextById,
-          loadingParents: { ...s.loadingParents, [key]: false },
-        }
-      })
-      return sorted
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to load tree'
-      set((s) => ({
-        error: msg,
-        loadingParents: { ...s.loadingParents, [key]: false },
-      }))
-      return []
-    }
+      }
+    })()
+    inFlightLoads.set(inflightKey, { promise, generation: reqGen, seq: reqSeq })
+    return promise
   },
 
   loadMoreChildren: async (spaceId, parentId) => {
     const key = parentId || ROOT_KEY
     const state = get()
-    if (state.loadingParents[key] || !state.hasMoreByParent[key]) {
+    if (state.spaceId !== spaceId || state.loadingParents[key] || !state.hasMoreByParent[key]) {
       return state.childrenByParent[key] ?? []
     }
+    const reqGen = spaceGeneration
+    const inflightKey = `${spaceId}:${key}`
+    const reqSeq = nextLoadSeq(inflightKey)
     const nextPage = (state.pageByParent[key] ?? 1) + 1
     const pageSize = Math.max(
       20,
       Math.min(100, useSiteConfigStore.getState().config.portal.defaultPageSize || 50),
     )
-    set((s) => ({
-      loadingParents: { ...s.loadingParents, [key]: true },
-    }))
+    set((s) => {
+      if (s.spaceId !== spaceId || spaceGeneration !== reqGen) return {}
+      return {
+        loadingParents: { ...s.loadingParents, [key]: true },
+      }
+    })
     try {
       const { items, page } = await nodesAPI.listTree(spaceId, {
         parentId: parentId || undefined,
@@ -142,7 +212,13 @@ export const useTreeStore = create<TreeState>((set, get) => ({
         pageSize,
       })
       set((s) => {
-        if (s.spaceId !== spaceId) return {}
+        if (
+          s.spaceId !== spaceId ||
+          spaceGeneration !== reqGen ||
+          loadSeqByKey.get(inflightKey) !== reqSeq
+        ) {
+          return {}
+        }
         const existing = s.childrenByParent[key] ?? []
         const byIdMap = new Map<string, SpaceNode>()
         for (const n of existing) byIdMap.set(n.nodeId, n)
@@ -165,52 +241,88 @@ export const useTreeStore = create<TreeState>((set, get) => ({
       })
       return get().childrenByParent[key] ?? []
     } catch {
-      set((s) => ({ loadingParents: { ...s.loadingParents, [key]: false } }))
+      set((s) => {
+        if (
+          s.spaceId !== spaceId ||
+          spaceGeneration !== reqGen ||
+          loadSeqByKey.get(inflightKey) !== reqSeq
+        ) {
+          return {}
+        }
+        return { loadingParents: { ...s.loadingParents, [key]: false } }
+      })
       return get().childrenByParent[key] ?? []
     }
   },
 
   reloadAllLoaded: async (spaceId) => {
     const state = get()
+    if (state.spaceId !== null && state.spaceId !== spaceId) {
+      return
+    }
     const keys = Object.keys(state.childrenByParent)
     const parents = keys.length > 0 ? keys : [ROOT_KEY]
     await Promise.all(
-      parents.map((k) => get().loadChildren(spaceId, k === ROOT_KEY ? undefined : k)),
+      parents.map((k) =>
+        get().loadChildren(spaceId, k === ROOT_KEY ? undefined : k, { force: true }),
+      ),
     )
   },
 
   toggleExpand: async (spaceId, folderId) => {
-    const state = get()
-    const isOpen = state.expandedIds.includes(folderId)
-    if (isOpen) {
-      set({ expandedIds: state.expandedIds.filter((id) => id !== folderId) })
-      return
-    }
-    set({ expandedIds: [...state.expandedIds, folderId] })
-    if (!state.childrenByParent[folderId]) {
+    let shouldLoad = false
+    set((s) => {
+      if (s.spaceId !== spaceId) return {}
+      const isOpen = s.expandedIds.includes(folderId)
+      if (isOpen) {
+        return { expandedIds: s.expandedIds.filter((id) => id !== folderId) }
+      }
+      shouldLoad = !s.childrenByParent[folderId]
+      return { expandedIds: [...s.expandedIds, folderId] }
+    })
+    if (shouldLoad) {
       await get().loadChildren(spaceId, folderId)
     }
   },
 
   ensureExpanded: async (spaceId, ancestorIds) => {
+    if (get().spaceId !== spaceId) {
+      get().setSpace(spaceId)
+    }
+    set((s) => {
+      if (s.spaceId !== spaceId) return {}
+      const toAdd = ancestorIds.filter((id) => !s.expandedIds.includes(id))
+      if (toAdd.length === 0) return {}
+      return { expandedIds: [...s.expandedIds, ...toAdd] }
+    })
     const state = get()
-    const toAdd = ancestorIds.filter((id) => !state.expandedIds.includes(id))
-    if (toAdd.length > 0) {
-      set({ expandedIds: [...state.expandedIds, ...toAdd] })
-    }
+    if (state.spaceId !== spaceId) return
+    const missingParents: Array<string | undefined> = []
     if (!state.childrenByParent[ROOT_KEY]) {
-      await get().loadChildren(spaceId)
+      missingParents.push(undefined)
     }
+    const seen = new Set<string>()
     for (const id of ancestorIds) {
-      if (!get().childrenByParent[id]) {
-        await get().loadChildren(spaceId, id)
+      if (!seen.has(id) && !state.childrenByParent[id]) {
+        seen.add(id)
+        missingParents.push(id)
       }
+    }
+    if (missingParents.length > 0) {
+      await Promise.all(
+        missingParents.map((parentId) => get().loadChildren(spaceId, parentId)),
+      )
     }
   },
 
   upsertNode: (node) =>
     set((s) => {
+      if (s.spaceId && node.spaceId && s.spaceId !== node.spaceId) return {}
       const parentKey = node.parentId || ROOT_KEY
+      const targetSpace = s.spaceId ?? node.spaceId
+      if (targetSpace) {
+        nextLoadSeq(`${targetSpace}:${parentKey}`)
+      }
       const existingList = s.childrenByParent[parentKey] ?? []
       const filtered = existingList.filter((item) => item.nodeId !== node.nodeId)
       const nextList = sortNodes([...filtered, node])
@@ -225,7 +337,11 @@ export const useTreeStore = create<TreeState>((set, get) => ({
     set((s) => {
       const nextChildren: Record<string, SpaceNode[]> = {}
       for (const [k, list] of Object.entries(s.childrenByParent)) {
-        nextChildren[k] = list.filter((n) => n.nodeId !== nodeId)
+        const filtered = list.filter((n) => n.nodeId !== nodeId)
+        if (filtered.length !== list.length && s.spaceId) {
+          nextLoadSeq(`${s.spaceId}:${k}`)
+        }
+        nextChildren[k] = filtered
       }
       const nextNodesById = { ...s.nodesById }
       delete nextNodesById[nodeId]
@@ -238,7 +354,10 @@ export const useTreeStore = create<TreeState>((set, get) => ({
       }
     }),
 
-  reset: () =>
+  reset: () => {
+    spaceGeneration += 1
+    inFlightLoads.clear()
+    loadSeqByKey.clear()
     set({
       spaceId: null,
       childrenByParent: {},
@@ -249,7 +368,8 @@ export const useTreeStore = create<TreeState>((set, get) => ({
       expandedIds: [],
       loadingParents: {},
       error: null,
-    }),
+    })
+  },
 }))
 
 export { ROOT_KEY }

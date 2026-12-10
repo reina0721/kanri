@@ -37,6 +37,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.PubSub",
+          "name": "realtime.router",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "provides": [
@@ -59,6 +66,13 @@
         {
           "to": "in.Clock",
           "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PubSub",
+          "name": "realtime.router",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
@@ -107,6 +121,13 @@
         {
           "to": "in.Observer",
           "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PubSub",
+          "name": "realtime.router",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
@@ -170,6 +191,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.PubSub",
+          "name": "realtime.router",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "accepts": [
@@ -219,6 +247,13 @@
         {
           "to": "in.Observer",
           "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PubSub",
+          "name": "realtime.router",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"

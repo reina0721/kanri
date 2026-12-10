@@ -967,6 +967,8 @@
     "elevatedDesc": "接続テスト、物理ストアの追加・編集・削除、バインディング切替のプレビューと適用には特権運用 Bearer セッションが必要です。",
     "loadFailed": "ストレージトポロジの読み込みに失敗しました",
     "lockedBadge": "ロック中",
+    "highRttWarningTitle": "データベース RTT が高い状態を検出しました（{{latencyMs}}ms）",
+    "highRttWarningDesc": "RTT が 30ms を超えると複数クエリやトランザクションの応答時間が大きく増幅されます。Kanri とデータベースを同一リージョン/VPC に配置（5ms 未満）するか、ローカル環境では組み込み SQLite の利用を推奨します。",
     "kpi": {
       "totalStores": "物理ストア総数",
       "healthyStores": "正常稼働ストア",

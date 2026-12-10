@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	setupport "github.com/reina0721/kanri/backend/contracts/infra/setup"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
@@ -18,16 +20,41 @@ import (
 
 const setupTokenHeader = "X-Kanri-Setup-Token"
 
+type BootstrapGuard interface {
+	Optional(func(http.ResponseWriter, *http.Request, *access.Principal)) http.HandlerFunc
+}
+
+type SiteConfigProvider interface {
+	BuildSiteConfig(ctx context.Context) (any, error)
+}
+
+type BootstrapStatusChecker interface {
+	BootstrapStatus(ctx context.Context) (bool, error)
+}
+
+type MeProvider interface {
+	BuildMePayload(ctx context.Context, accountID string) (any, error)
+}
+
+type PermissionsProvider interface {
+	BuildMyPermissions(ctx context.Context, accountID string) (any, error)
+}
+
 type Dependencies struct {
-	Logger         *slog.Logger
-	Coordinator    *setupport.Coordinator
-	ConfigStore    setupport.ConfigStore
-	DatabaseTester setupport.DatabaseTester
-	CacheTester    setupport.CacheTester
-	StorageTester  setupport.StorageTester
-	TopologyStore  storage.TopologyStore
-	DriverCatalog  storage.DriverCatalog
-	Responder      transport.Responder
+	Logger          *slog.Logger
+	Coordinator     *setupport.Coordinator
+	ConfigStore     setupport.ConfigStore
+	DatabaseTester  setupport.DatabaseTester
+	CacheTester     setupport.CacheTester
+	StorageTester   setupport.StorageTester
+	TopologyStore   storage.TopologyStore
+	DriverCatalog   storage.DriverCatalog
+	Responder       transport.Responder
+	Guard           BootstrapGuard
+	SiteConfig      SiteConfigProvider
+	BootstrapStatus BootstrapStatusChecker
+	ProfilesMe      MeProvider
+	Permissions     PermissionsProvider
 }
 
 type Handler struct {
@@ -118,7 +145,7 @@ func (h *Handler) UnconfiguredAPIGate() func(http.Handler) http.Handler {
 				return
 			}
 			p := r.URL.Path
-			if strings.HasPrefix(p, "/api/v1/") && !strings.HasPrefix(p, "/api/v1/system/setup/") {
+			if strings.HasPrefix(p, "/api/v1/") && !strings.HasPrefix(p, "/api/v1/system/setup/") && p != "/api/v1/bootstrap" {
 				w.Header().Set("Cache-Control", "no-store")
 				transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "setup.not_configured", nil)
 				return
@@ -128,56 +155,166 @@ func (h *Handler) UnconfiguredAPIGate() func(http.Handler) http.Handler {
 	}
 }
 
-func (h *Handler) Status() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		mode := h.deps.Coordinator.Mode()
-		loopback := setupport.IsLoopbackRequest(r)
-		reqToken := h.deps.Coordinator.RequiresToken(r)
+func (h *Handler) buildStatus(r *http.Request) (statusResponse, error) {
+	mode := h.deps.Coordinator.Mode()
+	loopback := setupport.IsLoopbackRequest(r)
+	reqToken := h.deps.Coordinator.RequiresToken(r)
 
-		summary, err := h.deps.ConfigStore.Summary(r.Context())
+	summary, err := h.deps.ConfigStore.Summary(r.Context())
+	if err != nil {
+		return statusResponse{}, err
+	}
+
+	if mode == setupport.ModeSetup {
+		defaults, dErr := h.deps.ConfigStore.Defaults(r.Context())
+		var defPtr *setupport.Defaults
+		if dErr == nil {
+			defPtr = &defaults
+		}
+		var defTopo *storage.TopologyDocument
+		if h.deps.TopologyStore != nil {
+			if dt, tErr := h.deps.TopologyStore.DefaultTopology(r.Context()); tErr == nil {
+				defTopo = &dt
+			}
+		}
+		policy := h.deps.Coordinator.TimeoutPolicy().Public()
+		return statusResponse{
+			TimeoutPolicy:      &policy,
+			Configured:         false,
+			Mode:               setupport.ModeSetup,
+			IsLoopbackRequest:  loopback,
+			RequiresSetupToken: reqToken,
+			Defaults:           defPtr,
+			DefaultTopology:    defTopo,
+		}, nil
+	}
+
+	return statusResponse{
+		Configured:         true,
+		Mode:               setupport.ModeRunning,
+		IsLoopbackRequest:  loopback,
+		RequiresSetupToken: false,
+		DBMode:             summary.DBMode,
+		CacheMode:          summary.CacheMode,
+		StorageDriver:      summary.StorageDriver,
+		ConfiguredAt:       summary.ConfiguredAt,
+		StoreCount:         summary.StoreCount,
+		Roles:              summary.Roles,
+	}, nil
+}
+
+type bootstrapSessionDTO struct {
+	Authenticated bool   `json:"authenticated"`
+	AccountID     string `json:"accountId,omitempty"`
+	UID           *int64 `json:"uid,omitempty"`
+	SessionID     string `json:"sessionId,omitempty"`
+	AuthMethod    string `json:"authMethod,omitempty"`
+}
+
+type bootstrapResponse struct {
+	Setup        statusResponse      `json:"setup"`
+	Bootstrapped bool                `json:"bootstrapped"`
+	SiteConfig   any                 `json:"siteConfig"`
+	Session      bootstrapSessionDTO `json:"session"`
+	Me           any                 `json:"me"`
+	Permissions  any                 `json:"permissions"`
+}
+
+// Bootstrap serves the single-flight BFF startup snapshot combining setup status,
+// public site config, session status, and (when signed in) profile/settings and permissions.
+func (h *Handler) Bootstrap() http.HandlerFunc {
+	serve := func(w http.ResponseWriter, r *http.Request, principal *access.Principal) {
+		w.Header().Set("Cache-Control", "no-store")
+		setupResp, err := h.buildStatus(r)
 		if err != nil {
 			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "setup.unavailable", nil)
 			return
 		}
-
-		if mode == setupport.ModeSetup {
-			defaults, dErr := h.deps.ConfigStore.Defaults(r.Context())
-			var defPtr *setupport.Defaults
-			if dErr == nil {
-				defPtr = &defaults
-			}
-			var defTopo *storage.TopologyDocument
-			if h.deps.TopologyStore != nil {
-				if dt, tErr := h.deps.TopologyStore.DefaultTopology(r.Context()); tErr == nil {
-					defTopo = &dt
-				}
-			}
-			policy := h.deps.Coordinator.TimeoutPolicy().Public()
-			h.deps.Responder.OK(w, r, statusResponse{
-				TimeoutPolicy:      &policy,
-				Configured:         false,
-				Mode:               setupport.ModeSetup,
-				IsLoopbackRequest:  loopback,
-				RequiresSetupToken: reqToken,
-				Defaults:           defPtr,
-				DefaultTopology:    defTopo,
-			})
+		resp := bootstrapResponse{
+			Setup:   setupResp,
+			Session: bootstrapSessionDTO{Authenticated: false},
+		}
+		if !setupResp.Configured {
+			h.deps.Responder.OK(w, r, resp)
 			return
 		}
 
-		h.deps.Responder.OK(w, r, statusResponse{
-			Configured:         true,
-			Mode:               setupport.ModeRunning,
-			IsLoopbackRequest:  loopback,
-			RequiresSetupToken: false,
-			DBMode:             summary.DBMode,
-			CacheMode:          summary.CacheMode,
-			StorageDriver:      summary.StorageDriver,
-			ConfiguredAt:       summary.ConfiguredAt,
-			StoreCount:         summary.StoreCount,
-			Roles:              summary.Roles,
-		})
+		ctx := r.Context()
+		var wg sync.WaitGroup
+		var meErr, permsErr, bootErr error
+		if h.deps.SiteConfig != nil {
+			wg.Go(func() {
+				if cfg, cfgErr := h.deps.SiteConfig.BuildSiteConfig(ctx); cfgErr == nil {
+					resp.SiteConfig = cfg
+				}
+			})
+		}
+
+		if principal != nil {
+			uid := principal.UID
+			resp.Bootstrapped = true
+			resp.Session = bootstrapSessionDTO{
+				Authenticated: true,
+				AccountID:     principal.AccountID,
+				UID:           &uid,
+				SessionID:     principal.SessionID,
+				AuthMethod:    string(principal.AuthMethod),
+			}
+			if h.deps.ProfilesMe != nil {
+				wg.Go(func() {
+					var me any
+					me, meErr = h.deps.ProfilesMe.BuildMePayload(ctx, principal.AccountID)
+					if meErr == nil {
+						resp.Me = me
+					}
+				})
+			}
+			if h.deps.Permissions != nil {
+				wg.Go(func() {
+					var perms any
+					perms, permsErr = h.deps.Permissions.BuildMyPermissions(ctx, principal.AccountID)
+					if permsErr == nil {
+						resp.Permissions = perms
+					}
+				})
+			}
+		} else if h.deps.BootstrapStatus != nil {
+			wg.Go(func() {
+				var ok bool
+				ok, bootErr = h.deps.BootstrapStatus.BootstrapStatus(ctx)
+				if bootErr == nil {
+					resp.Bootstrapped = ok
+				}
+			})
+		} else {
+			// When setup is already configured and no explicit bootstrap checker is wired,
+			// fail safe to bootstrapped=true so Console does not falsely trap users in /bootstrap.
+			resp.Bootstrapped = true
+		}
+		wg.Wait()
+		if bootErr != nil || meErr != nil || permsErr != nil {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "setup.unavailable", nil)
+			return
+		}
+		h.deps.Responder.OK(w, r, resp)
+	}
+	if h.deps.Guard != nil {
+		return h.deps.Guard.Optional(serve)
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		serve(w, r, nil)
+	}
+}
+
+func (h *Handler) Status() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		resp, err := h.buildStatus(r)
+		if err != nil {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "setup.unavailable", nil)
+			return
+		}
+		h.deps.Responder.OK(w, r, resp)
 	}
 }
 

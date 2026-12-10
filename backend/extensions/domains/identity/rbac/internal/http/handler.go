@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -427,25 +428,33 @@ func (h *Handler) setUserRoles(w http.ResponseWriter, r *http.Request, p access.
 	}
 }
 
+func (h *Handler) BuildMyPermissions(ctx context.Context, accountID string) (any, error) {
+	rec, err := h.Repo.GetAccountEffectivePermissions(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	roleNames := rec.RoleNames
+	if roleNames == nil {
+		roleNames = []string{}
+	}
+	perms := rec.Permissions
+	if perms == nil {
+		perms = []string{}
+	}
+	return MyPermissionsData{
+		AccountID:    rec.AccountID,
+		RoleNames:    roleNames,
+		Permissions:  perms,
+		IsSuperAdmin: rec.IsSuperAdmin,
+	}, nil
+}
+
 func (h *Handler) getMyPermissions(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
-	rec, err := h.Repo.GetAccountEffectivePermissions(r.Context(), p.AccountID)
+	data, err := h.BuildMyPermissions(r.Context(), p.AccountID)
 	switch {
 	case err == nil:
-		roleNames := rec.RoleNames
-		if roleNames == nil {
-			roleNames = []string{}
-		}
-		perms := rec.Permissions
-		if perms == nil {
-			perms = []string{}
-		}
-		h.Responder.OK(w, r, MyPermissionsData{
-			AccountID:    rec.AccountID,
-			RoleNames:    roleNames,
-			Permissions:  perms,
-			IsSuperAdmin: rec.IsSuperAdmin,
-		})
+		h.Responder.OK(w, r, data)
 	case errors.Is(err, api.ErrAbsent):
 		h.writeErr(w, r, http.StatusNotFound, "rbac.user_not_found")
 	default:

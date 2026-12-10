@@ -111,11 +111,27 @@ func (b *Bus) Publish(ctx context.Context, evt domainevents.Event) error {
 	}
 
 	listeners := b.listeners.snapshot()
+	var matched []domainevents.Listener
 	for _, listener := range listeners {
 		if len(listener.EventTypes) > 0 && !slices.Contains(listener.EventTypes, evt.Type) {
 			continue
 		}
-		b.invokeSafe(ctx, listener, evt.Clone())
+		matched = append(matched, listener)
+	}
+	if len(matched) == 1 {
+		b.invokeSafe(ctx, matched[0], evt.Clone())
+		return nil
+	}
+	if len(matched) > 1 {
+		var wg sync.WaitGroup
+		for _, listener := range matched {
+			wg.Add(1)
+			go func(l domainevents.Listener) {
+				defer wg.Done()
+				b.invokeSafe(ctx, l, evt.Clone())
+			}(listener)
+		}
+		wg.Wait()
 	}
 	return nil
 }

@@ -98,6 +98,7 @@ type Store interface {
 	CreateTeam(ctx context.Context, in CreateTeamInput) (Team, error)
 	GetTeam(ctx context.Context, teamID string) (Team, error)
 	ListTeams(ctx context.Context, kind string, parentTeamID *string, page, pageSize int) ([]Team, int64, error)
+	CountTeams(ctx context.Context) (int64, error)
 	UpdateTeam(ctx context.Context, in UpdateTeamInput) (Team, error)
 	DeleteTeam(ctx context.Context, teamID string, now int64) error
 	UpsertMember(ctx context.Context, teamID, accountID, role, actorID string, now int64) (Member, error)

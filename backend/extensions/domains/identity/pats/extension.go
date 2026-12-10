@@ -15,6 +15,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
@@ -95,6 +96,7 @@ type ResolverInputs struct {
 	HotCache     hotcache.Factory
 	RuntimeCfg   runtimecfg.Reader
 	Clock        clock.Source
+	Broker       realtime.Broker
 	Logger       *slog.Logger
 	PATResolvers PATResolverSink
 }
@@ -109,6 +111,7 @@ func RegisterResolver(in ResolverInputs) (out ResolverOutputs, err error) {
 		HotCache:   in.HotCache,
 		RuntimeCfg: in.RuntimeCfg,
 		Clock:      in.Clock,
+		Broker:     in.Broker,
 		Logger:     in.Logger,
 	})
 	if err != nil {

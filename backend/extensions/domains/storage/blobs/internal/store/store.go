@@ -213,6 +213,9 @@ func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.
 		return nil, err
 	}
 	for _, d := range docs {
+		if d.Status == "gc_deleting" {
+			continue
+		}
 		out[d.SHA256] = toBlobInfo(d)
 	}
 	return out, nil
@@ -232,10 +235,37 @@ func (s *Store) GetBlob(ctx context.Context, hash string) (api.BlobInfo, bool, e
 	if err != nil {
 		return api.BlobInfo{}, false, err
 	}
-	if !found {
+	if !found || d.Status == "gc_deleting" {
 		return api.BlobInfo{}, false, nil
 	}
 	return toBlobInfo(d), true, nil
+}
+
+// resurrectExistingBlob transitions an existing ready/gc_pending blob back to ready
+// for deduplication fast paths that skip PutObject. Returns found=false if a concurrent
+// GC sweep has already claimed the blob as gc_deleting or removed it.
+func (s *Store) resurrectExistingBlob(ctx context.Context, hash string, now int64) (api.BlobInfo, bool, error) {
+	st, err := s.store()
+	if err != nil {
+		return api.BlobInfo{}, false, err
+	}
+	upd := datastore.NewUpdate().
+		Set("status", "ready").
+		Set("updatedAt", now).
+		Unset("gcMarkedAt")
+	var updated blobDoc
+	found, err := st.Collection(BlobsCollection).FindOneAndUpdate(
+		ctx,
+		datastore.And(datastore.Eq("sha256", hash), datastore.Ne("status", "gc_deleting")),
+		upd,
+		&updated,
+		datastore.WithFAUUpsert(false),
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil || !found {
+		return api.BlobInfo{}, false, err
+	}
+	return toBlobInfo(updated), true, nil
 }
 
 func (s *Store) upsertReadyBlob(ctx context.Context, hash, key string, size int64, mimeType, actorID string, now int64) (api.BlobInfo, error) {
@@ -265,6 +295,17 @@ func (s *Store) upsertReadyBlob(ctx context.Context, hash, key string, size int6
 		datastore.WithFAUUpsert(true),
 		datastore.WithReturnAfter(true),
 	)
+	if errors.Is(err, datastore.ErrDuplicateKey) {
+		// Concurrent upsert on the same sha256 unique key: retry as an update against the winner.
+		_, err = st.Collection(BlobsCollection).FindOneAndUpdate(
+			ctx,
+			datastore.Eq("sha256", hash),
+			datastore.NewUpdate().Set("status", "ready").Set("updatedAt", now).Unset("gcMarkedAt"),
+			&updated,
+			datastore.WithFAUUpsert(false),
+			datastore.WithReturnAfter(true),
+		)
+	}
 	if err != nil {
 		return api.BlobInfo{}, err
 	}
@@ -281,9 +322,10 @@ func (s *Store) PutBytes(ctx context.Context, data []byte, mimeType, actorID str
 	}
 	hash := blobs.DigestBytes(data)
 	key := blobs.ObjectKeyForHash(hash)
-	// Fast path: check if immutable blob already exists.
-	if existing, found, err := s.GetBlob(ctx, hash); err == nil && found {
-		if _, err := s.upsertReadyBlob(ctx, hash, existing.ObjectKey, existing.SizeBytes, existing.MIMEType, actorID, now); err == nil {
+	// For large payloads (> 64KB), check deduplication before streaming bytes to object storage.
+	// For small inline text edits, skip the speculative miss RTT and write idempotently.
+	if len(data) > 64*1024 {
+		if existing, found, err := s.resurrectExistingBlob(ctx, hash, now); err == nil && found {
 			return existing, nil
 		}
 	}
@@ -353,9 +395,8 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 			return api.UploadSessionOut{}, api.ErrInvalidHash
 		}
 		expectedHash = norm
-		// Instant dedup check!
-		if existing, found, err := s.GetBlob(ctx, expectedHash); err == nil && found && existing.SizeBytes == in.SizeBytes {
-			_, _ = s.upsertReadyBlob(ctx, existing.SHA256, existing.ObjectKey, existing.SizeBytes, existing.MIMEType, in.AccountID, in.Now)
+		// Instant dedup check guarded against concurrent GC deletion.
+		if existing, found, err := s.resurrectExistingBlob(ctx, expectedHash, in.Now); err == nil && found && existing.SizeBytes == in.SizeBytes {
 			return api.UploadSessionOut{
 				AlreadyExists: true,
 				Blob:          &existing,
@@ -701,19 +742,19 @@ func (s *Store) RunGCSweep(ctx context.Context, referenced map[string]struct{}, 
 
 	objects, _ := s.objectStore()
 	var res api.GCSweepResult
+	var restoreHashes, markHashes []string
+	var deleteCandidates []blobDoc
 	for _, d := range docs {
 		_, isRef := referenced[d.SHA256]
 		if isRef {
 			if d.Status == "gc_pending" {
-				if _, err := blobsCol.UpdateOne(
-					ctx,
-					datastore.Eq("sha256", d.SHA256),
-					datastore.NewUpdate().Set("status", "ready").Set("updatedAt", now).Unset("gcMarkedAt"),
-				); err != nil {
-					return res, err
-				}
-				res.Restored++
+				restoreHashes = append(restoreHashes, d.SHA256)
 			}
+			continue
+		}
+		if d.Status == "gc_deleting" {
+			// Reclaim stalled gc_deleting rows left over from an earlier crashed sweep.
+			deleteCandidates = append(deleteCandidates, d)
 			continue
 		}
 		// Unreferenced blob: two-phase deletion to eliminate write-race false positives.
@@ -721,25 +762,96 @@ func (s *Store) RunGCSweep(ctx context.Context, referenced map[string]struct{}, 
 			if d.CreatedAt > cutoff {
 				continue
 			}
-			if _, err := blobsCol.UpdateOne(
-				ctx,
-				datastore.Eq("sha256", d.SHA256),
-				datastore.NewUpdate().Set("status", "gc_pending").Set("gcMarkedAt", now).Set("updatedAt", now),
-			); err != nil {
-				return res, err
-			}
-			res.MarkedPending++
+			markHashes = append(markHashes, d.SHA256)
 			continue
 		}
 		if d.GCMarkedAt != nil && *d.GCMarkedAt <= cutoff {
+			deleteCandidates = append(deleteCandidates, d)
+		}
+	}
+
+	const chunkSize = 500
+	// rtt-guard:bounded chunked 500-item batch update
+	for start := 0; start < len(restoreHashes); start += chunkSize {
+		chunk := restoreHashes[start:min(start+chunkSize, len(restoreHashes))]
+		n, err := blobsCol.UpdateMany(
+			ctx,
+			datastore.And(datastore.In("sha256", chunk...), datastore.Eq("status", "gc_pending")),
+			datastore.NewUpdate().Set("status", "ready").Set("updatedAt", now).Unset("gcMarkedAt"),
+		)
+		if err != nil {
+			return res, err
+		}
+		res.Restored += n
+	}
+	// rtt-guard:bounded chunked 500-item batch update
+	for start := 0; start < len(markHashes); start += chunkSize {
+		chunk := markHashes[start:min(start+chunkSize, len(markHashes))]
+		n, err := blobsCol.UpdateMany(
+			ctx,
+			datastore.And(datastore.In("sha256", chunk...), datastore.Eq("status", "ready")),
+			datastore.NewUpdate().Set("status", "gc_pending").Set("gcMarkedAt", now).Set("updatedAt", now),
+		)
+		if err != nil {
+			return res, err
+		}
+		res.MarkedPending += n
+	}
+	// rtt-guard:bounded chunked 500-item GC sweep loop
+	for start := 0; start < len(deleteCandidates); start += chunkSize {
+		chunk := deleteCandidates[start:min(start+chunkSize, len(deleteCandidates))]
+		chunkHashes := make([]string, len(chunk))
+		for i, c := range chunk {
+			chunkHashes[i] = c.SHA256
+		}
+		// Atomically claim still-eligible gc_pending rows into gc_deleting BEFORE deleting
+		// physical object bytes so concurrently resurrected blobs are never deleted.
+		if _, err := blobsCol.UpdateMany(
+			ctx,
+			datastore.And(
+				datastore.In("sha256", chunkHashes...),
+				datastore.Eq("status", "gc_pending"),
+				datastore.Lte("gcMarkedAt", cutoff),
+			),
+			datastore.NewUpdate().Set("status", "gc_deleting").Set("updatedAt", now),
+		); err != nil {
+			return res, err
+		}
+		claimed, err := datastore.FindAll[blobDoc](
+			ctx,
+			blobsCol,
+			datastore.And(datastore.In("sha256", chunkHashes...), datastore.Eq("status", "gc_deleting")),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return res, err
+		}
+		var deletedHashes, failedHashes []string
+		var chunkReclaimed int64
+		for _, c := range claimed {
 			if objects != nil {
-				_ = objects.DeleteObject(ctx, d.ObjectKey)
+				if delErr := objects.DeleteObject(ctx, c.ObjectKey); delErr != nil && !errors.Is(delErr, objectstore.ErrNotFound) {
+					failedHashes = append(failedHashes, c.SHA256)
+					continue
+				}
 			}
-			if _, err := blobsCol.DeleteOne(ctx, datastore.And(datastore.Eq("sha256", d.SHA256), datastore.Eq("status", "gc_pending"))); err != nil {
+			deletedHashes = append(deletedHashes, c.SHA256)
+			chunkReclaimed += c.SizeBytes
+		}
+		if len(failedHashes) > 0 {
+			// Best-effort revert of failed physical deletes back to gc_pending; even if revert fails, gc_deleting is retried on next sweep.
+			_, _ = blobsCol.UpdateMany(ctx, datastore.And(datastore.In("sha256", failedHashes...), datastore.Eq("status", "gc_deleting")), datastore.NewUpdate().Set("status", "gc_pending").Set("updatedAt", now))
+		}
+		if len(deletedHashes) > 0 {
+			n, err := blobsCol.DeleteMany(
+				ctx,
+				datastore.And(datastore.In("sha256", deletedHashes...), datastore.Eq("status", "gc_deleting")),
+			)
+			if err != nil {
 				return res, err
 			}
-			res.Deleted++
-			res.ReclaimedBytes += d.SizeBytes
+			res.Deleted += n
+			res.ReclaimedBytes += chunkReclaimed
 		}
 	}
 	return res, nil
@@ -750,17 +862,13 @@ func (s *Store) GCStats(ctx context.Context) (api.GCStats, error) {
 	if err != nil {
 		return api.GCStats{}, err
 	}
-	docs, err := datastore.FindAll[struct {
-		Status     string `ds:"status" json:"status"`
-		SizeBytes  int64  `ds:"sizeBytes" json:"sizeBytes"`
-		GCMarkedAt *int64 `ds:"gcMarkedAt" json:"gcMarkedAt"`
-	}](
-		ctx,
-		st.Collection(BlobsCollection),
-		datastore.All(),
-		datastore.WithProjection("status", "sizeBytes", "gcMarkedAt"),
-		datastore.WithPrimaryRead(),
-	)
+	buckets, err := datastore.GroupCount(ctx, st, datastore.GroupCountSpec{
+		Collection:  BlobsCollection,
+		Filter:      datastore.All(),
+		GroupFields: []string{"status"},
+		SumFields:   []string{"sizeBytes"},
+		MinFields:   []string{"gcMarkedAt"},
+	})
 	if err != nil {
 		return api.GCStats{}, err
 	}
@@ -769,17 +877,17 @@ func (s *Store) GCStats(ctx context.Context) (api.GCStats, error) {
 		GCGraceHours:         q.GCGraceHours,
 		GCSweepIntervalHours: q.GCSweepIntervalHours,
 	}
-	for _, d := range docs {
-		if d.Status == "gc_pending" {
-			out.PendingGCCount++
-			out.PendingGCBytes += d.SizeBytes
-			if d.GCMarkedAt != nil && (out.OldestPendingAt == nil || *d.GCMarkedAt < *out.OldestPendingAt) {
-				v := *d.GCMarkedAt
+	for _, b := range buckets {
+		if b.Keys["status"] == "gc_pending" {
+			out.PendingGCCount += b.Count
+			out.PendingGCBytes += b.Sums["sizeBytes"]
+			if m := b.Mins["gcMarkedAt"]; m > 0 && (out.OldestPendingAt == nil || m < *out.OldestPendingAt) {
+				v := m
 				out.OldestPendingAt = &v
 			}
 		} else {
-			out.ReadyBlobCount++
-			out.ReadyBytes += d.SizeBytes
+			out.ReadyBlobCount += b.Count
+			out.ReadyBytes += b.Sums["sizeBytes"]
 		}
 	}
 	return out, nil
@@ -790,22 +898,18 @@ func (s *Store) GlobalPhysicalStats(ctx context.Context) (api.GlobalPhysicalStat
 	if err != nil {
 		return api.GlobalPhysicalStats{}, err
 	}
-	docs, err := datastore.FindAll[struct {
-		SizeBytes int64 `json:"sizeBytes"`
-	}](
-		ctx,
-		st.Collection(BlobsCollection),
-		datastore.Ne("status", "gc_pending"),
-		datastore.WithProjection("sizeBytes"),
-		datastore.WithPrimaryRead(),
-	)
+	buckets, err := datastore.GroupCount(ctx, st, datastore.GroupCountSpec{
+		Collection: BlobsCollection,
+		Filter:     datastore.Ne("status", "gc_pending"),
+		SumFields:  []string{"sizeBytes"},
+	})
 	if err != nil {
 		return api.GlobalPhysicalStats{}, err
 	}
 	var out api.GlobalPhysicalStats
-	for _, d := range docs {
-		out.BlobCount++
-		out.UniquePhysicalBytes += d.SizeBytes
+	for _, b := range buckets {
+		out.BlobCount += b.Count
+		out.UniquePhysicalBytes += b.Sums["sizeBytes"]
 	}
 	return out, nil
 }

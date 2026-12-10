@@ -14,6 +14,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/extensions/system/jobs/internal/queue"
 	"github.com/robfig/cron/v3"
 )
@@ -69,16 +70,28 @@ type scheduleDocument struct {
 type Store struct {
 	handle             datastore.Handle
 	clock              clock.Source
+	broker             realtime.Broker
 	defaultMaxAttempts int
 }
 
 // New creates a job store bound to handle.
 func New(handle datastore.Handle, clk clock.Source) *Store {
+	return NewWithBroker(handle, clk, nil)
+}
+
+// NewWithBroker creates a job store that broadcasts queue wakeup notices over broker on Enqueue.
+func NewWithBroker(handle datastore.Handle, clk clock.Source, broker realtime.Broker) *Store {
 	return &Store{
 		handle:             handle,
 		clock:              clk,
+		broker:             broker,
 		defaultMaxAttempts: DefaultMaxAttempts,
 	}
+}
+
+// WakeChannel returns the pub/sub channel used to wake workers for targetQueue.
+func WakeChannel(targetQueue string) string {
+	return "jobs:wake:" + targetQueue
 }
 
 func (s *Store) ds() (datastore.Store, error) {
@@ -166,6 +179,10 @@ func (s *Store) Enqueue(ctx context.Context, req jobs.Request) (string, error) {
 			return "", jobs.ErrDuplicateJob
 		}
 		return "", err
+	}
+	if s.broker != nil && !runAt.After(now.Add(250*time.Millisecond)) {
+		// Best-effort event-driven wakeup so idle workers claim immediately without waiting for poll backoff.
+		_ = s.broker.Publish(ctx, WakeChannel(targetQueue), []byte("1"))
 	}
 	return doc.JobID, nil
 }
@@ -755,6 +772,52 @@ func (s *Store) ListJobs(ctx context.Context, filter jobs.ListJobsFilter) ([]job
 		out = append(out, toRecord(d))
 	}
 	return out, total, nil
+}
+
+// RegisterMissingSchedules inserts initial schedule metadata rows in a single batch
+// for any registered schedule IDs not yet persisted, making them immediately visible
+// to ListSchedules and TriggerSchedule on fresh installs without running them prematurely.
+func (s *Store) RegisterMissingSchedules(ctx context.Context, specs []jobs.ScheduleSpec, nextRuns []time.Time, now time.Time) error {
+	if len(specs) == 0 || len(specs) != len(nextRuns) {
+		return nil
+	}
+	st, err := s.ds()
+	if err != nil {
+		return err
+	}
+	docs := make([]any, 0, len(specs))
+	for i, spec := range specs {
+		id := strings.TrimSpace(spec.ID)
+		if id == "" {
+			continue
+		}
+		docs = append(docs, scheduleDocument{
+			ScheduleID: id,
+			Queue:      spec.Queue,
+			Kind:       spec.Kind,
+			IntervalMs: spec.Interval.Milliseconds(),
+			CronExpr:   strings.TrimSpace(spec.CronExpr),
+			NextRunAt:  nextRuns[i].UTC(),
+			UpdatedAt:  now.UTC(),
+		})
+	}
+	if len(docs) == 0 {
+		return nil
+	}
+	if err := datastore.InsertBatch(ctx, st, SchedulesCollection, docs); err != nil {
+		if errors.Is(err, datastore.ErrDuplicateKey) {
+			// Concurrent replica raced on cold boot; insert any still-missing rows individually.
+			col := st.Collection(SchedulesCollection)
+			for _, d := range docs {
+				if insErr := col.Insert(ctx, d); insErr != nil && !errors.Is(insErr, datastore.ErrDuplicateKey) {
+					return insErr
+				}
+			}
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *Store) TriggerSchedule(ctx context.Context, scheduleID string) (string, error) {

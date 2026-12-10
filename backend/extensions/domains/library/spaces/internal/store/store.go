@@ -11,12 +11,20 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
+	"github.com/reina0721/kanri/backend/kernel/host"
 )
+
+const spacesMetaInvalidChannel = "spaces:meta-invalidated"
+
+type spaceMetaInvalidMsg struct {
+	SpaceID string `json:"spaceId,omitempty"`
+}
 
 const (
 	OwnerID    = "domains.spaces"
@@ -415,6 +423,87 @@ type Store struct {
 	events           domainevents.Dispatcher
 	locks            LocksChecker
 	search           FulltextSearchProvider
+	spaceCache       hotcache.Namespace
+	broker           realtime.Broker
+}
+
+// PurgeCaches evicts cached space metadata on live store rebinding.
+func (s *Store) PurgeCaches() {
+	if s != nil && s.spaceCache != nil {
+		s.spaceCache.Purge()
+	}
+}
+
+// Unit subscribes to cross-node space metadata invalidation events.
+func (s *Store) Unit(id string) host.Unit {
+	return host.Unit{
+		ID: id,
+		Start: func(ctx context.Context, res host.ResourceScope, _ host.TaskScope) error {
+			if s.broker == nil {
+				return nil
+			}
+			unsub, err := s.broker.Subscribe(ctx, spacesMetaInvalidChannel, func(_ context.Context, payload []byte) {
+				if s.spaceCache == nil {
+					return
+				}
+				var msg spaceMetaInvalidMsg
+				if err := json.Unmarshal(payload, &msg); err != nil || msg.SpaceID == "" {
+					s.spaceCache.Purge()
+					return
+				}
+				s.spaceCache.Delete(msg.SpaceID)
+			})
+			if err != nil {
+				return err
+			}
+			return res.Defer("spaces-meta-cache-unsub", func(context.Context) error {
+				unsub()
+				return nil
+			})
+		},
+	}
+}
+
+func (s *Store) invalidateSpaceMeta(spaceID string) {
+	if s == nil {
+		return
+	}
+	if s.spaceCache != nil {
+		if spaceID == "" {
+			s.spaceCache.Purge()
+		} else {
+			s.spaceCache.Delete(spaceID)
+		}
+	}
+	if s.broker != nil {
+		if raw, err := json.Marshal(spaceMetaInvalidMsg{SpaceID: spaceID}); err == nil {
+			pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// Best-effort cross-node space metadata invalidation; local cache is already evicted.
+			_ = s.broker.Publish(pubCtx, spacesMetaInvalidChannel, raw)
+			cancel()
+		}
+	}
+}
+
+func nodeNameCacheKey(spaceID, nodeID string) string {
+	return "nn:" + spaceID + ":" + nodeID
+}
+
+func (s *Store) cacheNodeName(ctx context.Context, spaceID, nodeID, name string, expectedEpoch uint64) {
+	if s == nil || s.spaceCache == nil || spaceID == "" || nodeID == "" || name == "" {
+		return
+	}
+	hotcache.SetIfEpoch(ctx, s.spaceCache, nodeNameCacheKey(spaceID, nodeID), hotcache.Entry{
+		Value: name,
+		TTL:   120 * time.Second,
+	}, expectedEpoch)
+}
+
+func (s *Store) invalidateNodeName(spaceID, nodeID string) {
+	if s == nil || spaceID == "" || nodeID == "" {
+		return
+	}
+	s.invalidateSpaceMeta(nodeNameCacheKey(spaceID, nodeID))
 }
 
 func New(router datastore.Router, blobs BlobStore, blobGrants BlobGrants, acl ACLEvaluator, aclLifecycle ACLLifecycle, rt realtime.Publisher, clk clock.Source) *Store {
@@ -633,19 +722,28 @@ func (s *Store) publishSpaceUpdated(ctx context.Context, spaceID string, revisio
 }
 
 func (s *Store) loadActiveSpace(ctx context.Context, spaceID string) (spaceDoc, error) {
-	st, err := s.store()
-	if err != nil {
-		return spaceDoc{}, err
-	}
-	var d spaceDoc
-	found, err := st.Collection(colSpaces).FindOne(ctx, datastore.Eq("spaceId", spaceID), &d, datastore.WithOnePrimaryRead())
-	if err != nil {
-		return spaceDoc{}, err
-	}
-	if !found {
+	if spaceID == "" {
 		return spaceDoc{}, api.ErrNotFound
 	}
-	return d, nil
+	load := func(loadCtx context.Context) (spaceDoc, error) {
+		st, err := s.store()
+		if err != nil {
+			return spaceDoc{}, err
+		}
+		var d spaceDoc
+		found, err := st.Collection(colSpaces).FindOne(loadCtx, datastore.Eq("spaceId", spaceID), &d, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return spaceDoc{}, err
+		}
+		if !found {
+			return spaceDoc{}, api.ErrNotFound
+		}
+		return d, nil
+	}
+	if s.spaceCache == nil {
+		return load(ctx)
+	}
+	return hotcache.GetOrLoad(ctx, s.spaceCache, spaceID, load)
 }
 
 func (s *Store) loadActiveNode(ctx context.Context, spaceID, nodeID string) (nodeDoc, error) {
@@ -659,6 +757,7 @@ func (s *Store) loadActiveNode(ctx context.Context, spaceID, nodeID string) (nod
 		datastore.And(
 			datastore.Eq("spaceId", spaceID),
 			datastore.Eq("nodeId", nodeID),
+			datastore.Eq("active", true),
 			datastore.Exists("deletedAt", false),
 		),
 		&d,
@@ -677,26 +776,47 @@ func (s *Store) buildNodePath(ctx context.Context, spaceID string, n nodeDoc) st
 	if len(n.AncestorIDs) == 0 {
 		return n.Name
 	}
-	st, err := s.store()
-	if err != nil {
-		return n.Name
+	fresh := hotcache.IsFreshRead(ctx)
+	names := make(map[string]string, len(n.AncestorIDs))
+	missing := make([]string, 0, len(n.AncestorIDs))
+	for _, id := range n.AncestorIDs {
+		if s.spaceCache != nil && !fresh {
+			if raw, ok := s.spaceCache.Get(ctx, nodeNameCacheKey(spaceID, id)); ok {
+				if nm, cast := raw.(string); cast {
+					names[id] = nm
+					continue
+				}
+			}
+		}
+		missing = append(missing, id)
 	}
-	rows, err := datastore.FindAll[struct {
-		NodeID string `json:"nodeId"`
-		Name   string `json:"name"`
-	}](
-		ctx,
-		st.Collection(colNodes),
-		datastore.And(datastore.Eq("spaceId", spaceID), datastore.In("nodeId", n.AncestorIDs...)),
-		datastore.WithProjection("nodeId", "name"),
-		datastore.WithPrimaryRead(),
-	)
-	if err != nil {
-		return n.Name
-	}
-	names := make(map[string]string, len(rows))
-	for _, row := range rows {
-		names[row.NodeID] = row.Name
+	if len(missing) > 0 {
+		cacheEpoch := hotcache.Epoch(s.spaceCache)
+		st, err := s.store()
+		if err != nil {
+			return n.Name
+		}
+		rows, err := datastore.FindAll[struct {
+			NodeID string `json:"nodeId"`
+			Name   string `json:"name"`
+		}](
+			ctx,
+			st.Collection(colNodes),
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.In("nodeId", missing...),
+				datastore.Exists("deletedAt", false),
+			),
+			datastore.WithProjection("nodeId", "name"),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return n.Name
+		}
+		for _, row := range rows {
+			names[row.NodeID] = row.Name
+			s.cacheNodeName(ctx, spaceID, row.NodeID, row.Name, cacheEpoch)
+		}
 	}
 	parts := make([]string, 0, len(n.AncestorIDs)+1)
 	for _, id := range n.AncestorIDs {
@@ -713,32 +833,46 @@ func (s *Store) spaceNodeCounts(ctx context.Context, st datastore.Store, spaceID
 	if len(spaceIDs) == 0 {
 		return counts
 	}
-	rows, err := datastore.FindAll[struct {
-		SpaceID string `ds:"spaceId" json:"spaceId"`
-		Kind    string `ds:"kind" json:"kind"`
-	}](
-		ctx,
-		st.Collection(colNodes),
-		datastore.And(
+	buckets, err := datastore.GroupCount(ctx, st, datastore.GroupCountSpec{
+		Collection: colNodes,
+		Filter: datastore.And(
 			datastore.In("spaceId", spaceIDs...),
+			datastore.Eq("active", true),
 			datastore.Exists("deletedAt", false),
 		),
-		datastore.WithProjection("spaceId", "kind"),
-		datastore.WithPrimaryRead(),
-	)
+		GroupFields: []string{"spaceId", "kind"},
+	})
 	if err != nil {
 		return counts
 	}
-	for _, r := range rows {
-		c := counts[r.SpaceID]
-		if r.Kind == api.NodeKindFolder {
-			c[1]++
+	for _, b := range buckets {
+		sid := b.Keys["spaceId"]
+		c := counts[sid]
+		if b.Keys["kind"] == api.NodeKindFolder {
+			c[1] += b.Count
 		} else {
-			c[0]++
+			c[0] += b.Count
 		}
-		counts[r.SpaceID] = c
+		counts[sid] = c
 	}
 	return counts
+}
+
+func (s *Store) batchACLEpochs(ctx context.Context, spaceIDs []string) map[string]int64 {
+	if s.acl == nil || len(spaceIDs) == 0 {
+		return nil
+	}
+	if b, ok := s.acl.(batchACLEpochs); ok {
+		if m, err := b.SpaceACLEpochs(ctx, spaceIDs); err == nil {
+			return m
+		}
+	}
+	out := make(map[string]int64, len(spaceIDs))
+	for _, id := range spaceIDs {
+		ep, _ := s.acl.SpaceACLEpoch(ctx, id)
+		out[id] = ep
+	}
+	return out
 }
 
 // --- Space CRUD ---
@@ -765,32 +899,35 @@ func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived
 	if err != nil {
 		return nil, 0, err
 	}
-	col := st.Collection(colSpaces)
 	filter := datastore.And(filters...)
-	total, err := col.Count(ctx, filter)
-	if err != nil {
-		return nil, 0, err
-	}
 	skip := int64((page - 1) * pageSize)
-	docs, err := datastore.FindAll[spaceDoc](ctx, col, filter,
-		datastore.WithSort(datastore.Asc("name"), datastore.Asc("spaceId")),
-		datastore.WithSkip(skip),
-		datastore.WithLimit(int64(pageSize)),
-		datastore.WithPrimaryRead(),
-	)
-	if err != nil {
+	var total int64
+	var docs []spaceDoc
+	cacheEpoch := hotcache.Epoch(s.spaceCache)
+	if err := datastore.ExecuteReadBatch(ctx, st, []datastore.ReadOp{
+		datastore.CountOp(colSpaces, filter, &total),
+		datastore.FindAllOp(colSpaces, filter, &docs,
+			datastore.WithSort(datastore.Asc("name"), datastore.Asc("spaceId")),
+			datastore.WithSkip(skip),
+			datastore.WithLimit(int64(pageSize)),
+			datastore.WithPrimaryRead(),
+		),
+	}); err != nil {
 		return nil, 0, err
 	}
 	spaceIDs := make([]string, 0, len(docs))
 	for _, d := range docs {
 		spaceIDs = append(spaceIDs, d.SpaceID)
+		if s.spaceCache != nil {
+			hotcache.SetIfEpoch(ctx, s.spaceCache, d.SpaceID, hotcache.Entry{Value: d}, cacheEpoch)
+		}
 	}
 	counts := s.spaceNodeCounts(ctx, st, spaceIDs)
+	epochs := s.batchACLEpochs(ctx, spaceIDs)
 	out := make([]api.Space, 0, len(docs))
 	for _, d := range docs {
 		dec, _ := s.evalNode(ctx, d.SpaceID, "", nil, actor)
-		ep, _ := s.acl.SpaceACLEpoch(ctx, d.SpaceID)
-		sp := toSpace(d, ep, dec.Capabilities)
+		sp := toSpace(d, epochs[d.SpaceID], dec.Capabilities)
 		if c, ok := counts[d.SpaceID]; ok {
 			sp.FileCount = c[0]
 			sp.FolderCount = c[1]
@@ -809,19 +946,18 @@ func (s *Store) AdminListSpaces(ctx context.Context, includeArchived bool, page,
 	if !includeArchived {
 		filter = datastore.Exists("archivedAt", false)
 	}
-	col := st.Collection(colSpaces)
-	total, err := col.Count(ctx, filter)
-	if err != nil {
-		return nil, 0, err
-	}
 	skip := int64((page - 1) * pageSize)
-	docs, err := datastore.FindAll[spaceDoc](ctx, col, filter,
-		datastore.WithSort(datastore.Desc("createdAt"), datastore.Desc("spaceId")),
-		datastore.WithSkip(skip),
-		datastore.WithLimit(int64(pageSize)),
-		datastore.WithPrimaryRead(),
-	)
-	if err != nil {
+	var total int64
+	var docs []spaceDoc
+	if err := datastore.ExecuteReadBatch(ctx, st, []datastore.ReadOp{
+		datastore.CountOp(colSpaces, filter, &total),
+		datastore.FindAllOp(colSpaces, filter, &docs,
+			datastore.WithSort(datastore.Desc("createdAt"), datastore.Desc("spaceId")),
+			datastore.WithSkip(skip),
+			datastore.WithLimit(int64(pageSize)),
+			datastore.WithPrimaryRead(),
+		),
+	}); err != nil {
 		return nil, 0, err
 	}
 	spaceIDs := make([]string, 0, len(docs))
@@ -829,10 +965,10 @@ func (s *Store) AdminListSpaces(ctx context.Context, includeArchived bool, page,
 		spaceIDs = append(spaceIDs, d.SpaceID)
 	}
 	counts := s.spaceNodeCounts(ctx, st, spaceIDs)
+	epochs := s.batchACLEpochs(ctx, spaceIDs)
 	out := make([]api.Space, 0, len(docs))
 	for _, d := range docs {
-		ep, _ := s.acl.SpaceACLEpoch(ctx, d.SpaceID)
-		sp := toSpace(d, ep, nil)
+		sp := toSpace(d, epochs[d.SpaceID], nil)
 		if c, ok := counts[d.SpaceID]; ok {
 			sp.FileCount = c[0]
 			sp.FolderCount = c[1]
@@ -1019,6 +1155,7 @@ func (s *Store) UpdateSpace(ctx context.Context, in api.UpdateSpaceInput) (api.S
 	if !found {
 		return api.Space{}, api.ErrNotFound
 	}
+	s.invalidateSpaceMeta(in.SpaceID)
 	ep, _ := s.acl.SpaceACLEpoch(ctx, in.SpaceID)
 	dec, _ := s.evalNode(ctx, in.SpaceID, "", nil, in.Actor)
 	return toSpace(updated, ep, dec.Capabilities), nil
@@ -1041,6 +1178,7 @@ func (s *Store) ArchiveSpace(ctx context.Context, spaceID string, actor api.Acto
 		datastore.NewUpdate().Set("archivedAt", now).Set("updatedAt", now),
 	)
 	if err == nil {
+		s.invalidateSpaceMeta(spaceID)
 		s.emitDomainEvent(ctx, "space.archived", spaceID, "", actor.AccountID, nil)
 	}
 	return err
@@ -1071,6 +1209,7 @@ func (s *Store) UnarchiveSpace(ctx context.Context, spaceID string, actor api.Ac
 	if !found {
 		return api.Space{}, api.ErrNotFound
 	}
+	s.invalidateSpaceMeta(spaceID)
 	ep, _ := s.acl.SpaceACLEpoch(ctx, spaceID)
 	dec, _ := s.evalNode(ctx, spaceID, "", nil, actor)
 	sp := toSpace(updated, ep, dec.Capabilities)
@@ -1092,6 +1231,7 @@ func (s *Store) resolvePathToParent(ctx context.Context, st datastore.Store, spa
 	parentID := ""
 	var cur nodeDoc
 	col := st.Collection(colNodes)
+	// rtt-guard:bounded path traversal bounded by URL path depth
 	for _, seg := range segs {
 		_, norm, valid := spaces.ValidateNodeName(seg)
 		if !valid {
@@ -1103,6 +1243,7 @@ func (s *Store) resolvePathToParent(ctx context.Context, st datastore.Store, spa
 				datastore.Eq("spaceId", spaceID),
 				datastore.Eq("parentId", parentID),
 				datastore.Eq("normalizedName", norm),
+				datastore.Eq("active", true),
 				datastore.Exists("deletedAt", false),
 			),
 			&cur,
@@ -1173,6 +1314,7 @@ func (s *Store) ListTree(ctx context.Context, spaceID, parentID, relPath string,
 		datastore.And(
 			datastore.Eq("spaceId", spaceID),
 			datastore.Eq("parentId", targetParentID),
+			datastore.Eq("active", true),
 			datastore.Exists("deletedAt", false),
 		),
 		datastore.WithSort(datastore.Desc("kind"), datastore.Asc("normalizedName")),
@@ -1670,30 +1812,58 @@ func (s *Store) ListBookmarks(ctx context.Context, actor api.Actor) ([]api.Bookm
 }
 
 func (s *Store) ListRecentActivity(ctx context.Context, actor api.Actor, limit int) ([]api.RecentActivityItem, error) {
+	if !actor.ScopeAllowed("spaces:read") {
+		return nil, api.ErrForbidden
+	}
 	if limit <= 0 || limit > 50 {
 		limit = 20
-	}
-	visibleSpaces, _, err := s.ListSpaces(ctx, actor, false, 1, 100)
-	if err != nil {
-		return nil, err
-	}
-	if len(visibleSpaces) == 0 {
-		return []api.RecentActivityItem{}, nil
-	}
-	allowedSpaceIDs := make([]string, 0, len(visibleSpaces))
-	spaceNames := make(map[string]string, len(visibleSpaces))
-	for _, sp := range visibleSpaces {
-		if slices.Contains(sp.EffectiveCaps, capBrowse) {
-			allowedSpaceIDs = append(allowedSpaceIDs, sp.SpaceID)
-			spaceNames[sp.SpaceID] = sp.Name
-		}
-	}
-	if len(allowedSpaceIDs) == 0 {
-		return []api.RecentActivityItem{}, nil
 	}
 	st, err := s.store()
 	if err != nil {
 		return nil, err
+	}
+	filters := []datastore.Filter{datastore.Exists("archivedAt", false)}
+	if !actor.SuperAdmin {
+		ids, err := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) == 0 {
+			return []api.RecentActivityItem{}, nil
+		}
+		filters = append(filters, datastore.In("spaceId", ids...))
+	}
+	type spaceLite struct {
+		SpaceID string `ds:"spaceId" json:"spaceId"`
+		Name    string `ds:"name" json:"name"`
+	}
+	spacesLite, err := datastore.FindAll[spaceLite](
+		ctx,
+		st.Collection(colSpaces),
+		datastore.And(filters...),
+		datastore.WithLimit(100),
+		datastore.WithProjection("spaceId", "name"),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if len(spacesLite) == 0 {
+		return []api.RecentActivityItem{}, nil
+	}
+	allowedSpaceIDs := make([]string, 0, len(spacesLite))
+	spaceNames := make(map[string]string, len(spacesLite))
+	for _, sp := range spacesLite {
+		if !actor.SuperAdmin {
+			dec, _ := s.evalNode(ctx, sp.SpaceID, "", nil, actor)
+			if !hasCap(dec, capBrowse) {
+				continue
+			}
+		}
+		allowedSpaceIDs = append(allowedSpaceIDs, sp.SpaceID)
+		spaceNames[sp.SpaceID] = sp.Name
+	}
+	if len(allowedSpaceIDs) == 0 {
+		return []api.RecentActivityItem{}, nil
 	}
 	docs, err := datastore.FindAll[revisionDoc](
 		ctx,
@@ -1769,14 +1939,31 @@ type maintenanceOps struct {
 	router       datastore.Router
 	handle       datastore.Handle
 	aclLifecycle ACLLifecycle
+	broker       realtime.Broker
 }
 
 func NewMaintenanceOps(router datastore.Router, aclLifecycle ACLLifecycle) api.MaintenanceOps {
+	return NewMaintenanceOpsWithBroker(router, aclLifecycle, nil)
+}
+
+func NewMaintenanceOpsWithBroker(router datastore.Router, aclLifecycle ACLLifecycle, broker realtime.Broker) api.MaintenanceOps {
 	var handle datastore.Handle
 	if router != nil {
 		handle = router.For(OwnerID)
 	}
-	return &maintenanceOps{router: router, handle: handle, aclLifecycle: aclLifecycle}
+	return &maintenanceOps{router: router, handle: handle, aclLifecycle: aclLifecycle, broker: broker}
+}
+
+func (m *maintenanceOps) broadcastMetaPurge() {
+	if m == nil || m.broker == nil {
+		return
+	}
+	if raw, err := json.Marshal(spaceMetaInvalidMsg{SpaceID: ""}); err == nil {
+		pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		// Best-effort cluster space metadata purge after maintenance usage mutation.
+		_ = m.broker.Publish(pubCtx, spacesMetaInvalidChannel, raw)
+		cancel()
+	}
 }
 
 func (m *maintenanceOps) ReferencedBlobHashes(ctx context.Context) (map[string]struct{}, error) {
@@ -1794,12 +1981,20 @@ func (m *maintenanceOps) PurgeExpiredTrash(ctx context.Context, now int64) (int6
 	if m == nil || m.router == nil || m.handle == nil {
 		return 0, datastore.ErrUnavailable
 	}
-	return PurgeExpiredTrash(ctx, m.router, m.handle, m.aclLifecycle, now)
+	n, err := PurgeExpiredTrash(ctx, m.router, m.handle, m.aclLifecycle, now)
+	if err == nil && n > 0 {
+		m.broadcastMetaPurge()
+	}
+	return n, err
 }
 
 func (m *maintenanceOps) ReconcileAllUsage(ctx context.Context, now int64) (int64, error) {
 	if m == nil || m.handle == nil {
 		return 0, datastore.ErrUnavailable
 	}
-	return ReconcileAllUsage(ctx, m.handle, now)
+	n, err := ReconcileAllUsage(ctx, m.handle, now)
+	if err == nil && n > 0 {
+		m.broadcastMetaPurge()
+	}
+	return n, err
 }

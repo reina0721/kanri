@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { queryClient } from '@/lib/query-client'
 import { usePublicSiteConfig } from '@/lib/site-config'
 import { Button } from '@/components/ui/button'
 import {
@@ -86,6 +87,7 @@ export function SignInPage() {
         ...(method === 'totp' ? { totpCode: totpCode.trim() } : {}),
         ...(method === 'email' ? { verificationCode: totpCode.trim() } : {}),
       })
+      queryClient.clear()
       await refresh()
       void navigate({ to: '/', replace: true })
     } catch (err) {

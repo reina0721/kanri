@@ -967,6 +967,8 @@
     "elevatedDesc": "连通性探针测试、新增/编辑/删除物理存储实例以及预览或执行域绑定切换均需解锁高危运维 Bearer 凭证。",
     "loadFailed": "加载存储拓扑快照失败",
     "lockedBadge": "已锁定",
+    "highRttWarningTitle": "检测到高数据库网络往返延迟（{{latencyMs}}ms）",
+    "highRttWarningDesc": "单次 RTT 超过 30ms 会明显放大多查询与事务写请求耗时。建议将 Kanri 与数据库部署在同一地域/VPC 内（RTT < 5ms），或在本机部署场景使用嵌入式 SQLite。",
     "kpi": {
       "totalStores": "物理存储实例",
       "healthyStores": "健康就绪实例",

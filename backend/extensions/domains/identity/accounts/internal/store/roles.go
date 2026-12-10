@@ -22,11 +22,15 @@ func (s *Store) SetRoles(ctx context.Context, accountID string, roles []string, 
 	if err != nil {
 		return err
 	}
-	var revoked bool
+	var (
+		revoked bool
+		prevUID int64
+	)
 	write := func(opCtx context.Context) error {
 		col := st.Collection(ColUserAuths)
 		var prev struct {
 			Roles []string `json:"roles"`
+			UID   *int64   `json:"uid"`
 		}
 		found, err := col.FindOneAndUpdate(opCtx,
 			datastore.Eq("UUID", accountID),
@@ -40,10 +44,18 @@ func (s *Store) SetRoles(ctx context.Context, accountID string, roles []string, 
 		if !found {
 			return absentAccount{datastore.ErrNotFound}
 		}
+		if prev.UID != nil {
+			prevUID = *prev.UID
+		}
 		revoked = roleRevoked(prev.Roles, roles)
+		// Always evict directory cache (id + uid) after commit so demoted roles cannot survive in L1.
+		datastore.AfterCommit(opCtx, func() {
+			s.invalidateDirectoryEntry(accountID, prevUID)
+		})
 		if revoked {
 			return s.RevokeAllSessions(opCtx, accountID, "", now)
 		}
+		s.invalidateAccountSessions(opCtx, accountID)
 		return nil
 	}
 	if st.InTx(ctx) {
@@ -54,9 +66,6 @@ func (s *Store) SetRoles(ctx context.Context, accountID string, roles []string, 
 		if err := st.WithinTx(ctx, write); err != nil {
 			return err
 		}
-	}
-	if !revoked {
-		s.invalidateAccountSessions(ctx, accountID)
 	}
 	return nil
 }
@@ -117,6 +126,8 @@ func (s *Store) SetRestriction(ctx context.Context, uid int64, state string, unt
 	}
 	if state == "banned" {
 		if err := s.RevokeAllSessions(ctx, updated.UUID, "", now); err != nil {
+			// Account is already banned in DB; still evict local & remote session caches fail-closed.
+			s.invalidateAccountSessions(ctx, updated.UUID)
 			return api.RestrictedAccount{}, err
 		}
 	} else {
@@ -262,6 +273,7 @@ func (s *Store) RecordFailedLogin(ctx context.Context, accountID string, maxAtte
 		); err != nil {
 			return updated.FailedLoginCount, nil, err
 		}
+		s.invalidateAccountSessions(ctx, accountID)
 		return updated.FailedLoginCount, &until, nil
 	}
 	return updated.FailedLoginCount, updated.LockedUntil, nil

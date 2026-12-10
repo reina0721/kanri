@@ -20,11 +20,13 @@ export function ClusterHealthPanel() {
   const healthQ = useQuery({
     queryKey: ['admin-cluster-health'],
     queryFn: () => adminAPI.getClusterHealth(),
+    staleTime: 10_000,
   })
 
   const nodesQ = useQuery({
     queryKey: ['admin-cluster-nodes'],
     queryFn: () => adminAPI.listClusterNodes(),
+    staleTime: 10_000,
   })
 
   const health = healthQ.data

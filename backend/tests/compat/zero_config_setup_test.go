@@ -354,6 +354,23 @@ func TestZeroConfigTwoPhaseSetupHotSwitchAndPersistence(t *testing.T) {
 		t.Fatalf("restarted server not configured: %+v", st2)
 	}
 
+	// P0-1 end-to-end verification: unauthenticated GET /api/v1/bootstrap on an already-initialized
+	// serverfull instance MUST report bootstrapped=true and include siteConfig.
+	bootResp, err := client2.Get(baseURL2 + "/api/v1/bootstrap")
+	if err != nil || bootResp.StatusCode != http.StatusOK {
+		t.Fatalf("unauthenticated /api/v1/bootstrap failed: err=%v resp=%v", err, bootResp)
+	}
+	var bootEnv map[string]any
+	_ = json.NewDecoder(bootResp.Body).Decode(&bootEnv)
+	_ = bootResp.Body.Close()
+	bootData, _ := bootEnv["data"].(map[string]any)
+	if bootData["bootstrapped"] != true {
+		t.Fatalf("P0-1 regression: unauthenticated /api/v1/bootstrap reported bootstrapped=%v, want true (body=%+v)", bootData["bootstrapped"], bootEnv)
+	}
+	if bootData["siteConfig"] == nil {
+		t.Fatalf("expected non-nil siteConfig in /api/v1/bootstrap snapshot")
+	}
+
 	// Login with founder account created during first setup and confirm space exists!
 	loginBody, _ := json.Marshal(map[string]string{"email": "founder@kanri.local", "password": "FounderPassword123!"})
 	loginReq, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, baseURL2+"/api/v1/auth/login", bytes.NewReader(loginBody))
@@ -363,15 +380,34 @@ func TestZeroConfigTwoPhaseSetupHotSwitchAndPersistence(t *testing.T) {
 	if err != nil || loginResp.StatusCode != http.StatusOK {
 		t.Fatalf("login after restart failed: err=%v resp=%v", err, loginResp)
 	}
+	if stHdr := loginResp.Header.Get("Server-Timing"); stHdr != "" {
+		t.Fatalf("expected Server-Timing suppressed on /api/v1/auth/login, got %q", stHdr)
+	}
 	_ = loginResp.Body.Close()
 
 	spResp, err := client2.Get(baseURL2 + "/api/v1/spaces")
 	if err != nil || spResp.StatusCode != http.StatusOK {
 		t.Fatalf("list spaces after restart failed: err=%v resp=%v", err, spResp)
 	}
+	if spResp.Header.Get("Server-Timing") == "" {
+		t.Fatalf("expected Server-Timing header on authenticated /api/v1/spaces")
+	}
 	rawSp, _ := io.ReadAll(spResp.Body)
 	_ = spResp.Body.Close()
 	if !strings.Contains(string(rawSp), "Company Handbook") {
 		t.Fatalf("persisted space missing after restart: %s", string(rawSp))
+	}
+
+	dashResp, err := client2.Get(baseURL2 + "/api/v1/admin/dashboard/summary")
+	if err != nil || dashResp.StatusCode != http.StatusOK {
+		t.Fatalf("dashboard summary failed: err=%v resp=%v", err, dashResp)
+	}
+	var dashEnv map[string]any
+	_ = json.NewDecoder(dashResp.Body).Decode(&dashEnv)
+	_ = dashResp.Body.Close()
+	dashData, _ := dashEnv["data"].(map[string]any)
+	healthMap, _ := dashData["health"].(map[string]any)
+	if healthMap["live"] != true || healthMap["ready"] != true {
+		t.Fatalf("unexpected dashboard health summary: %+v", dashEnv)
 	}
 }

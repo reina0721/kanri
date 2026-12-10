@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/config"
@@ -25,15 +27,32 @@ import (
 )
 
 const (
-	tokenCacheName      = "pats-token-lookup"
-	tokenCacheEntries   = 4096
-	tokenCacheTTL       = 15 * time.Second
-	maxPendingLastUsed  = 4096
-	maxTrackedThrottle  = 8192
-	flushTickInterval   = 5 * time.Second
-	flushWriteTimeout   = 5 * time.Second
-	rawTokenSecretBytes = 32
+	tokenCacheName             = "pats-token-lookup"
+	tokenCacheEntries          = 4096
+	tokenCacheTTL              = 15 * time.Second
+	maxPendingLastUsed         = 4096
+	maxTrackedThrottle         = 8192
+	flushTickInterval          = 5 * time.Second
+	flushWriteTimeout          = 5 * time.Second
+	rawTokenSecretBytes        = 32
+	patRevokedChannel          = "pats:revoked"
+	accountsSessionRevokedChan = "accounts:session-revoked"
 )
+
+type patRevokedMsg struct {
+	TokenHash string `json:"tokenHash,omitempty"`
+	AccountID string `json:"accountId,omitempty"`
+	PurgeAll  bool   `json:"purgeAll,omitempty"`
+}
+
+type accountSessionRevokedMsg struct {
+	AccountID string `json:"accountId,omitempty"`
+	PurgeAll  bool   `json:"purgeAll,omitempty"`
+}
+
+type accountCacheInvalidator interface {
+	InvalidateAccount(accountID string)
+}
 
 // HashToken returns the lowercase SHA-256 hex digest of rawToken.
 func HashToken(rawToken string) string {
@@ -59,8 +78,9 @@ func GenerateToken(rng io.Reader) (rawToken, displayPrefix, tokenHash string, er
 }
 
 type cachedLookup struct {
-	Found  bool
-	Record api.TokenRecord
+	Found    bool
+	LoadedAt int64
+	Record   api.TokenRecord
 }
 
 // Options configures a Resolver instance.
@@ -69,6 +89,7 @@ type Options struct {
 	HotCache      hotcache.Factory
 	RuntimeCfg    runtimecfg.Reader
 	Clock         clock.Source
+	Broker        realtime.Broker
 	Logger        *slog.Logger
 	FlushInterval time.Duration
 }
@@ -78,9 +99,13 @@ type Resolver struct {
 	store         api.Store
 	runtimeCfg    runtimecfg.Reader
 	clk           clock.Source
+	broker        realtime.Broker
 	logger        *slog.Logger
 	lookupCache   hotcache.Namespace
 	flushInterval time.Duration
+
+	revokedMu           sync.RWMutex
+	accountRevokedAfter map[string]int64
 
 	mu           sync.Mutex
 	pending      map[string]int64
@@ -99,16 +124,18 @@ func New(opts Options) (*Resolver, error) {
 		interval = flushTickInterval
 	}
 	r := &Resolver{
-		store:         opts.Store,
-		runtimeCfg:    opts.RuntimeCfg,
-		clk:           opts.Clock,
-		logger:        opts.Logger,
-		flushInterval: interval,
-		pending:       make(map[string]int64),
-		lastRecorded:  make(map[string]int64),
-		signal:        make(chan struct{}, 1),
-		stop:          make(chan struct{}),
-		done:          make(chan struct{}),
+		store:               opts.Store,
+		runtimeCfg:          opts.RuntimeCfg,
+		clk:                 opts.Clock,
+		broker:              opts.Broker,
+		logger:              opts.Logger,
+		flushInterval:       interval,
+		accountRevokedAfter: make(map[string]int64),
+		pending:             make(map[string]int64),
+		lastRecorded:        make(map[string]int64),
+		signal:              make(chan struct{}, 1),
+		stop:                make(chan struct{}),
+		done:                make(chan struct{}),
 	}
 	if opts.HotCache != nil {
 		ns, err := opts.HotCache.Namespace(hotcache.Spec{
@@ -134,11 +161,38 @@ func (r *Resolver) Unit(id string) host.Unit {
 	}
 }
 
-func (r *Resolver) start(_ context.Context, _ host.ResourceScope, tasks host.TaskScope) error {
+func (r *Resolver) start(ctx context.Context, res host.ResourceScope, tasks host.TaskScope) error {
 	r.mu.Lock()
 	if r.active || r.closed {
 		r.mu.Unlock()
 		return api.ErrClosed
+	}
+	if r.broker != nil {
+		unsubPAT, err := r.broker.Subscribe(ctx, patRevokedChannel, func(_ context.Context, payload []byte) {
+			r.applyPATRevoked(payload)
+		})
+		if err != nil {
+			r.mu.Unlock()
+			return err
+		}
+		unsubAcct, err := r.broker.Subscribe(ctx, accountsSessionRevokedChan, func(_ context.Context, payload []byte) {
+			r.applyAccountRevoked(payload)
+		})
+		if err != nil {
+			unsubPAT()
+			r.mu.Unlock()
+			return err
+		}
+		if err := res.Defer("pats-invalidation-unsub", func(context.Context) error {
+			unsubAcct()
+			unsubPAT()
+			return nil
+		}); err != nil {
+			unsubAcct()
+			unsubPAT()
+			r.mu.Unlock()
+			return err
+		}
 	}
 	if err := tasks.Go("pats-last-used-flusher", true, r.runFlusher); err != nil {
 		r.mu.Unlock()
@@ -147,6 +201,73 @@ func (r *Resolver) start(_ context.Context, _ host.ResourceScope, tasks host.Tas
 	r.active = true
 	r.mu.Unlock()
 	return nil
+}
+
+func (r *Resolver) markAccountRevoked(accountID string) {
+	if accountID == "" {
+		return
+	}
+	now := clock.Now(r.clk).UTC().UnixMilli()
+	r.revokedMu.Lock()
+	if r.accountRevokedAfter == nil {
+		r.accountRevokedAfter = make(map[string]int64)
+	}
+	if prev := r.accountRevokedAfter[accountID]; now >= prev {
+		r.accountRevokedAfter[accountID] = now
+	}
+	if len(r.accountRevokedAfter) > 4096 {
+		cutoff := now - tokenCacheTTL.Milliseconds() - 5000
+		for k, ts := range r.accountRevokedAfter {
+			if ts < cutoff {
+				delete(r.accountRevokedAfter, k)
+			}
+		}
+	}
+	r.revokedMu.Unlock()
+	if inv, ok := r.store.(accountCacheInvalidator); ok {
+		inv.InvalidateAccount(accountID)
+	}
+}
+
+func (r *Resolver) isAccountStale(accountID string, loadedAt int64) bool {
+	if accountID == "" {
+		return false
+	}
+	r.revokedMu.RLock()
+	revAt := r.accountRevokedAfter[accountID]
+	r.revokedMu.RUnlock()
+	return revAt > 0 && loadedAt <= revAt
+}
+
+func (r *Resolver) applyPATRevoked(payload []byte) {
+	var msg patRevokedMsg
+	if err := json.Unmarshal(payload, &msg); err != nil || msg.PurgeAll {
+		r.Purge()
+		if inv, ok := r.store.(accountCacheInvalidator); ok {
+			inv.InvalidateAccount("")
+		}
+		return
+	}
+	if msg.TokenHash != "" && r.lookupCache != nil {
+		r.lookupCache.Delete(msg.TokenHash)
+	}
+	if msg.AccountID != "" {
+		r.markAccountRevoked(msg.AccountID)
+	}
+}
+
+func (r *Resolver) applyAccountRevoked(payload []byte) {
+	var msg accountSessionRevokedMsg
+	if err := json.Unmarshal(payload, &msg); err != nil || msg.PurgeAll {
+		r.Purge()
+		if inv, ok := r.store.(accountCacheInvalidator); ok {
+			inv.InvalidateAccount("")
+		}
+		return
+	}
+	if msg.AccountID != "" {
+		r.markAccountRevoked(msg.AccountID)
+	}
 }
 
 func (r *Resolver) quiesce(ctx context.Context) error {
@@ -226,18 +347,46 @@ func (r *Resolver) FlushPending(ctx context.Context) error {
 	return r.store.BatchUpdateLastUsed(ctx, batch)
 }
 
-// InvalidateHash evicts one token hash from the L1 lookup cache.
+// InvalidateHash evicts one token hash locally and broadcasts cross-node revocation.
 func (r *Resolver) InvalidateHash(tokenHash string) {
 	if r.lookupCache != nil && tokenHash != "" {
 		r.lookupCache.Delete(tokenHash)
 	}
+	if r.broker != nil && tokenHash != "" {
+		if raw, err := json.Marshal(patRevokedMsg{TokenHash: tokenHash}); err == nil {
+			pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// Best-effort cross-node PAT revocation broadcast; local cache is already evicted.
+			_ = r.broker.Publish(pubCtx, patRevokedChannel, raw)
+			cancel()
+		}
+	}
 }
 
-// Purge clears all cached PAT lookup entries.
+// InvalidateAccount marks all cached PATs and hydrated account state for accountID as stale
+// locally and broadcasts an account-level PAT invalidation across nodes.
+func (r *Resolver) InvalidateAccount(accountID string) {
+	if accountID == "" {
+		return
+	}
+	r.markAccountRevoked(accountID)
+	if r.broker != nil {
+		if raw, err := json.Marshal(patRevokedMsg{AccountID: accountID}); err == nil {
+			pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			// Best-effort cross-node account PAT invalidation; local watermark is already updated.
+			_ = r.broker.Publish(pubCtx, patRevokedChannel, raw)
+			cancel()
+		}
+	}
+}
+
+// Purge clears all cached PAT lookup entries and account revocation watermarks.
 func (r *Resolver) Purge() {
 	if r.lookupCache != nil {
 		r.lookupCache.Purge()
 	}
+	r.revokedMu.Lock()
+	clear(r.accountRevokedAfter)
+	r.revokedMu.Unlock()
 }
 
 // ResolverFunc returns the access.PATResolver callback contributed to sessionguard.
@@ -257,7 +406,8 @@ func (r *Resolver) Resolve(ctx context.Context, rawToken string) (access.Princip
 	}
 
 	tokenHash := HashToken(rawToken)
-	loaded, err := hotcache.GetOrLoadWithTTL(ctx, r.lookupCache, tokenHash, func(loadCtx context.Context) (cachedLookup, time.Duration, error) {
+	loadFresh := func(loadCtx context.Context) (cachedLookup, time.Duration, error) {
+		loadedAt := clock.Now(r.clk).UTC().UnixMilli()
 		rec, found, findErr := r.store.FindByHash(loadCtx, tokenHash)
 		if findErr != nil {
 			return cachedLookup{}, -1, findErr
@@ -265,10 +415,20 @@ func (r *Resolver) Resolve(ctx context.Context, rawToken string) (access.Princip
 		if !found {
 			return cachedLookup{Found: false}, -1, nil
 		}
-		return cachedLookup{Found: true, Record: rec}, tokenCacheTTL, nil
-	})
+		return cachedLookup{Found: true, LoadedAt: loadedAt, Record: rec}, tokenCacheTTL, nil
+	}
+	loaded, err := hotcache.GetOrLoadWithTTL(ctx, r.lookupCache, tokenHash, loadFresh)
 	if err != nil {
 		return access.Principal{}, false, err
+	}
+	if loaded.Found && r.isAccountStale(loaded.Record.AccountID, loaded.LoadedAt) {
+		if r.lookupCache != nil {
+			r.lookupCache.Delete(tokenHash)
+		}
+		loaded, _, err = loadFresh(hotcache.WithFreshReads(ctx))
+		if err != nil {
+			return access.Principal{}, false, err
+		}
 	}
 	if !loaded.Found {
 		return access.Principal{}, false, nil

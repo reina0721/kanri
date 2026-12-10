@@ -305,6 +305,7 @@ func (s *Store) pruneShareAttachments(ctx context.Context, st datastore.Store, r
 			refs[id] = true
 		}
 	}
+	// rtt-guard:bounded per-share optimistic-concurrency attachment list update for one document
 	for _, d := range docs {
 		keep := make([]shareAttachment, 0, len(d.Attachments))
 		for _, a := range d.Attachments {

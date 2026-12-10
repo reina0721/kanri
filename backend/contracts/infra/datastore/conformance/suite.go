@@ -255,4 +255,61 @@ func RunSuite(t *testing.T, store datastore.Store) {
 			t.Fatalf("expected count=125 after commit, got %+v err=%v", afterCommit, err)
 		}
 	})
+
+	t.Run("GroupCountBatchReadsAndInsertBatch", func(t *testing.T) {
+		colName := "conf_batch_agg"
+		docs := []any{
+			sampleRecord{ID: "b1", SpaceID: "sp1", Name: "alpha", Count: 10, Active: true},
+			sampleRecord{ID: "b2", SpaceID: "sp1", Name: "beta", Count: 25, Active: true},
+			sampleRecord{ID: "b3", SpaceID: "sp2", Name: "gamma", Count: 7, Active: true},
+			sampleRecord{ID: "b4", SpaceID: "sp2", Name: "delta", Count: 99, Active: false},
+		}
+		if err := datastore.InsertBatch(ctx, store, colName, docs); err != nil {
+			t.Fatalf("InsertBatch: %v", err)
+		}
+
+		// GroupCount by spaceId with SUM(count) and MIN(count) for active=true.
+		buckets, err := datastore.GroupCount(ctx, store, datastore.GroupCountSpec{
+			Collection:  colName,
+			Filter:      datastore.Eq("active", true),
+			GroupFields: []string{"spaceId"},
+			SumFields:   []string{"count"},
+			MinFields:   []string{"count"},
+		})
+		if err != nil {
+			t.Fatalf("GroupCount: %v", err)
+		}
+		bySpace := map[string]datastore.GroupBucket{}
+		for _, b := range buckets {
+			bySpace[b.Keys["spaceId"]] = b
+		}
+		if len(bySpace) != 2 || bySpace["sp1"].Count != 2 || bySpace["sp1"].Sums["count"] != 35 || bySpace["sp1"].Mins["count"] != 10 {
+			t.Fatalf("unexpected sp1 bucket: %+v", bySpace)
+		}
+		if bySpace["sp2"].Count != 1 || bySpace["sp2"].Sums["count"] != 7 || bySpace["sp2"].Mins["count"] != 7 {
+			t.Fatalf("unexpected sp2 bucket: %+v", bySpace)
+		}
+
+		// ExecuteReadBatch combining FindOne, FindAll with projection, and Count.
+		var one sampleRecord
+		var oneFound bool
+		var all []sampleRecord
+		var activeCnt int64
+		if err := datastore.ExecuteReadBatch(ctx, store, []datastore.ReadOp{
+			datastore.FindOneOp(colName, datastore.Eq("_id", "b2"), &one, &oneFound, datastore.WithOneProjection("_id", "name")),
+			datastore.FindAllOp(colName, datastore.Eq("spaceId", "sp1"), &all, datastore.WithSort(datastore.Asc("name")), datastore.WithProjection("_id", "name", "count")),
+			datastore.CountOp(colName, datastore.Eq("active", true), &activeCnt),
+		}); err != nil {
+			t.Fatalf("ExecuteReadBatch: %v", err)
+		}
+		if !oneFound || one.ID != "b2" || one.Name != "beta" {
+			t.Fatalf("batch FindOne mismatch: found=%v rec=%+v", oneFound, one)
+		}
+		if len(all) != 2 || all[0].Name != "alpha" || all[1].Name != "beta" {
+			t.Fatalf("batch FindAll mismatch: %+v", all)
+		}
+		if activeCnt != 3 {
+			t.Fatalf("batch Count mismatch: got %d want 3", activeCnt)
+		}
+	})
 }

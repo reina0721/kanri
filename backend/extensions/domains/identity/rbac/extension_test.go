@@ -90,4 +90,4 @@ func (s *observedPaths) LookupPermission(ctx context.Context, principal access.P
 	return s.EffectivePaths.LookupPermission(ctx, principal, perm)
 }
 
-var _ func(RouteInputs) error = RegisterRoutes
+var _ func(RouteInputs) (MyPermissionsProvider, error) = RegisterRoutes

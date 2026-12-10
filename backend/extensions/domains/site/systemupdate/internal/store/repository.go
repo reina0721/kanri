@@ -141,6 +141,7 @@ func (r *Repository) ReconcilePendingOperations(ctx context.Context, activeVersi
 	if transitionAt.IsZero() {
 		transitionAt = time.Now().UTC()
 	}
+	// rtt-guard:bounded bounded by WithLimit(20) on release switch transition
 	for _, op := range pending {
 		var nextStatus, nextReason string
 		switch {

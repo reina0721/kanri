@@ -25,6 +25,7 @@
     {
       "id": "domains.teams.store",
       "register": "BindStore",
+      "unitSink": "in.Units",
       "requires": [
         {
           "to": "in.Router",
@@ -44,6 +45,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "provides": [

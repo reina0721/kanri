@@ -1,0 +1,58 @@
+name: Preview backend verification
+on:
+  push:
+    branches: [preview]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/preview-backend.yml'
+permissions:
+  contents: read
+
+jobs:
+  databases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: kanri
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: kanri_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U kanri -d kanri_test"
+          --health-interval 3s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - name: Start isolated replica set and extract authorization test binary
+        run: |
+          make dev-db-up
+          docker cp kanri-dev-mongo:/usr/bin/mongod "$RUNNER_TEMP/mongod"
+          "$RUNNER_TEMP/mongod" --version
+          echo "KANRI_TEST_MONGOD_EXE=$RUNNER_TEMP/mongod" >> "$GITHUB_ENV"
+      - name: Verify backend with PostgreSQL and MongoDB
+        env:
+          KANRI_TEST_POSTGRES_DSN: postgres://kanri:fixture@127.0.0.1:5432/kanri_test?sslmode=disable
+          KANRI_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/?replicaSet=kanri-test
+          KANRI_TEST_MONGO_URI: mongodb://127.0.0.1:27017/?replicaSet=kanri-test
+        run: |
+          make surface-check
+          make verify
+      - name: Show failed test diagnostics
+        if: failure()
+        run: |
+          find .cache/architecture-evidence -name '*.jsonl' -exec sh -c '
+            for file do
+              jq -r "select(.Action == \"fail\") | [.Package, .Test] | @tsv" "$file" | tail -80
+              jq -r "select(.Action == \"output\") | .Output" "$file" | grep -E "FAIL|panic:|\.go:[0-9]+:" | tail -120
+            done' sh {} +

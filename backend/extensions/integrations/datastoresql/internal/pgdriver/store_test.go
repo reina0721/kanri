@@ -83,6 +83,63 @@ func TestPGFilterAndPartialTranslation(t *testing.T) {
 	if !strings.Contains(partial, "jsonb_typeof") {
 		t.Fatalf("expected jsonb_typeof in partial filter, got %q", partial)
 	}
+
+	// Verify OpIn string slices compile to = ANY($N::text[]) instead of OR chains.
+	inWhere, inArgs, err := buildPGFilter(datastore.In("spaceId", "s1", "s2", "s3"))
+	if err != nil {
+		t.Fatalf("buildPGFilter(In): %v", err)
+	}
+	if !strings.Contains(inWhere, "= ANY($1::text[])") || len(inArgs) != 1 {
+		t.Fatalf("expected = ANY($1::text[]), got sql=%q args=%v", inWhere, inArgs)
+	}
+
+	// Verify boolean partial filter matches pgCompareExpr so PG planner uses partial indexes.
+	boolPartial, err := buildPGLiteralFilter(datastore.Eq("active", true))
+	if err != nil {
+		t.Fatalf("buildPGLiteralFilter(bool): %v", err)
+	}
+	if !strings.Contains(boolPartial, "jsonb_typeof") || !strings.Contains(boolPartial, "::boolean = true") {
+		t.Fatalf("expected typed boolean partial filter, got %q", boolPartial)
+	}
+
+	// Verify typed index clauses emit double precision / boolean casts.
+	clause, err := indexClause(datastore.IndexSpec{
+		Name: "uid_unique",
+		Keys: []datastore.IndexKey{
+			{Field: "uid", KeyType: datastore.ValueNumber},
+			{Field: "active", KeyType: datastore.ValueBool},
+		},
+	})
+	if err != nil {
+		t.Fatalf("indexClause: %v", err)
+	}
+	if !strings.Contains(clause, "::double precision") || !strings.Contains(clause, "::boolean") {
+		t.Fatalf("expected typed index casts, got %q", clause)
+	}
+
+	// Verify projection pushdown compiles to jsonb_build_object with _id preserved.
+	proj, err := pgProjectionExpr([]string{"spaceId", "name", "meta.author"})
+	if err != nil {
+		t.Fatalf("pgProjectionExpr: %v", err)
+	}
+	if !strings.Contains(proj, "jsonb_build_object") || !strings.Contains(proj, "'_id'") || !strings.Contains(proj, "'spaceId'") || !strings.Contains(proj, "'meta'") {
+		t.Fatalf("unexpected projection expr: %q", proj)
+	}
+
+	// Verify fast-path JSONB update compiler handles Set + Unset + Inc and falls back on nested/array ops.
+	var updArgs []any
+	updExpr, ok, err := buildPGUpdateExpr("t.doc", datastore.NewUpdate().Set("status", "done").Unset("lease").Inc("versionNo", int64(1)), &updArgs)
+	if err != nil || !ok {
+		t.Fatalf("buildPGUpdateExpr fastpath failed: ok=%v err=%v", ok, err)
+	}
+	if !strings.Contains(updExpr, "||") || !strings.Contains(updExpr, "- 'lease'") || !strings.Contains(updExpr, "jsonb_set") {
+		t.Fatalf("unexpected fastpath update expr: %q", updExpr)
+	}
+	var fbArgs []any
+	_, fbOK, fbErr := buildPGUpdateExpr("t.doc", datastore.NewUpdate().AddToSet("tags", "go"), &fbArgs)
+	if fbErr != nil || fbOK {
+		t.Fatalf("expected fallback for AddToSet, got ok=%v err=%v", fbOK, fbErr)
+	}
 }
 
 func TestPostgresConformanceSuite(t *testing.T) {

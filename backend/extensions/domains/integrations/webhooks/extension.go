@@ -12,10 +12,13 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/internal/config"
@@ -48,26 +51,39 @@ func RegisterSchema(in SchemaInputs) error {
 }
 
 type StoreInputs struct {
+	Units      spi.UnitSink
 	Router     datastore.Router
 	HTTPClient outbound.SafeHTTPClient
 	ACL        store.ACLEvaluator
 	Enqueuer   jobs.Enqueuer
 	RuntimeCfg runtimecfg.Reader
+	Cache      hotcache.Factory
 	Clock      clock.Source
+	Broker     realtime.Broker
 }
 
 func BindStore(in StoreInputs) (out api.Store, err error) {
 	if in.Router == nil {
 		return nil, errors.New("domains.webhooks.store requires datastore router")
 	}
-	return store.New(store.Deps{
-		Handle:     in.Router.For(store.OwnerID),
+	handle := in.Router.For(store.OwnerID)
+	st := store.New(store.Deps{
+		Handle:     handle,
 		Sender:     outbound.Sender{Client: in.HTTPClient},
 		ACL:        in.ACL,
 		Enqueuer:   in.Enqueuer,
 		RuntimeCfg: in.RuntimeCfg,
+		Cache:      in.Cache,
 		Clock:      in.Clock,
-	}), nil
+		Broker:     in.Broker,
+	})
+	handle.OnSwitch(st.PurgeCaches)
+	if in.Units != nil && in.Broker != nil {
+		if err := in.Units.Add(st.Unit("domains.webhooks.store")); err != nil {
+			return nil, err
+		}
+	}
+	return st, nil
 }
 
 type WorkerInputs struct {

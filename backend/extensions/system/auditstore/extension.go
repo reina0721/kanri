@@ -65,6 +65,7 @@ func BindClock(in Inputs) (out SinkOutputs, err error) {
 			}
 			return tasks.Go("audit replay", false, st.Run)
 		}
+		unit.Quiesce = st.Quiesce
 	}
 	if err := in.Units.Add(unit); err != nil {
 		return SinkOutputs{}, err

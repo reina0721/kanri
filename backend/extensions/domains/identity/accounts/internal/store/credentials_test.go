@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/testdata/memds"
 )
@@ -344,5 +347,138 @@ func TestResetRevokesSessionsAcrossWarmResolvers(t *testing.T) {
 	}
 	if _, ok, err := nodes[0].ResolveSession(ctx, "fresh-child"); err != nil || !ok {
 		t.Fatalf("new session after enrollment failed: %v", err)
+	}
+}
+
+type testBroker struct {
+	mu   sync.RWMutex
+	subs map[string][]func(context.Context, []byte)
+}
+
+func newTestBroker() *testBroker {
+	return &testBroker{subs: map[string][]func(context.Context, []byte){}}
+}
+
+func (b *testBroker) Publish(ctx context.Context, channel string, payload []byte) error {
+	b.mu.RLock()
+	handlers := append([]func(context.Context, []byte){}, b.subs[channel]...)
+	b.mu.RUnlock()
+	for _, h := range handlers {
+		h(ctx, append([]byte(nil), payload...))
+	}
+	return nil
+}
+
+func (b *testBroker) Subscribe(_ context.Context, channel string, handler func(context.Context, []byte)) (func(), error) {
+	b.mu.Lock()
+	b.subs[channel] = append(b.subs[channel], handler)
+	b.mu.Unlock()
+	return func() {}, nil
+}
+
+var _ realtime.Broker = (*testBroker)(nil)
+
+type countingDS struct {
+	*memds.Store
+	reads atomic.Int64
+}
+
+func (c *countingDS) Collection(name string) datastore.Collection {
+	return &countingCol{Collection: c.Store.Collection(name), reads: &c.reads}
+}
+
+type countingCol struct {
+	datastore.Collection
+	reads *atomic.Int64
+}
+
+func (c *countingCol) Find(ctx context.Context, f datastore.Filter, opts ...datastore.FindOption) (datastore.Cursor, error) {
+	c.reads.Add(1)
+	return c.Collection.Find(ctx, f, opts...)
+}
+func (c *countingCol) FindOne(ctx context.Context, f datastore.Filter, out any, opts ...datastore.FindOneOption) (bool, error) {
+	c.reads.Add(1)
+	return c.Collection.FindOne(ctx, f, out, opts...)
+}
+
+type isolatedCacheFactory struct{}
+
+func (isolatedCacheFactory) Namespace(hotcache.Spec) (hotcache.Namespace, error) {
+	return newFakeCacheNamespace(), nil
+}
+
+type countingHandle struct{ ds datastore.Store }
+
+func (h countingHandle) OwnerID() string                 { return OwnerID }
+func (h countingHandle) StoreID() string                 { return h.ds.ID() }
+func (h countingHandle) Store() (datastore.Store, error) { return h.ds, nil }
+func (h countingHandle) OnSwitch(func()) func()          { return func() {} }
+
+func TestCoherentSessionRevocationAcrossNodesWithBroker(t *testing.T) {
+	ctx := t.Context()
+	rawDS := memds.NewStore("shared-coherent")
+	ds := &countingDS{Store: rawDS}
+	handle := countingHandle{ds: ds}
+	broker := newTestBroker()
+
+	nodes := make([]*Store, 2)
+	for i := range nodes {
+		var err error
+		nodes[i], err = NewWithOptions(handle, isolatedCacheFactory{}, nil, broker, ValidationModeCoherent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = broker.Subscribe(ctx, sessionRevokedChannel, func(_ context.Context, payload []byte) {
+			nodes[i].applySessionInvalidation(payload)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	uid := int64(99)
+	acct := api.Credentials{UID: &uid, UUID: "coherent-user", Factor: "email", Password: "hash"}
+	if err := rawDS.Collection(ColUserAuths).Insert(ctx, document(acct)); err != nil {
+		t.Fatal(err)
+	}
+	now := nodes[0].nowMillis()
+	expires := now + 60_000
+	if _, err := nodes[0].CreateVerifiedSession(ctx, acct, "tok-1", api.SessionMeta{}, now, expires); err != nil {
+		t.Fatal(err)
+	}
+
+	// Warm both nodes' L1 caches.
+	for i, n := range nodes {
+		if _, ok, err := n.ResolveSession(ctx, "tok-1"); err != nil || !ok {
+			t.Fatalf("node %d warm resolve failed: ok=%v err=%v", i, ok, err)
+		}
+	}
+
+	// Subsequent warm ResolveSession MUST hit L1 with 0 DB reads.
+	before := ds.reads.Load()
+	if _, ok, err := nodes[1].ResolveSession(ctx, "tok-1"); err != nil || !ok {
+		t.Fatalf("warm coherent resolve failed: ok=%v err=%v", ok, err)
+	}
+	if delta := ds.reads.Load() - before; delta != 0 {
+		t.Fatalf("expected 0 DB reads on warm coherent session hit, got %d", delta)
+	}
+
+	// RequireBearerOnly (ResolveSessionDirect) MUST still hit primary storage.
+	beforeDirect := ds.reads.Load()
+	if _, ok, err := nodes[1].ResolveSessionDirect(ctx, "tok-1"); err != nil || !ok {
+		t.Fatalf("direct resolve failed: ok=%v err=%v", ok, err)
+	}
+	if delta := ds.reads.Load() - beforeDirect; delta == 0 {
+		t.Fatal("expected ResolveSessionDirect to bypass L1 cache and query primary storage")
+	}
+
+	// Revoking on node[0] MUST immediately invalidate node[1] via pub/sub.
+	if err := nodes[0].RevokeAllSessions(ctx, acct.UUID, "", now+1); err != nil {
+		t.Fatal(err)
+	}
+	for i, n := range nodes {
+		if _, ok, err := n.ResolveSession(ctx, "tok-1"); err != nil || ok {
+			t.Fatalf("node %d still accepted revoked session in coherent mode: ok=%v err=%v", i, ok, err)
+		}
 	}
 }

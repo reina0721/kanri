@@ -14,6 +14,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	storageport "github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/extensions/system/storage/internal/registry"
 	"github.com/reina0721/kanri/backend/kernel/host"
@@ -50,6 +51,7 @@ type Inputs struct {
 	DriverCatalog storageport.DriverCatalog
 	TopologyStore storageport.TopologyStore
 	HTTP          *http.Client
+	Observer      telemetry.Observer
 	Descriptors   *Descriptors
 }
 
@@ -67,6 +69,7 @@ func Register(in Inputs) (out Outputs, err error) {
 		return out, errors.New("missing system.storage.registry dependencies")
 	}
 	reg := registry.NewWithCatalog(in.TopologyStore, in.HTTP, in.DriverCatalog, &in.Descriptors.inner)
+	reg.SetObserver(in.Observer)
 	if err := in.Units.Add(host.Unit{
 		ID:         "system.storage.registry",
 		InitBudget: 25 * time.Second,

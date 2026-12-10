@@ -2,11 +2,23 @@ package store
 
 import (
 	"context"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 )
+
+func uidCacheKey(uid int64) string {
+	return "uid:" + strconv.FormatInt(uid, 10)
+}
+
+type cachedAccountSummary struct {
+	found   bool
+	summary api.AccountSummary
+}
 
 type summaryDoc struct {
 	UUID    string   `json:"UUID"`
@@ -53,32 +65,66 @@ func (d directoryView) ByAccountID(ctx context.Context, accountID string) (api.A
 	if accountID == "" {
 		return api.AccountSummary{}, false, nil
 	}
-	col, err := d.store.col(ColUserAuths)
-	if err != nil {
+	load := func(loadCtx context.Context) (cachedAccountSummary, time.Duration, error) {
+		col, err := d.store.col(ColUserAuths)
+		if err != nil {
+			return cachedAccountSummary{}, -1, err
+		}
+		var row summaryDoc
+		found, err := col.FindOne(loadCtx, datastore.Eq("UUID", accountID), &row,
+			datastore.WithOnePrimaryRead(),
+			datastore.WithOneProjection("UUID", "uid", "email", "roles", "userCreateDateTime"))
+		if err != nil {
+			return cachedAccountSummary{}, -1, err
+		}
+		if !found {
+			// Do not negatively cache missing accounts so freshly created accounts are visible immediately.
+			return cachedAccountSummary{found: false}, -1, nil
+		}
+		return cachedAccountSummary{found: true, summary: row.toSummary()}, 0, nil
+	}
+	if d.store.directoryCache == nil {
+		entry, _, err := load(ctx)
+		return entry.summary, entry.found, err
+	}
+	entry, err := hotcache.GetOrLoadWithTTL(ctx, d.store.directoryCache, "id:"+accountID, load)
+	if err != nil || !entry.found {
 		return api.AccountSummary{}, false, err
 	}
-	var row summaryDoc
-	found, err := col.FindOne(ctx, datastore.Eq("UUID", accountID), &row)
-	if err != nil || !found {
-		return api.AccountSummary{}, false, err
-	}
-	return row.toSummary(), true, nil
+	return entry.summary, true, nil
 }
 
 func (d directoryView) ByUID(ctx context.Context, uid int64) (api.AccountSummary, bool, error) {
 	if uid <= 0 {
 		return api.AccountSummary{}, false, nil
 	}
-	col, err := d.store.col(ColUserAuths)
-	if err != nil {
+	load := func(loadCtx context.Context) (cachedAccountSummary, time.Duration, error) {
+		col, err := d.store.col(ColUserAuths)
+		if err != nil {
+			return cachedAccountSummary{}, -1, err
+		}
+		var row summaryDoc
+		found, err := col.FindOne(loadCtx, datastore.Eq("uid", uid), &row,
+			datastore.WithOnePrimaryRead(),
+			datastore.WithOneProjection("UUID", "uid", "email", "roles", "userCreateDateTime"))
+		if err != nil {
+			return cachedAccountSummary{}, -1, err
+		}
+		if !found {
+			// Do not negatively cache missing UIDs so freshly created/swapped UIDs resolve immediately.
+			return cachedAccountSummary{found: false}, -1, nil
+		}
+		return cachedAccountSummary{found: true, summary: row.toSummary()}, 0, nil
+	}
+	if d.store.directoryCache == nil {
+		entry, _, err := load(ctx)
+		return entry.summary, entry.found, err
+	}
+	entry, err := hotcache.GetOrLoadWithTTL(ctx, d.store.directoryCache, uidCacheKey(uid), load)
+	if err != nil || !entry.found {
 		return api.AccountSummary{}, false, err
 	}
-	var row summaryDoc
-	found, err := col.FindOne(ctx, datastore.Eq("uid", uid), &row)
-	if err != nil || !found {
-		return api.AccountSummary{}, false, err
-	}
-	return row.toSummary(), true, nil
+	return entry.summary, true, nil
 }
 
 func (d directoryView) BatchByAccountIDs(ctx context.Context, accountIDs []string) (map[string]api.AccountSummary, error) {
@@ -90,7 +136,8 @@ func (d directoryView) BatchByAccountIDs(ctx context.Context, accountIDs []strin
 	if err != nil {
 		return nil, err
 	}
-	rows, err := datastore.FindAll[summaryDoc](ctx, col, datastore.In("UUID", accountIDs...))
+	rows, err := datastore.FindAll[summaryDoc](ctx, col, datastore.In("UUID", accountIDs...),
+		datastore.WithProjection("UUID", "uid", "email", "roles", "userCreateDateTime"))
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +156,8 @@ func (d directoryView) BatchByUIDs(ctx context.Context, uids []int64) (map[int64
 	if err != nil {
 		return nil, err
 	}
-	rows, err := datastore.FindAll[summaryDoc](ctx, col, datastore.In("uid", uids...))
+	rows, err := datastore.FindAll[summaryDoc](ctx, col, datastore.In("uid", uids...),
+		datastore.WithProjection("UUID", "uid", "email", "roles", "userCreateDateTime"))
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +207,9 @@ func (d statusDirectoryView) BatchStatusByAccountIDs(ctx context.Context, accoun
 	if err != nil {
 		return nil, err
 	}
-	rows, err := datastore.FindAll[document](ctx, col, datastore.In("UUID", accountIDs...), datastore.WithPrimaryRead())
+	rows, err := datastore.FindAll[document](ctx, col, datastore.In("UUID", accountIDs...),
+		datastore.WithPrimaryRead(),
+		datastore.WithProjection("UUID", "uid", "email", "restrictionState", "mutedUntil", "bannedUntil", "restrictionReason", "lockedUntil", "failedLoginCount", "lifecycleState"))
 	if err != nil {
 		return nil, err
 	}
@@ -203,10 +253,11 @@ func (d statusDirectoryView) MatchAccountIDs(ctx context.Context, emailQuery, st
 	case "locked":
 		clauses = append(clauses, activeLock)
 	case "active":
-		// Evaluate in-memory after fetching candidate rows so NULL/expired timestamps match identically across SQLite/PG/Mongo.
+		clauses = append(clauses, datastore.Nin("lifecycleState", "anonymized", "memorialized"))
 	}
 	filter := datastore.And(clauses...)
-	rows, err := datastore.FindAll[document](ctx, col, filter)
+	rows, err := datastore.FindAll[document](ctx, col, filter,
+		datastore.WithProjection("UUID", "restrictionState", "mutedUntil", "bannedUntil", "lockedUntil", "lifecycleState"))
 	if err != nil {
 		return nil, err
 	}

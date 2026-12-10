@@ -97,15 +97,15 @@ type HTTPInputs struct {
 	Mail      MailSender
 }
 
-func RegisterHTTP(in HTTPInputs) error {
+func RegisterHTTP(in HTTPInputs) (out api.SiteConfigProvider, err error) {
 	if in.Routes == nil || in.Store == nil || in.Guard == nil || in.Responder == nil {
-		return errors.New("domains.runtimeconfig.http requires routes, store, guard, and responder")
+		return nil, errors.New("domains.runtimeconfig.http requires routes, store, guard, and responder")
 	}
 	schemas := in.Schemas
 	if schemas == nil {
 		schemas = NewSchemas()
 	}
-	return httpapi.Handlers{
+	h := httpapi.Handlers{
 		Store:     in.Store,
 		Schemas:   schemas,
 		Guard:     in.Guard,
@@ -114,7 +114,11 @@ func RegisterHTTP(in HTTPInputs) error {
 		Admission: in.Admission,
 		Clock:     in.Clock,
 		Mail:      in.Mail,
-	}.Register(in.Routes)
+	}
+	if err := h.Register(in.Routes); err != nil {
+		return nil, err
+	}
+	return h, nil
 }
 
 type SecurityHeaderValues = struct {

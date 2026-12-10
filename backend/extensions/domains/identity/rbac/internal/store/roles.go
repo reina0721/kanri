@@ -3,9 +3,12 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
 )
 
@@ -96,7 +99,7 @@ func (r *RBAC) UpdateRole(ctx context.Context, in api.UpdateRoleInput) (api.Role
 			if _, err := st.Collection(rbacAssignments).UpdateMany(
 				tx,
 				datastore.Eq("roleUuid", in.RoleID),
-				datastore.NewUpdate().Set("roleName", newName).Set("updatedAt", in.Now),
+				datastore.NewUpdate().Set("roleName", newName).Set("editDateTime", in.Now),
 			); err != nil {
 				return err
 			}
@@ -117,6 +120,10 @@ func (r *RBAC) DeleteRole(ctx context.Context, roleID string) error {
 	if err != nil {
 		return err
 	}
+	var (
+		deletedRoleName  string
+		affectedAccounts []string
+	)
 	err = st.WithinTx(ctx, func(tx context.Context) error {
 		col := st.Collection(rbacRoles)
 		var existing roleDoc
@@ -130,6 +137,18 @@ func (r *RBAC) DeleteRole(ctx context.Context, roleID string) error {
 		if existing.Name == SuperAdminRoleName {
 			return api.ErrBuiltinProtected
 		}
+		deletedRoleName = existing.Name
+		if assignDocs, findErr := datastore.FindAll[roleAssignmentDoc](tx, st.Collection(rbacAssignments), datastore.Eq("roleUuid", roleID), datastore.WithPrimaryRead(), datastore.WithProjection("accountId")); findErr == nil {
+			seen := make(map[string]struct{}, len(assignDocs))
+			for _, a := range assignDocs {
+				if a.AccountID != "" {
+					if _, dup := seen[a.AccountID]; !dup {
+						seen[a.AccountID] = struct{}{}
+						affectedAccounts = append(affectedAccounts, a.AccountID)
+					}
+				}
+			}
+		}
 		deleted, err := col.DeleteOne(tx, datastore.Eq("roleUuid", roleID))
 		if err != nil {
 			return err
@@ -142,6 +161,28 @@ func (r *RBAC) DeleteRole(ctx context.Context, roleID string) error {
 	})
 	if err != nil {
 		return err
+	}
+	// Best-effort scrub of the deleted role name from user-auths.roles so accounts
+	// left with zero assignments cannot inherit permissions if a same-named role is created later.
+	if r.Grants != nil && r.Accounts != nil && deletedRoleName != "" {
+		now := time.Now().UTC().UnixMilli()
+		for _, aid := range affectedAccounts {
+			summary, found, lookupErr := r.Accounts.ByAccountID(hotcache.WithFreshReads(ctx), aid)
+			if lookupErr != nil || !found || !slices.Contains(summary.Roles, deletedRoleName) {
+				continue
+			}
+			nextRoles := make([]string, 0, len(summary.Roles))
+			for _, rn := range summary.Roles {
+				if rn != deletedRoleName {
+					nextRoles = append(nextRoles, rn)
+				}
+			}
+			if !slices.Contains(nextRoles, implicitBaseRoleName) {
+				nextRoles = append(nextRoles, implicitBaseRoleName)
+			}
+			// Best-effort mirror scrub; primary assignment rows are already deleted.
+			_ = r.Grants.SetRoles(ctx, aid, nextRoles, now)
+		}
 	}
 	if r.Cache != nil {
 		r.Cache.InvalidateAll()

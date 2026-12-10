@@ -44,8 +44,8 @@ func (h Handlers) setShareViewCookie(w http.ResponseWriter, r *http.Request, tok
 	http.SetCookie(w, &cookie)
 }
 
-func (h Handlers) viewer(w http.ResponseWriter, r *http.Request, p *access.Principal, token, opening string, resume bool) (api.Actor, error) {
-	actor := h.shareActorFor(r.Context(), r, p)
+func (h Handlers) viewer(w http.ResponseWriter, r *http.Request, p *access.Principal, token, opening string, resume, hydrateWatermark bool) (api.Actor, error) {
+	actor := h.shareActorFor(r.Context(), r, p, hydrateWatermark)
 	visitor, err := h.visitorToken(w, r)
 	if err != nil {
 		return actor, err

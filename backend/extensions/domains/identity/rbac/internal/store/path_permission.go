@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	rbacPermCacheTTL        = 15 * time.Second
+	rbacPermCacheTTL        = 120 * time.Second
 	rbacInvalidationChannel = "rbac:invalidate"
 )
 
@@ -134,19 +134,20 @@ func (p *Roles) LookupPermissionDirect(ctx context.Context, principal access.Pri
 	if p == nil || p.Accounts == nil || p.Handle == nil || principal.AccountID == "" || permission == "" {
 		return false, nil
 	}
+	freshCtx := hotcache.WithFreshReads(ctx)
 	st, err := p.Handle.Store()
 	if err != nil {
 		return false, err
 	}
-	summary, found, err := p.Accounts.ByAccountID(ctx, principal.AccountID)
+	summary, found, err := p.Accounts.ByAccountID(freshCtx, principal.AccountID)
 	if err != nil || !found {
 		return false, err
 	}
-	roleNames, err := resolveEffectiveRoleNames(ctx, st, principal.AccountID, summary.Roles)
+	roleNames, err := resolveEffectiveRoleNames(freshCtx, st, principal.AccountID, summary.Roles)
 	if err != nil || len(roleNames) == 0 {
 		return false, err
 	}
-	return p.rolesHavePermission(ctx, st, roleNames, permission)
+	return p.rolesHavePermission(freshCtx, st, roleNames, permission)
 }
 
 func (p *Roles) loadAccountPermissions(ctx context.Context, accountID string) (map[string]struct{}, error) {
@@ -198,10 +199,11 @@ func (p *Roles) IsBuiltinSuperAdmin(ctx context.Context, accountID string) (bool
 	if err != nil {
 		return false, err
 	}
-	summary, found, err := p.Accounts.ByAccountID(ctx, accountID)
+	freshCtx := hotcache.WithFreshReads(ctx)
+	summary, found, err := p.Accounts.ByAccountID(freshCtx, accountID)
 	if !found || err != nil {
 		return false, err
 	}
-	names, err := resolveEffectiveRoleNames(ctx, st, accountID, summary.Roles)
+	names, err := resolveEffectiveRoleNames(freshCtx, st, accountID, summary.Roles)
 	return slices.Contains(names, SuperAdminRoleName), err
 }

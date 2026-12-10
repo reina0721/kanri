@@ -122,6 +122,7 @@ export function BootstrapPage() {
     } catch (err) {
       const parsed = parseAdminError(err)
       if (parsed.status === 409) {
+        useAuthStore.setState({ bootstrapped: true })
         toast.info(t('auth.alreadyBootstrapped'))
         void navigate({ to: '/sign-in', replace: true })
         return

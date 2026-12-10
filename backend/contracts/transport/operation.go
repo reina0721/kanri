@@ -2,9 +2,10 @@ package transport
 
 import (
 	"context"
-	"github.com/reina0721/kanri/backend/contracts/infra/fault"
 	"sync/atomic"
+	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/fault"
 	"github.com/reina0721/kanri/backend/kernel/operation"
 )
 
@@ -13,6 +14,8 @@ type dispatchResult struct {
 	matched atomic.Pointer[operation.Info]
 	result  atomic.Uint32
 	probe   atomic.Bool
+	dbRTTs  atomic.Int64
+	dbDurNs atomic.Int64
 }
 
 // Result is a finite completion signal for the HTTP boundary. The values are
@@ -137,4 +140,26 @@ func CompletionContext(ctx context.Context) context.Context {
 		return operation.With(ctx, info)
 	}
 	return ctx
+}
+
+// RecordDatastoreRTT accumulates wire round-trip count and duration onto the active HTTP request context.
+func RecordDatastoreRTT(ctx context.Context, rtts int64, dur time.Duration) {
+	if ctx == nil || rtts <= 0 {
+		return
+	}
+	if result, ok := ctx.Value(dispatchKey{}).(*dispatchResult); ok {
+		result.dbRTTs.Add(rtts)
+		result.dbDurNs.Add(dur.Nanoseconds())
+	}
+}
+
+// DatastoreRTTStats returns the accumulated datastore round trips and total duration for the request context.
+func DatastoreRTTStats(ctx context.Context) (rtts int64, dur time.Duration) {
+	if ctx == nil {
+		return 0, 0
+	}
+	if result, ok := ctx.Value(dispatchKey{}).(*dispatchResult); ok {
+		return result.dbRTTs.Load(), time.Duration(result.dbDurNs.Load())
+	}
+	return 0, 0
 }

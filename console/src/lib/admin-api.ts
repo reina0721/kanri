@@ -1760,6 +1760,43 @@ export const listClusterNodes = () =>
     url: '/api/v1/admin/cluster/nodes',
   })
 
+export interface DashboardSummary {
+  usersCount?: number
+  teamsCount?: number
+  spacesCount?: number
+  syncClientsCount?: number
+  storage?: {
+    totalSpaces: number
+    uniquePhysicalBytes: number
+    logicalUsedBytes: number
+    trashUsedBytes: number
+    historyUsedBytes: number
+    blobCount: number
+    deduplicationRatio: number
+    globalQuotaBytes: number
+    usagePercent: number
+    warningPercent: number
+    warningTriggered: boolean
+  }
+  cluster?: {
+    onlineCount: number
+    staleCount: number
+    offlineCount: number
+    totalCount: number
+  }
+  health: {
+    live: boolean
+    ready: boolean
+    checkedAt: string
+  }
+}
+
+export const getDashboardSummary = () =>
+  apiRequest<DashboardSummary>({
+    method: 'GET',
+    url: '/api/v1/admin/dashboard/summary',
+  })
+
 export const getClusterHealth = () =>
   apiRequest<ClusterHealthOverview>({
     method: 'GET',
@@ -2155,6 +2192,35 @@ function setupHeaders(setupToken?: string): Record<string, string> | undefined {
   const trimmed = setupToken?.trim()
   return trimmed ? { 'X-Kanri-Setup-Token': trimmed } : undefined
 }
+
+export interface BootstrapSnapshot {
+  setup: SetupStatus
+  bootstrapped: boolean
+  siteConfig: import('./site-config').PublicSiteConfig | null
+  session: {
+    authenticated: boolean
+    accountId?: string
+    uid?: number
+    sessionId?: string
+    authMethod?: string
+  }
+  me: {
+    profile: UserProfile
+    settings?: Record<string, unknown>
+  } | null
+  permissions: {
+    accountId: string
+    roleNames: string[]
+    permissions: string[]
+    isSuperAdmin: boolean
+  } | null
+}
+
+export const getBootstrapSnapshot = () =>
+  apiRequest<BootstrapSnapshot>({
+    method: 'GET',
+    url: '/api/v1/bootstrap',
+  })
 
 export const getSetupStatus = () =>
   apiRequest<SetupStatus>({

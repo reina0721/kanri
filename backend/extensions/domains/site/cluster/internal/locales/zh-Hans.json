@@ -1,3 +1,4 @@
 {
-  "cluster.unavailable": "集群节点注册表暂时不可用，请稍后重试。"
+  "cluster.unavailable": "集群节点注册表暂时不可用，请稍后重试。",
+  "cluster.forbidden": "您没有权限查看管理后台概览。"
 }

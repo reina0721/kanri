@@ -59,7 +59,7 @@ export function InvitationsPanel() {
   const [disableTarget, setDisableTarget] = useState<adminAPI.AdminInvitationItem | null>(null)
 
   const invCfgQ = useQuery({
-    queryKey: ['runtime-config', 'identity.invitations'],
+    queryKey: ['rc-namespace', 'identity.invitations'],
     queryFn: () => adminAPI.getRuntimeConfigNamespace('identity.invitations'),
     retry: false,
   })
