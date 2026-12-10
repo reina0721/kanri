@@ -89,11 +89,28 @@ runs:
           test "$previous" = "$(docker inspect -f '{{.Id}}' storage-api)"
           if bash "$tmp/backend" "${common[@]}" "${backend[@]}" --set KANRI_SETUP_MAX_TIMEOUT=broken; then exit 1; fi
           test "$previous" = "$(docker inspect -f '{{.Id}}' storage-api)"
-          curl -fsS --retry 8 --retry-connrefused http://localhost:17442/readyz
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --max-time 3 http://localhost:17442/readyz
         else
           common[3]=preview
         fi
         bash "$tmp/backend" "${common[@]}" "${backend[@]}"
         test "$previous" != "$(docker inspect -f '{{.Id}}' storage-api)"
         curl -fsS http://localhost:17442/api/v1/system/setup/status | jq -e '.data.configured'
-        request --retry 5 --retry-all-errors "$web/readyz"
+        request --retry 10 --retry-delay 1 --retry-all-errors "$web/readyz"
+        request "$web/api/v1/auth/login" -H "Origin: $web" -c "$tmp/cookies" \
+          --json '{"email":"founder@kanri.local","password":"FounderPassword123!"}' >/dev/null
+        stream=$(request -b "$tmp/cookies" -X POST "$web/api/v1/spaces/$space/nodes/$node/download-session" | jq -er .data.downloadUrl)
+        test "$(request -b "$tmp/cookies" "$web$stream")" = 'release smoke'
+        for app in console web; do
+          if [[ $app == console ]]; then
+            site=$console; container=management; host=17444; port=8444; peer=web; image=ci-admin
+          else
+            site=$web; container=workspace; host=17443; port=8443; peer=console; image=ci-docs
+          fi
+          previous=$(docker inspect -f '{{.Id}}' "$container")
+          bash "$tmp/$app" "${common[@]}" "${frontend[@]}" --container-name "$container" --image "$image" \
+            --host-port "$host" --listen-port "$port" --public-url "$site" "--$peer-url" "https://$peer.example.org"
+          test "$previous" != "$(docker inspect -f '{{.Id}}' "$container")"
+          request "$site/" | grep -F "name=\"kanri-$peer-url\" content=\"https://$peer.example.org\""
+          request "$site/readyz"
+        done

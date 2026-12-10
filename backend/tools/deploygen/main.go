@@ -30,7 +30,11 @@ func render(root string) (map[string][]byte, error) {
 	if err = json.Unmarshal(raw, &contract); err != nil {
 		return nil, err
 	}
-	keys := []string{"DATABASE_MODE", "DATABASE_URI", "DATABASE_NAME", "DATABASE_EMBEDDED_PATH", "KANRI_TOPOLOGY_LOCKED", "KANRI_TOPOLOGY_LOCAL_KEYS"}
+	keys := []string{
+		"DATABASE_MODE", "DATABASE_URI", "DATABASE_NAME", "DATABASE_EMBEDDED_PATH",
+		"DATABASE_USERNAME", "DATABASE_PASSWORD", "DATABASE_TLS_CA_BASE64", "DATABASE_TLS_CERT_BASE64", "DATABASE_TLS_KEY_BASE64",
+		"KANRI_TOPOLOGY_LOCKED", "KANRI_TOPOLOGY_LOCAL_KEYS", "KANRI_STORE_*",
+	}
 	for _, unit := range contract.ConfigUnits {
 		keys = append(keys, unit.Keys...)
 	}

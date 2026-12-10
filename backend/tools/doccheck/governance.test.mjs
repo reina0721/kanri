@@ -35,6 +35,12 @@ test('governance validates controlled locations, SKILL.md frontmatter, ADR/Plan 
     ['ungoverned-doc-location']
   );
 
+  assert.deepEqual(checkGov(root, 'deploy/README.md', '# Kanri Docker\n'), []);
+  assert.deepEqual(
+    checkGov(root, 'deploy/private.md', '# Stray\n').map(i => i.reason),
+    ['ungoverned-doc-location']
+  );
+
   // 2. SKILL.md positive & negative controls (including folded multiline YAML and invalid YAML).
   const validSkill = [
     '---',

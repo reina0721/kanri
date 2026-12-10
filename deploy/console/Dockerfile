@@ -39,7 +39,7 @@ server {
         proxy_ssl_name ${API_HOST};
         proxy_ssl_verify on;
         proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
-        proxy_set_header Host $http_host;
+        proxy_set_header Host $proxy_host;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-Proto ${PUBLIC_SCHEME};
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

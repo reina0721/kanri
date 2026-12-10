@@ -2,6 +2,10 @@
 
 Pure-Go (`CGO_ENABLED=0`, Go 1.27.4) backend built on a static-assembly extension kernel (`kernel/` + `contracts/` + `extensions/` + `tools/extcatalog`) and a heterogeneous multi-store storage registry supporting SQLite, PostgreSQL, MongoDB, Memory/Redis cache, Local/S3 object storage, and Memory/Redis/NATS pub/sub.
 
+## Docker deployment
+
+[Install or upgrade the backend](../deploy/README.md#后端) with one command. Keep the data mount across upgrades. The setup wizard uses the address passed to `--console-url`. [Parameters and defaults](../deploy/README.md#参数) · [Release Dockerfile](../deploy/backend/Dockerfile) · [Deployment script](../deploy/backend/deploy.sh)
+
 ## Executables (`cmd/`)
 
 | Binary | Catalog Profile | Role |

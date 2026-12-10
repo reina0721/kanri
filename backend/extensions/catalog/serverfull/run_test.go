@@ -16,6 +16,23 @@ import (
 	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
+func TestSetupBannerUsesConfiguredEndpoints(t *testing.T) {
+	coord, err := setup.NewSetupCoordinator(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	printSetupBanner(&out, map[string]string{
+		"SERVER_HOST": "0.0.0.0", "SERVER_PORT": "28443", "SERVER_TLS_MODE": "direct",
+		"KANRI_CONSOLE_URL": "https://manage.example.org/setup",
+	}, coord)
+	if !bytes.Contains(out.Bytes(), []byte("https://0.0.0.0:28443")) ||
+		!bytes.Contains(out.Bytes(), []byte("https://manage.example.org/setup")) ||
+		bytes.Contains(out.Bytes(), []byte("skips Setup Token")) {
+		t.Fatal("incorrect setup endpoints or token instructions")
+	}
+}
+
 func TestCommandReportsOneSafeConfigurationFailure(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("SERVER_TLS_MODE", "proxy")

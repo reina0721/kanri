@@ -99,6 +99,7 @@ func RunWithDiagnostics(ctx context.Context, diagnostics io.Writer) (err error) 
 			"KANRI_SETUP_REQUIRE_TOKEN",
 			"SERVER_HOST",
 			"SERVER_PORT",
+			"SERVER_TLS_MODE",
 			"KANRI_CONSOLE_URL",
 		}
 		values, err = probeSource(ctx, append(probeKeys, setup.TimeoutPolicyKeys()...))
@@ -337,15 +338,18 @@ func printSetupBanner(w io.Writer, values map[string]string, coord *setup.Coordi
 	if consoleURL == "" {
 		consoleURL = "http://localhost:5174/setup"
 	}
+	scheme := "http"
+	if strings.TrimSpace(values["SERVER_TLS_MODE"]) == "direct" {
+		scheme = "https"
+	}
 	_, _ = fmt.Fprintf(w,
 		"\n=================================================================\n"+
 			"  Kanri started in SETUP MODE (not yet configured)\n"+
-			"  Backend API : http://%s:%s\n"+
+			"  Backend API : %s://%s:%s\n"+
 			"  Setup Wizard: %s\n"+
-			"  Local 127.0.0.1 access skips Setup Token automatically.\n"+
 			"  Remote / proxied Setup Token: %s\n"+
 			"=================================================================\n\n",
-		hostAddr, port, consoleURL, coord.SetupToken(),
+		scheme, hostAddr, port, consoleURL, coord.SetupToken(),
 	)
 }
 

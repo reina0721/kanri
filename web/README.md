@@ -2,6 +2,10 @@
 
 End-user knowledge and document workspace for employees and teams, built with React 19, TypeScript, Vite, Zustand, CodeMirror 6, and Radix UI (adapted from `perber/leafwiki`, MIT, see `LICENSE.upstream`). All branding, upload thresholds, search debounce, share defaults, watermark styles, and realtime toggles are loaded dynamically from `GET /api/v1/site/config`.
 
+## Docker deployment
+
+[Install or upgrade Web](../deploy/README.md#web) with one command. Set `--api-target` for server-side proxying and `--console-url` for administration and setup links. [Parameters and defaults](../deploy/README.md#参数) · [Release Dockerfile](../deploy/web/Dockerfile) · [Deployment script](../deploy/web/deploy.sh)
+
 ## Quick Start
 
 The development proxy uses `http://127.0.0.1:30000` by default. To use another backend, copy [`.env.example`](.env.example) to `web/.env.local` and set `KANRI_API_TARGET` to the backend origin (for example, `https://api.example.com`). A value set in the shell takes precedence. Restart `pnpm dev` after changing the target.

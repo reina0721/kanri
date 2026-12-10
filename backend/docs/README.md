@@ -1,5 +1,6 @@
 # Kanri Backend Documentation
 
+- [Docker deployment and upgrades](../../deploy/README.md)
 - **Architecture and Specifications**
   - [Backend Architecture Overview](architecture/overview.md)
   - [Multi-Store Topology and Datastore Specification](specs/storage-topology-and-datastore.md)
