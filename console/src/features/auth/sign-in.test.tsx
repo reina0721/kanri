@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { cleanup, render } from 'vitest-browser-react'
@@ -6,6 +7,17 @@ import { http, KanriAdminError } from '@/lib/api-client'
 import i18n from '@/lib/i18n'
 import { useAuthStore } from '@/stores/auth-store'
 import { SignInPage } from './sign-in'
+
+const insecureContextMock = vi.hoisted(() => ({ value: false }))
+vi.mock('@/lib/session-transport', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/session-transport')>()
+  return {
+    ...actual,
+    isBrowserInsecureForSecureCookie: () => insecureContextMock.value,
+    shouldWarnInsecureHttpSession: (secure?: boolean) =>
+      secure !== false && insecureContextMock.value,
+  }
+})
 
 const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
@@ -34,6 +46,7 @@ async function openSignIn() {
 describe('two-step sign-in', () => {
   beforeEach(async () => {
     vi.resetAllMocks()
+    insecureContextMock.value = false
     mailAvailable = true
     prepare.mockReturnValue({ sent: true, cooldownSeconds: 30, expiresInSeconds: 180 })
     await i18n.changeLanguage('en')
@@ -106,5 +119,54 @@ describe('two-step sign-in', () => {
     await expect.element(screen.getByRole('button', { name: i18n.t('factorRecovery.useEmail') })).toBeDisabled()
     await expect.element(screen.getByRole('button', { name: i18n.t('factorRecovery.useApp') })).toBeEnabled()
     expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('diagnoses session cookie rejection when login succeeds but refresh returns 401 auth.unauthenticated', async () => {
+    insecureContextMock.value = true
+    const errorSpy = vi.spyOn(toast, 'error')
+    login.mockReturnValueOnce({ accountId: 'a1', uid: 1, sessionId: 's1', expiresAt: '2026-12-31T00:00:00Z' })
+    refresh.mockRejectedValueOnce(
+      new KanriAdminError(401, 'auth.unauthenticated', 'Authentication is required to access this resource.'),
+    )
+    useAuthStore.setState({
+      ...state,
+      bootstrapped: true,
+      initialized: true,
+      setupStatus: {
+        configured: true,
+        mode: 'running',
+        isLoopbackRequest: false,
+        requiresSetupToken: false,
+        sessionCookieSecure: true,
+      },
+      auth: { ...state.auth, refresh },
+    })
+
+    const screen = await openSignIn()
+    await expect.element(screen.getByTestId('insecure-http-session-alert')).toBeVisible()
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(errorSpy).toHaveBeenCalledWith(i18n.t('auth.sessionCookieRejectedInsecureHttp'))
+    expect(errorSpy).not.toHaveBeenCalledWith('Authentication is required to access this resource.')
+  })
+
+  it('hides the insecure HTTP alert when backend reports sessionCookieSecure=false', async () => {
+    insecureContextMock.value = true
+    useAuthStore.setState({
+      ...state,
+      bootstrapped: true,
+      initialized: true,
+      setupStatus: {
+        configured: true,
+        mode: 'running',
+        isLoopbackRequest: false,
+        requiresSetupToken: false,
+        sessionCookieSecure: false,
+      },
+      auth: { ...state.auth, refresh },
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const screen = await render(<QueryClientProvider client={client}><SignInPage /></QueryClientProvider>)
+    await expect.element(screen.getByTestId('insecure-http-session-alert')).not.toBeInTheDocument()
   })
 })

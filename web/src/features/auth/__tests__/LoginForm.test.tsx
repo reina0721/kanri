@@ -1,16 +1,31 @@
 import { TooltipProvider } from '@/components/ui/tooltip'
 import LoginForm from '@/features/auth/LoginForm'
 import * as authAPI from '@/lib/api/auth'
+import { KanriApiError } from '@/lib/api/client'
 import { DEFAULT_PUBLIC_SITE_CONFIG } from '@/lib/api/siteConfig'
-import '@/lib/i18n'
+import i18n from '@/lib/i18n'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const insecureContextMock = vi.hoisted(() => ({ value: false }))
+vi.mock('@/lib/sessionTransport', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/sessionTransport')>()
+  return {
+    ...actual,
+    isBrowserInsecureForSecureCookie: () => insecureContextMock.value,
+    shouldWarnInsecureHttpSession: (secure?: boolean) =>
+      secure !== false && insecureContextMock.value,
+  }
+})
 
 vi.mock('@/lib/api/auth', () => ({
   login: vi.fn(),
+  getMe: vi.fn(),
   get2FAStatusByEmail: vi.fn().mockResolvedValue({ enabled: false }),
   sendEmailVerificationCode: vi.fn(),
   requestMagicLink: vi.fn(),
@@ -19,6 +34,7 @@ vi.mock('@/lib/api/auth', () => ({
 describe('LoginForm dynamic config & auth modes', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    insecureContextMock.value = false
     Object.defineProperty(window, 'matchMedia', {
       writable: true,
       value: vi.fn().mockImplementation((query: string) => ({
@@ -32,7 +48,7 @@ describe('LoginForm dynamic config & auth modes', () => {
         dispatchEvent: vi.fn(),
       })),
     })
-    useSessionStore.setState({ profile: null })
+    useSessionStore.setState({ profile: null, sessionCookieSecure: true })
     useSiteConfigStore.setState({
       config: structuredClone(DEFAULT_PUBLIC_SITE_CONFIG),
       loaded: true,
@@ -81,5 +97,58 @@ describe('LoginForm dynamic config & auth modes', () => {
 
     expect(screen.getByRole('tab', { name: /Email Login Link|邮箱快捷登录/i })).toBeInTheDocument()
     expect(authAPI.login).not.toHaveBeenCalled()
+  })
+
+  it('surfaces cookie-rejection diagnosis without redirecting when login succeeds but getMe returns 401', async () => {
+    await i18n.changeLanguage('en')
+    insecureContextMock.value = true
+    const errorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '')
+    vi.mocked(authAPI.login).mockResolvedValueOnce({
+      accountId: 'a1',
+      uid: 1,
+      sessionId: 's1',
+      expiresAt: '2026-12-31T00:00:00Z',
+    })
+    vi.mocked(authAPI.getMe).mockRejectedValueOnce(
+      new KanriApiError(401, 'auth.unauthenticated', 'Authentication is required to access this resource.'),
+    )
+
+    const user = userEvent.setup()
+    render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/login']}>
+          <Routes>
+            <Route path="/login" element={<LoginForm />} />
+            <Route path="/" element={<div data-testid="home-route">Home</div>} />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+
+    expect(screen.getByTestId('insecure-http-session-alert')).toBeInTheDocument()
+    await user.type(screen.getByTestId('login-identifier'), 'employee')
+    await user.type(screen.getByTestId('login-password'), 'StrongPass123!')
+    await user.click(screen.getByTestId('login-submit'))
+
+    expect(authAPI.login).toHaveBeenCalledOnce()
+    expect(authAPI.getMe).toHaveBeenCalledOnce()
+    expect(screen.queryByTestId('home-route')).not.toBeInTheDocument()
+    expect(errorSpy).toHaveBeenCalledWith(i18n.t('auth.sessionCookieRejectedInsecureHttp', { ns: 'kanri' }))
+    errorSpy.mockRestore()
+  })
+
+  it('hides the insecure HTTP alert when backend reports sessionCookieSecure=false', () => {
+    insecureContextMock.value = true
+    useSessionStore.setState({ profile: null, sessionCookieSecure: false })
+
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <LoginForm />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+
+    expect(screen.queryByTestId('insecure-http-session-alert')).not.toBeInTheDocument()
   })
 })

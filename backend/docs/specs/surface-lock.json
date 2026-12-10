@@ -1640,7 +1640,7 @@
     },
     {
       "leaf": "extensions/domains/site/setup",
-      "sha256": "af59e78a873e8f6801c4d445945e15229cdbd140a75a22b4aa740dbf2d5171bb"
+      "sha256": "e09aabe8b6f0343f789ff4cf2c74b61e54526e0bcd8e2c48098db5c99dd0159e"
     },
     {
       "leaf": "extensions/domains/site/storageadmin",
@@ -1873,8 +1873,10 @@
       "leaf": "extensions/platform/sessionguard",
       "unit": "platform.sessionguard.cookies",
       "keys": [
+        "AUTH_SESSION_COOKIE_SECURE",
         "SERVER_ENV",
-        "SERVER_ROOT_URL"
+        "SERVER_ROOT_URL",
+        "SERVER_TLS_MODE"
       ]
     },
     {

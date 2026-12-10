@@ -53,10 +53,12 @@ type fakeCookies struct {
 	cleared  bool
 }
 
-func (c *fakeCookies) SetSession(_ stdhttp.ResponseWriter, rawToken string, _ time.Duration) {
+func (c *fakeCookies) SetSessionForRequest(_ stdhttp.ResponseWriter, _ *stdhttp.Request, rawToken string, _ time.Duration) {
 	c.setToken = rawToken
 }
-func (c *fakeCookies) ClearSession(_ stdhttp.ResponseWriter) { c.cleared = true }
+func (c *fakeCookies) ClearSessionForRequest(_ stdhttp.ResponseWriter, _ *stdhttp.Request) {
+	c.cleared = true
+}
 
 type stubResponder struct{}
 

@@ -67,10 +67,10 @@ func (httpTestGuard) RequirePermission(_ string, _ func(http.ResponseWriter, *ht
 
 type httpTestCookies struct{}
 
-func (httpTestCookies) SetSession(w http.ResponseWriter, rawToken string, _ time.Duration) {
+func (httpTestCookies) SetSessionForRequest(w http.ResponseWriter, _ *http.Request, rawToken string, _ time.Duration) {
 	http.SetCookie(w, &http.Cookie{Name: "kanri_session", Value: rawToken, Path: "/"})
 }
-func (httpTestCookies) ClearSession(w http.ResponseWriter) {
+func (httpTestCookies) ClearSessionForRequest(w http.ResponseWriter, _ *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: "kanri_session", Value: "", MaxAge: -1, Path: "/"})
 }
 

@@ -7,6 +7,10 @@ import { useAuthStore } from '@/stores/auth-store'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { queryClient } from '@/lib/query-client'
+import {
+  isBrowserInsecureForSecureCookie,
+  isSessionCookieRejectedError,
+} from '@/lib/session-transport'
 import { usePublicSiteConfig } from '@/lib/site-config'
 import { Button } from '@/components/ui/button'
 import {
@@ -19,6 +23,7 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { InsecureHttpSessionAlert } from '@/components/insecure-http-session-alert'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { SiteFooter } from '@/components/site-branding'
 import { ThemeSwitch } from '@/components/theme-switch'
@@ -77,6 +82,7 @@ export function SignInPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
+    let loggedIn = false
     try {
       const isEmail = identifier.includes('@')
       await adminAPI.login({
@@ -87,11 +93,22 @@ export function SignInPage() {
         ...(method === 'totp' ? { totpCode: totpCode.trim() } : {}),
         ...(method === 'email' ? { verificationCode: totpCode.trim() } : {}),
       })
+      loggedIn = true
       queryClient.clear()
       await refresh()
       void navigate({ to: '/', replace: true })
     } catch (err) {
       const parsed = parseAdminError(err)
+      if (loggedIn && isSessionCookieRejectedError(parsed)) {
+        toast.error(
+          t(
+            isBrowserInsecureForSecureCookie()
+              ? 'auth.sessionCookieRejectedInsecureHttp'
+              : 'auth.sessionCookieRejected',
+          ),
+        )
+        return
+      }
       if (
         parsed.code === 'accounts.mfa_enrollment_required' &&
         typeof parsed.params?.enrollmentToken === 'string'
@@ -151,6 +168,7 @@ export function SignInPage() {
         ) : (
           <form onSubmit={(e) => void handleSubmit(e)}>
             <CardContent className='space-y-4'>
+              <InsecureHttpSessionAlert />
               <div className='space-y-1.5'>
                 <Label htmlFor='admin-id'>{t('auth.emailPlaceholder')}</Label>
                 <Input

@@ -1,6 +1,10 @@
 import { Button } from '@/components/ui/button'
 import * as authAPI from '@/lib/api/auth'
 import { mapApiError } from '@/lib/api/errors'
+import {
+  isBrowserInsecureForSecureCookie,
+  isSessionCookieRejectedError,
+} from '@/lib/sessionTransport'
 import { useSessionStore } from '@/stores/session'
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -27,13 +31,25 @@ export default function MagicLinkVerifyPage() {
     startedRef.current = true
 
     void (async () => {
+      let verified = false
       try {
         await authAPI.verifyMagicLink(token)
+        verified = true
         await refreshMe()
         setStatus('success')
         window.setTimeout(() => navigate('/', { replace: true }), 800)
       } catch (err) {
-        setErrorMessage(mapApiError(err, t('auth.magicLinkFailed')).message)
+        if (verified && isSessionCookieRejectedError(err)) {
+          setErrorMessage(
+            t(
+              isBrowserInsecureForSecureCookie()
+                ? 'auth.sessionCookieRejectedInsecureHttp'
+                : 'auth.sessionCookieRejected',
+            ),
+          )
+        } else {
+          setErrorMessage(mapApiError(err, t('auth.magicLinkFailed')).message)
+        }
         setStatus('error')
       }
     })()

@@ -64,7 +64,11 @@
     "loggingIn": "正在登录...",
     "logout": "退出登录",
     "loginFailed": "登录失败，请检查账号和密码",
-    "adminConsole": "进入管理控制台"
+    "adminConsole": "进入管理控制台",
+    "insecureHttpBannerTitle": "非回环明文 HTTP 下无法保存安全会话 Cookie",
+    "insecureHttpBannerDesc": "当前通过非本机明文 HTTP 访问，但后端强制签发 Secure Cookie，浏览器将拒收登录态。推荐改用 HTTPS 或通过 localhost / SSH 隧道访问；纯内网或临时 HTTP 试跑请联系管理员在后端开启 --session-cookie-secure false。",
+    "sessionCookieRejected": "服务端登录已通过，但浏览器未保存会话 Cookie。请检查浏览器 Cookie 策略或反向代理配置。",
+    "sessionCookieRejectedInsecureHttp": "服务端登录已通过，但浏览器在非回环明文 HTTP 下拒收了 Secure 会话 Cookie。请改用 HTTPS、通过 localhost SSH 隧道访问，或在后端开启 --session-cookie-secure false 后再登录。"
   },
   "stepUp": {
     "title": "敏感操作二次验证",

@@ -42,6 +42,7 @@ type Options struct {
 	Policy              admission.Policy
 	Responder           transport.Responder
 	Clock               clock.Source
+	Cookies             cookie.CookiePolicy
 }
 
 type Auth struct {
@@ -58,6 +59,7 @@ type Auth struct {
 	policy              admission.Policy
 	responder           transport.Responder
 	clock               clock.Source
+	cookies             cookie.CookiePolicy
 }
 
 // NewModernAuth builds an Auth guard using SessionResolver + PermissionCheck + Responder.
@@ -88,6 +90,7 @@ func NewModernAuthWithOptions(opts Options) *Auth {
 		policy:              opts.Policy,
 		responder:           opts.Responder,
 		clock:               opts.Clock,
+		cookies:             opts.Cookies,
 	}
 }
 
@@ -111,7 +114,7 @@ func (a *Auth) recordRejection(ctx context.Context, action audit.Action, outcome
 // Banned credentials degrade to guest read-only access on Optional public endpoints.
 func (a *Auth) Optional(next func(http.ResponseWriter, *http.Request, *access.Principal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		raw, method, ok := extractAnyCredential(r)
+		raw, method, ok := a.extractAnyCredential(r)
 		if !ok {
 			next(w, r, nil)
 			return
@@ -214,7 +217,7 @@ func (a *Auth) RequireBearerOnly(permission string, next func(http.ResponseWrite
 		token, hasBearer := cookie.ReadBearer(r)
 		if !hasBearer {
 			a.recordRejection(r.Context(), sessionDecision, audit.Denied)
-			if cookie.ReadSession(r) != "" {
+			if a.cookies.ReadSession(r) != "" {
 				a.writeModernError(w, r, http.StatusUnauthorized, "auth.bearer_required", nil)
 				return
 			}
@@ -263,7 +266,7 @@ func (a *Auth) RequireBearerOnly(permission string, next func(http.ResponseWrite
 }
 
 func (a *Auth) authenticateAny(w http.ResponseWriter, r *http.Request) (access.Principal, func(), bool) {
-	raw, method, ok := extractAnyCredential(r)
+	raw, method, ok := a.extractAnyCredential(r)
 	if !ok {
 		a.recordRejection(r.Context(), sessionDecision, audit.Denied)
 		a.writeModernError(w, r, http.StatusUnauthorized, "auth.unauthenticated", nil)
@@ -519,11 +522,11 @@ func (a *Auth) authorizePermission(w http.ResponseWriter, r *http.Request, princ
 	return true
 }
 
-func extractAnyCredential(r *http.Request) (string, access.AuthMethod, bool) {
+func (a *Auth) extractAnyCredential(r *http.Request) (string, access.AuthMethod, bool) {
 	if token, ok := cookie.ReadBearer(r); ok {
 		return token, access.AuthBearer, true
 	}
-	if token := cookie.ReadSession(r); token != "" {
+	if token := a.cookies.ReadSession(r); token != "" {
 		return token, access.AuthCookie, true
 	}
 	return "", "", false

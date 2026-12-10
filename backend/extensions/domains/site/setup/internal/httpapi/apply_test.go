@@ -321,3 +321,44 @@ func TestCanceledActivationRollsBackAndAllowsRetry(t *testing.T) {
 		t.Fatal("canceled operation blocked retry", retry.Code, retry.Body.String())
 	}
 }
+
+type stubCookiePolicy bool
+
+func (s stubCookiePolicy) SecureOnly() bool { return bool(s) }
+
+func TestStatusReportsSessionCookieSecureAndApplyForwardsProto(t *testing.T) {
+	h := setupHandler(t)
+	h.deps.DriverCatalog = testProbeCatalog{probe: func(context.Context, storage.StoreSpec) storage.ProbeResult { return storage.ProbeResult{OK: true} }}
+
+	// Default (nil Cookies) reports sessionCookieSecure: true.
+	recDefault := httptest.NewRecorder()
+	h.Status().ServeHTTP(recDefault, httptest.NewRequest(http.MethodGet, "/api/v1/system/setup/status", nil))
+	if recDefault.Code != http.StatusOK || !strings.Contains(recDefault.Body.String(), `"sessionCookieSecure":true`) {
+		t.Fatalf("expected default sessionCookieSecure=true, got %d %s", recDefault.Code, recDefault.Body.String())
+	}
+
+	// Explicit plain-HTTP compatibility reports sessionCookieSecure: false.
+	h.deps.Cookies = stubCookiePolicy(false)
+	recCompat := httptest.NewRecorder()
+	h.Status().ServeHTTP(recCompat, httptest.NewRequest(http.MethodGet, "/api/v1/system/setup/status", nil))
+	if recCompat.Code != http.StatusOK || !strings.Contains(recCompat.Body.String(), `"sessionCookieSecure":false`) {
+		t.Fatalf("expected compat sessionCookieSecure=false, got %d %s", recCompat.Code, recCompat.Body.String())
+	}
+
+	// Apply forwards X-Forwarded-Proto into AdminInitInput.
+	h.deps.TopologyStore = &testTopologyStore{}
+	var gotProto string
+	h.deps.Coordinator.SetApplyFunc(func(_ context.Context, _ setupport.ConfigDocument, admin setupport.AdminInitInput) (setupport.ApplyResult, error) {
+		gotProto = admin.ForwardedProto
+		return setupport.ApplyResult{Applied: true, AdminCreated: true}, nil
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/system/setup/apply", strings.NewReader(`{"admin":{"email":"admin@example.test","username":"admin","password":"Password123!"}`+sixStores+`}`))
+	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-Proto", "http")
+	recApply := httptest.NewRecorder()
+	h.Apply().ServeHTTP(recApply, req)
+	if recApply.Code != http.StatusOK || gotProto != "http" {
+		t.Fatalf("expected ForwardedProto=http, got code=%d proto=%q body=%s", recApply.Code, gotProto, recApply.Body.String())
+	}
+}

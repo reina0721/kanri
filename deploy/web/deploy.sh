@@ -13,6 +13,9 @@ is_origin() {
   [[ $1 =~ ^https?://[[:alnum:]]([[:alnum:]_.-]*[[:alnum:]])?(:([0-9]+))?$ ]] || return 1
   [[ -z ${BASH_REMATCH[3]} ]] || is_port "${BASH_REMATCH[3]}"
 }
+is_loopback_origin() {
+  [[ $1 =~ ^http://(localhost|127\.0\.0\.1)(:[0-9]+)?$ ]]
+}
 fetch() {
   curl -q -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
     --proto '=https,http' --proto-redir '=https' "$@"
@@ -135,6 +138,9 @@ deploy() {
     *) fail 'invalid --tls-mode' ;;
   esac
   [[ $scheme != https || ${opt[public-url]} == https://* ]] || fail 'direct TLS requires an HTTPS --public-url'
+  if [[ ${opt[public-url]} == http://* ]] && ! is_loopback_origin "${opt[public-url]}"; then
+    printf 'Kanri: warning: non-loopback HTTP --public-url (%s) requires HTTPS or backend --session-cookie-secure false for browser sign-in\n' "${opt[public-url]}" >&2
+  fi
   extra+=(--env "LISTEN_HOST=${opt[listen-host]}" --env "LISTEN_PORT=${opt[listen-port]}"
     --env "TLS_MODE=${opt[tls-mode]}" --env "API_TARGET=${opt[api-target]}"
     --env "PUBLIC_URL=${opt[public-url]}" --env "WEB_URL=${opt[public-url]}"

@@ -64,7 +64,11 @@
     "loggingIn": "Signing in...",
     "logout": "Sign out",
     "loginFailed": "Invalid credentials. Please try again.",
-    "adminConsole": "Admin Console"
+    "adminConsole": "Admin Console",
+    "insecureHttpBannerTitle": "Plain HTTP cannot store Secure session cookies",
+    "insecureHttpBannerDesc": "This page is loaded over non-loopback HTTP while the server enforces Secure cookies. Browsers will reject sign-in cookies. Use HTTPS (recommended), connect via localhost/SSH tunnel, or ask an administrator to enable --session-cookie-secure false for LAN/temporary HTTP use.",
+    "sessionCookieRejected": "Sign-in succeeded on the server, but the browser did not store the session cookie. Check browser cookie settings or reverse proxy configuration.",
+    "sessionCookieRejectedInsecureHttp": "Sign-in succeeded on the server, but the browser rejected the Secure session cookie over plain HTTP. Switch to HTTPS, access via localhost/SSH tunnel, or enable --session-cookie-secure false on the backend for LAN/temporary HTTP use."
   },
   "stepUp": {
     "title": "Additional Security Verification",

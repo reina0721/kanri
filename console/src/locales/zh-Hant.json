@@ -101,7 +101,11 @@
     "brandingPublicUrlHelp": "選填。用於登入郵件及對外分享連結。本機或內網使用可留空。",
     "brandingPublicUrl": "公開存取根網址",
     "brandingDefaultLocale": "預設語言",
-    "brandingSupportEmail": "技術支援信箱"
+    "brandingSupportEmail": "技術支援信箱",
+    "insecureHttpBannerTitle": "非回環明文 HTTP 無法儲存安全工作階段 Cookie",
+    "insecureHttpBannerDesc": "目前透過非本機明文 HTTP 存取，但後端強制簽發 Secure Cookie，瀏覽器將拒收登入狀態。建議改用 HTTPS 或透過 localhost / SSH 通道存取；純內網或臨時 HTTP 試用請在後端明確啟用 --session-cookie-secure false（AUTH_SESSION_COOKIE_SECURE=false）。",
+    "sessionCookieRejected": "伺服器端登入已成功，但瀏覽器未儲存工作階段 Cookie。請檢查瀏覽器 Cookie 原則、反向代理轉發標頭或 --root-domain 設定。",
+    "sessionCookieRejectedInsecureHttp": "伺服器端登入已成功，但瀏覽器在非回環明文 HTTP 下拒收了 Secure 工作階段 Cookie。請改用 HTTPS、透過 localhost SSH 通道存取，或在純內網/臨時環境為後端啟用 --session-cookie-secure false。"
   },
   "dashboard": {
     "title": "總覽儀表板",
@@ -659,6 +663,9 @@
       "manageTopologyBtn": "管理儲存拓撲",
       "storeCountBadge": "共 {{count}} 個儲存實例",
       "rolesOverviewLabel": "目前角色繫結總覽",
+      "sessionCookieLabel": "工作階段 Cookie 原則",
+      "sessionCookieSecureOnly": "僅限 HTTPS 安全",
+      "sessionCookieHttpCompat": "HTTP 相容（非加密）",
       "reconfigBtn": "重新設定基礎設施",
       "dialogTitle": "重新設定基礎設施（資料庫 / 快取 / 物件儲存）",
       "dialogDesc": "修改前將執行全量連線預檢，全部通過後原子寫入 config.json（留空密碼將保留既有金鑰）。",
@@ -901,6 +908,8 @@
     "applying": "正在啟用並熱切換運行態...",
     "applyNote": "設定將安全寫入本機 config.json（權限 0600），啟用成功後初始化介面將永久鎖定。",
     "brandingWriteFailed": "初始化已完成，但站台品牌儲存失敗。請到「系統 → 執行階段組態 → site.branding」重新設定。",
+    "sessionCookieRejected": "初始化已完成且超級管理員已建立，但瀏覽器未儲存工作階段 Cookie。請檢查瀏覽器 Cookie 設定或反向代理設定後重新登入。",
+    "sessionCookieRejectedInsecureHttp": "初始化已完成且超級管理員已建立，但瀏覽器在非回環明文 HTTP 下拒收了 Secure 工作階段 Cookie。請切換至 HTTPS、使用 localhost SSH 通道，或在後端啟用 --session-cookie-secure false 後登入。",
     "appliedSuccess": "Kanri 初始化完成，已無縫進入運行態！",
     "appliedExistingDb": "已接入既有資料庫並切換至運行態，請使用原有管理員帳號登入。",
     "unreachableTitle": "無法連線至 Kanri 後端服務",

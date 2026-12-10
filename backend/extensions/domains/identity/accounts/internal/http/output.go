@@ -16,8 +16,8 @@ type Guard interface {
 }
 
 type CookiePolicy interface {
-	SetSession(w stdhttp.ResponseWriter, rawToken string, ttl time.Duration)
-	ClearSession(w stdhttp.ResponseWriter)
+	SetSessionForRequest(w stdhttp.ResponseWriter, r *stdhttp.Request, rawToken string, ttl time.Duration)
+	ClearSessionForRequest(w stdhttp.ResponseWriter, r *stdhttp.Request)
 }
 
 type AuthSessionData struct {

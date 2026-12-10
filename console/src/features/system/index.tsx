@@ -11,6 +11,8 @@ import {
   Plus,
   Server,
   Settings2,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -157,7 +159,7 @@ export function SystemOpsPage() {
               </div>
             </CardHeader>
             <CardContent className='space-y-4 text-sm'>
-              <div className='grid gap-4 sm:grid-cols-3'>
+              <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
                 <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
                   <span className='flex items-center gap-2 text-muted-foreground'>
                     <Database className='size-4' />
@@ -189,6 +191,28 @@ export function SystemOpsPage() {
                     {runtimeInfraQ.data.storageDriver === 's3'
                       ? 'S3'
                       : t('setup.storageLocal')}
+                  </Badge>
+                </div>
+                <div
+                  className='flex items-center justify-between rounded-lg border px-3 py-2.5'
+                  data-testid='infra-session-cookie-policy'
+                >
+                  <span className='flex items-center gap-2 text-muted-foreground'>
+                    {runtimeInfraQ.data.sessionCookieSecure === false ? (
+                      <ShieldAlert className='size-4 text-amber-600' />
+                    ) : (
+                      <ShieldCheck className='size-4 text-emerald-600' />
+                    )}
+                    {t('system.infra.sessionCookieLabel')}
+                  </span>
+                  <Badge
+                    variant={
+                      runtimeInfraQ.data.sessionCookieSecure === false ? 'destructive' : 'secondary'
+                    }
+                  >
+                    {runtimeInfraQ.data.sessionCookieSecure === false
+                      ? t('system.infra.sessionCookieHttpCompat')
+                      : t('system.infra.sessionCookieSecureOnly')}
                   </Badge>
                 </div>
               </div>

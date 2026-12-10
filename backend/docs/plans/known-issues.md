@@ -32,6 +32,7 @@
 | [ISS-014](#iss-014-公开地址错误污染同源预览下载流导致分享预览与图片加载失败) | `P1` | `architecture` / `bug` / `ux` | `backend`, `web`, `console`, `desktop-win` | `fixed` | `site.branding.publicBaseUrl` 被强行拼入同源预览/下载流 URL，导致本地/内网调试下分享页 `.md` 预览误报格式不支持、已上传图片裂图且全屏灯箱空白 |
 | [ISS-015](#iss-015-markdown-编辑器附件协议被清洗剥离且非图片附件交互与渲染缺失) | `P1` | `bug` / `ux` | `web`, `backend`, `console` | `fixed` | Markdown 预览管线清洗吞掉 `kanri-node://` 导致插入图片全部裂图；非图片附件无链接解析与卡片渲染、PDF 误走图片标签，且「附件」按钮定位与副作用不清晰 |
 | [ISS-016](#iss-016-资料空间水印模板前后端占位符语法不一致导致字面量泄漏) | `P2` | `contract` / `bug` | `console`, `backend`, `web` | `fixed` | Console 默认生成双花括号 `{{user}} · {{date}}` 而后端仅替换单花括号 `{userName}` / `{date}`，导致文档与分享预览水印显示畸形字面量 `{{user}} · {2026-12-09}` |
+| [ISS-017](#iss-017-非回环明文-http-部署下会话-cookie-被浏览器拒收导致无法登录且报错误导) | `P1` | `auth` / `deploy` / `ux` | `backend`, `console`, `web` | `fixed` | 非回环明文 HTTP 部署下，`kanri_session` 硬编码 `Secure: true` 导致浏览器静默丢弃 Cookie；登录成功后的 `/api/v1/me` 返回 401，Console 误报「Authentication is required」，Web 静默重定向死循环 |
 
 ---
 
@@ -316,3 +317,22 @@
 - **验收**：
   - [x] Console 获取默认值和变量列表，使用示例身份预览。旧空间模板可直接渲染。服务端与 Console 测试覆盖规范变量及历史别名。[模板测试](../../extensions/domains/library/spaces/internal/spaces/watermark_test.go) · [Console 测试](../../../console/src/features/spaces/watermark.test.tsx)
   - [x] 当前文件、历史版本、目录说明、分享和 PDF 渲染均消费服务端水印。浏览器验证了管理台示例与 Web 阅读效果。[空间集成测试](../../extensions/domains/library/spaces/watermark_integration_test.go) · [Web 水印测试](../../../web/src/components/__tests__/WatermarkShield.test.tsx)
+
+---
+
+### ISS-017 非回环明文 HTTP 部署下会话 Cookie 被浏览器拒收导致无法登录且报错误导
+
+- **状态**：`fixed`（2026-12-10）
+- **级别**：`P1`（核心功能阻断）
+- **影响端**：`backend`、`console`、`web`
+- **提出日期**：2026-12-10
+- **修复前现象与根因**：`platform.sessionguard` 始终签发带 `Secure` 属性的 `kanri_session`，非回环明文 HTTP 浏览器会静默丢弃该 Cookie。登录后紧随的 `/api/v1/me` 返回 `401 auth.unauthenticated`，Console 直接将其原样弹出，Web 的 `refreshMe()` 则吞掉异常形成重定向死循环；部署脚本在代理模式下亦未对非回环 `http://` 入口做前置拦截或提示。
+- **修复摘要**：
+  - 后端在 `platform.sessionguard.cookies` 新增 `AUTH_SESSION_COOKIE_SECURE`（默认 `true`，`SERVER_TLS_MODE=direct` 下禁止设为 `false`），`CookiePolicy` 升级为请求感知的 `SetSessionForRequest` / `ClearSessionForRequest` 与策略化 `ReadSession`：显式启用 `false` 且请求为明文 HTTP 时签发并接受独立的 `kanri_session_http`（无 `Secure`，保留 `HttpOnly` + `SameSite=Lax`），HTTPS 请求始终签发 `kanri_session` 并拒绝 `kanri_session_http`。
+  - `accounts` 全量登录/注册/初始化/登出端点与 `setup/apply` 透传协议上下文；`GET /api/v1/system/setup/status` 与 `GET /api/v1/bootstrap` 动态下发 `sessionCookieSecure`，Setup Mode 装配同步纳入 `platform.sessionguard.cookies`。
+  - 部署生成器 [deploygen](../../tools/deploygen/deploy.sh.tmpl) 新增 `--session-cookie-secure` 专用参数：默认 `true` 下遇到非回环 `http://` 前置阻断并给出指引，显式 `false` 时透传 `AUTH_SESSION_COOKIE_SECURE=false` 并输出安全提示；Console/Web 部署脚本在非回环 `http://` 时输出对应提示，并同步更新 [部署文档](../../../deploy/README.md) 与 [认证契约](../specs/http-and-auth.md)。
+  - Console（`/setup`、`/bootstrap`、`/sign-in`）与 Web（`/login`、`/auth/magic-link`）接入前置非安全 HTTP 警示横幅与「登录成功但 `/api/v1/me` 返回 401」Cookie 拒收诊断提示，Web `refreshMe()` 改为向上抛出异常消除死循环；Console `/system` 基础设施卡片动态展示当前会话 Cookie 策略，两端 5 语种 locale 补齐。
+- **验收**：
+  - [x] 默认 `SecureOnly` 策略、明文 HTTP 隔离 Cookie（`kanri_session_http`）、HTTPS 拒绝 `kanri_session_http`、`SERVER_TLS_MODE=direct` 冲突拒绝与全链路 Setup 热切换验证通过。[Cookie 策略测试](../../extensions/platform/sessionguard/internal/cookie/policy_test.go) · [守卫测试](../../extensions/platform/sessionguard/internal/guard/modern_test.go) · [Setup 端到端测试](../../tests/compat/zero_config_setup_test.go)
+  - [x] 部署脚本默认阻断非回环 HTTP、禁止直连 TLS 搭配 `false`、显式 `false` 透传变量与前端警告均通过校验。[部署脚本测试](../../tools/deploygen/installer_test.go)
+  - [x] Console 与 Web 前置警示横幅、登录 200 + `/me` 401 诊断提示、五语 `i18next-cli` 键校验与生产构建全部通过。[Console 登录测试](../../../console/src/features/auth/sign-in.test.tsx) · [Web 登录测试](../../../web/src/features/auth/__tests__/LoginForm.test.tsx)

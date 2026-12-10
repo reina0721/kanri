@@ -37,6 +37,7 @@ var setupModeUnits = []string{
 	"integrations.pubsub.driver-memory",
 	"integrations.pubsub.driver-remote",
 	"integrations.pubsub.driver-stream",
+	"platform.sessionguard.cookies",
 	"platform.webpolicy",
 	"platform.webpolicy.admission",
 	"platform.webpolicy.json",
@@ -100,6 +101,7 @@ func RunWithDiagnostics(ctx context.Context, diagnostics io.Writer) (err error) 
 			"SERVER_HOST",
 			"SERVER_PORT",
 			"SERVER_TLS_MODE",
+			"AUTH_SESSION_COOKIE_SECURE",
 			"KANRI_CONSOLE_URL",
 		}
 		values, err = probeSource(ctx, append(probeKeys, setup.TimeoutPolicyKeys()...))
@@ -342,14 +344,19 @@ func printSetupBanner(w io.Writer, values map[string]string, coord *setup.Coordi
 	if strings.TrimSpace(values["SERVER_TLS_MODE"]) == "direct" {
 		scheme = "https"
 	}
+	cookieNotice := ""
+	if strings.EqualFold(strings.TrimSpace(values["AUTH_SESSION_COOKIE_SECURE"]), "false") {
+		cookieNotice = "  Session Cookie: HTTP compatibility mode (AUTH_SESSION_COOKIE_SECURE=false)\n"
+	}
 	_, _ = fmt.Fprintf(w,
 		"\n=================================================================\n"+
 			"  Kanri started in SETUP MODE (not yet configured)\n"+
 			"  Backend API : %s://%s:%s\n"+
 			"  Setup Wizard: %s\n"+
 			"  Remote / proxied Setup Token: %s\n"+
+			"%s"+
 			"=================================================================\n\n",
-		scheme, hostAddr, port, consoleURL, coord.SetupToken(),
+		scheme, hostAddr, port, consoleURL, coord.SetupToken(), cookieNotice,
 	)
 }
 
@@ -388,6 +395,9 @@ func bootstrapInitialAdmin(ctx context.Context, runningHandler http.Handler, adm
 	}
 	if admin.Origin != "" {
 		req.Header.Set("Origin", admin.Origin)
+	}
+	if admin.ForwardedProto != "" {
+		req.Header.Set("X-Forwarded-Proto", admin.ForwardedProto)
 	}
 	req.RemoteAddr = admin.RemoteAddr
 	if req.RemoteAddr == "" {

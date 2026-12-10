@@ -81,6 +81,9 @@ paths:
                         type: boolean
                       requiresSetupToken:
                         type: boolean
+                      sessionCookieSecure:
+                        description: Whether browser session cookies require the Secure attribute (false only when explicitly configured for plain-HTTP compatibility).
+                        type: boolean
                       dbMode:
                         type: string
                       cacheMode:

@@ -24,6 +24,10 @@ type BootstrapGuard interface {
 	Optional(func(http.ResponseWriter, *http.Request, *access.Principal)) http.HandlerFunc
 }
 
+type SessionCookiePolicy interface {
+	SecureOnly() bool
+}
+
 type SiteConfigProvider interface {
 	BuildSiteConfig(ctx context.Context) (any, error)
 }
@@ -51,6 +55,7 @@ type Dependencies struct {
 	DriverCatalog   storage.DriverCatalog
 	Responder       transport.Responder
 	Guard           BootstrapGuard
+	Cookies         SessionCookiePolicy
 	SiteConfig      SiteConfigProvider
 	BootstrapStatus BootstrapStatusChecker
 	ProfilesMe      MeProvider
@@ -73,9 +78,10 @@ type statusResponse struct {
 	TimeoutPolicy      *setupport.PublicTimeoutPolicy `json:"timeoutPolicy,omitempty"`
 	Configured         bool                           `json:"configured"`
 	Mode               string                         `json:"mode"`
-	IsLoopbackRequest  bool                           `json:"isLoopbackRequest"`
-	RequiresSetupToken bool                           `json:"requiresSetupToken"`
-	DBMode             string                         `json:"dbMode,omitempty"`
+	IsLoopbackRequest   bool                           `json:"isLoopbackRequest"`
+	RequiresSetupToken  bool                           `json:"requiresSetupToken"`
+	SessionCookieSecure bool                           `json:"sessionCookieSecure"`
+	DBMode              string                         `json:"dbMode,omitempty"`
 	CacheMode          string                         `json:"cacheMode,omitempty"`
 	StorageDriver      string                         `json:"storageDriver,omitempty"`
 	ConfiguredAt       string                         `json:"configuredAt,omitempty"`
@@ -165,6 +171,11 @@ func (h *Handler) buildStatus(r *http.Request) (statusResponse, error) {
 		return statusResponse{}, err
 	}
 
+	sessionCookieSecure := true
+	if h.deps.Cookies != nil {
+		sessionCookieSecure = h.deps.Cookies.SecureOnly()
+	}
+
 	if mode == setupport.ModeSetup {
 		defaults, dErr := h.deps.ConfigStore.Defaults(r.Context())
 		var defPtr *setupport.Defaults
@@ -179,27 +190,29 @@ func (h *Handler) buildStatus(r *http.Request) (statusResponse, error) {
 		}
 		policy := h.deps.Coordinator.TimeoutPolicy().Public()
 		return statusResponse{
-			TimeoutPolicy:      &policy,
-			Configured:         false,
-			Mode:               setupport.ModeSetup,
-			IsLoopbackRequest:  loopback,
-			RequiresSetupToken: reqToken,
-			Defaults:           defPtr,
-			DefaultTopology:    defTopo,
+			TimeoutPolicy:       &policy,
+			Configured:          false,
+			Mode:                setupport.ModeSetup,
+			IsLoopbackRequest:   loopback,
+			RequiresSetupToken:  reqToken,
+			SessionCookieSecure: sessionCookieSecure,
+			Defaults:            defPtr,
+			DefaultTopology:     defTopo,
 		}, nil
 	}
 
 	return statusResponse{
-		Configured:         true,
-		Mode:               setupport.ModeRunning,
-		IsLoopbackRequest:  loopback,
-		RequiresSetupToken: false,
-		DBMode:             summary.DBMode,
-		CacheMode:          summary.CacheMode,
-		StorageDriver:      summary.StorageDriver,
-		ConfiguredAt:       summary.ConfiguredAt,
-		StoreCount:         summary.StoreCount,
-		Roles:              summary.Roles,
+		Configured:          true,
+		Mode:                setupport.ModeRunning,
+		IsLoopbackRequest:   loopback,
+		RequiresSetupToken:  false,
+		SessionCookieSecure: sessionCookieSecure,
+		DBMode:              summary.DBMode,
+		CacheMode:           summary.CacheMode,
+		StorageDriver:       summary.StorageDriver,
+		ConfiguredAt:        summary.ConfiguredAt,
+		StoreCount:          summary.StoreCount,
+		Roles:               summary.Roles,
 	}, nil
 }
 
@@ -480,14 +493,19 @@ func (h *Handler) Apply() http.HandlerFunc {
 			return
 		}
 
+		forwardedProto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+		if r.TLS != nil {
+			forwardedProto = "https"
+		}
 		admin := setupport.AdminInitInput{
-			Email:      strings.TrimSpace(in.Admin.Email),
-			Username:   strings.TrimSpace(in.Admin.Username),
-			Password:   in.Admin.Password,
-			Nickname:   strings.TrimSpace(in.Admin.Nickname),
-			UserAgent:  r.UserAgent(),
-			RemoteAddr: r.RemoteAddr,
-			Origin:     r.Header.Get("Origin"),
+			Email:          strings.TrimSpace(in.Admin.Email),
+			Username:       strings.TrimSpace(in.Admin.Username),
+			Password:       in.Admin.Password,
+			Nickname:       strings.TrimSpace(in.Admin.Nickname),
+			UserAgent:      r.UserAgent(),
+			RemoteAddr:     r.RemoteAddr,
+			Origin:         r.Header.Get("Origin"),
+			ForwardedProto: forwardedProto,
 		}
 		if admin.Nickname == "" {
 			admin.Nickname = admin.Username

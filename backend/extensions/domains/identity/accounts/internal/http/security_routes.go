@@ -265,7 +265,7 @@ func (e securityEndpoints) requestDeactivation(w stdhttp.ResponseWriter, r *stdh
 	switch out.Status {
 	case session.DeactivationScheduled:
 		if e.cookies != nil {
-			e.cookies.ClearSession(w)
+			e.cookies.ClearSessionForRequest(w, r)
 		}
 		e.responder.OK(w, r, DeactivationData{
 			AccountID:               out.Record.AccountID,

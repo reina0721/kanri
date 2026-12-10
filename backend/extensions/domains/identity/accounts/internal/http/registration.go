@@ -50,7 +50,7 @@ func (e endpoints) bootstrapAdmin() stdhttp.HandlerFunc {
 		case api.AccountRegistered:
 			w.Header().Set("Cache-Control", "no-store")
 			if e.cookies != nil {
-				e.cookies.SetSession(w, res.Token, session.DefaultSessionTTL)
+				e.cookies.SetSessionForRequest(w, r, res.Token, session.DefaultSessionTTL)
 			}
 			var uid int64
 			if res.UID != nil {
@@ -141,7 +141,7 @@ func (e endpoints) register() stdhttp.HandlerFunc {
 		case api.AccountRegistered:
 			w.Header().Set("Cache-Control", "no-store")
 			if e.cookies != nil {
-				e.cookies.SetSession(w, res.Token, session.DefaultSessionTTL)
+				e.cookies.SetSessionForRequest(w, r, res.Token, session.DefaultSessionTTL)
 			}
 			var uid int64
 			if res.UID != nil {

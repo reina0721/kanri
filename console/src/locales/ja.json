@@ -101,7 +101,11 @@
     "brandingPublicUrlHelp": "任意。ログインメールと外部共有用のリンクに使います。ローカルやイントラネットでは空欄にできます。",
     "brandingPublicUrl": "公開ベース URL",
     "brandingDefaultLocale": "既定言語",
-    "brandingSupportEmail": "サポート連絡先メール"
+    "brandingSupportEmail": "サポート連絡先メール",
+    "insecureHttpBannerTitle": "平文 HTTP では Secure セッション Cookie を保存できません",
+    "insecureHttpBannerDesc": "非ループバックの平文 HTTP で接続していますが、サーバーは Secure Cookie を強制しています。ブラウザがログイン Cookie を拒否するため、HTTPS（推奨）または localhost/SSH トンネルを使用するか、LAN・一時検証向けにバックエンドで --session-cookie-secure false（AUTH_SESSION_COOKIE_SECURE=false）を有効にしてください。",
+    "sessionCookieRejected": "サーバー側でのサインインは成功しましたが、ブラウザにセッション Cookie が保存されませんでした。ブラウザの Cookie 設定、リバースプロキシのヘッダー、または --root-domain を確認してください。",
+    "sessionCookieRejectedInsecureHttp": "サーバー側でのサインインは成功しましたが、平文 HTTP のためブラウザが Secure セッション Cookie を拒否しました。HTTPS に切り替えるか、localhost SSH トンネル経由でアクセスするか、バックエンドで --session-cookie-secure false を指定してください。"
   },
   "dashboard": {
     "title": "ダッシュボード",
@@ -659,6 +663,9 @@
       "manageTopologyBtn": "ストレージトポロジ管理",
       "storeCountBadge": "{{count}} ストア",
       "rolesOverviewLabel": "有効なロールバインディング",
+      "sessionCookieLabel": "セッション Cookie ポリシー",
+      "sessionCookieSecureOnly": "HTTPS Secure のみ",
+      "sessionCookieHttpCompat": "HTTP 互換（非暗号化）",
       "reconfigBtn": "インフラ再設定",
       "dialogTitle": "インフラ再設定（DB / キャッシュ / ストレージ）",
       "dialogDesc": "すべての接続テスト通過後に config.json へ原子保存されます（空欄のパスワードは既存値を保持）。",
@@ -901,6 +908,8 @@
     "applying": "有効化および無停止切り替え中...",
     "applyNote": "設定は config.json (0600) に保存され、完了後は初期セットアップ API が永久にロックされます。",
     "brandingWriteFailed": "初期設定は完了しましたが、サイトのブランド設定を保存できませんでした。「システム → ランタイム設定 → site.branding」で再設定してください。",
+    "sessionCookieRejected": "初期設定とスーパー管理者の作成は完了しましたが、ブラウザがセッション Cookie を保持できませんでした。Cookie 設定やプロキシ構成を確認して再度サインインしてください。",
+    "sessionCookieRejectedInsecureHttp": "初期設定とスーパー管理者の作成は完了しましたが、平文 HTTP のためブラウザが Secure セッション Cookie を拒否しました。HTTPS に切り替えるか localhost SSH トンネルを使用するか、バックエンドで --session-cookie-secure false を有効にしてください。",
     "appliedSuccess": "Kanri の初期設定が完了し、稼働モードへ移行しました！",
     "appliedExistingDb": "既存データベースに接続しました。既存の管理者アカウントでサインインしてください。",
     "unreachableTitle": "Kanri バックエンドに接続できません",

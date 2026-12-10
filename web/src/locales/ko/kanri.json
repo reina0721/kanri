@@ -64,7 +64,11 @@
     "loggingIn": "로그인 중...",
     "logout": "로그아웃",
     "loginFailed": "계정 정보가 올바르지 않습니다. 다시 확인해 주세요.",
-    "adminConsole": "관리 콘솔"
+    "adminConsole": "관리 콘솔",
+    "insecureHttpBannerTitle": "평문 HTTP에서는 Secure 세션 쿠키를 저장할 수 없습니다",
+    "insecureHttpBannerDesc": "비루프백 평문 HTTP로 접속 중이지만 서버가 Secure 쿠키를 강제하고 있어 브라우저가 로그인 쿠키를 거부합니다. HTTPS(권장) 또는 localhost/SSH 터널을 사용하거나, 내부망·임시 HTTP 환경에서는 관리자에게 백엔드 --session-cookie-secure false 설정을 요청하세요.",
+    "sessionCookieRejected": "서버 로그인은 성공했으나 브라우저가 세션 쿠키를 저장하지 못했습니다. 브라우저 쿠키 설정 또는 리버스 프록시 구성을 확인하세요.",
+    "sessionCookieRejectedInsecureHttp": "서버 로그인은 성공했으나 평문 HTTP 연결로 인해 브라우저가 Secure 세션 쿠키를 거부했습니다. HTTPS로 전환하거나 localhost SSH 터널을 사용하거나, 백엔드에 --session-cookie-secure false를 지정하세요."
   },
   "stepUp": {
     "title": "추가 보안 인증",

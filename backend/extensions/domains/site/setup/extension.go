@@ -26,6 +26,7 @@ type Inputs struct {
 	DriverCatalog   storage.DriverCatalog
 	Responder       transport.Responder
 	Guard           httpapi.BootstrapGuard
+	Cookies         httpapi.SessionCookiePolicy
 	SiteConfig      httpapi.SiteConfigProvider
 	BootstrapStatus httpapi.BootstrapStatusChecker
 	ProfilesMe      httpapi.MeProvider
@@ -47,6 +48,7 @@ func Register(in Inputs) error {
 		DriverCatalog:   in.DriverCatalog,
 		Responder:       in.Responder,
 		Guard:           in.Guard,
+		Cookies:         in.Cookies,
 		SiteConfig:      in.SiteConfig,
 		BootstrapStatus: in.BootstrapStatus,
 		ProfilesMe:      in.ProfilesMe,

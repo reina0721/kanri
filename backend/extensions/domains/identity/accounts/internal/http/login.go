@@ -142,7 +142,7 @@ func (e endpoints) writeSignInResult(w stdhttp.ResponseWriter, r *stdhttp.Reques
 	case signin.Authenticated:
 		w.Header().Set("Cache-Control", "no-store")
 		if e.cookies != nil {
-			e.cookies.SetSession(w, res.Token, session.DefaultSessionTTL)
+			e.cookies.SetSessionForRequest(w, r, res.Token, session.DefaultSessionTTL)
 		}
 		var uid int64
 		if res.UID != nil {
@@ -284,7 +284,7 @@ func (e endpoints) logout(w stdhttp.ResponseWriter, r *stdhttp.Request, principa
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if e.cookies != nil {
-		e.cookies.ClearSession(w)
+		e.cookies.ClearSessionForRequest(w, r)
 	}
 	e.responder.NoContent(w, r)
 }
@@ -297,7 +297,7 @@ func (e endpoints) logoutAll(w stdhttp.ResponseWriter, r *stdhttp.Request, princ
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if !keepCurrent && e.cookies != nil {
-		e.cookies.ClearSession(w)
+		e.cookies.ClearSessionForRequest(w, r)
 	}
 	e.responder.NoContent(w, r)
 }
@@ -346,7 +346,7 @@ func (e endpoints) revokeSession(w stdhttp.ResponseWriter, r *stdhttp.Request, p
 		return
 	}
 	if sid == principal.SessionID && e.cookies != nil {
-		e.cookies.ClearSession(w)
+		e.cookies.ClearSessionForRequest(w, r)
 	}
 	e.responder.NoContent(w, r)
 }

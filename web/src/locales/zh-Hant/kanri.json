@@ -64,7 +64,11 @@
     "loggingIn": "登入中...",
     "logout": "登出",
     "loginFailed": "登入失敗，請檢查帳號與密碼",
-    "adminConsole": "前往管理控制台"
+    "adminConsole": "前往管理控制台",
+    "insecureHttpBannerTitle": "非回環明文 HTTP 無法儲存安全工作階段 Cookie",
+    "insecureHttpBannerDesc": "目前透過非本機明文 HTTP 存取，但後端強制簽發 Secure Cookie，瀏覽器將拒收登入狀態。建議改用 HTTPS 或透過 localhost / SSH 通道存取；純內網或臨時 HTTP 試用請聯絡管理員在後端啟用 --session-cookie-secure false。",
+    "sessionCookieRejected": "伺服器端登入已成功，但瀏覽器未儲存工作階段 Cookie。請檢查瀏覽器 Cookie 原則或反向代理設定。",
+    "sessionCookieRejectedInsecureHttp": "伺服器端登入已成功，但瀏覽器在非回環明文 HTTP 下拒收了 Secure 工作階段 Cookie。請改用 HTTPS、透過 localhost SSH 通道存取，或在後端啟用 --session-cookie-secure false 後再登入。"
   },
   "stepUp": {
     "title": "敏感操作二次驗證",

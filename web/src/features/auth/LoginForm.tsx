@@ -9,9 +9,14 @@ import { resolveApiUrl } from '@/lib/api/client'
 import { FactorEnrollment } from './FactorEnrollment'
 import { KanriApiError } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
+import {
+  isBrowserInsecureForSecureCookie,
+  isSessionCookieRejectedError,
+  shouldWarnInsecureHttpSession,
+} from '@/lib/sessionTransport'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
-import { BookOpenCheck, CheckCircle2, Loader2, Mail } from 'lucide-react'
+import { BookOpenCheck, CheckCircle2, Loader2, Mail, ShieldAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
@@ -29,6 +34,7 @@ export default function LoginForm() {
   const navigate = useNavigate()
 
   const profile = useSessionStore((s) => s.profile)
+  const sessionCookieSecure = useSessionStore((s) => s.sessionCookieSecure)
   const refreshMe = useSessionStore((s) => s.refreshMe)
   const siteConfig = useSiteConfigStore((s) => s.config)
 
@@ -102,6 +108,7 @@ export default function LoginForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
+    let loggedIn = false
     try {
       const trimmed = identifier.trim()
       const isEmail = trimmed.includes('@')
@@ -115,9 +122,20 @@ export default function LoginForm() {
           ? { verificationCode: emailCode.trim() }
           : {}),
       })
+      loggedIn = true
       await refreshMe()
       navigate(redirectTo, { replace: true })
     } catch (err) {
+      if (loggedIn && isSessionCookieRejectedError(err)) {
+        toast.error(
+          t(
+            isBrowserInsecureForSecureCookie()
+              ? 'auth.sessionCookieRejectedInsecureHttp'
+              : 'auth.sessionCookieRejected',
+          ),
+        )
+        return
+      }
       if (err instanceof KanriApiError && err.code === 'accounts.mfa_enrollment_required' && typeof err.params?.enrollmentToken === 'string') {
         setEnrollmentToken(err.params.enrollmentToken)
         setPassword('')
@@ -187,6 +205,20 @@ export default function LoginForm() {
             {siteConfig.siteTagline?.trim() || t('auth.subtitle')}
           </p>
         </div>
+
+        {shouldWarnInsecureHttpSession(sessionCookieSecure) && (
+          <div
+            role="alert"
+            data-testid="insecure-http-session-alert"
+            className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-left text-xs text-destructive"
+          >
+            <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+            <div className="space-y-1">
+              <p className="font-medium">{t('auth.insecureHttpBannerTitle')}</p>
+              <p className="leading-relaxed opacity-90">{t('auth.insecureHttpBannerDesc')}</p>
+            </div>
+          </div>
+        )}
 
         {enrollmentToken ? (
           <section className="space-y-3">

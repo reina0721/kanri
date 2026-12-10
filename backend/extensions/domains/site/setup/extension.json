@@ -50,6 +50,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.Cookies",
+          "name": "sessionguard.cookies",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.SiteConfig",
           "name": "runtimeconfig.site-config",
           "range": "1.0",

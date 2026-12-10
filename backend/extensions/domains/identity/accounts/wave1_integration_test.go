@@ -129,11 +129,11 @@ func (g wave1Guard) RequirePermission(_ string, next func(http.ResponseWriter, *
 
 type wave1Cookies struct{}
 
-func (wave1Cookies) SetSession(w http.ResponseWriter, rawToken string, _ time.Duration) {
+func (wave1Cookies) SetSessionForRequest(w http.ResponseWriter, _ *http.Request, rawToken string, _ time.Duration) {
 	http.SetCookie(w, &http.Cookie{Name: "kanri_session", Value: rawToken, Path: "/"})
 }
 
-func (wave1Cookies) ClearSession(w http.ResponseWriter) {
+func (wave1Cookies) ClearSessionForRequest(w http.ResponseWriter, _ *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: "kanri_session", Value: "", MaxAge: -1, Path: "/"})
 }
 

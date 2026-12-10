@@ -4,15 +4,15 @@
 
 每个服务只执行对应的一条命令。首次安装和升级使用相同入口。命令在 Linux 主机的 Bash 中执行，需要可访问本机 Docker Engine 的账户、BuildKit、curl、sha256sum 和常用 Unix 工具。查询发布渠道时使用 jq，主机没有 jq 时脚本通过 Docker 运行 jq。目标平台支持 Linux AMD64 和 ARM64。
 
-三端脚本均来自 `main` 主分支，部署版本由 `--version` 从 [GitHub Releases](https://github.com/reina0721/kanri/releases) 选择。当前发布的 [v0.1.0-rc.1](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.1) 属于预览版。需要固定脚本本身时，把命令 URL 中的 `/main/` 替换为对应的 `/v0.1.0-rc.1/`，并传入同一版本标签。
+三端脚本均来自 `main` 主分支，部署版本由 `--version` 从 [GitHub Releases](https://github.com/reina0721/kanri/releases) 选择。当前发布的 [v0.1.0-rc.2](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.2) 属于预览版。需要固定脚本本身时，把命令 URL 中的 `/main/` 替换为对应的 `/v0.1.0-rc.2/`，并传入同一版本标签。
 
 ## 发布渠道
 
 | 部署参数 | Git 标签格式 | GitHub Release |
 | --- | --- | --- |
-| `--version preview`（默认） | `vX.Y.Z-后缀`，如 `v0.1.0-rc.1` | 最新公开预览版，标记为 Pre-release |
+| `--version preview`（默认） | `vX.Y.Z-后缀`，如 `v0.1.0-rc.2` | 最新公开预览版，标记为 Pre-release |
 | `--version stable` | `vX.Y.Z`，如 `v0.1.0` | 最新公开正式版，发布时标记为 Latest |
-| `--version v0.1.0-rc.1` | 完整标签 | 固定下载该版本，不跟随渠道更新 |
+| `--version v0.1.0-rc.2` | 完整标签 | 固定下载该版本，不跟随渠道更新 |
 
 渠道按发布时间排序，同时核对版本标签和 GitHub 的预览标记，忽略草稿。所选渠道没有公开版本时，脚本在替换容器前停止。正式版和预览版互不回退。
 
@@ -31,7 +31,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
   --health-timeout 330 --tls-mode proxy \
   --tls-cert '' --tls-key '' \
   --data-dir /opt/kanri/data --container-data-dir /data \
-  --server-env prod --root-domain '' --setup-require-token true \
+  --server-env prod --root-domain '' --setup-require-token true --session-cookie-secure true \
   --web-url http://localhost:5173 --console-url http://localhost:5174 \
   --allowed-origins http://localhost:5173,http://localhost:5174 --trusted-proxies '' \
   --log-level info --max-file-bytes 536870912 \
@@ -110,6 +110,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 | `--allowed-origins` | 逗号分隔，`auto` | 自动采用 Web、Console 的公开地址。显式设置同时传给 `CORS_ALLOWED_ORIGINS` 和 `ADMISSION_ALLOWED_ORIGINS` |
 | `--trusted-proxies` | 逗号分隔的 CIDR，空 | `ADMISSION_TRUSTED_PROXIES`，仅填写实际受信任的转发节点 |
 | `--setup-require-token` | 布尔 `true` | 回环访问也要求设置令牌。设为 `false` 仍会校验远程请求 |
+| `--session-cookie-secure` | 布尔 `true` | `AUTH_SESSION_COOKIE_SECURE`。默认为 `true`，浏览器会话 Cookie 强制带 `Secure`。仅在纯内网或临时无证书明文 HTTP 场景且 `--tls-mode proxy` 下可显式设为 `false`（以独立的 `kanri_session_http` 与 HTTPS 会话隔离）；非回环 `http://` 地址未设为 `false` 时脚本会在替换容器前停止 |
 | `--log-level` | 枚举 `info` | `debug`、`info`、`warn`、`error` |
 | `--max-file-bytes` | 正整数 `536870912` | `STORAGE_MAX_FILE_BYTES`，默认 512 MiB，站点或空间配额还可降低上限 |
 | `--general-worker`、`--heavy-worker` | 布尔，均为 `true` | 分别启用普通任务和重型任务 |
@@ -144,7 +145,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
   --health-timeout 330 --tls-mode direct \
   --tls-cert /etc/kanri/backend/fullchain.pem --tls-key /etc/kanri/backend/privkey.pem \
   --data-dir /opt/kanri/data --container-data-dir /data \
-  --server-env prod --root-domain example.com --setup-require-token true \
+  --server-env prod --root-domain example.com --setup-require-token true --session-cookie-secure true \
   --web-url https://files.example.com --console-url https://manage.example.com \
   --allowed-origins https://files.example.com,https://manage.example.com --trusted-proxies '' \
   --log-level info --max-file-bytes 536870912 \
@@ -180,6 +181,8 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 ```
 
 已有 HTTPS 网关时，各服务仍可单独选择 `--tls-mode proxy`，去掉证书参数，宿主机端口只能由受信任的网关访问。`--public-url`、`--web-url` 和 `--console-url` 继续填写浏览器使用的 HTTPS 地址。`--api-target` 使用对应后端的实际内部协议和端口。
+
+纯内网或等待域名证书生效前的临时明文 HTTP 试跑场景下，需将三端 `--host-ip` 改为 `0.0.0.0`（或实际内网网卡）、填入对应的 `http://<IP>:<端口>` 地址，并在后端显式传入 `--session-cookie-secure false`。切换到 HTTPS 后应改回 `--session-cookie-secure true`。
 
 ## 升级与回退
 

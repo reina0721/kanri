@@ -46,6 +46,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.Cookies",
+          "name": "sessionguard.cookies",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "accepts": [
@@ -142,7 +149,7 @@
       ]
     },
     {
-      "settings": "in.Domain",
+      "settings": "in.Settings",
       "loadMode": "section",
       "id": "platform.sessionguard.cookies",
       "register": "BindCookies",
@@ -158,7 +165,9 @@
       "load": "LoadCookies",
       "config": [
         "SERVER_ENV",
-        "SERVER_ROOT_URL"
+        "SERVER_ROOT_URL",
+        "SERVER_TLS_MODE",
+        "AUTH_SESSION_COOKIE_SECURE"
       ],
       "provides": [
         {

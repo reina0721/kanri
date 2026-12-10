@@ -127,6 +127,7 @@ type ProofInputs struct {
 	Admission              admission.Policy
 	Responder              transport.Responder
 	Clock                  clock.Source
+	Cookies                api.CookiePolicy
 }
 
 func BindProofs(in ProofInputs) (result *api.Auth, err error) {
@@ -175,5 +176,6 @@ func BindProofs(in ProofInputs) (result *api.Auth, err error) {
 		Policy:              in.Admission,
 		Responder:           in.Responder,
 		Clock:               in.Clock,
+		Cookies:             in.Cookies,
 	}), nil
 }

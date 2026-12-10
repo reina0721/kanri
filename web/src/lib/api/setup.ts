@@ -18,6 +18,7 @@ export interface SetupStatus {
   mode: 'setup' | 'running'
   isLoopbackRequest: boolean
   requiresSetupToken: boolean
+  sessionCookieSecure?: boolean
   dbMode?: string
   cacheMode?: string
   storageDriver?: string

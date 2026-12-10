@@ -13,6 +13,9 @@ is_origin() {
   [[ $1 =~ ^https?://[[:alnum:]]([[:alnum:]_.-]*[[:alnum:]])?(:([0-9]+))?$ ]] || return 1
   [[ -z ${BASH_REMATCH[3]} ]] || is_port "${BASH_REMATCH[3]}"
 }
+is_loopback_origin() {
+  [[ $1 =~ ^http://(localhost|127\.0\.0\.1)(:[0-9]+)?$ ]]
+}
 fetch() {
   curl -q -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
     --proto '=https,http' --proto-redir '=https' "$@"
@@ -84,7 +87,7 @@ deploy() {
     [tls-mode]=proxy [tls-cert]='' [tls-key]='' [health-timeout]=<%if .Backend%>330<%else%>60<%end%>
 <%if .Backend%>    [data-dir]=/opt/kanri/data [container-data-dir]=/data
     [server-env]=prod [root-domain]='' [console-url]=http://localhost:5174 [web-url]=http://localhost:5173
-    [allowed-origins]=auto [trusted-proxies]='' [setup-require-token]=true
+    [allowed-origins]=auto [trusted-proxies]='' [setup-require-token]=true [session-cookie-secure]=true
     [log-level]=info [max-file-bytes]=536870912 [general-worker]=true [heavy-worker]=true
 <%else%>    [api-target]=http://kanri-backend:30000 [public-url]=http://localhost:<%.Port%>
     [<%.Peer%>-url]=http://localhost:<%if eq .Name "web"%>5174<%else%>5173<%end%>
@@ -111,7 +114,7 @@ deploy() {
       [[ $value == *=* && $var =~ ^[A-Z][A-Z0-9_]+$ ]] || fail "expected --$key KEY=VALUE"
       [[ ! -v supplied[$var] ]] || fail "duplicate $var"
       case "$var" in
-        SERVER_*|SSL_CERT|SSL_KEY|KANRI_DATA_DIR|KANRI_CONSOLE_URL|KANRI_WEB_URL|KANRI_SETUP_REQUIRE_TOKEN|CORS_ALLOWED_ORIGINS|ADMISSION_ALLOWED_ORIGINS|ADMISSION_TRUSTED_PROXIES|LOG_LEVEL|STORAGE_MAX_FILE_BYTES|JOBS_GENERAL_WORKER_ENABLED|JOBS_HEAVY_ENABLED)
+        SERVER_*|SSL_CERT|SSL_KEY|KANRI_DATA_DIR|KANRI_CONSOLE_URL|KANRI_WEB_URL|KANRI_SETUP_REQUIRE_TOKEN|AUTH_SESSION_COOKIE_SECURE|CORS_ALLOWED_ORIGINS|ADMISSION_ALLOWED_ORIGINS|ADMISSION_TRUSTED_PROXIES|LOG_LEVEL|STORAGE_MAX_FILE_BYTES|JOBS_GENERAL_WORKER_ENABLED|JOBS_HEAVY_ENABLED)
           fail "use the dedicated option for $var" ;;
         <% .Keys %>) ;;
         *) fail "unknown project setting $var" ;;
@@ -169,9 +172,19 @@ deploy() {
   [[ -z ${opt[root-domain]} || ${opt[root-domain]} =~ ^[a-zA-Z0-9.-]+$ ]] || fail 'invalid --root-domain'
   [[ ${opt[max-file-bytes]} =~ ^[1-9][0-9]*$ ]] || fail 'invalid --max-file-bytes'
   [[ ${opt[log-level]} =~ ^(debug|info|warn|error)$ ]] || fail 'invalid --log-level'
-  for key in setup-require-token general-worker heavy-worker; do
+  for key in setup-require-token session-cookie-secure general-worker heavy-worker; do
     [[ ${opt[$key]} =~ ^(true|false)$ ]] || fail "invalid --$key"
   done
+  [[ ${opt[tls-mode]} != direct || ${opt[session-cookie-secure]} == true ]] || fail '--session-cookie-secure false is incompatible with --tls-mode direct'
+  if [[ ${opt[session-cookie-secure]} == true ]]; then
+    for key in web-url console-url; do
+      if [[ ${opt[$key]} == http://* ]] && ! is_loopback_origin "${opt[$key]}"; then
+        fail "non-loopback HTTP --$key (${opt[$key]}) cannot persist Secure session cookies in browsers; use https:// or pass --session-cookie-secure false for plain-HTTP LAN/temporary deployments"
+      fi
+    done
+  else
+    printf 'Kanri: warning: plain-HTTP session cookie mode enabled (--session-cookie-secure false); use HTTPS with --session-cookie-secure true for internet-facing deployments\n' >&2
+  fi
   if [[ ${opt[allowed-origins]} == auto ]]; then
     opt[allowed-origins]="${opt[web-url]},${opt[console-url]}"
   fi
@@ -185,10 +198,15 @@ deploy() {
     --env "KANRI_CONSOLE_URL=${opt[console-url]}/setup"
     --env "CORS_ALLOWED_ORIGINS=${opt[allowed-origins]}" --env "ADMISSION_ALLOWED_ORIGINS=${opt[allowed-origins]}"
     --env "ADMISSION_TRUSTED_PROXIES=${opt[trusted-proxies]}"
-    --env "KANRI_SETUP_REQUIRE_TOKEN=${opt[setup-require-token]}" --env "LOG_LEVEL=${opt[log-level]}"
+    --env "KANRI_SETUP_REQUIRE_TOKEN=${opt[setup-require-token]}"
+    --env "AUTH_SESSION_COOKIE_SECURE=${opt[session-cookie-secure]}"
+    --env "LOG_LEVEL=${opt[log-level]}"
     --env "STORAGE_MAX_FILE_BYTES=${opt[max-file-bytes]}"
     --env "JOBS_GENERAL_WORKER_ENABLED=${opt[general-worker]}" --env "JOBS_HEAVY_ENABLED=${opt[heavy-worker]}")
 <%else%>  [[ $scheme != https || ${opt[public-url]} == https://* ]] || fail 'direct TLS requires an HTTPS --public-url'
+  if [[ ${opt[public-url]} == http://* ]] && ! is_loopback_origin "${opt[public-url]}"; then
+    printf 'Kanri: warning: non-loopback HTTP --public-url (%s) requires HTTPS or backend --session-cookie-secure false for browser sign-in\n' "${opt[public-url]}" >&2
+  fi
   extra+=(--env "LISTEN_HOST=${opt[listen-host]}" --env "LISTEN_PORT=${opt[listen-port]}"
     --env "TLS_MODE=${opt[tls-mode]}" --env "API_TARGET=${opt[api-target]}"
     --env "PUBLIC_URL=${opt[public-url]}" --env "WEB_URL=${opt[<%if eq .Name "web"%>public-url<%else%>web-url<%end%>]}"

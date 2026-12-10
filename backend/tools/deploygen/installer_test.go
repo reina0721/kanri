@@ -154,3 +154,63 @@ func TestDeploymentTransaction(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainHTTPSessionCookieGuards(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if runtime.GOOS == "windows" {
+		bash = filepath.Join(os.Getenv("ProgramFiles"), "Git", "bin", "bash.exe")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	run := func(app string, extra ...string) (string, error) {
+		args := append([]string{"-c", fixture, "fixture", app, "success"}, extra...)
+		cmd := exec.CommandContext(t.Context(), bash, args...)
+		cmd.Dir = filepath.Join("..", "..", "..", "deploy", app)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+
+	// 1. Backend rejects non-loopback HTTP URLs under default --session-cookie-secure true.
+	log, err := run("backend", "--console-url", "http://198.51.100.10:5174", "--web-url", "http://198.51.100.10:5173")
+	if err == nil || !strings.Contains(log, "cannot persist Secure session cookies") || strings.Contains(log, "docker build") {
+		t.Fatalf("expected fail-fast rejection for non-loopback HTTP, got err=%v log:\n%s", err, log)
+	}
+
+	// 2. Backend rejects --session-cookie-secure false under --tls-mode direct.
+	cert := filepath.Join(t.TempDir(), "cert.pem")
+	key := filepath.Join(t.TempDir(), "key.pem")
+	if wErr := os.WriteFile(cert, []byte("cert"), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if wErr := os.WriteFile(key, []byte("key"), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	toPosix := func(p string) string {
+		if runtime.GOOS != "windows" {
+			return p
+		}
+		p = filepath.ToSlash(p)
+		if len(p) >= 2 && p[1] == ':' {
+			return "/" + strings.ToLower(p[:1]) + p[2:]
+		}
+		return p
+	}
+	log, err = run("backend", "--tls-mode", "direct", "--tls-cert", toPosix(cert), "--tls-key", toPosix(key), "--session-cookie-secure", "false")
+	if err == nil || !strings.Contains(log, "incompatible with --tls-mode direct") || strings.Contains(log, "docker build") {
+		t.Fatalf("expected direct-TLS conflict error, got err=%v log:\n%s", err, log)
+	}
+
+	// 3. Backend accepts non-loopback HTTP when explicitly opting into --session-cookie-secure false.
+	log, err = run("backend", "--console-url", "http://198.51.100.10:5174", "--web-url", "http://198.51.100.10:5173", "--session-cookie-secure", "false")
+	if err != nil || !strings.Contains(log, "AUTH_SESSION_COOKIE_SECURE=false") || !strings.Contains(log, "plain-HTTP session cookie mode enabled") {
+		t.Fatalf("expected plain-HTTP opt-in success with warning, got err=%v log:\n%s", err, log)
+	}
+
+	// 4. Console & Web emit a warning on non-loopback HTTP --public-url in proxy mode.
+	for _, app := range []string{"console", "web"} {
+		log, err = run(app, "--public-url", "http://198.51.100.10:5174")
+		if err != nil || !strings.Contains(log, "requires HTTPS or backend --session-cookie-secure false") {
+			t.Fatalf("%s: expected non-loopback HTTP warning, got err=%v log:\n%s", app, err, log)
+		}
+	}
+}

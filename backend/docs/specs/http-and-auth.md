@@ -14,7 +14,7 @@
 
 ## 2. Authentication Modes
 
-1. **Browser Session Cookie (`kanri_session`)**: `HttpOnly`, `Secure`, `SameSite=Lax` opaque session cookie for Web Client & Web Console. Mutating requests enforce Origin/CSRF validation.
+1. **Browser Session Cookie (`kanri_session`)**: `HttpOnly`, `Secure`, `SameSite=Lax` opaque session cookie for Web Client & Web Console. Mutating requests enforce Origin/CSRF validation. Setting `AUTH_SESSION_COOKIE_SECURE=false` under `SERVER_TLS_MODE=proxy` (rejected under `SERVER_TLS_MODE=direct`) explicitly enables plain-HTTP compatibility using an isolated `kanri_session_http` cookie (`HttpOnly`, `SameSite=Lax`, without `Secure`) for non-TLS requests only; HTTPS requests always issue `kanri_session` (`Secure`) and never accept `kanri_session_http`. The active policy is exposed as `sessionCookieSecure` in `GET /api/v1/system/setup/status` and `GET /api/v1/bootstrap`.
 2. **Personal Access Token (`Authorization: Bearer kr_pat_...`)**: Scoped token designed for the Windows Desktop Client and automation.
    - Available scopes: `profile:read`, `spaces:read`, `files:preview`, `files:download`, `files:write`, `files:delete`, `history:restore`, `sync:pull`, `sync:push`, `acl:manage`.
    - Security boundary: PAT principals NEVER inherit platform super-admin ACL override privileges (`admin.spaces.override-acl`), ensuring compromised desktop tokens remain bounded strictly by explicit ACLs and PAT scopes.

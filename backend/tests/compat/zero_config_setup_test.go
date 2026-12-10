@@ -411,3 +411,130 @@ func TestZeroConfigTwoPhaseSetupHotSwitchAndPersistence(t *testing.T) {
 		t.Fatalf("unexpected dashboard health summary: %+v", dashEnv)
 	}
 }
+
+func TestPlainHTTPSessionCookieCompatibilityEndToEnd(t *testing.T) {
+	dataDir := t.TempDir()
+	port := freePort(t)
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+
+	t.Chdir(t.TempDir())
+	for _, k := range []string{"DATABASE_URI", "DATABASE_MODE", "DATABASE_NAME", "DATABASE_EMBEDDED_PATH", "MONGODB_URI"} {
+		if prev, had := os.LookupEnv(k); had {
+			t.Cleanup(func() { _ = os.Setenv(k, prev) })
+		}
+		_ = os.Unsetenv(k)
+	}
+	t.Setenv("KANRI_DATA_DIR", dataDir)
+	t.Setenv("SERVER_ENV", "prod")
+	t.Setenv("SERVER_HOST", "127.0.0.1")
+	t.Setenv("SERVER_PORT", strconv.Itoa(port))
+	t.Setenv("SERVER_TLS_MODE", "proxy")
+	t.Setenv("AUTH_SESSION_COOKIE_SECURE", "false")
+	t.Setenv("CORS_ALLOWED_ORIGINS", baseURL)
+	t.Setenv("ADMISSION_ALLOWED_ORIGINS", baseURL)
+	t.Setenv("KANRI_SETUP_REQUIRE_TOKEN", "false")
+	t.Setenv("LOG_LEVEL", "error")
+
+	diag := &syncBuffer{}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- serverfull.RunWithDiagnostics(ctx, diag)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(15 * time.Second):
+		}
+	})
+
+	waitHealthy(t, baseURL, done, diag)
+	if !strings.Contains(diag.String(), "AUTH_SESSION_COOKIE_SECURE=false") {
+		t.Fatalf("expected setup banner notice for AUTH_SESSION_COOKIE_SECURE=false, got:\n%s", diag.String())
+	}
+
+	client := &http.Client{Timeout: 10 * time.Second}
+
+	// 1. Setup Mode reports sessionCookieSecure: false.
+	stResp, err := client.Get(baseURL + "/api/v1/system/setup/status")
+	if err != nil || stResp.StatusCode != http.StatusOK {
+		t.Fatalf("setup status failed: err=%v resp=%v", err, stResp)
+	}
+	var stEnv map[string]any
+	_ = json.NewDecoder(stResp.Body).Decode(&stEnv)
+	_ = stResp.Body.Close()
+	if stEnv["data"].(map[string]any)["sessionCookieSecure"] != false {
+		t.Fatalf("expected setup status sessionCookieSecure=false, got %+v", stEnv)
+	}
+
+	// 2. Setup apply over plain HTTP issues non-Secure kanri_session_http.
+	applyPayload, _ := json.Marshal(map[string]any{
+		"database":      map[string]any{"mode": "embedded"},
+		"cache":         map[string]any{"mode": "memory"},
+		"objectStorage": map[string]any{"driver": "local"},
+		"admin": map[string]any{
+			"email":    "plain@kanri.local",
+			"username": "plainadmin",
+			"password": "PlainPassword123!",
+		},
+	})
+	applyReq, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, baseURL+"/api/v1/system/setup/apply", bytes.NewReader(applyPayload))
+	applyReq.Header.Set("Content-Type", "application/json")
+	applyReq.Header.Set("Origin", baseURL)
+	applyReq.Header.Set("X-Forwarded-Proto", "http")
+	applyResp, err := client.Do(applyReq)
+	if err != nil || applyResp.StatusCode != http.StatusOK {
+		t.Fatalf("setup apply failed: err=%v resp=%v diag=%s", err, applyResp, diag.String())
+	}
+	var httpCookie *http.Cookie
+	for _, c := range applyResp.Cookies() {
+		if c.Name == "kanri_session_http" {
+			httpCookie = c
+		}
+	}
+	_ = applyResp.Body.Close()
+	if httpCookie == nil || httpCookie.Value == "" || httpCookie.Secure || !httpCookie.HttpOnly {
+		t.Fatalf("expected non-Secure HttpOnly kanri_session_http cookie from setup apply, got %+v", applyResp.Cookies())
+	}
+
+	// 3. GET /api/v1/me succeeds with kanri_session_http on plain HTTP.
+	meReq, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+"/api/v1/me", nil)
+	meReq.Header.Set("X-Forwarded-Proto", "http")
+	meReq.AddCookie(httpCookie)
+	meResp, err := client.Do(meReq)
+	if err != nil || meResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected /api/v1/me=200 with kanri_session_http on HTTP, got err=%v code=%v", err, meResp)
+	}
+	_ = meResp.Body.Close()
+
+	// 4. HTTPS-forwarded GET /api/v1/me MUST reject kanri_session_http (scheme isolation).
+	meHTTPSReq, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+"/api/v1/me", nil)
+	meHTTPSReq.Header.Set("X-Forwarded-Proto", "https")
+	meHTTPSReq.AddCookie(httpCookie)
+	meHTTPSResp, err := client.Do(meHTTPSReq)
+	if err != nil || meHTTPSResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected /api/v1/me=401 when presenting kanri_session_http on HTTPS, got err=%v code=%v", err, meHTTPSResp)
+	}
+	_ = meHTTPSResp.Body.Close()
+
+	// 5. Logout clears both kanri_session and kanri_session_http.
+	logoutReq, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, baseURL+"/api/v1/auth/logout", nil)
+	logoutReq.Header.Set("Origin", baseURL)
+	logoutReq.Header.Set("X-Forwarded-Proto", "http")
+	logoutReq.AddCookie(httpCookie)
+	logoutResp, err := client.Do(logoutReq)
+	if err != nil || logoutResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("expected logout 204, got err=%v resp=%v", err, logoutResp)
+	}
+	clearedNames := map[string]bool{}
+	for _, c := range logoutResp.Cookies() {
+		if c.MaxAge == -1 {
+			clearedNames[c.Name] = true
+		}
+	}
+	_ = logoutResp.Body.Close()
+	if !clearedNames["kanri_session"] || !clearedNames["kanri_session_http"] {
+		t.Fatalf("expected logout to expire both session cookies, got %+v", clearedNames)
+	}
+}

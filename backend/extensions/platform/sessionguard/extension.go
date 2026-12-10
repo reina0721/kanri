@@ -10,19 +10,21 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/platform/sessionguard/internal/cookie"
 )
 
-func LoadCookies(ctx context.Context, section configport.Section) (string, error) {
-	return cookie.Domain(ctx, section)
+type CookieSettings = cookie.Settings
+
+func LoadCookies(ctx context.Context, section configport.Section) (CookieSettings, error) {
+	return cookie.LoadSettings(ctx, section)
 }
 
 func RegisterCookies(domain string) (api.CookiePolicy, error) {
-	return BindCookies(CookieInputs{Domain: domain})
+	return BindCookies(CookieInputs{Settings: CookieSettings{Domain: domain}})
 }
 
 type CookieInputs struct {
-	Domain string
-	Clock  clock.Source
+	Settings CookieSettings
+	Clock    clock.Source
 }
 
 func BindCookies(in CookieInputs) (result api.CookiePolicy, err error) {
-	return cookie.WithClock("", in.Domain, in.Clock), nil
+	return cookie.WithSettings(in.Settings, in.Clock), nil
 }

@@ -65,13 +65,14 @@ type ObjectStorageConfig struct {
 }
 
 type AdminInitInput struct {
-	Email      string
-	Username   string
-	Password   string
-	Nickname   string
-	UserAgent  string
-	RemoteAddr string
-	Origin     string
+	Email          string
+	Username       string
+	Password       string
+	Nickname       string
+	UserAgent      string
+	RemoteAddr     string
+	Origin         string
+	ForwardedProto string
 }
 
 type ConfigDocument struct {

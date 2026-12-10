@@ -7,6 +7,10 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import {
+  isBrowserInsecureForSecureCookie,
+  isSessionCookieRejectedError,
+} from '@/lib/session-transport'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { Button } from '@/components/ui/button'
@@ -20,6 +24,7 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { InsecureHttpSessionAlert } from '@/components/insecure-http-session-alert'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { ThemeSwitch } from '@/components/theme-switch'
 
@@ -88,6 +93,7 @@ export function BootstrapPage() {
       return
     }
     setLoading(true)
+    let created = false
     try {
       await adminAPI.bootstrapAdmin({
         email: email.trim(),
@@ -95,6 +101,7 @@ export function BootstrapPage() {
         nickname: nickname.trim() || undefined,
         password,
       })
+      created = true
       await refresh()
       toast.success(t('auth.bootstrapAdminCreated'))
       setSupportEmail(email.trim())
@@ -121,6 +128,18 @@ export function BootstrapPage() {
       setWizardStep(2)
     } catch (err) {
       const parsed = parseAdminError(err)
+      if (created && isSessionCookieRejectedError(parsed)) {
+        useAuthStore.setState({ bootstrapped: true })
+        toast.warning(
+          t(
+            isBrowserInsecureForSecureCookie()
+              ? 'setup.sessionCookieRejectedInsecureHttp'
+              : 'setup.sessionCookieRejected',
+          ),
+        )
+        void navigate({ to: '/sign-in', replace: true })
+        return
+      }
       if (parsed.status === 409) {
         useAuthStore.setState({ bootstrapped: true })
         toast.info(t('auth.alreadyBootstrapped'))
@@ -216,6 +235,7 @@ export function BootstrapPage() {
           {wizardStep === 1 ? (
             <form onSubmit={(e) => void handleSubmitAdmin(e)}>
               <CardContent className='space-y-4'>
+                <InsecureHttpSessionAlert />
                 <div className='space-y-1.5'>
                   <Label htmlFor='boot-email'>{t('users.email')}</Label>
                   <Input

@@ -35,6 +35,7 @@ import type {
   TopologyDocument,
 } from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { isBrowserInsecureForSecureCookie } from '@/lib/session-transport'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
@@ -49,6 +50,7 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { InsecureHttpSessionAlert } from '@/components/insecure-http-session-alert'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { DriverFieldsForm } from '@/features/storage/driver-fields-form'
@@ -674,6 +676,15 @@ export function SetupWizardPage() {
       if (res.alreadyBootstrapped) {
         toast.info(t('setup.appliedExistingDb'))
         void navigate({ to: '/sign-in', replace: true })
+      } else if (!useAuthStore.getState().profile) {
+        toast.warning(
+          t(
+            isBrowserInsecureForSecureCookie()
+              ? 'setup.sessionCookieRejectedInsecureHttp'
+              : 'setup.sessionCookieRejected',
+          ),
+        )
+        void navigate({ to: '/sign-in', replace: true })
       } else {
         if (siteName.trim() || sitePublicUrl.trim() || siteDefaultLocale) {
           try {
@@ -862,6 +873,8 @@ export function SetupWizardPage() {
           <h1 className='text-2xl font-bold tracking-tight'>{t('setup.wizardTitle')}</h1>
           <p className='text-sm text-muted-foreground'>{t('setup.wizardSubtitle')}</p>
         </div>
+
+        <InsecureHttpSessionAlert sessionCookieSecure={status?.sessionCookieSecure} />
 
         {/* Stepper */}
         <ol className='grid grid-cols-4 gap-2'>

@@ -367,3 +367,65 @@ func TestPATCapabilityCaptchaAndLevelGuardsAllowAndDeny(t *testing.T) {
 		t.Fatalf("level denial = %d %+v", wLvlDeny.Code, env)
 	}
 }
+
+func TestGuardHonorsPlainHTTPCompatibilityCookiePolicy(t *testing.T) {
+	resolver := access.SessionResolver(func(_ context.Context, tok string) (access.Principal, bool, error) {
+		if tok == "plain-tok" {
+			return access.Principal{AccountID: "acct-http", UID: 42, SessionID: "sess-http"}, true, nil
+		}
+		return access.Principal{}, false, nil
+	})
+	perms := access.PermissionCheck(func(context.Context, access.Principal, string) (bool, error) { return true, nil })
+
+	// Default guard (zero-value CookiePolicy) rejects kanri_session_http.
+	strictAuth := NewModernAuth(resolver, perms, nil, nil, nil)
+	reqHTTP := httptest.NewRequest(http.MethodGet, "http://198.51.100.10:5174/api/v1/me", nil)
+	reqHTTP.Header.Set("X-Forwarded-Proto", "http")
+	reqHTTP.AddCookie(&http.Cookie{Name: cookie.InsecureSessionCookieName, Value: "plain-tok"})
+	wStrict := httptest.NewRecorder()
+	strictAuth.RequireSession(func(w http.ResponseWriter, _ *http.Request, _ access.Principal) {
+		w.WriteHeader(http.StatusOK)
+	}).ServeHTTP(wStrict, reqHTTP)
+	if wStrict.Code != http.StatusUnauthorized {
+		t.Fatalf("strict guard must reject kanri_session_http, got %d", wStrict.Code)
+	}
+
+	// Compat guard accepts kanri_session_http on plain HTTP and rejects it on HTTPS.
+	compatAuth := NewModernAuthWithOptions(Options{
+		Resolver:  resolver,
+		PermCheck: perms,
+		Cookies:   cookie.WithSettings(cookie.Settings{AllowInsecureHTTP: true}, nil),
+	})
+	wOK := httptest.NewRecorder()
+	compatAuth.RequireSession(func(w http.ResponseWriter, _ *http.Request, p access.Principal) {
+		if p.AccountID != "acct-http" || p.AuthMethod != access.AuthCookie {
+			t.Errorf("unexpected principal %+v", p)
+		}
+		w.WriteHeader(http.StatusOK)
+	}).ServeHTTP(wOK, reqHTTP)
+	if wOK.Code != http.StatusOK {
+		t.Fatalf("compat guard should accept kanri_session_http on plain HTTP, got %d", wOK.Code)
+	}
+
+	// RequireBearerOnly identifies plain-HTTP session cookie as auth.bearer_required.
+	wBearer := httptest.NewRecorder()
+	compatAuth.RequireBearerOnly("admin.test", func(w http.ResponseWriter, _ *http.Request, _ access.Principal) {
+		w.WriteHeader(http.StatusOK)
+	}).ServeHTTP(wBearer, reqHTTP)
+	var env transport.ErrorEnvelope
+	if wBearer.Code != http.StatusUnauthorized || json.Unmarshal(wBearer.Body.Bytes(), &env) != nil || env.Error.Code != "auth.bearer_required" {
+		t.Fatalf("expected auth.bearer_required for plain-HTTP session cookie, got %d %+v", wBearer.Code, env)
+	}
+
+	// HTTPS request carrying kanri_session_http must still be rejected with auth.unauthenticated.
+	reqHTTPS := httptest.NewRequest(http.MethodGet, "https://console.example.test/api/v1/me", nil)
+	reqHTTPS.Header.Set("X-Forwarded-Proto", "https")
+	reqHTTPS.AddCookie(&http.Cookie{Name: cookie.InsecureSessionCookieName, Value: "plain-tok"})
+	wHTTPS := httptest.NewRecorder()
+	compatAuth.RequireSession(func(w http.ResponseWriter, _ *http.Request, _ access.Principal) {
+		w.WriteHeader(http.StatusOK)
+	}).ServeHTTP(wHTTPS, reqHTTPS)
+	if wHTTPS.Code != http.StatusUnauthorized {
+		t.Fatalf("compat guard must reject kanri_session_http on HTTPS, got %d", wHTTPS.Code)
+	}
+}

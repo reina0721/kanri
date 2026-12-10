@@ -15,6 +15,7 @@ interface SessionState {
   initialized: boolean
   isLoading: boolean
   systemState: SystemState
+  sessionCookieSecure: boolean
   consoleUrlHint: string
   profile: UserProfile | null
   settings: UserSettings | null
@@ -42,6 +43,7 @@ export const useSessionStore = create<SessionState>((set) => ({
   initialized: false,
   isLoading: false,
   systemState: 'checking',
+  sessionCookieSecure: true,
   consoleUrlHint: DEFAULT_CONSOLE_URL,
   profile: null,
   settings: null,
@@ -59,6 +61,7 @@ export const useSessionStore = create<SessionState>((set) => ({
         if (!snap.setup.configured) {
           set({
             systemState: 'unconfigured',
+            sessionCookieSecure: snap.setup.sessionCookieSecure ?? true,
             consoleUrlHint:
               import.meta.env.VITE_CONSOLE_URL ||
               snap.setup.defaults?.consoleUrlHint ||
@@ -72,6 +75,7 @@ export const useSessionStore = create<SessionState>((set) => ({
         }
         set({
           systemState: 'ready',
+          sessionCookieSecure: snap.setup.sessionCookieSecure ?? true,
           consoleUrlHint:
             import.meta.env.VITE_CONSOLE_URL ||
             snap.setup.defaults?.consoleUrlHint ||
@@ -130,6 +134,7 @@ export const useSessionStore = create<SessionState>((set) => ({
         if (!setupStatus.configured) {
           set({
             systemState: 'unconfigured',
+            sessionCookieSecure: setupStatus.sessionCookieSecure ?? true,
             consoleUrlHint:
               import.meta.env.VITE_CONSOLE_URL ||
               setupStatus.defaults?.consoleUrlHint ||
@@ -143,6 +148,7 @@ export const useSessionStore = create<SessionState>((set) => ({
         }
         set({
           systemState: 'ready',
+          sessionCookieSecure: setupStatus.sessionCookieSecure ?? true,
           consoleUrlHint:
             import.meta.env.VITE_CONSOLE_URL ||
             setupStatus.defaults?.consoleUrlHint ||
@@ -196,8 +202,9 @@ export const useSessionStore = create<SessionState>((set) => ({
     try {
       const me = await authAPI.getMe()
       set({ profile: me.profile, settings: me.settings, initialized: true })
-    } catch {
+    } catch (err) {
       set({ profile: null, settings: null, initialized: true })
+      throw err
     }
   },
 

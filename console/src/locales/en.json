@@ -101,7 +101,11 @@
     "brandingPublicUrlHelp": "Optional. Used for links in sign-in emails and for public share links. For local or intranet use, you can leave this empty.",
     "brandingPublicUrl": "Public Base URL",
     "brandingDefaultLocale": "Default Language",
-    "brandingSupportEmail": "Support Contact Email"
+    "brandingSupportEmail": "Support Contact Email",
+    "insecureHttpBannerTitle": "Plain HTTP cannot store Secure session cookies",
+    "insecureHttpBannerDesc": "This page is loaded over non-loopback HTTP while the server enforces Secure cookies. Browsers will reject sign-in cookies. Use HTTPS (recommended), connect via localhost/SSH tunnel, or explicitly enable --session-cookie-secure false (AUTH_SESSION_COOKIE_SECURE=false) on the backend for LAN/temporary HTTP use.",
+    "sessionCookieRejected": "Sign-in succeeded on the server, but the browser did not store the session cookie. Check browser cookie settings, reverse proxy forwarding headers, or --root-domain.",
+    "sessionCookieRejectedInsecureHttp": "Sign-in succeeded on the server, but the browser rejected the Secure session cookie over plain HTTP. Switch to HTTPS, access via localhost/SSH tunnel, or deploy the backend with --session-cookie-secure false for LAN/temporary HTTP use."
   },
   "dashboard": {
     "title": "Governance Dashboard",
@@ -659,6 +663,9 @@
       "manageTopologyBtn": "Manage Storage Topology",
       "storeCountBadge": "{{count}} stores",
       "rolesOverviewLabel": "Active Role Bindings",
+      "sessionCookieLabel": "Session Cookie",
+      "sessionCookieSecureOnly": "HTTPS Secure Only",
+      "sessionCookieHttpCompat": "HTTP Compat (Insecure)",
       "reconfigBtn": "Reconfigure Infrastructure",
       "dialogTitle": "Reconfigure Infrastructure (Database / Cache / Storage)",
       "dialogDesc": "All targets are verified before writing config.json atomically. Blank password fields preserve existing stored secrets.",
@@ -901,6 +908,8 @@
     "applying": "Activating and hot-switching...",
     "applyNote": "Settings will be saved atomically to config.json (0600) and setup endpoints will be permanently locked.",
     "brandingWriteFailed": "Setup succeeded, but the site branding could not be saved. You can retry in System → Runtime Configuration → site.branding.",
+    "sessionCookieRejected": "Setup completed and the administrator account was created, but the browser did not persist the session cookie. Check cookie settings or proxy headers and sign in again.",
+    "sessionCookieRejectedInsecureHttp": "Setup completed and the administrator account was created, but the browser rejected the Secure session cookie over plain HTTP. Switch to HTTPS, use a localhost SSH tunnel, or redeploy the backend with --session-cookie-secure false.",
     "appliedSuccess": "Kanri is configured and running!",
     "appliedExistingDb": "Connected to an existing database. Please sign in with your administrator account.",
     "unreachableTitle": "Cannot reach Kanri backend",

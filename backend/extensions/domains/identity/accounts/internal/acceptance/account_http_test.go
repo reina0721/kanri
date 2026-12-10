@@ -98,10 +98,10 @@ func (g sessionGuardStub) RequirePermission(_ string, _ func(http.ResponseWriter
 
 type cookiePolicyStub struct{}
 
-func (cookiePolicyStub) SetSession(w http.ResponseWriter, rawToken string, _ time.Duration) {
+func (cookiePolicyStub) SetSessionForRequest(w http.ResponseWriter, _ *http.Request, rawToken string, _ time.Duration) {
 	http.SetCookie(w, &http.Cookie{Name: "kanri_session", Value: rawToken, Path: "/"})
 }
-func (cookiePolicyStub) ClearSession(w http.ResponseWriter) {
+func (cookiePolicyStub) ClearSessionForRequest(w http.ResponseWriter, _ *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: "kanri_session", Value: "", MaxAge: -1, Path: "/"})
 }
 

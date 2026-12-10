@@ -4,11 +4,11 @@ Kanri is a knowledge and document workspace built for teams and organizations. U
 
 ## Docker deployment
 
-[Kanri v0.1.0-rc.1](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.1) is a Linux preview for AMD64 and ARM64. Each service has a single install and upgrade command. The commands fetch prebuilt GitHub Release assets and verify their checksums.
+[Kanri v0.1.0-rc.2](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.2) is a Linux preview for AMD64 and ARM64. Each service has a single install and upgrade command. The commands fetch prebuilt GitHub Release assets and verify their checksums.
 
 [Backend](deploy/README.md#后端) · [Console](deploy/README.md#console) · [Web](deploy/README.md#web) · [Options and defaults](deploy/README.md#参数) · [HTTPS across hosts](deploy/README.md#跨服务器与直接-https)
 
-Run the same command to refresh the latest preview, select `--version stable` for a stable release, or use `--version v0.1.0-rc.1` to pin a version. Keep the backend data directory across upgrades. The Console setup wizard creates the first administrator.
+Run the same command to refresh the latest preview, select `--version stable` for a stable release, or use `--version v0.1.0-rc.2` to pin a version. Keep the backend data directory across upgrades. The Console setup wizard creates the first administrator.
 
 The [release workflow](.github/workflows/release.yml) builds and tests `main`. Tags on its history select the [release channel](deploy/README.md#发布渠道). A tag such as `v1.2.3` publishes a stable release. A tag such as `v1.2.3-rc.1` publishes a prerelease.
 

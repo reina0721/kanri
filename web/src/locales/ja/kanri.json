@@ -64,7 +64,11 @@
     "loggingIn": "サインイン中...",
     "logout": "サインアウト",
     "loginFailed": "認証情報が正しくありません。もう一度お試しください。",
-    "adminConsole": "管理コンソール"
+    "adminConsole": "管理コンソール",
+    "insecureHttpBannerTitle": "平文 HTTP では Secure セッション Cookie を保存できません",
+    "insecureHttpBannerDesc": "非ループバックの平文 HTTP で接続していますが、サーバーは Secure Cookie を強制しています。ブラウザがログイン Cookie を拒否するため、HTTPS（推奨）または localhost/SSH トンネルを使用するか、LAN・一時検証向けに管理者へバックエンドの --session-cookie-secure false 設定を依頼してください。",
+    "sessionCookieRejected": "サーバー側でのサインインは成功しましたが、ブラウザにセッション Cookie が保存されませんでした。ブラウザの Cookie 設定やリバースプロキシ構成を確認してください。",
+    "sessionCookieRejectedInsecureHttp": "サーバー側でのサインインは成功しましたが、平文 HTTP のためブラウザが Secure セッション Cookie を拒否しました。HTTPS に切り替えるか localhost SSH トンネルを使用するか、バックエンドで --session-cookie-secure false を有効にしてください。"
   },
   "stepUp": {
     "title": "追加の本人確認",
