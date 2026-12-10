@@ -342,6 +342,9 @@ func (s *Store) WithinTx(ctx context.Context, fn func(ctx context.Context) error
 }
 
 func (s *Store) EnsureSchema(ctx context.Context, spec datastore.SchemaSpec) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	col := s.db.Collection(spec.Collection)
 	models := make([]mongo.IndexModel, 0, len(spec.Indexes))
 	for _, idx := range spec.Indexes {
@@ -976,5 +979,5 @@ func (c *mongoCursor) Decode(out any) error {
 	}
 	return datastore.DecodeDocument(bsonToGoMap(raw), out)
 }
-func (c *mongoCursor) Err() error                  { return c.cur.Err() }
+func (c *mongoCursor) Err() error                      { return c.cur.Err() }
 func (c *mongoCursor) Close(ctx context.Context) error { return c.cur.Close(ctx) }

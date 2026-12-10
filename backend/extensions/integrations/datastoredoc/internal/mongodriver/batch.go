@@ -80,6 +80,11 @@ loop:
 		}
 		select {
 		case sem <- struct{}{}:
+			// Both cases can be ready when cancellation races with a free slot.
+			if batchCtx.Err() != nil {
+				<-sem
+				break loop
+			}
 		case <-batchCtx.Done():
 			break loop
 		}
