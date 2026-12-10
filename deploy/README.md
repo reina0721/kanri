@@ -2,9 +2,19 @@
 
 [后端](#后端) · [Console](#console) · [Web](#web) · [参数](#参数) · [跨服务器与直接-HTTPS](#跨服务器与直接-https) · [升级与回退](#升级与回退)
 
-每个服务只执行对应的一条命令。首次安装和升级使用相同入口。命令在 Linux 主机的 Bash 中执行，需要可访问本机 Docker Engine 的账户、BuildKit、curl、sha256sum 和常用 Unix 工具。最新预览版查询使用 jq，主机没有 jq 时脚本通过 Docker 运行 jq。目标平台支持 Linux AMD64 和 ARM64。
+每个服务只执行对应的一条命令。首次安装和升级使用相同入口。命令在 Linux 主机的 Bash 中执行，需要可访问本机 Docker Engine 的账户、BuildKit、curl、sha256sum 和常用 Unix 工具。查询发布渠道时使用 jq，主机没有 jq 时脚本通过 Docker 运行 jq。目标平台支持 Linux AMD64 和 ARM64。
 
-默认从 [GitHub Releases](https://github.com/reina0721/kanri/releases) 选择最近公开的预览版。固定本次版本可将 `--version preview` 改为 `--version v0.1.0-rc.1`。脚本来自 `preview` 分支。需要固定脚本本身时，把命令 URL 中的 `/preview/` 也改为 `/v0.1.0-rc.1/`。
+三端脚本均来自 `main` 主分支，部署版本由 `--version` 从 [GitHub Releases](https://github.com/reina0721/kanri/releases) 选择。当前发布的 [v0.1.0-rc.1](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.1) 属于预览版。需要固定脚本本身时，把命令 URL 中的 `/main/` 替换为对应的 `/v0.1.0-rc.1/`，并传入同一版本标签。
+
+## 发布渠道
+
+| 部署参数 | Git 标签格式 | GitHub Release |
+| --- | --- | --- |
+| `--version preview`（默认） | `vX.Y.Z-后缀`，如 `v0.1.0-rc.1` | 最新公开预览版，标记为 Pre-release |
+| `--version stable` | `vX.Y.Z`，如 `v0.1.0` | 最新公开正式版，发布时标记为 Latest |
+| `--version v0.1.0-rc.1` | 完整标签 | 固定下载该版本，不跟随渠道更新 |
+
+渠道按发布时间排序，同时核对版本标签和 GitHub 的预览标记，忽略草稿。所选渠道没有公开版本时，脚本在替换容器前停止。正式版和预览版互不回退。
 
 ## 同机部署
 
@@ -13,7 +23,7 @@
 ### 后端
 
 ```bash
-set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/preview/deploy/backend/deploy.sh | bash -s -- \
+set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/main/deploy/backend/deploy.sh | bash -s -- \
   --repo reina0721/kanri --version preview --platform auto \
   --release-base '' --image kanri-backend --image-tag auto \
   --container-name kanri-backend --network kanri --restart unless-stopped \
@@ -33,7 +43,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 ### Console
 
 ```bash
-set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/preview/deploy/console/deploy.sh | bash -s -- \
+set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/main/deploy/console/deploy.sh | bash -s -- \
   --repo reina0721/kanri --version preview --platform auto \
   --release-base '' --image kanri-console --image-tag auto \
   --container-name kanri-console --network kanri --restart unless-stopped \
@@ -49,7 +59,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 ### Web
 
 ```bash
-set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/preview/deploy/web/deploy.sh | bash -s -- \
+set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/main/deploy/web/deploy.sh | bash -s -- \
   --repo reina0721/kanri --version preview --platform auto \
   --release-base '' --image kanri-web --image-tag auto \
   --container-name kanri-web --network kanri --restart unless-stopped \
@@ -71,7 +81,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 | 参数 | 类型与默认值 | 用途 |
 | --- | --- | --- |
 | `--repo` | 字符串 `reina0721/kanri` | GitHub 公共仓库，格式为 `owner/repo` |
-| `--version` | 字符串 `preview` | 按发布时间选取最新公开预览版，或指定完整标签。查询失败、无预览或附件缺失时停止 |
+| `--version` | 字符串 `preview` | `preview` 选预览版，`stable` 选正式版，也可指定完整标签。查询失败、渠道为空或附件缺失时停止 |
 | `--release-base` | URL，空 | 由仓库生成 `https://github.com/<repo>/releases/download`。显式镜像地址需提供相同的 `/<tag>/<文件>` 路径。仅受信任的本机测试可用 HTTP。该地址能提供参与构建的 Dockerfile |
 | `--platform` | 枚举 `auto` | 采用 Docker 服务端平台，可指定 `linux/amd64` 或 `linux/arm64`。异构运行需要主机支持模拟 |
 | `--image` | 镜像名 | 后端、Console、Web 分别为 `kanri-backend`、`kanri-console`、`kanri-web`，不含标签 |
@@ -126,7 +136,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 ### 后端 HTTPS
 
 ```bash
-set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/preview/deploy/backend/deploy.sh | bash -s -- \
+set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/main/deploy/backend/deploy.sh | bash -s -- \
   --repo reina0721/kanri --version preview --platform auto \
   --release-base '' --image kanri-backend --image-tag auto \
   --container-name kanri-backend --network kanri --restart unless-stopped \
@@ -144,7 +154,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 ### Console HTTPS
 
 ```bash
-set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/preview/deploy/console/deploy.sh | bash -s -- \
+set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/main/deploy/console/deploy.sh | bash -s -- \
   --repo reina0721/kanri --version preview --platform auto \
   --release-base '' --image kanri-console --image-tag auto \
   --container-name kanri-console --network kanri --restart unless-stopped \
@@ -158,7 +168,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 ### Web HTTPS
 
 ```bash
-set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/preview/deploy/web/deploy.sh | bash -s -- \
+set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri/main/deploy/web/deploy.sh | bash -s -- \
   --repo reina0721/kanri --version preview --platform auto \
   --release-base '' --image kanri-web --image-tag auto \
   --container-name kanri-web --network kanri --restart unless-stopped \
@@ -173,7 +183,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 
 ## 升级与回退
 
-重跑对应服务的完整命令。`preview` 只在执行命令时解析一次，三端分别解析。需要严格一致的版本时，三条命令都指定同一完整标签。切回旧版同样只需修改 `--version` 并重跑。保留相同容器名、仓库、数据目录和应用参数。
+重跑对应服务的完整命令。`preview` 和 `stable` 在每条命令执行时各自解析一次。需要严格一致的版本时，三条命令都指定同一完整标签。切回旧版同样只需修改 `--version` 并重跑。保留相同容器名、仓库、数据目录和应用参数。
 
 每次执行都会获取所选版本的 `SHA256SUMS` 和 Dockerfile，校验 Dockerfile 后禁用构建缓存，重新下载并核验归档。后端取 `bundle-linux-<架构>.tar.gz` 中的服务程序，两个前端分别取 `kanri-console.tar.gz` 和 `kanri-web.tar.gz`。校验值来自同一发布源，请仅使用可信仓库和镜像地址。
 
@@ -184,4 +194,8 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 
 ## 维护
 
-三套独立脚本和 Dockerfile 由 [deploygen](../backend/tools/deploygen/main.go) 生成。修改模板或项目配置声明后，在 `backend/` 运行 `./tools/go --fast run ./tools/deploygen`。生成结果由 [一致性测试](../backend/tools/deploygen/main_test.go) 校验。发布流程按预览分支的提交生成候选附件，标签只能发布同一提交通过部署测试的产物。
+三套独立脚本和 Dockerfile 由 [deploygen](../backend/tools/deploygen/main.go) 生成。修改模板或项目配置声明后，在 `backend/` 运行 `./tools/go --fast run ./tools/deploygen`。生成结果由 [一致性测试](../backend/tools/deploygen/main_test.go) 校验。
+
+[发布流程](../.github/workflows/release.yml) 在 `main` 推送时构建并测试候选产物。发布时向远端推送指向 `main` 历史中某次提交的版本标签。标签决定版本号、后端构建渠道和 GitHub Release 类型。版本号由三段无前导零的非负整数组成，预览后缀用点分隔，支持字母、数字和连字符。标签最长 128 个字符，不含 `+` 构建元数据。
+
+每个标签都触发独立构建。三端安装、升级和回退测试通过后，流程将同一次构建的附件上传到草稿，核对 SHA-256 后公开发布，再从公开下载地址执行部署验证。

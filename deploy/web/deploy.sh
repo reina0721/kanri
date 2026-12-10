@@ -21,18 +21,25 @@ json() {
   if command -v jq >/dev/null; then jq "$@"
   else docker run --rm -i ghcr.io/jqlang/jq:1.8.1 "$@"; fi
 }
-preview_tag() {
+release_tag() {
   local page=1 url="https://api.github.com/repos/$repo/releases"
+  local prerelease=false pattern="^${base_pattern}$"
+  if [[ $1 == preview ]]; then
+    prerelease=true
+    pattern="^${base_pattern}-${suffix_pattern}$"
+  fi
   while :; do
     fetch "$url?per_page=100&page=$page" -o "$tmp/page"
     json -er 'if type == "array" then length else error("invalid release list") end' \
       <"$tmp/page" >"$tmp/count"
-    json -r '.[] | select(.draft == false and .prerelease == true and .published_at)
+    json -r --argjson pre "$prerelease" --arg pattern "$pattern" '
+      .[] | select(.draft == false and .prerelease == $pre and .published_at)
+      | select(.tag_name | type == "string" and length <= 128 and test($pattern))
       | [.published_at, .tag_name] | @tsv' <"$tmp/page" >>"$tmp/tags"
     (( $(<"$tmp/count") == 100 )) || break
     ((++page))
   done
-  [[ -s $tmp/tags ]] || fail "no published preview in $repo"
+  [[ -s $tmp/tags ]] || fail "no published $1 release in $repo"
   LC_ALL=C sort -r "$tmp/tags" | sed -n '1s/^[^[:space:]]*[[:space:]]//p'
 }
 digest() {
@@ -82,7 +89,7 @@ deploy() {
     arg=$1; shift
     case $arg in
       -h|--help)
-        printf 'Kanri web: deploy.sh [--option value | --option=value] ...\n'
+        printf 'Kanri web: deploy.sh [--option value | --option=value] ...\n  --version accepts preview, stable or a vX.Y.Z[-prerelease] tag\n'
         for key in "${!opt[@]}"; do printf '  --%-22s %s\n' "$key" "${opt[$key]:-(empty)}"; done | sort
         return 0 ;;
       --*=*) key=${arg%%=*}; value=${arg#*=} ;;
@@ -132,8 +139,11 @@ deploy() {
     --env "TLS_MODE=${opt[tls-mode]}" --env "API_TARGET=${opt[api-target]}"
     --env "PUBLIC_URL=${opt[public-url]}" --env "WEB_URL=${opt[public-url]}"
     --env "CONSOLE_URL=${opt[console-url]}")
-  local release=${opt[release-base]} tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
-  [[ $version == preview || $version =~ $tag_pattern ]] || fail 'invalid --version'
+  local release=${opt[release-base]} number='(0|[1-9][0-9]*)'
+  local base_pattern="v$number\.$number\.$number" identifier="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+  local suffix_pattern="$identifier(\.$identifier)*"
+  local tag_pattern="^${base_pattern}(-${suffix_pattern})?$"
+  [[ $version == preview || $version == stable || ( ${#version} -le 128 && $version =~ $tag_pattern ) ]] || fail 'invalid --version'
   if [[ -n $release ]]; then
     [[ $release =~ ^https?://[a-zA-Z0-9_.:/-]+$ ]] || fail 'invalid --release-base'
   else
@@ -151,10 +161,10 @@ deploy() {
   old='' backup='' candidate='' restart_old=no committed=no
   trap cleanup EXIT
   trap 'exit 130' INT TERM HUP
-  if [[ $version == preview ]]; then
-    preview_tag >"$tmp/tag"
+  if [[ $version == preview || $version == stable ]]; then
+    release_tag "$version" >"$tmp/tag"
     version=$(<"$tmp/tag")
-    [[ $version =~ $tag_pattern ]] || fail 'unexpected preview tag'
+    [[ $version =~ $tag_pattern ]] || fail 'unexpected release tag'
   fi
   release="${release%/}/$version"
   [[ $tag != auto ]] || tag=$version

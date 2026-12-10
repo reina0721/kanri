@@ -1,19 +1,55 @@
-name: Kanri preview
+name: Kanri release
 on:
   push:
-    branches: [preview]
-    tags: ['v*-*']
+    branches: [main]
+    tags: ['v*']
 permissions:
   contents: read
 jobs:
   package:
-    if: github.ref_type == 'branch'
+    if: "!github.event.deleted"
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Resolve release channel
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          number='(0|[1-9][0-9]*)'
+          base="v$number\.$number\.$number"
+          identifier="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          channel() {
+            (( ${#1} <= 128 )) || return 1
+            if [[ $1 =~ ^${base}$ ]]; then
+              echo stable
+            elif [[ $1 =~ ^${base}-$identifier(\.$identifier)*$ ]]; then
+              echo preview
+            else
+              return 1
+            fi
+          }
+          test "$(channel v1.2.3)" = stable
+          test "$(channel v0.1.0-rc.1)" = preview
+          for invalid in v1 v1.2.3- v1.2.3-rc..1 v01.2.3 v1.2.3-01 v1.2.3+build; do
+            if channel "$invalid"; then exit 1; fi
+          done
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+            tag=$GITHUB_REF_NAME
+          else
+            tag="v$(jq -er '.version' web/package.json)"
+            test "$tag" = "v$(jq -er '.version' console/package.json)"
+          fi
+          release_channel=$(channel "$tag") || { echo 'Invalid release tag' >&2; exit 1; }
+          printf 'APP_VERSION=%s\nRELEASE_CHANNEL=%s\n' "$tag" "$release_channel" >> "$GITHUB_ENV"
+          echo "channel=$release_channel" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: backend/go.mod
@@ -25,12 +61,8 @@ jobs:
       - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3
         with:
           package_json_file: console/package.json
-      - name: Check release version and standalone installers
+      - name: Check standalone installers
         run: |
-          version=$(jq -er '.version' web/package.json)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]
-          test "$version" = "$(jq -er '.version' console/package.json)"
-          echo "APP_VERSION=v$version" >> "$GITHUB_ENV"
           mkdir "$RUNNER_TEMP/assets"
           for app in backend console web; do
             bash -n "deploy/$app/deploy.sh"
@@ -53,7 +85,7 @@ jobs:
       - name: Build stamped Linux binaries
         working-directory: backend
         run: |
-          ./tools/go run ./tools/localrelease -target all -version "${APP_VERSION#v}" -channel preview
+          ./tools/go run ./tools/localrelease -target all -version "${APP_VERSION#v}" -channel "$RELEASE_CHANNEL"
           for arch in amd64 arm64; do
             m="dist/release-linux-$arch.json"
             jq -e --arg sha "$GITHUB_SHA" '.Source.Revision == $sha and (.Binaries|length) == 5' "$m"
@@ -76,36 +108,24 @@ jobs:
           retention-days: 14
 
   publish:
+    needs: package
     if: github.ref_type == 'tag' && !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
-      actions: read
       contents: write
     env:
       APP_VERSION: ${{ github.ref_name }}
+      RELEASE_CHANNEL: ${{ needs.package.outputs.channel }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Locate verified preview build for this exact commit
-        id: build
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          test "$APP_VERSION" = "v$(jq -er '.version' web/package.json)"
-          [[ $APP_VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&branch=preview&event=push&status=success" \
-            --jq '.workflow_runs | map(select(.path == ".github/workflows/preview.yml")) | first.id // empty')
-          test -n "$run"
-          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          github-token: ${{ github.token }}
-          run-id: ${{ steps.build.outputs.run }}
           name: kanri-${{ env.APP_VERSION }}
           path: ${{ runner.temp }}/assets
-      - name: Publish verified preview attachments
+      - name: Publish verified release attachments
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -115,13 +135,19 @@ jobs:
           test "$(wc -l < SHA256SUMS)" -eq 10
           repo="$GITHUB_REPOSITORY"
           test "$(gh api "repos/$repo/commits/$APP_VERSION" --jq .sha)" = "$GITHUB_SHA"
-          notes="Kanri $APP_VERSION · Linux AMD64 / ARM64 · [三端一键部署、配置参数与升级](https://github.com/$repo/blob/$APP_VERSION/deploy/README.md)"
-          notes="$notes"$'\n\n'"<!-- kanri-preview $GITHUB_SHA -->"
+          case "$RELEASE_CHANNEL" in
+            preview) prerelease=true; latest=false ;;
+            stable) prerelease=false; latest=true ;;
+            *) exit 1 ;;
+          esac
+          notes="Kanri $APP_VERSION · $RELEASE_CHANNEL · Linux AMD64 / ARM64 · [三端一键部署、配置参数与升级](https://github.com/$repo/blob/$APP_VERSION/deploy/README.md)"
+          notes="$notes"$'\n\n'"<!-- kanri-$RELEASE_CHANNEL $GITHUB_SHA -->"
           if ! gh release view "$APP_VERSION" -R "$repo" >/dev/null 2>&1; then
-            gh release create "$APP_VERSION" -R "$repo" --verify-tag --target "$GITHUB_SHA" --prerelease --draft --title "$APP_VERSION" --notes "$notes"
+            gh release create "$APP_VERSION" -R "$repo" --verify-tag --target "$GITHUB_SHA" --prerelease="$prerelease" --draft --title "$APP_VERSION" --notes "$notes"
           fi
           info=$(gh release view "$APP_VERSION" -R "$repo" --json isDraft,isPrerelease,body,assets)
-          jq -e --arg sha "$GITHUB_SHA" '.isPrerelease and (.body | contains("<!-- kanri-preview " + $sha + " -->"))' <<<"$info" >/dev/null
+          jq -e --argjson pre "$prerelease" --arg marker "<!-- kanri-$RELEASE_CHANNEL $GITHUB_SHA -->" \
+            '.isPrerelease == $pre and (.body | contains($marker))' <<<"$info" >/dev/null
           for file in *; do
             if ! jq -e --arg n "$file" 'any(.assets[]; .name == $n)' <<<"$info" >/dev/null; then
               jq -e '.isDraft' <<<"$info" >/dev/null
@@ -134,7 +160,7 @@ jobs:
           for f in *; do printf '%s\tsha256:%s\n' "$f" "$(sha256sum "$f" | cut -d' ' -f1)"; done | sort > "$RUNNER_TEMP/local"
           diff -u "$RUNNER_TEMP/local" "$RUNNER_TEMP/remote"
           if jq -e '.isDraft' <<<"$info" >/dev/null; then
-            gh release edit "$APP_VERSION" -R "$repo" --draft=false --prerelease --latest=false
+            gh release edit "$APP_VERSION" -R "$repo" --draft=false --prerelease="$prerelease" --latest="$latest"
           fi
       - uses: ./.github/actions/deployment-test
         with:

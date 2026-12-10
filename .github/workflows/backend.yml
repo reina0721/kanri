@@ -1,10 +1,10 @@
-name: Preview backend verification
+name: Backend verification
 on:
   push:
-    branches: [preview]
+    branches: [main]
     paths:
       - 'backend/**'
-      - '.github/workflows/preview-backend.yml'
+      - '.github/workflows/backend.yml'
 permissions:
   contents: read
 
