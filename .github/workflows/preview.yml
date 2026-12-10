@@ -1,0 +1,141 @@
+name: Kanri preview
+on:
+  push:
+    branches: [preview]
+    tags: ['v*-*']
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3
+        with:
+          package_json_file: console/package.json
+      - name: Check release version and standalone installers
+        run: |
+          version=$(jq -er '.version' web/package.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]
+          test "$version" = "$(jq -er '.version' console/package.json)"
+          echo "APP_VERSION=v$version" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/assets"
+          for app in backend console web; do
+            bash -n "deploy/$app/deploy.sh"
+            bash "deploy/$app/deploy.sh" --help
+            cp "deploy/$app/deploy.sh" "$RUNNER_TEMP/assets/deploy-$app.sh"
+            cp "deploy/$app/Dockerfile" "$RUNNER_TEMP/assets/$app.Dockerfile"
+          done
+          cd backend
+          ./tools/go --fast test ./tools/deploygen
+      - name: Build and test static sites
+        run: |
+          set -euo pipefail
+          for app in web console; do
+            pnpm --dir "$app" install --frozen-lockfile
+            if [[ $app == console ]]; then pnpm --dir console exec playwright install chromium --with-deps; fi
+            pnpm --dir "$app" test
+            pnpm --dir "$app" run build
+            tar -C "$app/dist" -czf "$RUNNER_TEMP/assets/kanri-$app.tar.gz" .
+          done
+      - name: Build stamped Linux binaries
+        working-directory: backend
+        run: |
+          ./tools/go run ./tools/localrelease -target all -version "${APP_VERSION#v}" -channel preview
+          for arch in amd64 arm64; do
+            m="dist/release-linux-$arch.json"
+            jq -e --arg sha "$GITHUB_SHA" '.Source.Revision == $sha and (.Binaries|length) == 5' "$m"
+            mapfile -t bins < <(jq -r '.Binaries[].File' "$m")
+            (cd dist && jq -r '.Binaries[] | "\(.SHA256)  \(.File)"' "release-linux-$arch.json" | sha256sum -c -)
+            tar -C dist -czf "$RUNNER_TEMP/assets/bundle-linux-$arch.tar.gz" "${bins[@]}"
+          done
+          cd "$RUNNER_TEMP/assets"
+          sha256sum ./*.tar.gz ./*.Dockerfile ./*.sh | sed 's|  \./|  |' > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: ./.github/actions/deployment-test
+        with:
+          source: local
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: kanri-${{ env.APP_VERSION }}
+          path: ${{ runner.temp }}/assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    if: github.ref_type == 'tag' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: write
+    env:
+      APP_VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Locate verified preview build for this exact commit
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$APP_VERSION" = "v$(jq -er '.version' web/package.json)"
+          [[ $APP_VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&branch=preview&event=push&status=success" \
+            --jq '.workflow_runs | map(select(.path == ".github/workflows/preview.yml")) | first.id // empty')
+          test -n "$run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.build.outputs.run }}
+          name: kanri-${{ env.APP_VERSION }}
+          path: ${{ runner.temp }}/assets
+      - name: Publish verified preview attachments
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/assets"
+          sha256sum -c SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 10
+          repo="$GITHUB_REPOSITORY"
+          test "$(gh api "repos/$repo/commits/$APP_VERSION" --jq .sha)" = "$GITHUB_SHA"
+          notes="Kanri $APP_VERSION · Linux AMD64 / ARM64 · [三端一键部署、配置参数与升级](https://github.com/$repo/blob/$APP_VERSION/deploy/README.md)"
+          notes="$notes"$'\n\n'"<!-- kanri-preview $GITHUB_SHA -->"
+          if ! gh release view "$APP_VERSION" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$APP_VERSION" -R "$repo" --verify-tag --target "$GITHUB_SHA" --prerelease --draft --title "$APP_VERSION" --notes "$notes"
+          fi
+          info=$(gh release view "$APP_VERSION" -R "$repo" --json isDraft,isPrerelease,body,assets)
+          jq -e --arg sha "$GITHUB_SHA" '.isPrerelease and (.body | contains("<!-- kanri-preview " + $sha + " -->"))' <<<"$info" >/dev/null
+          for file in *; do
+            if ! jq -e --arg n "$file" 'any(.assets[]; .name == $n)' <<<"$info" >/dev/null; then
+              jq -e '.isDraft' <<<"$info" >/dev/null
+              gh release upload "$APP_VERSION" -R "$repo" "$file"
+            fi
+          done
+          release_id=$(gh api --paginate "repos/$repo/releases?per_page=100" | jq -r --arg tag "$APP_VERSION" '.[] | select(.tag_name == $tag) | .id')
+          test -n "$release_id"
+          gh api "repos/$repo/releases/$release_id/assets" --jq '.[] | [.name,.digest] | @tsv' | sort > "$RUNNER_TEMP/remote"
+          for f in *; do printf '%s\tsha256:%s\n' "$f" "$(sha256sum "$f" | cut -d' ' -f1)"; done | sort > "$RUNNER_TEMP/local"
+          diff -u "$RUNNER_TEMP/local" "$RUNNER_TEMP/remote"
+          if jq -e '.isDraft' <<<"$info" >/dev/null; then
+            gh release edit "$APP_VERSION" -R "$repo" --draft=false --prerelease --latest=false
+          fi
+      - uses: ./.github/actions/deployment-test
+        with:
+          source: github

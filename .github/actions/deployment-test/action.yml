@@ -1,0 +1,99 @@
+name: Kanri Docker acceptance
+description: Install packaged assets, initialize a disposable site and verify a replacement.
+inputs:
+  source:
+    required: true
+    description: local or github
+runs:
+  using: composite
+  steps:
+    - name: Exercise the three independent installers
+      shell: bash
+      env:
+        SOURCE: ${{ inputs.source }}
+      run: |
+        set -euo pipefail
+        tmp=$(mktemp -d)
+        network=preview-lan
+        common=(--repo "$GITHUB_REPOSITORY" --version "$APP_VERSION" --network "$network"
+          --host-ip 0.0.0.0 --restart no --image-tag checked --health-timeout 45)
+        if [[ $SOURCE == local ]]; then
+          gateway=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
+          mkdir -p "$tmp/releases/$APP_VERSION"
+          cp "$RUNNER_TEMP"/assets/* "$tmp/releases/$APP_VERSION/"
+          python3 -m http.server 17919 --directory "$tmp/releases" --bind "$gateway" >"$tmp/serve.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          base="http://$gateway:17919"
+          curl -fsS --retry 5 --retry-connrefused "$base/$APP_VERSION/SHA256SUMS" >/dev/null
+          common+=(--release-base "$base")
+        else
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download"
+        fi
+        for app in backend console web; do
+          curl -fsSL --retry 4 --retry-all-errors "$base/$APP_VERSION/deploy-$app.sh" -o "$tmp/$app"
+          cmp "$tmp/$app" "deploy/$app/deploy.sh"
+        done
+        openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+          -addext subjectAltName=DNS:localhost -keyout "$tmp/key" -out "$tmp/cert" 2>/dev/null
+        console=https://localhost:17444
+        web=https://localhost:17443
+        api="http://storage-api:31090"
+        backend=(--container-name storage-api --image ci-api --host-port 17442 --listen-port 31090
+          --web-url "$web" --console-url "$console" --data-dir "$tmp/state" --container-data-dir /srv/storage
+          --set KANRI_STARTUP_BUDGET=2m --set AUDIT_DELIVERY_MODE=auto)
+        frontend=(--tls-mode direct --tls-cert "$tmp/cert" --tls-key "$tmp/key" --api-target "$api")
+        bash "$tmp/backend" "${common[@]}" "${backend[@]}"
+        bash "$tmp/console" "${common[@]}" "${frontend[@]}" --container-name management --image ci-admin \
+          --host-port 17444 --listen-port 8444 --public-url "$console" --web-url "$web"
+        bash "$tmp/web" "${common[@]}" "${frontend[@]}" --container-name workspace --image ci-docs \
+          --host-port 17443 --listen-port 8443 --public-url "$web" --console-url "$console"
+        request() { curl --cacert "$tmp/cert" --fail-with-body -sS --max-time 60 "$@"; }
+        request "$web/folder/a" | grep -F "name=\"kanri-console-url\" content=\"$console\""
+        request "$console/setup" | grep -F "name=\"kanri-web-url\" content=\"$web\""
+        request "$web/api/v1/system/setup/status" | jq -e --arg hint "$console/setup" \
+          '.data.mode == "setup" and .data.requiresSetupToken and .data.defaults.consoleUrlHint == $hint'
+        token=$(docker logs storage-api 2>&1 | sed -n 's/.*Setup Token: //p' | tail -1)
+        test -n "$token"
+        echo "::add-mask::$token"
+        request "$console/api/v1/system/setup/apply" -H "Origin: $console" -H "X-Kanri-Setup-Token: $token" \
+          --json '{"database":{"mode":"embedded"},"cache":{"mode":"memory"},"objectStorage":{"driver":"local"},"admin":{"email":"founder@kanri.local","username":"founder","password":"FounderPassword123!","nickname":"Kanri Founder"}}' \
+          | jq -e '.data.applied and .data.adminCreated'
+        request "$web/readyz"
+        request "$web/api/v1/auth/login" -H "Origin: $web" -c "$tmp/cookies" \
+          --json '{"email":"founder@kanri.local","password":"FounderPassword123!"}' >/dev/null
+        post() { request -b "$tmp/cookies" -H "Origin: $web" "$web/api/v1/$1" --json "$2"; }
+        space=$(post spaces '{"slug":"test-space","name":"Deployment"}' | jq -er .data.spaceId)
+        node=$(post "spaces/$space/files" '{"name":"test.md","content":"release smoke"}' | jq -er .data.nodeId)
+        stream=$(request -b "$tmp/cookies" -X POST "$web/api/v1/spaces/$space/nodes/$node/download-session" | jq -er .data.downloadUrl)
+        test "$(request -b "$tmp/cookies" "$web$stream")" = 'release smoke'
+        for method in sse ws; do
+          ticket=$(post realtime/tickets '{}' | jq -er .data.ticket)
+          args=()
+          if [[ $method == ws ]]; then
+            args=(-H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13'
+              -H "Sec-WebSocket-Key: $(openssl rand -base64 16)")
+          fi
+          code=0
+          curl --http1.1 --max-time 4 --cacert "$tmp/cert" -s -D "$tmp/$method.headers" -o /dev/null \
+            -H "Origin: $web" "${args[@]}" "$web/api/v1/realtime/$method?ticket=$ticket" || code=$?
+          [[ $code == 0 || $code == 28 ]]
+        done
+        grep -qi 'Content-Type: text/event-stream' "$tmp/sse.headers"
+        grep -q 'HTTP/1.1 101' "$tmp/ws.headers"
+        previous=$(docker inspect -f '{{.Id}}' storage-api)
+        if [[ $SOURCE == local ]]; then
+          echo 'corruption' >>"$tmp/releases/$APP_VERSION/backend.Dockerfile"
+          if bash "$tmp/backend" "${common[@]}" "${backend[@]}"; then exit 1; fi
+          cp "$RUNNER_TEMP/assets/backend.Dockerfile" "$tmp/releases/$APP_VERSION/"
+          test "$previous" = "$(docker inspect -f '{{.Id}}' storage-api)"
+          if bash "$tmp/backend" "${common[@]}" "${backend[@]}" --set KANRI_SETUP_MAX_TIMEOUT=broken; then exit 1; fi
+          test "$previous" = "$(docker inspect -f '{{.Id}}' storage-api)"
+          curl -fsS --retry 8 --retry-connrefused http://localhost:17442/readyz
+        else
+          common[3]=preview
+        fi
+        bash "$tmp/backend" "${common[@]}" "${backend[@]}"
+        test "$previous" != "$(docker inspect -f '{{.Id}}' storage-api)"
+        curl -fsS http://localhost:17442/api/v1/system/setup/status | jq -e '.data.configured'
+        request --retry 5 --retry-all-errors "$web/readyz"

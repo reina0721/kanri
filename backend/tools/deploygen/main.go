@@ -1,0 +1,76 @@
+// Command deploygen renders standalone Release installers from the shared deployment contract.
+package main
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"text/template"
+)
+
+//go:embed *.tmpl
+var templates embed.FS
+
+type component struct {
+	Name, Peer, Port, ListenPort, Keys string
+	Backend                            bool
+}
+
+func render(root string) (map[string][]byte, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "backend/docs/specs/surface-lock.json"))
+	if err != nil {
+		return nil, err
+	}
+	var contract struct{ ConfigUnits []struct{ Keys []string } }
+	if err = json.Unmarshal(raw, &contract); err != nil {
+		return nil, err
+	}
+	keys := []string{"DATABASE_MODE", "DATABASE_URI", "DATABASE_NAME", "DATABASE_EMBEDDED_PATH", "KANRI_TOPOLOGY_LOCKED", "KANRI_TOPOLOGY_LOCAL_KEYS"}
+	for _, unit := range contract.ConfigUnits {
+		keys = append(keys, unit.Keys...)
+	}
+	slices.Sort(keys)
+	apps := []component{
+		{Name: "backend", Port: "30000", ListenPort: "30000", Backend: true, Keys: strings.Join(slices.Compact(keys), "|")},
+		{Name: "console", Peer: "web", Port: "5174", ListenPort: "8080"},
+		{Name: "web", Peer: "console", Port: "5173", ListenPort: "8080"},
+	}
+	t, err := template.New("deploy").Delims("<%", "%>").ParseFS(templates, "*.tmpl")
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for _, app := range apps {
+		for _, name := range []string{"Dockerfile", "deploy.sh"} {
+			var buf bytes.Buffer
+			if err = t.ExecuteTemplate(&buf, name+".tmpl", app); err != nil {
+				return nil, err
+			}
+			files[filepath.Join(root, "deploy", app.Name, name)] = buf.Bytes()
+		}
+	}
+	return files, nil
+}
+
+func main() {
+	files, err := render("..")
+	if err == nil {
+		for path, data := range files {
+			if err = os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+				break
+			}
+			if err = os.WriteFile(path, data, 0755); err != nil {
+				break
+			}
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

@@ -41,12 +41,16 @@ var (
 		".cjs": true,
 	}
 	allowedRepoScripts = map[string]bool{
-		"backend/tools/go":                         true,
-		"backend/tools/doccheck/archive.mjs":       true,
-		"backend/tools/doccheck/check.mjs":         true,
-		"backend/tools/doccheck/check.test.mjs":    true,
-		"backend/tools/doccheck/dependencies.mjs":  true,
-		"backend/tools/doccheck/governance.mjs":    true,
+		// Standalone Release files generated and checked by tools/deploygen.
+		"deploy/backend/deploy.sh":                   true,
+		"deploy/console/deploy.sh":                   true,
+		"deploy/web/deploy.sh":                       true,
+		"backend/tools/go":                           true,
+		"backend/tools/doccheck/archive.mjs":         true,
+		"backend/tools/doccheck/check.mjs":           true,
+		"backend/tools/doccheck/check.test.mjs":      true,
+		"backend/tools/doccheck/dependencies.mjs":    true,
+		"backend/tools/doccheck/governance.mjs":      true,
 		"backend/tools/doccheck/governance.test.mjs": true,
 	}
 	legacyScriptDocTokenRe = regexp.MustCompile(`\b(?:go\.ps1|run\.ps1|go\.cmd|Taskfile\.ya?ml|powershell(?:\.exe)?)\b`)
