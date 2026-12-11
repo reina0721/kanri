@@ -1,7 +1,7 @@
 {
   "name": "kanri-web",
   "private": true,
-  "version": "0.1.0-rc.5",
+  "version": "0.1.0-rc.6",
   "type": "module",
   "scripts": {
     "api:generate": "openapi-typescript ../backend/extensions/catalog/serverfull/openapi.generated.json -o src/lib/api/generated.d.ts",

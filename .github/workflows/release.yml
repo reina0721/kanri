@@ -80,6 +80,7 @@ jobs:
         working-directory: backend
         run: |
           ./tools/go run ./tools/localrelease -target all -version "${APP_VERSION#v}" -channel "$RELEASE_CHANNEL"
+          ./tools/go mod download
           ./tools/go run ./tools/localrelease -audit -target all
           for arch in amd64 arm64; do
             m="dist/release-linux-$arch.json"
