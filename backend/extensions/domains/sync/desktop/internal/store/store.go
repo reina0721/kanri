@@ -429,9 +429,20 @@ func (s *Store) CountClients(ctx context.Context) (int64, error) {
 }
 
 func (s *Store) AdminListClients(ctx context.Context, accountID string, includeRevoked bool, page, pageSize int) ([]api.SyncClient, int64, error) {
+	return s.SearchAdminClients(ctx, api.AdminClientFilter{
+		AccountID:      accountID,
+		IncludeRevoked: includeRevoked,
+		Page:           page,
+		PageSize:       pageSize,
+	})
+}
+
+func (s *Store) SearchAdminClients(ctx context.Context, f api.AdminClientFilter) ([]api.SyncClient, int64, error) {
+	page := f.Page
 	if page <= 0 {
 		page = 1
 	}
+	pageSize := f.PageSize
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 20
 	}
@@ -440,11 +451,28 @@ func (s *Store) AdminListClients(ctx context.Context, accountID string, includeR
 		return nil, 0, err
 	}
 	var filters []datastore.Filter
-	if aid := strings.TrimSpace(accountID); aid != "" {
+	if aid := strings.TrimSpace(f.AccountID); aid != "" {
 		filters = append(filters, datastore.Eq("accountId", aid))
 	}
-	if !includeRevoked {
+	if !f.IncludeRevoked {
 		filters = append(filters, datastore.Exists("revokedAt", false))
+	}
+	if plat := strings.ToLower(strings.TrimSpace(f.Platform)); plat != "" {
+		filters = append(filters, datastore.Eq("platform", plat))
+	}
+	if kind := strings.ToLower(strings.TrimSpace(f.DeviceKind)); kind != "" {
+		filters = append(filters, datastore.Eq("deviceKind", kind))
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		filters = append(filters, datastore.Or(
+			datastore.ContainsFold("deviceName", q),
+			datastore.ContainsFold("platform", q),
+			datastore.ContainsFold("osVersion", q),
+			datastore.ContainsFold("lastIp", q),
+			datastore.ContainsFold("clientId", q),
+			datastore.ContainsFold("accountId", q),
+			datastore.ContainsFold("appVersion", q),
+		))
 	}
 	filter := datastore.And(filters...)
 

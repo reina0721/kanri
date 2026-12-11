@@ -110,9 +110,29 @@ paths:
           required: true
           schema:
             type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, succeeded, failed, dead_letter]
+        - name: eventType
+          in: query
+          schema:
+            type: string
       responses:
         "200":
-          description: Paginated delivery attempts
+          description: Paginated delivery attempts including delivered payloadJson
   /api/v1/spaces/{spaceId}/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver:
     post:
       operationId: redeliverSpaceWebhook
@@ -139,20 +159,47 @@ paths:
   /api/v1/admin/webhooks:
     get:
       operationId: listGlobalWebhooks
-      summary: List global platform event webhook subscriptions
+      summary: List platform or space webhook subscriptions
+      x-permission: admin.webhooks.read
+      parameters:
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [global, space, all]
+            default: global
+        - name: spaceId
+          in: query
+          description: Optional space identifier filter when listing space-scoped webhooks
+          schema:
+            type: string
       responses:
         "200":
-          description: Global webhook subscriptions
+          description: Matching webhook subscriptions
+        "403":
+          description: Missing admin.webhooks.read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
     post:
       operationId: createGlobalWebhook
       summary: Create a global platform event webhook subscription
+      x-permission: admin.webhooks.write
       responses:
         "201":
-          description: Created global webhook subscription
+          description: Created global webhook subscription with signing secret
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /api/v1/admin/webhooks/{webhookId}:
     patch:
       operationId: updateGlobalWebhook
       summary: Update a global webhook subscription
+      x-permission: admin.webhooks.write
       parameters:
         - name: webhookId
           in: path
@@ -162,9 +209,16 @@ paths:
       responses:
         "200":
           description: Updated global webhook subscription
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
     delete:
       operationId: deleteGlobalWebhook
       summary: Delete a global webhook subscription
+      x-permission: admin.webhooks.write
       parameters:
         - name: webhookId
           in: path
@@ -174,10 +228,17 @@ paths:
       responses:
         "204":
           description: Global webhook deleted
-  /api/v1/admin/webhooks/{webhookId}/deliveries:
-    get:
-      operationId: listGlobalWebhookDeliveries
-      summary: List recent deliveries for a global webhook subscription
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/webhooks/{webhookId}/rotate-secret:
+    post:
+      operationId: rotateGlobalWebhookSecret
+      summary: Rotate signing secret for a global webhook subscription
+      x-permission: admin.webhooks.write
       parameters:
         - name: webhookId
           in: path
@@ -186,11 +247,83 @@ paths:
             type: string
       responses:
         "200":
-          description: Paginated delivery attempts
+          description: Updated global subscription with newly generated signing secret returned once
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/webhooks/{webhookId}/deliveries:
+    get:
+      operationId: listGlobalWebhookDeliveries
+      summary: List recent deliveries for a global webhook subscription
+      x-permission: admin.webhooks.read
+      parameters:
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, succeeded, failed, dead_letter]
+        - name: eventType
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated delivery attempts including delivered payloadJson
+        "403":
+          description: Missing admin.webhooks.read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver:
+    post:
+      operationId: redeliverGlobalWebhook
+      summary: Replay a historical global webhook delivery attempt
+      x-permission: admin.webhooks.write
+      parameters:
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: deliveryId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Replay delivery outcome including delivered payloadJson
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /api/v1/admin/webhooks/{webhookId}/test:
     post:
       operationId: testGlobalWebhook
       summary: Send a signed connectivity test event to a global webhook
+      x-permission: admin.webhooks.write
       parameters:
         - name: webhookId
           in: path
@@ -200,3 +333,9 @@ paths:
       responses:
         "200":
           description: Test delivery outcome
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'

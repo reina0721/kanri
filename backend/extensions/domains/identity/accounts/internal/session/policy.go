@@ -54,7 +54,7 @@ func (s *Accounts) GetRegistrationPolicy(ctx context.Context) (api.RegistrationP
 func (s *Accounts) UpdateRegistrationPolicy(ctx context.Context, actor access.Principal, mode string) (api.RegistrationPolicy, error) {
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	switch mode {
-	case api.RegistrationModeInviteOnly, api.RegistrationModeOpen, api.RegistrationModeQuizPass:
+	case api.RegistrationModeInviteOnly, api.RegistrationModeOpen, api.RegistrationModeQuizPass, api.RegistrationModeClosed:
 	default:
 		return api.RegistrationPolicy{}, ErrInvalidPolicyInput
 	}

@@ -67,8 +67,21 @@ type NodeDetail = struct {
 	UpdatedAt        int64
 }
 
+type SpaceBrief = struct {
+	Exists            bool
+	SpaceID           string
+	Name              string
+	WatermarkEnabled  bool
+	WatermarkTemplate string
+}
+
 type MetadataReader interface {
 	GetNodeDetail(ctx context.Context, spaceID, nodeID string) (NodeDetail, error)
+	GetSpaceBrief(ctx context.Context, spaceID string) (SpaceBrief, error)
+}
+
+type batchNodeDetailReader interface {
+	BatchNodeDetails(ctx context.Context, spaceID string, nodeIDs []string) (map[string]NodeDetail, error)
 }
 
 type CommitFileInput = struct {
@@ -154,6 +167,8 @@ type requestDoc struct {
 	Stages                []approvalStageDoc `ds:"stages,omitempty"`
 	CurrentStageIndex     int                `ds:"currentStageIndex,omitempty"`
 	EscalationCount       int                `ds:"escalationCount,omitempty"`
+	LastRemindedAt        int64              `ds:"lastRemindedAt,omitempty"`
+	RemindCount           int                `ds:"remindCount,omitempty"`
 	DecidedBy             string             `ds:"decidedBy,omitempty"`
 	ReviewNote            string             `ds:"reviewNote,omitempty"`
 	PublishedNodeID       string             `ds:"publishedNodeId,omitempty"`
@@ -213,6 +228,8 @@ func toRequest(d requestDoc) api.Request {
 		Stages:              toApprovalStages(stages),
 		CurrentStageIndex:   curIdx,
 		EscalationCount:     d.EscalationCount,
+		LastRemindedAt:      d.LastRemindedAt,
+		RemindCount:         d.RemindCount,
 		DecidedBy:           d.DecidedBy,
 		ReviewNote:          d.ReviewNote,
 		PublishedNodeID:     d.PublishedNodeID,
@@ -235,6 +252,10 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "space_node_status", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}, {Field: "status"}}},
 				{Name: "idx_approvals_submitter_status", Keys: []datastore.IndexKey{{Field: "submitterAccountId"}, {Field: "status"}, {Field: "createdAt"}}},
 				{Name: "idx_approvals_status_expires", Keys: []datastore.IndexKey{{Field: "status"}, {Field: "expiresAt"}}},
+				{Name: "idx_approvals_status_created", Keys: []datastore.IndexKey{{Field: "status"}, {Field: "createdAt", Desc: true}}},
+				{Name: "idx_approvals_status_decided", Keys: []datastore.IndexKey{{Field: "status"}, {Field: "decidedAt", Desc: true}}},
+				{Name: "idx_approvals_reviewers", Keys: []datastore.IndexKey{{Field: "reviewerAccountIds"}}, Multikey: true},
+				{Name: "idx_approvals_all_reviewers", Keys: []datastore.IndexKey{{Field: "allReviewerAccountIds"}}, Multikey: true},
 			},
 		},
 	}
@@ -263,6 +284,11 @@ type Store struct {
 	runtimeCfg    runtimecfg.Reader
 	clock         clock.Source
 }
+
+var (
+	_ api.Store         = (*Store)(nil)
+	_ api.AdvancedStore = (*Store)(nil)
+)
 
 type Deps struct {
 	Handle        datastore.Handle
@@ -622,6 +648,31 @@ func (s *Store) loadDoc(ctx context.Context, spaceID, requestID string) (request
 	return doc, nil
 }
 
+func (s *Store) loadDocByID(ctx context.Context, requestID string) (requestDoc, error) {
+	rid := strings.TrimSpace(requestID)
+	if rid == "" {
+		return requestDoc{}, api.ErrNotFound
+	}
+	st, err := s.store()
+	if err != nil {
+		return requestDoc{}, err
+	}
+	var doc requestDoc
+	found, err := st.Collection(colRequests).FindOne(
+		ctx,
+		datastore.Eq("requestId", rid),
+		&doc,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return requestDoc{}, err
+	}
+	if !found {
+		return requestDoc{}, api.ErrNotFound
+	}
+	return doc, nil
+}
+
 func (s *Store) canView(ctx context.Context, doc requestDoc, actor api.Actor) (bool, error) {
 	if actor.SuperAdmin || doc.SubmitterAccountID == actor.AccountID || slices.Contains(doc.ReviewerAccountIDs, actor.AccountID) || slices.Contains(doc.AllReviewerAccountIDs, actor.AccountID) {
 		return true, nil
@@ -674,6 +725,19 @@ func (s *Store) Diff(ctx context.Context, spaceID, requestID string, actor api.A
 	if !ok {
 		return api.DraftDiff{}, api.ErrNotFound
 	}
+	return s.diffDoc(ctx, doc)
+}
+
+// AdminDiff allows administrators with admin.spaces.read to inspect the draft diff of any request by requestId.
+func (s *Store) AdminDiff(ctx context.Context, requestID string) (api.DraftDiff, error) {
+	doc, err := s.loadDocByID(ctx, requestID)
+	if err != nil {
+		return api.DraftDiff{}, err
+	}
+	return s.diffDoc(ctx, doc)
+}
+
+func (s *Store) diffDoc(ctx context.Context, doc requestDoc) (api.DraftDiff, error) {
 	if s.blobs == nil {
 		return api.DraftDiff{}, api.ErrUnavailable
 	}

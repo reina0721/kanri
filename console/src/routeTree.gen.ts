@@ -19,13 +19,17 @@ import { Route as errors401RouteImport } from './routes/(errors)/401'
 import { Route as authSignInRouteImport } from './routes/(auth)/sign-in'
 import { Route as authSetupRouteImport } from './routes/(auth)/setup'
 import { Route as authBootstrapRouteImport } from './routes/(auth)/bootstrap'
+import { Route as AuthenticatedWebhooksIndexRouteImport } from './routes/_authenticated/webhooks/index'
 import { Route as AuthenticatedUsersIndexRouteImport } from './routes/_authenticated/users/index'
 import { Route as AuthenticatedTeamsIndexRouteImport } from './routes/_authenticated/teams/index'
 import { Route as AuthenticatedSystemIndexRouteImport } from './routes/_authenticated/system/index'
 import { Route as AuthenticatedSyncClientsIndexRouteImport } from './routes/_authenticated/sync-clients/index'
 import { Route as AuthenticatedStorageIndexRouteImport } from './routes/_authenticated/storage/index'
 import { Route as AuthenticatedSpacesIndexRouteImport } from './routes/_authenticated/spaces/index'
+import { Route as AuthenticatedSharesIndexRouteImport } from './routes/_authenticated/shares/index'
 import { Route as AuthenticatedRbacIndexRouteImport } from './routes/_authenticated/rbac/index'
+import { Route as AuthenticatedGovernanceIndexRouteImport } from './routes/_authenticated/governance/index'
+import { Route as AuthenticatedDlpIndexRouteImport } from './routes/_authenticated/dlp/index'
 import { Route as AuthenticatedComplianceIndexRouteImport } from './routes/_authenticated/compliance/index'
 import { Route as AuthenticatedAuditLogsIndexRouteImport } from './routes/_authenticated/audit-logs/index'
 import { Route as AuthenticatedAclIndexRouteImport } from './routes/_authenticated/acl/index'
@@ -79,6 +83,12 @@ const authBootstrapRoute = authBootstrapRouteImport.update({
   path: '/bootstrap',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedWebhooksIndexRoute =
+  AuthenticatedWebhooksIndexRouteImport.update({
+    id: '/webhooks/',
+    path: '/webhooks/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedUsersIndexRoute = AuthenticatedUsersIndexRouteImport.update({
   id: '/users/',
   path: '/users/',
@@ -113,9 +123,26 @@ const AuthenticatedSpacesIndexRoute =
     path: '/spaces/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedSharesIndexRoute =
+  AuthenticatedSharesIndexRouteImport.update({
+    id: '/shares/',
+    path: '/shares/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedRbacIndexRoute = AuthenticatedRbacIndexRouteImport.update({
   id: '/rbac/',
   path: '/rbac/',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedGovernanceIndexRoute =
+  AuthenticatedGovernanceIndexRouteImport.update({
+    id: '/governance/',
+    path: '/governance/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedDlpIndexRoute = AuthenticatedDlpIndexRouteImport.update({
+  id: '/dlp/',
+  path: '/dlp/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedComplianceIndexRoute =
@@ -149,13 +176,17 @@ export interface FileRoutesByFullPath {
   '/acl/': typeof AuthenticatedAclIndexRoute
   '/audit-logs/': typeof AuthenticatedAuditLogsIndexRoute
   '/compliance/': typeof AuthenticatedComplianceIndexRoute
+  '/dlp/': typeof AuthenticatedDlpIndexRoute
+  '/governance/': typeof AuthenticatedGovernanceIndexRoute
   '/rbac/': typeof AuthenticatedRbacIndexRoute
+  '/shares/': typeof AuthenticatedSharesIndexRoute
   '/spaces/': typeof AuthenticatedSpacesIndexRoute
   '/storage/': typeof AuthenticatedStorageIndexRoute
   '/sync-clients/': typeof AuthenticatedSyncClientsIndexRoute
   '/system/': typeof AuthenticatedSystemIndexRoute
   '/teams/': typeof AuthenticatedTeamsIndexRoute
   '/users/': typeof AuthenticatedUsersIndexRoute
+  '/webhooks/': typeof AuthenticatedWebhooksIndexRoute
 }
 export interface FileRoutesByTo {
   '/bootstrap': typeof authBootstrapRoute
@@ -170,13 +201,17 @@ export interface FileRoutesByTo {
   '/acl': typeof AuthenticatedAclIndexRoute
   '/audit-logs': typeof AuthenticatedAuditLogsIndexRoute
   '/compliance': typeof AuthenticatedComplianceIndexRoute
+  '/dlp': typeof AuthenticatedDlpIndexRoute
+  '/governance': typeof AuthenticatedGovernanceIndexRoute
   '/rbac': typeof AuthenticatedRbacIndexRoute
+  '/shares': typeof AuthenticatedSharesIndexRoute
   '/spaces': typeof AuthenticatedSpacesIndexRoute
   '/storage': typeof AuthenticatedStorageIndexRoute
   '/sync-clients': typeof AuthenticatedSyncClientsIndexRoute
   '/system': typeof AuthenticatedSystemIndexRoute
   '/teams': typeof AuthenticatedTeamsIndexRoute
   '/users': typeof AuthenticatedUsersIndexRoute
+  '/webhooks': typeof AuthenticatedWebhooksIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -193,13 +228,17 @@ export interface FileRoutesById {
   '/_authenticated/acl/': typeof AuthenticatedAclIndexRoute
   '/_authenticated/audit-logs/': typeof AuthenticatedAuditLogsIndexRoute
   '/_authenticated/compliance/': typeof AuthenticatedComplianceIndexRoute
+  '/_authenticated/dlp/': typeof AuthenticatedDlpIndexRoute
+  '/_authenticated/governance/': typeof AuthenticatedGovernanceIndexRoute
   '/_authenticated/rbac/': typeof AuthenticatedRbacIndexRoute
+  '/_authenticated/shares/': typeof AuthenticatedSharesIndexRoute
   '/_authenticated/spaces/': typeof AuthenticatedSpacesIndexRoute
   '/_authenticated/storage/': typeof AuthenticatedStorageIndexRoute
   '/_authenticated/sync-clients/': typeof AuthenticatedSyncClientsIndexRoute
   '/_authenticated/system/': typeof AuthenticatedSystemIndexRoute
   '/_authenticated/teams/': typeof AuthenticatedTeamsIndexRoute
   '/_authenticated/users/': typeof AuthenticatedUsersIndexRoute
+  '/_authenticated/webhooks/': typeof AuthenticatedWebhooksIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -216,13 +255,17 @@ export interface FileRouteTypes {
     | '/acl/'
     | '/audit-logs/'
     | '/compliance/'
+    | '/dlp/'
+    | '/governance/'
     | '/rbac/'
+    | '/shares/'
     | '/spaces/'
     | '/storage/'
     | '/sync-clients/'
     | '/system/'
     | '/teams/'
     | '/users/'
+    | '/webhooks/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/bootstrap'
@@ -237,13 +280,17 @@ export interface FileRouteTypes {
     | '/acl'
     | '/audit-logs'
     | '/compliance'
+    | '/dlp'
+    | '/governance'
     | '/rbac'
+    | '/shares'
     | '/spaces'
     | '/storage'
     | '/sync-clients'
     | '/system'
     | '/teams'
     | '/users'
+    | '/webhooks'
   id:
     | '__root__'
     | '/_authenticated'
@@ -259,13 +306,17 @@ export interface FileRouteTypes {
     | '/_authenticated/acl/'
     | '/_authenticated/audit-logs/'
     | '/_authenticated/compliance/'
+    | '/_authenticated/dlp/'
+    | '/_authenticated/governance/'
     | '/_authenticated/rbac/'
+    | '/_authenticated/shares/'
     | '/_authenticated/spaces/'
     | '/_authenticated/storage/'
     | '/_authenticated/sync-clients/'
     | '/_authenticated/system/'
     | '/_authenticated/teams/'
     | '/_authenticated/users/'
+    | '/_authenticated/webhooks/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -352,6 +403,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof authBootstrapRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/webhooks/': {
+      id: '/_authenticated/webhooks/'
+      path: '/webhooks'
+      fullPath: '/webhooks/'
+      preLoaderRoute: typeof AuthenticatedWebhooksIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/users/': {
       id: '/_authenticated/users/'
       path: '/users'
@@ -394,11 +452,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSpacesIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/shares/': {
+      id: '/_authenticated/shares/'
+      path: '/shares'
+      fullPath: '/shares/'
+      preLoaderRoute: typeof AuthenticatedSharesIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/rbac/': {
       id: '/_authenticated/rbac/'
       path: '/rbac'
       fullPath: '/rbac/'
       preLoaderRoute: typeof AuthenticatedRbacIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/governance/': {
+      id: '/_authenticated/governance/'
+      path: '/governance'
+      fullPath: '/governance/'
+      preLoaderRoute: typeof AuthenticatedGovernanceIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/dlp/': {
+      id: '/_authenticated/dlp/'
+      path: '/dlp'
+      fullPath: '/dlp/'
+      preLoaderRoute: typeof AuthenticatedDlpIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/compliance/': {
@@ -430,13 +509,17 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAclIndexRoute: typeof AuthenticatedAclIndexRoute
   AuthenticatedAuditLogsIndexRoute: typeof AuthenticatedAuditLogsIndexRoute
   AuthenticatedComplianceIndexRoute: typeof AuthenticatedComplianceIndexRoute
+  AuthenticatedDlpIndexRoute: typeof AuthenticatedDlpIndexRoute
+  AuthenticatedGovernanceIndexRoute: typeof AuthenticatedGovernanceIndexRoute
   AuthenticatedRbacIndexRoute: typeof AuthenticatedRbacIndexRoute
+  AuthenticatedSharesIndexRoute: typeof AuthenticatedSharesIndexRoute
   AuthenticatedSpacesIndexRoute: typeof AuthenticatedSpacesIndexRoute
   AuthenticatedStorageIndexRoute: typeof AuthenticatedStorageIndexRoute
   AuthenticatedSyncClientsIndexRoute: typeof AuthenticatedSyncClientsIndexRoute
   AuthenticatedSystemIndexRoute: typeof AuthenticatedSystemIndexRoute
   AuthenticatedTeamsIndexRoute: typeof AuthenticatedTeamsIndexRoute
   AuthenticatedUsersIndexRoute: typeof AuthenticatedUsersIndexRoute
+  AuthenticatedWebhooksIndexRoute: typeof AuthenticatedWebhooksIndexRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -444,13 +527,17 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAclIndexRoute: AuthenticatedAclIndexRoute,
   AuthenticatedAuditLogsIndexRoute: AuthenticatedAuditLogsIndexRoute,
   AuthenticatedComplianceIndexRoute: AuthenticatedComplianceIndexRoute,
+  AuthenticatedDlpIndexRoute: AuthenticatedDlpIndexRoute,
+  AuthenticatedGovernanceIndexRoute: AuthenticatedGovernanceIndexRoute,
   AuthenticatedRbacIndexRoute: AuthenticatedRbacIndexRoute,
+  AuthenticatedSharesIndexRoute: AuthenticatedSharesIndexRoute,
   AuthenticatedSpacesIndexRoute: AuthenticatedSpacesIndexRoute,
   AuthenticatedStorageIndexRoute: AuthenticatedStorageIndexRoute,
   AuthenticatedSyncClientsIndexRoute: AuthenticatedSyncClientsIndexRoute,
   AuthenticatedSystemIndexRoute: AuthenticatedSystemIndexRoute,
   AuthenticatedTeamsIndexRoute: AuthenticatedTeamsIndexRoute,
   AuthenticatedUsersIndexRoute: AuthenticatedUsersIndexRoute,
+  AuthenticatedWebhooksIndexRoute: AuthenticatedWebhooksIndexRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =

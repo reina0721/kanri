@@ -1,0 +1,603 @@
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  FileText,
+  Folder,
+  Globe,
+  Link2,
+  Loader2,
+  Lock,
+  RefreshCw,
+  ShieldAlert,
+  ShieldOff,
+  Unlock,
+  Users,
+} from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import * as adminAPI from '@/lib/admin-api'
+import { parseAdminError } from '@/lib/api-client'
+import {
+  fetchAdminSpaceOptions,
+  fetchAdminUserOptions,
+  formatUserOptionLabel,
+} from '@/lib/entity-pickers'
+import { useAuthStore } from '@/stores/auth-store'
+import { useDebouncedValue } from '@/hooks/use-debounced-value'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { ConsoleHeader } from '@/components/console-header'
+import { Main } from '@/components/layout/main'
+import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
+
+function shareStatus(item: adminAPI.AdminShareItem): 'active' | 'revoked' | 'expired' {
+  if (item.revokedAt) return 'revoked'
+  if (item.expiresAt && new Date(item.expiresAt).getTime() < Date.now()) return 'expired'
+  return item.active ? 'active' : 'revoked'
+}
+
+export function SharesPage() {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const canWrite = useAuthStore((s) => s.hasPermission('admin.spaces.write'))
+
+  // Filters
+  const [spaceId, setSpaceId] = useState('')
+  const [spaceLabel, setSpaceLabel] = useState('')
+  const [creatorId, setCreatorId] = useState('')
+  const [creatorLabel, setCreatorLabel] = useState('')
+  const [accessScope, setAccessScope] = useState<'' | 'public' | 'internal'>('')
+  const [passwordFilter, setPasswordFilter] = useState<'all' | 'yes' | 'no'>('all')
+  const [status, setStatus] = useState<'active' | 'expired' | 'revoked' | 'all'>('active')
+  const [minViews, setMinViews] = useState('')
+  const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search.trim(), 300)
+  const [page, setPage] = useState(1)
+
+  // Selection & confirmations
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [singleRevokeTarget, setSingleRevokeTarget] = useState<adminAPI.AdminShareItem | null>(null)
+  const [bulkRevokeOpen, setBulkRevokeOpen] = useState(false)
+
+  const usersLookupQ = useQuery({
+    queryKey: ['admin-users-lookup-shares'],
+    queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
+    staleTime: 60_000,
+  })
+
+  const userNameById = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const u of usersLookupQ.data?.items ?? []) {
+      map[u.accountId] = formatUserOptionLabel(u)
+    }
+    return map
+  }, [usersLookupQ.data])
+
+  const parsedMinViews = minViews.trim() ? Math.max(0, Number(minViews) || 0) : undefined
+  const hasPasswordParam =
+    passwordFilter === 'yes' ? true : passwordFilter === 'no' ? false : undefined
+
+  const sharesQ = useQuery({
+    queryKey: [
+      'admin-shares',
+      spaceId,
+      creatorId,
+      accessScope,
+      hasPasswordParam,
+      status,
+      parsedMinViews,
+      debouncedSearch,
+      page,
+    ],
+    queryFn: () =>
+      adminAPI.listAdminShares({
+        spaceId: spaceId || undefined,
+        createdBy: creatorId || undefined,
+        accessScope: accessScope || undefined,
+        hasPassword: hasPasswordParam,
+        status,
+        minViews: parsedMinViews,
+        q: debouncedSearch || undefined,
+        page,
+        pageSize: 25,
+      }),
+  })
+
+  const items = useMemo(() => sharesQ.data?.items ?? [], [sharesQ.data])
+  const pageMeta = sharesQ.data?.page
+  const total = pageMeta?.total ?? items.length
+  const hasMore = Boolean(pageMeta?.hasMore)
+
+  const selectableIds = useMemo(
+    () => items.filter((it) => shareStatus(it) === 'active').map((it) => it.shareId),
+    [items],
+  )
+
+  const visibleSelectedIds = useMemo(
+    () => selectedIds.filter((id) => selectableIds.includes(id)),
+    [selectedIds, selectableIds],
+  )
+
+  const allSelected =
+    selectableIds.length > 0 && selectableIds.every((id) => visibleSelectedIds.includes(id))
+
+  const toggleSelectAll = (checked: boolean) => {
+    setSelectedIds(checked ? [...selectableIds] : [])
+  }
+
+  const toggleSelectOne = (shareId: string, checked: boolean) => {
+    setSelectedIds((prev) =>
+      checked ? (prev.includes(shareId) ? prev : [...prev, shareId]) : prev.filter((x) => x !== shareId),
+    )
+  }
+
+  const singleRevokeMut = useMutation({
+    mutationFn: (shareId: string) => adminAPI.revokeAdminShare(shareId),
+    onSuccess: () => {
+      toast.success(t('shares.revokedToast'))
+      setSingleRevokeTarget(null)
+      setSelectedIds([])
+      void qc.invalidateQueries({ queryKey: ['admin-shares'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const bulkRevokeMut = useMutation({
+    mutationFn: (ids: string[]) => adminAPI.bulkRevokeAdminShares(ids),
+    onSuccess: (res) => {
+      toast.success(t('shares.bulkRevokedToast', { count: res.revokedCount }))
+      setBulkRevokeOpen(false)
+      setSelectedIds([])
+      void qc.invalidateQueries({ queryKey: ['admin-shares'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const resetFilters = () => {
+    setSpaceId('')
+    setSpaceLabel('')
+    setCreatorId('')
+    setCreatorLabel('')
+    setAccessScope('')
+    setPasswordFilter('all')
+    setStatus('active')
+    setMinViews('')
+    setSearch('')
+    setPage(1)
+    setSelectedIds([])
+  }
+
+  return (
+    <>
+      <ConsoleHeader />
+      <Main className='space-y-6 pb-20' data-testid='shares-page'>
+        <div className='flex flex-wrap items-center justify-between gap-4'>
+          <div>
+            <h1 className='flex items-center gap-2 text-2xl font-bold tracking-tight'>
+              <Link2 className='size-6 text-primary' />
+              <span>{t('shares.title')}</span>
+            </h1>
+            <p className='text-sm text-muted-foreground'>{t('shares.subtitle')}</p>
+          </div>
+          <Button
+            type='button'
+            size='sm'
+            variant='outline'
+            onClick={() => void sharesQ.refetch()}
+            data-testid='shares-refresh-btn'
+          >
+            <RefreshCw className='mr-1.5 size-3.5' />
+            {t('common.refresh')}
+          </Button>
+        </div>
+
+        {/* Filter Bar */}
+        <Card>
+          <CardHeader className='pb-3'>
+            <CardTitle className='text-base'>{t('shares.filtersTitle')}</CardTitle>
+            <CardDescription className='text-xs'>{t('shares.filtersDesc')}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('shares.filterSpace')}</Label>
+                <RemoteEntityCombobox
+                  queryKeyPrefix='shares-space'
+                  fetchPage={fetchAdminSpaceOptions}
+                  value={spaceId}
+                  selectedLabel={spaceLabel}
+                  onChange={(val, opt) => {
+                    setSpaceId(val)
+                    setSpaceLabel(opt?.label ?? '')
+                    setPage(1)
+                  }}
+                  placeholder={t('shares.allSpaces')}
+                  searchPlaceholder={t('combobox.searchSpaces')}
+                  testId='shares-space-filter'
+                />
+              </div>
+
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('shares.filterCreator')}</Label>
+                <RemoteEntityCombobox
+                  queryKeyPrefix='shares-creator'
+                  fetchPage={fetchAdminUserOptions}
+                  value={creatorId}
+                  selectedLabel={creatorLabel}
+                  onChange={(val, opt) => {
+                    setCreatorId(val)
+                    setCreatorLabel(opt?.label ?? '')
+                    setPage(1)
+                  }}
+                  placeholder={t('shares.allCreators')}
+                  searchPlaceholder={t('combobox.searchUsers')}
+                  testId='shares-creator-filter'
+                />
+              </div>
+
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('shares.filterScope')}</Label>
+                <select
+                  value={accessScope}
+                  onChange={(e) => {
+                    setAccessScope(e.target.value as '' | 'public' | 'internal')
+                    setPage(1)
+                  }}
+                  className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
+                  data-testid='shares-scope-filter'
+                >
+                  <option value=''>{t('shares.scopeAll')}</option>
+                  <option value='public'>{t('shares.scopePublic')}</option>
+                  <option value='internal'>{t('shares.scopeInternal')}</option>
+                </select>
+              </div>
+
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('shares.filterPassword')}</Label>
+                <select
+                  value={passwordFilter}
+                  onChange={(e) => {
+                    setPasswordFilter(e.target.value as 'all' | 'yes' | 'no')
+                    setPage(1)
+                  }}
+                  className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
+                  data-testid='shares-password-filter'
+                >
+                  <option value='all'>{t('shares.passwordAll')}</option>
+                  <option value='yes'>{t('shares.passwordYes')}</option>
+                  <option value='no'>{t('shares.passwordNo')}</option>
+                </select>
+              </div>
+
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('common.status')}</Label>
+                <select
+                  value={status}
+                  onChange={(e) => {
+                    setStatus(e.target.value as 'active' | 'expired' | 'revoked' | 'all')
+                    setPage(1)
+                    setSelectedIds([])
+                  }}
+                  className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
+                  data-testid='shares-status-filter'
+                >
+                  <option value='active'>{t('shares.statusActive')}</option>
+                  <option value='expired'>{t('shares.statusExpired')}</option>
+                  <option value='revoked'>{t('shares.statusRevoked')}</option>
+                  <option value='all'>{t('shares.statusAll')}</option>
+                </select>
+              </div>
+
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('shares.filterMinViews')}</Label>
+                <Input
+                  type='number'
+                  min={0}
+                  value={minViews}
+                  onChange={(e) => {
+                    setMinViews(e.target.value)
+                    setPage(1)
+                  }}
+                  placeholder='0'
+                  className='h-9 font-mono text-sm'
+                  data-testid='shares-minviews-filter'
+                />
+              </div>
+
+              <div className='space-y-1 sm:col-span-2'>
+                <Label className='text-xs'>{t('common.search')}</Label>
+                <div className='flex gap-2'>
+                  <Input
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value)
+                      setPage(1)
+                    }}
+                    placeholder={t('shares.searchPlaceholder')}
+                    className='h-9 flex-1'
+                    data-testid='shares-search-input'
+                  />
+                  <Button type='button' size='sm' variant='ghost' onClick={resetFilters}>
+                    {t('shares.resetFilters')}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Share Governance Table */}
+        <Card>
+          <CardContent className='pt-6'>
+            <div className='rounded-md border'>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    {canWrite && (
+                      <TableHead className='w-10'>
+                        <Checkbox
+                          checked={allSelected}
+                          onCheckedChange={(checked) => toggleSelectAll(Boolean(checked))}
+                          disabled={selectableIds.length === 0}
+                          aria-label={t('shares.selectAll')}
+                          data-testid='shares-select-all'
+                        />
+                      </TableHead>
+                    )}
+                    <TableHead>{t('shares.colResource')}</TableHead>
+                    <TableHead>{t('shares.colScopeMode')}</TableHead>
+                    <TableHead>{t('shares.colPassword')}</TableHead>
+                    <TableHead>{t('shares.colViews')}</TableHead>
+                    <TableHead>{t('shares.colExpiry')}</TableHead>
+                    <TableHead>{t('shares.colCreator')}</TableHead>
+                    <TableHead>{t('common.status')}</TableHead>
+                    <TableHead className='text-right'>{t('common.actions')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {sharesQ.isLoading ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={canWrite ? 9 : 8}
+                        className='py-8 text-center text-sm text-muted-foreground'
+                      >
+                        <Loader2 className='mx-auto size-5 animate-spin' />
+                      </TableCell>
+                    </TableRow>
+                  ) : items.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={canWrite ? 9 : 8}
+                        className='py-8 text-center text-sm text-muted-foreground'
+                      >
+                        {t('shares.empty')}
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    items.map((item) => {
+                      const st = shareStatus(item)
+                      const isActive = st === 'active'
+                      const isSelected = visibleSelectedIds.includes(item.shareId)
+                      const creatorDisplay =
+                        userNameById[item.createdBy] || t('shares.unknownCreator')
+                      return (
+                        <TableRow key={item.shareId} data-testid={`share-row-${item.shareId}`}>
+                          {canWrite && (
+                            <TableCell>
+                              <Checkbox
+                                checked={isSelected}
+                                disabled={!isActive}
+                                onCheckedChange={(checked) =>
+                                  toggleSelectOne(item.shareId, Boolean(checked))
+                                }
+                                aria-label={item.nodeName || item.shareId}
+                                data-testid={`share-select-${item.shareId}`}
+                              />
+                            </TableCell>
+                          )}
+                          <TableCell>
+                            <div className='flex items-center gap-1.5 font-medium'>
+                              {item.nodeKind === 'folder' ? (
+                                <Folder className='size-3.5 shrink-0 text-amber-600' />
+                              ) : (
+                                <FileText className='size-3.5 shrink-0 text-muted-foreground' />
+                              )}
+                              <span className='max-w-52 truncate'>
+                                {item.nodeName || t('shares.unnamedResource')}
+                              </span>
+                            </div>
+                            <div className='text-xs text-muted-foreground'>
+                              {item.spaceName || t('shares.unknownSpace')}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className='flex flex-wrap items-center gap-1'>
+                              <Badge
+                                variant={
+                                  item.accessScope === 'public' ? 'destructive' : 'secondary'
+                                }
+                                className='gap-1 text-[10px]'
+                              >
+                                {item.accessScope === 'public' ? (
+                                  <Globe className='size-3' />
+                                ) : (
+                                  <Users className='size-3' />
+                                )}
+                                <span>
+                                  {item.accessScope === 'public'
+                                    ? t('shares.scopePublic')
+                                    : t('shares.scopeInternal')}
+                                </span>
+                              </Badge>
+                              <Badge variant='outline' className='font-mono text-[10px]'>
+                                {item.mode}
+                              </Badge>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {item.hasPassword ? (
+                              <Badge variant='secondary' className='gap-1 text-[10px]'>
+                                <Lock className='size-3 text-emerald-600' />
+                                <span>{t('shares.protectedBadge')}</span>
+                              </Badge>
+                            ) : (
+                              <Badge variant='outline' className='gap-1 text-[10px] text-amber-600'>
+                                <Unlock className='size-3' />
+                                <span>{t('shares.noPasswordBadge')}</span>
+                              </Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className='font-mono text-xs'>
+                            {item.viewCount} / {item.maxViews && item.maxViews > 0 ? item.maxViews : '∞'}
+                          </TableCell>
+                          <TableCell className='text-xs text-muted-foreground'>
+                            {item.expiresAt
+                              ? new Date(item.expiresAt).toLocaleString()
+                              : t('shares.neverExpires')}
+                          </TableCell>
+                          <TableCell className='text-xs'>{creatorDisplay}</TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                st === 'active'
+                                  ? 'secondary'
+                                  : st === 'revoked'
+                                    ? 'destructive'
+                                    : 'outline'
+                              }
+                            >
+                              {st === 'active'
+                                ? t('shares.statusActive')
+                                : st === 'revoked'
+                                  ? t('shares.statusRevoked')
+                                  : t('shares.statusExpired')}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className='text-right'>
+                            {canWrite && isActive && (
+                              <Button
+                                type='button'
+                                size='sm'
+                                variant='destructive'
+                                className='h-7 gap-1 text-xs'
+                                onClick={() => setSingleRevokeTarget(item)}
+                                data-testid={`share-revoke-btn-${item.shareId}`}
+                              >
+                                <ShieldOff className='size-3.5' />
+                                <span>{t('shares.revokeBtn')}</span>
+                              </Button>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+
+            <div className='mt-4 flex items-center justify-between text-xs'>
+              <span className='text-muted-foreground'>
+                {t('common.paginationSummary', { page, total })}
+              </span>
+              <div className='flex gap-1.5'>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  {t('common.prevPage')}
+                </Button>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={!hasMore}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  {t('common.nextPage')}
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Floating Bulk Emergency Revoke Bar */}
+        {canWrite && visibleSelectedIds.length > 0 && (
+          <div
+            className='fixed inset-x-0 bottom-4 z-40 mx-auto flex w-fit max-w-[95vw] items-center gap-3 rounded-lg border border-destructive/40 bg-background/95 px-4 py-2.5 shadow-lg backdrop-blur'
+            data-testid='shares-bulk-bar'
+          >
+            <ShieldAlert className='size-4 shrink-0 text-destructive' />
+            <span className='text-sm font-medium'>
+              {t('shares.selectedSummary', { count: visibleSelectedIds.length })}
+            </span>
+            <Button
+              type='button'
+              size='sm'
+              variant='ghost'
+              onClick={() => setSelectedIds([])}
+            >
+              {t('shares.clearSelection')}
+            </Button>
+            <Button
+              type='button'
+              size='sm'
+              variant='destructive'
+              onClick={() => setBulkRevokeOpen(true)}
+              data-testid='shares-bulk-revoke-btn'
+            >
+              <ShieldOff className='mr-1.5 size-3.5' />
+              {t('shares.bulkRevokeBtn', { count: visibleSelectedIds.length })}
+            </Button>
+          </div>
+        )}
+
+        {/* Single Emergency Revoke ConfirmDialog */}
+        <ConfirmDialog
+          open={singleRevokeTarget !== null}
+          onOpenChange={(open) => !open && setSingleRevokeTarget(null)}
+          destructive
+          title={t('shares.revokeConfirmTitle')}
+          desc={t('shares.revokeConfirmDesc', {
+            name: singleRevokeTarget?.nodeName || t('shares.unnamedResource'),
+          })}
+          confirmText={t('shares.revokeBtn')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={singleRevokeMut.isPending}
+          handleConfirm={() =>
+            singleRevokeTarget && singleRevokeMut.mutate(singleRevokeTarget.shareId)
+          }
+        />
+
+        {/* Bulk Emergency Revoke ConfirmDialog */}
+        <ConfirmDialog
+          open={bulkRevokeOpen}
+          onOpenChange={setBulkRevokeOpen}
+          destructive
+          title={t('shares.bulkRevokeConfirmTitle')}
+          desc={t('shares.bulkRevokeConfirmDesc', { count: visibleSelectedIds.length })}
+          confirmText={t('shares.bulkRevokeConfirmBtn')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={bulkRevokeMut.isPending}
+          handleConfirm={() => bulkRevokeMut.mutate(visibleSelectedIds)}
+        />
+      </Main>
+    </>
+  )
+}

@@ -38,6 +38,12 @@ const (
 	CapSyncPush       = "sync_push"
 	CapShare          = "share"
 	CapManageACL      = "manage_acl"
+
+	ProtectedFilterAll               = "all"
+	ProtectedFilterStepUp            = "step_up"
+	ProtectedFilterApproval          = "approval"
+	ProtectedFilterIPRestricted      = "ip_restricted"
+	ProtectedFilterBrokenInheritance = "broken_inheritance"
 )
 
 // AllCapabilities returns the canonical ordered list of 12 atomic capabilities.
@@ -133,9 +139,18 @@ type EffectiveNodePolicy = struct {
 	AllowedCIDRs     []string
 }
 
-// PolicyEvaluator is exposed as acl.policy-evaluator@1 for library/spaces and library/approvals.
+// ProtectedNodePolicyFilter is an unnamed struct alias consumed across leaves by acl.policy-evaluator@1.
+type ProtectedNodePolicyFilter = struct {
+	SpaceID  string
+	Filter   string
+	Page     int
+	PageSize int
+}
+
+// PolicyEvaluator is exposed as acl.policy-evaluator@1 for library/spaces, library/locks, and access/dlp.
 type PolicyEvaluator interface {
 	EffectiveNodePolicy(ctx context.Context, spaceID, nodeID string, ancestorIDs []string) (EffectiveNodePolicy, error)
+	ListProtectedNodePolicies(ctx context.Context, filter ProtectedNodePolicyFilter) ([]NodePolicy, int64, error)
 }
 
 type Rule struct {
@@ -157,7 +172,8 @@ type Rule struct {
 	UpdatedAt         int64
 }
 
-type NodePolicy struct {
+// NodePolicy is an unnamed struct alias returned across leaves by acl.policy-evaluator@1.
+type NodePolicy = struct {
 	SpaceID          string
 	NodeID           string
 	InheritParent    bool

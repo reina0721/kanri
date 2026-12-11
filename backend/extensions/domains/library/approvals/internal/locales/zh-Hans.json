@@ -1,14 +1,17 @@
 {
   "approvals.already_decided": "该审批单已处理或已撤回，无法重复操作。",
   "approvals.blob_missing": "未找到对应的草稿文件内容对象。",
+  "approvals.cfg_remind_cooldown_minutes": "同一审批单连续发送催办提醒的最短冷却间隔（分钟）。",
   "approvals.conflict": "目标文档在草稿提交后已被更新，请基于最新版本重新提交审批。",
   "approvals.content_too_large": "草稿体积超过在线差异对比限制。",
+  "approvals.delegation_disabled": "管理员策略当前已禁用审批节点转交功能。",
   "approvals.disabled": "文档发布审批流当前已关闭。",
   "approvals.forbidden": "您没有权限执行该审批操作。",
   "approvals.invalid_input": "提交的审批参数不合法。",
   "approvals.limit_reached": "当前空间的待审批数量已达上限，请先处理历史审批单。",
   "approvals.not_found": "未找到对应的审批记录或目标文档。",
   "approvals.rate_limited": "审批操作过于频繁，请稍后再试。",
+  "approvals.remind_cooldown": "该审批单刚刚已发送过催办提醒，请在 {retryAfterSeconds} 秒后再试。",
   "approvals.self_approval_denied": "安全策略不允许审批人批准自己提交的发布申请。",
   "approvals.unavailable": "文档审批服务暂时不可用。"
 }

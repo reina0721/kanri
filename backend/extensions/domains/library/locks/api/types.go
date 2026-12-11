@@ -50,14 +50,27 @@ type Actor struct {
 
 // NodeLock represents an active file checkout lock.
 type NodeLock struct {
-	SpaceID     string
-	NodeID      string
-	HolderID    string
-	Kind        string
-	Reason      string
-	AcquiredAt  int64
-	RenewedAt   int64
-	ExpiresAt   int64
+	SpaceID    string
+	SpaceName  string
+	NodeID     string
+	NodeName   string
+	HolderID   string
+	Kind       string
+	Reason     string
+	AcquiredAt int64
+	RenewedAt  int64
+	ExpiresAt  int64
+}
+
+// AdminListLocksFilter filters cross-space active lock governance listings.
+type AdminListLocksFilter struct {
+	SpaceID   string
+	HolderID  string
+	Kind      string
+	Page      int
+	PageSize  int
+	SortBy    string
+	SortOrder string
 }
 
 // AcquireLockInput requests a new or refreshed checkout lock.
@@ -103,6 +116,8 @@ type ArchiveResult struct {
 // Store is the domain contract ("locks.store@2") for locks and Yjs collaboration.
 type Store interface {
 	ListSpaceLocks(ctx context.Context, spaceID string, actor Actor) ([]NodeLock, error)
+	AdminListLocks(ctx context.Context, filter AdminListLocksFilter) ([]NodeLock, int64, error)
+	AdminForceUnlock(ctx context.Context, spaceID, nodeID, reason string, actor Actor) error
 	GetNodeLock(ctx context.Context, spaceID, nodeID string, actor Actor) (*NodeLock, error)
 	AcquireLock(ctx context.Context, in AcquireLockInput) (NodeLock, error)
 	RenewLock(ctx context.Context, spaceID, nodeID string, ttlMinutes int, actor Actor) (NodeLock, error)

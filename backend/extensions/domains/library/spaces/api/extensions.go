@@ -23,6 +23,23 @@ const (
 	PropTypeDate    = "date"
 	PropTypeBoolean = "boolean"
 	PropTypeUser    = "user"
+
+	ImportFormatMarkdownZip = "markdown_zip"
+	ImportFormatConfluence  = "confluence"
+	ImportFormatNotion      = "notion"
+
+	ImportConflictRename    = "rename"
+	ImportConflictSkip      = "skip"
+	ImportConflictOverwrite = "overwrite"
+
+	ImportStatusQueued    = "queued"
+	ImportStatusRunning   = "running"
+	ImportStatusSucceeded = "succeeded"
+	ImportStatusFailed    = "failed"
+	ImportStatusCanceled  = "canceled"
+
+	RecentActionView = "view"
+	RecentActionEdit = "edit"
 )
 
 // --- Batch Operations & Streaming ZIP ---
@@ -355,4 +372,124 @@ type AdvancedStore interface {
 	ListCapacityHistory(ctx context.Context, days int) ([]StorageCapacitySnapshot, error)
 	GetTopAnalytics(ctx context.Context, days, limit int) (AnalyticsTopResult, error)
 	CountActivePublicShares(ctx context.Context) (int64, error)
+
+	// Wave 6: Admin share governance, remote space search, personal views, tags & KB imports.
+	AdminListSpacesFiltered(ctx context.Context, query string, includeArchived bool, page, pageSize int) ([]Space, int64, error)
+	AdminListShares(ctx context.Context, filter AdminShareFilter, page, pageSize int) ([]ShareLinkView, int64, error)
+	AdminRevokeShare(ctx context.Context, shareID string, now int64) error
+	AdminRevokeSharesBulk(ctx context.Context, shareIDs []string, now int64) (BulkRevokeSharesResult, error)
+
+	ListMyShares(ctx context.Context, actor Actor, status string, page, pageSize int) ([]ShareLinkView, int64, error)
+	ListSharedWithMe(ctx context.Context, actor Actor, page, pageSize int) ([]SharedWithMeItem, int64, error)
+	ListTags(ctx context.Context, spaceID, query string, actor Actor, limit int) ([]TagCount, error)
+	ListUserRecentNodes(ctx context.Context, actor Actor, action string, limit int) ([]UserRecentNode, error)
+	RecordUserRecentNode(ctx context.Context, spaceID, nodeID, action string, actor Actor, now int64) (UserRecentNode, error)
+
+	CreateImportJob(ctx context.Context, in CreateImportJobInput) (ImportJob, error)
+	ListImportJobs(ctx context.Context, spaceID string, actor Actor, page, pageSize int) ([]ImportJob, int64, error)
+	GetImportJob(ctx context.Context, spaceID, importID string, actor Actor) (ImportJob, error)
+	CancelImportJob(ctx context.Context, spaceID, importID string, actor Actor, now int64) (ImportJob, error)
+}
+
+// --- Cross-Space Share Governance & Personal Views ---
+
+type AdminShareFilter struct {
+	SpaceID       string
+	CreatedBy     string
+	AccessScope   string
+	Status        string // active | revoked | expired | all (default active)
+	HasPassword   *bool
+	ExpiresBefore int64
+	MinViews      int64
+	Query         string
+}
+
+type ShareLinkView struct {
+	ShareLink
+	SpaceName string
+	NodeName  string
+	NodeKind  string
+	Active    bool
+}
+
+type BulkRevokeSharesResult struct {
+	RevokedCount int
+	FailedIDs    []string
+}
+
+type SharedWithMeItem struct {
+	ShareID        string
+	SpaceID        string
+	SpaceName      string
+	NodeID         string
+	NodeName       string
+	NodeKind       string
+	Mode           string
+	AccessScope    string
+	CreatedBy      string
+	ExpiresAt      *int64
+	LastAccessedAt int64
+}
+
+type TagCount struct {
+	Tag   string
+	Count int64
+}
+
+type UserRecentNode struct {
+	AccountID  string
+	SpaceID    string
+	SpaceName  string
+	NodeID     string
+	NodeName   string
+	NodeKind   string
+	MIMEType   string
+	Path       string
+	Action     string
+	AccessedAt int64
+	UpdatedAt  int64
+}
+
+// --- External Knowledge Base Async Imports ---
+
+type ImportJobReport struct {
+	TotalFiles     int
+	CreatedFolders int
+	CreatedDocs    int
+	CreatedAssets  int
+	RewrittenLinks int
+	SkippedItems   int
+	Warnings       []string
+	Errors         []string
+	DurationMs     int64
+}
+
+type ImportJob struct {
+	ImportID       string
+	SpaceID        string
+	ParentID       string
+	Format         string
+	SourceBlobHash string
+	SourceFilename string
+	ConflictPolicy string
+	ActorAccountID string
+	Status         string
+	Stage          string
+	ProgressPct    int
+	JobID          string
+	Report         ImportJobReport
+	CreatedAt      int64
+	UpdatedAt      int64
+	CompletedAt    *int64
+}
+
+type CreateImportJobInput struct {
+	SpaceID        string
+	ParentID       string
+	Format         string
+	BlobHash       string
+	Filename       string
+	ConflictPolicy string
+	Actor          Actor
+	Now            int64
 }

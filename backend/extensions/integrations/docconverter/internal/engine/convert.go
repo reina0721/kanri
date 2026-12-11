@@ -3,7 +3,9 @@ package engine
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -26,6 +28,8 @@ type Engine struct {
 	fallbackTok        string
 	defaultCJKFontPath string
 	loadSettings       func(ctx context.Context) docpreview.RuntimeSettings
+	loadOCRSettings    func(ctx context.Context) docpreview.OCRRuntimeSettings
+	ocrProviders       []docpreview.OCRProvider
 }
 
 func New(httpClient SafeHTTPClient, fallbackURL, fallbackTok string, loadSettings func(ctx context.Context) docpreview.RuntimeSettings) *Engine {
@@ -35,6 +39,15 @@ func New(httpClient SafeHTTPClient, fallbackURL, fallbackTok string, loadSetting
 		fallbackTok:  strings.TrimSpace(fallbackTok),
 		loadSettings: loadSettings,
 	}
+}
+
+// SetOCR configures optional OCR runtime settings loader and passively contributed OCR providers.
+func (e *Engine) SetOCR(loadSettings func(ctx context.Context) docpreview.OCRRuntimeSettings, providers []docpreview.OCRProvider) {
+	if e == nil {
+		return
+	}
+	e.loadOCRSettings = loadSettings
+	e.ocrProviders = providers
 }
 
 // SetDefaultCJKFontPath configures an optional static fallback TTF font path when
@@ -141,8 +154,117 @@ func (e *Engine) GenerateThumbnail(_ context.Context, req docpreview.ThumbnailRe
 	return GenerateThumbnail(req)
 }
 
-func (e *Engine) ExtractText(_ context.Context, data []byte, mimeType, filename string) (string, error) {
-	return ExtractText(data, mimeType, filename)
+func (e *Engine) ExtractText(ctx context.Context, data []byte, mimeType, filename string) (string, error) {
+	res, err := e.ExtractTextWithOCR(ctx, data, mimeType, filename)
+	return res.Text, err
+}
+
+// ProbeExternal checks connectivity and health of an external document conversion service (e.g. Gotenberg).
+func (e *Engine) ProbeExternal(ctx context.Context, candidate docpreview.RuntimeSettings) (docpreview.ProbeResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	active := e.effectiveSettings(ctx)
+	cfg := active
+	endpointChanged := false
+	if ep := strings.TrimRight(strings.TrimSpace(candidate.ExternalServiceURL), "/"); ep != "" {
+		endpointChanged = ep != active.ExternalServiceURL
+		cfg.ExternalServiceURL = ep
+	}
+	if endpointChanged {
+		// Never forward saved bearer token to a different candidate endpoint.
+		cfg.ExternalServiceToken = ""
+	}
+	if strings.TrimSpace(candidate.ExternalServiceToken) != "" {
+		cfg.ExternalServiceToken = strings.TrimSpace(candidate.ExternalServiceToken)
+	}
+	if candidate.ExternalTimeoutSeconds > 0 {
+		cfg.ExternalTimeoutSeconds = candidate.ExternalTimeoutSeconds
+	}
+	if len(candidate.AllowedInternalCIDRs) > 0 {
+		cfg.AllowedInternalCIDRs = candidate.AllowedInternalCIDRs
+	}
+	start := time.Now()
+	if cfg.ExternalServiceURL == "" {
+		return docpreview.ProbeResult{
+			Configured: false,
+			Healthy:    false,
+			LatencyMs:  time.Since(start).Milliseconds(),
+			Message:    "external conversion service url not configured",
+		}, nil
+	}
+	if e.httpClient == nil {
+		err := errors.New("outbound safe http client unavailable")
+		return docpreview.ProbeResult{Configured: true, Healthy: false, Message: err.Error()}, err
+	}
+	timeout := time.Duration(min(cfg.ExternalTimeoutSeconds, 15)) * time.Second
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, cfg.ExternalServiceURL+"/health", nil)
+	if err != nil {
+		return docpreview.ProbeResult{Configured: true, Healthy: false, Message: err.Error()}, err
+	}
+	if cfg.ExternalServiceToken != "" {
+		req.Header.Set("Authorization", "Bearer "+cfg.ExternalServiceToken)
+	}
+	resp, err := e.httpClient.DoWithPolicy(req, cfg.AllowedInternalCIDRs, true)
+	if err != nil {
+		return docpreview.ProbeResult{
+			Configured: true,
+			Healthy:    false,
+			LatencyMs:  time.Since(start).Milliseconds(),
+			Message:    err.Error(),
+		}, err
+	}
+	defer func() {
+		// Release Gotenberg health response body after status and JSON inspection.
+		_ = resp.Body.Close()
+	}()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	latency := time.Since(start).Milliseconds()
+	healthy := resp.StatusCode >= 200 && resp.StatusCode < 300
+	msg := "ok"
+	version := ""
+	if len(body) > 0 {
+		var parsed struct {
+			Status  string `json:"status"`
+			Version string `json:"version"`
+		}
+		if json.Unmarshal(body, &parsed) == nil {
+			version = parsed.Version
+			if parsed.Status != "" {
+				msg = parsed.Status
+				if !strings.EqualFold(parsed.Status, "up") && !strings.EqualFold(parsed.Status, "ok") {
+					healthy = false
+				}
+			}
+		}
+	}
+	if !healthy && msg == "ok" {
+		msg = fmt.Sprintf("external converter returned status %d", resp.StatusCode)
+	}
+	if !healthy {
+		return docpreview.ProbeResult{
+			Configured: true,
+			Healthy:    false,
+			StatusCode: resp.StatusCode,
+			LatencyMs:  latency,
+			Version:    version,
+			Message:    msg,
+		}, errors.New(msg)
+	}
+	return docpreview.ProbeResult{
+		Configured: true,
+		Healthy:    true,
+		StatusCode: resp.StatusCode,
+		LatencyMs:  latency,
+		Version:    version,
+		Message:    msg,
+	}, nil
 }
 
 func (e *Engine) ExtractPagePDF(ctx context.Context, pdfBytes []byte, page int) ([]byte, error) {

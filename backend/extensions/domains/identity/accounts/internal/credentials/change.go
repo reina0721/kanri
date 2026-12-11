@@ -182,6 +182,12 @@ func (s *Accounts) RecoverPassword(ctx context.Context, in security.PasswordReco
 		}
 		audit.Emit(ctx, s.Audit, event)
 	}()
+	if s.RuntimeCfg != nil {
+		policy := LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+		if !policy.AllowSelfPasswordReset {
+			return security.Change{Code: security.PasswordResetDisabled, Disposition: fault.Rejected}
+		}
+	}
 	if !identifier.Email.MatchString(in.Email) || in.New == "" || len(in.Code) != 6 {
 		return security.Change{Code: security.InvalidRecovery, Disposition: fault.Rejected}
 	}

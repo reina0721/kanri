@@ -77,3 +77,98 @@ paths:
       responses:
         "200":
           description: Single-page inline PDF stream
+  /api/v1/admin/preview/status:
+    get:
+      operationId: getAdminPreviewStatus
+      summary: Get preview renderer, OCR runtime status, and cached artifact metrics
+      responses:
+        "200":
+          description: Structured preview and OCR status
+  /api/v1/admin/preview/probe:
+    post:
+      operationId: probeAdminPreviewExternal
+      summary: Probe candidate or saved external document converter connectivity
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                externalServiceUrl:
+                  type: string
+                externalServiceToken:
+                  type: string
+                externalTimeoutSeconds:
+                  type: integer
+                allowedInternalCidrs:
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items:
+                        type: string
+      responses:
+        "200":
+          description: External converter probe result
+  /api/v1/admin/preview/ocr/probe:
+    post:
+      operationId: probeAdminPreviewOCR
+      summary: Probe candidate or saved OCR engine connectivity and diagnostics
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                driver:
+                  type: string
+                  enum: [disabled, http, tesseract_cli]
+                endpoint:
+                  type: string
+                apiToken:
+                  type: string
+                httpFormat:
+                  type: string
+                  enum: [multipart, json_base64]
+                acceptsPdf:
+                  type: boolean
+                tesseractBin:
+                  type: string
+                languages:
+                  type: string
+                timeoutSeconds:
+                  type: integer
+                allowedInternalCidrs:
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items:
+                        type: string
+      responses:
+        "200":
+          description: OCR engine probe result
+  /api/v1/admin/preview/watermark-sample:
+    post:
+      operationId: generateAdminPreviewWatermarkSample
+      summary: Generate a 640x360 PNG document card preview with candidate or saved watermark parameters
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                opacity:
+                  type: number
+                rotation:
+                  type: integer
+                fontSize:
+                  type: integer
+                tiled:
+                  type: boolean
+      responses:
+        "200":
+          description: Base64-encoded PNG watermark sample image

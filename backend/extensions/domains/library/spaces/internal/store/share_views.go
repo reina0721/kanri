@@ -82,6 +82,13 @@ func (s *Store) readShare(ctx context.Context, filter datastore.Filter, actor ap
 	if d.RootEpoch != root.ShareEpoch {
 		return d, root, sp, api.ErrShareExpired
 	}
+	sensPol, err := s.resolveNodeSensitivity(ctx, sp, root)
+	if err != nil {
+		return d, root, sp, err
+	}
+	if err := checkSensitivityShare(sensPol, d.AccessScope, ""); err != nil {
+		return d, root, sp, err
+	}
 	return d, root, sp, nil
 }
 
@@ -229,7 +236,19 @@ func (s *Store) shareTarget(ctx context.Context, d shareAccess, root nodeDoc, no
 	return node, nil
 }
 
-func (s *Store) shareDownload(ctx context.Context, root, node nodeDoc, issuer, viewer api.Actor) error {
+func (s *Store) shareDownload(ctx context.Context, sp spaceDoc, root, node nodeDoc, issuer, viewer api.Actor) error {
+	for _, n := range []nodeDoc{root, node} {
+		sensPol, err := s.resolveNodeSensitivity(ctx, sp, n)
+		if err != nil {
+			return err
+		}
+		if sensPol.DisableDownload {
+			return api.ErrSensitivityDownloadDisabled
+		}
+		if root.NodeID == node.NodeID {
+			break
+		}
+	}
 	if !viewer.ScopeAllowed("files:download") || s.policyEval == nil || s.dlp == nil {
 		return api.ErrForbidden
 	}
@@ -241,7 +260,11 @@ func (s *Store) shareDownload(ctx context.Context, root, node nodeDoc, issuer, v
 		if err != nil {
 			return err
 		}
-		if err := s.checkDownloadPolicy(ctx, n, viewer, policy); err != nil {
+		sensPol, err := s.resolveNodeSensitivity(ctx, sp, n)
+		if err != nil {
+			return err
+		}
+		if err := s.checkDownloadPolicyWithSensitivity(ctx, n, viewer, policy, sensPol); err != nil {
 			return err
 		}
 		if root.NodeID == node.NodeID {
@@ -260,7 +283,18 @@ func canStreamPreview(n nodeDoc) bool {
 }
 
 func (s *Store) buildShareFileAccess(ctx context.Context, d shareDoc, sp spaceDoc, root, node nodeDoc, issuer, viewer api.Actor, v shareView, now int64) (api.ShareAccessResult, error) {
+	sensPol, err := s.resolveNodeSensitivity(ctx, sp, node)
+	if err != nil {
+		return api.ShareAccessResult{}, err
+	}
+	if err := checkSensitivityShare(sensPol, d.AccessScope, ""); err != nil {
+		return api.ShareAccessResult{}, err
+	}
 	wm, text := s.renderShareWatermark(sp, node, d, viewer)
+	if sensPol.ForceWatermark {
+		wm = true
+		text = s.watermarkText(sp, node.Name, viewer, true)
+	}
 	out := api.ShareAccessResult{ShareID: d.ShareID, SpaceID: d.SpaceID, NodeID: node.NodeID, Name: node.Name, Kind: node.Kind, Mode: d.Mode, MIMEType: node.MIMEType, PreviewKind: node.PreviewKind, SizeBytes: node.SizeBytes, WatermarkEnabled: wm, WatermarkText: text, ViewExpiresAt: v.ExpiresAt}
 	if node.Kind != api.NodeKindFile {
 		return out, nil
@@ -280,8 +314,8 @@ func (s *Store) buildShareFileAccess(ctx context.Context, d shareDoc, sp spaceDo
 		out.ExpiresAt = g.ExpiresAt
 	}
 	if d.Mode == api.ShareModePreviewAndDL {
-		err := s.shareDownload(ctx, root, node, issuer, viewer)
-		if errors.Is(err, api.ErrStepUpRequired) || errors.Is(err, api.ErrDownloadIPDenied) || errors.Is(err, api.ErrForbidden) || errors.Is(err, api.ErrNotFound) {
+		err := s.shareDownload(ctx, sp, root, node, issuer, viewer)
+		if errors.Is(err, api.ErrStepUpRequired) || errors.Is(err, api.ErrDownloadIPDenied) || errors.Is(err, api.ErrForbidden) || errors.Is(err, api.ErrNotFound) || errors.Is(err, api.ErrSensitivityDownloadDisabled) {
 			return out, nil
 		}
 		if err != nil {
@@ -289,7 +323,7 @@ func (s *Store) buildShareFileAccess(ctx context.Context, d shareDoc, sp spaceDo
 		}
 		in.Action = "download"
 		in.RequireConversion = false
-		if !sp.WatermarkOnDownload {
+		if !sp.WatermarkOnDownload && !sensPol.ForceWatermark {
 			in.WatermarkText = ""
 		}
 		g, err := s.shareGrants.IssueShareStream(ctx, in)
@@ -315,6 +349,7 @@ func (s *Store) AccessShareNode(ctx context.Context, rawToken, password, nodeID 
 
 func (s *Store) accessShareFile(ctx context.Context, rawToken, password, nodeID string, actor api.Actor, now int64) (api.ShareAccessResult, error) {
 	var out api.ShareAccessResult
+	var accessedShare shareDoc
 	token, err := s.withShareView(ctx, rawToken, password, actor, now, func(d shareAccess, root nodeDoc, sp spaceDoc, issuer api.Actor, v shareView) error {
 		id := nodeID
 		if id == "" {
@@ -325,10 +360,16 @@ func (s *Store) accessShareFile(ctx context.Context, rawToken, password, nodeID 
 			return err
 		}
 		out, err = s.buildShareFileAccess(ctx, d.shareDoc, sp, root, node, issuer, actor, v, now)
+		if err == nil {
+			accessedShare = d.shareDoc
+		}
 		return err
 	})
 	if err != nil {
 		return api.ShareAccessResult{}, err
+	}
+	if actor.AccountID != "" && accessedShare.ShareID != "" {
+		s.recordShareReceipt(ctx, actor, accessedShare, now)
 	}
 	out.ViewToken = token
 	return out, nil
@@ -338,7 +379,7 @@ func (s *Store) AuthorizeShareStream(ctx context.Context, in api.ShareStreamChec
 	ctx = hotcache.WithFreshReads(ctx)
 	now := clock.Now(s.clock).UnixMilli()
 	viewer := api.Actor{AccountID: in.AccountID, SessionID: in.SessionID, ClientIP: in.ClientIP, ShareAdmission: api.ShareAdmission{VisitorToken: in.VisitorToken}}
-	d, root, _, err := s.readShare(ctx, datastore.Eq("shareId", in.ShareID), viewer, now)
+	d, root, sp, err := s.readShare(ctx, datastore.Eq("shareId", in.ShareID), viewer, now)
 	if err != nil {
 		return err
 	}
@@ -363,6 +404,15 @@ func (s *Store) AuthorizeShareStream(ctx context.Context, in api.ShareStreamChec
 	if node.Kind != api.NodeKindFile || node.CurrentVersionNo != in.VersionNo || node.BlobHash != in.SHA256 || node.Name != in.Filename || node.MIMEType != in.MIMEType {
 		return api.ErrNotFound
 	}
+	if node.NodeID != root.NodeID {
+		sensPol, sErr := s.resolveNodeSensitivity(ctx, sp, node)
+		if sErr != nil {
+			return sErr
+		}
+		if err := checkSensitivityShare(sensPol, d.AccessScope, ""); err != nil {
+			return err
+		}
+	}
 	switch in.Action {
 	case "preview":
 		if canStreamPreview(node) && in.RequireConversion == (node.PreviewKind == "office") {
@@ -370,7 +420,7 @@ func (s *Store) AuthorizeShareStream(ctx context.Context, in api.ShareStreamChec
 		}
 	case "download":
 		if d.Mode == api.ShareModePreviewAndDL {
-			return s.shareDownload(ctx, root, node, issuer, viewer)
+			return s.shareDownload(ctx, sp, root, node, issuer, viewer)
 		}
 	}
 	return api.ErrForbidden

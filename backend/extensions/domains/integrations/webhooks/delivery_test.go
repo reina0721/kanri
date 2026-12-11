@@ -8,15 +8,20 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore/memstore"
+	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks"
 	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/api"
 	swh "github.com/standard-webhooks/standard-webhooks/libraries/go"
+	"go.yaml.in/yaml/v3"
 )
 
 type runtimeSettings string
@@ -151,5 +156,140 @@ func TestMissingOutboundClientRecordsFailure(t *testing.T) {
 	d, err := service.SendTest(t.Context(), "", sub.WebhookID, actor)
 	if err != nil || d.Status != api.StatusFailed || d.Attempts != 1 || d.StatusCode != 0 || d.DurationMs != 0 || d.ResponseSnip != "" || d.ErrorMessage != "outbound safe http client unavailable" {
 		t.Fatalf("missing-client delivery %+v, %v", d, err)
+	}
+}
+
+type noopGuard struct{}
+
+func (noopGuard) RequireSession(next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { next(w, r, access.Principal{}) }
+}
+
+func (noopGuard) RequireActiveSession(next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { next(w, r, access.Principal{}) }
+}
+
+type noopResponder struct{}
+
+func (noopResponder) OK(http.ResponseWriter, *http.Request, any, ...*transport.Meta)      {}
+func (noopResponder) Created(http.ResponseWriter, *http.Request, any, ...*transport.Meta) {}
+func (noopResponder) NoContent(http.ResponseWriter, *http.Request)                        {}
+func (noopResponder) Error(http.ResponseWriter, *http.Request, transport.ErrorSpec)       {}
+func (noopResponder) Decode(http.ResponseWriter, *http.Request, any) bool                 { return true }
+
+type recordedRoutes struct {
+	routes []transport.Route
+}
+
+func (r *recordedRoutes) AddRoute(rt transport.Route) error {
+	r.routes = append(r.routes, rt)
+	return nil
+}
+
+func TestManifestOpenAPIHandlerAndLocalesParity(t *testing.T) {
+	service, err := webhooks.BindStore(webhooks.StoreInputs{
+		Router: memstore.NewRouter(memstore.New("webhooks-parity"), nil),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &recordedRoutes{}
+	if err := webhooks.RegisterHTTP(webhooks.HTTPInputs{
+		Routes:    rec,
+		Store:     service,
+		Guard:     noopGuard{},
+		Responder: noopResponder{},
+	}); err != nil {
+		t.Fatalf("RegisterHTTP: %v", err)
+	}
+
+	handlerIDs := make([]string, 0, len(rec.routes))
+	handlerPerms := map[string]string{}
+	for _, rt := range rec.routes {
+		handlerIDs = append(handlerIDs, rt.ID)
+		handlerPerms[rt.ID] = rt.Permission
+	}
+	slices.Sort(handlerIDs)
+
+	rawManifest, err := os.ReadFile("extension.json")
+	if err != nil {
+		t.Fatalf("read extension.json: %v", err)
+	}
+	var manifest struct {
+		Units []struct {
+			ID          string `json:"id"`
+			Contributes []struct {
+				Slot string   `json:"slot"`
+				IDs  []string `json:"ids"`
+			} `json:"contributes"`
+		} `json:"units"`
+	}
+	if err := json.Unmarshal(rawManifest, &manifest); err != nil {
+		t.Fatalf("unmarshal extension.json: %v", err)
+	}
+	var manifestIDs []string
+	for _, u := range manifest.Units {
+		for _, c := range u.Contributes {
+			if c.Slot == "transport.http.routes" {
+				manifestIDs = append(manifestIDs, c.IDs...)
+			}
+		}
+	}
+	slices.Sort(manifestIDs)
+	if !slices.Equal(handlerIDs, manifestIDs) {
+		t.Fatalf("handler routes != extension.json routes:\nhandler:  %v\nmanifest: %v", handlerIDs, manifestIDs)
+	}
+
+	rawOpenAPI, err := os.ReadFile("openapi.yaml")
+	if err != nil {
+		t.Fatalf("read openapi.yaml: %v", err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			XPermission string `yaml:"x-permission"`
+		} `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(rawOpenAPI, &doc); err != nil {
+		t.Fatalf("unmarshal openapi.yaml: %v", err)
+	}
+	var openAPIIDs []string
+	for p, methods := range doc.Paths {
+		for m, op := range methods {
+			id := strings.ToUpper(m) + " " + p
+			openAPIIDs = append(openAPIIDs, id)
+			if strings.HasPrefix(p, "/api/v1/admin/") {
+				if op.XPermission == "" || op.XPermission != handlerPerms[id] {
+					t.Fatalf("openapi x-permission for %q = %q, handler Permission = %q", id, op.XPermission, handlerPerms[id])
+				}
+			}
+		}
+	}
+	slices.Sort(openAPIIDs)
+	if !slices.Equal(manifestIDs, openAPIIDs) {
+		t.Fatalf("extension.json routes != openapi.yaml routes:\nmanifest: %v\nopenapi:  %v", manifestIDs, openAPIIDs)
+	}
+
+	// Verify 5 locales remain 100% key-aligned.
+	localeFiles := []string{"en.json", "zh-Hans.json", "zh-Hant.json", "ja.json", "ko.json"}
+	var baseKeys []string
+	for idx, name := range localeFiles {
+		raw, err := os.ReadFile(filepath.Join("internal", "locales", name))
+		if err != nil {
+			t.Fatalf("read locale %s: %v", name, err)
+		}
+		var m map[string]string
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatalf("unmarshal locale %s: %v", name, err)
+		}
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		if idx == 0 {
+			baseKeys = keys
+		} else if !slices.Equal(baseKeys, keys) {
+			t.Fatalf("locale %s keys %v != en.json keys %v", name, keys, baseKeys)
+		}
 	}
 }

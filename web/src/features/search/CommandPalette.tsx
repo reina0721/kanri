@@ -219,12 +219,17 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                       <div className="flex items-center gap-2">
                         <span className="truncate font-medium">{item.name}</span>
                         {item.tags?.slice(0, 2).map((tag) => (
-                          <span
+                          <button
                             key={tag}
-                            className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground"
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              runAndClose(() => navigate(`/tags?tag=${encodeURIComponent(tag)}`))
+                            }}
+                            className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground hover:bg-primary/15 hover:text-primary transition-colors"
                           >
                             #{tag}
-                          </span>
+                          </button>
                         ))}
                       </div>
                       <SearchSnippet snippet={item.snippet} query={trimmedQuery} />

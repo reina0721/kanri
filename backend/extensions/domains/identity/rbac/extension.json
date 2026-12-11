@@ -67,7 +67,12 @@
         {
           "name": "rbac.effective-paths",
           "version": "1.0.0",
-          "from": "result"
+          "from": "result.EffectivePaths"
+        },
+        {
+          "name": "rbac.user-roles",
+          "version": "1.0.0",
+          "from": "result.UserRoles"
         }
       ]
     },
@@ -181,6 +186,7 @@
             "PUT /api/v1/admin/rbac/roles/{roleId}/permissions",
             "GET /api/v1/admin/users/{uid}/roles",
             "PUT /api/v1/admin/users/{uid}/roles",
+            "POST /api/v1/admin/rbac/users/bulk-roles",
             "GET /api/v1/me/permissions"
           ]
         }

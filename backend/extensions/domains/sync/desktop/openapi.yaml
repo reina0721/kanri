@@ -42,7 +42,45 @@ paths:
   /api/v1/admin/sync/clients:
     get:
       operationId: syncAdminListClients
-      summary: List all desktop sync devices across the organization
+      summary: List all desktop and mobile sync devices across the organization
+      parameters:
+        - name: q
+          in: query
+          description: Optional case-insensitive substring search against deviceName, platform, osVersion, lastIp, clientId, accountId, or appVersion
+          schema:
+            type: string
+        - name: platform
+          in: query
+          schema:
+            type: string
+            enum: [windows, macos, linux, ios, android]
+        - name: deviceKind
+          in: query
+          schema:
+            type: string
+            enum: [desktop, mobile]
+        - name: accountId
+          in: query
+          schema:
+            type: string
+        - name: includeRevoked
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
           description: Paginated sync client list

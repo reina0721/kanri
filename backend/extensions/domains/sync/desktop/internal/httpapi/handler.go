@@ -459,7 +459,27 @@ func (h Handlers) adminListClients(w http.ResponseWriter, r *http.Request, _ acc
 	}
 	accountID := strings.TrimSpace(r.URL.Query().Get("accountId"))
 	includeRevoked := r.URL.Query().Get("includeRevoked") == "true"
-	clients, total, err := h.Store.AdminListClients(r.Context(), accountID, includeRevoked, pg.Page, pg.PageSize)
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	platform := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("platform")))
+	deviceKind := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("deviceKind")))
+	var (
+		clients []api.SyncClient
+		total   int64
+		err     error
+	)
+	if searcher, ok := h.Store.(api.AdminClientSearcher); ok && (q != "" || platform != "" || deviceKind != "") {
+		clients, total, err = searcher.SearchAdminClients(r.Context(), api.AdminClientFilter{
+			AccountID:      accountID,
+			Query:          q,
+			Platform:       platform,
+			DeviceKind:     deviceKind,
+			IncludeRevoked: includeRevoked,
+			Page:           pg.Page,
+			PageSize:       pg.PageSize,
+		})
+	} else {
+		clients, total, err = h.Store.AdminListClients(r.Context(), accountID, includeRevoked, pg.Page, pg.PageSize)
+	}
 	if err != nil {
 		h.mapStoreErr(w, r, err)
 		return

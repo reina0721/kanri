@@ -347,7 +347,7 @@ func TestWave1AccountsFullFlow(t *testing.T) {
 	alerts := &captureAlerts{}
 	enq := &captureEnqueuer{}
 
-	reg, err := accounts.BindRegistrationSources(accounts.RegistrationInputs{
+	regOut, err := accounts.BindRegistrationSources(accounts.RegistrationInputs{
 		Credentials: storeOut.Credentials,
 		Router:      router,
 		Proofs:      stubProofs{},
@@ -360,6 +360,7 @@ func TestWave1AccountsFullFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	reg := regOut.Registration
 
 	routes := wave1Routes{}
 	guard := wave1Guard{
@@ -405,8 +406,8 @@ func TestWave1AccountsFullFlow(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 38 {
-		t.Fatalf("expected 21 + 17 = 38 accounts routes, got %d", len(routes))
+	if len(routes) != 41 {
+		t.Fatalf("expected 24 + 17 = 41 accounts routes, got %d", len(routes))
 	}
 
 	doReq := func(routeKey, method, path, body string, cookie *http.Cookie, headers map[string]string) (*httptest.ResponseRecorder, map[string]any) {

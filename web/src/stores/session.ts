@@ -6,6 +6,8 @@ import { create } from 'zustand'
 import { queryClient } from '@/lib/queryClient'
 import { useUploadQueueStore } from '@/lib/upload/uploadManager'
 import { useDrawersStore } from './drawers'
+import { useLocksStore } from './locks'
+import { useNotificationsStore } from './notifications'
 import { useRealtimeStore } from './realtime'
 import { useSiteConfigStore } from './siteConfig'
 import { useTreeStore } from './tree'
@@ -223,6 +225,8 @@ export const useSessionStore = create<SessionState>((set) => ({
     } finally {
       useTreeStore.getState().reset()
       useDrawersStore.getState().close()
+      useLocksStore.getState().reset()
+      useNotificationsStore.getState().reset()
       useUserDirectoryStore.getState().reset()
       useRealtimeStore.getState().reset()
       useUploadQueueStore.getState().clearAll()

@@ -103,12 +103,19 @@ func (h Handlers) serveCollabWS(w http.ResponseWriter, r *http.Request) {
 	defer peer.Leave()
 	conn.SetReadLimit(4 << 20)
 
-	if history, err := peer.History(r.Context()); err == nil {
-		for _, frame := range history {
-			if err := writeFrame(r.Context(), conn, frame); err != nil {
-				return
-			}
+	history, err := peer.History(r.Context())
+	if err != nil {
+		// Close handshake error cannot preserve the session after initial history loading failed.
+		_ = conn.Close(websocket.StatusInternalError, "history unavailable")
+		return
+	}
+	for _, frame := range history {
+		if err := writeFrame(r.Context(), conn, frame); err != nil {
+			return
 		}
+	}
+	if err := writeTextFrame(r.Context(), conn, `{"type":"synced"}`); err != nil {
+		return
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	writerDone := make(chan struct{})
@@ -156,4 +163,10 @@ func writeFrame(ctx context.Context, conn *websocket.Conn, frame []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return conn.Write(ctx, websocket.MessageBinary, frame)
+}
+
+func writeTextFrame(ctx context.Context, conn *websocket.Conn, payload string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return conn.Write(ctx, websocket.MessageText, []byte(payload))
 }

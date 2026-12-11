@@ -1,6 +1,8 @@
 import { AclDrawer } from '@/features/acl/AclDrawer'
 import { ApprovalsDrawer } from '@/features/approvals/ApprovalsDrawer'
+import { CommentsDrawer } from '@/features/comments/CommentsDrawer'
 import { HistoryDrawer } from '@/features/history/HistoryDrawer'
+import { NotificationsDrawer } from '@/features/notifications/NotificationsDrawer'
 import { ShareModal } from '@/features/shares/ShareModal'
 import { useDrawersStore } from '@/stores/drawers'
 
@@ -23,7 +25,13 @@ export function KanriDrawerHost() {
         />
       )}
       {active.type === 'share' && (
-        <ShareModal key={`${active.spaceId}/${active.node.nodeId}`} open spaceId={active.spaceId} node={active.node} onClose={close} />
+        <ShareModal
+          key={`${active.spaceId}/${active.node.nodeId}`}
+          open
+          spaceId={active.spaceId}
+          node={active.node}
+          onClose={close}
+        />
       )}
       {active.type === 'approvals' && (
         <ApprovalsDrawer
@@ -32,6 +40,21 @@ export function KanriDrawerHost() {
           initialTab={active.initialTab}
           onClose={close}
         />
+      )}
+      {active.type === 'comments' && (
+        <CommentsDrawer
+          key={`${active.spaceId}/${active.node.nodeId}`}
+          open
+          spaceId={active.spaceId}
+          node={active.node}
+          initialQuote={active.initialQuote}
+          initialVersionNo={active.initialVersionNo}
+          highlightCommentId={active.highlightCommentId}
+          onClose={close}
+        />
+      )}
+      {active.type === 'notifications' && (
+        <NotificationsDrawer open onClose={close} />
       )}
     </>
   )

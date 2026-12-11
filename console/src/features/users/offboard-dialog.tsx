@@ -91,12 +91,27 @@ export function OffboardDialog({
       updateStep('teams', 'error', parseAdminError(err).message)
     }
 
-    // Step 3: Revoke desktop sync clients (and optional remote wipe)
+    // Step 3: Revoke desktop sync clients (and optional remote wipe) across all pages
     updateStep('sync', 'running')
     try {
-      const clients = await adminAPI.adminListSyncClients({ accountId: user.accountId, pageSize: 100 })
+      const allClients: adminAPI.SyncClient[] = []
+      let clientPage = 1
+      for (;;) {
+        const res = await adminAPI.adminListSyncClients({
+          accountId: user.accountId,
+          page: clientPage,
+          pageSize: 50,
+        })
+        allClients.push(...res.items)
+        const hasMore = Boolean(
+          res.page?.hasMore ??
+            (res.page ? res.page.page * res.page.pageSize < res.page.total : false),
+        )
+        if (!hasMore || res.items.length === 0) break
+        clientPage += 1
+      }
       let wiped = 0
-      for (const c of clients.items) {
+      for (const c of allClients) {
         if (!c.revokedAt) {
           await adminAPI.adminRevokeSyncClient(c.clientId)
           revokedClients++

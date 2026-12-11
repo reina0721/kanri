@@ -1,14 +1,17 @@
 {
   "approvals.already_decided": "この承認リクエストはすでに処理済みです。",
   "approvals.blob_missing": "参照されたドラフトファイルが見つかりません。",
+  "approvals.cfg_remind_cooldown_minutes": "同じ承認リクエストに対するリマインド通知の最小クールダウン間隔（分）。",
   "approvals.conflict": "ドラフト提出後に対象ドキュメントが更新されました。最新版を基に再提出してください。",
   "approvals.content_too_large": "ドラフトサイズがオンライン差分表示の上限を超えています。",
+  "approvals.delegation_disabled": "承認ステージの委任は管理者ポリシーにより無効化されています。",
   "approvals.disabled": "文書公開承認ワークフローは現在無効です。",
   "approvals.forbidden": "この承認操作を実行する権限がありません。",
   "approvals.invalid_input": "承認リクエストのパラメータが無効です。",
   "approvals.limit_reached": "このスペースの保留中承認リクエストが上限に達しました。",
   "approvals.not_found": "指定された承認レコードまたは対象ドキュメントが見つかりません。",
   "approvals.rate_limited": "承認リクエストが多すぎます。しばらくしてから再試行してください。",
+  "approvals.remind_cooldown": "この承認リクエストには最近リマインドが送信されました。{retryAfterSeconds} 秒後に再度お試しください。",
   "approvals.self_approval_denied": "ポリシーにより自分が提出した公開リクエストを承認することはできません。",
   "approvals.unavailable": "文書承認サービスは一時的に利用できません。"
 }

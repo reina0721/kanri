@@ -1,15 +1,19 @@
 import {
+  ClipboardCheck,
   Database,
   FileText,
   FolderKanban,
   KeyRound,
   Laptop,
   LayoutDashboard,
+  Link2,
   Network,
   Scale,
   Settings2,
+  ShieldAlert,
   ShieldCheck,
   Users,
+  Webhook,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '@/stores/auth-store'
@@ -50,12 +54,28 @@ export function useKanriNavGroups(): NavGroup[] {
       anyOf: ['admin.spaces.read', 'admin.spaces.write', 'admin.acl.presets.write'],
     },
     {
+      item: { title: t('nav.shares'), url: '/shares', icon: Link2 },
+      anyOf: ['admin.spaces.read', 'admin.spaces.write'],
+    },
+    {
+      item: { title: t('nav.governance'), url: '/governance', icon: ClipboardCheck },
+      anyOf: ['admin.spaces.read', 'admin.spaces.write'],
+    },
+    {
       item: { title: t('nav.syncClients'), url: '/sync-clients', icon: Laptop },
       anyOf: ['admin.sync.clients.read', 'admin.sync.clients.write'],
     },
   ]
 
   const securityItems: GuardedNavItem[] = [
+    {
+      item: { title: t('nav.dlp'), url: '/dlp', icon: ShieldAlert },
+      anyOf: ['admin.dlp.read', 'admin.dlp.write'],
+    },
+    {
+      item: { title: t('nav.webhooks'), url: '/webhooks', icon: Webhook },
+      anyOf: ['admin.webhooks.read', 'admin.webhooks.write'],
+    },
     {
       item: { title: t('nav.rbac'), url: '/rbac', icon: KeyRound },
       anyOf: [
@@ -115,12 +135,16 @@ export const sidebarData = {
         { title: 'Teams', url: '/teams' as const, icon: Network },
         { title: 'Spaces', url: '/spaces' as const, icon: FolderKanban },
         { title: 'ACL Center', url: '/acl' as const, icon: ShieldCheck },
+        { title: 'Share Links', url: '/shares' as const, icon: Link2 },
+        { title: 'Approvals & Locks', url: '/governance' as const, icon: ClipboardCheck },
         { title: 'Sync Clients', url: '/sync-clients' as const, icon: Laptop },
       ],
     },
     {
       title: 'Security & Ops',
       items: [
+        { title: 'DLP Policy Center', url: '/dlp' as const, icon: ShieldAlert },
+        { title: 'Webhooks', url: '/webhooks' as const, icon: Webhook },
         { title: 'RBAC', url: '/rbac' as const, icon: KeyRound },
         { title: 'Audit Logs', url: '/audit-logs' as const, icon: FileText },
         { title: 'Compliance & Retention', url: '/compliance' as const, icon: Scale },

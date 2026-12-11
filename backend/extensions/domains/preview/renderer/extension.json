@@ -31,7 +31,8 @@
           "slot": "runtimecfg.schemas",
           "major": 1,
           "ids": [
-            "preview.renderer"
+            "preview.renderer",
+            "preview.ocr"
           ]
         }
       ]
@@ -55,6 +56,29 @@
           "major": 1,
           "ids": [
             "preview-renderer"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.preview.ocr-bridge",
+      "register": "RegisterOCRBridge",
+      "requires": [
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Providers",
+          "slot": "docconverter.ocr-settings-provider",
+          "major": 1,
+          "ids": [
+            "preview-ocr"
           ]
         }
       ]
@@ -139,6 +163,24 @@
       ]
     },
     {
+      "id": "domains.preview.events-bridge",
+      "register": "RegisterEventsBridge",
+      "requires": [
+        {
+          "to": "in.Service",
+          "name": "preview.service",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Events",
+          "name": "domainevents.dispatcher",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ]
+    },
+    {
       "id": "domains.preview.http",
       "register": "RegisterHTTP",
       "requires": [
@@ -179,6 +221,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.Events",
+          "name": "domainevents.dispatcher",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Clock",
           "name": "time.clock",
           "range": "1.0",
@@ -195,7 +244,11 @@
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/status",
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/render",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/thumbnail",
-            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}"
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}",
+            "GET /api/v1/admin/preview/status",
+            "POST /api/v1/admin/preview/probe",
+            "POST /api/v1/admin/preview/ocr/probe",
+            "POST /api/v1/admin/preview/watermark-sample"
           ]
         }
       ]
@@ -238,13 +291,20 @@
           "slot": "jobs.handlers",
           "major": 1,
           "ids": [
-            "preview.render",
+            "preview.render"
+          ]
+        },
+        {
+          "to": "in.HeavyHandlers",
+          "slot": "jobs.heavy-handlers",
+          "major": 1,
+          "ids": [
             "preview.artifact-evict"
           ]
         },
         {
           "to": "in.Schedules",
-          "slot": "jobs.schedules",
+          "slot": "jobs.heavy-schedules",
           "major": 1,
           "ids": [
             "preview.artifact-evict-schedule"

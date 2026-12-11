@@ -52,6 +52,7 @@ const (
 	SessionCredentialsFailed
 	RegistrationPersistFailed
 	RegistrationAlreadyBootstrapped
+	RegistrationClosed
 )
 
 type RegistrationResult struct {
@@ -93,4 +94,10 @@ type EnterpriseProvisioning interface {
 
 type BootstrapStatusChecker interface {
 	BootstrapStatus(context.Context) (bool, error)
+}
+
+// RegistrationPolicyReader is exposed as accounts.registration-policy@1 so site/runtimeconfig
+// can project the current public registration mode without importing accounts.
+type RegistrationPolicyReader interface {
+	GetRegistrationMode(ctx context.Context) (string, error)
 }

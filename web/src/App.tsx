@@ -18,6 +18,8 @@ import { Toaster } from 'sonner'
 import './App.css'
 
 const LoginForm = lazy(() => import('@/features/auth/LoginForm'))
+const RegisterPage = lazy(() => import('@/features/auth/RegisterPage'))
+const ForgotPasswordPage = lazy(() => import('@/features/auth/ForgotPasswordPage'))
 const MagicLinkVerifyPage = lazy(() => import('@/features/auth/MagicLinkVerifyPage'))
 const ShareLandingPage = lazy(() => import('@/features/shares/ShareLandingPage'))
 const TrashPage = lazy(() =>
@@ -25,6 +27,18 @@ const TrashPage = lazy(() =>
 )
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+)
+const SpaceSettingsPage = lazy(() =>
+  import('@/features/spaces/SpaceSettingsPage').then((m) => ({ default: m.SpaceSettingsPage })),
+)
+const TagsSummaryView = lazy(() =>
+  import('@/features/workspace/TagsSummaryView').then((m) => ({ default: m.TagsSummaryView })),
+)
+const RecentFilesView = lazy(() =>
+  import('@/features/workspace/RecentFilesView').then((m) => ({ default: m.RecentFilesView })),
+)
+const MySharesView = lazy(() =>
+  import('@/features/workspace/MySharesView').then((m) => ({ default: m.MySharesView })),
 )
 
 function RouteFallback() {
@@ -89,6 +103,8 @@ export default function App() {
       createBrowserRouter(
         [
           { path: '/login', element: <LazyRoute><LoginForm /></LazyRoute> },
+          { path: '/register', element: <LazyRoute><RegisterPage /></LazyRoute> },
+          { path: '/forgot-password', element: <LazyRoute><ForgotPasswordPage /></LazyRoute> },
           { path: '/auth/magic-link', element: <LazyRoute><MagicLinkVerifyPage /></LazyRoute> },
           { path: '/share/:token', element: <LazyRoute><ShareLandingPage /></LazyRoute> },
           {
@@ -100,10 +116,50 @@ export default function App() {
             ),
           },
           {
+            path: '/tags',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <TagsSummaryView />
+                </LazyRoute>
+              </ProtectedShell>
+            ),
+          },
+          {
+            path: '/recent',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <RecentFilesView />
+                </LazyRoute>
+              </ProtectedShell>
+            ),
+          },
+          {
+            path: '/shares',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <MySharesView />
+                </LazyRoute>
+              </ProtectedShell>
+            ),
+          },
+          {
             path: '/s/:spaceId',
             element: (
               <ProtectedShell>
                 <SpaceHomeView />
+              </ProtectedShell>
+            ),
+          },
+          {
+            path: '/s/:spaceId/settings',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <SpaceSettingsPage />
+                </LazyRoute>
               </ProtectedShell>
             ),
           },

@@ -89,6 +89,16 @@
           "name": "acl.policy-evaluator",
           "version": "1.0.0"
         }
+      ],
+      "contributes": [
+        {
+          "to": "in.ComplianceContributors",
+          "slot": "compliance.report-contributors",
+          "major": 1,
+          "ids": [
+            "permission_review"
+          ]
+        }
       ]
     },
     {

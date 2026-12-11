@@ -1,5 +1,8 @@
 {
   "rbac.invalid_input": "RBAC 요청 매개변수가 올바르지 않습니다.",
+  "rbac.batch_limit_exceeded": "일괄 역할 할당 사용자 수가 요청당 최대 한도({max}명)를 초과했습니다.",
+  "rbac.cannot_demote_self": "자신의 계정에서 super_admin 역할을 제거할 수 없습니다.",
+  "rbac.last_super_admin": "최소 한 명 이상의 super_admin 계정이 유지되어야 합니다.",
   "rbac.invalid_pagination": "페이지네이션 매개변수가 올바르지 않습니다.",
   "rbac.invalid_uid": "사용자 ID가 올바르지 않습니다.",
   "rbac.permission_exists": "이미 존재하는 권한 코드입니다.",

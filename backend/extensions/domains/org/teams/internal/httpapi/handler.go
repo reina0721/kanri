@@ -214,7 +214,23 @@ func (h Handlers) listTeams(w http.ResponseWriter, r *http.Request, _ access.Pri
 		v := strings.TrimSpace(r.URL.Query().Get("parentTeamId"))
 		parentFilter = &v
 	}
-	items, total, err := h.Store.ListTeams(r.Context(), kind, parentFilter, pq.Page, pq.PageSize)
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	var (
+		items []api.Team
+		total int64
+		err   error
+	)
+	if searcher, ok := h.Store.(api.SearchStore); ok && q != "" {
+		items, total, err = searcher.SearchTeams(r.Context(), api.TeamSearchFilter{
+			Kind:         kind,
+			ParentTeamID: parentFilter,
+			Query:        q,
+			Page:         pq.Page,
+			PageSize:     pq.PageSize,
+		})
+	} else {
+		items, total, err = h.Store.ListTeams(r.Context(), kind, parentFilter, pq.Page, pq.PageSize)
+	}
 	if err != nil {
 		h.mapStoreErr(w, r, err)
 		return
@@ -275,7 +291,17 @@ func (h Handlers) listMembers(w http.ResponseWriter, r *http.Request, _ access.P
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "teams.invalid_input", nil, fieldErrs...)
 		return
 	}
-	members, total, err := h.Store.ListMembers(r.Context(), teamID, pq.Page, pq.PageSize)
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	var (
+		members []api.Member
+		total   int64
+		err     error
+	)
+	if searcher, ok := h.Store.(api.SearchStore); ok && q != "" {
+		members, total, err = searcher.SearchMembers(r.Context(), teamID, q, pq.Page, pq.PageSize)
+	} else {
+		members, total, err = h.Store.ListMembers(r.Context(), teamID, pq.Page, pq.PageSize)
+	}
 	if err != nil {
 		h.mapStoreErr(w, r, err)
 		return

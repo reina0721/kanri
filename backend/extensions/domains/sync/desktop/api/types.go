@@ -303,6 +303,21 @@ type SyncBatchRecord struct {
 	RollbackRevisionNo *int64
 }
 
+type AdminClientFilter struct {
+	AccountID      string
+	Query          string
+	Platform       string
+	DeviceKind     string
+	IncludeRevoked bool
+	Page           int
+	PageSize       int
+}
+
+// AdminClientSearcher optionally extends Store with server-side search and platform filtering.
+type AdminClientSearcher interface {
+	SearchAdminClients(ctx context.Context, filter AdminClientFilter) ([]SyncClient, int64, error)
+}
+
 type Store interface {
 	RegisterClient(ctx context.Context, in RegisterClientInput) (SyncClient, error)
 	ListClientsForAccount(ctx context.Context, accountID string, includeRevoked bool) ([]SyncClient, error)

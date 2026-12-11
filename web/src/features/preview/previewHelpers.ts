@@ -1,7 +1,7 @@
 import { PDF_EXTENSIONS } from '@/lib/config'
 import { parseKanriNodeUri } from '@/lib/nodeUri'
 import type { UrlTransform } from 'react-markdown'
-import { Children, ReactElement, ReactNode, isValidElement } from 'react'
+import { Children, ReactElement, ReactNode, cloneElement, isValidElement } from 'react'
 import { defaultUrlTransform, type ExtraProps } from 'react-markdown'
 
 // Helpers used by MarkdownPreview's renderers.
@@ -15,11 +15,22 @@ export const WIKILINK_PROTOCOLS = [
 
 export type MarkdownNodeProp = ExtraProps
 
-export type SemanticAlertKind = 'info' | 'success' | 'warning' | 'error'
+export type SemanticAlertKind =
+  | 'info'
+  | 'success'
+  | 'warning'
+  | 'error'
+  | 'note'
+  | 'tip'
+  | 'important'
+  | 'caution'
 
 export type ShoutoutConfig = {
   kind: string
+  inlineRemainder?: ReactNode[]
 }
+
+const SHOUTOUT_LINE_RE = /^\[!(?<kind>[A-Z][A-Z0-9_-]*)\](?:[ \t]*(?:\r?\n|$))?/
 
 function getTextContent(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') {
@@ -51,22 +62,87 @@ export function getShoutoutConfig(children: ReactNode): ShoutoutConfig | null {
     return null
   }
 
-  const marker = getTextContent(firstChild.props.children).trim()
-  const match = marker.match(/^\[!(?<kind>[A-Z][A-Z0-9_-]*)\]$/)
-  if (!match?.groups?.kind) {
-    return null
+  // Case 1: entire first paragraph is `[!KIND]`
+  const fullText = getTextContent(firstChild.props.children).trim()
+  const exactMatch = fullText.match(/^\[!(?<kind>[A-Z][A-Z0-9_-]*)\]$/)
+  if (exactMatch?.groups?.kind) {
+    return { kind: exactMatch.groups.kind.toLowerCase() }
   }
 
-  const kind = match.groups.kind.toLowerCase()
+  // Case 2: GitHub callout single-paragraph form `> [!NOTE]\n> body text`
+  const pChildren = Children.toArray(firstChild.props.children)
+  const firstInline = pChildren[0]
+  if (typeof firstInline !== 'string') {
+    return null
+  }
+  const leadingMatch = firstInline.trimStart().match(SHOUTOUT_LINE_RE)
+  if (!leadingMatch?.groups?.kind) {
+    return null
+  }
+  const strippedFirst = firstInline
+    .trimStart()
+    .slice(leadingMatch[0].length)
+    .replace(/^\r?\n/, '')
+  const restInline = pChildren.slice(1)
+  // Skip a leading <br /> directly after `[!NOTE]`
+  const cleanedRest =
+    !strippedFirst &&
+    restInline.length > 0 &&
+    isValidElement(restInline[0]) &&
+    restInline[0].type === 'br'
+      ? restInline.slice(1)
+      : restInline
+  const remainder: ReactNode[] = []
+  if (strippedFirst) remainder.push(strippedFirst)
+  remainder.push(...cleanedRest)
 
-  return { kind }
+  return {
+    kind: leadingMatch.groups.kind.toLowerCase(),
+    inlineRemainder: remainder.length > 0 ? remainder : undefined,
+  }
+}
+
+export function stripShoutoutMarkerFromChildren(
+  children: ReactNode,
+  config: ShoutoutConfig,
+): ReactNode[] {
+  const childArray = Children.toArray(children)
+  const markerIndex = childArray.findIndex(
+    (child) => isValidElement(child) && child.type === 'p',
+  )
+  const afterMarker = (
+    markerIndex >= 0 ? childArray.slice(markerIndex + 1) : []
+  ).filter((child) => typeof child !== 'string' || child.trim() !== '')
+
+  if (config.inlineRemainder && config.inlineRemainder.length > 0 && markerIndex >= 0) {
+    const firstP = childArray[markerIndex]
+    if (isValidElement<{ children?: ReactNode }>(firstP)) {
+      const rebuiltFirst = cloneElement(firstP, { key: 'callout-lead' }, config.inlineRemainder)
+      return [rebuiltFirst, ...afterMarker]
+    }
+  }
+  return afterMarker
 }
 
 function getAlertLabel(kind: SemanticAlertKind) {
-  if (kind === 'info') return 'Info'
-  if (kind === 'success') return 'Success'
-  if (kind === 'warning') return 'Warning'
-  return 'Error'
+  switch (kind) {
+    case 'note':
+      return 'Note'
+    case 'tip':
+      return 'Tip'
+    case 'important':
+      return 'Important'
+    case 'caution':
+      return 'Caution'
+    case 'info':
+      return 'Info'
+    case 'success':
+      return 'Success'
+    case 'warning':
+      return 'Warning'
+    case 'error':
+      return 'Error'
+  }
 }
 
 export function getSemanticShoutoutTitle(kind: string) {
@@ -74,7 +150,11 @@ export function getSemanticShoutoutTitle(kind: string) {
     kind === 'info' ||
     kind === 'success' ||
     kind === 'warning' ||
-    kind === 'error'
+    kind === 'error' ||
+    kind === 'note' ||
+    kind === 'tip' ||
+    kind === 'important' ||
+    kind === 'caution'
   ) {
     return getAlertLabel(kind)
   }

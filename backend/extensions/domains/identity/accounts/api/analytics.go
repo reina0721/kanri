@@ -110,3 +110,50 @@ type AnalyticsGovernanceStore interface {
 	AdminRevokeSession(ctx context.Context, sessionID, actorSessionID string, now int64) (string, error)
 	AdminBulkRevokeSessions(ctx context.Context, in BulkRevokeSessionsInput) (BulkRevokeSessionsResult, error)
 }
+
+// BulkRestrictionInput carries parameters for administrative bulk user ban/unban/mute/unmute.
+type BulkRestrictionInput struct {
+	UIDs      []int64
+	Action    string // "ban" | "unban" | "mute" | "unmute"
+	Reason    string
+	ExpiresAt *int64
+}
+
+// BulkUserFailure records a single UID that failed during a bulk administrative user operation.
+type BulkUserFailure struct {
+	UID     int64
+	Code    string
+	Message string
+}
+
+// BulkUserOpResult reports per-UID successes and failures for bulk administrative user operations.
+type BulkUserOpResult struct {
+	SucceededUIDs []int64
+	Failed        []BulkUserFailure
+}
+
+// AdminUserExportFilter scopes administrative CSV export of employee accounts.
+type AdminUserExportFilter struct {
+	Status string
+	Query  string
+	Limit  int
+}
+
+// AdminUserExportRow represents one exported account row in administrative CSV exports.
+type AdminUserExportRow struct {
+	UID               int64
+	AccountID         string
+	Username          string
+	Email             string
+	Status            string
+	MFAEnabled        bool
+	AuthenticatorType string
+	CreatedAt         int64
+	LastLoginAt       int64
+}
+
+// AdminUserExportStore is an optional store extension for bounded administrative CSV export and compliance posture rows.
+type AdminUserExportStore interface {
+	ExportAccounts(ctx context.Context, status string, limit int, now int64) ([]AdminUserExportRow, error)
+	ListLockedAccounts(ctx context.Context, now int64, limit int) ([]Credentials, error)
+}

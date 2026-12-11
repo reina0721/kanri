@@ -13,6 +13,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/compliance"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
@@ -100,6 +101,7 @@ type StoreInputs struct {
 	Clock            clock.Source
 	PolicyEval       store.ACLPolicyEvaluator
 	DLP              store.DLPEvaluator
+	Sensitivity      store.SensitivityResolver
 	Teams            store.TeamsMembership
 	RuntimeCfg       runtimecfg.Reader
 	Events           domainevents.Dispatcher
@@ -108,6 +110,8 @@ type StoreInputs struct {
 	Retention        store.RetentionGuard
 	PreviewConverter docpreview.Converter
 	Notifications    store.NotificationsDispatcher
+	Enqueuer         jobs.Enqueuer
+	Compliance       compliance.SectionContributorSink
 }
 
 type StoreOutputs struct {
@@ -125,11 +129,12 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	st.SetExtensions(store.Extensions{
 		SharePolicy: in.SharePolicy,
 		ShareGrants: in.ShareGrants, ShareAccounts: in.ShareAccounts, SharePermissions: in.SharePermissions,
-		PolicyEval: in.PolicyEval,
-		DLP:        in.DLP,
-		Teams:      in.Teams,
-		RuntimeCfg: in.RuntimeCfg,
-		Events:     in.Events,
+		PolicyEval:       in.PolicyEval,
+		DLP:              in.DLP,
+		Sensitivity:      in.Sensitivity,
+		Teams:            in.Teams,
+		RuntimeCfg:       in.RuntimeCfg,
+		Events:           in.Events,
 		Locks:            in.Locks,
 		Search:           in.Search,
 		Cache:            in.Cache,
@@ -137,8 +142,18 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		Retention:        in.Retention,
 		PreviewConverter: in.PreviewConverter,
 		Notifications:    in.Notifications,
+		Enqueuer:         in.Enqueuer,
 	})
 	in.Router.For(store.OwnerID).OnSwitch(st.PurgeCaches)
+	if in.Compliance != nil {
+		if err := in.Compliance.AddSectionContributor(compliance.SectionContributor{
+			ID:      "shares_and_reviews",
+			Section: "shares_and_reviews",
+			Collect: st.CollectComplianceSnapshot,
+		}); err != nil {
+			return StoreOutputs{}, err
+		}
+	}
 	if in.Units != nil {
 		if err := in.Units.Add(st.Unit("domains.spaces.store")); err != nil {
 			return StoreOutputs{}, err
@@ -225,13 +240,15 @@ type MaintenanceOpsInputs struct {
 	RuntimeCfg    runtimecfg.Reader
 	Notifications store.NotificationsDispatcher
 	Blobs         store.BlobStore
+	Events        domainevents.Dispatcher
+	Clock         clock.Source
 }
 
 func BindMaintenanceOps(in MaintenanceOpsInputs) (out api.MaintenanceOps, err error) {
 	if in.Router == nil {
 		return nil, errors.New("domains.spaces.maintenance-ops requires datastore router")
 	}
-	return store.NewMaintenanceOpsFull(in.Router, in.ACLLifecycle, in.Broker, in.Retention, in.RuntimeCfg, in.Notifications, in.Blobs), nil
+	return store.NewMaintenanceOpsWithEvents(in.Router, in.ACLLifecycle, in.Broker, in.Retention, in.RuntimeCfg, in.Notifications, in.Blobs, in.Events, in.Clock), nil
 }
 
 type WorkerInputs struct {
@@ -397,11 +414,37 @@ func RegisterWorker(in WorkerInputs) error {
 	}); err != nil {
 		return err
 	}
-	return in.Schedules.AddSchedule(jobs.ScheduleSpec{
+	if err := in.Schedules.AddSchedule(jobs.ScheduleSpec{
 		ID:       "spaces.capacity-snapshot-schedule",
 		Queue:    jobs.QueueHeavy,
 		Kind:     "spaces.capacity-snapshot",
 		Interval: 24 * time.Hour,
+	}); err != nil {
+		return err
+	}
+	return in.Handlers.AddHandler(jobs.HandlerSpec{
+		ID:    store.JobKindKBImport,
+		Queue: jobs.QueueHeavy,
+		Kind:  store.JobKindKBImport,
+		Lease: 30 * time.Minute,
+		Handle: func(ctx context.Context, job jobs.JobContext) error {
+			type kbImportOps interface {
+				RunImportJob(ctx context.Context, payload []byte, heartbeat func(context.Context, int, string) error) (api.ImportJobReport, error)
+			}
+			ext, ok := in.Ops.(kbImportOps)
+			if !ok {
+				return nil
+			}
+			rep, err := ext.RunImportJob(ctx, job.Payload, job.Heartbeat)
+			if err != nil {
+				return err
+			}
+			if job.SetResult != nil {
+				// Best-effort import job report telemetry.
+				_ = job.SetResult(ctx, rep)
+			}
+			return nil
+		},
 	})
 }
 

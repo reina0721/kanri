@@ -149,9 +149,17 @@ describe('P2 Ops Panels (Capacity & GC, Maintenance, Cluster, Secrets)', () => {
     await expect.element(screen.getByTestId('capacity-physical-bytes')).toHaveTextContent('5.0 MB')
 
     await userEvent.click(screen.getByTestId('storage-reconcile-btn'))
+    expect(mockReconcileStorageUsage).not.toHaveBeenCalled()
+    await userEvent.click(
+      screen.getByRole('alertdialog').getByRole('button', { name: 'Reconcile Usage' }),
+    )
     expect(mockReconcileStorageUsage).toHaveBeenCalledTimes(1)
 
     await userEvent.click(screen.getByTestId('trigger-schedule-blobs.gc-sweep'))
+    expect(mockTriggerJobSchedule).not.toHaveBeenCalled()
+    await userEvent.click(
+      screen.getByRole('alertdialog').getByRole('button', { name: 'Run Now' }),
+    )
     expect(mockTriggerJobSchedule).toHaveBeenCalledWith('blobs.gc-sweep')
   })
 
@@ -366,6 +374,10 @@ describe('P2 Ops Panels (Capacity & GC, Maintenance, Cluster, Secrets)', () => {
     const capScreen = await withQueryClient(<CapacityGcPanel />)
     await expect.element(capScreen.getByTestId('storage-capacity-history-card')).toBeVisible()
     await userEvent.click(capScreen.getByTestId('job-cancel-job-run'))
+    expect(mockCancelAdminJob).not.toHaveBeenCalled()
+    await userEvent.click(
+      capScreen.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).last(),
+    )
     expect(mockCancelAdminJob).toHaveBeenCalledWith('job-run')
     await userEvent.click(capScreen.getByTestId('job-retry-job-fail'))
     expect(mockRetryAdminJob).toHaveBeenCalledWith('job-fail', true)

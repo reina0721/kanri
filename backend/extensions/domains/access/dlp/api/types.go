@@ -9,6 +9,8 @@ import (
 var (
 	ErrInvalidInput    = errors.New("invalid dlp input")
 	ErrForbidden       = errors.New("dlp action forbidden")
+	ErrNotFound        = errors.New("dlp resource not found")
+	ErrLabelKeyTaken   = errors.New("dlp sensitivity label key already exists")
 	ErrCodeInvalid     = errors.New("step-up verification code invalid")
 	ErrCodeExpired     = errors.New("step-up verification code expired")
 	ErrTooManyAttempts = errors.New("too many failed step-up verification attempts")
@@ -23,6 +25,17 @@ const (
 
 	MethodTOTP  = "totp"
 	MethodEmail = "email"
+
+	IPScopeDownload = "download"
+	IPScopeSync     = "sync"
+
+	IPMatchDenied          = "denied"
+	IPMatchTrusted         = "trusted"
+	IPMatchNodeAllowlist   = "node_allowlist"
+	IPMatchGlobalAllowlist = "global_allowlist"
+	IPMatchDefaultAllow    = "default_allow"
+	IPMatchNotInAllowlist  = "not_in_allowlist"
+	IPMatchInvalidIP       = "invalid_ip"
 )
 
 // CheckIPResult is an unnamed struct alias returned across leaves by dlp.evaluator@1.
@@ -75,9 +88,108 @@ type VerifyStepUpInput struct {
 	Now       int64
 }
 
+type IPTestInput struct {
+	ClientIP                     string
+	Scope                        string
+	NodeAllowedCIDRs             []string
+	OverrideAllowedCIDRs         []string
+	HasOverrideAllowed           bool
+	OverrideDeniedCIDRs          []string
+	HasOverrideDenied            bool
+	OverrideTrustedInternalCIDRs []string
+	HasOverrideTrusted           bool
+}
+
+type IPTestResult struct {
+	Allowed     bool
+	MatchedRule string
+	MatchKind   string
+	Reason      string
+}
+
+type SensitivityLabel struct {
+	LabelID           string
+	Key               string
+	Name              string
+	Description       string
+	Color             string
+	Rank              int
+	Enabled           bool
+	ForceWatermark    bool
+	ForbidPublicShare bool
+	ForbidAnyShare    bool
+	RequireStepUp2FA  bool
+	DisableDownload   bool
+	AllowedCIDRs      []string
+	CreatedBy         string
+	CreatedAt         int64
+	UpdatedAt         int64
+}
+
+type CreateSensitivityLabelInput struct {
+	Key               string
+	Name              string
+	Description       string
+	Color             string
+	Rank              int
+	Enabled           *bool
+	ForceWatermark    bool
+	ForbidPublicShare bool
+	ForbidAnyShare    bool
+	RequireStepUp2FA  bool
+	DisableDownload   bool
+	AllowedCIDRs      []string
+	ActorAccountID    string
+	Now               int64
+}
+
+type UpdateSensitivityLabelInput struct {
+	LabelID           string
+	Name              *string
+	Description       *string
+	Color             *string
+	Rank              *int
+	Enabled           *bool
+	ForceWatermark    *bool
+	ForbidPublicShare *bool
+	ForbidAnyShare    *bool
+	RequireStepUp2FA  *bool
+	DisableDownload   *bool
+	AllowedCIDRs      []string
+	HasAllowedCIDRs   bool
+	Now               int64
+}
+
+// SensitivityPolicy is an unnamed struct alias returned across leaves by dlp.sensitivity@1.
+type SensitivityPolicy = struct {
+	LabelID           string
+	Key               string
+	Name              string
+	Color             string
+	Rank              int
+	ForceWatermark    bool
+	ForbidPublicShare bool
+	ForbidAnyShare    bool
+	RequireStepUp2FA  bool
+	DisableDownload   bool
+	AllowedCidrs      []string
+}
+
+// SensitivityResolver is exposed as dlp.sensitivity@1 for library/spaces and other leaves.
+type SensitivityResolver interface {
+	ResolveEffectivePolicy(ctx context.Context, labelIDs []string) (SensitivityPolicy, error)
+}
+
 type Store interface {
 	Evaluator
+	SensitivityResolver
 	GetStatus(ctx context.Context, accountID, sessionID, clientIP string) (StatusView, error)
 	SendStepUpEmailCode(ctx context.Context, accountID, sessionID string, now int64) (expiresAt int64, err error)
 	VerifyStepUp(ctx context.Context, in VerifyStepUpInput) (StepUpStatus, error)
+	EvaluateIP(ctx context.Context, in IPTestInput) (IPTestResult, error)
+	SensitivityLabelsEnabled(ctx context.Context) bool
+	ListSensitivityLabels(ctx context.Context, enabledOnly bool) ([]SensitivityLabel, error)
+	CreateSensitivityLabel(ctx context.Context, in CreateSensitivityLabelInput) (SensitivityLabel, error)
+	UpdateSensitivityLabel(ctx context.Context, in UpdateSensitivityLabelInput) (SensitivityLabel, error)
+	DeleteSensitivityLabel(ctx context.Context, labelID string) error
 }

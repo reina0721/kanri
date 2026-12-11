@@ -32,6 +32,9 @@ type Settings struct {
 	ArtifactRetentionDays      int
 	ArtifactMaxBytes           int64
 	ArtifactEvictIntervalHours int
+	PollTimeoutSeconds         int
+	ZipPreviewMaxMB            int
+	CSVPreviewMaxRows          int
 }
 
 type rawSettings struct {
@@ -56,6 +59,9 @@ type rawSettings struct {
 	ArtifactRetentionDays      int     `json:"artifactRetentionDays"`
 	ArtifactMaxBytes           int64   `json:"artifactMaxBytes"`
 	ArtifactEvictIntervalHours int     `json:"artifactEvictIntervalHours"`
+	PollTimeoutSeconds         int     `json:"pollTimeoutSeconds"`
+	ZipPreviewMaxMB            int     `json:"zipPreviewMaxMb"`
+	CSVPreviewMaxRows          int     `json:"csvPreviewMaxRows"`
 }
 
 func Defaults() Settings {
@@ -76,6 +82,9 @@ func Defaults() Settings {
 		ArtifactRetentionDays:      30,
 		ArtifactMaxBytes:           0,
 		ArtifactEvictIntervalHours: 6,
+		PollTimeoutSeconds:         120,
+		ZipPreviewMaxMB:            50,
+		CSVPreviewMaxRows:          500,
 	}
 }
 
@@ -98,6 +107,9 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		ArtifactRetentionDays:      d.ArtifactRetentionDays,
 		ArtifactMaxBytes:           d.ArtifactMaxBytes,
 		ArtifactEvictIntervalHours: d.ArtifactEvictIntervalHours,
+		PollTimeoutSeconds:         d.PollTimeoutSeconds,
+		ZipPreviewMaxMB:            d.ZipPreviewMaxMB,
+		CSVPreviewMaxRows:          d.CSVPreviewMaxRows,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, raw)
 	out := Settings{
@@ -122,6 +134,9 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		ArtifactRetentionDays:      loaded.ArtifactRetentionDays,
 		ArtifactMaxBytes:           loaded.ArtifactMaxBytes,
 		ArtifactEvictIntervalHours: loaded.ArtifactEvictIntervalHours,
+		PollTimeoutSeconds:         loaded.PollTimeoutSeconds,
+		ZipPreviewMaxMB:            loaded.ZipPreviewMaxMB,
+		CSVPreviewMaxRows:          loaded.CSVPreviewMaxRows,
 	}
 	if out.WatermarkOpacity <= 0 || out.WatermarkOpacity > 1 {
 		out.WatermarkOpacity = d.WatermarkOpacity
@@ -146,6 +161,15 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	}
 	if out.ArtifactEvictIntervalHours < 1 || out.ArtifactEvictIntervalHours > 168 {
 		out.ArtifactEvictIntervalHours = d.ArtifactEvictIntervalHours
+	}
+	if out.PollTimeoutSeconds < 10 || out.PollTimeoutSeconds > 600 {
+		out.PollTimeoutSeconds = d.PollTimeoutSeconds
+	}
+	if out.ZipPreviewMaxMB < 1 || out.ZipPreviewMaxMB > 500 {
+		out.ZipPreviewMaxMB = d.ZipPreviewMaxMB
+	}
+	if out.CSVPreviewMaxRows < 50 || out.CSVPreviewMaxRows > 5000 {
+		out.CSVPreviewMaxRows = d.CSVPreviewMaxRows
 	}
 	return out
 }
@@ -179,6 +203,12 @@ func Schema() runtimecfg.SchemaSpec {
 	minMaxBytes := 0.0
 	minEvictHrs := 1.0
 	maxEvictHrs := 168.0
+	minPollSec := 10.0
+	maxPollSec := 600.0
+	minZipMB := 1.0
+	maxZipMB := 500.0
+	minCSVRows := 50.0
+	maxCSVRows := 5000.0
 	return runtimecfg.SchemaSpec{
 		Namespace: Namespace,
 		Owner:     "domains.preview",
@@ -204,6 +234,9 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "artifactRetentionDays", Type: runtimecfg.TypeInt, Default: 30, Min: &minRetDays, Max: &maxRetDays, HotReload: true},
 			{Key: "artifactMaxBytes", Type: runtimecfg.TypeInt, Default: 0, Min: &minMaxBytes, HotReload: true},
 			{Key: "artifactEvictIntervalHours", Type: runtimecfg.TypeInt, Default: 6, Min: &minEvictHrs, Max: &maxEvictHrs, HotReload: true},
+			{Key: "pollTimeoutSeconds", Type: runtimecfg.TypeInt, Default: 120, Min: &minPollSec, Max: &maxPollSec, HotReload: true, DescriptionKey: "renderer.cfg_poll_timeout_seconds"},
+			{Key: "zipPreviewMaxMb", Type: runtimecfg.TypeInt, Default: 50, Min: &minZipMB, Max: &maxZipMB, HotReload: true, DescriptionKey: "renderer.cfg_zip_preview_max_mb"},
+			{Key: "csvPreviewMaxRows", Type: runtimecfg.TypeInt, Default: 500, Min: &minCSVRows, Max: &maxCSVRows, HotReload: true, DescriptionKey: "renderer.cfg_csv_preview_max_rows"},
 		},
 	}
 }

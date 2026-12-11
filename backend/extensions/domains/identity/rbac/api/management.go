@@ -71,7 +71,36 @@ var (
 	ErrRBACReference    = errors.New("RBAC reference does not exist")
 	ErrAbsent           = errors.New("RBAC resource is absent")
 	ErrBuiltinProtected = errors.New("built-in role cannot be modified or deleted")
+	ErrInvalidBulkInput = errors.New("invalid bulk role assignment input")
+	ErrBatchLimit       = errors.New("bulk role assignment exceeds maximum user limit")
 )
+
+const MaxBulkRoleUsers = 100
+
+type BulkUserRolesInput struct {
+	ActorAccountID string
+	ActorUID       int64
+	UIDs           []int64
+	RoleIDs        []string
+	Mode           string // "replace" | "add" | "remove"
+	Now            int64
+}
+
+type BulkUserRoleFailure struct {
+	UID     int64
+	Code    string
+	Message string
+}
+
+type BulkUserRolesResult struct {
+	SucceededUIDs []int64
+	Failed        []BulkUserRoleFailure
+}
+
+// BulkUserRoleAssigner is optionally implemented by Repository for bulk user role mutations.
+type BulkUserRoleAssigner interface {
+	BulkSetUserRoles(ctx context.Context, in BulkUserRolesInput) (BulkUserRolesResult, error)
+}
 
 type Repository interface {
 	CreatePermission(context.Context, PermissionRecord) (PermissionRecord, error)

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -34,8 +35,9 @@ type Handlers struct {
 
 func (h Handlers) Register(routes transport.Routes) error {
 	for _, rt := range []transport.Route{
-		{Method: http.MethodGet, Path: "/api/v1/admin/search/status", Handle: h.Guard.RequireActiveSession(h.status)},
-		{Method: http.MethodPost, Path: "/api/v1/admin/search/reindex", Handle: h.Guard.RequireActiveSession(h.reindex)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/search/status", Permission: "admin.search.read", Handle: h.Guard.RequireActiveSession(h.status)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/search/probe", Permission: "admin.search.write", Handle: h.Guard.RequireActiveSession(h.probe)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/search/reindex", Permission: "admin.search.write", Handle: h.Guard.RequireActiveSession(h.reindex)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "search"
@@ -45,6 +47,57 @@ func (h Handlers) Register(routes transport.Routes) error {
 		}
 	}
 	return nil
+}
+
+type cidrList []string
+
+func (c *cidrList) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		*c = nil
+		return nil
+	}
+	if strings.HasPrefix(trimmed, "[") {
+		var arr []string
+		if err := json.Unmarshal(data, &arr); err != nil {
+			return err
+		}
+		out := make([]string, 0, len(arr))
+		for _, item := range arr {
+			for _, part := range strings.Split(item, ",") {
+				if p := strings.TrimSpace(part); p != "" {
+					out = append(out, p)
+				}
+			}
+		}
+		*c = out
+		return nil
+	}
+	var raw string
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	*c = out
+	return nil
+}
+
+type probeRequest struct {
+	Driver               string   `json:"driver,omitempty"`
+	Endpoint             string   `json:"endpoint,omitempty"`
+	APIKey               string   `json:"apiKey,omitempty"`
+	Username             string   `json:"username,omitempty"`
+	Password             string   `json:"password,omitempty"`
+	IndexName            string   `json:"indexName,omitempty"`
+	DataDir              string   `json:"dataDir,omitempty"`
+	Analyzer             string   `json:"analyzer,omitempty"`
+	AllowedInternalCIDRs cidrList `json:"allowedInternalCidrs,omitempty"`
 }
 
 type reindexRequest struct {
@@ -73,6 +126,7 @@ func (h Handlers) status(w http.ResponseWriter, r *http.Request, p access.Princi
 	if !h.requirePerm(w, r, p, "admin.search.read") {
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	st, err := h.Service.Status(r.Context())
 	if err != nil {
 		if errors.Is(err, api.ErrInvalidInput) {
@@ -90,11 +144,63 @@ func (h Handlers) status(w http.ResponseWriter, r *http.Request, p access.Princi
 		"enabled":         st.Enabled,
 		"driver":          st.Driver,
 		"ready":           st.Ready,
+		"indexExists":     st.IndexExists,
 		"docCount":        st.DocCount,
+		"serverVersion":   st.ServerVersion,
+		"latencyMs":       st.LatencyMs,
+		"healthMessage":   st.HealthMessage,
 		"status":          st.Status,
 		"lastReindexJob":  st.LastReindexJob,
 		"lastReindexAt":   lastAt,
 		"lastReindexDocs": st.LastReindexDocs,
+	})
+}
+
+func (h Handlers) probe(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	if !h.requirePerm(w, r, p, "admin.search.write") {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	var req probeRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if !h.Responder.Decode(w, r, &req) {
+			return
+		}
+	}
+	res, err := h.Service.Probe(r.Context(), api.ProbeInput{
+		Driver:               req.Driver,
+		Endpoint:             req.Endpoint,
+		APIKey:               req.APIKey,
+		Username:             req.Username,
+		Password:             req.Password,
+		IndexName:            req.IndexName,
+		DataDir:              req.DataDir,
+		Analyzer:             req.Analyzer,
+		AllowedInternalCIDRs: []string(req.AllowedInternalCIDRs),
+	})
+	msg := res.Diagnostic
+	if err != nil {
+		if errors.Is(err, api.ErrInvalidInput) {
+			h.writeErr(w, r, http.StatusUnprocessableEntity, "engine.invalid_input")
+			return
+		}
+		if errors.Is(err, api.ErrUnavailable) {
+			h.writeErr(w, r, http.StatusServiceUnavailable, "engine.unavailable")
+			return
+		}
+		res.Healthy = false
+		if msg == "" {
+			msg = err.Error()
+		}
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"driver":        res.Driver,
+		"healthy":       res.Healthy,
+		"indexExists":   res.IndexExists,
+		"docCount":      res.DocCount,
+		"serverVersion": res.ServerVersion,
+		"latencyMs":     res.LatencyMs,
+		"message":       msg,
 	})
 }
 

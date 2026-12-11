@@ -11,16 +11,30 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useDesignModeStore, type ThemeMode } from '@/features/designtoggle/designmode'
+import { NotificationSettingsTab } from '@/features/settings/NotificationSettingsTab'
 import * as authAPI from '@/lib/api/auth'
 import { resolveApiUrl } from '@/lib/api/client'
+import * as dlpAPI from '@/lib/api/dlp'
 import { mapApiError } from '@/lib/api/errors'
 import * as syncAPI from '@/lib/api/syncClients'
 import type {
   ActiveSession,
+  DLPStatusResponse,
+  MyTeamMembership,
+  OfflineSession,
   PATScopeInfo,
   PersonalAccessToken,
   SyncClient,
@@ -30,25 +44,56 @@ import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'
 import { SUPPORTED_LOCALES } from '@/lib/i18n'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
-import { useUserSettingsStore } from '@/stores/userSettings'
+import { useSpacesStore } from '@/stores/spaces'
+import {
+  ACCENT_COLOR_PRESETS,
+  useUserSettingsStore,
+  type EditorMode,
+} from '@/stores/userSettings'
 import {
   AlertTriangle,
+  Bell,
+  Building2,
   Camera,
+  CheckCircle2,
   Copy,
+  HardDrive,
   KeyRound,
   Laptop,
   Loader2,
+  LogOut,
+  Mail,
   Monitor,
   Moon,
+  Shield,
   ShieldCheck,
   Smartphone,
   Sun,
   Trash2,
   User,
+  XCircle,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+
+const COMMON_TIMEZONES = [
+  'UTC',
+  'Asia/Shanghai',
+  'Asia/Hong_Kong',
+  'Asia/Taipei',
+  'Asia/Tokyo',
+  'Asia/Seoul',
+  'Asia/Singapore',
+  'Europe/London',
+  'Europe/Berlin',
+  'Europe/Paris',
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'Australia/Sydney',
+] as const
 
 export function SettingsPage() {
   const { t, i18n } = useTranslation('kanri')
@@ -56,26 +101,63 @@ export function SettingsPage() {
   const setProfile = useSessionStore((s) => s.setProfile)
   const locale = useUserSettingsStore((s) => s.locale)
   const setLocale = useUserSettingsStore((s) => s.setLocale)
+  const timezone = useUserSettingsStore((s) => s.timezone)
+  const setTimezone = useUserSettingsStore((s) => s.setTimezone)
+  const accentColor = useUserSettingsStore((s) => s.accentColor)
+  const setAccentColor = useUserSettingsStore((s) => s.setAccentColor)
+  const reducedMotion = useUserSettingsStore((s) => s.reducedMotion)
+  const setReducedMotion = useUserSettingsStore((s) => s.setReducedMotion)
+  const editorMode = useUserSettingsStore((s) => s.editorMode)
+  const setEditorMode = useUserSettingsStore((s) => s.setEditorMode)
   const themeMode = useDesignModeStore((s) => s.mode)
   const setThemeMode = useDesignModeStore((s) => s.setMode)
   const siteConfig = useSiteConfigStore((s) => s.config)
+  const spaces = useSpacesStore((s) => s.spaces)
+  const notificationsEnabled = siteConfig.features.notificationsEnabled
+  const mobileOfflineCacheEnabled = siteConfig.features.mobileOfflineCacheEnabled
+
+  const detectedTz = useMemo(() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+    } catch {
+      return 'UTC'
+    }
+  }, [])
+  const timezoneOptions = useMemo(() => {
+    const set = new Set<string>(COMMON_TIMEZONES)
+    if (detectedTz) set.add(detectedTz)
+    if (timezone) set.add(timezone)
+    return Array.from(set)
+  }, [detectedTz, timezone])
+  const effectiveTimezone = timezone || detectedTz
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
   const scopesInitializedRef = useRef(false)
 
-  // Profile state
+  // Profile & Teams & Change Email state
   const [nickname, setNickname] = useState(profile?.nickname || '')
   const [jobTitle, setJobTitle] = useState(profile?.jobTitle || '')
   const [department, setDepartment] = useState(profile?.department || '')
   const [signature, setSignature] = useState(profile?.signature || '')
   const [savingProfile, setSavingProfile] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
+  const [myTeams, setMyTeams] = useState<MyTeamMembership[]>([])
+  const [changeEmailOpen, setChangeEmailOpen] = useState(false)
+  const [ceNewEmail, setCeNewEmail] = useState('')
+  const [cePassword, setCePassword] = useState('')
+  const [ceOldCode, setCeOldCode] = useState('')
+  const [ceNewCode, setCeNewCode] = useState('')
+  const [ceBusy, setCeBusy] = useState(false)
 
-  // Security & 2FA state
+  // Security, DLP & 2FA state
   const [oldPassword, setOldPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [changingPwd, setChangingPwd] = useState(false)
   const [sessions, setSessions] = useState<ActiveSession[]>([])
+  const [dlpStatus, setDlpStatus] = useState<DLPStatusResponse | null>(null)
+  const [logoutAllOpen, setLogoutAllOpen] = useState(false)
+  const [logoutAllKeepCurrent, setLogoutAllKeepCurrent] = useState(true)
+  const [loggingOutAll, setLoggingOutAll] = useState(false)
   const [twoFA, setTwoFA] = useState<TwoFactorStatus | null>()
   const [disable2faOpen, setDisable2faOpen] = useState(false)
   const [disablePwd, setDisablePwd] = useState('')
@@ -91,9 +173,11 @@ export function SettingsPage() {
   const [createdToken, setCreatedToken] = useState<string | null>(null)
   const [creatingPat, setCreatingPat] = useState(false)
 
-  // Sync clients state
+  // Sync clients & Offline leases state
   const [clients, setClients] = useState<SyncClient[]>([])
   const [revokeDeviceTarget, setRevokeDeviceTarget] = useState<SyncClient | null>(null)
+  const [offlineSessions, setOfflineSessions] = useState<OfflineSession[]>([])
+  const [revokeOfflineTarget, setRevokeOfflineTarget] = useState<OfflineSession | null>(null)
 
   useEffect(() => {
     setNickname(profile?.nickname || '')
@@ -103,17 +187,29 @@ export function SettingsPage() {
   }, [profile])
 
   const loadSecurityAndSync = useCallback(async () => {
-    const [sessRes, twoFARes, patRes, clientRes] = await Promise.all([
+    const [sessRes, twoFARes, patRes, clientRes, teamsRes, dlpRes, offlineRes] = await Promise.all([
       authAPI.listMySessions().catch(() => []),
       authAPI.get2FAStatus().catch(() => null),
       siteConfig.pats.enabled ? syncAPI.listMyPATs().catch(() => []) : Promise.resolve([]),
       syncAPI.listMySyncClients().catch(() => []),
+      typeof authAPI.listMyTeams === 'function'
+        ? authAPI.listMyTeams().catch(() => [])
+        : Promise.resolve([]),
+      typeof dlpAPI.getDLPStatus === 'function'
+        ? dlpAPI.getDLPStatus().catch(() => null)
+        : Promise.resolve(null),
+      mobileOfflineCacheEnabled && typeof syncAPI.listOfflineSessions === 'function'
+        ? syncAPI.listOfflineSessions().catch(() => [])
+        : Promise.resolve([]),
     ])
     setSessions(sessRes)
     setTwoFA(twoFARes)
     setPats(patRes)
     setClients(clientRes)
-  }, [siteConfig.pats.enabled])
+    setMyTeams(teamsRes)
+    setDlpStatus(dlpRes)
+    setOfflineSessions(offlineRes)
+  }, [siteConfig.pats.enabled, mobileOfflineCacheEnabled])
 
   useEffect(() => {
     void loadSecurityAndSync()
@@ -234,6 +330,102 @@ export function SettingsPage() {
     }
   }
 
+  const handleToggleTrustSession = async (sess: ActiveSession) => {
+    try {
+      const res = sess.trusted
+        ? await authAPI.untrustSession(sess.sessionId)
+        : await authAPI.trustSession(sess.sessionId)
+      setSessions((prev) =>
+        prev.map((item) =>
+          item.sessionId === sess.sessionId ? { ...item, trusted: res.trusted } : item,
+        ),
+      )
+      toast.success(
+        res.trusted ? t('settings.sessionTrustedToast') : t('settings.sessionUntrustedToast'),
+      )
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
+  const executeLogoutAll = async () => {
+    setLoggingOutAll(true)
+    try {
+      await authAPI.logoutAll(logoutAllKeepCurrent)
+      setLogoutAllOpen(false)
+      if (!logoutAllKeepCurrent) {
+        setProfile(null)
+      } else {
+        toast.success(t('settings.logoutAllSuccess'))
+        await loadSecurityAndSync()
+      }
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setLoggingOutAll(false)
+    }
+  }
+
+  const handleSendOldEmailCode = async () => {
+    try {
+      await authAPI.sendBoundEmailCode('update-email')
+      toast.success(t('stepUp.emailSent'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
+  const handleSendNewEmailCode = async () => {
+    const clean = ceNewEmail.trim()
+    if (!clean.includes('@')) {
+      toast.error(t('auth.magicLinkPlaceholder'))
+      return
+    }
+    try {
+      await authAPI.sendVerificationEmailCode({ email: clean, purpose: 'update-email' })
+      toast.success(t('stepUp.emailSent'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
+  const handleChangeEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!profile?.email) return
+    setCeBusy(true)
+    try {
+      const res = await authAPI.changeMyEmail({
+        oldEmail: profile.email,
+        newEmail: ceNewEmail.trim(),
+        password: cePassword,
+        oldVerificationCode: ceOldCode.trim(),
+        newVerificationCode: ceNewCode.trim(),
+      })
+      setProfile({ ...profile, email: res.email })
+      setChangeEmailOpen(false)
+      setCeNewEmail('')
+      setCePassword('')
+      setCeOldCode('')
+      setCeNewCode('')
+      toast.success(t('settings.emailChangedToast'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setCeBusy(false)
+    }
+  }
+
+  const executeRevokeOffline = async (lease: OfflineSession) => {
+    setRevokeOfflineTarget(null)
+    try {
+      await syncAPI.revokeOfflineSession(lease.sessionId)
+      setOfflineSessions((prev) => prev.filter((item) => item.sessionId !== lease.sessionId))
+      toast.success(t('settings.offlineRevokedToast'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
   const handleCreatePat = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!patName.trim() || patScopes.length === 0) return
@@ -308,7 +500,11 @@ export function SettingsPage() {
       </div>
 
       <Tabs defaultValue="profile" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4">
+        <TabsList
+          className={`grid w-full grid-cols-2 ${
+            notificationsEnabled ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
+          }`}
+        >
           <TabsTrigger value="profile" className="gap-1.5">
             <User className="size-3.5" />
             <span>{t('settings.profileTab')}</span>
@@ -325,6 +521,16 @@ export function SettingsPage() {
             <Laptop className="size-3.5" />
             <span>{t('settings.devicesTab')}</span>
           </TabsTrigger>
+          {notificationsEnabled && (
+            <TabsTrigger
+              value="notifications"
+              className="gap-1.5"
+              data-testid="settings-notifications-tab"
+            >
+              <Bell className="size-3.5" />
+              <span>{t('settings.notificationsTab')}</span>
+            </TabsTrigger>
+          )}
         </TabsList>
 
         {/* PROFILE TAB */}
@@ -417,6 +623,91 @@ export function SettingsPage() {
                 })}
               </div>
             </div>
+
+            <div className="space-y-1.5">
+              <Label>{t('settings.timezoneLabel')}</Label>
+              <select
+                value={effectiveTimezone}
+                onChange={(e) => {
+                  setTimezone(e.target.value, true)
+                  toast.success(t('settings.profileSaved'))
+                }}
+                aria-label={t('settings.timezoneLabel')}
+                data-testid="settings-timezone-select"
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                {timezoneOptions.map((tz) => (
+                  <option key={tz} value={tz}>
+                    {tz}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>{t('settings.editorModeLabel')}</Label>
+              <select
+                value={editorMode}
+                onChange={(e) => setEditorMode(e.target.value as EditorMode, true)}
+                data-testid="settings-editor-mode-select"
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="split">{t('settings.editorModeSplit')}</option>
+                <option value="markdown">{t('settings.editorModeMarkdown')}</option>
+                <option value="wysiwyg">{t('settings.editorModeWysiwyg')}</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>{t('settings.accentColorLabel')}</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                {ACCENT_COLOR_PRESETS.map((preset) => {
+                  const active = (accentColor || 'default') === preset
+                  const swatchClasses: Record<string, string> = {
+                    default: 'bg-emerald-600',
+                    blue: 'bg-blue-600',
+                    violet: 'bg-violet-600',
+                    rose: 'bg-rose-600',
+                    amber: 'bg-amber-600',
+                    teal: 'bg-teal-600',
+                  }
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setAccentColor(preset === 'default' ? '' : preset, true)}
+                      aria-label={t(`settings.accentColors.${preset}`)}
+                      data-testid={`accent-preset-${preset}`}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                        active
+                          ? 'border-primary bg-primary/10 font-medium text-foreground'
+                          : 'border-border text-muted-foreground hover:bg-muted/40'
+                      }`}
+                    >
+                      <span
+                        className={`h-3 w-3 rounded-full ${swatchClasses[preset] || 'bg-emerald-600'}`}
+                      />
+                      <span>{t(`settings.accentColors.${preset}`)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+              <div>
+                <Label className="text-xs font-medium">{t('settings.reducedMotionLabel')}</Label>
+                <p className="text-[11px] text-muted-foreground">
+                  {t('settings.reducedMotionDesc')}
+                </p>
+              </div>
+              <Switch
+                checked={reducedMotion}
+                onCheckedChange={(v) => setReducedMotion(v, true)}
+                aria-label={t('settings.reducedMotionLabel')}
+                data-testid="settings-reduced-motion-switch"
+              />
+            </div>
           </div>
 
           <form onSubmit={(e) => void handleSaveProfile(e)} className="grid gap-4 sm:grid-cols-2">
@@ -436,12 +727,59 @@ export function SettingsPage() {
               <Label>{t('settings.signature')}</Label>
               <Input value={signature} onChange={(e) => setSignature(e.target.value)} />
             </div>
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
               <Button type="submit" disabled={savingProfile}>
                 {savingProfile ? t('common.saving') : t('common.save')}
               </Button>
+              {profile?.email && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setChangeEmailOpen(true)}
+                  className="gap-1.5"
+                  data-testid="settings-change-email-btn"
+                >
+                  <Mail className="size-3.5" />
+                  <span>{t('settings.changeEmailButton')}</span>
+                </Button>
+              )}
             </div>
           </form>
+
+          {/* My Teams / Departments */}
+          <div className="space-y-3 border-t pt-5" data-testid="settings-my-teams">
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <Building2 className="size-4 text-primary" />
+              <span>{t('settings.myTeamsTitle')}</span>
+            </h3>
+            {myTeams.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t('settings.myTeamsEmpty')}</p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {myTeams.map(({ team, role }) => (
+                  <div
+                    key={team.teamId}
+                    className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-foreground">{team.name}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {team.kind === 'department'
+                          ? t('settings.teamKindDepartment')
+                          : t('settings.teamKindGroup')}{' '}
+                        · {t('settings.teamMembersCount', { count: team.memberCount })}
+                      </p>
+                    </div>
+                    {role && (
+                      <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                        {role}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </TabsContent>
 
         {/* SECURITY TAB */}
@@ -576,39 +914,126 @@ export function SettingsPage() {
             )}
           </div>
 
+          {/* Personal DLP & Current IP Status */}
+          {dlpStatus && (
+            <div
+              className="space-y-3 rounded-xl border bg-card p-6"
+              data-testid="settings-dlp-status-card"
+            >
+              <div className="flex items-center gap-2">
+                <Shield className="size-4 text-primary" />
+                <h3 className="font-semibold">{t('settings.dlpStatusTitle')}</h3>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3 text-xs">
+                <div className="rounded-lg border bg-muted/20 p-3 space-y-1">
+                  <p className="text-muted-foreground">{t('settings.dlpClientIp')}</p>
+                  <p className="font-mono font-medium text-foreground">
+                    {dlpStatus.clientIp || '—'}
+                  </p>
+                </div>
+                <div className="rounded-lg border bg-muted/20 p-3 space-y-1">
+                  <p className="text-muted-foreground">{t('settings.dlpDownloadPolicy')}</p>
+                  <p className="inline-flex items-center gap-1 font-medium">
+                    {dlpStatus.downloadIpAllowed ? (
+                      <>
+                        <CheckCircle2 className="size-3.5 text-emerald-600" />
+                        <span>{t('acl.explainAllowed')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <XCircle className="size-3.5 text-destructive" />
+                        <span>{t('acl.explainDenied')}</span>
+                      </>
+                    )}
+                  </p>
+                </div>
+                <div className="rounded-lg border bg-muted/20 p-3 space-y-1">
+                  <p className="text-muted-foreground">{t('settings.dlpSyncPolicy')}</p>
+                  <p className="inline-flex items-center gap-1 font-medium">
+                    {dlpStatus.syncIpAllowed ? (
+                      <>
+                        <CheckCircle2 className="size-3.5 text-emerald-600" />
+                        <span>{t('acl.explainAllowed')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <XCircle className="size-3.5 text-destructive" />
+                        <span>{t('acl.explainDenied')}</span>
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Active Sessions */}
           <div className="space-y-3 rounded-xl border bg-card p-6">
-            <h3 className="font-semibold">{t('settings.activeSessions')}</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold">{t('settings.activeSessions')}</h3>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1.5 text-destructive hover:text-destructive"
+                onClick={() => setLogoutAllOpen(true)}
+                data-testid="settings-logout-all-btn"
+              >
+                <LogOut className="size-3.5" />
+                <span>{t('settings.logoutAllButton')}</span>
+              </Button>
+            </div>
             <div className="space-y-2">
               {sessions.map((sess) => (
                 <div
                   key={sess.sessionId}
-                  className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm"
+                  data-testid={`session-row-${sess.sessionId}`}
                 >
                   <div className="min-w-0">
-                    <p className="truncate font-medium">
-                      {sess.userAgent || 'Web Browser'}
+                    <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                      <span className="truncate">{sess.userAgent || 'Web Browser'}</span>
                       {sess.current && (
-                        <span className="ml-2 rounded bg-primary/15 px-1.5 py-0.5 text-[11px] text-primary">
+                        <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[11px] text-primary">
                           {t('settings.currentDevice')}
                         </span>
                       )}
-                    </p>
+                      {sess.trusted && (
+                        <span
+                          className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-300"
+                          data-testid={`session-trusted-badge-${sess.sessionId}`}
+                        >
+                          {t('settings.trustedBadge')}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-muted-foreground">
                       {sess.maskedIp || 'localhost'} ·{' '}
                       {formatRelativeTime(sess.lastSeenAt, i18n.language)}
                     </p>
                   </div>
-                  {!sess.current && (
+                  <div className="flex items-center gap-1.5">
                     <Button
+                      type="button"
                       size="sm"
-                      variant="ghost"
-                      className="text-destructive"
-                      onClick={() => void handleRevokeSession(sess.sessionId)}
+                      variant="outline"
+                      className="h-7 text-xs"
+                      onClick={() => void handleToggleTrustSession(sess)}
+                      data-testid={`session-trust-toggle-${sess.sessionId}`}
                     >
-                      {t('settings.revokeSession')}
+                      {sess.trusted ? t('settings.untrustDevice') : t('settings.trustDevice')}
                     </Button>
-                  )}
+                    {!sess.current && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-destructive"
+                        onClick={() => void handleRevokeSession(sess.sessionId)}
+                      >
+                        {t('settings.revokeSession')}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -849,8 +1274,205 @@ export function SettingsPage() {
               ))}
             </div>
           )}
+          {mobileOfflineCacheEnabled && (
+            <div className="space-y-3 border-t pt-5" data-testid="settings-offline-leases">
+              <div className="flex items-center gap-2">
+                <HardDrive className="size-4 text-primary" />
+                <div>
+                  <h3 className="font-semibold">{t('settings.offlineLeasesTitle')}</h3>
+                  <p className="text-xs text-muted-foreground">
+                    {t('settings.offlineLeasesDesc')}
+                  </p>
+                </div>
+              </div>
+              {offlineSessions.length === 0 ? (
+                <p className="rounded-lg border border-dashed py-8 text-center text-xs text-muted-foreground">
+                  {t('settings.offlineLeasesEmpty')}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {offlineSessions.map((lease) => {
+                    const spaceName =
+                      spaces.find((sp) => sp.spaceId === lease.spaceId)?.name || lease.spaceId
+                    return (
+                      <div
+                        key={lease.sessionId}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-xs"
+                        data-testid={`offline-lease-${lease.sessionId}`}
+                      >
+                        <div className="space-y-0.5">
+                          <p className="font-medium text-sm text-foreground">{spaceName}</p>
+                          <p className="text-muted-foreground">
+                            {t('settings.offlineLeaseMeta', {
+                              nodes: lease.nodeIds?.length ?? 0,
+                              expiresAt: formatDateTime(lease.expiresAt, i18n.language),
+                            })}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => setRevokeOfflineTarget(lease)}
+                          data-testid={`offline-revoke-${lease.sessionId}`}
+                        >
+                          {t('settings.offlineRevoke')}
+                        </Button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </TabsContent>
+
+        {notificationsEnabled && (
+          <TabsContent value="notifications">
+            <NotificationSettingsTab />
+          </TabsContent>
+        )}
       </Tabs>
+
+      {/* Change Email Dialog */}
+      <Dialog open={changeEmailOpen} onOpenChange={setChangeEmailOpen}>
+        <DialogContent className="sm:max-w-md" data-testid="change-email-dialog">
+          <DialogHeader>
+            <DialogTitle>{t('settings.changeEmailTitle')}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleChangeEmailSubmit(e)} className="space-y-3">
+            <div className="space-y-1">
+              <Label className="text-xs">{t('settings.currentEmailLabel')}</Label>
+              <Input readOnly value={profile?.email ?? ''} className="bg-muted/40 text-xs" />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">{t('settings.oldEmailCodeLabel')}</Label>
+              <div className="flex gap-1.5">
+                <Input
+                  value={ceOldCode}
+                  onChange={(e) => setCeOldCode(e.target.value)}
+                  required
+                  data-testid="ce-old-code"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => void handleSendOldEmailCode()}
+                >
+                  {t('auth.sendEmailCode')}
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">{t('settings.newEmailLabel')}</Label>
+              <Input
+                type="email"
+                value={ceNewEmail}
+                onChange={(e) => setCeNewEmail(e.target.value)}
+                required
+                data-testid="ce-new-email"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">{t('settings.newEmailCodeLabel')}</Label>
+              <div className="flex gap-1.5">
+                <Input
+                  value={ceNewCode}
+                  onChange={(e) => setCeNewCode(e.target.value)}
+                  required
+                  data-testid="ce-new-code"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => void handleSendNewEmailCode()}
+                >
+                  {t('auth.sendEmailCode')}
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">{t('settings.oldPassword')}</Label>
+              <Input
+                type="password"
+                value={cePassword}
+                onChange={(e) => setCePassword(e.target.value)}
+                required
+                data-testid="ce-password"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setChangeEmailOpen(false)}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" disabled={ceBusy} data-testid="ce-submit">
+                {ceBusy ? t('common.saving') : t('common.confirm')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Log Out All Devices AlertDialog */}
+      <AlertDialog open={logoutAllOpen} onOpenChange={setLogoutAllOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('settings.logoutAllConfirmTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('settings.logoutAllConfirmDesc')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <label className="flex cursor-pointer items-center gap-2 text-xs">
+            <Checkbox
+              checked={logoutAllKeepCurrent}
+              onCheckedChange={(v) => setLogoutAllKeepCurrent(Boolean(v))}
+              data-testid="logout-all-keep-current"
+            />
+            <span>{t('settings.logoutAllKeepCurrent')}</span>
+          </label>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={loggingOutAll}>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={loggingOutAll}
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => void executeLogoutAll()}
+              data-testid="logout-all-confirm"
+            >
+              {t('settings.logoutAllButton')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Revoke Offline Cache Lease AlertDialog */}
+      <AlertDialog
+        open={revokeOfflineTarget !== null}
+        onOpenChange={(o) => !o && setRevokeOfflineTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('settings.offlineRevokeConfirmTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('settings.offlineRevokeConfirmDesc')}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() =>
+                revokeOfflineTarget && void executeRevokeOffline(revokeOfflineTarget)
+              }
+              data-testid="offline-revoke-confirm"
+            >
+              {t('settings.offlineRevoke')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={revokeDeviceTarget !== null}

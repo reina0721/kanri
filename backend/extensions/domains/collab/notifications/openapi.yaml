@@ -29,16 +29,16 @@ paths:
   /api/v1/me/notification-preferences:
     get:
       operationId: getNotificationPreferences
-      summary: Get current user notification channel preferences
+      summary: Get current user notification channel, quiet hours, and digest preferences
       responses:
         "200":
-          description: Channel preferences
+          description: Channel, quiet hours, and digest preferences
     put:
       operationId: updateNotificationPreferences
-      summary: Update current user notification channel preferences
+      summary: Update current user notification channel, quiet hours, and digest preferences
       responses:
         "200":
-          description: Updated channel preferences
+          description: Updated notification preferences
   /api/v1/me/push-devices:
     get:
       operationId: listMyPushDevices
@@ -48,7 +48,7 @@ paths:
           description: Registered push devices
     post:
       operationId: registerMyPushDevice
-      summary: Register a Web Push subscription or mobile push device token
+      summary: Register or update a Web Push subscription or mobile push device token
       responses:
         "201":
           description: Registered push device
@@ -65,6 +65,19 @@ paths:
       responses:
         "204":
           description: Push device removed
+  /api/v1/me/push-devices/{deviceId}/test:
+    post:
+      operationId: testMyPushDevice
+      summary: Send a test push notification to one of the current user's registered devices
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Structured test push delivery result
   /api/v1/notifications/web-push-key:
     get:
       operationId: getWebPushPublicKey
@@ -72,3 +85,75 @@ paths:
       responses:
         "200":
           description: VAPID public key metadata
+  /api/v1/admin/notifications/status:
+    get:
+      operationId: getAdminNotificationsStatus
+      summary: Retrieve notification delivery transport posture, channel counts, and digest settings
+      responses:
+        "200":
+          description: Notification system status summary
+  /api/v1/admin/notifications/vapid/generate:
+    post:
+      operationId: generateVAPIDKeys
+      summary: Generate a new Web Push VAPID keypair and optionally apply it to runtime configuration
+      responses:
+        "200":
+          description: Generated VAPID keypair metadata
+  /api/v1/admin/notifications/push/test:
+    post:
+      operationId: adminTestPushDelivery
+      summary: Send a test push notification to caller devices or an inline push subscription
+      responses:
+        "200":
+          description: Structured push delivery results
+  /api/v1/admin/notifications/im-channels:
+    get:
+      operationId: listAdminNotificationIMChannels
+      summary: List configured enterprise IM bot notification channels
+      responses:
+        "200":
+          description: Configured enterprise IM channels
+    post:
+      operationId: createAdminNotificationIMChannel
+      summary: Create an enterprise IM bot notification channel
+      responses:
+        "201":
+          description: Created enterprise IM channel
+  /api/v1/admin/notifications/im-channels/{channelId}:
+    patch:
+      operationId: updateAdminNotificationIMChannel
+      summary: Update an enterprise IM bot notification channel
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated enterprise IM channel
+    delete:
+      operationId: deleteAdminNotificationIMChannel
+      summary: Delete an enterprise IM bot notification channel
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Enterprise IM channel deleted
+  /api/v1/admin/notifications/im-channels/{channelId}/test:
+    post:
+      operationId: testAdminNotificationIMChannel
+      summary: Send a test card to an enterprise IM bot notification channel
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Structured IM delivery test result

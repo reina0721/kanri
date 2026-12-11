@@ -30,6 +30,13 @@ function resolveLaunchOptions() {
 }
 
 const testConfig = defineConfig({
+  optimizeDeps: {
+    include: [
+      '@radix-ui/react-popover',
+      '@radix-ui/react-checkbox',
+      'cmdk',
+    ],
+  },
   test: {
     browser: {
       enabled: true,

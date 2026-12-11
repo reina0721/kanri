@@ -2,6 +2,10 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
+  CheckCircle2,
+  Copy,
+  Download,
+  FileBarChart2,
   Lock,
   Pencil,
   Plus,
@@ -9,17 +13,22 @@ import {
   Scale,
   ShieldAlert,
   ShieldCheck,
+  Tag,
   Trash2,
   Unlock,
+  X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { isValidCidrOrIp, parseCidrListValue } from '@/lib/cidr'
+import { fetchAdminSpaceOptions } from '@/lib/entity-pickers'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -45,18 +54,58 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import { Main } from '@/components/layout/main'
+import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
+
+const PAGE_SIZE = 20
+
+const COMPLIANCE_SECTIONS = [
+  'security_posture',
+  'dlp_and_labels',
+  'retention',
+  'permission_review',
+  'shares_and_reviews',
+] as const
+
+type ComplianceSectionKey = (typeof COMPLIANCE_SECTIONS)[number]
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
+function summaryNumber(
+  summary: adminAPI.CompliancePosture['summary'] | undefined,
+  key: string,
+): number {
+  const val = summary?.[key]
+  return typeof val === 'number' && Number.isFinite(val) ? val : 0
+}
 
 export function CompliancePage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const bearerToken = useAuthStore((s) => s.bearerToken)
   const canWrite = useAuthStore((s) => s.hasPermission('admin.retention.write'))
+  const canReadRetention = useAuthStore((s) => s.hasPermission('admin.retention.read'))
+  const canWriteDlp = useAuthStore((s) => s.hasPermission('admin.dlp.write'))
   const unlocked = Boolean(bearerToken.trim())
 
-  // Filters
+  // Filters & Pagination
   const [holdStatusFilter, setHoldStatusFilter] = useState<'' | 'active' | 'released'>('')
   const [holdScopeFilter, setHoldScopeFilter] = useState<'' | adminAPI.LegalHoldScopeType>('')
+  const [holdsPage, setHoldsPage] = useState(1)
+
   const [wormSpaceFilter, setWormSpaceFilter] = useState('')
+  const [wormPage, setWormPage] = useState(1)
+
+  // Space label cache for RemoteEntityCombobox selections
+  const [spaceLabels, setSpaceLabels] = useState<Record<string, string>>({})
 
   // Legal Hold create & release dialogs
   const [holdCreateOpen, setHoldCreateOpen] = useState(false)
@@ -84,37 +133,94 @@ export function CompliancePage() {
   const [wormEnabled, setWormEnabled] = useState(true)
   const [deleteWormTarget, setDeleteWormTarget] = useState<adminAPI.WORMPolicy | null>(null)
 
-  const spacesQ = useQuery({
-    queryKey: ['admin-spaces', { includeArchived: true }],
-    queryFn: () => adminAPI.adminListSpaces(true),
+  // Sensitivity Labels CRUD state
+  const [labelDialogOpen, setLabelDialogOpen] = useState(false)
+  const [editingLabel, setEditingLabel] = useState<adminAPI.SensitivityLabel | null>(null)
+  const [labelKey, setLabelKey] = useState('')
+  const [labelName, setLabelName] = useState('')
+  const [labelDesc, setLabelDesc] = useState('')
+  const [labelColor, setLabelColor] = useState('#dc2626')
+  const [labelRank, setLabelRank] = useState('10')
+  const [labelEnabled, setLabelEnabled] = useState(true)
+  const [labelForceWatermark, setLabelForceWatermark] = useState(false)
+  const [labelForbidPublicShare, setLabelForbidPublicShare] = useState(false)
+  const [labelForbidAnyShare, setLabelForbidAnyShare] = useState(false)
+  const [labelRequireStepUp, setLabelRequireStepUp] = useState(false)
+  const [labelDisableDownload, setLabelDisableDownload] = useState(false)
+  const [labelAllowedCidrs, setLabelAllowedCidrs] = useState<string[]>([])
+  const [labelCidrInput, setLabelCidrInput] = useState('')
+  const [labelCidrError, setLabelCidrError] = useState('')
+  const [deleteLabelTarget, setDeleteLabelTarget] = useState<adminAPI.SensitivityLabel | null>(
+    null,
+  )
+
+  // Compliance Posture & Review Report Export state
+  const [reportSpaceId, setReportSpaceId] = useState('')
+  const [exportFormat, setExportFormat] = useState<'json' | 'csv'>('json')
+  const [exportSections, setExportSections] = useState<ComplianceSectionKey[]>([
+    ...COMPLIANCE_SECTIONS,
+  ])
+  const [exportSince, setExportSince] = useState('')
+  const [exportUntil, setExportUntil] = useState('')
+  const [lastExport, setLastExport] = useState<{
+    filename: string
+    sha256: string
+    count: number
+    format: string
+  } | null>(null)
+
+  const initialSpacesQ = useQuery({
+    queryKey: ['admin-spaces-initial', { includeArchived: true }],
+    queryFn: () => adminAPI.adminListSpacesPaged({ page: 1, pageSize: 20, includeArchived: true }),
   })
 
   const holdsQ = useQuery({
-    queryKey: ['admin-retention-legal-holds', holdStatusFilter, holdScopeFilter],
+    queryKey: ['admin-retention-legal-holds', holdStatusFilter, holdScopeFilter, holdsPage],
     queryFn: () =>
       adminAPI.listLegalHolds({
         status: holdStatusFilter || undefined,
         scopeType: holdScopeFilter || undefined,
-        page: 1,
-        pageSize: 100,
+        page: holdsPage,
+        pageSize: PAGE_SIZE,
       }),
   })
 
   const wormQ = useQuery({
-    queryKey: ['admin-retention-worm-policies', wormSpaceFilter],
+    queryKey: ['admin-retention-worm-policies', wormSpaceFilter, wormPage],
     queryFn: () =>
       adminAPI.listWORMPolicies({
         spaceId: wormSpaceFilter || undefined,
-        page: 1,
-        pageSize: 100,
+        page: wormPage,
+        pageSize: PAGE_SIZE,
       }),
   })
 
-  const spaces = useMemo(() => spacesQ.data ?? [], [spacesQ.data])
+  const labelsQ = useQuery({
+    queryKey: ['admin-sensitivity-labels'],
+    queryFn: () => adminAPI.listAdminSensitivityLabels(),
+  })
+
+  const postureQ = useQuery({
+    queryKey: ['admin-compliance-posture', reportSpaceId],
+    queryFn: () => adminAPI.getCompliancePosture(reportSpaceId || undefined),
+  })
+
+  const initialSpaces = useMemo(() => initialSpacesQ.data?.items ?? [], [initialSpacesQ.data])
   const spacesById = useMemo(
-    () => Object.fromEntries(spaces.map((s) => [s.spaceId, s])),
-    [spaces],
+    () => Object.fromEntries(initialSpaces.map((s) => [s.spaceId, s])),
+    [initialSpaces],
   )
+
+  const resolveSpaceLabel = (spaceId: string) => {
+    if (!spaceId) return undefined
+    return spaceLabels[spaceId] || spacesById[spaceId]?.name
+  }
+
+  const rememberSpaceLabel = (spaceId: string, label?: string) => {
+    if (spaceId && label) {
+      setSpaceLabels((prev) => ({ ...prev, [spaceId]: label }))
+    }
+  }
 
   const requireToken = () => {
     const tok = bearerToken.trim()
@@ -124,9 +230,13 @@ export function CompliancePage() {
     return tok
   }
 
+  // --- Legal Hold Mutations ---
   const createHoldMut = useMutation({
     mutationFn: () => {
       const tok = requireToken()
+      if (holdScopeType !== 'account' && !holdSpaceId) {
+        throw new Error(t('acl.selectSpace'))
+      }
       const targetId = holdScopeType === 'space' ? holdSpaceId : holdTargetId.trim()
       return adminAPI.createLegalHold(tok, {
         caseNumber: holdCaseNumber.trim() || undefined,
@@ -147,6 +257,7 @@ export function CompliancePage() {
       setHoldTargetId('')
       setHoldReason('')
       void qc.invalidateQueries({ queryKey: ['admin-retention-legal-holds'] })
+      void qc.invalidateQueries({ queryKey: ['admin-compliance-posture'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -161,16 +272,18 @@ export function CompliancePage() {
       setReleaseTarget(null)
       setReleaseReason('')
       void qc.invalidateQueries({ queryKey: ['admin-retention-legal-holds'] })
+      void qc.invalidateQueries({ queryKey: ['admin-compliance-posture'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
+  // --- WORM Mutations ---
   const openCreateWorm = () => {
     setEditingWorm(null)
     setWormName('')
     setWormDesc('')
     setWormScopeType('space')
-    setWormSpaceId(spaces[0]?.spaceId || '')
+    setWormSpaceId(initialSpaces[0]?.spaceId || '')
     setWormTargetId('')
     setWormRetentionDays('365')
     setWormMode('governance')
@@ -206,6 +319,9 @@ export function CompliancePage() {
           enabled: editingWorm.mode === 'compliance' ? true : wormEnabled,
         })
       }
+      if (!wormSpaceId) {
+        throw new Error(t('acl.selectSpace'))
+      }
       const targetId = wormScopeType === 'space' ? wormSpaceId : wormTargetId.trim()
       return adminAPI.createWORMPolicy(tok, {
         name: wormName.trim(),
@@ -223,6 +339,7 @@ export function CompliancePage() {
       toast.success(t('common.success'))
       setWormModalOpen(false)
       void qc.invalidateQueries({ queryKey: ['admin-retention-worm-policies'] })
+      void qc.invalidateQueries({ queryKey: ['admin-compliance-posture'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -236,12 +353,168 @@ export function CompliancePage() {
       toast.success(t('common.success'))
       setDeleteWormTarget(null)
       void qc.invalidateQueries({ queryKey: ['admin-retention-worm-policies'] })
+      void qc.invalidateQueries({ queryKey: ['admin-compliance-posture'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  // --- Sensitivity Labels CRUD ---
+  const openCreateLabel = () => {
+    setEditingLabel(null)
+    setLabelKey('')
+    setLabelName('')
+    setLabelDesc('')
+    setLabelColor('#dc2626')
+    setLabelRank('10')
+    setLabelEnabled(true)
+    setLabelForceWatermark(false)
+    setLabelForbidPublicShare(false)
+    setLabelForbidAnyShare(false)
+    setLabelRequireStepUp(false)
+    setLabelDisableDownload(false)
+    setLabelAllowedCidrs([])
+    setLabelCidrInput('')
+    setLabelCidrError('')
+    setLabelDialogOpen(true)
+  }
+
+  const openEditLabel = (lbl: adminAPI.SensitivityLabel) => {
+    setEditingLabel(lbl)
+    setLabelKey(lbl.key)
+    setLabelName(lbl.name)
+    setLabelDesc(lbl.description || '')
+    setLabelColor(lbl.color || '#dc2626')
+    setLabelRank(String(lbl.rank ?? 10))
+    setLabelEnabled(lbl.enabled)
+    setLabelForceWatermark(lbl.forceWatermark)
+    setLabelForbidPublicShare(lbl.forbidPublicShare)
+    setLabelForbidAnyShare(lbl.forbidAnyShare)
+    setLabelRequireStepUp(lbl.requireStepUp2FA)
+    setLabelDisableDownload(lbl.disableDownload)
+    setLabelAllowedCidrs(lbl.allowedCidrs ?? [])
+    setLabelCidrInput('')
+    setLabelCidrError('')
+    setLabelDialogOpen(true)
+  }
+
+  const tryAddCidrs = (raw: string): string[] | null => {
+    const tokens = parseCidrListValue(raw)
+    if (tokens.length === 0) return labelAllowedCidrs
+    const invalid = tokens.find((entry) => !isValidCidrOrIp(entry))
+    if (invalid) {
+      setLabelCidrError(t('compliance.labels.invalidCidrError', { value: invalid }))
+      return null
+    }
+    const merged = Array.from(new Set([...labelAllowedCidrs, ...tokens]))
+    setLabelAllowedCidrs(merged)
+    setLabelCidrInput('')
+    setLabelCidrError('')
+    return merged
+  }
+
+  const saveLabelMut = useMutation({
+    mutationFn: (resolvedCidrs: string[]) => {
+      const rankNum = Math.max(0, Number(labelRank) || 0)
+      if (editingLabel) {
+        return adminAPI.updateSensitivityLabel(editingLabel.labelId, {
+          name: labelName.trim(),
+          description: labelDesc.trim(),
+          color: labelColor.trim() || '#dc2626',
+          rank: rankNum,
+          enabled: labelEnabled,
+          forceWatermark: labelForceWatermark,
+          forbidPublicShare: labelForbidPublicShare,
+          forbidAnyShare: labelForbidAnyShare,
+          requireStepUp2FA: labelRequireStepUp,
+          disableDownload: labelDisableDownload,
+          allowedCidrs: resolvedCidrs,
+        })
+      }
+      return adminAPI.createSensitivityLabel({
+        key: labelKey.trim(),
+        name: labelName.trim(),
+        description: labelDesc.trim() || undefined,
+        color: labelColor.trim() || '#dc2626',
+        rank: rankNum,
+        enabled: labelEnabled,
+        forceWatermark: labelForceWatermark,
+        forbidPublicShare: labelForbidPublicShare,
+        forbidAnyShare: labelForbidAnyShare,
+        requireStepUp2FA: labelRequireStepUp,
+        disableDownload: labelDisableDownload,
+        allowedCidrs: resolvedCidrs,
+      })
+    },
+    onSuccess: () => {
+      toast.success(
+        editingLabel ? t('compliance.labels.updatedToast') : t('compliance.labels.createdToast'),
+      )
+      setLabelDialogOpen(false)
+      void qc.invalidateQueries({ queryKey: ['admin-sensitivity-labels'] })
+      void qc.invalidateQueries({ queryKey: ['admin-compliance-posture'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const deleteLabelMut = useMutation({
+    mutationFn: (labelId: string) => adminAPI.deleteSensitivityLabel(labelId),
+    onSuccess: () => {
+      toast.success(t('compliance.labels.deletedToast'))
+      setDeleteLabelTarget(null)
+      void qc.invalidateQueries({ queryKey: ['admin-sensitivity-labels'] })
+      void qc.invalidateQueries({ queryKey: ['admin-compliance-posture'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  // --- Compliance Report Export ---
+  const toggleExportSection = (sec: ComplianceSectionKey) => {
+    setExportSections((prev) =>
+      prev.includes(sec) ? prev.filter((item) => item !== sec) : [...prev, sec],
+    )
+  }
+
+  const exportReportMut = useMutation({
+    mutationFn: () => {
+      const tok = requireToken()
+      return adminAPI.exportComplianceReport(tok, {
+        format: exportFormat,
+        spaceId: reportSpaceId || undefined,
+        sections: exportSections,
+        since: exportSince ? new Date(exportSince).toISOString() : undefined,
+        until: exportUntil ? new Date(exportUntil).toISOString() : undefined,
+      })
+    },
+    onSuccess: (res) => {
+      triggerBlobDownload(res.blob, res.filename)
+      setLastExport({
+        filename: res.filename,
+        sha256: res.sha256,
+        count: res.count,
+        format: exportFormat,
+      })
+      toast.success(
+        t('compliance.reports.exportSuccessToast', {
+          count: res.count,
+          sha256: res.sha256 ? res.sha256.slice(0, 16) : '—',
+        }),
+      )
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
   const holds = holdsQ.data?.items ?? []
+  const holdsTotal = holdsQ.data?.total ?? holds.length
+  const holdsTotalPages = Math.max(1, Math.ceil(holdsTotal / PAGE_SIZE))
+
   const wormPolicies = wormQ.data?.items ?? []
+  const wormTotal = wormQ.data?.total ?? wormPolicies.length
+  const wormTotalPages = Math.max(1, Math.ceil(wormTotal / PAGE_SIZE))
+
+  const sensitivityLabels = labelsQ.data?.items ?? []
+  const sensitivityLabelsFeatureEnabled = labelsQ.data?.enabled ?? true
+
+  const postureSummary = postureQ.data?.summary
 
   return (
     <>
@@ -254,19 +527,27 @@ export function CompliancePage() {
           </div>
         </div>
 
-        {canWrite && <ElevatedBearerBar description={t('compliance.elevatedDesc')} />}
+        {(canWrite || canReadRetention) && (
+          <ElevatedBearerBar description={t('compliance.elevatedDesc')} />
+        )}
 
         <Tabs defaultValue='holds' className='space-y-4'>
-          <TabsList>
+          <TabsList className='flex-wrap'>
             <TabsTrigger value='holds' data-testid='compliance-tab-holds'>
-              {t('compliance.tabs.holds')} ({holds.length})
+              {t('compliance.tabs.holds')} ({holdsTotal})
             </TabsTrigger>
             <TabsTrigger value='worm' data-testid='compliance-tab-worm'>
-              {t('compliance.tabs.worm')} ({wormPolicies.length})
+              {t('compliance.tabs.worm')} ({wormTotal})
+            </TabsTrigger>
+            <TabsTrigger value='labels' data-testid='compliance-tab-labels'>
+              {t('compliance.tabs.labels')} ({sensitivityLabels.length})
+            </TabsTrigger>
+            <TabsTrigger value='reports' data-testid='compliance-tab-reports'>
+              {t('compliance.tabs.reports')}
             </TabsTrigger>
           </TabsList>
 
-          {/* Legal Holds Tab */}
+          {/* Tab 1: Legal Holds */}
           <TabsContent value='holds' className='space-y-4'>
             <Card>
               <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-3 pb-3'>
@@ -282,9 +563,10 @@ export function CompliancePage() {
                 <div className='flex flex-wrap items-center gap-2'>
                   <select
                     value={holdStatusFilter}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setHoldStatusFilter(e.target.value as '' | 'active' | 'released')
-                    }
+                      setHoldsPage(1)
+                    }}
                     className='h-8 rounded-md border border-input bg-background px-2.5 text-xs'
                     data-testid='holds-filter-status'
                   >
@@ -294,9 +576,10 @@ export function CompliancePage() {
                   </select>
                   <select
                     value={holdScopeFilter}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setHoldScopeFilter(e.target.value as '' | adminAPI.LegalHoldScopeType)
-                    }
+                      setHoldsPage(1)
+                    }}
                     className='h-8 rounded-md border border-input bg-background px-2.5 text-xs'
                   >
                     <option value=''>{t('compliance.holds.allScopes')}</option>
@@ -320,7 +603,7 @@ export function CompliancePage() {
                       size='sm'
                       disabled={!unlocked}
                       onClick={() => {
-                        setHoldSpaceId(spaces[0]?.spaceId || '')
+                        setHoldSpaceId(initialSpaces[0]?.spaceId || '')
                         setHoldCreateOpen(true)
                       }}
                       data-testid='holds-create-btn'
@@ -331,7 +614,7 @@ export function CompliancePage() {
                   )}
                 </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className='space-y-3'>
                 <div className='rounded-md border'>
                   <Table>
                     <TableHeader>
@@ -356,7 +639,7 @@ export function CompliancePage() {
                         </TableRow>
                       ) : (
                         holds.map((hold) => {
-                          const sp = hold.spaceId ? spacesById[hold.spaceId] : undefined
+                          const spName = hold.spaceId ? resolveSpaceLabel(hold.spaceId) : undefined
                           const isActive = hold.status === 'active'
                           return (
                             <TableRow key={hold.holdId} data-testid={`legal-hold-row-${hold.holdId}`}>
@@ -375,7 +658,7 @@ export function CompliancePage() {
                                   })}
                                 </Badge>
                                 <div className='mt-1 font-mono text-[11px] text-muted-foreground'>
-                                  {sp ? `${sp.name} (${hold.targetId})` : hold.targetId}
+                                  {spName ? `${spName} (${hold.targetId})` : hold.targetId}
                                 </div>
                               </TableCell>
                               <TableCell className='max-w-xs text-xs text-muted-foreground'>
@@ -444,11 +727,42 @@ export function CompliancePage() {
                     </TableBody>
                   </Table>
                 </div>
+
+                {holdsTotal > PAGE_SIZE && (
+                  <div
+                    className='flex items-center justify-between text-xs text-muted-foreground'
+                    data-testid='holds-pagination'
+                  >
+                    <span>
+                      {t('common.paginationSummary', { page: holdsPage, total: holdsTotal })}
+                    </span>
+                    <div className='flex gap-2'>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        disabled={holdsPage <= 1}
+                        onClick={() => setHoldsPage((p) => Math.max(1, p - 1))}
+                      >
+                        {t('common.prevPage')}
+                      </Button>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        disabled={holdsPage >= holdsTotalPages}
+                        onClick={() => setHoldsPage((p) => p + 1)}
+                      >
+                        {t('common.nextPage')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
 
-          {/* WORM Policies Tab */}
+          {/* Tab 2: WORM Policies */}
           <TabsContent value='worm' className='space-y-4'>
             <Card>
               <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-3 pb-3'>
@@ -460,18 +774,21 @@ export function CompliancePage() {
                   <CardDescription className='text-xs'>{t('compliance.worm.desc')}</CardDescription>
                 </div>
                 <div className='flex flex-wrap items-center gap-2'>
-                  <select
+                  <RemoteEntityCombobox
+                    queryKeyPrefix='compliance-spaces'
+                    fetchPage={fetchAdminSpaceOptions}
                     value={wormSpaceFilter}
-                    onChange={(e) => setWormSpaceFilter(e.target.value)}
-                    className='h-8 rounded-md border border-input bg-background px-2.5 text-xs'
-                  >
-                    <option value=''>{t('compliance.worm.allSpaces')}</option>
-                    {spaces.map((sp) => (
-                      <option key={sp.spaceId} value={sp.spaceId}>
-                        {sp.name}
-                      </option>
-                    ))}
-                  </select>
+                    selectedLabel={resolveSpaceLabel(wormSpaceFilter)}
+                    onChange={(val, opt) => {
+                      rememberSpaceLabel(val, opt?.label)
+                      setWormSpaceFilter(val)
+                      setWormPage(1)
+                    }}
+                    placeholder={t('compliance.worm.allSpaces')}
+                    searchPlaceholder={t('combobox.searchSpaces')}
+                    className='w-56'
+                    testId='worm-filter-space'
+                  />
                   <Button
                     type='button'
                     size='sm'
@@ -495,7 +812,7 @@ export function CompliancePage() {
                   )}
                 </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className='space-y-3'>
                 <div className='rounded-md border'>
                   <Table>
                     <TableHeader>
@@ -520,7 +837,7 @@ export function CompliancePage() {
                         </TableRow>
                       ) : (
                         wormPolicies.map((pol) => {
-                          const sp = spacesById[pol.spaceId]
+                          const spName = resolveSpaceLabel(pol.spaceId)
                           const isCompliance = pol.mode === 'compliance'
                           return (
                             <TableRow key={pol.policyId} data-testid={`worm-policy-row-${pol.policyId}`}>
@@ -539,7 +856,7 @@ export function CompliancePage() {
                                   })}
                                 </Badge>
                                 <div className='mt-1 font-mono text-[11px] text-muted-foreground'>
-                                  {sp ? sp.name : pol.spaceId}
+                                  {spName || pol.spaceId}
                                   {pol.scopeType === 'folder' ? ` / ${pol.targetId}` : ''}
                                 </div>
                               </TableCell>
@@ -626,6 +943,561 @@ export function CompliancePage() {
                     </TableBody>
                   </Table>
                 </div>
+
+                {wormTotal > PAGE_SIZE && (
+                  <div
+                    className='flex items-center justify-between text-xs text-muted-foreground'
+                    data-testid='worm-pagination'
+                  >
+                    <span>
+                      {t('common.paginationSummary', { page: wormPage, total: wormTotal })}
+                    </span>
+                    <div className='flex gap-2'>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        disabled={wormPage <= 1}
+                        onClick={() => setWormPage((p) => Math.max(1, p - 1))}
+                      >
+                        {t('common.prevPage')}
+                      </Button>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        disabled={wormPage >= wormTotalPages}
+                        onClick={() => setWormPage((p) => p + 1)}
+                      >
+                        {t('common.nextPage')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Tab 3: Document Sensitivity Labels */}
+          <TabsContent value='labels' className='space-y-4'>
+            <Card>
+              <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-3 pb-3'>
+                <div>
+                  <CardTitle className='flex items-center gap-2 text-base'>
+                    <Tag className='size-4 text-primary' />
+                    <span>{t('compliance.labels.title')}</span>
+                  </CardTitle>
+                  <CardDescription className='text-xs'>
+                    {t('compliance.labels.desc')}
+                  </CardDescription>
+                </div>
+                <div className='flex flex-wrap items-center gap-2'>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    onClick={() => void labelsQ.refetch()}
+                  >
+                    <RefreshCw className='mr-1.5 size-3.5' />
+                    {t('common.refresh')}
+                  </Button>
+                  {canWriteDlp && (
+                    <Button
+                      type='button'
+                      size='sm'
+                      onClick={openCreateLabel}
+                      data-testid='sensitivity-label-create-btn'
+                    >
+                      <Plus className='mr-1.5 size-4' />
+                      {t('compliance.labels.createBtn')}
+                    </Button>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent className='space-y-3'>
+                {!sensitivityLabelsFeatureEnabled && (
+                  <div
+                    className='flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300'
+                    data-testid='sensitivity-labels-disabled-banner'
+                  >
+                    <AlertTriangle className='mt-0.5 size-4 shrink-0' />
+                    <span>{t('compliance.labels.featureDisabledHint')}</span>
+                  </div>
+                )}
+
+                <div className='rounded-md border'>
+                  <Table data-testid='sensitivity-labels-table'>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t('compliance.labels.colLabel')}</TableHead>
+                        <TableHead>{t('compliance.labels.colRank')}</TableHead>
+                        <TableHead>{t('compliance.labels.colPolicies')}</TableHead>
+                        <TableHead>{t('common.status')}</TableHead>
+                        <TableHead className='text-right'>{t('common.actions')}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {sensitivityLabels.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={5}
+                            className='py-8 text-center text-xs text-muted-foreground'
+                          >
+                            {labelsQ.isLoading ? t('common.loading') : t('common.empty')}
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        sensitivityLabels.map((lbl) => (
+                          <TableRow
+                            key={lbl.labelId}
+                            data-testid={`sensitivity-label-row-${lbl.key}`}
+                          >
+                            <TableCell className='text-xs'>
+                              <div className='flex items-center gap-2'>
+                                <span
+                                  className='inline-block size-3 shrink-0 rounded-full border'
+                                  style={{ backgroundColor: lbl.color || '#64748b' }}
+                                />
+                                <span className='font-medium'>{lbl.name}</span>
+                                <code className='rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground'>
+                                  {lbl.key}
+                                </code>
+                              </div>
+                              {lbl.description && (
+                                <p className='mt-0.5 max-w-md truncate text-[11px] text-muted-foreground'>
+                                  {lbl.description}
+                                </p>
+                              )}
+                            </TableCell>
+                            <TableCell className='font-mono text-xs'>{lbl.rank}</TableCell>
+                            <TableCell>
+                              <div className='flex flex-wrap gap-1'>
+                                {lbl.forceWatermark && (
+                                  <Badge variant='secondary' className='text-[10px]'>
+                                    {t('compliance.labels.policyWatermark')}
+                                  </Badge>
+                                )}
+                                {lbl.forbidAnyShare ? (
+                                  <Badge variant='destructive' className='text-[10px]'>
+                                    {t('compliance.labels.policyForbidAnyShare')}
+                                  </Badge>
+                                ) : lbl.forbidPublicShare ? (
+                                  <Badge variant='outline' className='text-[10px]'>
+                                    {t('compliance.labels.policyForbidPublicShare')}
+                                  </Badge>
+                                ) : null}
+                                {lbl.requireStepUp2FA && (
+                                  <Badge variant='outline' className='text-[10px]'>
+                                    {t('compliance.labels.policyStepUp')}
+                                  </Badge>
+                                )}
+                                {lbl.disableDownload && (
+                                  <Badge variant='destructive' className='text-[10px]'>
+                                    {t('compliance.labels.policyDisableDownload')}
+                                  </Badge>
+                                )}
+                                {(lbl.allowedCidrs?.length ?? 0) > 0 && (
+                                  <Badge variant='outline' className='font-mono text-[10px]'>
+                                    {t('compliance.labels.cidrCountBadge', {
+                                      count: lbl.allowedCidrs.length,
+                                    })}
+                                  </Badge>
+                                )}
+                                {!lbl.forceWatermark &&
+                                  !lbl.forbidPublicShare &&
+                                  !lbl.forbidAnyShare &&
+                                  !lbl.requireStepUp2FA &&
+                                  !lbl.disableDownload &&
+                                  (lbl.allowedCidrs?.length ?? 0) === 0 && (
+                                    <span className='text-[11px] text-muted-foreground'>—</span>
+                                  )}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={lbl.enabled ? 'secondary' : 'outline'}
+                                className='text-[11px]'
+                              >
+                                {lbl.enabled
+                                  ? t('compliance.worm.enabledBadge')
+                                  : t('compliance.worm.disabledBadge')}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className='text-right'>
+                              {canWriteDlp && (
+                                <div className='flex justify-end gap-1'>
+                                  <Button
+                                    type='button'
+                                    size='sm'
+                                    variant='outline'
+                                    className='h-7 gap-1 text-xs'
+                                    onClick={() => openEditLabel(lbl)}
+                                    data-testid={`sensitivity-label-edit-${lbl.key}`}
+                                  >
+                                    <Pencil className='size-3' />
+                                    <span>{t('common.edit')}</span>
+                                  </Button>
+                                  <Button
+                                    type='button'
+                                    size='icon'
+                                    variant='ghost'
+                                    className='h-7 w-7 text-destructive'
+                                    onClick={() => setDeleteLabelTarget(lbl)}
+                                    data-testid={`sensitivity-label-delete-${lbl.key}`}
+                                  >
+                                    <Trash2 className='size-3.5' />
+                                  </Button>
+                                </div>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Tab 4: Compliance Posture & Review Reports */}
+          <TabsContent value='reports' className='space-y-4'>
+            <Card data-testid='compliance-posture-card'>
+              <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-3 pb-3'>
+                <div>
+                  <CardTitle className='flex items-center gap-2 text-base'>
+                    <FileBarChart2 className='size-4 text-primary' />
+                    <span>{t('compliance.reports.postureTitle')}</span>
+                  </CardTitle>
+                  <CardDescription className='text-xs'>
+                    {t('compliance.reports.postureDesc')}
+                    {postureQ.data?.generatedAt && (
+                      <span className='ml-2 font-mono text-[11px]'>
+                        ({new Date(postureQ.data.generatedAt).toLocaleString()})
+                      </span>
+                    )}
+                  </CardDescription>
+                </div>
+                <div className='flex flex-wrap items-center gap-2'>
+                  <RemoteEntityCombobox
+                    queryKeyPrefix='compliance-spaces'
+                    fetchPage={fetchAdminSpaceOptions}
+                    value={reportSpaceId}
+                    selectedLabel={resolveSpaceLabel(reportSpaceId)}
+                    onChange={(val, opt) => {
+                      rememberSpaceLabel(val, opt?.label)
+                      setReportSpaceId(val)
+                    }}
+                    placeholder={t('compliance.worm.allSpaces')}
+                    searchPlaceholder={t('combobox.searchSpaces')}
+                    className='w-56'
+                    testId='compliance-reports-space-filter'
+                  />
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    onClick={() => void postureQ.refetch()}
+                  >
+                    <RefreshCw className='mr-1.5 size-3.5' />
+                    {t('common.refresh')}
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {postureQ.isLoading ? (
+                  <p className='py-6 text-center text-xs text-muted-foreground'>
+                    {t('common.loading')}
+                  </p>
+                ) : (
+                  <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
+                    <div
+                      className='rounded-lg border bg-card p-3'
+                      data-testid='posture-kpi-mfa'
+                    >
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiMfaCoverage')}
+                      </div>
+                      <div className='mt-1 text-xl font-bold'>
+                        {summaryNumber(postureSummary, 'mfaCoveragePercent').toFixed(1)}%
+                      </div>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                        {summaryNumber(postureSummary, 'mfaEnabledCount')} /{' '}
+                        {summaryNumber(postureSummary, 'totalAccounts')}
+                      </div>
+                    </div>
+
+                    <div
+                      className='rounded-lg border bg-card p-3'
+                      data-testid='posture-kpi-holds'
+                    >
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiLegalHolds')}
+                      </div>
+                      <div className='mt-1 text-xl font-bold'>
+                        {summaryNumber(postureSummary, 'legalHoldsActive')}
+                      </div>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiLegalHoldsReleased', {
+                          count: summaryNumber(postureSummary, 'legalHoldsReleased'),
+                        })}
+                      </div>
+                    </div>
+
+                    <div
+                      className='rounded-lg border bg-card p-3'
+                      data-testid='posture-kpi-worm'
+                    >
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiWormPolicies')}
+                      </div>
+                      <div className='mt-1 text-xl font-bold'>
+                        {summaryNumber(postureSummary, 'wormPoliciesActive')}
+                      </div>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiWormBreakdown', {
+                          compliance: summaryNumber(postureSummary, 'complianceModeWormPolicies'),
+                          governance: summaryNumber(postureSummary, 'governanceModeWormPolicies'),
+                        })}
+                      </div>
+                    </div>
+
+                    <div
+                      className='rounded-lg border bg-card p-3'
+                      data-testid='posture-kpi-labels'
+                    >
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiSensitivityLabels')}
+                      </div>
+                      <div className='mt-1 text-xl font-bold'>
+                        {summaryNumber(postureSummary, 'sensitivityLabelsEnabledCount')} /{' '}
+                        {summaryNumber(postureSummary, 'sensitivityLabelsTotal')}
+                      </div>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiLabeledResources', {
+                          spaces: summaryNumber(postureSummary, 'labeledSpacesCount'),
+                          nodes: summaryNumber(postureSummary, 'labeledNodesCount'),
+                        })}
+                      </div>
+                    </div>
+
+                    <div
+                      className='rounded-lg border bg-card p-3'
+                      data-testid='posture-kpi-protected-dirs'
+                    >
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiProtectedDirs')}
+                      </div>
+                      <div className='mt-1 text-xl font-bold'>
+                        {summaryNumber(postureSummary, 'protectedDirectoriesCount')}
+                      </div>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiActiveAclRules', {
+                          count: summaryNumber(postureSummary, 'activeAclRulesCount'),
+                        })}
+                      </div>
+                    </div>
+
+                    <div
+                      className='rounded-lg border bg-card p-3'
+                      data-testid='posture-kpi-shares'
+                    >
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiActiveShares')}
+                      </div>
+                      <div className='mt-1 text-xl font-bold'>
+                        {summaryNumber(postureSummary, 'activeSharesCount')}
+                      </div>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiSharesBreakdown', {
+                          publicCount: summaryNumber(postureSummary, 'activePublicSharesCount'),
+                          internalCount: summaryNumber(postureSummary, 'activeInternalSharesCount'),
+                        })}
+                      </div>
+                    </div>
+
+                    <div
+                      className='rounded-lg border bg-card p-3'
+                      data-testid='posture-kpi-overdue'
+                    >
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiOverdueReviews')}
+                      </div>
+                      <div className='mt-1 text-xl font-bold'>
+                        {summaryNumber(postureSummary, 'overdueReviewsCount')}
+                      </div>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiExpiringAcl', {
+                          count: summaryNumber(postureSummary, 'expiringRules30dCount'),
+                        })}
+                      </div>
+                    </div>
+
+                    <div
+                      className='rounded-lg border bg-card p-3'
+                      data-testid='posture-kpi-accounts-risk'
+                    >
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiRestrictedAccounts')}
+                      </div>
+                      <div className='mt-1 text-xl font-bold'>
+                        {summaryNumber(postureSummary, 'restrictedAccountsCount')}
+                      </div>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                        {t('compliance.reports.kpiLockedAccounts', {
+                          count: summaryNumber(postureSummary, 'currentlyLockedCount'),
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card data-testid='compliance-export-card'>
+              <CardHeader className='pb-3'>
+                <CardTitle className='flex items-center gap-2 text-base'>
+                  <Download className='size-4 text-primary' />
+                  <span>{t('compliance.reports.exportTitle')}</span>
+                </CardTitle>
+                <CardDescription className='text-xs'>
+                  {t('compliance.reports.exportDesc')}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className='space-y-4'>
+                <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
+                  <div className='space-y-1'>
+                    <Label className='text-xs'>{t('compliance.reports.formatLabel')}</Label>
+                    <select
+                      value={exportFormat}
+                      onChange={(e) => setExportFormat(e.target.value as 'json' | 'csv')}
+                      className='h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm'
+                      data-testid='compliance-export-format'
+                    >
+                      <option value='json'>JSON</option>
+                      <option value='csv'>CSV</option>
+                    </select>
+                  </div>
+
+                  <div className='space-y-1'>
+                    <Label className='text-xs'>{t('compliance.reports.spaceScopeLabel')}</Label>
+                    <RemoteEntityCombobox
+                      queryKeyPrefix='compliance-spaces'
+                      fetchPage={fetchAdminSpaceOptions}
+                      value={reportSpaceId}
+                      selectedLabel={resolveSpaceLabel(reportSpaceId)}
+                      onChange={(val, opt) => {
+                        rememberSpaceLabel(val, opt?.label)
+                        setReportSpaceId(val)
+                      }}
+                      placeholder={t('compliance.worm.allSpaces')}
+                      searchPlaceholder={t('combobox.searchSpaces')}
+                      testId='compliance-export-space'
+                    />
+                  </div>
+
+                  <div className='space-y-1'>
+                    <Label className='text-xs'>{t('compliance.reports.sinceLabel')}</Label>
+                    <Input
+                      type='datetime-local'
+                      value={exportSince}
+                      onChange={(e) => setExportSince(e.target.value)}
+                      data-testid='compliance-export-since'
+                    />
+                  </div>
+
+                  <div className='space-y-1'>
+                    <Label className='text-xs'>{t('compliance.reports.untilLabel')}</Label>
+                    <Input
+                      type='datetime-local'
+                      value={exportUntil}
+                      onChange={(e) => setExportUntil(e.target.value)}
+                      data-testid='compliance-export-until'
+                    />
+                  </div>
+                </div>
+
+                <div className='space-y-2'>
+                  <Label className='text-xs'>{t('compliance.reports.sectionsLabel')}</Label>
+                  <div className='grid gap-2 sm:grid-cols-2 lg:grid-cols-3'>
+                    {COMPLIANCE_SECTIONS.map((sec) => {
+                      const checked = exportSections.includes(sec)
+                      return (
+                        <label
+                          key={sec}
+                          className='flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-xs hover:bg-muted/40'
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={() => toggleExportSection(sec)}
+                            data-testid={`compliance-section-${sec}`}
+                          />
+                          <span>{t(`compliance.reports.sections.${sec}`)}</span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                <div className='flex flex-wrap items-center justify-between gap-3 pt-1'>
+                  <p className='text-xs text-muted-foreground'>
+                    {!unlocked
+                      ? t('compliance.reports.sudoRequiredHint')
+                      : t('compliance.reports.digestHint')}
+                  </p>
+                  <Button
+                    type='button'
+                    disabled={
+                      !unlocked || exportSections.length === 0 || exportReportMut.isPending
+                    }
+                    onClick={() => exportReportMut.mutate()}
+                    data-testid='compliance-export-submit'
+                  >
+                    <Download className='mr-1.5 size-4' />
+                    {exportReportMut.isPending
+                      ? t('common.saving')
+                      : t('compliance.reports.exportBtn', {
+                          format: exportFormat.toUpperCase(),
+                        })}
+                  </Button>
+                </div>
+
+                {lastExport && (
+                  <div
+                    className='flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5 text-xs'
+                    data-testid='compliance-export-digest-banner'
+                  >
+                    <div className='space-y-0.5'>
+                      <div className='flex items-center gap-1.5 font-medium text-emerald-800 dark:text-emerald-300'>
+                        <CheckCircle2 className='size-4 shrink-0' />
+                        <span>
+                          {t('compliance.reports.digestBannerTitle', {
+                            file: lastExport.filename,
+                            count: lastExport.count,
+                          })}
+                        </span>
+                      </div>
+                      <div className='font-mono text-[11px] text-muted-foreground'>
+                        SHA-256: <span data-testid='compliance-export-sha256'>{lastExport.sha256}</span>
+                      </div>
+                    </div>
+                    {lastExport.sha256 && (
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        className='h-7 gap-1 text-xs'
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(lastExport.sha256)
+                          toast.success(t('common.success'))
+                        }}
+                      >
+                        <Copy className='size-3' />
+                        <span>SHA-256</span>
+                      </Button>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -689,20 +1561,20 @@ export function CompliancePage() {
                 {holdScopeType !== 'account' && (
                   <div className='space-y-1'>
                     <Label className='text-xs'>{t('spaces.name')}</Label>
-                    <select
+                    <RemoteEntityCombobox
+                      queryKeyPrefix='compliance-spaces'
+                      fetchPage={fetchAdminSpaceOptions}
                       value={holdSpaceId}
-                      onChange={(e) => setHoldSpaceId(e.target.value)}
-                      required
-                      className='h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm'
-                      data-testid='hold-form-space'
-                    >
-                      <option value=''>{t('acl.selectSpace')}</option>
-                      {spaces.map((sp) => (
-                        <option key={sp.spaceId} value={sp.spaceId}>
-                          {sp.name}
-                        </option>
-                      ))}
-                    </select>
+                      selectedLabel={resolveSpaceLabel(holdSpaceId)}
+                      onChange={(val, opt) => {
+                        rememberSpaceLabel(val, opt?.label)
+                        setHoldSpaceId(val)
+                      }}
+                      placeholder={t('acl.selectSpace')}
+                      searchPlaceholder={t('combobox.searchSpaces')}
+                      clearable={false}
+                      testId='hold-form-space'
+                    />
                   </div>
                 )}
               </div>
@@ -738,7 +1610,9 @@ export function CompliancePage() {
                 </Button>
                 <Button
                   type='submit'
-                  disabled={createHoldMut.isPending}
+                  disabled={
+                    createHoldMut.isPending || (holdScopeType !== 'account' && !holdSpaceId)
+                  }
                   data-testid='hold-form-submit'
                 >
                   {createHoldMut.isPending ? t('common.saving') : t('common.create')}
@@ -850,20 +1724,20 @@ export function CompliancePage() {
                     </div>
                     <div className='space-y-1'>
                       <Label className='text-xs'>{t('spaces.name')}</Label>
-                      <select
+                      <RemoteEntityCombobox
+                        queryKeyPrefix='compliance-spaces'
+                        fetchPage={fetchAdminSpaceOptions}
                         value={wormSpaceId}
-                        onChange={(e) => setWormSpaceId(e.target.value)}
-                        required
-                        className='h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm'
-                        data-testid='worm-form-space'
-                      >
-                        <option value=''>{t('acl.selectSpace')}</option>
-                        {spaces.map((sp) => (
-                          <option key={sp.spaceId} value={sp.spaceId}>
-                            {sp.name}
-                          </option>
-                        ))}
-                      </select>
+                        selectedLabel={resolveSpaceLabel(wormSpaceId)}
+                        onChange={(val, opt) => {
+                          rememberSpaceLabel(val, opt?.label)
+                          setWormSpaceId(val)
+                        }}
+                        placeholder={t('acl.selectSpace')}
+                        searchPlaceholder={t('combobox.searchSpaces')}
+                        clearable={false}
+                        testId='worm-form-space'
+                      />
                     </div>
                   </div>
                   {wormScopeType === 'folder' && (
@@ -944,10 +1818,246 @@ export function CompliancePage() {
                 <Button
                   type='submit'
                   variant={wormMode === 'compliance' && !editingWorm ? 'destructive' : 'default'}
-                  disabled={saveWormMut.isPending}
+                  disabled={saveWormMut.isPending || (!editingWorm && !wormSpaceId)}
                   data-testid='worm-form-submit'
                 >
                   {saveWormMut.isPending ? t('common.saving') : t('common.save')}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Create / Edit Sensitivity Label Dialog */}
+        <Dialog open={labelDialogOpen} onOpenChange={setLabelDialogOpen}>
+          <DialogContent
+            className='max-h-[90vh] overflow-y-auto sm:max-w-lg'
+            data-testid='sensitivity-label-dialog'
+          >
+            <DialogHeader>
+              <DialogTitle>
+                {editingLabel
+                  ? t('compliance.labels.editDialogTitle')
+                  : t('compliance.labels.createDialogTitle')}
+              </DialogTitle>
+              <DialogDescription>{t('compliance.labels.dialogDesc')}</DialogDescription>
+            </DialogHeader>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const resolved = labelCidrInput.trim()
+                  ? tryAddCidrs(labelCidrInput)
+                  : labelAllowedCidrs
+                if (resolved === null) return
+                saveLabelMut.mutate(resolved)
+              }}
+              className='space-y-3'
+            >
+              <div className='grid gap-3 sm:grid-cols-2'>
+                <div className='space-y-1'>
+                  <Label className='text-xs'>{t('compliance.labels.keyLabel')}</Label>
+                  <Input
+                    value={labelKey}
+                    onChange={(e) => setLabelKey(e.target.value)}
+                    required
+                    disabled={Boolean(editingLabel)}
+                    placeholder='confidential'
+                    className='font-mono text-xs'
+                    data-testid='label-form-key'
+                  />
+                </div>
+                <div className='space-y-1'>
+                  <Label className='text-xs'>{t('compliance.labels.nameLabel')}</Label>
+                  <Input
+                    value={labelName}
+                    onChange={(e) => setLabelName(e.target.value)}
+                    required
+                    placeholder='Confidential'
+                    data-testid='label-form-name'
+                  />
+                </div>
+              </div>
+
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('spaces.description')}</Label>
+                <Textarea
+                  value={labelDesc}
+                  onChange={(e) => setLabelDesc(e.target.value)}
+                  rows={2}
+                  data-testid='label-form-description'
+                />
+              </div>
+
+              <div className='grid gap-3 sm:grid-cols-3'>
+                <div className='space-y-1'>
+                  <Label className='text-xs'>{t('compliance.labels.colorLabel')}</Label>
+                  <div className='flex items-center gap-2'>
+                    <input
+                      type='color'
+                      value={/^#[0-9a-fA-F]{6}$/.test(labelColor) ? labelColor : '#dc2626'}
+                      onChange={(e) => setLabelColor(e.target.value)}
+                      className='h-9 w-10 cursor-pointer rounded border border-input bg-background p-0.5'
+                    />
+                    <Input
+                      value={labelColor}
+                      onChange={(e) => setLabelColor(e.target.value)}
+                      className='font-mono text-xs'
+                      data-testid='label-form-color'
+                    />
+                  </div>
+                </div>
+                <div className='space-y-1'>
+                  <Label className='text-xs'>{t('compliance.labels.colRank')}</Label>
+                  <Input
+                    type='number'
+                    min={0}
+                    max={1000}
+                    value={labelRank}
+                    onChange={(e) => setLabelRank(e.target.value)}
+                    data-testid='label-form-rank'
+                  />
+                </div>
+                <div className='flex items-end'>
+                  <div className='flex h-9 w-full items-center justify-between rounded-md border px-2.5'>
+                    <Label className='text-xs'>{t('compliance.labels.enabledLabel')}</Label>
+                    <Switch
+                      checked={labelEnabled}
+                      onCheckedChange={setLabelEnabled}
+                      data-testid='label-form-enabled'
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className='space-y-2 rounded-md border p-3'>
+                <div className='text-xs font-medium'>{t('compliance.labels.colPolicies')}</div>
+                <div className='flex items-center justify-between'>
+                  <Label className='text-xs font-normal'>
+                    {t('compliance.labels.policyWatermark')}
+                  </Label>
+                  <Switch
+                    checked={labelForceWatermark}
+                    onCheckedChange={setLabelForceWatermark}
+                    data-testid='label-form-force-watermark'
+                  />
+                </div>
+                <div className='flex items-center justify-between'>
+                  <Label className='text-xs font-normal'>
+                    {t('compliance.labels.policyForbidPublicShare')}
+                  </Label>
+                  <Switch
+                    checked={labelForbidPublicShare}
+                    onCheckedChange={setLabelForbidPublicShare}
+                    data-testid='label-form-forbid-public-share'
+                  />
+                </div>
+                <div className='flex items-center justify-between'>
+                  <Label className='text-xs font-normal'>
+                    {t('compliance.labels.policyForbidAnyShare')}
+                  </Label>
+                  <Switch
+                    checked={labelForbidAnyShare}
+                    onCheckedChange={setLabelForbidAnyShare}
+                    data-testid='label-form-forbid-any-share'
+                  />
+                </div>
+                <div className='flex items-center justify-between'>
+                  <Label className='text-xs font-normal'>
+                    {t('compliance.labels.policyStepUp')}
+                  </Label>
+                  <Switch
+                    checked={labelRequireStepUp}
+                    onCheckedChange={setLabelRequireStepUp}
+                    data-testid='label-form-step-up'
+                  />
+                </div>
+                <div className='flex items-center justify-between'>
+                  <Label className='text-xs font-normal'>
+                    {t('compliance.labels.policyDisableDownload')}
+                  </Label>
+                  <Switch
+                    checked={labelDisableDownload}
+                    onCheckedChange={setLabelDisableDownload}
+                    data-testid='label-form-disable-download'
+                  />
+                </div>
+              </div>
+
+              <div className='space-y-2'>
+                <Label className='text-xs'>{t('compliance.labels.allowedCidrsLabel')}</Label>
+                <div className='flex gap-2'>
+                  <Input
+                    value={labelCidrInput}
+                    onChange={(e) => {
+                      setLabelCidrInput(e.target.value)
+                      if (labelCidrError) setLabelCidrError('')
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        tryAddCidrs(labelCidrInput)
+                      }
+                    }}
+                    placeholder='10.0.0.0/8, 192.168.1.10'
+                    className='font-mono text-xs'
+                    data-testid='label-form-cidr-input'
+                  />
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    onClick={() => tryAddCidrs(labelCidrInput)}
+                    data-testid='label-form-cidr-add'
+                  >
+                    <Plus className='mr-1 size-3.5' />
+                    {t('compliance.labels.addCidrBtn')}
+                  </Button>
+                </div>
+                {labelCidrError && (
+                  <p
+                    className='text-[11px] text-destructive'
+                    data-testid='label-form-cidr-error'
+                  >
+                    {labelCidrError}
+                  </p>
+                )}
+                {labelAllowedCidrs.length > 0 && (
+                  <div className='flex flex-wrap gap-1.5'>
+                    {labelAllowedCidrs.map((cidr) => (
+                      <Badge
+                        key={cidr}
+                        variant='secondary'
+                        className='gap-1 font-mono text-[11px]'
+                        data-testid={`label-form-cidr-chip-${cidr}`}
+                      >
+                        <span>{cidr}</span>
+                        <button
+                          type='button'
+                          onClick={() =>
+                            setLabelAllowedCidrs((prev) => prev.filter((item) => item !== cidr))
+                          }
+                          className='rounded-full hover:text-destructive'
+                          aria-label={t('combobox.removeItem', { label: cidr })}
+                          data-testid={`label-form-cidr-remove-${cidr}`}
+                        >
+                          <X className='size-3' />
+                        </button>
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <DialogFooter>
+                <Button type='button' variant='outline' onClick={() => setLabelDialogOpen(false)}>
+                  {t('common.cancel')}
+                </Button>
+                <Button
+                  type='submit'
+                  disabled={saveLabelMut.isPending}
+                  data-testid='label-form-submit'
+                >
+                  {saveLabelMut.isPending ? t('common.saving') : t('common.save')}
                 </Button>
               </DialogFooter>
             </form>
@@ -964,6 +2074,23 @@ export function CompliancePage() {
           cancelBtnText={t('common.cancel')}
           isLoading={deleteWormMut.isPending}
           handleConfirm={() => deleteWormTarget && deleteWormMut.mutate(deleteWormTarget.policyId)}
+        />
+
+        <ConfirmDialog
+          open={deleteLabelTarget !== null}
+          onOpenChange={(o) => !o && setDeleteLabelTarget(null)}
+          destructive
+          title={t('compliance.labels.deleteConfirmTitle')}
+          desc={t('compliance.labels.deleteConfirmDesc', {
+            name: deleteLabelTarget?.name || '',
+            key: deleteLabelTarget?.key || '',
+          })}
+          confirmText={t('common.delete')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={deleteLabelMut.isPending}
+          handleConfirm={() =>
+            deleteLabelTarget && deleteLabelMut.mutate(deleteLabelTarget.labelId)
+          }
         />
       </Main>
     </>

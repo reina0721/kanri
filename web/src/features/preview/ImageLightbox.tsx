@@ -2,40 +2,99 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
 import { WatermarkShield } from '@/components/WatermarkShield'
-import { Maximize2, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react'
-import { useState } from 'react'
+import { formatBytes } from '@/lib/config'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  RotateCcw,
+  RotateCw,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
+
+export interface LightboxGalleryItem {
+  src: string
+  alt?: string
+  sizeBytes?: number
+  renewSource?: () => Promise<string | null>
+}
 
 interface ImageLightboxProps {
   src: string
   alt?: string
+  sizeBytes?: number
   allowFullscreen?: boolean
-  renewSource?: () => Promise<string>
+  renewSource?: () => Promise<string | null>
+  gallery?: LightboxGalleryItem[]
+  initialIndex?: number
   className?: string
 }
 
 function LightboxStage({
   src,
   alt,
+  sizeBytes,
   allowFullscreen,
   onOpenFullscreen,
   renewSource,
+  hasGallery,
+  activeIndex,
+  totalCount,
+  onPrev,
+  onNext,
 }: {
   src: string
   alt?: string
+  sizeBytes?: number
   allowFullscreen?: boolean
   onOpenFullscreen?: () => void
-  renewSource?: () => Promise<string>
+  renewSource?: () => Promise<string | null>
+  hasGallery: boolean
+  activeIndex: number
+  totalCount: number
+  onPrev?: () => void
+  onNext?: () => void
 }) {
   const { t } = useTranslation('kanri')
   const [rotation, setRotation] = useState(0)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null)
   const [image, setImage] = useState({ src, attempt: 0 })
+
+  // Lazily resolve source if gallery item was deferred with empty src + renewSource
+  useEffect(() => {
+    if (src || !renewSource) return
+    let cancelled = false
+    setLoadState('loading')
+    renewSource()
+      .then((resolved) => {
+        if (cancelled) return
+        if (resolved) {
+          setImage((previous) => ({ src: resolved, attempt: previous.attempt + 1 }))
+        } else {
+          setLoadState('error')
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoadState('error')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [src, renewSource])
+
   const retry = async () => {
     setLoadState('loading')
     try {
       const next = renewSource ? await renewSource() : src
+      if (!next) {
+        setLoadState('error')
+        return
+      }
       setImage((previous) => ({ src: next, attempt: previous.attempt + 1 }))
     } catch {
       setLoadState('error')
@@ -53,10 +112,59 @@ function LightboxStage({
       {({ zoomIn, zoomOut, resetTransform }) => (
         <div className="flex flex-col rounded-lg border border-border/60 bg-muted/20 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-card/80 px-3 py-2 text-xs">
-            <span className="truncate font-medium text-muted-foreground max-w-[45%]">
-              {alt || ''}
-            </span>
+            <div className="flex min-w-0 items-center gap-2 max-w-[55%]">
+              <span className="truncate font-medium text-muted-foreground">{alt || ''}</span>
+              {hasGallery && totalCount > 1 && (
+                <span
+                  className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums text-foreground"
+                  data-testid="lightbox-index-pill"
+                >
+                  {activeIndex + 1} / {totalCount}
+                </span>
+              )}
+              {(dimensions || sizeBytes !== undefined) && (
+                <span
+                  className="hidden sm:inline shrink-0 text-[11px] tabular-nums text-muted-foreground"
+                  data-testid="lightbox-dimensions"
+                >
+                  {[
+                    dimensions ? `${dimensions.width} × ${dimensions.height}` : '',
+                    sizeBytes !== undefined ? formatBytes(sizeBytes) : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              )}
+            </div>
             <div className="flex items-center gap-1">
+              {hasGallery && totalCount > 1 && onPrev && onNext && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="h-7 w-7"
+                    onClick={onPrev}
+                    title={t('viewer.prevImage')}
+                    aria-label={t('viewer.prevImage')}
+                    data-testid="lightbox-prev"
+                  >
+                    <ChevronLeft className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="h-7 w-7"
+                    onClick={onNext}
+                    title={t('viewer.nextImage')}
+                    aria-label={t('viewer.nextImage')}
+                    data-testid="lightbox-next"
+                  >
+                    <ChevronRight className="size-3.5" />
+                  </Button>
+                </>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -122,28 +230,45 @@ function LightboxStage({
 
           <div className="relative flex min-h-[320px] max-h-[72vh] items-center justify-center overflow-hidden bg-muted/30 p-4">
             {loadState === 'loading' && (
-              <p role="status" className="absolute text-sm text-muted-foreground">{t('common.loading')}</p>
+              <p role="status" className="absolute text-sm text-muted-foreground">
+                {t('common.loading')}
+              </p>
             )}
             {loadState === 'error' && (
               <div role="alert" className="z-10 space-y-2 text-center text-sm">
                 <p>{t('viewer.previewLoadFailed')}</p>
-                <Button variant="outline" size="sm" onClick={() => void retry()}>{t('upload.retry')}</Button>
+                <Button variant="outline" size="sm" onClick={() => void retry()}>
+                  {t('upload.retry')}
+                </Button>
               </div>
             )}
             <TransformComponent
-              wrapperClass={loadState === 'ready' ? '!w-full !h-full flex items-center justify-center' : '!absolute invisible'}
+              wrapperClass={
+                loadState === 'ready'
+                  ? '!w-full !h-full flex items-center justify-center'
+                  : '!absolute invisible'
+              }
               contentClass="flex items-center justify-center"
             >
-              <img
-                key={image.attempt}
-                src={image.src}
-                onLoad={() => setLoadState('ready')}
-                onError={() => setLoadState('error')}
-                alt={alt || ''}
-                draggable={false}
-                style={{ transform: `rotate(${rotation}deg)` }}
-                className="max-h-[66vh] max-w-full rounded object-contain transition-transform duration-150"
-              />
+              {image.src && (
+                <img
+                  key={image.attempt}
+                  src={image.src}
+                  crossOrigin="use-credentials"
+                  onLoad={(e) => {
+                    const el = e.currentTarget
+                    if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+                      setDimensions({ width: el.naturalWidth, height: el.naturalHeight })
+                    }
+                    setLoadState('ready')
+                  }}
+                  onError={() => setLoadState('error')}
+                  alt={alt || ''}
+                  draggable={false}
+                  style={{ transform: `rotate(${rotation}deg)` }}
+                  className="max-h-[66vh] max-w-full rounded object-contain transition-transform duration-150"
+                />
+              )}
             </TransformComponent>
           </div>
         </div>
@@ -155,35 +280,98 @@ function LightboxStage({
 export function ImageLightbox({
   src,
   alt,
+  sizeBytes,
   allowFullscreen = true,
   renewSource,
+  gallery,
+  initialIndex = 0,
   className,
 }: ImageLightboxProps) {
   const [fullscreenOpen, setFullscreenOpen] = useState(false)
   const protection = useWatermarkProtection()
 
+  const items = useMemo<LightboxGalleryItem[]>(() => {
+    if (gallery && gallery.length > 0) return gallery
+    return [{ src, alt, sizeBytes, renewSource }]
+  }, [gallery, src, alt, sizeBytes, renewSource])
+
+  const clampedInitial = Math.max(0, Math.min(items.length - 1, initialIndex))
+  const [activeIndex, setActiveIndex] = useState(clampedInitial)
+
+  useEffect(() => {
+    setActiveIndex(Math.max(0, Math.min(items.length - 1, initialIndex)))
+  }, [initialIndex, items.length, src])
+
+  const hasGallery = items.length > 1
+  const currentItem = items[activeIndex] ?? items[0]
+
+  const handlePrev = useCallback(() => {
+    setActiveIndex((idx) => (idx - 1 + items.length) % items.length)
+  }, [items.length])
+
+  const handleNext = useCallback(() => {
+    setActiveIndex((idx) => (idx + 1) % items.length)
+  }, [items.length])
+
+  useEffect(() => {
+    if (!hasGallery) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        handlePrev()
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        handleNext()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [hasGallery, handlePrev, handleNext])
+
+  const stageKey = `${activeIndex}:${currentItem.src}:${currentItem.alt ?? ''}`
+
   return (
     <div className={className} data-testid="image-lightbox">
       <LightboxStage
-        key={src}
-        src={src}
-        alt={alt}
+        key={stageKey}
+        src={currentItem.src}
+        alt={currentItem.alt}
+        sizeBytes={currentItem.sizeBytes}
         allowFullscreen={allowFullscreen}
-        renewSource={renewSource}
+        renewSource={currentItem.renewSource}
+        hasGallery={hasGallery}
+        activeIndex={activeIndex}
+        totalCount={items.length}
+        onPrev={handlePrev}
+        onNext={handleNext}
         onOpenFullscreen={() => setFullscreenOpen(true)}
       />
 
       {allowFullscreen && fullscreenOpen && (
         <Dialog open={fullscreenOpen} onOpenChange={setFullscreenOpen}>
           <DialogContent className="max-w-[95vw] w-[95vw] p-4">
-            <DialogTitle className="sr-only">{alt || 'Image'}</DialogTitle>
+            <DialogTitle className="sr-only">{currentItem.alt || 'Image'}</DialogTitle>
             <WatermarkShield
               enabled={protection.active}
               disableDownload={protection.disableDownload}
               watermarkText={protection.watermarkText}
               compact
             >
-              <LightboxStage key={src} src={src} alt={alt} allowFullscreen={false} renewSource={renewSource} />
+              <LightboxStage
+                key={stageKey}
+                src={currentItem.src}
+                alt={currentItem.alt}
+                sizeBytes={currentItem.sizeBytes}
+                allowFullscreen={false}
+                renewSource={currentItem.renewSource}
+                hasGallery={hasGallery}
+                activeIndex={activeIndex}
+                totalCount={items.length}
+                onPrev={handlePrev}
+                onNext={handleNext}
+              />
             </WatermarkShield>
           </DialogContent>
         </Dialog>

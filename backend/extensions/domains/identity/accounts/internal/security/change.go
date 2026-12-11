@@ -52,6 +52,7 @@ const (
 	PasswordRecovered
 	AccountMemorialized
 	AccountFrozen
+	PasswordResetDisabled
 )
 
 type Change struct {

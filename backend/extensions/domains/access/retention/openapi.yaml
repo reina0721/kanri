@@ -6,7 +6,7 @@ paths:
       tags: [admin, retention]
       security:
         - bearerAuth: []
-        - cookieAuth: []
+        - sessionCookie: []
       parameters:
         - name: status
           in: query
@@ -94,7 +94,7 @@ paths:
       tags: [admin, retention]
       security:
         - bearerAuth: []
-        - cookieAuth: []
+        - sessionCookie: []
       parameters:
         - name: spaceId
           in: query
@@ -196,6 +196,57 @@ paths:
       responses:
         "204":
           description: WORM policy deleted
+  /api/v1/admin/compliance/posture:
+    get:
+      operationId: getAdminCompliancePosture
+      summary: Aggregate cross-domain compliance posture across retention, DLP sensitivity labels, and ACL permission reviews
+      tags: [admin, retention, compliance]
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: spaceId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Aggregated compliance posture sections and summary counters
+  /api/v1/admin/compliance/reports/export:
+    post:
+      operationId: exportAdminComplianceReport
+      summary: Export a signed SHA-256 JSON or RFC-4180 CSV periodic compliance review report (Bearer-only)
+      tags: [admin, retention, compliance]
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                format:
+                  type: string
+                  enum: [json, csv]
+                spaceId:
+                  type: string
+                sections:
+                  type: array
+                  items:
+                    type: string
+                since:
+                  type: string
+                until:
+                  type: string
+      responses:
+        "200":
+          description: Exported compliance report payload with X-Export-SHA256 and X-Export-Count headers
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/retention/status:
     get:
       operationId: getSpaceRetentionStatus
@@ -203,7 +254,7 @@ paths:
       tags: [spaces, retention]
       security:
         - bearerAuth: []
-        - cookieAuth: []
+        - sessionCookie: []
       parameters:
         - name: spaceId
           in: path
@@ -213,3 +264,5 @@ paths:
       responses:
         "200":
           description: Active retention governance summary for the space
+        "404":
+          $ref: "#/components/responses/Error"

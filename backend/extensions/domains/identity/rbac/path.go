@@ -7,6 +7,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/spi"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/store"
 )
 
@@ -18,22 +19,30 @@ type PermissionInputs struct {
 	Units    spi.UnitSink
 }
 
-func OpenPath(in PermissionInputs) (result EffectivePaths, err error) {
+type EffectivePathOutputs struct {
+	EffectivePaths EffectivePaths
+	UserRoles      api.UserRoles
+}
+
+func OpenPath(in PermissionInputs) (result EffectivePathOutputs, err error) {
 	if in.Router == nil {
-		return nil, errors.New("domains.rbac.effective-paths requires datastore router")
+		return EffectivePathOutputs{}, errors.New("domains.rbac.effective-paths requires datastore router")
 	}
 	handle := in.Router.For(store.OwnerID)
 	roles, err := store.NewRolesWithBroker(handle, in.Accounts, in.Cache, in.Broker)
 	if err != nil {
-		return nil, err
+		return EffectivePathOutputs{}, err
 	}
 	if handle != nil {
 		handle.OnSwitch(roles.InvalidateAll)
 	}
 	if in.Units != nil {
 		if err := in.Units.Add(roles.Unit("domains.rbac.effective-paths")); err != nil {
-			return nil, err
+			return EffectivePathOutputs{}, err
 		}
 	}
-	return roles, nil
+	return EffectivePathOutputs{
+		EffectivePaths: roles,
+		UserRoles:      roles,
+	}, nil
 }

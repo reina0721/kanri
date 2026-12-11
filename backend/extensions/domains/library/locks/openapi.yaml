@@ -81,6 +81,95 @@ paths:
       responses:
         "204":
           description: Lock released
+  /api/v1/admin/locks:
+    get:
+      operationId: adminListLocks
+      tags: [library, admin]
+      summary: List active checkout locks across all spaces for administrators
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: holderId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [exclusive, advisory]
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sortBy
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [acquiredAt, expiresAt]
+        - name: sortOrder
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: Paginated cross-space active checkout locks with hydrated space and node names
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/locks/{spaceId}/{nodeId}:
+    delete:
+      operationId: adminForceUnlockNode
+      tags: [library, admin]
+      summary: Administratively force-unlock an active file checkout lock in any space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: reason
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "204":
+          description: Lock force-released
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/session:
     post:
       operationId: createCollabSession

@@ -1,17 +1,31 @@
 import { resolveApiUrl } from '@/lib/api/client'
 import { issueRealtimeTicket } from '@/lib/api/realtime'
-import { useRealtimeStore } from '@/stores/realtime'
+import {
+  dispatchRealtimeEvent,
+  subscribeRealtimeEvents,
+  subscribeRealtimeEventType,
+  useRealtimeStore,
+  type RealtimeEventListener,
+  type RealtimeStructuredEvent,
+} from '@/stores/realtime'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTreeStore } from '@/stores/tree'
+
+export { subscribeRealtimeEvents, subscribeRealtimeEventType }
+export type { RealtimeEventListener, RealtimeStructuredEvent }
 
 interface RealtimeEnvelope {
   type?: string
   event?: string
   topic?: string
+  channel?: string
   spaceId?: string
-  data?: {
+  nodeId?: string
+  payload?: Record<string, unknown>
+  data?: Record<string, unknown> & {
     spaceId?: string
+    nodeId?: string
     eventType?: string
   }
 }
@@ -36,6 +50,17 @@ function buildRealtimeEndpoint(kind: 'ws' | 'sse', ticket: string, baseOverride?
     return resolved.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://')
   }
   return resolved
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>
+  }
+  return {}
+}
+
+function asNonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
 }
 
 export class RealtimeClient {
@@ -96,7 +121,7 @@ export class RealtimeClient {
     }, delay)
   }
 
-  private handleRawPayload(raw: string) {
+  handleRawPayload(raw: string) {
     if (!raw || raw === 'ping' || raw === 'pong') return
     let parsed: RealtimeEnvelope | null = null
     try {
@@ -104,14 +129,72 @@ export class RealtimeClient {
     } catch {
       return
     }
-    if (!parsed) return
-    const eventType = String(parsed.type || parsed.event || parsed.data?.eventType || '')
-    if (!eventType || eventType === 'connected' || eventType === 'heartbeat' || eventType === 'ping') {
+    if (!parsed || typeof parsed !== 'object') return
+
+    const payloadObj = {
+      ...asRecord(parsed.data),
+      ...asRecord(parsed.payload),
+    }
+    const eventType = String(
+      parsed.event || parsed.type || asNonEmptyString(payloadObj.eventType) || '',
+    ).trim()
+    if (
+      !eventType ||
+      eventType === 'connected' ||
+      eventType === 'heartbeat' ||
+      eventType === 'ping' ||
+      eventType === 'pong' ||
+      eventType === 'subscribed' ||
+      eventType === 'unsubscribed'
+    ) {
       return
     }
 
-    const spaceId = parsed.spaceId || parsed.data?.spaceId
+    const channelSpaceId =
+      typeof parsed.channel === 'string' && parsed.channel.startsWith('space:')
+        ? parsed.channel.slice('space:'.length)
+        : undefined
+    const spaceId =
+      asNonEmptyString(payloadObj.spaceId) ||
+      asNonEmptyString(parsed.spaceId) ||
+      channelSpaceId
+    const nodeId = asNonEmptyString(payloadObj.nodeId) || asNonEmptyString(parsed.nodeId)
+    const receivedAt = Date.now()
     const lower = eventType.toLowerCase()
+
+    const structuredEvent: RealtimeStructuredEvent = {
+      eventType,
+      channel: parsed.channel,
+      spaceId,
+      nodeId,
+      data: payloadObj,
+      receivedAt,
+    }
+
+    // 1. User-scoped notification events MUST bypass activeSpaceId filtering
+    // so cross-space notifications arrive immediately.
+    if (lower === 'notification.created' || lower === 'notification.read') {
+      dispatchRealtimeEvent(structuredEvent)
+      return
+    }
+
+    // 2. Structured domain events consumed directly by live stores & drawers.
+    const isLockEvent = lower === 'node.locked' || lower === 'node.unlocked'
+    const isCommentEvent =
+      lower === 'comment.created' ||
+      lower === 'comment.updated' ||
+      lower === 'comment.deleted' ||
+      lower === 'comment.resolved' ||
+      lower === 'comment.reopened'
+    const isApprovalEvent = lower.startsWith('approval.')
+
+    if (isLockEvent || isCommentEvent || isApprovalEvent) {
+      dispatchRealtimeEvent(structuredEvent)
+      if (isLockEvent || isCommentEvent || isApprovalEvent) {
+        return
+      }
+    }
+
     const isAcl = lower.includes('acl') || lower.includes('permission')
     const isContent =
       lower.includes('space') ||
@@ -148,7 +231,7 @@ export class RealtimeClient {
       spaceId: spaceId || activeSpaceId || undefined,
       kind: isAcl ? 'acl' : 'content',
       eventType,
-      receivedAt: Date.now(),
+      receivedAt,
     })
   }
 

@@ -22,11 +22,15 @@ import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import type { SpaceNode } from '@/lib/api/types'
 import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
+import { formatDateTime } from '@/lib/dateLocale'
 import { cn } from '@/lib/utils'
 import { validateWindowsFilename } from '@/lib/windowsFilename'
 import { useDrawersStore } from '@/stores/drawers'
+import { isLockActive, useLocksStore } from '@/stores/locks'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
 import { ROOT_KEY, useTreeStore } from '@/stores/tree'
+import { useUserDirectoryStore } from '@/stores/userDirectory'
 import {
   ChevronDown,
   ChevronRight,
@@ -40,6 +44,7 @@ import {
   History,
   Loader2,
   Lock,
+  LockKeyhole,
   MoreHorizontal,
   Move,
   Pencil,
@@ -61,7 +66,7 @@ type ModalAction =
   | { kind: 'rename'; node: SpaceNode }
 
 export function TreePanel() {
-  const { t } = useTranslation('kanri')
+  const { t, i18n } = useTranslation('kanri')
   const { nodeId: activeNodeId } = useParams()
   const navigate = useNavigate()
 
@@ -69,13 +74,21 @@ export function TreePanel() {
   const activeSpace = useSpacesStore(
     (s) => s.spaces.find((sp) => sp.spaceId === s.activeSpaceId) ?? null,
   )
+  const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
+  const spaceLocks = useLocksStore((s) =>
+    activeSpaceId ? s.locksBySpace[activeSpaceId] : undefined,
+  )
+  const loadSpaceLocks = useLocksStore((s) => s.loadSpaceLocks)
+  const usersById = useUserDirectoryStore((s) => s.usersById)
 
   const childrenByParent = useTreeStore((s) => s.childrenByParent)
+  const hasMoreByParent = useTreeStore((s) => s.hasMoreByParent)
   const nodesById = useTreeStore((s) => s.nodesById)
   const expandedIds = useTreeStore((s) => s.expandedIds)
   const loadingParents = useTreeStore((s) => s.loadingParents)
   const setSpace = useTreeStore((s) => s.setSpace)
   const loadChildren = useTreeStore((s) => s.loadChildren)
+  const loadMoreChildren = useTreeStore((s) => s.loadMoreChildren)
   const toggleExpand = useTreeStore((s) => s.toggleExpand)
   const upsertNode = useTreeStore((s) => s.upsertNode)
   const removeNode = useTreeStore((s) => s.removeNode)
@@ -100,7 +113,10 @@ export function TreePanel() {
     if (!activeSpaceId) return
     setSpace(activeSpaceId)
     void loadChildren(activeSpaceId)
-  }, [activeSpaceId, setSpace, loadChildren])
+    if (locksEnabled) {
+      void loadSpaceLocks(activeSpaceId)
+    }
+  }, [activeSpaceId, setSpace, loadChildren, locksEnabled, loadSpaceLocks])
 
   if (!activeSpaceId || !activeSpace) {
     return (
@@ -112,6 +128,7 @@ export function TreePanel() {
 
   const rootItems = childrenByParent[ROOT_KEY] ?? []
   const isRootLoading = Boolean(loadingParents[ROOT_KEY])
+  const hasMoreRoot = Boolean(hasMoreByParent[ROOT_KEY])
 
   const canCreateFolderAtRoot = hasCapability(activeSpace.effectiveCapabilities, 'create')
   const canCreateFileAtRoot = hasCapability(activeSpace.effectiveCapabilities, 'create')
@@ -263,6 +280,26 @@ export function TreePanel() {
       canShare ||
       canManageAcl
 
+    const nodeLock =
+      !isFolder && locksEnabled && spaceLocks ? spaceLocks[node.nodeId] ?? null : null
+    const activeLock = isLockActive(nodeLock) ? nodeLock : null
+    const lockHolder = activeLock?.holderId ? usersById[activeLock.holderId] : undefined
+    const lockHolderName =
+      lockHolder?.nickname?.trim() ||
+      lockHolder?.username?.trim() ||
+      activeLock?.holderId?.slice(0, 8) ||
+      ''
+    const lockTooltip = activeLock
+      ? t('locks.indicatorTooltip', {
+          kind:
+            activeLock.kind === 'exclusive'
+              ? t('locks.kindExclusive')
+              : t('locks.kindAdvisory'),
+          name: lockHolderName,
+          expiresAt: formatDateTime(activeLock.expiresAt, i18n.language),
+        })
+      : ''
+
     return (
       <div key={node.nodeId}>
         <div
@@ -347,6 +384,21 @@ export function TreePanel() {
               <File className="size-4 shrink-0 text-muted-foreground" />
             )}
             <span className="truncate">{node.name}</span>
+            {activeLock && (
+              <TooltipWrapper label={lockTooltip}>
+                <span
+                  data-testid={`tree-node-lock-${node.nodeId}`}
+                  className={cn(
+                    'ml-1 inline-flex shrink-0 items-center rounded p-0.5',
+                    activeLock.kind === 'exclusive'
+                      ? 'bg-destructive/15 text-destructive'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                  )}
+                >
+                  <LockKeyhole className="size-3" />
+                </span>
+              </TooltipWrapper>
+            )}
             {node.traverseOnly && (
               <TooltipWrapper label={t('tree.traverseOnlyTip')}>
                 <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-muted-surface px-1 py-0.5 text-[10px] text-muted-foreground">
@@ -482,7 +534,26 @@ export function TreePanel() {
                 {t('tree.emptyFolder')}
               </div>
             ) : (
-              children.map((child) => renderNode(child, depth + 1))
+              <>
+                {children.map((child) => renderNode(child, depth + 1))}
+                {Boolean(hasMoreByParent[node.nodeId]) && (
+                  <div
+                    className="py-1"
+                    style={{ paddingLeft: `${(depth + 1) * 14 + 26}px` }}
+                  >
+                    <button
+                      type="button"
+                      disabled={isLoadingChild}
+                      onClick={() => void loadMoreChildren(activeSpaceId, node.nodeId)}
+                      data-testid={`tree-load-more-${node.nodeId}`}
+                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+                    >
+                      {isLoadingChild && <Loader2 className="size-3 animate-spin" />}
+                      <span>{t('folder.loadMore')}</span>
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -583,7 +654,25 @@ export function TreePanel() {
           {t('tree.emptyFolder')}
         </div>
       ) : (
-        <div className="space-y-0.5">{rootItems.map((node) => renderNode(node, 0))}</div>
+        <div className="space-y-0.5">
+          {rootItems.map((node) => renderNode(node, 0))}
+          {hasMoreRoot && (
+            <div className="pt-1.5 text-center">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isRootLoading}
+                onClick={() => void loadMoreChildren(activeSpaceId)}
+                data-testid="tree-load-more-root"
+                className="h-7 w-full gap-1.5 text-xs text-primary hover:bg-primary/10"
+              >
+                {isRootLoading && <Loader2 className="size-3 animate-spin" />}
+                <span>{t('folder.loadMore')}</span>
+              </Button>
+            </div>
+          )}
+        </div>
       )}
 
       <Dialog open={modal !== null} onOpenChange={(open) => !open && setModal(null)}>

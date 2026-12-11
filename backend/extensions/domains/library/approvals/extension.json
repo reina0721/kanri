@@ -179,8 +179,13 @@
             "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/reject",
             "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/withdraw",
             "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/delegate",
+            "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/remind",
             "GET /api/v1/me/approvals",
-            "GET /api/v1/admin/approvals/summary"
+            "GET /api/v1/admin/approvals",
+            "GET /api/v1/admin/approvals/summary",
+            "GET /api/v1/admin/approvals/{requestId}/diff",
+            "POST /api/v1/admin/approvals/{requestId}/delegate",
+            "POST /api/v1/admin/approvals/{requestId}/remind"
           ]
         }
       ]

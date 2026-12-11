@@ -74,3 +74,33 @@ func BindHub(in HubInputs) (result HubOutputs, err error) {
 		Publisher: h,
 	}, nil
 }
+
+type PublisherInputs struct {
+	Units    spi.UnitSink
+	Broker   realtime.Broker
+	Clock    clock.Source
+	Observer telemetry.Observer
+	Logger   *slog.Logger
+}
+
+// BindPublisher provides a broker-backed realtime.publish@1 unit for worker profiles
+// that emit cross-node user/room events without hosting inbound WebSocket/SSE connections.
+func BindPublisher(in PublisherInputs) (out realtime.Publisher, err error) {
+	h := hub.New(hub.Options{
+		Broker:   in.Broker,
+		Clock:    in.Clock,
+		Observer: in.Observer,
+		Logger:   in.Logger,
+	})
+	if in.Units != nil {
+		if err := in.Units.Add(host.Unit{
+			ID: "platform.realtimehub.publisher",
+			Init: func(_ context.Context, resources host.ResourceScope, _ host.TaskScope) error {
+				return resources.Defer("realtimehub-publisher", h.Close)
+			},
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return h, nil
+}

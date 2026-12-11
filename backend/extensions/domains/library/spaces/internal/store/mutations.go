@@ -126,10 +126,11 @@ func (s *Store) CreateFolder(ctx context.Context, in api.CreateFolderInput) (api
 		AncestorIDs:      ancestors,
 		Name:             dispName,
 		NormalizedName:   normName,
-		Kind:             api.NodeKindFolder,
-		Active:           true,
-		CurrentVersionNo: 0,
-		CreatedBy:        in.Actor.AccountID,
+		Kind:               api.NodeKindFolder,
+		Active:             true,
+		CurrentVersionNo:   0,
+		SensitivityLabelID: strings.TrimSpace(in.SensitivityLabelID),
+		CreatedBy:          in.Actor.AccountID,
 		CreatedAt:        in.Now,
 		UpdatedBy:        in.Actor.AccountID,
 		UpdatedAt:        in.Now,
@@ -280,8 +281,9 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 		MIMEType:         mimeType,
 		PreviewKind:      spaces.ClassifyPreviewKind(dispName, mimeType),
 		ETag:             blobInfo.SHA256,
-		Tags:             spaces.NormalizeTags(in.Tags),
-		OwnerAccountID:   ownerID,
+		Tags:               spaces.NormalizeTags(in.Tags),
+		SensitivityLabelID: strings.TrimSpace(in.SensitivityLabelID),
+		OwnerAccountID:     ownerID,
 		LifecycleStatus:  normalizeLifecycleStatus(in.LifecycleStatus),
 		EffectiveAt:      in.EffectiveAt,
 		ReviewCycleDays:  in.ReviewCycleDays,
@@ -562,7 +564,7 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 	if in.ReviewCycleDays != nil && (*in.ReviewCycleDays < 0 || *in.ReviewCycleDays > 3650) {
 		return api.Node{}, api.ErrInvalidInput
 	}
-	metaChanged := in.HasTags || in.OwnerAccountID != nil || in.LifecycleStatus != nil || in.EffectiveAt != nil || in.ClearEffectiveAt || in.ReviewCycleDays != nil || in.HasCustomProperties
+	metaChanged := in.HasTags || in.SensitivityLabelID != nil || in.OwnerAccountID != nil || in.LifecycleStatus != nil || in.EffectiveAt != nil || in.ClearEffectiveAt || in.ReviewCycleDays != nil || in.HasCustomProperties
 
 	newName := doc.Name
 	newNorm := doc.NormalizedName
@@ -627,6 +629,14 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 		}
 		if in.HasTags {
 			upd = upd.Set("tags", spaces.NormalizeTags(in.Tags))
+		}
+		if in.SensitivityLabelID != nil {
+			lbl := strings.TrimSpace(*in.SensitivityLabelID)
+			if lbl == "" {
+				upd = upd.Unset("sensitivityLabelId")
+			} else {
+				upd = upd.Set("sensitivityLabelId", lbl)
+			}
 		}
 		if in.OwnerAccountID != nil {
 			upd = upd.Set("ownerAccountId", strings.TrimSpace(*in.OwnerAccountID))
@@ -1573,6 +1583,17 @@ func (s *Store) CreateShare(ctx context.Context, in api.CreateShareInput) (api.S
 	if scope == api.ShareScopePublic && !policy.AllowPublicShares {
 		return api.ShareLink{}, "", api.ErrPublicSharesDisabled
 	}
+	sp, err := s.loadActiveSpace(ctx, in.SpaceID)
+	if err != nil {
+		return api.ShareLink{}, "", err
+	}
+	sensPol, err := s.resolveNodeSensitivity(ctx, sp, doc)
+	if err != nil {
+		return api.ShareLink{}, "", err
+	}
+	if err := checkSensitivityShare(sensPol, scope, mode); err != nil {
+		return api.ShareLink{}, "", err
+	}
 	var passHash string
 	if pw := strings.TrimSpace(in.Password); pw != "" {
 		if len(pw) > 72 {
@@ -1922,6 +1943,7 @@ func ReferencedBlobHashes(ctx context.Context, st datastore.Store) (map[string]s
 	hashes := make(map[string]struct{})
 	filter := datastore.And(datastore.Exists("blobHash", true), datastore.Ne("blobHash", ""))
 	for _, colName := range []string{colNodes, colVersions} {
+		// rtt-guard:bounded fixed 2-collection scan for referenced node and version blob hashes
 		rows, err := datastore.FindAll[struct {
 			BlobHash string `json:"blobHash"`
 		}](
@@ -1938,6 +1960,27 @@ func ReferencedBlobHashes(ctx context.Context, st datastore.Store) (map[string]s
 			if row.BlobHash != "" {
 				hashes[row.BlobHash] = struct{}{}
 			}
+		}
+	}
+	impRows, err := datastore.FindAll[struct {
+		SourceBlobHash string `json:"sourceBlobHash"`
+	}](
+		ctx,
+		st.Collection(colImportJobs),
+		datastore.And(
+			datastore.In("status", api.ImportStatusQueued, api.ImportStatusRunning),
+			datastore.Exists("sourceBlobHash", true),
+			datastore.Ne("sourceBlobHash", ""),
+		),
+		datastore.WithProjection("sourceBlobHash"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range impRows {
+		if row.SourceBlobHash != "" {
+			hashes[row.SourceBlobHash] = struct{}{}
 		}
 	}
 	return hashes, nil

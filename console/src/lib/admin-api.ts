@@ -119,6 +119,7 @@ export interface Space {
   watermarkEnabled: boolean
   watermarkOnDownload?: boolean
   watermarkTemplate?: string
+  defaultSensitivityLabelId?: string
   ownerAccountId: string
   ownerTeamId?: string
   quotaBytes?: number
@@ -504,6 +505,9 @@ export interface FeatureFlag {
   killSwitch: boolean
   rolloutPercent: number
   allowRoles?: string[]
+  denyRoles?: string[]
+  allowUids?: number[]
+  denyUids?: number[]
   variant?: string
   version: number
   updatedAt: string
@@ -1041,6 +1045,76 @@ export const setUserRoles = (uid: number, roles: string[]) =>
     data: { roles },
   })
 
+interface BulkUserOpFailure {
+  uid: number
+  code: string
+  message: string
+}
+
+export interface BulkUserOpResult {
+  succeededUids: number[]
+  failed: BulkUserOpFailure[]
+}
+
+export const bulkRestrictUsers = (body: {
+  uids: number[]
+  action: 'ban' | 'unban' | 'mute' | 'unmute'
+  reason?: string
+  expiresAt?: string
+}) =>
+  apiRequest<BulkUserOpResult>({
+    method: 'POST',
+    url: '/api/v1/admin/users/bulk-restriction',
+    data: body,
+  })
+
+export const bulkUnlockUsers = (uids: number[]) =>
+  apiRequest<BulkUserOpResult>({
+    method: 'POST',
+    url: '/api/v1/admin/users/bulk-unlock',
+    data: { uids },
+  })
+
+export const bulkAssignUserRoles = (body: {
+  uids: number[]
+  roleIds: string[]
+  mode?: 'add' | 'remove' | 'replace'
+}) =>
+  apiRequest<BulkUserOpResult>({
+    method: 'POST',
+    url: '/api/v1/admin/rbac/users/bulk-roles',
+    data: body,
+  })
+
+export async function exportAdminUsersCsv(
+  bearerToken: string,
+  params?: { status?: string; q?: string },
+): Promise<{ blob: Blob; filename: string; sha256: string; count: number }> {
+  try {
+    const res = await http.request<Blob>({
+      method: 'GET',
+      url: '/api/v1/admin/users/export',
+      params: {
+        status: params?.status || undefined,
+        q: params?.q || undefined,
+      },
+      responseType: 'blob',
+      headers: {
+        Authorization: `Bearer ${bearerToken}`,
+        Accept: 'text/csv, */*',
+      },
+    })
+    const disp = String(res.headers['content-disposition'] || '')
+    const match = disp.match(/filename="?([^";]+)"?/i)
+    const filename = match?.[1] || 'kanri-users.csv'
+    const sha256 = String(res.headers['x-export-sha256'] || '')
+    const count = Number(res.headers['x-export-count'] || 0)
+    return { blob: res.data, filename, sha256, count }
+  } catch (err) {
+    throw parseAdminError(err)
+  }
+}
+
 // --- Teams ---
 export async function listTeams(params?: { page?: number; pageSize?: number }): Promise<Team[]> {
   const data = await apiRequest<Team[] | { items?: Team[] }>({
@@ -1049,6 +1123,27 @@ export async function listTeams(params?: { page?: number; pageSize?: number }): 
     params: { page: params?.page ?? 1, pageSize: params?.pageSize ?? 100 },
   })
   return unwrapList(data)
+}
+
+export async function listTeamsPaged(params?: {
+  q?: string
+  kind?: 'department' | 'group'
+  parentTeamId?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: Team[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<Team[] | { items?: Team[] }>({
+    method: 'GET',
+    url: '/api/v1/teams',
+    params: {
+      q: params?.q || undefined,
+      kind: params?.kind || undefined,
+      parentTeamId: params?.parentTeamId || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    },
+  })
+  return { items: unwrapList(res.data), page: res.page }
 }
 
 export const createTeam = (body: {
@@ -1110,13 +1205,20 @@ export const deleteTeam = (teamId: string) =>
     url: `/api/v1/admin/teams/${encodeURIComponent(teamId)}`,
   })
 
-export async function listTeamMembers(teamId: string): Promise<TeamMember[]> {
-  const data = await apiRequest<TeamMember[] | { items?: TeamMember[] }>({
+export async function listTeamMembersPaged(
+  teamId: string,
+  params?: { q?: string; page?: number; pageSize?: number },
+): Promise<{ items: TeamMember[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<TeamMember[] | { items?: TeamMember[] }>({
     method: 'GET',
     url: `/api/v1/teams/${encodeURIComponent(teamId)}/members`,
-    params: { page: 1, pageSize: 100 },
+    params: {
+      q: params?.q || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    },
   })
-  return unwrapList(data)
+  return { items: unwrapList(res.data), page: res.page }
 }
 
 export const upsertTeamMember = (teamId: string, accountId: string, role = 'member') =>
@@ -1151,6 +1253,25 @@ export async function adminListSpaces(includeArchived = true): Promise<Space[]> 
   return unwrapList(data)
 }
 
+export async function adminListSpacesPaged(params?: {
+  q?: string
+  page?: number
+  pageSize?: number
+  includeArchived?: boolean
+}): Promise<{ items: Space[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<Space[] | { items?: Space[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/spaces',
+    params: {
+      q: params?.q || undefined,
+      includeArchived: params?.includeArchived === false ? undefined : 'true',
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    },
+  })
+  return { items: unwrapList(res.data), page: res.page }
+}
+
 export const createSpace = (body: {
   slug: string
   name: string
@@ -1160,6 +1281,7 @@ export const createSpace = (body: {
   watermarkEnabled?: boolean
   watermarkOnDownload?: boolean
   watermarkTemplate?: string
+  defaultSensitivityLabelId?: string
   ownerTeamId?: string
   quotaBytes?: number
   quotaWarningPercent?: number
@@ -1181,6 +1303,7 @@ export const updateSpace = (
     watermarkEnabled?: boolean
     watermarkOnDownload?: boolean
     watermarkTemplate?: string
+    defaultSensitivityLabelId?: string | null
     ownerTeamId?: string
     quotaBytes?: number
     quotaWarningPercent?: number
@@ -1377,13 +1500,20 @@ export async function getNodeBreadcrumbs(spaceId: string, nodeId: string): Promi
   return unwrapList(data)
 }
 
-export async function listSpaceTree(spaceId: string, parentId?: string): Promise<SpaceNode[]> {
-  const data = await apiRequest<SpaceNode[] | { items?: SpaceNode[] }>({
+export async function listSpaceTreePaged(
+  spaceId: string,
+  params?: { parentId?: string; page?: number; pageSize?: number },
+): Promise<{ items: SpaceNode[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<SpaceNode[] | { items?: SpaceNode[] }>({
     method: 'GET',
     url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/tree`,
-    params: { parentId: parentId || undefined, page: 1, pageSize: 100 },
+    params: {
+      parentId: params?.parentId || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 50,
+    },
   })
-  return unwrapList(data)
+  return { items: unwrapList(res.data), page: res.page }
 }
 
 // --- ACL ---
@@ -1561,6 +1691,9 @@ export const verifyStepUpChallenge = (body: {
 
 // --- Sync Clients Fleet ---
 export async function adminListSyncClients(params?: {
+  q?: string
+  platform?: string
+  deviceKind?: string
   accountId?: string
   includeRevoked?: boolean
   page?: number
@@ -1570,6 +1703,9 @@ export async function adminListSyncClients(params?: {
     method: 'GET',
     url: '/api/v1/admin/sync/clients',
     params: {
+      q: params?.q || undefined,
+      platform: params?.platform || undefined,
+      deviceKind: params?.deviceKind || undefined,
       accountId: params?.accountId || undefined,
       includeRevoked: params?.includeRevoked ? 'true' : undefined,
       page: params?.page ?? 1,
@@ -1599,6 +1735,25 @@ export async function listRbacRoles(): Promise<RbacRole[]> {
     params: { page: 1, pageSize: 100 },
   })
   return unwrapList(data)
+}
+
+export async function listRbacRolesPaged(params?: {
+  q?: string
+  category?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: RbacRole[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<RbacRole[] | { items?: RbacRole[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/rbac/roles',
+    params: {
+      q: params?.q || undefined,
+      category: params?.category || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    },
+  })
+  return { items: unwrapList(res.data), page: res.page }
 }
 
 export const createRbacRole = (body: { name: string; category?: string; color?: string; description?: string }) =>
@@ -1631,13 +1786,23 @@ export const setRolePermissions = (roleId: string, permissions: string[]) =>
     data: { permissions },
   })
 
-export async function listRbacPermissions(): Promise<RbacPermission[]> {
-  const data = await apiRequest<RbacPermission[] | { items?: RbacPermission[] }>({
+export async function listRbacPermissionsPaged(params?: {
+  q?: string
+  category?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: RbacPermission[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<RbacPermission[] | { items?: RbacPermission[] }>({
     method: 'GET',
     url: '/api/v1/admin/rbac/permissions',
-    params: { page: 1, pageSize: 100 },
+    params: {
+      q: params?.q || undefined,
+      category: params?.category || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 50,
+    },
   })
-  return unwrapList(data)
+  return { items: unwrapList(res.data), page: res.page }
 }
 
 export const createRbacPermission = (body: { code: string; category?: string; description?: string }) =>
@@ -1883,13 +2048,21 @@ export const rollbackRuntimeConfigNamespace = (
     data: { targetVersion, changeNote },
   })
 
-export async function listFeatureFlags(): Promise<FeatureFlag[]> {
-  const data = await apiRequest<FeatureFlag[]>({
+export async function listFeatureFlagsPaged(params?: {
+  q?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: FeatureFlag[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<FeatureFlag[] | { items?: FeatureFlag[] }>({
     method: 'GET',
     url: '/api/v1/admin/feature-flags',
-    params: { page: 1, pageSize: 100 },
+    params: {
+      q: params?.q || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    },
   })
-  return unwrapList(data)
+  return { items: unwrapList(res.data), page: res.page }
 }
 
 export const createFeatureFlag = (body: {
@@ -1897,6 +2070,11 @@ export const createFeatureFlag = (body: {
   description?: string
   enabled: boolean
   rolloutPercent: number
+  allowRoles?: string[]
+  denyRoles?: string[]
+  allowUids?: number[]
+  denyUids?: number[]
+  variant?: string
   reason?: string
 }) =>
   apiRequest<FeatureFlag>({
@@ -1911,6 +2089,11 @@ export const patchFeatureFlag = (
     description?: string
     enabled?: boolean
     rolloutPercent?: number
+    allowRoles?: string[]
+    denyRoles?: string[]
+    allowUids?: number[]
+    denyUids?: number[]
+    variant?: string
     reason?: string
   },
 ) =>
@@ -2045,17 +2228,60 @@ export async function listPATScopes(): Promise<{ scope: string; description: str
   return Array.isArray(data?.scopes) ? data.scopes : []
 }
 
+export interface AdminSearchStatus {
+  enabled?: boolean
+  driver?: string
+  ready?: boolean
+  indexExists?: boolean
+  docCount?: number
+  serverVersion?: string
+  latencyMs?: number
+  healthMessage?: string
+  status?: string
+  lastReindexJob?: string
+  lastReindexAt?: string
+  lastReindexDocs?: number
+  [key: string]: unknown
+}
+
+export interface AdminSearchProbeResult {
+  driver: string
+  healthy: boolean
+  indexExists?: boolean
+  docCount?: number
+  serverVersion?: string
+  latencyMs: number
+  message?: string
+}
+
 export const getAdminSearchStatus = () =>
-  apiRequest<Record<string, unknown>>({
+  apiRequest<AdminSearchStatus>({
     method: 'GET',
     url: '/api/v1/admin/search/status',
   })
 
 export const triggerAdminSearchReindex = (spaceId?: string) =>
-  apiRequest<Record<string, unknown>>({
+  apiRequest<{ queued?: boolean; jobId?: string; indexed?: number }>({
     method: 'POST',
     url: '/api/v1/admin/search/reindex',
     data: spaceId ? { spaceId } : {},
+  })
+
+export const probeAdminSearch = (body: {
+  driver?: string
+  endpoint?: string
+  apiKey?: string
+  username?: string
+  password?: string
+  indexName?: string
+  dataDir?: string
+  analyzer?: string
+  allowedInternalCidrs?: string[]
+}) =>
+  apiRequest<AdminSearchProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/search/probe',
+    data: body,
   })
 
 export const getAdminInfrastructure = () =>
@@ -2629,6 +2855,162 @@ export const deleteWORMPolicy = (bearerToken: string, policyId: string) =>
     url: `/api/v1/admin/retention/worm-policies/${encodeURIComponent(policyId)}`,
     bearerToken,
   })
+
+// --- Document Sensitivity Labels & Compliance Posture / Review Exports ---
+export interface SensitivityLabel {
+  labelId: string
+  key: string
+  name: string
+  description?: string
+  color: string
+  rank: number
+  enabled: boolean
+  forceWatermark: boolean
+  forbidPublicShare: boolean
+  forbidAnyShare: boolean
+  requireStepUp2FA: boolean
+  disableDownload: boolean
+  allowedCidrs: string[]
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+}
+
+interface CreateSensitivityLabelInput {
+  key: string
+  name: string
+  description?: string
+  color?: string
+  rank?: number
+  enabled?: boolean
+  forceWatermark?: boolean
+  forbidPublicShare?: boolean
+  forbidAnyShare?: boolean
+  requireStepUp2FA?: boolean
+  disableDownload?: boolean
+  allowedCidrs?: string[]
+}
+
+interface UpdateSensitivityLabelInput {
+  name?: string
+  description?: string
+  color?: string
+  rank?: number
+  enabled?: boolean
+  forceWatermark?: boolean
+  forbidPublicShare?: boolean
+  forbidAnyShare?: boolean
+  requireStepUp2FA?: boolean
+  disableDownload?: boolean
+  allowedCidrs?: string[]
+}
+
+interface ComplianceReviewRow {
+  section: string
+  category: string
+  resourceType: string
+  resourceId: string
+  resourceName?: string
+  spaceId?: string
+  spaceName?: string
+  subject?: string
+  status?: string
+  detail?: string
+  expiresAt?: number
+  updatedAt?: number
+  metadata?: Record<string, string>
+}
+
+interface ComplianceSectionSnapshot {
+  section: string
+  summary?: Record<string, unknown>
+  rows?: ComplianceReviewRow[]
+}
+
+export interface CompliancePosture {
+  generatedAt: string
+  sections: ComplianceSectionSnapshot[]
+  summary: Record<string, unknown>
+}
+
+export async function listAdminSensitivityLabels(): Promise<{
+  enabled: boolean
+  items: SensitivityLabel[]
+}> {
+  const res = await apiRequest<
+    SensitivityLabel[] | { enabled?: boolean; items?: SensitivityLabel[] }
+  >({
+    method: 'GET',
+    url: '/api/v1/admin/dlp/sensitivity-labels',
+  })
+  if (Array.isArray(res)) {
+    return { enabled: true, items: res }
+  }
+  return {
+    enabled: Boolean(res?.enabled ?? true),
+    items: unwrapList(res),
+  }
+}
+
+export const createSensitivityLabel = (body: CreateSensitivityLabelInput) =>
+  apiRequest<SensitivityLabel>({
+    method: 'POST',
+    url: '/api/v1/admin/dlp/sensitivity-labels',
+    data: body,
+  })
+
+export const updateSensitivityLabel = (labelId: string, body: UpdateSensitivityLabelInput) =>
+  apiRequest<SensitivityLabel>({
+    method: 'PATCH',
+    url: `/api/v1/admin/dlp/sensitivity-labels/${encodeURIComponent(labelId)}`,
+    data: body,
+  })
+
+export const deleteSensitivityLabel = (labelId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/dlp/sensitivity-labels/${encodeURIComponent(labelId)}`,
+  })
+
+export const getCompliancePosture = (spaceId?: string) =>
+  apiRequest<CompliancePosture>({
+    method: 'GET',
+    url: '/api/v1/admin/compliance/posture',
+    params: { spaceId: spaceId || undefined },
+  })
+
+export async function exportComplianceReport(
+  bearerToken: string,
+  body: {
+    format?: 'json' | 'csv'
+    spaceId?: string
+    sections?: string[]
+    since?: string
+    until?: string
+  },
+): Promise<{ blob: Blob; filename: string; sha256: string; count: number }> {
+  try {
+    const res = await http.request<Blob>({
+      method: 'POST',
+      url: '/api/v1/admin/compliance/reports/export',
+      data: body,
+      responseType: 'blob',
+      headers: {
+        Authorization: `Bearer ${bearerToken}`,
+        Accept: '*/*',
+      },
+    })
+    const disp = String(res.headers['content-disposition'] || '')
+    const match = disp.match(/filename="?([^";]+)"?/i)
+    const ext = body.format === 'csv' ? 'csv' : 'json'
+    const filename = match?.[1] || `kanri-compliance-review.${ext}`
+    const sha256 = String(res.headers['x-export-sha256'] || '')
+    const count = Number(res.headers['x-export-count'] || 0)
+    return { blob: res.data, filename, sha256, count }
+  } catch (err) {
+    throw parseAdminError(err)
+  }
+}
 
 export const getClusterHealth = () =>
   apiRequest<ClusterHealthOverview>({
@@ -3524,3 +3906,762 @@ export const applySetup = (payload: SetupApplyPayload, setupToken?: string) =>
   })
 
 export const applySystemSetup = applySetup
+
+// ---------- Webhooks (Global & Space) ----------
+export interface WebhookSubscription {
+  webhookId: string
+  scope: 'global' | 'space' | string
+  spaceId?: string
+  name: string
+  url: string
+  secret?: string
+  secretPrefix: string
+  events: string[]
+  enabled: boolean
+  consecutiveFailures: number
+  lastError?: string
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface WebhookDelivery {
+  deliveryId: string
+  webhookId: string
+  eventId: string
+  eventType: string
+  payloadJson?: string
+  status: 'pending' | 'succeeded' | 'failed' | 'dead_letter' | string
+  attempts: number
+  statusCode?: number
+  durationMs?: number
+  responseSnip?: string
+  errorMessage?: string
+  createdAt: string
+  completedAt?: string | null
+}
+
+interface WebhookCreateBody {
+  name: string
+  url: string
+  events?: string[]
+  enabled?: boolean
+}
+
+interface WebhookUpdateBody {
+  name?: string
+  url?: string
+  events?: string[]
+  enabled?: boolean
+}
+
+interface WebhookDeliveryQuery {
+  page?: number
+  pageSize?: number
+  status?: string
+  eventType?: string
+}
+
+function unwrapWebhooks(
+  data: WebhookSubscription[] | { webhooks?: WebhookSubscription[]; items?: WebhookSubscription[] },
+): WebhookSubscription[] {
+  if (Array.isArray(data)) return data
+  if (Array.isArray(data?.webhooks)) return data.webhooks
+  return unwrapList(data)
+}
+
+function unwrapDeliveries(
+  data:
+    | WebhookDelivery[]
+    | { deliveries?: WebhookDelivery[]; items?: WebhookDelivery[]; total?: number },
+): { items: WebhookDelivery[]; total: number } {
+  if (Array.isArray(data)) return { items: data, total: data.length }
+  const items = Array.isArray(data?.deliveries) ? data.deliveries : unwrapList(data)
+  const total = typeof data?.total === 'number' ? data.total : items.length
+  return { items, total }
+}
+
+export async function listAdminWebhooks(params?: {
+  scope?: 'global' | 'space' | 'all'
+  spaceId?: string
+}): Promise<WebhookSubscription[]> {
+  const data = await apiRequest<
+    WebhookSubscription[] | { webhooks?: WebhookSubscription[]; items?: WebhookSubscription[] }
+  >({
+    method: 'GET',
+    url: '/api/v1/admin/webhooks',
+    params: {
+      scope: params?.scope || undefined,
+      spaceId: params?.spaceId || undefined,
+    },
+  })
+  return unwrapWebhooks(data)
+}
+
+export const createAdminWebhook = (body: WebhookCreateBody) =>
+  apiRequest<WebhookSubscription>({
+    method: 'POST',
+    url: '/api/v1/admin/webhooks',
+    data: body,
+  })
+
+export const updateAdminWebhook = (webhookId: string, body: WebhookUpdateBody) =>
+  apiRequest<WebhookSubscription>({
+    method: 'PATCH',
+    url: `/api/v1/admin/webhooks/${encodeURIComponent(webhookId)}`,
+    data: body,
+  })
+
+export const deleteAdminWebhook = (webhookId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/webhooks/${encodeURIComponent(webhookId)}`,
+  })
+
+export const rotateAdminWebhookSecret = (webhookId: string) =>
+  apiRequest<WebhookSubscription>({
+    method: 'POST',
+    url: `/api/v1/admin/webhooks/${encodeURIComponent(webhookId)}/rotate-secret`,
+  })
+
+export const testAdminWebhook = (webhookId: string) =>
+  apiRequest<WebhookDelivery>({
+    method: 'POST',
+    url: `/api/v1/admin/webhooks/${encodeURIComponent(webhookId)}/test`,
+  })
+
+export async function listAdminWebhookDeliveries(
+  webhookId: string,
+  params?: WebhookDeliveryQuery,
+): Promise<{ items: WebhookDelivery[]; total: number }> {
+  const data = await apiRequest<
+    | WebhookDelivery[]
+    | { deliveries?: WebhookDelivery[]; items?: WebhookDelivery[]; total?: number }
+  >({
+    method: 'GET',
+    url: `/api/v1/admin/webhooks/${encodeURIComponent(webhookId)}/deliveries`,
+    params: {
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+      status: params?.status || undefined,
+      eventType: params?.eventType || undefined,
+    },
+  })
+  return unwrapDeliveries(data)
+}
+
+export const redeliverAdminWebhookDelivery = (webhookId: string, deliveryId: string) =>
+  apiRequest<WebhookDelivery>({
+    method: 'POST',
+    url: `/api/v1/admin/webhooks/${encodeURIComponent(webhookId)}/deliveries/${encodeURIComponent(deliveryId)}/redeliver`,
+  })
+
+export async function listSpaceWebhooks(spaceId: string): Promise<WebhookSubscription[]> {
+  const data = await apiRequest<
+    WebhookSubscription[] | { webhooks?: WebhookSubscription[]; items?: WebhookSubscription[] }
+  >({
+    method: 'GET',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/webhooks`,
+  })
+  return unwrapWebhooks(data)
+}
+
+export const createSpaceWebhook = (spaceId: string, body: WebhookCreateBody) =>
+  apiRequest<WebhookSubscription>({
+    method: 'POST',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/webhooks`,
+    data: body,
+  })
+
+export const updateSpaceWebhook = (spaceId: string, webhookId: string, body: WebhookUpdateBody) =>
+  apiRequest<WebhookSubscription>({
+    method: 'PATCH',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/webhooks/${encodeURIComponent(webhookId)}`,
+    data: body,
+  })
+
+export const deleteSpaceWebhook = (spaceId: string, webhookId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/webhooks/${encodeURIComponent(webhookId)}`,
+  })
+
+export const rotateSpaceWebhookSecret = (spaceId: string, webhookId: string) =>
+  apiRequest<WebhookSubscription>({
+    method: 'POST',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/webhooks/${encodeURIComponent(webhookId)}/rotate-secret`,
+  })
+
+export const testSpaceWebhook = (spaceId: string, webhookId: string) =>
+  apiRequest<WebhookDelivery>({
+    method: 'POST',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/webhooks/${encodeURIComponent(webhookId)}/test`,
+  })
+
+export async function listSpaceWebhookDeliveries(
+  spaceId: string,
+  webhookId: string,
+  params?: WebhookDeliveryQuery,
+): Promise<{ items: WebhookDelivery[]; total: number }> {
+  const data = await apiRequest<
+    | WebhookDelivery[]
+    | { deliveries?: WebhookDelivery[]; items?: WebhookDelivery[]; total?: number }
+  >({
+    method: 'GET',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/webhooks/${encodeURIComponent(webhookId)}/deliveries`,
+    params: {
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+      status: params?.status || undefined,
+      eventType: params?.eventType || undefined,
+    },
+  })
+  return unwrapDeliveries(data)
+}
+
+export const redeliverSpaceWebhookDelivery = (
+  spaceId: string,
+  webhookId: string,
+  deliveryId: string,
+) =>
+  apiRequest<WebhookDelivery>({
+    method: 'POST',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/webhooks/${encodeURIComponent(webhookId)}/deliveries/${encodeURIComponent(deliveryId)}/redeliver`,
+  })
+
+// ---------- Cross-Space Share Governance ----------
+export interface AdminShareItem {
+  shareId: string
+  spaceId: string
+  spaceName?: string
+  nodeId: string
+  nodeName?: string
+  nodeKind?: 'file' | 'folder' | string
+  mode: string
+  accessScope: 'public' | 'internal' | string
+  hasPassword: boolean
+  active: boolean
+  attachmentNodeIds?: string[]
+  revision?: number
+  expiresAt?: string | null
+  maxViews?: number
+  viewCount: number
+  createdBy: string
+  createdAt: string
+  revokedAt?: string | null
+}
+
+export async function listAdminShares(params?: {
+  spaceId?: string
+  createdBy?: string
+  accessScope?: 'public' | 'internal' | ''
+  status?: 'active' | 'revoked' | 'expired' | 'all' | ''
+  hasPassword?: boolean
+  expiresBefore?: string
+  minViews?: number
+  q?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: AdminShareItem[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<AdminShareItem[] | { items?: AdminShareItem[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/shares',
+    params: {
+      spaceId: params?.spaceId || undefined,
+      createdBy: params?.createdBy || undefined,
+      accessScope: params?.accessScope || undefined,
+      status: params?.status || undefined,
+      hasPassword: params?.hasPassword === undefined ? undefined : String(params.hasPassword),
+      expiresBefore: params?.expiresBefore || undefined,
+      minViews: params?.minViews !== undefined && params.minViews > 0 ? params.minViews : undefined,
+      q: params?.q || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 25,
+    },
+  })
+  return { items: unwrapList(res.data), page: res.page }
+}
+
+export const revokeAdminShare = (shareId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/shares/${encodeURIComponent(shareId)}`,
+  })
+
+export const bulkRevokeAdminShares = (shareIds: string[]) =>
+  apiRequest<{ revokedCount: number; failedIds: string[] }>({
+    method: 'POST',
+    url: '/api/v1/admin/shares/revoke-bulk',
+    data: { shareIds },
+  })
+
+// ---------- DLP IP Tester & Protected Nodes ----------
+export interface DlpIpTestResult {
+  clientIp: string
+  scope: 'download' | 'sync' | string
+  allowed: boolean
+  matchedRule?: string
+  matchKind?: string
+  reason?: string
+}
+
+export interface DlpProtectedNode {
+  spaceId: string
+  spaceName?: string
+  nodeId: string
+  nodeName?: string
+  nodeKind?: string
+  inheritParent: boolean
+  requireStepUp2FA: boolean
+  approvalRequired: boolean
+  allowedCidrs: string[]
+  updatedBy?: string
+  updatedAt?: string
+}
+
+export const testDlpIp = (body: {
+  clientIp: string
+  scope: 'download' | 'sync'
+  nodeAllowedCidrs?: string[]
+  allowedCidrs?: string[]
+  deniedCidrs?: string[]
+  trustedInternalCidrs?: string[]
+}) =>
+  apiRequest<DlpIpTestResult>({
+    method: 'POST',
+    url: '/api/v1/admin/dlp/ip-test',
+    data: body,
+  })
+
+export async function listDlpProtectedNodes(params?: {
+  spaceId?: string
+  filter?: 'all' | 'step_up' | 'approval' | 'ip_restricted' | 'broken_inheritance'
+  page?: number
+  pageSize?: number
+}): Promise<{ items: DlpProtectedNode[]; total: number; page: number; pageSize: number }> {
+  const res = await apiRequest<
+    | DlpProtectedNode[]
+    | { items?: DlpProtectedNode[]; total?: number; page?: number; pageSize?: number }
+  >({
+    method: 'GET',
+    url: '/api/v1/admin/dlp/protected-nodes',
+    params: {
+      spaceId: params?.spaceId || undefined,
+      filter: params?.filter || 'all',
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 25,
+    },
+  })
+  const items = unwrapList(res)
+  const total = !Array.isArray(res) && typeof res?.total === 'number' ? res.total : items.length
+  const page = !Array.isArray(res) && typeof res?.page === 'number' ? res.page : (params?.page ?? 1)
+  const pageSize =
+    !Array.isArray(res) && typeof res?.pageSize === 'number'
+      ? res.pageSize
+      : (params?.pageSize ?? 25)
+  return { items, total, page, pageSize }
+}
+
+// ---------- Cross-Space Approvals & Document Locks ----------
+interface ApprovalVote {
+  accountId: string
+  reviewNote?: string
+  approvedAt: string
+}
+
+interface ApprovalStage {
+  index: number
+  name?: string
+  status: string
+  reviewerAccountIds: string[]
+  requiredApprovals: number
+  approvals: ApprovalVote[]
+  slaHours?: number
+  dueAt?: string
+  escalatedAt?: string | null
+  escalatedTo?: string[]
+  completedAt?: string | null
+}
+
+export interface AdminApprovalItem {
+  requestId: string
+  spaceId: string
+  spaceName?: string
+  nodeId?: string
+  nodeName?: string
+  parentId?: string
+  targetName?: string
+  baseVersionNo?: number
+  title?: string
+  changeNote?: string
+  status: 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'expired' | string
+  submitterAccountId: string
+  reviewerAccountIds?: string[]
+  requiredApprovals?: number
+  approvals?: ApprovalVote[]
+  stages?: ApprovalStage[]
+  currentStageIndex?: number
+  escalationCount?: number
+  lastRemindedAt?: string | null
+  remindCount?: number
+  decidedBy?: string
+  reviewNote?: string
+  expiresAt?: string
+  createdAt: string
+  updatedAt: string
+  decidedAt?: string | null
+}
+
+export interface ApprovalDiff {
+  requestId: string
+  nodeId?: string
+  baseVersionNo?: number
+  lines: Array<{
+    op: string
+    text: string
+    oldLine?: number
+    newLine?: number
+  }>
+}
+
+export interface AdminLockItem {
+  spaceId: string
+  spaceName?: string
+  nodeId: string
+  nodeName?: string
+  holderId: string
+  kind: 'exclusive' | 'advisory' | string
+  reason?: string
+  acquiredAt: string
+  renewedAt?: string
+  expiresAt: string
+}
+
+export async function listAdminApprovals(params?: {
+  spaceId?: string
+  status?: string
+  overdueOnly?: boolean
+  escalatedOnly?: boolean
+  submitterAccountId?: string
+  reviewerAccountId?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: AdminApprovalItem[]; summary?: ApprovalSummary; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<
+    AdminApprovalItem[] | { items?: AdminApprovalItem[]; summary?: ApprovalSummary }
+  >({
+    method: 'GET',
+    url: '/api/v1/admin/approvals',
+    params: {
+      spaceId: params?.spaceId || undefined,
+      status: params?.status || undefined,
+      overdueOnly: params?.overdueOnly ? 'true' : undefined,
+      escalatedOnly: params?.escalatedOnly ? 'true' : undefined,
+      submitterAccountId: params?.submitterAccountId || undefined,
+      reviewerAccountId: params?.reviewerAccountId || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 25,
+    },
+  })
+  const summary =
+    !Array.isArray(res.data) && res.data && 'summary' in res.data ? res.data.summary : undefined
+  return { items: unwrapList(res.data), summary, page: res.page }
+}
+
+export const getAdminApprovalDiff = (requestId: string) =>
+  apiRequest<ApprovalDiff>({
+    method: 'GET',
+    url: `/api/v1/admin/approvals/${encodeURIComponent(requestId)}/diff`,
+  })
+
+export const remindAdminApproval = (requestId: string, note?: string) =>
+  apiRequest<AdminApprovalItem>({
+    method: 'POST',
+    url: `/api/v1/admin/approvals/${encodeURIComponent(requestId)}/remind`,
+    data: note?.trim() ? { note: note.trim() } : {},
+  })
+
+export const delegateAdminApproval = (
+  requestId: string,
+  body: { fromAccountId?: string; toAccountId: string; reason?: string },
+) =>
+  apiRequest<AdminApprovalItem>({
+    method: 'POST',
+    url: `/api/v1/admin/approvals/${encodeURIComponent(requestId)}/delegate`,
+    data: body,
+  })
+
+export async function listAdminLocks(params?: {
+  spaceId?: string
+  holderId?: string
+  kind?: 'exclusive' | 'advisory' | ''
+  page?: number
+  pageSize?: number
+  sortBy?: 'acquiredAt' | 'expiresAt'
+  sortOrder?: 'asc' | 'desc'
+}): Promise<{ items: AdminLockItem[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<AdminLockItem[] | { items?: AdminLockItem[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/locks',
+    params: {
+      spaceId: params?.spaceId || undefined,
+      holderId: params?.holderId || undefined,
+      kind: params?.kind || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 25,
+      sortBy: params?.sortBy || undefined,
+      sortOrder: params?.sortOrder || undefined,
+    },
+  })
+  return { items: unwrapList(res.data), page: res.page }
+}
+
+export const forceUnlockAdminLock = (spaceId: string, nodeId: string, reason?: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/locks/${encodeURIComponent(spaceId)}/${encodeURIComponent(nodeId)}`,
+    params: reason?.trim() ? { reason: reason.trim() } : undefined,
+    data: reason?.trim() ? { reason: reason.trim() } : undefined,
+  })
+
+// ---------- Preview, Watermark, OCR & Notifications/Push/IM Diagnostics ----------
+export interface AdminPreviewStatus {
+  enabled: boolean
+  externalConfigured: boolean
+  externalEnabled: boolean
+  externalUrl: string
+  cjkFontConfigured: boolean
+  watermarkEnabled: boolean
+  watermarkTiled: boolean
+  watermarkOpacity: number
+  watermarkRotation: number
+  watermarkFontSize: number
+  ocrEnabled: boolean
+  ocrDriver: string
+  artifactCount: number
+  artifactTotalBytes: number
+}
+
+export interface AdminPreviewExternalProbeResult {
+  configured: boolean
+  healthy: boolean
+  statusCode?: number
+  latencyMs: number
+  version?: string
+  message?: string
+}
+
+export interface AdminPreviewOcrProbeResult {
+  driver: string
+  healthy: boolean
+  latencyMs: number
+  sampleOut?: string
+  message?: string
+}
+
+export interface AdminWatermarkSampleResult {
+  mimeType: string
+  dataBase64: string
+  width: number
+  height: number
+  text: string
+}
+
+export interface AdminNotificationsStatus {
+  vapidConfigured: boolean
+  vapidPublicKey?: string
+  fcmConfigured: boolean
+  apnsConfigured: boolean
+  apnsProduction?: boolean
+  mobileGatewayConfigured: boolean
+  inAppEnabled: boolean
+  emailEnabled: boolean
+  pushEnabled: boolean
+  imEnabled: boolean
+  imChannelCount: number
+  imEnabledChannelCount: number
+  activePushDeviceCount: number
+  digestPendingCount: number
+  digestIntervalMinutes?: number
+  defaultQuietHoursTimezone?: string
+  retentionDays?: number
+  maxPerUser?: number
+  maxImChannels?: number
+}
+
+export interface AdminVapidKeypairResult {
+  vapidPublicKey: string
+  vapidPrivateKey: string
+  vapidSubject?: string
+  applied: boolean
+}
+
+export interface AdminNotificationDeliveryAttempt {
+  deviceId?: string
+  channelId?: string
+  channel: string
+  delivered: boolean
+  expired?: boolean
+  statusCode?: number
+  latencyMs?: number
+  errorText?: string
+}
+
+export interface AdminPushTestResult {
+  attempted: number
+  delivered: number
+  failed: number
+  results: AdminNotificationDeliveryAttempt[]
+}
+
+export type AdminImProvider = 'feishu' | 'dingtalk' | 'wecom' | 'slack' | 'teams'
+
+export interface AdminImChannel {
+  channelId: string
+  name: string
+  provider: AdminImProvider | string
+  webhookUrl: string
+  hasSecret: boolean
+  spaceId?: string
+  events: string[]
+  enabled: boolean
+  lastStatus?: string
+  lastError?: string
+  lastSentAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export const getAdminPreviewStatus = () =>
+  apiRequest<AdminPreviewStatus>({
+    method: 'GET',
+    url: '/api/v1/admin/preview/status',
+  })
+
+export const probeAdminPreviewExternal = (body?: {
+  externalServiceUrl?: string
+  externalServiceToken?: string
+  externalTimeoutSeconds?: number
+  allowedInternalCidrs?: string[]
+}) =>
+  apiRequest<AdminPreviewExternalProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/preview/probe',
+    data: body ?? {},
+  })
+
+export const probeAdminPreviewOcr = (body?: {
+  driver?: 'disabled' | 'http' | 'tesseract_cli' | string
+  endpoint?: string
+  apiToken?: string
+  httpFormat?: 'multipart' | 'json_base64' | string
+  acceptsPdf?: boolean
+  tesseractBin?: string
+  languages?: string
+  timeoutSeconds?: number
+  allowedInternalCidrs?: string[]
+}) =>
+  apiRequest<AdminPreviewOcrProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/preview/ocr/probe',
+    data: body ?? {},
+  })
+
+export const generateAdminWatermarkSample = (body?: {
+  text?: string
+  opacity?: number
+  rotation?: number
+  fontSize?: number
+  tiled?: boolean
+}) =>
+  apiRequest<AdminWatermarkSampleResult>({
+    method: 'POST',
+    url: '/api/v1/admin/preview/watermark-sample',
+    data: body ?? {},
+  })
+
+export const getAdminNotificationsStatus = () =>
+  apiRequest<AdminNotificationsStatus>({
+    method: 'GET',
+    url: '/api/v1/admin/notifications/status',
+  })
+
+export const generateAdminVapidKeys = (body?: { apply?: boolean; subject?: string }) =>
+  apiRequest<AdminVapidKeypairResult>({
+    method: 'POST',
+    url: '/api/v1/admin/notifications/vapid/generate',
+    data: body ?? {},
+  })
+
+export const testAdminPush = (body?: {
+  deviceId?: string
+  title?: string
+  body?: string
+  subscription?: {
+    channel?: string
+    platform?: string
+    endpoint: string
+    p256dh?: string
+    authSecret?: string
+  }
+}) =>
+  apiRequest<AdminPushTestResult>({
+    method: 'POST',
+    url: '/api/v1/admin/notifications/push/test',
+    data: body ?? {},
+  })
+
+export async function listAdminImChannels(spaceId?: string): Promise<AdminImChannel[]> {
+  const data = await apiRequest<AdminImChannel[] | { items?: AdminImChannel[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/notifications/im-channels',
+    params: spaceId ? { spaceId } : undefined,
+  })
+  return unwrapList(data)
+}
+
+export const createAdminImChannel = (body: {
+  name: string
+  provider: AdminImProvider
+  webhookUrl: string
+  secret?: string
+  spaceId?: string
+  events?: string[]
+  enabled?: boolean
+}) =>
+  apiRequest<AdminImChannel>({
+    method: 'POST',
+    url: '/api/v1/admin/notifications/im-channels',
+    data: body,
+  })
+
+export const updateAdminImChannel = (
+  channelId: string,
+  body: {
+    name?: string
+    provider?: AdminImProvider
+    webhookUrl?: string
+    secret?: string
+    spaceId?: string
+    events?: string[]
+    enabled?: boolean
+  },
+) =>
+  apiRequest<AdminImChannel>({
+    method: 'PATCH',
+    url: `/api/v1/admin/notifications/im-channels/${encodeURIComponent(channelId)}`,
+    data: body,
+  })
+
+export const deleteAdminImChannel = (channelId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/notifications/im-channels/${encodeURIComponent(channelId)}`,
+  })
+
+export const testAdminImChannel = (channelId: string, body?: { title?: string; body?: string }) =>
+  apiRequest<AdminNotificationDeliveryAttempt>({
+    method: 'POST',
+    url: `/api/v1/admin/notifications/im-channels/${encodeURIComponent(channelId)}/test`,
+    data: body ?? {},
+  })

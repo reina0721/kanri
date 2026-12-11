@@ -1,20 +1,41 @@
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
 import { resolveApiUrl } from '@/lib/api/client'
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  FileText,
+  ListTree,
   Loader2,
   RotateCw,
+  ScrollText,
+  Search,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc
+
+const PAGED_LRU_MAX_ENTRIES = 8
+
+interface PdfOutlineNode {
+  title: string
+  dest: string | unknown[] | null
+  items?: PdfOutlineNode[]
+}
+
+interface PdfSearchMatch {
+  page: number
+  matchIndexInPage: number
+}
 
 interface PdfCanvasViewerProps {
   /** Direct PDF URL (native PDF files) */
@@ -24,108 +45,108 @@ interface PdfCanvasViewerProps {
   getPageUrl?: (page: number) => string
   title?: string
   className?: string
+  /** Explicitly disable text selection & copy overlay (auto-enforced when download is disabled) */
+  disableTextSelection?: boolean
 }
 
-export function PdfCanvasViewer({
-  src,
-  totalPagesOverride,
-  getPageUrl,
-  title,
-  className,
-}: PdfCanvasViewerProps) {
+function applySearchHighlight(
+  container: HTMLElement | null,
+  query: string,
+  activeIndexInPage: number | null,
+) {
+  if (!container) return
+  const needle = query.trim().toLowerCase()
+  const spans = Array.from(container.querySelectorAll('span'))
+  let hitCounter = 0
+  for (const span of spans) {
+    span.classList.remove('kanri-pdf-match', 'kanri-pdf-match--active')
+    if (!needle) continue
+    const txt = (span.textContent || '').toLowerCase()
+    if (txt && txt.includes(needle)) {
+      span.classList.add('kanri-pdf-match')
+      if (activeIndexInPage !== null && hitCounter === activeIndexInPage) {
+        span.classList.add('kanri-pdf-match--active')
+      }
+      hitCounter += 1
+    }
+  }
+}
+
+interface PageSurfaceProps {
+  pageNo: number
+  scale: number
+  rotation: number
+  disableTextSelection: boolean
+  searchQuery: string
+  activeMatchIndexInPage: number | null
+  loadPageDoc: (pageNo: number) => Promise<{ doc: pdfjsLib.PDFDocumentProxy; docPageNo: number } | null>
+  lazy?: boolean
+  forceVisible?: boolean
+  onVisible?: (pageNo: number) => void
+  onError?: (message: string) => void
+  slotRef?: (el: HTMLDivElement | null) => void
+}
+
+function PdfPageSurface({
+  pageNo,
+  scale,
+  rotation,
+  disableTextSelection,
+  searchQuery,
+  activeMatchIndexInPage,
+  loadPageDoc,
+  lazy = false,
+  forceVisible = false,
+  onVisible,
+  onError,
+  slotRef,
+}: PageSurfaceProps) {
   const { t } = useTranslation('kanri')
-
+  const wrapperRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const containerRef = useRef<HTMLDivElement | null>(null)
-  const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null)
+  const textLayerRef = useRef<HTMLDivElement | null>(null)
   const renderTaskRef = useRef<pdfjsLib.RenderTask | null>(null)
+  const textLayerTaskRef = useRef<{ cancel?: () => void } | null>(null)
 
-  const [numPages, setNumPages] = useState(totalPagesOverride ?? 0)
-  const [pageNumber, setPageNumber] = useState(1)
-  const [pageInput, setPageInput] = useState('1')
-  const [scale, setScale] = useState(1.15)
-  const [rotation, setRotation] = useState(0)
-  const [loading, setLoading] = useState(true)
+  const [isVisible, setIsVisible] = useState(!lazy || forceVisible)
   const [rendering, setRendering] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
-  const isPagedStream = Boolean(getPageUrl && totalPagesOverride && totalPagesOverride > 0)
-
-  // Load whole PDF when `src` is provided
   useEffect(() => {
-    if (isPagedStream) {
-      setNumPages(totalPagesOverride ?? 1)
-      setPageNumber(1)
-      setPageInput('1')
-      setLoading(false)
-      setError(null)
+    if (!lazy || forceVisible) {
+      setIsVisible(true)
       return
     }
-    if (!src) return
-    let cancelled = false
-    setLoading(true)
-    setError(null)
-    setPageNumber(1)
-    setPageInput('1')
-
-    const url = resolveApiUrl(src)
-    const loadingTask = pdfjsLib.getDocument({
-      url,
-      withCredentials: url.startsWith('/') || url.startsWith(window.location.origin),
-    })
-
-    loadingTask.promise
-      .then((doc) => {
-        if (cancelled) {
-          void doc.loadingTask?.destroy().catch(() => {})
-          return
-        }
-        void pdfDocRef.current?.loadingTask?.destroy().catch(() => {})
-        pdfDocRef.current = doc
-        setNumPages(doc.numPages)
-        setLoading(false)
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : t('common.unknownError'))
-          setLoading(false)
-        }
-      })
-
-    return () => {
-      cancelled = true
-      void loadingTask.destroy().catch(() => {})
-      void pdfDocRef.current?.loadingTask?.destroy().catch(() => {})
-      pdfDocRef.current = null
+    const el = wrapperRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsVisible(true)
+      return
     }
-  }, [src, isPagedStream, totalPagesOverride, t])
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setIsVisible(true)
+            onVisible?.(pageNo)
+          }
+        }
+      },
+      { rootMargin: '250px 0px', threshold: 0.05 },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [lazy, forceVisible, pageNo, onVisible])
 
-  // Render active page onto canvas
   useEffect(() => {
-    if (loading || error) return
+    if (!isVisible) return
     let cancelled = false
-    let pageTaskToClean: pdfjsLib.PDFDocumentLoadingTask | null = null
 
     const renderPage = async () => {
       setRendering(true)
       try {
-        let doc = pdfDocRef.current
-        let targetPageNo = pageNumber
-
-        if (isPagedStream && getPageUrl) {
-          const pageUrl = resolveApiUrl(getPageUrl(pageNumber))
-          const task = pdfjsLib.getDocument({
-            url: pageUrl,
-            withCredentials: pageUrl.startsWith('/') || pageUrl.startsWith(window.location.origin),
-          })
-          pageTaskToClean = task
-          doc = await task.promise
-          targetPageNo = 1
-        }
-
-        if (!doc || cancelled) return
-
-        const page = await doc.getPage(Math.max(1, Math.min(doc.numPages, targetPageNo)))
+        const resolved = await loadPageDoc(pageNo)
+        if (!resolved || cancelled) return
+        const { doc, docPageNo } = resolved
+        const page = await doc.getPage(Math.max(1, Math.min(doc.numPages, docPageNo)))
         if (cancelled) return
 
         const canvas = canvasRef.current
@@ -153,21 +174,53 @@ export function PdfCanvasViewer({
         const task = page.render({ canvasContext: ctx, viewport, canvas })
         renderTaskRef.current = task
         await task.promise
+        if (cancelled) return
+        renderTaskRef.current = null
+
+        const textDiv = textLayerRef.current
+        if (textDiv) {
+          if (textLayerTaskRef.current) {
+            try {
+              textLayerTaskRef.current.cancel?.()
+            } catch {
+              // ignore
+            }
+            textLayerTaskRef.current = null
+          }
+          textDiv.replaceChildren()
+          if (!disableTextSelection && typeof page.getTextContent === 'function' && typeof pdfjsLib.TextLayer === 'function') {
+            textDiv.style.width = `${Math.floor(viewport.width)}px`
+            textDiv.style.height = `${Math.floor(viewport.height)}px`
+            textDiv.style.setProperty('--scale-factor', String(scale))
+            try {
+              const textContent = await page.getTextContent()
+              if (cancelled) return
+              const tl = new pdfjsLib.TextLayer({
+                textContentSource: textContent,
+                container: textDiv,
+                viewport,
+              })
+              textLayerTaskRef.current = tl
+              await tl.render()
+              if (!cancelled) {
+                applySearchHighlight(textDiv, searchQuery, activeMatchIndexInPage)
+              }
+            } catch {
+              // Text layer is progressive enhancement; canvas remains usable
+            }
+          }
+        }
+
         if (!cancelled) {
-          renderTaskRef.current = null
           setRendering(false)
         }
       } catch (err) {
         if (!cancelled) {
           const name = err && typeof err === 'object' && 'name' in err ? String(err.name) : ''
           if (name !== 'RenderingCancelledException') {
-            setError(err instanceof Error ? err.message : t('common.unknownError'))
+            onError?.(err instanceof Error ? err.message : t('common.unknownError'))
           }
           setRendering(false)
-        }
-      } finally {
-        if (pageTaskToClean) {
-          void pageTaskToClean.destroy().catch(() => {})
         }
       }
     }
@@ -184,8 +237,244 @@ export function PdfCanvasViewer({
         }
         renderTaskRef.current = null
       }
+      if (textLayerTaskRef.current) {
+        try {
+          textLayerTaskRef.current.cancel?.()
+        } catch {
+          // ignore
+        }
+        textLayerTaskRef.current = null
+      }
     }
-  }, [loading, error, pageNumber, scale, rotation, isPagedStream, getPageUrl, t])
+  }, [
+    isVisible,
+    pageNo,
+    scale,
+    rotation,
+    disableTextSelection,
+    loadPageDoc,
+    onError,
+    t,
+    searchQuery,
+    activeMatchIndexInPage,
+  ])
+
+  useEffect(() => {
+    if (!disableTextSelection) {
+      applySearchHighlight(textLayerRef.current, searchQuery, activeMatchIndexInPage)
+    }
+  }, [disableTextSelection, searchQuery, activeMatchIndexInPage])
+
+  return (
+    <div
+      ref={(el) => {
+        wrapperRef.current = el
+        slotRef?.(el)
+      }}
+      data-testid={`pdf-page-${pageNo}`}
+      className={`relative inline-block min-h-[240px] min-w-[200px] shadow-md bg-white ${
+        disableTextSelection ? 'select-none' : ''
+      }`}
+    >
+      <canvas ref={canvasRef} className="block max-w-none" />
+      {!disableTextSelection && (
+        <div
+          ref={textLayerRef}
+          className="kanri-pdf-text-layer textLayer"
+          data-testid={`pdf-text-layer-${pageNo}`}
+        />
+      )}
+      {rendering && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/40">
+          <Loader2 className="size-5 animate-spin text-primary" />
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function PdfCanvasViewer({
+  src,
+  totalPagesOverride,
+  getPageUrl,
+  title,
+  className,
+  disableTextSelection = false,
+}: PdfCanvasViewerProps) {
+  const { t } = useTranslation('kanri')
+  const protection = useWatermarkProtection()
+  const textSelectionDisabled = disableTextSelection || protection.disableDownload
+
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null)
+  const pagedCacheRef = useRef<Map<number, pdfjsLib.PDFDocumentProxy>>(new Map())
+  const pagedInFlightRef = useRef<Map<number, Promise<pdfjsLib.PDFDocumentProxy | null>>>(new Map())
+  const pageTextCacheRef = useRef<Map<number, string[]>>(new Map())
+  const pageSlotRefs = useRef<Map<number, HTMLDivElement>>(new Map())
+
+  const [numPages, setNumPages] = useState(totalPagesOverride ?? 0)
+  const [pageNumber, setPageNumber] = useState(1)
+  const [pageInput, setPageInput] = useState('1')
+  const [scale, setScale] = useState(1.15)
+  const [rotation, setRotation] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [viewMode, setViewMode] = useState<'single' | 'continuous'>('single')
+
+  // Outline / Bookmarks
+  const [outline, setOutline] = useState<PdfOutlineNode[]>([])
+  const [outlineOpen, setOutlineOpen] = useState(false)
+
+  // In-PDF Full-Text Search
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [matches, setMatches] = useState<PdfSearchMatch[]>([])
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0)
+
+  const isPagedStream = Boolean(getPageUrl && totalPagesOverride && totalPagesOverride > 0)
+
+  const clearPagedCache = useCallback(() => {
+    for (const doc of pagedCacheRef.current.values()) {
+      void doc.loadingTask?.destroy().catch(() => {})
+      void doc.cleanup?.()
+    }
+    pagedCacheRef.current.clear()
+    pagedInFlightRef.current.clear()
+  }, [])
+
+  // Load whole PDF when `src` is provided
+  useEffect(() => {
+    pageTextCacheRef.current.clear()
+    setOutline([])
+    setOutlineOpen(false)
+    setMatches([])
+    setActiveMatchIdx(0)
+
+    if (isPagedStream) {
+      setNumPages(totalPagesOverride ?? 1)
+      setPageNumber(1)
+      setPageInput('1')
+      setLoading(false)
+      setError(null)
+      return () => {
+        clearPagedCache()
+      }
+    }
+    if (!src) return
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+    setPageNumber(1)
+    setPageInput('1')
+
+    const url = resolveApiUrl(src)
+    const loadingTask = pdfjsLib.getDocument({
+      url,
+      withCredentials: true,
+    })
+
+    loadingTask.promise
+      .then(async (doc) => {
+        if (cancelled) {
+          void doc.loadingTask?.destroy().catch(() => {})
+          return
+        }
+        void pdfDocRef.current?.loadingTask?.destroy().catch(() => {})
+        pdfDocRef.current = doc
+        setNumPages(doc.numPages)
+        setLoading(false)
+        if (typeof doc.getOutline === 'function') {
+          try {
+            const rawOutline = await doc.getOutline()
+            if (!cancelled && Array.isArray(rawOutline)) {
+              setOutline(rawOutline as PdfOutlineNode[])
+            }
+          } catch {
+            // Outline is optional
+          }
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : t('common.unknownError'))
+          setLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+      void loadingTask.destroy().catch(() => {})
+      void pdfDocRef.current?.loadingTask?.destroy().catch(() => {})
+      pdfDocRef.current = null
+    }
+  }, [src, isPagedStream, totalPagesOverride, t, clearPagedCache])
+
+  const loadPagedDocument = useCallback(
+    async (targetPage: number): Promise<pdfjsLib.PDFDocumentProxy | null> => {
+      if (!getPageUrl || targetPage < 1 || (numPages > 0 && targetPage > numPages)) {
+        return null
+      }
+      const cache = pagedCacheRef.current
+      const existing = cache.get(targetPage)
+      if (existing) {
+        // Refresh LRU order
+        cache.delete(targetPage)
+        cache.set(targetPage, existing)
+        return existing
+      }
+
+      const inflight = pagedInFlightRef.current.get(targetPage)
+      if (inflight) return inflight
+
+      const pageUrl = resolveApiUrl(getPageUrl(targetPage))
+      const task = pdfjsLib.getDocument({
+        url: pageUrl,
+        withCredentials: true,
+      })
+      const promise = task.promise
+        .then((doc) => {
+          pagedInFlightRef.current.delete(targetPage)
+          cache.set(targetPage, doc)
+          while (cache.size > PAGED_LRU_MAX_ENTRIES) {
+            const oldestKey = cache.keys().next().value
+            if (oldestKey === undefined) break
+            const oldest = cache.get(oldestKey)
+            cache.delete(oldestKey)
+            void oldest?.loadingTask?.destroy().catch(() => {})
+            void oldest?.cleanup?.()
+          }
+          return doc
+        })
+        .catch(() => {
+          pagedInFlightRef.current.delete(targetPage)
+          return null
+        })
+      pagedInFlightRef.current.set(targetPage, promise)
+      return promise
+    },
+    [getPageUrl, numPages],
+  )
+
+  const loadPageDoc = useCallback(
+    async (
+      targetPage: number,
+    ): Promise<{ doc: pdfjsLib.PDFDocumentProxy; docPageNo: number } | null> => {
+      if (isPagedStream) {
+        const doc = await loadPagedDocument(targetPage)
+        if (!doc) return null
+        // Proactive next-page prefetch
+        if (targetPage + 1 <= numPages) {
+          void loadPagedDocument(targetPage + 1)
+        }
+        return { doc, docPageNo: 1 }
+      }
+      const doc = pdfDocRef.current
+      if (!doc) return null
+      return { doc, docPageNo: targetPage }
+    },
+    [isPagedStream, loadPagedDocument, numPages],
+  )
 
   const goToPage = useCallback(
     (next: number) => {
@@ -193,9 +482,94 @@ export function PdfCanvasViewer({
       const clamped = Math.max(1, Math.min(numPages, next))
       setPageNumber(clamped)
       setPageInput(String(clamped))
+      if (viewMode === 'continuous') {
+        const slot = pageSlotRefs.current.get(clamped)
+        slot?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+      }
     },
-    [numPages],
+    [numPages, viewMode],
   )
+
+  // Full-text search across loaded PDF pages
+  useEffect(() => {
+    const trimmed = searchQuery.trim().toLowerCase()
+    if (!trimmed || isPagedStream || !pdfDocRef.current || numPages <= 0) {
+      setMatches([])
+      setActiveMatchIdx(0)
+      setSearching(false)
+      return
+    }
+    let cancelled = false
+    setSearching(true)
+
+    const runSearch = async () => {
+      const doc = pdfDocRef.current
+      if (!doc) return
+      const found: PdfSearchMatch[] = []
+      for (let p = 1; p <= doc.numPages; p++) {
+        if (cancelled) return
+        let strings = pageTextCacheRef.current.get(p)
+        if (!strings) {
+          try {
+            const page = await doc.getPage(p)
+            const tc = await page.getTextContent()
+            strings = (tc.items as Array<{ str?: string }>).map((it) => it.str ?? '')
+            pageTextCacheRef.current.set(p, strings)
+          } catch {
+            strings = []
+          }
+        }
+        let matchIdxInPage = 0
+        for (const str of strings) {
+          if (str.toLowerCase().includes(trimmed)) {
+            found.push({ page: p, matchIndexInPage: matchIdxInPage })
+            matchIdxInPage += 1
+          }
+        }
+      }
+      if (!cancelled) {
+        setMatches(found)
+        setActiveMatchIdx(0)
+        setSearching(false)
+        if (found.length > 0) {
+          goToPage(found[0].page)
+        }
+      }
+    }
+
+    const timer = window.setTimeout(() => void runSearch(), 180)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [searchQuery, isPagedStream, numPages, goToPage])
+
+  const jumpToMatch = useCallback(
+    (nextIndex: number) => {
+      if (matches.length === 0) return
+      const wrapped = ((nextIndex % matches.length) + matches.length) % matches.length
+      setActiveMatchIdx(wrapped)
+      goToPage(matches[wrapped].page)
+    },
+    [matches, goToPage],
+  )
+
+  const handleOutlineClick = async (item: PdfOutlineNode) => {
+    const doc = pdfDocRef.current
+    if (!doc || !item.dest) return
+    try {
+      const dest =
+        typeof item.dest === 'string' && typeof doc.getDestination === 'function'
+          ? await doc.getDestination(item.dest)
+          : item.dest
+      if (Array.isArray(dest) && dest[0] && typeof doc.getPageIndex === 'function') {
+        const pageIndex = await doc.getPageIndex(dest[0] as Parameters<typeof doc.getPageIndex>[0])
+        goToPage(pageIndex + 1)
+      }
+    } catch {
+      // Ignore malformed bookmark destination
+    }
+  }
 
   const handleFitWidth = async () => {
     const container = containerRef.current
@@ -214,11 +588,33 @@ export function PdfCanvasViewer({
     }
   }
 
+  const activeMatch = matches[activeMatchIdx] ?? null
+  const pageNumbers = useMemo(
+    () => Array.from({ length: Math.max(0, numPages) }, (_, idx) => idx + 1),
+    [numPages],
+  )
+
+  const renderOutlineItems = (nodes: PdfOutlineNode[], depth = 0) =>
+    nodes.map((node, idx) => (
+      <div key={`${depth}-${idx}-${node.title}`}>
+        <button
+          type="button"
+          onClick={() => void handleOutlineClick(node)}
+          style={{ paddingLeft: `${depth * 12 + 8}px` }}
+          className="w-full truncate rounded px-2 py-1 text-left text-xs text-foreground/90 hover:bg-muted-surface hover:text-primary"
+        >
+          {node.title}
+        </button>
+        {node.items && node.items.length > 0 && renderOutlineItems(node.items, depth + 1)}
+      </div>
+    ))
+
   return (
     <div
       className={`flex flex-col rounded-lg border border-border/60 bg-muted/20 ${className ?? ''}`}
       data-testid="pdf-canvas-viewer"
       onKeyDown={(e) => {
+        if ((e.target as HTMLElement)?.tagName === 'INPUT') return
         if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
           e.preventDefault()
           goToPage(pageNumber - 1)
@@ -233,6 +629,20 @@ export function PdfCanvasViewer({
       {/* Controls bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-card/80 px-3 py-2 text-xs">
         <div className="flex items-center gap-1.5">
+          {!isPagedStream && outline.length > 0 && (
+            <Button
+              type="button"
+              variant={outlineOpen ? 'secondary' : 'outline'}
+              size="icon"
+              className="h-7 w-7"
+              onClick={() => setOutlineOpen((o) => !o)}
+              title={t('viewer.pdfOutline')}
+              aria-label={t('viewer.pdfOutline')}
+              data-testid="pdf-outline-toggle"
+            >
+              <ListTree className="size-3.5" />
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -280,7 +690,47 @@ export function PdfCanvasViewer({
           </Button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!isPagedStream && numPages > 0 && (
+            <Button
+              type="button"
+              variant={searchOpen ? 'secondary' : 'outline'}
+              size="icon"
+              className="h-7 w-7"
+              onClick={() => setSearchOpen((v) => !v)}
+              title={t('viewer.pdfSearchToggle')}
+              aria-label={t('viewer.pdfSearchToggle')}
+              data-testid="pdf-search-toggle"
+            >
+              <Search className="size-3.5" />
+            </Button>
+          )}
+          {numPages > 1 && (
+            <Button
+              type="button"
+              variant={viewMode === 'continuous' ? 'secondary' : 'outline'}
+              size="sm"
+              className="h-7 gap-1 px-2 text-xs"
+              onClick={() => setViewMode((m) => (m === 'single' ? 'continuous' : 'single'))}
+              title={
+                viewMode === 'continuous'
+                  ? t('viewer.pdfSinglePage')
+                  : t('viewer.pdfContinuousScroll')
+              }
+              data-testid="pdf-view-mode-toggle"
+            >
+              {viewMode === 'continuous' ? (
+                <FileText className="size-3.5" />
+              ) : (
+                <ScrollText className="size-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {viewMode === 'continuous'
+                  ? t('viewer.pdfSinglePage')
+                  : t('viewer.pdfContinuousScroll')}
+              </span>
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -331,27 +781,145 @@ export function PdfCanvasViewer({
         </div>
       </div>
 
-      {/* Canvas viewport */}
-      <div
-        ref={containerRef}
-        className="relative flex min-h-[420px] max-h-[75vh] justify-center overflow-auto p-4 custom-scrollbar"
-      >
-        {loading ? (
-          <div className="flex items-center justify-center py-24 text-muted-foreground">
-            <Loader2 className="size-6 animate-spin" />
-          </div>
-        ) : error ? (
-          <div className="py-16 text-center text-sm text-destructive">{error}</div>
-        ) : (
-          <div className="relative inline-block shadow-md bg-white">
-            <canvas ref={canvasRef} className="block max-w-none" />
-            {rendering && (
-              <div className="absolute inset-0 flex items-center justify-center bg-background/40">
-                <Loader2 className="size-5 animate-spin text-primary" />
-              </div>
+      {/* In-PDF Full-Text Search Bar */}
+      {searchOpen && !isPagedStream && (
+        <div
+          className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-1.5 text-xs"
+          data-testid="pdf-search-bar"
+        >
+          <div className="relative flex-1 min-w-[180px] max-w-xs">
+            <Search className="pointer-events-none absolute left-2 top-2 size-3.5 text-muted-foreground" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  jumpToMatch(e.shiftKey ? activeMatchIdx - 1 : activeMatchIdx + 1)
+                }
+              }}
+              placeholder={t('viewer.pdfSearchPlaceholder')}
+              className="h-7 pl-7 pr-7 text-xs"
+              autoFocus
+              data-testid="pdf-search-input"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label={t('common.close')}
+                className="absolute right-2 top-1.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
             )}
           </div>
+          <span className="tabular-nums text-muted-foreground" data-testid="pdf-search-counter">
+            {searching ? (
+              <Loader2 className="inline size-3.5 animate-spin" />
+            ) : matches.length > 0 ? (
+              `${activeMatchIdx + 1} / ${matches.length}`
+            ) : (
+              '0 / 0'
+            )}
+          </span>
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-7 w-7"
+              disabled={matches.length === 0}
+              onClick={() => jumpToMatch(activeMatchIdx - 1)}
+              aria-label={t('viewer.prevMatch')}
+              data-testid="pdf-search-prev"
+            >
+              <ChevronUp className="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-7 w-7"
+              disabled={matches.length === 0}
+              onClick={() => jumpToMatch(activeMatchIdx + 1)}
+              aria-label={t('viewer.nextMatch')}
+              data-testid="pdf-search-next"
+            >
+              <ChevronDown className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Body: optional outline sidebar + page canvas viewport */}
+      <div className="flex min-h-[420px] max-h-[75vh] overflow-hidden">
+        {outlineOpen && outline.length > 0 && (
+          <aside
+            className="w-56 shrink-0 overflow-y-auto border-r bg-card/60 p-2 custom-scrollbar"
+            data-testid="pdf-outline-sidebar"
+          >
+            <p className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              {t('viewer.pdfOutline')}
+            </p>
+            <div className="space-y-0.5">{renderOutlineItems(outline)}</div>
+          </aside>
         )}
+
+        <div
+          ref={containerRef}
+          className="relative flex flex-1 justify-center overflow-auto p-4 custom-scrollbar"
+        >
+          {loading ? (
+            <div className="flex items-center justify-center py-24 text-muted-foreground">
+              <Loader2 className="size-6 animate-spin" />
+            </div>
+          ) : error ? (
+            <div className="py-16 text-center text-sm text-destructive">{error}</div>
+          ) : viewMode === 'continuous' ? (
+            <div className="flex flex-col items-center gap-4" data-testid="pdf-continuous-stack">
+              {pageNumbers.map((p) => (
+                <PdfPageSurface
+                  key={p}
+                  pageNo={p}
+                  scale={scale}
+                  rotation={rotation}
+                  disableTextSelection={textSelectionDisabled}
+                  searchQuery={searchQuery}
+                  activeMatchIndexInPage={
+                    activeMatch && activeMatch.page === p ? activeMatch.matchIndexInPage : null
+                  }
+                  loadPageDoc={loadPageDoc}
+                  lazy
+                  forceVisible={Math.abs(p - pageNumber) <= 1}
+                  onVisible={(visiblePage) => {
+                    setPageNumber(visiblePage)
+                    setPageInput(String(visiblePage))
+                  }}
+                  onError={setError}
+                  slotRef={(el) => {
+                    if (el) pageSlotRefs.current.set(p, el)
+                    else pageSlotRefs.current.delete(p)
+                  }}
+                />
+              ))}
+            </div>
+          ) : (
+            <PdfPageSurface
+              key={pageNumber}
+              pageNo={pageNumber}
+              scale={scale}
+              rotation={rotation}
+              disableTextSelection={textSelectionDisabled}
+              searchQuery={searchQuery}
+              activeMatchIndexInPage={
+                activeMatch && activeMatch.page === pageNumber ? activeMatch.matchIndexInPage : null
+              }
+              loadPageDoc={loadPageDoc}
+              onError={setError}
+            />
+          )}
+        </div>
       </div>
     </div>
   )

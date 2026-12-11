@@ -4,6 +4,8 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   GitBranch,
   Loader2,
   Pause,
@@ -49,6 +51,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { isValidStoreId } from './store-utils'
 
 function formatBytes(bytes?: number): string {
@@ -104,6 +107,14 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
   const [previewRes, setPreviewRes] = useState<MobilityPreviewResult | null>(null)
   const [creatingJob, setCreatingJob] = useState(false)
   const [mutatingJobId, setMutatingJobId] = useState<string | null>(null)
+  const [jobsPage, setJobsPage] = useState(1)
+  const jobsPageSize = 20
+  const [deleteGroupTarget, setDeleteGroupTarget] = useState<string | null>(null)
+  const [deletingGroup, setDeletingGroup] = useState(false)
+  const [confirmJobAction, setConfirmJobAction] = useState<{
+    job: adminAPI.MobilityJobRecord
+    action: 'cutover' | 'rollback' | 'cancel'
+  } | null>(null)
 
   const blobStores = useMemo(
     () => snapshot.stores.filter((s) => s.kind === 'blob'),
@@ -128,8 +139,9 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
       : ''
 
   const jobsQ = useQuery({
-    queryKey: ['admin-storage-mobility-jobs'],
-    queryFn: () => adminAPI.listAdminStorageMobilityJobs({ page: 1, pageSize: 30 }),
+    queryKey: ['admin-storage-mobility-jobs', jobsPage, jobsPageSize],
+    queryFn: () =>
+      adminAPI.listAdminStorageMobilityJobs({ page: jobsPage, pageSize: jobsPageSize }),
     refetchInterval: (q) => {
       const items = q.state.data?.items ?? []
       const hasActive = items.some((j) =>
@@ -140,6 +152,7 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
   })
 
   const jobs = jobsQ.data?.items ?? []
+  const jobsTotal = jobsQ.data?.total ?? jobs.length
 
   const requireToken = () => {
     const tok = bearerToken.trim()
@@ -202,12 +215,16 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
   const handleDeleteGroup = async (id: string) => {
     const tok = requireToken()
     if (!tok) return
+    setDeletingGroup(true)
     try {
       const snap = await adminAPI.deleteAdminStorageBlobGroup(tok, id)
       qc.setQueryData(['admin-storage-topology'], snap)
+      setDeleteGroupTarget(null)
       toast.success(t('storage.blobGroups.deletedToast', { id }))
     } catch (err) {
       toast.error(parseAdminError(err).message)
+    } finally {
+      setDeletingGroup(false)
     }
   }
 
@@ -270,6 +287,7 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
       else if (action === 'cutover') await adminAPI.cutoverAdminStorageMobilityJob(tok, jobId)
       else await adminAPI.rollbackAdminStorageMobilityJob(tok, jobId)
       toast.success(t('common.success'))
+      setConfirmJobAction(null)
       void qc.invalidateQueries({ queryKey: ['admin-storage-mobility-jobs'] })
       void qc.invalidateQueries({ queryKey: ['admin-storage-topology'] })
     } catch (err) {
@@ -358,7 +376,8 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                       size='sm'
                       variant='ghost'
                       className='h-7 text-xs text-destructive'
-                      onClick={() => void handleDeleteGroup(id)}
+                      onClick={() => setDeleteGroupTarget(id)}
+                      data-testid={`blob-group-delete-${id}`}
                     >
                       <Trash2 className='size-3.5' />
                     </Button>
@@ -717,7 +736,7 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                                 size='sm'
                                 className='h-7 px-2 text-xs'
                                 disabled={busy || !bearerToken.trim()}
-                                onClick={() => void handleJobAction(job.jobId, 'cutover')}
+                                onClick={() => setConfirmJobAction({ job, action: 'cutover' })}
                                 data-testid={`mobility-cutover-${job.jobId}`}
                               >
                                 <ShieldCheck className='mr-1 size-3' />
@@ -730,7 +749,8 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                                 variant='outline'
                                 className='h-7 px-2 text-xs'
                                 disabled={busy || !bearerToken.trim()}
-                                onClick={() => void handleJobAction(job.jobId, 'rollback')}
+                                onClick={() => setConfirmJobAction({ job, action: 'rollback' })}
+                                data-testid={`mobility-rollback-${job.jobId}`}
                               >
                                 <RotateCcw className='mr-1 size-3' />
                                 {t('storage.mobility.rollbackBtn')}
@@ -744,7 +764,8 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                                 variant='ghost'
                                 className='h-7 px-2 text-xs text-destructive'
                                 disabled={busy || !bearerToken.trim()}
-                                onClick={() => void handleJobAction(job.jobId, 'cancel')}
+                                onClick={() => setConfirmJobAction({ job, action: 'cancel' })}
+                                data-testid={`mobility-cancel-${job.jobId}`}
                               >
                                 <Square className='mr-1 size-3' />
                                 {t('common.cancel')}
@@ -759,6 +780,38 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
               </TableBody>
             </Table>
           </div>
+          {jobsTotal > jobsPageSize && (
+            <div
+              className='mt-3 flex items-center justify-between text-xs text-muted-foreground'
+              data-testid='storage-mobility-jobs-pagination'
+            >
+              <span>
+                {t('common.paginationSummary', { page: jobsPage, total: jobsTotal })}
+              </span>
+              <div className='flex items-center gap-2'>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={jobsPage <= 1}
+                  onClick={() => setJobsPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className='mr-1 size-3.5' />
+                  {t('common.prevPage')}
+                </Button>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={jobsPage * jobsPageSize >= jobsTotal}
+                  onClick={() => setJobsPage((p) => p + 1)}
+                >
+                  {t('common.nextPage')}
+                  <ChevronRight className='ml-1 size-3.5' />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -868,6 +921,59 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={deleteGroupTarget !== null}
+        onOpenChange={(o) => !o && setDeleteGroupTarget(null)}
+        destructive
+        title={t('storage.blobGroups.deleteConfirmTitle')}
+        desc={t('storage.blobGroups.deleteConfirmDesc', { id: deleteGroupTarget ?? '' })}
+        confirmText={t('common.delete')}
+        cancelBtnText={t('common.cancel')}
+        isLoading={deletingGroup}
+        handleConfirm={() => deleteGroupTarget && void handleDeleteGroup(deleteGroupTarget)}
+      />
+
+      <ConfirmDialog
+        open={confirmJobAction !== null}
+        onOpenChange={(o) => !o && setConfirmJobAction(null)}
+        destructive={confirmJobAction?.action !== 'cutover'}
+        title={
+          confirmJobAction?.action === 'cutover'
+            ? t('storage.mobility.cutoverConfirmTitle')
+            : confirmJobAction?.action === 'rollback'
+              ? t('storage.mobility.rollbackConfirmTitle')
+              : t('storage.mobility.cancelConfirmTitle')
+        }
+        desc={
+          confirmJobAction?.action === 'cutover'
+            ? t('storage.mobility.cutoverConfirmDesc', {
+                jobId: confirmJobAction.job.jobId,
+                source: confirmJobAction.job.sourceStoreId,
+                target: confirmJobAction.job.targetStoreId || '',
+              })
+            : confirmJobAction?.action === 'rollback'
+              ? t('storage.mobility.rollbackConfirmDesc', {
+                  jobId: confirmJobAction.job.jobId,
+                })
+              : t('storage.mobility.cancelConfirmDesc', {
+                  jobId: confirmJobAction?.job.jobId ?? '',
+                })
+        }
+        confirmText={
+          confirmJobAction?.action === 'cutover'
+            ? t('storage.mobility.cutoverBtn')
+            : confirmJobAction?.action === 'rollback'
+              ? t('storage.mobility.rollbackBtn')
+              : t('common.confirm')
+        }
+        cancelBtnText={t('common.cancel')}
+        isLoading={mutatingJobId !== null}
+        handleConfirm={() =>
+          confirmJobAction &&
+          void handleJobAction(confirmJobAction.job.jobId, confirmJobAction.action)
+        }
+      />
     </div>
   )
 }

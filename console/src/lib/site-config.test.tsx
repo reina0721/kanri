@@ -97,6 +97,10 @@ it('refreshes public branding from the runtime form after saving and restoring a
   await userEvent.click(screen.getByRole('button', { name: 'Save & Apply' }))
   await expect.poll(() => document.title).toContain('Ocean Archive')
   await userEvent.click(screen.getByRole('button', { name: 'Rollback to Here' }))
+  expect(version).toBe(2)
+  await userEvent.click(
+    screen.getByRole('alertdialog').getByRole('button', { name: 'Rollback to Here' }),
+  )
   await expect.poll(() => document.title).toContain(fixture.data.siteName)
   expect(version).toBe(3)
   expect(request.mock.calls.filter(([req]) => req.url === '/api/v1/site/config')).toHaveLength(3)

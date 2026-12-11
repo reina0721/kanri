@@ -76,6 +76,7 @@ type FeatureFlag struct {
 	KillSwitch     bool
 	RolloutPercent int
 	AllowRoles     []string
+	DenyRoles      []string
 	AllowUIDs      []int64
 	DenyUIDs       []int64
 	Variant        string
@@ -104,6 +105,7 @@ type CreateFlagInput struct {
 	KillSwitch     bool
 	RolloutPercent int
 	AllowRoles     []string
+	DenyRoles      []string
 	AllowUIDs      []int64
 	DenyUIDs       []int64
 	Variant        string
@@ -118,6 +120,7 @@ type PatchFlagInput struct {
 	KillSwitch     *bool
 	RolloutPercent *int
 	AllowRoles     *[]string
+	DenyRoles      *[]string
 	AllowUIDs      *[]int64
 	DenyUIDs       *[]int64
 	Variant        *string
@@ -435,6 +438,11 @@ func LoadMailDelivery(ctx context.Context, reader runtimecfg.Reader) (MailDelive
 		FromName:       cur.FromName,
 		TimeoutSeconds: cur.TimeoutSeconds,
 	}, ver, true, nil
+}
+
+// FlagSearcher optionally extends Store with server-side search filtering over feature flags.
+type FlagSearcher interface {
+	SearchFlags(ctx context.Context, query string, page, pageSize int) ([]FeatureFlag, int64, error)
 }
 
 // Store is the full administrative and runtime contract provided as "runtimecfg.store@1".

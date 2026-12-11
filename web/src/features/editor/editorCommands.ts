@@ -187,3 +187,28 @@ export function insertHeadingAtStart(view: EditorView, level: 1 | 2 | 3) {
   view.dispatch(transaction)
   view.focus()
 }
+
+export function insertLinePrefix(view: EditorView, prefix: string) {
+  const { from, to } = view.state.selection.main
+  const startLine = view.state.doc.lineAt(from)
+  const endLine = view.state.doc.lineAt(to)
+  const changes: Array<{ from: number; to: number; insert: string }> = []
+  let orderedIndex = 1
+
+  for (let lineNo = startLine.number; lineNo <= endLine.number; lineNo += 1) {
+    const line = view.state.doc.line(lineNo)
+    const effectivePrefix = prefix === '1. ' ? `${orderedIndex}. ` : prefix
+    orderedIndex += 1
+    if (line.text.startsWith(effectivePrefix)) {
+      changes.push({ from: line.from, to: line.from + effectivePrefix.length, insert: '' })
+    } else {
+      changes.push({ from: line.from, to: line.from, insert: effectivePrefix })
+    }
+  }
+
+  view.dispatch({
+    changes,
+    scrollIntoView: true,
+  })
+  view.focus()
+}

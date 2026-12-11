@@ -11,9 +11,19 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { SubmitApprovalModal } from '@/features/approvals/SubmitApprovalModal'
+import { CollabPresenceBar } from '@/features/collab/CollabPresenceBar'
+import { LockBadgeBar } from '@/features/collab/LockBadgeBar'
+import { KanriYjsProvider } from '@/features/collab/yjsProvider'
 import { ConflictMergeModal } from '@/features/editor/ConflictMergeModal'
+import { resolveEditorLanguage } from '@/features/editor/languageRegistry'
 import type { MarkdownEditorRef } from '@/features/editor/MarkdownEditor'
 import { useExternalUnloadBlocker } from '@/features/editor/useExternalUnloadBlocker'
 import { BacklinksPanel } from '@/features/links/BacklinksPanel'
@@ -27,6 +37,7 @@ import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft, type LocalDraftRecord } from '@/lib/draftStorage'
 import { resolveApiUrl } from '@/lib/api/client'
+import * as commentsAPI from '@/lib/api/comments'
 import {
   isApprovalRequiredError,
   isConflictError,
@@ -35,12 +46,22 @@ import {
 } from '@/lib/api/errors'
 import * as linksAPI from '@/lib/api/links'
 import * as nodesAPI from '@/lib/api/nodes'
+import * as recentAPI from '@/lib/api/recent'
 import type { BreadcrumbItem, Space, SpaceNode, TextContentPayload } from '@/lib/api/types'
-import { getCodeLanguage, hasCapability, isMarkdownFile } from '@/lib/capabilities'
+import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
+import {
+  exportDocumentPdf,
+  exportPureMarkdown,
+  exportStandaloneHtml,
+  printDocument,
+} from '@/lib/documentExport'
+import { subscribeRealtimeEventType } from '@/lib/realtime/realtimeClient'
 import { sanitizeFilename } from '@/lib/windowsFilename'
 import { useDrawersStore } from '@/stores/drawers'
 import { useFavoritesStore } from '@/stores/favorites'
 import { useLayoutPortalsStore } from '@/stores/layoutPortals'
+import { isLockActive, useLocksStore } from '@/stores/locks'
+import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useTreeStore } from '@/stores/tree'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -48,14 +69,22 @@ import {
   CheckSquare,
   Download,
   Edit3,
+  FileCode2,
+  FileDown,
+  FileText,
   GitPullRequestDraft,
   History,
   Loader2,
+  MessageSquare,
+  MessageSquarePlus,
+  Printer,
+  Radio,
   Save,
   Share2,
   Shield,
   Star,
   Tag,
+  Users,
   X,
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -63,6 +92,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
+import { yCollab } from 'y-codemirror.next'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
 import { DocumentMetadataBar } from './DocumentMetadataBar'
 
@@ -92,13 +122,30 @@ export function DocumentView({
   const openHistory = useDrawersStore((s) => s.openHistory)
   const openShare = useDrawersStore((s) => s.openShare)
   const openApprovals = useDrawersStore((s) => s.openApprovals)
+  const openComments = useDrawersStore((s) => s.openComments)
   const isBookmarked = useFavoritesStore((s) => s.isBookmarked(space.spaceId, node.nodeId))
   const toggleBookmark = useFavoritesStore((s) => s.toggleBookmark)
   const tocPaneRoot = useLayoutPortalsStore((s) => s.tocPaneRoot)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
+  const profile = useSessionStore((s) => s.profile)
   const approvalsEnabled = useSiteConfigStore((s) => s.config.features.approvalsEnabled)
+  const commentsEnabled = useSiteConfigStore((s) => s.config.features.commentsEnabled)
+  const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
+  const collabEnabled = useSiteConfigStore((s) => s.config.features.collabEnabled)
+  const rawNodeLock = useLocksStore(
+    (s) => s.locksBySpace[space.spaceId]?.[node.nodeId] ?? null,
+  )
+  const activeLock = locksEnabled && isLockActive(rawNodeLock) ? rawNodeLock : null
+  const isExclusivelyLockedByOther = Boolean(
+    activeLock &&
+      activeLock.kind === 'exclusive' &&
+      activeLock.holderId &&
+      activeLock.holderId !== profile?.accountId,
+  )
   const retention = useSpaceRetentionStatus(space.spaceId)
   const queryClient = useQueryClient()
+  const previewContainerRef = useRef<HTMLDivElement | null>(null)
+  const handledCommentLinkRef = useRef<string | null>(null)
 
   const [loading, setLoading] = useState(true)
   const [doc, setDoc] = useState<TextContentPayload | null>(null)
@@ -127,7 +174,20 @@ export function DocumentView({
   const [tagDraft, setTagDraft] = useState('')
   const [savingTags, setSavingTags] = useState(false)
 
+  // Floating text-selection annotation popover
+  const [selectionQuote, setSelectionQuote] = useState<{
+    text: string
+    top: number
+    left: number
+  } | null>(null)
+
+  // Collaborative editing state (Yjs)
+  const [collabMode, setCollabMode] = useState(false)
+  const [collabProvider, setCollabProvider] = useState<KanriYjsProvider | null>(null)
+  const [collabSynced, setCollabSynced] = useState(false)
+
   const isEditing = searchParams.get('mode') === 'edit'
+  const deepLinkCommentId = searchParams.get('commentId')
   const canEdit =
     doc !== null ? doc.canEdit : hasCapability(node.effectiveCapabilities, 'edit')
   const canDownload =
@@ -153,8 +213,96 @@ export function DocumentView({
     retry: false,
   })
 
+  const openCommentsQ = useQuery({
+    queryKey: ['node-comments-open-count', space.spaceId, node.nodeId],
+    queryFn: ({ signal }) =>
+      commentsAPI.listNodeComments(space.spaceId, node.nodeId, {
+        status: 'open',
+        page: 1,
+        pageSize: 1,
+        signal,
+      }),
+    enabled: Boolean(commentsEnabled && space.spaceId && node.nodeId),
+    staleTime: 30_000,
+    retry: false,
+  })
+
   const backlinks = backlinksQ.data ?? []
   const outgoingLinks = outgoingLinksQ.data ?? []
+  const openCommentsCount = openCommentsQ.data?.total ?? 0
+
+  // Keep open comment count synced with live comment events
+  useEffect(() => {
+    if (!commentsEnabled) return
+    return subscribeRealtimeEventType(/^comment\./i, (evt) => {
+      if (evt.spaceId === space.spaceId && evt.nodeId === node.nodeId) {
+        void queryClient.invalidateQueries({
+          queryKey: ['node-comments-open-count', space.spaceId, node.nodeId],
+        })
+      }
+    })
+  }, [commentsEnabled, space.spaceId, node.nodeId, queryClient])
+
+  // Auto-open CommentsDrawer when deep-linked with ?commentId=...
+  useEffect(() => {
+    if (!commentsEnabled || !deepLinkCommentId) return
+    if (handledCommentLinkRef.current === deepLinkCommentId) return
+    handledCommentLinkRef.current = deepLinkCommentId
+    openComments(space.spaceId, node, {
+      highlightCommentId: deepLinkCommentId,
+      initialVersionNo: doc?.versionNo ?? node.currentVersionNo,
+    })
+  }, [commentsEnabled, deepLinkCommentId, openComments, space.spaceId, node, doc?.versionNo])
+
+  // Manage Yjs collaborative editing provider lifecycle
+  useEffect(() => {
+    if (!isEditing || !canEdit || !collabEnabled || !collabMode || isExclusivelyLockedByOther) {
+      setCollabProvider(null)
+      setCollabSynced(false)
+      return
+    }
+    const provider = new KanriYjsProvider({
+      spaceId: space.spaceId,
+      nodeId: node.nodeId,
+      user: {
+        accountId: profile?.accountId,
+        name: profile?.nickname?.trim() || profile?.username || 'Editor',
+        avatar: profile?.avatar,
+      },
+    })
+    setCollabProvider(provider)
+    const unsub = provider.subscribeStatus((snap) => {
+      setCollabSynced(snap.synced)
+      if (snap.synced) {
+        setDraft(provider.getText())
+      }
+    })
+    return () => {
+      unsub()
+      provider.destroy()
+      setCollabProvider(null)
+      setCollabSynced(false)
+    }
+  }, [
+    isEditing,
+    canEdit,
+    collabEnabled,
+    collabMode,
+    isExclusivelyLockedByOther,
+    space.spaceId,
+    node.nodeId,
+    profile?.accountId,
+    profile?.nickname,
+    profile?.username,
+    profile?.avatar,
+  ])
+
+  const collabExtension = useMemo(() => {
+    if (!collabProvider || !collabSynced) return null
+    return yCollab(collabProvider.ytext, collabProvider.awareness, {
+      undoManager: collabProvider.undoManager,
+    })
+  }, [collabProvider, collabSynced])
 
   const isDirty = Boolean(isEditing && doc && draft !== doc.content)
   useExternalUnloadBlocker(isDirty)
@@ -172,6 +320,7 @@ export function DocumentView({
         if (signal?.aborted) return
         setDoc(data)
         setDraft(data.content)
+        void recentAPI.recordMyRecent(space.spaceId, node.nodeId, 'view').catch(() => {})
         const saved = await loadLocalDraft(space.spaceId, node.nodeId)
         if (!signal?.aborted) {
           if (saved && saved.content !== data.content) {
@@ -199,15 +348,16 @@ export function DocumentView({
   }, [loadContent, node.currentVersionNo])
 
   const enterEdit = () => {
-    if (!canEdit) return
+    if (!canEdit || isExclusivelyLockedByOther) return
     setSearchParams({ mode: 'edit' })
   }
 
   const requestExitEdit = () => {
-    if (isDirty) {
+    if (isDirty && !collabMode) {
       setExitGuardOpen(true)
       return
     }
+    setCollabMode(false)
     setSearchParams({})
   }
 
@@ -235,6 +385,7 @@ export function DocumentView({
 
   const confirmExitEdit = () => {
     setExitGuardOpen(false)
+    setCollabMode(false)
     if (doc) setDraft(doc.content)
     setRecoverableDraft(null)
     void clearLocalDraft(space.spaceId, node.nodeId)
@@ -274,6 +425,7 @@ export function DocumentView({
         setConflictOpen(false)
         setRecoverableDraft(null)
         void clearLocalDraft(space.spaceId, node.nodeId)
+        void recentAPI.recordMyRecent(space.spaceId, node.nodeId, 'edit').catch(() => {})
         void queryClient.invalidateQueries({ queryKey: ['node-backlinks', space.spaceId] })
         void queryClient.invalidateQueries({
           queryKey: ['node-outgoing-links', space.spaceId, node.nodeId],
@@ -442,6 +594,42 @@ export function DocumentView({
   )
   const headingsSection = useHeadingsSection(tocEntries)
 
+  const handlePreviewSelection = useCallback(() => {
+    if (!commentsEnabled) {
+      setSelectionQuote(null)
+      return
+    }
+    const container = previewContainerRef.current
+    const sel = window.getSelection()
+    if (!container || !sel || sel.isCollapsed || sel.rangeCount === 0) {
+      setSelectionQuote(null)
+      return
+    }
+    const text = sel.toString().trim()
+    if (text.length < 2 || text.length > 500) {
+      setSelectionQuote(null)
+      return
+    }
+    const range = sel.getRangeAt(0)
+    if (!container.contains(range.commonAncestorContainer)) {
+      setSelectionQuote(null)
+      return
+    }
+    const rangeRect = range.getBoundingClientRect()
+    const containerRect = container.getBoundingClientRect()
+    setSelectionQuote({
+      text,
+      top: Math.max(8, rangeRect.top - containerRect.top - 36),
+      left: Math.max(
+        8,
+        Math.min(
+          containerRect.width - 170,
+          rangeRect.left - containerRect.left + rangeRect.width / 2 - 75,
+        ),
+      ),
+    })
+  }, [commentsEnabled])
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20 text-muted-foreground">
@@ -461,14 +649,7 @@ export function DocumentView({
     )
   }
 
-  const codeLang = getCodeLanguage(node.name, doc.mimeType)
-  const editorLanguage: 'markdown' | 'json' | 'yaml' | 'plaintext' = isMd
-    ? 'markdown'
-    : codeLang === 'json'
-      ? 'json'
-      : codeLang === 'yaml'
-        ? 'yaml'
-        : 'plaintext'
+  const editorLanguage = resolveEditorLanguage(node.name, doc.mimeType)
 
   if (isEditing && canEdit) {
     return (
@@ -479,11 +660,39 @@ export function DocumentView({
             <span className="rounded bg-muted-surface px-1.5 py-0.5 text-xs text-muted-foreground">
               {t('viewer.versionTag', { version: doc.versionNo })}
             </span>
-            {isDirty && (
+            {isDirty && !collabMode && (
               <span className="h-2 w-2 rounded-full bg-amber-500" title="Unsaved changes" />
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {collabEnabled && !isExclusivelyLockedByOther && (
+              <Button
+                type="button"
+                size="sm"
+                variant={collabMode ? 'default' : 'outline'}
+                onClick={() => setCollabMode((v) => !v)}
+                className="gap-1.5"
+                data-testid="editor-collab-toggle"
+              >
+                {collabMode ? (
+                  <Radio className="size-3.5 animate-pulse" />
+                ) : (
+                  <Users className="size-3.5" />
+                )}
+                <span>
+                  {collabMode ? t('collab.leaveLiveBtn') : t('collab.startLiveBtn')}
+                </span>
+              </Button>
+            )}
+            {locksEnabled && !activeLock && (
+              <LockBadgeBar
+                spaceId={space.spaceId}
+                nodeId={node.nodeId}
+                canEdit={canEdit}
+                canManageAcl={canManageAcl}
+                compact
+              />
+            )}
             <Input
               value={changeNote}
               onChange={(e) => setChangeNote(e.target.value)}
@@ -491,23 +700,25 @@ export function DocumentView({
               className="h-8 w-52 text-xs sm:w-64"
               data-testid="editor-change-note"
             />
-            <Button
-              size="sm"
-              onClick={() => void handleSave(false)}
-              disabled={saving}
-              className="gap-1.5"
-              data-testid="editor-save-btn"
-            >
-              <Save className="size-3.5" />
-              <span>{saving ? t('common.saving') : t('viewer.saveDoc')}</span>
-            </Button>
+            {!collabMode && (
+              <Button
+                size="sm"
+                onClick={() => void handleSave(false)}
+                disabled={saving}
+                className="gap-1.5"
+                data-testid="editor-save-btn"
+              >
+                <Save className="size-3.5" />
+                <span>{saving ? t('common.saving') : t('viewer.saveDoc')}</span>
+              </Button>
+            )}
             {approvalsEnabled && (
               <Button
                 size="sm"
                 variant="outline"
                 disabled={saving}
                 onClick={() => {
-                  setApprovalProposedContent(draft)
+                  setApprovalProposedContent(collabProvider ? collabProvider.getText() : draft)
                   setApprovalTriggeredByPolicy(false)
                   setApprovalModalOpen(true)
                 }}
@@ -531,7 +742,45 @@ export function DocumentView({
           </div>
         </div>
 
-        {recoverableDraft && (
+        {locksEnabled && activeLock && (
+          <div className="border-b px-4 py-1.5">
+            <LockBadgeBar
+              spaceId={space.spaceId}
+              nodeId={node.nodeId}
+              canEdit={canEdit}
+              canManageAcl={canManageAcl}
+              compact
+            />
+          </div>
+        )}
+
+        {collabMode && collabProvider && (
+          <CollabPresenceBar
+            provider={collabProvider}
+            spaceId={space.spaceId}
+            nodeId={node.nodeId}
+            changeNote={changeNote}
+            onArchived={(res) => {
+              const latestText = collabProvider.getText()
+              setDoc((prev) =>
+                prev ? { ...prev, content: latestText, versionNo: res.versionNo } : prev,
+              )
+              setDraft(latestText)
+              setChangeNote('')
+              const updatedNode: SpaceNode = {
+                ...node,
+                currentVersionNo: res.versionNo,
+                sizeBytes: res.sizeBytes,
+                blobHash: res.blobHash,
+                updatedAt: new Date().toISOString(),
+              }
+              upsertNode(updatedNode)
+              onNodeUpdated(updatedNode)
+            }}
+          />
+        )}
+
+        {recoverableDraft && !collabMode && (
           <div
             className="flex flex-wrap items-center justify-between gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-900 dark:text-amber-200"
             data-testid="editor-draft-recovery-banner"
@@ -549,27 +798,36 @@ export function DocumentView({
         )}
 
         <div className="min-h-0 flex-1 overflow-hidden">
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center text-muted-foreground">
-                <Loader2 className="size-6 animate-spin" />
-              </div>
-            }
-          >
-            <MarkdownEditor
-              ref={editorRef}
-              key={`${node.nodeId}-${doc.versionNo}-${editorResetRev}`}
-              initialValue={draft}
-              onChange={setDraft}
-              spaceId={space.spaceId}
-              nodeId={node.nodeId}
-              parentId={node.parentId}
-              spaceFileLimit={space.maxFileSizeBytes}
-              path={`s/${space.spaceId}/node/${node.nodeId}`}
-              mode={isMd ? 'markdown' : 'code'}
-              language={editorLanguage}
-            />
-          </Suspense>
+          {collabMode && !collabSynced ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="size-5 animate-spin" />
+              <span>{t('collab.statusSyncing')}</span>
+            </div>
+          ) : (
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center text-muted-foreground">
+                  <Loader2 className="size-6 animate-spin" />
+                </div>
+              }
+            >
+              <MarkdownEditor
+                ref={editorRef}
+                key={`${node.nodeId}-${doc.versionNo}-${editorResetRev}-${collabMode ? 'collab' : 'local'}`}
+                initialValue={collabMode && collabProvider ? collabProvider.getText() : draft}
+                onChange={setDraft}
+                spaceId={space.spaceId}
+                nodeId={node.nodeId}
+                parentId={node.parentId}
+                spaceFileLimit={space.maxFileSizeBytes}
+                path={`s/${space.spaceId}/node/${node.nodeId}`}
+                mode={isMd ? 'markdown' : 'code'}
+                language={editorLanguage}
+                mimeType={doc.mimeType}
+                collabExtension={collabExtension}
+              />
+            </Suspense>
+          )}
         </div>
 
         <ConflictMergeModal
@@ -687,7 +945,13 @@ export function DocumentView({
                   key={tag}
                   className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs"
                 >
-                  #{tag}
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/tags?tag=${encodeURIComponent(tag)}`)}
+                    className="hover:text-primary transition-colors"
+                  >
+                    #{tag}
+                  </button>
                   {canEdit && (
                     <button
                       type="button"
@@ -736,6 +1000,12 @@ export function DocumentView({
             <Button
               size="sm"
               onClick={enterEdit}
+              disabled={isExclusivelyLockedByOther}
+              title={
+                isExclusivelyLockedByOther
+                  ? t('locks.editBlockedByExclusiveLock')
+                  : undefined
+              }
               className="gap-1.5"
               data-testid="doc-edit-btn"
             >
@@ -743,17 +1013,112 @@ export function DocumentView({
               <span>{t('viewer.editDoc')}</span>
             </Button>
           )}
-          {canDownload && (
+          {locksEnabled && !activeLock && (
+            <LockBadgeBar
+              spaceId={space.spaceId}
+              nodeId={node.nodeId}
+              canEdit={canEdit}
+              canManageAcl={canManageAcl}
+            />
+          )}
+          {commentsEnabled && (
             <Button
               size="sm"
               variant="outline"
-              onClick={() => void handleDownload()}
+              onClick={() =>
+                openComments(space.spaceId, node, { initialVersionNo: doc.versionNo })
+              }
               className="gap-1.5"
-              data-testid="doc-download-btn"
+              data-testid="doc-comments-btn"
             >
-              <Download className="size-3.5" />
-              <span>{t('viewer.download')}</span>
+              <MessageSquare className="size-3.5" />
+              <span>{t('comments.buttonLabel')}</span>
+              {openCommentsCount > 0 && (
+                <span
+                  className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary"
+                  data-testid="doc-comments-badge"
+                >
+                  {openCommentsCount > 99 ? '99+' : openCommentsCount}
+                </span>
+              )}
             </Button>
+          )}
+          {canDownload && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void handleDownload()}
+                className="gap-1.5"
+                data-testid="doc-download-btn"
+              >
+                <Download className="size-3.5" />
+                <span>{t('viewer.download')}</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => printDocument()}
+                className="gap-1.5 print:hidden"
+                title={t('viewer.print')}
+                data-testid="doc-print-btn"
+              >
+                <Printer className="size-3.5" />
+                <span className="hidden sm:inline">{t('viewer.print')}</span>
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 print:hidden"
+                    data-testid="doc-export-btn"
+                  >
+                    <FileDown className="size-3.5" />
+                    <span>{t('viewer.exportMenu')}</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    data-testid="doc-export-pdf"
+                    onClick={() =>
+                      void exportDocumentPdf({
+                        watermarkOnDownload: Boolean(space.watermarkOnDownload),
+                        downloadServerPdf: space.watermarkOnDownload ? handleDownload : undefined,
+                      })
+                    }
+                  >
+                    <Printer className="size-3.5" />
+                    <span>{t('viewer.exportPdf')}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    data-testid="doc-export-md"
+                    onClick={() => exportPureMarkdown(node.name, doc.content)}
+                  >
+                    <FileText className="size-3.5" />
+                    <span>{t('viewer.exportMarkdown')}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    data-testid="doc-export-html"
+                    onClick={() =>
+                      exportStandaloneHtml(
+                        node.name,
+                        node.name,
+                        previewContainerRef.current?.querySelector('.page-viewer__content') ??
+                          previewContainerRef.current,
+                        doc.content,
+                      )
+                    }
+                  >
+                    <FileCode2 className="size-3.5" />
+                    <span>{t('viewer.exportHtml')}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
           )}
           {canHistory && (
             <Button
@@ -806,6 +1171,15 @@ export function DocumentView({
         </div>
       </div>
 
+      {locksEnabled && activeLock && (
+        <LockBadgeBar
+          spaceId={space.spaceId}
+          nodeId={node.nodeId}
+          canEdit={canEdit}
+          canManageAcl={canManageAcl}
+        />
+      )}
+
       <DocumentMetadataBar
         spaceId={space.spaceId}
         node={node}
@@ -818,24 +1192,59 @@ export function DocumentView({
         watermarkText={doc.watermarkText}
         disableDownload={!canDownload}
       >
-        {isMd ? (
-          <div className="page-viewer__content min-h-[300px] rounded-xl border bg-card/40 p-6 sm:p-8">
-            <MarkdownPreview
+        <div
+          ref={previewContainerRef}
+          className="relative"
+          onMouseUp={handlePreviewSelection}
+          onMouseDown={() => {
+            if (selectionQuote) setSelectionQuote(null)
+          }}
+        >
+          {selectionQuote && commentsEnabled && (
+            <div
+              className="absolute z-20"
+              style={{ top: selectionQuote.top, left: selectionQuote.left }}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 gap-1.5 rounded-full px-3 text-xs shadow-md"
+                data-testid="annotate-selection-btn"
+                onClick={() => {
+                  const quote = selectionQuote.text
+                  setSelectionQuote(null)
+                  window.getSelection()?.removeAllRanges()
+                  openComments(space.spaceId, node, {
+                    initialQuote: quote,
+                    initialVersionNo: doc.versionNo,
+                  })
+                }}
+              >
+                <MessageSquarePlus className="size-3.5" />
+                <span>{t('comments.annotateSelection')}</span>
+              </Button>
+            </div>
+          )}
+          {isMd ? (
+            <div className="page-viewer__content min-h-[300px] rounded-xl border bg-card/40 p-6 sm:p-8">
+              <MarkdownPreview
+                content={doc.content}
+                path={`s/${space.spaceId}/node/${node.nodeId}`}
+                showToc={false}
+                enableHeadlineLinks={false}
+                outgoingLinks={outgoingLinks}
+                onCreateMissingPage={canCreateSibling ? (title) => void handleCreateMissingPage(title) : undefined}
+              />
+            </div>
+          ) : (
+            <StructuredTextPreview
+              name={node.name}
+              mimeType={doc.mimeType}
               content={doc.content}
-              path={`s/${space.spaceId}/node/${node.nodeId}`}
-              showToc={false}
-              enableHeadlineLinks={false}
-              outgoingLinks={outgoingLinks}
-              onCreateMissingPage={canCreateSibling ? (title) => void handleCreateMissingPage(title) : undefined}
             />
-          </div>
-        ) : (
-          <StructuredTextPreview
-            name={node.name}
-            mimeType={doc.mimeType}
-            content={doc.content}
-          />
-        )}
+          )}
+        </div>
       </WatermarkShield>
 
       <BacklinksPanel

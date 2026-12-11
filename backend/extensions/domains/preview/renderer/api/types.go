@@ -31,6 +31,9 @@ type ArtifactStatus struct {
 	ThumbBlobHash string
 	PageCount     int
 	ErrorCode     string
+	OCRStatus     string
+	OCREngine     string
+	OCRUpdatedAt  int64
 	UpdatedAt     int64
 }
 
@@ -43,6 +46,66 @@ type WatermarkActor struct {
 	ClientIP  string
 }
 
+// AdminPreviewStatus reports runtime preview/OCR configuration summary and cached artifact metrics.
+type AdminPreviewStatus struct {
+	Enabled            bool
+	ExternalConfigured bool
+	ExternalEnabled    bool
+	ExternalURL        string
+	CJKFontConfigured  bool
+	WatermarkEnabled   bool
+	WatermarkTiled     bool
+	WatermarkOpacity   float64
+	WatermarkRotation  int
+	WatermarkFontSize  int
+	OCREnabled         bool
+	OCRDriver          string
+	ArtifactCount      int64
+	ArtifactTotalBytes int64
+}
+
+// ProbeExternalInput carries optional candidate Gotenberg converter settings to test.
+// Blank fields inherit from persisted preview.renderer runtime settings.
+type ProbeExternalInput struct {
+	ExternalServiceURL     string
+	ExternalServiceToken   string
+	ExternalTimeoutSeconds int
+	AllowedInternalCIDRs   []string
+}
+
+// ProbeOCRInput carries optional candidate OCR engine settings to test.
+// Blank fields inherit from persisted preview.ocr runtime settings.
+type ProbeOCRInput struct {
+	Driver               string
+	Endpoint             string
+	APIToken             string
+	HTTPFormat           string
+	AcceptsPDF           *bool
+	TesseractBin         string
+	Languages            string
+	TimeoutSeconds       int
+	AllowedInternalCIDRs []string
+}
+
+// WatermarkSampleInput carries optional candidate watermark parameters for visual preview.
+// Omitted fields inherit from persisted preview.renderer runtime settings.
+type WatermarkSampleInput struct {
+	Text     string
+	Opacity  *float64
+	Rotation *int
+	FontSize *int
+	Tiled    *bool
+}
+
+// WatermarkSampleResult holds the generated watermarked PNG sample card and metadata.
+type WatermarkSampleResult struct {
+	MIMEType string
+	PNGBytes []byte
+	Width    int
+	Height   int
+	Text     string
+}
+
 // Service is the domain service contract ("preview.service@1").
 type Service interface {
 	docpreview.Converter
@@ -52,4 +115,8 @@ type Service interface {
 	GetNodePreviewPage(ctx context.Context, spaceID, nodeID string, actor WatermarkActor, superAdmin bool, page int) (pdfBytes []byte, watermarked bool, err error)
 	RenderBlob(ctx context.Context, sha256, filename, mimeType string, force bool) (ArtifactStatus, error)
 	ReferencedBlobHashes(ctx context.Context) (map[string]struct{}, error)
+	GetAdminStatus(ctx context.Context) (AdminPreviewStatus, error)
+	ProbeExternal(ctx context.Context, in ProbeExternalInput) (docpreview.ProbeResult, error)
+	ProbeOCR(ctx context.Context, in ProbeOCRInput) (docpreview.OCRProbeResult, error)
+	GenerateWatermarkSample(ctx context.Context, in WatermarkSampleInput) (WatermarkSampleResult, error)
 }

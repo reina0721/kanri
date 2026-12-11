@@ -199,7 +199,9 @@
             "POST /api/v1/admin/webhooks",
             "PATCH /api/v1/admin/webhooks/{webhookId}",
             "DELETE /api/v1/admin/webhooks/{webhookId}",
+            "POST /api/v1/admin/webhooks/{webhookId}/rotate-secret",
             "GET /api/v1/admin/webhooks/{webhookId}/deliveries",
+            "POST /api/v1/admin/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver",
             "POST /api/v1/admin/webhooks/{webhookId}/test"
           ]
         },

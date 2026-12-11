@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Download,
   Eye,
@@ -69,6 +71,10 @@ export function MaintenancePanel() {
   const [selectedRetention, setSelectedRetention] = useState('')
   const [modeFilter, setModeFilter] = useState('')
   const [sourceFilter, setSourceFilter] = useState('')
+  const [reportsPage, setReportsPage] = useState(1)
+  const reportsPageSize = 20
+  const [backupsPage, setBackupsPage] = useState(1)
+  const backupsPageSize = 20
 
   const [runningMode, setRunningMode] = useState<string | null>(null)
   const [latestReport, setLatestReport] = useState<adminAPI.MaintenanceReportRecord | null>(null)
@@ -88,19 +94,20 @@ export function MaintenancePanel() {
   })
 
   const reportsQ = useQuery({
-    queryKey: ['admin-maintenance-reports', modeFilter, sourceFilter],
+    queryKey: ['admin-maintenance-reports', modeFilter, sourceFilter, reportsPage, reportsPageSize],
     queryFn: () =>
       adminAPI.listMaintenanceReports({
         mode: modeFilter || undefined,
         source: sourceFilter || undefined,
-        page: 1,
-        pageSize: 20,
+        page: reportsPage,
+        pageSize: reportsPageSize,
       }),
   })
 
   const backupsQ = useQuery({
-    queryKey: ['admin-maintenance-backups'],
-    queryFn: () => adminAPI.listMaintenanceBackups({ page: 1, pageSize: 20 }),
+    queryKey: ['admin-maintenance-backups', backupsPage, backupsPageSize],
+    queryFn: () =>
+      adminAPI.listMaintenanceBackups({ page: backupsPage, pageSize: backupsPageSize }),
     retry: false,
   })
 
@@ -193,7 +200,9 @@ export function MaintenancePanel() {
   const retentions = targets?.retentions ?? []
   const checkpoints = targets?.checkpoints ?? []
   const reports = reportsQ.data?.items ?? []
+  const reportsPageMeta = reportsQ.data?.page
   const backups = backupsQ.data?.items ?? []
+  const backupsTotal = backupsQ.data?.total ?? backups.length
 
   return (
     <div className='space-y-5' data-testid='system-maintenance-panel'>
@@ -577,6 +586,38 @@ export function MaintenancePanel() {
               </TableBody>
             </Table>
           </div>
+          {backupsTotal > backupsPageSize && (
+            <div
+              className='flex items-center justify-between text-xs text-muted-foreground'
+              data-testid='maintenance-backups-pagination'
+            >
+              <span>
+                {t('common.paginationSummary', { page: backupsPage, total: backupsTotal })}
+              </span>
+              <div className='flex items-center gap-2'>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={backupsPage <= 1}
+                  onClick={() => setBackupsPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className='mr-1 size-3.5' />
+                  {t('common.prevPage')}
+                </Button>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={backupsPage * backupsPageSize >= backupsTotal}
+                  onClick={() => setBackupsPage((p) => p + 1)}
+                >
+                  {t('common.nextPage')}
+                  <ChevronRight className='ml-1 size-3.5' />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -592,7 +633,10 @@ export function MaintenancePanel() {
           <div className='flex flex-wrap items-center gap-2'>
             <select
               value={modeFilter}
-              onChange={(e) => setModeFilter(e.target.value)}
+              onChange={(e) => {
+                setModeFilter(e.target.value)
+                setReportsPage(1)
+              }}
               className='h-8 rounded-md border border-input bg-background px-2 text-xs'
             >
               <option value=''>{t('system.maintenance.allModes')}</option>
@@ -604,7 +648,10 @@ export function MaintenancePanel() {
             </select>
             <select
               value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value)}
+              onChange={(e) => {
+                setSourceFilter(e.target.value)
+                setReportsPage(1)
+              }}
               className='h-8 rounded-md border border-input bg-background px-2 text-xs'
             >
               <option value=''>{t('system.maintenance.allSources')}</option>
@@ -696,6 +743,44 @@ export function MaintenancePanel() {
               </TableBody>
             </Table>
           </div>
+          {reportsPageMeta && reportsPageMeta.total > reportsPageSize && (
+            <div
+              className='mt-3 flex items-center justify-between text-xs text-muted-foreground'
+              data-testid='maintenance-reports-pagination'
+            >
+              <span>
+                {t('common.paginationSummary', {
+                  page: reportsPageMeta.page,
+                  total: reportsPageMeta.total,
+                })}
+              </span>
+              <div className='flex items-center gap-2'>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={reportsPage <= 1}
+                  onClick={() => setReportsPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className='mr-1 size-3.5' />
+                  {t('common.prevPage')}
+                </Button>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  disabled={
+                    !reportsPageMeta.hasMore &&
+                    reportsPage * reportsPageSize >= reportsPageMeta.total
+                  }
+                  onClick={() => setReportsPage((p) => p + 1)}
+                >
+                  {t('common.nextPage')}
+                  <ChevronRight className='ml-1 size-3.5' />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 

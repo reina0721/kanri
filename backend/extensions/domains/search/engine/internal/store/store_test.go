@@ -2,12 +2,16 @@ package store
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/searchindex"
+	"github.com/reina0721/kanri/backend/extensions/domains/search/engine/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/search/engine/internal/config"
 )
 
@@ -199,5 +203,332 @@ func TestTruncateUTF8BytesNeverSplitsRune(t *testing.T) {
 	})
 	if doc.Path != "/知识库/架构" || doc.UpdatedBy != "alice" || doc.SizeBytes != 123 || doc.OwnerAccountID != "acct-1" || doc.LifecycleStatus != "published" || len(doc.Properties) != 1 || doc.Properties[0] != "department=eng" {
 		t.Fatalf("buildDocument = %+v", doc)
+	}
+}
+
+type stubRuntimeCfg struct {
+	raw []byte
+}
+
+func (r stubRuntimeCfg) GetRaw(_ context.Context, namespace string) ([]byte, int64, bool, error) {
+	if namespace != cfgpkg.Namespace || len(r.raw) == 0 {
+		return nil, 0, false, nil
+	}
+	return r.raw, 1, true, nil
+}
+
+type stubProbingClient struct {
+	stubClient
+	statsRes  searchindex.Stats
+	statsErr  error
+	probeFn   func(ctx context.Context, cfg searchindex.RuntimeSettings) (searchindex.ProbeResult, error)
+	indexed   []searchindex.Document
+	lastProbe searchindex.RuntimeSettings
+}
+
+func (c *stubProbingClient) Index(_ context.Context, doc searchindex.Document) error {
+	c.indexed = append(c.indexed, doc)
+	return nil
+}
+
+func (c *stubProbingClient) Stats(context.Context) (searchindex.Stats, error) {
+	if c.statsErr != nil || c.statsRes.Driver != "" || c.statsRes.HealthMessage != "" || c.statsRes.ServerVersion != "" || c.statsRes.IndexExists {
+		return c.statsRes, c.statsErr
+	}
+	return c.stubClient.Stats(context.Background())
+}
+
+func (c *stubProbingClient) Probe(ctx context.Context, cfg searchindex.RuntimeSettings) (searchindex.ProbeResult, error) {
+	c.lastProbe = cfg
+	if c.probeFn != nil {
+		return c.probeFn(ctx, cfg)
+	}
+	return searchindex.ProbeResult{Driver: cfg.Driver, Healthy: true, Message: "ok"}, nil
+}
+
+func TestStatusSurfacesRichHealthDiagnosticsAndStatsError(t *testing.T) {
+	client := &stubProbingClient{
+		statsRes: searchindex.Stats{
+			Driver:        "meilisearch",
+			DocCount:      42,
+			Ready:         true,
+			IndexExists:   true,
+			ServerVersion: "1.12.0",
+			LatencyMs:     11,
+			HealthMessage: "ok",
+		},
+	}
+	svc := New(Deps{Client: client})
+	st, err := svc.Status(t.Context())
+	if err != nil {
+		t.Fatalf("Status failed: %v", err)
+	}
+	if !st.Ready || !st.IndexExists || st.DocCount != 42 || st.Driver != "meilisearch" || st.ServerVersion != "1.12.0" || st.LatencyMs != 11 || st.HealthMessage != "ok" {
+		t.Fatalf("unexpected healthy status: %+v", st)
+	}
+
+	// Negative control: Stats error must not be swallowed; Ready=false and HealthMessage carries error.
+	client.statsRes = searchindex.Stats{
+		Driver:    "meilisearch",
+		Ready:     true, // ensure Service.Status forces Ready=false on error
+		LatencyMs: 27,
+	}
+	client.statsErr = errors.New("meilisearch authentication failed (status 401)")
+	stErr, err := svc.Status(t.Context())
+	if err != nil {
+		t.Fatalf("Status returned unexpected error: %v", err)
+	}
+	if stErr.Ready || stErr.IndexExists {
+		t.Fatalf("expected Ready=false and IndexExists=false on Stats error, got %+v", stErr)
+	}
+	if stErr.HealthMessage != "meilisearch authentication failed (status 401)" || stErr.LatencyMs != 27 || stErr.Driver != "meilisearch" {
+		t.Fatalf("expected healthMessage/latencyMs/driver from failed Stats, got %+v", stErr)
+	}
+}
+
+func TestProbeSuccessAuthFailureSSRFAndSecretInheritance(t *testing.T) {
+	savedJSON, err := json.Marshal(map[string]any{
+		"enabled":              true,
+		"driver":               "meilisearch",
+		"endpoint":             "http://meili.internal:7700",
+		"apiKey":               "saved-meili-secret",
+		"username":             "saved-user",
+		"password":             "saved-pass",
+		"indexName":            "kanri_prod",
+		"allowedInternalCidrs": "10.0.0.0/8",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client := &stubProbingClient{}
+	svc := New(Deps{
+		Client:     client,
+		RuntimeCfg: stubRuntimeCfg{raw: savedJSON},
+	})
+
+	// 1. Candidate omits apiKey while driver & endpoint match (even with trailing slash) -> inherits saved secrets.
+	client.probeFn = func(_ context.Context, cfg searchindex.RuntimeSettings) (searchindex.ProbeResult, error) {
+		if cfg.APIKey != "saved-meili-secret" || cfg.Password != "saved-pass" {
+			return searchindex.ProbeResult{Driver: cfg.Driver, Healthy: false, Message: "unauthorized"}, errors.New("unauthorized")
+		}
+		return searchindex.ProbeResult{
+			Driver:        "meilisearch",
+			Healthy:       true,
+			IndexExists:   false,
+			DocCount:      0,
+			ServerVersion: "1.12.0",
+			LatencyMs:     15,
+			Message:       "connected (index not yet created)",
+		}, nil
+	}
+	res, err := svc.Probe(t.Context(), api.ProbeInput{
+		Driver:   "meilisearch",
+		Endpoint: "http://meili.internal:7700/",
+	})
+	if err != nil {
+		t.Fatalf("Probe unexpected error: %v", err)
+	}
+	if !res.Healthy || res.IndexExists || res.ServerVersion != "1.12.0" || res.LatencyMs != 15 || res.Diagnostic != "connected (index not yet created)" {
+		t.Fatalf("unexpected probe result: %+v", res)
+	}
+	if client.lastProbe.APIKey != "saved-meili-secret" || client.lastProbe.IndexName != "kanri_prod" {
+		t.Fatalf("expected inherited apiKey and indexName, got %+v", client.lastProbe)
+	}
+
+	// 2. Candidate changes endpoint and omits apiKey -> MUST NOT inherit saved secret (prevents exfiltration).
+	client.probeFn = func(_ context.Context, cfg searchindex.RuntimeSettings) (searchindex.ProbeResult, error) {
+		if cfg.APIKey != "" || cfg.Password != "" {
+			t.Errorf("secret leaked to changed endpoint: apiKey=%q password=%q", cfg.APIKey, cfg.Password)
+		}
+		return searchindex.ProbeResult{
+			Driver:    cfg.Driver,
+			Healthy:   false,
+			LatencyMs: 8,
+			Message:   "meilisearch authentication failed (status 401)",
+		}, errors.New("meilisearch authentication failed (status 401)")
+	}
+	authFail, err := svc.Probe(t.Context(), api.ProbeInput{
+		Driver:   "meilisearch",
+		Endpoint: "http://other-host:7700",
+	})
+	if err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("expected 401 probe error, got %v", err)
+	}
+	if authFail.Healthy || !strings.Contains(authFail.Diagnostic, "401") {
+		t.Fatalf("expected unhealthy auth failure result, got %+v", authFail)
+	}
+
+	// 3. Candidate switches driver and omits secrets -> MUST NOT inherit saved secrets; SSRF failure surfaced cleanly.
+	client.probeFn = func(_ context.Context, cfg searchindex.RuntimeSettings) (searchindex.ProbeResult, error) {
+		if cfg.APIKey != "" || cfg.Password != "" {
+			t.Errorf("secret leaked across driver switch: apiKey=%q password=%q", cfg.APIKey, cfg.Password)
+		}
+		return searchindex.ProbeResult{
+			Driver:    cfg.Driver,
+			Healthy:   false,
+			LatencyMs: 2,
+		}, errors.New("outbound request blocked by SSRF policy: 169.254.169.254")
+	}
+	ssrfFail, err := svc.Probe(t.Context(), api.ProbeInput{
+		Driver:               "opensearch",
+		Endpoint:             "http://169.254.169.254:9200",
+		AllowedInternalCIDRs: []string{"127.0.0.1/32, 10.0.0.0/8"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "SSRF") {
+		t.Fatalf("expected SSRF probe error, got %v", err)
+	}
+	if ssrfFail.Healthy || ssrfFail.Driver != "opensearch" {
+		t.Fatalf("expected unhealthy SSRF result, got %+v", ssrfFail)
+	}
+	if len(client.lastProbe.AllowedInternalCIDRs) != 2 || client.lastProbe.AllowedInternalCIDRs[0] != "127.0.0.1/32" || client.lastProbe.AllowedInternalCIDRs[1] != "10.0.0.0/8" {
+		t.Fatalf("expected normalized CIDRs, got %+v", client.lastProbe.AllowedInternalCIDRs)
+	}
+
+	// 4. Negative control: client without searchindex.Prober returns api.ErrUnavailable.
+	nonProberSvc := New(Deps{Client: &stubClient{}})
+	if _, err := nonProberSvc.Probe(t.Context(), api.ProbeInput{}); !errors.Is(err, api.ErrUnavailable) {
+		t.Fatalf("expected api.ErrUnavailable for non-prober client, got %v", err)
+	}
+}
+
+type stubBlobStore struct {
+	blobs map[string][]byte
+}
+
+func (b stubBlobStore) ReadBounded(_ context.Context, sha256 string, maxBytes int64) ([]byte, BlobInfo, error) {
+	raw, ok := b.blobs[sha256]
+	if !ok {
+		return nil, BlobInfo{}, errors.New("blob not found")
+	}
+	if maxBytes > 0 && int64(len(raw)) > maxBytes {
+		raw = raw[:maxBytes]
+	}
+	return raw, BlobInfo{SHA256: sha256, SizeBytes: int64(len(raw))}, nil
+}
+
+type stubBaseExtractor struct {
+	extractFn func(ctx context.Context, data []byte, mimeType, filename string) (string, error)
+}
+
+func (e stubBaseExtractor) SupportsConvert(string, string) bool { return false }
+func (e stubBaseExtractor) ConvertToPDF(context.Context, docpreview.ConvertRequest) (docpreview.ConvertResult, error) {
+	return docpreview.ConvertResult{}, nil
+}
+func (e stubBaseExtractor) WatermarkPDF(context.Context, docpreview.WatermarkRequest) ([]byte, error) {
+	return nil, nil
+}
+func (e stubBaseExtractor) GenerateThumbnail(context.Context, docpreview.ThumbnailRequest) (docpreview.ThumbnailResult, error) {
+	return docpreview.ThumbnailResult{}, nil
+}
+func (e stubBaseExtractor) ExtractText(ctx context.Context, data []byte, mimeType, filename string) (string, error) {
+	if e.extractFn != nil {
+		return e.extractFn(ctx, data, mimeType, filename)
+	}
+	return "", nil
+}
+func (e stubBaseExtractor) ExtractPagePDF(context.Context, []byte, int) ([]byte, error) {
+	return nil, nil
+}
+func (e stubBaseExtractor) PageCount(context.Context, []byte) (int, error) { return 0, nil }
+
+type stubOCRExtractor struct {
+	stubBaseExtractor
+	ocrFn    func(ctx context.Context, data []byte, mimeType, filename string) (docpreview.OCRResult, error)
+	ocrCalls atomic.Int32
+}
+
+func (e *stubOCRExtractor) ExtractTextWithOCR(ctx context.Context, data []byte, mimeType, filename string) (docpreview.OCRResult, error) {
+	e.ocrCalls.Add(1)
+	if e.ocrFn != nil {
+		return e.ocrFn(ctx, data, mimeType, filename)
+	}
+	return docpreview.OCRResult{}, nil
+}
+
+func (e *stubOCRExtractor) ProbeOCR(context.Context, docpreview.OCRRuntimeSettings) (docpreview.OCRProbeResult, error) {
+	return docpreview.OCRProbeResult{Healthy: true}, nil
+}
+
+func TestIndexNodeUsesOCRCapabilityForImagesAndFallsBackCleanly(t *testing.T) {
+	client := &stubProbingClient{}
+	blobs := stubBlobStore{
+		blobs: map[string][]byte{
+			"sha-img": []byte("\x89PNG\r\n\x1a\nfake-image-bytes"),
+			"sha-pdf": []byte("%PDF-1.4 scanned content"),
+		},
+	}
+	ocrExt := &stubOCRExtractor{
+		stubBaseExtractor: stubBaseExtractor{
+			extractFn: func(_ context.Context, _ []byte, mimeType, _ string) (string, error) {
+				if mimeType == "application/pdf" {
+					return "fallback native pdf text", nil
+				}
+				return "", nil
+			},
+		},
+		ocrFn: func(_ context.Context, _ []byte, mimeType, filename string) (docpreview.OCRResult, error) {
+			if mimeType == "image/png" && filename == "invoice.png" {
+				return docpreview.OCRResult{Text: "Invoice Total 2048 USD", Engine: "http", PagesProcessed: 1, UsedOCR: true}, nil
+			}
+			return docpreview.OCRResult{}, errors.New("ocr backend timeout")
+		},
+	}
+	meta := &stubMetadata{
+		nodes: map[string]NodeDetail{
+			"sp1:img-1": {
+				Exists: true, SpaceID: "sp1", NodeID: "img-1", Kind: "file",
+				Name: "invoice.png", MIMEType: "image/png", BlobHash: "sha-img", SizeBytes: 24,
+			},
+			"sp1:pdf-1": {
+				Exists: true, SpaceID: "sp1", NodeID: "pdf-1", Kind: "file",
+				Name: "scanned.pdf", MIMEType: "application/pdf", BlobHash: "sha-pdf", SizeBytes: 24,
+			},
+		},
+	}
+
+	svc := New(Deps{
+		Client:    client,
+		Extractor: ocrExt,
+		Blobs:     blobs,
+		Metadata:  meta,
+	})
+
+	// 1. Image node must reach ExtractTextWithOCR and index OCR text into search backend.
+	if err := svc.IndexNode(t.Context(), "sp1", "img-1"); err != nil {
+		t.Fatalf("IndexNode(image) failed: %v", err)
+	}
+	if ocrExt.ocrCalls.Load() != 1 {
+		t.Fatalf("expected 1 ExtractTextWithOCR call for image, got %d", ocrExt.ocrCalls.Load())
+	}
+	if len(client.indexed) != 1 || client.indexed[0].Content != "Invoice Total 2048 USD" || client.indexed[0].MIMEType != "image/png" {
+		t.Fatalf("expected OCR image text indexed, got %+v", client.indexed)
+	}
+
+	// 2. When ExtractTextWithOCR fails, buildDocument falls back to ExtractText.
+	if err := svc.IndexNode(t.Context(), "sp1", "pdf-1"); err != nil {
+		t.Fatalf("IndexNode(pdf) failed: %v", err)
+	}
+	if len(client.indexed) != 2 || client.indexed[1].Content != "fallback native pdf text" {
+		t.Fatalf("expected fallback ExtractText content when OCR errors, got %+v", client.indexed[1])
+	}
+
+	// 3. Non-OCRCapability extractor falls back directly to ExtractText.
+	plainClient := &stubProbingClient{}
+	plainSvc := New(Deps{
+		Client: plainClient,
+		Extractor: stubBaseExtractor{
+			extractFn: func(_ context.Context, _ []byte, _, _ string) (string, error) {
+				return "plain extracted", nil
+			},
+		},
+		Blobs:    blobs,
+		Metadata: meta,
+	})
+	if err := plainSvc.IndexNode(t.Context(), "sp1", "img-1"); err != nil {
+		t.Fatalf("IndexNode(plain extractor) failed: %v", err)
+	}
+	if len(plainClient.indexed) != 1 || plainClient.indexed[0].Content != "plain extracted" {
+		t.Fatalf("expected ExtractText content for base extractor, got %+v", plainClient.indexed)
 	}
 }

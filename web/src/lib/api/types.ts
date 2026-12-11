@@ -99,7 +99,9 @@ export interface Space {
   trashRetentionDays: number
   maxFileSizeBytes?: number
   watermarkEnabled: boolean
+  watermarkOnDownload?: boolean
   watermarkTemplate?: string
+  defaultSensitivityLabelId?: string
   ownerAccountId: string
   ownerTeamId?: string
   quotaBytes?: number
@@ -791,4 +793,287 @@ export interface SpaceRetentionStatus {
   hasWorm: boolean
   holds: LegalHoldItem[]
   wormPolicies: WORMPolicyItem[]
+}
+
+// --- Document Comments & Annotations ---
+
+export type CommentStatus = 'open' | 'resolved'
+
+export interface NodeComment {
+  commentId: string
+  spaceId: string
+  nodeId: string
+  versionNo?: number
+  parentCommentId?: string
+  anchorType?: string
+  anchorRef?: string
+  body: string
+  mentions: string[]
+  status: CommentStatus | string
+  authorAccountId: string
+  resolvedBy?: string
+  resolvedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+// --- Document Checkout Locks & Yjs Real-Time Collaboration ---
+
+export type LockKind = 'exclusive' | 'advisory'
+
+export interface NodeLock {
+  spaceId: string
+  spaceName?: string
+  nodeId: string
+  nodeName?: string
+  holderId: string
+  kind: LockKind | string
+  reason?: string
+  acquiredAt: string
+  renewedAt: string
+  expiresAt: string
+}
+
+export interface CollabSessionPayload {
+  spaceId: string
+  nodeId: string
+  ticket: string
+  expiresAt: string
+  participants: number
+  readOnly: boolean
+  wsPath: string
+}
+
+export interface CollabArchiveResult {
+  spaceId: string
+  nodeId: string
+  versionNo: number
+  revisionNo: number
+  blobHash: string
+  sizeBytes: number
+}
+
+// --- In-App Notification Center, Preferences & Web Push ---
+
+export interface NotificationItem {
+  notificationId: string
+  kind: string
+  title: string
+  body: string
+  spaceId?: string
+  nodeId?: string
+  resourceId?: string
+  actorAccountId?: string
+  readAt?: string | null
+  createdAt: string
+}
+
+export type NotificationDigestMode = 'immediate' | 'hourly' | 'daily' | 'off'
+
+export interface NotificationPreferences {
+  inAppEnabled: boolean
+  emailEnabled: boolean
+  pushEnabled: boolean
+  mutedKinds: string[]
+  quietHoursEnabled: boolean
+  quietHoursStart: string
+  quietHoursEnd: string
+  quietHoursTimezone: string
+  digestMode: NotificationDigestMode | string
+  digestHour: number
+  updatedAt?: string
+}
+
+export interface PushDevice {
+  deviceId: string
+  channel: string
+  platform: string
+  label?: string
+  endpoint: string
+  createdAt: string
+  lastUsedAt: string
+}
+
+export interface PushDeliveryAttempt {
+  deviceId?: string
+  channelId?: string
+  channel: string
+  delivered: boolean
+  expired?: boolean
+  statusCode?: number
+  latencyMs?: number
+  errorText?: string
+}
+
+export interface WebPushPublicKey {
+  configured: boolean
+  vapidPublicKey: string
+}
+
+// --- Recent, Tags & Personal Shares ---
+
+export interface RecentNodeItem {
+  spaceId: string
+  spaceName?: string
+  nodeId: string
+  nodeName: string
+  nodeKind: 'folder' | 'file' | string
+  mimeType?: string
+  path?: string
+  action: 'view' | 'edit' | string
+  accessedAt: string
+  updatedAt: string
+}
+
+export interface TagFacetItem {
+  tag: string
+  count: number
+}
+
+export interface MyShareItem {
+  shareId: string
+  token?: string
+  spaceId: string
+  spaceName?: string
+  nodeId: string
+  nodeName?: string
+  nodeKind?: 'folder' | 'file' | string
+  mode: 'preview_only' | 'preview_and_download' | string
+  accessScope: 'internal' | 'public' | string
+  hasPassword: boolean
+  active: boolean
+  attachmentNodeIds?: string[]
+  revision?: number
+  expiresAt?: string | null
+  maxViews?: number
+  viewCount?: number
+  createdBy?: string
+  createdAt: string
+  revokedAt?: string | null
+}
+
+export interface SharedWithMeItem {
+  shareId: string
+  token?: string
+  spaceId: string
+  spaceName?: string
+  nodeId: string
+  nodeName?: string
+  nodeKind?: 'folder' | 'file' | string
+  mode: 'preview_only' | 'preview_and_download' | string
+  accessScope: 'internal' | 'public' | string
+  createdBy?: string
+  expiresAt?: string | null
+  lastAccessedAt: string
+}
+
+// --- Space Usage, DLP Sensitivity Labels & Space Webhooks ---
+
+export interface SpaceStorageUsage {
+  spaceId: string
+  slug: string
+  name: string
+  ownerTeamId?: string
+  quotaBytes: number
+  effectiveQuotaBytes: number
+  quotaWarningPercent: number
+  logicalUsedBytes: number
+  trashUsedBytes: number
+  historyUsedBytes: number
+  uniquePhysicalBytes: number
+  totalLogicalBytes: number
+  usagePercent: number
+  warningTriggered: boolean
+  usageReconciledAt?: string
+}
+
+export interface SensitivityLabel {
+  labelId: string
+  key: string
+  name: string
+  description?: string
+  color: string
+  rank: number
+  enabled: boolean
+  forceWatermark: boolean
+  forbidPublicShare: boolean
+  forbidAnyShare: boolean
+  requireStepUp2FA: boolean
+  disableDownload: boolean
+  allowedCidrs: string[]
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface WebhookSubscription {
+  webhookId: string
+  scope: 'space' | 'global' | string
+  spaceId?: string
+  name: string
+  url: string
+  secret?: string
+  secretPrefix: string
+  events: string[]
+  enabled: boolean
+  consecutiveFailures: number
+  lastError?: string
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface WebhookDelivery {
+  deliveryId: string
+  webhookId: string
+  eventId: string
+  eventType: string
+  payloadJson?: string
+  status: 'pending' | 'succeeded' | 'failed' | 'dead_letter' | string
+  attempts: number
+  statusCode?: number
+  durationMs?: number
+  responseSnip?: string
+  errorMessage?: string
+  createdAt: string
+  completedAt?: string | null
+}
+
+// --- Personal Self-Service, Auth Registration & Offline Leases ---
+
+export interface MyTeamMembership {
+  team: Team
+  role: string
+}
+
+export interface RegistrationPolicy {
+  mode: 'open' | 'invite_only' | 'quiz_pass' | 'closed' | string
+  updatedAt?: string
+}
+
+export interface EntranceQuizQuestion {
+  questionId: string
+  prompt: string
+  options: string[]
+}
+
+export interface EntranceQuizSubmitResult {
+  passed: boolean
+  score: number
+  correct: number
+  total: number
+  quizPassToken?: string
+  expiresAt?: string
+}
+
+export interface OfflineSession {
+  sessionId: string
+  clientId?: string
+  spaceId: string
+  nodeIds: string[]
+  aclEpoch: number
+  keyFingerprint?: string
+  createdAt: number
+  lastHeartbeat: number
+  expiresAt: number
 }

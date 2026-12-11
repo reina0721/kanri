@@ -1,13 +1,13 @@
 # Kanri 后端功能清单（已实现）
 
-> 架构基线：纯 Go 1.27 (`CGO_ENABLED=0`) 四象限零跨叶耦合内核 + 异构多存储拓扑（默认 3 个纯 Go SQLite 物理隔离 `config.db` / `data.db` / `audit.db`，可混搭 SQLite / PostgreSQL / MongoDB、Memory / Redis、Local / S3 / R2 / MinIO、Memory / Redis / NATS）+ 5 语种（`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`）全量校验 + OpenAPI 3.1（386 个接口，29 个存储域描述符，43 个配置单元）。
+> 架构基线：纯 Go 1.27 (`CGO_ENABLED=0`) 四象限零跨叶耦合内核 + 异构多存储拓扑（默认 3 个纯 Go SQLite 物理隔离 `config.db` / `data.db` / `audit.db`，可混搭 SQLite / PostgreSQL / MongoDB、Memory / Redis、Local / S3 / R2 / MinIO、Memory / Redis / NATS）+ 5 语种（`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`）全量校验 + OpenAPI 3.1（435 个接口，29 个存储域描述符，43 个配置单元）。
 
 ---
 
 ## 1. 身份认证、账号与会话安全 (`domains/identity/*`)
 
 - [x] **首启初始化引导与状态探测 (`GET /api/v1/auth/bootstrap/status`, `POST /api/v1/auth/bootstrap`)**：公开返回布尔初始化状态供控制台自动路由；空库状态下一次性创建首位 `super_admin` 账号并下发登录会话，二次调用永久返回 `409 Conflict`。
-- [x] **员工账号后台创建与运维治理 (`POST /api/v1/admin/users`, `/password-reset`, `/sessions`, `/logout-all`, `/unlock`)**：管理员支持创建账号、重置密码（联动会话吊销策略 `security.login.adminPasswordResetRevokeSessions`）、查看活跃会话与一键踢出、手动解锁及受 `security.login.adminBatchImportMaxRows` 约束的批量导入；员工列表接口聚合账号封禁/禁言/锁定状态并支持按状态与邮箱检索。
+- [x] **员工账号后台创建、批量运维与 CSV 导出 (`POST /api/v1/admin/users`, `/bulk-restriction`, `/bulk-unlock`, `/export`, `POST /api/v1/admin/rbac/users/bulk-roles`)**：管理员支持创建账号、重置密码（联动会话吊销策略 `security.login.adminPasswordResetRevokeSessions`）、查看活跃会话与一键踢出、手动解锁、批量封禁/解封/禁言/解锁、批量分配角色（受 `security.login.adminBatchOpMaxUsers` 约束并保护操作者与最后一名超管）及 Bearer-only UTF-8 CSV 导出（带 `X-Export-SHA256` 摘要）；自助注册策略支持 `closed` 关闭模式，找回密码受 `security.login.allowSelfPasswordReset` 动态控制。
 - [x] **账号登录/登出/会话管理与动态登录安全策略 (`security.login`)**：Argon2id 密码哈希、单 Cookie (`kanri_session`, `HttpOnly`, `Secure`, `SameSite=Lax`)、写请求 CSRF Origin 校验、可热配置密码复杂度/失败锁定阈值/会话有效期、多设备会话管理与账号清理生命周期。
 - [x] **二次验证与邀请体系 (`verification`, `invitations`, `identity.invitations`)**：TOTP（带时间步 `LastUsedStep` 重放防护）/ 邮箱验证码 / 受 `security.login.allowMagicLinkLogin` 与 `site.branding.publicBaseUrl` 控制的 Magic Link / 敏感操作二次验证 (`step-up`) 流程；支持邀请码分页检索、状态筛选、带备注批量生成（上限受 `identity.invitations.adminBatchMaxCount` 动态控制）、全生命周期详情检视与作废。
   - 邮箱两步验证经密码复核、投递和一次性验证码确认生效；超级管理员可以审计重置员工因子。强制验证的账号通过限用途凭证重新登记。 [验证接口](../../extensions/domains/identity/verification/openapi.yaml)
@@ -38,43 +38,48 @@
 
 - [x] **12 项原子能力与 7 套内置/自定义权限模板 (`/api/v1/acl/presets`)**：支持 `user` / `team` / `all_users` 三维授权与显式拒绝优先、阻断继承 (`inheritParent: false`)、祖先隐式穿越 (`traverseOnly`)、权限解释诊断 (`/acl/effective`)、跨空间权限审计与一键离职清权。
 - [x] **目录级策略开关 (`GET/PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/policy`)**：按目录或单文件独立配置继承策略、审批闸口 (`approvalRequired`)、敏感下载二次验证 (`requireStepUp2FA`) 与节点级允许下载 IP 段 (`allowedCidrs`)。
-- [x] **端到端 DLP 防泄漏策略 (`domains/access/dlp`, `security.dlp`)**：
-  - 全局与节点级下载 IP 白名单/黑名单校验、桌面与移动端同步 IP 段限制 (`CheckDownloadIP` / `CheckSyncIP`)。
-  - 敏感目录下载与 ACL 变更二次验证 (`GET /api/v1/security/dlp/status`, `POST /api/v1/security/step-up/email-code`, `POST /api/v1/security/step-up/verify`)，支持 TOTP 与邮箱验证码并颁发短时 Step-up 凭证。
-  - 空间动态水印模板插值（`{userName}`, `{uid}`, `{email}`, `{date}`, `{timestamp}`, `{spaceName}`, `{fileName}`），驱动服务端 PDF/图片水印与在线预览遮罩。
+- [x] **端到端 DLP 防泄漏、文档密级标签与合规复审报告导出 (`domains/access/dlp`, `domains/access/acl`, `domains/access/retention`, `security.dlp`)**：
+  - 全局与节点级下载/同步 IP 白名单、黑名单（拒绝优先于白名单与可信内网）校验（`CheckDownloadIP` / `CheckSyncIP`），并提供跨空间受保护目录清单（`GET /api/v1/admin/dlp/protected-nodes`）与实时 IP 策略测试器（`POST /api/v1/admin/dlp/ip-test`）。
+  - 组织级文档密级标签字典（`/api/v1/admin/dlp/sensitivity-labels*`、`GET /api/v1/security/dlp/sensitivity-labels`、`dlp.sensitivity@1`），支持绑定空间默认密级与节点密级并在分享、预览、下载与 ZIP 归档路径自动联动强制水印、禁止公开/全部外链、强制下载二次验证与禁止下载。
+  - 通过被动槽位 `compliance.report-contributors@1` 聚合安全态势、DLP 与密级、Legal Hold/WORM 留存、权限复审与外链/待复审文档，提供 `GET /api/v1/admin/compliance/posture` 与 Bearer-only 合规复审报告导出（`POST /api/v1/admin/compliance/reports/export`，支持 JSON/CSV 与 `X-Export-SHA256` 校验摘要）。
+  - 敏感目录下载与 ACL 变更二次验证 (`GET /api/v1/security/dlp/status`, `POST /api/v1/security/step-up/email-code`, `POST /api/v1/security/step-up/verify`)，支持 TOTP 与邮箱验证码并颁发短时 Step-up 凭证；空间动态水印模板插值驱动服务端 PDF/图片水印与在线预览遮罩。
 - [x] **法定保留与文档 WORM 留存策略 (`domains/access/retention`, `retention.guard@1`, `security.retention`)**：独立管理 Legal Hold 案件（`/api/v1/admin/retention/legal-holds*`）与治理/不可逆合规两态 WORM 策略（`/api/v1/admin/retention/worm-policies*`），向 Web 提供空间保护状态查询（`GET /api/v1/spaces/{spaceId}/retention/status`）。在 `spaces` 删除/移动/编辑/回收站清空/定时清理路径拦截受保护对象，并经 `blobs.uses@1` 独立钉住受保护 Blob（`retention_pinned_blobs`）防止 GC 误删。
 
 ## 5. 资料空间、版本秩序、审批流与在线预览 (`domains/library/*`, `domains/preview/renderer`)
 
-- [x] **资料空间、稳定 ID 目录树、乐观锁与无损版本/回收站/受控分享 (`domains/library/spaces`)**：支持跨平台命名安全、空间文件与目录计数批量聚合、取消归档 (`POST /api/v1/spaces/{spaceId}/unarchive`)、跨空间最近动态 (`GET /api/v1/me/activity`)、行级文本 Diff、无损版本恢复、回收站删除人 (`deletedBy`) 追踪与定时清理、公开分享开关校验 (`allowPublicShares`)、分享无副作用状态探测 (`GET /api/v1/shares/{token}`)、文件夹分享子树浏览与子节点访问 (`POST /api/v1/shares/{token}/tree`, `POST /api/v1/shares/{token}/nodes/{nodeId}/access`)、水印模板插值与含空间名的个人收藏夹。
+- [x] **资料空间、稳定 ID 目录树、乐观锁、个人视图与跨空间外链治理 (`domains/library/spaces`)**：支持跨平台命名安全、空间列表远程搜索分页、取消归档 (`POST /api/v1/spaces/{spaceId}/unarchive`)、跨空间最近动态 (`GET /api/v1/me/activity`)、最近打开/编辑记录 (`GET/POST /api/v1/me/recent`)、我的分享与共享给我 (`GET /api/v1/me/shares`, `GET /api/v1/me/shared-with-me`)、ACL 过滤标签汇总 (`GET /api/v1/tags`, `GET /api/v1/spaces/{spaceId}/tags`)、行级文本 Diff、无损版本恢复、回收站删除人追踪与定时清理、受控文件/文件夹分享及跨空间管理员外链审计与批量/单条紧急撤销 (`GET /api/v1/admin/shares`, `DELETE /api/v1/admin/shares/{shareId}`, `POST /api/v1/admin/shares/revoke-bulk`)。
+- [x] **外部知识库异步导入管线 (`domains/library/spaces`, `cmd/async-worker`)**：通过 `jobs.QueueHeavy` (`spaces.kb-import`) 支持异步导入 Markdown ZIP、Confluence Space Export（`entities.xml`/HTML + 附件，经 `html-to-markdown/v2` 与 `x/net/html` 转换）与 Notion Export（自动解包嵌套 ZIP、清理 32 位 UUID 后缀与 CSV 表格），内置防 Zip-Slip 与体积/文件数/深度动态上限（`library.spaces.import*`），自动保留目录层级、将内嵌图片与附件上传至 CAS 并重写为 `kanri-node://` 引用，同时修正页面互链、更新反向链接与全文索引并产出结构化导入报告（`POST/GET /api/v1/spaces/{spaceId}/imports*`）。
 - [x] **批量节点操作与权限感知流式 ZIP 归档 (`domains/library/spaces`, `library.spaces`)**：支持多节点原子批量移动/复制/删除/打标与回收站批量还原/清空（共享单次空间修订号，原子校验逐项 ACL、`locks.checker@1` 排他锁、`retention.guard@1` 合规策略与审批闸口）；提供多节点/整目录流式 ZIP 打包下载会话（`POST /api/v1/spaces/{spaceId}/archives/zip`、`GET .../archives/zip/{token}`）与分享文件夹 ZIP 打包下载（`GET /api/v1/shares/{token}/archive.zip`），流式写入不缓冲整包进内存，实时逐文件校验 `download` 能力、DLP IP/Step-Up、防 Zip-Slip 与单包上限并过滤无权节点。
 - [x] **双向链接图谱、文档模板、空间蓝图、结构化元数据与容量/热点分析 (`domains/library/spaces`)**：
   - 维护 `kb_node_links` 解析 `[[Page]]` 与 `kanri-node://` 互链，提供跨空间链接补全（`GET /api/v1/links/suggest`）、出链与 ACL 过滤反向链接查询（`GET .../links`、`/backlinks`），并在节点重命名/移动后自动保链。
   - 支持空间级与全局文档模板（`kb_doc_templates`，支持 `{{title}}`/`{{date}}`/`{{author}}`/`{{space}}` 变量插值创建文档）与空间蓝图（`kb_space_blueprints`，一键生成初始目录树、种子文档、默认水印/回收站/属性模式与 ACL 预设）。
   - 支持空间结构化属性模式（`kb_space_property_schemas`）、文档生命周期状态（`draft`/`in_review`/`published`/`archived`）、负责人、生效日期、复审周期、标记已复审（`POST .../review`）、待复审列表（`GET /api/v1/me/reviews-due`）与定时复审提醒（`spaces.review-reminders`），并向全文检索暴露元数据分面筛选。
   - 定时采集每日存储容量快照（`storage_capacity_snapshots`，`spaces.capacity-snapshot`）与节点访问热点（`kb_daily_node_metrics`），提供 `GET /api/v1/admin/storage/usage/history` 与 `GET /api/v1/admin/analytics/spaces/top`。
-- [x] **多级串行审批链、委派转交与超时升级 (`domains/library/approvals`, `library.approvals`)**：针对启用 `approvalRequired` 的目录拦截直接写入，支持单级/多级串行审批链（每级独立配置审批人、会签人数 `quorumCount` 与 SLA 小时数）、个人审批队列（`GET /api/v1/me/approvals`）、审批统计汇总（`GET /api/v1/admin/approvals/summary`）、审批前文本 Diff 对比（`/diff`）、防自审校验、审批人委派转交（`POST .../delegate`）、后台定时超时自动升级至空间管理员或团队负责人（`approvals.escalation-sweep`），以及经 `spaces.version-writer@1` 原子发布入最新版。
-- [x] **服务端文档预览转换器 (`integrations/docconverter` + `domains/preview/renderer`, `preview.renderer`)**：
-  - 纯 Go (`CGO_ENABLED=0`) 内置引擎基于 `pdfcpu`、`excelize`、`dslipak/pdf`、`fpdf` 与 `imaging` 实现 Office/PDF 文本抽取、PDF 转换、单页切片、动态斜纹水印烧录与有界 PNG 缩略图生成，并支持按需热配置外部高保真转换服务（受 SSRF 安全出网策略管控）。
-  - 提供预览状态查询、手动/后台异步预热渲染 (`preview.render` + 领域事件监听)、缩略图流 (`/thumbnail`) 与带动态水印的单页 PDF 切片 (`/preview/pages/{page}`) 接口。
+- [x] **多级串行审批链、委派转交、超时升级与跨空间监管 (`domains/library/approvals`, `library.approvals`)**：针对启用 `approvalRequired` 的目录拦截直接写入，支持单级/多级串行审批链（每级独立配置审批人、会签人数 `quorumCount` 与 SLA 小时数）、个人审批队列（`GET /api/v1/me/approvals`）、跨空间管理员待审监管队列与超时升级统计（`GET /api/v1/admin/approvals`, `GET /api/v1/admin/approvals/summary`, `GET /api/v1/admin/approvals/{requestId}/diff`）、审批前文本 Diff 对比、防自审校验、审批人委派转交（用户委派受 `allowStageDelegation` 约束，管理员支持 `POST /api/v1/admin/approvals/{requestId}/delegate` 介入）、带动态冷却间隔（`remindCooldownMinutes`）的催办提醒（`POST .../remind`）、后台定时超时自动升级（`approvals.escalation-sweep`），以及经 `spaces.version-writer@1` 原子发布入最新版。
+- [x] **服务端文档预览转换器、Gotenberg 探活与可选文档 OCR 抽取管线 (`integrations/docconverter` + `domains/preview/renderer`, `preview.renderer`, `preview.ocr`)**：
+  - 纯 Go (`CGO_ENABLED=0`) 内置引擎基于 `pdfcpu`、`excelize`、`dslipak/pdf`、`fpdf` 与 `imaging` 实现 Office/PDF 文本抽取、PDF 转换、单页切片、动态斜纹水印烧录（含单页预览平铺支持）与有界 PNG 缩略图生成，并支持按需热配置外部高保真转换服务（受 SSRF 安全出网策略管控）与管理台连通性探活（`GET /api/v1/admin/preview/status`, `POST /api/v1/admin/preview/probe`, `POST /api/v1/admin/preview/watermark-sample`）。
+  - 提供被动 OCR 集成槽（`docconverter.ocr-provider@1`）与零依赖默认（`preview.ocr.driver = "disabled"`），内置外部 HTTP OCR 服务（经 `outboundhttp.safe-client@1`）与本地 `tesseract_cli` 驱动；支持图片直接识别与扫描件 PDF 抽页图回退识别（经 `pdfcpu`），按 `sourceSha256` 持久化缓存识别结果、发出 `preview.ocr_completed` 领域事件自动纳入全文检索，并提供 `POST /api/v1/admin/preview/ocr/probe` 探活接口。
 
 ## 6. 全文检索与内容索引引擎 (`integrations/searchindex` + `domains/search/engine`)
 
 - [x] **多驱动热切换全文检索 (`search.engine`)**：基于中立契约 `searchindex.client@1`，默认内置纯 Go Bleve v2（启用 CJK 分词与高亮片段），并支持在管理控制台热切换至外部 Meilisearch 或 OpenSearch 集群（经 SSRF 安全出网传输）。
-- [x] **领域事件增量同步与全量重建 (`/api/v1/admin/search/status`, `POST /api/v1/admin/search/reindex`)**：监听节点创建/更新/移动/删除/恢复/空间归档事件异步抽取正文并更新索引；管理员可按空间或全库触发后台重建。
+- [x] **领域事件增量同步、驱动切换前探活与全量重建 (`/api/v1/admin/search/status`, `POST /api/v1/admin/search/probe`, `POST /api/v1/admin/search/reindex`)**：监听节点变更及 `preview.ocr_completed` 事件异步抽取正文（含扫描件 PDF 与图片 OCR 文本）并更新索引；支持切换 Meilisearch / OpenSearch 前经 `outboundhttp.safe-client@1` 执行连通性与鉴权探活（空索引健康识别且跨端点切换不泄漏旧密钥），管理员可按空间或全库触发后台重建。
 - [x] **强制实时 ACL 批量过滤**：`GET /api/v1/search` 返回的所有全文命中均实时经 `acl.evaluator@1.EvaluateBatch` 复核 `browse` 权限（无权文档零泄漏），对无 `preview` 权限的条目自动剥离正文高亮片段。
 
 ## 7. 文档签出锁、实时协同、评论与多通道通知 (`domains/library/locks`, `domains/collab/*`, `integrations/pushdelivery`)
 
-- [x] **文档签出锁与 Yjs CRDT 实时多人协同 (`domains/library/locks`, `library.collab`)**：
-  - 支持排他锁 (`exclusive`) 与提醒锁 (`advisory`) 的签出、续期、释放与管理员强制解锁 (`/api/v1/spaces/{spaceId}/nodes/{nodeId}/lock`)；零成环读取单元 `locks.checker@1` 在 `spaces` 写路径与桌面同步推入前自动拦截排他锁冲突。
-  - 提供一次性票据鉴权的 WebSocket Yjs sync-protocol v1 二进制协同房间 (`/collab/session`, `/collab/ws`)，支持持久化更新日志重放、跨实例 `realtime.broker@1` 广播、优雅排空 (`realtime.drain@1`) 以及将协同快照归档为正式版本 (`/collab/archive` → `spaces.version-writer@1`)。
+- [x] **文档签出锁、跨空间强解与 Yjs CRDT 实时多人协同 (`domains/library/locks`, `library.collab`)**：
+  - 支持排他锁 (`exclusive`) 与提醒锁 (`advisory`) 的签出、续期、释放、管理员跨空间活跃锁检索与带理由强制解锁 (`/api/v1/spaces/{spaceId}/nodes/{nodeId}/lock`, `GET /api/v1/admin/locks`, `DELETE /api/v1/admin/locks/{spaceId}/{nodeId}`)；零成环读取单元 `locks.checker@1` 在 `spaces` 写路径与桌面同步推入前自动拦截排他锁冲突。
+  - 提供一次性票据鉴权的 WebSocket Yjs sync-protocol v1 二进制协同房间 (`/collab/session`, `/collab/ws`)，支持服务端首次接入原子播种初始 Yjs V1 状态（防并发首次进入文本重复）与 `{"type":"synced"}` 握手帧、持久化更新日志压缩重放、跨实例 `realtime.broker@1` 广播、优雅排空 (`realtime.drain@1`) 以及将协同快照归档为正式版本 (`/collab/archive` → `spaces.version-writer@1`)。
 - [x] **文档评论、版本批注与 ACL 校验 `@提及` (`domains/collab/comments`, `collab.comments`)**：支持文件与指定版本锚定、选区锚点、嵌套回复、解决/重新打开状态流转；解析 `@username` 并强制逐个通过 `acl.evaluator@1` (`browse`) 校验，确保无权用户绝不收到提及通知或文档标题泄漏。
-- [x] **多通道通知中心与推送通道 (`domains/collab/notifications` + `integrations/pushdelivery`, `notifications`, `push.delivery`)**：站内信收件箱与已读管理 (`/api/v1/me/notifications*`)、个人渠道偏好 (`/notification-preferences`)、Web Push (VAPID via `webpush-go`) 与移动推送网关设备订阅管理 (`/push-devices`, `/notifications/web-push-key`)，联动 SSE/WS 实时推送、异步邮件/推送任务与失效订阅自动清理。
+- [x] **多通道通知中心、五语品牌模板、原生移动推送与企业 IM 集成 (`domains/collab/notifications` + `integrations/pushdelivery`, `notifications`, `push.delivery`)**：
+  - 站内信收件箱与已读实时同步 (`/api/v1/me/notifications*`)、个人渠道偏好/免打扰时段/定时摘要 (`/notification-preferences`, `notifications.digest-sweep`) 与保留清理任务 (`notifications.cleanup-sweep`)；通过 `platform.realtimehub.publisher` 确保 `async-worker` 派发的通知同步广播至实时网关。
+  - 五语种（`en`/`zh-Hans`/`zh-Hant`/`ja`/`ko`）品牌化 HTML/纯文本邮件通知模板（附带文档/评论/审批深链）；异步推送作业基于 `JobContext.Checkpoint` 实现单设备去重重试与失效订阅清理，支持 Web Push (VAPID via `webpush-go`)、原生 FCM HTTP v1（`golang-jwt/jwt/v5` + SSRF 安全出网）、原生 APNs HTTP/2（`sideshow/apns2` + SSRF 安全出网）与通用移动推送网关。
+  - 提供管理台 VAPID 密钥对一键生成 (`POST /api/v1/admin/notifications/vapid/generate`)、通知诊断状态与测试推送 (`GET /api/v1/admin/notifications/status`, `POST /api/v1/admin/notifications/push/test`, `POST /api/v1/me/push-devices/{deviceId}/test`)，以及支持飞书、钉钉、企业微信、Slack 与 Microsoft Teams 的企业 IM 机器人通道管理与加密凭据轮换 (`/api/v1/admin/notifications/im-channels*`)。
 
 ## 8. 事件 Webhook 与跨平台/移动端同步 (`domains/integrations/webhooks`, `domains/sync/desktop`)
 
-- [x] **事件 Webhook 与开放集成 (`domains/integrations/webhooks`, `integrations.webhooks`)**：支持空间级与全局级订阅管理、通配符事件过滤（`node.*`, `space.*`, `approval.*`, `comment.*`, `share.*` 等）、密钥轮换、连通性测试、投递日志查询与重投；使用 `standard-webhooks` 规范签名（`webhook-id`, `webhook-timestamp`, `webhook-signature` + `X-Kanri-Signature-256`），强制经 `outboundhttp.safe-client@1` 防 SSRF 投递并支持失败重试与连续失败自动停用。
+- [x] **事件 Webhook 与开放集成 (`domains/integrations/webhooks`, `integrations.webhooks`)**：支持空间级与全局级订阅管理（含按 `scope=global|space|all` 与 `spaceId` 聚合检索）、通配符事件过滤（`node.*`, `space.*`, `approval.*`, `comment.*`, `share.*` 等）、全局与空间双端一致的密钥轮换 (`POST .../rotate-secret`)、连通性测试、按状态/事件筛选的投递日志与载荷查询 (`payloadJson`) 及失败重投 (`POST .../deliveries/{deliveryId}/redeliver`)；使用 `standard-webhooks` 规范签名（`webhook-id`, `webhook-timestamp`, `webhook-signature` + `X-Kanri-Signature-256`），强制经 `outboundhttp.safe-client@1` 防 SSRF 投递并支持失败重试与连续失败自动停用。
 - [x] **跨平台桌面同步与移动端离线加密缓存 (`domains/sync/desktop`, `sync.clients`)**：
   - 支持 Windows / macOS / Linux / iOS / Android 客户端设备类型、系统版本、架构与文件系统能力登记、Unicode NFD→NFC 规范化、可配置忽略文件规则（`.DS_Store`, `Thumbs.db`, `._*` 等）、按目录子树的增量/选择性清单拉取 (`?rootNodeId=` / `?prefix=`)、移动操作完整逆向回滚 (`RollbackSyncRevision`) 以及 DLP 同步 IP 策略校验。
   - 新增移动端离线加密缓存租约 (`/api/v1/sync/offline-sessions*`) 与管理员远程擦除指令 (`POST /api/v1/admin/sync/clients/{clientId}/remote-wipe`)；客户端心跳自动核验 `aclEpoch` 与远程擦除标记并返回 `wipeRequired: true`。
@@ -82,7 +87,7 @@
 ## 9. 站点运行时配置、异构多存储拓扑与工程门禁
 
 - [x] **站点运行时配置、合规审计导出与后台任务/集群/维护控制面 (`domains/site/*`)**：
-  - 公开站点配置投影接口 (`GET /api/v1/site/config`) 按白名单下发顶层品牌与公告字段、`portal`（新增 `site.portal` 控制面配置段）、`auth`、`storage`、`pats`、`preview`、`realtime` 与 `features` 运行时只读参数；公开邮箱就绪状态及有效免密登录策略，支持安全响应头动态关闭语义、后台测试发信 (`POST /api/v1/admin/mail/test`) 与全命名空间控制台 Schema（含 `identity.invitations`、`system.cluster`、`system.maintenance` 及扩展 `security.login`、`storage.quotas`）。
+  - 公开站点配置投影接口 (`GET /api/v1/site/config`) 按白名单下发顶层品牌与公告字段、`portal`、`auth`（含动态 `registrationMode` 与 `allowPasswordReset`）、`storage`、`pats`、`preview`（含 `pollTimeoutSeconds`/`zipPreviewMaxMb`/`csvPreviewMaxRows`）、`realtime` 与 `features`（含 `importEnabled`/`sensitivityLabelsEnabled`/`webPushConfigured`/`mobileOfflineCacheEnabled`）；特性开关支持 `allowUids`/`denyUids`/`allowRoles`/`denyRoles` 并在 HTTP 求值链路实时解析 `rbac.user-roles@1` 角色列表。
   - 合规审计支持按命名对象引用（`space:`/`team:`/`node:`/`sync_client:` 等）检索与 `csv`/`json`/`ndjson` 带 SHA-256 摘要流式导出。
   - 新增集群心跳与探针延迟看板 (`domains/site/cluster`：`/api/v1/admin/cluster/nodes`, `/health`)、定时任务检视与手动触发 (`domains/site/jobsadmin`：`/api/v1/admin/jobs*`)、密钥托管元数据与本地签名状态概览 (`GET /api/v1/admin/secrets`)，以及统一持久化 CLI/Console 报告的数据维护 HTTP 控制面 (`system/maintenance` + `domains/site/maintenanceadmin`：`/api/v1/admin/maintenance/*`)。
 - [x] **统一领域事件总线 (`platform/domainevents`)、统一实时网关 (`domains/realtime/gateway`) 与 SSRF 安全出网 (`system/outboundhttp`)**：支持多副本分布式 WS 票据、`fail-closed` 频道鉴权插槽 (`realtime.channel-authorizers@1`)、主服务同端口挂载 `GET /api/v1/realtime/ws` 与 `GET /api/v1/realtime/sse` 并接入优雅停机排空（`Quiesce`），以及带显式内网白名单策略的安全 HTTP 传输 (`DoWithPolicy`)。

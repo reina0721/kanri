@@ -589,14 +589,22 @@ export function SearchPanel() {
       ) : (
         <div className="space-y-1">
           {results.map((item) => (
-            <button
+            <div
               key={`${item.spaceId}-${item.nodeId}`}
-              type="button"
+              role="button"
+              tabIndex={0}
               onClick={() => {
                 setActiveSpaceId(item.spaceId)
                 navigate(`/s/${item.spaceId}/node/${item.nodeId}`)
               }}
-              className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted-surface/70"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  setActiveSpaceId(item.spaceId)
+                  navigate(`/s/${item.spaceId}/node/${item.nodeId}`)
+                }
+              }}
+              className="flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted-surface/70"
             >
               {item.kind === 'folder' ? (
                 <Folder className="size-4 shrink-0 mt-0.5 text-amber-500" />
@@ -625,13 +633,21 @@ export function SearchPanel() {
                     </span>
                   )}
                   {item.tags?.slice(0, 2).map((tag) => (
-                    <span key={tag} className="rounded bg-muted px-1">
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        navigate(`/tags?tag=${encodeURIComponent(tag)}`)
+                      }}
+                      className="rounded bg-muted px-1 hover:bg-primary/15 hover:text-primary transition-colors"
+                    >
                       #{tag}
-                    </span>
+                    </button>
                   ))}
                 </div>
               </div>
-            </button>
+            </div>
           ))}
           {(page > 1 || pageMeta?.hasMore) && (
             <div className="flex items-center justify-between pt-2 text-xs">

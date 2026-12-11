@@ -4,9 +4,11 @@ import type { PreviewArtifactStatus } from './types'
 export async function getNodePreviewStatus(
   spaceId: string,
   nodeId: string,
+  signal?: AbortSignal,
 ): Promise<PreviewArtifactStatus> {
   return apiRequest<PreviewArtifactStatus>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/preview/status`,
+    { signal },
   )
 }
 
@@ -14,12 +16,14 @@ export async function triggerNodePreviewRender(
   spaceId: string,
   nodeId: string,
   force = false,
+  signal?: AbortSignal,
 ): Promise<PreviewArtifactStatus> {
   return apiRequest<PreviewArtifactStatus>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/preview/render`,
     {
       method: 'POST',
       body: force ? { force: true } : {},
+      signal,
     },
   )
 }

@@ -1,11 +1,21 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Shield, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  Plus,
+  Shield,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { groupPermissions, permissionLabel } from '@/lib/rbac-i18n'
+import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -117,18 +127,59 @@ export function RbacPage() {
   const [metaDesc, setMetaDesc] = useState('')
   const [metaCategory, setMetaCategory] = useState('')
 
-  // Confirm delete dialogs
+  // Search & pagination
+  const [roleSearch, setRoleSearch] = useState('')
+  const debouncedRoleSearch = useDebouncedValue(roleSearch.trim(), 300)
+  const [rolePage, setRolePage] = useState(1)
+  const rolePageSize = 20
+
+  const [permSearch, setPermSearch] = useState('')
+  const debouncedPermSearch = useDebouncedValue(permSearch.trim(), 300)
+  const [permPage, setPermPage] = useState(1)
+  const permPageSize = 50
+
+  // Confirm delete & template overwrite dialogs
   const [deleteRoleTarget, setDeleteRoleTarget] = useState<adminAPI.RbacRole | null>(null)
   const [deletePermTarget, setDeletePermTarget] = useState<adminAPI.RbacPermission | null>(null)
+  const [templateConfirmTarget, setTemplateConfirmTarget] = useState<RoleTemplate | null>(null)
   const [applyingTpl, setApplyingTpl] = useState<string | null>(null)
 
   const rolesQ = useQuery({
-    queryKey: ['rbac-roles'],
-    queryFn: () => adminAPI.listRbacRoles(),
+    queryKey: ['rbac-roles', debouncedRoleSearch, rolePage, rolePageSize],
+    queryFn: () =>
+      adminAPI.listRbacRolesPaged({
+        q: debouncedRoleSearch || undefined,
+        page: rolePage,
+        pageSize: rolePageSize,
+      }),
   })
   const permsQ = useQuery({
-    queryKey: ['rbac-perms'],
-    queryFn: () => adminAPI.listRbacPermissions(),
+    queryKey: ['rbac-perms', debouncedPermSearch, permPage, permPageSize],
+    queryFn: () =>
+      adminAPI.listRbacPermissionsPaged({
+        q: debouncedPermSearch || undefined,
+        page: permPage,
+        pageSize: permPageSize,
+      }),
+  })
+  const allPermsQ = useQuery({
+    queryKey: ['rbac-perms-all'],
+    queryFn: async () => {
+      const all: adminAPI.RbacPermission[] = []
+      let p = 1
+      for (;;) {
+        const res = await adminAPI.listRbacPermissionsPaged({ page: p, pageSize: 50 })
+        all.push(...res.items)
+        const hasMore = Boolean(
+          res.page?.hasMore ??
+            (res.page ? res.page.page * res.page.pageSize < res.page.total : false),
+        )
+        if (!hasMore || res.items.length === 0) break
+        p += 1
+      }
+      return all
+    },
+    enabled: Boolean(editingRole || templateConfirmTarget),
   })
 
   const createRoleMut = useMutation({
@@ -200,9 +251,12 @@ export function RbacPage() {
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
-  const roles = rolesQ.data ?? []
-  const perms = permsQ.data ?? []
+  const roles = rolesQ.data?.items ?? []
+  const rolesPageMeta = rolesQ.data?.page
+  const perms = permsQ.data?.items ?? []
+  const permsPageMeta = permsQ.data?.page
   const groupedPerms = groupPermissions(perms)
+  const dialogGroupedPerms = groupPermissions(allPermsQ.data ?? perms)
 
   const openRolePermsDialog = (role: adminAPI.RbacRole) => {
     setEditingRole(role)
@@ -219,9 +273,14 @@ export function RbacPage() {
   const handleApplyTemplate = async (tpl: RoleTemplate) => {
     setApplyingTpl(tpl.key)
     try {
-      const availableCodes = new Set(perms.map((p) => p.code))
+      const allPerms = allPermsQ.data ?? perms
+      const availableCodes = new Set(allPerms.map((p) => p.code))
       const validCodes = tpl.permissions.filter((c) => availableCodes.has(c))
       let role = roles.find((r) => r.name === tpl.name)
+      if (!role) {
+        const found = await adminAPI.listRbacRolesPaged({ q: tpl.name, page: 1, pageSize: 20 })
+        role = found.items.find((r) => r.name === tpl.name)
+      }
       if (!role) {
         role = await adminAPI.createRbacRole({
           name: tpl.name,
@@ -231,6 +290,7 @@ export function RbacPage() {
       }
       await adminAPI.setRolePermissions(role.roleId, validCodes)
       toast.success(t('rbac.templateApplied', { name: tpl.name, count: validCodes.length }))
+      setTemplateConfirmTarget(null)
       void qc.invalidateQueries({ queryKey: ['rbac-roles'] })
       void qc.invalidateQueries({ queryKey: ['rbac-perms'] })
     } catch (err) {
@@ -267,10 +327,10 @@ export function RbacPage() {
         <Tabs defaultValue='roles' className='space-y-4'>
           <TabsList>
             <TabsTrigger value='roles'>
-              {t('rbac.rolesTab')} ({roles.length})
+              {t('rbac.rolesTab')} ({rolesPageMeta?.total ?? roles.length})
             </TabsTrigger>
             <TabsTrigger value='perms'>
-              {t('rbac.permsTab')} ({perms.length})
+              {t('rbac.permsTab')} ({permsPageMeta?.total ?? perms.length})
             </TabsTrigger>
           </TabsList>
 
@@ -309,7 +369,7 @@ export function RbacPage() {
                         variant={exists ? 'outline' : 'secondary'}
                         className='h-7 w-full text-xs'
                         disabled={applyingTpl !== null}
-                        onClick={() => void handleApplyTemplate(tpl)}
+                        onClick={() => setTemplateConfirmTarget(tpl)}
                         data-testid={`rbac-template-${tpl.key}`}
                       >
                         {exists ? t('rbac.syncTemplateBtn') : t('rbac.applyTemplateBtn')}
@@ -320,32 +380,44 @@ export function RbacPage() {
               </CardContent>
             </Card>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (!roleName.trim()) return
-                createRoleMut.mutate({ name: roleName.trim(), description: roleDesc.trim() })
-              }}
-              className='flex flex-wrap gap-2'
-            >
+            <div className='flex flex-wrap items-center justify-between gap-2'>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!roleName.trim()) return
+                  createRoleMut.mutate({ name: roleName.trim(), description: roleDesc.trim() })
+                }}
+                className='flex flex-wrap gap-2'
+              >
+                <Input
+                  value={roleName}
+                  onChange={(e) => setRoleName(e.target.value)}
+                  placeholder={t('rbac.roleName')}
+                  className='max-w-xs'
+                  required
+                />
+                <Input
+                  value={roleDesc}
+                  onChange={(e) => setRoleDesc(e.target.value)}
+                  placeholder={t('rbac.description')}
+                  className='max-w-sm'
+                />
+                <Button type='submit' className='gap-1' disabled={createRoleMut.isPending}>
+                  <Plus className='size-4' />
+                  <span>{t('rbac.createRole')}</span>
+                </Button>
+              </form>
               <Input
-                value={roleName}
-                onChange={(e) => setRoleName(e.target.value)}
-                placeholder={t('rbac.roleName')}
+                value={roleSearch}
+                onChange={(e) => {
+                  setRoleSearch(e.target.value)
+                  setRolePage(1)
+                }}
+                placeholder={t('rbac.rolesSearchPlaceholder')}
                 className='max-w-xs'
-                required
+                data-testid='rbac-roles-search'
               />
-              <Input
-                value={roleDesc}
-                onChange={(e) => setRoleDesc(e.target.value)}
-                placeholder={t('rbac.description')}
-                className='max-w-sm'
-              />
-              <Button type='submit' className='gap-1' disabled={createRoleMut.isPending}>
-                <Plus className='size-4' />
-                <span>{t('rbac.createRole')}</span>
-              </Button>
-            </form>
+            </div>
 
             <div className='grid gap-3 md:grid-cols-2'>
               {roles.map((r) => {
@@ -424,35 +496,85 @@ export function RbacPage() {
                 )
               })}
             </div>
+
+            {rolesPageMeta && rolesPageMeta.total > rolePageSize && (
+              <div
+                className='flex items-center justify-between text-xs text-muted-foreground'
+                data-testid='rbac-roles-pagination'
+              >
+                <span>
+                  {t('common.paginationSummary', {
+                    page: rolesPageMeta.page,
+                    total: rolesPageMeta.total,
+                  })}
+                </span>
+                <div className='flex items-center gap-2'>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={rolePage <= 1}
+                    onClick={() => setRolePage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft className='mr-1 size-3.5' />
+                    {t('common.prevPage')}
+                  </Button>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={
+                      !rolesPageMeta.hasMore && rolePage * rolePageSize >= rolesPageMeta.total
+                    }
+                    onClick={() => setRolePage((p) => p + 1)}
+                  >
+                    {t('common.nextPage')}
+                    <ChevronRight className='ml-1 size-3.5' />
+                  </Button>
+                </div>
+              </div>
+            )}
           </TabsContent>
 
           <TabsContent value='perms' className='space-y-4'>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (!permCode.trim()) return
-                createPermMut.mutate({ code: permCode.trim(), description: permDesc.trim() })
-              }}
-              className='flex flex-wrap gap-2'
-            >
+            <div className='flex flex-wrap items-center justify-between gap-2'>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!permCode.trim()) return
+                  createPermMut.mutate({ code: permCode.trim(), description: permDesc.trim() })
+                }}
+                className='flex flex-wrap gap-2'
+              >
+                <Input
+                  value={permCode}
+                  onChange={(e) => setPermCode(e.target.value)}
+                  placeholder={t('rbac.permCode')}
+                  className='max-w-xs font-mono'
+                  required
+                />
+                <Input
+                  value={permDesc}
+                  onChange={(e) => setPermDesc(e.target.value)}
+                  placeholder={t('rbac.description')}
+                  className='max-w-sm'
+                />
+                <Button type='submit' className='gap-1' disabled={createPermMut.isPending}>
+                  <Plus className='size-4' />
+                  <span>{t('rbac.createPerm')}</span>
+                </Button>
+              </form>
               <Input
-                value={permCode}
-                onChange={(e) => setPermCode(e.target.value)}
-                placeholder={t('rbac.permCode')}
-                className='max-w-xs font-mono'
-                required
+                value={permSearch}
+                onChange={(e) => {
+                  setPermSearch(e.target.value)
+                  setPermPage(1)
+                }}
+                placeholder={t('rbac.permsSearchPlaceholder')}
+                className='max-w-xs'
+                data-testid='rbac-perms-search'
               />
-              <Input
-                value={permDesc}
-                onChange={(e) => setPermDesc(e.target.value)}
-                placeholder={t('rbac.description')}
-                className='max-w-sm'
-              />
-              <Button type='submit' className='gap-1' disabled={createPermMut.isPending}>
-                <Plus className='size-4' />
-                <span>{t('rbac.createPerm')}</span>
-              </Button>
-            </form>
+            </div>
 
             <div className='space-y-4'>
               {groupedPerms.map((grp) => (
@@ -490,6 +612,44 @@ export function RbacPage() {
                 </div>
               ))}
             </div>
+
+            {permsPageMeta && permsPageMeta.total > permPageSize && (
+              <div
+                className='flex items-center justify-between text-xs text-muted-foreground'
+                data-testid='rbac-perms-pagination'
+              >
+                <span>
+                  {t('common.paginationSummary', {
+                    page: permsPageMeta.page,
+                    total: permsPageMeta.total,
+                  })}
+                </span>
+                <div className='flex items-center gap-2'>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={permPage <= 1}
+                    onClick={() => setPermPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft className='mr-1 size-3.5' />
+                    {t('common.prevPage')}
+                  </Button>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={
+                      !permsPageMeta.hasMore && permPage * permPageSize >= permsPageMeta.total
+                    }
+                    onClick={() => setPermPage((p) => p + 1)}
+                  >
+                    {t('common.nextPage')}
+                    <ChevronRight className='ml-1 size-3.5' />
+                  </Button>
+                </div>
+              </div>
+            )}
           </TabsContent>
         </Tabs>
 
@@ -503,12 +663,12 @@ export function RbacPage() {
             </DialogHeader>
 
             <div className='space-y-4 py-2'>
-              {groupedPerms.length === 0 ? (
+              {dialogGroupedPerms.length === 0 ? (
                 <p className='py-6 text-center text-xs text-muted-foreground'>
                   {t('common.empty')}
                 </p>
               ) : (
-                groupedPerms.map((grp) => {
+                dialogGroupedPerms.map((grp) => {
                   const groupCodes = grp.items.map((p) => p.code)
                   const allSelected = groupCodes.every((c) => selectedPerms.includes(c))
                   return (
@@ -620,6 +780,23 @@ export function RbacPage() {
             </form>
           </DialogContent>
         </Dialog>
+
+        <ConfirmDialog
+          open={templateConfirmTarget !== null}
+          onOpenChange={(o) => !o && setTemplateConfirmTarget(null)}
+          destructive
+          title={t('rbac.templateConfirmTitle')}
+          desc={t('rbac.templateConfirmDesc', {
+            name: templateConfirmTarget?.name || '',
+            count: templateConfirmTarget?.permissions.length ?? 0,
+          })}
+          confirmText={t('common.confirm')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={applyingTpl !== null}
+          handleConfirm={() =>
+            templateConfirmTarget && void handleApplyTemplate(templateConfirmTarget)
+          }
+        />
 
         <ConfirmDialog
           open={deleteRoleTarget !== null}

@@ -10,6 +10,17 @@ paths:
       responses:
         "200":
           description: Current DLP policy status and active step-up grants
+  /api/v1/security/dlp/sensitivity-labels:
+    get:
+      operationId: listPublicDLPSensitivityLabels
+      summary: List enabled document sensitivity labels for Web and Console pickers
+      tags: [security, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Enabled document sensitivity labels
   /api/v1/security/step-up/email-code:
     post:
       operationId: sendStepUpEmailCode
@@ -43,4 +54,205 @@ paths:
         "422":
           $ref: "#/components/responses/Error"
         "429":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/dlp/ip-test:
+    post:
+      operationId: adminTestDLPIP
+      summary: Evaluate a candidate client IP against active or draft DLP deny, trusted internal, and allowlist CIDR policies
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientIp:
+                  type: string
+                scope:
+                  type: string
+                  enum: [download, sync]
+                nodeAllowedCidrs:
+                  type: array
+                  items:
+                    type: string
+                allowedCidrs:
+                  type: array
+                  items:
+                    type: string
+                deniedCidrs:
+                  type: array
+                  items:
+                    type: string
+                trustedInternalCidrs:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: IP evaluation result with matched rule and match kind
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/dlp/protected-nodes:
+    get:
+      operationId: adminListDLPProtectedNodes
+      summary: List directories and files protected by step-up 2FA, approval workflows, IP allowlists, or broken inheritance
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: query
+          schema:
+            type: string
+        - name: filter
+          in: query
+          schema:
+            type: string
+            enum: [all, step_up, approval, ip_restricted, broken_inheritance]
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Paginated protected node security policies hydrated with space and node names
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/dlp/sensitivity-labels:
+    get:
+      operationId: adminListDLPSensitivityLabels
+      summary: List all configured document sensitivity labels
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: All sensitivity labels and feature enablement flag
+    post:
+      operationId: adminCreateDLPSensitivityLabel
+      summary: Create a new document sensitivity label
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, name]
+              properties:
+                key:
+                  type: string
+                name:
+                  type: string
+                description:
+                  type: string
+                color:
+                  type: string
+                rank:
+                  type: integer
+                enabled:
+                  type: boolean
+                forceWatermark:
+                  type: boolean
+                forbidPublicShare:
+                  type: boolean
+                forbidAnyShare:
+                  type: boolean
+                requireStepUp2FA:
+                  type: boolean
+                disableDownload:
+                  type: boolean
+                allowedCidrs:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "201":
+          description: Sensitivity label created
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/dlp/sensitivity-labels/{labelId}:
+    patch:
+      operationId: adminUpdateDLPSensitivityLabel
+      summary: Update a document sensitivity label
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: labelId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                color:
+                  type: string
+                rank:
+                  type: integer
+                enabled:
+                  type: boolean
+                forceWatermark:
+                  type: boolean
+                forbidPublicShare:
+                  type: boolean
+                forbidAnyShare:
+                  type: boolean
+                requireStepUp2FA:
+                  type: boolean
+                disableDownload:
+                  type: boolean
+                allowedCidrs:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Sensitivity label updated
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: adminDeleteDLPSensitivityLabel
+      summary: Delete a document sensitivity label
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: labelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Sensitivity label deleted
+        "404":
           $ref: "#/components/responses/Error"

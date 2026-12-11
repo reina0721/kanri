@@ -46,6 +46,7 @@ func (h *Handler) Register(routes transport.Routes) error {
 		{Method: http.MethodPut, Path: "/api/v1/admin/rbac/roles/{roleId}/permissions", Permission: "admin.rbac.roles.write", Handle: h.Guard.RequirePermission("admin.rbac.roles.write", h.setRolePermissions)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/users/{uid}/roles", Permission: "admin.rbac.users.read", Handle: h.Guard.RequirePermission("admin.rbac.users.read", h.getUserRoles)},
 		{Method: http.MethodPut, Path: "/api/v1/admin/users/{uid}/roles", Permission: "admin.rbac.users.write", Handle: h.Guard.RequirePermission("admin.rbac.users.write", h.setUserRoles)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/rbac/users/bulk-roles", Permission: "admin.rbac.users.write", Handle: h.Guard.RequirePermission("admin.rbac.users.write", h.bulkUserRoles)},
 		{Method: http.MethodGet, Path: "/api/v1/me/permissions", Handle: h.Guard.RequireSession(h.getMyPermissions)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
@@ -63,6 +64,18 @@ func (h *Handler) writeErr(w http.ResponseWriter, r *http.Request, status int, c
 	transport.WriteError(h.Responder, w, r, locales.Catalog(), status, code, nil, details...)
 }
 
+func (h *Handler) writeErrParams(w http.ResponseWriter, r *http.Request, status int, code string, params map[string]any, details ...transport.FieldError) {
+	w.Header().Set("Cache-Control", "no-store")
+	transport.WriteError(h.Responder, w, r, locales.Catalog(), status, code, params, details...)
+}
+
+func readSearchQuery(r *http.Request) string {
+	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
+		return q
+	}
+	return strings.TrimSpace(r.URL.Query().Get("query"))
+}
+
 func (h *Handler) listPermissions(w http.ResponseWriter, r *http.Request, _ access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
 	pg, errs := transport.ParseOffsetPage(r.URL.Query(), 20, 100, nil, "", "")
@@ -73,7 +86,7 @@ func (h *Handler) listPermissions(w http.ResponseWriter, r *http.Request, _ acce
 	q := api.SearchQuery{
 		Page:     pg.Page,
 		PageSize: pg.PageSize,
-		Query:    strings.TrimSpace(r.URL.Query().Get("query")),
+		Query:    readSearchQuery(r),
 		Category: strings.TrimSpace(r.URL.Query().Get("category")),
 	}
 	accepted := transport.AcceptedLocales(r.Context())
@@ -175,7 +188,7 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, _ access.Pri
 	q := api.SearchQuery{
 		Page:     pg.Page,
 		PageSize: pg.PageSize,
-		Query:    strings.TrimSpace(r.URL.Query().Get("query")),
+		Query:    readSearchQuery(r),
 		Category: strings.TrimSpace(r.URL.Query().Get("category")),
 	}
 	accepted := transport.AcceptedLocales(r.Context())
@@ -424,6 +437,81 @@ func (h *Handler) setUserRoles(w http.ResponseWriter, r *http.Request, p access.
 	default:
 		event.Outcome = audit.WriteFailure(err)
 		audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusServiceUnavailable, "rbac.service_unavailable")
+	}
+}
+
+func (h *Handler) bulkUserRoles(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	assigner, ok := h.Repo.(api.BulkUserRoleAssigner)
+	if !ok {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "rbac.service_unavailable")
+		return
+	}
+	var in BulkUserRolesRequest
+	if !h.Responder.Decode(w, r, &in) {
+		return
+	}
+	mode := strings.ToLower(strings.TrimSpace(in.Mode))
+	if mode == "" {
+		mode = "add"
+	}
+	res, err := assigner.BulkSetUserRoles(r.Context(), api.BulkUserRolesInput{
+		ActorAccountID: p.AccountID,
+		ActorUID:       p.UID,
+		UIDs:           in.UIDs,
+		RoleIDs:        in.RoleIDs,
+		Mode:           mode,
+		Now:            clock.Now(h.Clock).UnixMilli(),
+	})
+	event := audit.Event{
+		Action:  audit.Define("rbac.users.bulk_roles"),
+		Actor:   audit.UUID(p.AccountID),
+		Object:  audit.Ref("rbac_users", "bulk_roles:"+mode),
+		Outcome: audit.Succeeded,
+	}
+	switch {
+	case err == nil:
+		if len(res.SucceededUIDs) == 0 && len(res.Failed) > 0 {
+			event.Outcome = audit.Denied
+		}
+		// Best-effort durable audit emission after bulk role assignment completes.
+		_ = audit.Emit(r.Context(), h.Audit, event)
+		succeeded := res.SucceededUIDs
+		if succeeded == nil {
+			succeeded = []int64{}
+		}
+		failed := make([]BulkUserRoleFailureData, 0, len(res.Failed))
+		for _, f := range res.Failed {
+			failed = append(failed, BulkUserRoleFailureData{
+				UID:     f.UID,
+				Code:    f.Code,
+				Message: f.Message,
+			})
+		}
+		h.Responder.OK(w, r, BulkUserRolesData{
+			SucceededUIDs: succeeded,
+			Failed:        failed,
+		})
+	case errors.Is(err, api.ErrBatchLimit):
+		event.Outcome = audit.Denied
+		// Best-effort audit emission for rejected oversized batch.
+		_ = audit.Emit(r.Context(), h.Audit, event)
+		h.writeErrParams(w, r, http.StatusUnprocessableEntity, "rbac.batch_limit_exceeded", map[string]any{"max": api.MaxBulkRoleUsers})
+	case errors.Is(err, api.ErrInvalidBulkInput):
+		event.Outcome = audit.Denied
+		// Best-effort audit emission for invalid bulk role input.
+		_ = audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "rbac.invalid_input")
+	case errors.Is(err, api.ErrRBACReference):
+		event.Outcome = audit.Denied
+		// Best-effort audit emission for missing role references.
+		_ = audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "rbac.reference_not_found")
+	default:
+		event.Outcome = audit.WriteFailure(err)
+		// Best-effort audit emission for bulk role storage failure.
+		_ = audit.Emit(r.Context(), h.Audit, event)
 		h.writeErr(w, r, http.StatusServiceUnavailable, "rbac.service_unavailable")
 	}
 }

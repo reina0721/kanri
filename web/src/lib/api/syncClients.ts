@@ -1,5 +1,12 @@
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
-import type { PATScopeInfo, PersonalAccessToken, SyncBatch, SyncClient, Team } from './types'
+import type {
+  OfflineSession,
+  PATScopeInfo,
+  PersonalAccessToken,
+  SyncBatch,
+  SyncClient,
+  Team,
+} from './types'
 
 export async function listMyPATs(): Promise<PersonalAccessToken[]> {
   const data = await apiRequest<{ items?: PersonalAccessToken[] } | PersonalAccessToken[]>(
@@ -71,4 +78,19 @@ export async function listTeams(params?: { page?: number; pageSize?: number }): 
     query: { page: params?.page ?? 1, pageSize: params?.pageSize ?? 100 },
   })
   return unwrapList(res.data)
+}
+
+export async function listOfflineSessions(signal?: AbortSignal): Promise<OfflineSession[]> {
+  const data = await apiRequest<{ sessions?: OfflineSession[] } | OfflineSession[]>(
+    '/api/v1/sync/offline-sessions',
+    { signal },
+  )
+  if (Array.isArray(data)) return data
+  return data?.sessions ?? []
+}
+
+export async function revokeOfflineSession(sessionId: string): Promise<void> {
+  await apiRequest(`/api/v1/sync/offline-sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  })
 }

@@ -25,8 +25,10 @@ type LoginSecurityPolicy struct {
 	RequireMFAForAdmins              bool
 	RequireMFAForAllUsers            bool
 	AllowMagicLinkLogin              bool
+	AllowSelfPasswordReset           bool
 	Require2FAOnElevatedToken        bool
 	AdminBatchImportMaxRows          int
+	AdminBatchOpMaxUsers             int
 	AdminPasswordResetRevokeSessions bool
 }
 
@@ -43,8 +45,10 @@ type loginSecurityJSON struct {
 	RequireMFAForAdmins              bool `json:"requireMfaForAdmins"`
 	RequireMFAForAllUsers            bool `json:"requireMfaForAllUsers"`
 	AllowMagicLinkLogin              bool `json:"allowMagicLinkLogin"`
+	AllowSelfPasswordReset           bool `json:"allowSelfPasswordReset"`
 	Require2FAOnElevatedToken        bool `json:"require2faOnElevatedBearer"`
 	AdminBatchImportMaxRows          int  `json:"adminBatchImportMaxRows"`
+	AdminBatchOpMaxUsers             int  `json:"adminBatchOpMaxUsers"`
 	AdminPasswordResetRevokeSessions bool `json:"adminPasswordResetRevokeSessions"`
 }
 
@@ -63,8 +67,10 @@ func DefaultLoginSecurityPolicy() LoginSecurityPolicy {
 		RequireMFAForAdmins:              false,
 		RequireMFAForAllUsers:            false,
 		AllowMagicLinkLogin:              true,
+		AllowSelfPasswordReset:           true,
 		Require2FAOnElevatedToken:        false,
 		AdminBatchImportMaxRows:          500,
+		AdminBatchOpMaxUsers:             100,
 		AdminPasswordResetRevokeSessions: true,
 	}
 }
@@ -88,8 +94,10 @@ func LoadLoginSecurityPolicy(ctx context.Context, reader runtimecfg.Reader) Logi
 		RequireMFAForAdmins:              def.RequireMFAForAdmins,
 		RequireMFAForAllUsers:            def.RequireMFAForAllUsers,
 		AllowMagicLinkLogin:              def.AllowMagicLinkLogin,
+		AllowSelfPasswordReset:           def.AllowSelfPasswordReset,
 		Require2FAOnElevatedToken:        def.Require2FAOnElevatedToken,
 		AdminBatchImportMaxRows:          def.AdminBatchImportMaxRows,
+		AdminBatchOpMaxUsers:             def.AdminBatchOpMaxUsers,
 		AdminPasswordResetRevokeSessions: def.AdminPasswordResetRevokeSessions,
 	})
 	if err != nil {
@@ -108,8 +116,10 @@ func LoadLoginSecurityPolicy(ctx context.Context, reader runtimecfg.Reader) Logi
 		RequireMFAForAdmins:              loaded.RequireMFAForAdmins,
 		RequireMFAForAllUsers:            loaded.RequireMFAForAllUsers,
 		AllowMagicLinkLogin:              loaded.AllowMagicLinkLogin,
+		AllowSelfPasswordReset:           loaded.AllowSelfPasswordReset,
 		Require2FAOnElevatedToken:        loaded.Require2FAOnElevatedToken,
 		AdminBatchImportMaxRows:          loaded.AdminBatchImportMaxRows,
+		AdminBatchOpMaxUsers:             loaded.AdminBatchOpMaxUsers,
 		AdminPasswordResetRevokeSessions: loaded.AdminPasswordResetRevokeSessions,
 	}
 	if out.PasswordMinLength < 0 {
@@ -126,6 +136,9 @@ func LoadLoginSecurityPolicy(ctx context.Context, reader runtimecfg.Reader) Logi
 	}
 	if out.AdminBatchImportMaxRows < 10 || out.AdminBatchImportMaxRows > 5000 {
 		out.AdminBatchImportMaxRows = def.AdminBatchImportMaxRows
+	}
+	if out.AdminBatchOpMaxUsers < 1 || out.AdminBatchOpMaxUsers > 500 {
+		out.AdminBatchOpMaxUsers = def.AdminBatchOpMaxUsers
 	}
 	return out
 }
@@ -196,6 +209,7 @@ func LoginSecuritySchema() runtimecfg.SchemaSpec {
 	minSess, maxSess := 1.0, 8760.0
 	minElev, maxElev := 1.0, 120.0
 	minImport, maxImport := 10.0, 5000.0
+	minBatchOp, maxBatchOp := 1.0, 500.0
 	return runtimecfg.SchemaSpec{
 		Namespace: LoginSecurityNamespace,
 		Owner:     "domains.accounts",
@@ -212,8 +226,10 @@ func LoginSecuritySchema() runtimecfg.SchemaSpec {
 			{Key: "requireMfaForAdmins", Type: runtimecfg.TypeBool, Default: def.RequireMFAForAdmins, HotReload: true},
 			{Key: "requireMfaForAllUsers", Type: runtimecfg.TypeBool, Default: def.RequireMFAForAllUsers, HotReload: true},
 			{Key: "allowMagicLinkLogin", Type: runtimecfg.TypeBool, Default: def.AllowMagicLinkLogin, HotReload: true},
+			{Key: "allowSelfPasswordReset", Type: runtimecfg.TypeBool, Default: def.AllowSelfPasswordReset, HotReload: true, DescriptionKey: "accounts.cfg_allow_self_password_reset"},
 			{Key: "require2faOnElevatedBearer", Type: runtimecfg.TypeBool, Default: def.Require2FAOnElevatedToken, HotReload: true},
 			{Key: "adminBatchImportMaxRows", Type: runtimecfg.TypeInt, Default: def.AdminBatchImportMaxRows, Min: &minImport, Max: &maxImport, HotReload: true},
+			{Key: "adminBatchOpMaxUsers", Type: runtimecfg.TypeInt, Default: def.AdminBatchOpMaxUsers, Min: &minBatchOp, Max: &maxBatchOp, HotReload: true, DescriptionKey: "accounts.cfg_admin_batch_op_max_users"},
 			{Key: "adminPasswordResetRevokeSessions", Type: runtimecfg.TypeBool, Default: def.AdminPasswordResetRevokeSessions, HotReload: true},
 		},
 	}

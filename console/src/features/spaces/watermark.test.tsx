@@ -10,17 +10,23 @@ const update = vi.fn()
 const defaults = '{userName} | {fileName}'
 vi.mock('@/components/console-header', () => ({ ConsoleHeader: () => null }))
 vi.mock('@/lib/admin-api', () => ({
-  adminListSpaces: async () => [
-    {
-      spaceId: 'old',
-      name: 'Old space',
-      slug: 'old',
-      watermarkEnabled: true,
-      watermarkTemplate: '',
-    },
-  ],
+  adminListSpacesPaged: async () => ({
+    items: [
+      {
+        spaceId: 'old',
+        name: 'Old space',
+        slug: 'old',
+        watermarkEnabled: true,
+        watermarkTemplate: '',
+      },
+    ],
+    page: { page: 1, pageSize: 20, total: 1, hasMore: false },
+  }),
   listAdminUsers: async () => ({ items: [] }),
-  listTeams: async () => [],
+  listTeamsPaged: async () => ({ items: [], page: { page: 1, pageSize: 20, total: 0, hasMore: false } }),
+  listAdminSensitivityLabels: async () => ({ enabled: true, items: [] }),
+  listSpaceBlueprints: async () => [],
+  listGlobalDocTemplates: async () => [],
   previewSpaceWatermark: async (input: { template?: string }) => ({
     defaultTemplate: defaults,
     variables: ['{userName}', '{fileName}', '{ip}'],

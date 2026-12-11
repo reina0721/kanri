@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { ImageLightbox } from '@/features/preview/ImageLightbox'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
+import * as authAPI from '@/lib/api/auth'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import * as sharesAPI from '@/lib/api/shares'
@@ -22,14 +23,17 @@ import {
   isVideoFile,
 } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
-import { formatRelativeTime } from '@/lib/dateLocale'
+import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import {
+  AlertTriangle,
   ArrowLeft,
   BookOpenCheck,
   Clock,
   Download,
+  Eye,
+  EyeOff,
   File as FileIcon,
   FileArchive,
   FileText,
@@ -151,7 +155,11 @@ function SharedFileViewer({ data, renew }: { data: ShareAccessPayload; renew?: R
           })} />
         ) : previewUrl && isPdfPreview ? (
           <Suspense fallback={<div className="flex justify-center py-14"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
-            <PdfCanvasViewer src={previewUrl} title={data.name} />
+            <PdfCanvasViewer
+              src={previewUrl}
+              title={data.name}
+              disableTextSelection={data.mode === 'preview_only'}
+            />
           </Suspense>
         ) : isText ? (
           previewUrl ? (
@@ -163,6 +171,7 @@ function SharedFileViewer({ data, renew }: { data: ShareAccessPayload; renew?: R
           <div className="flex justify-center py-10">
             <audio
               controls
+              crossOrigin="use-credentials"
               controlsList={data.mode === 'preview_only' ? 'nodownload' : undefined}
               src={previewUrl}
               className="w-full max-w-lg"
@@ -172,6 +181,7 @@ function SharedFileViewer({ data, renew }: { data: ShareAccessPayload; renew?: R
           <div className="flex justify-center bg-black/90 p-2 rounded">
             <video
               controls
+              crossOrigin="use-credentials"
               controlsList={data.mode === 'preview_only' ? 'nodownload' : undefined}
               src={previewUrl}
               className="max-h-[70vh] max-w-full rounded"
@@ -194,6 +204,16 @@ export default function ShareLandingPage() {
   return <ShareReader key={`${token}:${account ?? ''}`} token={token ?? ''} />
 }
 
+function isCrossOriginApiEndpoint(): boolean {
+  try {
+    const resolved = resolveApiUrl('/api/v1/auth/session')
+    const parsed = new URL(resolved, window.location.origin)
+    return parsed.origin !== window.location.origin
+  } catch {
+    return false
+  }
+}
+
 function ShareReader({ token }: { token: string }) {
   const { t, i18n } = useTranslation('kanri')
   const [openingId] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -205,6 +225,7 @@ function ShareReader({ token }: { token: string }) {
 
   const [peek, setPeek] = useState<SharePeekPayload | null>(null)
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [unlockedPassword, setUnlockedPassword] = useState<string | undefined>(undefined)
   const [archivePassword, setArchivePassword] = useState<string | undefined>(undefined)
   const [downloadingZip, setDownloadingZip] = useState(false)
@@ -212,24 +233,54 @@ function ShareReader({ token }: { token: string }) {
   const [unlocking, setUnlocking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [data, setData] = useState<ShareAccessPayload | null>(null)
+  const [crossOriginCookieBlocked, setCrossOriginCookieBlocked] = useState(false)
 
-  // Shared folder navigation
+  // Shared folder navigation & pagination (>100 items)
   const [folderTrail, setFolderTrail] = useState<Array<{ nodeId?: string; name: string }>>([])
   const [folderItems, setFolderItems] = useState<ShareTreeNode[]>([])
+  const [folderPage, setFolderPage] = useState(1)
+  const [folderHasMore, setFolderHasMore] = useState(false)
   const [folderLoading, setFolderLoading] = useState(false)
+  const [folderLoadingMore, setFolderLoadingMore] = useState(false)
   const [selectedFile, setSelectedFile] = useState<ShareAccessPayload | null>(null)
 
   const loadFolderChildren = useCallback(
-    async (parentId?: string, pwd?: string, viewToken?: string) => {
+    async (
+      parentId?: string,
+      pwd?: string,
+      viewToken?: string,
+      page = 1,
+      append = false,
+    ) => {
       if (!token) return
-      setFolderLoading(true)
+      if (append) {
+        setFolderLoadingMore(true)
+      } else {
+        setFolderLoading(true)
+      }
       try {
-        const res = await sharesAPI.listShareTree(token, { parentId, password: pwd, viewToken })
-        setFolderItems(res.items)
+        const res = await sharesAPI.listShareTree(token, {
+          parentId,
+          password: pwd,
+          viewToken,
+          page,
+          pageSize: 100,
+        })
+        setFolderItems((prev) => {
+          if (!append) return res.items
+          const seen = new Set(prev.map((item) => item.nodeId))
+          return [...prev, ...res.items.filter((item) => !seen.has(item.nodeId))]
+        })
+        setFolderPage(page)
+        setFolderHasMore(Boolean(res.page?.hasMore))
       } catch (err) {
         setError(mapApiError(err).message)
       } finally {
-        setFolderLoading(false)
+        if (append) {
+          setFolderLoadingMore(false)
+        } else {
+          setFolderLoading(false)
+        }
       }
     },
     [token],
@@ -298,6 +349,33 @@ function ShareReader({ token }: { token: string }) {
       cancelled = true
     }
   }, [token, profile, resolveShare, t])
+
+  useEffect(() => {
+    if (!peek?.requiresAuth || profile) {
+      setCrossOriginCookieBlocked(false)
+      return
+    }
+    if (!isCrossOriginApiEndpoint() || typeof authAPI.getSessionStatus !== 'function') {
+      setCrossOriginCookieBlocked(false)
+      return
+    }
+    let cancelled = false
+    authAPI
+      .getSessionStatus()
+      .then((status) => {
+        if (!cancelled) {
+          setCrossOriginCookieBlocked(!status?.authenticated)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCrossOriginCookieBlocked(true)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [peek?.requiresAuth, profile])
 
   const openChildNode = async (item: ShareTreeNode) => {
     if (!token) return
@@ -368,11 +446,18 @@ function ShareReader({ token }: { token: string }) {
     },
   }), [data, token, unlockedPassword, t])
 
+  const effectiveExpiresAt = data?.expiresAt || peek?.expiresAt || null
+  const remainingViews =
+    peek?.maxViews !== undefined && peek.maxViews > 0
+      ? Math.max(0, peek.maxViews - (peek.viewCount ?? 0))
+      : null
+  const currentFolderId = folderTrail[folderTrail.length - 1]?.nodeId
+
   return (
     <SharedAttachmentContext.Provider value={attachments}>
     <div className="min-h-screen bg-background p-6">
       <div className="mx-auto max-w-5xl space-y-6">
-        <div className="flex items-center justify-between gap-2 border-b pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
           <div className="flex items-center gap-2">
             {logoUrl ? <img src={resolveApiUrl(logoUrl)} alt="" className="size-6 object-contain" /> : <BookOpenCheck className="size-6 text-primary" />}
             <h1 className="text-lg font-semibold">
@@ -382,6 +467,32 @@ function ShareReader({ token }: { token: string }) {
                 : t('share.landingTitle')}
             </h1>
           </div>
+          {(effectiveExpiresAt || remainingViews !== null) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {effectiveExpiresAt && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2.5 py-0.5"
+                  data-testid="share-meta-expiry"
+                >
+                  <Clock className="size-3" />
+                  <span>
+                    {t('share.expiresAtLabel', {
+                      date: formatDateTime(effectiveExpiresAt, i18n.language),
+                    })}
+                  </span>
+                </span>
+              )}
+              {remainingViews !== null && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2.5 py-0.5"
+                  data-testid="share-meta-remaining-views"
+                >
+                  <Eye className="size-3" />
+                  <span>{t('share.remainingViews', { count: remainingViews })}</span>
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {data?.viewExpiresAt && <ShareVisitExpiry key={data.viewExpiresAt} deadline={data.viewExpiresAt} />}
@@ -400,6 +511,19 @@ function ShareReader({ token }: { token: string }) {
             <Lock className="mx-auto size-10 text-primary" />
             <h2 className="text-lg font-semibold">{t('share.authRequiredTitle')}</h2>
             <p className="text-sm text-muted-foreground">{t('share.authRequiredDesc')}</p>
+            {crossOriginCookieBlocked && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-left text-xs text-amber-800 dark:text-amber-200"
+                data-testid="share-cross-origin-cookie-banner"
+              >
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <div className="space-y-0.5">
+                  <p className="font-medium">{t('share.crossOriginCookieTitle')}</p>
+                  <p className="text-[11px] opacity-90">{t('share.crossOriginCookieDesc')}</p>
+                </div>
+              </div>
+            )}
             <Button
               onClick={() =>
                 navigate(`/login?redirect=${encodeURIComponent(`/share/${token}`)}`)
@@ -423,14 +547,26 @@ function ShareReader({ token }: { token: string }) {
               <span>{t('share.passwordRequired')}</span>
             </div>
             {error && <p className="text-xs text-destructive">{error}</p>}
-            <Input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={t('share.passwordLabel')}
-              required
-              autoFocus
-            />
+            <div className="relative">
+              <Input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={t('share.passwordLabel')}
+                className="pr-9"
+                required
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label={showPassword ? t('share.hidePassword') : t('share.showPassword')}
+                data-testid="share-unlock-password-toggle"
+              >
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
             <Button type="submit" className="w-full" disabled={unlocking}>
               {unlocking && <Loader2 className="size-3.5 animate-spin mr-1.5" />}
               {t('share.unlockButton')}
@@ -544,37 +680,62 @@ function ShareReader({ token }: { token: string }) {
                 {t('share.folderEmpty')}
               </div>
             ) : (
-              <div className="overflow-hidden rounded-xl border bg-card">
-                <table className="w-full text-sm">
-                  <tbody className="divide-y">
-                    {folderItems.map((item) => (
-                      <tr
-                        key={item.nodeId}
-                        onClick={() => void openChildNode(item)}
-                        className="cursor-pointer hover:bg-muted/40 transition-colors"
-                      >
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2.5">
-                            {item.kind === 'folder' ? (
-                              <Folder className="size-4 text-amber-500 shrink-0" />
-                            ) : (
-                              <FileText className="size-4 text-primary shrink-0" />
-                            )}
-                            <span className="font-medium">{item.name}</span>
-                          </div>
-                        </td>
-                        <td className="hidden px-4 py-3 text-xs text-muted-foreground sm:table-cell">
-                          {item.kind === 'file' && item.sizeBytes !== undefined
-                            ? formatBytes(item.sizeBytes)
-                            : '—'}
-                        </td>
-                        <td className="px-4 py-3 text-right text-xs text-muted-foreground">
-                          {formatRelativeTime(item.updatedAt, i18n.language)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="space-y-3">
+                <div className="overflow-hidden rounded-xl border bg-card">
+                  <table className="w-full text-sm">
+                    <tbody className="divide-y">
+                      {folderItems.map((item) => (
+                        <tr
+                          key={item.nodeId}
+                          onClick={() => void openChildNode(item)}
+                          className="cursor-pointer hover:bg-muted/40 transition-colors"
+                        >
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2.5">
+                              {item.kind === 'folder' ? (
+                                <Folder className="size-4 text-amber-500 shrink-0" />
+                              ) : (
+                                <FileText className="size-4 text-primary shrink-0" />
+                              )}
+                              <span className="font-medium">{item.name}</span>
+                            </div>
+                          </td>
+                          <td className="hidden px-4 py-3 text-xs text-muted-foreground sm:table-cell">
+                            {item.kind === 'file' && item.sizeBytes !== undefined
+                              ? formatBytes(item.sizeBytes)
+                              : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-right text-xs text-muted-foreground">
+                            {formatRelativeTime(item.updatedAt, i18n.language)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {folderHasMore && (
+                  <div className="flex justify-center">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={folderLoadingMore}
+                      onClick={() =>
+                        void loadFolderChildren(
+                          currentFolderId,
+                          unlockedPassword,
+                          data?.viewToken,
+                          folderPage + 1,
+                          true,
+                        )
+                      }
+                      data-testid="share-folder-load-more"
+                    >
+                      {folderLoadingMore && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
+                      {t('common.loadMore')}
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </div>

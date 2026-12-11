@@ -1,5 +1,6 @@
 // Package retention owns Legal Hold preservation orders, WORM immutable retention
-// policies, zero-cycle mutation/purge guards, and independent blob GC pinning.
+// policies, zero-cycle mutation/purge guards, independent blob GC pinning, and
+// cross-domain compliance posture and periodic review report exports.
 package retention
 
 import (
@@ -23,6 +24,12 @@ import (
 	rmaint "github.com/reina0721/kanri/backend/extensions/domains/access/retention/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/retention/internal/store"
 )
+
+type ComplianceContributors = httpapi.ComplianceContributors
+
+func NewComplianceContributors() *ComplianceContributors {
+	return httpapi.NewComplianceContributors()
+}
 
 type SetupInputs struct {
 	Descriptors storage.DescriptorSink
@@ -80,11 +87,15 @@ func BindChecker(in CheckerInputs) (out CheckerOutputs, err error) {
 }
 
 type HTTPInputs struct {
-	Routes    transport.Routes
-	Store     api.Store
-	Guard     httpapi.Guard
-	Responder transport.Responder
-	Audit     audit.Recorder
+	Routes       transport.Routes
+	Store        api.Store
+	Guard        httpapi.Guard
+	Responder    transport.Responder
+	Audit        audit.Recorder
+	Clock        clock.Source
+	Contributors *ComplianceContributors
+	ACL          httpapi.ACLEvaluator
+	PermCheck    httpapi.PlatformPermCheck
 }
 
 func RegisterHTTP(in HTTPInputs) error {
@@ -92,10 +103,14 @@ func RegisterHTTP(in HTTPInputs) error {
 		return errors.New("domains.retention.http requires routes, store, guard, and responder")
 	}
 	return httpapi.Handlers{
-		Store:     in.Store,
-		Guard:     in.Guard,
-		Responder: in.Responder,
-		Audit:     in.Audit,
+		Store:        in.Store,
+		Guard:        in.Guard,
+		Responder:    in.Responder,
+		Audit:        in.Audit,
+		Clock:        in.Clock,
+		Contributors: in.Contributors,
+		ACL:          in.ACL,
+		PermCheck:    in.PermCheck,
 	}.Register(in.Routes)
 }
 

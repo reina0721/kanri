@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
@@ -195,15 +196,28 @@ func (p *Roles) rolesHavePermission(ctx context.Context, st datastore.Store, rol
 
 // IsBuiltinSuperAdmin resolves current role assignments from primary storage.
 func (p *Roles) IsBuiltinSuperAdmin(ctx context.Context, accountID string) (bool, error) {
-	st, err := p.Handle.Store()
+	names, err := p.RoleNamesByAccount(ctx, accountID)
 	if err != nil {
 		return false, err
 	}
+	return slices.Contains(names, SuperAdminRoleName), nil
+}
+
+// RoleNamesByAccount resolves effective RBAC role names for an account from primary storage
+// (with fallback to account summary roles for newly bootstrapped/registered accounts).
+func (p *Roles) RoleNamesByAccount(ctx context.Context, accountID string) ([]string, error) {
+	accountID = strings.TrimSpace(accountID)
+	if p == nil || p.Accounts == nil || p.Handle == nil || accountID == "" {
+		return nil, nil
+	}
+	st, err := p.Handle.Store()
+	if err != nil {
+		return nil, err
+	}
 	freshCtx := hotcache.WithFreshReads(ctx)
 	summary, found, err := p.Accounts.ByAccountID(freshCtx, accountID)
-	if !found || err != nil {
-		return false, err
+	if err != nil || !found {
+		return nil, err
 	}
-	names, err := resolveEffectiveRoleNames(freshCtx, st, accountID, summary.Roles)
-	return slices.Contains(names, SuperAdminRoleName), err
+	return resolveEffectiveRoleNames(freshCtx, st, summary.AccountID, summary.Roles)
 }

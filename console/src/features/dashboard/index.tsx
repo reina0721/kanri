@@ -385,19 +385,21 @@ export function Dashboard() {
 
         {/* Enriched Security & Governance KPI Row */}
         <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-5'>
-          <Card>
-            <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
-              <CardTitle className='text-xs font-medium text-muted-foreground'>
-                {t('dashboard.publicSharesCard')}
-              </CardTitle>
-              <Link2 className='size-4 text-muted-foreground' />
-            </CardHeader>
-            <CardContent>
-              <div className='text-2xl font-bold' data-testid='kpi-public-shares'>
-                {summary?.publicSharesCount ?? '—'}
-              </div>
-            </CardContent>
-          </Card>
+          <Link to='/shares'>
+            <Card className='h-full transition-colors hover:border-primary/40'>
+              <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
+                <CardTitle className='text-xs font-medium text-muted-foreground'>
+                  {t('dashboard.publicSharesCard')}
+                </CardTitle>
+                <Link2 className='size-4 text-muted-foreground' />
+              </CardHeader>
+              <CardContent>
+                <div className='text-2xl font-bold' data-testid='kpi-public-shares'>
+                  {summary?.publicSharesCount ?? '—'}
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
 
           <Link to='/users'>
             <Card className='h-full transition-colors hover:border-primary/40'>
@@ -469,36 +471,41 @@ export function Dashboard() {
             </Card>
           </Link>
 
-          <Card data-testid='kpi-approvals-card'>
-            <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
-              <CardTitle className='text-xs font-medium text-muted-foreground'>
-                {t('dashboard.approvalsCard')}
-              </CardTitle>
-              <ClipboardCheck className='size-4 text-primary' />
-            </CardHeader>
-            <CardContent>
-              <div className='flex items-baseline gap-2'>
-                <span className='text-2xl font-bold' data-testid='kpi-approvals-pending'>
-                  {approvals ? approvals.pendingCount : '—'}
-                </span>
-                {approvals && approvals.escalatedPendingCount > 0 && (
-                  <Badge variant='destructive' className='text-[10px]'>
-                    {t('dashboard.approvalsEscalated', {
-                      count: approvals.escalatedPendingCount,
+          <Link to='/governance'>
+            <Card
+              className='h-full transition-colors hover:border-primary/40'
+              data-testid='kpi-approvals-card'
+            >
+              <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
+                <CardTitle className='text-xs font-medium text-muted-foreground'>
+                  {t('dashboard.approvalsCard')}
+                </CardTitle>
+                <ClipboardCheck className='size-4 text-primary' />
+              </CardHeader>
+              <CardContent>
+                <div className='flex items-baseline gap-2'>
+                  <span className='text-2xl font-bold' data-testid='kpi-approvals-pending'>
+                    {approvals ? approvals.pendingCount : '—'}
+                  </span>
+                  {approvals && approvals.escalatedPendingCount > 0 && (
+                    <Badge variant='destructive' className='text-[10px]'>
+                      {t('dashboard.approvalsEscalated', {
+                        count: approvals.escalatedPendingCount,
+                      })}
+                    </Badge>
+                  )}
+                </div>
+                {approvals && (
+                  <p className='mt-1 text-[11px] text-muted-foreground'>
+                    {t('dashboard.approvalsMeta', {
+                      overdue: approvals.overduePendingCount,
+                      avg: formatDurationMs(approvals.avgTurnaroundMs),
                     })}
-                  </Badge>
+                  </p>
                 )}
-              </div>
-              {approvals && (
-                <p className='mt-1 text-[11px] text-muted-foreground'>
-                  {t('dashboard.approvalsMeta', {
-                    overdue: approvals.overduePendingCount,
-                    avg: formatDurationMs(approvals.avgTurnaroundMs),
-                  })}
-                </p>
-              )}
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          </Link>
         </div>
 
         {/* Analytics & Security Posture Charts */}

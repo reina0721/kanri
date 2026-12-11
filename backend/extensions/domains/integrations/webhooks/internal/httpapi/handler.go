@@ -51,12 +51,14 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/webhooks/{webhookId}/test", Handle: h.Guard.RequireActiveSession(h.testSpace)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/webhooks/{webhookId}/deliveries", Handle: h.Guard.RequireSession(h.listSpaceDeliveries)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver", Handle: h.Guard.RequireActiveSession(h.redeliverSpace)},
-		{Method: http.MethodGet, Path: "/api/v1/admin/webhooks", Handle: h.Guard.RequireActiveSession(h.listAdmin)},
-		{Method: http.MethodPost, Path: "/api/v1/admin/webhooks", Handle: h.Guard.RequireActiveSession(h.createAdmin)},
-		{Method: http.MethodPatch, Path: "/api/v1/admin/webhooks/{webhookId}", Handle: h.Guard.RequireActiveSession(h.updateAdmin)},
-		{Method: http.MethodDelete, Path: "/api/v1/admin/webhooks/{webhookId}", Handle: h.Guard.RequireActiveSession(h.deleteAdmin)},
-		{Method: http.MethodGet, Path: "/api/v1/admin/webhooks/{webhookId}/deliveries", Handle: h.Guard.RequireActiveSession(h.listAdminDeliveries)},
-		{Method: http.MethodPost, Path: "/api/v1/admin/webhooks/{webhookId}/test", Handle: h.Guard.RequireActiveSession(h.testAdmin)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/webhooks", Permission: "admin.webhooks.read", Handle: h.Guard.RequireActiveSession(h.listAdmin)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/webhooks", Permission: "admin.webhooks.write", Handle: h.Guard.RequireActiveSession(h.createAdmin)},
+		{Method: http.MethodPatch, Path: "/api/v1/admin/webhooks/{webhookId}", Permission: "admin.webhooks.write", Handle: h.Guard.RequireActiveSession(h.updateAdmin)},
+		{Method: http.MethodDelete, Path: "/api/v1/admin/webhooks/{webhookId}", Permission: "admin.webhooks.write", Handle: h.Guard.RequireActiveSession(h.deleteAdmin)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/webhooks/{webhookId}/rotate-secret", Permission: "admin.webhooks.write", Handle: h.Guard.RequireActiveSession(h.rotateAdminSecret)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/webhooks/{webhookId}/deliveries", Permission: "admin.webhooks.read", Handle: h.Guard.RequireActiveSession(h.listAdminDeliveries)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver", Permission: "admin.webhooks.write", Handle: h.Guard.RequireActiveSession(h.redeliverAdmin)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/webhooks/{webhookId}/test", Permission: "admin.webhooks.write", Handle: h.Guard.RequireActiveSession(h.testAdmin)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "webhooks"
@@ -139,6 +141,7 @@ type deliveryDTO struct {
 	WebhookID    string  `json:"webhookId"`
 	EventID      string  `json:"eventId"`
 	EventType    string  `json:"eventType"`
+	PayloadJSON  string  `json:"payloadJson,omitempty"`
 	Status       string  `json:"status"`
 	Attempts     int     `json:"attempts"`
 	StatusCode   int     `json:"statusCode,omitempty"`
@@ -155,6 +158,7 @@ func toDeliveryDTO(d api.Delivery) deliveryDTO {
 		WebhookID:    d.WebhookID,
 		EventID:      d.EventID,
 		EventType:    d.EventType,
+		PayloadJSON:  d.PayloadJSON,
 		Status:       d.Status,
 		Attempts:     d.Attempts,
 		StatusCode:   d.StatusCode,
@@ -212,17 +216,21 @@ func (h Handlers) admit(w http.ResponseWriter, r *http.Request, accountID string
 	return release, true
 }
 
+func (h Handlers) writeSubList(w http.ResponseWriter, r *http.Request, items []api.Subscription) {
+	dtos := make([]subDTO, 0, len(items))
+	for _, it := range items {
+		dtos = append(dtos, toSubDTO(it))
+	}
+	h.Responder.OK(w, r, map[string]any{"webhooks": dtos})
+}
+
 func (h Handlers) listFor(w http.ResponseWriter, r *http.Request, spaceID string, actor api.Actor) {
 	items, err := h.Store.List(r.Context(), spaceID, actor)
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
 	}
-	dtos := make([]subDTO, 0, len(items))
-	for _, it := range items {
-		dtos = append(dtos, toSubDTO(it))
-	}
-	h.Responder.OK(w, r, map[string]any{"webhooks": dtos})
+	h.writeSubList(w, r, items)
 }
 
 func (h Handlers) createFor(w http.ResponseWriter, r *http.Request, spaceID string, actor api.Actor) {
@@ -253,6 +261,7 @@ func (h Handlers) createFor(w http.ResponseWriter, r *http.Request, spaceID stri
 		Object:  audit.Ref("webhook", created.WebhookID),
 		Outcome: audit.Succeeded,
 	})
+	w.Header().Set("Cache-Control", "no-store")
 	h.Responder.Created(w, r, toSubDTO(created))
 }
 
@@ -298,9 +307,14 @@ func (h Handlers) deleteFor(w http.ResponseWriter, r *http.Request, spaceID, web
 }
 
 func (h Handlers) listDeliveriesFor(w http.ResponseWriter, r *http.Request, spaceID, webhookID string, actor api.Actor) {
-	page, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("page")))
-	pageSize, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("pageSize")))
-	items, total, err := h.Store.ListDeliveries(r.Context(), spaceID, webhookID, page, pageSize, actor)
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(strings.TrimSpace(q.Get("page")))
+	pageSize, _ := strconv.Atoi(strings.TrimSpace(q.Get("pageSize")))
+	filter := api.DeliveryFilter{
+		Status:    strings.TrimSpace(q.Get("status")),
+		EventType: strings.TrimSpace(q.Get("eventType")),
+	}
+	items, total, err := h.Store.ListDeliveries(r.Context(), spaceID, webhookID, page, pageSize, actor, filter)
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -310,6 +324,32 @@ func (h Handlers) listDeliveriesFor(w http.ResponseWriter, r *http.Request, spac
 		dtos = append(dtos, toDeliveryDTO(it))
 	}
 	h.Responder.OK(w, r, map[string]any{"deliveries": dtos, "total": total})
+}
+
+func (h Handlers) rotateSecretFor(w http.ResponseWriter, r *http.Request, spaceID, webhookID string, actor api.Actor) {
+	sub, err := h.Store.RotateSecret(r.Context(), spaceID, webhookID, actor)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	// Audit emission failure does not roll back the already-committed secret rotation.
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
+		Action:  auditWebhookRotate,
+		Actor:   audit.UUID(actor.AccountID),
+		Object:  audit.Ref("webhook", webhookID),
+		Outcome: audit.Succeeded,
+	})
+	w.Header().Set("Cache-Control", "no-store")
+	h.Responder.OK(w, r, toSubDTO(sub))
+}
+
+func (h Handlers) redeliverFor(w http.ResponseWriter, r *http.Request, spaceID, webhookID, deliveryID string, actor api.Actor) {
+	del, err := h.Store.Redeliver(r.Context(), spaceID, webhookID, deliveryID, actor)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, toDeliveryDTO(del))
 }
 
 func (h Handlers) testFor(w http.ResponseWriter, r *http.Request, spaceID, webhookID string, actor api.Actor) {
@@ -343,20 +383,7 @@ func (h Handlers) deleteSpace(w http.ResponseWriter, r *http.Request, p access.P
 }
 
 func (h Handlers) rotateSpaceSecret(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
-	webhookID := strings.TrimSpace(r.PathValue("webhookId"))
-	sub, err := h.Store.RotateSecret(r.Context(), spaceID, webhookID, h.spaceActor(r.Context(), p))
-	if err != nil {
-		h.mapErr(w, r, err)
-		return
-	}
-	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
-		Action:  auditWebhookRotate,
-		Actor:   audit.UUID(p.AccountID),
-		Object:  audit.Ref("webhook", webhookID),
-		Outcome: audit.Succeeded,
-	})
-	h.Responder.OK(w, r, toSubDTO(sub))
+	h.rotateSecretFor(w, r, strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("webhookId")), h.spaceActor(r.Context(), p))
 }
 
 func (h Handlers) testSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -368,15 +395,7 @@ func (h Handlers) listSpaceDeliveries(w http.ResponseWriter, r *http.Request, p 
 }
 
 func (h Handlers) redeliverSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
-	webhookID := strings.TrimSpace(r.PathValue("webhookId"))
-	deliveryID := strings.TrimSpace(r.PathValue("deliveryId"))
-	del, err := h.Store.Redeliver(r.Context(), spaceID, webhookID, deliveryID, h.spaceActor(r.Context(), p))
-	if err != nil {
-		h.mapErr(w, r, err)
-		return
-	}
-	h.Responder.OK(w, r, toDeliveryDTO(del))
+	h.redeliverFor(w, r, strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("webhookId")), strings.TrimSpace(r.PathValue("deliveryId")), h.spaceActor(r.Context(), p))
 }
 
 func (h Handlers) listAdmin(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -384,7 +403,16 @@ func (h Handlers) listAdmin(w http.ResponseWriter, r *http.Request, p access.Pri
 		h.writeErr(w, r, http.StatusForbidden, "webhooks.forbidden")
 		return
 	}
-	h.listFor(w, r, "", api.Actor{AccountID: p.AccountID, SuperAdmin: true})
+	q := r.URL.Query()
+	items, err := h.Store.ListWithFilter(r.Context(), api.ListFilter{
+		Scope:   strings.TrimSpace(q.Get("scope")),
+		SpaceID: strings.TrimSpace(q.Get("spaceId")),
+	}, api.Actor{AccountID: p.AccountID, SuperAdmin: true})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.writeSubList(w, r, items)
 }
 
 func (h Handlers) createAdmin(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -411,12 +439,28 @@ func (h Handlers) deleteAdmin(w http.ResponseWriter, r *http.Request, p access.P
 	h.deleteFor(w, r, "", strings.TrimSpace(r.PathValue("webhookId")), api.Actor{AccountID: p.AccountID, SuperAdmin: true})
 }
 
+func (h Handlers) rotateAdminSecret(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	if !h.hasAdminPerm(r.Context(), p, "admin.webhooks.write") {
+		h.writeErr(w, r, http.StatusForbidden, "webhooks.forbidden")
+		return
+	}
+	h.rotateSecretFor(w, r, "", strings.TrimSpace(r.PathValue("webhookId")), api.Actor{AccountID: p.AccountID, SuperAdmin: true})
+}
+
 func (h Handlers) listAdminDeliveries(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	if !h.hasAdminPerm(r.Context(), p, "admin.webhooks.read") {
 		h.writeErr(w, r, http.StatusForbidden, "webhooks.forbidden")
 		return
 	}
 	h.listDeliveriesFor(w, r, "", strings.TrimSpace(r.PathValue("webhookId")), api.Actor{AccountID: p.AccountID, SuperAdmin: true})
+}
+
+func (h Handlers) redeliverAdmin(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	if !h.hasAdminPerm(r.Context(), p, "admin.webhooks.write") {
+		h.writeErr(w, r, http.StatusForbidden, "webhooks.forbidden")
+		return
+	}
+	h.redeliverFor(w, r, "", strings.TrimSpace(r.PathValue("webhookId")), strings.TrimSpace(r.PathValue("deliveryId")), api.Actor{AccountID: p.AccountID, SuperAdmin: true})
 }
 
 func (h Handlers) testAdmin(w http.ResponseWriter, r *http.Request, p access.Principal) {

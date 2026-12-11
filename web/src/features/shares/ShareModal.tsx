@@ -16,8 +16,10 @@ import { hasCapability } from '@/lib/capabilities'
 import { BASE_PATH } from '@/lib/config'
 import { formatDateTime } from '@/lib/dateLocale'
 import { useSiteConfigStore } from '@/stores/siteConfig'
-import { Copy, Link2, Loader2, Lock, Share2, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { triggerBlobDownload } from '@/lib/documentExport'
+import { Copy, Download, Eye, EyeOff, Link2, Loader2, Lock, QrCode, Share2, Trash2 } from 'lucide-react'
+import { QRCodeSVG } from 'qrcode.react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -50,15 +52,24 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
   const [accessScope, setAccessScope] = useState<'internal' | 'public'>('internal')
   const [expiryDays, setExpiryDays] = useState<string>(String(defaultExpiryDays))
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [maxViews, setMaxViews] = useState('0')
   const [creating, setCreating] = useState(false)
   const [createdToken, setCreatedToken] = useState<string | null>(null)
+  const [sessionTokens, setSessionTokens] = useState<Record<string, string>>({})
+  const [selectedQrToken, setSelectedQrToken] = useState<string | null>(null)
+  const qrContainerRef = useRef<HTMLDivElement>(null)
+  const activeQrToken = selectedQrToken || createdToken
   const sharePath = createdToken ? '/share/' + encodeURIComponent(createdToken) : ''
   const currentUrl = window.location.origin + BASE_PATH + sharePath
   const deploymentUrl = document.querySelector<HTMLMetaElement>(
     'meta[name="kanri-web-url"]',
   )?.content
   const publicUrl = publicShareUrl(publicBaseUrl || deploymentUrl || '', sharePath)
+  const qrSharePath = activeQrToken ? '/share/' + encodeURIComponent(activeQrToken) : ''
+  const qrCurrentUrl = window.location.origin + BASE_PATH + qrSharePath
+  const qrPublicUrl = publicShareUrl(publicBaseUrl || deploymentUrl || '', qrSharePath)
+  const qrTargetUrl = qrPublicUrl || qrCurrentUrl
   const [links, setLinks] = useState<ShareLink[]>([])
   const [loading, setLoading] = useState(false)
 
@@ -122,6 +133,8 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
 
   useEffect(() => {
     setCreatedToken(null)
+    setSelectedQrToken(null)
+    setShowPassword(false)
     void loadShares()
   }, [loadShares])
 
@@ -146,6 +159,10 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
         maxViews: Number(maxViews) > 0 ? Number(maxViews) : undefined,
       })
       setCreatedToken(created.token || null)
+      setSelectedQrToken(created.token || null)
+      if (created.token && created.shareId) {
+        setSessionTokens((prev) => ({ ...prev, [created.shareId]: created.token! }))
+      }
       setPassword('')
       setSelected([])
       await loadShares()
@@ -174,6 +191,15 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
     } catch {
       toast.error(t('common.unknownError'))
     }
+  }
+
+  const handleDownloadQrSvg = () => {
+    const svg = qrContainerRef.current?.querySelector('svg')
+    if (!svg) return
+    const serialized = new XMLSerializer().serializeToString(svg)
+    const blob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' })
+    const safeName = (node?.name || 'share').replace(/[^\w.-]+/g, '_')
+    triggerBlobDownload(blob, `${safeName}-qr.svg`)
   }
 
   return (
@@ -255,12 +281,24 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
             </div>
             <div className="space-y-1">
               <Label className="text-xs">{t('share.passwordLabel')}</Label>
-              <Input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="h-9 text-xs"
-              />
+              <div className="relative">
+                <Input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="h-9 pr-8 text-xs"
+                  data-testid="share-password-input"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  aria-label={showPassword ? t('share.hidePassword') : t('share.showPassword')}
+                  data-testid="share-password-toggle"
+                >
+                  {showPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                </button>
+              </div>
             </div>
             <div className="space-y-1">
               <Label className="text-xs">{t('share.maxViewsLabel')}</Label>
@@ -285,7 +323,7 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
         </form>
 
         {createdToken && (
-          <div className="space-y-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
+          <div className="space-y-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
             <p className="font-medium text-emerald-800 dark:text-emerald-200">
               {t('share.createdBanner')}
             </p>
@@ -303,6 +341,40 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {activeQrToken && (
+          <div
+            className="flex flex-col items-center gap-2.5 rounded-lg border bg-card p-3 sm:flex-row sm:justify-between"
+            data-testid="share-qr-panel"
+          >
+            <div className="flex items-center gap-3">
+              <div
+                ref={qrContainerRef}
+                className="rounded-md border bg-white p-1.5"
+                data-testid="share-qr-svg-wrap"
+              >
+                <QRCodeSVG value={qrTargetUrl} size={96} includeMargin />
+              </div>
+              <div className="space-y-1 text-xs">
+                <p className="font-medium">{t('share.qrTitle')}</p>
+                <p className="max-w-[200px] truncate font-mono text-[11px] text-muted-foreground">
+                  {qrTargetUrl}
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1.5 shrink-0"
+              onClick={handleDownloadQrSvg}
+              data-testid="share-qr-download-btn"
+            >
+              <Download className="size-3.5" />
+              <span>{t('share.downloadQrSvg')}</span>
+            </Button>
           </div>
         )}
 
@@ -340,17 +412,40 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
                         : ''}
                     </p>
                   </div>
-                  {(canSelect || Boolean(link.attachmentNodeIds?.length)) && <Button type="button" size="sm" variant="outline"
-                    onClick={() => setEditing({ link, ids: link.attachmentNodeIds ?? [] })}>{t('share.attachments')}</Button>}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 gap-1 text-destructive hover:text-destructive shrink-0"
-                    onClick={() => void handleRevoke(link.shareId)}
-                  >
-                    <Trash2 className="size-3.5" />
-                    <span>{t('share.revoke')}</span>
-                  </Button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(link.token || sessionTokens[link.shareId]) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2"
+                        onClick={() => setSelectedQrToken(link.token || sessionTokens[link.shareId])}
+                        aria-label={t('share.showQr')}
+                        data-testid={`share-link-qr-${link.shareId}`}
+                      >
+                        <QrCode className="size-3.5" />
+                      </Button>
+                    )}
+                    {(canSelect || Boolean(link.attachmentNodeIds?.length)) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setEditing({ link, ids: link.attachmentNodeIds ?? [] })}
+                      >
+                        {t('share.attachments')}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 gap-1 text-destructive hover:text-destructive shrink-0"
+                      onClick={() => void handleRevoke(link.shareId)}
+                    >
+                      <Trash2 className="size-3.5" />
+                      <span>{t('share.revoke')}</span>
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>

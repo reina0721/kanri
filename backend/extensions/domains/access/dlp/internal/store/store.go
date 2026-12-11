@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	OwnerID       = "domains.dlp"
-	colGrants     = "dlp_stepup_grants"
-	colChallenges = "dlp_stepup_challenges"
+	OwnerID              = "domains.dlp"
+	colGrants            = "dlp_stepup_grants"
+	colChallenges        = "dlp_stepup_challenges"
+	colSensitivityLabels = "dlp_sensitivity_labels"
 
 	challengeTTL         = 10 * time.Minute
 	maxChallengeAttempts = 5
@@ -92,6 +93,14 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "expiresAt_idx", Keys: []datastore.IndexKey{{Field: "expiresAt"}}},
 			},
 		},
+		{
+			Collection: colSensitivityLabels,
+			Indexes: []datastore.IndexSpec{
+				{Name: "labelId_unique", Keys: []datastore.IndexKey{{Field: "labelId"}}, Unique: true},
+				{Name: "key_unique", Keys: []datastore.IndexKey{{Field: "key"}}, Unique: true},
+				{Name: "enabled_rank", Keys: []datastore.IndexKey{{Field: "enabled"}, {Field: "rank", Desc: true}}},
+			},
+		},
 	}
 }
 
@@ -101,7 +110,7 @@ func Descriptor() storage.DomainDescriptor {
 		Group:       "access",
 		DefaultRole: storage.RoleData,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
-		Collections: []string{colGrants, colChallenges},
+		Collections: []string{colGrants, colChallenges, colSensitivityLabels},
 		Order:       45,
 	}.WithSchemas(Schemas(), nil)
 }
@@ -149,21 +158,76 @@ func (s *Store) CheckDownloadIP(ctx context.Context, clientIP string, nodeAllowe
 	if err != nil {
 		return api.CheckIPResult{Allowed: false, Reason: "download_policy_unavailable"}
 	}
-	if len(cfg.DownloadAllowedCIDRs) > 0 && !policy.MatchesAllowlist(clientIP, cfg.DownloadAllowedCIDRs) {
-		return api.CheckIPResult{Allowed: false, Reason: "global_download_cidr_denied"}
-	}
-	if len(nodeAllowedCIDRs) > 0 && !policy.MatchesAllowlist(clientIP, nodeAllowedCIDRs) {
-		return api.CheckIPResult{Allowed: false, Reason: "node_download_cidr_denied"}
+	res := policy.EvaluateIP(
+		clientIP,
+		api.IPScopeDownload,
+		cfg.DownloadDeniedCIDRs,
+		cfg.TrustedInternalCIDRs,
+		cfg.DownloadAllowedCIDRs,
+		nodeAllowedCIDRs,
+		false,
+	)
+	if !res.Allowed {
+		return api.CheckIPResult{Allowed: false, Reason: res.Reason}
 	}
 	return api.CheckIPResult{Allowed: true}
 }
 
 func (s *Store) CheckSyncIP(ctx context.Context, clientIP string) api.CheckIPResult {
-	cfg := policy.Load(ctx, s.runtimeCfg)
-	if len(cfg.SyncAllowedCIDRs) > 0 && !policy.MatchesAllowlist(clientIP, cfg.SyncAllowedCIDRs) {
-		return api.CheckIPResult{Allowed: false, Reason: "sync_cidr_denied"}
+	cfg, err := policy.Read(ctx, s.runtimeCfg)
+	if err != nil {
+		return api.CheckIPResult{Allowed: false, Reason: "sync_policy_unavailable"}
+	}
+	res := policy.EvaluateIP(
+		clientIP,
+		api.IPScopeSync,
+		cfg.SyncDeniedCIDRs,
+		cfg.TrustedInternalCIDRs,
+		cfg.SyncAllowedCIDRs,
+		nil,
+		false,
+	)
+	if !res.Allowed {
+		return api.CheckIPResult{Allowed: false, Reason: res.Reason}
 	}
 	return api.CheckIPResult{Allowed: true}
+}
+
+func (s *Store) EvaluateIP(ctx context.Context, in api.IPTestInput) (api.IPTestResult, error) {
+	scope := strings.ToLower(strings.TrimSpace(in.Scope))
+	if scope == "" {
+		scope = api.IPScopeDownload
+	}
+	if scope != api.IPScopeDownload && scope != api.IPScopeSync {
+		return api.IPTestResult{}, api.ErrInvalidInput
+	}
+	cfg, err := policy.Read(ctx, s.runtimeCfg)
+	if err != nil {
+		return api.IPTestResult{}, err
+	}
+	allowed := cfg.DownloadAllowedCIDRs
+	denied := cfg.DownloadDeniedCIDRs
+	nodeAllowed := in.NodeAllowedCIDRs
+	if scope == api.IPScopeSync {
+		allowed = cfg.SyncAllowedCIDRs
+		denied = cfg.SyncDeniedCIDRs
+		nodeAllowed = nil
+	}
+	trusted := cfg.TrustedInternalCIDRs
+	if in.HasOverrideAllowed {
+		allowed = in.OverrideAllowedCIDRs
+	}
+	if in.HasOverrideDenied {
+		denied = in.OverrideDeniedCIDRs
+	}
+	if in.HasOverrideTrusted {
+		trusted = in.OverrideTrustedInternalCIDRs
+	}
+	return policy.EvaluateIP(in.ClientIP, scope, denied, trusted, allowed, nodeAllowed, true), nil
+}
+
+func (s *Store) SensitivityLabelsEnabled(ctx context.Context) bool {
+	return policy.Load(ctx, s.runtimeCfg).SensitivityLabelsEnabled
 }
 
 func (s *Store) RequireStepUpOnACLChange(ctx context.Context) bool {

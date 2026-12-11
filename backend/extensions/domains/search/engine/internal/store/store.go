@@ -397,10 +397,21 @@ func (s *Service) Status(ctx context.Context) (api.EngineStatus, error) {
 		Status:  "idle",
 	}
 	if s.client != nil && cfg.Enabled {
-		if st, err := s.client.Stats(ctx); err == nil {
+		st, err := s.client.Stats(ctx)
+		if st.Driver != "" {
 			out.Driver = st.Driver
+		}
+		out.LatencyMs = st.LatencyMs
+		out.ServerVersion = st.ServerVersion
+		if err != nil {
+			out.Ready = false
+			out.IndexExists = false
+			out.HealthMessage = err.Error()
+		} else {
 			out.DocCount = st.DocCount
 			out.Ready = st.Ready
+			out.IndexExists = st.IndexExists
+			out.HealthMessage = st.HealthMessage
 		}
 	}
 	if ds, err := s.ds(); err == nil {
@@ -415,6 +426,98 @@ func (s *Service) Status(ctx context.Context) (api.EngineStatus, error) {
 		}
 	}
 	return out, nil
+}
+
+// Probe tests connectivity and authentication against candidate or active search
+// driver settings without mutating the active search router handle.
+func (s *Service) Probe(ctx context.Context, in api.ProbeInput) (api.ProbeResult, error) {
+	if s == nil || s.client == nil {
+		return api.ProbeResult{}, api.ErrUnavailable
+	}
+	prober, ok := s.client.(searchindex.Prober)
+	if !ok {
+		return api.ProbeResult{}, api.ErrUnavailable
+	}
+
+	saved := cfgpkg.Load(ctx, s.runtimeCfg)
+	cfg := cfgpkg.ToIndexRuntimeSettings(saved)
+
+	candDriver := strings.ToLower(strings.TrimSpace(in.Driver))
+	candEndpoint := strings.TrimRight(strings.TrimSpace(in.Endpoint), "/")
+	candAPIKey := strings.TrimSpace(in.APIKey)
+	candUsername := strings.TrimSpace(in.Username)
+	candPassword := strings.TrimSpace(in.Password)
+	candIndexName := strings.TrimSpace(in.IndexName)
+	candDataDir := strings.TrimSpace(in.DataDir)
+	candAnalyzer := strings.ToLower(strings.TrimSpace(in.Analyzer))
+	candCIDRs := normalizeCIDRs(in.AllowedInternalCIDRs)
+
+	driverChanged := candDriver != "" && candDriver != saved.Driver
+	endpointChanged := candEndpoint != "" && candEndpoint != saved.Endpoint
+	inheritSecrets := !driverChanged && !endpointChanged
+
+	if candDriver != "" {
+		cfg.Driver = candDriver
+	}
+	if candEndpoint != "" {
+		cfg.Endpoint = candEndpoint
+	}
+	if candUsername != "" {
+		cfg.Username = candUsername
+	}
+	if candIndexName != "" {
+		cfg.IndexName = candIndexName
+	}
+	if candDataDir != "" {
+		cfg.DataDir = candDataDir
+	}
+	if candAnalyzer != "" {
+		cfg.Analyzer = candAnalyzer
+	}
+	if len(candCIDRs) > 0 {
+		cfg.AllowedInternalCIDRs = candCIDRs
+	}
+	if candAPIKey != "" {
+		cfg.APIKey = candAPIKey
+	} else if !inheritSecrets {
+		cfg.APIKey = ""
+	}
+	if candPassword != "" {
+		cfg.Password = candPassword
+	} else if !inheritSecrets {
+		cfg.Password = ""
+	}
+
+	res, err := prober.Probe(ctx, cfg)
+	out := api.ProbeResult{
+		Driver:        res.Driver,
+		Healthy:       res.Healthy,
+		IndexExists:   res.IndexExists,
+		DocCount:      res.DocCount,
+		ServerVersion: res.ServerVersion,
+		LatencyMs:     res.LatencyMs,
+		Diagnostic:    res.Message,
+	}
+	if out.Driver == "" {
+		out.Driver = cfg.Driver
+	}
+	if err != nil {
+		out.Healthy = false
+		return out, err
+	}
+	return out, nil
+}
+
+func normalizeCIDRs(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		for _, part := range strings.Split(v, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+	}
+	return out
 }
 
 type nodeJobPayload struct {
@@ -657,7 +760,13 @@ func (s *Service) buildDocument(ctx context.Context, cfg cfgpkg.Settings, node N
 	if node.Kind == "file" && node.BlobHash != "" && s.blobs != nil {
 		if raw, _, err := s.blobs.ReadBounded(ctx, node.BlobHash, cfg.MaxExtractBytes); err == nil && len(raw) > 0 {
 			if s.extractor != nil {
-				if extracted, eErr := s.extractor.ExtractText(ctx, raw, node.MIMEType, node.Name); eErr == nil {
+				if ocrCap, ok := s.extractor.(docpreview.OCRCapability); ok {
+					if res, oErr := ocrCap.ExtractTextWithOCR(ctx, raw, node.MIMEType, node.Name); oErr == nil {
+						content = res.Text
+					} else if extracted, eErr := s.extractor.ExtractText(ctx, raw, node.MIMEType, node.Name); eErr == nil {
+						content = extracted
+					}
+				} else if extracted, eErr := s.extractor.ExtractText(ctx, raw, node.MIMEType, node.Name); eErr == nil {
 					content = extracted
 				}
 			} else if isPlainText(node.MIMEType) && utf8.Valid(raw) {

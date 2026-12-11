@@ -5,7 +5,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { WatermarkShield } from '@/components/WatermarkShield'
-import { ImageLightbox } from '@/features/preview/ImageLightbox'
+import { ImageLightbox, type LightboxGalleryItem } from '@/features/preview/ImageLightbox'
 import { DIALOG_IMAGE_PREVIEW } from '@/lib/registries'
 import { createHotkeyDefinition } from '@/lib/shortcuts/shortcutCatalog'
 import { useDialogsStore } from '@/stores/dialogs'
@@ -19,6 +19,8 @@ type Props = {
   protected?: boolean
   disableDownload?: boolean
   watermarkText?: string
+  gallery?: LightboxGalleryItem[]
+  initialIndex?: number
 }
 
 export function ImagePreviewDialog({
@@ -27,6 +29,8 @@ export function ImagePreviewDialog({
   protected: isProtected = false,
   disableDownload = false,
   watermarkText,
+  gallery,
+  initialIndex,
 }: Props) {
   const { t } = useTranslation('viewer')
   const closeDialog = useDialogsStore((s) => s.closeDialog)
@@ -77,7 +81,13 @@ export function ImagePreviewDialog({
           watermarkText={watermarkText}
           compact
         >
-          <ImageLightbox src={src} alt={alt} allowFullscreen={false} />
+          <ImageLightbox
+            src={src}
+            alt={alt}
+            gallery={gallery}
+            initialIndex={initialIndex}
+            allowFullscreen={false}
+          />
         </WatermarkShield>
       </DialogContent>
     </Dialog>

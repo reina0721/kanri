@@ -9,11 +9,14 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
+	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
@@ -101,6 +104,10 @@ type artifactDoc struct {
 	PageCount         int    `ds:"pageCount"`
 	ArtifactSizeBytes int64  `ds:"artifactSizeBytes,omitempty"`
 	ErrorCode         string `ds:"errorCode,omitempty"`
+	OCRText           string `ds:"ocrText,omitempty"`
+	OCRStatus         string `ds:"ocrStatus,omitempty"`
+	OCREngine         string `ds:"ocrEngine,omitempty"`
+	OCRUpdatedAt      int64  `ds:"ocrUpdatedAt,omitempty"`
 	LastAccessedAt    int64  `ds:"lastAccessedAt,omitempty"`
 	UpdatedAt         int64  `ds:"updatedAt"`
 }
@@ -147,6 +154,7 @@ type Deps struct {
 	Watermarks WatermarkRenderer
 	ACL        ACLEvaluator
 	Enqueuer   jobs.Enqueuer
+	Events     domainevents.Dispatcher
 	RuntimeCfg runtimecfg.Reader
 	Clock      clock.Source
 }
@@ -159,6 +167,8 @@ type Service struct {
 	watermarks WatermarkRenderer
 	acl        ACLEvaluator
 	enqueuer   jobs.Enqueuer
+	eventsMu   sync.RWMutex
+	events     domainevents.Dispatcher
 	runtimeCfg runtimecfg.Reader
 	clock      clock.Source
 }
@@ -172,9 +182,31 @@ func New(d Deps) *Service {
 		watermarks: d.Watermarks,
 		acl:        d.ACL,
 		enqueuer:   d.Enqueuer,
+		events:     d.Events,
 		runtimeCfg: d.RuntimeCfg,
 		clock:      d.Clock,
 	}
+}
+
+// SetEvents attaches an optional domainevents.Dispatcher after platform.domainevents.bus
+// finishes collecting passive domainevents.listeners@1 contributions (breaking assembly cycles).
+func (s *Service) SetEvents(d domainevents.Dispatcher) {
+	if s == nil {
+		return
+	}
+	s.eventsMu.Lock()
+	s.events = d
+	s.eventsMu.Unlock()
+}
+
+func (s *Service) eventDispatcher() domainevents.Dispatcher {
+	if s == nil {
+		return nil
+	}
+	s.eventsMu.RLock()
+	d := s.events
+	s.eventsMu.RUnlock()
+	return d
 }
 
 func (s *Service) ds() (datastore.Store, error) {
@@ -211,6 +243,22 @@ func isWatermarkableImage(mimeType, filename string) bool {
 	}
 	switch strings.ToLower(path.Ext(strings.TrimSpace(filename))) {
 	case ".png", ".jpg", ".jpeg", ".webp":
+		return true
+	}
+	return false
+}
+
+func isOCRImage(mimeType, filename string) bool {
+	mt := strings.ToLower(strings.TrimSpace(mimeType))
+	if idx := strings.IndexByte(mt, ';'); idx >= 0 {
+		mt = strings.TrimSpace(mt[:idx])
+	}
+	switch mt {
+	case "image/png", "image/jpeg", "image/jpg", "image/webp", "image/tiff", "image/bmp":
+		return true
+	}
+	switch strings.ToLower(path.Ext(strings.TrimSpace(filename))) {
+	case ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp":
 		return true
 	}
 	return false
@@ -305,7 +353,7 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 			pageCount = n
 		}
 	} else {
-		st, err := s.ensureRendered(ctx, in.SHA256, in.Filename, in.MIMEType, false)
+		st, err := s.ensureRendered(ctx, "", "", in.SHA256, in.Filename, in.MIMEType, false)
 		if err != nil {
 			return docpreview.RenderOutput{}, err
 		}
@@ -416,26 +464,42 @@ func (s *Service) TriggerNodeRender(ctx context.Context, spaceID, nodeID, accoun
 	if !cfg.Enabled || s.engine == nil {
 		return api.ArtifactStatus{}, api.ErrUnavailable
 	}
-	if !s.engine.SupportsConvert(node.MIMEType, node.Name) && !strings.HasPrefix(strings.ToLower(node.MIMEType), "image/") {
+	if !s.engine.SupportsConvert(node.MIMEType, node.Name) && !strings.HasPrefix(strings.ToLower(node.MIMEType), "image/") && !isOCRImage(node.MIMEType, node.Name) {
 		return api.ArtifactStatus{
 			SourceSHA256: node.BlobHash,
 			Status:       api.StatusUnsupported,
 		}, nil
 	}
+	var existing artifactDoc
+	var existingFound bool
 	if !force {
-		if art, found, err := s.getArtifact(ctx, node.BlobHash); err == nil && found && art.Status == api.StatusReady {
-			return toArtifactStatus(art), nil
+		if art, found, err := s.getArtifact(ctx, node.BlobHash); err == nil && found {
+			existing = art
+			existingFound = true
+			if art.Status == api.StatusReady && !s.needsOCRForArtifact(ctx, node.MIMEType, node.Name, art) {
+				return toArtifactStatus(art), nil
+			}
 		}
 	}
 	// If job enqueuer is available and caller isn't forcing sync, enqueue background rendering and record pending.
 	if s.enqueuer != nil && !force {
-		if err := s.EnqueueRender(ctx, node.BlobHash, node.Name, node.MIMEType); err == nil {
+		if err := s.EnqueueRenderForNode(ctx, spaceID, nodeID, node.BlobHash, node.Name, node.MIMEType); err == nil {
+			if existingFound && existing.Status == api.StatusReady {
+				return toArtifactStatus(existing), nil
+			}
 			now := clock.Now(s.clock).UnixMilli()
-			_ = s.upsertArtifact(ctx, artifactDoc{
+			if upErr := s.upsertArtifact(ctx, artifactDoc{
 				SourceSHA256: node.BlobHash,
 				Status:       api.StatusPending,
 				UpdatedAt:    now,
-			})
+			}); upErr != nil {
+				// Pending marker write is informational; background job is already queued.
+				return api.ArtifactStatus{
+					SourceSHA256: node.BlobHash,
+					Status:       api.StatusPending,
+					UpdatedAt:    now,
+				}, nil
+			}
 			return api.ArtifactStatus{
 				SourceSHA256: node.BlobHash,
 				Status:       api.StatusPending,
@@ -443,7 +507,7 @@ func (s *Service) TriggerNodeRender(ctx context.Context, spaceID, nodeID, accoun
 			}, nil
 		}
 	}
-	return s.RenderBlob(ctx, node.BlobHash, node.Name, node.MIMEType, force)
+	return s.renderBlob(ctx, spaceID, nodeID, node.BlobHash, node.Name, node.MIMEType, force)
 }
 
 func (s *Service) GetNodeThumbnail(ctx context.Context, spaceID, nodeID, accountID string, superAdmin bool) ([]byte, string, error) {
@@ -465,7 +529,7 @@ func (s *Service) GetNodeThumbnail(ctx context.Context, spaceID, nodeID, account
 			return raw, mt, nil
 		}
 	}
-	st, err := s.RenderBlob(ctx, node.BlobHash, node.Name, node.MIMEType, false)
+	st, err := s.renderBlob(ctx, spaceID, nodeID, node.BlobHash, node.Name, node.MIMEType, false)
 	if err != nil {
 		return nil, "", err
 	}
@@ -506,7 +570,7 @@ func (s *Service) GetNodePreviewPage(ctx context.Context, spaceID, nodeID string
 		if !s.engine.SupportsConvert(node.MIMEType, node.Name) {
 			return nil, false, api.ErrUnsupportedFormat
 		}
-		st, err := s.ensureRendered(ctx, node.BlobHash, node.Name, node.MIMEType, false)
+		st, err := s.ensureRendered(ctx, spaceID, nodeID, node.BlobHash, node.Name, node.MIMEType, false)
 		if err != nil {
 			return nil, false, err
 		}
@@ -540,7 +604,12 @@ func (s *Service) GetNodePreviewPage(ctx context.Context, spaceID, nodeID string
 			}
 			text := s.watermarks.RenderViewerWatermark(ctx, brief.WatermarkTemplate, brief.Name, node.Name, actor.AccountID, actor.UID, actor.ClientIP, clock.Now(s.clock))
 			wm, err := s.engine.WatermarkPDF(ctx, docpreview.WatermarkRequest{
-				PDF: pageBytes, Text: text, Opacity: cfg.WatermarkOpacity, Rotation: cfg.WatermarkRotation, FontSize: cfg.WatermarkFontSize,
+				PDF:      pageBytes,
+				Text:     text,
+				Opacity:  cfg.WatermarkOpacity,
+				Rotation: cfg.WatermarkRotation,
+				FontSize: cfg.WatermarkFontSize,
+				Tiled:    cfg.WatermarkTiled,
 			})
 			if err != nil || len(wm) == 0 {
 				return nil, false, api.ErrUnavailable
@@ -551,17 +620,21 @@ func (s *Service) GetNodePreviewPage(ctx context.Context, spaceID, nodeID string
 	return pageBytes, watermarked, nil
 }
 
-func (s *Service) ensureRendered(ctx context.Context, sha256, filename, mimeType string, force bool) (api.ArtifactStatus, error) {
+func (s *Service) ensureRendered(ctx context.Context, spaceID, nodeID, sha256, filename, mimeType string, force bool) (api.ArtifactStatus, error) {
 	if !force {
 		if art, found, err := s.getArtifact(ctx, sha256); err == nil && found && art.Status == api.StatusReady && art.PDFBlobHash != "" {
 			s.touchArtifactAccess(ctx, art)
 			return toArtifactStatus(art), nil
 		}
 	}
-	return s.RenderBlob(ctx, sha256, filename, mimeType, force)
+	return s.renderBlob(ctx, spaceID, nodeID, sha256, filename, mimeType, force)
 }
 
 func (s *Service) RenderBlob(ctx context.Context, sha256, filename, mimeType string, force bool) (api.ArtifactStatus, error) {
+	return s.renderBlob(ctx, "", "", sha256, filename, mimeType, force)
+}
+
+func (s *Service) renderBlob(ctx context.Context, spaceID, nodeID, sha256, filename, mimeType string, force bool) (api.ArtifactStatus, error) {
 	if strings.TrimSpace(sha256) == "" {
 		return api.ArtifactStatus{}, api.ErrInvalidInput
 	}
@@ -572,10 +645,28 @@ func (s *Service) RenderBlob(ctx context.Context, sha256, filename, mimeType str
 	if !cfg.Enabled {
 		return api.ArtifactStatus{}, api.ErrUnavailable
 	}
-	if !force {
-		if art, found, err := s.getArtifact(ctx, sha256); err == nil && found && art.Status == api.StatusReady {
-			return toArtifactStatus(art), nil
+	existing, existingFound, _ := s.getArtifact(ctx, sha256)
+	if !force && existingFound && existing.Status == api.StatusReady {
+		if !s.needsOCRForArtifact(ctx, mimeType, filename, existing) {
+			return toArtifactStatus(existing), nil
 		}
+		raw, info, err := s.blobs.ReadBounded(ctx, sha256, maxSourceReadLen)
+		if err != nil {
+			return api.ArtifactStatus{}, err
+		}
+		if mimeType == "" {
+			mimeType = info.MIMEType
+		}
+		now := clock.Now(s.clock).UnixMilli()
+		ocrCompleted := s.populateOCR(ctx, &existing, raw, mimeType, filename, now)
+		existing.UpdatedAt = now
+		if err := s.upsertArtifact(ctx, existing); err != nil {
+			return api.ArtifactStatus{}, err
+		}
+		if ocrCompleted {
+			s.publishOCRCompleted(ctx, spaceID, nodeID, existing, now)
+		}
+		return toArtifactStatus(existing), nil
 	}
 	raw, info, err := s.blobs.ReadBounded(ctx, sha256, maxSourceReadLen)
 	if err != nil {
@@ -590,6 +681,12 @@ func (s *Service) RenderBlob(ctx context.Context, sha256, filename, mimeType str
 		Status:         api.StatusReady,
 		LastAccessedAt: now,
 		UpdatedAt:      now,
+	}
+	if !force && existingFound && existing.OCRStatus == "done" {
+		doc.OCRText = existing.OCRText
+		doc.OCRStatus = existing.OCRStatus
+		doc.OCREngine = existing.OCREngine
+		doc.OCRUpdatedAt = existing.OCRUpdatedAt
 	}
 
 	if s.engine.SupportsConvert(mimeType, filename) {
@@ -643,22 +740,122 @@ func (s *Service) RenderBlob(ctx context.Context, sha256, filename, mimeType str
 		}
 	}
 
-	if doc.PDFBlobHash == "" && doc.ThumbBlobHash == "" {
+	ocrCompleted := false
+	if force || doc.OCRStatus != "done" {
+		ocrCompleted = s.populateOCR(ctx, &doc, raw, mimeType, filename, now)
+	}
+
+	if doc.PDFBlobHash == "" && doc.ThumbBlobHash == "" && doc.OCRStatus != "done" {
 		doc.Status = api.StatusUnsupported
 	}
 	if err := s.upsertArtifact(ctx, doc); err != nil {
 		return api.ArtifactStatus{}, err
 	}
+	if ocrCompleted {
+		s.publishOCRCompleted(ctx, spaceID, nodeID, doc, now)
+	}
 	return toArtifactStatus(doc), nil
+}
+
+func (s *Service) ocrEligible(ctx context.Context, mimeType, filename string) (cfgpkg.OCRSettings, docpreview.OCRCapability, bool) {
+	if s == nil || s.engine == nil {
+		return cfgpkg.OCRSettings{}, nil, false
+	}
+	ocrCap, ok := s.engine.(docpreview.OCRCapability)
+	if !ok {
+		return cfgpkg.OCRSettings{}, nil, false
+	}
+	ocrCfg := cfgpkg.LoadOCR(ctx, s.runtimeCfg)
+	if !ocrCfg.Enabled || ocrCfg.Driver == "disabled" {
+		return ocrCfg, nil, false
+	}
+	if isPDF(mimeType, filename) && ocrCfg.AutoFallbackScannedPDF {
+		return ocrCfg, ocrCap, true
+	}
+	if isOCRImage(mimeType, filename) && ocrCfg.AutoIndexImages {
+		return ocrCfg, ocrCap, true
+	}
+	return ocrCfg, nil, false
+}
+
+func (s *Service) needsOCRForArtifact(ctx context.Context, mimeType, filename string, art artifactDoc) bool {
+	if art.OCRStatus == "done" || art.OCRStatus == "skipped" {
+		return false
+	}
+	_, _, ok := s.ocrEligible(ctx, mimeType, filename)
+	return ok
+}
+
+func (s *Service) populateOCR(ctx context.Context, doc *artifactDoc, raw []byte, mimeType, filename string, now int64) bool {
+	ocrCfg, ocrCap, ok := s.ocrEligible(ctx, mimeType, filename)
+	if !ok {
+		return false
+	}
+	maxBytes := int64(ocrCfg.MaxFileSizeMB) * 1024 * 1024
+	if maxBytes > 0 && int64(len(raw)) > maxBytes {
+		doc.OCRStatus = "skipped"
+		doc.OCRUpdatedAt = now
+		return false
+	}
+	res, err := ocrCap.ExtractTextWithOCR(ctx, raw, mimeType, filename)
+	if err != nil {
+		doc.OCRStatus = "failed"
+		doc.OCREngine = ocrCfg.Driver
+		doc.OCRUpdatedAt = now
+		return false
+	}
+	if res.UsedOCR || strings.TrimSpace(res.Engine) != "" {
+		engName := strings.TrimSpace(res.Engine)
+		if engName == "" {
+			engName = ocrCfg.Driver
+		}
+		doc.OCRText = res.Text
+		doc.OCRStatus = "done"
+		doc.OCREngine = engName
+		doc.OCRUpdatedAt = now
+		return true
+	}
+	doc.OCRStatus = "skipped"
+	doc.OCRUpdatedAt = now
+	return false
+}
+
+func (s *Service) publishOCRCompleted(ctx context.Context, spaceID, nodeID string, doc artifactDoc, now int64) {
+	d := s.eventDispatcher()
+	if d == nil {
+		return
+	}
+	if err := domainevents.Publish(ctx, d, domainevents.Event{
+		Type:       "preview.ocr_completed",
+		SpaceID:    spaceID,
+		NodeID:     nodeID,
+		OccurredAt: now,
+		Payload: map[string]any{
+			"spaceId":      spaceID,
+			"nodeId":       nodeID,
+			"sourceSha256": doc.SourceSHA256,
+			"engine":       doc.OCREngine,
+			"chars":        utf8.RuneCountInString(doc.OCRText),
+		},
+	}); err != nil {
+		// Non-fatal: OCR artifact is already durably cached on preview_artifacts.
+		return
+	}
 }
 
 type renderJobPayload struct {
 	SHA256   string `json:"sha256"`
 	Filename string `json:"filename"`
 	MIMEType string `json:"mimeType"`
+	SpaceID  string `json:"spaceId,omitempty"`
+	NodeID   string `json:"nodeId,omitempty"`
 }
 
 func (s *Service) EnqueueRender(ctx context.Context, sha256, filename, mimeType string) error {
+	return s.EnqueueRenderForNode(ctx, "", "", sha256, filename, mimeType)
+}
+
+func (s *Service) EnqueueRenderForNode(ctx context.Context, spaceID, nodeID, sha256, filename, mimeType string) error {
 	if s.enqueuer == nil || strings.TrimSpace(sha256) == "" {
 		return nil
 	}
@@ -666,6 +863,8 @@ func (s *Service) EnqueueRender(ctx context.Context, sha256, filename, mimeType 
 		SHA256:   sha256,
 		Filename: filename,
 		MIMEType: mimeType,
+		SpaceID:  strings.TrimSpace(spaceID),
+		NodeID:   strings.TrimSpace(nodeID),
 	})
 	if err != nil {
 		return err
@@ -688,7 +887,7 @@ func (s *Service) HandleRenderJob(ctx context.Context, payload []byte) error {
 	if p.SHA256 == "" {
 		return nil
 	}
-	_, err := s.RenderBlob(ctx, p.SHA256, p.Filename, p.MIMEType, false)
+	_, err := s.renderBlob(ctx, p.SpaceID, p.NodeID, p.SHA256, p.Filename, p.MIMEType, false)
 	return err
 }
 
@@ -848,19 +1047,27 @@ func (s *Service) upsertArtifact(ctx context.Context, doc artifactDoc) error {
 	if lastAcc <= 0 {
 		lastAcc = doc.UpdatedAt
 	}
+	upd := datastore.NewUpdate().
+		Set("sourceSha256", doc.SourceSHA256).
+		Set("status", doc.Status).
+		Set("pdfBlobHash", doc.PDFBlobHash).
+		Set("thumbBlobHash", doc.ThumbBlobHash).
+		Set("pageCount", doc.PageCount).
+		Set("artifactSizeBytes", doc.ArtifactSizeBytes).
+		Set("errorCode", doc.ErrorCode).
+		Set("lastAccessedAt", lastAcc).
+		Set("updatedAt", doc.UpdatedAt)
+	if doc.OCRStatus != "" || doc.OCRText != "" || doc.OCREngine != "" || doc.OCRUpdatedAt > 0 {
+		upd = upd.
+			Set("ocrText", doc.OCRText).
+			Set("ocrStatus", doc.OCRStatus).
+			Set("ocrEngine", doc.OCREngine).
+			Set("ocrUpdatedAt", doc.OCRUpdatedAt)
+	}
 	_, err = st.Collection(colArtifacts).UpdateOne(
 		ctx,
 		datastore.Eq("sourceSha256", doc.SourceSHA256),
-		datastore.NewUpdate().
-			Set("sourceSha256", doc.SourceSHA256).
-			Set("status", doc.Status).
-			Set("pdfBlobHash", doc.PDFBlobHash).
-			Set("thumbBlobHash", doc.ThumbBlobHash).
-			Set("pageCount", doc.PageCount).
-			Set("artifactSizeBytes", doc.ArtifactSizeBytes).
-			Set("errorCode", doc.ErrorCode).
-			Set("lastAccessedAt", lastAcc).
-			Set("updatedAt", doc.UpdatedAt),
+		upd,
 		datastore.WithUpsert(true),
 	)
 	return err
@@ -874,6 +1081,9 @@ func toArtifactStatus(doc artifactDoc) api.ArtifactStatus {
 		ThumbBlobHash: doc.ThumbBlobHash,
 		PageCount:     doc.PageCount,
 		ErrorCode:     doc.ErrorCode,
+		OCRStatus:     doc.OCRStatus,
+		OCREngine:     doc.OCREngine,
+		OCRUpdatedAt:  doc.OCRUpdatedAt,
 		UpdatedAt:     doc.UpdatedAt,
 	}
 }

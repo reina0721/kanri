@@ -4,6 +4,8 @@ import { Link, useSearch } from '@tanstack/react-router'
 import {
   AlertOctagon,
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   Database,
   HardDrive,
   Layers,
@@ -19,6 +21,8 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { fetchAdminRoleOptions, fetchAdminUserUidOptions } from '@/lib/entity-pickers'
+import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -36,7 +40,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { RemoteMultiSelect } from '@/components/remote-entity-combobox'
 import { ClusterHealthPanel } from './cluster-health-panel'
+import { DiagnosticsPanel, type DiagnosticsSection } from './diagnostics-panel'
 import { InfraReconfigDialog } from './infra-reconfig-dialog'
 import { InvitationsPanel } from './invitations-panel'
 import { MaintenancePanel } from './maintenance-panel'
@@ -44,26 +50,56 @@ import { RuntimeConfigPanel } from './runtime-config-panel'
 import { SecretsPanel } from './secrets-panel'
 import { SystemUpdatePanel } from './system-update-panel'
 
+function parseNumericUids(values: string[]): number[] {
+  return values
+    .map((v) => Number(v))
+    .filter((n) => Number.isInteger(n) && n > 0)
+}
+
 export function SystemOpsPage() {
   const { namespace } = useSearch({ from: '/_authenticated/system/' })
   const { t } = useTranslation()
   const qc = useQueryClient()
 
-  // Feature flags
+  // Feature flags search & pagination
+  const [flagSearch, setFlagSearch] = useState('')
+  const debouncedFlagSearch = useDebouncedValue(flagSearch.trim(), 300)
+  const [flagPage, setFlagPage] = useState(1)
+  const flagPageSize = 20
+
+  // Create / Edit Feature Flag dialog
+  const [flagDialogOpen, setFlagDialogOpen] = useState(false)
+  const [editingFlag, setEditingFlag] = useState<adminAPI.FeatureFlag | null>(null)
   const [flagKey, setFlagKey] = useState('')
   const [flagDesc, setFlagDesc] = useState('')
-  const [editingFlag, setEditingFlag] = useState<adminAPI.FeatureFlag | null>(null)
-  const [editEnabled, setEditEnabled] = useState(true)
-  const [editRollout, setEditRollout] = useState(100)
-  const [editDesc, setEditDesc] = useState('')
+  const [flagEnabled, setFlagEnabled] = useState(true)
+  const [flagRollout, setFlagRollout] = useState(100)
+  const [flagVariant, setFlagVariant] = useState('')
+  const [flagAllowUids, setFlagAllowUids] = useState<string[]>([])
+  const [flagDenyUids, setFlagDenyUids] = useState<string[]>([])
+  const [flagAllowRoles, setFlagAllowRoles] = useState<string[]>([])
+  const [flagDenyRoles, setFlagDenyRoles] = useState<string[]>([])
+  const [flagReason, setFlagReason] = useState('')
+
+  // Kill-switch & Delete confirmations
+  const [killSwitchTarget, setKillSwitchTarget] = useState<adminAPI.FeatureFlag | null>(null)
+  const [killSwitchReason, setKillSwitchReason] = useState('')
+  const [togglingKillSwitch, setTogglingKillSwitch] = useState(false)
   const [deleteFlagTarget, setDeleteFlagTarget] = useState<adminAPI.FeatureFlag | null>(null)
 
   // Infrastructure reconfiguration modal
   const [infraOpen, setInfraOpen] = useState(false)
+  const [activeTab, setActiveTab] = useState('runtime')
+  const [diagnosticsSection, setDiagnosticsSection] = useState<DiagnosticsSection>('search')
 
   const flagsQ = useQuery({
-    queryKey: ['feature-flags'],
-    queryFn: () => adminAPI.listFeatureFlags(),
+    queryKey: ['feature-flags', debouncedFlagSearch, flagPage, flagPageSize],
+    queryFn: () =>
+      adminAPI.listFeatureFlagsPaged({
+        q: debouncedFlagSearch || undefined,
+        page: flagPage,
+        pageSize: flagPageSize,
+      }),
   })
 
   const runtimeInfraQ = useQuery({
@@ -72,11 +108,11 @@ export function SystemOpsPage() {
   })
 
   const createFlagMut = useMutation({
-    mutationFn: adminAPI.createFeatureFlag,
+    mutationFn: (body: Parameters<typeof adminAPI.createFeatureFlag>[0]) =>
+      adminAPI.createFeatureFlag(body),
     onSuccess: () => {
       toast.success(t('common.success'))
-      setFlagKey('')
-      setFlagDesc('')
+      setFlagDialogOpen(false)
       void qc.invalidateQueries({ queryKey: ['feature-flags'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
@@ -88,10 +124,11 @@ export function SystemOpsPage() {
       body,
     }: {
       key: string
-      body: { description?: string; enabled?: boolean; rolloutPercent?: number; reason?: string }
+      body: Parameters<typeof adminAPI.patchFeatureFlag>[1]
     }) => adminAPI.patchFeatureFlag(key, body),
     onSuccess: () => {
       toast.success(t('common.success'))
+      setFlagDialogOpen(false)
       setEditingFlag(null)
       void qc.invalidateQueries({ queryKey: ['feature-flags'] })
     },
@@ -108,12 +145,91 @@ export function SystemOpsPage() {
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
+  const openCreateFlag = () => {
+    setEditingFlag(null)
+    setFlagKey('')
+    setFlagDesc('')
+    setFlagEnabled(true)
+    setFlagRollout(100)
+    setFlagVariant('')
+    setFlagAllowUids([])
+    setFlagDenyUids([])
+    setFlagAllowRoles([])
+    setFlagDenyRoles([])
+    setFlagReason('')
+    setFlagDialogOpen(true)
+  }
+
   const openEditFlag = (flag: adminAPI.FeatureFlag) => {
     setEditingFlag(flag)
-    setEditEnabled(flag.enabled)
-    setEditRollout(flag.rolloutPercent)
-    setEditDesc(flag.description || '')
+    setFlagKey(flag.key)
+    setFlagDesc(flag.description || '')
+    setFlagEnabled(flag.enabled)
+    setFlagRollout(flag.rolloutPercent)
+    setFlagVariant(flag.variant || '')
+    setFlagAllowUids((flag.allowUids ?? []).map(String))
+    setFlagDenyUids((flag.denyUids ?? []).map(String))
+    setFlagAllowRoles([...(flag.allowRoles ?? [])])
+    setFlagDenyRoles([...(flag.denyRoles ?? [])])
+    setFlagReason('')
+    setFlagDialogOpen(true)
   }
+
+  const handleSaveFlag = (e: React.FormEvent) => {
+    e.preventDefault()
+    const targeting = {
+      allowUids: parseNumericUids(flagAllowUids),
+      denyUids: parseNumericUids(flagDenyUids),
+      allowRoles: flagAllowRoles,
+      denyRoles: flagDenyRoles,
+      variant: flagVariant.trim() || undefined,
+    }
+    if (editingFlag) {
+      patchFlagMut.mutate({
+        key: editingFlag.key,
+        body: {
+          enabled: flagEnabled,
+          rolloutPercent: flagRollout,
+          description: flagDesc.trim(),
+          ...targeting,
+          reason: flagReason.trim() || undefined,
+        },
+      })
+    } else {
+      if (!flagKey.trim()) return
+      createFlagMut.mutate({
+        key: flagKey.trim(),
+        description: flagDesc.trim() || undefined,
+        enabled: flagEnabled,
+        rolloutPercent: flagRollout,
+        ...targeting,
+        reason: flagReason.trim() || undefined,
+      })
+    }
+  }
+
+  const handleConfirmKillSwitch = async () => {
+    if (!killSwitchTarget) return
+    setTogglingKillSwitch(true)
+    try {
+      await adminAPI.toggleFeatureFlagKillSwitch(
+        killSwitchTarget.key,
+        !killSwitchTarget.killSwitch,
+        killSwitchReason.trim(),
+      )
+      toast.success(t('common.success'))
+      setKillSwitchTarget(null)
+      setKillSwitchReason('')
+      void qc.invalidateQueries({ queryKey: ['feature-flags'] })
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setTogglingKillSwitch(false)
+    }
+  }
+
+  const flags = flagsQ.data?.items ?? []
+  const flagsPageMeta = flagsQ.data?.page
 
   return (
     <>
@@ -246,10 +362,18 @@ export function SystemOpsPage() {
           </Card>
         )}
 
-        <Tabs key={namespace} defaultValue='runtime' className='space-y-4'>
+        <Tabs
+          key={namespace}
+          value={activeTab}
+          onValueChange={setActiveTab}
+          className='space-y-4'
+        >
           <TabsList className='flex-wrap'>
             <TabsTrigger value='runtime' data-testid='system-tab-runtime'>
               {t('system.runtimeTab')}
+            </TabsTrigger>
+            <TabsTrigger value='diagnostics' data-testid='system-tab-diagnostics'>
+              {t('system.diagnosticsTab')}
             </TabsTrigger>
             <TabsTrigger value='flags' data-testid='system-tab-flags'>
               {t('system.flagsTab')}
@@ -272,107 +396,181 @@ export function SystemOpsPage() {
           </TabsList>
 
           <TabsContent value='runtime'>
-            <RuntimeConfigPanel initialNamespace={namespace} />
+            <RuntimeConfigPanel
+              initialNamespace={namespace}
+              onOpenDiagnostics={(sec) => {
+                if (sec) setDiagnosticsSection(sec)
+                setActiveTab('diagnostics')
+              }}
+            />
+          </TabsContent>
+
+          <TabsContent value='diagnostics'>
+            <DiagnosticsPanel
+              activeSection={diagnosticsSection}
+              onSectionChange={setDiagnosticsSection}
+            />
           </TabsContent>
 
           <TabsContent value='flags' className='space-y-4'>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (!flagKey.trim()) return
-                createFlagMut.mutate({
-                  key: flagKey.trim(),
-                  description: flagDesc.trim(),
-                  enabled: true,
-                  rolloutPercent: 100,
-                })
-              }}
-              className='flex flex-wrap gap-2'
-            >
+            <div className='flex flex-wrap items-center justify-between gap-2'>
               <Input
-                value={flagKey}
-                onChange={(e) => setFlagKey(e.target.value)}
-                placeholder='feature.new_preview'
-                className='max-w-xs font-mono'
-                required
-              />
-              <Input
-                value={flagDesc}
-                onChange={(e) => setFlagDesc(e.target.value)}
-                placeholder={t('system.flags.descPlaceholder')}
+                value={flagSearch}
+                onChange={(e) => {
+                  setFlagSearch(e.target.value)
+                  setFlagPage(1)
+                }}
+                placeholder={t('system.flags.searchPlaceholder')}
                 className='max-w-sm'
+                data-testid='flags-search-input'
               />
-              <Button type='submit' className='gap-1' disabled={createFlagMut.isPending}>
+              <Button
+                type='button'
+                onClick={openCreateFlag}
+                className='gap-1.5'
+                data-testid='flags-create-btn'
+              >
                 <Plus className='size-4' />
                 <span>{t('system.createFlag')}</span>
               </Button>
-            </form>
+            </div>
 
             <div className='space-y-2'>
-              {(flagsQ.data ?? []).map((f) => (
-                <div
-                  key={f.key}
-                  className='flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 text-sm'
-                >
-                  <div>
-                    <div className='flex items-center gap-2'>
-                      <span className='font-mono font-medium'>{f.key}</span>
-                      <Badge
-                        variant={
-                          f.killSwitch ? 'destructive' : f.enabled ? 'secondary' : 'outline'
-                        }
-                      >
-                        {f.killSwitch
-                          ? t('system.flags.killSwitchedBadge')
-                          : f.enabled
-                            ? `${f.rolloutPercent}%`
-                            : t('system.flags.offBadge')}
-                      </Badge>
+              {flags.length === 0 ? (
+                <p className='rounded-lg border py-8 text-center text-xs text-muted-foreground'>
+                  {flagsQ.isLoading ? t('common.loading') : t('common.empty')}
+                </p>
+              ) : (
+                flags.map((f) => (
+                  <div
+                    key={f.key}
+                    className='flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 text-sm'
+                    data-testid={`flag-row-${f.key}`}
+                  >
+                    <div className='space-y-1'>
+                      <div className='flex flex-wrap items-center gap-1.5'>
+                        <span className='font-mono font-medium'>{f.key}</span>
+                        <Badge
+                          variant={
+                            f.killSwitch ? 'destructive' : f.enabled ? 'secondary' : 'outline'
+                          }
+                        >
+                          {f.killSwitch
+                            ? t('system.flags.killSwitchedBadge')
+                            : f.enabled
+                              ? `${f.rolloutPercent}%`
+                              : t('system.flags.offBadge')}
+                        </Badge>
+                        {f.variant && (
+                          <Badge variant='outline' className='font-mono text-[10px]'>
+                            {f.variant}
+                          </Badge>
+                        )}
+                        {(f.allowUids?.length ?? 0) > 0 && (
+                          <Badge
+                            variant='secondary'
+                            className='text-[10px] text-emerald-700 dark:text-emerald-300'
+                          >
+                            {t('system.flags.allowUsersBadge', { count: f.allowUids!.length })}
+                          </Badge>
+                        )}
+                        {(f.denyUids?.length ?? 0) > 0 && (
+                          <Badge variant='destructive' className='text-[10px]'>
+                            {t('system.flags.denyUsersBadge', { count: f.denyUids!.length })}
+                          </Badge>
+                        )}
+                        {(f.allowRoles?.length ?? 0) > 0 && (
+                          <Badge
+                            variant='secondary'
+                            className='text-[10px] text-blue-700 dark:text-blue-300'
+                          >
+                            {t('system.flags.allowRolesBadge', { count: f.allowRoles!.length })}
+                          </Badge>
+                        )}
+                        {(f.denyRoles?.length ?? 0) > 0 && (
+                          <Badge variant='destructive' className='text-[10px]'>
+                            {t('system.flags.denyRolesBadge', { count: f.denyRoles!.length })}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className='text-xs text-muted-foreground'>{f.description || '—'}</p>
                     </div>
-                    <p className='text-xs text-muted-foreground'>{f.description || '—'}</p>
+                    <div className='flex gap-1.5'>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='h-7 gap-1 text-xs'
+                        onClick={() => openEditFlag(f)}
+                        data-testid={`flag-edit-${f.key}`}
+                      >
+                        <Pencil className='size-3.5' />
+                        <span>{t('common.edit')}</span>
+                      </Button>
+                      <Button
+                        size='sm'
+                        variant={f.killSwitch ? 'outline' : 'destructive'}
+                        className='h-7 gap-1 text-xs'
+                        onClick={() => {
+                          setKillSwitchReason('')
+                          setKillSwitchTarget(f)
+                        }}
+                        data-testid={`flag-killswitch-${f.key}`}
+                      >
+                        <AlertOctagon className='size-3.5' />
+                        <span>{t('system.killSwitch')}</span>
+                      </Button>
+                      <Button
+                        size='icon'
+                        variant='ghost'
+                        className='h-7 w-7 text-destructive'
+                        onClick={() => setDeleteFlagTarget(f)}
+                        data-testid={`flag-delete-${f.key}`}
+                      >
+                        <Trash2 className='size-3.5' />
+                      </Button>
+                    </div>
                   </div>
-                  <div className='flex gap-1.5'>
-                    <Button
-                      size='sm'
-                      variant='outline'
-                      className='h-7 gap-1 text-xs'
-                      onClick={() => openEditFlag(f)}
-                    >
-                      <Pencil className='size-3.5' />
-                      <span>{t('common.edit')}</span>
-                    </Button>
-                    <Button
-                      size='sm'
-                      variant={f.killSwitch ? 'outline' : 'destructive'}
-                      className='h-7 gap-1 text-xs'
-                      onClick={async () => {
-                        try {
-                          await adminAPI.toggleFeatureFlagKillSwitch(
-                            f.key,
-                            !f.killSwitch,
-                            'Console toggle',
-                          )
-                          void qc.invalidateQueries({ queryKey: ['feature-flags'] })
-                        } catch (err) {
-                          toast.error(parseAdminError(err).message)
-                        }
-                      }}
-                    >
-                      <AlertOctagon className='size-3.5' />
-                      <span>{t('system.killSwitch')}</span>
-                    </Button>
-                    <Button
-                      size='icon'
-                      variant='ghost'
-                      className='h-7 w-7 text-destructive'
-                      onClick={() => setDeleteFlagTarget(f)}
-                    >
-                      <Trash2 className='size-3.5' />
-                    </Button>
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
+
+            {flagsPageMeta && flagsPageMeta.total > flagPageSize && (
+              <div
+                className='flex items-center justify-between text-xs text-muted-foreground'
+                data-testid='flags-pagination'
+              >
+                <span>
+                  {t('common.paginationSummary', {
+                    page: flagsPageMeta.page,
+                    total: flagsPageMeta.total,
+                  })}
+                </span>
+                <div className='flex items-center gap-2'>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={flagPage <= 1}
+                    onClick={() => setFlagPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft className='mr-1 size-3.5' />
+                    {t('common.prevPage')}
+                  </Button>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={
+                      !flagsPageMeta.hasMore && flagPage * flagPageSize >= flagsPageMeta.total
+                    }
+                    onClick={() => setFlagPage((p) => p + 1)}
+                  >
+                    {t('common.nextPage')}
+                    <ChevronRight className='ml-1 size-3.5' />
+                  </Button>
+                </div>
+              </div>
+            )}
           </TabsContent>
 
           <TabsContent value='invitations'>
@@ -396,60 +594,194 @@ export function SystemOpsPage() {
           </TabsContent>
         </Tabs>
 
-        <Dialog open={Boolean(editingFlag)} onOpenChange={(v) => !v && setEditingFlag(null)}>
-          <DialogContent className='sm:max-w-md'>
+        {/* Create / Edit Feature Flag Dialog with Targeting */}
+        <Dialog
+          open={flagDialogOpen}
+          onOpenChange={(v) => {
+            setFlagDialogOpen(v)
+            if (!v) setEditingFlag(null)
+          }}
+        >
+          <DialogContent
+            className='max-h-[88vh] overflow-y-auto sm:max-w-lg'
+            data-testid='flag-editor-dialog'
+          >
             <DialogHeader>
               <DialogTitle>
-                {t('system.flags.editTitle', { key: editingFlag?.key ?? '' })}
+                {editingFlag
+                  ? t('system.flags.editTitle', { key: editingFlag.key })
+                  : t('system.flags.createTitle')}
               </DialogTitle>
             </DialogHeader>
-            <div className='space-y-4 py-2'>
+            <form onSubmit={handleSaveFlag} className='space-y-4 py-1'>
+              {!editingFlag && (
+                <div className='space-y-1.5'>
+                  <Label>{t('system.flags.keyLabel')}</Label>
+                  <Input
+                    value={flagKey}
+                    onChange={(e) => setFlagKey(e.target.value)}
+                    placeholder='feature.new_preview'
+                    className='font-mono'
+                    required
+                    data-testid='flag-form-key'
+                  />
+                </div>
+              )}
+
               <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
                 <Label>{t('system.flags.enabledLabel')}</Label>
-                <Switch checked={editEnabled} onCheckedChange={setEditEnabled} />
-              </div>
-              <div className='space-y-1.5'>
-                <Label>{t('system.flags.rolloutLabel')}</Label>
-                <Input
-                  type='number'
-                  min={0}
-                  max={100}
-                  value={editRollout}
-                  onChange={(e) =>
-                    setEditRollout(Math.min(100, Math.max(0, Number(e.target.value) || 0)))
-                  }
+                <Switch
+                  checked={flagEnabled}
+                  onCheckedChange={setFlagEnabled}
+                  data-testid='flag-form-enabled'
                 />
               </div>
+
+              <div className='grid gap-3 sm:grid-cols-2'>
+                <div className='space-y-1.5'>
+                  <Label>{t('system.flags.rolloutLabel')}</Label>
+                  <Input
+                    type='number'
+                    min={0}
+                    max={100}
+                    value={flagRollout}
+                    onChange={(e) =>
+                      setFlagRollout(Math.min(100, Math.max(0, Number(e.target.value) || 0)))
+                    }
+                    data-testid='flag-form-rollout'
+                  />
+                </div>
+                <div className='space-y-1.5'>
+                  <Label>{t('system.flags.variantLabel')}</Label>
+                  <Input
+                    value={flagVariant}
+                    onChange={(e) => setFlagVariant(e.target.value)}
+                    placeholder='control / treatment-a'
+                    className='font-mono text-xs'
+                    data-testid='flag-form-variant'
+                  />
+                </div>
+              </div>
+
               <div className='space-y-1.5'>
                 <Label>{t('system.flags.descPlaceholder')}</Label>
-                <Input value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
+                <Input
+                  value={flagDesc}
+                  onChange={(e) => setFlagDesc(e.target.value)}
+                  data-testid='flag-form-desc'
+                />
               </div>
-            </div>
-            <DialogFooter>
-              <Button type='button' variant='outline' onClick={() => setEditingFlag(null)}>
-                {t('common.cancel')}
-              </Button>
-              <Button
-                type='button'
-                disabled={patchFlagMut.isPending || !editingFlag}
-                onClick={() => {
-                  if (!editingFlag) return
-                  patchFlagMut.mutate({
-                    key: editingFlag.key,
-                    body: {
-                      enabled: editEnabled,
-                      rolloutPercent: editRollout,
-                      description: editDesc.trim(),
-                      reason: 'Console update',
-                    },
-                  })
-                }}
-              >
-                {t('common.save')}
-              </Button>
-            </DialogFooter>
+
+              <div className='grid gap-3 sm:grid-cols-2'>
+                <div className='space-y-1.5'>
+                  <Label className='text-xs'>{t('system.flags.allowUsersLabel')}</Label>
+                  <RemoteMultiSelect
+                    queryKeyPrefix='flag-allow-uids'
+                    fetchPage={fetchAdminUserUidOptions}
+                    values={flagAllowUids}
+                    placeholder={t('teams.selectUser')}
+                    searchPlaceholder={t('combobox.searchUsers')}
+                    testId='flag-form-allow-uids'
+                    onChange={(vals) => setFlagAllowUids(vals)}
+                  />
+                </div>
+                <div className='space-y-1.5'>
+                  <Label className='text-xs'>{t('system.flags.denyUsersLabel')}</Label>
+                  <RemoteMultiSelect
+                    queryKeyPrefix='flag-deny-uids'
+                    fetchPage={fetchAdminUserUidOptions}
+                    values={flagDenyUids}
+                    placeholder={t('teams.selectUser')}
+                    searchPlaceholder={t('combobox.searchUsers')}
+                    testId='flag-form-deny-uids'
+                    onChange={(vals) => setFlagDenyUids(vals)}
+                  />
+                </div>
+                <div className='space-y-1.5'>
+                  <Label className='text-xs'>{t('system.flags.allowRolesLabel')}</Label>
+                  <RemoteMultiSelect
+                    queryKeyPrefix='flag-allow-roles'
+                    fetchPage={fetchAdminRoleOptions}
+                    values={flagAllowRoles}
+                    placeholder={t('users.bulk.rolesLabel')}
+                    searchPlaceholder={t('combobox.searchRoles')}
+                    testId='flag-form-allow-roles'
+                    onChange={(vals) => setFlagAllowRoles(vals)}
+                  />
+                </div>
+                <div className='space-y-1.5'>
+                  <Label className='text-xs'>{t('system.flags.denyRolesLabel')}</Label>
+                  <RemoteMultiSelect
+                    queryKeyPrefix='flag-deny-roles'
+                    fetchPage={fetchAdminRoleOptions}
+                    values={flagDenyRoles}
+                    placeholder={t('users.bulk.rolesLabel')}
+                    searchPlaceholder={t('combobox.searchRoles')}
+                    testId='flag-form-deny-roles'
+                    onChange={(vals) => setFlagDenyRoles(vals)}
+                  />
+                </div>
+              </div>
+
+              <div className='space-y-1.5'>
+                <Label className='text-xs'>{t('system.flags.reasonLabel')}</Label>
+                <Input
+                  value={flagReason}
+                  onChange={(e) => setFlagReason(e.target.value)}
+                  placeholder={t('system.flags.killSwitchReasonPlaceholder')}
+                  data-testid='flag-form-reason'
+                />
+              </div>
+
+              <DialogFooter>
+                <Button
+                  type='button'
+                  variant='outline'
+                  onClick={() => {
+                    setFlagDialogOpen(false)
+                    setEditingFlag(null)
+                  }}
+                >
+                  {t('common.cancel')}
+                </Button>
+                <Button
+                  type='submit'
+                  disabled={createFlagMut.isPending || patchFlagMut.isPending}
+                  data-testid='flag-form-submit'
+                >
+                  {t('common.save')}
+                </Button>
+              </DialogFooter>
+            </form>
           </DialogContent>
         </Dialog>
+
+        {/* Kill-Switch Confirmation with editable Reason */}
+        <ConfirmDialog
+          open={killSwitchTarget !== null}
+          onOpenChange={(o) => !o && setKillSwitchTarget(null)}
+          destructive={!killSwitchTarget?.killSwitch}
+          title={t('system.flags.killSwitchConfirmTitle')}
+          desc={
+            killSwitchTarget?.killSwitch
+              ? t('system.flags.killSwitchDisableDesc', { key: killSwitchTarget.key })
+              : t('system.flags.killSwitchEnableDesc', { key: killSwitchTarget?.key ?? '' })
+          }
+          confirmText={t('common.confirm')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={togglingKillSwitch}
+          handleConfirm={() => void handleConfirmKillSwitch()}
+        >
+          <div className='space-y-1.5'>
+            <Label className='text-xs'>{t('system.flags.killSwitchReasonLabel')}</Label>
+            <Input
+              value={killSwitchReason}
+              onChange={(e) => setKillSwitchReason(e.target.value)}
+              placeholder={t('system.flags.killSwitchReasonPlaceholder')}
+              data-testid='flag-killswitch-reason-input'
+            />
+          </div>
+        </ConfirmDialog>
 
         <ConfirmDialog
           open={deleteFlagTarget !== null}

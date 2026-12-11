@@ -348,18 +348,55 @@ func generateWebhookSecret() string {
 }
 
 func (s *Store) List(ctx context.Context, spaceID string, actor api.Actor) ([]api.Subscription, error) {
-	if err := s.authorizeScope(ctx, spaceID, actor); err != nil {
+	trimmedSpaceID := strings.TrimSpace(spaceID)
+	if trimmedSpaceID == "" {
+		return s.ListWithFilter(ctx, api.ListFilter{Scope: api.ScopeGlobal}, actor)
+	}
+	return s.ListWithFilter(ctx, api.ListFilter{Scope: api.ScopeSpace, SpaceID: trimmedSpaceID}, actor)
+}
+
+func (s *Store) ListWithFilter(ctx context.Context, in api.ListFilter, actor api.Actor) ([]api.Subscription, error) {
+	scope := strings.ToLower(strings.TrimSpace(in.Scope))
+	spaceID := strings.TrimSpace(in.SpaceID)
+	if scope == "" {
+		if spaceID != "" {
+			scope = api.ScopeSpace
+		} else {
+			scope = api.ScopeGlobal
+		}
+	}
+	authSpaceID := ""
+	if scope == api.ScopeSpace && spaceID != "" {
+		authSpaceID = spaceID
+	}
+	if err := s.authorizeScope(ctx, authSpaceID, actor); err != nil {
 		return nil, err
+	}
+	var filter datastore.Filter
+	switch scope {
+	case api.ScopeGlobal:
+		filter = datastore.Eq("scope", api.ScopeGlobal)
+	case api.ScopeSpace:
+		if spaceID != "" {
+			filter = datastore.And(datastore.Eq("scope", api.ScopeSpace), datastore.Eq("spaceId", spaceID))
+		} else {
+			filter = datastore.Eq("scope", api.ScopeSpace)
+		}
+	case api.ScopeAll:
+		if spaceID != "" {
+			filter = datastore.Or(
+				datastore.Eq("scope", api.ScopeGlobal),
+				datastore.And(datastore.Eq("scope", api.ScopeSpace), datastore.Eq("spaceId", spaceID)),
+			)
+		} else {
+			filter = datastore.All()
+		}
+	default:
+		return nil, api.ErrInvalidInput
 	}
 	st, err := s.ds()
 	if err != nil {
 		return nil, err
-	}
-	var filter datastore.Filter
-	if strings.TrimSpace(spaceID) == "" {
-		filter = datastore.Eq("scope", "global")
-	} else {
-		filter = datastore.And(datastore.Eq("scope", "space"), datastore.Eq("spaceId", spaceID))
 	}
 	cur, err := st.Collection(colSubs).Find(ctx, filter, datastore.WithSort(datastore.SortKey{Field: "createdAt", Desc: true}))
 	if err != nil {
@@ -583,9 +620,30 @@ func (s *Store) SendTest(ctx context.Context, spaceID, webhookID string, actor a
 	return toDelivery(out), nil
 }
 
-func (s *Store) ListDeliveries(ctx context.Context, spaceID, webhookID string, page, pageSize int, actor api.Actor) ([]api.Delivery, int64, error) {
+func isValidDeliveryStatus(status string) bool {
+	switch status {
+	case api.StatusPending, api.StatusSucceeded, api.StatusFailed, api.StatusDeadLetter:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Store) ListDeliveries(ctx context.Context, spaceID, webhookID string, page, pageSize int, actor api.Actor, filters ...api.DeliveryFilter) ([]api.Delivery, int64, error) {
 	if err := s.authorizeScope(ctx, spaceID, actor); err != nil {
 		return nil, 0, err
+	}
+	var statusFilter, eventTypeFilter string
+	for _, flt := range filters {
+		if v := strings.ToLower(strings.TrimSpace(flt.Status)); v != "" {
+			statusFilter = v
+		}
+		if v := strings.TrimSpace(flt.EventType); v != "" {
+			eventTypeFilter = v
+		}
+	}
+	if statusFilter != "" && !isValidDeliveryStatus(statusFilter) {
+		return nil, 0, api.ErrInvalidInput
 	}
 	st, err := s.ds()
 	if err != nil {
@@ -605,7 +663,14 @@ func (s *Store) ListDeliveries(ctx context.Context, spaceID, webhookID string, p
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
-	f := datastore.Eq("webhookId", webhookID)
+	preds := []datastore.Filter{datastore.Eq("webhookId", webhookID)}
+	if statusFilter != "" {
+		preds = append(preds, datastore.Eq("status", statusFilter))
+	}
+	if eventTypeFilter != "" {
+		preds = append(preds, datastore.Eq("eventType", eventTypeFilter))
+	}
+	f := datastore.And(preds...)
 	total, err := st.Collection(colDeliveries).Count(ctx, f)
 	if err != nil {
 		return nil, 0, err
@@ -673,7 +738,10 @@ func (s *Store) Redeliver(ctx context.Context, spaceID, webhookID, deliveryID st
 		Status:      api.StatusPending,
 		CreatedAt:   now,
 	}
-	_ = st.Collection(colDeliveries).Insert(ctx, next)
+	if err := st.Collection(colDeliveries).Insert(ctx, next); err != nil {
+		return api.Delivery{}, err
+	}
+	// Remote delivery failure is persisted in out.Status and out.ErrorMessage for caller inspection.
 	out, _ := s.deliverOnce(ctx, sub, next)
 	return toDelivery(out), nil
 }

@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -18,6 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError, type PageMeta } from '@/lib/api-client'
+import { fetchAdminUserOptions } from '@/lib/entity-pickers'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -51,6 +51,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConsoleHeader } from '@/components/console-header'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import { Main } from '@/components/layout/main'
+import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 import { SiemForwardingPanel } from './siem-panel'
 
 const ACTION_SUGGESTIONS = [
@@ -120,6 +121,8 @@ export function AuditLogsPage() {
 
   const [action, setAction] = useState('')
   const [actorInput, setActorInput] = useState('')
+  const [selectedActorId, setSelectedActorId] = useState('')
+  const [selectedActorLabel, setSelectedActorLabel] = useState('')
   const [objectKind, setObjectKind] = useState('')
   const [objectId, setObjectId] = useState('')
   const [outcome, setOutcome] = useState('')
@@ -151,11 +154,6 @@ export function AuditLogsPage() {
   const [verifyToLocal, setVerifyToLocal] = useState('')
   const [verifying, setVerifying] = useState(false)
   const [verifyResult, setVerifyResult] = useState<adminAPI.AuditChainVerifyResult | null>(null)
-
-  const usersQ = useQuery({
-    queryKey: ['admin-users', 'lookup'],
-    queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
-  })
 
   const buildFilterParams = () => {
     const actor = normalizeActorFilter(actorInput)
@@ -265,8 +263,6 @@ export function AuditLogsPage() {
     toast.success(t('common.success'))
   }
 
-  const users = usersQ.data?.items ?? []
-
   return (
     <>
       <ConsoleHeader />
@@ -359,23 +355,35 @@ export function AuditLogsPage() {
                   <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
                     <div className='space-y-1'>
                       <Label className='text-xs'>{t('auditLogs.actorFilter')}</Label>
-                      <Input
-                        value={actorInput}
-                        onChange={(e) => setActorInput(e.target.value)}
-                        list='audit-actor-suggestions'
-                        placeholder={t('auditLogs.actorPlaceholder')}
-                        className='font-mono text-xs'
-                        data-testid='audit-filter-actor'
-                      />
-                      <datalist id='audit-actor-suggestions'>
-                        {users.map((u) => (
-                          <option
-                            key={u.accountId}
-                            value={`uuid:${u.accountId}`}
-                            label={`${u.nickname || u.username} (${u.email || u.uid})`}
-                          />
-                        ))}
-                      </datalist>
+                      <div className='space-y-1.5'>
+                        <RemoteEntityCombobox
+                          queryKeyPrefix='audit-actor-users'
+                          fetchPage={fetchAdminUserOptions}
+                          value={selectedActorId}
+                          selectedLabel={selectedActorLabel}
+                          placeholder={t('teams.selectUser')}
+                          searchPlaceholder={t('combobox.searchUsers')}
+                          testId='audit-filter-actor-picker'
+                          onChange={(val, opt) => {
+                            setSelectedActorId(val)
+                            setSelectedActorLabel(opt?.label ?? '')
+                            setActorInput(val ? `uuid:${val}` : '')
+                          }}
+                        />
+                        <Input
+                          value={actorInput}
+                          onChange={(e) => {
+                            setActorInput(e.target.value)
+                            if (!e.target.value.trim()) {
+                              setSelectedActorId('')
+                              setSelectedActorLabel('')
+                            }
+                          }}
+                          placeholder={t('auditLogs.actorPlaceholder')}
+                          className='h-8 font-mono text-xs'
+                          data-testid='audit-filter-actor'
+                        />
+                      </div>
                     </div>
 
                     <div className='space-y-1'>

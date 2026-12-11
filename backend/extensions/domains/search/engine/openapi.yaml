@@ -2,10 +2,17 @@ paths:
   /api/v1/admin/search/status:
     get:
       operationId: getAdminSearchStatus
-      summary: Get full-text search backend health and document index cardinality
+      summary: Get full-text search backend health, connectivity diagnostics, and document index cardinality
       responses:
         "200":
-          description: Search backend status and reindex telemetry
+          description: Search backend status, health diagnostics, and reindex telemetry
+  /api/v1/admin/search/probe:
+    post:
+      operationId: probeAdminSearchDriver
+      summary: Test connectivity and authentication for active or candidate full-text search driver settings
+      responses:
+        "200":
+          description: Structured search driver connectivity probe diagnostics
   /api/v1/admin/search/reindex:
     post:
       operationId: triggerAdminSearchReindex

@@ -133,6 +133,10 @@ components:
           type: array
           items:
             type: string
+        denyRoles:
+          type: array
+          items:
+            type: string
         allowUids:
           type: array
           items:
@@ -187,6 +191,10 @@ components:
           minimum: 0
           maximum: 100
         allowRoles:
+          type: array
+          items:
+            type: string
+        denyRoles:
           type: array
           items:
             type: string
@@ -301,6 +309,10 @@ components:
           minimum: 0
           maximum: 100
         allowRoles:
+          type: array
+          items:
+            type: string
+        denyRoles:
           type: array
           items:
             type: string
@@ -559,6 +571,11 @@ components:
               type: boolean
             allowMagicLinkLogin:
               type: boolean
+            allowPasswordReset:
+              type: boolean
+            registrationMode:
+              type: string
+              enum: [open, invite_only, quiz_pass, closed]
             passwordMinLength:
               type: integer
             passwordRequireUppercase:
@@ -604,6 +621,12 @@ components:
               type: integer
             maxPages:
               type: integer
+            pollTimeoutSeconds:
+              type: integer
+            zipPreviewMaxMb:
+              type: integer
+            csvPreviewMaxRows:
+              type: integer
         realtime:
           type: object
           required: [heartbeatSeconds]
@@ -625,6 +648,14 @@ components:
             collabEnabled:
               type: boolean
             notificationsEnabled:
+              type: boolean
+            importEnabled:
+              type: boolean
+            sensitivityLabelsEnabled:
+              type: boolean
+            webPushConfigured:
+              type: boolean
+            mobileOfflineCacheEnabled:
               type: boolean
     SystemUpdateCandidate:
       type: object
@@ -966,6 +997,63 @@ paths:
       responses:
         "200":
           description: Top space and document analytics
+  /api/v1/admin/approvals:
+    get:
+      operationId: adminListApprovals
+      tags: [library, approvals, admin]
+      summary: List cross-space document approval requests for administrative supervision with hydrated names and summary metrics
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: overdueOnly
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: escalatedOnly
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: submitterAccountId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: reviewerAccountId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        "200":
+          description: Paginated cross-space approval supervision queue with summary metrics
+        "403":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/approvals/summary:
     get:
       operationId: adminGetApprovalSummary
@@ -975,6 +1063,65 @@ paths:
       responses:
         "200":
           description: Approval workflow summary metrics
+  /api/v1/admin/approvals/{requestId}/delegate:
+    post:
+      operationId: adminDelegateApproval
+      tags: [library, approvals, admin]
+      summary: Reassign an active approval stage review slot by administrative intervention
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Approval stage reassigned by administrator
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/approvals/{requestId}/diff:
+    get:
+      operationId: adminDiffApproval
+      tags: [library, approvals, admin]
+      summary: Inspect the line-by-line draft diff for any approval request as an administrator
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Line-by-line draft diff
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/approvals/{requestId}/remind:
+    post:
+      operationId: adminRemindApproval
+      tags: [library, approvals, admin]
+      summary: Send a cooldown-guarded reminder notification to pending reviewers as an administrator
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Pending reviewers reminded by administrator
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/audit-logs:
     get:
       operationId: queryAdminAuditLogs
@@ -1246,11 +1393,22 @@ paths:
   /api/v1/admin/auth/registration-policy:
     put:
       operationId: updateRegistrationPolicy
-      summary: Update the platform registration admission mode
+      summary: Update the platform registration admission mode (open, invite_only, quiz_pass, or closed)
       tags: [identity, admin]
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode:
+                  type: string
+                  enum: [invite_only, open, quiz_pass, closed]
       responses:
         "200":
           description: Registration admission mode updated
@@ -1286,6 +1444,57 @@ paths:
           $ref: "#/components/responses/Error"
         "503":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/compliance/posture:
+    get:
+      operationId: getAdminCompliancePosture
+      summary: Aggregate cross-domain compliance posture across retention, DLP sensitivity labels, and ACL permission reviews
+      tags: [admin, retention, compliance]
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: spaceId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Aggregated compliance posture sections and summary counters
+  /api/v1/admin/compliance/reports/export:
+    post:
+      operationId: exportAdminComplianceReport
+      summary: Export a signed SHA-256 JSON or RFC-4180 CSV periodic compliance review report (Bearer-only)
+      tags: [admin, retention, compliance]
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                format:
+                  type: string
+                  enum: [json, csv]
+                spaceId:
+                  type: string
+                sections:
+                  type: array
+                  items:
+                    type: string
+                since:
+                  type: string
+                until:
+                  type: string
+      responses:
+        "200":
+          description: Exported compliance report payload with X-Export-SHA256 and X-Export-Count headers
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/dashboard/summary:
     get:
       operationId: getAdminDashboardSummary
@@ -1301,6 +1510,207 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/dlp/ip-test:
+    post:
+      operationId: adminTestDLPIP
+      summary: Evaluate a candidate client IP against active or draft DLP deny, trusted internal, and allowlist CIDR policies
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientIp:
+                  type: string
+                scope:
+                  type: string
+                  enum: [download, sync]
+                nodeAllowedCidrs:
+                  type: array
+                  items:
+                    type: string
+                allowedCidrs:
+                  type: array
+                  items:
+                    type: string
+                deniedCidrs:
+                  type: array
+                  items:
+                    type: string
+                trustedInternalCidrs:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: IP evaluation result with matched rule and match kind
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/dlp/protected-nodes:
+    get:
+      operationId: adminListDLPProtectedNodes
+      summary: List directories and files protected by step-up 2FA, approval workflows, IP allowlists, or broken inheritance
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: query
+          schema:
+            type: string
+        - name: filter
+          in: query
+          schema:
+            type: string
+            enum: [all, step_up, approval, ip_restricted, broken_inheritance]
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Paginated protected node security policies hydrated with space and node names
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/dlp/sensitivity-labels:
+    get:
+      operationId: adminListDLPSensitivityLabels
+      summary: List all configured document sensitivity labels
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: All sensitivity labels and feature enablement flag
+    post:
+      operationId: adminCreateDLPSensitivityLabel
+      summary: Create a new document sensitivity label
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, name]
+              properties:
+                key:
+                  type: string
+                name:
+                  type: string
+                description:
+                  type: string
+                color:
+                  type: string
+                rank:
+                  type: integer
+                enabled:
+                  type: boolean
+                forceWatermark:
+                  type: boolean
+                forbidPublicShare:
+                  type: boolean
+                forbidAnyShare:
+                  type: boolean
+                requireStepUp2FA:
+                  type: boolean
+                disableDownload:
+                  type: boolean
+                allowedCidrs:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "201":
+          description: Sensitivity label created
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/dlp/sensitivity-labels/{labelId}:
+    patch:
+      operationId: adminUpdateDLPSensitivityLabel
+      summary: Update a document sensitivity label
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: labelId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                color:
+                  type: string
+                rank:
+                  type: integer
+                enabled:
+                  type: boolean
+                forceWatermark:
+                  type: boolean
+                forbidPublicShare:
+                  type: boolean
+                forbidAnyShare:
+                  type: boolean
+                requireStepUp2FA:
+                  type: boolean
+                disableDownload:
+                  type: boolean
+                allowedCidrs:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Sensitivity label updated
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: adminDeleteDLPSensitivityLabel
+      summary: Delete a document sensitivity label
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: labelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Sensitivity label deleted
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/feature-flags:
     get:
       operationId: listFeatureFlags
@@ -1310,6 +1720,11 @@ paths:
         - sessionCookie: []
         - bearerAuth: []
       parameters:
+        - name: q
+          in: query
+          description: Optional case-insensitive substring match against flag key or description
+          schema:
+            type: string
         - name: page
           in: query
           schema:
@@ -1693,6 +2108,99 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/locks:
+    get:
+      operationId: adminListLocks
+      tags: [library, admin]
+      summary: List active checkout locks across all spaces for administrators
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: holderId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [exclusive, advisory]
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sortBy
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [acquiredAt, expiresAt]
+        - name: sortOrder
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: Paginated cross-space active checkout locks with hydrated space and node names
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/locks/{spaceId}/{nodeId}:
+    delete:
+      operationId: adminForceUnlockNode
+      tags: [library, admin]
+      summary: Administratively force-unlock an active file checkout lock in any space
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: reason
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "204":
+          description: Lock force-released
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/mail/test:
     post:
       operationId: testMailDelivery
@@ -1899,6 +2407,173 @@ paths:
       responses:
         "200":
           description: Post-apply verification report
+  /api/v1/admin/notifications/im-channels:
+    get:
+      operationId: listAdminNotificationIMChannels
+      summary: List configured enterprise IM bot notification channels
+      responses:
+        "200":
+          description: Configured enterprise IM channels
+    post:
+      operationId: createAdminNotificationIMChannel
+      summary: Create an enterprise IM bot notification channel
+      responses:
+        "201":
+          description: Created enterprise IM channel
+  /api/v1/admin/notifications/im-channels/{channelId}:
+    patch:
+      operationId: updateAdminNotificationIMChannel
+      summary: Update an enterprise IM bot notification channel
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated enterprise IM channel
+    delete:
+      operationId: deleteAdminNotificationIMChannel
+      summary: Delete an enterprise IM bot notification channel
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Enterprise IM channel deleted
+  /api/v1/admin/notifications/im-channels/{channelId}/test:
+    post:
+      operationId: testAdminNotificationIMChannel
+      summary: Send a test card to an enterprise IM bot notification channel
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Structured IM delivery test result
+  /api/v1/admin/notifications/push/test:
+    post:
+      operationId: adminTestPushDelivery
+      summary: Send a test push notification to caller devices or an inline push subscription
+      responses:
+        "200":
+          description: Structured push delivery results
+  /api/v1/admin/notifications/status:
+    get:
+      operationId: getAdminNotificationsStatus
+      summary: Retrieve notification delivery transport posture, channel counts, and digest settings
+      responses:
+        "200":
+          description: Notification system status summary
+  /api/v1/admin/notifications/vapid/generate:
+    post:
+      operationId: generateVAPIDKeys
+      summary: Generate a new Web Push VAPID keypair and optionally apply it to runtime configuration
+      responses:
+        "200":
+          description: Generated VAPID keypair metadata
+  /api/v1/admin/preview/ocr/probe:
+    post:
+      operationId: probeAdminPreviewOCR
+      summary: Probe candidate or saved OCR engine connectivity and diagnostics
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                driver:
+                  type: string
+                  enum: [disabled, http, tesseract_cli]
+                endpoint:
+                  type: string
+                apiToken:
+                  type: string
+                httpFormat:
+                  type: string
+                  enum: [multipart, json_base64]
+                acceptsPdf:
+                  type: boolean
+                tesseractBin:
+                  type: string
+                languages:
+                  type: string
+                timeoutSeconds:
+                  type: integer
+                allowedInternalCidrs:
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items:
+                        type: string
+      responses:
+        "200":
+          description: OCR engine probe result
+  /api/v1/admin/preview/probe:
+    post:
+      operationId: probeAdminPreviewExternal
+      summary: Probe candidate or saved external document converter connectivity
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                externalServiceUrl:
+                  type: string
+                externalServiceToken:
+                  type: string
+                externalTimeoutSeconds:
+                  type: integer
+                allowedInternalCidrs:
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items:
+                        type: string
+      responses:
+        "200":
+          description: External converter probe result
+  /api/v1/admin/preview/status:
+    get:
+      operationId: getAdminPreviewStatus
+      summary: Get preview renderer, OCR runtime status, and cached artifact metrics
+      responses:
+        "200":
+          description: Structured preview and OCR status
+  /api/v1/admin/preview/watermark-sample:
+    post:
+      operationId: generateAdminPreviewWatermarkSample
+      summary: Generate a 640x360 PNG document card preview with candidate or saved watermark parameters
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                opacity:
+                  type: number
+                rotation:
+                  type: integer
+                fontSize:
+                  type: integer
+                tiled:
+                  type: boolean
+      responses:
+        "200":
+          description: Base64-encoded PNG watermark sample image
   /api/v1/admin/rbac/permissions:
     get:
       operationId: listRbacPermissions
@@ -1907,6 +2582,34 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          description: Optional case-insensitive search across permission code, description, and localized built-in description
+          schema:
+            type: string
+        - name: query
+          in: query
+          description: Alias for q
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         "200":
           description: Paginated permission list. Built-in descriptions follow Accept-Language. The query matches permission codes, stored descriptions, and localized built-in descriptions.
@@ -1946,6 +2649,34 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          description: Optional case-insensitive search across role name, description, and localized built-in description
+          schema:
+            type: string
+        - name: query
+          in: query
+          description: Alias for q
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         "200":
           description: Paginated role list. Built-in descriptions follow Accept-Language. The query matches role names, stored descriptions, and localized built-in descriptions.
@@ -2014,6 +2745,40 @@ paths:
       responses:
         "200":
           description: Role permissions updated
+  /api/v1/admin/rbac/users/bulk-roles:
+    post:
+      operationId: bulkAssignUserRbacRoles
+      summary: Bulk add, remove, or replace RBAC roles across up to 100 users while protecting caller and last super_admin
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uids, roleIds]
+              properties:
+                uids:
+                  type: array
+                  items:
+                    type: integer
+                    format: int64
+                roleIds:
+                  type: array
+                  items:
+                    type: string
+                mode:
+                  type: string
+                  enum: [add, remove, replace]
+                  default: add
+      responses:
+        "200":
+          description: Per-UID bulk role assignment summary (succeededUids and failed)
+        "422":
+          description: Invalid bulk input, batch limit exceeded, or unknown role reference
   /api/v1/admin/retention/legal-holds:
     get:
       operationId: listAdminLegalHolds
@@ -2021,7 +2786,7 @@ paths:
       tags: [admin, retention]
       security:
         - bearerAuth: []
-        - cookieAuth: []
+        - sessionCookie: []
       parameters:
         - name: status
           in: query
@@ -2109,7 +2874,7 @@ paths:
       tags: [admin, retention]
       security:
         - bearerAuth: []
-        - cookieAuth: []
+        - sessionCookie: []
       parameters:
         - name: spaceId
           in: query
@@ -2396,6 +3161,13 @@ paths:
           $ref: '#/components/responses/Error'
         "422":
           $ref: '#/components/responses/Error'
+  /api/v1/admin/search/probe:
+    post:
+      operationId: probeAdminSearchDriver
+      summary: Test connectivity and authentication for active or candidate full-text search driver settings
+      responses:
+        "200":
+          description: Structured search driver connectivity probe diagnostics
   /api/v1/admin/search/reindex:
     post:
       operationId: triggerAdminSearchReindex
@@ -2406,10 +3178,10 @@ paths:
   /api/v1/admin/search/status:
     get:
       operationId: getAdminSearchStatus
-      summary: Get full-text search backend health and document index cardinality
+      summary: Get full-text search backend health, connectivity diagnostics, and document index cardinality
       responses:
         "200":
-          description: Search backend status and reindex telemetry
+          description: Search backend status, health diagnostics, and reindex telemetry
   /api/v1/admin/secrets:
     get:
       operationId: listAdminSecretsOverview
@@ -2656,6 +3428,112 @@ paths:
       responses:
         "200":
           description: Session revoked
+  /api/v1/admin/shares:
+    get:
+      operationId: adminListShares
+      tags: [library, admin]
+      summary: List share links across all spaces with governance filters and hydrated node metadata
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: createdBy
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: accessScope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [public, internal]
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [active, revoked, expired, all]
+            default: active
+        - name: hasPassword
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: expiresBefore
+          in: query
+          required: false
+          schema:
+            type: string
+          description: RFC3339 timestamp or unix milliseconds
+        - name: minViews
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Paginated share governance list
+  /api/v1/admin/shares/revoke-bulk:
+    post:
+      operationId: adminRevokeSharesBulk
+      tags: [library, admin]
+      summary: Bulk revoke multiple share links across spaces
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shareIds]
+              properties:
+                shareIds:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Bulk revocation summary with revokedCount and failedIds
+  /api/v1/admin/shares/{shareId}:
+    delete:
+      operationId: adminRevokeShare
+      tags: [library, admin]
+      summary: Emergency revoke any share link across spaces
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: shareId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Share link revoked
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/space-blueprints:
     get:
       operationId: adminListSpaceBlueprints
@@ -2698,6 +3576,33 @@ paths:
       tags: [library, admin]
       summary: List all spaces across the organization for administrators
       security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional case-insensitive substring filter matching space name
+          slug:
+          or description:
+        - name: includeArchived
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
       responses:
         "200":
           description: Organization-wide space inventory
@@ -3251,7 +4156,45 @@ paths:
   /api/v1/admin/sync/clients:
     get:
       operationId: syncAdminListClients
-      summary: List all desktop sync devices across the organization
+      summary: List all desktop and mobile sync devices across the organization
+      parameters:
+        - name: q
+          in: query
+          description: Optional case-insensitive substring search against deviceName, platform, osVersion, lastIp, clientId, accountId, or appVersion
+          schema:
+            type: string
+        - name: platform
+          in: query
+          schema:
+            type: string
+            enum: [windows, macos, linux, ios, android]
+        - name: deviceKind
+          in: query
+          schema:
+            type: string
+            enum: [desktop, mobile]
+        - name: accountId
+          in: query
+          schema:
+            type: string
+        - name: includeRevoked
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
           description: Paginated sync client list
@@ -3832,6 +4775,109 @@ paths:
           $ref: "#/components/responses/Error"
         "422":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/users/bulk-restriction:
+    post:
+      operationId: adminBulkRestrictUsers
+      summary: Bulk ban, unban, mute, or unmute employee accounts (bounded by adminBatchOpMaxUsers; protects caller and super_admin accounts)
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uids, action]
+              properties:
+                uids:
+                  type: array
+                  items:
+                    type: integer
+                    format: int64
+                action:
+                  type: string
+                  enum: [ban, unban, mute, unmute]
+                reason:
+                  type: string
+                expiresAt:
+                  type: string
+                  format: date-time
+      responses:
+        "200":
+          description: Per-UID bulk restriction summary (succeededUids and failed)
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/bulk-unlock:
+    post:
+      operationId: adminBulkUnlockUsers
+      summary: Bulk clear temporary failed-login lockouts across employee accounts (bounded by adminBatchOpMaxUsers)
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uids]
+              properties:
+                uids:
+                  type: array
+                  items:
+                    type: integer
+                    format: int64
+      responses:
+        "200":
+          description: Per-UID bulk unlock summary (succeededUids and failed)
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/export:
+    get:
+      operationId: adminExportUsersCsv
+      summary: Export filtered employee accounts as UTF-8 CSV with SHA-256 digest header (Bearer-only, capped at 50000 rows)
+      tags: [identity, admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, banned, muted, locked, mfa_enabled, mfa_disabled, deactivating, memorialized, anonymized]
+        - name: q
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: UTF-8 CSV export with X-Export-SHA256 and X-Export-Count headers
+          headers:
+            X-Export-SHA256:
+              schema:
+                type: string
+            X-Export-Count:
+              schema:
+                type: integer
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/users/{accountId}/acl-audit:
     get:
       operationId: adminAuditUserAccess
@@ -4189,20 +5235,47 @@ paths:
   /api/v1/admin/webhooks:
     get:
       operationId: listGlobalWebhooks
-      summary: List global platform event webhook subscriptions
+      summary: List platform or space webhook subscriptions
+      x-permission: admin.webhooks.read
+      parameters:
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [global, space, all]
+            default: global
+        - name: spaceId
+          in: query
+          description: Optional space identifier filter when listing space-scoped webhooks
+          schema:
+            type: string
       responses:
         "200":
-          description: Global webhook subscriptions
+          description: Matching webhook subscriptions
+        "403":
+          description: Missing admin.webhooks.read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
     post:
       operationId: createGlobalWebhook
       summary: Create a global platform event webhook subscription
+      x-permission: admin.webhooks.write
       responses:
         "201":
-          description: Created global webhook subscription
+          description: Created global webhook subscription with signing secret
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /api/v1/admin/webhooks/{webhookId}:
     patch:
       operationId: updateGlobalWebhook
       summary: Update a global webhook subscription
+      x-permission: admin.webhooks.write
       parameters:
         - name: webhookId
           in: path
@@ -4212,9 +5285,16 @@ paths:
       responses:
         "200":
           description: Updated global webhook subscription
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
     delete:
       operationId: deleteGlobalWebhook
       summary: Delete a global webhook subscription
+      x-permission: admin.webhooks.write
       parameters:
         - name: webhookId
           in: path
@@ -4224,10 +5304,82 @@ paths:
       responses:
         "204":
           description: Global webhook deleted
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /api/v1/admin/webhooks/{webhookId}/deliveries:
     get:
       operationId: listGlobalWebhookDeliveries
       summary: List recent deliveries for a global webhook subscription
+      x-permission: admin.webhooks.read
+      parameters:
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, succeeded, failed, dead_letter]
+        - name: eventType
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paginated delivery attempts including delivered payloadJson
+        "403":
+          description: Missing admin.webhooks.read permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver:
+    post:
+      operationId: redeliverGlobalWebhook
+      summary: Replay a historical global webhook delivery attempt
+      x-permission: admin.webhooks.write
+      parameters:
+        - name: webhookId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: deliveryId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Replay delivery outcome including delivered payloadJson
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/webhooks/{webhookId}/rotate-secret:
+    post:
+      operationId: rotateGlobalWebhookSecret
+      summary: Rotate signing secret for a global webhook subscription
+      x-permission: admin.webhooks.write
       parameters:
         - name: webhookId
           in: path
@@ -4236,11 +5388,18 @@ paths:
             type: string
       responses:
         "200":
-          description: Paginated delivery attempts
+          description: Updated global subscription with newly generated signing secret returned once
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /api/v1/admin/webhooks/{webhookId}/test:
     post:
       operationId: testGlobalWebhook
       summary: Send a signed connectivity test event to a global webhook
+      x-permission: admin.webhooks.write
       parameters:
         - name: webhookId
           in: path
@@ -4250,6 +5409,12 @@ paths:
       responses:
         "200":
           description: Test delivery outcome
+        "403":
+          description: Missing admin.webhooks.write permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
   /api/v1/auth/2fa/status:
     get:
       operationId: getTwoFactorStatusByEmail
@@ -4387,18 +5552,22 @@ paths:
       responses:
         "200":
           description: Password reset completed
+        "403":
+          description: Self-service password reset is disabled (accounts.password_reset_disabled) or account is frozen/memorialized
   /api/v1/auth/register:
     post:
       operationId: registerAccount
-      summary: Register a new user account with email verification and invitation code
+      summary: Register a new user account with email verification and admission policy enforcement
       tags: [identity, auth]
       responses:
         "201":
           description: Account registered and session cookie issued
+        "403":
+          description: Registration is closed (accounts.registration_closed) or origin denied
   /api/v1/auth/registration-policy:
     get:
       operationId: getRegistrationPolicy
-      summary: Read the current public registration admission mode
+      summary: Read the current public registration admission mode (open, invite_only, quiz_pass, or closed)
       tags: [identity, auth]
       responses:
         "200":
@@ -4862,16 +6031,16 @@ paths:
   /api/v1/me/notification-preferences:
     get:
       operationId: getNotificationPreferences
-      summary: Get current user notification channel preferences
+      summary: Get current user notification channel, quiet hours, and digest preferences
       responses:
         "200":
-          description: Channel preferences
+          description: Channel, quiet hours, and digest preferences
     put:
       operationId: updateNotificationPreferences
-      summary: Update current user notification channel preferences
+      summary: Update current user notification channel, quiet hours, and digest preferences
       responses:
         "200":
-          description: Updated channel preferences
+          description: Updated notification preferences
   /api/v1/me/notifications:
     get:
       operationId: listMyNotifications
@@ -4947,7 +6116,7 @@ paths:
           description: Registered push devices
     post:
       operationId: registerMyPushDevice
-      summary: Register a Web Push subscription or mobile push device token
+      summary: Register or update a Web Push subscription or mobile push device token
       responses:
         "201":
           description: Registered push device
@@ -4964,6 +6133,65 @@ paths:
       responses:
         "204":
           description: Push device removed
+  /api/v1/me/push-devices/{deviceId}/test:
+    post:
+      operationId: testMyPushDevice
+      summary: Send a test push notification to one of the current user's registered devices
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Structured test push delivery result
+  /api/v1/me/recent:
+    get:
+      operationId: listMyRecentNodes
+      tags: [library, spaces]
+      summary: List recently viewed or edited nodes for the authenticated user with live ACL filtering
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [view, edit]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+      responses:
+        "200":
+          description: Recently accessed nodes
+    post:
+      operationId: recordMyRecentNode
+      tags: [library, spaces]
+      summary: Record a node view or edit in the authenticated user's recent history
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [spaceId, nodeId]
+              properties:
+                spaceId:
+                  type: string
+                nodeId:
+                  type: string
+                action:
+                  type: string
+                  enum: [view, edit]
+      responses:
+        "200":
+          description: Recent node recorded
   /api/v1/me/reviews-due:
     get:
       operationId: listMyDueReviews
@@ -5067,6 +6295,58 @@ paths:
           $ref: "#/components/responses/Error"
         "422":
           $ref: "#/components/responses/Error"
+  /api/v1/me/shared-with-me:
+    get:
+      operationId: listSharedWithMe
+      tags: [library, spaces]
+      summary: List active share links recently accessed by the authenticated user
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Paginated active shares accessed by the caller
+  /api/v1/me/shares:
+    get:
+      operationId: listMyShares
+      tags: [library, spaces]
+      summary: List share links created by the authenticated user across spaces
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [active, revoked, expired, all]
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Paginated shares created by the caller
   /api/v1/me/teams:
     get:
       operationId: listMyTeams
@@ -5318,6 +6598,17 @@ paths:
           description: Matching visible nodes with optional snippet
           score:
           and path:
+  /api/v1/security/dlp/sensitivity-labels:
+    get:
+      operationId: listPublicDLPSensitivityLabels
+      summary: List enabled document sensitivity labels for Web and Console pickers
+      tags: [security, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Enabled document sensitivity labels
   /api/v1/security/dlp/status:
     get:
       operationId: getDLPStatus
@@ -5771,6 +7062,28 @@ paths:
       responses:
         "200":
           description: Approval request rejected
+  /api/v1/spaces/{spaceId}/approvals/{requestId}/remind:
+    post:
+      operationId: remindDocumentApproval
+      tags: [library, approvals]
+      summary: Send a cooldown-guarded reminder notification to pending reviewers on the active stage
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Pending reviewers reminded
+        "429":
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/approvals/{requestId}/withdraw:
     post:
       operationId: withdrawDocumentApproval
@@ -5842,6 +7155,114 @@ paths:
       responses:
         "201":
           description: Folder created
+  /api/v1/spaces/{spaceId}/imports:
+    get:
+      operationId: listSpaceImportJobs
+      tags: [library, spaces]
+      summary: List knowledge base import jobs for a space
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Paginated import jobs
+    post:
+      operationId: createSpaceImportJob
+      tags: [library, spaces]
+      summary: Enqueue an asynchronous external knowledge base import (Markdown ZIP, Confluence, or Notion)
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format, blobHash, filename]
+              properties:
+                format:
+                  type: string
+                  enum: [markdown_zip, confluence, notion]
+                parentId:
+                  type: string
+                blobHash:
+                  type: string
+                filename:
+                  type: string
+                conflictPolicy:
+                  type: string
+                  enum: [rename, skip, overwrite]
+      responses:
+        "202":
+          description: Import job queued
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}:
+    get:
+      operationId: getSpaceImportJob
+      tags: [library, spaces]
+      summary: Retrieve status, progress, and completion report of an import job
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: importId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Import job status and report
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/imports/{importId}/cancel:
+    post:
+      operationId: cancelSpaceImportJob
+      tags: [library, spaces]
+      summary: Cancel a queued or running knowledge base import job
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: importId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated import job state
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/locks:
     get:
       operationId: listSpaceLocks
@@ -6742,7 +8163,7 @@ paths:
       tags: [spaces, retention]
       security:
         - bearerAuth: []
-        - cookieAuth: []
+        - sessionCookie: []
       parameters:
         - name: spaceId
           in: path
@@ -6752,6 +8173,8 @@ paths:
       responses:
         "200":
           description: Active retention governance summary for the space
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/revisions:
     get:
       operationId: listSpaceRevisions
@@ -6989,6 +8412,26 @@ paths:
       responses:
         '200':
           description: Sync plan with missing blob upload grants, conflicts, and denied operations
+  /api/v1/spaces/{spaceId}/tags:
+    get:
+      operationId: listSpaceTags
+      tags: [library, spaces]
+      summary: Aggregate visible document and folder tags within a single space
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ACL-filtered tag frequency list
   /api/v1/spaces/{spaceId}/templates:
     get:
       operationId: listSpaceDocTemplates
@@ -7224,9 +8667,29 @@ paths:
           required: true
           schema:
             type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, succeeded, failed, dead_letter]
+        - name: eventType
+          in: query
+          schema:
+            type: string
       responses:
         "200":
-          description: Paginated delivery attempts
+          description: Paginated delivery attempts including delivered payloadJson
   /api/v1/spaces/{spaceId}/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver:
     post:
       operationId: redeliverSpaceWebhook
@@ -7943,6 +9406,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/tags:
+    get:
+      operationId: listAllTags
+      tags: [library, spaces]
+      summary: Aggregate visible document and folder tags across all accessible spaces
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ACL-filtered tag frequency list
   /api/v1/teams:
     get:
       operationId: listTeams
@@ -7951,6 +9429,34 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          description: Optional case-insensitive substring search against team name, slug, or description
+          schema:
+            type: string
+        - name: kind
+          in: query
+          schema:
+            type: string
+            enum: [department, group]
+        - name: parentTeamId
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
       responses:
         "200":
           description: Paginated list of teams
@@ -7989,6 +9495,24 @@ paths:
           required: true
           schema:
             type: string
+        - name: q
+          in: query
+          description: Optional case-insensitive substring search against member accountId or role
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
       responses:
         "200":
           description: Paginated team members

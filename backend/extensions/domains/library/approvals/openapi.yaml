@@ -84,6 +84,18 @@ paths:
         - { name: requestId, in: path, required: true, schema: { type: string } }
       responses:
         "200": { description: Approval stage delegated }
+  /api/v1/spaces/{spaceId}/approvals/{requestId}/remind:
+    post:
+      operationId: remindDocumentApproval
+      tags: [library, approvals]
+      summary: Send a cooldown-guarded reminder notification to pending reviewers on the active stage
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Pending reviewers reminded }
+        "429": { $ref: "#/components/responses/Error" }
   /api/v1/me/approvals:
     get:
       operationId: listMyApprovals
@@ -97,6 +109,24 @@ paths:
         - { name: pageSize, in: query, required: false, schema: { type: integer } }
       responses:
         "200": { description: Paginated personal approval workbench list }
+  /api/v1/admin/approvals:
+    get:
+      operationId: adminListApprovals
+      tags: [library, approvals, admin]
+      summary: List cross-space document approval requests for administrative supervision with hydrated names and summary metrics
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: query, required: false, schema: { type: string } }
+        - { name: status, in: query, required: false, schema: { type: string } }
+        - { name: overdueOnly, in: query, required: false, schema: { type: boolean } }
+        - { name: escalatedOnly, in: query, required: false, schema: { type: boolean } }
+        - { name: submitterAccountId, in: query, required: false, schema: { type: string } }
+        - { name: reviewerAccountId, in: query, required: false, schema: { type: string } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+      responses:
+        "200": { description: Paginated cross-space approval supervision queue with summary metrics }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/admin/approvals/summary:
     get:
       operationId: adminGetApprovalSummary
@@ -105,3 +135,40 @@ paths:
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: Approval workflow summary metrics }
+  /api/v1/admin/approvals/{requestId}/diff:
+    get:
+      operationId: adminDiffApproval
+      tags: [library, approvals, admin]
+      summary: Inspect the line-by-line draft diff for any approval request as an administrator
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Line-by-line draft diff }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/approvals/{requestId}/delegate:
+    post:
+      operationId: adminDelegateApproval
+      tags: [library, approvals, admin]
+      summary: Reassign an active approval stage review slot by administrative intervention
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Approval stage reassigned by administrator }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/approvals/{requestId}/remind:
+    post:
+      operationId: adminRemindApproval
+      tags: [library, approvals, admin]
+      summary: Send a cooldown-guarded reminder notification to pending reviewers as an administrator
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Pending reviewers reminded by administrator }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }

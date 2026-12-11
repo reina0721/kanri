@@ -66,6 +66,23 @@ type ActiveRegionToucher interface {
 	TouchActiveRegion(ctx context.Context, accountID, countryCode, regionName string, nowMillis int64) error
 }
 
+// ProfileCard is the consumer-owned structural alias for profiles.cards@1.0.0.
+type ProfileCard = struct {
+	AccountID  string
+	UID        int64
+	Username   string
+	Nickname   string
+	Avatar     string
+	JobTitle   string
+	Department string
+	Signature  string
+}
+
+// ProfileCards batch-resolves profile usernames without importing profiles.
+type ProfileCards interface {
+	BatchByAccountIDs(ctx context.Context, accountIDs []string) (map[string]ProfileCard, error)
+}
+
 type Accounts struct {
 	Clock          clock.Source
 	Random         entropy.Generator
@@ -75,6 +92,7 @@ type Accounts struct {
 	Store          api.CredentialStore
 	Proofs         Proofs
 	UsernameLookup UsernameLookup
+	ProfileCards   ProfileCards
 	MagicLink      MagicLinkVerifier
 	SecurityAlert  SecurityAlerter
 	ActiveRegion   ActiveRegionToucher

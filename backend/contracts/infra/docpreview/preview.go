@@ -133,6 +133,22 @@ type RuntimeSettings struct {
 	CJKFontPath            string
 }
 
+// ProbeResult reports the health and latency of an external document conversion service.
+type ProbeResult struct {
+	Configured bool
+	Healthy    bool
+	StatusCode int
+	LatencyMs  int64
+	Version    string
+	Message    string
+}
+
+// ExternalProber is an optional capability on docconverter.engine@1 for testing
+// connectivity to an external conversion service (such as Gotenberg) before saving config.
+type ExternalProber interface {
+	ProbeExternal(ctx context.Context, cfg RuntimeSettings) (ProbeResult, error)
+}
+
 // SettingsProvider is contributed passively by domains/preview/renderer to slot
 // "docconverter.settings-provider@1" to hot-configure conversion settings.
 type SettingsProvider struct {

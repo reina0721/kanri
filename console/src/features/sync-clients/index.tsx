@@ -1,12 +1,23 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Laptop, RefreshCw, ShieldAlert, Unlink } from 'lucide-react'
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Laptop,
+  RefreshCw,
+  ShieldAlert,
+  Unlink,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { fetchAdminUserOptions } from '@/lib/entity-pickers'
+import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -20,36 +31,44 @@ import {
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 
 export function SyncClientsPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
+  const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search.trim(), 300)
   const [accountFilter, setAccountFilter] = useState('')
+  const [accountFilterLabel, setAccountFilterLabel] = useState('')
+  const [userLabelsById, setUserLabelsById] = useState<Record<string, string>>({})
   const [platformFilter, setPlatformFilter] = useState('')
   const [includeRevoked, setIncludeRevoked] = useState(false)
+  const [page, setPage] = useState(1)
+  const pageSize = 20
+
   const [revokeTarget, setRevokeTarget] = useState<adminAPI.SyncClient | null>(null)
   const [wipeTarget, setWipeTarget] = useState<adminAPI.SyncClient | null>(null)
 
   const clientsQ = useQuery({
-    queryKey: ['admin-sync-clients', accountFilter, includeRevoked],
+    queryKey: [
+      'admin-sync-clients',
+      debouncedSearch,
+      accountFilter,
+      platformFilter,
+      includeRevoked,
+      page,
+      pageSize,
+    ],
     queryFn: () =>
       adminAPI.adminListSyncClients({
+        q: debouncedSearch || undefined,
         accountId: accountFilter || undefined,
+        platform: platformFilter || undefined,
         includeRevoked,
-        page: 1,
-        pageSize: 100,
+        page,
+        pageSize,
       }),
-  })
-
-  const usersQ = useQuery({
-    queryKey: ['admin-users', 'lookup'],
-    queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
-  })
-
-  const spacesQ = useQuery({
-    queryKey: ['admin-spaces', { includeArchived: true }],
-    queryFn: () => adminAPI.adminListSpaces(true),
   })
 
   const revokeMut = useMutation({
@@ -74,21 +93,8 @@ export function SyncClientsPage() {
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
-  const users = useMemo(() => usersQ.data?.items ?? [], [usersQ.data?.items])
-  const usersById = useMemo(
-    () => Object.fromEntries(users.map((u) => [u.accountId, u])),
-    [users],
-  )
-  const spacesById = useMemo(
-    () => Object.fromEntries((spacesQ.data ?? []).map((sp) => [sp.spaceId, sp])),
-    [spacesQ.data],
-  )
-
-  const items = useMemo(() => {
-    const rawItems = clientsQ.data?.items ?? []
-    if (!platformFilter) return rawItems
-    return rawItems.filter((c) => (c.platform || '').toLowerCase() === platformFilter)
-  }, [clientsQ.data?.items, platformFilter])
+  const items = clientsQ.data?.items ?? []
+  const pageMeta = clientsQ.data?.page
 
   return (
     <>
@@ -111,23 +117,42 @@ export function SyncClientsPage() {
         </div>
 
         <div className='flex flex-wrap items-center gap-3'>
-          <select
+          <Input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setPage(1)
+            }}
+            placeholder={t('syncClients.searchPlaceholder')}
+            className='max-w-xs'
+            data-testid='sync-filter-search'
+          />
+
+          <RemoteEntityCombobox
+            queryKeyPrefix='sync-filter-users'
+            fetchPage={fetchAdminUserOptions}
             value={accountFilter}
-            onChange={(e) => setAccountFilter(e.target.value)}
-            className='flex h-9 min-w-[220px] rounded-md border border-input bg-background px-3 text-sm'
-            data-testid='sync-filter-user'
-          >
-            <option value=''>{t('syncClients.allEmployees')}</option>
-            {users.map((u) => (
-              <option key={u.accountId} value={u.accountId}>
-                {u.nickname || u.username} ({u.email})
-              </option>
-            ))}
-          </select>
+            selectedLabel={accountFilterLabel}
+            placeholder={t('syncClients.allEmployees')}
+            searchPlaceholder={t('combobox.searchUsers')}
+            className='min-w-[220px]'
+            testId='sync-filter-user'
+            onChange={(val, opt) => {
+              setAccountFilter(val)
+              setAccountFilterLabel(opt?.label ?? '')
+              if (val && opt?.label) {
+                setUserLabelsById((prev) => ({ ...prev, [val]: opt.label }))
+              }
+              setPage(1)
+            }}
+          />
 
           <select
             value={platformFilter}
-            onChange={(e) => setPlatformFilter(e.target.value)}
+            onChange={(e) => {
+              setPlatformFilter(e.target.value)
+              setPage(1)
+            }}
             className='flex h-9 rounded-md border border-input bg-background px-3 text-sm'
             data-testid='sync-filter-platform'
           >
@@ -143,7 +168,10 @@ export function SyncClientsPage() {
             <Switch
               id='sync-include-revoked'
               checked={includeRevoked}
-              onCheckedChange={setIncludeRevoked}
+              onCheckedChange={(checked) => {
+                setIncludeRevoked(checked)
+                setPage(1)
+              }}
               data-testid='sync-include-revoked-switch'
             />
             <Label htmlFor='sync-include-revoked' className='cursor-pointer text-xs'>
@@ -179,7 +207,7 @@ export function SyncClientsPage() {
                 </TableRow>
               ) : (
                 items.map((c) => {
-                  const user = usersById[c.accountId]
+                  const userLabel = userLabelsById[c.accountId]
                   const spaceIds = c.spaceIds ?? []
                   return (
                     <TableRow key={c.clientId} data-testid={`sync-client-row-${c.clientId}`}>
@@ -204,10 +232,12 @@ export function SyncClientsPage() {
                         </div>
                       </TableCell>
                       <TableCell className='text-xs'>
-                        {user ? (
+                        {userLabel ? (
                           <div>
-                            <div className='font-medium'>{user.nickname || user.username}</div>
-                            <div className='text-muted-foreground'>{user.email}</div>
+                            <div className='font-medium'>{userLabel}</div>
+                            <div className='font-mono text-[10px] text-muted-foreground'>
+                              {c.accountId}
+                            </div>
                           </div>
                         ) : (
                           <span className='font-mono text-muted-foreground'>{c.accountId}</span>
@@ -227,31 +257,16 @@ export function SyncClientsPage() {
                         ) : (
                           <div className='flex flex-col gap-1'>
                             {spaceIds.map((sid) => {
-                              const sp = spacesById[sid]
                               const cursor = c.cursors?.[sid]
-                              const headRev = sp?.headRevision ?? 0
-                              const lag =
-                                cursor && headRev > cursor.lastRevision
-                                  ? headRev - cursor.lastRevision
-                                  : 0
                               return (
                                 <div key={sid} className='flex flex-wrap items-center gap-1'>
-                                  <Badge variant='secondary' className='text-[10px]'>
-                                    {sp ? sp.name : sid.slice(0, 8)}
+                                  <Badge variant='secondary' className='font-mono text-[10px]'>
+                                    {sid}
                                   </Badge>
                                   {cursor && (
                                     <span className='font-mono text-[10px] text-muted-foreground'>
                                       Rev #{cursor.lastRevision}
-                                      {headRev > 0 ? `/${headRev}` : ''}
                                     </span>
-                                  )}
-                                  {lag > 0 && (
-                                    <Badge
-                                      variant='outline'
-                                      className='border-amber-500/40 text-[10px] text-amber-700 dark:text-amber-300'
-                                    >
-                                      -{lag}
-                                    </Badge>
                                   )}
                                 </div>
                               )
@@ -300,6 +315,44 @@ export function SyncClientsPage() {
             </TableBody>
           </Table>
         </div>
+
+        {pageMeta && pageMeta.total > pageSize && (
+          <div
+            className='flex items-center justify-between text-xs text-muted-foreground'
+            data-testid='sync-clients-pagination'
+          >
+            <span>
+              {t('common.paginationSummary', {
+                page: pageMeta.page,
+                total: pageMeta.total,
+              })}
+            </span>
+            <div className='flex items-center gap-2'>
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                data-testid='sync-prev-page'
+              >
+                <ChevronLeft className='mr-1 size-3.5' />
+                {t('common.prevPage')}
+              </Button>
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                disabled={!pageMeta.hasMore && page * pageSize >= pageMeta.total}
+                onClick={() => setPage((p) => p + 1)}
+                data-testid='sync-next-page'
+              >
+                {t('common.nextPage')}
+                <ChevronRight className='ml-1 size-3.5' />
+              </Button>
+            </div>
+          </div>
+        )}
 
         <ConfirmDialog
           open={revokeTarget !== null}

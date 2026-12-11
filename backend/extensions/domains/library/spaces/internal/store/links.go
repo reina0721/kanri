@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/config"
 	"github.com/yuin/goldmark"
@@ -199,7 +200,18 @@ func trimMDExt(name string) string {
 
 // syncNodeLinks parses outgoing links from a Markdown document and updates kb_node_links.
 func (s *Store) syncNodeLinks(ctx context.Context, spaceID, nodeID, name, mimeType, blobHash string, inlineText *string, now int64) {
-	if s == nil || !cfgpkg.Load(ctx, s.runtimeCfg).LinksEnabled {
+	if s == nil {
+		return
+	}
+	st, err := s.store()
+	if err != nil {
+		return
+	}
+	syncNodeLinksRaw(ctx, st, s.runtimeCfg, s.blobs, spaceID, nodeID, name, mimeType, blobHash, inlineText, now)
+}
+
+func syncNodeLinksRaw(ctx context.Context, st datastore.Store, runtimeCfg runtimecfg.Reader, blobs BlobStore, spaceID, nodeID, name, mimeType, blobHash string, inlineText *string, now int64) {
+	if st == nil || !cfgpkg.Load(ctx, runtimeCfg).LinksEnabled {
 		return
 	}
 	if !isMarkdownFile(name, mimeType) {
@@ -208,18 +220,14 @@ func (s *Store) syncNodeLinks(ctx context.Context, spaceID, nodeID, name, mimeTy
 	var content string
 	if inlineText != nil {
 		content = *inlineText
-	} else if blobHash != "" && s.blobs != nil {
-		raw, _, err := s.blobs.ReadBounded(ctx, blobHash, defaultMaxInlineTextBytes)
+	} else if blobHash != "" && blobs != nil {
+		raw, _, err := blobs.ReadBounded(ctx, blobHash, defaultMaxInlineTextBytes)
 		if err != nil {
 			return
 		}
 		content = string(raw)
 	}
 	parsed := extractMarkdownLinks(spaceID, content)
-	st, err := s.store()
-	if err != nil {
-		return
-	}
 	// Resolve wikilinks within the space and verify kanri-node targets in bounded batch queries.
 	var spaceNodes []nodeDoc
 	hasWiki := false

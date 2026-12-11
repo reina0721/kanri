@@ -1,7 +1,11 @@
 import { apiRequest, unwrapList } from './client'
 import type {
   ActiveSession,
+  EntranceQuizQuestion,
+  EntranceQuizSubmitResult,
   MeResponse,
+  MyTeamMembership,
+  RegistrationPolicy,
   SessionStatus,
   TwoFactorStatus,
   UserProfile,
@@ -27,6 +31,13 @@ export async function login(payload: {
 
 export async function logout(): Promise<void> {
   await apiRequest('/api/v1/auth/logout', { method: 'POST' })
+}
+
+export async function logoutAll(keepCurrent = false): Promise<void> {
+  await apiRequest('/api/v1/auth/logout-all', {
+    method: 'POST',
+    query: keepCurrent ? { keepCurrent: 'true' } : undefined,
+  })
 }
 
 export async function requestMagicLink(email: string): Promise<{ sent: boolean }> {
@@ -61,14 +72,18 @@ export async function sendEmailVerificationCode(payload: {
   })
 }
 
+export const sendVerificationEmailCode = sendEmailVerificationCode
+
 export async function sendMy2FAEmailCode(
   purpose: string,
-): Promise<{ sent: boolean; expiresInSeconds?: number }> {
+): Promise<{ sent: boolean; expiresInSeconds?: number; cooldownSeconds?: number }> {
   return apiRequest('/api/v1/me/2fa/email-codes', {
     method: 'POST',
     body: { purpose },
   })
 }
+
+export const sendBoundEmailCode = sendMy2FAEmailCode
 
 export async function getMe(): Promise<MeResponse> {
   return apiRequest<MeResponse>('/api/v1/me')
@@ -137,6 +152,111 @@ export async function listMySessions(): Promise<ActiveSession[]> {
 export async function revokeMySession(sessionId: string): Promise<void> {
   await apiRequest(`/api/v1/me/sessions/${encodeURIComponent(sessionId)}`, {
     method: 'DELETE',
+  })
+}
+
+export async function trustSession(
+  sessionId: string,
+): Promise<{ sessionId: string; trusted: boolean }> {
+  return apiRequest(`/api/v1/me/sessions/${encodeURIComponent(sessionId)}/trust`, {
+    method: 'PUT',
+  })
+}
+
+export async function untrustSession(
+  sessionId: string,
+): Promise<{ sessionId: string; trusted: boolean }> {
+  return apiRequest(`/api/v1/me/sessions/${encodeURIComponent(sessionId)}/trust`, {
+    method: 'DELETE',
+  })
+}
+
+export async function changeMyEmail(payload: {
+  oldEmail: string
+  newEmail: string
+  password: string
+  oldVerificationCode: string
+  newVerificationCode: string
+}): Promise<{ email: string }> {
+  return apiRequest('/api/v1/me/email', {
+    method: 'PATCH',
+    body: payload,
+  })
+}
+
+export async function listMyTeams(signal?: AbortSignal): Promise<MyTeamMembership[]> {
+  const res = await apiRequest<MyTeamMembership[] | { items?: MyTeamMembership[] }>(
+    '/api/v1/me/teams',
+    { signal },
+  )
+  return unwrapList(res)
+}
+
+export async function getRegistrationPolicy(signal?: AbortSignal): Promise<RegistrationPolicy> {
+  return apiRequest<RegistrationPolicy>('/api/v1/auth/registration-policy', { signal })
+}
+
+export async function checkAccountAvailability(params: {
+  email?: string
+  username?: string
+  invitationCode?: string
+}): Promise<{ available: boolean; email?: string; username?: string }> {
+  if (params.invitationCode !== undefined) {
+    return apiRequest(
+      `/api/v1/invitations/${encodeURIComponent(params.invitationCode.trim())}/availability`,
+    )
+  }
+  if (params.username !== undefined) {
+    return apiRequest('/api/v1/users/availability', {
+      query: { username: params.username.trim() },
+    })
+  }
+  return apiRequest('/api/v1/accounts/availability', {
+    query: { email: (params.email ?? '').trim() },
+  })
+}
+
+export async function getEntranceQuiz(signal?: AbortSignal): Promise<EntranceQuizQuestion[]> {
+  const res = await apiRequest<{ questions?: EntranceQuizQuestion[] } | EntranceQuizQuestion[]>(
+    '/api/v1/auth/entrance-quiz',
+    { signal },
+  )
+  if (Array.isArray(res)) return res
+  return res?.questions ?? []
+}
+
+export async function submitEntranceQuiz(
+  answers: Record<string, number>,
+): Promise<EntranceQuizSubmitResult> {
+  return apiRequest<EntranceQuizSubmitResult>('/api/v1/auth/entrance-quiz/submit', {
+    method: 'POST',
+    body: { answers },
+  })
+}
+
+export async function register(payload: {
+  email: string
+  username: string
+  password: string
+  verificationCode: string
+  nickname?: string
+  invitationCode?: string
+  quizPassToken?: string
+}): Promise<{ accountId: string; uid: number; sessionId: string; expiresAt: string }> {
+  return apiRequest('/api/v1/auth/register', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export async function resetPassword(payload: {
+  email: string
+  newPassword: string
+  verificationCode: string
+}): Promise<{ reset: boolean }> {
+  return apiRequest('/api/v1/auth/password-reset', {
+    method: 'POST',
+    body: payload,
   })
 }
 

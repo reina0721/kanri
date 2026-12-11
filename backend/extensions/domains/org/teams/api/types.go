@@ -93,6 +93,20 @@ type BatchMemberEntry struct {
 	Role      string
 }
 
+type TeamSearchFilter struct {
+	Kind         string
+	ParentTeamID *string
+	Query        string
+	Page         int
+	PageSize     int
+}
+
+// SearchStore optionally extends Store with server-side search filtering over teams and members.
+type SearchStore interface {
+	SearchTeams(ctx context.Context, filter TeamSearchFilter) ([]Team, int64, error)
+	SearchMembers(ctx context.Context, teamID, query string, page, pageSize int) ([]Member, int64, error)
+}
+
 type Store interface {
 	Membership
 	CreateTeam(ctx context.Context, in CreateTeamInput) (Team, error)

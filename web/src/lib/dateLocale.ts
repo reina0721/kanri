@@ -18,6 +18,17 @@ const BCP47_TAGS: Record<string, string> = {
   ko: 'ko-KR',
 }
 
+let activeTimezone =
+  typeof window !== 'undefined' ? window.localStorage.getItem('kanri-timezone') || '' : ''
+
+export function setActiveTimezone(tz: string): void {
+  activeTimezone = tz.trim()
+}
+
+export function getActiveTimezone(): string {
+  return activeTimezone
+}
+
 export function dateFnsLocale(lng?: string): Locale {
   const code = lng ?? i18next.language ?? 'zh-Hans'
   return DATE_FNS_LOCALES[code] ?? zhCN
@@ -55,10 +66,31 @@ export function formatRelativeTime(
 export function formatDateTime(
   input?: string | number | Date | null,
   lng?: string,
+  timezone?: string,
 ): string {
   const d = parseTimestamp(input)
   if (!d) return ''
-  return d.toLocaleString(bcp47(lng))
+  const tag = bcp47(lng)
+  const tz = (timezone ?? activeTimezone).trim()
+  if (tz) {
+    try {
+      return new Intl.DateTimeFormat(tag, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: tz,
+      }).format(d)
+    } catch {
+      // Invalid IANA timezone or unsupported Intl option; fall back safely
+    }
+  }
+  try {
+    return new Intl.DateTimeFormat(tag, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(d)
+  } catch {
+    return d.toLocaleString(tag)
+  }
 }
 
 function applyDateFnsLocale(lng?: string): void {

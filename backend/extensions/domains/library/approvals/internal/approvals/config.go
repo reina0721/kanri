@@ -26,6 +26,7 @@ type Settings struct {
 	DefaultStageSLAHours           int
 	EscalationCheckIntervalMinutes int
 	EscalationTargetMode           string
+	RemindCooldownMinutes          int
 }
 
 type rawSettings struct {
@@ -40,6 +41,7 @@ type rawSettings struct {
 	DefaultStageSLAHours           int    `json:"defaultStageSlaHours"`
 	EscalationCheckIntervalMinutes int    `json:"escalationCheckIntervalMinutes"`
 	EscalationTargetMode           string `json:"escalationTargetMode"`
+	RemindCooldownMinutes          int    `json:"remindCooldownMinutes"`
 }
 
 func Schema() runtimecfg.SchemaSpec {
@@ -49,6 +51,7 @@ func Schema() runtimecfg.SchemaSpec {
 	minStages, maxStages := 1.0, 10.0
 	minSLA, maxSLA := 1.0, 720.0
 	minSweep, maxSweep := 5.0, 1440.0
+	minRemind, maxRemind := 1.0, 1440.0
 	return runtimecfg.SchemaSpec{
 		Namespace: Namespace,
 		Owner:     "domains.approvals",
@@ -64,6 +67,7 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "defaultStageSlaHours", Type: runtimecfg.TypeInt, Default: 48, Min: &minSLA, Max: &maxSLA, HotReload: true},
 			{Key: "escalationCheckIntervalMinutes", Type: runtimecfg.TypeInt, Default: 15, Min: &minSweep, Max: &maxSweep, HotReload: true},
 			{Key: "escalationTargetMode", Type: runtimecfg.TypeString, Default: EscalationModeSpaceAdmins, Enum: []string{EscalationModeSpaceAdmins, EscalationModeTeamManager}, HotReload: true},
+			{Key: "remindCooldownMinutes", Type: runtimecfg.TypeInt, Default: 60, Min: &minRemind, Max: &maxRemind, HotReload: true, DescriptionKey: "approvals.cfg_remind_cooldown_minutes"},
 		},
 	}
 }
@@ -81,6 +85,7 @@ func LoadSettings(ctx context.Context, cfg runtimecfg.Reader) Settings {
 		DefaultStageSLAHours:           48,
 		EscalationCheckIntervalMinutes: 15,
 		EscalationTargetMode:           EscalationModeSpaceAdmins,
+		RemindCooldownMinutes:          60,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, cfg, Namespace, defaults)
 	out := Settings{
@@ -95,6 +100,7 @@ func LoadSettings(ctx context.Context, cfg runtimecfg.Reader) Settings {
 		DefaultStageSLAHours:           loaded.DefaultStageSLAHours,
 		EscalationCheckIntervalMinutes: loaded.EscalationCheckIntervalMinutes,
 		EscalationTargetMode:           strings.TrimSpace(loaded.EscalationTargetMode),
+		RemindCooldownMinutes:          loaded.RemindCooldownMinutes,
 	}
 	if out.AutoExpireDays < 1 || out.AutoExpireDays > 365 {
 		out.AutoExpireDays = 14
@@ -116,6 +122,9 @@ func LoadSettings(ctx context.Context, cfg runtimecfg.Reader) Settings {
 	}
 	if out.EscalationTargetMode != EscalationModeSpaceAdmins && out.EscalationTargetMode != EscalationModeTeamManager {
 		out.EscalationTargetMode = EscalationModeSpaceAdmins
+	}
+	if out.RemindCooldownMinutes < 1 || out.RemindCooldownMinutes > 1440 {
+		out.RemindCooldownMinutes = 60
 	}
 	return out
 }

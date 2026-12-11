@@ -1,5 +1,8 @@
 {
   "rbac.invalid_input": "RBACのリクエストパラメータが無効です。",
+  "rbac.batch_limit_exceeded": "ロール一括割り当てのユーザー数が上限（{max} 件）を超えています。",
+  "rbac.cannot_demote_self": "自分自身のアカウントから super_admin ロールを外すことはできません。",
+  "rbac.last_super_admin": "少なくとも1名の super_admin アカウントを維持する必要があります。",
   "rbac.invalid_pagination": "ページネーションパラメータが無効です。",
   "rbac.invalid_uid": "ユーザーIDが無効です。",
   "rbac.permission_exists": "この権限コードは既に存在します。",

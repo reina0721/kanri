@@ -58,6 +58,9 @@ export interface components {
             auth: {
                 mailDeliveryEnabled: boolean;
                 allowMagicLinkLogin: boolean;
+                allowPasswordReset?: boolean;
+                /** @enum {string} */
+                registrationMode?: "open" | "invite_only" | "quiz_pass" | "closed";
                 passwordMinLength: number;
                 passwordRequireUppercase: boolean;
                 passwordRequireLowercase: boolean;
@@ -81,6 +84,9 @@ export interface components {
                 watermarkRotation: number;
                 watermarkFontSize: number;
                 maxPages: number;
+                pollTimeoutSeconds?: number;
+                zipPreviewMaxMb?: number;
+                csvPreviewMaxRows?: number;
             };
             realtime: {
                 heartbeatSeconds: number;
@@ -92,6 +98,10 @@ export interface components {
                 locksEnabled: boolean;
                 collabEnabled: boolean;
                 notificationsEnabled: boolean;
+                importEnabled?: boolean;
+                sensitivityLabelsEnabled?: boolean;
+                webPushConfigured?: boolean;
+                mobileOfflineCacheEnabled?: boolean;
             };
         };
     };

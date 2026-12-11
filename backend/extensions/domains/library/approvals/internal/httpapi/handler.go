@@ -17,11 +17,13 @@ import (
 )
 
 var (
-	auditSubmit   = audit.Define("approvals.submit")
-	auditApprove  = audit.Define("approvals.approve")
-	auditReject   = audit.Define("approvals.reject")
-	auditWithdraw = audit.Define("approvals.withdraw")
-	auditDelegate = audit.Define("approvals.delegate")
+	auditSubmit        = audit.Define("approvals.submit")
+	auditApprove       = audit.Define("approvals.approve")
+	auditReject        = audit.Define("approvals.reject")
+	auditWithdraw      = audit.Define("approvals.withdraw")
+	auditDelegate      = audit.Define("approvals.delegate")
+	auditAdminDelegate = audit.Define("approvals.admin_delegate")
+	auditRemind        = audit.Define("approvals.remind")
 )
 
 type Guard interface {
@@ -54,8 +56,13 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/reject", Handle: h.Guard.RequireActiveSession(h.reject)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/withdraw", Handle: h.Guard.RequireActiveSession(h.withdraw)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/delegate", Handle: h.Guard.RequireActiveSession(h.delegate)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/remind", Handle: h.Guard.RequireActiveSession(h.remind)},
 		{Method: http.MethodGet, Path: "/api/v1/me/approvals", Handle: h.Guard.RequireSession(h.listMyApprovals)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/approvals", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminList)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/approvals/summary", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminSummary)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/approvals/{requestId}/diff", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminDiff)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/approvals/{requestId}/delegate", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.adminDelegate)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/approvals/{requestId}/remind", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.adminRemind)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "approvals"
@@ -112,6 +119,15 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusConflict, "approvals.conflict")
 	case errors.Is(err, api.ErrDisabled):
 		h.writeErr(w, r, http.StatusForbidden, "approvals.disabled")
+	case errors.Is(err, api.ErrDelegationDisabled):
+		h.writeErr(w, r, http.StatusForbidden, "approvals.delegation_disabled")
+	case errors.Is(err, api.ErrRemindCooldown):
+		retrySec := 60
+		var cooldownErr api.RemindCooldownError
+		if errors.As(err, &cooldownErr) && cooldownErr.RetryAfterSeconds > 0 {
+			retrySec = cooldownErr.RetryAfterSeconds
+		}
+		transport.WriteRetryAfterError(h.Responder, w, r, locales.Catalog(), http.StatusTooManyRequests, retrySec, "approvals.remind_cooldown", map[string]any{"retryAfterSeconds": retrySec})
 	case errors.Is(err, api.ErrLimitReached):
 		h.writeErr(w, r, http.StatusTooManyRequests, "approvals.limit_reached")
 	case errors.Is(err, api.ErrContentTooLarge):
@@ -177,7 +193,12 @@ func toDTO(req api.Request) map[string]any {
 			"completedAt":          fmtOptTime(st.CompletedAt),
 		})
 	}
-	return map[string]any{
+	var lastRemindedAt *string
+	if req.LastRemindedAt > 0 {
+		s := fmtTime(req.LastRemindedAt)
+		lastRemindedAt = &s
+	}
+	dto := map[string]any{
 		"requestId":           req.RequestID,
 		"spaceId":             req.SpaceID,
 		"nodeId":              req.NodeID,
@@ -197,6 +218,8 @@ func toDTO(req api.Request) map[string]any {
 		"stages":              stages,
 		"currentStageIndex":   req.CurrentStageIndex,
 		"escalationCount":     req.EscalationCount,
+		"lastRemindedAt":      lastRemindedAt,
+		"remindCount":         req.RemindCount,
 		"decidedBy":           req.DecidedBy,
 		"reviewNote":          req.ReviewNote,
 		"publishedNodeId":     req.PublishedNodeID,
@@ -206,6 +229,41 @@ func toDTO(req api.Request) map[string]any {
 		"createdAt":           fmtTime(req.CreatedAt),
 		"updatedAt":           fmtTime(req.UpdatedAt),
 		"decidedAt":           fmtOptTime(req.DecidedAt),
+	}
+	if req.SpaceName != "" {
+		dto["spaceName"] = req.SpaceName
+	}
+	if req.NodeName != "" {
+		dto["nodeName"] = req.NodeName
+	}
+	return dto
+}
+
+func toSummaryDTO(summary api.ApprovalSummary) map[string]any {
+	return map[string]any{
+		"pendingCount":          summary.PendingCount,
+		"approvedCount":         summary.ApprovedCount,
+		"rejectedCount":         summary.RejectedCount,
+		"withdrawnCount":        summary.WithdrawnCount,
+		"expiredCount":          summary.ExpiredCount,
+		"escalatedPendingCount": summary.EscalatedPendingCount,
+		"overduePendingCount":   summary.OverduePendingCount,
+		"avgTurnaroundMs":       summary.AvgTurnaroundMs,
+	}
+}
+
+func parseBoolQuery(raw string) (bool, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return false, true
+	}
+	switch strings.ToLower(s) {
+	case "true", "1":
+		return true, true
+	case "false", "0":
+		return false, true
+	default:
+		return false, false
 	}
 }
 
@@ -240,6 +298,10 @@ type delegateRequest struct {
 	FromAccountID string `json:"fromAccountId,omitempty"`
 	ToAccountID   string `json:"toAccountId"`
 	Reason        string `json:"reason,omitempty"`
+}
+
+type remindRequest struct {
+	Note string `json:"note,omitempty"`
 }
 
 func (h Handlers) list(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -322,12 +384,7 @@ func (h Handlers) get(w http.ResponseWriter, r *http.Request, p access.Principal
 	h.Responder.OK(w, r, toDTO(item))
 }
 
-func (h Handlers) diff(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	diff, err := h.Store.Diff(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("requestId")), h.actorFor(r.Context(), p))
-	if err != nil {
-		h.mapErr(w, r, err)
-		return
-	}
+func (h Handlers) writeDiff(w http.ResponseWriter, r *http.Request, diff api.DraftDiff) {
 	lines := make([]map[string]any, 0, len(diff.Lines))
 	for _, l := range diff.Lines {
 		lines = append(lines, map[string]any{"op": l.Op, "text": l.Text, "oldLine": l.OldLine, "newLine": l.NewLine})
@@ -338,6 +395,15 @@ func (h Handlers) diff(w http.ResponseWriter, r *http.Request, p access.Principa
 		"baseVersionNo": diff.BaseVersionNo,
 		"lines":         lines,
 	})
+}
+
+func (h Handlers) diff(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	diff, err := h.Store.Diff(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("requestId")), h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.writeDiff(w, r, diff)
 }
 
 func (h Handlers) decide(w http.ResponseWriter, r *http.Request, p access.Principal, action audit.Action, fn func(context.Context, api.DecisionInput) (api.Request, error)) {
@@ -407,8 +473,41 @@ func (h Handlers) delegate(w http.ResponseWriter, r *http.Request, p access.Prin
 		h.mapErr(w, r, err)
 		return
 	}
-	// Best-effort audit emission for approval stage delegation.
+	// Audit recording failure must not roll back an already persisted stage delegation.
 	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditDelegate, Actor: audit.UUID(p.AccountID), Object: audit.Ref("approval", updated.RequestID), Outcome: audit.Succeeded})
+	h.Responder.OK(w, r, toDTO(updated))
+}
+
+func (h Handlers) remind(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	adv, ok := h.Store.(api.AdvancedStore)
+	if !ok || adv == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "approvals.unavailable")
+		return
+	}
+	var req remindRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if !h.Responder.Decode(w, r, &req) {
+			return
+		}
+	}
+	updated, err := adv.Remind(r.Context(), api.RemindInput{
+		SpaceID:   strings.TrimSpace(r.PathValue("spaceId")),
+		RequestID: strings.TrimSpace(r.PathValue("requestId")),
+		Note:      req.Note,
+		Actor:     h.actorFor(r.Context(), p),
+		Now:       clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	// Audit recording failure must not roll back an already persisted reminder update.
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditRemind, Actor: audit.UUID(p.AccountID), Object: audit.Ref("approval", updated.RequestID), Outcome: audit.Succeeded})
 	h.Responder.OK(w, r, toDTO(updated))
 }
 
@@ -442,6 +541,57 @@ func (h Handlers) listMyApprovals(w http.ResponseWriter, r *http.Request, p acce
 	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
 }
 
+func (h Handlers) adminList(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	adv, ok := h.Store.(api.AdvancedStore)
+	if !ok || adv == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "approvals.unavailable")
+		return
+	}
+	q := r.URL.Query()
+	pq, fieldErrs := transport.ParseOffsetPage(q, 30, 100, []string{"createdAt"}, "createdAt", "desc")
+	overdueOnly, okOverdue := parseBoolQuery(q.Get("overdueOnly"))
+	if !okOverdue {
+		fieldErrs = append(fieldErrs, transport.FieldError{Field: "overdueOnly", Code: "validation.invalid_boolean", Message: "overdueOnly must be true or false"})
+	}
+	escalatedOnly, okEsc := parseBoolQuery(q.Get("escalatedOnly"))
+	if !okEsc {
+		fieldErrs = append(fieldErrs, transport.FieldError{Field: "escalatedOnly", Code: "validation.invalid_boolean", Message: "escalatedOnly must be true or false"})
+	}
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "approvals.invalid_input", nil, fieldErrs...)
+		return
+	}
+	now := clock.Now(h.Clock).UnixMilli()
+	items, total, err := adv.AdminList(r.Context(), api.AdminListFilter{
+		SpaceID:            strings.TrimSpace(q.Get("spaceId")),
+		Status:             strings.TrimSpace(q.Get("status")),
+		OverdueOnly:        overdueOnly,
+		EscalatedOnly:      escalatedOnly,
+		SubmitterAccountID: strings.TrimSpace(q.Get("submitterAccountId")),
+		ReviewerAccountID:  strings.TrimSpace(q.Get("reviewerAccountId")),
+		Page:               pq.Page,
+		PageSize:           pq.PageSize,
+		Now:                now,
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	summary, err := adv.AdminSummary(r.Context(), now)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		out = append(out, toDTO(it))
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"items":   out,
+		"summary": toSummaryDTO(summary),
+	}, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
 func (h Handlers) adminSummary(w http.ResponseWriter, r *http.Request, _ access.Principal) {
 	adv, ok := h.Store.(api.AdvancedStore)
 	if !ok || adv == nil {
@@ -453,14 +603,83 @@ func (h Handlers) adminSummary(w http.ResponseWriter, r *http.Request, _ access.
 		h.mapErr(w, r, err)
 		return
 	}
-	h.Responder.OK(w, r, map[string]any{
-		"pendingCount":          summary.PendingCount,
-		"approvedCount":         summary.ApprovedCount,
-		"rejectedCount":         summary.RejectedCount,
-		"withdrawnCount":        summary.WithdrawnCount,
-		"expiredCount":          summary.ExpiredCount,
-		"escalatedPendingCount": summary.EscalatedPendingCount,
-		"overduePendingCount":   summary.OverduePendingCount,
-		"avgTurnaroundMs":       summary.AvgTurnaroundMs,
+	h.Responder.OK(w, r, toSummaryDTO(summary))
+}
+
+func (h Handlers) adminDiff(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	adv, ok := h.Store.(api.AdvancedStore)
+	if !ok || adv == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "approvals.unavailable")
+		return
+	}
+	diff, err := adv.AdminDiff(r.Context(), strings.TrimSpace(r.PathValue("requestId")))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.writeDiff(w, r, diff)
+}
+
+func (h Handlers) adminDelegate(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	adv, ok := h.Store.(api.AdvancedStore)
+	if !ok || adv == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "approvals.unavailable")
+		return
+	}
+	var req delegateRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	updated, err := adv.AdminDelegate(r.Context(), api.DelegateInput{
+		RequestID:     strings.TrimSpace(r.PathValue("requestId")),
+		FromAccountID: req.FromAccountID,
+		ToAccountID:   req.ToAccountID,
+		Reason:        req.Reason,
+		Actor:         h.actorFor(r.Context(), p),
+		Now:           clock.Now(h.Clock).UnixMilli(),
 	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	// Audit recording failure must not roll back an already persisted admin delegation.
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditAdminDelegate, Actor: audit.UUID(p.AccountID), Object: audit.Ref("approval", updated.RequestID), Outcome: audit.Succeeded})
+	h.Responder.OK(w, r, toDTO(updated))
+}
+
+func (h Handlers) adminRemind(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	adv, ok := h.Store.(api.AdvancedStore)
+	if !ok || adv == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "approvals.unavailable")
+		return
+	}
+	var req remindRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if !h.Responder.Decode(w, r, &req) {
+			return
+		}
+	}
+	updated, err := adv.AdminRemind(r.Context(), api.RemindInput{
+		RequestID: strings.TrimSpace(r.PathValue("requestId")),
+		Note:      req.Note,
+		Actor:     h.actorFor(r.Context(), p),
+		Now:       clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	// Audit recording failure must not roll back an already persisted admin reminder.
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditRemind, Actor: audit.UUID(p.AccountID), Object: audit.Ref("approval", updated.RequestID), Outcome: audit.Succeeded})
+	h.Responder.OK(w, r, toDTO(updated))
 }

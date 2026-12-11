@@ -80,6 +80,8 @@ func (e endpoints) writeChangeError(w stdhttp.ResponseWriter, r *stdhttp.Request
 		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.account_memorialized", nil)
 	case security.AccountFrozen:
 		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.account_deactivating", nil)
+	case security.PasswordResetDisabled:
+		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.password_reset_disabled", nil)
 	case security.EmailUnchanged:
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.email_unchanged", nil)
 	case security.OldEmailMismatch:

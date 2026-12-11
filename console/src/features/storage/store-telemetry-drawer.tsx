@@ -43,6 +43,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '0 B'
@@ -65,6 +66,7 @@ export function StoreTelemetryDrawer({ store, open, onOpenChange }: StoreTelemet
 
   const [scanning, setScanning] = useState(false)
   const [cleaning, setCleaning] = useState(false)
+  const [cleanupConfirmOpen, setCleanupConfirmOpen] = useState(false)
 
   const telQ = useQuery({
     queryKey: ['admin-storage-store-telemetry', store?.id],
@@ -114,6 +116,7 @@ export function StoreTelemetryDrawer({ store, open, onOpenChange }: StoreTelemet
           bytes: formatBytes(res.reclaimedBytes),
         }),
       )
+      setCleanupConfirmOpen(false)
       void qc.invalidateQueries({ queryKey: ['admin-storage-store-telemetry', store.id] })
     } catch (err) {
       toast.error(parseAdminError(err).message)
@@ -341,7 +344,7 @@ export function StoreTelemetryDrawer({ store, open, onOpenChange }: StoreTelemet
                         variant='secondary'
                         className='h-7 text-xs'
                         disabled={cleaning || !bearerToken.trim()}
-                        onClick={() => void handleCleanupOrphans()}
+                        onClick={() => setCleanupConfirmOpen(true)}
                         data-testid='telemetry-cleanup-orphans-btn'
                       >
                         {cleaning ? (
@@ -497,6 +500,17 @@ export function StoreTelemetryDrawer({ store, open, onOpenChange }: StoreTelemet
           )}
         </div>
       </SheetContent>
+      <ConfirmDialog
+        open={cleanupConfirmOpen}
+        onOpenChange={setCleanupConfirmOpen}
+        destructive
+        title={t('storage.telemetry.cleanupConfirmTitle')}
+        desc={t('storage.telemetry.cleanupConfirmDesc', { storeId: store?.id ?? '' })}
+        confirmText={t('storage.telemetry.cleanupOrphansBtn')}
+        cancelBtnText={t('common.cancel')}
+        isLoading={cleaning}
+        handleConfirm={() => void handleCleanupOrphans()}
+      />
     </Sheet>
   )
 }

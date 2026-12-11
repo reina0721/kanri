@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KeyRound, Lock, Pencil, Plus, SearchCheck, Shield, ShieldCheck, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +14,11 @@ import {
   resolveSpaceDisplay,
 } from '@/lib/acl-i18n'
 import { parseAdminError } from '@/lib/api-client'
+import {
+  fetchAdminSpaceOptions,
+  fetchAdminTeamOptions,
+  fetchAdminUserOptions,
+} from '@/lib/entity-pickers'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -31,6 +36,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 import { ExplainGraph } from './explain-graph'
 import { SpaceTreeBrowser } from './space-tree-browser'
 
@@ -58,14 +64,26 @@ export function AclCenterPage() {
 
   // Matrix target
   const [spaceId, setSpaceId] = useState('')
+  const [selectedSpaceLabel, setSelectedSpaceLabel] = useState('')
   const [nodeId, setNodeId] = useState('')
   const [principalKind, setPrincipalKind] = useState<'user' | 'team' | 'authenticated'>('user')
   const [principalId, setPrincipalId] = useState('')
+  const [principalLabel, setPrincipalLabel] = useState('')
   const [ruleMode, setRuleMode] = useState<'preset' | 'custom'>('preset')
   const [rulePresetKey, setRulePresetKey] = useState('online_viewer')
   const [ruleEffect, setRuleEffect] = useState<'allow' | 'deny'>('allow')
   const [ruleCaps, setRuleCaps] = useState<adminAPI.Capability[]>(['browse', 'preview'])
   const [ruleNote, setRuleNote] = useState('')
+
+  // Known labels captured from RemoteEntityCombobox selections for rich display
+  const [knownUsers, setKnownUsers] = useState<Record<string, adminAPI.UserProfile>>({})
+  const [knownTeams, setKnownTeams] = useState<Record<string, adminAPI.Team>>({})
+  const [deleteRuleTarget, setDeleteRuleTarget] = useState<{
+    spaceId: string
+    rule: adminAPI.ACLRule
+    refreshAudit: boolean
+  } | null>(null)
+  const [deletingRule, setDeletingRule] = useState(false)
 
   // Node policy editor draft (keyed by nodeId; falls back to fetched server policy)
   const [policyDraft, setPolicyDraft] = useState<{
@@ -85,10 +103,12 @@ export function AclCenterPage() {
 
   // Explain
   const [explainUserId, setExplainUserId] = useState('')
+  const [explainUserLabel, setExplainUserLabel] = useState('')
   const [explainRes, setExplainRes] = useState<adminAPI.ACLExplainResponse | null>(null)
 
   // Employee Audit
   const [auditAccountId, setAuditAccountId] = useState('')
+  const [auditAccountLabel, setAuditAccountLabel] = useState('')
   const [auditRes, setAuditRes] = useState<adminAPI.UserACLAudit | null>(null)
   const [confirmRevokeAllAudit, setConfirmRevokeAllAudit] = useState(false)
 
@@ -111,21 +131,19 @@ export function AclCenterPage() {
     queryKey: ['acl-presets'],
     queryFn: () => adminAPI.listACLPresets(),
   })
-  const spacesQ = useQuery({
-    queryKey: ['admin-spaces', { includeArchived: false }],
-    queryFn: () => adminAPI.adminListSpaces(false),
-  })
-  const usersQ = useQuery({
-    queryKey: ['admin-users', 'lookup'],
-    queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
-  })
-  const teamsQ = useQuery({
-    queryKey: ['admin-teams'],
-    queryFn: () => adminAPI.listTeams(),
+  const initialSpacesQ = useQuery({
+    queryKey: ['admin-spaces-paged', 'acl-initial'],
+    queryFn: () => adminAPI.adminListSpacesPaged({ page: 1, pageSize: 20, includeArchived: false }),
   })
 
-  const activeSpaceId = spaceId || spacesQ.data?.[0]?.spaceId || ''
-  const activeSpace = (spacesQ.data ?? []).find((s) => s.spaceId === activeSpaceId)
+  const initialSpaces = useMemo(
+    () => initialSpacesQ.data?.items ?? [],
+    [initialSpacesQ.data?.items],
+  )
+  const activeSpaceId = spaceId || initialSpaces[0]?.spaceId || ''
+  const activeSpace = initialSpaces.find((s) => s.spaceId === activeSpaceId)
+  const activeSpaceName =
+    selectedSpaceLabel || activeSpace?.name || ''
 
   const targetAclQ = useQuery<{ rules: adminAPI.ACLRule[]; inheritParent: boolean }>({
     queryKey: ['target-acl', activeSpaceId, nodeId],
@@ -281,18 +299,25 @@ export function AclCenterPage() {
     }
   }
 
-  const handleDeleteRule = async (targetSpaceId: string, ruleId: string, refreshAudit = false) => {
+  const handleConfirmDeleteRule = async () => {
+    if (!deleteRuleTarget) return
+    setDeletingRule(true)
     try {
-      await adminAPI.deleteACLRule(targetSpaceId, ruleId)
+      await adminAPI.deleteACLRule(deleteRuleTarget.spaceId, deleteRuleTarget.rule.ruleId)
       toast.success(t('common.success'))
-      void qc.invalidateQueries({ queryKey: ['target-acl', targetSpaceId] })
+      const targetSp = deleteRuleTarget.spaceId
+      const shouldRefreshAudit = deleteRuleTarget.refreshAudit
+      setDeleteRuleTarget(null)
+      void qc.invalidateQueries({ queryKey: ['target-acl', targetSp] })
       void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit'] })
-      if (refreshAudit && auditAccountId) {
+      if (shouldRefreshAudit && auditAccountId) {
         const next = await adminAPI.auditUserACL(auditAccountId)
         setAuditRes(next)
       }
     } catch (err) {
       handleAclError(err)
+    } finally {
+      setDeletingRule(false)
     }
   }
 
@@ -393,11 +418,42 @@ export function AclCenterPage() {
   }
 
   const presets = presetsQ.data ?? []
-  const spaces = spacesQ.data ?? []
-  const users = usersQ.data?.items ?? []
-  const teams = teamsQ.data ?? []
+  const spaces = initialSpaces
+  const users = useMemo(() => Object.values(knownUsers), [knownUsers])
+  const teams = useMemo(() => Object.values(knownTeams), [knownTeams])
   const rules = targetAclQ.data?.rules ?? []
   const inheritParent = targetAclQ.data?.inheritParent ?? true
+
+  const rememberUserOption = (accountId: string, label?: string, email?: string) => {
+    if (!accountId || !label) return
+    setKnownUsers((prev) => ({
+      ...prev,
+      [accountId]: {
+        accountId,
+        uid: 0,
+        username: label,
+        nickname: label,
+        email,
+      },
+    }))
+  }
+
+  const rememberTeamOption = (teamId: string, label?: string, kind?: string) => {
+    if (!teamId || !label) return
+    setKnownTeams((prev) => ({
+      ...prev,
+      [teamId]: {
+        teamId,
+        slug: '',
+        name: label,
+        kind: kind === 'group' ? 'group' : 'department',
+        ancestorTeamIds: [],
+        memberCount: 0,
+        createdAt: '',
+        updatedAt: '',
+      },
+    }))
+  }
 
   return (
     <>
@@ -439,29 +495,29 @@ export function AclCenterPage() {
                 <div className='space-y-3 lg:col-span-5'>
                   <div className='space-y-1.5'>
                     <Label>{t('acl.selectSpace')}</Label>
-                    <select
+                    <RemoteEntityCombobox
+                      queryKeyPrefix='acl-spaces'
+                      fetchPage={fetchAdminSpaceOptions}
                       value={activeSpaceId}
-                      onChange={(e) => {
-                        setSpaceId(e.target.value)
+                      selectedLabel={activeSpaceName}
+                      clearable={false}
+                      placeholder={t('acl.selectSpace')}
+                      searchPlaceholder={t('combobox.searchSpaces')}
+                      testId='acl-space-select'
+                      onChange={(nextId, opt) => {
+                        setSpaceId(nextId)
+                        setSelectedSpaceLabel(opt?.label ?? '')
                         setNodeId('')
                         setExplainRes(null)
                       }}
-                      className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
-                      data-testid='acl-space-select'
-                    >
-                      {spaces.map((sp) => (
-                        <option key={sp.spaceId} value={sp.spaceId}>
-                          {sp.name} ({sp.slug})
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
 
                   <div className='space-y-1.5'>
                     <Label>{t('acl.treeNavigator')}</Label>
                     <SpaceTreeBrowser
                       spaceId={activeSpaceId}
-                      spaceName={activeSpace?.name}
+                      spaceName={activeSpaceName || undefined}
                       selectedNodeId={nodeId}
                       onSelectNode={(nextId) => {
                         setNodeId(nextId)
@@ -585,6 +641,7 @@ export function AclCenterPage() {
                   <form
                     onSubmit={(e) => {
                       e.preventDefault()
+                      if (principalKind !== 'authenticated' && !principalId) return
                       addRuleMut.mutate()
                     }}
                     className='space-y-3 rounded-lg border bg-muted/20 p-4'
@@ -595,6 +652,7 @@ export function AclCenterPage() {
                         onChange={(e) => {
                           setPrincipalKind(e.target.value as 'user' | 'team' | 'authenticated')
                           setPrincipalId('')
+                          setPrincipalLabel('')
                         }}
                         className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
                         data-testid='console-acl-principal-kind'
@@ -607,38 +665,37 @@ export function AclCenterPage() {
                       </select>
 
                       {principalKind === 'user' && (
-                        <select
+                        <RemoteEntityCombobox
+                          queryKeyPrefix='acl-principal-users'
+                          fetchPage={fetchAdminUserOptions}
                           value={principalId}
-                          onChange={(e) => setPrincipalId(e.target.value)}
-                          className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
-                          required
-                          data-testid='console-acl-principal-user'
-                        >
-                          <option value=''>{t('teams.selectUser')}</option>
-                          {users.map((u) => (
-                            <option key={u.accountId} value={u.accountId}>
-                              {u.nickname || u.username} ({u.email})
-                            </option>
-                          ))}
-                        </select>
+                          selectedLabel={principalLabel}
+                          placeholder={t('teams.selectUser')}
+                          searchPlaceholder={t('combobox.searchUsers')}
+                          testId='console-acl-principal-user'
+                          onChange={(val, opt) => {
+                            setPrincipalId(val)
+                            setPrincipalLabel(opt?.label ?? '')
+                            rememberUserOption(val, opt?.label, opt?.description)
+                          }}
+                        />
                       )}
 
                       {principalKind === 'team' && (
-                        <select
+                        <RemoteEntityCombobox
+                          queryKeyPrefix='acl-principal-teams'
+                          fetchPage={fetchAdminTeamOptions}
                           value={principalId}
-                          onChange={(e) => setPrincipalId(e.target.value)}
-                          className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
-                          required
-                          data-testid='console-acl-principal-team'
-                        >
-                          <option value=''>{t('acl.selectTeam')}</option>
-                          {teams.map((tm) => (
-                            <option key={tm.teamId} value={tm.teamId}>
-                              {tm.name} (
-                              {tm.kind === 'department' ? t('teams.department') : t('teams.group')})
-                            </option>
-                          ))}
-                        </select>
+                          selectedLabel={principalLabel}
+                          placeholder={t('acl.selectTeam')}
+                          searchPlaceholder={t('combobox.searchTeams')}
+                          testId='console-acl-principal-team'
+                          onChange={(val, opt) => {
+                            setPrincipalId(val)
+                            setPrincipalLabel(opt?.label ?? '')
+                            rememberTeamOption(val, opt?.label, opt?.badge)
+                          }}
+                        />
                       )}
                     </div>
 
@@ -810,8 +867,15 @@ export function AclCenterPage() {
                               size='icon'
                               variant='ghost'
                               className='h-7 w-7 text-destructive'
-                              onClick={() => void handleDeleteRule(activeSpaceId, r.ruleId)}
+                              onClick={() =>
+                                setDeleteRuleTarget({
+                                  spaceId: activeSpaceId,
+                                  rule: r,
+                                  refreshAudit: false,
+                                })
+                              }
                               title={t('common.delete')}
+                              data-testid={`acl-delete-rule-${r.ruleId}`}
                             >
                               <Trash2 className='size-3.5' />
                             </Button>
@@ -833,19 +897,21 @@ export function AclCenterPage() {
                 </CardHeader>
                 <CardContent className='space-y-4'>
                   <div className='flex gap-2'>
-                    <select
+                    <RemoteEntityCombobox
+                      queryKeyPrefix='acl-explain-users'
+                      fetchPage={fetchAdminUserOptions}
                       value={explainUserId}
-                      onChange={(e) => setExplainUserId(e.target.value)}
-                      className='flex h-9 flex-1 rounded-md border border-input bg-background px-3 text-sm'
-                      data-testid='console-acl-explain-user'
-                    >
-                      <option value=''>{t('acl.explainCurrentAdmin')}</option>
-                      {users.map((u) => (
-                        <option key={u.accountId} value={u.accountId}>
-                          {u.nickname || u.username} ({u.email})
-                        </option>
-                      ))}
-                    </select>
+                      selectedLabel={explainUserLabel}
+                      placeholder={t('acl.explainCurrentAdmin')}
+                      searchPlaceholder={t('combobox.searchUsers')}
+                      className='flex-1'
+                      testId='console-acl-explain-user'
+                      onChange={(val, opt) => {
+                        setExplainUserId(val)
+                        setExplainUserLabel(opt?.label ?? '')
+                        rememberUserOption(val, opt?.label, opt?.description)
+                      }}
+                    />
                     <Button
                       size='sm'
                       onClick={() => void handleRunExplain()}
@@ -858,7 +924,7 @@ export function AclCenterPage() {
                   {explainRes && (
                     <ExplainGraph
                       spaceId={activeSpaceId}
-                      spaceName={activeSpace?.name}
+                      spaceName={activeSpaceName || undefined}
                       nodeId={nodeId}
                       explain={explainRes}
                       users={users}
@@ -948,18 +1014,20 @@ export function AclCenterPage() {
               <CardContent className='flex flex-wrap items-end gap-3 pt-6'>
                 <div className='min-w-[260px] flex-1 space-y-1.5'>
                   <Label>{t('acl.auditSelectUser')}</Label>
-                  <select
+                  <RemoteEntityCombobox
+                    queryKeyPrefix='acl-audit-users'
+                    fetchPage={fetchAdminUserOptions}
                     value={auditAccountId}
-                    onChange={(e) => setAuditAccountId(e.target.value)}
-                    className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
-                  >
-                    <option value=''>{t('teams.selectUser')}</option>
-                    {users.map((u) => (
-                      <option key={u.accountId} value={u.accountId}>
-                        {u.nickname || u.username} ({u.email})
-                      </option>
-                    ))}
-                  </select>
+                    selectedLabel={auditAccountLabel}
+                    placeholder={t('teams.selectUser')}
+                    searchPlaceholder={t('combobox.searchUsers')}
+                    testId='acl-audit-user-select'
+                    onChange={(val, opt) => {
+                      setAuditAccountId(val)
+                      setAuditAccountLabel(opt?.label ?? '')
+                      rememberUserOption(val, opt?.label, opt?.description)
+                    }}
+                  />
                 </div>
                 <Button onClick={() => void handleLoadAudit()}>{t('acl.auditRun')}</Button>
                 {auditAccountId && (
@@ -1028,8 +1096,15 @@ export function AclCenterPage() {
                             size='icon'
                             variant='ghost'
                             className='h-7 w-7 shrink-0 text-destructive'
-                            onClick={() => void handleDeleteRule(r.spaceId, r.ruleId, true)}
+                            onClick={() =>
+                              setDeleteRuleTarget({
+                                spaceId: r.spaceId,
+                                rule: r,
+                                refreshAudit: true,
+                              })
+                            }
                             title={t('common.delete')}
+                            data-testid={`acl-audit-delete-rule-${r.ruleId}`}
                           >
                             <Trash2 className='size-3.5' />
                           </Button>
@@ -1222,6 +1297,29 @@ export function AclCenterPage() {
             </form>
           </DialogContent>
         </Dialog>
+
+        <ConfirmDialog
+          open={deleteRuleTarget !== null}
+          onOpenChange={(o) => !o && setDeleteRuleTarget(null)}
+          destructive
+          title={t('acl.deleteRuleConfirmTitle')}
+          desc={t('acl.deleteRuleConfirmDesc', {
+            effect: deleteRuleTarget ? effectLabel(t, deleteRuleTarget.rule.effect) : '',
+            principal: deleteRuleTarget
+              ? resolvePrincipalDisplay(
+                  t,
+                  deleteRuleTarget.rule.principalKind,
+                  deleteRuleTarget.rule.principalId,
+                  users,
+                  teams,
+                )
+              : '',
+          })}
+          confirmText={t('common.delete')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={deletingRule}
+          handleConfirm={() => void handleConfirmDeleteRule()}
+        />
 
         <ConfirmDialog
           open={deletePresetTarget !== null}

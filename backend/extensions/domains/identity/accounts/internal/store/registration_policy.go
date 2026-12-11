@@ -68,7 +68,7 @@ func (s *Store) GetRegistrationPolicy(ctx context.Context) (api.RegistrationPoli
 // SetRegistrationPolicy upserts the singleton registration policy document.
 func (s *Store) SetRegistrationPolicy(ctx context.Context, mode, updatedBy string, now int64) (api.RegistrationPolicy, error) {
 	switch mode {
-	case api.RegistrationModeInviteOnly, api.RegistrationModeOpen, api.RegistrationModeQuizPass:
+	case api.RegistrationModeInviteOnly, api.RegistrationModeOpen, api.RegistrationModeQuizPass, api.RegistrationModeClosed:
 	default:
 		return api.RegistrationPolicy{}, errors.New("invalid registration mode")
 	}

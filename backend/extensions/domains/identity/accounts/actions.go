@@ -6,6 +6,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/compliance"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
@@ -37,10 +38,16 @@ type RegistrationDependencies struct {
 }
 
 func RegisterRegistration(deps RegistrationDependencies) (Registration, error) {
-	return BindRegistrationSources(RegistrationInputs{
+	out, err := BindRegistrationSources(RegistrationInputs{
 		Credentials: deps.Store, Router: deps.Router, Proofs: deps.Proofs,
 		Invitations: deps.Invitations, Profiles: deps.Profiles,
 	})
+	return out.Registration, err
+}
+
+type RegistrationOutputs struct {
+	Registration       Registration
+	RegistrationPolicy api.RegistrationPolicyReader
 }
 
 type RegistrationInputs struct {
@@ -57,18 +64,23 @@ type RegistrationInputs struct {
 	RuntimeCfg  runtimecfg.Reader
 }
 
-func BindRegistrationSources(in RegistrationInputs) (result Registration, err error) {
-	return &registration.Accounts{
+func BindRegistrationSources(in RegistrationInputs) (result RegistrationOutputs, err error) {
+	reg := &registration.Accounts{
 		Clock: in.Clock, Random: in.Random, Passwords: in.Passwords.accountWork(),
 		Admission: in.Admission, Audit: in.Audit, Store: in.Credentials,
 		Router: in.Router, Proofs: in.Proofs, Invitations: in.Invitations, Profiles: in.Profiles,
 		RuntimeCfg: in.RuntimeCfg,
+	}
+	return RegistrationOutputs{
+		Registration:       reg,
+		RegistrationPolicy: reg,
 	}, nil
 }
 
 type Guard = endpoint.Guard
 type Cookies = endpoint.CookiePolicy
 type UsernameLookup = session.UsernameLookup
+type ProfileCards = session.ProfileCards
 type MagicLinkVerifier = session.MagicLinkVerifier
 type SecurityAlerter = session.SecurityAlerter
 type ActiveRegionToucher = session.ActiveRegionToucher
@@ -106,6 +118,7 @@ type HTTPInputs struct {
 	GeoIP          geoip.Lookup
 	SecurityAlert  SecurityAlerter
 	UsernameLookup UsernameLookup
+	ProfileCards   ProfileCards
 	ActiveRegion   ActiveRegionToucher
 	Enqueuer       jobs.Enqueuer
 	RuntimeCfg     runtimecfg.Reader
@@ -115,7 +128,7 @@ func BindHTTPSources(in HTTPInputs) error {
 	sessions := &session.Accounts{
 		Clock: in.Clock, Random: in.Random, Passwords: in.Passwords.accountWork(),
 		Admission: in.Admission, Audit: in.Audit, Store: in.Credentials, Proofs: in.Proofs,
-		UsernameLookup: in.UsernameLookup, SecurityAlert: in.SecurityAlert,
+		UsernameLookup: in.UsernameLookup, ProfileCards: in.ProfileCards, SecurityAlert: in.SecurityAlert,
 		ActiveRegion: in.ActiveRegion, Enqueuer: in.Enqueuer, RuntimeCfg: in.RuntimeCfg,
 	}
 	changes := &credentials.Accounts{
@@ -134,6 +147,7 @@ func BindHTTPSources(in HTTPInputs) error {
 
 type SecurityHTTPInputs struct {
 	Routes         transport.Routes
+	Compliance     compliance.SectionContributorSink
 	Credentials    api.CredentialStore
 	Guard          Guard
 	Cookies        Cookies
@@ -160,6 +174,15 @@ func BindSecurityHTTP(in SecurityHTTPInputs) error {
 		UsernameLookup: in.UsernameLookup, MagicLink: in.MagicLink,
 		SecurityAlert: in.SecurityAlert, ActiveRegion: in.ActiveRegion,
 		Enqueuer: in.Enqueuer, RuntimeCfg: in.RuntimeCfg,
+	}
+	if in.Compliance != nil {
+		if err := in.Compliance.AddSectionContributor(compliance.SectionContributor{
+			ID:      "security_posture",
+			Section: "security_posture",
+			Collect: sessions.CollectComplianceSecurityPosture,
+		}); err != nil {
+			return err
+		}
 	}
 	return endpoint.RegisterSecurity(in.Routes, endpoint.SecurityActions{
 		Operations:    sessions,

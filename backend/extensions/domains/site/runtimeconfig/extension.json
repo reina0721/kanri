@@ -130,6 +130,20 @@
           "optional": true,
           "fallback": "empty",
           "to": "in.Mail"
+        },
+        {
+          "name": "rbac.user-roles",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Roles"
+        },
+        {
+          "name": "accounts.registration-policy",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.RegistrationPolicy"
         }
       ],
       "accepts": [

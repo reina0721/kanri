@@ -71,8 +71,10 @@ export function UserDetailSheet({
     | { kind: 'reset-factor'; requestId: string }
     | { kind: 'logout-all' }
     | { kind: 'revoke-all-pats' }
+    | { kind: 'revoke-single-pat'; tokenId: string; tokenName: string }
     | { kind: 'remove-all-teams' }
     | { kind: 'revoke-all-acl' }
+    | { kind: 'delete-single-acl'; spaceId: string; ruleId: string }
   >(null)
 
   const loginCfgQ = useQuery({
@@ -179,6 +181,7 @@ export function UserDetailSheet({
     mutationFn: (tokenId: string) => adminAPI.adminRevokeUserToken(user!.accountId, tokenId),
     onSuccess: () => {
       toast.success(t('users.detail.patRevoked'))
+      setConfirmAction(null)
       void qc.invalidateQueries({ queryKey: ['admin-user-tokens', user?.accountId] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
@@ -223,6 +226,7 @@ export function UserDetailSheet({
       adminAPI.deleteACLRule(spaceId, ruleId),
     onSuccess: () => {
       toast.success(t('common.success'))
+      setConfirmAction(null)
       void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit', user?.accountId] })
       void qc.invalidateQueries({ queryKey: ['target-acl'] })
     },
@@ -532,7 +536,14 @@ export function UserDetailSheet({
                               variant='ghost'
                               className='h-7 shrink-0 text-destructive'
                               disabled={revokeTokenMut.isPending}
-                              onClick={() => revokeTokenMut.mutate(tok.tokenId)}
+                              onClick={() =>
+                                setConfirmAction({
+                                  kind: 'revoke-single-pat',
+                                  tokenId: tok.tokenId,
+                                  tokenName: tok.name || tok.prefix,
+                                })
+                              }
+                              data-testid={`user-detail-revoke-pat-${tok.tokenId}`}
                             >
                               <Trash2 className='size-3.5' />
                             </Button>
@@ -635,11 +646,13 @@ export function UserDetailSheet({
                               variant='ghost'
                               className='h-6 w-6 shrink-0 text-destructive'
                               onClick={() =>
-                                deleteSingleAclMut.mutate({
+                                setConfirmAction({
+                                  kind: 'delete-single-acl',
                                   spaceId: rule.spaceId,
                                   ruleId: rule.ruleId,
                                 })
                               }
+                              data-testid={`user-detail-delete-acl-${rule.ruleId}`}
                             >
                               <Trash2 className='size-3.5' />
                             </Button>
@@ -660,32 +673,52 @@ export function UserDetailSheet({
         onOpenChange={(o) => !o && setConfirmAction(null)}
         destructive
         title={
-          confirmAction?.kind === 'reset-factor' ? t('factorRecovery.reset') : confirmAction?.kind === 'logout-all'
-            ? t('users.detail.logoutAllBtn')
-            : confirmAction?.kind === 'revoke-all-pats'
-              ? t('users.detail.revokeAllPats')
-              : confirmAction?.kind === 'remove-all-teams'
-                ? t('users.detail.removeAllTeams')
-                : t('acl.revokeAllDirect')
+          confirmAction?.kind === 'reset-factor'
+            ? t('factorRecovery.reset')
+            : confirmAction?.kind === 'logout-all'
+              ? t('users.detail.logoutAllBtn')
+              : confirmAction?.kind === 'revoke-all-pats'
+                ? t('users.detail.revokeAllPats')
+                : confirmAction?.kind === 'revoke-single-pat'
+                  ? t('users.detail.revokeSinglePatTitle')
+                  : confirmAction?.kind === 'remove-all-teams'
+                    ? t('users.detail.removeAllTeams')
+                    : confirmAction?.kind === 'delete-single-acl'
+                      ? t('acl.deleteRuleConfirmTitle')
+                      : t('acl.revokeAllDirect')
         }
-        desc={t('users.detail.confirmDestructiveDesc', {
-          name: user?.nickname || user?.username || '',
-        })}
+        desc={
+          confirmAction?.kind === 'revoke-single-pat'
+            ? t('users.detail.revokeSinglePatDesc', { name: confirmAction.tokenName })
+            : t('users.detail.confirmDestructiveDesc', {
+                name: user?.nickname || user?.username || '',
+              })
+        }
         confirmText={t('common.confirm')}
         cancelBtnText={t('common.cancel')}
         isLoading={
-          resetFactorMut.isPending || logoutAllMut.isPending ||
+          resetFactorMut.isPending ||
+          logoutAllMut.isPending ||
+          revokeTokenMut.isPending ||
           revokeAllTokensMut.isPending ||
           removeAllTeamsMut.isPending ||
-          revokeAllAclMut.isPending
+          revokeAllAclMut.isPending ||
+          deleteSingleAclMut.isPending
         }
         handleConfirm={() => {
           if (!confirmAction) return
           if (confirmAction.kind === 'reset-factor') resetFactorMut.mutate(confirmAction.requestId)
           else if (confirmAction.kind === 'logout-all') logoutAllMut.mutate()
           else if (confirmAction.kind === 'revoke-all-pats') revokeAllTokensMut.mutate()
+          else if (confirmAction.kind === 'revoke-single-pat')
+            revokeTokenMut.mutate(confirmAction.tokenId)
           else if (confirmAction.kind === 'remove-all-teams') removeAllTeamsMut.mutate()
           else if (confirmAction.kind === 'revoke-all-acl') revokeAllAclMut.mutate()
+          else if (confirmAction.kind === 'delete-single-acl')
+            deleteSingleAclMut.mutate({
+              spaceId: confirmAction.spaceId,
+              ruleId: confirmAction.ruleId,
+            })
         }}
       />
     </>

@@ -460,13 +460,39 @@ func (s *Service) RollbackNamespace(ctx context.Context, namespace string, targe
 }
 
 func (s *Service) ListFlags(ctx context.Context, page, pageSize int) ([]api.FeatureFlag, int64, error) {
+	return s.SearchFlags(ctx, "", page, pageSize)
+}
+
+func (s *Service) SearchFlags(ctx context.Context, query string, page, pageSize int) ([]api.FeatureFlag, int64, error) {
 	if page < 1 {
 		page = 1
 	}
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
-	return s.backend.ListFlags(ctx, page, pageSize)
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return s.backend.ListFlags(ctx, page, pageSize)
+	}
+	if searcher, ok := s.backend.(api.FlagSearcher); ok {
+		return searcher.SearchFlags(ctx, q, page, pageSize)
+	}
+	// Fallback in-memory filtering for minimal test backends that only implement ListFlags.
+	all, _, err := s.backend.ListFlags(ctx, 1, 10000)
+	if err != nil {
+		return nil, 0, err
+	}
+	lowerQ := strings.ToLower(q)
+	filtered := make([]api.FeatureFlag, 0, len(all))
+	for _, f := range all {
+		if strings.Contains(strings.ToLower(f.Key), lowerQ) || strings.Contains(strings.ToLower(f.Description), lowerQ) {
+			filtered = append(filtered, f)
+		}
+	}
+	total := int64(len(filtered))
+	start := min((page-1)*pageSize, len(filtered))
+	end := min(start+pageSize, len(filtered))
+	return filtered[start:end], total, nil
 }
 
 func (s *Service) GetFlag(ctx context.Context, key string) (api.FeatureFlag, bool, error) {
@@ -489,6 +515,7 @@ func (s *Service) CreateFlag(ctx context.Context, in api.CreateFlagInput) (api.F
 		KillSwitch:     in.KillSwitch,
 		RolloutPercent: in.RolloutPercent,
 		AllowRoles:     normalizeRoles(in.AllowRoles),
+		DenyRoles:      normalizeRoles(in.DenyRoles),
 		AllowUIDs:      normalizeUIDs(in.AllowUIDs),
 		DenyUIDs:       normalizeUIDs(in.DenyUIDs),
 		Variant:        strings.TrimSpace(in.Variant),
@@ -542,6 +569,9 @@ func (s *Service) UpdateFlag(ctx context.Context, key string, in api.PatchFlagIn
 	}
 	if in.AllowRoles != nil {
 		cur.AllowRoles = normalizeRoles(*in.AllowRoles)
+	}
+	if in.DenyRoles != nil {
+		cur.DenyRoles = normalizeRoles(*in.DenyRoles)
 	}
 	if in.AllowUIDs != nil {
 		cur.AllowUIDs = normalizeUIDs(*in.AllowUIDs)

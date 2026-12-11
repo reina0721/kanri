@@ -199,7 +199,129 @@ func (r *Router) Search(ctx context.Context, q searchindex.Query) (searchindex.S
 func (r *Router) Stats(ctx context.Context) (searchindex.Stats, error) {
 	b, err := r.resolve(ctx)
 	if err != nil {
-		return searchindex.Stats{Driver: r.effectiveConfig(ctx).Driver, Ready: false}, err
+		return searchindex.Stats{Driver: r.effectiveConfig(ctx).Driver, Ready: false, HealthMessage: err.Error()}, err
 	}
 	return b.Stats(ctx)
+}
+
+// Probe tests connectivity and authentication for candidate (or active) search backend settings
+// without mutating the active router handle.
+func (r *Router) Probe(ctx context.Context, candidate searchindex.RuntimeSettings) (searchindex.ProbeResult, error) {
+	active := r.effectiveConfig(ctx)
+	cfg := active
+	driverChanged := false
+	endpointChanged := false
+	if d := strings.ToLower(strings.TrimSpace(candidate.Driver)); d != "" {
+		driverChanged = d != active.Driver
+		cfg.Driver = d
+	}
+	if ep := strings.TrimRight(strings.TrimSpace(candidate.Endpoint), "/"); ep != "" {
+		endpointChanged = ep != active.Endpoint
+		cfg.Endpoint = ep
+	}
+	if driverChanged || endpointChanged {
+		// Never forward saved secrets to a different candidate driver or endpoint.
+		cfg.APIKey = ""
+		cfg.Password = ""
+	}
+	if strings.TrimSpace(candidate.APIKey) != "" {
+		cfg.APIKey = strings.TrimSpace(candidate.APIKey)
+	}
+	if strings.TrimSpace(candidate.Username) != "" {
+		cfg.Username = strings.TrimSpace(candidate.Username)
+	}
+	if strings.TrimSpace(candidate.Password) != "" {
+		cfg.Password = strings.TrimSpace(candidate.Password)
+	}
+	if strings.TrimSpace(candidate.IndexName) != "" {
+		cfg.IndexName = strings.TrimSpace(candidate.IndexName)
+	}
+	if strings.TrimSpace(candidate.DataDir) != "" {
+		cfg.DataDir = strings.TrimSpace(candidate.DataDir)
+	}
+	if strings.TrimSpace(candidate.Analyzer) != "" {
+		cfg.Analyzer = strings.ToLower(strings.TrimSpace(candidate.Analyzer))
+	}
+	if len(candidate.AllowedInternalCIDRs) > 0 {
+		cfg.AllowedInternalCIDRs = candidate.AllowedInternalCIDRs
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	switch cfg.Driver {
+	case "embedded", "bleve":
+		start := time.Now()
+		st, err := r.Stats(probeCtx)
+		if err != nil && active.Driver != "embedded" && active.Driver != "bleve" {
+			// When currently on an external driver, verify embedded index path is writable/openable.
+			b, openErr := openBleve(cfg.DataDir, cfg.IndexName, cfg.Analyzer)
+			if openErr != nil {
+				return searchindex.ProbeResult{
+					Driver:    "embedded",
+					Healthy:   false,
+					LatencyMs: time.Since(start).Milliseconds(),
+					Message:   openErr.Error(),
+				}, openErr
+			}
+			defer func() {
+				// Release temporary embedded index handle opened purely for probing.
+				_ = b.Close()
+			}()
+			st, err = b.Stats(probeCtx)
+		}
+		if err != nil {
+			return searchindex.ProbeResult{
+				Driver:    "embedded",
+				Healthy:   false,
+				LatencyMs: time.Since(start).Milliseconds(),
+				Message:   err.Error(),
+			}, err
+		}
+		return searchindex.ProbeResult{
+			Driver:        "embedded",
+			Healthy:       st.Ready,
+			IndexExists:   st.IndexExists,
+			DocCount:      st.DocCount,
+			ServerVersion: st.ServerVersion,
+			LatencyMs:     time.Since(start).Milliseconds(),
+			Message:       st.HealthMessage,
+		}, nil
+	case "meilisearch":
+		rt := &policyRoundTripper{client: r.httpClient, allowedCIDRs: cfg.AllowedInternalCIDRs}
+		hc := &http.Client{Transport: rt, Timeout: 10 * time.Second}
+		b, err := newMeiliBackend(cfg, hc)
+		if err != nil {
+			return searchindex.ProbeResult{Driver: "meilisearch", Healthy: false, Message: err.Error()}, err
+		}
+		st, err := b.Stats(probeCtx)
+		return searchindex.ProbeResult{
+			Driver:        "meilisearch",
+			Healthy:       st.Ready,
+			IndexExists:   st.IndexExists,
+			DocCount:      st.DocCount,
+			ServerVersion: st.ServerVersion,
+			LatencyMs:     st.LatencyMs,
+			Message:       st.HealthMessage,
+		}, err
+	case "opensearch":
+		rt := &policyRoundTripper{client: r.httpClient, allowedCIDRs: cfg.AllowedInternalCIDRs}
+		b, err := newOpenSearchBackend(cfg, rt)
+		if err != nil {
+			return searchindex.ProbeResult{Driver: "opensearch", Healthy: false, Message: err.Error()}, err
+		}
+		st, err := b.Stats(probeCtx)
+		return searchindex.ProbeResult{
+			Driver:        "opensearch",
+			Healthy:       st.Ready,
+			IndexExists:   st.IndexExists,
+			DocCount:      st.DocCount,
+			ServerVersion: st.ServerVersion,
+			LatencyMs:     st.LatencyMs,
+			Message:       st.HealthMessage,
+		}, err
+	default:
+		err := errors.New("unsupported search driver: " + cfg.Driver)
+		return searchindex.ProbeResult{Driver: cfg.Driver, Healthy: false, Message: err.Error()}, err
+	}
 }

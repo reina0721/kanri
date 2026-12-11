@@ -119,8 +119,8 @@ func TestRBACModernHTTPContractsAndI18n(t *testing.T) {
 	if err := h.Register(routes); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 11 {
-		t.Fatalf("expected 11 modern RBAC routes, got %d", len(routes))
+	if len(routes) != 12 {
+		t.Fatalf("expected 12 modern RBAC routes, got %d", len(routes))
 	}
 
 	// 1. Empty permission list returns 200 OK with empty array (no legacy error!)

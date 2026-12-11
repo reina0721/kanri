@@ -5,9 +5,11 @@ import { create } from 'zustand'
 interface SpacesState {
   spaces: Space[]
   activeSpaceId: string | null
+  showArchived: boolean
   loading: boolean
   error: string | null
-  loadSpaces: () => Promise<Space[]>
+  loadSpaces: (includeArchived?: boolean) => Promise<Space[]>
+  setShowArchived: (showArchived: boolean) => Promise<Space[]>
   setActiveSpaceId: (spaceId: string | null) => void
   upsertSpace: (space: Space) => void
   reset: () => void
@@ -16,13 +18,19 @@ interface SpacesState {
 export const useSpacesStore = create<SpacesState>((set, get) => ({
   spaces: [],
   activeSpaceId: null,
+  showArchived: false,
   loading: false,
   error: null,
 
-  loadSpaces: async () => {
+  loadSpaces: async (includeArchived?: boolean) => {
+    const useArchived = includeArchived ?? get().showArchived
     set({ loading: true, error: null })
     try {
-      const { items } = await spacesAPI.listSpaces({ page: 1, pageSize: 100 })
+      const { items } = await spacesAPI.listSpaces({
+        page: 1,
+        pageSize: 100,
+        includeArchived: useArchived,
+      })
       const current = get().activeSpaceId
       const validCurrent = items.some((s) => s.spaceId === current) ? current : null
       set({
@@ -38,6 +46,11 @@ export const useSpacesStore = create<SpacesState>((set, get) => ({
     }
   },
 
+  setShowArchived: async (showArchived: boolean) => {
+    set({ showArchived })
+    return get().loadSpaces(showArchived)
+  },
+
   setActiveSpaceId: (spaceId) => set({ activeSpaceId: spaceId }),
 
   upsertSpace: (space) =>
@@ -49,5 +62,6 @@ export const useSpacesStore = create<SpacesState>((set, get) => ({
       return { spaces }
     }),
 
-  reset: () => set({ spaces: [], activeSpaceId: null, loading: false, error: null }),
+  reset: () =>
+    set({ spaces: [], activeSpaceId: null, showArchived: false, loading: false, error: null }),
 }))

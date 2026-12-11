@@ -1,5 +1,5 @@
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
-import type { Space } from './types'
+import type { Space, SpaceStorageUsage } from './types'
 
 export async function listSpaces(params?: {
   page?: number
@@ -28,7 +28,9 @@ export async function createSpace(payload: {
   trashRetentionDays?: number
   maxFileSizeBytes?: number
   watermarkEnabled?: boolean
+  watermarkOnDownload?: boolean
   watermarkTemplate?: string
+  defaultSensitivityLabelId?: string
   blueprintId?: string
 }): Promise<Space> {
   return apiRequest<Space>('/api/v1/spaces', {
@@ -46,7 +48,9 @@ export async function updateSpace(
     trashRetentionDays?: number
     maxFileSizeBytes?: number
     watermarkEnabled?: boolean
+    watermarkOnDownload?: boolean
     watermarkTemplate?: string
+    defaultSensitivityLabelId?: string | null
   },
 ): Promise<Space> {
   return apiRequest<Space>(`/api/v1/spaces/${encodeURIComponent(spaceId)}`, {
@@ -58,5 +62,20 @@ export async function updateSpace(
 export async function archiveSpace(spaceId: string): Promise<void> {
   await apiRequest(`/api/v1/spaces/${encodeURIComponent(spaceId)}`, {
     method: 'DELETE',
+  })
+}
+
+export async function unarchiveSpace(spaceId: string): Promise<Space> {
+  return apiRequest<Space>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/unarchive`, {
+    method: 'POST',
+  })
+}
+
+export async function getSpaceUsage(
+  spaceId: string,
+  signal?: AbortSignal,
+): Promise<SpaceStorageUsage> {
+  return apiRequest<SpaceStorageUsage>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/usage`, {
+    signal,
   })
 }

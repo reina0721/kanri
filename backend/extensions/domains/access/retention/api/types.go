@@ -4,6 +4,8 @@ package api
 import (
 	"context"
 	"errors"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/compliance"
 )
 
 var (
@@ -156,4 +158,5 @@ type Store interface {
 	DeleteWORMPolicy(ctx context.Context, policyID, actorAccountID string) error
 	SpaceStatus(ctx context.Context, spaceID string) (SpaceRetentionStatus, error)
 	PinnedBlobHashes(ctx context.Context) (map[string]struct{}, error)
+	ComplianceSnapshot(ctx context.Context, filter compliance.Filter) (compliance.SectionSnapshot, error)
 }

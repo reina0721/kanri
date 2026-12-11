@@ -18,10 +18,27 @@ var (
 )
 
 const (
-	StatusPending   = "pending"
-	StatusSucceeded = "succeeded"
-	StatusFailed    = "failed"
+	ScopeGlobal = "global"
+	ScopeSpace  = "space"
+	ScopeAll    = "all"
 )
+
+const (
+	StatusPending    = "pending"
+	StatusSucceeded  = "succeeded"
+	StatusFailed     = "failed"
+	StatusDeadLetter = "dead_letter"
+)
+
+type ListFilter struct {
+	Scope   string // "global" (default) | "space" | "all"
+	SpaceID string // optional filter when listing space webhooks
+}
+
+type DeliveryFilter struct {
+	Status    string // "", "pending", "succeeded", "failed", "dead_letter"
+	EventType string
+}
 
 type Actor struct {
 	AccountID  string
@@ -82,12 +99,13 @@ type Delivery struct {
 
 type Store interface {
 	List(ctx context.Context, spaceID string, actor Actor) ([]Subscription, error)
+	ListWithFilter(ctx context.Context, filter ListFilter, actor Actor) ([]Subscription, error)
 	Create(ctx context.Context, in CreateInput) (Subscription, error)
 	Update(ctx context.Context, in UpdateInput) (Subscription, error)
 	Delete(ctx context.Context, spaceID, webhookID string, actor Actor) error
 	RotateSecret(ctx context.Context, spaceID, webhookID string, actor Actor) (Subscription, error)
 	SendTest(ctx context.Context, spaceID, webhookID string, actor Actor) (Delivery, error)
-	ListDeliveries(ctx context.Context, spaceID, webhookID string, page, pageSize int, actor Actor) ([]Delivery, int64, error)
+	ListDeliveries(ctx context.Context, spaceID, webhookID string, page, pageSize int, actor Actor, filters ...DeliveryFilter) ([]Delivery, int64, error)
 	Redeliver(ctx context.Context, spaceID, webhookID, deliveryID string, actor Actor) (Delivery, error)
 	HandleDomainEvent(ctx context.Context, evt domainevents.Event) error
 	ExecuteDeliveryJob(ctx context.Context, payload []byte) error

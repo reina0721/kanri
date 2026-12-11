@@ -30,14 +30,111 @@ paths:
           $ref: "#/components/responses/Error"
         "422":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/users/bulk-restriction:
+    post:
+      operationId: adminBulkRestrictUsers
+      summary: Bulk ban, unban, mute, or unmute employee accounts (bounded by adminBatchOpMaxUsers; protects caller and super_admin accounts)
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uids, action]
+              properties:
+                uids:
+                  type: array
+                  items: { type: integer, format: int64 }
+                action:
+                  type: string
+                  enum: [ban, unban, mute, unmute]
+                reason:
+                  type: string
+                expiresAt:
+                  type: string
+                  format: date-time
+      responses:
+        "200":
+          description: Per-UID bulk restriction summary (succeededUids and failed)
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/bulk-unlock:
+    post:
+      operationId: adminBulkUnlockUsers
+      summary: Bulk clear temporary failed-login lockouts across employee accounts (bounded by adminBatchOpMaxUsers)
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uids]
+              properties:
+                uids:
+                  type: array
+                  items: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Per-UID bulk unlock summary (succeededUids and failed)
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/export:
+    get:
+      operationId: adminExportUsersCsv
+      summary: Export filtered employee accounts as UTF-8 CSV with SHA-256 digest header (Bearer-only, capped at 50000 rows)
+      tags: [identity, admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, banned, muted, locked, mfa_enabled, mfa_disabled, deactivating, memorialized, anonymized]
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: UTF-8 CSV export with X-Export-SHA256 and X-Export-Count headers
+          headers:
+            X-Export-SHA256:
+              schema: { type: string }
+            X-Export-Count:
+              schema: { type: integer }
+          content:
+            text/csv:
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
   /api/v1/auth/register:
     post:
       operationId: registerAccount
-      summary: Register a new user account with email verification and invitation code
+      summary: Register a new user account with email verification and admission policy enforcement
       tags: [identity, auth]
       responses:
         "201":
           description: Account registered and session cookie issued
+        "403":
+          description: Registration is closed (accounts.registration_closed) or origin denied
   /api/v1/auth/login:
     post:
       operationId: loginAccount
@@ -232,10 +329,12 @@ paths:
       responses:
         "200":
           description: Password reset completed
+        "403":
+          description: Self-service password reset is disabled (accounts.password_reset_disabled) or account is frozen/memorialized
   /api/v1/auth/registration-policy:
     get:
       operationId: getRegistrationPolicy
-      summary: Read the current public registration admission mode
+      summary: Read the current public registration admission mode (open, invite_only, quiz_pass, or closed)
       tags: [identity, auth]
       responses:
         "200":
@@ -243,11 +342,22 @@ paths:
   /api/v1/admin/auth/registration-policy:
     put:
       operationId: updateRegistrationPolicy
-      summary: Update the platform registration admission mode
+      summary: Update the platform registration admission mode (open, invite_only, quiz_pass, or closed)
       tags: [identity, admin]
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode:
+                  type: string
+                  enum: [invite_only, open, quiz_pass, closed]
       responses:
         "200":
           description: Registration admission mode updated

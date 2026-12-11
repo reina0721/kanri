@@ -30,9 +30,13 @@ var (
 	ErrPublicSharesDisabled = errors.New("public share links are disabled by administrator policy")
 	ErrLegalHoldActive      = errors.New("operation blocked by an active legal hold preservation order")
 	ErrWORMProtected        = errors.New("operation blocked by an active WORM retention policy")
-	ErrBatchLimitExceeded   = errors.New("batch operation exceeds configured item limit")
-	ErrZipLimitExceeded     = errors.New("archive exceeds configured file count or byte limit")
-	ErrInvalidZipToken      = errors.New("invalid or expired archive download token")
+	ErrBatchLimitExceeded              = errors.New("batch operation exceeds configured item limit")
+	ErrZipLimitExceeded                = errors.New("archive exceeds configured file count or byte limit")
+	ErrInvalidZipToken                 = errors.New("invalid or expired archive download token")
+	ErrSensitivityShareForbidden       = errors.New("sharing is forbidden by document sensitivity label")
+	ErrSensitivityPublicShareForbidden = errors.New("public sharing is forbidden by document sensitivity label")
+	ErrSensitivityDownloadDisabled     = errors.New("downloading is disabled by document sensitivity label")
+	ErrImportDisabled                  = errors.New("knowledge base import is disabled")
 )
 
 const (
@@ -212,10 +216,11 @@ type Space struct {
 	ACLEpoch            int64
 	TrashRetentionDays  int
 	MaxFileSizeBytes    int64
-	WatermarkEnabled    bool
-	WatermarkOnDownload bool
-	WatermarkTemplate   string
-	OwnerAccountID      string
+	WatermarkEnabled          bool
+	WatermarkOnDownload       bool
+	WatermarkTemplate         string
+	DefaultSensitivityLabelID string
+	OwnerAccountID            string
 	OwnerTeamID         string
 	QuotaBytes          int64
 	QuotaWarningPercent int
@@ -244,9 +249,10 @@ type Node struct {
 	SizeBytes        int64
 	MIMEType         string
 	PreviewKind      string
-	ETag             string
-	Tags             []string
-	OwnerAccountID   string
+	ETag               string
+	Tags               []string
+	SensitivityLabelID string
+	OwnerAccountID     string
 	LifecycleStatus  string
 	EffectiveAt      *int64
 	ReviewCycleDays  int
@@ -447,6 +453,9 @@ type RecentActivityItem struct {
 	ActorAccountID string
 	Source         string
 	Summary        string
+	NodeID         string
+	NodeName       string
+	Op             string
 	CreatedAt      int64
 }
 
@@ -487,10 +496,11 @@ type CreateSpaceInput struct {
 	Icon                string
 	TrashRetentionDays  int
 	MaxFileSizeBytes    int64
-	WatermarkEnabled    bool
-	WatermarkOnDownload bool
-	WatermarkTemplate   string
-	OwnerTeamID         string
+	WatermarkEnabled          bool
+	WatermarkOnDownload       bool
+	WatermarkTemplate         string
+	DefaultSensitivityLabelID string
+	OwnerTeamID               string
 	QuotaBytes          int64
 	QuotaWarningPercent int
 	BlueprintID         string
@@ -505,10 +515,11 @@ type UpdateSpaceInput struct {
 	Icon                *string
 	TrashRetentionDays  *int
 	MaxFileSizeBytes    *int64
-	WatermarkEnabled    *bool
-	WatermarkOnDownload *bool
-	WatermarkTemplate   *string
-	OwnerTeamID         *string
+	WatermarkEnabled          *bool
+	WatermarkOnDownload       *bool
+	WatermarkTemplate         *string
+	DefaultSensitivityLabelID *string
+	OwnerTeamID               *string
 	QuotaBytes          *int64
 	QuotaWarningPercent *int
 	Actor               Actor
@@ -516,29 +527,31 @@ type UpdateSpaceInput struct {
 }
 
 type CreateFolderInput struct {
-	SpaceID  string
-	ParentID string
-	Name     string
-	Actor    Actor
-	Now      int64
+	SpaceID            string
+	ParentID           string
+	Name               string
+	SensitivityLabelID string
+	Actor              Actor
+	Now                int64
 }
 
 type CreateFileInput struct {
-	SpaceID          string
-	ParentID         string
-	Name             string
-	BlobHash         string
-	InlineText       *string
-	MIMEType         string
-	ChangeNote       string
-	Tags             []string
-	OwnerAccountID   string
-	LifecycleStatus  string
-	EffectiveAt      *int64
-	ReviewCycleDays  int
-	CustomProperties map[string]any
-	Actor            Actor
-	Now              int64
+	SpaceID            string
+	ParentID           string
+	Name               string
+	BlobHash           string
+	InlineText         *string
+	MIMEType           string
+	ChangeNote         string
+	Tags               []string
+	SensitivityLabelID string
+	OwnerAccountID     string
+	LifecycleStatus    string
+	EffectiveAt        *int64
+	ReviewCycleDays    int
+	CustomProperties   map[string]any
+	Actor              Actor
+	Now                int64
 }
 
 type UpdateFileContentInput struct {
@@ -561,6 +574,7 @@ type UpdateNodeInput struct {
 	MoveToRoot          bool
 	Tags                []string
 	HasTags             bool
+	SensitivityLabelID  *string
 	OwnerAccountID      *string
 	LifecycleStatus     *string
 	EffectiveAt         *int64

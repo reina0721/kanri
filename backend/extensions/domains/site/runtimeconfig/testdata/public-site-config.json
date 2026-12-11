@@ -37,6 +37,8 @@
     "auth": {
       "mailDeliveryEnabled": true,
       "allowMagicLinkLogin": true,
+      "allowPasswordReset": true,
+      "registrationMode": "invite_only",
       "passwordMinLength": 13,
       "passwordRequireUppercase": false,
       "passwordRequireLowercase": true,
@@ -58,7 +60,10 @@
       "watermarkOpacity": 0.25,
       "watermarkRotation": 0,
       "watermarkFontSize": 28,
-      "maxPages": 47
+      "maxPages": 47,
+      "pollTimeoutSeconds": 120,
+      "zipPreviewMaxMb": 50,
+      "csvPreviewMaxRows": 500
     },
     "realtime": {
       "heartbeatSeconds": 39
@@ -69,7 +74,11 @@
       "approvalsEnabled": true,
       "locksEnabled": false,
       "collabEnabled": true,
-      "notificationsEnabled": false
+      "notificationsEnabled": false,
+      "importEnabled": true,
+      "sensitivityLabelsEnabled": true,
+      "webPushConfigured": false,
+      "mobileOfflineCacheEnabled": true
     }
   }
 }

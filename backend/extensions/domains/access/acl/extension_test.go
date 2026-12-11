@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/compliance"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
@@ -532,5 +533,39 @@ func TestACLDescriptorPresetSeedingLifecycleAndOnSwitch(t *testing.T) {
 	handle.triggerSwitch(newMemStore("secondary"))
 	if ns.purges != before+1 {
 		t.Fatalf("expected OnSwitch to purge acl-space-snapshots, purges=%d -> %d", before, ns.purges)
+	}
+}
+
+type testComplianceSink struct {
+	items []compliance.SectionContributor
+}
+
+func (s *testComplianceSink) AddSectionContributor(c compliance.SectionContributor) error {
+	s.items = append(s.items, c)
+	return nil
+}
+
+func TestACLBindStoreRegistersPermissionReviewContributor(t *testing.T) {
+	st := newMemStore("primary")
+	handle := &testHandle{owner: "domains.acl", st: st}
+	router := &testRouter{handles: map[string]*testHandle{"domains.acl": handle}}
+	sink := &testComplianceSink{}
+
+	out, err := acl.BindStore(acl.StoreInputs{
+		Router:                 router,
+		ComplianceContributors: sink,
+	})
+	if err != nil {
+		t.Fatalf("BindStore: %v", err)
+	}
+	if out.PolicyEvaluator == nil {
+		t.Fatal("expected PolicyEvaluator output")
+	}
+	if len(sink.items) != 1 || sink.items[0].ID != "permission_review" || sink.items[0].Section != "permission_review" {
+		t.Fatalf("unexpected compliance contributor: %+v", sink.items)
+	}
+	snap, err := sink.items[0].Collect(t.Context(), compliance.Filter{})
+	if err != nil || snap.Section != "permission_review" {
+		t.Fatalf("Collect: snap=%+v err=%v", snap, err)
 	}
 }

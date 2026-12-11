@@ -1,5 +1,8 @@
 {
   "rbac.invalid_input": "RBAC 请求参数无效。",
+  "rbac.batch_limit_exceeded": "批量分配角色的用户数量超过单次上限（{max} 个）。",
+  "rbac.cannot_demote_self": "不能移除您自己当前账号的 super_admin 角色。",
+  "rbac.last_super_admin": "系统必须至少保留一名 super_admin 超级管理员。",
   "rbac.invalid_pagination": "分页参数无效。",
   "rbac.invalid_uid": "用户编号无效。",
   "rbac.permission_exists": "该权限码已存在。",

@@ -10,6 +10,7 @@ import UserMenu from '@/components/UserMenu'
 import DesignToggle from '@/features/designtoggle/DesignToggle'
 import { usePendingApprovalsCount } from '@/features/approvals/usePendingApprovalsCount'
 import { ImagePreviewDialog } from '@/features/imagepreview/ImagePreviewDialog'
+import type { LightboxGalleryItem } from '@/features/preview/ImageLightbox'
 import Progressbar from '@/features/progressbar/Progressbar'
 import { CommandPalette } from '@/features/search/CommandPalette'
 import Sidebar from '@/features/sidebar/Sidebar'
@@ -23,6 +24,8 @@ import { cn } from '@/lib/utils'
 import { useDialogsStore } from '@/stores/dialogs'
 import { useDrawersStore } from '@/stores/drawers'
 import { useLayoutPortalsStore } from '@/stores/layoutPortals'
+import { bindLocksRealtime } from '@/stores/locks'
+import { bindNotificationsRealtime, useNotificationsStore } from '@/stores/notifications'
 import { useSessionStore } from '@/stores/session'
 import {
   MAX_SIDEBAR_WIDTH,
@@ -32,7 +35,7 @@ import {
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTocPanelStore } from '@/stores/tocPanel'
-import { BookOpenCheck, CheckSquare, Megaphone, MenuIcon, Search, X } from 'lucide-react'
+import { Bell, BookOpenCheck, CheckSquare, Megaphone, MenuIcon, Search, X } from 'lucide-react'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -66,8 +69,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const profileAccountId = useSessionStore((s) => s.profile?.accountId)
   const activeSpaceId = useSpacesStore((s) => s.activeSpaceId)
   const openApprovals = useDrawersStore((s) => s.openApprovals)
+  const openNotifications = useDrawersStore((s) => s.openNotifications)
   const branding = useSiteConfigStore((s) => s.config)
   const approvalsEnabled = useSiteConfigStore((s) => s.config.features.approvalsEnabled)
+  const notificationsEnabled = useSiteConfigStore((s) => s.config.features.notificationsEnabled)
+  const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
+  const unreadNotifications = useNotificationsStore((s) => s.unreadCount)
+  const fetchUnreadCount = useNotificationsStore((s) => s.fetchUnreadCount)
   const pendingApprovalsCount = usePendingApprovalsCount()
   const realtimeEnabled = useSiteConfigStore(
     (s) => s.config.portal.realtimeEnabled,
@@ -80,6 +88,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     protected?: boolean
     disableDownload?: boolean
     watermarkText?: string
+    gallery?: LightboxGalleryItem[]
+    initialIndex?: number
   } | null
 
   useAutoCloseSidebarOnMobile()
@@ -92,6 +102,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       client.stop()
     }
   }, [profileAccountId, realtimeEnabled])
+
+  useEffect(() => {
+    if (!profileAccountId || !locksEnabled) return
+    return bindLocksRealtime()
+  }, [profileAccountId, locksEnabled])
+
+  useEffect(() => {
+    if (!profileAccountId || !notificationsEnabled) return
+    void fetchUnreadCount()
+    return bindNotificationsRealtime()
+  }, [profileAccountId, notificationsEnabled, fetchUnreadCount])
 
   const sidebarContainerRef = useRef<HTMLDivElement | null>(null)
   const sidebarPanelRef = useRef<HTMLDivElement | null>(null)
@@ -194,6 +215,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           protected={dialogProps.protected}
           disableDownload={dialogProps.disableDownload}
           watermarkText={dialogProps.watermarkText}
+          gallery={dialogProps.gallery}
+          initialIndex={dialogProps.initialIndex}
         />
       )}
       <header className="app-layout__header">
@@ -246,6 +269,27 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 Ctrl K
               </kbd>
             </Button>
+            {notificationsEnabled && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="relative h-8 gap-1.5 px-2.5 text-xs"
+                onClick={() => openNotifications()}
+                aria-label={t('notifications.drawerTitle')}
+                data-testid="header-notifications-trigger"
+              >
+                <Bell className="size-3.5" />
+                {unreadNotifications > 0 && (
+                  <span
+                    className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground"
+                    data-testid="header-notifications-badge"
+                  >
+                    {unreadNotifications > 99 ? '99+' : unreadNotifications}
+                  </span>
+                )}
+              </Button>
+            )}
             {approvalsEnabled && (
               <Button
                 type="button"

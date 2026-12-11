@@ -45,7 +45,10 @@ func RegisterSchema(in SchemaInputs) error {
 	if in.Schemas == nil {
 		return errors.New("domains.preview.schema requires runtimecfg schema sink")
 	}
-	return in.Schemas.AddSchema(cfgpkg.Schema())
+	if err := in.Schemas.AddSchema(cfgpkg.Schema()); err != nil {
+		return err
+	}
+	return in.Schemas.AddSchema(cfgpkg.OCRSchema())
 }
 
 type ConverterBridgeInputs struct {
@@ -65,6 +68,27 @@ func RegisterConverterBridge(in ConverterBridgeInputs) error {
 			}
 			s := cfgpkg.Load(ctx, in.RuntimeCfg)
 			return cfgpkg.ToConverterRuntimeSettings(s), true, nil
+		},
+	})
+}
+
+type OCRBridgeInputs struct {
+	RuntimeCfg runtimecfg.Reader
+	Providers  docpreview.OCRSettingsProviderSink
+}
+
+func RegisterOCRBridge(in OCRBridgeInputs) error {
+	if in.Providers == nil {
+		return errors.New("domains.preview.ocr-bridge requires docconverter ocr settings provider sink")
+	}
+	return in.Providers.AddOCRSettingsProvider(docpreview.OCRSettingsProvider{
+		ID: "preview-ocr",
+		Load: func(ctx context.Context) (docpreview.OCRRuntimeSettings, bool, error) {
+			if in.RuntimeCfg == nil {
+				return docpreview.OCRRuntimeSettings{}, false, nil
+			}
+			s := cfgpkg.LoadOCR(ctx, in.RuntimeCfg)
+			return cfgpkg.ToConverterOCRSettings(s), true, nil
 		},
 	})
 }
@@ -107,6 +131,21 @@ func BindService(in ServiceInputs) (out ServiceOutputs, err error) {
 	}, nil
 }
 
+type EventsBridgeInputs struct {
+	Service api.Service
+	Events  domainevents.Dispatcher
+}
+
+func RegisterEventsBridge(in EventsBridgeInputs) error {
+	if in.Service == nil {
+		return errors.New("domains.preview.events-bridge requires preview service")
+	}
+	if svc, ok := in.Service.(*store.Service); ok && in.Events != nil {
+		svc.SetEvents(in.Events)
+	}
+	return nil
+}
+
 type HTTPInputs struct {
 	Routes        transport.Routes
 	Service       api.Service
@@ -115,10 +154,14 @@ type HTTPInputs struct {
 	PermCheck     httpapi.PlatformPermCheck
 	Admission     admission.Policy
 	PeerExtractor geoip.PeerExtractor
+	Events        domainevents.Dispatcher
 	Clock         clock.Source
 }
 
 func RegisterHTTP(in HTTPInputs) error {
+	if svc, ok := in.Service.(*store.Service); ok && in.Events != nil {
+		svc.SetEvents(in.Events)
+	}
 	return httpapi.Handlers{
 		Service:       in.Service,
 		Guard:         in.Guard,
@@ -131,13 +174,14 @@ func RegisterHTTP(in HTTPInputs) error {
 }
 
 type WorkerInputs struct {
-	Service    api.Service
-	Enqueuer   jobs.Enqueuer
-	RuntimeCfg runtimecfg.Reader
-	BlobUses   objectstore.BlobUsageSink
-	Handlers   jobs.HandlerSink
-	Schedules  jobs.ScheduleSink
-	Listeners  domainevents.ListenerSink
+	Service       api.Service
+	Enqueuer      jobs.Enqueuer
+	RuntimeCfg    runtimecfg.Reader
+	BlobUses      objectstore.BlobUsageSink
+	Handlers      jobs.HandlerSink
+	HeavyHandlers jobs.HandlerSink
+	Schedules     jobs.ScheduleSink
+	Listeners     domainevents.ListenerSink
 }
 
 func RegisterWorker(in WorkerInputs) error {
@@ -154,8 +198,8 @@ func RegisterWorker(in WorkerInputs) error {
 			return err
 		}
 	}
-	if in.Handlers != nil {
-		if svc, ok := in.Service.(*store.Service); ok {
+	if svc, ok := in.Service.(*store.Service); ok {
+		if in.Handlers != nil {
 			if err := in.Handlers.AddHandler(jobs.HandlerSpec{
 				ID:    "preview.render",
 				Queue: jobs.QueueGeneral,
@@ -167,7 +211,9 @@ func RegisterWorker(in WorkerInputs) error {
 			}); err != nil {
 				return err
 			}
-			if err := in.Handlers.AddHandler(jobs.HandlerSpec{
+		}
+		if in.HeavyHandlers != nil {
+			if err := in.HeavyHandlers.AddHandler(jobs.HandlerSpec{
 				ID:    "preview.artifact-evict",
 				Queue: jobs.QueueHeavy,
 				Kind:  "preview.artifact-evict",
@@ -218,7 +264,7 @@ func RegisterWorker(in WorkerInputs) error {
 					if sha == "" {
 						return nil
 					}
-					return svc.EnqueueRender(ctx, sha, name, mime)
+					return svc.EnqueueRenderForNode(ctx, evt.SpaceID, evt.NodeID, sha, name, mime)
 				},
 			}); err != nil {
 				return err

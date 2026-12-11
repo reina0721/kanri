@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/approvals/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/library/approvals/internal/approvals"
@@ -279,13 +280,32 @@ func (s *Store) canApproveStage(ctx context.Context, doc requestDoc, stage appro
 
 // Delegate transfers a review slot on the active stage to another authorized user.
 func (s *Store) Delegate(ctx context.Context, in api.DelegateInput) (api.Request, error) {
+	return s.delegate(ctx, in, false)
+}
+
+// AdminDelegate reassigns a review slot on the active stage by admin intervention,
+// bypassing the user-facing allowStageDelegation restriction while keeping audit trail and notifications.
+func (s *Store) AdminDelegate(ctx context.Context, in api.DelegateInput) (api.Request, error) {
+	return s.delegate(ctx, in, true)
+}
+
+func (s *Store) delegate(ctx context.Context, in api.DelegateInput, adminOverride bool) (api.Request, error) {
 	cfg := cfgpkg.LoadSettings(ctx, s.runtimeCfg)
-	if !cfg.Enabled {
-		return api.Request{}, api.ErrDisabled
+	if !adminOverride {
+		if !cfg.Enabled {
+			return api.Request{}, api.ErrDisabled
+		}
+		if !cfg.AllowStageDelegation {
+			return api.Request{}, api.ErrDelegationDisabled
+		}
 	}
 	toID := strings.TrimSpace(in.ToAccountID)
 	if toID == "" {
 		return api.Request{}, api.ErrInvalidInput
+	}
+	now := in.Now
+	if now <= 0 {
+		now = clock.Now(s.clock).UnixMilli()
 	}
 	st, err := s.store()
 	if err != nil {
@@ -295,14 +315,19 @@ func (s *Store) Delegate(ctx context.Context, in api.DelegateInput) (api.Request
 
 	// rtt-guard:bounded max 4 optimistic CAS attempts for stage delegation
 	for attempt := 0; attempt < 4; attempt++ {
-		doc, err := s.loadDoc(ctx, in.SpaceID, in.RequestID)
+		var doc requestDoc
+		if strings.TrimSpace(in.SpaceID) != "" {
+			doc, err = s.loadDoc(ctx, in.SpaceID, in.RequestID)
+		} else {
+			doc, err = s.loadDocByID(ctx, in.RequestID)
+		}
 		if err != nil {
 			return api.Request{}, err
 		}
 		if doc.Status != api.StatusPending {
 			return api.Request{}, api.ErrAlreadyDecided
 		}
-		if doc.ExpiresAt > 0 && doc.ExpiresAt <= in.Now {
+		if doc.ExpiresAt > 0 && doc.ExpiresAt <= now {
 			return api.Request{}, api.ErrAlreadyDecided
 		}
 		if !cfg.AllowSelfApproval && toID == doc.SubmitterAccountID {
@@ -315,41 +340,47 @@ func (s *Store) Delegate(ctx context.Context, in api.DelegateInput) (api.Request
 		}
 		cur := stages[idx]
 
-		targetID, anc, err := s.targetAncestors(ctx, doc.SpaceID, doc.NodeID, doc.ParentID)
-		if err != nil {
-			return api.Request{}, err
+		targetID, anc, ancErr := s.targetAncestors(ctx, doc.SpaceID, doc.NodeID, doc.ParentID)
+		if ancErr != nil {
+			if !adminOverride {
+				return api.Request{}, ancErr
+			}
+			targetID, anc = "", nil
 		}
-		isManager := in.Actor.SuperAdmin
+
+		isManager := adminOverride || in.Actor.SuperAdmin
 		if !isManager {
 			if ok, mErr := s.evalCap(ctx, doc.SpaceID, targetID, anc, in.Actor, capManageACL); mErr == nil && ok {
 				isManager = true
 			}
 		}
 		isStageReviewer := slices.Contains(cur.ReviewerAccountIDs, in.Actor.AccountID)
-		if !isStageReviewer && !isManager {
+		if !adminOverride && !isStageReviewer && !isManager {
 			return api.Request{}, api.ErrForbidden
 		}
 		fromID := strings.TrimSpace(in.FromAccountID)
 		if fromID == "" {
-			if isStageReviewer {
+			if !adminOverride && isStageReviewer {
 				fromID = in.Actor.AccountID
 			} else if len(cur.ReviewerAccountIDs) == 1 {
 				fromID = cur.ReviewerAccountIDs[0]
 			}
 		}
-		if fromID != "" && fromID != in.Actor.AccountID && !isManager {
+		if !adminOverride && fromID != "" && fromID != in.Actor.AccountID && !isManager {
 			return api.Request{}, api.ErrForbidden
 		}
-		if fromID == toID {
+		if fromID != "" && fromID == toID {
 			return api.Request{}, api.ErrInvalidInput
 		}
 
 		// Verify target delegate can access the space/node.
-		delegateActor := api.Actor{AccountID: toID}
-		canBrowse, bErr := s.evalCap(ctx, doc.SpaceID, targetID, anc, delegateActor, capBrowse)
-		canManage, _ := s.evalCap(ctx, doc.SpaceID, targetID, anc, delegateActor, capManageACL)
-		if (bErr != nil || !canBrowse) && !canManage {
-			return api.Request{}, api.ErrForbidden
+		if !adminOverride || s.acl != nil {
+			delegateActor := api.Actor{AccountID: toID}
+			canBrowse, bErr := s.evalCap(ctx, doc.SpaceID, targetID, anc, delegateActor, capBrowse)
+			canManage, _ := s.evalCap(ctx, doc.SpaceID, targetID, anc, delegateActor, capManageACL)
+			if (bErr != nil || !canBrowse) && !canManage {
+				return api.Request{}, api.ErrForbidden
+			}
 		}
 
 		nextRevs := make([]string, 0, len(cur.ReviewerAccountIDs)+1)
@@ -375,11 +406,11 @@ func (s *Store) Delegate(ctx context.Context, in api.DelegateInput) (api.Request
 			ToAccountID:   toID,
 			Reason:        strings.TrimSpace(in.Reason),
 			DelegatedBy:   in.Actor.AccountID,
-			DelegatedAt:   in.Now,
+			DelegatedAt:   now,
 		})
 		stages[idx] = cur
 
-		nextUpdatedAt := in.Now
+		nextUpdatedAt := now
 		if nextUpdatedAt <= doc.UpdatedAt {
 			nextUpdatedAt = doc.UpdatedAt + 1
 		}
@@ -387,8 +418,8 @@ func (s *Store) Delegate(ctx context.Context, in api.DelegateInput) (api.Request
 		found, uErr := col.FindOneAndUpdate(
 			ctx,
 			datastore.And(
-				datastore.Eq("spaceId", in.SpaceID),
-				datastore.Eq("requestId", in.RequestID),
+				datastore.Eq("spaceId", doc.SpaceID),
+				datastore.Eq("requestId", doc.RequestID),
 				datastore.Eq("status", api.StatusPending),
 				datastore.Eq("updatedAt", doc.UpdatedAt),
 			),
@@ -409,6 +440,156 @@ func (s *Store) Delegate(ctx context.Context, in api.DelegateInput) (api.Request
 		}
 		s.emit(ctx, "approval.delegated", updated, in.Actor.AccountID)
 		s.notify(ctx, []string{toID}, "approval.delegated", updated.Title, strings.TrimSpace(in.Reason), updated, in.Actor.AccountID)
+		return toRequest(updated), nil
+	}
+	return api.Request{}, api.ErrAlreadyDecided
+}
+
+// Remind sends a cooldown-guarded reminder notification to pending reviewers on the active stage.
+func (s *Store) Remind(ctx context.Context, in api.RemindInput) (api.Request, error) {
+	return s.remind(ctx, in, false)
+}
+
+// AdminRemind sends a cooldown-guarded reminder notification to pending reviewers on behalf of an administrator.
+func (s *Store) AdminRemind(ctx context.Context, in api.RemindInput) (api.Request, error) {
+	return s.remind(ctx, in, true)
+}
+
+func (s *Store) remind(ctx context.Context, in api.RemindInput, adminOverride bool) (api.Request, error) {
+	cfg := cfgpkg.LoadSettings(ctx, s.runtimeCfg)
+	now := in.Now
+	if now <= 0 {
+		now = clock.Now(s.clock).UnixMilli()
+	}
+	cooldownMs := int64(cfg.RemindCooldownMinutes) * 60 * 1000
+	st, err := s.store()
+	if err != nil {
+		return api.Request{}, err
+	}
+	col := st.Collection(colRequests)
+
+	// rtt-guard:bounded max 4 optimistic CAS attempts for reminder cooldown update
+	for attempt := 0; attempt < 4; attempt++ {
+		var doc requestDoc
+		if strings.TrimSpace(in.SpaceID) != "" {
+			doc, err = s.loadDoc(ctx, in.SpaceID, in.RequestID)
+		} else {
+			doc, err = s.loadDocByID(ctx, in.RequestID)
+		}
+		if err != nil {
+			return api.Request{}, err
+		}
+		if !adminOverride {
+			allowed := in.Actor.SuperAdmin || doc.SubmitterAccountID == in.Actor.AccountID
+			if !allowed {
+				targetID, anc, ancErr := s.targetAncestors(ctx, doc.SpaceID, doc.NodeID, doc.ParentID)
+				if ancErr != nil {
+					targetID, anc = "", nil
+				}
+				canManage, mErr := s.evalCap(ctx, doc.SpaceID, targetID, anc, in.Actor, capManageACL)
+				if mErr != nil {
+					return api.Request{}, mErr
+				}
+				allowed = canManage
+			}
+			if !allowed {
+				return api.Request{}, api.ErrForbidden
+			}
+		}
+		if doc.Status != api.StatusPending {
+			return api.Request{}, api.ErrAlreadyDecided
+		}
+		if doc.ExpiresAt > 0 && doc.ExpiresAt <= now {
+			return api.Request{}, api.ErrAlreadyDecided
+		}
+		stages := effectiveStages(doc)
+		idx := doc.CurrentStageIndex
+		if idx < 0 || idx >= len(stages) {
+			return api.Request{}, api.ErrAlreadyDecided
+		}
+		cur := stages[idx]
+
+		if doc.LastRemindedAt > 0 && now-doc.LastRemindedAt < cooldownMs {
+			remMs := cooldownMs - (now - doc.LastRemindedAt)
+			retrySec := int((remMs + 999) / 1000)
+			if retrySec < 1 {
+				retrySec = 1
+			}
+			return api.Request{}, api.RemindCooldownError{RetryAfterSeconds: retrySec}
+		}
+
+		voted := make(map[string]struct{}, len(cur.Approvals))
+		for _, v := range cur.Approvals {
+			voted[v.AccountID] = struct{}{}
+		}
+		pendingReviewers := make([]string, 0, len(cur.ReviewerAccountIDs))
+		for _, rev := range cur.ReviewerAccountIDs {
+			uid := strings.TrimSpace(rev)
+			if uid == "" {
+				continue
+			}
+			if _, done := voted[uid]; done {
+				continue
+			}
+			if !slices.Contains(pendingReviewers, uid) {
+				pendingReviewers = append(pendingReviewers, uid)
+			}
+		}
+		if len(pendingReviewers) == 0 && len(cur.ReviewerAccountIDs) == 0 && s.acl != nil {
+			if finder, ok := s.acl.(spaceManagersFinder); ok {
+				if mgrs, mErr := finder.ListSpaceManagers(ctx, doc.SpaceID); mErr == nil {
+					for _, mgr := range mgrs {
+						uid := strings.TrimSpace(mgr)
+						if uid == "" || (!cfg.AllowSelfApproval && uid == doc.SubmitterAccountID) {
+							continue
+						}
+						if _, done := voted[uid]; done {
+							continue
+						}
+						if !slices.Contains(pendingReviewers, uid) {
+							pendingReviewers = append(pendingReviewers, uid)
+						}
+					}
+				}
+			}
+		}
+
+		nextUpdatedAt := now
+		if nextUpdatedAt <= doc.UpdatedAt {
+			nextUpdatedAt = doc.UpdatedAt + 1
+		}
+		var updated requestDoc
+		found, uErr := col.FindOneAndUpdate(
+			ctx,
+			datastore.And(
+				datastore.Eq("spaceId", doc.SpaceID),
+				datastore.Eq("requestId", doc.RequestID),
+				datastore.Eq("status", api.StatusPending),
+				datastore.Eq("updatedAt", doc.UpdatedAt),
+			),
+			datastore.NewUpdate().
+				Set("lastRemindedAt", now).
+				Inc("remindCount", int64(1)).
+				Set("updatedAt", nextUpdatedAt),
+			&updated,
+			datastore.WithReturnAfter(true),
+		)
+		if uErr != nil {
+			return api.Request{}, uErr
+		}
+		if !found {
+			continue
+		}
+		body := strings.TrimSpace(in.Note)
+		if body == "" {
+			if cur.Name != "" {
+				body = "Reminder: approval pending on " + cur.Name
+			} else {
+				body = "Reminder: approval pending"
+			}
+		}
+		s.emit(ctx, "approval.reminded", updated, in.Actor.AccountID)
+		s.notify(ctx, pendingReviewers, "approval.reminded", updated.Title, body, updated, in.Actor.AccountID)
 		return toRequest(updated), nil
 	}
 	return api.Request{}, api.ErrAlreadyDecided
@@ -519,6 +700,195 @@ func (s *Store) ListMyApprovals(ctx context.Context, role, status string, actor 
 	return out, total, nil
 }
 
+func isOverduePending(d requestDoc, now int64) bool {
+	if d.Status != api.StatusPending {
+		return false
+	}
+	if d.ExpiresAt > 0 && d.ExpiresAt <= now {
+		return true
+	}
+	stages := effectiveStages(d)
+	if d.CurrentStageIndex >= 0 && d.CurrentStageIndex < len(stages) {
+		cur := stages[d.CurrentStageIndex]
+		if cur.DueAt > 0 && cur.DueAt <= now {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) hydrateRequests(ctx context.Context, items []api.Request) {
+	if len(items) == 0 {
+		return
+	}
+	spaceNames := make(map[string]string)
+	nodeNames := make(map[string]map[string]string)
+
+	if s.metadata != nil {
+		spaceIDs := make([]string, 0)
+		nodesBySpace := make(map[string][]string)
+		for _, it := range items {
+			if it.SpaceID != "" && !slices.Contains(spaceIDs, it.SpaceID) {
+				spaceIDs = append(spaceIDs, it.SpaceID)
+			}
+			if it.SpaceID != "" && it.NodeID != "" {
+				list := nodesBySpace[it.SpaceID]
+				if !slices.Contains(list, it.NodeID) {
+					nodesBySpace[it.SpaceID] = append(list, it.NodeID)
+				}
+			}
+		}
+		for _, sid := range spaceIDs {
+			if brief, err := s.metadata.GetSpaceBrief(ctx, sid); err == nil && brief.Exists && brief.Name != "" {
+				spaceNames[sid] = brief.Name
+			}
+		}
+		batchReader, hasBatch := s.metadata.(batchNodeDetailReader)
+		for sid, nids := range nodesBySpace {
+			byNode := make(map[string]string, len(nids))
+			if hasBatch {
+				if details, err := batchReader.BatchNodeDetails(ctx, sid, nids); err == nil {
+					for nid, det := range details {
+						if det.Exists && det.Name != "" {
+							byNode[nid] = det.Name
+						}
+					}
+				}
+			} else {
+				for _, nid := range nids {
+					if det, err := s.metadata.GetNodeDetail(ctx, sid, nid); err == nil && det.Exists && det.Name != "" {
+						byNode[nid] = det.Name
+					}
+				}
+			}
+			nodeNames[sid] = byNode
+		}
+	}
+
+	for i := range items {
+		if nm := spaceNames[items[i].SpaceID]; nm != "" {
+			items[i].SpaceName = nm
+		}
+		if items[i].NodeID != "" {
+			if nm := nodeNames[items[i].SpaceID][items[i].NodeID]; nm != "" {
+				items[i].NodeName = nm
+			}
+		}
+		if items[i].NodeName == "" && items[i].TargetName != "" {
+			items[i].NodeName = items[i].TargetName
+		}
+	}
+}
+
+// AdminList returns a cross-space paginated approval supervision queue hydrated with space and node names.
+func (s *Store) AdminList(ctx context.Context, in api.AdminListFilter) ([]api.Request, int64, error) {
+	st, err := s.store()
+	if err != nil {
+		return nil, 0, err
+	}
+	page := in.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := in.PageSize
+	if pageSize < 1 {
+		pageSize = 30
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	now := in.Now
+	if now <= 0 {
+		now = clock.Now(s.clock).UnixMilli()
+	}
+
+	filters := make([]datastore.Filter, 0, 5)
+	if sid := strings.TrimSpace(in.SpaceID); sid != "" {
+		filters = append(filters, datastore.Eq("spaceId", sid))
+	}
+	status := strings.TrimSpace(in.Status)
+	if status != "" {
+		filters = append(filters, datastore.Eq("status", status))
+	}
+	if in.EscalatedOnly {
+		filters = append(filters, datastore.Gt("escalationCount", 0))
+	}
+	if sub := strings.TrimSpace(in.SubmitterAccountID); sub != "" {
+		filters = append(filters, datastore.Eq("submitterAccountId", sub))
+	}
+	if rev := strings.TrimSpace(in.ReviewerAccountID); rev != "" {
+		filters = append(filters, datastore.Or(
+			datastore.ArrayContains("reviewerAccountIds", rev),
+			datastore.ArrayContains("allReviewerAccountIds", rev),
+		))
+	}
+
+	col := st.Collection(colRequests)
+
+	if in.OverdueOnly {
+		if status != "" && status != api.StatusPending {
+			return []api.Request{}, 0, nil
+		}
+		if status == "" {
+			filters = append(filters, datastore.Eq("status", api.StatusPending))
+		}
+		candidates, err := datastore.FindAll[requestDoc](
+			ctx,
+			col,
+			datastore.And(filters...),
+			datastore.WithSort(datastore.Desc("createdAt"), datastore.Desc("requestId")),
+			datastore.WithLimit(1000),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return nil, 0, err
+		}
+		matched := make([]api.Request, 0, len(candidates))
+		for _, d := range candidates {
+			if isOverduePending(d, now) {
+				matched = append(matched, toRequest(d))
+			}
+		}
+		total := int64(len(matched))
+		start := (page - 1) * pageSize
+		if start >= len(matched) {
+			return []api.Request{}, total, nil
+		}
+		end := start + pageSize
+		if end > len(matched) {
+			end = len(matched)
+		}
+		out := matched[start:end]
+		s.hydrateRequests(ctx, out)
+		return out, total, nil
+	}
+
+	filter := datastore.And(filters...)
+	total, err := col.Count(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	skip := int64((page - 1) * pageSize)
+	docs, err := datastore.FindAll[requestDoc](
+		ctx,
+		col,
+		filter,
+		datastore.WithSort(datastore.Desc("createdAt"), datastore.Desc("requestId")),
+		datastore.WithSkip(skip),
+		datastore.WithLimit(int64(pageSize)),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]api.Request, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, toRequest(d))
+	}
+	s.hydrateRequests(ctx, out)
+	return out, total, nil
+}
+
 // AdminSummary aggregates organization-wide approval workload, SLA overdue counts, and turnaround latency.
 func (s *Store) AdminSummary(ctx context.Context, now int64) (api.ApprovalSummary, error) {
 	st, err := s.store()
@@ -549,15 +919,7 @@ func (s *Store) AdminSummary(ctx context.Context, now int64) (api.ApprovalSummar
 			if d.EscalationCount > 0 {
 				out.EscalatedPendingCount++
 			}
-			stages := effectiveStages(d)
-			overdue := d.ExpiresAt > 0 && d.ExpiresAt <= now
-			if !overdue && d.CurrentStageIndex >= 0 && d.CurrentStageIndex < len(stages) {
-				cur := stages[d.CurrentStageIndex]
-				if cur.DueAt > 0 && cur.DueAt <= now {
-					overdue = true
-				}
-			}
-			if overdue {
+			if isOverduePending(d, now) {
 				out.OverduePendingCount++
 			}
 		}

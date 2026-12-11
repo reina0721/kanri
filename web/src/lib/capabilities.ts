@@ -111,6 +111,23 @@ export function isVideoFile(name: string, mimeType?: string, previewKind?: strin
   return ['mp4', 'webm', 'ogv', 'mov', 'm4v'].includes(ext)
 }
 
+export function isZipFile(mimeType?: string, name?: string): boolean {
+  const candidates = [mimeType ?? '', name ?? ''].map((v) => v.trim().toLowerCase())
+  for (const val of candidates) {
+    if (!val) continue
+    if (
+      val === 'application/zip' ||
+      val === 'application/x-zip-compressed' ||
+      val === 'application/x-zip' ||
+      val === 'multipart/x-zip' ||
+      val.endsWith('.zip')
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 export function getCodeLanguage(name: string, mimeType?: string): string {
   const ext = getFileExtension(name)
   const map: Record<string, string> = {

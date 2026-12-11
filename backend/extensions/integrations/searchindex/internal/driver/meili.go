@@ -16,6 +16,9 @@ import (
 
 type meiliBackend struct {
 	client     meilisearch.ServiceManager
+	httpClient *http.Client
+	endpoint   string
+	apiKey     string
 	indexName  string
 	filterOnce sync.Once
 }
@@ -55,8 +58,11 @@ func newMeiliBackend(cfg searchindex.RuntimeSettings, hc *http.Client) (*meiliBa
 	}
 	client := meilisearch.New(cfg.Endpoint, opts...)
 	return &meiliBackend{
-		client:    client,
-		indexName: idxName,
+		client:     client,
+		httpClient: hc,
+		endpoint:   strings.TrimRight(strings.TrimSpace(cfg.Endpoint), "/"),
+		apiKey:     strings.TrimSpace(cfg.APIKey),
+		indexName:  idxName,
 	}, nil
 }
 
@@ -236,16 +242,95 @@ func (m *meiliBackend) Search(ctx context.Context, q searchindex.Query) (searchi
 	}, nil
 }
 
+func (m *meiliBackend) probeHealth(ctx context.Context) (version string, latencyMs int64, err error) {
+	start := time.Now()
+	hc := m.httpClient
+	if hc == nil {
+		return "", 0, errors.New("outbound safe http client unavailable")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.endpoint+"/health", nil)
+	if err != nil {
+		return "", time.Since(start).Milliseconds(), err
+	}
+	if m.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+m.apiKey)
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return "", time.Since(start).Milliseconds(), err
+	}
+	defer func() {
+		// Release health check response body after status inspection.
+		_ = resp.Body.Close()
+	}()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", time.Since(start).Milliseconds(), fmt.Errorf("meilisearch health returned status %d", resp.StatusCode)
+	}
+	var healthBody struct {
+		Status string `json:"status"`
+	}
+	if decErr := json.NewDecoder(resp.Body).Decode(&healthBody); decErr == nil && healthBody.Status != "" && !strings.EqualFold(healthBody.Status, "available") {
+		return "", time.Since(start).Milliseconds(), fmt.Errorf("meilisearch status: %s", healthBody.Status)
+	}
+	// Best-effort version probe (verifies API key validity when authentication is enabled).
+	vReq, vErr := http.NewRequestWithContext(ctx, http.MethodGet, m.endpoint+"/version", nil)
+	if vErr == nil {
+		if m.apiKey != "" {
+			vReq.Header.Set("Authorization", "Bearer "+m.apiKey)
+		}
+		if vResp, doErr := hc.Do(vReq); doErr == nil {
+			defer func() {
+				// Release version probe response body.
+				_ = vResp.Body.Close()
+			}()
+			if vResp.StatusCode == http.StatusUnauthorized || vResp.StatusCode == http.StatusForbidden {
+				return "", time.Since(start).Milliseconds(), fmt.Errorf("meilisearch authentication failed (status %d)", vResp.StatusCode)
+			}
+			if vResp.StatusCode >= 200 && vResp.StatusCode < 300 {
+				var ver struct {
+					PkgVersion string `json:"pkgVersion"`
+				}
+				if json.NewDecoder(vResp.Body).Decode(&ver) == nil {
+					version = ver.PkgVersion
+				}
+			}
+		}
+	}
+	return version, time.Since(start).Milliseconds(), nil
+}
+
 func (m *meiliBackend) Stats(ctx context.Context) (searchindex.Stats, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	st, err := m.client.Index(m.indexName).GetStats(ctx, nil)
+	version, latencyMs, err := m.probeHealth(ctx)
 	if err != nil {
-		return searchindex.Stats{Driver: "meilisearch", Ready: false}, err
+		return searchindex.Stats{
+			Driver:        "meilisearch",
+			Ready:         false,
+			LatencyMs:     latencyMs,
+			HealthMessage: err.Error(),
+		}, err
+	}
+	st, idxErr := m.client.Index(m.indexName).GetStats(ctx, nil)
+	if idxErr != nil {
+		// A healthy freshly provisioned Meilisearch server may not have created the index yet.
+		return searchindex.Stats{
+			Driver:        "meilisearch",
+			DocCount:      0,
+			Ready:         true,
+			IndexExists:   false,
+			ServerVersion: version,
+			LatencyMs:     latencyMs,
+			HealthMessage: "connected (index not yet created)",
+		}, nil
 	}
 	return searchindex.Stats{
-		Driver:   "meilisearch",
-		DocCount: st.NumberOfDocuments,
-		Ready:    true,
+		Driver:        "meilisearch",
+		DocCount:      st.NumberOfDocuments,
+		Ready:         true,
+		IndexExists:   true,
+		ServerVersion: version,
+		LatencyMs:     latencyMs,
+		HealthMessage: "ok",
 	}, nil
 }

@@ -19,7 +19,7 @@ import { useSiteConfigStore } from '@/stores/siteConfig'
 import { BookOpenCheck, CheckCircle2, Loader2, Mail, ShieldAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
 function safeRedirectPath(raw: string | null | undefined): string {
@@ -73,6 +73,10 @@ export default function LoginForm() {
 
   const brandName = siteConfig.siteName?.trim() || t('brand')
   const allowMagicLink = siteConfig.auth.allowMagicLinkLogin
+  const allowRegistration = Boolean(
+    siteConfig.auth.registrationMode && siteConfig.auth.registrationMode !== 'closed',
+  )
+  const allowPasswordReset = Boolean(siteConfig.auth.allowPasswordReset)
 
   const checkEmail2FA = async (rawValue: string) => {
     const email = rawValue.trim()
@@ -372,6 +376,31 @@ export default function LoginForm() {
             </TabsContent>
           )}
         </Tabs>}
+
+        {!enrollmentToken && (allowRegistration || allowPasswordReset) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-xs">
+            {allowPasswordReset ? (
+              <Link
+                to="/forgot-password"
+                className="text-muted-foreground hover:text-primary hover:underline"
+                data-testid="login-forgot-password-link"
+              >
+                {t('auth.forgotPasswordLink')}
+              </Link>
+            ) : (
+              <span />
+            )}
+            {allowRegistration && (
+              <Link
+                to="/register"
+                className="font-medium text-primary hover:underline"
+                data-testid="login-register-link"
+              >
+                {t('auth.createAccountLink')}
+              </Link>
+            )}
+          </div>
+        )}
       </div>
       <SiteFooter />
     </div>

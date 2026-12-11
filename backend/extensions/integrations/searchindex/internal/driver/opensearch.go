@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/opensearch-project/opensearch-go/v4"
 	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
@@ -17,6 +19,11 @@ import (
 
 type opensearchBackend struct {
 	client      *opensearchapi.Client
+	httpClient  *http.Client
+	endpoint    string
+	username    string
+	password    string
+	apiKey      string
 	indexName   string
 	mappingOnce sync.Once
 }
@@ -47,8 +54,13 @@ func newOpenSearchBackend(cfg searchindex.RuntimeSettings, rt http.RoundTripper)
 		return nil, err
 	}
 	return &opensearchBackend{
-		client:    client,
-		indexName: idxName,
+		client:     client,
+		httpClient: &http.Client{Transport: rt, Timeout: 10 * time.Second},
+		endpoint:   strings.TrimRight(strings.TrimSpace(cfg.Endpoint), "/"),
+		username:   cfg.Username,
+		password:   cfg.Password,
+		apiKey:     cfg.APIKey,
+		indexName:  idxName,
 	}, nil
 }
 
@@ -300,18 +312,85 @@ func (o *opensearchBackend) Search(ctx context.Context, q searchindex.Query) (se
 	}, nil
 }
 
+func (o *opensearchBackend) probeCluster(ctx context.Context) (version string, latencyMs int64, err error) {
+	start := time.Now()
+	if o.httpClient == nil {
+		return "", 0, errors.New("outbound safe http client unavailable")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.endpoint+"/", nil)
+	if err != nil {
+		return "", time.Since(start).Milliseconds(), err
+	}
+	if o.username != "" {
+		req.SetBasicAuth(o.username, o.password)
+	} else if o.apiKey != "" {
+		req.Header.Set("Authorization", "ApiKey "+o.apiKey)
+	}
+	resp, err := o.httpClient.Do(req)
+	if err != nil {
+		return "", time.Since(start).Milliseconds(), err
+	}
+	defer func() {
+		// Release OpenSearch root probe response body.
+		_ = resp.Body.Close()
+	}()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return "", time.Since(start).Milliseconds(), fmt.Errorf("opensearch authentication failed (status %d)", resp.StatusCode)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", time.Since(start).Milliseconds(), fmt.Errorf("opensearch returned status %d", resp.StatusCode)
+	}
+	var info struct {
+		Version struct {
+			Distribution string `json:"distribution"`
+			Number       string `json:"number"`
+		} `json:"version"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&info) == nil {
+		version = info.Version.Number
+		if info.Version.Distribution != "" && version != "" {
+			version = info.Version.Distribution + " " + version
+		}
+	}
+	return version, time.Since(start).Milliseconds(), nil
+}
+
 func (o *opensearchBackend) Stats(ctx context.Context) (searchindex.Stats, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	version, latencyMs, err := o.probeCluster(ctx)
+	if err != nil {
+		return searchindex.Stats{
+			Driver:        "opensearch",
+			Ready:         false,
+			LatencyMs:     latencyMs,
+			HealthMessage: err.Error(),
+		}, err
+	}
 	req := &opensearchapi.IndicesCountReq{
 		Indices: []string{o.indexName},
 	}
-	resp, err := o.client.Indices.Count(ctx, req)
-	if err != nil {
-		return searchindex.Stats{Driver: "opensearch", Ready: false}, err
+	resp, idxErr := o.client.Indices.Count(ctx, req)
+	if idxErr != nil {
+		// A healthy freshly provisioned OpenSearch cluster may not have created the index yet.
+		return searchindex.Stats{
+			Driver:        "opensearch",
+			DocCount:      0,
+			Ready:         true,
+			IndexExists:   false,
+			ServerVersion: version,
+			LatencyMs:     latencyMs,
+			HealthMessage: "connected (index not yet created)",
+		}, nil
 	}
 	return searchindex.Stats{
-		Driver:   "opensearch",
-		DocCount: int64(resp.Count),
-		Ready:    true,
+		Driver:        "opensearch",
+		DocCount:      int64(resp.Count),
+		Ready:         true,
+		IndexExists:   true,
+		ServerVersion: version,
+		LatencyMs:     latencyMs,
+		HealthMessage: "ok",
 	}, nil
 }
 

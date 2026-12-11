@@ -197,7 +197,7 @@ func startAcceptanceSite(t *testing.T, ds *memds.Store, env map[string]string) (
 		}
 	}
 	proofs := memProofs{ds: ds}
-	reg, err := accounts.BindRegistrationSources(accounts.RegistrationInputs{
+	regOut, err := accounts.BindRegistrationSources(accounts.RegistrationInputs{
 		Credentials: storeOut.Credentials,
 		Router:      router,
 		Proofs:      proofs,
@@ -208,6 +208,7 @@ func startAcceptanceSite(t *testing.T, ds *memds.Store, env map[string]string) (
 	if err != nil {
 		t.Fatal(err)
 	}
+	reg := regOut.Registration
 	mux := http.NewServeMux()
 	if err := accounts.BindHTTPSources(accounts.HTTPInputs{
 		Routes:       muxRoutes{mux: mux},

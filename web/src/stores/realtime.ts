@@ -9,6 +9,54 @@ export interface RealtimeNotice {
   receivedAt: number
 }
 
+export interface RealtimeStructuredEvent {
+  eventType: string
+  channel?: string
+  spaceId?: string
+  nodeId?: string
+  data: Record<string, unknown>
+  receivedAt: number
+}
+
+export type RealtimeEventListener = (event: RealtimeStructuredEvent) => void
+
+const eventListeners = new Set<RealtimeEventListener>()
+
+export function subscribeRealtimeEvents(listener: RealtimeEventListener): () => void {
+  eventListeners.add(listener)
+  return () => {
+    eventListeners.delete(listener)
+  }
+}
+
+export function subscribeRealtimeEventType(
+  matcher: string | RegExp | ((eventType: string) => boolean),
+  listener: RealtimeEventListener,
+): () => void {
+  const matches =
+    typeof matcher === 'string'
+      ? (evt: string) => evt.toLowerCase() === matcher.toLowerCase()
+      : matcher instanceof RegExp
+        ? (evt: string) => matcher.test(evt)
+        : matcher
+  const wrapped: RealtimeEventListener = (event) => {
+    if (matches(event.eventType)) {
+      listener(event)
+    }
+  }
+  return subscribeRealtimeEvents(wrapped)
+}
+
+export function dispatchRealtimeEvent(event: RealtimeStructuredEvent): void {
+  for (const listener of Array.from(eventListeners)) {
+    try {
+      listener(event)
+    } catch {
+      // Keep one subscriber failure isolated from other listeners
+    }
+  }
+}
+
 interface RealtimeState {
   status: RealtimeTransportStatus
   notice: RealtimeNotice | null

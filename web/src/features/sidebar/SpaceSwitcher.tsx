@@ -26,7 +26,18 @@ import type { SpaceBlueprint } from '@/lib/api/types'
 import { hasCapability } from '@/lib/capabilities'
 import { useDrawersStore } from '@/stores/drawers'
 import { useSpacesStore } from '@/stores/spaces'
-import { Check, ChevronsUpDown, FolderKanban, Home, Layers, Plus, Shield, ShieldCheck } from 'lucide-react'
+import {
+  Archive,
+  Check,
+  ChevronsUpDown,
+  FolderKanban,
+  Home,
+  Layers,
+  Plus,
+  Settings,
+  Shield,
+  ShieldCheck,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -36,6 +47,8 @@ export function SpaceSwitcher() {
   const { t } = useTranslation('kanri')
   const spaces = useSpacesStore((s) => s.spaces)
   const activeSpaceId = useSpacesStore((s) => s.activeSpaceId)
+  const showArchived = useSpacesStore((s) => s.showArchived)
+  const setShowArchived = useSpacesStore((s) => s.setShowArchived)
   const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
   const upsertSpace = useSpacesStore((s) => s.upsertSpace)
   const openAcl = useDrawersStore((s) => s.openAcl)
@@ -142,6 +155,11 @@ export function SpaceSwitcher() {
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="truncate">{space.name}</span>
+                  {space.archivedAt && (
+                    <span className="rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+                      {t('spaceSettings.archivedBadge')}
+                    </span>
+                  )}
                   {space.watermarkEnabled && (
                     <ShieldCheck className="size-3.5 shrink-0 text-amber-600" />
                   )}
@@ -152,6 +170,20 @@ export function SpaceSwitcher() {
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={(e) => {
+                e.preventDefault()
+                void setShowArchived(!showArchived)
+              }}
+              className="cursor-pointer justify-between gap-2 text-xs text-muted-foreground"
+              data-testid="toggle-archived-spaces"
+            >
+              <span className="flex items-center gap-2">
+                <Archive className="size-3.5" />
+                <span>{t('spaceSettings.showArchivedToggle')}</span>
+              </span>
+              {showArchived && <Check className="size-3.5 text-primary" />}
+            </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => setCreateOpen(true)}
               className="cursor-pointer gap-2 text-primary"
@@ -164,16 +196,28 @@ export function SpaceSwitcher() {
         </DropdownMenu>
 
         {activeSpace && hasCapability(activeSpace.effectiveCapabilities, 'manage_acl') && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9 shrink-0"
-            title={t('nav.spaceAcl')}
-            onClick={() => openAcl(activeSpace.spaceId, null)}
-            data-testid="space-acl-button"
-          >
-            <Shield className="size-4" />
-          </Button>
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 shrink-0"
+              title={t('nav.spaceSettings')}
+              onClick={() => navigate(`/s/${activeSpace.spaceId}/settings`)}
+              data-testid="space-settings-button"
+            >
+              <Settings className="size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 shrink-0"
+              title={t('nav.spaceAcl')}
+              onClick={() => openAcl(activeSpace.spaceId, null)}
+              data-testid="space-acl-button"
+            >
+              <Shield className="size-4" />
+            </Button>
+          </>
         )}
       </div>
 

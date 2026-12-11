@@ -1,5 +1,8 @@
 {
   "rbac.invalid_input": "The RBAC request parameters are invalid.",
+  "rbac.batch_limit_exceeded": "Bulk role assignment exceeds the maximum limit of {max} users per request.",
+  "rbac.cannot_demote_self": "You cannot remove the super_admin role from your own account.",
+  "rbac.last_super_admin": "At least one super_admin account must remain assigned.",
   "rbac.invalid_pagination": "The pagination parameters are invalid.",
   "rbac.invalid_uid": "The user ID is invalid.",
   "rbac.permission_exists": "A permission with this code already exists.",

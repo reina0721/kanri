@@ -1,6 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
+  Activity,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   History,
   Loader2,
@@ -11,6 +16,7 @@ import {
   Save,
   Search,
   Send,
+  ShieldAlert,
   SlidersHorizontal,
   X,
 } from 'lucide-react'
@@ -27,7 +33,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
+import type { DiagnosticsSection } from './diagnostics-panel'
 
 const NS_GROUP_ORDER = [
   'site',
@@ -36,6 +44,9 @@ const NS_GROUP_ORDER = [
   'storage',
   'mail',
   'search',
+  'preview',
+  'notifications',
+  'push',
   'sync',
   'system',
   'other',
@@ -107,7 +118,13 @@ function StringListEditor({
   )
 }
 
-export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: string }) {
+export function RuntimeConfigPanel({
+  initialNamespace,
+  onOpenDiagnostics,
+}: {
+  initialNamespace?: string
+  onOpenDiagnostics?: (section?: DiagnosticsSection) => void
+}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const bearerToken = useAuthStore((s) => s.bearerToken)
@@ -119,6 +136,9 @@ export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: st
   const [changeNote, setChangeNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [rollingBackVersion, setRollingBackVersion] = useState<number | null>(null)
+  const [rollbackConfirmVersion, setRollbackConfirmVersion] = useState<number | null>(null)
+  const [revisionsPage, setRevisionsPage] = useState(1)
+  const revisionsPageSize = 20
 
   // Mail test widget state
   const [testMailRecipient, setTestMailRecipient] = useState('')
@@ -144,8 +164,8 @@ export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: st
   })
 
   const revisionsQ = useQuery({
-    queryKey: ['rc-revisions', selectedNs],
-    queryFn: () => adminAPI.listRuntimeConfigRevisions(selectedNs, 1, 20),
+    queryKey: ['rc-revisions', selectedNs, revisionsPage, revisionsPageSize],
+    queryFn: () => adminAPI.listRuntimeConfigRevisions(selectedNs, revisionsPage, revisionsPageSize),
     enabled: Boolean(selectedNs),
   })
 
@@ -190,6 +210,7 @@ export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: st
     setDraftJson(null)
     setChangeNote('')
     setTestMailResult(null)
+    setRevisionsPage(1)
   }
 
   const updateFieldValue = (key: string, value: unknown) => {
@@ -238,6 +259,7 @@ export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: st
       qc.setQueryData(['rc-namespace', selectedNs], restored)
       setDraftValues(null)
       setDraftJson(null)
+      setRollbackConfirmVersion(null)
       toast.success(t('system.runtime.rollbackDone', { version: targetVersion }))
       void qc.invalidateQueries({ queryKey: ['rc-namespace', selectedNs] })
       void qc.invalidateQueries({ queryKey: ['rc-revisions', selectedNs] })
@@ -610,6 +632,69 @@ export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: st
           </CardContent>
         </Card>
 
+        {selectedNs === 'security.dlp' && (
+          <Card
+            className='border-primary/30 bg-primary/5'
+            data-testid='rc-dlp-center-banner'
+          >
+            <CardContent className='flex flex-wrap items-center justify-between gap-3 py-4'>
+              <div className='flex items-start gap-2.5'>
+                <ShieldAlert className='mt-0.5 size-5 shrink-0 text-primary' />
+                <div>
+                  <p className='text-sm font-semibold'>{t('system.runtime.dlpBannerTitle')}</p>
+                  <p className='text-xs text-muted-foreground'>
+                    {t('system.runtime.dlpBannerDesc')}
+                  </p>
+                </div>
+              </div>
+              <Button size='sm' asChild data-testid='rc-open-dlp-center-btn'>
+                <Link to='/dlp'>
+                  <span>{t('system.runtime.dlpBannerBtn')}</span>
+                  <ArrowRight className='ml-1.5 size-3.5' />
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {(selectedNs === 'preview.renderer' ||
+          selectedNs === 'preview.ocr' ||
+          selectedNs === 'notifications' ||
+          selectedNs === 'push.delivery') &&
+          onOpenDiagnostics && (
+            <Card
+              className='border-primary/30 bg-primary/5'
+              data-testid='rc-diagnostics-jump-banner'
+            >
+              <CardContent className='flex flex-wrap items-center justify-between gap-3 py-4'>
+                <div className='flex items-start gap-2.5'>
+                  <Activity className='mt-0.5 size-5 shrink-0 text-primary' />
+                  <div>
+                    <p className='text-sm font-semibold'>
+                      {t('system.runtime.diagnosticsBannerTitle')}
+                    </p>
+                    <p className='text-xs text-muted-foreground'>
+                      {t('system.runtime.diagnosticsBannerDesc', { namespace: selectedNs })}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type='button'
+                  size='sm'
+                  onClick={() =>
+                    onOpenDiagnostics(
+                      selectedNs.startsWith('preview.') ? 'preview' : 'notifications',
+                    )
+                  }
+                  data-testid='rc-open-diagnostics-btn'
+                >
+                  <span>{t('system.runtime.diagnosticsBannerBtn')}</span>
+                  <ArrowRight className='ml-1.5 size-3.5' />
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
         {selectedNs === 'mail.delivery' && (
           <Card data-testid='rc-mail-test-card'>
             <CardHeader className='pb-3'>
@@ -659,7 +744,7 @@ export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: st
 
         {selectedNs === 'search.engine' && (
           <Card data-testid='rc-search-status-card'>
-            <CardHeader className='flex flex-row items-center justify-between pb-3'>
+            <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-2 pb-3'>
               <div>
                 <CardTitle className='flex items-center gap-2 text-base'>
                   <Search className='size-4 text-primary' />
@@ -669,7 +754,19 @@ export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: st
                   {t('system.runtime.searchStatusDesc')}
                 </CardDescription>
               </div>
-              <div className='flex items-center gap-2'>
+              <div className='flex flex-wrap items-center gap-2'>
+                {onOpenDiagnostics && (
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    onClick={() => onOpenDiagnostics('search')}
+                    data-testid='rc-search-open-diagnostics-btn'
+                  >
+                    <Activity className='mr-1.5 size-3.5' />
+                    {t('system.runtime.diagnosticsBannerBtn')}
+                  </Button>
+                )}
                 <Button
                   size='sm'
                   variant='outline'
@@ -694,9 +791,48 @@ export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: st
               {searchStatusQ.isLoading ? (
                 <Loader2 className='mx-auto my-4 size-4 animate-spin text-muted-foreground' />
               ) : searchStatusQ.data ? (
-                <pre className='max-h-48 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs'>
-                  {JSON.stringify(searchStatusQ.data, null, 2)}
-                </pre>
+                <div className='grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4'>
+                  <div className='rounded-lg border px-3 py-2'>
+                    <div className='text-[11px] text-muted-foreground'>
+                      {t('system.diagnostics.search.driverLabel')}
+                    </div>
+                    <div className='mt-0.5 flex items-center gap-1.5 font-mono text-xs font-semibold'>
+                      <span>{searchStatusQ.data.driver || 'disabled'}</span>
+                      <Badge variant={searchStatusQ.data.ready ? 'secondary' : 'destructive'}>
+                        {searchStatusQ.data.ready
+                          ? t('system.diagnostics.readyBadge')
+                          : t('system.diagnostics.notReadyBadge')}
+                      </Badge>
+                    </div>
+                  </div>
+                  <div className='rounded-lg border px-3 py-2'>
+                    <div className='text-[11px] text-muted-foreground'>
+                      {t('system.diagnostics.search.versionLatencyLabel')}
+                    </div>
+                    <div className='mt-0.5 font-mono text-xs font-semibold'>
+                      {searchStatusQ.data.serverVersion || '—'} ·{' '}
+                      {searchStatusQ.data.latencyMs !== undefined
+                        ? `${searchStatusQ.data.latencyMs} ms`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div className='rounded-lg border px-3 py-2'>
+                    <div className='text-[11px] text-muted-foreground'>
+                      {t('system.diagnostics.search.indexDocsLabel')}
+                    </div>
+                    <div className='mt-0.5 font-mono text-xs font-semibold'>
+                      {searchStatusQ.data.docCount ?? 0}
+                    </div>
+                  </div>
+                  <div className='rounded-lg border px-3 py-2'>
+                    <div className='text-[11px] text-muted-foreground'>
+                      {t('system.diagnostics.search.lastReindexLabel')}
+                    </div>
+                    <div className='mt-0.5 truncate font-mono text-xs'>
+                      {searchStatusQ.data.lastReindexJob || '—'}
+                    </div>
+                  </div>
+                </div>
               ) : (
                 <p className='text-xs text-muted-foreground'>{t('common.empty')}</p>
               )}
@@ -747,7 +883,8 @@ export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: st
                           variant='outline'
                           className='h-7 gap-1 text-xs'
                           disabled={rollingBackVersion === rev.version}
-                          onClick={() => void handleRollback(rev.version)}
+                          onClick={() => setRollbackConfirmVersion(rev.version)}
+                          data-testid={`rc-rollback-v${rev.version}`}
                         >
                           {rollingBackVersion === rev.version ? (
                             <Loader2 className='size-3.5 animate-spin' />
@@ -761,10 +898,65 @@ export function RuntimeConfigPanel({ initialNamespace }: { initialNamespace?: st
                   )
                 })
               )}
+              {revisionsQ.data?.page && revisionsQ.data.page.total > revisionsPageSize && (
+                <div
+                  className='flex items-center justify-between pt-2 text-xs text-muted-foreground'
+                  data-testid='rc-revisions-pagination'
+                >
+                  <span>
+                    {t('common.paginationSummary', {
+                      page: revisionsQ.data.page.page,
+                      total: revisionsQ.data.page.total,
+                    })}
+                  </span>
+                  <div className='flex items-center gap-2'>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='outline'
+                      disabled={revisionsPage <= 1}
+                      onClick={() => setRevisionsPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft className='mr-1 size-3.5' />
+                      {t('common.prevPage')}
+                    </Button>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='outline'
+                      disabled={
+                        !revisionsQ.data.page.hasMore &&
+                        revisionsPage * revisionsPageSize >= revisionsQ.data.page.total
+                      }
+                      onClick={() => setRevisionsPage((p) => p + 1)}
+                    >
+                      {t('common.nextPage')}
+                      <ChevronRight className='ml-1 size-3.5' />
+                    </Button>
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         )}
       </div>
+
+      <ConfirmDialog
+        open={rollbackConfirmVersion !== null}
+        onOpenChange={(o) => !o && setRollbackConfirmVersion(null)}
+        destructive
+        title={t('system.runtime.rollbackConfirmTitle')}
+        desc={t('system.runtime.rollbackConfirmDesc', {
+          namespace: selectedNs,
+          version: rollbackConfirmVersion ?? 0,
+        })}
+        confirmText={t('system.runtime.rollbackBtn')}
+        cancelBtnText={t('common.cancel')}
+        isLoading={rollingBackVersion !== null}
+        handleConfirm={() =>
+          rollbackConfirmVersion !== null && void handleRollback(rollbackConfirmVersion)
+        }
+      />
     </div>
   )
 }

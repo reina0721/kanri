@@ -27,6 +27,8 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
   auth: {
     mailDeliveryEnabled: false,
     allowMagicLinkLogin: false,
+    allowPasswordReset: false,
+    registrationMode: 'closed',
     requireMfaForAllUsers: false,
     passwordMinLength: 8,
     passwordRequireUppercase: false,
@@ -43,6 +45,9 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
     watermarkRotation: -35,
     watermarkFontSize: 28,
     maxPages: 0,
+    pollTimeoutSeconds: 120,
+    zipPreviewMaxMb: 50,
+    csvPreviewMaxRows: 500,
   },
   realtime: { heartbeatSeconds: 25 },
   features: {
@@ -52,6 +57,10 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
     locksEnabled: false,
     collabEnabled: false,
     notificationsEnabled: false,
+    importEnabled: false,
+    sensitivityLabelsEnabled: false,
+    webPushConfigured: false,
+    mobileOfflineCacheEnabled: false,
   },
 }
 

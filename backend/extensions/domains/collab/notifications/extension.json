@@ -98,6 +98,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.UserPrefs",
+          "name": "profiles.preferences",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Enqueuer",
           "name": "jobs.enqueuer",
           "range": "1.0",
@@ -107,6 +114,13 @@
         {
           "to": "in.RuntimeCfg",
           "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Cipher",
+          "name": "secrets.envelope",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
@@ -159,6 +173,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.ConfigStore",
+          "name": "runtimecfg.store",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Clock",
           "name": "time.clock",
           "range": "1.0",
@@ -180,7 +201,24 @@
             "GET /api/v1/me/push-devices",
             "POST /api/v1/me/push-devices",
             "DELETE /api/v1/me/push-devices/{deviceId}",
-            "GET /api/v1/notifications/web-push-key"
+            "POST /api/v1/me/push-devices/{deviceId}/test",
+            "GET /api/v1/notifications/web-push-key",
+            "GET /api/v1/admin/notifications/status",
+            "POST /api/v1/admin/notifications/vapid/generate",
+            "POST /api/v1/admin/notifications/push/test",
+            "GET /api/v1/admin/notifications/im-channels",
+            "POST /api/v1/admin/notifications/im-channels",
+            "PATCH /api/v1/admin/notifications/im-channels/{channelId}",
+            "DELETE /api/v1/admin/notifications/im-channels/{channelId}",
+            "POST /api/v1/admin/notifications/im-channels/{channelId}/test"
+          ]
+        },
+        {
+          "to": "in.Rotators",
+          "slot": "secrets.envelope-rotators",
+          "major": 1,
+          "ids": [
+            "notifications-im"
           ]
         }
       ]
@@ -193,6 +231,13 @@
           "to": "in.Store",
           "name": "notifications.store",
           "range": "1.0"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -202,7 +247,19 @@
           "major": 1,
           "ids": [
             "notifications.deliver-email",
-            "notifications.deliver-push"
+            "notifications.deliver-push",
+            "notifications.deliver-im",
+            "notifications.cleanup-sweep",
+            "notifications.digest-sweep"
+          ]
+        },
+        {
+          "to": "in.Schedules",
+          "slot": "jobs.schedules",
+          "major": 1,
+          "ids": [
+            "notifications.cleanup-sweep-schedule",
+            "notifications.digest-sweep-schedule"
           ]
         }
       ]

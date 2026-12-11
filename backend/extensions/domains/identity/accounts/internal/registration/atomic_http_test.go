@@ -138,7 +138,7 @@ func TestFullSiteRegistrationRollsBackProfileAndSettingsConflicts(t *testing.T) 
 		t.Fatal(err)
 	}
 	proofs := datastoreEmailProofs{ds: ds}
-	reg, err := accounts.BindRegistrationSources(accounts.RegistrationInputs{
+	regOut, err := accounts.BindRegistrationSources(accounts.RegistrationInputs{
 		Credentials: storeOut.Credentials,
 		Router:      router,
 		Proofs:      proofs,
@@ -149,6 +149,7 @@ func TestFullSiteRegistrationRollsBackProfileAndSettingsConflicts(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	reg := regOut.Registration
 	routes := httpTestRoutes{}
 	if err := accounts.BindHTTPSources(accounts.HTTPInputs{
 		Routes:       routes,

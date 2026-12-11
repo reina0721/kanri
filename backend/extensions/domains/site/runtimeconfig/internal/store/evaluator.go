@@ -24,9 +24,10 @@ func RolloutBucket(flagKey, identity string) int {
 //  1. Emergency killSwitch -> always disabled (KillSwitched=true)
 //  2. Master enabled toggle == false -> disabled
 //  3. Explicit UID denylist -> disabled
-//  4. Explicit UID allowlist -> enabled
-//  5. Role match -> enabled
-//  6. Rollout percentage: <=0 disabled, >=100 enabled, 1..99 deterministic FNV-1a bucket on AccountID/UID
+//  4. Explicit role denylist -> disabled
+//  5. Explicit UID allowlist -> enabled
+//  6. Explicit role allowlist -> enabled
+//  7. Rollout percentage: <=0 disabled, >=100 enabled, 1..99 deterministic FNV-1a bucket on AccountID/UID
 func EvaluateFlag(flag api.FeatureFlag, subject runtimecfg.FlagSubject) runtimecfg.FlagResult {
 	if flag.KillSwitch {
 		return runtimecfg.FlagResult{
@@ -48,6 +49,17 @@ func EvaluateFlag(flag api.FeatureFlag, subject runtimecfg.FlagSubject) runtimec
 			Key:     flag.Key,
 			Enabled: false,
 			Reason:  "deny_uid",
+		}
+	}
+	if len(flag.DenyRoles) > 0 && len(subject.Roles) > 0 {
+		for _, role := range subject.Roles {
+			if slices.Contains(flag.DenyRoles, role) {
+				return runtimecfg.FlagResult{
+					Key:     flag.Key,
+					Enabled: false,
+					Reason:  "deny_role",
+				}
+			}
 		}
 	}
 	if subject.UID > 0 && slices.Contains(flag.AllowUIDs, subject.UID) {

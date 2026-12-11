@@ -15,10 +15,20 @@ var (
 	ErrConflict        = errors.New("target file changed since draft was submitted")
 	ErrDisabled        = errors.New("approval workflow is disabled")
 	ErrLimitReached    = errors.New("pending approval limit reached for space")
-	ErrContentTooLarge = errors.New("draft exceeds inline diff size limit")
-	ErrBlobMissing     = errors.New("referenced draft blob not found")
-	ErrUnavailable     = errors.New("approval service unavailable")
+	ErrContentTooLarge    = errors.New("draft exceeds inline diff size limit")
+	ErrBlobMissing        = errors.New("referenced draft blob not found")
+	ErrUnavailable        = errors.New("approval service unavailable")
+	ErrDelegationDisabled = errors.New("stage delegation is disabled by administrator policy")
+	ErrRemindCooldown     = errors.New("approval reminder is still in cooldown")
 )
+
+type RemindCooldownError struct {
+	RetryAfterSeconds int
+}
+
+func (e RemindCooldownError) Error() string { return ErrRemindCooldown.Error() }
+
+func (e RemindCooldownError) Is(target error) bool { return target == ErrRemindCooldown }
 
 const (
 	StatusPending    = "pending"
@@ -94,7 +104,9 @@ func (a Actor) ScopeAllowed(scope string) bool {
 type Request struct {
 	RequestID           string
 	SpaceID             string
+	SpaceName           string
 	NodeID              string
+	NodeName            string
 	ParentID            string
 	TargetName          string
 	BaseVersionNo       int64
@@ -111,6 +123,8 @@ type Request struct {
 	Stages              []ApprovalStage
 	CurrentStageIndex   int
 	EscalationCount     int
+	LastRemindedAt      int64
+	RemindCount         int
 	DecidedBy           string
 	ReviewNote          string
 	PublishedNodeID     string
@@ -172,6 +186,26 @@ type DelegateInput struct {
 	Now           int64
 }
 
+type RemindInput struct {
+	SpaceID   string
+	RequestID string
+	Note      string
+	Actor     Actor
+	Now       int64
+}
+
+type AdminListFilter struct {
+	SpaceID            string
+	Status             string
+	OverdueOnly        bool
+	EscalatedOnly      bool
+	SubmitterAccountID string
+	ReviewerAccountID  string
+	Page               int
+	PageSize           int
+	Now                int64
+}
+
 type ApprovalSummary struct {
 	PendingCount          int64
 	ApprovedCount         int64
@@ -199,10 +233,15 @@ type Store interface {
 	PendingBlobHashes(ctx context.Context) (map[string]struct{}, error)
 }
 
-// AdvancedStore exposes multi-stage delegation, cross-space queue, admin summary, and SLA escalation sweep.
+// AdvancedStore exposes multi-stage delegation, reminders, cross-space supervision queues, admin summary, and SLA escalation sweep.
 type AdvancedStore interface {
 	Delegate(ctx context.Context, in DelegateInput) (Request, error)
+	AdminDelegate(ctx context.Context, in DelegateInput) (Request, error)
+	Remind(ctx context.Context, in RemindInput) (Request, error)
+	AdminRemind(ctx context.Context, in RemindInput) (Request, error)
 	ListMyApprovals(ctx context.Context, role, status string, actor Actor, page, pageSize int) ([]Request, int64, error)
+	AdminList(ctx context.Context, in AdminListFilter) ([]Request, int64, error)
+	AdminDiff(ctx context.Context, requestID string) (DraftDiff, error)
 	AdminSummary(ctx context.Context, now int64) (ApprovalSummary, error)
 	RunEscalationSweep(ctx context.Context, now int64) (EscalationSweepResult, error)
 }

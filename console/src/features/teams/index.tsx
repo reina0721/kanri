@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2, UserPlus, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, UserPlus, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { fetchAdminTeamOptions, fetchAdminUserOptions } from '@/lib/entity-pickers'
+import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -21,6 +23,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { RemoteEntityCombobox, RemoteMultiSelect } from '@/components/remote-entity-combobox'
 import { TeamTree } from './team-tree'
 
 const MEMBER_ROLES = ['member', 'manager', 'owner'] as const
@@ -30,6 +33,11 @@ export function TeamsPage() {
   const qc = useQueryClient()
 
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null)
+  const [memberSearch, setMemberSearch] = useState('')
+  const debouncedMemberSearch = useDebouncedValue(memberSearch.trim(), 300)
+  const [memberPage, setMemberPage] = useState(1)
+  const memberPageSize = 20
+
   const [formOpen, setFormOpen] = useState(false)
   const [editingTeam, setEditingTeam] = useState<adminAPI.Team | null>(null)
   const [name, setName] = useState('')
@@ -37,32 +45,50 @@ export function TeamsPage() {
   const [description, setDescription] = useState('')
   const [kind, setKind] = useState<'department' | 'group'>('department')
   const [parentTeamId, setParentTeamId] = useState('')
+  const [parentTeamLabel, setParentTeamLabel] = useState('')
 
   const [addAccountId, setAddAccountId] = useState('')
+  const [addAccountLabel, setAddAccountLabel] = useState('')
   const [addRole, setAddRole] = useState<string>('member')
+  const [userLabelsById, setUserLabelsById] = useState<Record<string, string>>({})
 
   const [batchAddOpen, setBatchAddOpen] = useState(false)
-  const [batchSearch, setBatchSearch] = useState('')
   const [batchAddIds, setBatchAddIds] = useState<string[]>([])
   const [batchAddRole, setBatchAddRole] = useState<string>('member')
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([])
 
   const [deleteTeamTarget, setDeleteTeamTarget] = useState<adminAPI.Team | null>(null)
+  const [removeMemberTarget, setRemoveMemberTarget] = useState<adminAPI.TeamMember | null>(null)
+  const [removingSingle, setRemovingSingle] = useState(false)
   const [confirmBatchRemove, setConfirmBatchRemove] = useState(false)
 
   const teamsQ = useQuery({
     queryKey: ['admin-teams'],
-    queryFn: () => adminAPI.listTeams(),
-  })
-
-  const usersQ = useQuery({
-    queryKey: ['admin-users', 'lookup'],
-    queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
+    queryFn: async () => {
+      const all: adminAPI.Team[] = []
+      let p = 1
+      for (;;) {
+        const res = await adminAPI.listTeamsPaged({ page: p, pageSize: 50 })
+        all.push(...res.items)
+        const hasMore = Boolean(
+          res.page?.hasMore ??
+            (res.page ? res.page.page * res.page.pageSize < res.page.total : false),
+        )
+        if (!hasMore || res.items.length === 0) break
+        p += 1
+      }
+      return all
+    },
   })
 
   const membersQ = useQuery({
-    queryKey: ['team-members', selectedTeamId],
-    queryFn: () => adminAPI.listTeamMembers(selectedTeamId!),
+    queryKey: ['team-members', selectedTeamId, debouncedMemberSearch, memberPage, memberPageSize],
+    queryFn: () =>
+      adminAPI.listTeamMembersPaged(selectedTeamId!, {
+        q: debouncedMemberSearch || undefined,
+        page: memberPage,
+        pageSize: memberPageSize,
+      }),
     enabled: Boolean(selectedTeamId),
   })
 
@@ -130,13 +156,12 @@ export function TeamsPage() {
   })
 
   const teams = useMemo(() => teamsQ.data ?? [], [teamsQ.data])
-  const users = useMemo(() => usersQ.data?.items ?? [], [usersQ.data?.items])
-  const members = useMemo(() => membersQ.data ?? [], [membersQ.data])
-  const usersById = useMemo(
-    () => Object.fromEntries(users.map((u) => [u.accountId, u])),
-    [users],
+  const teamsById = useMemo(
+    () => Object.fromEntries(teams.map((tm) => [tm.teamId, tm])),
+    [teams],
   )
-  const memberIdSet = useMemo(() => new Set(members.map((m) => m.accountId)), [members])
+  const members = useMemo(() => membersQ.data?.items ?? [], [membersQ.data?.items])
+  const memberPageMeta = membersQ.data?.page
   const selectedTeam = teams.find((tm) => tm.teamId === selectedTeamId) ?? null
 
   const orderedTeams = useMemo(() => {
@@ -163,6 +188,27 @@ export function TeamsPage() {
     return out
   }, [teams])
 
+  const fetchEligibleParentTeamOptions = useCallback(
+    async (params: { q: string; page: number; pageSize: number }) => {
+      const res = await fetchAdminTeamOptions(params)
+      if (!editingTeam) return res
+      const blockedIds = new Set(
+        teams
+          .filter(
+            (tm) =>
+              tm.teamId === editingTeam.teamId ||
+              (tm.ancestorTeamIds ?? []).includes(editingTeam.teamId),
+          )
+          .map((tm) => tm.teamId),
+      )
+      return {
+        ...res,
+        items: res.items.filter((opt) => !blockedIds.has(opt.value)),
+      }
+    },
+    [editingTeam, teams],
+  )
+
   const openCreate = () => {
     setEditingTeam(null)
     setName('')
@@ -170,6 +216,7 @@ export function TeamsPage() {
     setDescription('')
     setKind('department')
     setParentTeamId('')
+    setParentTeamLabel('')
     setFormOpen(true)
   }
 
@@ -180,6 +227,7 @@ export function TeamsPage() {
     setDescription(tm.description || '')
     setKind(tm.kind)
     setParentTeamId(tm.parentTeamId || '')
+    setParentTeamLabel(tm.parentTeamId ? teamsById[tm.parentTeamId]?.name || tm.parentTeamId : '')
     setFormOpen(true)
   }
 
@@ -209,6 +257,7 @@ export function TeamsPage() {
       await adminAPI.upsertTeamMember(selectedTeamId, addAccountId, addRole)
       toast.success(t('common.success'))
       setAddAccountId('')
+      setAddAccountLabel('')
       void qc.invalidateQueries({ queryKey: ['team-members', selectedTeamId] })
       void qc.invalidateQueries({ queryKey: ['admin-teams'] })
       void qc.invalidateQueries({ queryKey: ['admin-user-teams'] })
@@ -230,41 +279,24 @@ export function TeamsPage() {
     }
   }
 
-  const handleRemoveMember = async (accountId: string) => {
-    if (!selectedTeamId) return
+  const handleConfirmRemoveMember = async () => {
+    if (!selectedTeamId || !removeMemberTarget) return
+    setRemovingSingle(true)
     try {
-      await adminAPI.removeTeamMember(selectedTeamId, accountId)
+      await adminAPI.removeTeamMember(selectedTeamId, removeMemberTarget.accountId)
       toast.success(t('common.success'))
-      setSelectedMemberIds((prev) => prev.filter((id) => id !== accountId))
+      setSelectedMemberIds((prev) => prev.filter((id) => id !== removeMemberTarget.accountId))
+      setRemoveMemberTarget(null)
       void qc.invalidateQueries({ queryKey: ['team-members', selectedTeamId] })
       void qc.invalidateQueries({ queryKey: ['admin-teams'] })
       void qc.invalidateQueries({ queryKey: ['admin-user-teams'] })
       void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
     } catch (err) {
       toast.error(parseAdminError(err).message)
+    } finally {
+      setRemovingSingle(false)
     }
   }
-
-  const eligibleParentTeams = useMemo(() => {
-    if (!editingTeam) return teams
-    return teams.filter(
-      (tm) =>
-        tm.teamId !== editingTeam.teamId && !(tm.ancestorTeamIds ?? []).includes(editingTeam.teamId),
-    )
-  }, [teams, editingTeam])
-
-  const batchCandidates = useMemo(() => {
-    const q = batchSearch.trim().toLowerCase()
-    return users.filter((u) => {
-      if (memberIdSet.has(u.accountId)) return false
-      if (!q) return true
-      return (
-        u.username.toLowerCase().includes(q) ||
-        (u.nickname || '').toLowerCase().includes(q) ||
-        (u.email || '').toLowerCase().includes(q)
-      )
-    })
-  }, [users, memberIdSet, batchSearch])
 
   return (
     <>
@@ -299,6 +331,8 @@ export function TeamsPage() {
                   onSelect={(id) => {
                     setSelectedTeamId(id)
                     setSelectedMemberIds([])
+                    setMemberSearch('')
+                    setMemberPage(1)
                   }}
                   onEdit={openEdit}
                   onDelete={setDeleteTeamTarget}
@@ -342,7 +376,6 @@ export function TeamsPage() {
                       variant='outline'
                       onClick={() => {
                         setBatchAddIds([])
-                        setBatchSearch('')
                         setBatchAddOpen(true)
                       }}
                       data-testid='team-batch-add-btn'
@@ -365,19 +398,23 @@ export function TeamsPage() {
                     onSubmit={(e) => void handleAddMember(e)}
                     className='flex flex-wrap items-center gap-2'
                   >
-                    <select
+                    <RemoteEntityCombobox
+                      queryKeyPrefix='teams-add-member-users'
+                      fetchPage={fetchAdminUserOptions}
                       value={addAccountId}
-                      onChange={(e) => setAddAccountId(e.target.value)}
-                      className='flex h-9 min-w-[200px] flex-1 rounded-md border border-input bg-background px-3 text-sm'
-                      data-testid='team-add-member-select'
-                    >
-                      <option value=''>{t('teams.selectUser')}</option>
-                      {users.map((u) => (
-                        <option key={u.accountId} value={u.accountId}>
-                          {u.nickname || u.username} ({u.email})
-                        </option>
-                      ))}
-                    </select>
+                      selectedLabel={addAccountLabel}
+                      placeholder={t('teams.selectUser')}
+                      searchPlaceholder={t('combobox.searchUsers')}
+                      className='min-w-[200px] flex-1'
+                      testId='team-add-member-select'
+                      onChange={(val, opt) => {
+                        setAddAccountId(val)
+                        setAddAccountLabel(opt?.label ?? '')
+                        if (val && opt?.label) {
+                          setUserLabelsById((prev) => ({ ...prev, [val]: opt.label }))
+                        }
+                      }}
+                    />
                     <select
                       value={addRole}
                       onChange={(e) => setAddRole(e.target.value)}
@@ -393,6 +430,7 @@ export function TeamsPage() {
                     <Button
                       type='submit'
                       size='sm'
+                      disabled={!addAccountId}
                       className='gap-1.5'
                       data-testid='team-add-member-btn'
                     >
@@ -400,6 +438,17 @@ export function TeamsPage() {
                       <span>{t('teams.addMember')}</span>
                     </Button>
                   </form>
+
+                  <Input
+                    value={memberSearch}
+                    onChange={(e) => {
+                      setMemberSearch(e.target.value)
+                      setMemberPage(1)
+                    }}
+                    placeholder={t('teams.membersSearchPlaceholder')}
+                    className='h-8 text-xs'
+                    data-testid='team-members-search'
+                  />
 
                   {selectedMemberIds.length > 0 && (
                     <div className='flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs'>
@@ -421,11 +470,11 @@ export function TeamsPage() {
                   <div className='space-y-2'>
                     {members.length === 0 ? (
                       <p className='py-6 text-center text-xs text-muted-foreground'>
-                        {t('common.empty')}
+                        {membersQ.isLoading ? t('common.loading') : t('common.empty')}
                       </p>
                     ) : (
                       members.map((m) => {
-                        const info = usersById[m.accountId]
+                        const displayLabel = userLabelsById[m.accountId]
                         const checked = selectedMemberIds.includes(m.accountId)
                         return (
                           <div
@@ -445,11 +494,9 @@ export function TeamsPage() {
                                 }
                               />
                               <div>
-                                <p className='font-medium'>
-                                  {info ? info.nickname || info.username : m.accountId}
-                                </p>
-                                <p className='text-xs text-muted-foreground'>
-                                  {info?.email || m.accountId}
+                                <p className='font-medium'>{displayLabel || m.accountId}</p>
+                                <p className='font-mono text-xs text-muted-foreground'>
+                                  {m.accountId}
                                 </p>
                               </div>
                             </div>
@@ -470,7 +517,8 @@ export function TeamsPage() {
                                 size='sm'
                                 variant='ghost'
                                 className='text-destructive'
-                                onClick={() => void handleRemoveMember(m.accountId)}
+                                onClick={() => setRemoveMemberTarget(m)}
+                                data-testid={`team-remove-member-${m.accountId}`}
                               >
                                 {t('teams.removeMember')}
                               </Button>
@@ -480,6 +528,45 @@ export function TeamsPage() {
                       })
                     )}
                   </div>
+
+                  {memberPageMeta && memberPageMeta.total > memberPageSize && (
+                    <div
+                      className='flex items-center justify-between text-xs text-muted-foreground'
+                      data-testid='team-members-pagination'
+                    >
+                      <span>
+                        {t('common.paginationSummary', {
+                          page: memberPageMeta.page,
+                          total: memberPageMeta.total,
+                        })}
+                      </span>
+                      <div className='flex items-center gap-2'>
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='outline'
+                          disabled={memberPage <= 1}
+                          onClick={() => setMemberPage((p) => Math.max(1, p - 1))}
+                        >
+                          <ChevronLeft className='mr-1 size-3.5' />
+                          {t('common.prevPage')}
+                        </Button>
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='outline'
+                          disabled={
+                            !memberPageMeta.hasMore &&
+                            memberPage * memberPageSize >= memberPageMeta.total
+                          }
+                          onClick={() => setMemberPage((p) => p + 1)}
+                        >
+                          {t('common.nextPage')}
+                          <ChevronRight className='ml-1 size-3.5' />
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </CardContent>
@@ -533,19 +620,19 @@ export function TeamsPage() {
               </div>
               <div className='space-y-1'>
                 <Label>{t('teams.parentTeam')}</Label>
-                <select
+                <RemoteEntityCombobox
+                  queryKeyPrefix={`teams-parent-${editingTeam?.teamId ?? 'new'}`}
+                  fetchPage={fetchEligibleParentTeamOptions}
                   value={parentTeamId}
-                  onChange={(e) => setParentTeamId(e.target.value)}
-                  className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
-                  data-testid='create-team-parent'
-                >
-                  <option value=''>{t('teams.rootTeam')}</option>
-                  {eligibleParentTeams.map((tm) => (
-                    <option key={tm.teamId} value={tm.teamId}>
-                      {tm.name} ({tm.kind})
-                    </option>
-                  ))}
-                </select>
+                  selectedLabel={parentTeamLabel}
+                  placeholder={t('teams.rootTeam')}
+                  searchPlaceholder={t('combobox.searchTeams')}
+                  testId='create-team-parent'
+                  onChange={(val, opt) => {
+                    setParentTeamId(val)
+                    setParentTeamLabel(opt?.label ?? '')
+                  }}
+                />
               </div>
               <div className='space-y-1'>
                 <Label>{t('spaces.description')}</Label>
@@ -583,17 +670,12 @@ export function TeamsPage() {
               </DialogTitle>
             </DialogHeader>
             <div className='space-y-3'>
-              <div className='flex items-center gap-2'>
-                <Input
-                  value={batchSearch}
-                  onChange={(e) => setBatchSearch(e.target.value)}
-                  placeholder={t('users.searchPlaceholder')}
-                  className='flex-1'
-                />
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('teams.memberRole')}</Label>
                 <select
                   value={batchAddRole}
                   onChange={(e) => setBatchAddRole(e.target.value)}
-                  className='h-9 rounded-md border border-input bg-background px-2.5 text-sm'
+                  className='h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm'
                 >
                   {MEMBER_ROLES.map((r) => (
                     <option key={r} value={r}>
@@ -602,36 +684,27 @@ export function TeamsPage() {
                   ))}
                 </select>
               </div>
-              <div className='max-h-64 space-y-1 overflow-y-auto rounded-md border p-2'>
-                {batchCandidates.length === 0 ? (
-                  <p className='py-6 text-center text-xs text-muted-foreground'>
-                    {t('common.empty')}
-                  </p>
-                ) : (
-                  batchCandidates.map((u) => (
-                    <label
-                      key={u.accountId}
-                      className='flex cursor-pointer items-center justify-between rounded px-2 py-1.5 text-xs hover:bg-muted'
-                    >
-                      <div className='flex items-center gap-2'>
-                        <input
-                          type='checkbox'
-                          checked={batchAddIds.includes(u.accountId)}
-                          onChange={() =>
-                            setBatchAddIds((prev) =>
-                              prev.includes(u.accountId)
-                                ? prev.filter((id) => id !== u.accountId)
-                                : [...prev, u.accountId],
-                            )
-                          }
-                        />
-                        <span className='font-medium'>{u.nickname || u.username}</span>
-                        <span className='text-muted-foreground'>{u.email}</span>
-                      </div>
-                      <span className='font-mono text-[10px] text-muted-foreground'>UID {u.uid}</span>
-                    </label>
-                  ))
-                )}
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('teams.selectUser')}</Label>
+                <RemoteMultiSelect
+                  queryKeyPrefix='teams-batch-add-users'
+                  fetchPage={fetchAdminUserOptions}
+                  values={batchAddIds}
+                  selectedLabels={userLabelsById}
+                  placeholder={t('teams.selectUser')}
+                  searchPlaceholder={t('combobox.searchUsers')}
+                  testId='team-batch-add-users'
+                  onChange={(nextVals, opts) => {
+                    setBatchAddIds(nextVals)
+                    if (opts.length > 0) {
+                      setUserLabelsById((prev) => {
+                        const copy = { ...prev }
+                        for (const o of opts) copy[o.value] = o.label
+                        return copy
+                      })
+                    }
+                  }}
+                />
               </div>
             </div>
             <DialogFooter>
@@ -663,6 +736,22 @@ export function TeamsPage() {
           cancelBtnText={t('common.cancel')}
           isLoading={deleteTeamMut.isPending}
           handleConfirm={() => deleteTeamTarget && deleteTeamMut.mutate(deleteTeamTarget.teamId)}
+        />
+
+        <ConfirmDialog
+          open={removeMemberTarget !== null}
+          onOpenChange={(o) => !o && setRemoveMemberTarget(null)}
+          destructive
+          title={t('teams.removeMemberConfirmTitle')}
+          desc={t('teams.removeMemberConfirmDesc', {
+            name: removeMemberTarget
+              ? userLabelsById[removeMemberTarget.accountId] || removeMemberTarget.accountId
+              : '',
+          })}
+          confirmText={t('teams.removeMember')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={removingSingle}
+          handleConfirm={() => void handleConfirmRemoveMember()}
         />
 
         <ConfirmDialog

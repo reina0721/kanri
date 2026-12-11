@@ -252,6 +252,98 @@
     --table-header-border: 220 14% 26%;
   }
 
+  /* Accent color presets */
+  :root[data-accent='blue'] {
+    --primary: 221 83% 53%;
+    --ring: 221 83% 53%;
+    --brand: 221 83% 53%;
+    --brand-dark: 224 76% 42%;
+    --brand-light: 213 94% 68%;
+  }
+
+  .dark[data-accent='blue'] {
+    --primary: 217 91% 60%;
+    --ring: 217 91% 60%;
+    --brand: 217 91% 60%;
+    --brand-dark: 221 83% 48%;
+    --brand-light: 213 97% 75%;
+  }
+
+  :root[data-accent='violet'] {
+    --primary: 262 83% 58%;
+    --ring: 262 83% 58%;
+    --brand: 262 83% 58%;
+    --brand-dark: 263 70% 45%;
+    --brand-light: 255 92% 76%;
+  }
+
+  .dark[data-accent='violet'] {
+    --primary: 263 86% 68%;
+    --ring: 263 86% 68%;
+    --brand: 263 86% 68%;
+    --brand-dark: 262 72% 52%;
+    --brand-light: 255 92% 82%;
+  }
+
+  :root[data-accent='rose'] {
+    --primary: 347 77% 50%;
+    --ring: 347 77% 50%;
+    --brand: 347 77% 50%;
+    --brand-dark: 345 83% 41%;
+    --brand-light: 351 95% 71%;
+  }
+
+  .dark[data-accent='rose'] {
+    --primary: 350 89% 60%;
+    --ring: 350 89% 60%;
+    --brand: 350 89% 60%;
+    --brand-dark: 347 77% 46%;
+    --brand-light: 351 95% 76%;
+  }
+
+  :root[data-accent='amber'] {
+    --primary: 32 95% 44%;
+    --ring: 32 95% 44%;
+    --brand: 32 95% 44%;
+    --brand-dark: 26 90% 37%;
+    --brand-light: 43 96% 64%;
+  }
+
+  .dark[data-accent='amber'] {
+    --primary: 38 92% 50%;
+    --ring: 38 92% 50%;
+    --brand: 38 92% 50%;
+    --brand-dark: 32 90% 40%;
+    --brand-light: 45 96% 68%;
+  }
+
+  :root[data-accent='teal'] {
+    --primary: 173 80% 34%;
+    --ring: 173 80% 34%;
+    --brand: 173 80% 34%;
+    --brand-dark: 175 84% 26%;
+    --brand-light: 171 77% 64%;
+  }
+
+  .dark[data-accent='teal'] {
+    --primary: 172 66% 45%;
+    --ring: 172 66% 45%;
+    --brand: 172 66% 45%;
+    --brand-dark: 173 70% 35%;
+    --brand-light: 171 77% 70%;
+  }
+
+  /* Reduced motion accessibility override */
+  html[data-reduced-motion='true'],
+  html[data-reduced-motion='true'] *,
+  html[data-reduced-motion='true'] *::before,
+  html[data-reduced-motion='true'] *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
   /* Tailwind v4 border compatibility fix */
   *,
   ::after,
@@ -2700,6 +2792,30 @@
     @apply border-orange-500/70 bg-orange-500/10;
   }
 
+  .markdown-editor__preview .markdown-shoutout--note,
+  .page-viewer__content .markdown-shoutout--note,
+  .page-history__preview-body .markdown-shoutout--note {
+    @apply border-blue-500/70 bg-blue-500/10;
+  }
+
+  .markdown-editor__preview .markdown-shoutout--tip,
+  .page-viewer__content .markdown-shoutout--tip,
+  .page-history__preview-body .markdown-shoutout--tip {
+    @apply border-emerald-500/70 bg-emerald-500/10;
+  }
+
+  .markdown-editor__preview .markdown-shoutout--important,
+  .page-viewer__content .markdown-shoutout--important,
+  .page-history__preview-body .markdown-shoutout--important {
+    @apply border-violet-500/70 bg-violet-500/10;
+  }
+
+  .markdown-editor__preview .markdown-shoutout--caution,
+  .page-viewer__content .markdown-shoutout--caution,
+  .page-history__preview-body .markdown-shoutout--caution {
+    @apply border-red-500/70 bg-red-500/10;
+  }
+
   .markdown-editor__preview .markdown-collapsible,
   .page-viewer__content .markdown-collapsible,
   .page-history__preview-body .markdown-collapsible {
@@ -4032,5 +4148,45 @@
     .backlinks__pane {
       display: none !important;
     }
+
+    [data-print-protected='true'] {
+      display: none !important;
+    }
   }
+}
+
+/* PDF.js TextLayer overlay & search highlights */
+.kanri-pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 2;
+}
+
+.kanri-pdf-text-layer span,
+.kanri-pdf-text-layer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.kanri-pdf-text-layer ::selection {
+  background: color-mix(in srgb, hsl(var(--primary)) 32%, transparent);
+}
+
+.kanri-pdf-text-layer .kanri-pdf-match {
+  background: rgba(250, 204, 21, 0.45);
+  border-radius: 2px;
+}
+
+.kanri-pdf-text-layer .kanri-pdf-match--active {
+  background: rgba(249, 115, 22, 0.65);
+  outline: 1px solid rgba(234, 88, 12, 0.9);
+  border-radius: 2px;
 }

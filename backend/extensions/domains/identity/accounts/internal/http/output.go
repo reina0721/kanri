@@ -163,6 +163,17 @@ type AdminLogoutAllData struct {
 	RevokedSessions int    `json:"revokedSessions"`
 }
 
+type BulkUserFailureData struct {
+	UID     int64  `json:"uid"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type BulkUserOpData struct {
+	SucceededUIDs []int64               `json:"succeededUids"`
+	Failed        []BulkUserFailureData `json:"failed"`
+}
+
 func formatRFC3339Millis(ms int64) string {
 	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
 }

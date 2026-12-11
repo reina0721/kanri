@@ -72,6 +72,12 @@ type endpoints struct {
 
 func Register(routes transport.Routes, s Actions, guard Guard, cookies CookiePolicy, responder transport.Responder) error {
 	e := endpoints{actions: s, guard: guard, cookies: cookies, responder: responder}
+	requireBearerOrPerm := func(perm string, fn func(stdhttp.ResponseWriter, *stdhttp.Request, access.Principal)) stdhttp.HandlerFunc {
+		if bg, ok := guard.(bearerOnlyGuard); ok {
+			return bg.RequireBearerOnly(perm, fn)
+		}
+		return guard.RequirePermission(perm, fn)
+	}
 	for _, r := range []struct {
 		method, path, permission string
 		handle                   stdhttp.HandlerFunc
@@ -91,6 +97,9 @@ func Register(routes transport.Routes, s Actions, guard Guard, cookies CookiePol
 		{"PATCH", "/api/v1/me/password", "", guard.RequireSession(e.changePassword)},
 		{"POST", "/api/v1/auth/password-reset", "", e.passwordReset()},
 		{"POST", "/api/v1/admin/users", "admin.users.create", guard.RequirePermission("admin.users.create", e.adminCreateUser)},
+		{"POST", "/api/v1/admin/users/bulk-restriction", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.bulkRestriction)},
+		{"POST", "/api/v1/admin/users/bulk-unlock", "admin.users.write", guard.RequirePermission("admin.users.write", e.bulkUnlock)},
+		{"GET", "/api/v1/admin/users/export", "admin.users.read", requireBearerOrPerm("admin.users.read", e.exportUsersCSV)},
 		{"POST", "/api/v1/admin/users/{uid}/unlock", "admin.users.write", guard.RequirePermission("admin.users.write", e.unlockUser)},
 		{"POST", "/api/v1/admin/users/{uid}/password-reset", "admin.users.write", guard.RequirePermission("admin.users.write", e.adminResetPassword)},
 		{"GET", "/api/v1/admin/users/{uid}/sessions", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminListSessions)},

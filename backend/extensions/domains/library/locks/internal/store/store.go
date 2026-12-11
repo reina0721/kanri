@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/cache"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
@@ -33,6 +35,7 @@ const (
 
 	locksInvalidChannel = "locks:space-invalidated"
 	locksCacheTTL       = 120 * time.Second
+	maxCollabSeedBytes  = int64(4 << 20) // 4 MiB matching spaces inline text limit
 
 	yjsMsgSync      = 0
 	yjsMsgAwareness = 1
@@ -88,8 +91,21 @@ type NodeDetail = struct {
 	UpdatedAt        int64
 }
 
+type SpaceBrief = struct {
+	Exists            bool
+	SpaceID           string
+	Name              string
+	WatermarkEnabled  bool
+	WatermarkTemplate string
+}
+
 type MetadataReader interface {
 	GetNodeDetail(ctx context.Context, spaceID, nodeID string) (NodeDetail, error)
+	GetSpaceBrief(ctx context.Context, spaceID string) (SpaceBrief, error)
+}
+
+type batchNodeDetailsReader interface {
+	BatchNodeDetails(ctx context.Context, spaceID string, nodeIDs []string) (map[string]NodeDetail, error)
 }
 
 type CommitFileInput = struct {
@@ -129,6 +145,7 @@ type BlobInfo = struct {
 
 type BlobStore interface {
 	PutBytes(ctx context.Context, data []byte, mimeType, actorID string, now int64) (BlobInfo, error)
+	ReadBounded(ctx context.Context, sha256 string, maxBytes int64) ([]byte, BlobInfo, error)
 }
 
 type lockDoc struct {
@@ -181,6 +198,7 @@ func Schemas() []datastore.SchemaSpec {
 			Indexes: []datastore.IndexSpec{
 				{Name: "uniq_lock_space_node", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}}, Unique: true},
 				{Name: "idx_lock_expires", Keys: []datastore.IndexKey{{Field: "expiresAt"}}},
+				{Name: "idx_lock_holder", Keys: []datastore.IndexKey{{Field: "holderId"}}},
 			},
 		},
 		{
@@ -193,7 +211,7 @@ func Schemas() []datastore.SchemaSpec {
 		{
 			Collection: colCollabUpdates,
 			Indexes: []datastore.IndexSpec{
-				{Name: "idx_collab_updates_space_node_seq", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}, {Field: "seq"}}},
+				{Name: "uniq_collab_updates_space_node_seq", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}, {Field: "seq"}}, Unique: true},
 			},
 		},
 	}
@@ -661,6 +679,216 @@ func (s *Store) ListSpaceLocks(ctx context.Context, spaceID string, actor api.Ac
 		out = append(out, toNodeLock(doc))
 	}
 	return out, cur.Err()
+}
+
+// AdminListLocks returns a cross-space paginated list of currently active locks
+// filtered by optional spaceId, holderId, and kind, hydrated with space/node names.
+func (s *Store) AdminListLocks(ctx context.Context, filter api.AdminListLocksFilter) ([]api.NodeLock, int64, error) {
+	spaceID := strings.TrimSpace(filter.SpaceID)
+	holderID := strings.TrimSpace(filter.HolderID)
+	kind := strings.ToLower(strings.TrimSpace(filter.Kind))
+	if kind != "" && kind != api.LockKindExclusive && kind != api.LockKindAdvisory {
+		return nil, 0, api.ErrInvalidInput
+	}
+	sortField := "acquiredAt"
+	switch strings.TrimSpace(filter.SortBy) {
+	case "", "acquiredAt":
+		sortField = "acquiredAt"
+	case "expiresAt":
+		sortField = "expiresAt"
+	default:
+		return nil, 0, api.ErrInvalidInput
+	}
+	desc := true
+	switch strings.ToLower(strings.TrimSpace(filter.SortOrder)) {
+	case "", "desc":
+		desc = true
+	case "asc":
+		desc = false
+	default:
+		return nil, 0, api.ErrInvalidInput
+	}
+	page := filter.Page
+	if page <= 0 {
+		page = 1
+	}
+	pageSize := filter.PageSize
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	st, err := s.ds()
+	if err != nil {
+		return nil, 0, err
+	}
+	now := clock.Now(s.clock).UnixMilli()
+	conds := []datastore.Filter{datastore.Gt("expiresAt", now)}
+	if spaceID != "" {
+		conds = append(conds, datastore.Eq("spaceId", spaceID))
+	}
+	if holderID != "" {
+		conds = append(conds, datastore.Eq("holderId", holderID))
+	}
+	if kind != "" {
+		conds = append(conds, datastore.Eq("kind", kind))
+	}
+	q := datastore.And(conds...)
+	col := st.Collection(colLocks)
+	total, err := col.Count(ctx, q)
+	if err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return []api.NodeLock{}, 0, nil
+	}
+	docs, err := datastore.FindAll[lockDoc](
+		ctx,
+		col,
+		q,
+		datastore.WithSort(
+			datastore.SortKey{Field: sortField, Desc: desc},
+			datastore.Asc("spaceId"),
+			datastore.Asc("nodeId"),
+		),
+		datastore.WithSkip(int64(page-1)*int64(pageSize)),
+		datastore.WithLimit(int64(pageSize)),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]api.NodeLock, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, toNodeLock(d))
+	}
+	if err := s.hydrateLocks(ctx, out); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
+func (s *Store) hydrateLocks(ctx context.Context, locks []api.NodeLock) error {
+	if s.metadata == nil || len(locks) == 0 {
+		return nil
+	}
+	spaceNames := make(map[string]string)
+	nodesBySpace := make(map[string][]string)
+	seenNode := make(map[string]struct{}, len(locks))
+	for _, l := range locks {
+		if l.SpaceID == "" {
+			continue
+		}
+		if _, ok := spaceNames[l.SpaceID]; !ok {
+			spaceNames[l.SpaceID] = ""
+		}
+		if l.NodeID == "" {
+			continue
+		}
+		key := roomKey(l.SpaceID, l.NodeID)
+		if _, ok := seenNode[key]; !ok {
+			seenNode[key] = struct{}{}
+			nodesBySpace[l.SpaceID] = append(nodesBySpace[l.SpaceID], l.NodeID)
+		}
+	}
+	nodeNames := make(map[string]string, len(seenNode))
+	batcher, hasBatch := s.metadata.(batchNodeDetailsReader)
+	for sid := range spaceNames {
+		brief, err := s.metadata.GetSpaceBrief(ctx, sid)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+		} else if brief.Exists {
+			spaceNames[sid] = brief.Name
+		}
+		nids := nodesBySpace[sid]
+		if len(nids) == 0 {
+			continue
+		}
+		if hasBatch {
+			details, bErr := batcher.BatchNodeDetails(ctx, sid, nids)
+			if bErr != nil {
+				if errors.Is(bErr, context.Canceled) || errors.Is(bErr, context.DeadlineExceeded) {
+					return bErr
+				}
+			} else {
+				for nid, detail := range details {
+					if detail.Exists {
+						nodeNames[roomKey(sid, nid)] = detail.Name
+					}
+				}
+				continue
+			}
+		}
+		for _, nid := range nids {
+			detail, nErr := s.metadata.GetNodeDetail(ctx, sid, nid)
+			if nErr != nil {
+				if errors.Is(nErr, context.Canceled) || errors.Is(nErr, context.DeadlineExceeded) {
+					return nErr
+				}
+				continue
+			}
+			if detail.Exists {
+				nodeNames[roomKey(sid, nid)] = detail.Name
+			}
+		}
+	}
+	for i := range locks {
+		locks[i].SpaceName = spaceNames[locks[i].SpaceID]
+		locks[i].NodeName = nodeNames[roomKey(locks[i].SpaceID, locks[i].NodeID)]
+	}
+	return nil
+}
+
+// AdminForceUnlock deletes an active lock across any space, invalidates the space lock cache,
+// and publishes realtime and domain unlock events carrying the administrative force reason.
+func (s *Store) AdminForceUnlock(ctx context.Context, spaceID, nodeID, reason string, actor api.Actor) error {
+	spaceID = strings.TrimSpace(spaceID)
+	nodeID = strings.TrimSpace(nodeID)
+	reason = strings.TrimSpace(reason)
+	if spaceID == "" || nodeID == "" {
+		return api.ErrInvalidInput
+	}
+	st, err := s.ds()
+	if err != nil {
+		return err
+	}
+	var existing lockDoc
+	found, err := st.Collection(colLocks).FindOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
+		&existing,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return err
+	}
+	now := clock.Now(s.clock).UnixMilli()
+	if !found || existing.ExpiresAt <= now {
+		return api.ErrNotFound
+	}
+	deleted, err := st.Collection(colLocks).DeleteOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
+	)
+	if err != nil {
+		return err
+	}
+	if deleted == 0 {
+		return api.ErrNotFound
+	}
+	s.invalidateSpaceLocks(ctx, spaceID)
+	extra := map[string]any{
+		"forced":           true,
+		"adminForceUnlock": true,
+	}
+	if reason != "" {
+		extra["forceReason"] = reason
+	}
+	s.notifyLockEventWithExtra(ctx, "node.unlocked", existing, actor.AccountID, extra)
+	return nil
 }
 
 func (s *Store) GetNodeLock(ctx context.Context, spaceID, nodeID string, actor api.Actor) (*api.NodeLock, error) {
@@ -1191,7 +1419,11 @@ func (p *collabPeer) Leave() {
 func (p *collabPeer) Updates() <-chan []byte { return p.send }
 
 func (p *collabPeer) History(ctx context.Context) ([][]byte, error) {
-	return p.store.loadPersistedUpdates(ctx, p.room.spaceID, p.room.nodeID, p.maxHistory)
+	updates, err := p.store.loadPersistedUpdates(ctx, p.room.spaceID, p.room.nodeID, p.maxHistory)
+	if err != nil || len(updates) > 0 {
+		return updates, err
+	}
+	return p.store.seedInitialYjsUpdates(ctx, p.room.spaceID, p.room.nodeID, p.maxHistory)
 }
 
 func (p *collabPeer) SaveSnapshot(ctx context.Context, text string) {
@@ -1442,35 +1674,43 @@ func (s *Store) appendUpdate(ctx context.Context, spaceID, nodeID, actorID strin
 		return
 	}
 	now := clock.Now(s.clock).UnixMilli()
+	payloadB64 := base64.StdEncoding.EncodeToString(frame)
 	var doc collabDocRecord
-	// Sequence increment failures fall back to timestamp ordering so live relay continues.
-	_, _ = st.Collection(colCollabDocs).FindOneAndUpdate(
-		ctx,
-		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
-		datastore.NewUpdate().
-			Set("spaceId", spaceID).
-			Set("nodeId", nodeID).
-			Set("lastActorId", actorID).
-			Set("updatedAt", now).
-			Inc("lastSeq", int64(1)),
-		&doc,
-		datastore.WithFAUUpsert(true),
-		datastore.WithReturnAfter(true),
-	)
-	seq := doc.LastSeq
-	if seq <= 0 {
-		seq = now
-	}
-	// Best-effort durable log write alongside real-time broadcast.
-	if insErr := st.Collection(colCollabUpdates).Insert(ctx, collabUpdateRecord{
-		SpaceID:    spaceID,
-		NodeID:     nodeID,
-		Seq:        seq,
-		ActorID:    actorID,
-		PayloadB64: base64.StdEncoding.EncodeToString(frame),
-		CreatedAt:  now,
-	}); insErr != nil {
-		return
+	var seq int64
+	// rtt-guard:bounded max 2 attempts to skip past atomic seq=1 initial seed on concurrent edit
+	for attempt := 0; attempt < 2; attempt++ {
+		// Sequence increment failures fall back to timestamp ordering so live relay continues.
+		_, _ = st.Collection(colCollabDocs).FindOneAndUpdate(
+			ctx,
+			datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
+			datastore.NewUpdate().
+				Set("spaceId", spaceID).
+				Set("nodeId", nodeID).
+				Set("lastActorId", actorID).
+				Set("updatedAt", now).
+				Inc("lastSeq", int64(1)),
+			&doc,
+			datastore.WithFAUUpsert(true),
+			datastore.WithReturnAfter(true),
+		)
+		seq = doc.LastSeq
+		if seq <= 0 {
+			seq = now + int64(attempt)
+		}
+		insErr := st.Collection(colCollabUpdates).Insert(ctx, collabUpdateRecord{
+			SpaceID:    spaceID,
+			NodeID:     nodeID,
+			Seq:        seq,
+			ActorID:    actorID,
+			PayloadB64: payloadB64,
+			CreatedAt:  now,
+		})
+		if insErr == nil {
+			break
+		}
+		if !errors.Is(insErr, datastore.ErrDuplicateKey) || attempt == 1 {
+			return
+		}
 	}
 	if maxHistory > 0 && seq-doc.CompactedUpToSeq > int64(maxHistory) {
 		keepTail := int64(maxHistory) / 2
@@ -1612,6 +1852,7 @@ func (s *Store) loadPersistedUpdates(ctx context.Context, spaceID, nodeID string
 		filter,
 		datastore.WithSort(datastore.SortKey{Field: "seq"}),
 		datastore.WithLimit(int64(limit)),
+		datastore.WithPrimaryRead(),
 	)
 	if err != nil {
 		return nil, err
@@ -1632,13 +1873,92 @@ func (s *Store) loadPersistedUpdates(ctx context.Context, spaceID, nodeID string
 	return out, cur.Err()
 }
 
+// seedInitialYjsUpdates atomically seeds seq=1 in kb_collab_updates from existing UTF-8 file
+// content when a collaborative document has no persisted Yjs history yet. Concurrent first
+// joiners race on the unique (spaceId, nodeId, seq) index and reload the single canonical seed.
+func (s *Store) seedInitialYjsUpdates(ctx context.Context, spaceID, nodeID string, limit int) ([][]byte, error) {
+	if s.metadata == nil || s.blobs == nil {
+		return nil, nil
+	}
+	node, err := s.metadata.GetNodeDetail(ctx, spaceID, nodeID)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if !node.Exists || node.BlobHash == "" || (node.Kind != "" && node.Kind != "file") {
+		return nil, nil
+	}
+	raw, _, err := s.blobs.ReadBounded(ctx, node.BlobHash, maxCollabSeedBytes)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if len(raw) == 0 || !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+		return nil, nil
+	}
+	v1 := encodeInitialYjsTextUpdate(string(raw))
+	frame := wrapYjsUpdateFrame(v1)
+	if len(frame) == 0 {
+		return nil, nil
+	}
+	st, err := s.ds()
+	if err != nil {
+		return nil, err
+	}
+	now := clock.Now(s.clock).UnixMilli()
+	insErr := st.Collection(colCollabUpdates).Insert(ctx, collabUpdateRecord{
+		SpaceID:    spaceID,
+		NodeID:     nodeID,
+		Seq:        1,
+		ActorID:    "system:collab-seed",
+		PayloadB64: base64.StdEncoding.EncodeToString(frame),
+		CreatedAt:  now,
+	})
+	if insErr != nil {
+		if errors.Is(insErr, datastore.ErrDuplicateKey) {
+			return s.loadPersistedUpdates(ctx, spaceID, nodeID, limit)
+		}
+		return nil, insErr
+	}
+	// Advance kb_collab_docs.lastSeq to at least 1 so subsequent appendUpdate calls start at seq=2.
+	if docErr := st.Collection(colCollabDocs).Insert(ctx, collabDocRecord{
+		SpaceID:   spaceID,
+		NodeID:    nodeID,
+		LastSeq:   1,
+		UpdatedAt: now,
+	}); errors.Is(docErr, datastore.ErrDuplicateKey) {
+		// Document metadata row already exists; bump lastSeq only if it has not yet reached 1.
+		_, _ = st.Collection(colCollabDocs).UpdateOne(
+			ctx,
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.Eq("nodeId", nodeID),
+				datastore.Lte("lastSeq", int64(0)),
+			),
+			datastore.NewUpdate().Set("lastSeq", int64(1)).Set("updatedAt", now),
+		)
+	}
+	return s.loadPersistedUpdates(ctx, spaceID, nodeID, limit)
+}
+
 func (s *Store) notifyLockEvent(ctx context.Context, evtType string, doc lockDoc, actorID string) {
+	s.notifyLockEventWithExtra(ctx, evtType, doc, actorID, nil)
+}
+
+func (s *Store) notifyLockEventWithExtra(ctx context.Context, evtType string, doc lockDoc, actorID string, extra map[string]any) {
 	payload := map[string]any{
 		"spaceId":   doc.SpaceID,
 		"nodeId":    doc.NodeID,
 		"holderId":  doc.HolderID,
 		"kind":      doc.Kind,
 		"expiresAt": doc.ExpiresAt,
+	}
+	for k, v := range extra {
+		payload[k] = v
 	}
 	if s.realtime != nil {
 		raw, _ := json.Marshal(payload)

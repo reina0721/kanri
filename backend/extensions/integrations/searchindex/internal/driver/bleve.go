@@ -350,12 +350,15 @@ func (b *bleveBackend) Search(ctx context.Context, q searchindex.Query) (searchi
 func (b *bleveBackend) Stats(_ context.Context) (searchindex.Stats, error) {
 	cnt, err := b.idx.DocCount()
 	if err != nil {
-		return searchindex.Stats{Driver: "embedded", Ready: false}, err
+		return searchindex.Stats{Driver: "embedded", Ready: false, HealthMessage: err.Error()}, err
 	}
 	return searchindex.Stats{
-		Driver:   "embedded",
-		DocCount: int64(cnt),
-		Ready:    true,
+		Driver:        "embedded",
+		DocCount:      int64(cnt),
+		Ready:         true,
+		IndexExists:   true,
+		ServerVersion: "bleve/v2",
+		HealthMessage: "ok",
 	}, nil
 }
 

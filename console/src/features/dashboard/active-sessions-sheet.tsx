@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -66,6 +67,9 @@ export function ActiveSessionsSheet({ open, onOpenChange }: ActiveSessionsSheetP
   const [emailFilter, setEmailFilter] = useState('')
   const [accountIdFilter, setAccountIdFilter] = useState('')
   const [countryFilter, setCountryFilter] = useState('')
+  const debouncedEmail = useDebouncedValue(emailFilter.trim(), 300)
+  const debouncedAccountId = useDebouncedValue(accountIdFilter.trim(), 300)
+  const debouncedCountry = useDebouncedValue(countryFilter.trim(), 300)
   const [trustedFilter, setTrustedFilter] = useState<'' | 'true' | 'false'>('')
   const [page, setPage] = useState(1)
   const pageSize = 20
@@ -79,18 +83,18 @@ export function ActiveSessionsSheet({ open, onOpenChange }: ActiveSessionsSheetP
   const sessionsQ = useQuery({
     queryKey: [
       'admin-org-sessions',
-      emailFilter,
-      accountIdFilter,
-      countryFilter,
+      debouncedEmail,
+      debouncedAccountId,
+      debouncedCountry,
       trustedFilter,
       page,
       pageSize,
     ],
     queryFn: () =>
       adminAPI.listOrgActiveSessions({
-        email: emailFilter.trim() || undefined,
-        accountId: accountIdFilter.trim() || undefined,
-        geoCountry: countryFilter.trim().toUpperCase() || undefined,
+        email: debouncedEmail || undefined,
+        accountId: debouncedAccountId || undefined,
+        geoCountry: debouncedCountry.toUpperCase() || undefined,
         trusted: trustedFilter === '' ? undefined : trustedFilter === 'true',
         page,
         pageSize,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
@@ -36,9 +38,12 @@ const (
 	colNodes      = "kb_nodes"
 	colVersions   = "kb_node_versions"
 	colRevisions  = "kb_space_revisions"
-	colShares     = "kb_shares"
-	colShareViews = "kb_share_views"
-	colBookmarks  = "kb_bookmarks"
+	colShares        = "kb_shares"
+	colShareViews    = "kb_share_views"
+	colShareReceipts = "kb_share_receipts"
+	colBookmarks     = "kb_bookmarks"
+	colUserRecent    = "kb_user_recent_nodes"
+	colImportJobs    = "kb_import_jobs"
 
 	defaultTrashRetentionDays = 30
 	defaultMaxInlineTextBytes = int64(4 << 20) // 4 MiB for online text viewer/editor & diff
@@ -151,10 +156,11 @@ type spaceDoc struct {
 	HeadRevision        int64  `ds:"headRevision"`
 	TrashRetentionDays  int    `ds:"trashRetentionDays"`
 	MaxFileSizeBytes    int64  `ds:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled    bool   `ds:"watermarkEnabled"`
-	WatermarkOnDownload bool   `ds:"watermarkOnDownload,omitempty"`
-	WatermarkTemplate   string `ds:"watermarkTemplate,omitempty"`
-	OwnerAccountID      string `ds:"ownerAccountId"`
+	WatermarkEnabled          bool   `ds:"watermarkEnabled"`
+	WatermarkOnDownload       bool   `ds:"watermarkOnDownload,omitempty"`
+	WatermarkTemplate         string `ds:"watermarkTemplate,omitempty"`
+	DefaultSensitivityLabelID string `ds:"defaultSensitivityLabelId,omitempty"`
+	OwnerAccountID            string `ds:"ownerAccountId"`
 	OwnerTeamID         string `ds:"ownerTeamId,omitempty"`
 	QuotaBytes          int64  `ds:"quotaBytes,omitempty"`
 	QuotaWarningPercent int    `ds:"quotaWarningPercent,omitempty"`
@@ -183,8 +189,9 @@ type nodeDoc struct {
 	SizeBytes             int64    `ds:"sizeBytes"`
 	MIMEType              string   `ds:"mimeType,omitempty"`
 	PreviewKind           string   `ds:"previewKind,omitempty"`
-	ETag                  string   `ds:"etag,omitempty"`
+	ETag                  string         `ds:"etag,omitempty"`
 	Tags                  []string       `ds:"tags,omitempty"`
+	SensitivityLabelID    string         `ds:"sensitivityLabelId,omitempty"`
 	OwnerAccountID        string         `ds:"ownerAccountId,omitempty"`
 	LifecycleStatus       string         `ds:"lifecycleStatus,omitempty"`
 	EffectiveAt           *int64         `ds:"effectiveAt,omitempty"`
@@ -302,6 +309,7 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "space_blob", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "blobHash"}}},
 				{Name: "idx_nodes_review_due", Keys: []datastore.IndexKey{{Field: "ownerAccountId"}, {Field: "nextReviewAt"}}},
 				{Name: "idx_nodes_lifecycle", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "lifecycleStatus"}}},
+				{Name: "idx_nodes_sensitivity", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "sensitivityLabelId"}}},
 			},
 		},
 		{
@@ -323,6 +331,8 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "shareId_unique", Keys: []datastore.IndexKey{{Field: "shareId"}}, Unique: true},
 				{Name: "tokenHash_unique", Keys: []datastore.IndexKey{{Field: "tokenHash"}}, Unique: true},
 				{Name: "space_node", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}}},
+				{Name: "idx_shares_scope_revoked", Keys: []datastore.IndexKey{{Field: "accessScope"}, {Field: "revokedAt"}}},
+				{Name: "idx_shares_created_by", Keys: []datastore.IndexKey{{Field: "createdBy"}, {Field: "createdAt", Desc: true}}},
 			},
 		},
 		{
@@ -333,9 +343,31 @@ func Schemas() []datastore.SchemaSpec {
 			},
 		},
 		{
+			Collection: colShareReceipts,
+			Indexes: []datastore.IndexSpec{
+				{Name: "uniq_share_receipt_account_share", Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "shareId"}}, Unique: true},
+				{Name: "idx_share_receipt_account_accessed", Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "lastAccessedAt", Desc: true}}},
+			},
+		},
+		{
 			Collection: colBookmarks,
 			Indexes: []datastore.IndexSpec{
 				{Name: "account_space_node_unique", Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "spaceId"}, {Field: "nodeId"}}, Unique: true},
+			},
+		},
+		{
+			Collection: colUserRecent,
+			Indexes: []datastore.IndexSpec{
+				{Name: "uniq_user_recent_account_space_node", Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "spaceId"}, {Field: "nodeId"}}, Unique: true},
+				{Name: "idx_user_recent_account_accessed", Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "accessedAt", Desc: true}}},
+			},
+		},
+		{
+			Collection: colImportJobs,
+			Indexes: []datastore.IndexSpec{
+				{Name: "uniq_import_job_id", Keys: []datastore.IndexKey{{Field: "importId"}}, Unique: true},
+				{Name: "idx_import_jobs_space_created", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "createdAt", Desc: true}}},
+				{Name: "idx_import_jobs_status", Keys: []datastore.IndexKey{{Field: "status"}}},
 			},
 		},
 		{
@@ -389,7 +421,8 @@ func Descriptor() storage.DomainDescriptor {
 		DefaultRole: storage.RoleData,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
 		Collections: []string{
-			colSpaces, colNodes, colVersions, colRevisions, colShares, colShareViews, colBookmarks,
+			colSpaces, colNodes, colVersions, colRevisions, colShares, colShareViews, colShareReceipts, colBookmarks,
+			colUserRecent, colImportJobs,
 			colNodeLinks, colDocTemplates, colSpaceBlueprints, colPropertySchemas, colCapacitySnaps, colDailyNodeMetrics,
 		},
 		TxPartners: []string{ACLOwnerID},
@@ -475,6 +508,7 @@ type Store struct {
 	clock            clock.Source
 	policyEval       ACLPolicyEvaluator
 	dlp              DLPEvaluator
+	sensitivity      SensitivityResolver
 	teams            TeamsMembership
 	runtimeCfg       runtimecfg.Reader
 	events           domainevents.Dispatcher
@@ -483,6 +517,7 @@ type Store struct {
 	retention        RetentionGuard
 	previewConv      docpreview.Converter
 	notifications    NotificationsDispatcher
+	enqueuer         jobs.Enqueuer
 	spaceCache       hotcache.Namespace
 	broker           realtime.Broker
 	metricsBuf       *metricsBuffer
@@ -705,10 +740,11 @@ func toSpace(d spaceDoc, epoch int64, caps []string) api.Space {
 		ACLEpoch:            epoch,
 		TrashRetentionDays:  d.TrashRetentionDays,
 		MaxFileSizeBytes:    d.MaxFileSizeBytes,
-		WatermarkEnabled:    d.WatermarkEnabled,
-		WatermarkOnDownload: d.WatermarkOnDownload,
-		WatermarkTemplate:   spaces.NormalizeWatermarkTemplate(d.WatermarkTemplate),
-		OwnerAccountID:      d.OwnerAccountID,
+		WatermarkEnabled:          d.WatermarkEnabled,
+		WatermarkOnDownload:       d.WatermarkOnDownload,
+		WatermarkTemplate:         spaces.NormalizeWatermarkTemplate(d.WatermarkTemplate),
+		DefaultSensitivityLabelID: d.DefaultSensitivityLabelID,
+		OwnerAccountID:            d.OwnerAccountID,
 		OwnerTeamID:         d.OwnerTeamID,
 		QuotaBytes:          d.QuotaBytes,
 		QuotaWarningPercent: warnPct,
@@ -749,9 +785,10 @@ func toNode(d nodeDoc, dec ACLDecision) api.Node {
 		SizeBytes:        d.SizeBytes,
 		MIMEType:         d.MIMEType,
 		PreviewKind:      d.PreviewKind,
-		ETag:             d.ETag,
-		Tags:             tags,
-		OwnerAccountID:   d.OwnerAccountID,
+		ETag:               d.ETag,
+		Tags:               tags,
+		SensitivityLabelID: d.SensitivityLabelID,
+		OwnerAccountID:     d.OwnerAccountID,
 		LifecycleStatus:  d.LifecycleStatus,
 		EffectiveAt:      d.EffectiveAt,
 		ReviewCycleDays:  d.ReviewCycleDays,
@@ -1029,14 +1066,32 @@ func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived
 }
 
 func (s *Store) AdminListSpaces(ctx context.Context, includeArchived bool, page, pageSize int) ([]api.Space, int64, error) {
+	return s.AdminListSpacesFiltered(ctx, "", includeArchived, page, pageSize)
+}
+
+func (s *Store) AdminListSpacesFiltered(ctx context.Context, query string, includeArchived bool, page, pageSize int) ([]api.Space, int64, error) {
 	st, err := s.store()
 	if err != nil {
 		return nil, 0, err
 	}
-	filter := datastore.All()
-	if !includeArchived {
-		filter = datastore.Exists("archivedAt", false)
+	if page < 1 {
+		page = 1
 	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 50
+	}
+	var conds []datastore.Filter
+	if !includeArchived {
+		conds = append(conds, datastore.Exists("archivedAt", false))
+	}
+	if kw := strings.TrimSpace(query); kw != "" {
+		conds = append(conds, datastore.Or(
+			datastore.ContainsFold("name", kw),
+			datastore.ContainsFold("slug", kw),
+			datastore.ContainsFold("description", kw),
+		))
+	}
+	filter := datastore.And(conds...)
 	skip := int64((page - 1) * pageSize)
 	var total int64
 	var docs []spaceDoc
@@ -1140,10 +1195,11 @@ func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.S
 		HeadRevision:        0,
 		TrashRetentionDays:  retention,
 		MaxFileSizeBytes:    in.MaxFileSizeBytes,
-		WatermarkEnabled:    in.WatermarkEnabled,
-		WatermarkOnDownload: in.WatermarkOnDownload,
-		WatermarkTemplate:   spaces.NormalizeWatermarkTemplate(in.WatermarkTemplate),
-		OwnerAccountID:      in.Actor.AccountID,
+		WatermarkEnabled:          in.WatermarkEnabled,
+		WatermarkOnDownload:       in.WatermarkOnDownload,
+		WatermarkTemplate:         spaces.NormalizeWatermarkTemplate(in.WatermarkTemplate),
+		DefaultSensitivityLabelID: strings.TrimSpace(in.DefaultSensitivityLabelID),
+		OwnerAccountID:            in.Actor.AccountID,
 		OwnerTeamID:         strings.TrimSpace(in.OwnerTeamID),
 		QuotaBytes:          in.QuotaBytes,
 		QuotaWarningPercent: warnPct,
@@ -1257,6 +1313,14 @@ func (s *Store) UpdateSpace(ctx context.Context, in api.UpdateSpaceInput) (api.S
 	}
 	if in.WatermarkTemplate != nil {
 		upd = upd.Set("watermarkTemplate", spaces.NormalizeWatermarkTemplate(*in.WatermarkTemplate))
+	}
+	if in.DefaultSensitivityLabelID != nil {
+		lbl := strings.TrimSpace(*in.DefaultSensitivityLabelID)
+		if lbl == "" {
+			upd = upd.Unset("defaultSensitivityLabelId")
+		} else {
+			upd = upd.Set("defaultSensitivityLabelId", lbl)
+		}
 	}
 	if in.OwnerTeamID != nil {
 		upd = upd.Set("ownerTeamId", strings.TrimSpace(*in.OwnerTeamID))
@@ -1603,11 +1667,16 @@ func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string
 	if err != nil {
 		return api.PreviewSession{}, err
 	}
+	sensPol, err := s.resolveNodeSensitivity(ctx, sp, doc)
+	if err != nil {
+		return api.PreviewSession{}, err
+	}
 	hash, size, mime, ver, err := s.resolveFileBlob(ctx, doc, versionNo, actor, dec)
 	if err != nil {
 		return api.PreviewSession{}, err
 	}
-	wm := s.watermarkText(sp, doc.Name, actor, false)
+	wmEnabled := sp.WatermarkEnabled || sensPol.ForceWatermark
+	wm := s.watermarkText(sp, doc.Name, actor, sensPol.ForceWatermark)
 	grant, err := s.blobGrants.IssuePreviewGrant(ctx, StreamGrantInput{
 		SHA256:        hash,
 		Filename:      doc.Name,
@@ -1629,9 +1698,9 @@ func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string
 		SizeBytes:        size,
 		StreamURL:        grant.URL,
 		ExpiresAt:        grant.ExpiresAt,
-		WatermarkEnabled: sp.WatermarkEnabled,
+		WatermarkEnabled: wmEnabled,
 		WatermarkText:    wm,
-		CanDownload:      hasCap(dec, capDownload),
+		CanDownload:      hasCap(dec, capDownload) && !sensPol.DisableDownload,
 	}, nil
 }
 
@@ -1650,6 +1719,14 @@ func (s *Store) ReadTextContent(ctx context.Context, spaceID, nodeID string, ver
 	if err != nil {
 		return api.TextContent{}, err
 	}
+	sp, err := s.loadActiveSpace(ctx, spaceID)
+	if err != nil {
+		return api.TextContent{}, err
+	}
+	sensPol, err := s.resolveNodeSensitivity(ctx, sp, doc)
+	if err != nil {
+		return api.TextContent{}, err
+	}
 	hash, size, mime, ver, err := s.resolveFileBlob(ctx, doc, versionNo, actor, dec)
 	if err != nil {
 		return api.TextContent{}, err
@@ -1658,14 +1735,11 @@ func (s *Store) ReadTextContent(ctx context.Context, spaceID, nodeID string, ver
 	if err != nil {
 		return api.TextContent{}, api.ErrContentTooLarge
 	}
-	sp, err := s.loadActiveSpace(ctx, spaceID)
-	if err != nil {
-		return api.TextContent{}, err
-	}
 	s.trackNodeMetric(spaceID, doc.NodeID, 1, 0, 0)
+	wmEnabled := sp.WatermarkEnabled || sensPol.ForceWatermark
 	return api.TextContent{
-		WatermarkEnabled: sp.WatermarkEnabled,
-		WatermarkText:    s.watermarkText(sp, doc.Name, actor, false),
+		WatermarkEnabled: wmEnabled,
+		WatermarkText:    s.watermarkText(sp, doc.Name, actor, sensPol.ForceWatermark),
 		NodeID:           doc.NodeID,
 		VersionNo:        ver,
 		Name:             doc.Name,
@@ -1674,7 +1748,7 @@ func (s *Store) ReadTextContent(ctx context.Context, spaceID, nodeID string, ver
 		SizeBytes:        size,
 		Content:          string(data),
 		CanEdit:          hasCap(dec, capEdit),
-		CanDownload:      hasCap(dec, capDownload),
+		CanDownload:      hasCap(dec, capDownload) && !sensPol.DisableDownload,
 	}, nil
 }
 
@@ -1694,26 +1768,30 @@ func (s *Store) CreateDownloadSession(ctx context.Context, spaceID, nodeID strin
 	if err != nil {
 		return api.DownloadSession{}, err
 	}
+	sp, err := s.loadActiveSpace(ctx, spaceID)
+	if err != nil {
+		return api.DownloadSession{}, err
+	}
+	sensPol, err := s.resolveNodeSensitivity(ctx, sp, doc)
+	if err != nil {
+		return api.DownloadSession{}, err
+	}
 	var effPolicy EffectiveNodePolicy
 	if s.policyEval != nil {
 		if p, e := s.policyEval.EffectiveNodePolicy(ctx, spaceID, doc.NodeID, doc.AncestorIDs); e == nil {
 			effPolicy = p
 		}
 	}
-	if err := s.checkDownloadPolicy(ctx, doc, actor, effPolicy); err != nil {
+	if err := s.checkDownloadPolicyWithSensitivity(ctx, doc, actor, effPolicy, sensPol); err != nil {
 		return api.DownloadSession{}, err
 	}
 	hash, size, mime, ver, err := s.resolveFileBlob(ctx, doc, versionNo, actor, dec)
 	if err != nil {
 		return api.DownloadSession{}, err
 	}
-	sp, err := s.loadActiveSpace(ctx, spaceID)
-	if err != nil {
-		return api.DownloadSession{}, err
-	}
 	dlWatermark := ""
-	if sp.WatermarkEnabled && sp.WatermarkOnDownload {
-		dlWatermark = s.watermarkText(sp, doc.Name, actor, false)
+	if (sp.WatermarkEnabled && sp.WatermarkOnDownload) || sensPol.ForceWatermark {
+		dlWatermark = s.watermarkText(sp, doc.Name, actor, sensPol.ForceWatermark)
 	}
 	grantInput := StreamGrantInput{
 		SHA256:        hash,
@@ -1723,10 +1801,11 @@ func (s *Store) CreateDownloadSession(ctx context.Context, spaceID, nodeID strin
 		WatermarkText: dlWatermark,
 		TTL:           defaultStreamGrantTTL,
 	}
+	allowedCIDRs := intersectAllowedCIDRs(effPolicy.AllowedCIDRs, sensPol.AllowedCidrs)
 	var grant PresignedGrant
-	if len(effPolicy.AllowedCIDRs) > 0 {
+	if len(allowedCIDRs) > 0 {
 		if cidrsSigner, ok := s.blobGrants.(blobGrantsWithCIDRs); ok {
-			grant, err = cidrsSigner.IssueDownloadGrantWithCIDRs(ctx, grantInput, effPolicy.AllowedCIDRs)
+			grant, err = cidrsSigner.IssueDownloadGrantWithCIDRs(ctx, grantInput, allowedCIDRs)
 		} else {
 			grant, err = s.blobGrants.IssueDownloadGrant(ctx, grantInput)
 		}
@@ -2132,7 +2211,7 @@ func (s *Store) ListRecentActivity(ctx context.Context, actor api.Actor, limit i
 	}
 	out := make([]api.RecentActivityItem, 0, len(docs))
 	for _, r := range docs {
-		out = append(out, api.RecentActivityItem{
+		item := api.RecentActivityItem{
 			SpaceID:        r.SpaceID,
 			SpaceName:      spaceNames[r.SpaceID],
 			RevisionNo:     r.RevisionNo,
@@ -2140,7 +2219,20 @@ func (s *Store) ListRecentActivity(ctx context.Context, actor api.Actor, limit i
 			Source:         r.Source,
 			Summary:        r.Summary,
 			CreatedAt:      r.CreatedAt,
-		})
+		}
+		if len(r.Changes) > 0 {
+			first := r.Changes[0]
+			item.NodeID = first.NodeID
+			item.Op = first.Op
+			p := strings.TrimSpace(first.Path)
+			if p == "" {
+				p = strings.TrimSpace(first.OldPath)
+			}
+			if p != "" {
+				item.NodeName = path.Base(p)
+			}
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }
@@ -2199,6 +2291,8 @@ type maintenanceOps struct {
 	runtimeCfg    runtimecfg.Reader
 	notifications NotificationsDispatcher
 	blobs         BlobStore
+	events        domainevents.Dispatcher
+	clock         clock.Source
 }
 
 func NewMaintenanceOps(router datastore.Router, aclLifecycle ACLLifecycle) api.MaintenanceOps {
@@ -2214,6 +2308,10 @@ func NewMaintenanceOpsWithBroker(router datastore.Router, aclLifecycle ACLLifecy
 }
 
 func NewMaintenanceOpsFull(router datastore.Router, aclLifecycle ACLLifecycle, broker realtime.Broker, retention RetentionGuard, runtimeCfg runtimecfg.Reader, notifications NotificationsDispatcher, blobs BlobStore) api.MaintenanceOps {
+	return NewMaintenanceOpsWithEvents(router, aclLifecycle, broker, retention, runtimeCfg, notifications, blobs, nil, nil)
+}
+
+func NewMaintenanceOpsWithEvents(router datastore.Router, aclLifecycle ACLLifecycle, broker realtime.Broker, retention RetentionGuard, runtimeCfg runtimecfg.Reader, notifications NotificationsDispatcher, blobs BlobStore, events domainevents.Dispatcher, clk clock.Source) api.MaintenanceOps {
 	var handle datastore.Handle
 	if router != nil {
 		handle = router.For(OwnerID)
@@ -2227,6 +2325,8 @@ func NewMaintenanceOpsFull(router datastore.Router, aclLifecycle ACLLifecycle, b
 		runtimeCfg:    runtimeCfg,
 		notifications: notifications,
 		blobs:         blobs,
+		events:        events,
+		clock:         clk,
 	}
 }
 

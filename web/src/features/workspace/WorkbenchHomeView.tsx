@@ -12,12 +12,15 @@ import { useUserDirectoryStore } from '@/stores/userDirectory'
 import {
   Activity,
   ArrowRight,
+  Clock,
   FileText,
   Folder,
   FolderKanban,
   Loader2,
+  Share2,
   ShieldCheck,
   Star,
+  Tag,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -73,6 +76,69 @@ export function WorkbenchHomeView() {
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">{t('workbench.title')}</h1>
         <p className="text-sm text-muted-foreground">{t('workbench.subtitle')}</p>
+      </div>
+
+      {/* Personal Quick Views */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => navigate('/recent')}
+          data-testid="workbench-quick-recent"
+          className="group flex items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3.5 text-left transition-all hover:border-primary/50 hover:shadow-xs"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Clock className="size-4.5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold group-hover:text-primary transition-colors">
+                {t('nav.recent')}
+              </p>
+              <p className="truncate text-xs text-muted-foreground">{t('recentView.subtitle')}</p>
+            </div>
+          </div>
+          <ArrowRight className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/tags')}
+          data-testid="workbench-quick-tags"
+          className="group flex items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3.5 text-left transition-all hover:border-primary/50 hover:shadow-xs"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Tag className="size-4.5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold group-hover:text-primary transition-colors">
+                {t('nav.tags')}
+              </p>
+              <p className="truncate text-xs text-muted-foreground">{t('tagsView.subtitle')}</p>
+            </div>
+          </div>
+          <ArrowRight className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/shares')}
+          data-testid="workbench-quick-shares"
+          className="group flex items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3.5 text-left transition-all hover:border-primary/50 hover:shadow-xs"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Share2 className="size-4.5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold group-hover:text-primary transition-colors">
+                {t('nav.shares')}
+              </p>
+              <p className="truncate text-xs text-muted-foreground">{t('myShares.subtitle')}</p>
+            </div>
+          </div>
+          <ArrowRight className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" />
+        </button>
       </div>
 
       {/* Visible Spaces Grid */}

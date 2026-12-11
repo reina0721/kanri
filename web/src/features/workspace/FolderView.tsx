@@ -36,10 +36,17 @@ import { NewFromTemplateModal } from '@/features/templates/NewFromTemplateModal'
 import { resolveApiUrl } from '@/lib/api/client'
 import { isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
+import * as previewAPI from '@/lib/api/preview'
 import type { BreadcrumbItem, Space, SpaceNode, TextContentPayload } from '@/lib/api/types'
-import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
+import {
+  hasCapability,
+  isImageFile,
+  isMarkdownFile,
+  isOfficeFile,
+  isPdfFile,
+} from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
-import { formatRelativeTime } from '@/lib/dateLocale'
+import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'
 import {
   extractDroppedEntries,
   extractInputEntries,
@@ -47,11 +54,17 @@ import {
 } from '@/lib/upload/uploadManager'
 import { validateWindowsFilename } from '@/lib/windowsFilename'
 import { useDrawersStore } from '@/stores/drawers'
+import { isLockActive, useLocksStore } from '@/stores/locks'
 import { useRealtimeStore } from '@/stores/realtime'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useStepUpStore } from '@/stores/stepUp'
 import { ROOT_KEY, useTreeStore } from '@/stores/tree'
+import { useUserDirectoryStore } from '@/stores/userDirectory'
 import { useUserSettingsStore } from '@/stores/userSettings'
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   BookOpen,
   Copy,
   File,
@@ -66,9 +79,12 @@ import {
   List,
   Loader2,
   Lock,
+  LockKeyhole,
   MoreHorizontal,
   Move,
   Pencil,
+  Search,
+  Settings,
   Share2,
   Shield,
   Sparkles,
@@ -85,6 +101,42 @@ import { BatchTagsDialog, type BatchTagsSubmission } from './BatchTagsDialog'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
 
 const EMPTY_NODES: SpaceNode[] = []
+
+type FolderSortField = 'name' | 'size' | 'version' | 'updated'
+type FolderSortDir = 'asc' | 'desc'
+
+function isThumbnailCandidate(item: SpaceNode): boolean {
+  if (item.kind !== 'file' || item.traverseOnly) return false
+  if (!hasCapability(item.effectiveCapabilities, 'preview')) return false
+  return (
+    isImageFile(item.name, item.mimeType, item.previewKind) ||
+    isPdfFile(item.name, item.mimeType, item.previewKind) ||
+    isOfficeFile(item.name, item.mimeType, item.previewKind)
+  )
+}
+
+function GridCardThumbnail({ spaceId, item }: { spaceId: string; item: SpaceNode }) {
+  const [failed, setFailed] = useState(false)
+  const canThumb = isThumbnailCandidate(item) && !failed
+
+  if (!canThumb) {
+    return null
+  }
+
+  return (
+    <div className="relative h-28 w-full overflow-hidden rounded-lg border border-border/60 bg-muted/30">
+      <img
+        src={previewAPI.getNodeThumbnailUrl(spaceId, item.nodeId)}
+        alt={item.name}
+        loading="lazy"
+        crossOrigin="use-credentials"
+        onError={() => setFailed(true)}
+        data-testid={`folder-thumb-${item.nodeId}`}
+        className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+      />
+    </div>
+  )
+}
 
 interface FolderViewProps {
   space: Space
@@ -105,6 +157,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
 
   const parentKey = folder?.nodeId || ROOT_KEY
   const children = useTreeStore((s) => s.childrenByParent[parentKey] ?? EMPTY_NODES)
+  const nodesById = useTreeStore((s) => s.nodesById)
   const hasMore = useTreeStore((s) => Boolean(s.hasMoreByParent[parentKey]))
   const loading = useTreeStore((s) => Boolean(s.loadingParents[parentKey]))
   const loadChildren = useTreeStore((s) => s.loadChildren)
@@ -119,9 +172,18 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const enqueueFiles = useUploadQueueStore((s) => s.enqueueFiles)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
   const retention = useSpaceRetentionStatus(space.spaceId)
+  const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
+  const spaceLocks = useLocksStore((s) => s.locksBySpace[space.spaceId])
+  const loadSpaceLocks = useLocksStore((s) => s.loadSpaceLocks)
+  const usersById = useUserDirectoryStore((s) => s.usersById)
 
   const [readme, setReadme] = useState<TextContentPayload | null>(null)
   const [dragActive, setDragActive] = useState(false)
+  const [sortBy, setSortBy] = useState<FolderSortField>('name')
+  const [sortDir, setSortDir] = useState<FolderSortDir>('asc')
+  const [quickFilter, setQuickFilter] = useState('')
+  const [draggedNodeId, setDraggedNodeId] = useState<string | null>(null)
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null)
 
   const [createKind, setCreateKind] = useState<'folder' | 'doc' | null>(null)
   const [createName, setCreateName] = useState('')
@@ -144,6 +206,9 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
 
   useEffect(() => {
     setSelectedIds(new Set())
+    setQuickFilter('')
+    setDraggedNodeId(null)
+    setDragOverFolderId(null)
   }, [space.spaceId, folder?.nodeId])
 
   const isTraverseOnly = Boolean(folder?.traverseOnly)
@@ -153,11 +218,136 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const canOverwrite = !isTraverseOnly && hasCapability(caps, 'edit')
   const canShareFolder = Boolean(folder && !isTraverseOnly && hasCapability(caps, 'share'))
   const canManageAcl = !isTraverseOnly && hasCapability(caps, 'manage_acl')
+  const canOpenSpaceSettings = hasCapability(space.effectiveCapabilities, 'manage_acl')
+
+  const toggleSort = useCallback((field: FolderSortField) => {
+    setSortBy((prevField) => {
+      if (prevField === field) {
+        setSortDir((prevDir) => (prevDir === 'asc' ? 'desc' : 'asc'))
+        return prevField
+      }
+      setSortDir(field === 'name' ? 'asc' : 'desc')
+      return field
+    })
+  }, [])
+
+  const visibleChildren = useMemo(() => {
+    const q = quickFilter.trim().toLowerCase()
+    const tagQuery = q.startsWith('#') ? q.slice(1) : q
+    const filtered = q
+      ? children.filter((item) => {
+          if (item.name.toLowerCase().includes(q)) return true
+          if (item.tags?.some((tg) => tg.toLowerCase().includes(tagQuery))) return true
+          return false
+        })
+      : children
+
+    const dir = sortDir === 'asc' ? 1 : -1
+    return [...filtered].sort((a, b) => {
+      // Keep folders grouped first cleanly regardless of sort field/direction
+      if (a.kind !== b.kind) {
+        return a.kind === 'folder' ? -1 : 1
+      }
+      let cmp = 0
+      if (sortBy === 'name') {
+        cmp = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+      } else if (sortBy === 'size') {
+        cmp = (a.sizeBytes ?? 0) - (b.sizeBytes ?? 0)
+      } else if (sortBy === 'version') {
+        cmp = (a.currentVersionNo ?? 0) - (b.currentVersionNo ?? 0)
+      } else if (sortBy === 'updated') {
+        cmp = (Date.parse(a.updatedAt) || 0) - (Date.parse(b.updatedAt) || 0)
+      }
+      if (cmp !== 0) return cmp * dir
+      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+    })
+  }, [children, quickFilter, sortBy, sortDir])
+
+  const resolveNodeById = useCallback(
+    (nodeId: string): SpaceNode | undefined =>
+      nodesById[nodeId] ?? children.find((c) => c.nodeId === nodeId),
+    [nodesById, children],
+  )
+
+  const canDropIntoFolderNode = useCallback(
+    (sourceNodeId: string | null, destFolder: SpaceNode): boolean => {
+      if (!sourceNodeId) return false
+      if (destFolder.kind !== 'folder' || destFolder.traverseOnly) return false
+      if (destFolder.nodeId === sourceNodeId) return false
+      if (destFolder.ancestorIds?.includes(sourceNodeId)) return false
+      const src = resolveNodeById(sourceNodeId)
+      if (src) {
+        if (!hasCapability(src.effectiveCapabilities, 'rename_move') || src.traverseOnly) {
+          return false
+        }
+        if ((src.parentId || '') === destFolder.nodeId) return false
+      }
+      return (
+        hasCapability(destFolder.effectiveCapabilities, 'create') ||
+        hasCapability(destFolder.effectiveCapabilities, 'rename_move')
+      )
+    },
+    [resolveNodeById],
+  )
+
+  const canDropIntoBreadcrumb = useCallback(
+    (sourceNodeId: string, targetParentId: string): boolean => {
+      if (!sourceNodeId || sourceNodeId === targetParentId) return false
+      const src = resolveNodeById(sourceNodeId)
+      if (!src) return false
+      if (src.traverseOnly || !hasCapability(src.effectiveCapabilities, 'rename_move')) return false
+      if ((src.parentId || '') === targetParentId) return false
+      if (targetParentId === '') {
+        return (
+          hasCapability(space.effectiveCapabilities, 'create') ||
+          hasCapability(space.effectiveCapabilities, 'rename_move')
+        )
+      }
+      const targetNode = nodesById[targetParentId]
+      if (targetNode) {
+        if (targetNode.traverseOnly || targetNode.ancestorIds?.includes(sourceNodeId)) return false
+      }
+      return true
+    },
+    [resolveNodeById, space.effectiveCapabilities, nodesById],
+  )
+
+  const handleInternalNodeDrop = useCallback(
+    async (sourceNodeId: string, targetParentId: string) => {
+      if (!sourceNodeId || sourceNodeId === targetParentId) return
+      const src = resolveNodeById(sourceNodeId)
+      if (src && (src.parentId || '') === targetParentId) return
+      try {
+        await nodesAPI.updateNode(space.spaceId, sourceNodeId, {
+          parentId: targetParentId,
+        })
+        await reloadAllLoaded(space.spaceId)
+        toast.success(t('common.move'))
+      } catch (err) {
+        toast.error(mapApiError(err, t('common.unknownError')).message)
+      }
+    },
+    [resolveNodeById, space.spaceId, reloadAllLoaded, t],
+  )
+
+  const renderSortIcon = (field: FolderSortField) => {
+    if (sortBy !== field) {
+      return <ArrowUpDown className="size-3 opacity-45" />
+    }
+    return sortDir === 'asc' ? (
+      <ArrowUp className="size-3 text-primary" />
+    ) : (
+      <ArrowDown className="size-3 text-primary" />
+    )
+  }
 
   useEffect(() => {
     useTreeStore.getState().setSpace(space.spaceId)
     void loadChildren(space.spaceId, folder?.nodeId)
-  }, [space.spaceId, folder?.nodeId, refreshNonce, loadChildren])
+    if (locksEnabled) {
+      void loadSpaceLocks(space.spaceId)
+    }
+  }, [space.spaceId, folder?.nodeId, refreshNonce, loadChildren, locksEnabled, loadSpaceLocks])
 
   const readmeNode = useMemo(
     () =>
@@ -276,8 +466,8 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   }
 
   const selectableChildren = useMemo(
-    () => children.filter((c) => !c.traverseOnly),
-    [children],
+    () => visibleChildren.filter((c) => !c.traverseOnly),
+    [visibleChildren],
   )
   const selectedNodes = useMemo(
     () => selectableChildren.filter((c) => selectedIds.has(c.nodeId)),
@@ -589,6 +779,37 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
     )
   }
 
+  const renderLockIndicator = (item: SpaceNode) => {
+    if (!locksEnabled || item.kind !== 'file' || !spaceLocks) return null
+    const lock = spaceLocks[item.nodeId]
+    if (!isLockActive(lock) || !lock) return null
+    const holder = lock.holderId ? usersById[lock.holderId] : undefined
+    const holderName =
+      holder?.nickname?.trim() || holder?.username?.trim() || lock.holderId.slice(0, 8)
+    const tip = t('locks.indicatorTooltip', {
+      kind:
+        lock.kind === 'exclusive'
+          ? t('locks.kindExclusive')
+          : t('locks.kindAdvisory'),
+      name: holderName,
+      expiresAt: formatDateTime(lock.expiresAt, i18n.language),
+    })
+    return (
+      <TooltipWrapper label={tip}>
+        <span
+          data-testid={`folder-node-lock-${item.nodeId}`}
+          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+            lock.kind === 'exclusive'
+              ? 'bg-destructive/15 text-destructive'
+              : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+          }`}
+        >
+          <LockKeyhole className="size-2.5" />
+          <span>{holderName}</span>
+        </span>
+      </TooltipWrapper>
+    )
+  }
 
   return (
     <div
@@ -616,13 +837,20 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
         dragDepthRef.current = 0
         setDragActive(false)
         if (!canUpload) return
+        if (!e.dataTransfer.types.includes('Files')) return
         if (e.dataTransfer.items?.length || e.dataTransfer.files?.length) {
           e.preventDefault()
           void extractDroppedEntries(e.dataTransfer).then(handleEnqueueUpload)
         }
       }}
     >
-      <BreadcrumbsBar space={space} breadcrumbs={breadcrumbs} />
+      <BreadcrumbsBar
+        space={space}
+        breadcrumbs={breadcrumbs}
+        draggedNodeId={draggedNodeId}
+        canDropNode={canDropIntoBreadcrumb}
+        onDropNode={handleInternalNodeDrop}
+      />
 
       <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
         <div className="space-y-1">
@@ -757,6 +985,18 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
               <span>{t('tree.permissions')}</span>
             </Button>
           )}
+          {canOpenSpaceSettings && !folder && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => navigate(`/s/${space.spaceId}/settings`)}
+              className="gap-1.5"
+              data-testid="folder-space-settings-btn"
+            >
+              <Settings className="size-4" />
+              <span>{t('nav.spaceSettings')}</span>
+            </Button>
+          )}
           <div className="flex items-center rounded-md border bg-muted-surface/40 p-0.5">
             <Button
               type="button"
@@ -831,189 +1071,417 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
             <p className="max-w-md text-xs text-muted-foreground">{t('folder.dropZoneHint')}</p>
           )}
         </div>
-      ) : defaultViewMode === 'grid' ? (
+      ) : (
         <div className="space-y-3">
-          {selectableChildren.length > 0 && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Checkbox
-                checked={allSelected ? true : someSelected ? 'indeterminate' : false}
-                onCheckedChange={toggleSelectAll}
-                aria-label={t('batch.selectAll')}
-                data-testid="folder-select-all-grid"
+          {/* Quick filter & grid sort bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative w-full max-w-xs">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
+              <Input
+                value={quickFilter}
+                onChange={(e) => setQuickFilter(e.target.value)}
+                placeholder={t('folder.quickFilterPlaceholder')}
+                className="h-8 pl-8 pr-7 text-xs"
+                aria-label={t('folder.quickFilterPlaceholder')}
+                data-testid="folder-quick-filter"
               />
-              <span>{t('batch.selectAll')}</span>
+              {quickFilter && (
+                <button
+                  type="button"
+                  onClick={() => setQuickFilter('')}
+                  aria-label={t('search.clearFilters')}
+                  className="absolute right-2 top-2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+
+            {defaultViewMode === 'grid' && (
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="text-muted-foreground">{t('folder.sortByLabel')}</span>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as FolderSortField)}
+                  aria-label={t('folder.sortByLabel')}
+                  data-testid="folder-grid-sort-select"
+                  className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                >
+                  <option value="name">{t('folder.nameCol')}</option>
+                  <option value="size">{t('folder.sizeCol')}</option>
+                  <option value="version">{t('folder.versionCol')}</option>
+                  <option value="updated">{t('folder.updatedCol')}</option>
+                </select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="h-8 w-8"
+                  onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+                  title={sortDir === 'asc' ? t('folder.sortAsc') : t('folder.sortDesc')}
+                  aria-label={sortDir === 'asc' ? t('folder.sortAsc') : t('folder.sortDesc')}
+                  data-testid="folder-grid-sort-dir"
+                >
+                  {sortDir === 'asc' ? (
+                    <ArrowUp className="size-3.5" />
+                  ) : (
+                    <ArrowDown className="size-3.5" />
+                  )}
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {visibleChildren.length === 0 ? (
+            <div
+              className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-12 text-center"
+              data-testid="folder-filter-empty"
+            >
+              <Search className="size-7 text-muted-foreground/40" />
+              <p className="text-sm text-muted-foreground">{t('folder.filterNoMatches')}</p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setQuickFilter('')}
+              >
+                {t('search.clearFilters')}
+              </Button>
+            </div>
+          ) : defaultViewMode === 'grid' ? (
+            <div className="space-y-3">
+              {selectableChildren.length > 0 && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Checkbox
+                    checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                    onCheckedChange={toggleSelectAll}
+                    aria-label={t('batch.selectAll')}
+                    data-testid="folder-select-all-grid"
+                  />
+                  <span>{t('batch.selectAll')}</span>
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {visibleChildren.map((item) => {
+                  const isSelected = selectedIds.has(item.nodeId)
+                  const canDrag =
+                    !item.traverseOnly && hasCapability(item.effectiveCapabilities, 'rename_move')
+                  const isDropTarget = dragOverFolderId === item.nodeId
+                  return (
+                    <div
+                      key={item.nodeId}
+                      role="button"
+                      tabIndex={0}
+                      draggable={canDrag}
+                      onDragStart={(e) => {
+                        if (!canDrag) return
+                        setDraggedNodeId(item.nodeId)
+                        e.dataTransfer.setData('text/plain', item.nodeId)
+                        e.dataTransfer.effectAllowed = 'move'
+                      }}
+                      onDragEnd={() => {
+                        setDraggedNodeId(null)
+                        setDragOverFolderId(null)
+                      }}
+                      onDragOver={(e) => {
+                        if (e.dataTransfer.types.includes('Files')) return
+                        const srcId = draggedNodeId || e.dataTransfer.getData('text/plain')
+                        if (!canDropIntoFolderNode(srcId, item)) return
+                        e.preventDefault()
+                        e.stopPropagation()
+                        e.dataTransfer.dropEffect = 'move'
+                        setDragOverFolderId(item.nodeId)
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverFolderId === item.nodeId) setDragOverFolderId(null)
+                      }}
+                      onDrop={(e) => {
+                        if (e.dataTransfer.types.includes('Files')) return
+                        const srcId = draggedNodeId || e.dataTransfer.getData('text/plain')
+                        setDraggedNodeId(null)
+                        setDragOverFolderId(null)
+                        if (!canDropIntoFolderNode(srcId, item)) return
+                        e.preventDefault()
+                        e.stopPropagation()
+                        void handleInternalNodeDrop(srcId, item.nodeId)
+                      }}
+                      onClick={() => navigate(`/s/${space.spaceId}/node/${item.nodeId}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          navigate(`/s/${space.spaceId}/node/${item.nodeId}`)
+                        }
+                      }}
+                      className={`group flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-all hover:border-primary/40 hover:shadow-xs cursor-pointer ${
+                        isSelected ? 'border-primary bg-primary/5' : ''
+                      } ${isDropTarget ? 'ring-2 ring-primary/60 bg-primary/5' : ''}`}
+                      data-testid={`folder-card-${item.name}`}
+                    >
+                      <GridCardThumbnail spaceId={space.spaceId} item={item} />
+                      <div className="flex items-center gap-2">
+                        {!item.traverseOnly && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            onKeyDown={(e) => e.stopPropagation()}
+                          >
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={() => toggleSelectNode(item.nodeId)}
+                              aria-label={item.name}
+                              data-testid={`folder-select-${item.name}`}
+                            />
+                          </div>
+                        )}
+                        {item.kind === 'folder' ? (
+                          <Folder className="size-5 shrink-0 text-amber-500" />
+                        ) : isMarkdownFile(item.name, item.mimeType) ? (
+                          <FileText className="size-5 shrink-0 text-primary" />
+                        ) : (
+                          <File className="size-5 shrink-0 text-muted-foreground" />
+                        )}
+                        <span className="truncate font-medium flex-1">{item.name}</span>
+                        {renderLockIndicator(item)}
+                        {item.traverseOnly && (
+                          <Lock className="size-3.5 shrink-0 text-muted-foreground" />
+                        )}
+                        {renderItemActions(item)}
+                      </div>
+                      {item.tags && item.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {item.tags.slice(0, 3).map((tag) => (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                navigate(`/tags?tag=${encodeURIComponent(tag)}`)
+                              }}
+                              className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-primary/15 hover:text-primary transition-colors"
+                            >
+                              #{tag}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between text-xs text-muted-foreground mt-auto">
+                        <span>
+                          {item.kind === 'file' && item.sizeBytes !== undefined
+                            ? formatBytes(item.sizeBytes)
+                            : ''}
+                        </span>
+                        <span>{formatRelativeTime(item.updatedAt, i18n.language)}</span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-xl border bg-card">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b bg-muted-surface/40 text-left text-xs text-muted-foreground">
+                    {selectableChildren.length > 0 && (
+                      <th className="w-10 px-3 py-2.5">
+                        <Checkbox
+                          checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                          onCheckedChange={toggleSelectAll}
+                          aria-label={t('batch.selectAll')}
+                          data-testid="folder-select-all"
+                        />
+                      </th>
+                    )}
+                    <th
+                      className="px-4 py-2.5 font-medium"
+                      aria-sort={
+                        sortBy === 'name' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+                      }
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSort('name')}
+                        data-testid="folder-sort-name"
+                        className="inline-flex items-center gap-1 hover:text-foreground"
+                      >
+                        <span>{t('folder.nameCol')}</span>
+                        {renderSortIcon('name')}
+                      </button>
+                    </th>
+                    <th
+                      className="hidden px-4 py-2.5 font-medium sm:table-cell"
+                      aria-sort={
+                        sortBy === 'size' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+                      }
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSort('size')}
+                        data-testid="folder-sort-size"
+                        className="inline-flex items-center gap-1 hover:text-foreground"
+                      >
+                        <span>{t('folder.sizeCol')}</span>
+                        {renderSortIcon('size')}
+                      </button>
+                    </th>
+                    <th
+                      className="hidden px-4 py-2.5 font-medium md:table-cell"
+                      aria-sort={
+                        sortBy === 'version'
+                          ? sortDir === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                          : 'none'
+                      }
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSort('version')}
+                        data-testid="folder-sort-version"
+                        className="inline-flex items-center gap-1 hover:text-foreground"
+                      >
+                        <span>{t('folder.versionCol')}</span>
+                        {renderSortIcon('version')}
+                      </button>
+                    </th>
+                    <th
+                      className="px-4 py-2.5 text-right font-medium"
+                      aria-sort={
+                        sortBy === 'updated'
+                          ? sortDir === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                          : 'none'
+                      }
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSort('updated')}
+                        data-testid="folder-sort-updated"
+                        className="inline-flex items-center gap-1 hover:text-foreground ml-auto"
+                      >
+                        <span>{t('folder.updatedCol')}</span>
+                        {renderSortIcon('updated')}
+                      </button>
+                    </th>
+                    <th className="w-10 px-2 py-2.5" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {visibleChildren.map((item) => {
+                    const isSelected = selectedIds.has(item.nodeId)
+                    const canDrag =
+                      !item.traverseOnly && hasCapability(item.effectiveCapabilities, 'rename_move')
+                    const isDropTarget = dragOverFolderId === item.nodeId
+                    return (
+                      <tr
+                        key={item.nodeId}
+                        draggable={canDrag}
+                        onDragStart={(e) => {
+                          if (!canDrag) return
+                          setDraggedNodeId(item.nodeId)
+                          e.dataTransfer.setData('text/plain', item.nodeId)
+                          e.dataTransfer.effectAllowed = 'move'
+                        }}
+                        onDragEnd={() => {
+                          setDraggedNodeId(null)
+                          setDragOverFolderId(null)
+                        }}
+                        onDragOver={(e) => {
+                          if (e.dataTransfer.types.includes('Files')) return
+                          const srcId = draggedNodeId || e.dataTransfer.getData('text/plain')
+                          if (!canDropIntoFolderNode(srcId, item)) return
+                          e.preventDefault()
+                          e.stopPropagation()
+                          e.dataTransfer.dropEffect = 'move'
+                          setDragOverFolderId(item.nodeId)
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverFolderId === item.nodeId) setDragOverFolderId(null)
+                        }}
+                        onDrop={(e) => {
+                          if (e.dataTransfer.types.includes('Files')) return
+                          const srcId = draggedNodeId || e.dataTransfer.getData('text/plain')
+                          setDraggedNodeId(null)
+                          setDragOverFolderId(null)
+                          if (!canDropIntoFolderNode(srcId, item)) return
+                          e.preventDefault()
+                          e.stopPropagation()
+                          void handleInternalNodeDrop(srcId, item.nodeId)
+                        }}
+                        onClick={() => navigate(`/s/${space.spaceId}/node/${item.nodeId}`)}
+                        className={`cursor-pointer transition-colors hover:bg-muted-surface/50 ${
+                          isSelected ? 'bg-primary/5' : ''
+                        } ${isDropTarget ? 'ring-2 ring-inset ring-primary/60 bg-primary/10' : ''}`}
+                        data-testid={`folder-row-${item.name}`}
+                      >
+                        {selectableChildren.length > 0 && (
+                          <td
+                            className="px-3 py-2.5"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {!item.traverseOnly && (
+                              <Checkbox
+                                checked={isSelected}
+                                onCheckedChange={() => toggleSelectNode(item.nodeId)}
+                                aria-label={item.name}
+                                data-testid={`folder-select-${item.name}`}
+                              />
+                            )}
+                          </td>
+                        )}
+                        <td className="px-4 py-2.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {item.kind === 'folder' ? (
+                              <Folder className="size-4 shrink-0 text-amber-500" />
+                            ) : isMarkdownFile(item.name, item.mimeType) ? (
+                              <FileText className="size-4 shrink-0 text-primary" />
+                            ) : (
+                              <File className="size-4 shrink-0 text-muted-foreground" />
+                            )}
+                            <span className="font-medium">{item.name}</span>
+                            {renderLockIndicator(item)}
+                            {item.traverseOnly && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-muted-surface px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                <Lock className="size-2.5" />
+                                {t('tree.traverseOnlyBadge')}
+                              </span>
+                            )}
+                            {item.tags?.slice(0, 3).map((tag) => (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  navigate(`/tags?tag=${encodeURIComponent(tag)}`)
+                                }}
+                                className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-primary/15 hover:text-primary transition-colors"
+                              >
+                                #{tag}
+                              </button>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="hidden px-4 py-2.5 text-xs text-muted-foreground sm:table-cell">
+                          {item.kind === 'file' && item.sizeBytes !== undefined
+                            ? formatBytes(item.sizeBytes)
+                            : '—'}
+                        </td>
+                        <td className="hidden px-4 py-2.5 text-xs text-muted-foreground md:table-cell">
+                          {item.kind === 'file' && item.currentVersionNo
+                            ? t('viewer.versionTag', { version: item.currentVersionNo })
+                            : '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-xs text-muted-foreground">
+                          {formatRelativeTime(item.updatedAt, i18n.language) || '—'}
+                        </td>
+                        <td className="px-2 py-2.5 text-right">{renderItemActions(item)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {children.map((item) => {
-              const isSelected = selectedIds.has(item.nodeId)
-              return (
-                <div
-                  key={item.nodeId}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => navigate(`/s/${space.spaceId}/node/${item.nodeId}`)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      navigate(`/s/${space.spaceId}/node/${item.nodeId}`)
-                    }
-                  }}
-                  className={`flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-all hover:border-primary/40 hover:shadow-xs cursor-pointer ${
-                    isSelected ? 'border-primary bg-primary/5' : ''
-                  }`}
-                  data-testid={`folder-card-${item.name}`}
-                >
-                  <div className="flex items-center gap-2">
-                    {!item.traverseOnly && (
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        onKeyDown={(e) => e.stopPropagation()}
-                      >
-                        <Checkbox
-                          checked={isSelected}
-                          onCheckedChange={() => toggleSelectNode(item.nodeId)}
-                          aria-label={item.name}
-                          data-testid={`folder-select-${item.name}`}
-                        />
-                      </div>
-                    )}
-                    {item.kind === 'folder' ? (
-                      <Folder className="size-5 shrink-0 text-amber-500" />
-                    ) : isMarkdownFile(item.name, item.mimeType) ? (
-                      <FileText className="size-5 shrink-0 text-primary" />
-                    ) : (
-                      <File className="size-5 shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="truncate font-medium flex-1">{item.name}</span>
-                    {item.traverseOnly && (
-                      <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                    )}
-                    {renderItemActions(item)}
-                  </div>
-                  {item.tags && item.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {item.tags.slice(0, 3).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between text-xs text-muted-foreground mt-auto">
-                    <span>
-                      {item.kind === 'file' && item.sizeBytes !== undefined
-                        ? formatBytes(item.sizeBytes)
-                        : ''}
-                    </span>
-                    <span>{formatRelativeTime(item.updatedAt, i18n.language)}</span>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-xl border bg-card">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b bg-muted-surface/40 text-left text-xs text-muted-foreground">
-                {selectableChildren.length > 0 && (
-                  <th className="w-10 px-3 py-2.5">
-                    <Checkbox
-                      checked={allSelected ? true : someSelected ? 'indeterminate' : false}
-                      onCheckedChange={toggleSelectAll}
-                      aria-label={t('batch.selectAll')}
-                      data-testid="folder-select-all"
-                    />
-                  </th>
-                )}
-                <th className="px-4 py-2.5 font-medium">{t('folder.nameCol')}</th>
-                <th className="hidden px-4 py-2.5 font-medium sm:table-cell">
-                  {t('folder.sizeCol')}
-                </th>
-                <th className="hidden px-4 py-2.5 font-medium md:table-cell">
-                  {t('folder.versionCol')}
-                </th>
-                <th className="px-4 py-2.5 text-right font-medium">{t('folder.updatedCol')}</th>
-                <th className="w-10 px-2 py-2.5" />
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {children.map((item) => {
-                const isSelected = selectedIds.has(item.nodeId)
-                return (
-                  <tr
-                    key={item.nodeId}
-                    onClick={() => navigate(`/s/${space.spaceId}/node/${item.nodeId}`)}
-                    className={`cursor-pointer transition-colors hover:bg-muted-surface/50 ${
-                      isSelected ? 'bg-primary/5' : ''
-                    }`}
-                    data-testid={`folder-row-${item.name}`}
-                  >
-                    {selectableChildren.length > 0 && (
-                      <td
-                        className="px-3 py-2.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {!item.traverseOnly && (
-                          <Checkbox
-                            checked={isSelected}
-                            onCheckedChange={() => toggleSelectNode(item.nodeId)}
-                            aria-label={item.name}
-                            data-testid={`folder-select-${item.name}`}
-                          />
-                        )}
-                      </td>
-                    )}
-                    <td className="px-4 py-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {item.kind === 'folder' ? (
-                          <Folder className="size-4 shrink-0 text-amber-500" />
-                        ) : isMarkdownFile(item.name, item.mimeType) ? (
-                          <FileText className="size-4 shrink-0 text-primary" />
-                        ) : (
-                          <File className="size-4 shrink-0 text-muted-foreground" />
-                        )}
-                        <span className="font-medium">{item.name}</span>
-                        {item.traverseOnly && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-muted-surface px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                            <Lock className="size-2.5" />
-                            {t('tree.traverseOnlyBadge')}
-                          </span>
-                        )}
-                        {item.tags?.slice(0, 3).map((tag) => (
-                          <span
-                            key={tag}
-                            className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                          >
-                            #{tag}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="hidden px-4 py-2.5 text-xs text-muted-foreground sm:table-cell">
-                      {item.kind === 'file' && item.sizeBytes !== undefined
-                        ? formatBytes(item.sizeBytes)
-                        : '—'}
-                    </td>
-                    <td className="hidden px-4 py-2.5 text-xs text-muted-foreground md:table-cell">
-                      {item.kind === 'file' && item.currentVersionNo
-                        ? t('viewer.versionTag', { version: item.currentVersionNo })
-                        : '—'}
-                    </td>
-                    <td className="px-4 py-2.5 text-right text-xs text-muted-foreground">
-                      {formatRelativeTime(item.updatedAt, i18n.language) || '—'}
-                    </td>
-                    <td className="px-2 py-2.5 text-right">{renderItemActions(item)}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
         </div>
       )}
 

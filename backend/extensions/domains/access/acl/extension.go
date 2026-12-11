@@ -9,6 +9,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/compliance"
 	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
@@ -36,13 +37,14 @@ func RegisterSetup(in SetupInputs) error {
 }
 
 type StoreInputs struct {
-	Units    spi.UnitSink
-	Router   datastore.Router
-	Teams    store.TeamsMembership
-	Cache    hotcache.Factory
-	Realtime realtime.Publisher
-	Broker   realtime.Broker
-	Clock    clock.Source
+	Units                  spi.UnitSink
+	Router                 datastore.Router
+	Teams                  store.TeamsMembership
+	Cache                  hotcache.Factory
+	Realtime               realtime.Publisher
+	Broker                 realtime.Broker
+	Clock                  clock.Source
+	ComplianceContributors compliance.SectionContributorSink
 }
 
 type StoreOutputs struct {
@@ -64,6 +66,15 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	handle.OnSwitch(st.PurgeCaches)
 	if in.Units != nil {
 		if err := in.Units.Add(st.Unit("domains.acl.store")); err != nil {
+			return StoreOutputs{}, err
+		}
+	}
+	if in.ComplianceContributors != nil {
+		if err := in.ComplianceContributors.AddSectionContributor(compliance.SectionContributor{
+			ID:      "permission_review",
+			Section: "permission_review",
+			Collect: st.CollectComplianceReview,
+		}); err != nil {
 			return StoreOutputs{}, err
 		}
 	}

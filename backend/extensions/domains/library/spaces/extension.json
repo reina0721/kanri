@@ -193,6 +193,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.Sensitivity",
+          "name": "dlp.sensitivity",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Teams",
           "name": "teams.membership",
           "range": "1.0",
@@ -271,6 +278,23 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.Enqueuer",
+          "name": "jobs.enqueuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Compliance",
+          "slot": "compliance.report-contributors",
+          "major": 1,
+          "ids": [
+            "shares_and_reviews"
+          ]
         }
       ],
       "provides": [
@@ -455,7 +479,20 @@
             "GET /api/v1/spaces/{spaceId}/property-schema",
             "PUT /api/v1/spaces/{spaceId}/property-schema",
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/review",
-            "GET /api/v1/me/reviews-due"
+            "GET /api/v1/me/reviews-due",
+            "GET /api/v1/admin/shares",
+            "DELETE /api/v1/admin/shares/{shareId}",
+            "POST /api/v1/admin/shares/revoke-bulk",
+            "GET /api/v1/me/shares",
+            "GET /api/v1/me/shared-with-me",
+            "GET /api/v1/spaces/{spaceId}/tags",
+            "GET /api/v1/tags",
+            "GET /api/v1/me/recent",
+            "POST /api/v1/me/recent",
+            "POST /api/v1/spaces/{spaceId}/imports",
+            "GET /api/v1/spaces/{spaceId}/imports",
+            "GET /api/v1/spaces/{spaceId}/imports/{importId}",
+            "POST /api/v1/spaces/{spaceId}/imports/{importId}/cancel"
           ]
         }
       ]
@@ -510,6 +547,20 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.Events",
+          "name": "domainevents.dispatcher",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
         }
       ],
       "provides": [
@@ -561,7 +612,8 @@
             "spaces.trash-purge",
             "spaces.usage-reconcile",
             "spaces.review-reminders",
-            "spaces.capacity-snapshot"
+            "spaces.capacity-snapshot",
+            "spaces.kb-import"
           ]
         },
         {

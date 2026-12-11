@@ -52,6 +52,22 @@ func writeFailureOutcome(err error) audit.Outcome {
 	return audit.WriteFailure(err)
 }
 
+// GetRegistrationMode returns the active public registration mode for accounts.registration-policy@1.
+func (s *Accounts) GetRegistrationMode(ctx context.Context) (string, error) {
+	ps, ok := s.Store.(api.RegistrationPolicyStore)
+	if !ok {
+		return api.RegistrationModeInviteOnly, nil
+	}
+	policy, err := ps.GetRegistrationPolicy(ctx)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(policy.Mode) == "" {
+		return api.RegistrationModeInviteOnly, nil
+	}
+	return policy.Mode, nil
+}
+
 func (s *Accounts) Register(ctx context.Context, in api.RegistrationInput) api.RegistrationResult {
 	event := audit.Event{Action: audit.Define("accounts.register")}
 	fail := func(state api.RegistrationState, cause error) api.RegistrationResult {
@@ -101,6 +117,8 @@ func (s *Accounts) Register(ctx context.Context, in api.RegistrationInput) api.R
 	}
 	var quizPassHash string
 	switch mode {
+	case api.RegistrationModeClosed:
+		return fail(api.RegistrationClosed, nil)
 	case api.RegistrationModeOpen:
 		// Open registration requires neither an invitation code nor a quiz pass.
 	case api.RegistrationModeQuizPass:

@@ -268,9 +268,14 @@
       ],
       "provides": [
         {
-          "from": "result",
+          "from": "result.Registration",
           "name": "accounts.registration",
           "version": "2.0.0"
+        },
+        {
+          "from": "result.RegistrationPolicy",
+          "name": "accounts.registration-policy",
+          "version": "1.0.0"
         }
       ]
     },
@@ -372,6 +377,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.ProfileCards",
+          "name": "profiles.cards",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.ActiveRegion",
           "name": "profiles.ip-region",
           "range": "1.0",
@@ -414,6 +426,9 @@
             "PATCH /api/v1/me/password",
             "POST /api/v1/auth/password-reset",
             "POST /api/v1/admin/users",
+            "POST /api/v1/admin/users/bulk-restriction",
+            "POST /api/v1/admin/users/bulk-unlock",
+            "GET /api/v1/admin/users/export",
             "POST /api/v1/admin/users/{uid}/unlock",
             "POST /api/v1/admin/users/{uid}/password-reset",
             "GET /api/v1/admin/users/{uid}/sessions",
@@ -563,6 +578,14 @@
             "GET /api/v1/admin/sessions",
             "DELETE /api/v1/admin/sessions/{sessionId}",
             "POST /api/v1/admin/sessions/revoke-bulk"
+          ]
+        },
+        {
+          "to": "in.Compliance",
+          "slot": "compliance.report-contributors",
+          "major": 1,
+          "ids": [
+            "security_posture"
           ]
         }
       ]

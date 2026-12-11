@@ -113,6 +113,38 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.ACL",
+          "name": "acl.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "compliance.report-contributors",
+          "major": 1,
+          "factory": "NewComplianceContributors",
+          "method": "AddSectionContributor",
+          "identity": "ContributorID",
+          "afterContributors": true,
+          "to": "in.Contributors"
         }
       ],
       "contributes": [
@@ -128,6 +160,8 @@
             "POST /api/v1/admin/retention/worm-policies",
             "PATCH /api/v1/admin/retention/worm-policies/{policyId}",
             "DELETE /api/v1/admin/retention/worm-policies/{policyId}",
+            "GET /api/v1/admin/compliance/posture",
+            "POST /api/v1/admin/compliance/reports/export",
             "GET /api/v1/spaces/{spaceId}/retention/status"
           ]
         }

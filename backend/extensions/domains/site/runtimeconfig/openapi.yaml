@@ -249,6 +249,11 @@ paths:
         - sessionCookie: []
         - bearerAuth: []
       parameters:
+        - name: q
+          in: query
+          description: Optional case-insensitive substring match against flag key or description
+          schema:
+            type: string
         - name: page
           in: query
           schema:
@@ -571,6 +576,10 @@ components:
           type: array
           items:
             type: string
+        denyRoles:
+          type: array
+          items:
+            type: string
         allowUids:
           type: array
           items:
@@ -614,6 +623,10 @@ components:
           type: array
           items:
             type: string
+        denyRoles:
+          type: array
+          items:
+            type: string
         allowUids:
           type: array
           items:
@@ -642,6 +655,10 @@ components:
           minimum: 0
           maximum: 100
         allowRoles:
+          type: array
+          items:
+            type: string
+        denyRoles:
           type: array
           items:
             type: string
@@ -763,6 +780,11 @@ components:
               type: boolean
             allowMagicLinkLogin:
               type: boolean
+            allowPasswordReset:
+              type: boolean
+            registrationMode:
+              type: string
+              enum: [open, invite_only, quiz_pass, closed]
             passwordMinLength:
               type: integer
             passwordRequireUppercase:
@@ -808,6 +830,12 @@ components:
               type: integer
             maxPages:
               type: integer
+            pollTimeoutSeconds:
+              type: integer
+            zipPreviewMaxMb:
+              type: integer
+            csvPreviewMaxRows:
+              type: integer
         realtime:
           type: object
           required: [heartbeatSeconds]
@@ -829,6 +857,14 @@ components:
             collabEnabled:
               type: boolean
             notificationsEnabled:
+              type: boolean
+            importEnabled:
+              type: boolean
+            sensitivityLabelsEnabled:
+              type: boolean
+            webPushConfigured:
+              type: boolean
+            mobileOfflineCacheEnabled:
               type: boolean
     MailTestRequest:
       type: object

@@ -175,12 +175,18 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "ruleId_unique", Keys: []datastore.IndexKey{{Field: "ruleId"}}, Unique: true},
 				{Name: "space_target", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "targetKind"}, {Field: "targetId"}}},
 				{Name: "principal_space", Keys: []datastore.IndexKey{{Field: "principalKind"}, {Field: "principalId"}, {Field: "spaceId"}}},
+				{Name: "effect_space", Keys: []datastore.IndexKey{{Field: "effect"}, {Field: "spaceId"}}},
+				{Name: "expiresAt_idx", Keys: []datastore.IndexKey{{Field: "expiresAt"}}},
 			},
 		},
 		{
 			Collection: colNodePolicies,
 			Indexes: []datastore.IndexSpec{
 				{Name: "space_node_unique", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}}, Unique: true},
+				{Name: "policy_updatedAt", Keys: []datastore.IndexKey{{Field: "updatedAt", Desc: true}}},
+				{Name: "policy_stepup_space", Keys: []datastore.IndexKey{{Field: "requireStepUp2FA"}, {Field: "spaceId"}, {Field: "updatedAt", Desc: true}}},
+				{Name: "policy_approval_space", Keys: []datastore.IndexKey{{Field: "approvalRequired"}, {Field: "spaceId"}, {Field: "updatedAt", Desc: true}}},
+				{Name: "policy_inherit_space", Keys: []datastore.IndexKey{{Field: "inheritParent"}, {Field: "spaceId"}, {Field: "updatedAt", Desc: true}}},
 			},
 		},
 		{
@@ -1240,6 +1246,108 @@ func (s *Store) EffectiveNodePolicy(ctx context.Context, spaceID, nodeID string,
 		return api.EffectiveNodePolicy{}, err
 	}
 	return engine.EvaluateNodePolicy(snap, nodeID, ancestorIDs), nil
+}
+
+func isProtectedNodePolicy(d nodePolicyDoc) bool {
+	return d.RequireStepUp2FA || d.ApprovalRequired || len(d.AllowedCIDRs) > 0 || !d.InheritParent
+}
+
+// ListProtectedNodePolicies returns paginated node policies that activate at least one
+// protection control (step-up 2FA, publish approval, IP allowlist, or broken inheritance).
+func (s *Store) ListProtectedNodePolicies(ctx context.Context, filter api.ProtectedNodePolicyFilter) ([]api.NodePolicy, int64, error) {
+	st, err := s.store()
+	if err != nil {
+		return nil, 0, err
+	}
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := filter.PageSize
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 50
+	}
+	spaceID := strings.TrimSpace(filter.SpaceID)
+	kind := strings.ToLower(strings.TrimSpace(filter.Filter))
+	if kind == "" {
+		kind = api.ProtectedFilterAll
+	}
+	col := st.Collection(colNodePolicies)
+	sortOpts := datastore.WithSort(datastore.Desc("updatedAt"), datastore.Asc("spaceId"), datastore.Asc("nodeId"))
+
+	var dbFilter datastore.Filter
+	useDBPagination := false
+	switch kind {
+	case api.ProtectedFilterStepUp:
+		dbFilter = datastore.Eq("requireStepUp2FA", true)
+		useDBPagination = true
+	case api.ProtectedFilterApproval:
+		dbFilter = datastore.Eq("approvalRequired", true)
+		useDBPagination = true
+	case api.ProtectedFilterBrokenInheritance:
+		dbFilter = datastore.Eq("inheritParent", false)
+		useDBPagination = true
+	case api.ProtectedFilterIPRestricted, api.ProtectedFilterAll:
+		dbFilter = datastore.All()
+	default:
+		return nil, 0, api.ErrInvalidInput
+	}
+	if spaceID != "" {
+		dbFilter = datastore.And(datastore.Eq("spaceId", spaceID), dbFilter)
+	}
+
+	if useDBPagination {
+		total, err := col.Count(ctx, dbFilter)
+		if err != nil {
+			return nil, 0, err
+		}
+		docs, err := datastore.FindAll[nodePolicyDoc](
+			ctx,
+			col,
+			dbFilter,
+			sortOpts,
+			datastore.WithSkip(int64(page-1)*int64(pageSize)),
+			datastore.WithLimit(int64(pageSize)),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return nil, 0, err
+		}
+		out := make([]api.NodePolicy, 0, len(docs))
+		for _, d := range docs {
+			out = append(out, toNodePolicy(d))
+		}
+		return out, total, nil
+	}
+
+	docs, err := datastore.FindAll[nodePolicyDoc](ctx, col, dbFilter, sortOpts, datastore.WithPrimaryRead())
+	if err != nil {
+		return nil, 0, err
+	}
+	matched := make([]api.NodePolicy, 0, len(docs))
+	for _, d := range docs {
+		switch kind {
+		case api.ProtectedFilterIPRestricted:
+			if len(d.AllowedCIDRs) == 0 {
+				continue
+			}
+		case api.ProtectedFilterAll:
+			if !isProtectedNodePolicy(d) {
+				continue
+			}
+		}
+		matched = append(matched, toNodePolicy(d))
+	}
+	total := int64(len(matched))
+	start := (page - 1) * pageSize
+	if start >= len(matched) {
+		return []api.NodePolicy{}, total, nil
+	}
+	end := start + pageSize
+	if end > len(matched) {
+		end = len(matched)
+	}
+	return matched[start:end], total, nil
 }
 
 func (s *Store) GetNodePolicy(ctx context.Context, spaceID, nodeID string) (api.NodePolicy, error) {

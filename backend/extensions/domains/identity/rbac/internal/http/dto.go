@@ -40,6 +40,23 @@ type SetUserRolesRequest struct {
 	Roles []string `json:"roles"`
 }
 
+type BulkUserRolesRequest struct {
+	UIDs    []int64  `json:"uids"`
+	RoleIDs []string `json:"roleIds"`
+	Mode    string   `json:"mode,omitempty"`
+}
+
+type BulkUserRoleFailureData struct {
+	UID     int64  `json:"uid"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type BulkUserRolesData struct {
+	SucceededUIDs []int64                   `json:"succeededUids"`
+	Failed        []BulkUserRoleFailureData `json:"failed"`
+}
+
 type PermissionData struct {
 	PermissionID string `json:"permissionId"`
 	Code         string `json:"code"`

@@ -8,6 +8,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 )
@@ -40,6 +41,24 @@ type DLPEvaluator interface {
 	CheckDownloadIP(ctx context.Context, clientIP string, nodeAllowedCIDRs []string) DLPCheckIPResult
 	CheckStepUp(ctx context.Context, accountID, sessionID, scope, targetID string) (DLPStepUpStatus, error)
 	RequireStepUpOnSensitiveDownload(ctx context.Context) bool
+}
+
+type SensitivityPolicy = struct {
+	LabelID           string
+	Key               string
+	Name              string
+	Color             string
+	Rank              int
+	ForceWatermark    bool
+	ForbidPublicShare bool
+	ForbidAnyShare    bool
+	RequireStepUp2FA  bool
+	DisableDownload   bool
+	AllowedCidrs      []string
+}
+
+type SensitivityResolver interface {
+	ResolveEffectivePolicy(ctx context.Context, labelIDs []string) (SensitivityPolicy, error)
 }
 
 type TeamSummary = struct {
@@ -174,6 +193,7 @@ type Extensions struct {
 	SharePermissions SharePermissions
 	PolicyEval       ACLPolicyEvaluator
 	DLP              DLPEvaluator
+	Sensitivity      SensitivityResolver
 	Teams            TeamsMembership
 	RuntimeCfg       runtimecfg.Reader
 	Events           domainevents.Dispatcher
@@ -184,6 +204,7 @@ type Extensions struct {
 	Retention        RetentionGuard
 	PreviewConverter docpreview.Converter
 	Notifications    NotificationsDispatcher
+	Enqueuer         jobs.Enqueuer
 }
 
 func (s *Store) SetExtensions(ext Extensions) {
@@ -196,6 +217,7 @@ func (s *Store) SetExtensions(ext Extensions) {
 	s.sharePermissions = ext.SharePermissions
 	s.policyEval = ext.PolicyEval
 	s.dlp = ext.DLP
+	s.sensitivity = ext.Sensitivity
 	s.teams = ext.Teams
 	s.runtimeCfg = ext.RuntimeCfg
 	s.events = ext.Events
@@ -205,6 +227,7 @@ func (s *Store) SetExtensions(ext Extensions) {
 	s.retention = ext.Retention
 	s.previewConv = ext.PreviewConverter
 	s.notifications = ext.Notifications
+	s.enqueuer = ext.Enqueuer
 	if ext.Cache != nil && s.spaceCache == nil {
 		if ns, err := ext.Cache.Namespace(hotcache.Spec{
 			Name:       "spaces-meta",

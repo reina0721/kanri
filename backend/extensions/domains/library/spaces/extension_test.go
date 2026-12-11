@@ -10,8 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/compliance"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
@@ -551,7 +554,8 @@ func TestSpacesDescriptorPartialUniqueAndInspection(t *testing.T) {
 	}
 	expectedCols := []string{
 		"kb_spaces", "kb_nodes", "kb_node_versions", "kb_space_revisions",
-		"kb_shares", "kb_share_views", "kb_bookmarks",
+		"kb_shares", "kb_share_views", "kb_share_receipts", "kb_bookmarks",
+		"kb_user_recent_nodes", "kb_import_jobs",
 		"kb_node_links", "kb_doc_templates", "kb_space_blueprints",
 		"kb_space_property_schemas", "storage_capacity_snapshots", "kb_daily_node_metrics",
 	}
@@ -806,4 +810,76 @@ func TestSpacesSplitStoreCompensatingLifecycle(t *testing.T) {
 		})
 	}
 	_ = spacesSt
+}
+
+type compSink struct{ items []compliance.SectionContributor }
+
+func (s *compSink) AddSectionContributor(c compliance.SectionContributor) error {
+	s.items = append(s.items, c)
+	return nil
+}
+
+type blobUseSink struct{ ids []string }
+
+func (s *blobUseSink) AddBlobUsageScanner(sc objectstore.BlobUsageScanner) error {
+	s.ids = append(s.ids, sc.ID)
+	return nil
+}
+
+type jobHandlerSink struct{ ids []string }
+
+func (s *jobHandlerSink) AddHandler(spec jobs.HandlerSpec) error {
+	s.ids = append(s.ids, spec.ID)
+	return nil
+}
+
+type jobScheduleSink struct{ ids []string }
+
+func (s *jobScheduleSink) AddSchedule(spec jobs.ScheduleSpec) error {
+	s.ids = append(s.ids, spec.ID)
+	return nil
+}
+
+func TestWave6ExtensionComplianceAndWorkerRegistration(t *testing.T) {
+	ctx := t.Context()
+	st := newMemStore("wave6-wiring")
+	if err := store.Descriptor().Prepare(ctx, st); err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	router := &testRouter{handles: map[string]*testHandle{
+		"domains.spaces": {owner: "domains.spaces", st: st},
+		"domains.acl":    {owner: "domains.acl", st: st},
+	}}
+	aclFake := &fakeACL{spacesStoreRef: st}
+	cs := &compSink{}
+	if _, err := spaces.BindStore(spaces.StoreInputs{
+		Router:       router,
+		Blobs:        fakeBlobs{},
+		ACL:          aclFake,
+		ACLLifecycle: aclFake,
+		Compliance:   cs,
+	}); err != nil {
+		t.Fatalf("BindStore: %v", err)
+	}
+	if len(cs.items) != 1 || cs.items[0].ID != "shares_and_reviews" || cs.items[0].Section != "shares_and_reviews" || cs.items[0].Collect == nil {
+		t.Fatalf("expected shares_and_reviews compliance contributor, got %+v", cs.items)
+	}
+	ops, err := spaces.BindMaintenanceOps(spaces.MaintenanceOpsInputs{Router: router, ACLLifecycle: aclFake, Blobs: fakeBlobs{}})
+	if err != nil {
+		t.Fatalf("BindMaintenanceOps: %v", err)
+	}
+	bus := &blobUseSink{}
+	hs := &jobHandlerSink{}
+	ss := &jobScheduleSink{}
+	if err := spaces.RegisterWorker(spaces.WorkerInputs{
+		Ops:       ops,
+		BlobUses:  bus,
+		Handlers:  hs,
+		Schedules: ss,
+	}); err != nil {
+		t.Fatalf("RegisterWorker: %v", err)
+	}
+	if !slices.Contains(hs.ids, "spaces.kb-import") {
+		t.Fatalf("expected spaces.kb-import registered in heavy handlers, got %v", hs.ids)
+	}
 }

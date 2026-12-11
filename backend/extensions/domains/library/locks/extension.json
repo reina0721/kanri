@@ -247,6 +247,8 @@
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
             "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
             "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
+            "GET /api/v1/admin/locks",
+            "DELETE /api/v1/admin/locks/{spaceId}/{nodeId}",
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/session",
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/archive",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/ws"

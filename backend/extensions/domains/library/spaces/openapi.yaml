@@ -89,6 +89,11 @@ paths:
       tags: [library, admin]
       summary: List all spaces across the organization for administrators
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: q, in: query, required: false, schema: { type: string }, description: Optional case-insensitive substring filter matching space name, slug, or description }
+        - { name: includeArchived, in: query, required: false, schema: { type: boolean } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
       responses:
         "200": { description: Organization-wide space inventory }
     post:
@@ -879,6 +884,185 @@ paths:
         - { name: days, in: query, required: false, schema: { type: integer } }
       responses:
         "200": { description: Due review items }
+  /api/v1/admin/shares:
+    get:
+      operationId: adminListShares
+      tags: [library, admin]
+      summary: List share links across all spaces with governance filters and hydrated node metadata
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: query, required: false, schema: { type: string } }
+        - { name: createdBy, in: query, required: false, schema: { type: string } }
+        - { name: accessScope, in: query, required: false, schema: { type: string, enum: [public, internal] } }
+        - { name: status, in: query, required: false, schema: { type: string, enum: [active, revoked, expired, all], default: active } }
+        - { name: hasPassword, in: query, required: false, schema: { type: boolean } }
+        - { name: expiresBefore, in: query, required: false, schema: { type: string }, description: RFC3339 timestamp or unix milliseconds }
+        - { name: minViews, in: query, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: q, in: query, required: false, schema: { type: string } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200": { description: Paginated share governance list }
+  /api/v1/admin/shares/{shareId}:
+    delete:
+      operationId: adminRevokeShare
+      tags: [library, admin]
+      summary: Emergency revoke any share link across spaces
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: shareId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Share link revoked }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/shares/revoke-bulk:
+    post:
+      operationId: adminRevokeSharesBulk
+      tags: [library, admin]
+      summary: Bulk revoke multiple share links across spaces
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shareIds]
+              properties:
+                shareIds: { type: array, items: { type: string } }
+      responses:
+        "200": { description: Bulk revocation summary with revokedCount and failedIds }
+  /api/v1/me/shares:
+    get:
+      operationId: listMyShares
+      tags: [library, spaces]
+      summary: List share links created by the authenticated user across spaces
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [active, revoked, expired, all] } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200": { description: Paginated shares created by the caller }
+  /api/v1/me/shared-with-me:
+    get:
+      operationId: listSharedWithMe
+      tags: [library, spaces]
+      summary: List active share links recently accessed by the authenticated user
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200": { description: Paginated active shares accessed by the caller }
+  /api/v1/spaces/{spaceId}/tags:
+    get:
+      operationId: listSpaceTags
+      tags: [library, spaces]
+      summary: Aggregate visible document and folder tags within a single space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: q, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: ACL-filtered tag frequency list }
+  /api/v1/tags:
+    get:
+      operationId: listAllTags
+      tags: [library, spaces]
+      summary: Aggregate visible document and folder tags across all accessible spaces
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: q, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: ACL-filtered tag frequency list }
+  /api/v1/me/recent:
+    get:
+      operationId: listMyRecentNodes
+      tags: [library, spaces]
+      summary: List recently viewed or edited nodes for the authenticated user with live ACL filtering
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: action, in: query, required: false, schema: { type: string, enum: [view, edit] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
+      responses:
+        "200": { description: Recently accessed nodes }
+    post:
+      operationId: recordMyRecentNode
+      tags: [library, spaces]
+      summary: Record a node view or edit in the authenticated user's recent history
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [spaceId, nodeId]
+              properties:
+                spaceId: { type: string }
+                nodeId: { type: string }
+                action: { type: string, enum: [view, edit] }
+      responses:
+        "200": { description: Recent node recorded }
+  /api/v1/spaces/{spaceId}/imports:
+    post:
+      operationId: createSpaceImportJob
+      tags: [library, spaces]
+      summary: Enqueue an asynchronous external knowledge base import (Markdown ZIP, Confluence, or Notion)
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format, blobHash, filename]
+              properties:
+                format: { type: string, enum: [markdown_zip, confluence, notion] }
+                parentId: { type: string }
+                blobHash: { type: string }
+                filename: { type: string }
+                conflictPolicy: { type: string, enum: [rename, skip, overwrite] }
+      responses:
+        "202": { description: Import job queued }
+        "403": { $ref: "#/components/responses/Error" }
+    get:
+      operationId: listSpaceImportJobs
+      tags: [library, spaces]
+      summary: List knowledge base import jobs for a space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200": { description: Paginated import jobs }
+  /api/v1/spaces/{spaceId}/imports/{importId}:
+    get:
+      operationId: getSpaceImportJob
+      tags: [library, spaces]
+      summary: Retrieve status, progress, and completion report of an import job
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: importId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Import job status and report }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/imports/{importId}/cancel:
+    post:
+      operationId: cancelSpaceImportJob
+      tags: [library, spaces]
+      summary: Cancel a queued or running knowledge base import job
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: importId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Updated import job state }
+        "404": { $ref: "#/components/responses/Error" }
 components:
   schemas:
     SharedNodeAccess:

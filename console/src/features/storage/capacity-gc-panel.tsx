@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Database,
   HardDrive,
@@ -40,6 +42,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '0 B'
@@ -76,9 +79,15 @@ export function CapacityGcPanel() {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [jobKindFilter, setJobKindFilter] = useState('')
+  const [jobsPage, setJobsPage] = useState(1)
+  const jobsPageSize = 20
   const [historyDays, setHistoryDays] = useState<7 | 30 | 90>(30)
   const [triggeringId, setTriggeringId] = useState<string | null>(null)
   const [mutatingJobId, setMutatingJobId] = useState<string | null>(null)
+  const [reconcileConfirmOpen, setReconcileConfirmOpen] = useState(false)
+  const [triggerConfirmSchedule, setTriggerConfirmSchedule] =
+    useState<adminAPI.JobScheduleRecord | null>(null)
+  const [cancelConfirmJob, setCancelConfirmJob] = useState<adminAPI.AdminJobRecord | null>(null)
 
   const globalQ = useQuery({
     queryKey: ['admin-storage-usage-global'],
@@ -115,12 +124,12 @@ export function CapacityGcPanel() {
   })
 
   const jobsQ = useQuery({
-    queryKey: ['admin-jobs', jobKindFilter],
+    queryKey: ['admin-jobs', jobKindFilter, jobsPage, jobsPageSize],
     queryFn: () =>
       adminAPI.listAdminJobs({
         kind: jobKindFilter || undefined,
-        page: 1,
-        pageSize: 20,
+        page: jobsPage,
+        pageSize: jobsPageSize,
       }),
     staleTime: 10_000,
   })
@@ -129,6 +138,7 @@ export function CapacityGcPanel() {
     mutationFn: () => adminAPI.reconcileStorageUsage(),
     onSuccess: (res) => {
       toast.success(t('storage.capacity.reconcileDone', { count: res.reconciledSpaces }))
+      setReconcileConfirmOpen(false)
       void qc.invalidateQueries({ queryKey: ['admin-storage-usage-global'] })
       void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
       void qc.invalidateQueries({ queryKey: ['admin-spaces'] })
@@ -142,6 +152,7 @@ export function CapacityGcPanel() {
     try {
       await adminAPI.cancelAdminJob(jobId)
       toast.success(t('storage.capacity.jobCanceled'))
+      setCancelConfirmJob(null)
       void qc.invalidateQueries({ queryKey: ['admin-jobs'] })
     } catch (err) {
       toast.error(parseAdminError(err).message)
@@ -168,6 +179,7 @@ export function CapacityGcPanel() {
     try {
       const res = await adminAPI.triggerJobSchedule(scheduleId)
       toast.success(t('storage.capacity.jobTriggered', { id: res.scheduleId }))
+      setTriggerConfirmSchedule(null)
       void qc.invalidateQueries({ queryKey: ['admin-job-schedules'] })
       void qc.invalidateQueries({ queryKey: ['admin-jobs'] })
       void qc.invalidateQueries({ queryKey: ['admin-storage-gc-stats'] })
@@ -183,6 +195,7 @@ export function CapacityGcPanel() {
   const spaces = spacesQ.data ?? []
   const schedules = schedulesQ.data ?? []
   const jobs = jobsQ.data?.items ?? []
+  const jobsPageMeta = jobsQ.data?.page
 
   const historyChartData = useMemo(
     () =>
@@ -369,7 +382,7 @@ export function CapacityGcPanel() {
             size='sm'
             variant='outline'
             disabled={reconcileMut.isPending}
-            onClick={() => reconcileMut.mutate()}
+            onClick={() => setReconcileConfirmOpen(true)}
             data-testid='storage-reconcile-btn'
           >
             {reconcileMut.isPending ? (
@@ -527,7 +540,7 @@ export function CapacityGcPanel() {
                     variant='secondary'
                     className='h-7 w-full text-xs'
                     disabled={triggeringId === sch.scheduleId}
-                    onClick={() => void handleTriggerSchedule(sch.scheduleId)}
+                    onClick={() => setTriggerConfirmSchedule(sch)}
                     data-testid={`trigger-schedule-${sch.scheduleId}`}
                   >
                     {triggeringId === sch.scheduleId ? (
@@ -548,7 +561,10 @@ export function CapacityGcPanel() {
               <h4 className='text-sm font-semibold'>{t('storage.capacity.jobHistoryTitle')}</h4>
               <select
                 value={jobKindFilter}
-                onChange={(e) => setJobKindFilter(e.target.value)}
+                onChange={(e) => {
+                  setJobKindFilter(e.target.value)
+                  setJobsPage(1)
+                }}
                 className='h-8 rounded-md border border-input bg-background px-2.5 text-xs'
               >
                 <option value=''>{t('storage.capacity.allJobKinds')}</option>
@@ -627,7 +643,7 @@ export function CapacityGcPanel() {
                                   variant='outline'
                                   className='h-7 px-2 text-xs text-destructive'
                                   disabled={mutatingJobId === job.id}
-                                  onClick={() => void handleCancelJob(job.id)}
+                                  onClick={() => setCancelConfirmJob(job)}
                                   data-testid={`job-cancel-${job.id}`}
                                 >
                                   {mutatingJobId === job.id ? (
@@ -664,9 +680,88 @@ export function CapacityGcPanel() {
                 </TableBody>
               </Table>
             </div>
+            {jobsPageMeta && jobsPageMeta.total > jobsPageSize && (
+              <div
+                className='flex items-center justify-between text-xs text-muted-foreground'
+                data-testid='storage-jobs-pagination'
+              >
+                <span>
+                  {t('common.paginationSummary', {
+                    page: jobsPageMeta.page,
+                    total: jobsPageMeta.total,
+                  })}
+                </span>
+                <div className='flex items-center gap-2'>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={jobsPage <= 1}
+                    onClick={() => setJobsPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft className='mr-1 size-3.5' />
+                    {t('common.prevPage')}
+                  </Button>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={
+                      !jobsPageMeta.hasMore && jobsPage * jobsPageSize >= jobsPageMeta.total
+                    }
+                    onClick={() => setJobsPage((p) => p + 1)}
+                  >
+                    {t('common.nextPage')}
+                    <ChevronRight className='ml-1 size-3.5' />
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={reconcileConfirmOpen}
+        onOpenChange={setReconcileConfirmOpen}
+        title={t('storage.capacity.reconcileConfirmTitle')}
+        desc={t('storage.capacity.reconcileConfirmDesc')}
+        confirmText={t('storage.capacity.reconcileBtn')}
+        cancelBtnText={t('common.cancel')}
+        isLoading={reconcileMut.isPending}
+        handleConfirm={() => reconcileMut.mutate()}
+      />
+
+      <ConfirmDialog
+        open={triggerConfirmSchedule !== null}
+        onOpenChange={(o) => !o && setTriggerConfirmSchedule(null)}
+        title={t('storage.capacity.triggerConfirmTitle')}
+        desc={t('storage.capacity.triggerConfirmDesc', {
+          id: triggerConfirmSchedule?.scheduleId ?? '',
+          kind: triggerConfirmSchedule?.kind ?? '',
+        })}
+        confirmText={t('storage.capacity.runNowBtn')}
+        cancelBtnText={t('common.cancel')}
+        isLoading={triggeringId !== null}
+        handleConfirm={() =>
+          triggerConfirmSchedule && void handleTriggerSchedule(triggerConfirmSchedule.scheduleId)
+        }
+      />
+
+      <ConfirmDialog
+        open={cancelConfirmJob !== null}
+        onOpenChange={(o) => !o && setCancelConfirmJob(null)}
+        destructive
+        title={t('storage.capacity.cancelJobConfirmTitle')}
+        desc={t('storage.capacity.cancelJobConfirmDesc', {
+          id: cancelConfirmJob?.id ?? '',
+          kind: cancelConfirmJob?.kind ?? '',
+        })}
+        confirmText={t('storage.capacity.cancelJobBtn')}
+        cancelBtnText={t('common.cancel')}
+        isLoading={mutatingJobId !== null}
+        handleConfirm={() => cancelConfirmJob && void handleCancelJob(cancelConfirmJob.id)}
+      />
     </div>
   )
 }

@@ -6,7 +6,7 @@ import type * as AdminAPI from '@/lib/admin-api'
 import i18n from '@/lib/i18n'
 import { SpacesPage } from './index'
 
-const mockAdminListSpaces = vi.fn()
+const mockAdminListSpacesPaged = vi.fn()
 const mockCreateSpace = vi.fn()
 const mockListSpaceBlueprints = vi.fn()
 const mockCreateSpaceBlueprint = vi.fn()
@@ -21,8 +21,9 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/admin-api')>()
   return {
     ...actual,
-    adminListSpaces: (...args: unknown[]) => mockAdminListSpaces(...args),
-    listTeams: async () => [],
+    adminListSpacesPaged: (...args: unknown[]) => mockAdminListSpacesPaged(...args),
+    listTeamsPaged: async () => ({ items: [], page: { page: 1, pageSize: 20, total: 0, hasMore: false } }),
+    listAdminSensitivityLabels: async () => ({ enabled: true, items: [] }),
     listAdminUsers: async () => ({ items: [] }),
     previewSpaceWatermark: async () => ({
       defaultTemplate: '{userName}',
@@ -52,22 +53,25 @@ describe('SpacesPage Blueprints, Global Templates & Property Schema', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     await i18n.changeLanguage('en')
-    mockAdminListSpaces.mockResolvedValue([
-      {
-        spaceId: 'sp-1',
-        slug: 'handbook',
-        name: 'Company Handbook',
-        headRevision: 3,
-        aclEpoch: 1,
-        trashRetentionDays: 30,
-        watermarkEnabled: true,
-        watermarkOnDownload: true,
-        ownerAccountId: 'acc-1',
-        createdAt: '2026-12-01T00:00:00Z',
-        updatedAt: '2026-12-01T00:00:00Z',
-        effectiveCapabilities: [],
-      } satisfies AdminAPI.Space,
-    ])
+    mockAdminListSpacesPaged.mockResolvedValue({
+      items: [
+        {
+          spaceId: 'sp-1',
+          slug: 'handbook',
+          name: 'Company Handbook',
+          headRevision: 3,
+          aclEpoch: 1,
+          trashRetentionDays: 30,
+          watermarkEnabled: true,
+          watermarkOnDownload: true,
+          ownerAccountId: 'acc-1',
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+          effectiveCapabilities: [],
+        } satisfies AdminAPI.Space,
+      ],
+      page: { page: 1, pageSize: 20, total: 1, hasMore: false },
+    })
     mockListSpaceBlueprints.mockResolvedValue([
       {
         blueprintId: 'bp-eng',

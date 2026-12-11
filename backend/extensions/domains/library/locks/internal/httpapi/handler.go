@@ -17,14 +17,16 @@ import (
 )
 
 var (
-	auditLockAcquire  = audit.Define("locks.acquire")
-	auditLockRelease  = audit.Define("locks.release")
-	auditCollabArchive = audit.Define("collab.archive")
+	auditLockAcquire      = audit.Define("locks.acquire")
+	auditLockRelease      = audit.Define("locks.release")
+	auditAdminForceUnlock = audit.Define("locks.admin.force_unlock")
+	auditCollabArchive    = audit.Define("collab.archive")
 )
 
 type Guard interface {
 	RequireSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 	RequireActiveSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+	RequirePermission(string, func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 }
 
 type PlatformPermCheck interface {
@@ -48,6 +50,8 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/lock", Handle: h.Guard.RequireActiveSession(h.acquireLock)},
 		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/lock", Handle: h.Guard.RequireActiveSession(h.renewLock)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/lock", Handle: h.Guard.RequireActiveSession(h.releaseLock)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/locks", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminListLocks)},
+		{Method: http.MethodDelete, Path: "/api/v1/admin/locks/{spaceId}/{nodeId}", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.adminForceUnlock)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/session", Handle: h.Guard.RequireActiveSession(h.createCollabSession)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/archive", Handle: h.Guard.RequireActiveSession(h.archiveCollab)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/ws", Streaming: true, Handle: http.HandlerFunc(h.serveCollabWS)},
@@ -81,7 +85,9 @@ func fmtTime(ms int64) string {
 
 type lockDTO struct {
 	SpaceID    string `json:"spaceId"`
+	SpaceName  string `json:"spaceName,omitempty"`
 	NodeID     string `json:"nodeId"`
+	NodeName   string `json:"nodeName,omitempty"`
 	HolderID   string `json:"holderId"`
 	Kind       string `json:"kind"`
 	Reason     string `json:"reason,omitempty"`
@@ -93,7 +99,9 @@ type lockDTO struct {
 func toLockDTO(l api.NodeLock) lockDTO {
 	return lockDTO{
 		SpaceID:    l.SpaceID,
+		SpaceName:  l.SpaceName,
 		NodeID:     l.NodeID,
+		NodeName:   l.NodeName,
 		HolderID:   l.HolderID,
 		Kind:       l.Kind,
 		Reason:     l.Reason,
@@ -111,6 +119,10 @@ type acquireLockRequest struct {
 
 type renewLockRequest struct {
 	TTLMinutes int `json:"ttlMinutes,omitempty"`
+}
+
+type forceUnlockRequest struct {
+	Reason string `json:"reason,omitempty"`
 }
 
 type archiveRequest struct {
@@ -248,6 +260,88 @@ func (h Handlers) releaseLock(w http.ResponseWriter, r *http.Request, p access.P
 	}
 	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
 		Action:  auditLockRelease,
+		Actor:   audit.UUID(p.AccountID),
+		Object:  audit.Ref("node", nodeID),
+		Outcome: audit.Succeeded,
+	})
+	h.Responder.NoContent(w, r)
+}
+
+func (h Handlers) adminListLocks(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 20, 100, []string{"acquiredAt", "expiresAt"}, "acquiredAt", "desc")
+	if len(fieldErrs) > 0 {
+		w.Header().Set("Cache-Control", "no-store")
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "locks.invalid_input", nil, fieldErrs...)
+		return
+	}
+	kind := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("kind")))
+	if kind != "" && kind != api.LockKindExclusive && kind != api.LockKindAdvisory {
+		w.Header().Set("Cache-Control", "no-store")
+		transport.WriteError(
+			h.Responder, w, r, locales.Catalog(),
+			http.StatusUnprocessableEntity, "locks.invalid_input", nil,
+			transport.FieldError{
+				Field:   "kind",
+				Code:    "validation.invalid_enum",
+				Params:  map[string]any{"allowed": []string{api.LockKindExclusive, api.LockKindAdvisory}},
+				Message: "kind must be exclusive or advisory",
+			},
+		)
+		return
+	}
+	items, total, err := h.Store.AdminListLocks(r.Context(), api.AdminListLocksFilter{
+		SpaceID:   strings.TrimSpace(r.URL.Query().Get("spaceId")),
+		HolderID:  strings.TrimSpace(r.URL.Query().Get("holderId")),
+		Kind:      kind,
+		Page:      pq.Page,
+		PageSize:  pq.PageSize,
+		SortBy:    pq.SortBy,
+		SortOrder: pq.SortOrder,
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	dtos := make([]lockDTO, 0, len(items))
+	for _, it := range items {
+		dtos = append(dtos, toLockDTO(it))
+	}
+	h.Responder.OK(w, r, dtos, &transport.Meta{
+		Page: &transport.PageMeta{
+			Page:     pq.Page,
+			PageSize: pq.PageSize,
+			Total:    total,
+			HasMore:  int64(pq.Page*pq.PageSize) < total,
+		},
+	})
+}
+
+func (h Handlers) adminForceUnlock(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
+	if spaceID == "" || nodeID == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "locks.invalid_input")
+		return
+	}
+	var req forceUnlockRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if !h.Responder.Decode(w, r, &req) {
+			return
+		}
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		reason = strings.TrimSpace(r.URL.Query().Get("reason"))
+	}
+	if err := h.Store.AdminForceUnlock(r.Context(), spaceID, nodeID, reason, api.Actor{
+		AccountID:  p.AccountID,
+		SuperAdmin: true,
+	}); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
+		Action:  auditAdminForceUnlock,
 		Actor:   audit.UUID(p.AccountID),
 		Object:  audit.Ref("node", nodeID),
 		Outcome: audit.Succeeded,

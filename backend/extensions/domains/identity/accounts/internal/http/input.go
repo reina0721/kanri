@@ -117,3 +117,14 @@ type AdminPasswordResetRequest struct {
 	NewPassword    string `json:"newPassword"`
 	RevokeSessions *bool  `json:"revokeSessions,omitempty"`
 }
+
+type BulkRestrictionRequest struct {
+	UIDs      []int64 `json:"uids"`
+	Action    string  `json:"action"`
+	Reason    string  `json:"reason,omitempty"`
+	ExpiresAt *string `json:"expiresAt,omitempty"`
+}
+
+type BulkUnlockRequest struct {
+	UIDs []int64 `json:"uids"`
+}

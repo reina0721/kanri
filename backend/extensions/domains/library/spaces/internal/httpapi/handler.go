@@ -27,8 +27,12 @@ var (
 	auditSpaceUnarchive = audit.Define("spaces.unarchive")
 	auditNodeDelete     = audit.Define("spaces.node.delete")
 	auditNodePurge      = audit.Define("spaces.node.purge")
-	auditShareCreate    = audit.Define("spaces.share.create")
-	auditShareRevoke    = audit.Define("spaces.share.revoke")
+	auditShareCreate         = audit.Define("spaces.share.create")
+	auditShareRevoke         = audit.Define("spaces.share.revoke")
+	auditAdminShareRevoke    = audit.Define("spaces.admin.share.revoke")
+	auditAdminShareRevokeBulk = audit.Define("spaces.admin.share.revoke_bulk")
+	auditImportCreate        = audit.Define("spaces.import.create")
+	auditImportCancel        = audit.Define("spaces.import.cancel")
 )
 
 type Guard interface {
@@ -141,6 +145,19 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPut, Path: "/api/v1/spaces/{spaceId}/property-schema", Handle: h.Guard.RequireActiveSession(h.putPropertySchema)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/review", Handle: h.Guard.RequireActiveSession(h.markNodeReviewed)},
 		{Method: http.MethodGet, Path: "/api/v1/me/reviews-due", Handle: h.Guard.RequireSession(h.listMyDueReviews)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/shares", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminListShares)},
+		{Method: http.MethodDelete, Path: "/api/v1/admin/shares/{shareId}", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.adminRevokeShare)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/shares/revoke-bulk", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.adminRevokeSharesBulk)},
+		{Method: http.MethodGet, Path: "/api/v1/me/shares", Handle: h.Guard.RequireSession(h.listMyShares)},
+		{Method: http.MethodGet, Path: "/api/v1/me/shared-with-me", Handle: h.Guard.RequireSession(h.listSharedWithMe)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/tags", Handle: h.Guard.RequireSession(h.listSpaceTags)},
+		{Method: http.MethodGet, Path: "/api/v1/tags", Handle: h.Guard.RequireSession(h.listAllTags)},
+		{Method: http.MethodGet, Path: "/api/v1/me/recent", Handle: h.Guard.RequireSession(h.listMyRecent)},
+		{Method: http.MethodPost, Path: "/api/v1/me/recent", Handle: h.Guard.RequireSession(h.recordMyRecent)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/imports", Handle: h.Guard.RequireActiveSession(h.createSpaceImport)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/imports", Handle: h.Guard.RequireSession(h.listSpaceImports)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/imports/{importId}", Handle: h.Guard.RequireSession(h.getSpaceImport)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/imports/{importId}/cancel", Handle: h.Guard.RequireActiveSession(h.cancelSpaceImport)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "spaces"
@@ -284,6 +301,14 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusRequestEntityTooLarge, "spaces.zip_limit_exceeded", nil)
 	case errors.Is(err, api.ErrInvalidZipToken):
 		h.writeErr(w, r, http.StatusForbidden, "spaces.invalid_zip_token", nil)
+	case errors.Is(err, api.ErrSensitivityShareForbidden):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.sensitivity_share_forbidden", nil)
+	case errors.Is(err, api.ErrSensitivityPublicShareForbidden):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.sensitivity_public_share_forbidden", nil)
+	case errors.Is(err, api.ErrSensitivityDownloadDisabled):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.sensitivity_download_disabled", nil)
+	case errors.Is(err, api.ErrImportDisabled):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.import_disabled", nil)
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
 	}
@@ -310,10 +335,11 @@ type spaceDTO struct {
 	ACLEpoch            int64    `json:"aclEpoch"`
 	TrashRetentionDays  int      `json:"trashRetentionDays"`
 	MaxFileSizeBytes    int64    `json:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled    bool     `json:"watermarkEnabled"`
-	WatermarkOnDownload bool     `json:"watermarkOnDownload"`
-	WatermarkTemplate   string   `json:"watermarkTemplate,omitempty"`
-	OwnerAccountID      string   `json:"ownerAccountId"`
+	WatermarkEnabled          bool     `json:"watermarkEnabled"`
+	WatermarkOnDownload       bool     `json:"watermarkOnDownload"`
+	WatermarkTemplate         string   `json:"watermarkTemplate,omitempty"`
+	DefaultSensitivityLabelID string   `json:"defaultSensitivityLabelId,omitempty"`
+	OwnerAccountID            string   `json:"ownerAccountId"`
 	OwnerTeamID         string   `json:"ownerTeamId,omitempty"`
 	QuotaBytes          int64    `json:"quotaBytes,omitempty"`
 	QuotaWarningPercent int      `json:"quotaWarningPercent,omitempty"`
@@ -341,8 +367,9 @@ type nodeDTO struct {
 	SizeBytes        int64    `json:"sizeBytes,omitempty"`
 	MIMEType         string   `json:"mimeType,omitempty"`
 	PreviewKind      string   `json:"previewKind,omitempty"`
-	Tags             []string       `json:"tags"`
-	OwnerAccountID   string         `json:"ownerAccountId,omitempty"`
+	Tags               []string       `json:"tags"`
+	SensitivityLabelID string         `json:"sensitivityLabelId,omitempty"`
+	OwnerAccountID     string         `json:"ownerAccountId,omitempty"`
 	LifecycleStatus  string         `json:"lifecycleStatus,omitempty"`
 	EffectiveAt      *string        `json:"effectiveAt,omitempty"`
 	ReviewCycleDays  int            `json:"reviewCycleDays,omitempty"`
@@ -379,10 +406,11 @@ func toSpaceDTO(s api.Space) spaceDTO {
 		ACLEpoch:            s.ACLEpoch,
 		TrashRetentionDays:  s.TrashRetentionDays,
 		MaxFileSizeBytes:    s.MaxFileSizeBytes,
-		WatermarkEnabled:    s.WatermarkEnabled,
-		WatermarkOnDownload: s.WatermarkOnDownload,
-		WatermarkTemplate:   s.WatermarkTemplate,
-		OwnerAccountID:      s.OwnerAccountID,
+		WatermarkEnabled:          s.WatermarkEnabled,
+		WatermarkOnDownload:       s.WatermarkOnDownload,
+		WatermarkTemplate:         s.WatermarkTemplate,
+		DefaultSensitivityLabelID: s.DefaultSensitivityLabelID,
+		OwnerAccountID:            s.OwnerAccountID,
 		OwnerTeamID:         s.OwnerTeamID,
 		QuotaBytes:          s.QuotaBytes,
 		QuotaWarningPercent: s.QuotaWarningPercent,
@@ -436,6 +464,7 @@ func toNodeDTO(n api.Node) nodeDTO {
 		dto.SizeBytes = n.SizeBytes
 		dto.MIMEType = n.MIMEType
 		dto.PreviewKind = n.PreviewKind
+		dto.SensitivityLabelID = n.SensitivityLabelID
 		dto.OwnerAccountID = n.OwnerAccountID
 		dto.LifecycleStatus = n.LifecycleStatus
 		dto.EffectiveAt = fmtOptTime(n.EffectiveAt)
@@ -479,7 +508,17 @@ func (h Handlers) adminListSpaces(w http.ResponseWriter, r *http.Request, _ acce
 		return
 	}
 	incArch := r.URL.Query().Get("includeArchived") == "true"
-	items, total, err := h.Store.AdminListSpaces(r.Context(), incArch, pq.Page, pq.PageSize)
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	var (
+		items []api.Space
+		total int64
+		err   error
+	)
+	if adv, ok := h.adv(); ok {
+		items, total, err = adv.AdminListSpacesFiltered(r.Context(), q, incArch, pq.Page, pq.PageSize)
+	} else {
+		items, total, err = h.Store.AdminListSpaces(r.Context(), incArch, pq.Page, pq.PageSize)
+	}
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -492,19 +531,20 @@ func (h Handlers) adminListSpaces(w http.ResponseWriter, r *http.Request, _ acce
 }
 
 type createSpaceRequest struct {
-	Slug                string  `json:"slug"`
-	Name                string  `json:"name"`
-	Description         string  `json:"description,omitempty"`
-	Icon                string  `json:"icon,omitempty"`
-	TrashRetentionDays  int     `json:"trashRetentionDays,omitempty"`
-	MaxFileSizeBytes    int64   `json:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled    bool    `json:"watermarkEnabled,omitempty"`
-	WatermarkOnDownload bool    `json:"watermarkOnDownload,omitempty"`
-	WatermarkTemplate   *string `json:"watermarkTemplate,omitempty"`
-	OwnerTeamID         string  `json:"ownerTeamId,omitempty"`
-	QuotaBytes          int64   `json:"quotaBytes,omitempty"`
-	QuotaWarningPercent int     `json:"quotaWarningPercent,omitempty"`
-	BlueprintID         string  `json:"blueprintId,omitempty"`
+	Slug                      string  `json:"slug"`
+	Name                      string  `json:"name"`
+	Description               string  `json:"description,omitempty"`
+	Icon                      string  `json:"icon,omitempty"`
+	TrashRetentionDays        int     `json:"trashRetentionDays,omitempty"`
+	MaxFileSizeBytes          int64   `json:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled          bool    `json:"watermarkEnabled,omitempty"`
+	WatermarkOnDownload       bool    `json:"watermarkOnDownload,omitempty"`
+	WatermarkTemplate         *string `json:"watermarkTemplate,omitempty"`
+	DefaultSensitivityLabelID string  `json:"defaultSensitivityLabelId,omitempty"`
+	OwnerTeamID               string  `json:"ownerTeamId,omitempty"`
+	QuotaBytes                int64   `json:"quotaBytes,omitempty"`
+	QuotaWarningPercent       int     `json:"quotaWarningPercent,omitempty"`
+	BlueprintID               string  `json:"blueprintId,omitempty"`
 }
 
 func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -524,21 +564,22 @@ func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.P
 		template = spaces.DefaultWatermarkTemplate
 	}
 	created, err := h.Store.CreateSpace(r.Context(), api.CreateSpaceInput{
-		Slug:                req.Slug,
-		Name:                req.Name,
-		Description:         req.Description,
-		Icon:                req.Icon,
-		TrashRetentionDays:  req.TrashRetentionDays,
-		MaxFileSizeBytes:    req.MaxFileSizeBytes,
-		WatermarkEnabled:    req.WatermarkEnabled,
-		WatermarkOnDownload: req.WatermarkOnDownload,
-		WatermarkTemplate:   template,
-		OwnerTeamID:         req.OwnerTeamID,
-		QuotaBytes:          req.QuotaBytes,
-		QuotaWarningPercent: req.QuotaWarningPercent,
-		BlueprintID:         req.BlueprintID,
-		Actor:               h.actorForWatermarkReq(r.Context(), r, p),
-		Now:                 clock.Now(h.Clock).UnixMilli(),
+		Slug:                      req.Slug,
+		Name:                      req.Name,
+		Description:               req.Description,
+		Icon:                      req.Icon,
+		TrashRetentionDays:        req.TrashRetentionDays,
+		MaxFileSizeBytes:          req.MaxFileSizeBytes,
+		WatermarkEnabled:          req.WatermarkEnabled,
+		WatermarkOnDownload:       req.WatermarkOnDownload,
+		WatermarkTemplate:         template,
+		DefaultSensitivityLabelID: req.DefaultSensitivityLabelID,
+		OwnerTeamID:               req.OwnerTeamID,
+		QuotaBytes:                req.QuotaBytes,
+		QuotaWarningPercent:       req.QuotaWarningPercent,
+		BlueprintID:               req.BlueprintID,
+		Actor:                     h.actorForWatermarkReq(r.Context(), r, p),
+		Now:                       clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -558,17 +599,18 @@ func (h Handlers) getSpace(w http.ResponseWriter, r *http.Request, p access.Prin
 }
 
 type updateSpaceRequest struct {
-	Name                *string `json:"name,omitempty"`
-	Description         *string `json:"description,omitempty"`
-	Icon                *string `json:"icon,omitempty"`
-	TrashRetentionDays  *int    `json:"trashRetentionDays,omitempty"`
-	MaxFileSizeBytes    *int64  `json:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled    *bool   `json:"watermarkEnabled,omitempty"`
-	WatermarkOnDownload *bool   `json:"watermarkOnDownload,omitempty"`
-	WatermarkTemplate   *string `json:"watermarkTemplate,omitempty"`
-	OwnerTeamID         *string `json:"ownerTeamId,omitempty"`
-	QuotaBytes          *int64  `json:"quotaBytes,omitempty"`
-	QuotaWarningPercent *int    `json:"quotaWarningPercent,omitempty"`
+	Name                      *string                    `json:"name,omitempty"`
+	Description               *string                    `json:"description,omitempty"`
+	Icon                      *string                    `json:"icon,omitempty"`
+	TrashRetentionDays        *int                       `json:"trashRetentionDays,omitempty"`
+	MaxFileSizeBytes          *int64                     `json:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled          *bool                      `json:"watermarkEnabled,omitempty"`
+	WatermarkOnDownload       *bool                      `json:"watermarkOnDownload,omitempty"`
+	WatermarkTemplate         *string                    `json:"watermarkTemplate,omitempty"`
+	DefaultSensitivityLabelID transport.Optional[string] `json:"defaultSensitivityLabelId,omitempty"`
+	OwnerTeamID               *string                    `json:"ownerTeamId,omitempty"`
+	QuotaBytes                *int64                     `json:"quotaBytes,omitempty"`
+	QuotaWarningPercent       *int                       `json:"quotaWarningPercent,omitempty"`
 }
 
 func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -581,21 +623,30 @@ func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.P
 	if !h.Responder.Decode(w, r, &req) {
 		return
 	}
+	var defSens *string
+	if req.DefaultSensitivityLabelID.Set {
+		val := ""
+		if !req.DefaultSensitivityLabelID.Null {
+			val = strings.TrimSpace(req.DefaultSensitivityLabelID.Value)
+		}
+		defSens = &val
+	}
 	updated, err := h.Store.UpdateSpace(r.Context(), api.UpdateSpaceInput{
-		SpaceID:             strings.TrimSpace(r.PathValue("spaceId")),
-		Name:                req.Name,
-		Description:         req.Description,
-		Icon:                req.Icon,
-		TrashRetentionDays:  req.TrashRetentionDays,
-		MaxFileSizeBytes:    req.MaxFileSizeBytes,
-		WatermarkEnabled:    req.WatermarkEnabled,
-		WatermarkOnDownload: req.WatermarkOnDownload,
-		WatermarkTemplate:   req.WatermarkTemplate,
-		OwnerTeamID:         req.OwnerTeamID,
-		QuotaBytes:          req.QuotaBytes,
-		QuotaWarningPercent: req.QuotaWarningPercent,
-		Actor:               h.actorForReq(r.Context(), r, p),
-		Now:                 clock.Now(h.Clock).UnixMilli(),
+		SpaceID:                   strings.TrimSpace(r.PathValue("spaceId")),
+		Name:                      req.Name,
+		Description:               req.Description,
+		Icon:                      req.Icon,
+		TrashRetentionDays:        req.TrashRetentionDays,
+		MaxFileSizeBytes:          req.MaxFileSizeBytes,
+		WatermarkEnabled:          req.WatermarkEnabled,
+		WatermarkOnDownload:       req.WatermarkOnDownload,
+		WatermarkTemplate:         req.WatermarkTemplate,
+		DefaultSensitivityLabelID: defSens,
+		OwnerTeamID:               req.OwnerTeamID,
+		QuotaBytes:                req.QuotaBytes,
+		QuotaWarningPercent:       req.QuotaWarningPercent,
+		Actor:                     h.actorForReq(r.Context(), r, p),
+		Now:                       clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -769,8 +820,9 @@ func (h Handlers) createDownloadSession(w http.ResponseWriter, r *http.Request, 
 }
 
 type createFolderRequest struct {
-	ParentID string `json:"parentId,omitempty"`
-	Name     string `json:"name"`
+	ParentID           string `json:"parentId,omitempty"`
+	Name               string `json:"name"`
+	SensitivityLabelID string `json:"sensitivityLabelId,omitempty"`
 }
 
 func (h Handlers) createFolder(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -784,11 +836,12 @@ func (h Handlers) createFolder(w http.ResponseWriter, r *http.Request, p access.
 		return
 	}
 	n, err := h.Store.CreateFolder(r.Context(), api.CreateFolderInput{
-		SpaceID:  strings.TrimSpace(r.PathValue("spaceId")),
-		ParentID: req.ParentID,
-		Name:     req.Name,
-		Actor:    h.actorFor(r.Context(), p),
-		Now:      clock.Now(h.Clock).UnixMilli(),
+		SpaceID:            strings.TrimSpace(r.PathValue("spaceId")),
+		ParentID:           req.ParentID,
+		Name:               req.Name,
+		SensitivityLabelID: req.SensitivityLabelID,
+		Actor:              h.actorFor(r.Context(), p),
+		Now:                clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -798,18 +851,19 @@ func (h Handlers) createFolder(w http.ResponseWriter, r *http.Request, p access.
 }
 
 type createFileRequest struct {
-	ParentID         string         `json:"parentId,omitempty"`
-	Name             string         `json:"name"`
-	BlobHash         string         `json:"blobHash,omitempty"`
-	Content          *string        `json:"content,omitempty"`
-	MIMEType         string         `json:"mimeType,omitempty"`
-	ChangeNote       string         `json:"changeNote,omitempty"`
-	Tags             []string       `json:"tags,omitempty"`
-	OwnerAccountID   string         `json:"ownerAccountId,omitempty"`
-	LifecycleStatus  string         `json:"lifecycleStatus,omitempty"`
-	EffectiveAt      string         `json:"effectiveAt,omitempty"`
-	ReviewCycleDays  int            `json:"reviewCycleDays,omitempty"`
-	CustomProperties map[string]any `json:"customProperties,omitempty"`
+	ParentID           string         `json:"parentId,omitempty"`
+	Name               string         `json:"name"`
+	BlobHash           string         `json:"blobHash,omitempty"`
+	Content            *string        `json:"content,omitempty"`
+	MIMEType           string         `json:"mimeType,omitempty"`
+	ChangeNote         string         `json:"changeNote,omitempty"`
+	Tags               []string       `json:"tags,omitempty"`
+	SensitivityLabelID string         `json:"sensitivityLabelId,omitempty"`
+	OwnerAccountID     string         `json:"ownerAccountId,omitempty"`
+	LifecycleStatus    string         `json:"lifecycleStatus,omitempty"`
+	EffectiveAt        string         `json:"effectiveAt,omitempty"`
+	ReviewCycleDays    int            `json:"reviewCycleDays,omitempty"`
+	CustomProperties   map[string]any `json:"customProperties,omitempty"`
 }
 
 func (h Handlers) createFile(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -832,21 +886,22 @@ func (h Handlers) createFile(w http.ResponseWriter, r *http.Request, p access.Pr
 		effPtr = &v
 	}
 	n, err := h.Store.CreateFile(r.Context(), api.CreateFileInput{
-		SpaceID:          strings.TrimSpace(r.PathValue("spaceId")),
-		ParentID:         req.ParentID,
-		Name:             req.Name,
-		BlobHash:         req.BlobHash,
-		InlineText:       req.Content,
-		MIMEType:         req.MIMEType,
-		ChangeNote:       req.ChangeNote,
-		Tags:             req.Tags,
-		OwnerAccountID:   req.OwnerAccountID,
-		LifecycleStatus:  req.LifecycleStatus,
-		EffectiveAt:      effPtr,
-		ReviewCycleDays:  req.ReviewCycleDays,
-		CustomProperties: req.CustomProperties,
-		Actor:            h.actorFor(r.Context(), p),
-		Now:              clock.Now(h.Clock).UnixMilli(),
+		SpaceID:            strings.TrimSpace(r.PathValue("spaceId")),
+		ParentID:           req.ParentID,
+		Name:               req.Name,
+		BlobHash:           req.BlobHash,
+		InlineText:         req.Content,
+		MIMEType:           req.MIMEType,
+		ChangeNote:         req.ChangeNote,
+		Tags:               req.Tags,
+		SensitivityLabelID: req.SensitivityLabelID,
+		OwnerAccountID:     req.OwnerAccountID,
+		LifecycleStatus:    req.LifecycleStatus,
+		EffectiveAt:        effPtr,
+		ReviewCycleDays:    req.ReviewCycleDays,
+		CustomProperties:   req.CustomProperties,
+		Actor:              h.actorFor(r.Context(), p),
+		Now:                clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -892,14 +947,15 @@ func (h Handlers) updateFileContent(w http.ResponseWriter, r *http.Request, p ac
 }
 
 type updateNodeRequest struct {
-	Name             *string                    `json:"name,omitempty"`
-	TargetParentID   transport.Optional[string] `json:"parentId,omitempty"`
-	Tags             []string                   `json:"tags,omitempty"`
-	OwnerAccountID   *string                    `json:"ownerAccountId,omitempty"`
-	LifecycleStatus  *string                    `json:"lifecycleStatus,omitempty"`
-	EffectiveAt      transport.Optional[string] `json:"effectiveAt,omitempty"`
-	ReviewCycleDays  *int                       `json:"reviewCycleDays,omitempty"`
-	CustomProperties map[string]any             `json:"customProperties,omitempty"`
+	Name               *string                    `json:"name,omitempty"`
+	TargetParentID     transport.Optional[string] `json:"parentId,omitempty"`
+	Tags               []string                   `json:"tags,omitempty"`
+	SensitivityLabelID transport.Optional[string] `json:"sensitivityLabelId,omitempty"`
+	OwnerAccountID     *string                    `json:"ownerAccountId,omitempty"`
+	LifecycleStatus    *string                    `json:"lifecycleStatus,omitempty"`
+	EffectiveAt        transport.Optional[string] `json:"effectiveAt,omitempty"`
+	ReviewCycleDays    *int                       `json:"reviewCycleDays,omitempty"`
+	CustomProperties   map[string]any             `json:"customProperties,omitempty"`
 }
 
 func (h Handlers) updateNode(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -925,6 +981,13 @@ func (h Handlers) updateNode(w http.ResponseWriter, r *http.Request, p access.Pr
 		HasCustomProperties: req.CustomProperties != nil,
 		Actor:               h.actorFor(r.Context(), p),
 		Now:                 clock.Now(h.Clock).UnixMilli(),
+	}
+	if req.SensitivityLabelID.Set {
+		val := ""
+		if !req.SensitivityLabelID.Null {
+			val = strings.TrimSpace(req.SensitivityLabelID.Value)
+		}
+		in.SensitivityLabelID = &val
 	}
 	if req.EffectiveAt.Set {
 		if req.EffectiveAt.Null || strings.TrimSpace(req.EffectiveAt.Value) == "" {
@@ -1568,7 +1631,7 @@ func (h Handlers) listMyActivity(w http.ResponseWriter, r *http.Request, p acces
 	}
 	out := make([]map[string]any, 0, len(items))
 	for _, it := range items {
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"spaceId":        it.SpaceID,
 			"spaceName":      it.SpaceName,
 			"revisionNo":     it.RevisionNo,
@@ -1576,7 +1639,17 @@ func (h Handlers) listMyActivity(w http.ResponseWriter, r *http.Request, p acces
 			"source":         it.Source,
 			"summary":        it.Summary,
 			"createdAt":      fmtTime(it.CreatedAt),
-		})
+		}
+		if it.NodeID != "" {
+			row["nodeId"] = it.NodeID
+		}
+		if it.NodeName != "" {
+			row["nodeName"] = it.NodeName
+		}
+		if it.Op != "" {
+			row["op"] = it.Op
+		}
+		out = append(out, row)
 	}
 	h.Responder.OK(w, r, out)
 }

@@ -37,6 +37,24 @@
           "identity": "ProviderID",
           "afterContributors": true,
           "to": "in.Providers"
+        },
+        {
+          "slot": "docconverter.ocr-settings-provider",
+          "major": 1,
+          "factory": "NewOCRSettingsProviders",
+          "method": "AddOCRSettingsProvider",
+          "identity": "OCRSettingsProviderID",
+          "afterContributors": true,
+          "to": "in.OCRSettings"
+        },
+        {
+          "slot": "docconverter.ocr-provider",
+          "major": 1,
+          "factory": "NewOCRProviders",
+          "method": "AddOCRProvider",
+          "identity": "OCRProviderID",
+          "afterContributors": true,
+          "to": "in.OCR"
         }
       ],
       "provides": [

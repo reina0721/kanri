@@ -7,10 +7,10 @@ import i18n from '@/lib/i18n'
 import { AclCenterPage } from './index'
 
 const mockListACLPresets = vi.fn()
-const mockAdminListSpaces = vi.fn()
+const mockAdminListSpacesPaged = vi.fn()
 const mockListAdminUsers = vi.fn()
-const mockListTeams = vi.fn()
-const mockListSpaceTree = vi.fn()
+const mockListTeamsPaged = vi.fn()
+const mockListSpaceTreePaged = vi.fn()
 const mockGetSpaceACL = vi.fn()
 const mockGetNodeACL = vi.fn()
 const mockGetNodeACLPolicy = vi.fn()
@@ -28,10 +28,10 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
   return {
     ...actual,
     listACLPresets: () => mockListACLPresets(),
-    adminListSpaces: (...args: unknown[]) => mockAdminListSpaces(...args),
+    adminListSpacesPaged: (...args: unknown[]) => mockAdminListSpacesPaged(...args),
     listAdminUsers: (...args: unknown[]) => mockListAdminUsers(...args),
-    listTeams: () => mockListTeams(),
-    listSpaceTree: (...args: unknown[]) => mockListSpaceTree(...args),
+    listTeamsPaged: (...args: unknown[]) => mockListTeamsPaged(...args),
+    listSpaceTreePaged: (...args: unknown[]) => mockListSpaceTreePaged(...args),
     getSpaceACL: (...args: unknown[]) => mockGetSpaceACL(...args),
     getNodeACL: (...args: unknown[]) => mockGetNodeACL(...args),
     getNodeACLPolicy: (...args: unknown[]) => mockGetNodeACLPolicy(...args),
@@ -77,21 +77,24 @@ describe('AclCenterPage P1-1 & P1-2', () => {
         updatedAt: '2026-01-01T00:00:00Z',
       },
     ] satisfies AdminAPI.ACLPreset[])
-    mockAdminListSpaces.mockResolvedValue([
-      {
-        spaceId: 'sp-1',
-        slug: 'handbook',
-        name: 'Engineering Handbook',
-        headRevision: 5,
-        aclEpoch: 2,
-        trashRetentionDays: 30,
-        watermarkEnabled: false,
-        ownerAccountId: 'acc-1',
-        createdAt: '2026-01-01T00:00:00Z',
-        updatedAt: '2026-01-01T00:00:00Z',
-        effectiveCapabilities: ['browse', 'manage_acl'],
-      } satisfies AdminAPI.Space,
-    ])
+    mockAdminListSpacesPaged.mockResolvedValue({
+      items: [
+        {
+          spaceId: 'sp-1',
+          slug: 'handbook',
+          name: 'Engineering Handbook',
+          headRevision: 5,
+          aclEpoch: 2,
+          trashRetentionDays: 30,
+          watermarkEnabled: false,
+          ownerAccountId: 'acc-1',
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+          effectiveCapabilities: ['browse', 'manage_acl'],
+        } satisfies AdminAPI.Space,
+      ],
+      page: { page: 1, pageSize: 20, total: 1, hasMore: false },
+    })
     mockListAdminUsers.mockResolvedValue({
       items: [
         {
@@ -103,18 +106,24 @@ describe('AclCenterPage P1-1 & P1-2', () => {
         },
       ],
     })
-    mockListTeams.mockResolvedValue([])
-    mockListSpaceTree.mockResolvedValue([
-      {
-        nodeId: 'nd-folder-1',
-        spaceId: 'sp-1',
-        ancestorIds: [],
-        name: 'Confidential Finance',
-        kind: 'folder',
-        traverseOnly: false,
-        effectiveCapabilities: ['browse'],
-      } satisfies AdminAPI.SpaceNode,
-    ])
+    mockListTeamsPaged.mockResolvedValue({
+      items: [],
+      page: { page: 1, pageSize: 20, total: 0, hasMore: false },
+    })
+    mockListSpaceTreePaged.mockResolvedValue({
+      items: [
+        {
+          nodeId: 'nd-folder-1',
+          spaceId: 'sp-1',
+          ancestorIds: [],
+          name: 'Confidential Finance',
+          kind: 'folder',
+          traverseOnly: false,
+          effectiveCapabilities: ['browse'],
+        } satisfies AdminAPI.SpaceNode,
+      ],
+      page: { page: 1, pageSize: 50, total: 1, hasMore: false },
+    })
     mockGetSpaceACL.mockResolvedValue({ spaceId: 'sp-1', aclEpoch: 2, rules: [] })
     mockGetNodeACL.mockResolvedValue({
       spaceId: 'sp-1',

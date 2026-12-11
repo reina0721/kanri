@@ -7,6 +7,34 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          description: Optional case-insensitive search across permission code, description, and localized built-in description
+          schema:
+            type: string
+        - name: query
+          in: query
+          description: Alias for q
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         "200":
           description: Paginated permission list. Built-in descriptions follow Accept-Language. The query matches permission codes, stored descriptions, and localized built-in descriptions.
@@ -46,6 +74,34 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          description: Optional case-insensitive search across role name, description, and localized built-in description
+          schema:
+            type: string
+        - name: query
+          in: query
+          description: Alias for q
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         "200":
           description: Paginated role list. Built-in descriptions follow Accept-Language. The query matches role names, stored descriptions, and localized built-in descriptions.
@@ -149,6 +205,37 @@ paths:
       responses:
         "200":
           description: User roles updated
+  /api/v1/admin/rbac/users/bulk-roles:
+    post:
+      operationId: bulkAssignUserRbacRoles
+      summary: Bulk add, remove, or replace RBAC roles across up to 100 users while protecting caller and last super_admin
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uids, roleIds]
+              properties:
+                uids:
+                  type: array
+                  items: { type: integer, format: int64 }
+                roleIds:
+                  type: array
+                  items: { type: string }
+                mode:
+                  type: string
+                  enum: [add, remove, replace]
+                  default: add
+      responses:
+        "200":
+          description: Per-UID bulk role assignment summary (succeededUids and failed)
+        "422":
+          description: Invalid bulk input, batch limit exceeded, or unknown role reference
   /api/v1/me/permissions:
     get:
       operationId: getMyEffectivePermissions

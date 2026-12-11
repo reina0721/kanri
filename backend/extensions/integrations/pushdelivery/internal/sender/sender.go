@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -16,6 +17,19 @@ import (
 // SafeHTTPClient structurally matches outboundhttp.SafeHTTPClient with zero cross-leaf imports.
 type SafeHTTPClient interface {
 	DoWithPolicy(req *http.Request, allowedCIDRs []string, allowHTTPForAllowed bool) (*http.Response, error)
+}
+
+type safeHTTPTransport struct {
+	client       SafeHTTPClient
+	allowedCIDRs []string
+	allowHTTP    bool
+}
+
+func (t safeHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.client == nil {
+		return nil, errors.New("outbound safe http client unavailable")
+	}
+	return t.client.DoWithPolicy(req, t.allowedCIDRs, t.allowHTTP)
 }
 
 type safeWebPushClient struct {
@@ -34,6 +48,8 @@ type Sender struct {
 	defaults     push.RuntimeSettings
 	httpClient   SafeHTTPClient
 	loadSettings func(ctx context.Context) (push.RuntimeSettings, bool)
+	fcmBaseURL   string // optional override for testing
+	apnsHost     string // optional override for testing
 }
 
 func New(defaults push.RuntimeSettings, httpClient SafeHTTPClient, loadSettings func(ctx context.Context) (push.RuntimeSettings, bool)) *Sender {
@@ -63,6 +79,25 @@ func (s *Sender) effectiveConfig(ctx context.Context) push.RuntimeSettings {
 			if strings.TrimSpace(loaded.MobileGatewayToken) != "" {
 				out.MobileGatewayToken = strings.TrimSpace(loaded.MobileGatewayToken)
 			}
+			if strings.TrimSpace(loaded.FCMProjectID) != "" {
+				out.FCMProjectID = strings.TrimSpace(loaded.FCMProjectID)
+			}
+			if strings.TrimSpace(loaded.FCMServiceAccountJSON) != "" {
+				out.FCMServiceAccountJSON = strings.TrimSpace(loaded.FCMServiceAccountJSON)
+			}
+			if strings.TrimSpace(loaded.APNsKeyID) != "" {
+				out.APNsKeyID = strings.TrimSpace(loaded.APNsKeyID)
+			}
+			if strings.TrimSpace(loaded.APNsTeamID) != "" {
+				out.APNsTeamID = strings.TrimSpace(loaded.APNsTeamID)
+			}
+			if strings.TrimSpace(loaded.APNsBundleID) != "" {
+				out.APNsBundleID = strings.TrimSpace(loaded.APNsBundleID)
+			}
+			if strings.TrimSpace(loaded.APNsAuthKeyP8) != "" {
+				out.APNsAuthKeyP8 = strings.TrimSpace(loaded.APNsAuthKeyP8)
+			}
+			out.APNsProduction = loaded.APNsProduction
 			if len(loaded.AllowedInternalCIDRs) > 0 {
 				out.AllowedInternalCIDRs = loaded.AllowedInternalCIDRs
 			}
@@ -82,17 +117,29 @@ func (s *Sender) Send(ctx context.Context, msg push.Message) (push.DeliveryResul
 		return s.sendWebPush(ctx, cfg, msg)
 	case push.ChannelMobile:
 		return s.sendMobileGateway(ctx, cfg, msg)
+	case push.ChannelFCM:
+		return s.sendFCM(ctx, cfg, msg)
+	case push.ChannelAPNs:
+		return s.sendAPNs(ctx, cfg, msg)
 	default:
-		return push.DeliveryResult{}, errors.New("unsupported push channel: " + channel)
+		return push.DeliveryResult{}, fmt.Errorf("%w: unsupported push channel %s", push.ErrPermanent, channel)
 	}
 }
 
+func classifyHTTPFailure(channel string, statusCode int, detail string) error {
+	if statusCode == http.StatusTooManyRequests || statusCode >= 500 {
+		return fmt.Errorf("%w: %s returned status %d %s", push.ErrRetryable, channel, statusCode, strings.TrimSpace(detail))
+	}
+	return fmt.Errorf("%w: %s returned status %d %s", push.ErrPermanent, channel, statusCode, strings.TrimSpace(detail))
+}
+
 func (s *Sender) sendWebPush(ctx context.Context, cfg push.RuntimeSettings, msg push.Message) (push.DeliveryResult, error) {
+	start := time.Now()
 	if cfg.VAPIDPublicKey == "" || cfg.VAPIDPrivateKey == "" {
-		return push.DeliveryResult{ChannelUsed: push.ChannelWebPush}, errors.New("web push vapid keys not configured")
+		return push.DeliveryResult{ChannelUsed: push.ChannelWebPush}, fmt.Errorf("%w: web push vapid keys not configured", push.ErrPermanent)
 	}
 	if strings.TrimSpace(msg.Subscription.Endpoint) == "" {
-		return push.DeliveryResult{ChannelUsed: push.ChannelWebPush}, errors.New("empty web push endpoint")
+		return push.DeliveryResult{ChannelUsed: push.ChannelWebPush}, fmt.Errorf("%w: empty web push endpoint", push.ErrPermanent)
 	}
 	payload, _ := json.Marshal(map[string]any{
 		"title":      msg.Title,
@@ -125,7 +172,11 @@ func (s *Sender) sendWebPush(ctx context.Context, cfg push.RuntimeSettings, msg 
 	}
 	resp, err := webpush.SendNotificationWithContext(ctx, payload, sub, opts)
 	if err != nil {
-		return push.DeliveryResult{ChannelUsed: push.ChannelWebPush}, err
+		return push.DeliveryResult{
+			ChannelUsed: push.ChannelWebPush,
+			LatencyMs:   time.Since(start).Milliseconds(),
+			Message:     err.Error(),
+		}, fmt.Errorf("%w: %v", push.ErrRetryable, err)
 	}
 	defer func() {
 		// Release Web Push HTTP response body after checking status code.
@@ -133,20 +184,28 @@ func (s *Sender) sendWebPush(ctx context.Context, cfg push.RuntimeSettings, msg 
 	}()
 	expired := resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusNotFound
 	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
-	return push.DeliveryResult{
+	res := push.DeliveryResult{
 		Delivered:   ok,
 		Expired:     expired,
 		StatusCode:  resp.StatusCode,
 		ChannelUsed: push.ChannelWebPush,
-	}, nil
+		LatencyMs:   time.Since(start).Milliseconds(),
+	}
+	if ok || expired {
+		return res, nil
+	}
+	err = classifyHTTPFailure(push.ChannelWebPush, resp.StatusCode, "")
+	res.Message = err.Error()
+	return res, err
 }
 
 func (s *Sender) sendMobileGateway(ctx context.Context, cfg push.RuntimeSettings, msg push.Message) (push.DeliveryResult, error) {
+	start := time.Now()
 	if cfg.MobileGatewayURL == "" {
-		return push.DeliveryResult{ChannelUsed: push.ChannelMobile}, errors.New("mobile push gateway url not configured")
+		return push.DeliveryResult{ChannelUsed: push.ChannelMobile}, fmt.Errorf("%w: mobile push gateway url not configured", push.ErrPermanent)
 	}
 	if s.httpClient == nil {
-		return push.DeliveryResult{ChannelUsed: push.ChannelMobile}, errors.New("outbound safe http client unavailable")
+		return push.DeliveryResult{ChannelUsed: push.ChannelMobile}, fmt.Errorf("%w: outbound safe http client unavailable", push.ErrPermanent)
 	}
 	body, _ := json.Marshal(map[string]any{
 		"platform":   msg.Subscription.Platform,
@@ -163,7 +222,7 @@ func (s *Sender) sendMobileGateway(ctx context.Context, cfg push.RuntimeSettings
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, cfg.MobileGatewayURL, bytes.NewReader(body))
 	if err != nil {
-		return push.DeliveryResult{ChannelUsed: push.ChannelMobile}, err
+		return push.DeliveryResult{ChannelUsed: push.ChannelMobile}, fmt.Errorf("%w: %v", push.ErrPermanent, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if cfg.MobileGatewayToken != "" {
@@ -171,7 +230,11 @@ func (s *Sender) sendMobileGateway(ctx context.Context, cfg push.RuntimeSettings
 	}
 	resp, err := s.httpClient.DoWithPolicy(req, cfg.AllowedInternalCIDRs, true)
 	if err != nil {
-		return push.DeliveryResult{ChannelUsed: push.ChannelMobile}, err
+		return push.DeliveryResult{
+			ChannelUsed: push.ChannelMobile,
+			LatencyMs:   time.Since(start).Milliseconds(),
+			Message:     err.Error(),
+		}, fmt.Errorf("%w: %v", push.ErrRetryable, err)
 	}
 	defer func() {
 		// Release mobile push gateway response body after reading status.
@@ -179,10 +242,17 @@ func (s *Sender) sendMobileGateway(ctx context.Context, cfg push.RuntimeSettings
 	}()
 	expired := resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusNotFound
 	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
-	return push.DeliveryResult{
+	res := push.DeliveryResult{
 		Delivered:   ok,
 		Expired:     expired,
 		StatusCode:  resp.StatusCode,
 		ChannelUsed: push.ChannelMobile,
-	}, nil
+		LatencyMs:   time.Since(start).Milliseconds(),
+	}
+	if ok || expired {
+		return res, nil
+	}
+	err = classifyHTTPFailure(push.ChannelMobile, resp.StatusCode, "")
+	res.Message = err.Error()
+	return res, err
 }

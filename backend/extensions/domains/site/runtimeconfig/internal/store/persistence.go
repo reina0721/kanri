@@ -54,6 +54,7 @@ type flagDoc struct {
 	KillSwitch     bool     `ds:"killSwitch"`
 	RolloutPercent int      `ds:"rolloutPercent"`
 	AllowRoles     []string `ds:"allowRoles,omitempty"`
+	DenyRoles      []string `ds:"denyRoles,omitempty"`
 	AllowUIDs      []int64  `ds:"allowUids,omitempty"`
 	DenyUIDs       []int64  `ds:"denyUids,omitempty"`
 	Variant        string   `ds:"variant,omitempty"`
@@ -359,17 +360,28 @@ func (b *DatastoreBackend) ListNamespaceRevisions(ctx context.Context, namespace
 }
 
 func (b *DatastoreBackend) ListFlags(ctx context.Context, page, pageSize int) ([]api.FeatureFlag, int64, error) {
+	return b.SearchFlags(ctx, "", page, pageSize)
+}
+
+func (b *DatastoreBackend) SearchFlags(ctx context.Context, query string, page, pageSize int) ([]api.FeatureFlag, int64, error) {
 	st, err := b.store()
 	if err != nil {
 		return nil, 0, err
 	}
 	col := st.Collection(FlagsCollection)
-	total, err := col.Count(ctx, datastore.All())
+	filter := datastore.All()
+	if q := strings.TrimSpace(query); q != "" {
+		filter = datastore.Or(
+			datastore.ContainsFold("key", q),
+			datastore.ContainsFold("description", q),
+		)
+	}
+	total, err := col.Count(ctx, filter)
 	if err != nil {
 		return nil, 0, err
 	}
 	skip := int64(page-1) * int64(pageSize)
-	docs, err := datastore.FindAll[flagDoc](ctx, col, datastore.All(),
+	docs, err := datastore.FindAll[flagDoc](ctx, col, filter,
 		datastore.WithSort(datastore.Asc("key")),
 		datastore.WithSkip(skip),
 		datastore.WithLimit(int64(pageSize)),
@@ -504,6 +516,7 @@ func toFlagDoc(f api.FeatureFlag) flagDoc {
 		KillSwitch:     f.KillSwitch,
 		RolloutPercent: f.RolloutPercent,
 		AllowRoles:     f.AllowRoles,
+		DenyRoles:      f.DenyRoles,
 		AllowUIDs:      f.AllowUIDs,
 		DenyUIDs:       f.DenyUIDs,
 		Variant:        f.Variant,
@@ -522,6 +535,7 @@ func toAPIFlag(d flagDoc) api.FeatureFlag {
 		KillSwitch:     d.KillSwitch,
 		RolloutPercent: d.RolloutPercent,
 		AllowRoles:     d.AllowRoles,
+		DenyRoles:      d.DenyRoles,
 		AllowUIDs:      d.AllowUIDs,
 		DenyUIDs:       d.DenyUIDs,
 		Variant:        d.Variant,

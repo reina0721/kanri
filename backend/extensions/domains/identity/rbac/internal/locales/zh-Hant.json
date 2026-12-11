@@ -1,5 +1,8 @@
 {
   "rbac.invalid_input": "RBAC 請求參數無效。",
+  "rbac.batch_limit_exceeded": "批次指派角色的使用者數量超過單次上限（{max} 個）。",
+  "rbac.cannot_demote_self": "無法移除您自己目前帳號的 super_admin 角色。",
+  "rbac.last_super_admin": "系統必須至少保留一名 super_admin 超級管理員。",
   "rbac.invalid_pagination": "分頁參數無效。",
   "rbac.invalid_uid": "使用者編號無效。",
   "rbac.permission_exists": "此權限碼已存在。",

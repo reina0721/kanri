@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -11,8 +12,10 @@ import (
 
 	"github.com/reearth/ygo/crdt"
 	"github.com/reina0721/kanri/backend/contracts/infra/cache"
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore/memstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/locks/api"
 )
 
@@ -28,6 +31,10 @@ type stubMeta struct{}
 
 func (stubMeta) GetNodeDetail(_ context.Context, spaceID, nodeID string) (NodeDetail, error) {
 	return NodeDetail{Exists: true, SpaceID: spaceID, NodeID: nodeID, Kind: "file", Name: "doc.md"}, nil
+}
+
+func (stubMeta) GetSpaceBrief(_ context.Context, spaceID string) (SpaceBrief, error) {
+	return SpaceBrief{Exists: true, SpaceID: spaceID, Name: "Space " + spaceID}, nil
 }
 
 func TestReadOnlyCollabPeer(t *testing.T) {
@@ -142,10 +149,23 @@ func (p stubPolicyEval) EffectiveNodePolicy(_ context.Context, _, nodeID string,
 	return EffectiveNodePolicy{ApprovalRequired: p.approvalByNode[nodeID]}, nil
 }
 
-type stubBlobStore struct{}
+type stubBlobStore struct {
+	data map[string][]byte
+}
 
 func (stubBlobStore) PutBytes(_ context.Context, data []byte, mimeType, _ string, now int64) (BlobInfo, error) {
 	return BlobInfo{SHA256: "deadbeef", SizeBytes: int64(len(data)), MIMEType: mimeType, CreatedAt: now}, nil
+}
+
+func (b stubBlobStore) ReadBounded(_ context.Context, sha256 string, maxBytes int64) ([]byte, BlobInfo, error) {
+	raw, ok := b.data[sha256]
+	if !ok {
+		return nil, BlobInfo{}, api.ErrNotFound
+	}
+	if maxBytes > 0 && int64(len(raw)) > maxBytes {
+		return nil, BlobInfo{SHA256: sha256, SizeBytes: int64(len(raw))}, api.ErrInvalidInput
+	}
+	return bytes.Clone(raw), BlobInfo{SHA256: sha256, SizeBytes: int64(len(raw)), MIMEType: "text/markdown"}, nil
 }
 
 type stubVersionWriter struct {
@@ -373,5 +393,363 @@ func TestBroadcastDisconnectsSlowPeer(t *testing.T) {
 	}
 	if !closed {
 		t.Fatal("expected slow peer channel to be closed on backpressure overflow")
+	}
+}
+
+type richStubMeta struct {
+	spaces map[string]SpaceBrief
+	nodes  map[string]NodeDetail
+}
+
+func (m richStubMeta) GetNodeDetail(_ context.Context, spaceID, nodeID string) (NodeDetail, error) {
+	if d, ok := m.nodes[spaceID+":"+nodeID]; ok {
+		return d, nil
+	}
+	return NodeDetail{}, nil
+}
+
+func (m richStubMeta) GetSpaceBrief(_ context.Context, spaceID string) (SpaceBrief, error) {
+	if b, ok := m.spaces[spaceID]; ok {
+		return b, nil
+	}
+	return SpaceBrief{}, nil
+}
+
+type fixedClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *fixedClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fixedClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+var _ clock.Source = (*fixedClock)(nil)
+
+type recordedRTMsg struct {
+	Room    string
+	Event   string
+	Payload []byte
+}
+
+type recordingRealtime struct {
+	mu   sync.Mutex
+	msgs []recordedRTMsg
+}
+
+func (r *recordingRealtime) PublishRoom(_ context.Context, roomKey, event string, payload []byte) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.msgs = append(r.msgs, recordedRTMsg{Room: roomKey, Event: event, Payload: bytes.Clone(payload)})
+	return nil
+}
+
+func (r *recordingRealtime) PublishUser(_ context.Context, _, _ string, _ []byte) error {
+	return nil
+}
+
+type recordingEvents struct {
+	mu     sync.Mutex
+	events []domainevents.Event
+}
+
+func (r *recordingEvents) Publish(_ context.Context, evt domainevents.Event) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, evt)
+	return nil
+}
+
+func TestConcurrentFirstJoinYjsAtomicSeeding(t *testing.T) {
+	db := memstore.New("collab-seed-race")
+	for _, spec := range Schemas() {
+		if err := db.EnsureSchema(t.Context(), spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const initialText = "# Kanri 协作文档\nInitial markdown body with UTF-8 content."
+	meta := richStubMeta{
+		spaces: map[string]SpaceBrief{
+			"sp1": {Exists: true, SpaceID: "sp1", Name: "Engineering"},
+		},
+		nodes: map[string]NodeDetail{
+			"sp1:n1": {
+				Exists:   true,
+				SpaceID:  "sp1",
+				NodeID:   "n1",
+				Name:     "guide.md",
+				Kind:     "file",
+				BlobHash: "hash-guide",
+				MIMEType: "text/markdown",
+			},
+			"sp1:bin": {
+				Exists:   true,
+				SpaceID:  "sp1",
+				NodeID:   "bin",
+				Name:     "raw.bin",
+				Kind:     "file",
+				BlobHash: "hash-bin",
+				MIMEType: "application/octet-stream",
+			},
+		},
+	}
+	blobs := stubBlobStore{
+		data: map[string][]byte{
+			"hash-guide": []byte(initialText),
+			"hash-bin":   {0xff, 0xfe, 0x00, 0x01},
+		},
+	}
+	st := New(Deps{
+		Handle:   memstore.NewRouter(db, nil).For(OwnerID),
+		Metadata: meta,
+		Blobs:    blobs,
+	})
+	ctx := t.Context()
+
+	// Two simultaneous first joiners race on History() for an unseeded document.
+	const joiners = 2
+	peers := make([]api.CollabPeer, joiners)
+	for i := 0; i < joiners; i++ {
+		sess, err := st.CreateCollabSession(ctx, "sp1", "n1", api.Actor{AccountID: "u-" + string(rune('a'+i)), SuperAdmin: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		peer, err := st.JoinCollabRoom(ctx, "sp1", "n1", sess.Ticket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(peer.Leave)
+		peers[i] = peer
+	}
+
+	histories := make([][][]byte, joiners)
+	errs := make([]error, joiners)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < joiners; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			histories[idx], errs[idx] = peers[idx].History(ctx)
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	for i := 0; i < joiners; i++ {
+		if errs[i] != nil {
+			t.Fatalf("joiner %d History() failed: %v", i, errs[i])
+		}
+		if len(histories[i]) != 1 {
+			t.Fatalf("joiner %d History() len = %d, want 1", i, len(histories[i]))
+		}
+	}
+	if !bytes.Equal(histories[0][0], histories[1][0]) {
+		t.Fatalf("concurrent first joiners received divergent seed frames: %x vs %x", histories[0][0], histories[1][0])
+	}
+
+	// Exactly one canonical seq=1 record must exist in kb_collab_updates.
+	cnt, err := db.Collection(colCollabUpdates).Count(ctx, datastore.And(datastore.Eq("spaceId", "sp1"), datastore.Eq("nodeId", "n1")))
+	if err != nil || cnt != 1 {
+		t.Fatalf("kb_collab_updates count = %d (err=%v), want 1", cnt, err)
+	}
+
+	// Applying both replayed frames into a single Y.Doc must produce ONE copy of initialText (never doubled).
+	merged := crdt.New()
+	for i := 0; i < joiners; i++ {
+		v1, ok := extractYjsUpdateV1(histories[i][0])
+		if !ok {
+			t.Fatalf("joiner %d seed frame is not a valid Yjs update frame", i)
+		}
+		if err := crdt.ApplyUpdateV1(merged, v1, nil); err != nil {
+			t.Fatalf("ApplyUpdateV1(joiner %d) failed: %v", i, err)
+		}
+	}
+	if got := merged.GetText("codemirror").ToString(); got != initialText {
+		t.Fatalf("Y.Text(codemirror) = %q, want single copy %q", got, initialText)
+	}
+
+	// Subsequent user edit must persist cleanly at seq=2 without colliding with seq=1.
+	svBefore := crdt.EncodeStateVectorV1(merged)
+	sv, err := crdt.DecodeStateVectorV1(svBefore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged.Transact(func(txn *crdt.Transaction) {
+		txt := txn.GetText("codemirror")
+		txt.Insert(txn, txt.Len(), "\nEdited line.", nil)
+	})
+	delta := crdt.EncodeStateAsUpdateV1(merged, sv)
+	peers[0].ApplyFrame(ctx, wrapYjsUpdateFrame(delta))
+
+	lateSess, err := st.CreateCollabSession(ctx, "sp1", "n1", api.Actor{AccountID: "late", SuperAdmin: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	latePeer, err := st.JoinCollabRoom(ctx, "sp1", "n1", lateSess.Ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer latePeer.Leave()
+	lateHist, err := latePeer.History(ctx)
+	if err != nil || len(lateHist) != 2 {
+		t.Fatalf("late joiner history len = %d (err=%v), want 2", len(lateHist), err)
+	}
+	lateDoc := crdt.New()
+	for _, f := range lateHist {
+		v1, ok := extractYjsUpdateV1(f)
+		if !ok {
+			t.Fatalf("invalid frame in late history")
+		}
+		if err := crdt.ApplyUpdateV1(lateDoc, v1, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantEdited := initialText + "\nEdited line."
+	if got := lateDoc.GetText("codemirror").ToString(); got != wantEdited {
+		t.Fatalf("late joiner Y.Text(codemirror) = %q, want %q", got, wantEdited)
+	}
+
+	// Non-UTF-8 binary blobs must not seed or panic.
+	binSess, err := st.CreateCollabSession(ctx, "sp1", "bin", api.Actor{AccountID: "u-a", SuperAdmin: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binPeer, err := st.JoinCollabRoom(ctx, "sp1", "bin", binSess.Ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer binPeer.Leave()
+	binHist, err := binPeer.History(ctx)
+	if err != nil || len(binHist) != 0 {
+		t.Fatalf("binary blob history = %v, %v; want empty nil", binHist, err)
+	}
+}
+
+func TestAdminListLocksAndForceUnlockStore(t *testing.T) {
+	db := memstore.New("admin-locks-store")
+	for _, spec := range Schemas() {
+		if err := db.EnsureSchema(t.Context(), spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clk := &fixedClock{now: time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)}
+	rt := &recordingRealtime{}
+	ev := &recordingEvents{}
+	meta := richStubMeta{
+		spaces: map[string]SpaceBrief{
+			"sp-a": {Exists: true, SpaceID: "sp-a", Name: "Alpha Docs"},
+			"sp-b": {Exists: true, SpaceID: "sp-b", Name: "Beta Wiki"},
+		},
+		nodes: map[string]NodeDetail{
+			"sp-a:n1": {Exists: true, SpaceID: "sp-a", NodeID: "n1", Name: "spec.md", Kind: "file"},
+			"sp-a:n2": {Exists: true, SpaceID: "sp-a", NodeID: "n2", Name: "expired.md", Kind: "file"},
+			"sp-b:n3": {Exists: true, SpaceID: "sp-b", NodeID: "n3", Name: "runbook.md", Kind: "file"},
+		},
+	}
+	handle := memstore.NewRouter(db, nil).For(OwnerID)
+	chk := NewChecker(handle, clk)
+	st := New(Deps{
+		Handle:   handle,
+		Metadata: meta,
+		Clock:    clk,
+		Checker:  chk,
+		Realtime: rt,
+		Events:   ev,
+	})
+	ctx := t.Context()
+
+	// Seed one lock that will expire, then advance clock and add two active locks across spaces.
+	if _, err := st.AcquireLock(ctx, api.AcquireLockInput{
+		SpaceID: "sp-a", NodeID: "n2", Kind: api.LockKindExclusive, TTLMinutes: 5,
+		Actor: api.Actor{AccountID: "alice", SuperAdmin: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(10 * time.Minute)
+	if _, err := st.AcquireLock(ctx, api.AcquireLockInput{
+		SpaceID: "sp-a", NodeID: "n1", Kind: api.LockKindExclusive, Reason: "drafting", TTLMinutes: 60,
+		Actor: api.Actor{AccountID: "alice", SuperAdmin: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(1 * time.Minute)
+	if _, err := st.AcquireLock(ctx, api.AcquireLockInput{
+		SpaceID: "sp-b", NodeID: "n3", Kind: api.LockKindAdvisory, Reason: "reviewing", TTLMinutes: 60,
+		Actor: api.Actor{AccountID: "bob", SuperAdmin: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Cross-space listing excludes expired sp-a:n2 and hydrates spaceName & nodeName.
+	items, total, err := st.AdminListLocks(ctx, api.AdminListLocksFilter{Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 2 || len(items) != 2 {
+		t.Fatalf("AdminListLocks = %d (total=%d), want 2", len(items), total)
+	}
+	if items[0].SpaceID != "sp-b" || items[0].SpaceName != "Beta Wiki" || items[0].NodeName != "runbook.md" {
+		t.Fatalf("unexpected first lock hydration: %+v", items[0])
+	}
+	if items[1].SpaceID != "sp-a" || items[1].SpaceName != "Alpha Docs" || items[1].NodeName != "spec.md" {
+		t.Fatalf("unexpected second lock hydration: %+v", items[1])
+	}
+
+	// Filtering by holderId & kind narrows results accurately.
+	filtered, fTotal, err := st.AdminListLocks(ctx, api.AdminListLocksFilter{HolderID: "alice", Kind: api.LockKindExclusive})
+	if err != nil || fTotal != 1 || len(filtered) != 1 || filtered[0].NodeID != "n1" {
+		t.Fatalf("filtered locks = %+v (total=%d err=%v), want sp-a:n1", filtered, fTotal, err)
+	}
+
+	// Force unlock removes active lock, emits unlock events with forceReason, and unblocks writes.
+	if err := st.AdminForceUnlock(ctx, "sp-a", "n1", "urgent hotfix", api.Actor{AccountID: "admin-1", SuperAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
+	chkRes, err := chk.CheckWriteAllowed(ctx, "sp-a", "n1", "bob")
+	if err != nil || !chkRes.Allowed {
+		t.Fatalf("CheckWriteAllowed after AdminForceUnlock = %+v, %v; want Allowed=true", chkRes, err)
+	}
+	if err := st.AdminForceUnlock(ctx, "sp-a", "n1", "repeat", api.Actor{AccountID: "admin-1", SuperAdmin: true}); !errors.Is(err, api.ErrNotFound) {
+		t.Fatalf("repeat AdminForceUnlock = %v, want ErrNotFound", err)
+	}
+	// Expired lock also reports ErrNotFound.
+	if err := st.AdminForceUnlock(ctx, "sp-a", "n2", "expired", api.Actor{AccountID: "admin-1", SuperAdmin: true}); !errors.Is(err, api.ErrNotFound) {
+		t.Fatalf("expired AdminForceUnlock = %v, want ErrNotFound", err)
+	}
+
+	// Verify realtime and domain unlock events carried forced + forceReason metadata.
+	var foundDomainUnlock bool
+	for _, e := range ev.events {
+		if e.Type == "node.unlocked" && e.SpaceID == "sp-a" && e.NodeID == "n1" {
+			if e.ActorAccountID != "admin-1" || e.Payload["forceReason"] != "urgent hotfix" || e.Payload["forced"] != true {
+				t.Fatalf("unexpected domain unlock payload: %+v", e)
+			}
+			foundDomainUnlock = true
+		}
+	}
+	if !foundDomainUnlock {
+		t.Fatalf("expected domain node.unlocked event for sp-a:n1, got %+v", ev.events)
+	}
+	var foundRTUnlock bool
+	for _, m := range rt.msgs {
+		if m.Event == "node.unlocked" && m.Room == "space:sp-a" {
+			var p map[string]any
+			if err := json.Unmarshal(m.Payload, &p); err == nil && p["forceReason"] == "urgent hotfix" && p["forced"] == true {
+				foundRTUnlock = true
+			}
+		}
+	}
+	if !foundRTUnlock {
+		t.Fatalf("expected realtime node.unlocked event for space:sp-a, got %+v", rt.msgs)
 	}
 }

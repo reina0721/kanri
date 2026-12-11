@@ -11,12 +11,10 @@ import {
   AnchorHTMLAttributes,
   AudioHTMLAttributes,
   BlockquoteHTMLAttributes,
-  Children,
   ClassAttributes,
   HTMLAttributes,
   ImgHTMLAttributes,
   VideoHTMLAttributes,
-  isValidElement,
   useCallback,
   useContext,
   useEffect,
@@ -63,6 +61,7 @@ import {
   isPdfSrc,
   isPlainListParagraph,
   normalizeFootnoteHref,
+  stripShoutoutMarkerFromChildren,
   transformMarkdownUrl,
   type MarkdownNodeProp,
 } from './previewHelpers'
@@ -96,7 +95,11 @@ export default function MarkdownPreview({
   const designMode = useDesignModeStore((state) => state.mode)
   const prefersLight = useSyncExternalStore(
     (onStoreChange) => {
-      if (typeof window === 'undefined' || designMode !== 'system') {
+      if (
+        typeof window === 'undefined' ||
+        typeof window.matchMedia !== 'function' ||
+        designMode !== 'system'
+      ) {
         return () => {}
       }
 
@@ -107,7 +110,9 @@ export default function MarkdownPreview({
       }
     },
     () => {
-      if (typeof window === 'undefined') return true
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+        return true
+      }
       return window.matchMedia('(prefers-color-scheme: light)').matches
     },
     () => true,
@@ -257,13 +262,10 @@ export default function MarkdownPreview({
           )
         }
 
-        const childArray = Children.toArray(children)
-        const markerIndex = childArray.findIndex(
-          (child) => isValidElement(child) && child.type === 'p',
+        const contentChildren = stripShoutoutMarkerFromChildren(
+          children,
+          shoutoutConfig,
         )
-        const contentChildren = (
-          markerIndex >= 0 ? childArray.slice(markerIndex + 1) : []
-        ).filter((child) => typeof child !== 'string' || child.trim() !== '')
 
         const title = getSemanticShoutoutTitle(shoutoutConfig.kind)
 
@@ -271,6 +273,7 @@ export default function MarkdownPreview({
           <aside
             {...props}
             data-line={dataLine}
+            data-callout={shoutoutConfig.kind}
             className={`markdown-shoutout markdown-shoutout--${shoutoutConfig.kind} ${className ?? ''}`.trim()}
           >
             {title ? <p className="markdown-shoutout__title">{title}</p> : null}
@@ -486,7 +489,7 @@ export default function MarkdownPreview({
   const markdownBody = useMemo(
     () => (
       <MarkdownPreviewErrorBoundary resetKey={`${path ?? ''}:${content}`}>
-        <>
+        <div data-markdown-gallery-root="">
           <ReactMarkdown
             // singleDollarTextMath disabled: $var in bash/code prose would be parsed
             // as math delimiters and conflict with wikilink preprocessing. Use $$...$$ for math.
@@ -520,7 +523,7 @@ export default function MarkdownPreview({
             {normalizedContent}
           </ReactMarkdown>
           <div ref={mermaidSandboxRef}></div>
-        </>
+        </div>
       </MarkdownPreviewErrorBoundary>
     ),
     [normalizedContent, components, path, content],

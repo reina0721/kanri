@@ -5,6 +5,7 @@ package search
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
@@ -133,6 +134,7 @@ func RegisterWorker(in WorkerInputs) error {
 				"node.restored",
 				"node.purged",
 				"space.archived",
+				"preview.ocr_completed",
 			},
 			Handle: func(ctx context.Context, evt domainevents.Event) error {
 				cfg := cfgpkg.Load(ctx, in.RuntimeCfg)
@@ -142,6 +144,20 @@ func RegisterWorker(in WorkerInputs) error {
 				switch evt.Type {
 				case "node.created", "node.updated", "node.moved", "node.restored":
 					return svc.EnqueueIndexNode(ctx, evt.SpaceID, evt.NodeID)
+				case "preview.ocr_completed":
+					spaceID := strings.TrimSpace(evt.SpaceID)
+					if spaceID == "" && evt.Payload != nil {
+						if v, ok := evt.Payload["spaceId"].(string); ok {
+							spaceID = strings.TrimSpace(v)
+						}
+					}
+					nodeID := strings.TrimSpace(evt.NodeID)
+					if nodeID == "" && evt.Payload != nil {
+						if v, ok := evt.Payload["nodeId"].(string); ok {
+							nodeID = strings.TrimSpace(v)
+						}
+					}
+					return svc.EnqueueIndexNode(ctx, spaceID, nodeID)
 				case "node.deleted", "node.purged":
 					return svc.EnqueueDeleteNode(ctx, evt.SpaceID, evt.NodeID)
 				case "space.archived":

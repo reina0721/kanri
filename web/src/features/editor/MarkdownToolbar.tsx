@@ -1,6 +1,13 @@
 import { TooltipWrapper } from '@/components/TooltipWrapper'
 import { Button } from '@/components/ui/button'
 import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -8,17 +15,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/lib/useIsMobile'
+import { cn } from '@/lib/utils'
+import { useEditorStore } from '@/stores/editor'
+import { useUserSettingsStore } from '@/stores/userSettings'
 import {
   Bold,
   ClipboardPaste,
@@ -27,23 +29,29 @@ import {
   Code2,
   Columns2,
   Eye,
+  GitBranch,
   Highlighter,
   Italic,
   Link,
+  List,
+  ListChecks,
+  ListOrdered,
+  MessageSquareWarning,
+  Minus,
   MoreHorizontal,
   Paperclip,
-  Rows2,
+  Quote,
   Redo,
+  Rows2,
+  Sigma,
   SpellCheck,
   Strikethrough,
   Table,
   Undo,
   WrapText,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEditorStore } from '@/stores/editor'
-import { useUserSettingsStore } from '@/stores/userSettings'
 import { MarkdownEditorRef } from './MarkdownEditor'
 
 type Props = {
@@ -55,7 +63,39 @@ type Props = {
   onTogglePreviewLayout: () => void
   canUndo?: boolean
   canRedo?: boolean
+  registerAttachmentTrigger?: (trigger: (() => void) | null) => void
 }
+
+const MERMAID_TEMPLATES = [
+  {
+    id: 'flowchart',
+    labelKey: 'toolbar.mermaidFlowchart',
+    snippet: '```mermaid\nflowchart TD\n  A[Start] --> B{Decision}\n  B -->|Yes| C[Done]\n  B -->|No| D[Retry]\n```\n',
+  },
+  {
+    id: 'sequence',
+    labelKey: 'toolbar.mermaidSequence',
+    snippet: '```mermaid\nsequenceDiagram\n  Alice->>Bob: Request\n  Bob-->>Alice: Response\n```\n',
+  },
+  {
+    id: 'state',
+    labelKey: 'toolbar.mermaidState',
+    snippet: '```mermaid\nstateDiagram-v2\n  [*] --> Draft\n  Draft --> InReview\n  InReview --> Published\n```\n',
+  },
+  {
+    id: 'er',
+    labelKey: 'toolbar.mermaidEr',
+    snippet: '```mermaid\nerDiagram\n  USER ||--o{ DOCUMENT : authors\n  SPACE ||--o{ DOCUMENT : contains\n```\n',
+  },
+] as const
+
+const CALLOUT_TEMPLATES = [
+  { id: 'note', marker: 'NOTE', labelKey: 'toolbar.calloutNote' },
+  { id: 'tip', marker: 'TIP', labelKey: 'toolbar.calloutTip' },
+  { id: 'important', marker: 'IMPORTANT', labelKey: 'toolbar.calloutImportant' },
+  { id: 'warning', marker: 'WARNING', labelKey: 'toolbar.calloutWarning' },
+  { id: 'caution', marker: 'CAUTION', labelKey: 'toolbar.calloutCaution' },
+] as const
 
 export default function MarkdownToolbar({
   editorRef,
@@ -66,6 +106,7 @@ export default function MarkdownToolbar({
   onTogglePreviewLayout,
   canUndo = false,
   canRedo = false,
+  registerAttachmentTrigger,
 }: Props) {
   const { t } = useTranslation('editor')
   const lineWrap = useEditorStore((s) => s.lineWrap)
@@ -81,6 +122,13 @@ export default function MarkdownToolbar({
   const [linkText, setLinkText] = useState('')
   const [linkUrl, setLinkUrl] = useState('')
   const isMobile = useIsMobile()
+
+  useEffect(() => {
+    registerAttachmentTrigger?.(() => fileInputRef.current?.click())
+    return () => {
+      registerAttachmentTrigger?.(null)
+    }
+  }, [registerAttachmentTrigger])
 
   const handleOpenLinkDialog = () => {
     const view = editorRef.current?.editorViewRef.current
@@ -258,6 +306,82 @@ export default function MarkdownToolbar({
               </Button>
             </TooltipWrapper>
             <div className="markdown-toolbar__separator" />
+            <TooltipWrapper
+              label={t('toolbar.bulletListTooltip')}
+              side="top"
+              align="center"
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                className="markdown-toolbar__button"
+                onClick={() => editorRef.current?.insertLinePrefix('- ')}
+                data-testid="format-bullet-list-button"
+              >
+                <List className="markdown-toolbar__icon" />
+              </Button>
+            </TooltipWrapper>
+            <TooltipWrapper
+              label={t('toolbar.orderedListTooltip')}
+              side="top"
+              align="center"
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                className="markdown-toolbar__button"
+                onClick={() => editorRef.current?.insertLinePrefix('1. ')}
+                data-testid="format-ordered-list-button"
+              >
+                <ListOrdered className="markdown-toolbar__icon" />
+              </Button>
+            </TooltipWrapper>
+            <TooltipWrapper
+              label={t('toolbar.taskListTooltip')}
+              side="top"
+              align="center"
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                className="markdown-toolbar__button"
+                onClick={() => editorRef.current?.insertLinePrefix('- [ ] ')}
+                data-testid="format-task-list-button"
+              >
+                <ListChecks className="markdown-toolbar__icon" />
+              </Button>
+            </TooltipWrapper>
+            <TooltipWrapper
+              label={t('toolbar.blockquoteTooltip')}
+              side="top"
+              align="center"
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                className="markdown-toolbar__button"
+                onClick={() => editorRef.current?.insertLinePrefix('> ')}
+                data-testid="format-blockquote-button"
+              >
+                <Quote className="markdown-toolbar__icon" />
+              </Button>
+            </TooltipWrapper>
+            <TooltipWrapper
+              label={t('toolbar.horizontalRuleTooltip')}
+              side="top"
+              align="center"
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                className="markdown-toolbar__button"
+                onClick={() => editorRef.current?.insertAtCursor('\n---\n')}
+                data-testid="format-hr-button"
+              >
+                <Minus className="markdown-toolbar__icon" />
+              </Button>
+            </TooltipWrapper>
+            <div className="markdown-toolbar__separator" />
             <DropdownMenu
               open={tablePickerOpen}
               onOpenChange={(open) => {
@@ -327,6 +451,85 @@ export default function MarkdownToolbar({
                     }),
                   )}
                 </div>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <TooltipWrapper
+              label={t('toolbar.mathBlockTooltip')}
+              side="top"
+              align="center"
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                className="markdown-toolbar__button"
+                onClick={() => editorRef.current?.insertWrappedText('$$\n', '\n$$')}
+                data-testid="format-math-button"
+              >
+                <Sigma className="markdown-toolbar__icon" />
+              </Button>
+            </TooltipWrapper>
+            <DropdownMenu>
+              <TooltipWrapper
+                label={t('toolbar.mermaidTooltip')}
+                side="top"
+                align="center"
+              >
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="markdown-toolbar__button"
+                    data-testid="format-mermaid-menu"
+                  >
+                    <GitBranch className="markdown-toolbar__icon" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipWrapper>
+              <DropdownMenuContent
+                align="start"
+                onCloseAutoFocus={(e) => e.preventDefault()}
+              >
+                {MERMAID_TEMPLATES.map((tpl) => (
+                  <DropdownMenuItem
+                    key={tpl.id}
+                    onSelect={() => editorRef.current?.insertAtCursor(tpl.snippet)}
+                  >
+                    {t(tpl.labelKey)}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <DropdownMenu>
+              <TooltipWrapper
+                label={t('toolbar.calloutTooltip')}
+                side="top"
+                align="center"
+              >
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="markdown-toolbar__button"
+                    data-testid="format-callout-menu"
+                  >
+                    <MessageSquareWarning className="markdown-toolbar__icon" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipWrapper>
+              <DropdownMenuContent
+                align="start"
+                onCloseAutoFocus={(e) => e.preventDefault()}
+              >
+                {CALLOUT_TEMPLATES.map((tpl) => (
+                  <DropdownMenuItem
+                    key={tpl.id}
+                    onSelect={() =>
+                      editorRef.current?.insertAtCursor(`> [!${tpl.marker}]\n> `)
+                    }
+                  >
+                    {t(tpl.labelKey)}
+                  </DropdownMenuItem>
+                ))}
               </DropdownMenuContent>
             </DropdownMenu>
           </>
@@ -547,12 +750,65 @@ export default function MarkdownToolbar({
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
+                onSelect={() => editorRef.current?.insertLinePrefix('- ')}
+              >
+                <List size={14} />
+                {t('toolbar.bulletListTooltip')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => editorRef.current?.insertLinePrefix('1. ')}
+              >
+                <ListOrdered size={14} />
+                {t('toolbar.orderedListTooltip')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => editorRef.current?.insertLinePrefix('- [ ] ')}
+              >
+                <ListChecks size={14} />
+                {t('toolbar.taskListTooltip')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => editorRef.current?.insertLinePrefix('> ')}
+              >
+                <Quote size={14} />
+                {t('toolbar.blockquoteTooltip')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => editorRef.current?.insertAtCursor('\n---\n')}
+              >
+                <Minus size={14} />
+                {t('toolbar.horizontalRuleTooltip')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => editorRef.current?.insertWrappedText('$$\n', '\n$$')}
+              >
+                <Sigma size={14} />
+                {t('toolbar.mathBlockTooltip')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
                 onSelect={() =>
                   editorRef.current?.insertAtCursor(buildTableMarkdown(3, 3))
                 }
               >
                 <Table size={14} />
                 {t('toolbar.insertTable')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() =>
+                  editorRef.current?.insertAtCursor(MERMAID_TEMPLATES[0].snippet)
+                }
+              >
+                <GitBranch size={14} />
+                {t('toolbar.mermaidFlowchart')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() =>
+                  editorRef.current?.insertAtCursor('> [!NOTE]\n> ')
+                }
+              >
+                <MessageSquareWarning size={14} />
+                {t('toolbar.calloutNote')}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => editorRef.current?.pasteRich()}>

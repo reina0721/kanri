@@ -4,17 +4,22 @@ import {
   Archive,
   ArchiveRestore,
   Building2,
+  ChevronLeft,
+  ChevronRight,
   FileText,
   Folder,
   Pencil,
   Plus,
   ShieldCheck,
   SlidersHorizontal,
+  Tag,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { fetchAdminTeamOptions } from '@/lib/entity-pickers'
+import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -40,6 +45,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 import { BlueprintsTab } from './blueprints-tab'
 import { PropertySchemaSheet } from './property-schema-sheet'
 import { GlobalTemplatesTab } from './templates-tab'
@@ -58,6 +64,9 @@ export function SpacesPage() {
 
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'archived'>('all')
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search.trim(), 300)
+  const [page, setPage] = useState(1)
+  const pageSize = 20
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<adminAPI.Space | null>(null)
@@ -65,7 +74,10 @@ export function SpacesPage() {
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
   const [ownerTeamId, setOwnerTeamId] = useState('')
+  const [ownerTeamLabel, setOwnerTeamLabel] = useState('')
+  const [teamLabelsById, setTeamLabelsById] = useState<Record<string, string>>({})
   const [blueprintId, setBlueprintId] = useState('')
+  const [defaultSensitivityLabelId, setDefaultSensitivityLabelId] = useState('')
   const [watermarkEnabled, setWatermarkEnabled] = useState(false)
   const [watermarkOnDownload, setWatermarkOnDownload] = useState(false)
   const [watermarkTemplate, setWatermarkTemplate] = useState<string | undefined>(undefined)
@@ -79,18 +91,26 @@ export function SpacesPage() {
   const [unarchiveTarget, setUnarchiveTarget] = useState<adminAPI.Space | null>(null)
 
   const spacesQ = useQuery({
-    queryKey: ['admin-spaces', { includeArchived: true }],
-    queryFn: () => adminAPI.adminListSpaces(true),
+    queryKey: [
+      'admin-spaces',
+      { q: debouncedSearch, statusFilter, page, pageSize },
+    ],
+    queryFn: () =>
+      adminAPI.adminListSpacesPaged({
+        q: debouncedSearch || undefined,
+        includeArchived: statusFilter !== 'active',
+        page,
+        pageSize,
+      }),
   })
 
-  const teamsQ = useQuery({
-    queryKey: ['admin-teams'],
-    queryFn: () => adminAPI.listTeams(),
-  })
-
-  const usersQ = useQuery({
-    queryKey: ['admin-users', 'lookup'],
-    queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
+  const sensitivityLabelsQ = useQuery({
+    queryKey: ['admin-sensitivity-labels'],
+    queryFn: () =>
+      typeof adminAPI.listAdminSensitivityLabels === 'function'
+        ? adminAPI.listAdminSensitivityLabels()
+        : Promise.resolve({ enabled: false, items: [] }),
+    retry: false,
   })
 
   const blueprintsQ = useQuery({
@@ -132,15 +152,17 @@ export function SpacesPage() {
   const result =
     previewInput.template === undefined && previewInput.spaceName === '' ? catalog : sample
 
-  const teams = useMemo(() => teamsQ.data ?? [], [teamsQ.data])
   const blueprints = useMemo(() => blueprintsQ.data ?? [], [blueprintsQ.data])
-  const teamsById = useMemo(
-    () => Object.fromEntries(teams.map((tm) => [tm.teamId, tm])),
-    [teams],
+  const sensitivityLabels = useMemo(
+    () => (sensitivityLabelsQ.data?.items ?? []).filter((lbl) => lbl.enabled),
+    [sensitivityLabelsQ.data?.items],
   )
-  const usersById = useMemo(
-    () => Object.fromEntries((usersQ.data?.items ?? []).map((u) => [u.accountId, u])),
-    [usersQ.data],
+  const allLabelsById = useMemo(
+    () =>
+      Object.fromEntries(
+        (sensitivityLabelsQ.data?.items ?? []).map((lbl) => [lbl.labelId, lbl]),
+      ),
+    [sensitivityLabelsQ.data?.items],
   )
 
   const openCreate = () => {
@@ -149,7 +171,9 @@ export function SpacesPage() {
     setSlug('')
     setDescription('')
     setOwnerTeamId('')
+    setOwnerTeamLabel('')
     setBlueprintId('')
+    setDefaultSensitivityLabelId('')
     setWatermarkEnabled(false)
     setWatermarkOnDownload(false)
     setWatermarkTemplate(undefined)
@@ -166,7 +190,9 @@ export function SpacesPage() {
     setSlug(sp.slug)
     setDescription(sp.description || '')
     setOwnerTeamId(sp.ownerTeamId || '')
+    setOwnerTeamLabel(sp.ownerTeamId ? teamLabelsById[sp.ownerTeamId] || sp.ownerTeamId : '')
     setBlueprintId('')
+    setDefaultSensitivityLabelId(sp.defaultSensitivityLabelId || '')
     setWatermarkEnabled(sp.watermarkEnabled)
     setWatermarkOnDownload(Boolean(sp.watermarkOnDownload))
     setWatermarkTemplate(sp.watermarkTemplate ?? '')
@@ -209,6 +235,11 @@ export function SpacesPage() {
       const warnPct = Math.min(100, Math.max(1, Number(quotaWarningPercent) || 80))
 
       if (editing) {
+        const prevLabelId = editing.defaultSensitivityLabelId || ''
+        const labelPatch =
+          defaultSensitivityLabelId !== prevLabelId
+            ? { defaultSensitivityLabelId: defaultSensitivityLabelId || '' }
+            : {}
         return adminAPI.updateSpace(editing.spaceId, {
           name: name.trim(),
           description: description.trim(),
@@ -220,6 +251,7 @@ export function SpacesPage() {
           maxFileSizeBytes,
           quotaBytes,
           quotaWarningPercent: warnPct,
+          ...labelPatch,
         })
       }
       return adminAPI.createSpace({
@@ -228,6 +260,7 @@ export function SpacesPage() {
         description: description.trim() || undefined,
         ownerTeamId: ownerTeamId || undefined,
         blueprintId: blueprintId || undefined,
+        defaultSensitivityLabelId: defaultSensitivityLabelId || undefined,
         watermarkEnabled,
         watermarkOnDownload,
         watermarkTemplate: watermarkEnabled ? watermarkTemplate?.trim() : undefined,
@@ -274,20 +307,15 @@ export function SpacesPage() {
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
+  const pageMeta = spacesQ.data?.page
   const filteredSpaces = useMemo(() => {
-    const spaces = spacesQ.data ?? []
-    const q = search.trim().toLowerCase()
+    const spaces = spacesQ.data?.items ?? []
     return spaces.filter((sp) => {
       if (statusFilter === 'active' && sp.archivedAt) return false
       if (statusFilter === 'archived' && !sp.archivedAt) return false
-      if (!q) return true
-      return (
-        sp.name.toLowerCase().includes(q) ||
-        sp.slug.toLowerCase().includes(q) ||
-        (sp.description || '').toLowerCase().includes(q)
-      )
+      return true
     })
-  }, [spacesQ.data, statusFilter, search])
+  }, [spacesQ.data?.items, statusFilter])
 
   return (
     <>
@@ -325,7 +353,10 @@ export function SpacesPage() {
                     key={st}
                     size='sm'
                     variant={statusFilter === st ? 'default' : 'outline'}
-                    onClick={() => setStatusFilter(st)}
+                    onClick={() => {
+                      setStatusFilter(st)
+                      setPage(1)
+                    }}
                   >
                     {st === 'all'
                       ? t('users.filterAll')
@@ -337,9 +368,13 @@ export function SpacesPage() {
               </div>
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value)
+                  setPage(1)
+                }}
                 placeholder={t('spaces.searchPlaceholder')}
                 className='max-w-xs'
+                data-testid='spaces-search-input'
               />
             </div>
 
@@ -364,8 +399,12 @@ export function SpacesPage() {
                     </TableRow>
                   ) : (
                     filteredSpaces.map((sp) => {
-                      const ownerTeam = sp.ownerTeamId ? teamsById[sp.ownerTeamId] : undefined
-                      const creator = usersById[sp.ownerAccountId]
+                      const ownerTeamName = sp.ownerTeamId
+                        ? teamLabelsById[sp.ownerTeamId] || sp.ownerTeamId
+                        : ''
+                      const defaultLabel = sp.defaultSensitivityLabelId
+                        ? allLabelsById[sp.defaultSensitivityLabelId]
+                        : undefined
                       const usedBytes = sp.logicalUsedBytes ?? 0
                       const quotaBytes = sp.quotaBytes ?? 0
                       const pct =
@@ -386,10 +425,10 @@ export function SpacesPage() {
                             )}
                           </TableCell>
                           <TableCell className='space-y-1 text-xs'>
-                            {ownerTeam ? (
+                            {ownerTeamName ? (
                               <Badge variant='secondary' className='gap-1 text-[11px]'>
                                 <Building2 className='size-3' />
-                                {ownerTeam.name}
+                                {ownerTeamName}
                               </Badge>
                             ) : (
                               <span className='text-muted-foreground'>
@@ -397,8 +436,7 @@ export function SpacesPage() {
                               </span>
                             )}
                             <div className='text-[11px] text-muted-foreground'>
-                              {t('spaces.creatorLabel')}:{' '}
-                              {creator ? creator.nickname || creator.username : sp.ownerAccountId}
+                              {t('spaces.creatorLabel')}: {sp.ownerAccountId}
                             </div>
                           </TableCell>
                           <TableCell className='space-y-1 text-xs'>
@@ -454,6 +492,24 @@ export function SpacesPage() {
                                   ≤ {Math.round(sp.maxFileSizeBytes / (1024 * 1024))} MB
                                 </Badge>
                               ) : null}
+                              {sp.defaultSensitivityLabelId && (
+                                <Badge
+                                  variant='outline'
+                                  className='gap-1 text-[10px]'
+                                  style={
+                                    defaultLabel?.color
+                                      ? {
+                                          borderColor: defaultLabel.color,
+                                          color: defaultLabel.color,
+                                        }
+                                      : undefined
+                                  }
+                                  data-testid={`space-sensitivity-badge-${sp.slug}`}
+                                >
+                                  <Tag className='size-2.5' />
+                                  {defaultLabel?.name || sp.defaultSensitivityLabelId}
+                                </Badge>
+                              )}
                             </div>
                           </TableCell>
                           <TableCell>
@@ -521,6 +577,44 @@ export function SpacesPage() {
                 </TableBody>
               </Table>
             </div>
+
+            {pageMeta && pageMeta.total > pageSize && (
+              <div
+                className='flex items-center justify-between text-xs text-muted-foreground'
+                data-testid='spaces-pagination'
+              >
+                <span>
+                  {t('common.paginationSummary', {
+                    page: pageMeta.page,
+                    total: pageMeta.total,
+                  })}
+                </span>
+                <div className='flex items-center gap-2'>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    data-testid='spaces-prev-page'
+                  >
+                    <ChevronLeft className='mr-1 size-3.5' />
+                    {t('common.prevPage')}
+                  </Button>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    disabled={!pageMeta.hasMore && page * pageSize >= pageMeta.total}
+                    onClick={() => setPage((p) => p + 1)}
+                    data-testid='spaces-next-page'
+                  >
+                    {t('common.nextPage')}
+                    <ChevronRight className='ml-1 size-3.5' />
+                  </Button>
+                </div>
+              </div>
+            )}
           </TabsContent>
 
           <TabsContent value='blueprints'>
@@ -589,18 +683,22 @@ export function SpacesPage() {
                 ) : (
                   <div className='space-y-1'>
                     <Label>{t('spaces.ownerTeamLabel')}</Label>
-                    <select
+                    <RemoteEntityCombobox
+                      queryKeyPrefix='spaces-owner-team'
+                      fetchPage={fetchAdminTeamOptions}
                       value={ownerTeamId}
-                      onChange={(e) => setOwnerTeamId(e.target.value)}
-                      className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
-                    >
-                      <option value=''>{t('spaces.noOwnerTeam')}</option>
-                      {teams.map((tm) => (
-                        <option key={tm.teamId} value={tm.teamId}>
-                          {tm.name} ({tm.kind})
-                        </option>
-                      ))}
-                    </select>
+                      selectedLabel={ownerTeamLabel}
+                      placeholder={t('spaces.noOwnerTeam')}
+                      searchPlaceholder={t('combobox.searchTeams')}
+                      testId='space-form-owner-team'
+                      onChange={(val, opt) => {
+                        setOwnerTeamId(val)
+                        setOwnerTeamLabel(opt?.label ?? '')
+                        if (val && opt?.label) {
+                          setTeamLabelsById((prev) => ({ ...prev, [val]: opt.label }))
+                        }
+                      }}
+                    />
                   </div>
                 )}
               </div>
@@ -608,20 +706,41 @@ export function SpacesPage() {
               {!editing && (
                 <div className='space-y-1'>
                   <Label>{t('spaces.ownerTeamLabel')}</Label>
-                  <select
+                  <RemoteEntityCombobox
+                    queryKeyPrefix='spaces-owner-team'
+                    fetchPage={fetchAdminTeamOptions}
                     value={ownerTeamId}
-                    onChange={(e) => setOwnerTeamId(e.target.value)}
-                    className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
-                  >
-                    <option value=''>{t('spaces.noOwnerTeam')}</option>
-                    {teams.map((tm) => (
-                      <option key={tm.teamId} value={tm.teamId}>
-                        {tm.name} ({tm.kind})
-                      </option>
-                    ))}
-                  </select>
+                    selectedLabel={ownerTeamLabel}
+                    placeholder={t('spaces.noOwnerTeam')}
+                    searchPlaceholder={t('combobox.searchTeams')}
+                    testId='space-form-owner-team'
+                    onChange={(val, opt) => {
+                      setOwnerTeamId(val)
+                      setOwnerTeamLabel(opt?.label ?? '')
+                      if (val && opt?.label) {
+                        setTeamLabelsById((prev) => ({ ...prev, [val]: opt.label }))
+                      }
+                    }}
+                  />
                 </div>
               )}
+
+              <div className='space-y-1'>
+                <Label>{t('spaces.defaultSensitivityLabel')}</Label>
+                <select
+                  value={defaultSensitivityLabelId}
+                  onChange={(e) => setDefaultSensitivityLabelId(e.target.value)}
+                  className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
+                  data-testid='space-form-sensitivity-label'
+                >
+                  <option value=''>{t('spaces.noSensitivityLabel')}</option>
+                  {sensitivityLabels.map((lbl) => (
+                    <option key={lbl.labelId} value={lbl.labelId}>
+                      {lbl.name} ({lbl.key})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div className='space-y-1'>
                 <Label>{t('spaces.description')}</Label>

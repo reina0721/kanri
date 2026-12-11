@@ -31,12 +31,16 @@ func testSiteSchemas(t *testing.T) *schemas.Schemas {
 	t.Helper()
 	registry := schemas.NewSchemas()
 	for ns, fields := range map[string]map[string]any{
-		"security.login":   {"passwordMinLength": 8, "passwordRequireLowercase": false, "requireMfaForAllUsers": false, "allowMagicLinkLogin": true},
+		"security.login":   {"passwordMinLength": 8, "passwordRequireLowercase": false, "requireMfaForAllUsers": false, "allowMagicLinkLogin": true, "allowSelfPasswordReset": true},
 		"storage.quotas":   {"globalMaxFileBytes": int64(2 << 30)},
 		"pats":             {"enabled": true, "maxTokensPerUser": 20, "maxExpiryDays": 365},
-		"preview.renderer": {"enabled": true, "watermarkEnabled": true, "watermarkOpacity": 0.25, "watermarkRotation": -35, "watermarkFontSize": 28, "maxPages": 200},
+		"preview.renderer": {"enabled": true, "watermarkEnabled": true, "watermarkOpacity": 0.25, "watermarkRotation": -35, "watermarkFontSize": 28, "maxPages": 200, "pollTimeoutSeconds": 120, "zipPreviewMaxMb": 50, "csvPreviewMaxRows": 500},
 		"realtime.gateway": {"heartbeatSeconds": 25},
 		"library.collab":   {"locksEnabled": true, "collabEnabled": true},
+		"library.spaces":   {"batchMaxItems": 200},
+		"security.dlp":     {"stepUpTtlMinutes": 15},
+		"push.delivery":    {"vapidPublicKey": ""},
+		"sync.clients":     {"allowMobileOfflineCache": true},
 		"collab.comments":  {"enabled": true}, "search.engine": {"enabled": true}, "library.approvals": {"enabled": true}, "notifications": {"inAppEnabled": true},
 	} {
 		spec := runtimecfg.SchemaSpec{Namespace: ns}
@@ -47,6 +51,8 @@ func testSiteSchemas(t *testing.T) *schemas.Schemas {
 				field.Type = runtimecfg.TypeBool
 			case float64:
 				field.Type = runtimecfg.TypeFloat
+			case string:
+				field.Type = runtimecfg.TypeString
 			}
 			spec.Fields = append(spec.Fields, field)
 		}

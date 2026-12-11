@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -45,6 +46,7 @@ export function InvitationsPanel() {
 
   const [statusFilter, setStatusFilter] = useState<InviteStatusFilter>('all')
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search.trim(), 300)
   const [page, setPage] = useState(1)
   const pageSize = 20
 
@@ -71,11 +73,11 @@ export function InvitationsPanel() {
       : 50
 
   const listQ = useQuery({
-    queryKey: ['admin-invitations', statusFilter, search, page, pageSize],
+    queryKey: ['admin-invitations', statusFilter, debouncedSearch, page, pageSize],
     queryFn: () =>
       adminAPI.listAdminInvitations({
         status: statusFilter,
-        q: search.trim() || undefined,
+        q: debouncedSearch || undefined,
         page,
         pageSize,
       }),

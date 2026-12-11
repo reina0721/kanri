@@ -19,6 +19,11 @@ type Settings struct {
 	ReviewReminderIntervalHours   int
 	CapacitySnapshotRetentionDays int
 	AnalyticsRetentionDays        int
+	ImportEnabled                 bool
+	ImportMaxArchiveMB            int
+	ImportMaxFiles                int
+	ImportMaxDepth                int
+	RecentMaxPerUser              int
 }
 
 type rawSettings struct {
@@ -32,6 +37,11 @@ type rawSettings struct {
 	ReviewReminderIntervalHours   int   `json:"reviewReminderIntervalHours"`
 	CapacitySnapshotRetentionDays int   `json:"capacitySnapshotRetentionDays"`
 	AnalyticsRetentionDays        int   `json:"analyticsRetentionDays"`
+	ImportEnabled                 bool  `json:"importEnabled"`
+	ImportMaxArchiveMB            int   `json:"importMaxArchiveMb"`
+	ImportMaxFiles                int   `json:"importMaxFiles"`
+	ImportMaxDepth                int   `json:"importMaxDepth"`
+	RecentMaxPerUser              int   `json:"recentMaxPerUser"`
 }
 
 func Defaults() Settings {
@@ -46,6 +56,11 @@ func Defaults() Settings {
 		ReviewReminderIntervalHours:   12,
 		CapacitySnapshotRetentionDays: 365,
 		AnalyticsRetentionDays:        180,
+		ImportEnabled:                 true,
+		ImportMaxArchiveMB:            200,
+		ImportMaxFiles:                5000,
+		ImportMaxDepth:                20,
+		RecentMaxPerUser:              100,
 	}
 }
 
@@ -62,6 +77,11 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		ReviewReminderIntervalHours:   d.ReviewReminderIntervalHours,
 		CapacitySnapshotRetentionDays: d.CapacitySnapshotRetentionDays,
 		AnalyticsRetentionDays:        d.AnalyticsRetentionDays,
+		ImportEnabled:                 d.ImportEnabled,
+		ImportMaxArchiveMB:            d.ImportMaxArchiveMB,
+		ImportMaxFiles:                d.ImportMaxFiles,
+		ImportMaxDepth:                d.ImportMaxDepth,
+		RecentMaxPerUser:              d.RecentMaxPerUser,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, rawDef)
 	out := Settings{
@@ -75,6 +95,11 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		ReviewReminderIntervalHours:   loaded.ReviewReminderIntervalHours,
 		CapacitySnapshotRetentionDays: loaded.CapacitySnapshotRetentionDays,
 		AnalyticsRetentionDays:        loaded.AnalyticsRetentionDays,
+		ImportEnabled:                 loaded.ImportEnabled,
+		ImportMaxArchiveMB:            loaded.ImportMaxArchiveMB,
+		ImportMaxFiles:                loaded.ImportMaxFiles,
+		ImportMaxDepth:                loaded.ImportMaxDepth,
+		RecentMaxPerUser:              loaded.RecentMaxPerUser,
 	}
 	if out.BatchMaxItems < 1 || out.BatchMaxItems > 2000 {
 		out.BatchMaxItems = d.BatchMaxItems
@@ -100,6 +125,18 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	if out.AnalyticsRetentionDays < 7 || out.AnalyticsRetentionDays > 3650 {
 		out.AnalyticsRetentionDays = d.AnalyticsRetentionDays
 	}
+	if out.ImportMaxArchiveMB < 1 || out.ImportMaxArchiveMB > 2048 {
+		out.ImportMaxArchiveMB = d.ImportMaxArchiveMB
+	}
+	if out.ImportMaxFiles < 10 || out.ImportMaxFiles > 50000 {
+		out.ImportMaxFiles = d.ImportMaxFiles
+	}
+	if out.ImportMaxDepth < 1 || out.ImportMaxDepth > 64 {
+		out.ImportMaxDepth = d.ImportMaxDepth
+	}
+	if out.RecentMaxPerUser < 10 || out.RecentMaxPerUser > 500 {
+		out.RecentMaxPerUser = d.RecentMaxPerUser
+	}
 	return out
 }
 
@@ -111,6 +148,10 @@ func Schema() runtimecfg.SchemaSpec {
 	minLead, maxLead := 1.0, 90.0
 	minReviewHrs, maxReviewHrs := 1.0, 168.0
 	minRetDays, maxRetDays := 7.0, 3650.0
+	minImportMB, maxImportMB := 1.0, 2048.0
+	minImportFiles, maxImportFiles := 10.0, 50000.0
+	minImportDepth, maxImportDepth := 1.0, 64.0
+	minRecent, maxRecent := 10.0, 500.0
 	return runtimecfg.SchemaSpec{
 		Namespace: Namespace,
 		Owner:     "domains.spaces",
@@ -125,6 +166,11 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "reviewReminderIntervalHours", Type: runtimecfg.TypeInt, Default: 12, Min: &minReviewHrs, Max: &maxReviewHrs, HotReload: true},
 			{Key: "capacitySnapshotRetentionDays", Type: runtimecfg.TypeInt, Default: 365, Min: &minRetDays, Max: &maxRetDays, HotReload: true},
 			{Key: "analyticsRetentionDays", Type: runtimecfg.TypeInt, Default: 180, Min: &minRetDays, Max: &maxRetDays, HotReload: true},
+			{Key: "importEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "importMaxArchiveMb", Type: runtimecfg.TypeInt, Default: 200, Min: &minImportMB, Max: &maxImportMB, HotReload: true},
+			{Key: "importMaxFiles", Type: runtimecfg.TypeInt, Default: 5000, Min: &minImportFiles, Max: &maxImportFiles, HotReload: true},
+			{Key: "importMaxDepth", Type: runtimecfg.TypeInt, Default: 20, Min: &minImportDepth, Max: &maxImportDepth, HotReload: true},
+			{Key: "recentMaxPerUser", Type: runtimecfg.TypeInt, Default: 100, Min: &minRecent, Max: &maxRecent, HotReload: true},
 		},
 	}
 }

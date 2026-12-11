@@ -4,15 +4,20 @@ import {
   completionStatus,
 } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, redoDepth, undoDepth } from '@codemirror/commands'
-import { json } from '@codemirror/lang-json'
-import { markdown } from '@codemirror/lang-markdown'
-import { yaml } from '@codemirror/lang-yaml'
+import { bracketMatching, foldGutter, foldKeymap } from '@codemirror/language'
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
-import { EditorView, keymap } from '@codemirror/view'
+import {
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  keymap,
+  lineNumbers,
+} from '@codemirror/view'
 import { githubLight } from '@fsegurai/codemirror-theme-github-light'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { yUndoManagerKeymap } from 'y-codemirror.next'
 import { useDesignModeStore } from '../designtoggle/designmode'
 import {
   insertHeadingAtStart,
@@ -25,6 +30,12 @@ import {
   internalLinkCompletionSource,
   wikiLinkCompletionSource,
 } from './internalLinkCompletion'
+import {
+  getLanguageExtension,
+  resolveEditorLanguage,
+  type EditorLanguageId,
+} from './languageRegistry'
+import { createSlashCommandCompletionSource } from './slashCommandCompletion'
 import { spellcheck as spellcheckExtension } from './spellcheck'
 
 // Extensions toggled via lineWrapCompartment
@@ -49,7 +60,8 @@ const wrapExtensions = [
 type MarkdownCodeEditorProps = {
   initialValue: string
   resetKey: string
-  language?: 'markdown' | 'json' | 'yaml' | 'plaintext'
+  language?: EditorLanguageId | string
+  mimeType?: string
   onChange: (value: string) => void
   onCursorLineChange?: (line: number) => void
   onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void
@@ -57,13 +69,8 @@ type MarkdownCodeEditorProps = {
   lineWrap?: boolean
   spellcheck?: boolean
   onPasteRich?: () => void | Promise<void>
-}
-
-function languageExtension(lang: MarkdownCodeEditorProps['language']): Extension {
-  if (lang === 'json') return json()
-  if (lang === 'yaml') return yaml()
-  if (lang === 'plaintext') return []
-  return markdown()
+  collabExtension?: Extension | null
+  onTriggerAttachment?: () => void
 }
 
 function isDarkMode(mode: 'light' | 'dark' | 'system'): boolean {
@@ -95,6 +102,7 @@ export default function MarkdownCodeEditor({
   initialValue,
   resetKey,
   language = 'markdown',
+  mimeType,
   editorViewRef,
   onChange,
   onCursorLineChange,
@@ -102,12 +110,15 @@ export default function MarkdownCodeEditor({
   lineWrap = true,
   spellcheck = true,
   onPasteRich,
+  collabExtension = null,
+  onTriggerAttachment,
 }: MarkdownCodeEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
   const onPasteRichRef = useRef(onPasteRich)
   const onHistoryChangeRef = useRef(onHistoryChange)
+  const onTriggerAttachmentRef = useRef(onTriggerAttachment)
   const valueRef = useRef(initialValue)
   // Always tracks the latest initialValue so the setup effect can read it
   // without having it in the dependency array (which would reinitialize on every keystroke).
@@ -121,7 +132,7 @@ export default function MarkdownCodeEditor({
   const [lineWrapCompartment] = useState(() => new Compartment())
   const [spellcheckCompartment] = useState(() => new Compartment())
 
-  // Always use the latest onChange function
+  // Always use the latest callbacks without reinitializing the editor
   useEffect(() => {
     onChangeRef.current = onChange
   }, [onChange])
@@ -130,24 +141,32 @@ export default function MarkdownCodeEditor({
     onHistoryChangeRef.current = onHistoryChange
   }, [onHistoryChange])
 
-  // Always use the latest paste-rich handler without reinitializing the editor
   useEffect(() => {
     onPasteRichRef.current = onPasteRich
   }, [onPasteRich])
 
-  // Initial editor setup (only once)
+  useEffect(() => {
+    onTriggerAttachmentRef.current = onTriggerAttachment
+  }, [onTriggerAttachment])
+
+  // Initial editor setup (re-mounts when resetKey, language, or collabExtension changes)
   useEffect(() => {
     if (!editorRef.current) return
+
+    const resolvedLang = resolveEditorLanguage(language, mimeType)
+    const isMarkdownLang = resolvedLang === 'markdown'
 
     const updateListener = EditorView.updateListener.of((update) => {
       if (update.docChanged) {
         const newValue = update.state.doc.toString()
-        valueRef.current = newValue // Update internal tracker
+        valueRef.current = newValue
         onChangeRef.current(newValue)
-        onHistoryChangeRef.current?.(
-          undoDepth(update.state) > 0,
-          redoDepth(update.state) > 0,
-        )
+        if (!collabExtension) {
+          onHistoryChangeRef.current?.(
+            undoDepth(update.state) > 0,
+            redoDepth(update.state) > 0,
+          )
+        }
       }
 
       if (update.selectionSet && onCursorLineChange) {
@@ -212,8 +231,6 @@ export default function MarkdownCodeEditor({
         preventDefault: true,
       },
       {
-        // Rich paste (HTML → Markdown conversion) lives behind this explicit
-        // shortcut for now, not plain Ctrl/Cmd+V, while it's being tested.
         key: 'Shift-Mod-v',
         run: () => {
           onPasteRichRef.current?.()
@@ -234,44 +251,62 @@ export default function MarkdownCodeEditor({
       },
     ]
 
+    const slashSource = createSlashCommandCompletionSource(() => {
+      onTriggerAttachmentRef.current?.()
+    })
+
+    const completionOverrides = isMarkdownLang
+      ? [slashSource, internalLinkCompletionSource, wikiLinkCompletionSource]
+      : []
+
     const state = EditorState.create({
       doc: initialValueRef.current,
       extensions: [
         themeCompartment.of(isDarkMode(designMode) ? oneDark : githubLight),
         lineWrapCompartment.of(lineWrap ? wrapExtensions : noWrapExtensions),
-        languageExtension(language),
+        lineNumbers(),
+        highlightActiveLine(),
+        highlightActiveLineGutter(),
+        bracketMatching(),
+        foldGutter(),
+        getLanguageExtension(language, mimeType),
         spellcheckCompartment.of(spellcheck ? spellcheckExtension : []),
         tabIndentUnit,
         search({
           top: true,
         }),
-        autocompletion({
-          override: [internalLinkCompletionSource, wikiLinkCompletionSource],
-          icons: false,
-          optionClass: () => 'cm-internal-link-option',
-          addToOptions: [
-            {
-              render: (completion) => {
-                const option = completion as InternalLinkCompletion
-                const path = document.createElement('div')
-                path.className = 'cm-internal-link-option__path'
-                path.textContent = `/${option.path}`
-                return path
-              },
-              position: COMPLETION_PATH_POSITION_BEFORE_DETAIL,
-            },
-          ],
-        }),
-        history(),
+        ...(completionOverrides.length > 0
+          ? [
+              autocompletion({
+                override: completionOverrides,
+                icons: false,
+                optionClass: (completion) =>
+                  'path' in completion ? 'cm-internal-link-option' : 'cm-slash-command-option',
+                addToOptions: [
+                  {
+                    render: (completion) => {
+                      const option = completion as Partial<InternalLinkCompletion>
+                      if (!option.path) return null
+                      const path = document.createElement('div')
+                      path.className = 'cm-internal-link-option__path'
+                      path.textContent = `/${option.path}`
+                      return path
+                    },
+                    position: COMPLETION_PATH_POSITION_BEFORE_DETAIL,
+                  },
+                ],
+              }),
+            ]
+          : []),
+        ...(collabExtension ? [collabExtension] : [history()]),
         keymap.of([
           ...customShortcuts,
+          ...foldKeymap,
           ...searchKeymap,
           tabIndentKeyBinding,
-          ...historyKeymap,
+          ...(collabExtension ? yUndoManagerKeymap : historyKeymap),
           ...defaultKeymap,
         ]),
-        // Prevent Chrome from applying its own italic/bold formatting via beforeinput
-        // when Ctrl+I / Ctrl+B is pressed. CodeMirror's keymap already handles these.
         EditorView.domEventHandlers({
           beforeinput(event) {
             if (
@@ -282,26 +317,16 @@ export default function MarkdownCodeEditor({
               event.preventDefault()
             }
           },
-          // CodeMirror's built-in drop handler reads every dropped file as
-          // text and inlines whatever doesn't look binary (.txt, .md, .csv…).
-          // File drops are uploads, handled by the outer React onDrop
-          // (useEditorFileUpload); returning true skips CodeMirror's handler
-          // while the event still bubbles there.
           drop(event) {
             return (event.dataTransfer?.files.length ?? 0) > 0
           },
-          // Rich paste (HTML → Markdown) is not wired to the plain paste event
-          // here — it's only reachable via the Shift-Mod-v keymap above and the
-          // toolbar buttons while it's being tested. Plain Ctrl/Cmd+V and file
-          // pastes fall through to CodeMirror's default handling / the outer
-          // React onPaste handler (asset upload).
         }),
         updateListener,
         EditorView.theme({
           '&': {
             height: '100%',
             backgroundColor: 'hsl(var(--surface-alt)) !important',
-            fontSize: '13px !important', // gleiche Größe wie githubLight
+            fontSize: '13px !important',
             fontFamily: 'monospace !important',
             color: 'hsl(var(--interface-text)) !important',
           },
@@ -319,16 +344,22 @@ export default function MarkdownCodeEditor({
             lineHeight: '1.5',
             paddingTop: '3px',
             paddingBottom: '3px',
-            paddingLeft: '15px',
+            paddingLeft: '12px',
           },
           '.cm-gutters': {
             lineHeight: '1.5',
+            backgroundColor: 'hsl(var(--surface)) !important',
+            borderRight: '1px solid hsl(var(--surface-border)) !important',
+            color: 'hsl(var(--muted-foreground)) !important',
+          },
+          '.cm-activeLineGutter': {
+            backgroundColor: 'hsl(var(--accent)) !important',
+            color: 'hsl(var(--interface-text)) !important',
+          },
+          '.cm-activeLine': {
+            backgroundColor: 'hsl(var(--accent) / 0.45) !important',
           },
           '.cm-panels': {
-            // CodeMirror's base theme uses z-index 300, which put the sticky
-            // search panel above dialogs (z-50) like the Asset Manager (#1800).
-            // .cm-scroller is its own stacking context at z-index 0, so any
-            // positive value keeps the panel above the editor content.
             zIndex: 10,
             backgroundColor: 'hsl(var(--surface))',
             color: 'hsl(var(--interface-text))',
@@ -406,7 +437,7 @@ export default function MarkdownCodeEditor({
       editorViewRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resetKey, language, onCursorLineChange, editorViewRef, themeCompartment])
+  }, [resetKey, language, mimeType, collabExtension, onCursorLineChange, editorViewRef, themeCompartment])
 
   useEffect(() => {
     const view = viewRef.current

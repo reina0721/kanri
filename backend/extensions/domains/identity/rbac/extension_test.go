@@ -62,13 +62,14 @@ func TestSetupDeclaresDescriptorAndPermissionUsesRouter(t *testing.T) {
 	if err := RegisterSetup(SetupInputs{Descriptors: &s}); err != nil || s.got.OwnerID != "domains.rbac" || s.got.Order != 10 || s.got.Group != "identity" || s.got.Prepare == nil {
 		t.Fatalf("wrong passive descriptor: %+v err=%v", s.got, err)
 	}
-	paths, err := OpenPath(PermissionInputs{
+	pathsOut, err := OpenPath(PermissionInputs{
 		Router:   unavailableRouter{},
 		Accounts: stubDirectory{},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	paths := pathsOut.EffectivePaths
 	selected := &observedPaths{EffectivePaths: paths}
 	p, err := RegisterDecision(DecisionInputs{Paths: selected})
 	if err != nil {

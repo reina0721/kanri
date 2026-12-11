@@ -6,6 +6,7 @@ const (
 	RegistrationModeInviteOnly = "invite_only"
 	RegistrationModeOpen       = "open"
 	RegistrationModeQuizPass   = "quiz_pass"
+	RegistrationModeClosed     = "closed"
 
 	MemorialCommentsOpen          = "open"
 	MemorialCommentsFollowersOnly = "followers_only"

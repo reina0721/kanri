@@ -1,14 +1,17 @@
 {
   "approvals.already_decided": "This approval request is no longer pending.",
   "approvals.blob_missing": "The referenced draft file content was not found.",
+  "approvals.cfg_remind_cooldown_minutes": "Minimum cooldown interval in minutes between reminder notifications for the same approval request.",
   "approvals.conflict": "The target document changed after this draft was submitted. Please rebase and resubmit.",
   "approvals.content_too_large": "The draft exceeds the size limit for inline diff preview.",
+  "approvals.delegation_disabled": "Approval stage delegation is disabled by administrator policy.",
   "approvals.disabled": "Document publish approval workflow is currently disabled.",
   "approvals.forbidden": "You do not have permission to perform this approval action.",
   "approvals.invalid_input": "The approval request payload or parameters are invalid.",
   "approvals.limit_reached": "This space has reached the maximum number of pending approval requests.",
   "approvals.not_found": "The requested approval record or target node was not found.",
   "approvals.rate_limited": "Too many approval requests. Please try again later.",
+  "approvals.remind_cooldown": "A reminder was sent recently. Please wait {retryAfterSeconds} seconds before reminding again.",
   "approvals.self_approval_denied": "Policy prohibits approving your own publish request.",
   "approvals.unavailable": "Document approval service is temporarily unavailable."
 }

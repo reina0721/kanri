@@ -26,6 +26,10 @@ func (stubApprovalMeta) GetNodeDetail(_ context.Context, spaceID, nodeID string)
 	return NodeDetail{Exists: true, SpaceID: spaceID, NodeID: nodeID, Name: "spec.md", CurrentVersionNo: 1}, nil
 }
 
+func (stubApprovalMeta) GetSpaceBrief(_ context.Context, spaceID string) (SpaceBrief, error) {
+	return SpaceBrief{Exists: true, SpaceID: spaceID, Name: "Space " + spaceID}, nil
+}
+
 type stubApprovalBlobs struct{}
 
 func (stubApprovalBlobs) GetBlob(_ context.Context, sha string) (BlobInfo, bool, error) {
@@ -255,5 +259,29 @@ func TestApprovalsQuorumAndCompensationOnConflict(t *testing.T) {
 	})
 	if err != nil || final.Status != api.StatusApproved || len(final.Approvals) != 2 {
 		t.Fatalf("final approve = %+v, err=%v", final, err)
+	}
+}
+
+func TestApprovalsSchemaIndexesIncludeReviewersAndDecidedAt(t *testing.T) {
+	specs := Schemas()
+	if len(specs) != 1 || specs[0].Collection != colRequests {
+		t.Fatalf("unexpected schemas: %+v", specs)
+	}
+	var hasRev, hasAllRev, hasDecided bool
+	for _, idx := range specs[0].Indexes {
+		if idx.Multikey && len(idx.Keys) == 1 && idx.Keys[0].Field == "reviewerAccountIds" {
+			hasRev = true
+		}
+		if idx.Multikey && len(idx.Keys) == 1 && idx.Keys[0].Field == "allReviewerAccountIds" {
+			hasAllRev = true
+		}
+		for _, k := range idx.Keys {
+			if k.Field == "decidedAt" {
+				hasDecided = true
+			}
+		}
+	}
+	if !hasRev || !hasAllRev || !hasDecided {
+		t.Fatalf("missing required indexes: reviewerAccountIds=%v allReviewerAccountIds=%v decidedAt=%v", hasRev, hasAllRev, hasDecided)
 	}
 }

@@ -161,6 +161,8 @@ func (e endpoints) register() stdhttp.HandlerFunc {
 			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_policy_failed", nil)
 		case api.RegistrationOriginDenied:
 			e.writeError(w, r, stdhttp.StatusForbidden, "accounts.origin_denied", nil)
+		case api.RegistrationClosed:
+			e.writeError(w, r, stdhttp.StatusForbidden, "accounts.registration_closed", nil)
 		case api.RegistrationBusy:
 			e.writeRateLimited(w, r, res.RetryAfterSeconds)
 		case api.InvitationUnavailable:

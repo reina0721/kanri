@@ -70,6 +70,48 @@
           ]
         }
       ]
+    },
+    {
+      "id": "platform.realtimehub.publisher",
+      "register": "BindPublisher",
+      "unitSink": "in.Units",
+      "requires": [
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Observer",
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Logger",
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "realtime.publish",
+          "version": "1.0.0"
+        }
+      ]
     }
   ]
 }

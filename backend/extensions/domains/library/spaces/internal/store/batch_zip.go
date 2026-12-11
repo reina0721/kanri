@@ -819,9 +819,12 @@ type zipFileEntry struct {
 }
 
 type zipPlan struct {
-	files      []zipFileEntry
-	skipped    []string
-	totalBytes int64
+	files                 []zipFileEntry
+	skipped               []string
+	totalBytes            int64
+	disabledBySensitivity int
+	stepUpBlocked         int
+	forceWatermark        bool
 }
 
 func sanitizeZipRelPath(raw string) string {
@@ -904,6 +907,15 @@ func (s *Store) expandNodesForZip(ctx context.Context, spaceID string, nodeIDs [
 		decisions = m
 	}
 
+	sp, err := s.loadActiveSpace(ctx, spaceID)
+	if err != nil {
+		return zipPlan{}, err
+	}
+	sensMap, err := s.resolveNodesSensitivityBatch(ctx, sp, fileNodes)
+	if err != nil {
+		return zipPlan{}, err
+	}
+
 	rootSet := make(map[string]struct{}, len(roots))
 	for _, r := range roots {
 		rootSet[r.NodeID] = struct{}{}
@@ -945,9 +957,21 @@ func (s *Store) expandNodesForZip(ctx context.Context, spaceID string, nodeIDs [
 		if clientIP != "" {
 			dlActor.ClientIP = clientIP
 		}
-		if dErr := s.checkDownloadPolicy(ctx, f, dlActor, effPolicy); dErr != nil {
-			plan.skipped = append(plan.skipped, relPath+" (blocked by DLP/step-up policy)")
+		sensPol := sensMap[f.NodeID]
+		if dErr := s.checkDownloadPolicyWithSensitivity(ctx, f, dlActor, effPolicy, sensPol); dErr != nil {
+			if errors.Is(dErr, api.ErrSensitivityDownloadDisabled) {
+				plan.disabledBySensitivity++
+				plan.skipped = append(plan.skipped, relPath+" (download disabled by sensitivity label)")
+			} else if errors.Is(dErr, api.ErrStepUpRequired) {
+				plan.stepUpBlocked++
+				plan.skipped = append(plan.skipped, relPath+" (step-up 2FA required)")
+			} else {
+				plan.skipped = append(plan.skipped, relPath+" (blocked by DLP/step-up policy)")
+			}
 			continue
+		}
+		if sensPol.ForceWatermark {
+			plan.forceWatermark = true
 		}
 		if len(plan.files) >= maxFiles || (maxBytes > 0 && plan.totalBytes+f.SizeBytes > maxBytes) {
 			return zipPlan{}, api.ErrZipLimitExceeded
@@ -979,6 +1003,12 @@ func (s *Store) CreateZipArchiveSession(ctx context.Context, in api.CreateZipSes
 		return api.ZipArchiveSession{}, err
 	}
 	if len(plan.files) == 0 && len(plan.skipped) > 0 {
+		if plan.disabledBySensitivity > 0 && plan.disabledBySensitivity == len(plan.skipped) {
+			return api.ZipArchiveSession{}, api.ErrSensitivityDownloadDisabled
+		}
+		if plan.stepUpBlocked > 0 && plan.stepUpBlocked == len(plan.skipped) {
+			return api.ZipArchiveSession{}, api.ErrStepUpRequired
+		}
 		return api.ZipArchiveSession{}, api.ErrForbidden
 	}
 	archiveName := strings.TrimSpace(in.ArchiveName)
@@ -990,8 +1020,8 @@ func (s *Store) CreateZipArchiveSession(ctx context.Context, in api.CreateZipSes
 	}
 	expiresAt := in.Now + int64(defaultStreamGrantTTL/time.Millisecond)
 	wm := ""
-	if sp.WatermarkEnabled && sp.WatermarkOnDownload {
-		wm = s.watermarkText(sp, archiveName, in.Actor, false)
+	if (sp.WatermarkEnabled && sp.WatermarkOnDownload) || plan.forceWatermark {
+		wm = s.watermarkText(sp, archiveName, in.Actor, plan.forceWatermark)
 	}
 	token, err := s.signZipToken(zipTokenClaims{
 		SpaceID:     in.SpaceID,
@@ -1143,12 +1173,22 @@ func (s *Store) StreamZipArchive(ctx context.Context, spaceID, token, clientIP s
 		return err
 	}
 	if len(plan.files) == 0 && len(plan.skipped) > 0 {
+		if plan.disabledBySensitivity > 0 && plan.disabledBySensitivity == len(plan.skipped) {
+			return api.ErrSensitivityDownloadDisabled
+		}
+		if plan.stepUpBlocked > 0 && plan.stepUpBlocked == len(plan.skipped) {
+			return api.ErrStepUpRequired
+		}
 		return api.ErrForbidden
+	}
+	wm := claims.Watermark
+	if wm == "" && plan.forceWatermark {
+		wm = s.watermarkText(sp, claims.ArchiveName, actor, true)
 	}
 	if onHeaders != nil {
 		onHeaders(claims.ArchiveName, len(plan.skipped))
 	}
-	return s.streamZipEntries(ctx, sp, plan, claims.Watermark, w)
+	return s.streamZipEntries(ctx, sp, plan, wm, w)
 }
 
 func (s *Store) StreamShareZipArchive(ctx context.Context, rawToken, password, clientIP string, actor api.Actor, w io.Writer, onHeaders func(filename string, skipped int)) error {
@@ -1157,14 +1197,23 @@ func (s *Store) StreamShareZipArchive(ctx context.Context, rawToken, password, c
 	if err != nil {
 		return err
 	}
+	rootSens, err := s.resolveNodeSensitivity(ctx, sp, root)
+	if err != nil {
+		return err
+	}
+	if err := checkSensitivityShare(rootSens, sh.AccessScope, sh.Mode); err != nil {
+		return err
+	}
 	if sh.Mode != api.ShareModePreviewAndDL {
 		return api.ErrForbidden
 	}
 	if s.dlp != nil {
-		res := s.dlp.CheckDownloadIP(ctx, clientIP, nil)
+		res := s.dlp.CheckDownloadIP(ctx, clientIP, rootSens.AllowedCidrs)
 		if !res.Allowed {
 			return api.ErrDownloadIPDenied
 		}
+	} else if len(rootSens.AllowedCidrs) > 0 && !ipAllowedByCIDRs(clientIP, rootSens.AllowedCidrs) {
+		return api.ErrDownloadIPDenied
 	}
 	st, err := s.store()
 	if err != nil {
@@ -1185,15 +1234,20 @@ func (s *Store) StreamShareZipArchive(ctx context.Context, rawToken, password, c
 		nodes = append([]nodeDoc{root}, nodes...)
 	}
 	nameByID := make(map[string]string, len(nodes))
+	fileNodes := make([]nodeDoc, 0, len(nodes))
 	for _, n := range nodes {
 		nameByID[n.NodeID] = n.Name
+		if n.Kind == api.NodeKindFile {
+			fileNodes = append(fileNodes, n)
+		}
+	}
+	sensMap, err := s.resolveNodesSensitivityBatch(ctx, sp, fileNodes)
+	if err != nil {
+		return err
 	}
 	seenPaths := make(map[string]int, len(nodes))
-	plan := zipPlan{}
-	for _, n := range nodes {
-		if n.Kind != api.NodeKindFile {
-			continue
-		}
+	plan := zipPlan{forceWatermark: rootSens.ForceWatermark}
+	for _, n := range fileNodes {
 		var parts []string
 		startIdx := slices.Index(n.AncestorIDs, root.NodeID)
 		if startIdx >= 0 {
@@ -1205,14 +1259,26 @@ func (s *Store) StreamShareZipArchive(ctx context.Context, rawToken, password, c
 		}
 		parts = append(parts, n.Name)
 		relPath := dedupeZipPath(seenPaths, sanitizeZipRelPath(strings.Join(parts, "/")))
+		sensPol := sensMap[n.NodeID]
+		if sensPol.ForbidAnyShare || (sh.AccessScope == api.ShareScopePublic && sensPol.ForbidPublicShare) || sensPol.DisableDownload {
+			plan.disabledBySensitivity++
+			plan.skipped = append(plan.skipped, relPath+" (blocked by sensitivity label)")
+			continue
+		}
+		if sensPol.ForceWatermark {
+			plan.forceWatermark = true
+		}
 		if len(plan.files) >= cfg.ZipMaxFiles || (cfg.ZipMaxBytes > 0 && plan.totalBytes+n.SizeBytes > cfg.ZipMaxBytes) {
 			return api.ErrZipLimitExceeded
 		}
 		plan.files = append(plan.files, zipFileEntry{node: n, relPath: relPath})
 		plan.totalBytes += max(n.SizeBytes, 0)
 	}
+	if len(plan.files) == 0 && plan.disabledBySensitivity > 0 {
+		return api.ErrSensitivityDownloadDisabled
+	}
 	wm := ""
-	if sp.WatermarkEnabled && sp.WatermarkOnDownload {
+	if (sp.WatermarkEnabled && sp.WatermarkOnDownload) || plan.forceWatermark {
 		wm = s.watermarkText(sp, root.Name, actor, true)
 	}
 	if onHeaders != nil {

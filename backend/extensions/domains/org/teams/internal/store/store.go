@@ -346,23 +346,47 @@ func (s *Store) GetTeam(ctx context.Context, teamID string) (api.Team, error) {
 }
 
 func (s *Store) ListTeams(ctx context.Context, kind string, parentTeamID *string, page, pageSize int) ([]api.Team, int64, error) {
+	return s.SearchTeams(ctx, api.TeamSearchFilter{
+		Kind:         kind,
+		ParentTeamID: parentTeamID,
+		Page:         page,
+		PageSize:     pageSize,
+	})
+}
+
+func (s *Store) SearchTeams(ctx context.Context, f api.TeamSearchFilter) ([]api.Team, int64, error) {
 	st, err := s.store()
 	if err != nil {
 		return nil, 0, err
 	}
-	var filters []datastore.Filter
-	if kind != "" {
-		filters = append(filters, datastore.Eq("kind", kind))
+	page := f.Page
+	if page < 1 {
+		page = 1
 	}
-	if parentTeamID != nil {
-		if *parentTeamID == "" {
+	pageSize := f.PageSize
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 50
+	}
+	var filters []datastore.Filter
+	if f.Kind != "" {
+		filters = append(filters, datastore.Eq("kind", f.Kind))
+	}
+	if f.ParentTeamID != nil {
+		if *f.ParentTeamID == "" {
 			filters = append(filters, datastore.Or(
 				datastore.Eq("parentTeamId", ""),
 				datastore.Exists("parentTeamId", false),
 			))
 		} else {
-			filters = append(filters, datastore.Eq("parentTeamId", *parentTeamID))
+			filters = append(filters, datastore.Eq("parentTeamId", *f.ParentTeamID))
 		}
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		filters = append(filters, datastore.Or(
+			datastore.ContainsFold("name", q),
+			datastore.ContainsFold("slug", q),
+			datastore.ContainsFold("description", q),
+		))
 	}
 	filter := datastore.And(filters...)
 	col := st.Collection(colTeams)
@@ -660,9 +684,19 @@ func (s *Store) RemoveMember(ctx context.Context, teamID, accountID string, now 
 }
 
 func (s *Store) ListMembers(ctx context.Context, teamID string, page, pageSize int) ([]api.Member, int64, error) {
+	return s.SearchMembers(ctx, teamID, "", page, pageSize)
+}
+
+func (s *Store) SearchMembers(ctx context.Context, teamID, query string, page, pageSize int) ([]api.Member, int64, error) {
 	st, err := s.store()
 	if err != nil {
 		return nil, 0, err
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 50
 	}
 	var existing teamDoc
 	found, err := st.Collection(colTeams).FindOne(ctx, datastore.Eq("teamId", teamID), &existing, datastore.WithOnePrimaryRead())
@@ -673,7 +707,14 @@ func (s *Store) ListMembers(ctx context.Context, teamID string, page, pageSize i
 		return nil, 0, api.ErrNotFound
 	}
 	col := st.Collection(colTeamMembers)
-	filter := datastore.Eq("teamId", teamID)
+	clauses := []datastore.Filter{datastore.Eq("teamId", teamID)}
+	if q := strings.TrimSpace(query); q != "" {
+		clauses = append(clauses, datastore.Or(
+			datastore.ContainsFold("accountId", q),
+			datastore.ContainsFold("role", q),
+		))
+	}
+	filter := datastore.And(clauses...)
 	total, err := col.Count(ctx, filter)
 	if err != nil {
 		return nil, 0, err

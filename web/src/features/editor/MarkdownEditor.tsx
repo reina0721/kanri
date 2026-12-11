@@ -1,6 +1,7 @@
 import { useDebounce } from '@/lib/useDebounce'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { historyField, redo, undo } from '@codemirror/commands'
+import type { Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { Code2, Eye } from 'lucide-react'
 import {
@@ -19,12 +20,15 @@ import MarkdownCodeEditor from './MarkdownCodeEditor'
 import MarkdownToolbar from './MarkdownToolbar'
 import {
   insertHeadingAtStart,
+  insertLinePrefix,
   insertWrappedText,
   replaceFilenameInText,
 } from './editorCommands'
+import type { EditorLanguageId } from './languageRegistry'
 
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useEditorStore } from '@/stores/editor'
+import { useUserSettingsStore } from '@/stores/userSettings'
 import { toast } from 'sonner'
 import { useEditorFileUpload } from './useEditorFileUpload'
 import { usePreviewScrollSync } from './usePreviewScrollSync'
@@ -41,6 +45,7 @@ export type MarkdownEditorRef = {
   getMarkdown: () => string
   insertWrappedText: (before: string, after?: string) => void
   insertHeading: (level: 1 | 2 | 3) => void
+  insertLinePrefix: (prefix: string) => void
   replaceSelection: (text: string) => void
   replaceFilenameInMarkdown?: (before: string, after: string) => void
   editorViewRef: React.RefObject<EditorView | null>
@@ -62,11 +67,25 @@ type Props = {
   spaceFileLimit?: number
   path?: string
   mode?: 'markdown' | 'code'
-  language?: 'markdown' | 'json' | 'yaml' | 'plaintext'
+  language?: EditorLanguageId | string
+  mimeType?: string
+  collabExtension?: Extension | null
 }
 
 const MarkdownEditor = (
-  { initialValue = '', onChange, nodeId, spaceId, parentId, spaceFileLimit, path, mode = 'markdown', language = 'markdown' }: Props,
+  {
+    initialValue = '',
+    onChange,
+    nodeId,
+    spaceId,
+    parentId,
+    spaceFileLimit,
+    path,
+    mode = 'markdown',
+    language = 'markdown',
+    mimeType,
+    collabExtension = null,
+  }: Props,
   ref: React.ForwardedRef<MarkdownEditorRef>,
 ) => {
   const { t } = useTranslation('editor')
@@ -75,6 +94,7 @@ const MarkdownEditor = (
   const [canRedoState, setCanRedoState] = useState(false)
 
   const editorViewRef = useRef<EditorView | null>(null)
+  const attachmentTriggerRef = useRef<(() => void) | null>(null)
   const destination = useMemo(() => ({ spaceId, parentId }), [spaceId, parentId])
 
   const [markdown, setMarkdown] = useState(initialValue)
@@ -82,15 +102,33 @@ const MarkdownEditor = (
   const isMobile = useIsMobile()
   const globalFileLimit = useSiteConfigStore(s => s.config.storage.globalMaxFileBytes)
   const maxAssetUploadSizeBytes = Math.min(spaceFileLimit || Infinity, globalFileLimit || Infinity)
+  const preferredEditorMode = useUserSettingsStore((s) => s.editorMode)
 
   const {
-    previewVisible: showPreview,
     previewStacked,
-    togglePreview,
+    setPreviewVisible,
     togglePreviewLayout,
     lineWrap,
     spellcheck,
   } = useEditorStore()
+
+  const [showPreview, setShowPreview] = useState<boolean>(
+    () => preferredEditorMode !== 'markdown',
+  )
+
+  useEffect(() => {
+    const nextVisible = preferredEditorMode !== 'markdown'
+    setShowPreview(nextVisible)
+    setPreviewVisible(nextVisible)
+  }, [preferredEditorMode, setPreviewVisible])
+
+  const togglePreview = useCallback(() => {
+    setShowPreview((prev) => {
+      const next = !prev
+      setPreviewVisible(next)
+      return next
+    })
+  }, [setPreviewVisible])
 
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>('editor')
 
@@ -261,6 +299,13 @@ const MarkdownEditor = (
       syncFromView(view)
       editorViewRef.current?.focus()
     },
+    insertLinePrefix: (prefix: string) => {
+      const view = editorViewRef.current
+      if (!view) return
+      insertLinePrefix(view, prefix)
+      syncFromView(view)
+      editorViewRef.current?.focus()
+    },
     replaceFilenameInMarkdown: (before: string, after: string) => {
       const view = editorViewRef.current
       if (!view) return
@@ -331,6 +376,14 @@ const MarkdownEditor = (
     setCanRedoState(r)
   }, [])
 
+  const registerAttachmentTrigger = useCallback((trigger: (() => void) | null) => {
+    attachmentTriggerRef.current = trigger
+  }, [])
+
+  const triggerAttachment = useCallback(() => {
+    attachmentTriggerRef.current?.()
+  }, [])
+
   const renderToolbar = useCallback((): JSX.Element | null => {
     if (isCodeMode) return null
     return (
@@ -343,6 +396,7 @@ const MarkdownEditor = (
         previewStacked={previewStacked}
         canUndo={canUndoState}
         canRedo={canRedoState}
+        registerAttachmentTrigger={registerAttachmentTrigger}
       />
     )
   }, [
@@ -355,6 +409,7 @@ const MarkdownEditor = (
     togglePreviewLayout,
     canUndoState,
     canRedoState,
+    registerAttachmentTrigger,
   ])
 
   const renderEditor = useCallback(
@@ -366,6 +421,7 @@ const MarkdownEditor = (
             initialValue={markdown}
             resetKey={nodeId}
             language={language}
+            mimeType={mimeType}
             onChange={handleEditorChange}
             onCursorLineChange={onCursorLineChange}
             onHistoryChange={handleHistoryChange}
@@ -373,22 +429,27 @@ const MarkdownEditor = (
             lineWrap={lineWrap}
             spellcheck={isCodeMode ? false : spellcheck}
             onPasteRich={isCodeMode ? undefined : pasteRich}
+            collabExtension={collabExtension}
+            onTriggerAttachment={isCodeMode ? undefined : triggerAttachment}
           />
         </>
       )
     },
     [
+      collabExtension,
       handleEditorChange,
       handleHistoryChange,
       isCodeMode,
       language,
       markdown,
+      mimeType,
       nodeId,
       pasteRich,
       lineWrap,
       spellcheck,
       onCursorLineChange,
       renderToolbar,
+      triggerAttachment,
     ],
   )
 

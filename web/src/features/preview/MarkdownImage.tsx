@@ -39,6 +39,9 @@ export function MarkdownImage({
     <img
       src={versionedSrc || undefined}
       alt={alt}
+      crossOrigin="use-credentials"
+      data-lightbox-src={versionedSrc || undefined}
+      data-lightbox-alt={alt || ''}
       style={{
         display: 'inline-block',
         marginTop: 0,
@@ -77,9 +80,28 @@ export function MarkdownImage({
         }
 
         e.preventDefault()
+        const root = e.currentTarget.closest('[data-markdown-gallery-root]')
+        let gallery: Array<{ src: string; alt?: string }> | undefined
+        let initialIndex = 0
+        if (root) {
+          const imgs = Array.from(root.querySelectorAll<HTMLImageElement>('img[data-lightbox-src]'))
+          const collected = imgs
+            .map((img) => ({
+              src: img.dataset.lightboxSrc || img.currentSrc || img.src,
+              alt: img.dataset.lightboxAlt || img.alt || undefined,
+            }))
+            .filter((item) => Boolean(item.src))
+          if (collected.length > 1) {
+            gallery = collected
+            const clickedIdx = imgs.indexOf(e.currentTarget)
+            initialIndex = clickedIdx >= 0 ? clickedIdx : 0
+          }
+        }
         openDialog(DIALOG_IMAGE_PREVIEW, {
           src: versionedSrc,
           alt,
+          gallery,
+          initialIndex,
           protected: protection.active,
           disableDownload: protection.disableDownload,
           watermarkText: protection.watermarkText,

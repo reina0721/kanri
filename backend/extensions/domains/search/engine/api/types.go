@@ -53,17 +53,46 @@ type EngineStatus struct {
 	Enabled         bool
 	Driver          string
 	Ready           bool
+	IndexExists     bool
 	DocCount        int64
+	ServerVersion   string
+	LatencyMs       int64
+	HealthMessage   string
 	LastReindexJob  string
 	LastReindexAt   int64
 	LastReindexDocs int64
 	Status          string
 }
 
+// ProbeInput carries optional candidate search backend settings for pre-switch connectivity checks.
+type ProbeInput struct {
+	Driver               string
+	Endpoint             string
+	APIKey               string
+	Username             string
+	Password             string
+	IndexName            string
+	DataDir              string
+	Analyzer             string
+	AllowedInternalCIDRs []string
+}
+
+// ProbeResult reports pre-switch connectivity and health diagnostics for a search backend.
+type ProbeResult struct {
+	Driver        string
+	Healthy       bool
+	IndexExists   bool
+	DocCount      int64
+	ServerVersion string
+	LatencyMs     int64
+	Diagnostic    string
+}
+
 // Service is the full-text indexing & administration contract ("search.service@1").
 type Service interface {
 	FulltextProvider
 	Status(ctx context.Context) (EngineStatus, error)
+	Probe(ctx context.Context, in ProbeInput) (ProbeResult, error)
 	TriggerReindex(ctx context.Context, spaceID string) (jobID string, indexed int64, err error)
 	IndexNode(ctx context.Context, spaceID, nodeID string) error
 	DeleteNode(ctx context.Context, spaceID, nodeID string) error

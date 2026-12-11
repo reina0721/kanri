@@ -53,16 +53,28 @@ type MailSender interface {
 	Ready(context.Context) (bool, error)
 }
 
+// RoleLookup structurally matches rbac.user-roles@1.
+type RoleLookup interface {
+	RoleNamesByAccount(ctx context.Context, accountID string) ([]string, error)
+}
+
+// RegistrationPolicyReader structurally matches accounts.registration-policy@1.
+type RegistrationPolicyReader interface {
+	GetRegistrationMode(ctx context.Context) (string, error)
+}
+
 // Handlers binds all HTTP routes owned by domains.runtimeconfig.
 type Handlers struct {
-	Store     api.Store
-	Schemas   *schemas.Schemas
-	Guard     Guard
-	Responder transport.Responder
-	Audit     audit.Recorder
-	Admission admission.Policy
-	Clock     clock.Source
-	Mail      MailSender
+	Store              api.Store
+	Schemas            *schemas.Schemas
+	Guard              Guard
+	Responder          transport.Responder
+	Audit              audit.Recorder
+	Admission          admission.Policy
+	Clock              clock.Source
+	Mail               MailSender
+	Roles              RoleLookup
+	RegistrationPolicy RegistrationPolicyReader
 }
 
 type namespaceViewDTO struct {
@@ -98,14 +110,16 @@ type sitePortalDTO struct {
 }
 
 type siteAuthPolicyDTO struct {
-	MailDeliveryEnabled      bool `json:"mailDeliveryEnabled"`
-	AllowMagicLinkLogin      bool `json:"allowMagicLinkLogin"`
-	PasswordMinLength        int  `json:"passwordMinLength"`
-	PasswordRequireUppercase bool `json:"passwordRequireUppercase"`
-	PasswordRequireLowercase bool `json:"passwordRequireLowercase"`
-	PasswordRequireDigit     bool `json:"passwordRequireDigit"`
-	PasswordRequireSymbol    bool `json:"passwordRequireSymbol"`
-	RequireMfaForAllUsers    bool `json:"requireMfaForAllUsers"`
+	MailDeliveryEnabled      bool   `json:"mailDeliveryEnabled"`
+	AllowMagicLinkLogin      bool   `json:"allowMagicLinkLogin"`
+	AllowPasswordReset       bool   `json:"allowPasswordReset"`
+	RegistrationMode         string `json:"registrationMode"`
+	PasswordMinLength        int    `json:"passwordMinLength"`
+	PasswordRequireUppercase bool   `json:"passwordRequireUppercase"`
+	PasswordRequireLowercase bool   `json:"passwordRequireLowercase"`
+	PasswordRequireDigit     bool   `json:"passwordRequireDigit"`
+	PasswordRequireSymbol    bool   `json:"passwordRequireSymbol"`
+	RequireMfaForAllUsers    bool   `json:"requireMfaForAllUsers"`
 }
 
 type siteStoragePolicyDTO struct {
@@ -119,12 +133,15 @@ type sitePATPolicyDTO struct {
 }
 
 type sitePreviewPolicyDTO struct {
-	Enabled           bool    `json:"enabled"`
-	WatermarkEnabled  bool    `json:"watermarkEnabled"`
-	WatermarkOpacity  float64 `json:"watermarkOpacity"`
-	WatermarkRotation float64 `json:"watermarkRotation"`
-	WatermarkFontSize int     `json:"watermarkFontSize"`
-	MaxPages          int     `json:"maxPages"`
+	Enabled            bool    `json:"enabled"`
+	WatermarkEnabled   bool    `json:"watermarkEnabled"`
+	WatermarkOpacity   float64 `json:"watermarkOpacity"`
+	WatermarkRotation  float64 `json:"watermarkRotation"`
+	WatermarkFontSize  int     `json:"watermarkFontSize"`
+	MaxPages           int     `json:"maxPages"`
+	PollTimeoutSeconds int     `json:"pollTimeoutSeconds"`
+	ZipPreviewMaxMB    int     `json:"zipPreviewMaxMb"`
+	CSVPreviewMaxRows  int     `json:"csvPreviewMaxRows"`
 }
 
 type siteRealtimePolicyDTO struct {
@@ -132,12 +149,16 @@ type siteRealtimePolicyDTO struct {
 }
 
 type siteFeaturesPolicyDTO struct {
-	FulltextSearchEnabled bool `json:"fulltextSearchEnabled"`
-	CommentsEnabled       bool `json:"commentsEnabled"`
-	ApprovalsEnabled      bool `json:"approvalsEnabled"`
-	LocksEnabled          bool `json:"locksEnabled"`
-	CollabEnabled         bool `json:"collabEnabled"`
-	NotificationsEnabled  bool `json:"notificationsEnabled"`
+	FulltextSearchEnabled     bool `json:"fulltextSearchEnabled"`
+	CommentsEnabled           bool `json:"commentsEnabled"`
+	ApprovalsEnabled          bool `json:"approvalsEnabled"`
+	LocksEnabled              bool `json:"locksEnabled"`
+	CollabEnabled             bool `json:"collabEnabled"`
+	NotificationsEnabled      bool `json:"notificationsEnabled"`
+	ImportEnabled             bool `json:"importEnabled"`
+	SensitivityLabelsEnabled  bool `json:"sensitivityLabelsEnabled"`
+	WebPushConfigured         bool `json:"webPushConfigured"`
+	MobileOfflineCacheEnabled bool `json:"mobileOfflineCacheEnabled"`
 }
 
 type siteConfigDTO struct {
@@ -198,6 +219,7 @@ type createFlagRequest struct {
 	KillSwitch     bool     `json:"killSwitch"`
 	RolloutPercent int      `json:"rolloutPercent"`
 	AllowRoles     []string `json:"allowRoles"`
+	DenyRoles      []string `json:"denyRoles"`
 	AllowUIDs      []int64  `json:"allowUids"`
 	DenyUIDs       []int64  `json:"denyUids"`
 	Variant        string   `json:"variant"`
@@ -210,6 +232,7 @@ type patchFlagRequest struct {
 	KillSwitch     *bool     `json:"killSwitch"`
 	RolloutPercent *int      `json:"rolloutPercent"`
 	AllowRoles     *[]string `json:"allowRoles"`
+	DenyRoles      *[]string `json:"denyRoles"`
 	AllowUIDs      *[]int64  `json:"allowUids"`
 	DenyUIDs       *[]int64  `json:"denyUids"`
 	Variant        *string   `json:"variant"`
@@ -228,6 +251,7 @@ type flagDTO struct {
 	KillSwitch     bool     `json:"killSwitch"`
 	RolloutPercent int      `json:"rolloutPercent"`
 	AllowRoles     []string `json:"allowRoles,omitempty"`
+	DenyRoles      []string `json:"denyRoles,omitempty"`
 	AllowUIDs      []int64  `json:"allowUids,omitempty"`
 	DenyUIDs       []int64  `json:"denyUids,omitempty"`
 	Variant        string   `json:"variant,omitempty"`
@@ -643,6 +667,30 @@ func (p publicPolicy) enabled(key string) bool {
 	return enabled
 }
 
+func (p publicPolicy) enabledDefault(key string, fallback bool) bool {
+	if p == nil {
+		return false
+	}
+	if raw, ok := p[key]; ok {
+		if enabled, isBool := raw.(bool); isBool {
+			return enabled
+		}
+	}
+	return fallback
+}
+
+func (p publicPolicy) str(key string) string {
+	s, _ := p[key].(string)
+	return s
+}
+
+func (p publicPolicy) integerDefault(key string, fallback int64) int64 {
+	if v := p.integer(key); v > 0 {
+		return v
+	}
+	return fallback
+}
+
 func (p publicPolicy) integer(key string) int64 {
 	switch value := p[key].(type) {
 	case int64:
@@ -690,7 +738,11 @@ func (h Handlers) readNamespaces(ctx context.Context, namespaces []string) (api.
 func (h Handlers) publicPolicies(ctx context.Context) (map[string]publicPolicy, api.NamespaceSnapshot, error) {
 	policies := make(map[string]publicPolicy)
 	namespaces := []string{"site.branding", "site.portal"}
-	for _, namespace := range []string{"security.login", "storage.quotas", "pats", "preview.renderer", "realtime.gateway", "search.engine", "collab.comments", "library.approvals", "library.collab", "notifications"} {
+	for _, namespace := range []string{
+		"security.login", "storage.quotas", "pats", "preview.renderer", "realtime.gateway",
+		"search.engine", "collab.comments", "library.approvals", "library.collab",
+		"library.spaces", "security.dlp", "notifications", "push.delivery", "sync.clients",
+	} {
 		schema, registered := h.Schemas.Lookup(namespace)
 		if !registered {
 			continue
@@ -731,6 +783,18 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 		ready, err := h.Mail.Ready(ctx)
 		mailReady = err == nil && ready
 	}
+	regMode := "invite_only"
+	if h.RegistrationPolicy != nil {
+		mode, modeErr := h.RegistrationPolicy.GetRegistrationMode(ctx)
+		if modeErr != nil {
+			return nil, modeErr
+		}
+		if trimmed := strings.TrimSpace(mode); trimmed != "" {
+			regMode = trimmed
+		}
+	}
+	_, hasSpaces := policies["library.spaces"]
+	_, hasDLP := policies["security.dlp"]
 	return siteConfigDTO{
 		SiteName:            cfg.SiteName,
 		SiteTagline:         cfg.SiteTagline,
@@ -764,6 +828,8 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 		Auth: siteAuthPolicyDTO{
 			MailDeliveryEnabled:      mailReady,
 			AllowMagicLinkLogin:      mailReady && policies["security.login"].enabled("allowMagicLinkLogin"),
+			AllowPasswordReset:       mailReady && policies["security.login"].enabled("allowSelfPasswordReset"),
+			RegistrationMode:         regMode,
 			PasswordMinLength:        int(policies["security.login"].integer("passwordMinLength")),
 			PasswordRequireUppercase: policies["security.login"].enabled("passwordRequireUppercase"),
 			PasswordRequireLowercase: policies["security.login"].enabled("passwordRequireLowercase"),
@@ -780,23 +846,30 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			MaxExpiryDays:    int(policies["pats"].integer("maxExpiryDays")),
 		},
 		Preview: sitePreviewPolicyDTO{
-			Enabled:           policies["preview.renderer"].enabled("enabled"),
-			WatermarkEnabled:  policies["preview.renderer"].enabled("watermarkEnabled"),
-			WatermarkOpacity:  policies["preview.renderer"].number("watermarkOpacity"),
-			WatermarkRotation: policies["preview.renderer"].number("watermarkRotation"),
-			WatermarkFontSize: int(policies["preview.renderer"].integer("watermarkFontSize")),
-			MaxPages:          int(policies["preview.renderer"].integer("maxPages")),
+			Enabled:            policies["preview.renderer"].enabled("enabled"),
+			WatermarkEnabled:   policies["preview.renderer"].enabled("watermarkEnabled"),
+			WatermarkOpacity:   policies["preview.renderer"].number("watermarkOpacity"),
+			WatermarkRotation:  policies["preview.renderer"].number("watermarkRotation"),
+			WatermarkFontSize:  int(policies["preview.renderer"].integer("watermarkFontSize")),
+			MaxPages:           int(policies["preview.renderer"].integer("maxPages")),
+			PollTimeoutSeconds: int(policies["preview.renderer"].integerDefault("pollTimeoutSeconds", 120)),
+			ZipPreviewMaxMB:    int(policies["preview.renderer"].integerDefault("zipPreviewMaxMb", 50)),
+			CSVPreviewMaxRows:  int(policies["preview.renderer"].integerDefault("csvPreviewMaxRows", 500)),
 		},
 		Realtime: siteRealtimePolicyDTO{
 			HeartbeatSeconds: int(policies["realtime.gateway"].integer("heartbeatSeconds")),
 		},
 		Features: siteFeaturesPolicyDTO{
-			FulltextSearchEnabled: policies["search.engine"].enabled("enabled"),
-			CommentsEnabled:       policies["collab.comments"].enabled("enabled"),
-			ApprovalsEnabled:      policies["library.approvals"].enabled("enabled"),
-			LocksEnabled:          policies["library.collab"].enabled("locksEnabled"),
-			CollabEnabled:         policies["library.collab"].enabled("collabEnabled"),
-			NotificationsEnabled:  policies["notifications"].enabled("inAppEnabled"),
+			FulltextSearchEnabled:     policies["search.engine"].enabled("enabled"),
+			CommentsEnabled:           policies["collab.comments"].enabled("enabled"),
+			ApprovalsEnabled:          policies["library.approvals"].enabled("enabled"),
+			LocksEnabled:              policies["library.collab"].enabled("locksEnabled"),
+			CollabEnabled:             policies["library.collab"].enabled("collabEnabled"),
+			NotificationsEnabled:      policies["notifications"].enabled("inAppEnabled"),
+			ImportEnabled:             hasSpaces && policies["library.spaces"].enabledDefault("importEnabled", true),
+			SensitivityLabelsEnabled:  hasDLP && policies["security.dlp"].enabledDefault("sensitivityLabelsEnabled", true),
+			WebPushConfigured:         strings.TrimSpace(policies["push.delivery"].str("vapidPublicKey")) != "",
+			MobileOfflineCacheEnabled: policies["sync.clients"].enabled("allowMobileOfflineCache"),
 		},
 	}, nil
 }
@@ -877,7 +950,21 @@ func (h Handlers) listFlags(w http.ResponseWriter, r *http.Request, _ access.Pri
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "runtimeconfig.invalid_pagination", nil, errs...)
 		return
 	}
-	rows, total, err := h.Store.ListFlags(r.Context(), pg.Page, pg.PageSize)
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	var (
+		rows  []api.FeatureFlag
+		total int64
+		err   error
+	)
+	if q != "" {
+		if searcher, ok := h.Store.(api.FlagSearcher); ok {
+			rows, total, err = searcher.SearchFlags(r.Context(), q, pg.Page, pg.PageSize)
+		} else {
+			rows, total, err = h.Store.ListFlags(r.Context(), pg.Page, pg.PageSize)
+		}
+	} else {
+		rows, total, err = h.Store.ListFlags(r.Context(), pg.Page, pg.PageSize)
+	}
 	if err != nil {
 		transport.ReportResult(r.Context(), transport.Failure(err))
 		h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
@@ -923,6 +1010,7 @@ func (h Handlers) createFlag(w http.ResponseWriter, r *http.Request, p access.Pr
 		KillSwitch:     body.KillSwitch,
 		RolloutPercent: body.RolloutPercent,
 		AllowRoles:     body.AllowRoles,
+		DenyRoles:      body.DenyRoles,
 		AllowUIDs:      body.AllowUIDs,
 		DenyUIDs:       body.DenyUIDs,
 		Variant:        body.Variant,
@@ -1011,6 +1099,7 @@ func (h Handlers) patchFlag(w http.ResponseWriter, r *http.Request, p access.Pri
 		KillSwitch:     body.KillSwitch,
 		RolloutPercent: body.RolloutPercent,
 		AllowRoles:     body.AllowRoles,
+		DenyRoles:      body.DenyRoles,
 		AllowUIDs:      body.AllowUIDs,
 		DenyUIDs:       body.DenyUIDs,
 		Variant:        body.Variant,
@@ -1158,6 +1247,15 @@ func (h Handlers) evaluateFlags(w http.ResponseWriter, r *http.Request, principa
 			UID:       principal.UID,
 			Anonymous: principal.AccountID == "" && principal.UID <= 0,
 		}
+		if principal.AccountID != "" && h.Roles != nil {
+			roles, roleErr := h.Roles.RoleNamesByAccount(r.Context(), principal.AccountID)
+			if roleErr != nil {
+				transport.ReportResult(r.Context(), transport.Failure(roleErr))
+				h.writeErr(w, r, http.StatusServiceUnavailable, "runtimeconfig.service_unavailable", nil)
+				return
+			}
+			flagSubj.Roles = roles
+		}
 	}
 
 	results := make(map[string]runtimecfg.FlagResult, len(keys))
@@ -1247,6 +1345,7 @@ func projectFlag(f api.FeatureFlag) flagDTO {
 		KillSwitch:     f.KillSwitch,
 		RolloutPercent: f.RolloutPercent,
 		AllowRoles:     f.AllowRoles,
+		DenyRoles:      f.DenyRoles,
 		AllowUIDs:      f.AllowUIDs,
 		DenyUIDs:       f.DenyUIDs,
 		Variant:        f.Variant,

@@ -1,26 +1,29 @@
 # Kanri Web 用户端功能清单（已实现）
 
-Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 19、TypeScript、Vite、Zustand、CodeMirror 6、Radix UI、`pdfjs-dist`、`react-zoom-pan-pinch`、`cmdk`、`hash-wasm`、`papaparse`、`diff`、`p-limit` 与 `lowlight` 构建。界面全程采用面向文档与目录的自然语言，内置 5 种语言包（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`）源码静态用键、词库键集与插值占位符自动校验，所有站点品牌、上传分片、搜索防抖、分享策略、水印样式与实时推送开关均通过 `GET /api/v1/site/config` 从后端管理控制台动态下发。
+Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 19、TypeScript、Vite、Zustand、TanStack Query/Virtual、CodeMirror 6、Yjs + `y-codemirror.next`、Radix UI、`pdfjs-dist`、`react-zoom-pan-pinch`、`fflate`、`qrcode.react`、`cmdk`、`hash-wasm`、`papaparse`、`diff`、`p-limit` 与 `lowlight` 构建。界面全程采用面向文档与目录的自然语言，内置 5 种语言包（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`）源码静态用键、词库键集与插值占位符自动校验，所有站点品牌、上传分片、搜索防抖、预览超时/截断阈值、分享策略、水印样式与实时推送开关均通过 `GET /api/v1/site/config` 从后端管理控制台动态下发。
 
 ---
 
 ## 核心资料浏览、在线阅读与目录操作
 
-- [x] **登录与个人工作台**
-  - 登录页（`LoginForm`）动态读取站点品牌、标语与登录方式配置，支持账号密码登录、TOTP 与邮箱双因素验证（2FA），以及受登录策略与邮件就绪状态共同控制的免密邮箱登录链接（`/auth/magic-link`、`MagicLinkVerifyPage`）。
-  - 根路径（`/`）渲染个人工作台（`WorkbenchHomeView`），展示当前员工可访问的资料空间（无权空间不展示）、“我的收藏”快捷入口（含所属空间名称）、空间容量摘要与全空间最近动态流（`GET /api/v1/spaces`、`GET /api/v1/me/bookmarks`、`GET /api/v1/me/activity`）。
-- [x] **目录树与文件列表空间**
-  - 顶部面包屑导航（`BreadcrumbsBar`）、左侧可折叠与可拖拽调宽目录树（`TreePanel`，支持分页展开）、右侧网格/列表双视图切换（`FolderView`，对接 `/tree` 与 `/breadcrumbs`）。
+- [x] **登录、自助注册、找回密码与个人工作台**
+  - 登录页（`LoginForm`）动态读取站点品牌、标语与登录方式配置，支持账号密码登录、TOTP 与邮箱双因素验证（2FA）、免密邮箱登录链接（`/auth/magic-link`），并按站点动态配置呈现自助注册（`/register`，支持开放/邀请码/入站测验模式与账号可用性校验）与找回密码（`/forgot-password`）入口。
+  - 根路径（`/`）渲染个人工作台（`WorkbenchHomeView`），展示当前员工可访问的资料空间（无权空间不展示）、“我的收藏”、“最近打开/编辑”、“我的分享 / 共享给我”、“标签汇总”快捷入口、空间容量摘要与全空间最近动态流（`/recent`、`/shares`、`/tags`）。
+- [x] **目录树、排序筛选、拖拽整理与缩略图网格**
+  - 顶部面包屑导航（`BreadcrumbsBar`，支持拖拽节点直接移入上级路径）、左侧可折叠与可拖拽调宽目录树（`TreePanel`，根节点与子文件夹均支持“加载更多”分页与签出锁徽标）、右侧网格/列表双视图切换（`FolderView`）。
+  - 支持列头排序（名称/大小/版本/更新时间，网格视图同步提供排序器）、目录内实时筛选、列表行与网格卡片拖拽移动（含防成环校验）、网格视图懒加载 `GET .../thumbnail` 图片/文档缩略图与失败回退，以及全站可点击 `#tag` 标签筛选跳转。
   - 隐式穿越目录（`traverseOnly: true`）平滑引导进入子目录，仅显示当前员工有权访问的下级节点；空间/目录/文件工具栏严格依据 `effectiveCapabilities` 显隐下载、编辑、上传、删除、分享与权限入口。
-- [x] **在线预览器与防下载保护层**
+- [x] **在线预览器、阅读器进阶、打印导出与防下载保护层**
   - 对接 `POST .../preview-session`、`GET /api/v1/storage/preview/{token}` 与服务端文档转换接口（`/preview/status`、`/preview/pages/{page}`），支持：
-    - Markdown 排版渲染（目录大纲、GFM 表格、数学公式、代码高亮、Mermaid 图表与 `kanri-node://` 稳定内嵌附件）。
-    - 纯文本、源代码、JSON、YAML 与 CSV/TSV（`papaparse` 表格/源码切换 + `lowlight` 语法高亮，无 `dangerouslySetInnerHTML`）。
-    - 基于 `pdfjs-dist` 的 Canvas 分页 PDF 与转换后 Office 文档阅读器（缩放、旋转、适宽、跳页）、基于 `react-zoom-pan-pinch` 的图片/SVG 灯箱，以及音视频流式播放。
-  - 防下载安全模式（`WatermarkShield` + `WatermarkProtectionContext`）：当 `canDownload: false` 或空间开启水印时，按 `preview.renderer` 动态配置的透明度、旋转角度与字号平铺服务端水印文本（`watermarkText`），隐藏下载与复制/外链入口，拦截右键另存、`Ctrl+S/P/C` 及打印输出（`@media print`），并内置 DLP 二次验证弹窗（`StepUpDialogHost`）与锁/审批/配额/IP 受限提示。
-- [x] **在线编辑与冲突合并**
-  - Markdown 与代码/配置文件（JSON、YAML 等）支持原地切换在线编辑（`DocumentView`、`MarkdownEditor`、`MarkdownCodeEditor`），支持工具栏真实附件上传（`kanri-node://`）、`Ctrl+S` 快捷键、未保存变更离开保护（Radix `AlertDialog` + `beforeunload`）与内联标签管理。
-  - 保存时携带 `baseVersionNo` 与可选修改说明；遇到 `409 Conflict` 时自动拉取最新服务端内容并打开左右对比合并弹窗（`ConflictMergeModal`，基于 `diff`），支持可视化合并保存、另存为新文件（含 Windows 文件名校验）或放弃本地修改。
+    - Markdown 排版渲染（目录大纲、GFM 表格、数学公式、代码高亮、Mermaid 图表、GitHub 五类 Callout 提示块与 `kanri-node://` 稳定内嵌附件）。
+    - 大体积源代码/日志/JSON/YAML/CSV 接入 `@tanstack/react-virtual` 虚拟滚动防卡顿；超动态阈值（默认 500 行）CSV 显示明确截断提示并提供列搜索与点击排序。
+    - 基于 `pdfjs-dist` 的 PDF 与转换后 Office 文档阅读器：支持文本层选择复制（防下载模式自动禁用）、页内全文搜索与跳转、目录大纲书签侧栏、单页/连续滚动切换、`/preview/pages/{page}` 懒加载 LRU 缓存与下一页预取；Office 转换轮询接入 `AbortSignal` 与动态超时上限及重试入口。
+    - 基于 `react-zoom-pan-pinch` 的图片灯箱支持同目录/同文档画廊左右切换、键盘方向键导航与原图分辨率/体积元信息；音视频播放器支持令牌过期前自动续期与出错保进度续期；基于 `fflate` 提供受体积上限保护的 ZIP 压缩包目录树在线浏览与内部轻量文件预览。
+    - 在具备下载权限时提供文档打印与一键导出（PDF、纯 Markdown、独立 HTML）；防下载安全模式（`WatermarkShield` + `WatermarkProtectionContext`）按动态参数平铺服务端水印，拦截右键另存、`Ctrl+S/P/C` 及打印导出。
+- [x] **Markdown 与多语言代码编辑器、斜杠命令与冲突合并**
+  - 支持原地切换在线编辑（`DocumentView`、`MarkdownEditor`、`MarkdownCodeEditor`），工具栏覆盖标题、列表（无序/有序/任务清单）、引用块、分割线、公式块、Mermaid 图表模板、Callout 提示块、表格、代码块与真实 `kanri-node://` 附件上传，并支持 `/` 斜杠命令面板与 `[[...]]` 双链自动补全。
+  - CodeMirror 6 扩展支持 TS/JS、Go、Python、SQL、HTML、CSS、XML、Rust、Java、Shell、Dockerfile、TOML、JSON、YAML、Markdown 语法高亮，开启行号槽、当前行高亮、括号匹配与代码折叠，并遵循个人默认编辑器布局偏好。
+  - 保存时携带 `baseVersionNo` 与可选修改说明；遇到 `409 Conflict` 时自动打开左右对比合并弹窗（`ConflictMergeModal`）。
 - [x] **拖拽上传、文件夹上传与断点续传**
   - 支持多文件与本地整个文件夹拖拽（`webkitGetAsEntry()`）及目录选择器上传（`uploadManager` + `UploadQueuePanel`），自动递归创建缺失目录层级。
   - 前端使用 `hash-wasm` 流式计算文件摘要并批量调用 `POST /api/v1/storage/blobs/check` 实现去重秒传；大文件依据 `site.portal` 动态配置的分片阈值、分片大小与并发数通过 `p-limit` 分片上传，并对接 `GET /api/v1/storage/uploads/{uploadId}` 与 `POST .../parts/{partNumber}/ack` 支持暂停、恢复、重试与断点续传。
@@ -39,9 +42,11 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 - [x] **回收站与定向还原**
   - 删除节点时展示空间配置的回收站保留天数提示；回收站页面（`TrashPage`）展示删除人头像/姓名（`deletedBy`）、原路径与剩余保留天数。
   - 支持一键还原到原位置、通过 `FolderPickerDialog` 还原到指定目录，以及有权限者经 Radix `AlertDialog` 确认后的彻底清除（对接 `/trash*`）。
-- [x] **文件与文件夹受控分享**
-  - 分享管理弹窗（`ShareModal`）支持对单个文件或整个文件夹生成链接，配置“仅在线浏览（禁下载）”或“浏览与下载”（按节点 `download` 能力裁切）、仅内部员工或公开访问（受 `site.portal.allowPublicShares` 动态控制）、提取码、有效期（默认读取 `site.portal.defaultShareExpireDays`）与最大浏览次数，并可随时撤销。
-  - 独立分享落地页（`ShareLandingPage`）先通过 `GET /api/v1/shares/{token}` 探测状态：内部链接未登录时引导登录回跳，加密链接无初始报错直接呈现提取码输入，文件分享支持全套预览器与服务端水印，文件夹分享支持浏览子目录树并在线预览或下载子文件（`POST /api/v1/shares/{token}/tree`、`POST /api/v1/shares/{token}/nodes/{nodeId}/access`）。
+- [x] **文件与文件夹受控分享与二维码**
+  - 分享管理弹窗（`ShareModal`）支持对单个文件或整个文件夹生成链接，配置浏览/下载权限、访问范围、提取码（带显隐切换）、有效期与最大浏览次数，支持 `qrcode.react` 生成二维码与 SVG 下载，并可随时撤销。
+  - 独立分享落地页（`ShareLandingPage`）先通过 `GET /api/v1/shares/{token}` 探测状态，展示链接有效期与剩余访问次数、提取码显隐切换、超百条文件夹“加载更多”分页、全套预览器与服务端水印、跨源媒体凭据及第三方 Cookie 拦截诊断引导。
+- [x] **空间设置、容量明细与空间级 Webhook（`/s/:spaceId/settings`）**
+  - 为具备 `manage_acl` 权限的空间管理员提供 4 标签空间治理页：基础属性与水印/默认密级标签配置及归档/取消归档（`SpaceSwitcher` 支持查看已归档空间）；逻辑/回收站/历史/物理去重容量明细；空间级 Webhook 增删改、通配事件勾选、密钥轮换、连通性测试与投递重投；自定义属性模式编辑。
 - [x] **细粒度权限设置抽屉与诊断器**
   - 右侧滑出式权限抽屉（`AclDrawer`）支持空间、目录与单文件级权限治理，集成员工模糊搜索选择器（`EmployeePicker`，对接 `GET /api/v1/users/directory`）与部门/项目组选择。
   - 默认提供 7 套内置与自定义权限预设卡片（含能力说明），支持高级展开自由配置 12 项原子能力（允许/显式拒绝）、编辑已有规则、设置过期时间与节点级安全策略（二次验证、审批与允许下载 IP CIDR）。
@@ -55,11 +60,18 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 - [x] **前端工程底座、编辑可靠性与窄屏/打印体验升级**
   - 接入全量后端 OpenAPI 3.1 → TypeScript 契约类型生成（`pnpm run api:generate` / `api:check`）、TanStack Query（`QueryClientProvider`）、路由与重型查看器/编辑器（`MarkdownEditor`、`PdfCanvasViewer`）`React.lazy` 代码分割与动态五语种按需加载，清理未使用依赖。
   - 实现基于 IndexedDB（含 `localStorage` 回退）的本地草稿自动保存与恢复横幅；修复树索引 `flatPages` 双链自动补全、标题快捷切换重复叠加 `#`、单片续传会话 ID、超百条目录分页查找、登出清空上传队列、未登录主题切换误发远端 PATCH、`<1280px` 移动端 TOC 下拉入口、可下载水印文档打印恢复（`data-print-protected`）以及分享文本预览跨源凭据（`credentials: 'include'`）。
-- [x] **个人中心、双因素认证、PAT 与桌面同步设备管理**
-  - 个人设置页（`SettingsPage`）支持头像上传与实时预览（`POST /api/v1/me/avatar`）、昵称修改、5 语种实时切换与三态主题（跟随系统/浅色/深色）同步至 `/api/v1/me/settings`、按 `security.login` 动态密码策略提示修改密码。
-  - 账号安全页支持验证器登记、恢复码、经密码和实收验证码确认的邮箱登记，以及密码与验证码双重确认的关闭操作。登录需要强制绑定时，员工可先登记验证器或可用的邮箱。 [登记组件](../../../web/src/features/auth/FactorEnrollment.tsx)
-  - PAT 权限卡片及已签发令牌按界面语言显示范围标题与说明，切换语言时刷新服务端说明。默认到期时间由签发端根据后台策略计算。
-  - 个人访问令牌（`kr_pat_`）页签按 `security.pats` 配置动态控制启用状态、作用域白名单与有效期上限；同步设备页签展示各设备平台/系统/架构/IP/待擦除标记，支持经 Radix `AlertDialog` 确认后远程解绑（`/api/v1/me/tokens`、`/api/v1/sync/clients`）。
+- [x] **个人中心、通知偏好、Web Push 与账号自助能力**
+  - 个人设置页（`SettingsPage`）支持头像上传与实时预览、昵称/个人邮箱修改（双验证码校验）、所属部门/项目组列表查看、5 语种切换、三态主题、时区、强调色、减少动效与默认编辑器布局偏好实时生效，以及按动态密码策略修改密码。
+  - 账号安全页支持验证器/邮箱两步验证登记与关闭、个人 DLP 与当前 IP 状态查看、活跃会话受信任设备标记与单条/全设备一键登出（可选保留当前会话）。 [登记组件](../../../web/src/features/auth/FactorEnrollment.tsx)
+  - 个人访问令牌（`kr_pat_`）按界面语言展示作用域说明并受后台白名单与有效期上限约束；同步设备页支持桌面/移动同步终端解绑与移动端离线加密缓存租约管理（受 `mobileOfflineCacheEnabled` 控制）；通知偏好页（受 `notificationsEnabled` 控制）支持站内/邮件/推送开关、静音类型、免打扰时段、汇总频率与浏览器 Web Push（`/sw-push.js`）订阅、测试推送及设备管理。
+- [x] **文档评论、版本批注与 `@提及`（`features/comments`）**
+  - 受 `commentsEnabled` 动态控制；右侧评论抽屉支持按文档或指定历史版本发表批注、正文划词选区锚定、嵌套回复串、行内编辑/删除（Radix `AlertDialog`）、解决/重开状态筛选、`@` 联动员工目录自动补全及 `?commentId=` 通知深链高亮定位。
+- [x] **文档签出锁与 Yjs 实时多人协同编辑（`features/collab`）**
+  - 在目录树、文件列表与文档顶栏展示排他锁/提醒锁状态、持锁人与到期倒计时，支持签出、续期、释放与管理员强制解锁（受 `locksEnabled` 控制）。
+  - 基于 `yjs` + `y-codemirror.next` + `y-protocols` 对接 `/collab/session`、`/collab/ws` 与 `/collab/archive`，支持多人实时协同编辑、在线协作者头像与选区光标感知、指数退避自动换票重连状态与一键归档正式版本（受 `collabEnabled` 控制）。
+- [x] **站内通知中心与实时更新推送（`features/notifications`, `RealtimeClient`）**
+  - 顶栏通知铃铛与未读计数徽标（受 `notificationsEnabled` 控制）展开通知抽屉，集中展示提及、评论回复、审批结果、锁变更与权限变动并支持单条/全部已读及点击跳转。
+  - `RealtimeClient` 支持 WebSocket 优先与 SSE 自动降级及指数退避重连，在空间过滤前优先路由用户级通知事件（`notification.created`/`notification.read`）并向锁/评论/审批状态树分发实时变更事件，受 `site.portal.realtimeEnabled` 与 `realtimeAutoRefresh` 控制。
 - [x] **批量节点操作与流式 ZIP 打包下载**
   - 目录视图（`FolderView`）支持列表/网格多选复选框、全选与底部浮动批量工具栏，提供批量移动、批量复制、批量标签编辑（`BatchTagsDialog`）、批量删除与流式 ZIP 打包下载（含 Step-Up 二次验证支持与跳过无权文件提示）。
   - 回收站（`TrashPage`）支持多选批量还原与批量彻底清除；文件夹分享落地页（`ShareLandingPage`）支持在具备下载权限时一键打包下载整个分享目录为 ZIP。
@@ -72,6 +84,3 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 文档头部挂载结构化属性条（`DocumentMetadataBar`），支持行内编辑生命周期状态、负责人、生效日期、复审周期、“标记已复审”及按空间属性模式驱动的自定义字段；工作台与侧边栏提供“待复审文档”卡片（`ReviewsDueWidget`）；侧边栏搜索面板支持按文件类型、体积区间、生命周期、负责人、复审截止日、标签与自定义属性分面筛选并保存检索预设。
 - [x] **合规保护态标识（`features/retention`）**
   - 在空间切换器、目录页、文档页与回收站实时读取空间合规状态，展示 Legal Hold 与 WORM 只读保护徽标，并对受保护节点的删除与清空按钮提供禁用态与原因提示。
-- [x] **实时更新推送与轻提示**
-  - 客户端实时连接器（`RealtimeClient`）通过 `POST /api/v1/realtime/tickets` 换取一次性票据，优先建立 WebSocket（`/api/v1/realtime/ws`）并在代理受限时自动降级至 SSE（`/api/v1/realtime/sse`），带指数退避重连与编辑态保护。
-  - 受 `site.portal.realtimeEnabled` 与 `site.portal.realtimeAutoRefresh` 控制：支持顶部温和横幅提示（`RealtimeBanner`，“资料已更新，点击刷新” / “权限已变更”）或在非编辑状态下静默刷新目录与空间视图。

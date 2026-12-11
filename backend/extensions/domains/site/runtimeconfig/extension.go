@@ -28,6 +28,8 @@ import (
 
 type Guard = httpapi.Guard
 type MailSender = httpapi.MailSender
+type RoleLookup = httpapi.RoleLookup
+type RegistrationPolicyReader = httpapi.RegistrationPolicyReader
 type Schemas = schemas.Schemas
 
 func NewSchemas() *Schemas {
@@ -91,16 +93,18 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 }
 
 type HTTPInputs struct {
-	Routes    transport.Routes
-	Rotators  secrets.EnvelopeRotatorSink
-	Store     api.Store
-	Schemas   *Schemas
-	Guard     Guard
-	Responder transport.Responder
-	Audit     audit.Recorder
-	Admission admission.Policy
-	Clock     clock.Source
-	Mail      MailSender
+	Routes             transport.Routes
+	Rotators           secrets.EnvelopeRotatorSink
+	Store              api.Store
+	Schemas            *Schemas
+	Guard              Guard
+	Responder          transport.Responder
+	Audit              audit.Recorder
+	Admission          admission.Policy
+	Clock              clock.Source
+	Mail               MailSender
+	Roles              RoleLookup
+	RegistrationPolicy RegistrationPolicyReader
 }
 
 func RegisterHTTP(in HTTPInputs) (out api.SiteConfigProvider, err error) {
@@ -124,14 +128,16 @@ func RegisterHTTP(in HTTPInputs) (out api.SiteConfigProvider, err error) {
 		schemas = NewSchemas()
 	}
 	h := httpapi.Handlers{
-		Store:     in.Store,
-		Schemas:   schemas,
-		Guard:     in.Guard,
-		Responder: in.Responder,
-		Audit:     in.Audit,
-		Admission: in.Admission,
-		Clock:     in.Clock,
-		Mail:      in.Mail,
+		Store:              in.Store,
+		Schemas:            schemas,
+		Guard:              in.Guard,
+		Responder:          in.Responder,
+		Audit:              in.Audit,
+		Admission:          in.Admission,
+		Clock:              in.Clock,
+		Mail:               in.Mail,
+		Roles:              in.Roles,
+		RegistrationPolicy: in.RegistrationPolicy,
 	}
 	if err := h.Register(in.Routes); err != nil {
 		return nil, err

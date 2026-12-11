@@ -1,38 +1,70 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/retention/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/retention/internal/locales"
 )
 
 type Guard interface {
+	RequireSession(next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 	RequireActiveSession(next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 	RequirePermission(permission string, next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 	RequireBearerOnly(permission string, next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 }
 
+// Structural cross-leaf ports (zero cross-leaf Go imports).
+
+type ACLEvaluateInput = struct {
+	SpaceID     string
+	NodeID      string
+	AncestorIDs []string
+	AccountID   string
+	SuperAdmin  bool
+}
+
+type ACLDecision = struct {
+	Capabilities []string
+	TraverseOnly bool
+}
+
+type ACLEvaluator interface {
+	Evaluate(ctx context.Context, in ACLEvaluateInput) (ACLDecision, error)
+}
+
+type PlatformPermCheck interface {
+	AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error)
+}
+
 type Handlers struct {
-	Store     api.Store
-	Guard     Guard
-	Responder transport.Responder
-	Audit     audit.Recorder
+	Store        api.Store
+	Guard        Guard
+	Responder    transport.Responder
+	Audit        audit.Recorder
+	Clock        clock.Source
+	Contributors *ComplianceContributors
+	ACL          ACLEvaluator
+	PermCheck    PlatformPermCheck
 }
 
 var (
-	actHoldCreate  = audit.Define("retention.legal_hold.create")
-	actHoldRelease = audit.Define("retention.legal_hold.release")
-	actWORMCreate  = audit.Define("retention.worm.create")
-	actWORMUpdate  = audit.Define("retention.worm.update")
-	actWORMDelete  = audit.Define("retention.worm.delete")
+	actHoldCreate       = audit.Define("retention.legal_hold.create")
+	actHoldRelease      = audit.Define("retention.legal_hold.release")
+	actWORMCreate       = audit.Define("retention.worm.create")
+	actWORMUpdate       = audit.Define("retention.worm.update")
+	actWORMDelete       = audit.Define("retention.worm.delete")
+	actComplianceExport = audit.Define("retention.compliance_report.export")
 )
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -44,7 +76,9 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/admin/retention/worm-policies", Permission: "admin.retention.write", Handle: h.Guard.RequireBearerOnly("admin.retention.write", h.createWORMPolicy)},
 		{Method: http.MethodPatch, Path: "/api/v1/admin/retention/worm-policies/{policyId}", Permission: "admin.retention.write", Handle: h.Guard.RequireBearerOnly("admin.retention.write", h.updateWORMPolicy)},
 		{Method: http.MethodDelete, Path: "/api/v1/admin/retention/worm-policies/{policyId}", Permission: "admin.retention.write", Handle: h.Guard.RequireBearerOnly("admin.retention.write", h.deleteWORMPolicy)},
-		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/retention/status", Handle: h.Guard.RequireActiveSession(h.spaceStatus)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/compliance/posture", Permission: "admin.retention.read", Handle: h.Guard.RequirePermission("admin.retention.read", h.getCompliancePosture)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/compliance/reports/export", Permission: "admin.retention.read", Handle: h.Guard.RequireBearerOnly("admin.retention.read", h.exportComplianceReport)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/retention/status", Handle: h.Guard.RequireSession(h.spaceStatus)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "retention"
@@ -153,12 +187,12 @@ func (h Handlers) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func parsePage(r *http.Request) (int, int) {
-	page, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("page"))) // Default to page 1 on absent/invalid query.
-	size, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("pageSize"))) // Default to 50 on absent/invalid query.
-	if page < 1 {
+	page, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("page")))
+	if err != nil || page < 1 {
 		page = 1
 	}
-	if size < 1 || size > 200 {
+	size, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("pageSize")))
+	if err != nil || size < 1 || size > 200 {
 		size = 50
 	}
 	return page, size
@@ -206,7 +240,8 @@ func (h Handlers) createLegalHold(w http.ResponseWriter, r *http.Request, p acce
 		h.writeErr(w, r, err)
 		return
 	}
-	audit.Emit(r.Context(), h.Audit, audit.Event{
+	// Audit emission is owned by the recorder; legal hold creation was already persisted.
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
 		Action:  actHoldCreate,
 		Actor:   audit.UUID(p.AccountID),
 		Object:  audit.Ref("legal_hold", item.HoldID),
@@ -232,7 +267,8 @@ func (h Handlers) releaseLegalHold(w http.ResponseWriter, r *http.Request, p acc
 		h.writeErr(w, r, err)
 		return
 	}
-	audit.Emit(r.Context(), h.Audit, audit.Event{
+	// Audit emission is owned by the recorder; legal hold release was already persisted.
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
 		Action:  actHoldRelease,
 		Actor:   audit.UUID(p.AccountID),
 		Object:  audit.Ref("legal_hold", item.HoldID),
@@ -288,7 +324,8 @@ func (h Handlers) createWORMPolicy(w http.ResponseWriter, r *http.Request, p acc
 		h.writeErr(w, r, err)
 		return
 	}
-	audit.Emit(r.Context(), h.Audit, audit.Event{
+	// Audit emission is owned by the recorder; WORM policy creation was already persisted.
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
 		Action:  actWORMCreate,
 		Actor:   audit.UUID(p.AccountID),
 		Object:  audit.Ref("worm_policy", item.PolicyID),
@@ -323,7 +360,8 @@ func (h Handlers) updateWORMPolicy(w http.ResponseWriter, r *http.Request, p acc
 		h.writeErr(w, r, err)
 		return
 	}
-	audit.Emit(r.Context(), h.Audit, audit.Event{
+	// Audit emission is owned by the recorder; WORM policy update was already persisted.
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
 		Action:  actWORMUpdate,
 		Actor:   audit.UUID(p.AccountID),
 		Object:  audit.Ref("worm_policy", item.PolicyID),
@@ -339,7 +377,8 @@ func (h Handlers) deleteWORMPolicy(w http.ResponseWriter, r *http.Request, p acc
 		h.writeErr(w, r, err)
 		return
 	}
-	audit.Emit(r.Context(), h.Audit, audit.Event{
+	// Audit emission is owned by the recorder; WORM policy deletion was already persisted.
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
 		Action:  actWORMDelete,
 		Actor:   audit.UUID(p.AccountID),
 		Object:  audit.Ref("worm_policy", policyID),
@@ -348,9 +387,44 @@ func (h Handlers) deleteWORMPolicy(w http.ResponseWriter, r *http.Request, p acc
 	h.Responder.NoContent(w, r)
 }
 
-func (h Handlers) spaceStatus(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+func (h Handlers) canReadSpaceRetention(ctx context.Context, p access.Principal, spaceID string) (bool, error) {
+	if h.PermCheck != nil && p.AccountID != "" && p.AuthMethod != access.AuthPAT {
+		if ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.retention.read"); err == nil && ok {
+			return true, nil
+		}
+		if ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.override-acl"); err == nil && ok {
+			return true, nil
+		}
+	}
+	if h.ACL == nil {
+		return true, nil
+	}
+	dec, err := h.ACL.Evaluate(ctx, ACLEvaluateInput{
+		SpaceID:   spaceID,
+		AccountID: p.AccountID,
+	})
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(dec.Capabilities, "browse") || dec.TraverseOnly, nil
+}
+
+func (h Handlers) spaceStatus(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	if spaceID == "" {
+		h.writeErr(w, r, api.ErrInvalidInput)
+		return
+	}
+	allowed, err := h.canReadSpaceRetention(r.Context(), p, spaceID)
+	if err != nil {
+		h.writeErr(w, r, err)
+		return
+	}
+	if !allowed {
+		h.writeErr(w, r, api.ErrNotFound)
+		return
+	}
 	status, err := h.Store.SpaceStatus(r.Context(), spaceID)
 	if err != nil {
 		h.writeErr(w, r, err)

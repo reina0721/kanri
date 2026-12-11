@@ -208,6 +208,14 @@ func matchFilter(doc map[string]any, f datastore.Filter) bool {
 			}
 		}
 		return false
+	case datastore.OpContainsFold:
+		raw, ok := doc[f.Field]
+		if !ok {
+			return false
+		}
+		s, ok := raw.(string)
+		sub, subOk := f.Value.(string)
+		return ok && subOk && strings.Contains(strings.ToLower(s), strings.ToLower(sub))
 	default:
 		return false
 	}

@@ -7,13 +7,15 @@ import i18n from '@/lib/i18n'
 import { useAuthStore } from '@/stores/auth-store'
 import { CompliancePage } from './index'
 
-const mockAdminListSpaces = vi.fn()
+const mockAdminListSpacesPaged = vi.fn()
 const mockListLegalHolds = vi.fn()
 const mockCreateLegalHold = vi.fn()
 const mockReleaseLegalHold = vi.fn()
 const mockListWORMPolicies = vi.fn()
 const mockCreateWORMPolicy = vi.fn()
 const mockDeleteWORMPolicy = vi.fn()
+const mockListAdminSensitivityLabels = vi.fn()
+const mockGetCompliancePosture = vi.fn()
 
 vi.mock('@/components/console-header', () => ({ ConsoleHeader: () => null }))
 
@@ -21,13 +23,15 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/admin-api')>()
   return {
     ...actual,
-    adminListSpaces: (...args: unknown[]) => mockAdminListSpaces(...args),
+    adminListSpacesPaged: (...args: unknown[]) => mockAdminListSpacesPaged(...args),
     listLegalHolds: (...args: unknown[]) => mockListLegalHolds(...args),
     createLegalHold: (...args: unknown[]) => mockCreateLegalHold(...args),
     releaseLegalHold: (...args: unknown[]) => mockReleaseLegalHold(...args),
     listWORMPolicies: (...args: unknown[]) => mockListWORMPolicies(...args),
     createWORMPolicy: (...args: unknown[]) => mockCreateWORMPolicy(...args),
     deleteWORMPolicy: (...args: unknown[]) => mockDeleteWORMPolicy(...args),
+    listAdminSensitivityLabels: (...args: unknown[]) => mockListAdminSensitivityLabels(...args),
+    getCompliancePosture: (...args: unknown[]) => mockGetCompliancePosture(...args),
   }
 })
 
@@ -51,21 +55,30 @@ describe('CompliancePage Legal Holds & WORM Policies', () => {
       bearerExpiresAt: null,
     })
 
-    mockAdminListSpaces.mockResolvedValue([
-      {
-        spaceId: 'sp-fin',
-        slug: 'finance',
-        name: 'Finance Vault',
-        headRevision: 1,
-        aclEpoch: 1,
-        trashRetentionDays: 30,
-        watermarkEnabled: false,
-        ownerAccountId: 'acc-1',
-        createdAt: '2026-12-01T00:00:00Z',
-        updatedAt: '2026-12-01T00:00:00Z',
-        effectiveCapabilities: [],
-      } satisfies AdminAPI.Space,
-    ])
+    mockAdminListSpacesPaged.mockResolvedValue({
+      items: [
+        {
+          spaceId: 'sp-fin',
+          slug: 'finance',
+          name: 'Finance Vault',
+          headRevision: 1,
+          aclEpoch: 1,
+          trashRetentionDays: 30,
+          watermarkEnabled: false,
+          ownerAccountId: 'acc-1',
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+          effectiveCapabilities: [],
+        } satisfies AdminAPI.Space,
+      ],
+      page: { page: 1, pageSize: 20, total: 1, hasMore: false },
+    })
+    mockListAdminSensitivityLabels.mockResolvedValue({ enabled: true, items: [] })
+    mockGetCompliancePosture.mockResolvedValue({
+      generatedAt: '2026-12-11T00:00:00Z',
+      sections: [],
+      summary: {},
+    })
 
     mockListLegalHolds.mockResolvedValue({
       items: [

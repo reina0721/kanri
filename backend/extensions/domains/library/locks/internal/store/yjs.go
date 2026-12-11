@@ -1,10 +1,27 @@
 package store
 
 import (
+	"unicode/utf8"
+
 	"github.com/reearth/ygo/crdt"
 	"github.com/reearth/ygo/encoding"
 	ysync "github.com/reearth/ygo/sync"
 )
+
+const collabYTextField = "codemirror"
+
+// encodeInitialYjsTextUpdate constructs a canonical Yjs V1 CRDT update populating
+// Y.Text("codemirror") with initial UTF-8 text content. Returns nil for empty or non-UTF-8 text.
+func encodeInitialYjsTextUpdate(text string) []byte {
+	if text == "" || !utf8.ValidString(text) {
+		return nil
+	}
+	doc := crdt.New()
+	doc.Transact(func(txn *crdt.Transaction) {
+		txn.GetText(collabYTextField).Insert(txn, 0, text, nil)
+	})
+	return crdt.EncodeStateAsUpdateV1(doc, nil)
+}
 
 // extractYjsUpdateV1 decodes a y-websocket sync frame ([msgType=0][syncType=1|2][varBytes(update)])
 // and returns the enclosed raw Yjs V1 CRDT update bytes.

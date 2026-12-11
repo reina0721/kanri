@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import {
   ChevronDown,
   ChevronRight,
@@ -30,6 +30,8 @@ interface TreeBranchProps {
   onSelectNode: (nodeId: string) => void
 }
 
+const TREE_PAGE_SIZE = 50
+
 function TreeBranch({
   spaceId,
   parentId,
@@ -40,11 +42,40 @@ function TreeBranch({
   onSelectNode,
 }: TreeBranchProps) {
   const { t } = useTranslation()
-  const childrenQ = useQuery({
+  const childrenQ = useInfiniteQuery({
     queryKey: ['space-tree-branch', spaceId, parentId ?? 'root'],
-    queryFn: () => adminAPI.listSpaceTree(spaceId, parentId),
+    queryFn: ({ pageParam }) =>
+      adminAPI.listSpaceTreePaged(spaceId, {
+        parentId,
+        page: typeof pageParam === 'number' ? pageParam : 1,
+        pageSize: TREE_PAGE_SIZE,
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage, allPages) => {
+      const hasMore = Boolean(
+        lastPage.page?.hasMore ??
+          (lastPage.page
+            ? lastPage.page.page * lastPage.page.pageSize < lastPage.page.total
+            : false),
+      )
+      return hasMore ? allPages.length + 1 : undefined
+    },
     enabled: Boolean(spaceId),
   })
+
+  const items = useMemo(() => {
+    const seen = new Set<string>()
+    const merged: adminAPI.SpaceNode[] = []
+    for (const pg of childrenQ.data?.pages ?? []) {
+      for (const node of pg.items) {
+        if (!seen.has(node.nodeId)) {
+          seen.add(node.nodeId)
+          merged.push(node)
+        }
+      }
+    }
+    return merged
+  }, [childrenQ.data])
 
   if (childrenQ.isLoading) {
     return (
@@ -58,7 +89,6 @@ function TreeBranch({
     )
   }
 
-  const items = childrenQ.data ?? []
   if (items.length === 0) {
     if (depth === 1) {
       return (
@@ -134,6 +164,19 @@ function TreeBranch({
           </div>
         )
       })}
+      {childrenQ.hasNextPage && (
+        <button
+          type='button'
+          disabled={childrenQ.isFetchingNextPage}
+          onClick={() => void childrenQ.fetchNextPage()}
+          className='flex w-full items-center gap-1.5 rounded-md py-1.5 pr-2 text-left text-xs font-medium text-primary hover:bg-muted disabled:opacity-50'
+          style={{ paddingLeft: `${depth * 16 + 12}px` }}
+          data-testid={`acl-tree-load-more-${parentId ?? 'root'}`}
+        >
+          {childrenQ.isFetchingNextPage && <Loader2 className='size-3 animate-spin' />}
+          <span>{t('combobox.loadMore')}</span>
+        </button>
+      )}
     </>
   )
 }

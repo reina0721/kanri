@@ -61,9 +61,30 @@ type SearchResult struct {
 
 // Stats reports health and document cardinality for the active search backend.
 type Stats struct {
-	Driver   string
-	DocCount int64
-	Ready    bool
+	Driver        string
+	DocCount      int64
+	Ready         bool
+	IndexExists   bool
+	ServerVersion string
+	LatencyMs     int64
+	HealthMessage string
+}
+
+// ProbeResult describes a pre-switch connectivity and health check for a search driver.
+type ProbeResult struct {
+	Driver        string
+	Healthy       bool
+	IndexExists   bool
+	DocCount      int64
+	ServerVersion string
+	LatencyMs     int64
+	Message       string
+}
+
+// Prober is an optional capability on searchindex.client@1 for testing candidate
+// or active search driver connectivity before committing runtime configuration.
+type Prober interface {
+	Probe(ctx context.Context, cfg RuntimeSettings) (ProbeResult, error)
 }
 
 // Client is the vendor-neutral full-text search port ("searchindex.client@1")
