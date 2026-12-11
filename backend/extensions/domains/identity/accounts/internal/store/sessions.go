@@ -65,6 +65,7 @@ func (s *Store) CreateSessionWithMeta(ctx context.Context, accountID string, uid
 	if err := col.Insert(ctx, doc); err != nil {
 		return "", err
 	}
+	s.queueDailyActive(accountID, now)
 	return doc.SessionID, nil
 }
 
@@ -165,6 +166,7 @@ func (s *Store) resolveSession(ctx context.Context, rawToken string, cache hotca
 			}
 			if now-snap.lastSeenAt >= lastSeenThrottleMillis {
 				s.queueLastSeen(snap.principal.SessionID, now)
+				s.queueDailyActive(snap.principal.AccountID, now)
 			}
 			return snap.principal, true, nil
 		}
@@ -192,6 +194,7 @@ func (s *Store) resolveSession(ctx context.Context, rawToken string, cache hotca
 	}
 	if now-doc.LastSeenAt >= lastSeenThrottleMillis {
 		s.queueLastSeen(doc.SessionID, now)
+		s.queueDailyActive(doc.AccountID, now)
 	}
 	return p, true, nil
 }
@@ -240,6 +243,7 @@ func (s *Store) loadPrincipal(ctx context.Context, st datastore.Store, doc sessi
 	// Coalesce lastSeenAt updates off the synchronous auth request path (flushed asynchronously every 30s).
 	if now-doc.LastSeenAt >= lastSeenThrottleMillis {
 		s.queueLastSeen(doc.SessionID, now)
+		s.queueDailyActive(doc.AccountID, now)
 	}
 
 	return access.Principal{

@@ -1,4 +1,5 @@
 import { useDesignModeStore } from '@/features/designtoggle/designmode'
+import type { NodeLink } from '@/lib/api/types'
 import { normalizeAssetSrc } from '@/lib/assetSrc'
 import {
   buildWikiTitleIndex,
@@ -75,6 +76,8 @@ type Props = {
   showToc?: boolean
   tocClickable?: boolean
   onStickyTocChange?: (show: boolean) => void
+  outgoingLinks?: NodeLink[]
+  onCreateMissingPage?: (title: string) => void
 }
 
 export default function MarkdownPreview({
@@ -85,6 +88,8 @@ export default function MarkdownPreview({
   showToc = false,
   tocClickable = true,
   onStickyTocChange,
+  outgoingLinks,
+  onCreateMissingPage,
 }: Props) {
   const share = useContext(SharedAttachmentContext)
   const treeById = useTreeStore((s) => share ? null : s.byId)
@@ -126,12 +131,13 @@ export default function MarkdownPreview({
         <MarkdownLink
           path={path}
           resolveAssetUrl={resolveAssetUrl}
+          onCreateMissingPage={onCreateMissingPage}
           {...props}
           href={normalizeFootnoteHref(props.href)}
         />
       )
     },
-    [path, resolveAssetUrl],
+    [path, resolveAssetUrl, onCreateMissingPage],
   )
 
   const components = useMemo(
@@ -427,10 +433,11 @@ export default function MarkdownPreview({
           preprocessWikilinks(
             content,
             (title) => wikiTitleIndex.get(title.toLowerCase()) ?? [],
+            outgoingLinks,
           ),
         ),
       ),
-    [content, wikiTitleIndex],
+    [content, wikiTitleIndex, outgoingLinks],
   )
 
   const tocEntries = useMemo(

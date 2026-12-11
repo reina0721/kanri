@@ -53,6 +53,7 @@ type StoreOutputs struct {
 	InvitationIssuer api.InvitationIssuer
 	VanityUID        api.VanityUID
 	BootstrapStatus  api.BootstrapStatusChecker
+	SecuritySummary  api.SecuritySummaryProvider
 }
 
 type bootstrapStatusAdapter struct{ store *store.Store }
@@ -85,6 +86,7 @@ func BindStore(in StoreInputs) (result StoreOutputs, err error) {
 		Credentials:      s,
 		Directory:        s.Directory(),
 		StatusDirectory:  s.StatusDirectory(),
+		SecuritySummary:  s,
 		Lifecycle:        s.Lifecycle(),
 		Restrictions:     s,
 		Factors:          s,

@@ -6,6 +6,9 @@
   "auditquery.invalid_time_range": "Invalid time range. Use RFC3339 timestamps or Unix milliseconds with from <= to.",
   "auditquery.query_failed": "Failed to query durable audit log records.",
   "auditquery.rate_limited": "Too many audit log query requests. Please try again later.",
+  "auditquery.siem_delivery_failed": "SIEM sink delivery or connectivity test failed.",
+  "auditquery.siem_invalid_input": "Invalid SIEM sink configuration.",
+  "auditquery.siem_not_found": "The requested SIEM sink or dead-letter entry was not found.",
   "auditquery.store_unavailable": "Durable audit log store is currently unavailable.",
   "auditquery.unsupported_format": "Unsupported export format. Allowed values: ndjson, csv.",
   "auditquery.window_too_large": "Requested audit log time window exceeds the maximum allowed {maxDays} days."

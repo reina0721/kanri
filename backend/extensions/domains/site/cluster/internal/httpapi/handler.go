@@ -56,6 +56,20 @@ type SpaceSummaryProvider interface {
 	DashboardStorageSummary(ctx context.Context) (SpaceStorageSummary, error)
 }
 
+type publicShareCounter interface {
+	CountActivePublicShares(ctx context.Context) (int64, error)
+}
+
+type SecurityDashboardSummary = struct {
+	MFACoveragePercent   float64
+	ActiveSessionsCount  int64
+	CurrentlyLockedCount int64
+}
+
+type SecuritySummaryProvider interface {
+	DashboardSecuritySummary(ctx context.Context) (SecurityDashboardSummary, error)
+}
+
 type ProbeResult = struct {
 	ID        string
 	Owner     string
@@ -80,6 +94,7 @@ type Handlers struct {
 	Teams       TeamCounter
 	Spaces      SpaceSummaryProvider
 	SyncClients SyncClientCounter
+	Security    SecuritySummaryProvider
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -262,13 +277,17 @@ type dashboardHealthSummaryDTO struct {
 }
 
 type dashboardSummaryResponse struct {
-	UsersCount       *int64                      `json:"usersCount,omitempty"`
-	TeamsCount       *int64                      `json:"teamsCount,omitempty"`
-	SpacesCount      *int64                      `json:"spacesCount,omitempty"`
-	SyncClientsCount *int64                      `json:"syncClientsCount,omitempty"`
-	Storage          *dashboardStorageSummaryDTO `json:"storage,omitempty"`
-	Cluster          *dashboardClusterSummaryDTO `json:"cluster,omitempty"`
-	Health           dashboardHealthSummaryDTO   `json:"health"`
+	UsersCount          *int64                      `json:"usersCount,omitempty"`
+	TeamsCount          *int64                      `json:"teamsCount,omitempty"`
+	SpacesCount         *int64                      `json:"spacesCount,omitempty"`
+	SyncClientsCount    *int64                      `json:"syncClientsCount,omitempty"`
+	PublicSharesCount   *int64                      `json:"publicSharesCount,omitempty"`
+	MFACoveragePercent  *float64                    `json:"mfaCoveragePercent,omitempty"`
+	ActiveSessionsCount *int64                      `json:"activeSessionsCount,omitempty"`
+	LockedAccountsCount *int64                      `json:"lockedAccountsCount,omitempty"`
+	Storage             *dashboardStorageSummaryDTO `json:"storage,omitempty"`
+	Cluster             *dashboardClusterSummaryDTO `json:"cluster,omitempty"`
+	Health              dashboardHealthSummaryDTO   `json:"health"`
 }
 
 var consoleSubAdminReadPerms = []string{
@@ -343,6 +362,28 @@ func (h Handlers) getDashboardSummary(w http.ResponseWriter, r *http.Request, p 
 				resp.UsersCount = &v
 			}
 		})
+	}
+	if allowUsers && h.Security != nil {
+		wg.Go(func() {
+			if sec, err := h.Security.DashboardSecuritySummary(ctx); err == nil {
+				pct := sec.MFACoveragePercent
+				sess := sec.ActiveSessionsCount
+				locked := sec.CurrentlyLockedCount
+				resp.MFACoveragePercent = &pct
+				resp.ActiveSessionsCount = &sess
+				resp.LockedAccountsCount = &locked
+			}
+		})
+	}
+	if allowSpaces && h.Spaces != nil {
+		if psc, ok := h.Spaces.(publicShareCounter); ok {
+			wg.Go(func() {
+				if n, err := psc.CountActivePublicShares(ctx); err == nil {
+					v := n
+					resp.PublicSharesCount = &v
+				}
+			})
+		}
 	}
 	if allowTeams && h.Teams != nil {
 		wg.Go(func() {

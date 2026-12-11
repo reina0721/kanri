@@ -8,6 +8,7 @@ import { StepUpDialogHost } from '@/components/StepUpDialog'
 import { Button } from '@/components/ui/button'
 import UserMenu from '@/components/UserMenu'
 import DesignToggle from '@/features/designtoggle/DesignToggle'
+import { usePendingApprovalsCount } from '@/features/approvals/usePendingApprovalsCount'
 import { ImagePreviewDialog } from '@/features/imagepreview/ImagePreviewDialog'
 import Progressbar from '@/features/progressbar/Progressbar'
 import { CommandPalette } from '@/features/search/CommandPalette'
@@ -20,6 +21,7 @@ import { useAutoCloseSidebarOnMobile } from '@/lib/useAutoCloseSidebarOnMobile'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
 import { useDialogsStore } from '@/stores/dialogs'
+import { useDrawersStore } from '@/stores/drawers'
 import { useLayoutPortalsStore } from '@/stores/layoutPortals'
 import { useSessionStore } from '@/stores/session'
 import {
@@ -28,8 +30,9 @@ import {
   useSidebarStore,
 } from '@/stores/sidebar'
 import { useSiteConfigStore } from '@/stores/siteConfig'
+import { useSpacesStore } from '@/stores/spaces'
 import { useTocPanelStore } from '@/stores/tocPanel'
-import { BookOpenCheck, Megaphone, MenuIcon, Search, X } from 'lucide-react'
+import { BookOpenCheck, CheckSquare, Megaphone, MenuIcon, Search, X } from 'lucide-react'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -61,7 +64,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const isMobile = useIsMobile()
 
   const profileAccountId = useSessionStore((s) => s.profile?.accountId)
+  const activeSpaceId = useSpacesStore((s) => s.activeSpaceId)
+  const openApprovals = useDrawersStore((s) => s.openApprovals)
   const branding = useSiteConfigStore((s) => s.config)
+  const approvalsEnabled = useSiteConfigStore((s) => s.config.features.approvalsEnabled)
+  const pendingApprovalsCount = usePendingApprovalsCount()
   const realtimeEnabled = useSiteConfigStore(
     (s) => s.config.portal.realtimeEnabled,
   )
@@ -239,6 +246,27 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 Ctrl K
               </kbd>
             </Button>
+            {approvalsEnabled && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="relative h-8 gap-1.5 px-2.5 text-xs"
+                onClick={() => openApprovals(activeSpaceId, 'pending_my_review')}
+                data-testid="header-approvals-trigger"
+              >
+                <CheckSquare className="size-3.5" />
+                <span className="hidden sm:inline">{t('nav.approvals')}</span>
+                {pendingApprovalsCount > 0 && (
+                  <span
+                    className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground"
+                    data-testid="header-approvals-badge"
+                  >
+                    {pendingApprovalsCount > 99 ? '99+' : pendingApprovalsCount}
+                  </span>
+                )}
+              </Button>
+            )}
             <LanguageSwitcher />
             <DesignToggle />
             <UserMenu />

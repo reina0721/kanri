@@ -16,6 +16,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { ManageTemplatesDialog } from '@/features/templates/ManageTemplatesDialog'
+import { NewFromTemplateModal } from '@/features/templates/NewFromTemplateModal'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import type { SpaceNode } from '@/lib/api/types'
@@ -44,6 +46,7 @@ import {
   RefreshCw,
   Share2,
   Shield,
+  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -89,6 +92,9 @@ export function TreePanel() {
   const [submitting, setSubmitting] = useState(false)
   const [draggedNodeId, setDraggedNodeId] = useState<string | null>(null)
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null)
+  const [templateParentId, setTemplateParentId] = useState<string | undefined>(undefined)
+  const [templateModalOpen, setTemplateModalOpen] = useState(false)
+  const [manageTemplatesOpen, setManageTemplatesOpen] = useState(false)
 
   useEffect(() => {
     if (!activeSpaceId) return
@@ -365,13 +371,25 @@ export function TreePanel() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
                 {canCreateChildFile && (
-                  <DropdownMenuItem
-                    className="cursor-pointer gap-2"
-                    onClick={() => openCreateModal('create-doc', node.nodeId)}
-                  >
-                    <FilePlus2 className="size-3.5" />
-                    <span>{t('tree.newDoc')}</span>
-                  </DropdownMenuItem>
+                  <>
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      onClick={() => openCreateModal('create-doc', node.nodeId)}
+                    >
+                      <FilePlus2 className="size-3.5" />
+                      <span>{t('tree.newDoc')}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      onClick={() => {
+                        setTemplateParentId(node.nodeId)
+                        setTemplateModalOpen(true)
+                      }}
+                    >
+                      <Sparkles className="size-3.5" />
+                      <span>{t('templates.newFromTemplateButton')}</span>
+                    </DropdownMenuItem>
+                  </>
                 )}
                 {canCreateChildFolder && (
                   <DropdownMenuItem
@@ -506,16 +524,31 @@ export function TreePanel() {
         </button>
         <div className="flex items-center gap-0.5">
           {canCreateFileAtRoot && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6"
-              title={t('tree.newDoc')}
-              onClick={() => openCreateModal('create-doc')}
-              data-testid="tree-new-doc-root"
-            >
-              <FilePlus2 className="size-3.5" />
-            </Button>
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                title={t('tree.newDoc')}
+                onClick={() => openCreateModal('create-doc')}
+                data-testid="tree-new-doc-root"
+              >
+                <FilePlus2 className="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                title={t('templates.newFromTemplateButton')}
+                onClick={() => {
+                  setTemplateParentId(undefined)
+                  setTemplateModalOpen(true)
+                }}
+                data-testid="tree-new-from-template-root"
+              >
+                <Sparkles className="size-3.5" />
+              </Button>
+            </>
           )}
           {canCreateFolderAtRoot && (
             <Button
@@ -651,6 +684,23 @@ export function TreePanel() {
               toast.error(mapApiError(err).message)
             }
           }}
+        />
+      )}
+
+      <NewFromTemplateModal
+        open={templateModalOpen}
+        onOpenChange={setTemplateModalOpen}
+        spaceId={activeSpaceId}
+        spaceName={activeSpace.name}
+        parentId={templateParentId}
+        canManageTemplates={hasCapability(activeSpace.effectiveCapabilities, 'manage_acl')}
+        onOpenManage={() => setManageTemplatesOpen(true)}
+      />
+      {hasCapability(activeSpace.effectiveCapabilities, 'manage_acl') && (
+        <ManageTemplatesDialog
+          open={manageTemplatesOpen}
+          onOpenChange={setManageTemplatesOpen}
+          spaceId={activeSpaceId}
         />
       )}
     </div>

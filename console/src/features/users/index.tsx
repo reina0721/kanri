@@ -41,7 +41,14 @@ import { CsvImportDialog } from './csv-import-dialog'
 import { OffboardDialog } from './offboard-dialog'
 import { UserDetailSheet } from './user-detail-sheet'
 
-type StatusFilter = '' | 'active' | 'muted' | 'banned' | 'locked'
+type StatusFilter =
+  | ''
+  | 'active'
+  | 'muted'
+  | 'banned'
+  | 'locked'
+  | 'mfa_enabled'
+  | 'mfa_disabled'
 
 const DURATION_OPTIONS = [
   { value: '0', labelKey: 'users.durationPermanent' },
@@ -186,7 +193,55 @@ export function UsersPage() {
     { value: 'muted', label: t('users.statusMuted') },
     { value: 'banned', label: t('users.statusBanned') },
     { value: 'locked', label: t('users.statusLocked') },
+    { value: 'mfa_enabled', label: t('users.statusMfaEnabled') },
+    { value: 'mfa_disabled', label: t('users.statusMfaDisabled') },
   ]
+
+  const renderMfaBadge = (u: adminAPI.UserProfile) => {
+    const kind = (u.authenticatorType || '').toLowerCase()
+    if (kind === 'totp') {
+      return (
+        <Badge
+          variant='secondary'
+          className='text-[11px] text-emerald-700 dark:text-emerald-300'
+          data-testid={`user-mfa-${u.username}`}
+        >
+          {t('users.mfaTotp')}
+        </Badge>
+      )
+    }
+    if (kind === 'email') {
+      return (
+        <Badge
+          variant='secondary'
+          className='text-[11px] text-blue-700 dark:text-blue-300'
+          data-testid={`user-mfa-${u.username}`}
+        >
+          {t('users.mfaEmail')}
+        </Badge>
+      )
+    }
+    if (u.mfaEnabled) {
+      return (
+        <Badge
+          variant='secondary'
+          className='text-[11px] text-emerald-700 dark:text-emerald-300'
+          data-testid={`user-mfa-${u.username}`}
+        >
+          {t('users.statusMfaEnabled')}
+        </Badge>
+      )
+    }
+    return (
+      <Badge
+        variant='outline'
+        className='text-[11px] text-muted-foreground'
+        data-testid={`user-mfa-${u.username}`}
+      >
+        {t('users.mfaDisabled')}
+      </Badge>
+    )
+  }
 
   const renderStatusBadges = (u: adminAPI.UserProfile) => {
     const isLocked = Boolean(u.lockedUntil && Date.parse(u.lockedUntil) > nowMs)
@@ -279,6 +334,7 @@ export function UsersPage() {
                 <TableHead className='w-20'>{t('users.uidCol')}</TableHead>
                 <TableHead>{t('users.accountCol')}</TableHead>
                 <TableHead>{t('common.status')}</TableHead>
+                <TableHead>{t('users.mfaCol')}</TableHead>
                 <TableHead>{t('users.deptCol')}</TableHead>
                 <TableHead>{t('users.rolesCol')}</TableHead>
                 <TableHead className='text-right'>{t('common.actions')}</TableHead>
@@ -287,7 +343,7 @@ export function UsersPage() {
             <TableBody>
               {users.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className='py-8 text-center text-muted-foreground'>
+                  <TableCell colSpan={7} className='py-8 text-center text-muted-foreground'>
                     {usersQ.isLoading ? t('common.loading') : t('common.empty')}
                   </TableCell>
                 </TableRow>
@@ -322,6 +378,7 @@ export function UsersPage() {
                           </p>
                         )}
                       </TableCell>
+                      <TableCell>{renderMfaBadge(u)}</TableCell>
                       <TableCell className='text-xs text-muted-foreground'>
                         {[u.department, u.jobTitle].filter(Boolean).join(' / ') || '—'}
                       </TableCell>

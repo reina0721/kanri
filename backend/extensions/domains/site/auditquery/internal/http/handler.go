@@ -20,6 +20,7 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/site/auditquery/internal/locales"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/auditquery/internal/policy"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/auditquery/internal/query"
+	"github.com/reina0721/kanri/backend/extensions/domains/site/auditquery/internal/siem"
 )
 
 const (
@@ -38,6 +39,7 @@ type Guard interface {
 // Handlers binds all HTTP routes owned by domains.auditquery.
 type Handlers struct {
 	Reader     audit.Reader
+	SIEM       *siem.Forwarder
 	Guard      Guard
 	Responder  transport.Responder
 	Audit      audit.Recorder
@@ -54,6 +56,11 @@ type auditFactDTO struct {
 	Object        string `json:"object"`
 	Outcome       string `json:"outcome"`
 	OccurredAt    string `json:"occurredAt"`
+	ChainStream   string `json:"chainStream,omitempty"`
+	ChainSeq      int64  `json:"chainSeq,omitempty"`
+	PrevHash      string `json:"prevHash,omitempty"`
+	EntryHash     string `json:"entryHash,omitempty"`
+	HashVersion   int    `json:"hashVersion,omitempty"`
 }
 
 type auditLogsPagePayload struct {
@@ -117,6 +124,78 @@ func (h Handlers) Register(routes transport.Routes) error {
 			OperationName:  "POST /api/v1/admin/audit-logs/export",
 			Permission:     PermAuditRead,
 			Handle:         h.Guard.RequireBearerOnly(PermAuditRead, h.exportLogs),
+		},
+		{
+			ID:             "POST /api/v1/admin/audit-logs/verify",
+			Method:         http.MethodPost,
+			Path:           "/api/v1/admin/audit-logs/verify",
+			OperationOwner: "auditquery",
+			OperationName:  "POST /api/v1/admin/audit-logs/verify",
+			Permission:     PermAuditWrite,
+			Handle:         h.Guard.RequireBearerOnly(PermAuditWrite, h.verifyChain),
+		},
+		{
+			ID:             "GET /api/v1/admin/audit-siem/sinks",
+			Method:         http.MethodGet,
+			Path:           "/api/v1/admin/audit-siem/sinks",
+			OperationOwner: "auditquery",
+			OperationName:  "GET /api/v1/admin/audit-siem/sinks",
+			Permission:     PermAuditRead,
+			Handle:         h.Guard.RequireBearerOnly(PermAuditRead, h.listSIEMSinks),
+		},
+		{
+			ID:             "POST /api/v1/admin/audit-siem/sinks",
+			Method:         http.MethodPost,
+			Path:           "/api/v1/admin/audit-siem/sinks",
+			OperationOwner: "auditquery",
+			OperationName:  "POST /api/v1/admin/audit-siem/sinks",
+			Permission:     PermAuditWrite,
+			Handle:         h.Guard.RequireBearerOnly(PermAuditWrite, h.createSIEMSink),
+		},
+		{
+			ID:             "PATCH /api/v1/admin/audit-siem/sinks/{sinkId}",
+			Method:         http.MethodPatch,
+			Path:           "/api/v1/admin/audit-siem/sinks/{sinkId}",
+			OperationOwner: "auditquery",
+			OperationName:  "PATCH /api/v1/admin/audit-siem/sinks/{sinkId}",
+			Permission:     PermAuditWrite,
+			Handle:         h.Guard.RequireBearerOnly(PermAuditWrite, h.updateSIEMSink),
+		},
+		{
+			ID:             "DELETE /api/v1/admin/audit-siem/sinks/{sinkId}",
+			Method:         http.MethodDelete,
+			Path:           "/api/v1/admin/audit-siem/sinks/{sinkId}",
+			OperationOwner: "auditquery",
+			OperationName:  "DELETE /api/v1/admin/audit-siem/sinks/{sinkId}",
+			Permission:     PermAuditWrite,
+			Handle:         h.Guard.RequireBearerOnly(PermAuditWrite, h.deleteSIEMSink),
+		},
+		{
+			ID:             "POST /api/v1/admin/audit-siem/sinks/{sinkId}/test",
+			Method:         http.MethodPost,
+			Path:           "/api/v1/admin/audit-siem/sinks/{sinkId}/test",
+			OperationOwner: "auditquery",
+			OperationName:  "POST /api/v1/admin/audit-siem/sinks/{sinkId}/test",
+			Permission:     PermAuditWrite,
+			Handle:         h.Guard.RequireBearerOnly(PermAuditWrite, h.testSIEMSink),
+		},
+		{
+			ID:             "GET /api/v1/admin/audit-siem/dlq",
+			Method:         http.MethodGet,
+			Path:           "/api/v1/admin/audit-siem/dlq",
+			OperationOwner: "auditquery",
+			OperationName:  "GET /api/v1/admin/audit-siem/dlq",
+			Permission:     PermAuditRead,
+			Handle:         h.Guard.RequireBearerOnly(PermAuditRead, h.listSIEMDLQ),
+		},
+		{
+			ID:             "POST /api/v1/admin/audit-siem/dlq/{dlqId}/retry",
+			Method:         http.MethodPost,
+			Path:           "/api/v1/admin/audit-siem/dlq/{dlqId}/retry",
+			OperationOwner: "auditquery",
+			OperationName:  "POST /api/v1/admin/audit-siem/dlq/{dlqId}/retry",
+			Permission:     PermAuditWrite,
+			Handle:         h.Guard.RequireBearerOnly(PermAuditWrite, h.retrySIEMDLQ),
 		},
 	}
 
@@ -308,5 +387,10 @@ func toFactDTO(f audit.Fact) auditFactDTO {
 		Object:        f.Object,
 		Outcome:       f.Outcome,
 		OccurredAt:    occurred,
+		ChainStream:   f.ChainStream,
+		ChainSeq:      f.ChainSeq,
+		PrevHash:      f.PrevHash,
+		EntryHash:     f.EntryHash,
+		HashVersion:   f.HashVersion,
 	}
 }

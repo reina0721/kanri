@@ -128,6 +128,15 @@ func (e *Engine) WatermarkPDF(ctx context.Context, req docpreview.WatermarkReque
 	return WatermarkPDFWithFont(ctx, req, cfg.CJKFontPath)
 }
 
+func (e *Engine) SupportsImageWatermark(mimeType, filename string) bool {
+	return SupportsImageWatermark(mimeType, filename)
+}
+
+func (e *Engine) WatermarkImage(ctx context.Context, req docpreview.ImageWatermarkRequest) (docpreview.ImageWatermarkResult, error) {
+	cfg := e.effectiveSettings(ctx)
+	return WatermarkImageWithFont(ctx, req, cfg.CJKFontPath)
+}
+
 func (e *Engine) GenerateThumbnail(_ context.Context, req docpreview.ThumbnailRequest) (docpreview.ThumbnailResult, error) {
 	return GenerateThumbnail(req)
 }

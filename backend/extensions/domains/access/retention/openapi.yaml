@@ -1,0 +1,215 @@
+paths:
+  /api/v1/admin/retention/legal-holds:
+    get:
+      operationId: listAdminLegalHolds
+      summary: List active or released legal hold preservation orders
+      tags: [admin, retention]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, released]
+        - name: scopeType
+          in: query
+          schema:
+            type: string
+            enum: [space, folder, node, account]
+        - name: spaceId
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Paginated list of legal holds
+    post:
+      operationId: createAdminLegalHold
+      summary: Create a new legal hold preservation order (Bearer-only)
+      tags: [admin, retention]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopeType, targetId]
+              properties:
+                caseNumber:
+                  type: string
+                name:
+                  type: string
+                reason:
+                  type: string
+                scopeType:
+                  type: string
+                  enum: [space, folder, node, account]
+                spaceId:
+                  type: string
+                targetId:
+                  type: string
+      responses:
+        "201":
+          description: Legal hold created
+  /api/v1/admin/retention/legal-holds/{holdId}/release:
+    post:
+      operationId: releaseAdminLegalHold
+      summary: Release an active legal hold preservation order (Bearer-only)
+      tags: [admin, retention]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: holdId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Legal hold released
+  /api/v1/admin/retention/worm-policies:
+    get:
+      operationId: listAdminWORMPolicies
+      summary: List WORM immutable retention policies
+      tags: [admin, retention]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: spaceId
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Paginated list of WORM policies
+    post:
+      operationId: createAdminWORMPolicy
+      summary: Create a WORM immutable retention policy (Bearer-only)
+      tags: [admin, retention]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopeType, spaceId, targetId, retentionDays]
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                scopeType:
+                  type: string
+                  enum: [space, folder]
+                spaceId:
+                  type: string
+                targetId:
+                  type: string
+                retentionDays:
+                  type: integer
+                mode:
+                  type: string
+                  enum: [governance, compliance]
+                immutableEdits:
+                  type: boolean
+                enabled:
+                  type: boolean
+      responses:
+        "201":
+          description: WORM policy created
+  /api/v1/admin/retention/worm-policies/{policyId}:
+    patch:
+      operationId: updateAdminWORMPolicy
+      summary: Update a WORM retention policy (compliance-mode policies cannot be shortened or disabled)
+      tags: [admin, retention]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: policyId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                retentionDays:
+                  type: integer
+                immutableEdits:
+                  type: boolean
+                enabled:
+                  type: boolean
+      responses:
+        "200":
+          description: WORM policy updated
+    delete:
+      operationId: deleteAdminWORMPolicy
+      summary: Delete a governance-mode WORM policy (compliance-mode active policies are rejected)
+      tags: [admin, retention]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: policyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: WORM policy deleted
+  /api/v1/spaces/{spaceId}/retention/status:
+    get:
+      operationId: getSpaceRetentionStatus
+      summary: Read active legal holds and WORM policies protecting a space
+      tags: [spaces, retention]
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Active retention governance summary for the space

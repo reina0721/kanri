@@ -4,12 +4,14 @@ package approvals
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
@@ -47,6 +49,7 @@ func RegisterSchema(in SchemaInputs) error {
 type StoreInputs struct {
 	Router        datastore.Router
 	ACL           store.ACLEvaluator
+	Teams         store.TeamsMembership
 	Metadata      store.MetadataReader
 	VersionWriter store.VersionWriter
 	Blobs         store.BlobStore
@@ -63,6 +66,7 @@ func BindStore(in StoreInputs) (out api.Store, err error) {
 	return store.New(store.Deps{
 		Handle:        in.Router.For(store.OwnerID),
 		ACL:           in.ACL,
+		Teams:         in.Teams,
 		Metadata:      in.Metadata,
 		VersionWriter: in.VersionWriter,
 		Blobs:         in.Blobs,
@@ -97,20 +101,66 @@ func RegisterHTTP(in HTTPInputs) error {
 }
 
 type WorkerInputs struct {
-	Store    api.Store
-	BlobUses objectstore.BlobUsageSink
+	Store      api.Store
+	Clock      clock.Source
+	RuntimeCfg runtimecfg.Reader
+	BlobUses   objectstore.BlobUsageSink
+	Handlers   jobs.HandlerSink
+	Schedules  jobs.ScheduleSink
 }
 
 func RegisterWorker(in WorkerInputs) error {
 	if in.Store == nil || in.BlobUses == nil {
 		return errors.New("domains.approvals.worker requires store and blob usage sink")
 	}
-	return in.BlobUses.AddBlobUsageScanner(objectstore.BlobUsageScanner{
+	if err := in.BlobUses.AddBlobUsageScanner(objectstore.BlobUsageScanner{
 		ID: "approvals",
 		ReferencedHashes: func(ctx context.Context) (map[string]struct{}, error) {
 			return in.Store.PendingBlobHashes(ctx)
 		},
-	})
+	}); err != nil {
+		return err
+	}
+	if in.Handlers != nil {
+		if err := in.Handlers.AddHandler(jobs.HandlerSpec{
+			ID:    "approvals.escalation-sweep",
+			Queue: jobs.QueueGeneral,
+			Kind:  "approvals.escalation-sweep",
+			Lease: 5 * time.Minute,
+			Handle: func(ctx context.Context, job jobs.JobContext) error {
+				adv, ok := in.Store.(api.AdvancedStore)
+				if !ok || adv == nil {
+					return nil
+				}
+				res, err := adv.RunEscalationSweep(ctx, clock.Now(in.Clock).UnixMilli())
+				if err != nil {
+					return err
+				}
+				if job.SetResult != nil {
+					// Best-effort job result telemetry.
+					_ = job.SetResult(ctx, map[string]any{"expired": res.ExpiredCount, "escalated": res.EscalatedCount})
+				}
+				return nil
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	if in.Schedules != nil {
+		if err := in.Schedules.AddSchedule(jobs.ScheduleSpec{
+			ID:       "approvals.escalation-sweep-schedule",
+			Queue:    jobs.QueueGeneral,
+			Kind:     "approvals.escalation-sweep",
+			Interval: 15 * time.Minute,
+			IntervalProvider: func(ctx context.Context) time.Duration {
+				cfg := cfgpkg.LoadSettings(ctx, in.RuntimeCfg)
+				return time.Duration(cfg.EscalationCheckIntervalMinutes) * time.Minute
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type IndexInspectionInputs struct {

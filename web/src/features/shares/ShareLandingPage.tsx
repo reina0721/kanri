@@ -31,6 +31,7 @@ import {
   Clock,
   Download,
   File as FileIcon,
+  FileArchive,
   FileText,
   Folder,
   Loader2,
@@ -40,6 +41,7 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
+import { toast } from 'sonner'
 
 const PdfCanvasViewer = lazy(() =>
   import('@/features/preview/PdfCanvasViewer').then((m) => ({ default: m.PdfCanvasViewer })),
@@ -204,6 +206,8 @@ function ShareReader({ token }: { token: string }) {
   const [peek, setPeek] = useState<SharePeekPayload | null>(null)
   const [password, setPassword] = useState('')
   const [unlockedPassword, setUnlockedPassword] = useState<string | undefined>(undefined)
+  const [archivePassword, setArchivePassword] = useState<string | undefined>(undefined)
+  const [downloadingZip, setDownloadingZip] = useState(false)
   const [loading, setLoading] = useState(true)
   const [unlocking, setUnlocking] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -240,6 +244,7 @@ function ShareReader({ token }: { token: string }) {
         const res = await sharesAPI.accessShareLink(token, pwd, openingId)
         setData(res)
         setUnlockedPassword(res.viewToken ? undefined : pwd)
+        setArchivePassword(pwd || undefined)
         setSelectedFile(null)
         if (res.kind === 'folder') {
           setFolderTrail([{ nodeId: undefined, name: res.name }])
@@ -319,6 +324,39 @@ function ShareReader({ token }: { token: string }) {
     setFolderTrail(nextTrail)
     setSelectedFile(null)
     await loadFolderChildren(target?.nodeId, unlockedPassword, data?.viewToken)
+  }
+
+  const handleDownloadFolderZip = async () => {
+    if (!token || !data) return
+    const url = sharesAPI.getShareArchiveZipUrl(token)
+    if (!archivePassword) {
+      window.open(url, '_blank', 'noopener,noreferrer')
+      return
+    }
+    setDownloadingZip(true)
+    try {
+      const res = await fetch(url, {
+        credentials: 'include',
+        headers: { 'X-Kanri-Share-Password': archivePassword },
+      })
+      if (!res.ok) {
+        toast.error(t('common.unknownError'))
+        return
+      }
+      const blob = await res.blob()
+      const objUrl = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = objUrl
+      anchor.download = `${data.name || 'archive'}.zip`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      window.setTimeout(() => URL.revokeObjectURL(objUrl), 10_000)
+    } catch {
+      toast.error(t('common.unknownError'))
+    } finally {
+      setDownloadingZip(false)
+    }
   }
 
   const [openedAttachment, setOpenedAttachment] = useState<ShareAccessPayload | null>(null)
@@ -404,29 +442,68 @@ function ShareReader({ token }: { token: string }) {
           </div>
         ) : data.kind === 'folder' ? (
           <div className="space-y-4">
-            {/* Folder breadcrumbs */}
-            <div className="flex flex-wrap items-center gap-1.5 text-sm">
-              {folderTrail.map((crumb, idx) => (
-                <span key={`${crumb.nodeId ?? 'root'}-${idx}`} className="inline-flex items-center gap-1.5">
-                  {idx > 0 && <span className="text-muted-foreground">/</span>}
-                  <button
+            {/* Folder breadcrumbs & ZIP download */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                {folderTrail.map((crumb, idx) => (
+                  <span key={`${crumb.nodeId ?? 'root'}-${idx}`} className="inline-flex items-center gap-1.5">
+                    {idx > 0 && <span className="text-muted-foreground">/</span>}
+                    <button
+                      type="button"
+                      onClick={() => void navigateTrail(idx)}
+                      className={`rounded px-1.5 py-0.5 ${
+                        idx === folderTrail.length - 1 && !selectedFile
+                          ? 'font-semibold text-foreground'
+                          : 'text-muted-foreground hover:bg-muted'
+                      }`}
+                    >
+                      {crumb.name}
+                    </button>
+                  </span>
+                ))}
+                {selectedFile && (
+                  <>
+                    <span className="text-muted-foreground">/</span>
+                    <span className="font-semibold text-foreground">{selectedFile.name}</span>
+                  </>
+                )}
+              </div>
+              {data.mode === 'preview_and_download' && !selectedFile && (
+                archivePassword ? (
+                  <Button
                     type="button"
-                    onClick={() => void navigateTrail(idx)}
-                    className={`rounded px-1.5 py-0.5 ${
-                      idx === folderTrail.length - 1 && !selectedFile
-                        ? 'font-semibold text-foreground'
-                        : 'text-muted-foreground hover:bg-muted'
-                    }`}
+                    size="sm"
+                    variant="outline"
+                    disabled={downloadingZip}
+                    onClick={() => void handleDownloadFolderZip()}
+                    className="gap-1.5"
+                    data-testid="share-download-zip-btn"
                   >
-                    {crumb.name}
-                  </button>
-                </span>
-              ))}
-              {selectedFile && (
-                <>
-                  <span className="text-muted-foreground">/</span>
-                  <span className="font-semibold text-foreground">{selectedFile.name}</span>
-                </>
+                    {downloadingZip ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <FileArchive className="size-4" />
+                    )}
+                    <span>{t('share.downloadFolderZip')}</span>
+                  </Button>
+                ) : (
+                  <Button
+                    asChild
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5"
+                    data-testid="share-download-zip-btn"
+                  >
+                    <a
+                      href={sharesAPI.getShareArchiveZipUrl(token)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <FileArchive className="size-4" />
+                      <span>{t('share.downloadFolderZip')}</span>
+                    </a>
+                  </Button>
+                )
               )}
             </div>
 

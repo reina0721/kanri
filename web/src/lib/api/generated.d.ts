@@ -90,6 +90,57 @@ export interface paths {
         patch: operations["updateACLPreset"];
         trace?: never;
     };
+    "/api/v1/admin/analytics/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve organization-wide DAU, WAU, rolling MAU, and active session trends */
+        get: operations["adminGetActivityAnalytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/analytics/spaces/top": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve top spaces and documents ranked by views, downloads, and edits */
+        get: operations["adminGetTopSpaceAnalytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/approvals/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve organization-wide approval workload, SLA escalations, and turnaround summary */
+        get: operations["adminGetApprovalSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/audit-logs": {
         parameters: {
             query?: never;
@@ -130,6 +181,110 @@ export interface paths {
          *     Every export emits a durable compliance self-audit event (`auditquery.logs.export`).
          */
         post: operations["exportAdminAuditLogs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-logs/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify cryptographic SHA-256 hash-chain integrity across sealed audit log records (Bearer-only) */
+        post: operations["verifyAdminAuditChain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-siem/dlq": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect dead-lettered SIEM audit batches that exhausted retries (Bearer-only) */
+        get: operations["listAdminAuditSIEMDLQ"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-siem/dlq/{dlqId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replay one dead-lettered SIEM audit batch immediately (Bearer-only) */
+        post: operations["retryAdminAuditSIEMDLQ"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-siem/sinks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List configured SIEM forwarding sinks and cursor health metrics (Bearer-only) */
+        get: operations["listAdminAuditSIEMSinks"];
+        put?: never;
+        /** Create a new SIEM forwarding sink (Syslog RFC 5424, CEF, HMAC Webhook, or S3 Archive) (Bearer-only) */
+        post: operations["createAdminAuditSIEMSink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-siem/sinks/{sinkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a SIEM forwarding sink and clean up its cursor and DLQ records (Bearer-only) */
+        delete: operations["deleteAdminAuditSIEMSink"];
+        options?: never;
+        head?: never;
+        /** Update a SIEM forwarding sink configuration or secret (Bearer-only) */
+        patch: operations["updateAdminAuditSIEMSink"];
+        trace?: never;
+    };
+    "/api/v1/admin/audit-siem/sinks/{sinkId}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a synthetic audit probe event to verify SIEM sink connectivity (Bearer-only) */
+        post: operations["testAdminAuditSIEMSink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -704,6 +859,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/retention/legal-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active or released legal hold preservation orders */
+        get: operations["listAdminLegalHolds"];
+        put?: never;
+        /** Create a new legal hold preservation order (Bearer-only) */
+        post: operations["createAdminLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/retention/legal-holds/{holdId}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release an active legal hold preservation order (Bearer-only) */
+        post: operations["releaseAdminLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/retention/worm-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List WORM immutable retention policies */
+        get: operations["listAdminWORMPolicies"];
+        put?: never;
+        /** Create a WORM immutable retention policy (Bearer-only) */
+        post: operations["createAdminWORMPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/retention/worm-policies/{policyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a governance-mode WORM policy (compliance-mode active policies are rejected) */
+        delete: operations["deleteAdminWORMPolicy"];
+        options?: never;
+        head?: never;
+        /** Update a WORM retention policy (compliance-mode policies cannot be shortened or disabled) */
+        patch: operations["updateAdminWORMPolicy"];
+        trace?: never;
+    };
     "/api/v1/admin/runtime-config/schemas": {
         parameters: {
             query?: never;
@@ -824,6 +1050,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/secrets/rotate-envelopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-wrap persisted encrypted envelopes across domains onto the active KEK (Bearer-only) */
+        post: operations["rotateAdminSecretEnvelopes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/secrets/{resource}": {
         parameters: {
             query?: never;
@@ -841,6 +1084,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/security/posture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve MFA adoption coverage, active lockouts, and daily login failure/lockout trends */
+        get: operations["adminGetSecurityPosture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List paginated active user sessions across the organization with filter controls */
+        get: operations["adminListOrgActiveSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sessions/revoke-bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk revoke active sessions by session IDs, account IDs, or inactivity threshold (Bearer-only, protects caller's session) */
+        post: operations["adminBulkRevokeOrgSessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forcefully terminate a single active session across the organization (Bearer-only, protects caller's session) */
+        delete: operations["adminRevokeOrgSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/space-blueprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all space blueprints for administrators */
+        get: operations["adminListSpaceBlueprints"];
+        put?: never;
+        /** Create a new space blueprint */
+        post: operations["adminCreateSpaceBlueprint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/space-blueprints/{blueprintId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a space blueprint */
+        delete: operations["adminDeleteSpaceBlueprint"];
+        options?: never;
+        head?: never;
+        /** Update a space blueprint */
+        patch: operations["adminUpdateSpaceBlueprint"];
+        trace?: never;
+    };
     "/api/v1/admin/spaces": {
         parameters: {
             query?: never;
@@ -851,7 +1198,8 @@ export interface paths {
         /** List all spaces across the organization for administrators */
         get: operations["adminListSpaces"];
         put?: never;
-        post?: never;
+        /** Create a new knowledge space from the admin console, optionally scaffolded from a blueprint */
+        post: operations["adminCreateSpace"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1261,6 +1609,23 @@ export interface paths {
         };
         /** Inspect per-department direct and subtree storage consumption rollups */
         get: operations["adminGetDepartmentStorageUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/storage/usage/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve daily historical storage capacity snapshots */
+        get: operations["adminGetStorageUsageHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2251,6 +2616,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/links/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Suggest link target documents across accessible spaces for wikilink completion */
+        get: operations["suggestInternalLinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -2439,6 +2821,23 @@ export interface paths {
         };
         /** List recent revision activity aggregated across spaces accessible to the authenticated user */
         get: operations["listMyRecentActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List cross-space document approval requests awaiting the caller's review or submitted by the caller */
+        get: operations["listMyApprovals"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2701,6 +3100,23 @@ export interface paths {
         post?: never;
         /** Unregister a push notification device */
         delete: operations["deleteMyPushDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/reviews-due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List documents owned by the authenticated user that are overdue or upcoming for periodic review */
+        get: operations["listMyDueReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3015,6 +3431,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shares/{token}/archive.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream a folder share link as a ZIP archive when download permission is enabled */
+        get: operations["streamShareZipArchive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shares/{token}/nodes/{nodeId}/access": {
         parameters: {
             query?: never;
@@ -3058,6 +3491,23 @@ export interface paths {
         };
         /** Read public site branding and default locale settings */
         get: operations["getPublicSiteConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/space-blueprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List available space blueprints for new space scaffolding */
+        get: operations["listSpaceBlueprints"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3227,6 +3677,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/approvals/{requestId}/delegate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delegate the active approval stage review slot to another authorized reviewer */
+        post: operations["delegateDocumentApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/approvals/{requestId}/diff": {
         parameters: {
             query?: never;
@@ -3278,6 +3745,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/archives/zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Plan a permission-filtered streaming ZIP archive and issue a signed download token */
+        post: operations["createSpaceZipArchiveSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/archives/zip/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream a signed ZIP archive with constant-memory DEFLATE output */
+        get: operations["streamSpaceZipArchive"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/files": {
         parameters: {
             query?: never;
@@ -3323,6 +3824,91 @@ export interface paths {
         get: operations["listSpaceLocks"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/batch/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy multiple files and folders to a target folder */
+        post: operations["batchCopySpaceNodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/batch/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically soft-delete multiple nodes into trash */
+        post: operations["batchDeleteSpaceNodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/batch/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically move multiple files and folders to a target folder */
+        post: operations["batchMoveSpaceNodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/batch/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk add, remove, or replace tags on multiple nodes */
+        post: operations["batchUpdateSpaceNodeTags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/from-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Instantiate a new document from a template with variable interpolation */
+        post: operations["createSpaceNodeFromTemplate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3428,6 +4014,23 @@ export interface paths {
         put?: never;
         /** Add an ACL rule or apply a preset on a specific folder or file */
         post: operations["createNodeACLRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/backlinks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List ACL-filtered incoming document references pointing to this node */
+        get: operations["listNodeBacklinks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3624,6 +4227,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List parsed outgoing wikilinks and kanri-node references from a document */
+        get: operations["listNodeOutgoingLinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/lock": {
         parameters: {
             query?: never;
@@ -3712,6 +4332,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a completed periodic review on a document and schedule its next review date */
+        post: operations["markSpaceNodeReviewed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/share-attachments": {
         parameters: {
             query?: never;
@@ -3791,6 +4428,41 @@ export interface paths {
         put?: never;
         /** Non-destructively restore a file back to an older version as a new latest version */
         post: operations["restoreNodeVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/property-schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve custom structured property schema definitions for a space */
+        get: operations["getSpacePropertySchema"];
+        /** Replace custom structured property schema definitions for a space */
+        put: operations["putSpacePropertySchema"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/retention/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read active legal holds and WORM policies protecting a space */
+        get: operations["getSpaceRetentionStatus"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3968,6 +4640,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List document templates available in a space (space-scoped and global) */
+        get: operations["listSpaceDocTemplates"];
+        put?: never;
+        /** Create a space-scoped document template */
+        post: operations["createSpaceDocTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/templates/{templateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a space-scoped document template */
+        delete: operations["deleteSpaceDocTemplate"];
+        options?: never;
+        head?: never;
+        /** Update a space-scoped document template */
+        patch: operations["updateSpaceDocTemplate"];
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/trash": {
         parameters: {
             query?: never;
@@ -3979,6 +4687,40 @@ export interface paths {
         get: operations["listSpaceTrash"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/trash/batch/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batch permanently purge multiple trashed nodes */
+        post: operations["batchPurgeSpaceTrash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/trash/batch/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batch restore multiple trashed nodes */
+        post: operations["batchRestoreSpaceTrash"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4653,6 +5395,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List global organization document templates */
+        get: operations["listGlobalDocTemplates"];
+        put?: never;
+        /** Create a global organization document template */
+        post: operations["createGlobalDocTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/templates/{templateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a global organization document template */
+        delete: operations["deleteGlobalDocTemplate"];
+        options?: never;
+        head?: never;
+        /** Update a global organization document template */
+        patch: operations["updateGlobalDocTemplate"];
+        trace?: never;
+    };
     "/api/v1/users/availability": {
         parameters: {
             query?: never;
@@ -4786,6 +5564,12 @@ export interface components {
             outcome: "allowed" | "succeeded" | "denied" | "failed" | "unchanged" | "unconfirmed";
             /** Format: date-time */
             occurredAt: string;
+            chainStream?: string;
+            /** Format: int64 */
+            chainSeq?: number;
+            prevHash?: string;
+            entryHash?: string;
+            hashVersion?: number;
         };
         AuditLogExportRequest: {
             /**
@@ -5311,6 +6095,65 @@ export interface operations {
             };
         };
     };
+    adminGetActivityAnalytics: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Daily and rolling active user analytics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminGetTopSpaceAnalytics: {
+        parameters: {
+            query?: {
+                days?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Top space and document analytics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminGetApprovalSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approval workflow summary metrics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     queryAdminAuditLogs: {
         parameters: {
             query?: {
@@ -5392,6 +6235,161 @@ export interface operations {
             422: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    verifyAdminAuditChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cryptographic hash-chain verification report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAdminAuditSIEMDLQ: {
+        parameters: {
+            query?: {
+                sinkId?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dead-letter batches */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryAdminAuditSIEMDLQ: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dlqId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dead-letter batch replayed successfully */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAdminAuditSIEMSinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SIEM sink inventory and cursor status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createAdminAuditSIEMSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SIEM sink created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteAdminAuditSIEMSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sinkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SIEM sink deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateAdminAuditSIEMSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sinkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SIEM sink updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    testAdminAuditSIEMSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sinkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Probe succeeded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     updateEntranceQuizBank: {
@@ -6257,6 +7255,192 @@ export interface operations {
             };
         };
     };
+    listAdminLegalHolds: {
+        parameters: {
+            query?: {
+                status?: "active" | "released";
+                scopeType?: "space" | "folder" | "node" | "account";
+                spaceId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated list of legal holds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createAdminLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    caseNumber?: string;
+                    name: string;
+                    reason?: string;
+                    /** @enum {string} */
+                    scopeType: "space" | "folder" | "node" | "account";
+                    spaceId?: string;
+                    targetId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Legal hold created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    releaseAdminLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                holdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Legal hold released */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAdminWORMPolicies: {
+        parameters: {
+            query?: {
+                spaceId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated list of WORM policies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createAdminWORMPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    description?: string;
+                    /** @enum {string} */
+                    scopeType: "space" | "folder";
+                    spaceId: string;
+                    targetId: string;
+                    retentionDays: number;
+                    /** @enum {string} */
+                    mode?: "governance" | "compliance";
+                    immutableEdits?: boolean;
+                    enabled?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description WORM policy created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteAdminWORMPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WORM policy deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateAdminWORMPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    description?: string;
+                    retentionDays?: number;
+                    immutableEdits?: boolean;
+                    enabled?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description WORM policy updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listRuntimeConfigSchemas: {
         parameters: {
             query?: never;
@@ -6477,6 +7661,73 @@ export interface operations {
             };
         };
     };
+    rotateAdminSecretEnvelopes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Envelope key rotation summary across registered domain stores */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            activeKeyId: string;
+                            /** Format: int64 */
+                            totalScanned: number;
+                            /** Format: int64 */
+                            totalRotated: number;
+                            /** Format: int64 */
+                            totalFailed: number;
+                            results: {
+                                target: string;
+                                /** Format: int64 */
+                                scanned: number;
+                                /** Format: int64 */
+                                rotated: number;
+                                /** Format: int64 */
+                                failed: number;
+                                error?: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Envelope encryption keyring is not configured */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Missing Bearer token or cookie-only request rejected */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Missing admin.secrets.write permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     readAdminSecretResource: {
         parameters: {
             query?: never;
@@ -6560,6 +7811,166 @@ export interface operations {
             };
         };
     };
+    adminGetSecurityPosture: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization security posture summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminListOrgActiveSessions: {
+        parameters: {
+            query?: {
+                accountId?: string;
+                uid?: number;
+                email?: string;
+                geoCountry?: string;
+                trusted?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated organization active sessions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminBulkRevokeOrgSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bulk revocation summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminRevokeOrgSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminListSpaceBlueprints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Space blueprints list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminCreateSpaceBlueprint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Blueprint created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminDeleteSpaceBlueprint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                blueprintId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Blueprint deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminUpdateSpaceBlueprint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                blueprintId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Blueprint updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     adminListSpaces: {
         parameters: {
             query?: never;
@@ -6576,6 +7987,25 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    adminCreateSpace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Space created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Error"];
         };
     };
     previewSpaceWatermark: {
@@ -7269,6 +8699,26 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Department capacity accounting report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminGetStorageUsageHistory: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Daily capacity snapshots */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8999,6 +10449,28 @@ export interface operations {
             };
         };
     };
+    suggestInternalLinks: {
+        parameters: {
+            query?: {
+                q?: string;
+                spaceId?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Link suggestions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getMyProfileAndSettings: {
         parameters: {
             query?: never;
@@ -9211,6 +10683,29 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Recent space activity feed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listMyApprovals: {
+        parameters: {
+            query?: {
+                role?: "pending_my_review" | "submitted" | "all";
+                status?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated personal approval workbench list */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9587,6 +11082,26 @@ export interface operations {
             };
         };
     };
+    listMyDueReviews: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Due review items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listMySessions: {
         parameters: {
             query?: never;
@@ -9914,6 +11429,11 @@ export interface operations {
                 updatedAfter?: string;
                 updatedBefore?: string;
                 updatedBy?: string;
+                ownerAccountId?: string;
+                lifecycleStatus?: "draft" | "in_review" | "published" | "archived";
+                reviewDueBefore?: string;
+                /** @description Repeated custom property facet in key=value format */
+                prop?: string;
                 minBytes?: number;
                 maxBytes?: number;
                 page?: number;
@@ -10046,6 +11566,26 @@ export interface operations {
             };
         };
     };
+    streamShareZipArchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Streaming application/zip response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     accessSharedFolderNode: {
         parameters: {
             query?: never;
@@ -10125,6 +11665,24 @@ export interface operations {
                         data: components["schemas"]["SiteConfigView"];
                     };
                 };
+            };
+        };
+    };
+    listSpaceBlueprints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Space blueprints list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -10410,6 +11968,27 @@ export interface operations {
             };
         };
     };
+    delegateDocumentApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approval stage delegated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     diffDocumentApproval: {
         parameters: {
             query?: never;
@@ -10473,6 +12052,47 @@ export interface operations {
             };
         };
     };
+    createSpaceZipArchiveSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed ZIP archive download session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    streamSpaceZipArchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Streaming application/zip response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     createFile: {
         parameters: {
             query?: never;
@@ -10527,6 +12147,106 @@ export interface operations {
         responses: {
             /** @description Active locks list */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    batchCopySpaceNodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batch copy summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    batchDeleteSpaceNodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batch delete summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    batchMoveSpaceNodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batch move summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    batchUpdateSpaceNodeTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batch tag update summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createSpaceNodeFromTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Document created from template */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10716,6 +12436,27 @@ export interface operations {
         responses: {
             /** @description Node ACL rule(s) created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listNodeBacklinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Incoming backlinks list */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11023,6 +12764,27 @@ export interface operations {
             403: components["responses"]["Error"];
         };
     };
+    listNodeOutgoingLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Outgoing links list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getNodeLock: {
         parameters: {
             query?: never;
@@ -11192,6 +12954,27 @@ export interface operations {
             };
         };
     };
+    markSpaceNodeReviewed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated node with refreshed review schedule */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listShareAttachmentCandidates: {
         parameters: {
             query?: never;
@@ -11302,6 +13085,66 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Restored file node */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getSpacePropertySchema: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Space property schema */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    putSpacePropertySchema: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated space property schema */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getSpaceRetentionStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active retention governance summary for the space */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11575,6 +13418,88 @@ export interface operations {
             };
         };
     };
+    listSpaceDocTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Space templates list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createSpaceDocTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Space template created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteSpaceDocTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                templateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Space template deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateSpaceDocTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                templateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Space template updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listSpaceTrash: {
         parameters: {
             query?: never;
@@ -11587,6 +13512,46 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Trash items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    batchPurgeSpaceTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batch trash purge summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    batchRestoreSpaceTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batch trash restore summary */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12797,6 +14762,82 @@ export interface operations {
                 content?: never;
             };
             403: components["responses"]["Error"];
+        };
+    };
+    listGlobalDocTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Global templates list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createGlobalDocTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Template created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteGlobalDocTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                templateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Template deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateGlobalDocTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                templateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Template updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     checkUsernameAvailability: {

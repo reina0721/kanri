@@ -12,6 +12,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/internal/schemas"
 	"github.com/reina0721/kanri/backend/kernel/host"
@@ -631,4 +632,14 @@ func (s *Service) SetKillSwitch(ctx context.Context, key string, active bool, ac
 	}
 	s.invalidateFlag(ctx, key)
 	return cur, nil
+}
+
+// RotateEnvelopes forwards envelope key rotation to the underlying durable backend when supported.
+func (s *Service) RotateEnvelopes(ctx context.Context) (secrets.RotationResult, error) {
+	if rot, ok := s.backend.(interface {
+		RotateEnvelopes(context.Context) (secrets.RotationResult, error)
+	}); ok {
+		return rot.RotateEnvelopes(ctx)
+	}
+	return secrets.RotationResult{Target: "runtimeconfig"}, secrets.ErrCipherDisabled
 }

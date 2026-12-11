@@ -79,6 +79,7 @@ Driver integration leaves contribute `storage.DriverFactory` implementations to 
 
 - **Secret Redaction and Preservation**: API snapshots omit every key listed in `DriverMeta.SecretFields` and report presence in `hasSecrets`. When probing or updating an existing `storeId` with the same `(kind, driver)`, empty secret fields inherit the currently persisted credential instead of clearing it.
 - **S3 Upload Transport Policy & Same-Origin Relay**: `storage.quotas.uploadTransportMode` (default `proxy`, hot-reloadable to `auto` or `direct`) and optional per-store S3 `uploadMode` (`inherit`, `proxy`, `auto`, `direct`) govern how clients upload bytes to remote object stores. In `proxy` mode (and as `fallbackGrant` in `auto` mode), `domains/storage/blobs` mints HMAC-signed `relay1.` tokens routed through same-origin `PUT /api/v1/storage/direct/{token}` using `objectstore.Store.PutObject` and optional `objectstore.PartUploader.UploadPart`, eliminating mandatory S3 bucket CORS configuration while preserving pinned session `storeId` continuity across live pool switches. When `publicBaseUrl` is configured on an S3 store, direct presigned URLs sign against `publicBaseUrl` while server-to-S3 calls stay on internal `endpoint`.
+- **Object Store At-Rest Encryption**: S3 stores accept optional `sseMode` (`none`, `sse-s3`, `sse-kms`) and `sseKmsKeyId` to enforce server-side encryption on uploads and multipart commits. Local blob stores accept `encryptAtRest` to seal objects in 64 KiB AES-256-GCM chunks using the configured envelope keyring while preserving O(1) arbitrary byte-range reads.
 - **Active-Kind Filtering**: During `Registry.Init` and `Registry.ApplyBindings`, store kinds with neither a compiled driver nor a requesting descriptor in the active catalog profile (such as `datamaintain` or `realtimegateway`) are skipped rather than failing startup.
 
 ## 4. Domain Storage Descriptors (`storage.descriptors@1`)
@@ -99,25 +100,27 @@ Each physical PostgreSQL store owns a connection pool. Its default pgx query mod
 | `OwnerID` | Profile Scope | `DefaultRole` | `Needs` | `Order` | Owned Collections | `TxPartners` |
 | --- | --- | --- | --- | --- | --- | --- |
 | `system.jobs` | `serverfull`, `asyncworker` | `jobs` | `datastore` | `5` | `background-jobs`, `background-job-schedules` | — |
-| `system.auditstore` | `serverfull` | `audit` | `datastore` | `8` | `audit-facts` | — |
+| `system.auditstore` | `serverfull` | `audit` | `datastore` | `8` | `audit-facts`, `audit-chain-heads`, `audit-chain-checkpoints` | — |
 | `system.maintenance` | `serverfull`, `datamaintain` | `config` | `datastore` | `9` | `maintenance-checkpoints`, `maintenance-reports`, `maintenance-backups` | — |
 | `platform.domainevents` | `serverfull`, `asyncworker` | `jobs` | `datastore` | `9` | `domain_outbox_events` | — |
 | `domains.rbac` | `serverfull` | `data` | `datastore` | `10` | `rbac-api-lists`, `rbac-roles`, `rbac_role_assignments` | — |
-| `domains.accounts` | `serverfull` | `data` | `datastore` | `20` | `user-auths`, `user_sessions`, `sequence-values`, `registration-policies`, `entrance-quiz-bank`, `entrance-quiz-passes`, `factor-reset-receipts` | `domains.profiles`, `domains.invitations`, `domains.verification` |
+| `domains.accounts` | `serverfull` | `data` | `datastore` | `20` | `user-auths`, `user_sessions`, `sequence-values`, `registration-policies`, `entrance-quiz-bank`, `entrance-quiz-passes`, `factor-reset-receipts`, `user_daily_activity`, `security_daily_metrics` | `domains.profiles`, `domains.invitations`, `domains.verification` |
 | `domains.profiles` | `serverfull` | `data` | `datastore`, `blob` | `21` | `user-infos`, `user-settings` | `domains.accounts` |
 | `domains.invitations` | `serverfull` | `data` | `datastore` | `22` | `user-invitation-codes` | `domains.accounts` |
 | `domains.pats` | `serverfull` | `data` | `datastore` | `23` | `personal-access-tokens` | — |
 | `domains.verification` | `serverfull` | `data` | `datastore` | `30` | `general-email-verification-codes`, `general-2fa-email-verification-codes`, `user-totp-authenticators`, `magic-login-tokens`, `verification-delivery-statements` | `domains.accounts` |
+| `domains.retention` | `serverfull`, `asyncworker` | `data` | `datastore` | `36` | `retention_legal_holds`, `retention_worm_policies`, `retention_pinned_blobs` | — |
 | `domains.teams` | `serverfull` | `data` | `datastore` | `40` | `org_teams`, `org_team_members`, `org_team_state` | — |
 | `domains.blobs` | `serverfull`, `asyncworker` | `data` | `datastore`, `blob` | `42` | `storage_blobs`, `storage_upload_sessions`, `blob_placements`, `store_inventory_snapshots`, `blob_mobility_leases` | — |
 | `domains.acl` | `serverfull` | `data` | `datastore` | `44` | `acl_rules`, `acl_node_policies`, `acl_presets`, `acl_epochs` | `domains.spaces` |
 | `domains.dlp` | `serverfull` | `data` | `datastore` | `45` | `dlp_stepup_grants`, `dlp_stepup_challenges` | — |
-| `domains.spaces` | `serverfull`, `asyncworker` | `data` | `datastore` | `46` | `kb_spaces`, `kb_nodes`, `kb_node_versions`, `kb_space_revisions`, `kb_shares`, `kb_bookmarks` | `domains.acl` |
+| `domains.spaces` | `serverfull`, `asyncworker` | `data` | `datastore` | `46` | `kb_spaces`, `kb_nodes`, `kb_node_versions`, `kb_space_revisions`, `kb_shares`, `kb_share_views`, `kb_bookmarks`, `kb_node_links`, `kb_doc_templates`, `kb_space_blueprints`, `kb_space_property_schemas`, `storage_capacity_snapshots`, `kb_daily_node_metrics` | `domains.acl` |
 | `domains.approvals` | `serverfull`, `asyncworker` | `data` | `datastore` | `47` | `kb_approval_requests` | — |
 | `domains.preview` | `serverfull`, `asyncworker` | `data` | `datastore` | `48` | `preview_artifacts` | — |
 | `domains.sync` | `serverfull` | `data` | `datastore` | `48` | `sync_clients`, `sync_plans`, `sync_batches`, `sync_offline_sessions` | — |
 | `domains.search` | `serverfull`, `asyncworker` | `data` | `datastore` | `49` | `search_index_state` | — |
 | `domains.locks` | `serverfull` | `data` | `datastore` | `50` | `kb_node_locks`, `kb_collab_docs`, `kb_collab_updates` | — |
+| `domains.auditquery` | `serverfull`, `asyncworker` | `data` | `datastore` | `52` | `audit_siem_sinks`, `audit_siem_cursors`, `audit_siem_dlq` | — |
 | `domains.notifications` | `serverfull`, `asyncworker` | `data` | `datastore` | `52` | `user_notifications`, `user_notification_prefs`, `user_push_devices` | — |
 | `domains.comments` | `serverfull` | `data` | `datastore` | `53` | `kb_comments` | — |
 | `domains.webhooks` | `serverfull`, `asyncworker` | `data` | `datastore` | `54` | `webhook_subscriptions`, `webhook_deliveries` | — |

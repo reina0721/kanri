@@ -43,7 +43,13 @@ func TestRegisterRequiresMandatoryAuditAndBindsBearerRoute(t *testing.T) {
 	if err := Register(Inputs{Routes: routes, Guard: noopGuard{}, Responder: noopResponder{}, Audit: noopAudit{}}); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes.routes) != 2 || routes.routes[0].Path != "/api/v1/admin/secrets" || routes.routes[1].Path != "/api/v1/admin/secrets/{resource}" || routes.routes[0].Permission != "admin.secrets.read" || routes.routes[1].Permission != "admin.secrets.read" {
+	if len(routes.routes) != 3 ||
+		routes.routes[0].Path != "/api/v1/admin/secrets" ||
+		routes.routes[1].Path != "/api/v1/admin/secrets/rotate-envelopes" ||
+		routes.routes[2].Path != "/api/v1/admin/secrets/{resource}" ||
+		routes.routes[0].Permission != "admin.secrets.read" ||
+		routes.routes[1].Permission != "admin.secrets.write" ||
+		routes.routes[2].Permission != "admin.secrets.read" {
 		t.Fatalf("unexpected registered routes: %+v", routes.routes)
 	}
 }

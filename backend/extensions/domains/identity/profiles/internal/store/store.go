@@ -60,6 +60,10 @@ type AccountStatusDirectory interface {
 	MatchAccountIDs(ctx context.Context, emailQuery, status string, nowMillis int64) ([]string, error)
 }
 
+type accountMFAStatusDirectory interface {
+	BatchMFAByAccountIDs(ctx context.Context, accountIDs []string) (map[string]string, error)
+}
+
 type infoDoc struct {
 	UUID              string       `json:"UUID"`
 	UID               int64        `json:"uid"`
@@ -872,6 +876,7 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 	}
 	var acctMap map[string]AccountSummary
 	var statusMap map[string]AccountAdminStatus
+	var mfaMap map[string]string
 	var acctErr, statusErr error
 	if len(ids) > 0 {
 		var wg sync.WaitGroup
@@ -888,6 +893,12 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 			startRead(func() {
 				statusMap, statusErr = s.AccountStatus.BatchStatusByAccountIDs(ctx, ids)
 			})
+			if mfaDir, ok := s.AccountStatus.(accountMFAStatusDirectory); ok {
+				startRead(func() {
+					// Best-effort MFA enrollment badge hydration for admin users table.
+					mfaMap, _ = mfaDir.BatchMFAByAccountIDs(ctx, ids)
+				})
+			}
 		}
 		wg.Wait()
 		if acctErr != nil {
@@ -913,6 +924,9 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 			prof.LockedUntil = stRow.LockedUntil
 			prof.FailedLoginCount = stRow.FailedLoginCount
 			prof.LifecycleState = stRow.LifecycleState
+		}
+		if factor, ok := mfaMap[doc.UUID]; ok {
+			prof.AuthenticatorType = factor
 		}
 		items = append(items, prof)
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/integrations/webhooks/internal/config"
@@ -122,6 +123,7 @@ type Deps struct {
 	Cache      hotcache.Factory
 	Clock      clock.Source
 	Broker     realtime.Broker
+	Cipher     secrets.EnvelopeCipher
 }
 
 const webhooksInvalidChannel = "webhooks:subs-invalidated"
@@ -135,6 +137,7 @@ type Store struct {
 	subCache   hotcache.Namespace
 	clock      clock.Source
 	broker     realtime.Broker
+	cipher     secrets.EnvelopeCipher
 }
 
 func New(d Deps) *Store {
@@ -157,7 +160,69 @@ func New(d Deps) *Store {
 		subCache:   subCache,
 		clock:      d.Clock,
 		broker:     d.Broker,
+		cipher:     d.Cipher,
 	}
+}
+
+func webhookSecretAAD(webhookID string) []byte {
+	return []byte("webhook:" + webhookID)
+}
+
+func (s *Store) sealSecret(webhookID, plain string) (string, error) {
+	if s != nil && s.cipher != nil && s.cipher.Enabled() && plain != "" {
+		return s.cipher.Encrypt([]byte(plain), webhookSecretAAD(webhookID))
+	}
+	return plain, nil
+}
+
+func (s *Store) openSecret(webhookID, stored string) string {
+	if stored == "" || s == nil || s.cipher == nil {
+		return stored
+	}
+	plain, err := s.cipher.Decrypt(stored, webhookSecretAAD(webhookID))
+	if err != nil {
+		return stored
+	}
+	return string(plain)
+}
+
+// RotateEnvelopes re-wraps all webhook signing secrets under the active KEK.
+func (s *Store) RotateEnvelopes(ctx context.Context) (secrets.RotationResult, error) {
+	res := secrets.RotationResult{Target: "webhooks"}
+	if s == nil || s.cipher == nil || !s.cipher.Enabled() {
+		return res, secrets.ErrCipherDisabled
+	}
+	st, err := s.ds()
+	if err != nil {
+		res.Error = "store_unavailable"
+		return res, err
+	}
+	rows, err := datastore.FindAll[subDoc](ctx, st.Collection(colSubs), datastore.All(), datastore.WithPrimaryRead())
+	if err != nil {
+		res.Error = "load_failed"
+		return res, err
+	}
+	// rtt-guard:bounded operator-triggered key rotation over configured webhook subscriptions
+	for _, row := range rows {
+		res.Scanned++
+		nextSecret, changed, rErr := s.cipher.Rewrap(row.Secret, webhookSecretAAD(row.WebhookID))
+		if rErr != nil {
+			res.Failed++
+			continue
+		}
+		if !changed {
+			continue
+		}
+		if _, uErr := st.Collection(colSubs).UpdateOne(ctx, datastore.Eq("webhookId", row.WebhookID), datastore.NewUpdate().Set("secret", nextSecret)); uErr != nil {
+			res.Failed++
+			continue
+		}
+		res.Rotated++
+	}
+	if res.Rotated > 0 {
+		s.PurgeCaches()
+	}
+	return res, nil
 }
 
 func (s *Store) Unit(id string) host.Unit {
@@ -310,6 +375,7 @@ func (s *Store) List(ctx context.Context, spaceID string, actor api.Actor) ([]ap
 		if err := cur.Decode(&d); err != nil {
 			continue
 		}
+		d.Secret = s.openSecret(d.WebhookID, d.Secret)
 		out = append(out, toSub(d, false))
 	}
 	return out, cur.Err()
@@ -355,13 +421,19 @@ func (s *Store) Create(ctx context.Context, in api.CreateInput) (api.Subscriptio
 		enabled = *in.Enabled
 	}
 	now := clock.Now(s.clock).UnixMilli()
+	webhookID := "wh_" + randomHex(12)
+	plainSecret := generateWebhookSecret()
+	storedSecret, err := s.sealSecret(webhookID, plainSecret)
+	if err != nil {
+		return api.Subscription{}, err
+	}
 	doc := subDoc{
-		WebhookID: "wh_" + randomHex(12),
+		WebhookID: webhookID,
 		Scope:     scope,
 		SpaceID:   strings.TrimSpace(in.SpaceID),
 		Name:      name,
 		URL:       targetURL,
-		Secret:    generateWebhookSecret(),
+		Secret:    storedSecret,
 		Events:    normalizeEvents(in.Events),
 		Enabled:   enabled,
 		CreatedBy: in.Actor.AccountID,
@@ -372,6 +444,7 @@ func (s *Store) Create(ctx context.Context, in api.CreateInput) (api.Subscriptio
 		return api.Subscription{}, err
 	}
 	s.PurgeCaches()
+	doc.Secret = plainSecret
 	return toSub(doc, true), nil
 }
 
@@ -449,11 +522,15 @@ func (s *Store) RotateSecret(ctx context.Context, spaceID, webhookID string, act
 	}
 	now := clock.Now(s.clock).UnixMilli()
 	newSecret := generateWebhookSecret()
+	storedSecret, err := s.sealSecret(webhookID, newSecret)
+	if err != nil {
+		return api.Subscription{}, err
+	}
 	var updated subDoc
 	found, err := st.Collection(colSubs).FindOneAndUpdate(
 		ctx,
 		subFilter(spaceID, webhookID),
-		datastore.NewUpdate().Set("secret", newSecret).Set("updatedAt", now),
+		datastore.NewUpdate().Set("secret", storedSecret).Set("updatedAt", now),
 		&updated,
 		datastore.WithReturnAfter(true),
 	)
@@ -464,6 +541,7 @@ func (s *Store) RotateSecret(ctx context.Context, spaceID, webhookID string, act
 		return api.Subscription{}, api.ErrNotFound
 	}
 	s.PurgeCaches()
+	updated.Secret = newSecret
 	return toSub(updated, true), nil
 }
 
@@ -735,7 +813,7 @@ func (s *Store) deliverOnce(ctx context.Context, sub subDoc, del deliveryDoc) (d
 	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
 	receipt, sendErr := s.sender.Send(ctx, delivery.Attempt{
 		URL:                      sub.URL,
-		Secret:                   sub.Secret,
+		Secret:                   s.openSecret(sub.WebhookID, sub.Secret),
 		DeliveryID:               del.DeliveryID,
 		EventType:                del.EventType,
 		Payload:                  []byte(del.PayloadJSON),

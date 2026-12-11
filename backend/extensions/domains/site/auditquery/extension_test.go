@@ -42,7 +42,7 @@ func TestRegisterSchemaAndHTTP(t *testing.T) {
 	if err := RegisterSchema(SchemaInputs{Schemas: schemas}); err != nil {
 		t.Fatalf("RegisterSchema failed: %v", err)
 	}
-	if len(schemas.specs) != 1 || schemas.specs[0].Namespace != "auditquery" {
+	if len(schemas.specs) != 2 || schemas.specs[0].Namespace != "auditquery" || schemas.specs[1].Namespace != "audit.siem" {
 		t.Fatalf("unexpected schemas: %+v", schemas.specs)
 	}
 
@@ -54,7 +54,7 @@ func TestRegisterSchemaAndHTTP(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("RegisterHTTP failed: %v", err)
 	}
-	if len(routes.ids) != 2 {
-		t.Fatalf("expected 2 routes, got %v", routes.ids)
+	if len(routes.ids) != 10 {
+		t.Fatalf("expected 10 routes, got %v", routes.ids)
 	}
 }

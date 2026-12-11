@@ -196,8 +196,8 @@ func TestLocaleCatalogParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("locale catalog validation failed: %v", err)
 	}
-	if len(keys) != 10 {
-		t.Fatalf("expected 10 locale keys, got %d: %v", len(keys), keys)
+	if len(keys) != 13 {
+		t.Fatalf("expected 13 locale keys, got %d: %v", len(keys), keys)
 	}
 }
 
@@ -242,8 +242,8 @@ func TestListAuditLogsMultiDimFilterPaginationAndBearerOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Register failed: %v", err)
 	}
-	if guard.requiredPerms[PermAuditRead] != 2 {
-		t.Fatalf("expected both routes guarded by RequireBearerOnly(%q), got %v", PermAuditRead, guard.requiredPerms)
+	if guard.requiredPerms[PermAuditRead] != 4 || guard.requiredPerms[PermAuditWrite] != 6 {
+		t.Fatalf("expected 4 read and 6 write Bearer-only routes, got %v", guard.requiredPerms)
 	}
 
 	// Cookie-only request must be rejected with 401 auth.bearer_required.

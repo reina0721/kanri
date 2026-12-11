@@ -250,6 +250,36 @@ func (s *Store) CompleteMultipart(ctx context.Context, key, uploadID string, par
 		}
 	}
 
+	if s.encryptAtRest && s.cipher != nil && s.cipher.Enabled() {
+		readers := make([]io.Reader, 0, len(ordered))
+		closers := make([]io.Closer, 0, len(ordered))
+		closeAll := func() {
+			for _, c := range closers {
+				_ = c.Close() // Release staged multipart part handles after encrypted assembly.
+			}
+		}
+		for _, part := range ordered {
+			pf, err := s.root.Open(multipartPartPath(uploadID, part.PartNumber))
+			if err != nil {
+				closeAll()
+				return objectstore.ObjectInfo{}, err
+			}
+			readers = append(readers, pf)
+			closers = append(closers, pf)
+		}
+		info, putErr := s.putLocked(ctx, objectstore.PutInput{
+			Key:         key,
+			Body:        io.MultiReader(readers...),
+			ContentType: mpMeta.ContentType,
+		}, 0)
+		closeAll()
+		if putErr != nil {
+			return objectstore.ObjectInfo{}, putErr
+		}
+		_ = s.root.RemoveAll(multipartUploadDir(uploadID)) // Object is atomically committed so leftover staging parts hold no live state.
+		return info, nil
+	}
+
 	tmpPath, err := s.tempFilePath("mpfinal")
 	if err != nil {
 		return objectstore.ObjectInfo{}, err

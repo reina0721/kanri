@@ -29,6 +29,7 @@ export async function createSpace(payload: {
   maxFileSizeBytes?: number
   watermarkEnabled?: boolean
   watermarkTemplate?: string
+  blueprintId?: string
 }): Promise<Space> {
   return apiRequest<Space>('/api/v1/spaces', {
     method: 'POST',

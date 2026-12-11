@@ -11,6 +11,7 @@ import { MaintenancePanel } from './maintenance-panel'
 import { SecretsPanel } from './secrets-panel'
 
 const mockGetGlobalStorageUsage = vi.fn()
+const mockGetStorageUsageHistory = vi.fn()
 const mockGetDepartmentStorageUsage = vi.fn()
 const mockGetStorageGCStats = vi.fn()
 const mockAdminListSpaces = vi.fn()
@@ -24,6 +25,7 @@ const mockRunMaintenanceAction = vi.fn()
 const mockGetClusterHealth = vi.fn()
 const mockListClusterNodes = vi.fn()
 const mockGetAdminSecretsOverview = vi.fn()
+const mockRotateAdminSecretEnvelopes = vi.fn()
 const mockListMaintenanceBackups = vi.fn()
 const mockCreateMaintenanceBackup = vi.fn()
 const mockVerifyMaintenanceRestore = vi.fn()
@@ -35,6 +37,7 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
   return {
     ...actual,
     getGlobalStorageUsage: () => mockGetGlobalStorageUsage(),
+    getStorageUsageHistory: (...args: unknown[]) => mockGetStorageUsageHistory(...args),
     getDepartmentStorageUsage: () => mockGetDepartmentStorageUsage(),
     getStorageGCStats: () => mockGetStorageGCStats(),
     adminListSpaces: (...args: unknown[]) => mockAdminListSpaces(...args),
@@ -48,6 +51,7 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
     getClusterHealth: () => mockGetClusterHealth(),
     listClusterNodes: () => mockListClusterNodes(),
     getAdminSecretsOverview: (...args: unknown[]) => mockGetAdminSecretsOverview(...args),
+    rotateAdminSecretEnvelopes: (...args: unknown[]) => mockRotateAdminSecretEnvelopes(...args),
     listMaintenanceBackups: (...args: unknown[]) => mockListMaintenanceBackups(...args),
     createMaintenanceBackup: (...args: unknown[]) => mockCreateMaintenanceBackup(...args),
     verifyMaintenanceRestore: (...args: unknown[]) => mockVerifyMaintenanceRestore(...args),
@@ -65,8 +69,20 @@ describe('P2 Ops Panels (Capacity & GC, Maintenance, Cluster, Secrets)', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     await i18n.changeLanguage('en')
-    useAuthStore.setState({ bearerToken: '', bearerExpiresAt: null })
+    useAuthStore.setState({ bearerToken: '', bearerExpiresAt: null, isSuperAdmin: true, permissions: ['*'] })
     mockListMaintenanceBackups.mockResolvedValue({ items: [], total: 0 })
+    mockGetStorageUsageHistory.mockResolvedValue([
+      {
+        date: '2026-12-08',
+        totalSpaces: 3,
+        logicalUsedBytes: 10 * 1024 * 1024,
+        trashUsedBytes: 1024 * 1024,
+        historyUsedBytes: 2 * 1024 * 1024,
+        uniquePhysicalBytes: 5 * 1024 * 1024,
+        blobCount: 42,
+        recordedAt: '2026-12-08T00:00:00Z',
+      },
+    ])
   })
 
   it('renders Storage Capacity & GC metrics and triggers scheduled jobs & usage reconcile', async () => {
@@ -348,9 +364,53 @@ describe('P2 Ops Panels (Capacity & GC, Maintenance, Cluster, Secrets)', () => {
     mockRetryAdminJob.mockResolvedValue({ id: 'job-fail', state: 'pending' })
 
     const capScreen = await withQueryClient(<CapacityGcPanel />)
+    await expect.element(capScreen.getByTestId('storage-capacity-history-card')).toBeVisible()
     await userEvent.click(capScreen.getByTestId('job-cancel-job-run'))
     expect(mockCancelAdminJob).toHaveBeenCalledWith('job-run')
     await userEvent.click(capScreen.getByTestId('job-retry-job-fail'))
     expect(mockRetryAdminJob).toHaveBeenCalledWith('job-fail', true)
+  })
+
+  it('displays keyring encryption status and executes envelope rotation with per-domain summary', async () => {
+    useAuthStore.setState({
+      bearerToken: 'elevated-rotate-token',
+      bearerExpiresAt: null,
+      isSuperAdmin: true,
+      permissions: ['*'],
+    })
+    mockGetAdminSecretsOverview.mockResolvedValue({
+      configured: false,
+      provider: 'local',
+      resources: [],
+      localSigningSecret: { configured: true, source: 'STORAGE_SIGNING_SECRET' },
+      encryption: {
+        enabled: true,
+        activeKeyId: 'kek-2026-q4',
+        keyCount: 2,
+        source: 'env:KANRI_ENVELOPE_KEYRING',
+        rotators: ['accounts.totp', 'auditquery.siem'],
+      },
+    } satisfies AdminAPI.AdminSecretsOverview)
+    mockRotateAdminSecretEnvelopes.mockResolvedValue({
+      activeKeyId: 'kek-2026-q4',
+      totalScanned: 15,
+      totalRotated: 11,
+      totalFailed: 0,
+      results: [
+        { target: 'accounts.totp', scanned: 10, rotated: 8, failed: 0 },
+        { target: 'auditquery.siem', scanned: 5, rotated: 3, failed: 0 },
+      ],
+    } satisfies AdminAPI.RotateEnvelopesResult)
+
+    const screen = await withQueryClient(<SecretsPanel />)
+    await expect.element(screen.getByTestId('secrets-encryption-card')).toBeVisible()
+    await expect.element(screen.getByTestId('secrets-active-key-id')).toHaveTextContent('kek-2026-q4')
+
+    await userEvent.click(screen.getByTestId('secrets-rotate-envelopes-btn'))
+    await userEvent.click(screen.getByRole('button', { name: 'Rotate Encryption Envelopes' }).last())
+
+    expect(mockRotateAdminSecretEnvelopes).toHaveBeenCalledWith('elevated-rotate-token')
+    await expect.element(screen.getByTestId('secrets-rotation-result')).toHaveTextContent('accounts.totp')
+    await expect.element(screen.getByTestId('secrets-rotation-result')).toHaveTextContent('11 rotated')
   })
 })

@@ -87,9 +87,10 @@ type Store struct {
 	broker         realtime.Broker
 	validationMode string
 
-	lastSeenMu      sync.Mutex
-	pendingLastSeen map[string]int64
-	flusherMu       sync.Mutex
+	lastSeenMu         sync.Mutex
+	pendingLastSeen    map[string]int64
+	pendingDailyActive map[string]int64
+	flusherMu          sync.Mutex
 	stopFlusher     chan struct{}
 	flusherDone     chan struct{}
 	revokedMu       sync.RWMutex
@@ -101,9 +102,10 @@ func New(handle datastore.Handle) *Store {
 	return &Store{
 		handle:          handle,
 		jumpPolicy:      identifier.NewJumpTable(),
-		validationMode:  ValidationModeCoherent,
-		pendingLastSeen: map[string]int64{},
-		revokedAfter:    map[string]int64{},
+		validationMode:     ValidationModeCoherent,
+		pendingLastSeen:    map[string]int64{},
+		pendingDailyActive: map[string]int64{},
+		revokedAfter:       map[string]int64{},
 	}
 }
 
@@ -162,6 +164,7 @@ func (s *Store) PurgeCaches() {
 	}
 	s.lastSeenMu.Lock()
 	clear(s.pendingLastSeen)
+	clear(s.pendingDailyActive)
 	s.lastSeenMu.Unlock()
 	s.revokedMu.Lock()
 	clear(s.revokedAfter)
@@ -401,6 +404,7 @@ func (s *Store) runLastSeenFlusher(ctx context.Context, stopCh <-chan struct{}) 
 }
 
 func (s *Store) flushPendingLastSeen(ctx context.Context) {
+	s.flushPendingDailyActive(ctx)
 	s.lastSeenMu.Lock()
 	if len(s.pendingLastSeen) == 0 {
 		s.lastSeenMu.Unlock()

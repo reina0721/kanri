@@ -14,6 +14,8 @@ import {
   Trash2,
 } from 'lucide-react'
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -74,12 +76,20 @@ export function CapacityGcPanel() {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [jobKindFilter, setJobKindFilter] = useState('')
+  const [historyDays, setHistoryDays] = useState<7 | 30 | 90>(30)
   const [triggeringId, setTriggeringId] = useState<string | null>(null)
   const [mutatingJobId, setMutatingJobId] = useState<string | null>(null)
 
   const globalQ = useQuery({
     queryKey: ['admin-storage-usage-global'],
     queryFn: () => adminAPI.getGlobalStorageUsage(),
+  })
+
+  const historyQ = useQuery({
+    queryKey: ['admin-storage-usage-history', historyDays],
+    queryFn: () => adminAPI.getStorageUsageHistory(historyDays),
+    staleTime: 30_000,
+    retry: false,
   })
 
   const deptQ = useQuery({
@@ -173,6 +183,16 @@ export function CapacityGcPanel() {
   const spaces = spacesQ.data ?? []
   const schedules = schedulesQ.data ?? []
   const jobs = jobsQ.data?.items ?? []
+
+  const historyChartData = useMemo(
+    () =>
+      (historyQ.data ?? []).map((pt) => ({
+        date: pt.date.slice(5),
+        logicalMB: Number((pt.logicalUsedBytes / (1024 * 1024)).toFixed(2)),
+        physicalMB: Number((pt.uniquePhysicalBytes / (1024 * 1024)).toFixed(2)),
+      })),
+    [historyQ.data],
+  )
 
   const deptChartData = useMemo(() => {
     const depts = deptQ.data ?? []
@@ -270,6 +290,71 @@ export function CapacityGcPanel() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Daily Capacity Growth AreaChart */}
+      <Card data-testid='storage-capacity-history-card'>
+        <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-2 pb-2'>
+          <div>
+            <CardTitle className='text-base'>{t('storage.capacity.historyChartTitle')}</CardTitle>
+            <CardDescription className='text-xs'>
+              {t('storage.capacity.historyChartDesc')}
+            </CardDescription>
+          </div>
+          <div className='flex items-center gap-1 rounded-md border bg-background p-0.5'>
+            {([7, 30, 90] as const).map((d) => (
+              <Button
+                key={d}
+                type='button'
+                size='sm'
+                variant={historyDays === d ? 'secondary' : 'ghost'}
+                className='h-7 px-2.5 text-xs'
+                onClick={() => setHistoryDays(d)}
+                data-testid={`storage-history-range-${d}d`}
+              >
+                {t('dashboard.rangeDays', { days: d })}
+              </Button>
+            ))}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {historyChartData.length === 0 ? (
+            <p className='py-8 text-center text-xs text-muted-foreground'>
+              {t('storage.capacity.historyChartEmpty')}
+            </p>
+          ) : (
+            <div className='h-60 w-full'>
+              <ResponsiveContainer width='100%' height='100%'>
+                <AreaChart
+                  data={historyChartData}
+                  margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
+                >
+                  <CartesianGrid strokeDasharray='3 3' className='stroke-muted' />
+                  <XAxis dataKey='date' tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} unit=' MB' />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Area
+                    type='monotone'
+                    dataKey='logicalMB'
+                    name={t('storage.capacity.chartLogical')}
+                    stroke='#3b82f6'
+                    fill='#3b82f6'
+                    fillOpacity={0.18}
+                  />
+                  <Area
+                    type='monotone'
+                    dataKey='physicalMB'
+                    name={t('storage.capacity.chartPhysical')}
+                    stroke='#10b981'
+                    fill='#10b981'
+                    fillOpacity={0.22}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Department Storage BarChart */}
       <Card>

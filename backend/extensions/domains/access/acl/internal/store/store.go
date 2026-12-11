@@ -1426,6 +1426,42 @@ func (s *Store) RevokeDirectRulesForAccount(ctx context.Context, accountID strin
 	return deleted, nil
 }
 
+// ListSpaceManagers returns deduplicated account IDs explicitly granted manage_acl
+// on the space via active user-scoped allow rules.
+func (s *Store) ListSpaceManagers(ctx context.Context, spaceID string) ([]string, error) {
+	if s == nil || strings.TrimSpace(spaceID) == "" {
+		return nil, nil
+	}
+	snap, err := s.loadSpaceSnapshot(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	now := clock.Now(s.clock).UnixMilli()
+	seen := make(map[string]struct{})
+	out := make([]string, 0)
+	for _, r := range snap.Rules {
+		if r.Effect != api.EffectAllow || r.TargetKind != api.TargetSpace || r.PrincipalKind != api.PrincipalUser {
+			continue
+		}
+		if r.ExpiresAt != nil && *r.ExpiresAt > 0 && *r.ExpiresAt <= now {
+			continue
+		}
+		if !slices.Contains(r.Capabilities, api.CapManageACL) {
+			continue
+		}
+		uid := strings.TrimSpace(r.PrincipalID)
+		if uid == "" {
+			continue
+		}
+		if _, dup := seen[uid]; dup {
+			continue
+		}
+		seen[uid] = struct{}{}
+		out = append(out, uid)
+	}
+	return out, nil
+}
+
 // FormatDebugSummary helps internal tests verify snapshot counts.
 func (s *Store) FormatDebugSummary(snap engine.SpaceSnapshot) string {
 	return fmt.Sprintf("space=%s rules=%d breaks=%d", snap.SpaceID, len(snap.Rules), len(snap.BreakInheritance))

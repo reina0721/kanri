@@ -250,6 +250,21 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 	if in.InlineText != nil {
 		source = api.SourceWebEdit
 	}
+	if !validLifecycleStatus(in.LifecycleStatus) || in.ReviewCycleDays < 0 || in.ReviewCycleDays > 3650 {
+		return api.Node{}, api.ErrInvalidInput
+	}
+	ownerID := strings.TrimSpace(in.OwnerAccountID)
+	if ownerID == "" {
+		ownerID = in.Actor.AccountID
+	}
+	var nextReviewAt *int64
+	if in.ReviewCycleDays > 0 {
+		baseMs := in.Now
+		if in.EffectiveAt != nil && *in.EffectiveAt > 0 {
+			baseMs = *in.EffectiveAt
+		}
+		nextReviewAt = computeNextReviewAt(baseMs, in.ReviewCycleDays)
+	}
 	doc := nodeDoc{
 		NodeID:           nodeID,
 		SpaceID:          in.SpaceID,
@@ -266,6 +281,12 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 		PreviewKind:      spaces.ClassifyPreviewKind(dispName, mimeType),
 		ETag:             blobInfo.SHA256,
 		Tags:             spaces.NormalizeTags(in.Tags),
+		OwnerAccountID:   ownerID,
+		LifecycleStatus:  normalizeLifecycleStatus(in.LifecycleStatus),
+		EffectiveAt:      in.EffectiveAt,
+		ReviewCycleDays:  in.ReviewCycleDays,
+		NextReviewAt:     nextReviewAt,
+		CustomProperties: in.CustomProperties,
 		CreatedBy:        in.Actor.AccountID,
 		CreatedAt:        in.Now,
 		UpdatedBy:        in.Actor.AccountID,
@@ -315,6 +336,9 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 	if err != nil {
 		return api.Node{}, err
 	}
+	s.syncNodeLinks(ctx, in.SpaceID, doc.NodeID, doc.Name, doc.MIMEType, doc.BlobHash, in.InlineText, in.Now)
+	s.pinIfProtected(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, doc.OwnerAccountID, doc.CreatedAt, doc.BlobHash)
+	s.trackNodeMetric(in.SpaceID, doc.NodeID, 0, 0, 1)
 	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source)
 	s.emitDomainEvent(ctx, "node.created", in.SpaceID, doc.NodeID, in.Actor.AccountID, map[string]any{
 		"name": doc.Name, "kind": doc.Kind, "blobHash": doc.BlobHash, "sizeBytes": doc.SizeBytes, "versionNo": doc.CurrentVersionNo, "source": source,
@@ -355,6 +379,9 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 		if pol, pErr := s.policyEval.EffectiveNodePolicy(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs); pErr == nil && pol.ApprovalRequired {
 			return api.Node{}, api.ErrApprovalRequired
 		}
+	}
+	if err := s.checkRetention(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, doc.OwnerAccountID, doc.CreatedAt, "overwrite", in.Actor.SuperAdmin); err != nil {
+		return api.Node{}, err
 	}
 	resolved, err := s.resolveContentBlob(ctx, in.InlineText, in.BlobHash, doc.Name, in.MIMEType, in.Actor.AccountID, in.Now)
 	if err != nil {
@@ -487,6 +514,9 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 	if err != nil {
 		return api.Node{}, err
 	}
+	s.syncNodeLinks(ctx, in.SpaceID, updated.NodeID, updated.Name, updated.MIMEType, updated.BlobHash, in.InlineText, in.Now)
+	s.pinIfProtected(ctx, in.SpaceID, updated.NodeID, updated.AncestorIDs, updated.OwnerAccountID, updated.CreatedAt, updated.BlobHash)
+	s.trackNodeMetric(in.SpaceID, updated.NodeID, 0, 0, 1)
 	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source)
 	s.emitDomainEvent(ctx, "node.updated", in.SpaceID, updated.NodeID, in.Actor.AccountID, map[string]any{
 		"name": updated.Name, "kind": updated.Kind, "blobHash": updated.BlobHash, "sizeBytes": updated.SizeBytes, "versionNo": updated.CurrentVersionNo, "source": source,
@@ -508,6 +538,9 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 		if _, err := s.requireVisibleAndCap(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, in.Actor, capRenameMove); err != nil {
 			return api.Node{}, err
 		}
+		if err := s.checkRetention(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, doc.OwnerAccountID, doc.CreatedAt, "move", in.Actor.SuperAdmin); err != nil {
+			return api.Node{}, err
+		}
 		if s.locks != nil && doc.Kind == api.NodeKindFile {
 			lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, doc.NodeID, in.Actor.AccountID)
 			if lkErr != nil {
@@ -522,6 +555,14 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 			return api.Node{}, err
 		}
 	}
+
+	if in.LifecycleStatus != nil && !validLifecycleStatus(*in.LifecycleStatus) {
+		return api.Node{}, api.ErrInvalidInput
+	}
+	if in.ReviewCycleDays != nil && (*in.ReviewCycleDays < 0 || *in.ReviewCycleDays > 3650) {
+		return api.Node{}, api.ErrInvalidInput
+	}
+	metaChanged := in.HasTags || in.OwnerAccountID != nil || in.LifecycleStatus != nil || in.EffectiveAt != nil || in.ClearEffectiveAt || in.ReviewCycleDays != nil || in.HasCustomProperties
 
 	newName := doc.Name
 	newNorm := doc.NormalizedName
@@ -586,6 +627,37 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 		}
 		if in.HasTags {
 			upd = upd.Set("tags", spaces.NormalizeTags(in.Tags))
+		}
+		if in.OwnerAccountID != nil {
+			upd = upd.Set("ownerAccountId", strings.TrimSpace(*in.OwnerAccountID))
+		}
+		if in.LifecycleStatus != nil {
+			upd = upd.Set("lifecycleStatus", normalizeLifecycleStatus(*in.LifecycleStatus))
+		}
+		if in.ClearEffectiveAt {
+			upd = upd.Unset("effectiveAt")
+		} else if in.EffectiveAt != nil {
+			upd = upd.Set("effectiveAt", *in.EffectiveAt)
+		}
+		if in.ReviewCycleDays != nil {
+			days := *in.ReviewCycleDays
+			upd = upd.Set("reviewCycleDays", days)
+			if days > 0 {
+				baseMs := in.Now
+				if doc.LastReviewedAt != nil && *doc.LastReviewedAt > 0 {
+					baseMs = *doc.LastReviewedAt
+				} else if in.EffectiveAt != nil && *in.EffectiveAt > 0 {
+					baseMs = *in.EffectiveAt
+				} else if doc.EffectiveAt != nil && *doc.EffectiveAt > 0 {
+					baseMs = *doc.EffectiveAt
+				}
+				upd = upd.Set("nextReviewAt", baseMs+int64(days)*24*60*60*1000)
+			} else {
+				upd = upd.Unset("nextReviewAt")
+			}
+		}
+		if in.HasCustomProperties {
+			upd = upd.Set("customProperties", in.CustomProperties)
 		}
 		found, err := nodesCol.FindOneAndUpdate(
 			txCtx,
@@ -695,10 +767,17 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 	if revNo > 0 {
 		if in.Name != nil {
 			s.invalidateNodeName(in.SpaceID, updated.NodeID)
+			if updated.Kind == api.NodeKindFile && updated.Name != doc.Name {
+				s.rewriteIncomingWikilinks(ctx, in.SpaceID, updated.NodeID, doc.Name, updated.Name, in.Actor, in.Now)
+			}
 		}
 		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize)
 		s.emitDomainEvent(ctx, "node.moved", in.SpaceID, updated.NodeID, in.Actor.AccountID, map[string]any{
 			"name": updated.Name, "oldPath": oldPath, "newPath": newPath,
+		})
+	} else if metaChanged {
+		s.emitDomainEvent(ctx, "node.updated", in.SpaceID, updated.NodeID, in.Actor.AccountID, map[string]any{
+			"name": updated.Name, "kind": updated.Kind, "metadataUpdated": true,
 		})
 	}
 	dec, _ := s.evalNode(ctx, in.SpaceID, updated.NodeID, updated.AncestorIDs, in.Actor)
@@ -743,6 +822,9 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 		return err
 	}
 	if _, err := s.requireVisibleAndCap(ctx, spaceID, doc.NodeID, doc.AncestorIDs, actor, capDelete); err != nil {
+		return err
+	}
+	if err := s.checkRetention(ctx, spaceID, doc.NodeID, doc.AncestorIDs, doc.OwnerAccountID, doc.CreatedAt, "delete", actor.SuperAdmin); err != nil {
 		return err
 	}
 	if s.locks != nil && doc.Kind == api.NodeKindFile {
@@ -876,6 +958,7 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 	if err != nil {
 		return err
 	}
+	s.cleanupNodeLinks(ctx, spaceID, []string{doc.NodeID})
 	s.invalidateNodeName(spaceID, doc.NodeID)
 	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceWebOrganize)
 	s.emitDomainEvent(ctx, "node.deleted", spaceID, doc.NodeID, actor.AccountID, map[string]any{
@@ -1379,8 +1462,11 @@ func (s *Store) PurgeTrashNode(ctx context.Context, spaceID, nodeID string, acto
 	if _, err := s.requireVisibleAndCap(ctx, spaceID, doc.NodeID, doc.AncestorIDs, actor, capManageACL); err != nil {
 		return err
 	}
+	if err := s.checkRetention(ctx, spaceID, doc.NodeID, doc.AncestorIDs, doc.OwnerAccountID, doc.CreatedAt, "purge", actor.SuperAdmin); err != nil {
+		return err
+	}
 	var purgedIDs []string
-	return s.withACLLifecycle(
+	err = s.withACLLifecycle(
 		ctx,
 		func(txCtx context.Context, txStore datastore.Store) error {
 			nodesCol := txStore.Collection(colNodes)
@@ -1434,9 +1520,18 @@ func (s *Store) PurgeTrashNode(ctx context.Context, spaceID, nodeID string, acto
 		},
 		nil,
 	)
+	if err != nil {
+		return err
+	}
+	s.cleanupNodeLinks(ctx, spaceID, purgedIDs)
+	return nil
 }
 
 // --- Controlled Shares ---
+
+func compareSharePassword(hash, password string) error {
+	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
+}
 
 func hashShareToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
@@ -1849,6 +1944,10 @@ func ReferencedBlobHashes(ctx context.Context, st datastore.Store) (map[string]s
 }
 
 func PurgeExpiredTrash(ctx context.Context, router datastore.Router, handle datastore.Handle, aclLifecycle ACLLifecycle, now int64) (int64, error) {
+	return PurgeExpiredTrashWithRetention(ctx, router, handle, aclLifecycle, nil, now)
+}
+
+func PurgeExpiredTrashWithRetention(ctx context.Context, router datastore.Router, handle datastore.Handle, aclLifecycle ACLLifecycle, retention RetentionGuard, now int64) (int64, error) {
 	st, err := handle.Store()
 	if err != nil {
 		return 0, err
@@ -1865,11 +1964,7 @@ func PurgeExpiredTrash(ctx context.Context, router datastore.Router, handle data
 			days = defaultTrashRetentionDays
 		}
 		cutoff := now - int64(days)*int64(24*time.Hour/time.Millisecond)
-		rows, err := datastore.FindAll[struct {
-			NodeID    string `ds:"nodeId"`
-			Kind      string `ds:"kind"`
-			SizeBytes int64  `ds:"sizeBytes"`
-		}](
+		rows, err := datastore.FindAll[nodeDoc](
 			ctx,
 			st.Collection(colNodes),
 			datastore.And(
@@ -1877,7 +1972,6 @@ func PurgeExpiredTrash(ctx context.Context, router datastore.Router, handle data
 				datastore.Exists("deletedAt", true),
 				datastore.Lte("deletedAt", cutoff),
 			),
-			datastore.WithProjection("nodeId", "kind", "sizeBytes"),
 			datastore.WithPrimaryRead(),
 		)
 		if err != nil {
@@ -1886,11 +1980,26 @@ func PurgeExpiredTrash(ctx context.Context, router datastore.Router, handle data
 		ids := make([]string, 0, len(rows))
 		var purgedTrashBytes int64
 		for _, row := range rows {
-			if row.NodeID != "" {
-				ids = append(ids, row.NodeID)
-				if row.Kind == api.NodeKindFile {
-					purgedTrashBytes += max(row.SizeBytes, 0)
+			if row.NodeID == "" {
+				continue
+			}
+			if retention != nil {
+				res, rErr := retention.CheckAllowed(ctx, RetentionCheckInput{
+					SpaceID:        sp.SpaceID,
+					NodeID:         row.NodeID,
+					AncestorIDs:    row.AncestorIDs,
+					OwnerAccountID: row.OwnerAccountID,
+					NodeCreatedAt:  row.CreatedAt,
+					Operation:      "purge",
+				})
+				if rErr != nil || !res.Allowed {
+					// Fail closed: skip protected nodes under Legal Hold or WORM retention.
+					continue
 				}
+			}
+			ids = append(ids, row.NodeID)
+			if row.Kind == api.NodeKindFile {
+				purgedTrashBytes += max(row.SizeBytes, 0)
 			}
 		}
 		if len(ids) == 0 {

@@ -460,6 +460,10 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 						continue
 					}
 				}
+				if rErr := s.checkRetention(ctx, in.SpaceID, existing.NodeID, existing.AncestorIDs, existing.OwnerAccountID, existing.CreatedAt, "overwrite", in.SuperAdmin); rErr != nil {
+					res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "retention_protected"})
+					continue
+				}
 				deltaBytes = max(op.SizeBytes-existing.SizeBytes, 0)
 				if op.BaseVersionNo > 0 && existing.CurrentVersionNo != op.BaseVersionNo {
 					res.Conflicts = append(res.Conflicts, api.SyncConflict{
@@ -534,6 +538,16 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 				res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "missing_sync_move_permission"})
 				continue
 			}
+			if s.locks != nil && src.Kind == api.NodeKindFile {
+				if lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, src.NodeID, in.AccountID); lkErr != nil || !lk.Allowed {
+					res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "node_locked"})
+					continue
+				}
+			}
+			if rErr := s.checkRetention(ctx, in.SpaceID, src.NodeID, src.AncestorIDs, src.OwnerAccountID, src.CreatedAt, "move", in.SuperAdmin); rErr != nil {
+				res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "retention_protected"})
+				continue
+			}
 			res.AcceptedOps = append(res.AcceptedOps, op)
 
 		case api.SyncOpDelete:
@@ -543,6 +557,16 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 			dec, err := s.evalNode(ctx, in.SpaceID, existing.NodeID, existing.AncestorIDs, actor)
 			if err != nil || !hasCap(dec, capSyncPush) || !hasCap(dec, capDelete) {
 				res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "missing_sync_delete_permission"})
+				continue
+			}
+			if s.locks != nil && existing.Kind == api.NodeKindFile {
+				if lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, existing.NodeID, in.AccountID); lkErr != nil || !lk.Allowed {
+					res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "node_locked"})
+					continue
+				}
+			}
+			if rErr := s.checkRetention(ctx, in.SpaceID, existing.NodeID, existing.AncestorIDs, existing.OwnerAccountID, existing.CreatedAt, "delete", in.SuperAdmin); rErr != nil {
+				res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "retention_protected"})
 				continue
 			}
 			if existing.Kind == api.NodeKindFile && op.BaseVersionNo > 0 && existing.CurrentVersionNo != op.BaseVersionNo {

@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"io"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
@@ -65,6 +67,55 @@ type LocksChecker interface {
 	CheckWriteAllowed(ctx context.Context, spaceID, nodeID, accountID string) (LockCheckResult, error)
 }
 
+type batchLocksChecker interface {
+	CheckWriteAllowedBatch(ctx context.Context, spaceID string, nodeIDs []string, accountID string) (map[string]LockCheckResult, error)
+}
+
+type RetentionCheckInput = struct {
+	SpaceID        string
+	NodeID         string
+	AncestorIDs    []string
+	OwnerAccountID string
+	NodeCreatedAt  int64
+	Operation      string
+	NewTrashDays   int
+	ActorIsAdmin   bool
+}
+
+type RetentionCheckResult = struct {
+	Allowed       bool
+	BlockedBy     string
+	HoldID        string
+	PolicyID      string
+	CaseNumber    string
+	RetainUntilAt int64
+	Reason        string
+}
+
+type RetentionGuard interface {
+	CheckAllowed(ctx context.Context, in RetentionCheckInput) (RetentionCheckResult, error)
+	PinBlob(ctx context.Context, blobHash, sourceType, sourceID, spaceID, nodeID string, retainUntil int64) error
+}
+
+type NotifyInput = struct {
+	RecipientAccountID string
+	Kind               string
+	Title              string
+	Body               string
+	SpaceID            string
+	NodeID             string
+	ResourceID         string
+	ActorAccountID     string
+}
+
+type NotificationsDispatcher interface {
+	Dispatch(ctx context.Context, in NotifyInput) error
+}
+
+type blobOpener interface {
+	OpenBlob(ctx context.Context, sha256 string) (io.ReadCloser, BlobInfo, error)
+}
+
 type FulltextHit = struct {
 	SpaceID string
 	NodeID  string
@@ -78,13 +129,17 @@ type FulltextSearchResult = struct {
 }
 
 type SearchFilters = struct {
-	Tags          []string
-	MIMEPrefix    string
-	UpdatedAfter  int64
-	UpdatedBefore int64
-	UpdatedBy     string
-	MinBytes      int64
-	MaxBytes      int64
+	Tags            []string
+	MIMEPrefix      string
+	UpdatedAfter    int64
+	UpdatedBefore   int64
+	UpdatedBy       string
+	OwnerAccountID  string
+	LifecycleStatus string
+	ReviewDueBefore int64
+	Properties      []string
+	MinBytes        int64
+	MaxBytes        int64
 }
 
 type FulltextSearchProvider interface {
@@ -126,6 +181,9 @@ type Extensions struct {
 	Search           FulltextSearchProvider
 	Cache            hotcache.Factory
 	Broker           realtime.Broker
+	Retention        RetentionGuard
+	PreviewConverter docpreview.Converter
+	Notifications    NotificationsDispatcher
 }
 
 func (s *Store) SetExtensions(ext Extensions) {
@@ -144,6 +202,9 @@ func (s *Store) SetExtensions(ext Extensions) {
 	s.locks = ext.Locks
 	s.search = ext.Search
 	s.broker = ext.Broker
+	s.retention = ext.Retention
+	s.previewConv = ext.PreviewConverter
+	s.notifications = ext.Notifications
 	if ext.Cache != nil && s.spaceCache == nil {
 		if ns, err := ext.Cache.Namespace(hotcache.Spec{
 			Name:       "spaces-meta",

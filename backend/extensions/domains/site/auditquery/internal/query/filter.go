@@ -201,6 +201,14 @@ func hashNamedReference(kind, suffix string) (string, bool) {
 		return audit.Ref("maintenance", suffix).String(), true
 	case "job":
 		return audit.Ref("job", suffix).String(), true
+	case "legal_hold":
+		return audit.Ref("legal_hold", suffix).String(), true
+	case "worm":
+		return audit.Ref("worm", suffix).String(), true
+	case "siem_sink":
+		return audit.Ref("siem_sink", suffix).String(), true
+	case "audit_chain":
+		return audit.Ref("audit_chain", suffix).String(), true
 	default:
 		return "", false
 	}
@@ -403,6 +411,9 @@ func EncodeCSV(facts []audit.Fact) ([]byte, error) {
 		"object",
 		"outcome",
 		"occurredAt",
+		"chainSeq",
+		"prevHash",
+		"entryHash",
 	}); err != nil {
 		return nil, err
 	}
@@ -410,6 +421,10 @@ func EncodeCSV(facts []audit.Fact) ([]byte, error) {
 		occurred := ""
 		if !f.OccurredAt.IsZero() {
 			occurred = f.OccurredAt.UTC().Format(time.RFC3339Nano)
+		}
+		seqStr := ""
+		if f.ChainSeq > 0 {
+			seqStr = strconv.FormatInt(f.ChainSeq, 10)
 		}
 		row := []string{
 			NeutralizeCSVCell(f.ID),
@@ -419,6 +434,9 @@ func EncodeCSV(facts []audit.Fact) ([]byte, error) {
 			NeutralizeCSVCell(f.Object),
 			NeutralizeCSVCell(f.Outcome),
 			NeutralizeCSVCell(occurred),
+			seqStr,
+			NeutralizeCSVCell(f.PrevHash),
+			NeutralizeCSVCell(f.EntryHash),
 		}
 		if err := w.Write(row); err != nil {
 			return nil, err

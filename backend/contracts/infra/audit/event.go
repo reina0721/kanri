@@ -100,6 +100,11 @@ func Confirm(ctx context.Context, recorder Recorder, event Event) (err error) {
 type Fact struct {
 	ID, CorrelationID, Action, Actor, Object, Outcome string
 	OccurredAt                                        time.Time
+	ChainStream                                       string
+	ChainSeq                                          int64
+	PrevHash                                          string
+	EntryHash                                         string
+	HashVersion                                       int
 }
 type Sink interface {
 	Store(context.Context, Fact) error

@@ -15,6 +15,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/contracts/spi"
@@ -49,6 +50,7 @@ type StoreInputs struct {
 	HotCache hotcache.Factory
 	Broker   realtime.Broker
 	Clock    clock.Source
+	Cipher   secrets.EnvelopeCipher
 	Units    spi.UnitSink
 }
 
@@ -64,8 +66,9 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		return StoreOutputs{}, errors.New("domains.runtimeconfig.store requires datastore router")
 	}
 	handle := in.Router.For(store.OwnerID)
+	backend := store.NewDatastoreBackend(handle, in.Cipher)
 	svc, err := store.NewService(store.Options{
-		Backend:  store.NewDatastoreBackend(handle),
+		Backend:  backend,
 		HotCache: in.HotCache,
 		Broker:   in.Broker,
 		Clock:    in.Clock,
@@ -89,6 +92,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 
 type HTTPInputs struct {
 	Routes    transport.Routes
+	Rotators  secrets.EnvelopeRotatorSink
 	Store     api.Store
 	Schemas   *Schemas
 	Guard     Guard
@@ -102,6 +106,18 @@ type HTTPInputs struct {
 func RegisterHTTP(in HTTPInputs) (out api.SiteConfigProvider, err error) {
 	if in.Routes == nil || in.Store == nil || in.Guard == nil || in.Responder == nil {
 		return nil, errors.New("domains.runtimeconfig.http requires routes, store, guard, and responder")
+	}
+	if in.Rotators != nil {
+		if rot, ok := in.Store.(interface {
+			RotateEnvelopes(context.Context) (secrets.RotationResult, error)
+		}); ok {
+			if err := in.Rotators.AddRotator(secrets.EnvelopeRotator{
+				ID:     "runtimeconfig",
+				Rotate: rot.RotateEnvelopes,
+			}); err != nil {
+				return nil, err
+			}
+		}
 	}
 	schemas := in.Schemas
 	if schemas == nil {

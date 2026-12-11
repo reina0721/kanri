@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   ShieldCheck,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -34,10 +35,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { BlueprintsTab } from './blueprints-tab'
+import { PropertySchemaSheet } from './property-schema-sheet'
+import { GlobalTemplatesTab } from './templates-tab'
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '0 B'
@@ -60,13 +65,16 @@ export function SpacesPage() {
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
   const [ownerTeamId, setOwnerTeamId] = useState('')
+  const [blueprintId, setBlueprintId] = useState('')
   const [watermarkEnabled, setWatermarkEnabled] = useState(false)
+  const [watermarkOnDownload, setWatermarkOnDownload] = useState(false)
   const [watermarkTemplate, setWatermarkTemplate] = useState<string | undefined>(undefined)
   const [retentionDays, setRetentionDays] = useState('30')
   const [maxFileSizeMB, setMaxFileSizeMB] = useState('')
   const [quotaGB, setQuotaGB] = useState('')
   const [quotaWarningPercent, setQuotaWarningPercent] = useState('80')
 
+  const [schemaSpace, setSchemaSpace] = useState<adminAPI.Space | null>(null)
   const [archiveTarget, setArchiveTarget] = useState<adminAPI.Space | null>(null)
   const [unarchiveTarget, setUnarchiveTarget] = useState<adminAPI.Space | null>(null)
 
@@ -85,6 +93,16 @@ export function SpacesPage() {
     queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
   })
 
+  const blueprintsQ = useQuery({
+    queryKey: ['admin-space-blueprints'],
+    queryFn: () =>
+      typeof adminAPI.listSpaceBlueprints === 'function'
+        ? adminAPI.listSpaceBlueprints()
+        : Promise.resolve([]),
+    enabled: modalOpen && !editing,
+    retry: false,
+  })
+
   const previewOpen = modalOpen && watermarkEnabled
   const catalog = useQuery({
     queryKey: ['space-watermark-catalog'],
@@ -93,10 +111,15 @@ export function SpacesPage() {
     staleTime: Infinity,
   })
   const effectiveTemplate = watermarkTemplate ?? catalog.data?.defaultTemplate ?? ''
-  const [previewInput, setPreviewInput] = useState<{ template?: string; spaceName: string }>({ spaceName: '' })
+  const [previewInput, setPreviewInput] = useState<{ template?: string; spaceName: string }>({
+    spaceName: '',
+  })
   useEffect(() => {
     if (!previewOpen) return
-    const timer = window.setTimeout(() => setPreviewInput({ template: watermarkTemplate, spaceName: name }), 180)
+    const timer = window.setTimeout(
+      () => setPreviewInput({ template: watermarkTemplate, spaceName: name }),
+      180,
+    )
     return () => window.clearTimeout(timer)
   }, [previewOpen, watermarkTemplate, name])
   const sample = useQuery({
@@ -106,9 +129,11 @@ export function SpacesPage() {
     gcTime: 0,
   })
   const current = previewInput.template === watermarkTemplate && previewInput.spaceName === name
-  const result = previewInput.template === undefined && previewInput.spaceName === '' ? catalog : sample
+  const result =
+    previewInput.template === undefined && previewInput.spaceName === '' ? catalog : sample
 
   const teams = useMemo(() => teamsQ.data ?? [], [teamsQ.data])
+  const blueprints = useMemo(() => blueprintsQ.data ?? [], [blueprintsQ.data])
   const teamsById = useMemo(
     () => Object.fromEntries(teams.map((tm) => [tm.teamId, tm])),
     [teams],
@@ -124,7 +149,9 @@ export function SpacesPage() {
     setSlug('')
     setDescription('')
     setOwnerTeamId('')
+    setBlueprintId('')
     setWatermarkEnabled(false)
+    setWatermarkOnDownload(false)
     setWatermarkTemplate(undefined)
     setRetentionDays('30')
     setMaxFileSizeMB('')
@@ -139,7 +166,9 @@ export function SpacesPage() {
     setSlug(sp.slug)
     setDescription(sp.description || '')
     setOwnerTeamId(sp.ownerTeamId || '')
+    setBlueprintId('')
     setWatermarkEnabled(sp.watermarkEnabled)
+    setWatermarkOnDownload(Boolean(sp.watermarkOnDownload))
     setWatermarkTemplate(sp.watermarkTemplate ?? '')
     setRetentionDays(String(sp.trashRetentionDays || 30))
     setMaxFileSizeMB(
@@ -154,6 +183,19 @@ export function SpacesPage() {
     )
     setQuotaWarningPercent(String(sp.quotaWarningPercent || 80))
     setModalOpen(true)
+  }
+
+  const handleBlueprintSelect = (nextId: string) => {
+    setBlueprintId(nextId)
+    const bp = blueprints.find((b) => b.blueprintId === nextId)
+    if (!bp) return
+    if (bp.defaultTrashRetentionDays > 0) setRetentionDays(String(bp.defaultTrashRetentionDays))
+    if (bp.defaultQuotaBytes > 0) {
+      setQuotaGB(String(Number((bp.defaultQuotaBytes / (1024 * 1024 * 1024)).toFixed(2))))
+    }
+    setWatermarkEnabled(bp.defaultWatermarkEnabled)
+    setWatermarkOnDownload(bp.defaultWatermarkOnDownload)
+    if (bp.defaultWatermarkTemplate) setWatermarkTemplate(bp.defaultWatermarkTemplate)
   }
 
   const saveMut = useMutation({
@@ -172,6 +214,7 @@ export function SpacesPage() {
           description: description.trim(),
           ownerTeamId,
           watermarkEnabled,
+          watermarkOnDownload,
           watermarkTemplate: watermarkTemplate?.trim(),
           trashRetentionDays: Number(retentionDays) || 30,
           maxFileSizeBytes,
@@ -184,7 +227,9 @@ export function SpacesPage() {
         slug: slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-'),
         description: description.trim() || undefined,
         ownerTeamId: ownerTeamId || undefined,
+        blueprintId: blueprintId || undefined,
         watermarkEnabled,
+        watermarkOnDownload,
         watermarkTemplate: watermarkEnabled ? watermarkTemplate?.trim() : undefined,
         trashRetentionDays: Number(retentionDays) || 30,
         maxFileSizeBytes: maxFileSizeBytes || undefined,
@@ -259,189 +304,233 @@ export function SpacesPage() {
           </Button>
         </div>
 
-        <div className='flex flex-wrap items-center justify-between gap-3'>
-          <div className='flex items-center gap-1.5'>
-            {(['all', 'active', 'archived'] as const).map((st) => (
-              <Button
-                key={st}
-                size='sm'
-                variant={statusFilter === st ? 'default' : 'outline'}
-                onClick={() => setStatusFilter(st)}
-              >
-                {st === 'all'
-                  ? t('users.filterAll')
-                  : st === 'active'
-                    ? t('spaces.active')
-                    : t('spaces.archived')}
-              </Button>
-            ))}
-          </div>
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('spaces.searchPlaceholder')}
-            className='max-w-xs'
-          />
-        </div>
+        <Tabs defaultValue='spaces' className='space-y-4'>
+          <TabsList>
+            <TabsTrigger value='spaces' data-testid='spaces-tab-list'>
+              {t('spaces.tabs.spaces')}
+            </TabsTrigger>
+            <TabsTrigger value='blueprints' data-testid='spaces-tab-blueprints'>
+              {t('spaces.tabs.blueprints')}
+            </TabsTrigger>
+            <TabsTrigger value='templates' data-testid='spaces-tab-templates'>
+              {t('spaces.tabs.templates')}
+            </TabsTrigger>
+          </TabsList>
 
-        <div className='rounded-lg border bg-card'>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('spaces.name')}</TableHead>
-                <TableHead>{t('spaces.ownerCol')}</TableHead>
-                <TableHead>{t('spaces.usageCol')}</TableHead>
-                <TableHead>{t('spaces.policiesCol')}</TableHead>
-                <TableHead>{t('common.status')}</TableHead>
-                <TableHead className='text-right'>{t('common.actions')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredSpaces.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className='py-8 text-center text-muted-foreground'>
-                    {spacesQ.isLoading ? t('common.loading') : t('common.empty')}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredSpaces.map((sp) => {
-                  const ownerTeam = sp.ownerTeamId ? teamsById[sp.ownerTeamId] : undefined
-                  const creator = usersById[sp.ownerAccountId]
-                  const usedBytes = sp.logicalUsedBytes ?? 0
-                  const quotaBytes = sp.quotaBytes ?? 0
-                  const pct = quotaBytes > 0 ? Math.min(100, Math.round((usedBytes / quotaBytes) * 100)) : 0
-                  return (
-                    <TableRow key={sp.spaceId} data-testid={`space-row-${sp.slug}`}>
-                      <TableCell>
-                        <div className='font-medium'>{sp.name}</div>
-                        <div className='font-mono text-xs text-muted-foreground'>
-                          /{sp.slug} · Rev #{sp.headRevision}
-                        </div>
-                        {sp.description && (
-                          <p className='mt-0.5 max-w-xs truncate text-xs text-muted-foreground'>
-                            {sp.description}
-                          </p>
-                        )}
-                      </TableCell>
-                      <TableCell className='space-y-1 text-xs'>
-                        {ownerTeam ? (
-                          <Badge variant='secondary' className='gap-1 text-[11px]'>
-                            <Building2 className='size-3' />
-                            {ownerTeam.name}
-                          </Badge>
-                        ) : (
-                          <span className='text-muted-foreground'>{t('spaces.noOwnerTeam')}</span>
-                        )}
-                        <div className='text-[11px] text-muted-foreground'>
-                          {t('spaces.creatorLabel')}:{' '}
-                          {creator ? creator.nickname || creator.username : sp.ownerAccountId}
-                        </div>
-                      </TableCell>
-                      <TableCell className='space-y-1 text-xs'>
-                        <div className='flex items-center gap-3 text-muted-foreground'>
-                          <span className='inline-flex items-center gap-1'>
-                            <Folder className='size-3.5' />
-                            {sp.folderCount ?? 0}
-                          </span>
-                          <span className='inline-flex items-center gap-1'>
-                            <FileText className='size-3.5' />
-                            {sp.fileCount ?? 0}
-                          </span>
-                        </div>
-                        <div className='font-mono text-[11px]'>
-                          {formatBytes(usedBytes)}
-                          {quotaBytes > 0 ? ` / ${formatBytes(quotaBytes)} (${pct}%)` : ''}
-                        </div>
-                        {quotaBytes > 0 && (
-                          <div className='h-1.5 w-28 overflow-hidden rounded-full bg-muted'>
-                            <div
-                              className={`h-full ${
-                                pct >= (sp.quotaWarningPercent || 80)
-                                  ? 'bg-amber-500'
-                                  : 'bg-primary'
-                              }`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className='space-y-1 text-xs'>
-                        <div className='flex flex-wrap items-center gap-1'>
-                          {sp.watermarkEnabled ? (
-                            <Badge className='gap-1 bg-amber-500/15 text-[10px] text-amber-800 hover:bg-amber-500/20 dark:text-amber-200'>
-                              <ShieldCheck className='size-3' />
-                              {t('spaces.watermarkOn')}
-                            </Badge>
-                          ) : (
-                            <Badge variant='outline' className='text-[10px]'>
-                              {t('spaces.watermarkOff')}
-                            </Badge>
-                          )}
-                          <Badge variant='outline' className='text-[10px]'>
-                            {sp.trashRetentionDays}d
-                          </Badge>
-                          {sp.maxFileSizeBytes && sp.maxFileSizeBytes > 0 ? (
-                            <Badge variant='outline' className='font-mono text-[10px]'>
-                              ≤ {Math.round(sp.maxFileSizeBytes / (1024 * 1024))} MB
-                            </Badge>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {sp.archivedAt ? (
-                          <Badge variant='secondary'>{t('spaces.archived')}</Badge>
-                        ) : (
-                          <Badge
-                            variant='outline'
-                            className='text-emerald-700 dark:text-emerald-300'
-                          >
-                            {t('spaces.active')}
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className='text-right'>
-                        <div className='flex justify-end gap-1'>
-                          <Button
-                            size='sm'
-                            variant='outline'
-                            className='h-7 gap-1 text-xs'
-                            onClick={() => openEdit(sp)}
-                          >
-                            <Pencil className='size-3.5' />
-                            <span>{t('common.edit')}</span>
-                          </Button>
-                          {sp.archivedAt ? (
-                            <Button
-                              size='sm'
-                              variant='outline'
-                              className='h-7 gap-1 text-xs text-emerald-700 dark:text-emerald-300'
-                              onClick={() => setUnarchiveTarget(sp)}
-                              data-testid={`space-unarchive-${sp.slug}`}
-                            >
-                              <ArchiveRestore className='size-3.5' />
-                              <span>{t('spaces.unarchive')}</span>
-                            </Button>
-                          ) : (
-                            <Button
-                              size='sm'
-                              variant='ghost'
-                              className='h-7 gap-1 text-xs text-destructive'
-                              onClick={() => setArchiveTarget(sp)}
-                              data-testid={`space-archive-${sp.slug}`}
-                            >
-                              <Archive className='size-3.5' />
-                              <span>{t('spaces.archive')}</span>
-                            </Button>
-                          )}
-                        </div>
+          <TabsContent value='spaces' className='space-y-4'>
+            <div className='flex flex-wrap items-center justify-between gap-3'>
+              <div className='flex items-center gap-1.5'>
+                {(['all', 'active', 'archived'] as const).map((st) => (
+                  <Button
+                    key={st}
+                    size='sm'
+                    variant={statusFilter === st ? 'default' : 'outline'}
+                    onClick={() => setStatusFilter(st)}
+                  >
+                    {st === 'all'
+                      ? t('users.filterAll')
+                      : st === 'active'
+                        ? t('spaces.active')
+                        : t('spaces.archived')}
+                  </Button>
+                ))}
+              </div>
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('spaces.searchPlaceholder')}
+                className='max-w-xs'
+              />
+            </div>
+
+            <div className='rounded-lg border bg-card'>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t('spaces.name')}</TableHead>
+                    <TableHead>{t('spaces.ownerCol')}</TableHead>
+                    <TableHead>{t('spaces.usageCol')}</TableHead>
+                    <TableHead>{t('spaces.policiesCol')}</TableHead>
+                    <TableHead>{t('common.status')}</TableHead>
+                    <TableHead className='text-right'>{t('common.actions')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredSpaces.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className='py-8 text-center text-muted-foreground'>
+                        {spacesQ.isLoading ? t('common.loading') : t('common.empty')}
                       </TableCell>
                     </TableRow>
-                  )
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
+                  ) : (
+                    filteredSpaces.map((sp) => {
+                      const ownerTeam = sp.ownerTeamId ? teamsById[sp.ownerTeamId] : undefined
+                      const creator = usersById[sp.ownerAccountId]
+                      const usedBytes = sp.logicalUsedBytes ?? 0
+                      const quotaBytes = sp.quotaBytes ?? 0
+                      const pct =
+                        quotaBytes > 0
+                          ? Math.min(100, Math.round((usedBytes / quotaBytes) * 100))
+                          : 0
+                      return (
+                        <TableRow key={sp.spaceId} data-testid={`space-row-${sp.slug}`}>
+                          <TableCell>
+                            <div className='font-medium'>{sp.name}</div>
+                            <div className='font-mono text-xs text-muted-foreground'>
+                              /{sp.slug} · Rev #{sp.headRevision}
+                            </div>
+                            {sp.description && (
+                              <p className='mt-0.5 max-w-xs truncate text-xs text-muted-foreground'>
+                                {sp.description}
+                              </p>
+                            )}
+                          </TableCell>
+                          <TableCell className='space-y-1 text-xs'>
+                            {ownerTeam ? (
+                              <Badge variant='secondary' className='gap-1 text-[11px]'>
+                                <Building2 className='size-3' />
+                                {ownerTeam.name}
+                              </Badge>
+                            ) : (
+                              <span className='text-muted-foreground'>
+                                {t('spaces.noOwnerTeam')}
+                              </span>
+                            )}
+                            <div className='text-[11px] text-muted-foreground'>
+                              {t('spaces.creatorLabel')}:{' '}
+                              {creator ? creator.nickname || creator.username : sp.ownerAccountId}
+                            </div>
+                          </TableCell>
+                          <TableCell className='space-y-1 text-xs'>
+                            <div className='flex items-center gap-3 text-muted-foreground'>
+                              <span className='inline-flex items-center gap-1'>
+                                <Folder className='size-3.5' />
+                                {sp.folderCount ?? 0}
+                              </span>
+                              <span className='inline-flex items-center gap-1'>
+                                <FileText className='size-3.5' />
+                                {sp.fileCount ?? 0}
+                              </span>
+                            </div>
+                            <div className='font-mono text-[11px]'>
+                              {formatBytes(usedBytes)}
+                              {quotaBytes > 0 ? ` / ${formatBytes(quotaBytes)} (${pct}%)` : ''}
+                            </div>
+                            {quotaBytes > 0 && (
+                              <div className='h-1.5 w-28 overflow-hidden rounded-full bg-muted'>
+                                <div
+                                  className={`h-full ${
+                                    pct >= (sp.quotaWarningPercent || 80)
+                                      ? 'bg-amber-500'
+                                      : 'bg-primary'
+                                  }`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell className='space-y-1 text-xs'>
+                            <div className='flex flex-wrap items-center gap-1'>
+                              {sp.watermarkEnabled ? (
+                                <Badge className='gap-1 bg-amber-500/15 text-[10px] text-amber-800 hover:bg-amber-500/20 dark:text-amber-200'>
+                                  <ShieldCheck className='size-3' />
+                                  {t('spaces.watermarkOn')}
+                                </Badge>
+                              ) : (
+                                <Badge variant='outline' className='text-[10px]'>
+                                  {t('spaces.watermarkOff')}
+                                </Badge>
+                              )}
+                              {sp.watermarkOnDownload && (
+                                <Badge variant='secondary' className='text-[10px]'>
+                                  {t('spaces.watermarkOnDownloadBadge')}
+                                </Badge>
+                              )}
+                              <Badge variant='outline' className='text-[10px]'>
+                                {sp.trashRetentionDays}d
+                              </Badge>
+                              {sp.maxFileSizeBytes && sp.maxFileSizeBytes > 0 ? (
+                                <Badge variant='outline' className='font-mono text-[10px]'>
+                                  ≤ {Math.round(sp.maxFileSizeBytes / (1024 * 1024))} MB
+                                </Badge>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {sp.archivedAt ? (
+                              <Badge variant='secondary'>{t('spaces.archived')}</Badge>
+                            ) : (
+                              <Badge
+                                variant='outline'
+                                className='text-emerald-700 dark:text-emerald-300'
+                              >
+                                {t('spaces.active')}
+                              </Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className='text-right'>
+                            <div className='flex flex-wrap justify-end gap-1'>
+                              <Button
+                                size='sm'
+                                variant='outline'
+                                className='h-7 gap-1 text-xs'
+                                onClick={() => setSchemaSpace(sp)}
+                                data-testid={`space-schema-${sp.slug}`}
+                              >
+                                <SlidersHorizontal className='size-3.5' />
+                                <span>{t('spaces.schema.openBtn')}</span>
+                              </Button>
+                              <Button
+                                size='sm'
+                                variant='outline'
+                                className='h-7 gap-1 text-xs'
+                                onClick={() => openEdit(sp)}
+                              >
+                                <Pencil className='size-3.5' />
+                                <span>{t('common.edit')}</span>
+                              </Button>
+                              {sp.archivedAt ? (
+                                <Button
+                                  size='sm'
+                                  variant='outline'
+                                  className='h-7 gap-1 text-xs text-emerald-700 dark:text-emerald-300'
+                                  onClick={() => setUnarchiveTarget(sp)}
+                                  data-testid={`space-unarchive-${sp.slug}`}
+                                >
+                                  <ArchiveRestore className='size-3.5' />
+                                  <span>{t('spaces.unarchive')}</span>
+                                </Button>
+                              ) : (
+                                <Button
+                                  size='sm'
+                                  variant='ghost'
+                                  className='h-7 gap-1 text-xs text-destructive'
+                                  onClick={() => setArchiveTarget(sp)}
+                                  data-testid={`space-archive-${sp.slug}`}
+                                >
+                                  <Archive className='size-3.5' />
+                                  <span>{t('spaces.archive')}</span>
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </TabsContent>
+
+          <TabsContent value='blueprints'>
+            <BlueprintsTab />
+          </TabsContent>
+
+          <TabsContent value='templates'>
+            <GlobalTemplatesTab />
+          </TabsContent>
+        </Tabs>
 
         <Dialog open={modalOpen} onOpenChange={setModalOpen}>
           <DialogContent className='max-h-[85vh] overflow-y-auto sm:max-w-lg'>
@@ -457,6 +546,25 @@ export function SpacesPage() {
               }}
               className='space-y-4'
             >
+              {!editing && (
+                <div className='space-y-1'>
+                  <Label>{t('spaces.blueprintSelectLabel')}</Label>
+                  <select
+                    value={blueprintId}
+                    onChange={(e) => handleBlueprintSelect(e.target.value)}
+                    className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
+                    data-testid='space-form-blueprint'
+                  >
+                    <option value=''>{t('spaces.blueprintSelectBlank')}</option>
+                    {blueprints.map((bp) => (
+                      <option key={bp.blueprintId} value={bp.blueprintId}>
+                        {bp.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className='grid gap-3 sm:grid-cols-2'>
                 <div className='space-y-1'>
                   <Label>{t('spaces.name')}</Label>
@@ -580,6 +688,22 @@ export function SpacesPage() {
                     data-testid='space-form-watermark'
                   />
                 </div>
+                <div className='flex items-center justify-between'>
+                  <div>
+                    <Label htmlFor='space-wm-dl' className='cursor-pointer'>
+                      {t('spaces.watermarkOnDownload')}
+                    </Label>
+                    <p className='text-[11px] text-muted-foreground'>
+                      {t('spaces.watermarkOnDownloadHint')}
+                    </p>
+                  </div>
+                  <Switch
+                    id='space-wm-dl'
+                    checked={watermarkOnDownload}
+                    onCheckedChange={setWatermarkOnDownload}
+                    data-testid='space-form-watermark-download'
+                  />
+                </div>
                 {watermarkEnabled && (
                   <div className='space-y-2 border-t pt-3'>
                     <Label>{t('spaces.watermarkTemplate')}</Label>
@@ -607,7 +731,11 @@ export function SpacesPage() {
                     <div className='rounded border border-dashed bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground'>
                       {t('spaces.watermarkPreview')}:{' '}
                       <span className='font-medium text-foreground'>
-                        {current && result.error ? parseAdminError(result.error).message : current && result.data ? result.data.text : t('common.loading')}
+                        {current && result.error
+                          ? parseAdminError(result.error).message
+                          : current && result.data
+                            ? result.data.text
+                            : t('common.loading')}
                       </span>
                     </div>
                   </div>
@@ -625,6 +753,12 @@ export function SpacesPage() {
             </form>
           </DialogContent>
         </Dialog>
+
+        <PropertySchemaSheet
+          space={schemaSpace}
+          open={schemaSpace !== null}
+          onOpenChange={(o) => !o && setSchemaSpace(null)}
+        />
 
         <ConfirmDialog
           open={archiveTarget !== null}

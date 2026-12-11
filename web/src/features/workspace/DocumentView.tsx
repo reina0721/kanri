@@ -12,28 +12,43 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { SubmitApprovalModal } from '@/features/approvals/SubmitApprovalModal'
 import { ConflictMergeModal } from '@/features/editor/ConflictMergeModal'
 import type { MarkdownEditorRef } from '@/features/editor/MarkdownEditor'
 import { useExternalUnloadBlocker } from '@/features/editor/useExternalUnloadBlocker'
+import { BacklinksPanel } from '@/features/links/BacklinksPanel'
 import { extractTocEntries } from '@/features/preview/extractTocEntries'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
 import { TocDropdownButton } from '@/features/preview/TocDropdownButton'
 import { TocSidePanel } from '@/features/preview/TocSidePanel'
 import { useHeadingsSection } from '@/features/preview/useHeadingsSection'
+import { RetentionBadges } from '@/features/retention/RetentionBadges'
+import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft, type LocalDraftRecord } from '@/lib/draftStorage'
 import { resolveApiUrl } from '@/lib/api/client'
-import { isConflictError, isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
+import {
+  isApprovalRequiredError,
+  isConflictError,
+  isStepUpRequiredError,
+  mapApiError,
+} from '@/lib/api/errors'
+import * as linksAPI from '@/lib/api/links'
 import * as nodesAPI from '@/lib/api/nodes'
 import type { BreadcrumbItem, Space, SpaceNode, TextContentPayload } from '@/lib/api/types'
 import { getCodeLanguage, hasCapability, isMarkdownFile } from '@/lib/capabilities'
+import { sanitizeFilename } from '@/lib/windowsFilename'
 import { useDrawersStore } from '@/stores/drawers'
 import { useFavoritesStore } from '@/stores/favorites'
 import { useLayoutPortalsStore } from '@/stores/layoutPortals'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useTreeStore } from '@/stores/tree'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  CheckSquare,
   Download,
   Edit3,
+  GitPullRequestDraft,
   History,
   Loader2,
   Save,
@@ -49,6 +64,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
+import { DocumentMetadataBar } from './DocumentMetadataBar'
 
 const MarkdownEditor = lazy(() => import('@/features/editor/MarkdownEditor'))
 
@@ -75,10 +91,14 @@ export function DocumentView({
   const openAcl = useDrawersStore((s) => s.openAcl)
   const openHistory = useDrawersStore((s) => s.openHistory)
   const openShare = useDrawersStore((s) => s.openShare)
+  const openApprovals = useDrawersStore((s) => s.openApprovals)
   const isBookmarked = useFavoritesStore((s) => s.isBookmarked(space.spaceId, node.nodeId))
   const toggleBookmark = useFavoritesStore((s) => s.toggleBookmark)
   const tocPaneRoot = useLayoutPortalsStore((s) => s.tocPaneRoot)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
+  const approvalsEnabled = useSiteConfigStore((s) => s.config.features.approvalsEnabled)
+  const retention = useSpaceRetentionStatus(space.spaceId)
+  const queryClient = useQueryClient()
 
   const [loading, setLoading] = useState(true)
   const [doc, setDoc] = useState<TextContentPayload | null>(null)
@@ -86,6 +106,11 @@ export function DocumentView({
   const [changeNote, setChangeNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+
+  // Approval submission state (triggered manually or by spaces.approval_required)
+  const [approvalModalOpen, setApprovalModalOpen] = useState(false)
+  const [approvalTriggeredByPolicy, setApprovalTriggeredByPolicy] = useState(false)
+  const [approvalProposedContent, setApprovalProposedContent] = useState('')
 
   // Conflict state
   const [conflictOpen, setConflictOpen] = useState(false)
@@ -110,6 +135,26 @@ export function DocumentView({
   const canHistory = hasCapability(node.effectiveCapabilities, 'history_view')
   const canShare = hasCapability(node.effectiveCapabilities, 'share')
   const canManageAcl = hasCapability(node.effectiveCapabilities, 'manage_acl')
+  const canCreateSibling = hasCapability(space.effectiveCapabilities, 'create')
+
+  const backlinksQ = useQuery({
+    queryKey: ['node-backlinks', space.spaceId, node.nodeId],
+    queryFn: ({ signal }) => linksAPI.listNodeBacklinks(space.spaceId, node.nodeId, signal),
+    enabled: Boolean(space.spaceId && node.nodeId),
+    staleTime: 30_000,
+    retry: false,
+  })
+
+  const outgoingLinksQ = useQuery({
+    queryKey: ['node-outgoing-links', space.spaceId, node.nodeId],
+    queryFn: ({ signal }) => linksAPI.listNodeOutgoingLinks(space.spaceId, node.nodeId, signal),
+    enabled: Boolean(space.spaceId && node.nodeId),
+    staleTime: 30_000,
+    retry: false,
+  })
+
+  const backlinks = backlinksQ.data ?? []
+  const outgoingLinks = outgoingLinksQ.data ?? []
 
   const isDirty = Boolean(isEditing && doc && draft !== doc.content)
   useExternalUnloadBlocker(isDirty)
@@ -229,12 +274,21 @@ export function DocumentView({
         setConflictOpen(false)
         setRecoverableDraft(null)
         void clearLocalDraft(space.spaceId, node.nodeId)
+        void queryClient.invalidateQueries({ queryKey: ['node-backlinks', space.spaceId] })
+        void queryClient.invalidateQueries({
+          queryKey: ['node-outgoing-links', space.spaceId, node.nodeId],
+        })
         toast.success(
           t('viewer.savedToast', { version: updated.currentVersionNo ?? doc.versionNo + 1 }),
         )
         setSearchParams({})
       } catch (err) {
-        if (isConflictError(err)) {
+        if (isApprovalRequiredError(err)) {
+          setApprovalProposedContent(contentToSave)
+          setApprovalTriggeredByPolicy(true)
+          setApprovalModalOpen(true)
+          toast.info(mapApiError(err, t('errors.approvalRequired')).message)
+        } else if (isConflictError(err)) {
           try {
             const latest = await nodesAPI.readNodeTextContent(space.spaceId, node.nodeId)
             setServerConflictContent(latest.content)
@@ -251,7 +305,46 @@ export function DocumentView({
         setSaving(false)
       }
     },
-    [doc, draft, space.spaceId, node.nodeId, changeNote, upsertNode, onNodeUpdated, setSearchParams, t],
+    [
+      doc,
+      draft,
+      space.spaceId,
+      node.nodeId,
+      changeNote,
+      upsertNode,
+      onNodeUpdated,
+      setSearchParams,
+      queryClient,
+      t,
+    ],
+  )
+
+  const handleCreateMissingPage = useCallback(
+    async (rawTitle: string) => {
+      const cleanTitle = rawTitle.trim()
+      if (!cleanTitle) return
+      const filename = sanitizeFilename(
+        cleanTitle.includes('.') ? cleanTitle : `${cleanTitle}.md`,
+      )
+      try {
+        const created = await nodesAPI.createFile(space.spaceId, {
+          parentId: node.parentId || undefined,
+          name: filename,
+          content: `# ${cleanTitle}\n\n`,
+          mimeType: 'text/markdown',
+          changeNote: `Created from wikilink in ${node.name}`,
+        })
+        upsertNode(created)
+        void queryClient.invalidateQueries({
+          queryKey: ['node-outgoing-links', space.spaceId, node.nodeId],
+        })
+        toast.success(t('links.createdMissingPageToast', { name: created.name }))
+        navigate(`/s/${space.spaceId}/node/${created.nodeId}?mode=edit`)
+      } catch (err) {
+        toast.error(mapApiError(err, t('common.unknownError')).message)
+      }
+    },
+    [space.spaceId, node.parentId, node.name, node.nodeId, upsertNode, queryClient, navigate, t],
   )
 
   const handleSaveAsNewFile = async (newName: string, content: string) => {
@@ -408,6 +501,23 @@ export function DocumentView({
               <Save className="size-3.5" />
               <span>{saving ? t('common.saving') : t('viewer.saveDoc')}</span>
             </Button>
+            {approvalsEnabled && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={saving}
+                onClick={() => {
+                  setApprovalProposedContent(draft)
+                  setApprovalTriggeredByPolicy(false)
+                  setApprovalModalOpen(true)
+                }}
+                className="gap-1.5"
+                data-testid="editor-submit-approval-btn"
+              >
+                <GitPullRequestDraft className="size-3.5" />
+                <span>{t('approvals.submitForReviewBtn')}</span>
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"
@@ -496,16 +606,57 @@ export function DocumentView({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        <SubmitApprovalModal
+          open={approvalModalOpen}
+          onOpenChange={setApprovalModalOpen}
+          spaceId={space.spaceId}
+          nodeId={node.nodeId}
+          parentId={node.parentId}
+          targetName={node.name}
+          baseVersionNo={doc.versionNo}
+          mimeType={doc.mimeType}
+          proposedContent={approvalProposedContent || draft}
+          initialChangeNote={changeNote}
+          triggeredByPolicy={approvalTriggeredByPolicy}
+          onSubmitted={() => {
+            setChangeNote('')
+            setRecoverableDraft(null)
+            void clearLocalDraft(space.spaceId, node.nodeId)
+            setSearchParams({})
+          }}
+        />
       </div>
     )
   }
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-5 px-4 py-6 sm:px-8">
-      {isMd &&
-        tocPaneRoot &&
-        tocEntries.length > 0 &&
-        createPortal(<TocSidePanel sections={[headingsSection]} />, tocPaneRoot)}
+      {tocPaneRoot &&
+        createPortal(
+          isMd && tocEntries.length > 0 ? (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <TocSidePanel sections={[headingsSection]} />
+              <BacklinksPanel
+                currentSpaceId={space.spaceId}
+                backlinks={backlinks}
+                outgoingLinks={outgoingLinks}
+                loading={backlinksQ.isLoading}
+                onCreateMissingPage={canCreateSibling ? (title) => void handleCreateMissingPage(title) : undefined}
+              />
+            </div>
+          ) : (
+            <BacklinksPanel
+              standalone
+              currentSpaceId={space.spaceId}
+              backlinks={backlinks}
+              outgoingLinks={outgoingLinks}
+              loading={backlinksQ.isLoading}
+              onCreateMissingPage={canCreateSibling ? (title) => void handleCreateMissingPage(title) : undefined}
+            />
+          ),
+          tocPaneRoot,
+        )}
 
       <BreadcrumbsBar space={space} breadcrumbs={breadcrumbs} />
 
@@ -526,6 +677,7 @@ export function DocumentView({
                 {t('viewer.previewOnlyBadge')}
               </span>
             )}
+            <RetentionBadges status={retention.status} />
           </div>
           {(tags.length > 0 || canEdit) && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -639,8 +791,27 @@ export function DocumentView({
               <span>{t('tree.permissions')}</span>
             </Button>
           )}
+          {approvalsEnabled && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openApprovals(space.spaceId, 'space')}
+              className="gap-1.5"
+              data-testid="doc-approvals-btn"
+            >
+              <CheckSquare className="size-3.5" />
+              <span>{t('nav.approvals')}</span>
+            </Button>
+          )}
         </div>
       </div>
+
+      <DocumentMetadataBar
+        spaceId={space.spaceId}
+        node={node}
+        canEdit={canEdit}
+        onNodeUpdated={onNodeUpdated}
+      />
 
       <WatermarkShield
         enabled={Boolean(doc.watermarkEnabled)}
@@ -654,6 +825,8 @@ export function DocumentView({
               path={`s/${space.spaceId}/node/${node.nodeId}`}
               showToc={false}
               enableHeadlineLinks={false}
+              outgoingLinks={outgoingLinks}
+              onCreateMissingPage={canCreateSibling ? (title) => void handleCreateMissingPage(title) : undefined}
             />
           </div>
         ) : (
@@ -664,6 +837,15 @@ export function DocumentView({
           />
         )}
       </WatermarkShield>
+
+      <BacklinksPanel
+        inline
+        currentSpaceId={space.spaceId}
+        backlinks={backlinks}
+        outgoingLinks={outgoingLinks}
+        loading={backlinksQ.isLoading}
+        onCreateMissingPage={canCreateSibling ? (title) => void handleCreateMissingPage(title) : undefined}
+      />
     </div>
   )
 }

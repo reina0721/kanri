@@ -60,6 +60,18 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 账号安全页支持验证器登记、恢复码、经密码和实收验证码确认的邮箱登记，以及密码与验证码双重确认的关闭操作。登录需要强制绑定时，员工可先登记验证器或可用的邮箱。 [登记组件](../../../web/src/features/auth/FactorEnrollment.tsx)
   - PAT 权限卡片及已签发令牌按界面语言显示范围标题与说明，切换语言时刷新服务端说明。默认到期时间由签发端根据后台策略计算。
   - 个人访问令牌（`kr_pat_`）页签按 `security.pats` 配置动态控制启用状态、作用域白名单与有效期上限；同步设备页签展示各设备平台/系统/架构/IP/待擦除标记，支持经 Radix `AlertDialog` 确认后远程解绑（`/api/v1/me/tokens`、`/api/v1/sync/clients`）。
+- [x] **批量节点操作与流式 ZIP 打包下载**
+  - 目录视图（`FolderView`）支持列表/网格多选复选框、全选与底部浮动批量工具栏，提供批量移动、批量复制、批量标签编辑（`BatchTagsDialog`）、批量删除与流式 ZIP 打包下载（含 Step-Up 二次验证支持与跳过无权文件提示）。
+  - 回收站（`TrashPage`）支持多选批量还原与批量彻底清除；文件夹分享落地页（`ShareLandingPage`）支持在具备下载权限时一键打包下载整个分享目录为 ZIP。
+- [x] **多级审批提交与审核工作台（`features/approvals`）**
+  - 在启用 `approvalRequired` 的目录编辑保存时自动捕获 `spaces.approval_required` 并弹出审批提交向导（`SubmitApprovalModal`），支持配置单级或多级串行审批链（审核人、会签人数、SLA 小时数）。
+  - 顶栏与侧边栏内置审批抽屉入口（含待审批计数徽标，`ApprovalsDrawer`），支持“待我审批 / 我提交的 / 空间审批”筛选；审批详情弹窗（`ApprovalDetailModal`）展示多级进度步进条、超时升级状态、行级红绿 Diff 对比以及批准、驳回、撤回与委派转交操作。
+- [x] **双向链接、反向链接面板、文档模板、空间蓝图与结构化元数据**
+  - 编辑器内部链接补全对接 `GET /api/v1/links/suggest` 支持跨目录与跨空间补全，阅读器支持点击未创建的 `[[页面]]` 链接快捷建档，文档详情右侧/移动端展示反向链接面板（`BacklinksPanel`）与失效出链提示。
+  - 目录工具栏支持“从模板新建文档”（`NewFromTemplateModal`，实时预览 `{{title}}`/`{{date}}`/`{{author}}`/`{{space}}` 变量替换）与空间模板管理（`ManageTemplatesDialog`）；新建空间弹窗（`SpaceSwitcher`）支持选择组织空间蓝图一键初始化目录与种子文档。
+  - 文档头部挂载结构化属性条（`DocumentMetadataBar`），支持行内编辑生命周期状态、负责人、生效日期、复审周期、“标记已复审”及按空间属性模式驱动的自定义字段；工作台与侧边栏提供“待复审文档”卡片（`ReviewsDueWidget`）；侧边栏搜索面板支持按文件类型、体积区间、生命周期、负责人、复审截止日、标签与自定义属性分面筛选并保存检索预设。
+- [x] **合规保护态标识（`features/retention`）**
+  - 在空间切换器、目录页、文档页与回收站实时读取空间合规状态，展示 Legal Hold 与 WORM 只读保护徽标，并对受保护节点的删除与清空按钮提供禁用态与原因提示。
 - [x] **实时更新推送与轻提示**
   - 客户端实时连接器（`RealtimeClient`）通过 `POST /api/v1/realtime/tickets` 换取一次性票据，优先建立 WebSocket（`/api/v1/realtime/ws`）并在代理受限时自动降级至 SSE（`/api/v1/realtime/sse`），带指数退避重连与编辑态保护。
   - 受 `site.portal.realtimeEnabled` 与 `site.portal.realtimeAutoRefresh` 控制：支持顶部温和横幅提示（`RealtimeBanner`，“资料已更新，点击刷新” / “权限已变更”）或在非编辑状态下静默刷新目录与空间视图。

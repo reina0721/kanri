@@ -1,4 +1,5 @@
 import { FolderPickerDialog } from '@/components/FolderPickerDialog'
+import { TooltipWrapper } from '@/components/TooltipWrapper'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,6 +12,9 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { RetentionBadges } from '@/features/retention/RetentionBadges'
+import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import * as trashAPI from '@/lib/api/trash'
@@ -27,9 +31,11 @@ import {
   FolderInput,
   Loader2,
   RotateCcw,
+  ShieldAlert,
   Trash2,
+  X,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -51,8 +57,16 @@ export function TrashPage() {
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [purgeTarget, setPurgeTarget] = useState<SpaceNode | null>(null)
   const [restoreFolderTarget, setRestoreFolderTarget] = useState<SpaceNode | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [batchPurgeOpen, setBatchPurgeOpen] = useState(false)
+  const [batchBusy, setBatchBusy] = useState(false)
 
+  const retention = useSpaceRetentionStatus(targetSpaceId)
   const retentionDays = space?.trashRetentionDays || 30
+
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [targetSpaceId])
 
   const loadTrash = useCallback(
     async (nextPage = 1, append = false) => {
@@ -98,9 +112,71 @@ export function TrashPage() {
     try {
       await trashAPI.purgeTrashNode(targetSpaceId, item.nodeId)
       setItems((prev) => prev.filter((n) => n.nodeId !== item.nodeId))
+      setSelectedIds((prev) => {
+        const next = new Set(prev)
+        next.delete(item.nodeId)
+        return next
+      })
       toast.success(t('trash.purgedToast', { name: item.name }))
     } catch (err) {
       toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
+  const allItemIds = useMemo(() => items.map((it) => it.nodeId), [items])
+  const allSelected = items.length > 0 && selectedIds.size === items.length
+  const someSelected = selectedIds.size > 0 && selectedIds.size < items.length
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(allItemIds))
+    }
+  }
+
+  const toggleSelectItem = (nodeId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(nodeId)) next.delete(nodeId)
+      else next.add(nodeId)
+      return next
+    })
+  }
+
+  const handleBatchRestore = async () => {
+    const ids = Array.from(selectedIds)
+    if (ids.length === 0) return
+    setBatchBusy(true)
+    try {
+      const res = await trashAPI.batchRestoreTrash(targetSpaceId, ids)
+      const doneSet = new Set(res.nodeIds.length > 0 ? res.nodeIds : ids)
+      setItems((prev) => prev.filter((n) => !doneSet.has(n.nodeId)))
+      setSelectedIds(new Set())
+      await reloadAllLoaded(targetSpaceId)
+      toast.success(t('trash.batchRestoredToast', { count: res.processed || doneSet.size }))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  const executeBatchPurge = async () => {
+    const ids = Array.from(selectedIds)
+    setBatchPurgeOpen(false)
+    if (ids.length === 0) return
+    setBatchBusy(true)
+    try {
+      const res = await trashAPI.batchPurgeTrash(targetSpaceId, ids)
+      const doneSet = new Set(res.nodeIds.length > 0 ? res.nodeIds : ids)
+      setItems((prev) => prev.filter((n) => !doneSet.has(n.nodeId)))
+      setSelectedIds(new Set())
+      toast.success(t('trash.batchPurgedToast', { count: res.processed || doneSet.size }))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setBatchBusy(false)
     }
   }
 
@@ -120,12 +196,79 @@ export function TrashPage() {
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-8">
       <div className="space-y-1 border-b pb-4">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Trash2 className="size-5 text-primary" />
           <h1 className="text-2xl font-semibold tracking-tight">{t('trash.title')}</h1>
+          <RetentionBadges status={retention.status} />
         </div>
         <p className="text-sm text-muted-foreground">{t('trash.subtitle')}</p>
       </div>
+
+      {retention.isDeleteProtected && (
+        <div
+          className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
+          data-testid="trash-retention-banner"
+        >
+          <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+          <p>{t('retention.purgeBlockedBanner')}</p>
+        </div>
+      )}
+
+      {selectedIds.size > 0 && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2.5 shadow-xs"
+          data-testid="trash-batch-bar"
+        >
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <span>{t('batch.selectedCount', { count: selectedIds.size })}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 px-1.5 text-xs text-muted-foreground"
+              onClick={() => setSelectedIds(new Set())}
+            >
+              <X className="size-3.5" />
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canRestoreSpace && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={batchBusy}
+                onClick={() => void handleBatchRestore()}
+                className="h-7 gap-1.5 text-xs"
+                data-testid="trash-batch-restore-btn"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>{t('trash.batchRestore')}</span>
+              </Button>
+            )}
+            {canPurgeSpace && (
+              <TooltipWrapper
+                label={retention.isDeleteProtected ? t('retention.purgeDisabledTip') : ''}
+              >
+                <span className="inline-flex">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={batchBusy || retention.isDeleteProtected}
+                    onClick={() => setBatchPurgeOpen(true)}
+                    className="h-7 gap-1.5 text-xs"
+                    data-testid="trash-batch-purge-btn"
+                  >
+                    <Trash2 className="size-3.5" />
+                    <span>{t('trash.batchPurge')}</span>
+                  </Button>
+                </span>
+              </TooltipWrapper>
+            )}
+          </div>
+        </div>
+      )}
 
       {loading && items.length === 0 ? (
         <div className="flex justify-center py-16">
@@ -141,6 +284,14 @@ export function TrashPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-muted-surface/40 text-left text-xs text-muted-foreground">
+                  <th className="w-10 px-3 py-2.5">
+                    <Checkbox
+                      checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                      onCheckedChange={toggleSelectAll}
+                      aria-label={t('batch.selectAll')}
+                      data-testid="trash-select-all"
+                    />
+                  </th>
                   <th className="px-4 py-2.5 font-medium">{t('folder.nameCol')}</th>
                   <th className="hidden px-4 py-2.5 font-medium sm:table-cell">
                     {t('trash.originalPath')}
@@ -164,9 +315,18 @@ export function TrashPage() {
                     canRestoreSpace || hasCapability(item.effectiveCapabilities, 'history_restore')
                   const canPurgeItem =
                     canPurgeSpace || hasCapability(item.effectiveCapabilities, 'manage_acl')
+                  const isSelected = selectedIds.has(item.nodeId)
 
                   return (
-                    <tr key={item.nodeId}>
+                    <tr key={item.nodeId} className={isSelected ? 'bg-primary/5' : undefined}>
+                      <td className="px-3 py-3">
+                        <Checkbox
+                          checked={isSelected}
+                          onCheckedChange={() => toggleSelectItem(item.nodeId)}
+                          aria-label={item.name}
+                          data-testid={`trash-select-${item.name}`}
+                        />
+                      </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           {item.kind === 'folder' ? (
@@ -241,16 +401,25 @@ export function TrashPage() {
                             </>
                           )}
                           {canPurgeItem && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 gap-1 text-xs text-destructive hover:text-destructive"
-                              onClick={() => setPurgeTarget(item)}
-                              data-testid={`trash-purge-${item.name}`}
+                            <TooltipWrapper
+                              label={
+                                retention.isDeleteProtected ? t('retention.purgeDisabledTip') : ''
+                              }
                             >
-                              <Trash2 className="size-3.5" />
-                              <span>{t('trash.purge')}</span>
-                            </Button>
+                              <span className="inline-flex">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={retention.isDeleteProtected}
+                                  className="h-7 gap-1 text-xs text-destructive hover:text-destructive"
+                                  onClick={() => setPurgeTarget(item)}
+                                  data-testid={`trash-purge-${item.name}`}
+                                >
+                                  <Trash2 className="size-3.5" />
+                                  <span>{t('trash.purge')}</span>
+                                </Button>
+                              </span>
+                            </TooltipWrapper>
                           )}
                         </div>
                       </td>
@@ -309,6 +478,28 @@ export function TrashPage() {
               onClick={() => purgeTarget && void executePurge(purgeTarget)}
             >
               {t('trash.purge')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Batch Permanent Purge Confirmation */}
+      <AlertDialog open={batchPurgeOpen} onOpenChange={setBatchPurgeOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('trash.batchPurgeConfirmTitle', { count: selectedIds.size })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t('trash.purgeConfirm')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => void executeBatchPurge()}
+              data-testid="trash-batch-purge-confirm"
+            >
+              {t('trash.batchPurge')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

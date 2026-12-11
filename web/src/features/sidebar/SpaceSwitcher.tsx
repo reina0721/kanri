@@ -17,13 +17,17 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { RetentionBadges } from '@/features/retention/RetentionBadges'
+import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import * as spacesAPI from '@/lib/api/spaces'
+import * as templatesAPI from '@/lib/api/templates'
 import { mapApiError } from '@/lib/api/errors'
+import type { SpaceBlueprint } from '@/lib/api/types'
 import { hasCapability } from '@/lib/capabilities'
 import { useDrawersStore } from '@/stores/drawers'
 import { useSpacesStore } from '@/stores/spaces'
-import { Check, ChevronsUpDown, FolderKanban, Home, Plus, Shield, ShieldCheck } from 'lucide-react'
-import { useState } from 'react'
+import { Check, ChevronsUpDown, FolderKanban, Home, Layers, Plus, Shield, ShieldCheck } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -38,13 +42,30 @@ export function SpaceSwitcher() {
   const navigate = useNavigate()
 
   const activeSpace = spaces.find((s) => s.spaceId === activeSpaceId) ?? spaces[0] ?? null
+  const retention = useSpaceRetentionStatus(activeSpace?.spaceId)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
   const [watermarkEnabled, setWatermarkEnabled] = useState(false)
+  const [blueprints, setBlueprints] = useState<SpaceBlueprint[]>([])
+  const [blueprintId, setBlueprintId] = useState('')
   const [creating, setCreating] = useState(false)
+
+  useEffect(() => {
+    if (!createOpen) return
+    const ctrl = new AbortController()
+    templatesAPI
+      .listSpaceBlueprints(ctrl.signal)
+      .then((list) => {
+        if (!ctrl.signal.aborted) setBlueprints(list)
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setBlueprints([])
+      })
+    return () => ctrl.abort()
+  }, [createOpen])
 
   const handleSelectSpace = (spaceId: string) => {
     setActiveSpaceId(spaceId)
@@ -61,6 +82,7 @@ export function SpaceSwitcher() {
         slug: slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-'),
         description: description.trim() || undefined,
         watermarkEnabled,
+        blueprintId: blueprintId || undefined,
       })
       upsertSpace(created)
       setActiveSpaceId(created.spaceId)
@@ -69,6 +91,7 @@ export function SpaceSwitcher() {
       setSlug('')
       setDescription('')
       setWatermarkEnabled(false)
+      setBlueprintId('')
       toast.success(t('space.created'))
       navigate(`/s/${created.spaceId}`)
     } catch (err) {
@@ -154,10 +177,15 @@ export function SpaceSwitcher() {
         )}
       </div>
 
-      {activeSpace?.watermarkEnabled && (
-        <div className="mt-1.5 flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300">
-          <ShieldCheck className="size-3" />
-          <span>{t('space.watermarkBadge')}</span>
+      {(activeSpace?.watermarkEnabled || retention.hasLegalHold || retention.hasWorm) && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {activeSpace?.watermarkEnabled && (
+            <div className="flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300">
+              <ShieldCheck className="size-3" />
+              <span>{t('space.watermarkBadge')}</span>
+            </div>
+          )}
+          <RetentionBadges status={retention.status} compact />
         </div>
       )}
 
@@ -206,6 +234,53 @@ export function SpaceSwitcher() {
                 rows={2}
               />
             </div>
+            {blueprints.length > 0 && (
+              <div className="space-y-1.5">
+                <Label htmlFor="space-blueprint" className="flex items-center gap-1.5">
+                  <Layers className="size-3.5 text-primary" />
+                  <span>{t('space.blueprintLabel')}</span>
+                </Label>
+                <select
+                  id="space-blueprint"
+                  value={blueprintId}
+                  onChange={(e) => {
+                    const nextId = e.target.value
+                    setBlueprintId(nextId)
+                    const chosen = blueprints.find((b) => b.blueprintId === nextId)
+                    if (chosen?.defaultWatermarkEnabled) {
+                      setWatermarkEnabled(true)
+                    }
+                  }}
+                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm"
+                  data-testid="space-blueprint-select"
+                >
+                  <option value="">{t('space.blueprintBlank')}</option>
+                  {blueprints.map((bp) => (
+                    <option key={bp.blueprintId} value={bp.blueprintId}>
+                      {bp.name}
+                    </option>
+                  ))}
+                </select>
+                {blueprintId && (() => {
+                  const chosen = blueprints.find((b) => b.blueprintId === blueprintId)
+                  if (!chosen) return null
+                  return (
+                    <div
+                      className="rounded-lg border bg-muted/30 p-2.5 text-xs text-muted-foreground space-y-1"
+                      data-testid="space-blueprint-summary"
+                    >
+                      {chosen.description && <p className="text-foreground">{chosen.description}</p>}
+                      <p>
+                        {t('space.blueprintSeedCounts', {
+                          folders: chosen.folders?.length ?? 0,
+                          docs: chosen.seedDocs?.length ?? 0,
+                        })}
+                      </p>
+                    </div>
+                  )
+                })()}
+              </div>
+            )}
             <label className="flex cursor-pointer items-center gap-2 text-sm">
               <input
                 type="checkbox"

@@ -9,7 +9,6 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/api"
-	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/blobs"
 )
 
 func (h Handlers) shareStream(w http.ResponseWriter, r *http.Request, action string) {
@@ -60,8 +59,7 @@ func (h Handlers) shareStream(w http.ResponseWriter, r *http.Request, action str
 			h.servePreview(w, r, claims.StreamClaims, storeID, true, claims.RequireConversion)
 			return
 		}
-		h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType,
-			formatDisposition("attachment", claims.Filename), "", "private, no-store")
+		h.serveDownload(w, r, claims.StreamClaims, storeID, "", "private, no-store")
 	})(w, r)
 }
 

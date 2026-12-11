@@ -17,6 +17,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
@@ -60,6 +61,7 @@ type StoreInputs struct {
 	Cache      hotcache.Factory
 	Clock      clock.Source
 	Broker     realtime.Broker
+	Cipher     secrets.EnvelopeCipher
 }
 
 func BindStore(in StoreInputs) (out api.Store, err error) {
@@ -76,6 +78,7 @@ func BindStore(in StoreInputs) (out api.Store, err error) {
 		Cache:      in.Cache,
 		Clock:      in.Clock,
 		Broker:     in.Broker,
+		Cipher:     in.Cipher,
 	})
 	handle.OnSwitch(st.PurgeCaches)
 	if in.Units != nil && in.Broker != nil {
@@ -125,6 +128,7 @@ func RegisterWorker(in WorkerInputs) error {
 
 type HTTPInputs struct {
 	Routes    transport.Routes
+	Rotators  secrets.EnvelopeRotatorSink
 	Store     api.Store
 	PermCheck httpapi.PlatformPermCheck
 	Guard     httpapi.Guard
@@ -134,6 +138,18 @@ type HTTPInputs struct {
 }
 
 func RegisterHTTP(in HTTPInputs) error {
+	if in.Rotators != nil {
+		if rot, ok := in.Store.(interface {
+			RotateEnvelopes(context.Context) (secrets.RotationResult, error)
+		}); ok {
+			if err := in.Rotators.AddRotator(secrets.EnvelopeRotator{
+				ID:     "webhooks",
+				Rotate: rot.RotateEnvelopes,
+			}); err != nil {
+				return err
+			}
+		}
+	}
 	return httpapi.Handlers{
 		Store:     in.Store,
 		PermCheck: in.PermCheck,

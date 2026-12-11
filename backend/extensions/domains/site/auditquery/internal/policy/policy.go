@@ -9,7 +9,8 @@ import (
 )
 
 const (
-	Namespace = "auditquery"
+	Namespace     = "auditquery"
+	SIEMNamespace = "audit.siem"
 
 	minPageSize        = 1
 	maxPageSizeBound   = 500
@@ -113,6 +114,100 @@ func SchemaSpec() runtimecfg.SchemaSpec {
 				HotReload:      true,
 				DescriptionKey: "auditquery.config.max_window_days",
 			},
+		},
+	}
+}
+
+// SIEMConfig holds hot-reloadable SIEM forwarding and hash-chain checkpoint settings.
+type SIEMConfig struct {
+	Enabled                 bool
+	PollIntervalSeconds     int
+	BatchSize               int
+	MaxRetries              int
+	S3FlushIntervalSeconds  int
+	ChainCheckpointInterval int
+}
+
+type rawSIEMConfig struct {
+	Enabled                 bool `json:"enabled"`
+	PollIntervalSeconds     int  `json:"pollIntervalSeconds"`
+	BatchSize               int  `json:"batchSize"`
+	MaxRetries              int  `json:"maxRetries"`
+	S3FlushIntervalSeconds  int  `json:"s3FlushIntervalSeconds"`
+	ChainCheckpointInterval int  `json:"chainCheckpointInterval"`
+}
+
+// DefaultSIEMConfig returns safe defaults with background forwarding off until sinks are configured.
+func DefaultSIEMConfig() SIEMConfig {
+	return SIEMConfig{
+		Enabled:                 false,
+		PollIntervalSeconds:     10,
+		BatchSize:               200,
+		MaxRetries:              3,
+		S3FlushIntervalSeconds:  300,
+		ChainCheckpointInterval: 1000,
+	}
+}
+
+// LoadSIEM overlays the persisted "audit.siem" runtimecfg namespace onto defaults.
+func LoadSIEM(ctx context.Context, reader runtimecfg.Reader) SIEMConfig {
+	def := DefaultSIEMConfig()
+	rawDef := rawSIEMConfig{
+		Enabled:                 def.Enabled,
+		PollIntervalSeconds:     def.PollIntervalSeconds,
+		BatchSize:               def.BatchSize,
+		MaxRetries:              def.MaxRetries,
+		S3FlushIntervalSeconds:  def.S3FlushIntervalSeconds,
+		ChainCheckpointInterval: def.ChainCheckpointInterval,
+	}
+	loaded, _, err := runtimecfg.Load(ctx, reader, SIEMNamespace, rawDef)
+	if err != nil {
+		return def
+	}
+	out := SIEMConfig{
+		Enabled:                 loaded.Enabled,
+		PollIntervalSeconds:     loaded.PollIntervalSeconds,
+		BatchSize:               loaded.BatchSize,
+		MaxRetries:              loaded.MaxRetries,
+		S3FlushIntervalSeconds:  loaded.S3FlushIntervalSeconds,
+		ChainCheckpointInterval: loaded.ChainCheckpointInterval,
+	}
+	if out.PollIntervalSeconds < 2 || out.PollIntervalSeconds > 300 {
+		out.PollIntervalSeconds = def.PollIntervalSeconds
+	}
+	if out.BatchSize < 10 || out.BatchSize > 500 {
+		out.BatchSize = def.BatchSize
+	}
+	if out.MaxRetries < 0 || out.MaxRetries > 10 {
+		out.MaxRetries = def.MaxRetries
+	}
+	if out.S3FlushIntervalSeconds < 30 || out.S3FlushIntervalSeconds > 3600 {
+		out.S3FlushIntervalSeconds = def.S3FlushIntervalSeconds
+	}
+	if out.ChainCheckpointInterval < 100 || out.ChainCheckpointInterval > 100000 {
+		out.ChainCheckpointInterval = def.ChainCheckpointInterval
+	}
+	return out
+}
+
+// SIEMSchemaSpec declares the runtimecfg.schemas@1 specification for namespace "audit.siem".
+func SIEMSchemaSpec() runtimecfg.SchemaSpec {
+	def := DefaultSIEMConfig()
+	minPoll, maxPoll := 2.0, 300.0
+	minBatch, maxBatch := 10.0, 500.0
+	minRetry, maxRetry := 0.0, 10.0
+	minS3, maxS3 := 30.0, 3600.0
+	minCP, maxCP := 100.0, 100000.0
+	return runtimecfg.SchemaSpec{
+		Namespace: SIEMNamespace,
+		Owner:     "domains.auditquery",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "enabled", Type: runtimecfg.TypeBool, Default: def.Enabled, HotReload: true},
+			{Key: "pollIntervalSeconds", Type: runtimecfg.TypeInt, Default: def.PollIntervalSeconds, Min: &minPoll, Max: &maxPoll, HotReload: true},
+			{Key: "batchSize", Type: runtimecfg.TypeInt, Default: def.BatchSize, Min: &minBatch, Max: &maxBatch, HotReload: true},
+			{Key: "maxRetries", Type: runtimecfg.TypeInt, Default: def.MaxRetries, Min: &minRetry, Max: &maxRetry, HotReload: true},
+			{Key: "s3FlushIntervalSeconds", Type: runtimecfg.TypeInt, Default: def.S3FlushIntervalSeconds, Min: &minS3, Max: &maxS3, HotReload: true},
+			{Key: "chainCheckpointInterval", Type: runtimecfg.TypeInt, Default: def.ChainCheckpointInterval, Min: &minCP, Max: &maxCP, HotReload: true},
 		},
 	}
 }

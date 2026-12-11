@@ -144,13 +144,28 @@ func preparePDFCPUConfigWithCJKFont(ctx context.Context, configuredPath string) 
 		if err := os.MkdirAll(fontDir, 0o700); err != nil {
 			return nil, "", false
 		}
-		// Install under a deterministic user-font alias inside the isolated config root.
+		// Install into the isolated font directory; pdfcpu registers the font under its embedded PostScript name.
 		if err := font.InstallFontFromBytesQuiet(fontDir, cjkFontAlias, ttfBytes); err != nil {
+			return nil, "", false
+		}
+		installedName := ""
+		if entries, rErr := os.ReadDir(fontDir); rErr == nil {
+			for _, ent := range entries {
+				if ent.IsDir() {
+					continue
+				}
+				if base, ok := strings.CutSuffix(ent.Name(), ".gob"); ok && base != "" {
+					installedName = base
+					break
+				}
+			}
+		}
+		if installedName == "" {
 			return nil, "", false
 		}
 		pdfcpuConfigRoot = root
 		pdfcpuFontHash = hashHex
-		pdfcpuFontBaseName = cjkFontAlias
+		pdfcpuFontBaseName = installedName
 	}
 
 	conf, err := model.LoadConfiguration(pdfcpuConfigRoot)

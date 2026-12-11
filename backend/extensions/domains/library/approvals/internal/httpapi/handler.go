@@ -21,11 +21,13 @@ var (
 	auditApprove  = audit.Define("approvals.approve")
 	auditReject   = audit.Define("approvals.reject")
 	auditWithdraw = audit.Define("approvals.withdraw")
+	auditDelegate = audit.Define("approvals.delegate")
 )
 
 type Guard interface {
 	RequireSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 	RequireActiveSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
+	RequirePermission(string, func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 }
 
 type PlatformPermCheck interface {
@@ -51,6 +53,9 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/approve", Handle: h.Guard.RequireActiveSession(h.approve)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/reject", Handle: h.Guard.RequireActiveSession(h.reject)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/withdraw", Handle: h.Guard.RequireActiveSession(h.withdraw)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/approvals/{requestId}/delegate", Handle: h.Guard.RequireActiveSession(h.delegate)},
+		{Method: http.MethodGet, Path: "/api/v1/me/approvals", Handle: h.Guard.RequireSession(h.listMyApprovals)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/approvals/summary", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminSummary)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "approvals"
@@ -136,6 +141,42 @@ func toDTO(req api.Request) map[string]any {
 			"approvedAt": fmtTime(v.ApprovedAt),
 		})
 	}
+	stages := make([]map[string]any, 0, len(req.Stages))
+	for _, st := range req.Stages {
+		stVotes := make([]map[string]any, 0, len(st.Approvals))
+		for _, v := range st.Approvals {
+			stVotes = append(stVotes, map[string]any{
+				"accountId":  v.AccountID,
+				"reviewNote": v.ReviewNote,
+				"approvedAt": fmtTime(v.ApprovedAt),
+			})
+		}
+		stDels := make([]map[string]any, 0, len(st.Delegations))
+		for _, dl := range st.Delegations {
+			stDels = append(stDels, map[string]any{
+				"fromAccountId": dl.FromAccountID,
+				"toAccountId":   dl.ToAccountID,
+				"reason":        dl.Reason,
+				"delegatedBy":   dl.DelegatedBy,
+				"delegatedAt":   fmtTime(dl.DelegatedAt),
+			})
+		}
+		stages = append(stages, map[string]any{
+			"index":                st.Index,
+			"name":                 st.Name,
+			"status":               st.Status,
+			"reviewerAccountIds":   st.ReviewerAccountIDs,
+			"requiredApprovals":    st.RequiredApprovals,
+			"approvals":            stVotes,
+			"delegations":          stDels,
+			"slaHours":             st.SLAHours,
+			"dueAt":                fmtTime(st.DueAt),
+			"escalationAccountIds": st.EscalationAccountIDs,
+			"escalatedAt":          fmtOptTime(st.EscalatedAt),
+			"escalatedTo":          st.EscalatedTo,
+			"completedAt":          fmtOptTime(st.CompletedAt),
+		})
+	}
 	return map[string]any{
 		"requestId":           req.RequestID,
 		"spaceId":             req.SpaceID,
@@ -153,6 +194,9 @@ func toDTO(req api.Request) map[string]any {
 		"reviewerAccountIds":  req.ReviewerAccountIDs,
 		"requiredApprovals":   req.RequiredApprovals,
 		"approvals":           votes,
+		"stages":              stages,
+		"currentStageIndex":   req.CurrentStageIndex,
+		"escalationCount":     req.EscalationCount,
 		"decidedBy":           req.DecidedBy,
 		"reviewNote":          req.ReviewNote,
 		"publishedNodeId":     req.PublishedNodeID,
@@ -165,22 +209,37 @@ func toDTO(req api.Request) map[string]any {
 	}
 }
 
+type stageRequest struct {
+	Name                 string   `json:"name,omitempty"`
+	ReviewerAccountIDs   []string `json:"reviewerAccountIds,omitempty"`
+	RequiredApprovals    int      `json:"requiredApprovals,omitempty"`
+	SLAHours             int      `json:"slaHours,omitempty"`
+	EscalationAccountIDs []string `json:"escalationAccountIds,omitempty"`
+}
+
 type submitRequest struct {
-	NodeID             string   `json:"nodeId,omitempty"`
-	ParentID           string   `json:"parentId,omitempty"`
-	TargetName         string   `json:"targetName,omitempty"`
-	BaseVersionNo      int64    `json:"baseVersionNo,omitempty"`
-	DraftBlobHash      string   `json:"draftBlobHash,omitempty"`
-	Content            *string  `json:"content,omitempty"`
-	MIMEType           string   `json:"mimeType,omitempty"`
-	Title              string   `json:"title,omitempty"`
-	ChangeNote         string   `json:"changeNote,omitempty"`
-	ReviewerAccountIDs []string `json:"reviewerAccountIds,omitempty"`
-	RequiredApprovals  int      `json:"requiredApprovals,omitempty"`
+	NodeID             string         `json:"nodeId,omitempty"`
+	ParentID           string         `json:"parentId,omitempty"`
+	TargetName         string         `json:"targetName,omitempty"`
+	BaseVersionNo      int64          `json:"baseVersionNo,omitempty"`
+	DraftBlobHash      string         `json:"draftBlobHash,omitempty"`
+	Content            *string        `json:"content,omitempty"`
+	MIMEType           string         `json:"mimeType,omitempty"`
+	Title              string         `json:"title,omitempty"`
+	ChangeNote         string         `json:"changeNote,omitempty"`
+	ReviewerAccountIDs []string       `json:"reviewerAccountIds,omitempty"`
+	RequiredApprovals  int            `json:"requiredApprovals,omitempty"`
+	Stages             []stageRequest `json:"stages,omitempty"`
 }
 
 type decisionRequest struct {
 	ReviewNote string `json:"reviewNote,omitempty"`
+}
+
+type delegateRequest struct {
+	FromAccountID string `json:"fromAccountId,omitempty"`
+	ToAccountID   string `json:"toAccountId"`
+	Reason        string `json:"reason,omitempty"`
 }
 
 func (h Handlers) list(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -219,6 +278,16 @@ func (h Handlers) submit(w http.ResponseWriter, r *http.Request, p access.Princi
 	if !h.Responder.Decode(w, r, &req) {
 		return
 	}
+	stages := make([]api.StageSpec, 0, len(req.Stages))
+	for _, st := range req.Stages {
+		stages = append(stages, api.StageSpec{
+			Name:                 st.Name,
+			ReviewerAccountIDs:   st.ReviewerAccountIDs,
+			RequiredApprovals:    st.RequiredApprovals,
+			SLAHours:             st.SLAHours,
+			EscalationAccountIDs: st.EscalationAccountIDs,
+		})
+	}
 	created, err := h.Store.Submit(r.Context(), api.SubmitInput{
 		SpaceID:            strings.TrimSpace(r.PathValue("spaceId")),
 		NodeID:             req.NodeID,
@@ -232,6 +301,7 @@ func (h Handlers) submit(w http.ResponseWriter, r *http.Request, p access.Princi
 		ChangeNote:         req.ChangeNote,
 		ReviewerAccountIDs: req.ReviewerAccountIDs,
 		RequiredApprovals:  req.RequiredApprovals,
+		Stages:             stages,
 		Actor:              h.actorFor(r.Context(), p),
 		Now:                clock.Now(h.Clock).UnixMilli(),
 	})
@@ -307,4 +377,90 @@ func (h Handlers) reject(w http.ResponseWriter, r *http.Request, p access.Princi
 
 func (h Handlers) withdraw(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	h.decide(w, r, p, auditWithdraw, h.Store.Withdraw)
+}
+
+func (h Handlers) delegate(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	adv, ok := h.Store.(api.AdvancedStore)
+	if !ok || adv == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "approvals.unavailable")
+		return
+	}
+	var req delegateRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	updated, err := adv.Delegate(r.Context(), api.DelegateInput{
+		SpaceID:       strings.TrimSpace(r.PathValue("spaceId")),
+		RequestID:     strings.TrimSpace(r.PathValue("requestId")),
+		FromAccountID: req.FromAccountID,
+		ToAccountID:   req.ToAccountID,
+		Reason:        req.Reason,
+		Actor:         h.actorFor(r.Context(), p),
+		Now:           clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	// Best-effort audit emission for approval stage delegation.
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditDelegate, Actor: audit.UUID(p.AccountID), Object: audit.Ref("approval", updated.RequestID), Outcome: audit.Succeeded})
+	h.Responder.OK(w, r, toDTO(updated))
+}
+
+func (h Handlers) listMyApprovals(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	adv, ok := h.Store.(api.AdvancedStore)
+	if !ok || adv == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "approvals.unavailable")
+		return
+	}
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 30, 100, []string{"createdAt"}, "createdAt", "desc")
+	if len(fieldErrs) > 0 {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "approvals.invalid_input", nil, fieldErrs...)
+		return
+	}
+	items, total, err := adv.ListMyApprovals(
+		r.Context(),
+		strings.TrimSpace(r.URL.Query().Get("role")),
+		strings.TrimSpace(r.URL.Query().Get("status")),
+		h.actorFor(r.Context(), p),
+		pq.Page,
+		pq.PageSize,
+	)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		out = append(out, toDTO(it))
+	}
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
+func (h Handlers) adminSummary(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	adv, ok := h.Store.(api.AdvancedStore)
+	if !ok || adv == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "approvals.unavailable")
+		return
+	}
+	summary, err := adv.AdminSummary(r.Context(), clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"pendingCount":          summary.PendingCount,
+		"approvedCount":         summary.ApprovedCount,
+		"rejectedCount":         summary.RejectedCount,
+		"withdrawnCount":        summary.WithdrawnCount,
+		"expiredCount":          summary.ExpiredCount,
+		"escalatedPendingCount": summary.EscalatedPendingCount,
+		"overduePendingCount":   summary.OverduePendingCount,
+		"avgTurnaroundMs":       summary.AvgTurnaroundMs,
+	})
 }

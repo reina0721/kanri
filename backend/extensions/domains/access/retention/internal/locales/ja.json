@@ -1,0 +1,8 @@
+{
+  "retention.invalid_input": "リーガルホールドまたは WORM 保持ポリシーのパラメータが無効です。",
+  "retention.not_found": "指定されたリーガルホールドまたは WORM 保持ポリシーが見つかりません。",
+  "retention.already_released": "このリーガルホールドはすでに解除されています。",
+  "retention.compliance_protected": "コンプライアンスモードの WORM ポリシーは有効期間中に短縮・無効化・削除できません。",
+  "retention.disabled": "ランタイム設定で保持コンプライアンス機能が無効になっています。",
+  "retention.unavailable": "保持コンプライアンスサービスは一時的に利用できません。"
+}

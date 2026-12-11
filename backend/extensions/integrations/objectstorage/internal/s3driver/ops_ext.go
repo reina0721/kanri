@@ -96,6 +96,7 @@ func (s *Store) CopyObject(ctx context.Context, srcKey, dstKey, contentType stri
 		input.ContentType = aws.String(ct)
 		input.MetadataDirective = types.MetadataDirectiveReplace
 	}
+	s.applySSE(func(a types.ServerSideEncryption) { input.ServerSideEncryption = a }, func(k *string) { input.SSEKMSKeyId = k })
 	var out *s3.CopyObjectOutput
 	err := s.runGated(ctx, func(callCtx context.Context) (bool, error) {
 		var callErr error

@@ -435,3 +435,91 @@ paths:
       responses:
         "200":
           description: Sessions revoked
+  /api/v1/admin/analytics/activity:
+    get:
+      operationId: adminGetActivityAnalytics
+      summary: Retrieve organization-wide DAU, WAU, rolling MAU, and active session trends
+      tags: [identity, analytics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, default: 30, minimum: 1, maximum: 365 }
+      responses:
+        "200":
+          description: Daily and rolling active user analytics
+  /api/v1/admin/security/posture:
+    get:
+      operationId: adminGetSecurityPosture
+      summary: Retrieve MFA adoption coverage, active lockouts, and daily login failure/lockout trends
+      tags: [identity, security, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, default: 30, minimum: 1, maximum: 365 }
+      responses:
+        "200":
+          description: Organization security posture summary
+  /api/v1/admin/sessions:
+    get:
+      operationId: adminListOrgActiveSessions
+      summary: List paginated active user sessions across the organization with filter controls
+      tags: [identity, security, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: query
+          schema: { type: string }
+        - name: uid
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: email
+          in: query
+          schema: { type: string }
+        - name: geoCountry
+          in: query
+          schema: { type: string }
+        - name: trusted
+          in: query
+          schema: { type: boolean }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, default: 30 }
+      responses:
+        "200":
+          description: Paginated organization active sessions
+  /api/v1/admin/sessions/{sessionId}:
+    delete:
+      operationId: adminRevokeOrgSession
+      summary: Forcefully terminate a single active session across the organization (Bearer-only, protects caller's session)
+      tags: [identity, security, admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Session revoked
+  /api/v1/admin/sessions/revoke-bulk:
+    post:
+      operationId: adminBulkRevokeOrgSessions
+      summary: Bulk revoke active sessions by session IDs, account IDs, or inactivity threshold (Bearer-only, protects caller's session)
+      tags: [identity, security, admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Bulk revocation summary

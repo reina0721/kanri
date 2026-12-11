@@ -37,6 +37,11 @@ type Checker interface {
 	CheckWriteAllowed(ctx context.Context, spaceID, nodeID, accountID string) (LockCheckResult, error)
 }
 
+// BatchChecker is an optional extension on Checker for single-lookup batch write validation.
+type BatchChecker interface {
+	CheckWriteAllowedBatch(ctx context.Context, spaceID string, nodeIDs []string, accountID string) (map[string]LockCheckResult, error)
+}
+
 // Actor identifies the authenticated caller for lock & collab mutations.
 type Actor struct {
 	AccountID  string

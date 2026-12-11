@@ -134,39 +134,54 @@ type approvalVoteDoc struct {
 }
 
 type requestDoc struct {
-	RequestID           string            `ds:"requestId"`
-	SpaceID             string            `ds:"spaceId"`
-	NodeID              string            `ds:"nodeId,omitempty"`
-	ParentID            string            `ds:"parentId,omitempty"`
-	TargetName          string            `ds:"targetName"`
-	BaseVersionNo       int64             `ds:"baseVersionNo"`
-	DraftBlobHash       string            `ds:"draftBlobHash"`
-	DraftSizeBytes      int64             `ds:"draftSizeBytes"`
-	DraftMIMEType       string            `ds:"draftMimeType"`
-	Title               string            `ds:"title"`
-	ChangeNote          string            `ds:"changeNote,omitempty"`
-	Status              string            `ds:"status"`
-	SubmitterAccountID  string            `ds:"submitterAccountId"`
-	ReviewerAccountIDs  []string          `ds:"reviewerAccountIds,omitempty"`
-	RequiredApprovals   int               `ds:"requiredApprovals,omitempty"`
-	Approvals           []approvalVoteDoc `ds:"approvals,omitempty"`
-	DecidedBy           string            `ds:"decidedBy,omitempty"`
-	ReviewNote          string            `ds:"reviewNote,omitempty"`
-	PublishedNodeID     string            `ds:"publishedNodeId,omitempty"`
-	PublishedVersionNo  int64             `ds:"publishedVersionNo,omitempty"`
-	PublishedRevisionNo int64             `ds:"publishedRevisionNo,omitempty"`
-	ExpiresAt           int64             `ds:"expiresAt"`
-	CreatedAt           int64             `ds:"createdAt"`
-	UpdatedAt           int64             `ds:"updatedAt"`
-	DecidedAt           *int64            `ds:"decidedAt,omitempty"`
+	RequestID             string             `ds:"requestId"`
+	SpaceID               string             `ds:"spaceId"`
+	NodeID                string             `ds:"nodeId,omitempty"`
+	ParentID              string             `ds:"parentId,omitempty"`
+	TargetName            string             `ds:"targetName"`
+	BaseVersionNo         int64              `ds:"baseVersionNo"`
+	DraftBlobHash         string             `ds:"draftBlobHash"`
+	DraftSizeBytes        int64              `ds:"draftSizeBytes"`
+	DraftMIMEType         string             `ds:"draftMimeType"`
+	Title                 string             `ds:"title"`
+	ChangeNote            string             `ds:"changeNote,omitempty"`
+	Status                string             `ds:"status"`
+	SubmitterAccountID    string             `ds:"submitterAccountId"`
+	ReviewerAccountIDs    []string           `ds:"reviewerAccountIds,omitempty"`
+	AllReviewerAccountIDs []string           `ds:"allReviewerAccountIds,omitempty"`
+	RequiredApprovals     int                `ds:"requiredApprovals,omitempty"`
+	Approvals             []approvalVoteDoc  `ds:"approvals,omitempty"`
+	Stages                []approvalStageDoc `ds:"stages,omitempty"`
+	CurrentStageIndex     int                `ds:"currentStageIndex,omitempty"`
+	EscalationCount       int                `ds:"escalationCount,omitempty"`
+	DecidedBy             string             `ds:"decidedBy,omitempty"`
+	ReviewNote            string             `ds:"reviewNote,omitempty"`
+	PublishedNodeID       string             `ds:"publishedNodeId,omitempty"`
+	PublishedVersionNo    int64              `ds:"publishedVersionNo,omitempty"`
+	PublishedRevisionNo   int64              `ds:"publishedRevisionNo,omitempty"`
+	ExpiresAt             int64              `ds:"expiresAt"`
+	CreatedAt             int64              `ds:"createdAt"`
+	UpdatedAt             int64              `ds:"updatedAt"`
+	DecidedAt             *int64             `ds:"decidedAt,omitempty"`
 }
 
 func toRequest(d requestDoc) api.Request {
+	stages := effectiveStages(d)
+	curIdx := d.CurrentStageIndex
+	if curIdx < 0 || curIdx >= len(stages) {
+		curIdx = 0
+	}
 	reviewers := d.ReviewerAccountIDs
+	if len(stages) > 0 && len(stages[curIdx].ReviewerAccountIDs) > 0 {
+		reviewers = stages[curIdx].ReviewerAccountIDs
+	}
 	if reviewers == nil {
 		reviewers = []string{}
 	}
 	reqApprovals := d.RequiredApprovals
+	if len(stages) > 0 && stages[curIdx].RequiredApprovals > 0 {
+		reqApprovals = stages[curIdx].RequiredApprovals
+	}
 	if reqApprovals <= 0 {
 		reqApprovals = 1
 	}
@@ -195,6 +210,9 @@ func toRequest(d requestDoc) api.Request {
 		ReviewerAccountIDs:  reviewers,
 		RequiredApprovals:   reqApprovals,
 		Approvals:           votes,
+		Stages:              toApprovalStages(stages),
+		CurrentStageIndex:   curIdx,
+		EscalationCount:     d.EscalationCount,
 		DecidedBy:           d.DecidedBy,
 		ReviewNote:          d.ReviewNote,
 		PublishedNodeID:     d.PublishedNodeID,
@@ -215,6 +233,8 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "requestId_unique", Keys: []datastore.IndexKey{{Field: "requestId"}}, Unique: true},
 				{Name: "space_status_created", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "status"}, {Field: "createdAt"}}},
 				{Name: "space_node_status", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}, {Field: "status"}}},
+				{Name: "idx_approvals_submitter_status", Keys: []datastore.IndexKey{{Field: "submitterAccountId"}, {Field: "status"}, {Field: "createdAt"}}},
+				{Name: "idx_approvals_status_expires", Keys: []datastore.IndexKey{{Field: "status"}, {Field: "expiresAt"}}},
 			},
 		},
 	}
@@ -234,6 +254,7 @@ func Descriptor() storage.DomainDescriptor {
 type Store struct {
 	handle        datastore.Handle
 	acl           ACLEvaluator
+	teams         TeamsMembership
 	metadata      MetadataReader
 	versionWriter VersionWriter
 	blobs         BlobStore
@@ -246,6 +267,7 @@ type Store struct {
 type Deps struct {
 	Handle        datastore.Handle
 	ACL           ACLEvaluator
+	Teams         TeamsMembership
 	Metadata      MetadataReader
 	VersionWriter VersionWriter
 	Blobs         BlobStore
@@ -259,6 +281,7 @@ func New(d Deps) *Store {
 	return &Store{
 		handle:        d.Handle,
 		acl:           d.ACL,
+		teams:         d.Teams,
 		metadata:      d.Metadata,
 		versionWriter: d.VersionWriter,
 		blobs:         d.Blobs,
@@ -484,49 +507,39 @@ func (s *Store) Submit(ctx context.Context, in api.SubmitInput) (api.Request, er
 	if title == "" {
 		title = targetName
 	}
-	reviewers := make([]string, 0, len(in.ReviewerAccountIDs))
-	for _, r := range in.ReviewerAccountIDs {
-		t := strings.TrimSpace(r)
-		if t != "" && !slices.Contains(reviewers, t) {
-			reviewers = append(reviewers, t)
-		}
+	stages, err := buildSubmitStages(in, cfg)
+	if err != nil {
+		return api.Request{}, err
 	}
-	requiredApprovals := in.RequiredApprovals
-	if requiredApprovals <= 0 {
-		requiredApprovals = cfg.DefaultRequiredApprovals
-		if len(reviewers) > 0 && requiredApprovals > len(reviewers) {
-			requiredApprovals = len(reviewers)
-		}
-	} else {
-		if requiredApprovals > 10 || (len(reviewers) > 0 && requiredApprovals > len(reviewers)) {
-			return api.Request{}, api.ErrInvalidInput
-		}
-	}
+	firstStage := stages[0]
 	doc := requestDoc{
-		RequestID:          reqID,
-		SpaceID:            in.SpaceID,
-		NodeID:             nodeID,
-		ParentID:           parentID,
-		TargetName:         targetName,
-		BaseVersionNo:      baseVer,
-		DraftBlobHash:      bInfo.SHA256,
-		DraftSizeBytes:     bInfo.SizeBytes,
-		DraftMIMEType:      mt,
-		Title:              title,
-		ChangeNote:         strings.TrimSpace(in.ChangeNote),
-		Status:             api.StatusPending,
-		SubmitterAccountID: in.Actor.AccountID,
-		ReviewerAccountIDs: reviewers,
-		RequiredApprovals:  requiredApprovals,
-		ExpiresAt:          in.Now + int64(cfg.AutoExpireDays)*int64(24*time.Hour/time.Millisecond),
-		CreatedAt:          in.Now,
-		UpdatedAt:          in.Now,
+		RequestID:             reqID,
+		SpaceID:               in.SpaceID,
+		NodeID:                nodeID,
+		ParentID:              parentID,
+		TargetName:            targetName,
+		BaseVersionNo:         baseVer,
+		DraftBlobHash:         bInfo.SHA256,
+		DraftSizeBytes:        bInfo.SizeBytes,
+		DraftMIMEType:         mt,
+		Title:                 title,
+		ChangeNote:            strings.TrimSpace(in.ChangeNote),
+		Status:                api.StatusPending,
+		SubmitterAccountID:    in.Actor.AccountID,
+		ReviewerAccountIDs:    firstStage.ReviewerAccountIDs,
+		AllReviewerAccountIDs: collectAllReviewers(stages),
+		RequiredApprovals:     firstStage.RequiredApprovals,
+		Stages:                stages,
+		CurrentStageIndex:     0,
+		ExpiresAt:             in.Now + int64(cfg.AutoExpireDays)*int64(24*time.Hour/time.Millisecond),
+		CreatedAt:             in.Now,
+		UpdatedAt:             in.Now,
 	}
 	if err := col.Insert(ctx, doc); err != nil {
 		return api.Request{}, err
 	}
 	s.emit(ctx, "approval.submitted", doc, in.Actor.AccountID)
-	s.notify(ctx, reviewers, "approval.submitted", title, doc.ChangeNote, doc, in.Actor.AccountID)
+	s.notify(ctx, firstStage.ReviewerAccountIDs, "approval.submitted", title, doc.ChangeNote, doc, in.Actor.AccountID)
 	return toRequest(doc), nil
 }
 
@@ -559,6 +572,7 @@ func (s *Store) List(ctx context.Context, spaceID, status, nodeID string, actor 
 		filters = append(filters, datastore.Or(
 			datastore.Eq("submitterAccountId", actor.AccountID),
 			datastore.ArrayContains("reviewerAccountIds", actor.AccountID),
+			datastore.ArrayContains("allReviewerAccountIds", actor.AccountID),
 		))
 	}
 	filter := datastore.And(filters...)
@@ -609,8 +623,13 @@ func (s *Store) loadDoc(ctx context.Context, spaceID, requestID string) (request
 }
 
 func (s *Store) canView(ctx context.Context, doc requestDoc, actor api.Actor) (bool, error) {
-	if actor.SuperAdmin || doc.SubmitterAccountID == actor.AccountID || slices.Contains(doc.ReviewerAccountIDs, actor.AccountID) {
+	if actor.SuperAdmin || doc.SubmitterAccountID == actor.AccountID || slices.Contains(doc.ReviewerAccountIDs, actor.AccountID) || slices.Contains(doc.AllReviewerAccountIDs, actor.AccountID) {
 		return true, nil
+	}
+	for _, st := range doc.Stages {
+		if slices.Contains(st.ReviewerAccountIDs, actor.AccountID) {
+			return true, nil
+		}
 	}
 	targetID, anc, err := s.targetAncestors(ctx, doc.SpaceID, doc.NodeID, doc.ParentID)
 	if err != nil {
@@ -620,26 +639,12 @@ func (s *Store) canView(ctx context.Context, doc requestDoc, actor api.Actor) (b
 }
 
 func (s *Store) canApprove(ctx context.Context, doc requestDoc, actor api.Actor, cfg cfgpkg.Settings) (bool, error) {
-	if actor.SuperAdmin {
-		return true, nil
+	stages := effectiveStages(doc)
+	idx := doc.CurrentStageIndex
+	if idx < 0 || idx >= len(stages) {
+		return false, nil
 	}
-	targetID, anc, err := s.targetAncestors(ctx, doc.SpaceID, doc.NodeID, doc.ParentID)
-	if err != nil {
-		return false, err
-	}
-	if len(doc.ReviewerAccountIDs) > 0 {
-		if slices.Contains(doc.ReviewerAccountIDs, actor.AccountID) {
-			// Designated reviewer must still retain browse (or manage_acl) access to the target space/node.
-			if ok, bErr := s.evalCap(ctx, doc.SpaceID, targetID, anc, actor, capBrowse); bErr == nil && ok {
-				return true, nil
-			}
-			return s.evalCap(ctx, doc.SpaceID, targetID, anc, actor, capManageACL)
-		}
-		if cfg.EnforceDesignatedReviewers && !cfg.AllowStageDelegation {
-			return false, nil
-		}
-	}
-	return s.evalCap(ctx, doc.SpaceID, targetID, anc, actor, capManageACL)
+	return s.canApproveStage(ctx, doc, stages[idx], actor, cfg)
 }
 
 func (s *Store) Get(ctx context.Context, spaceID, requestID string, actor api.Actor) (api.Request, error) {
@@ -707,6 +712,7 @@ func (s *Store) Approve(ctx context.Context, in api.DecisionInput) (api.Request,
 
 	var claimed requestDoc
 	var prevApprovals []approvalVoteDoc
+	var prevStages []approvalStageDoc
 	// rtt-guard:bounded max 4 optimistic CAS attempts for concurrent quorum votes
 	for attempt := 0; attempt < 4; attempt++ {
 		doc, err := s.loadDoc(ctx, in.SpaceID, in.RequestID)
@@ -719,7 +725,13 @@ func (s *Store) Approve(ctx context.Context, in api.DecisionInput) (api.Request,
 		if doc.ExpiresAt > 0 && doc.ExpiresAt <= in.Now {
 			return api.Request{}, api.ErrAlreadyDecided
 		}
-		ok, err := s.canApprove(ctx, doc, in.Actor, cfg)
+		stages := effectiveStages(doc)
+		curIdx := doc.CurrentStageIndex
+		if curIdx < 0 || curIdx >= len(stages) {
+			return api.Request{}, api.ErrAlreadyDecided
+		}
+		curStage := stages[curIdx]
+		ok, err := s.canApproveStage(ctx, doc, curStage, in.Actor, cfg)
 		if err != nil {
 			return api.Request{}, err
 		}
@@ -729,29 +741,33 @@ func (s *Store) Approve(ctx context.Context, in api.DecisionInput) (api.Request,
 		if !cfg.AllowSelfApproval && doc.SubmitterAccountID == in.Actor.AccountID {
 			return api.Request{}, api.ErrSelfApproval
 		}
-		for _, v := range doc.Approvals {
+		for _, v := range curStage.Approvals {
 			if v.AccountID == in.Actor.AccountID {
 				return api.Request{}, api.ErrAlreadyDecided
 			}
 		}
 
-		required := doc.RequiredApprovals
+		required := curStage.RequiredApprovals
 		if required <= 0 {
 			required = 1
 		}
 		prevApprovals = slices.Clone(doc.Approvals)
-		nextApprovals := append(slices.Clone(doc.Approvals), approvalVoteDoc{
+		prevStages = effectiveStages(doc)
+		vote := approvalVoteDoc{
 			AccountID:  in.Actor.AccountID,
 			ReviewNote: note,
 			ApprovedAt: in.Now,
-		})
+		}
+		curStage.Approvals = append(slices.Clone(curStage.Approvals), vote)
+		nextApprovals := append(slices.Clone(doc.Approvals), vote)
 		nextUpdatedAt := in.Now
 		if nextUpdatedAt <= doc.UpdatedAt {
 			nextUpdatedAt = doc.UpdatedAt + 1
 		}
 
-		if len(nextApprovals) < required {
-			// Record quorum vote atomically without publishing yet.
+		if len(curStage.Approvals) < required {
+			// Record quorum vote within current stage without advancing or publishing yet.
+			stages[curIdx] = curStage
 			var partial requestDoc
 			found, uErr := col.FindOneAndUpdate(
 				ctx,
@@ -763,6 +779,7 @@ func (s *Store) Approve(ctx context.Context, in api.DecisionInput) (api.Request,
 				),
 				datastore.NewUpdate().
 					Set("approvals", nextApprovals).
+					Set("stages", stages).
 					Set("updatedAt", nextUpdatedAt),
 				&partial,
 				datastore.WithReturnAfter(true),
@@ -777,7 +794,55 @@ func (s *Store) Approve(ctx context.Context, in api.DecisionInput) (api.Request,
 			return toRequest(partial), nil
 		}
 
-		// Phase 1: Atomically claim exclusive publish right (pending -> publishing) BEFORE CommitFileVersion.
+		// Current stage quorum met! Check if another serial stage remains.
+		compNow := in.Now
+		curStage.Status = api.StageApproved
+		curStage.CompletedAt = &compNow
+		stages[curIdx] = curStage
+
+		if curIdx+1 < len(stages) {
+			nextIdx := curIdx + 1
+			nextStage := stages[nextIdx]
+			nextStage.Status = api.StageActive
+			sla := nextStage.SLAHours
+			if sla <= 0 {
+				sla = cfg.DefaultStageSLAHours
+			}
+			nextStage.DueAt = in.Now + int64(sla)*3600*1000
+			stages[nextIdx] = nextStage
+
+			var advanced requestDoc
+			found, uErr := col.FindOneAndUpdate(
+				ctx,
+				datastore.And(
+					datastore.Eq("spaceId", in.SpaceID),
+					datastore.Eq("requestId", in.RequestID),
+					datastore.Eq("status", api.StatusPending),
+					datastore.Eq("updatedAt", doc.UpdatedAt),
+				),
+				datastore.NewUpdate().
+					Set("approvals", nextApprovals).
+					Set("stages", stages).
+					Set("currentStageIndex", nextIdx).
+					Set("reviewerAccountIds", nextStage.ReviewerAccountIDs).
+					Set("requiredApprovals", nextStage.RequiredApprovals).
+					Set("allReviewerAccountIds", collectAllReviewers(stages)).
+					Set("updatedAt", nextUpdatedAt),
+				&advanced,
+				datastore.WithReturnAfter(true),
+			)
+			if uErr != nil {
+				return api.Request{}, uErr
+			}
+			if !found {
+				continue
+			}
+			s.emit(ctx, "approval.stage_advanced", advanced, in.Actor.AccountID)
+			s.notify(ctx, nextStage.ReviewerAccountIDs, "approval.stage_advanced", advanced.Title, "Approval advanced to "+nextStage.Name, advanced, in.Actor.AccountID)
+			return toRequest(advanced), nil
+		}
+
+		// Final stage quorum met! Phase 1: Atomically claim exclusive publish right (pending -> publishing).
 		found, uErr := col.FindOneAndUpdate(
 			ctx,
 			datastore.And(
@@ -789,6 +854,7 @@ func (s *Store) Approve(ctx context.Context, in api.DecisionInput) (api.Request,
 			datastore.NewUpdate().
 				Set("status", api.StatusPublishing).
 				Set("approvals", nextApprovals).
+				Set("stages", stages).
 				Set("decidedBy", in.Actor.AccountID).
 				Set("reviewNote", note).
 				Set("updatedAt", nextUpdatedAt),
@@ -823,6 +889,7 @@ func (s *Store) Approve(ctx context.Context, in api.DecisionInput) (api.Request,
 	if err != nil {
 		// Compensate publishing -> pending so a version conflict or transient error does not wedge the request.
 		compCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		// Best-effort rollback of publishing lock on version write failure.
 		_, _ = col.UpdateOne(
 			compCtx,
 			datastore.And(
@@ -833,6 +900,7 @@ func (s *Store) Approve(ctx context.Context, in api.DecisionInput) (api.Request,
 			datastore.NewUpdate().
 				Set("status", api.StatusPending).
 				Set("approvals", prevApprovals).
+				Set("stages", prevStages).
 				Set("decidedBy", "").
 				Set("reviewNote", "").
 				Set("updatedAt", claimed.UpdatedAt+1),
@@ -896,6 +964,15 @@ func (s *Store) Reject(ctx context.Context, in api.DecisionInput) (api.Request, 
 	if err != nil {
 		return api.Request{}, err
 	}
+	stages := effectiveStages(doc)
+	if doc.CurrentStageIndex >= 0 && doc.CurrentStageIndex < len(stages) {
+		decNow := in.Now
+		stages[doc.CurrentStageIndex].Status = api.StageRejected
+		stages[doc.CurrentStageIndex].CompletedAt = &decNow
+		for i := doc.CurrentStageIndex + 1; i < len(stages); i++ {
+			stages[i].Status = api.StageSkipped
+		}
+	}
 	var updated requestDoc
 	found, err := st.Collection(colRequests).FindOneAndUpdate(
 		ctx,
@@ -906,6 +983,7 @@ func (s *Store) Reject(ctx context.Context, in api.DecisionInput) (api.Request, 
 		),
 		datastore.NewUpdate().
 			Set("status", api.StatusRejected).
+			Set("stages", stages).
 			Set("decidedBy", in.Actor.AccountID).
 			Set("reviewNote", strings.TrimSpace(in.ReviewNote)).
 			Set("decidedAt", in.Now).

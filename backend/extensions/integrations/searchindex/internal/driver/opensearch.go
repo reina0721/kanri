@@ -62,14 +62,18 @@ func (o *opensearchBackend) ensureIndex(ctx context.Context) {
 					"spaceId":   map[string]any{"type": "keyword"},
 					"nodeId":    map[string]any{"type": "keyword"},
 					"kind":      map[string]any{"type": "keyword"},
-					"mimeType":  map[string]any{"type": "keyword"},
-					"updatedBy": map[string]any{"type": "keyword"},
-					"tags":      map[string]any{"type": "text", "fields": map[string]any{"keyword": map[string]any{"type": "keyword"}}},
-					"name":      map[string]any{"type": "text"},
-					"path":      map[string]any{"type": "text"},
-					"content":   map[string]any{"type": "text"},
-					"sizeBytes": map[string]any{"type": "long"},
-					"updatedAt": map[string]any{"type": "long"},
+					"mimeType":        map[string]any{"type": "keyword"},
+					"updatedBy":       map[string]any{"type": "keyword"},
+					"ownerAccountId":  map[string]any{"type": "keyword"},
+					"lifecycleStatus": map[string]any{"type": "keyword"},
+					"properties":      map[string]any{"type": "keyword"},
+					"tags":            map[string]any{"type": "text", "fields": map[string]any{"keyword": map[string]any{"type": "keyword"}}},
+					"name":            map[string]any{"type": "text"},
+					"path":            map[string]any{"type": "text"},
+					"content":         map[string]any{"type": "text"},
+					"sizeBytes":       map[string]any{"type": "long"},
+					"updatedAt":       map[string]any{"type": "long"},
+					"nextReviewAt":    map[string]any{"type": "long"},
 				},
 			},
 		})
@@ -186,6 +190,28 @@ func (o *opensearchBackend) Search(ctx context.Context, q searchindex.Query) (se
 		filters = append(filters, map[string]any{
 			"term": map[string]any{"updatedBy": ub},
 		})
+	}
+	if own := strings.TrimSpace(q.OwnerAccountID); own != "" {
+		filters = append(filters, map[string]any{
+			"term": map[string]any{"ownerAccountId": own},
+		})
+	}
+	if ls := strings.TrimSpace(q.LifecycleStatus); ls != "" {
+		filters = append(filters, map[string]any{
+			"term": map[string]any{"lifecycleStatus": ls},
+		})
+	}
+	if q.ReviewDueBefore > 0 {
+		filters = append(filters, map[string]any{
+			"range": map[string]any{"nextReviewAt": map[string]any{"gte": int64(1), "lte": q.ReviewDueBefore}},
+		})
+	}
+	for _, prop := range q.Properties {
+		if trimmed := strings.TrimSpace(prop); trimmed != "" {
+			filters = append(filters, map[string]any{
+				"term": map[string]any{"properties": trimmed},
+			})
+		}
 	}
 	if q.UpdatedAfter > 0 || q.UpdatedBefore > 0 {
 		rng := map[string]any{}

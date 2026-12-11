@@ -271,8 +271,28 @@ func (s *Accounts) Login(ctx context.Context, in signin.Input) signin.Result {
 	if err := s.Passwords.Compare(ctx, record.Password, in.Password); err != nil {
 		reply := signin.Result{Decision: signin.PasswordMismatch, Email: record.Email, PasswordHint: record.PasswordHint}
 		if fault.Is(err, credentials.ErrPasswordMismatch) {
+			if ag, ok := s.Store.(api.AnalyticsGovernanceStore); ok {
+				ag.RecordSecurityMetric(ctx, "loginFailures", now)
+			}
+			// Best-effort durable audit emission on failed sign-in attempt.
+			_ = audit.Emit(ctx, s.Audit, audit.Event{
+				Action:  auditLoginFailed,
+				Actor:   audit.UUID(record.UUID),
+				Object:  audit.UUID(record.UUID),
+				Outcome: audit.Denied,
+			})
 			if lockStore, ok := s.Store.(api.AccountLockStore); ok && loginPolicy.MaxFailedLoginAttempts > 0 {
 				if _, until, lockErr := lockStore.RecordFailedLogin(ctx, record.UUID, loginPolicy.MaxFailedLoginAttempts, loginPolicy.LockoutDuration().Milliseconds(), now); lockErr == nil && until != nil && *until > now {
+					if ag, ok := s.Store.(api.AnalyticsGovernanceStore); ok {
+						ag.RecordSecurityMetric(ctx, "lockoutsTriggered", now)
+					}
+					// Best-effort durable audit emission on brute-force lockout trigger.
+					_ = audit.Emit(ctx, s.Audit, audit.Event{
+						Action:  auditLockoutTriggered,
+						Actor:   audit.UUID(record.UUID),
+						Object:  audit.UUID(record.UUID),
+						Outcome: audit.Denied,
+					})
 					return signin.Result{Decision: signin.AccountLocked, LockedUntil: until, Email: record.Email}
 				}
 			}
@@ -370,6 +390,9 @@ func (s *Accounts) Login(ctx context.Context, in signin.Input) signin.Result {
 	if err != nil {
 		return signin.Result{Decision: signin.SessionCreateFailed, Cause: err}
 	}
+	if ag, ok := s.Store.(api.AnalyticsGovernanceStore); ok {
+		ag.RecordSecurityMetric(ctx, "loginSuccesses", now)
+	}
 	return signin.Result{
 		Decision:  signin.Authenticated,
 		Email:     record.Email,
@@ -461,6 +484,9 @@ func (s *Accounts) LoginWithMagicLink(ctx context.Context, in signin.MagicLinkIn
 	sessionID, rawToken, expiresAt, err := s.issueSessionAndAlerts(ctx, record, meta, in.Locale, now, loginPolicy.SessionTTL())
 	if err != nil {
 		return signin.Result{Decision: signin.SessionCreateFailed, Cause: err}
+	}
+	if ag, ok := s.Store.(api.AnalyticsGovernanceStore); ok {
+		ag.RecordSecurityMetric(ctx, "loginSuccesses", now)
 	}
 	audit.Emit(ctx, s.Audit, audit.Event{
 		Action:  audit.Define("accounts.login.magic_link"),

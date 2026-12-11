@@ -90,7 +90,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         q: trimmedQuery,
         spaceId: scopeAll ? undefined : activeSpaceId || undefined,
         kind: kindFilter === 'all' ? undefined : kindFilter,
-        mime: mimeFilter || undefined,
+        mimePrefix: mimeFilter || undefined,
         page: 1,
         pageSize: 20,
         signal,

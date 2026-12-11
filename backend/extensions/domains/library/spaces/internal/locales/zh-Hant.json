@@ -1,5 +1,6 @@
 {
   "spaces.approval_required": "此目錄已啟用文件發佈審核，請提交審核申請而非直接寫入正式版本。",
+  "spaces.batch_limit_exceeded": "批次操作的項目數量超出單次允許的上限。",
   "spaces.blob_missing": "找不到對應的檔案內容物件，請先完成檔案上傳。",
   "spaces.conflict": "該檔案剛被他人更新，或同目錄下已存在同名檔案/資料夾，請重新整理後重試。",
   "spaces.content_too_large": "檔案大小超出目前操作允許的上限。",
@@ -7,6 +8,8 @@
   "spaces.forbidden": "您沒有權限在此處執行該操作。",
   "spaces.invalid_input": "提交的請求參數或查詢條件無效。",
   "spaces.invalid_name": "檔案或資料夾名稱包含跨平台不允許的字元、尾隨點號或系統保留名稱。",
+  "spaces.invalid_zip_token": "打包下載連結無效或已過期，請重新發起打包下載。",
+  "spaces.legal_hold_active": "此文件正處於訴訟保全（Legal Hold）保護狀態，禁止刪除或竄改。",
   "spaces.move_into_self": "無法將資料夾移動到自身或其子目錄中。",
   "spaces.node_locked": "此檔案目前正由其他協作者獨佔簽出鎖定，暫時無法修改。",
   "spaces.not_a_file": "該操作僅適用於檔案。",
@@ -19,5 +22,7 @@
   "spaces.share_unauthorized": "存取該分享連結需要先登入或輸入正確的密碼。",
   "spaces.slug_taken": "該資料空間唯一識別碼已被佔用。",
   "spaces.step_up_required": "下載此敏感目錄下的檔案前，請先完成二次安全驗證。",
-  "spaces.unavailable": "資料空間服務暫時無法使用。"
+  "spaces.unavailable": "資料空間服務暫時無法使用。",
+  "spaces.worm_protected": "此文件受 WORM 不可變留存策略保護，在保留期滿前禁止修改或永久清除。",
+  "spaces.zip_limit_exceeded": "所選檔案總數或總體積超出 ZIP 串流打包下載上限。"
 }

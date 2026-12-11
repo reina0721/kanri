@@ -21,18 +21,22 @@ type meiliBackend struct {
 }
 
 type meiliDoc struct {
-	ID        string   `json:"id"`
-	SpaceID   string   `json:"spaceId"`
-	NodeID    string   `json:"nodeId"`
-	Kind      string   `json:"kind"`
-	Name      string   `json:"name"`
-	Path      string   `json:"path"`
-	Tags      []string `json:"tags"`
-	MIMEType  string   `json:"mimeType"`
-	Content   string   `json:"content"`
-	UpdatedBy string   `json:"updatedBy"`
-	SizeBytes int64    `json:"sizeBytes"`
-	UpdatedAt int64    `json:"updatedAt"`
+	ID              string   `json:"id"`
+	SpaceID         string   `json:"spaceId"`
+	NodeID          string   `json:"nodeId"`
+	Kind            string   `json:"kind"`
+	Name            string   `json:"name"`
+	Path            string   `json:"path"`
+	Tags            []string `json:"tags"`
+	MIMEType        string   `json:"mimeType"`
+	Content         string   `json:"content"`
+	UpdatedBy       string   `json:"updatedBy"`
+	OwnerAccountID  string   `json:"ownerAccountId,omitempty"`
+	LifecycleStatus string   `json:"lifecycleStatus,omitempty"`
+	NextReviewAt    int64    `json:"nextReviewAt,omitempty"`
+	Properties      []string `json:"properties,omitempty"`
+	SizeBytes       int64    `json:"sizeBytes"`
+	UpdatedAt       int64    `json:"updatedAt"`
 }
 
 func newMeiliBackend(cfg searchindex.RuntimeSettings, hc *http.Client) (*meiliBackend, error) {
@@ -60,7 +64,7 @@ func (m *meiliBackend) Close() error { return nil }
 
 func (m *meiliBackend) ensureFilterable(ctx context.Context) {
 	m.filterOnce.Do(func() {
-		attrs := []interface{}{"spaceId", "kind", "tags", "mimeType", "updatedBy", "updatedAt", "sizeBytes"}
+		attrs := []interface{}{"spaceId", "kind", "tags", "mimeType", "updatedBy", "ownerAccountId", "lifecycleStatus", "nextReviewAt", "properties", "updatedAt", "sizeBytes"}
 		// One-time best-effort filterable attribute setup on Meilisearch index creation/init.
 		_, _ = m.client.Index(m.indexName).UpdateFilterableAttributes(ctx, &attrs)
 	})
@@ -78,18 +82,22 @@ func (m *meiliBackend) IndexBatch(ctx context.Context, docs []searchindex.Docume
 	items := make([]meiliDoc, 0, len(docs))
 	for _, d := range docs {
 		items = append(items, meiliDoc{
-			ID:        d.ID,
-			SpaceID:   d.SpaceID,
-			NodeID:    d.NodeID,
-			Kind:      d.Kind,
-			Name:      d.Name,
-			Path:      d.Path,
-			Tags:      d.Tags,
-			MIMEType:  d.MIMEType,
-			Content:   d.Content,
-			UpdatedBy: d.UpdatedBy,
-			SizeBytes: d.SizeBytes,
-			UpdatedAt: d.UpdatedAt,
+			ID:              d.ID,
+			SpaceID:         d.SpaceID,
+			NodeID:          d.NodeID,
+			Kind:            d.Kind,
+			Name:            d.Name,
+			Path:            d.Path,
+			Tags:            d.Tags,
+			MIMEType:        d.MIMEType,
+			Content:         d.Content,
+			UpdatedBy:       d.UpdatedBy,
+			OwnerAccountID:  d.OwnerAccountID,
+			LifecycleStatus: d.LifecycleStatus,
+			NextReviewAt:    d.NextReviewAt,
+			Properties:      d.Properties,
+			SizeBytes:       d.SizeBytes,
+			UpdatedAt:       d.UpdatedAt,
 		})
 	}
 	pk := "id"
@@ -148,6 +156,20 @@ func (m *meiliBackend) Search(ctx context.Context, q searchindex.Query) (searchi
 	}
 	if ub := strings.TrimSpace(q.UpdatedBy); ub != "" {
 		filters = append(filters, fmt.Sprintf("updatedBy = %q", ub))
+	}
+	if own := strings.TrimSpace(q.OwnerAccountID); own != "" {
+		filters = append(filters, fmt.Sprintf("ownerAccountId = %q", own))
+	}
+	if ls := strings.TrimSpace(q.LifecycleStatus); ls != "" {
+		filters = append(filters, fmt.Sprintf("lifecycleStatus = %q", ls))
+	}
+	if q.ReviewDueBefore > 0 {
+		filters = append(filters, fmt.Sprintf("nextReviewAt >= 1 AND nextReviewAt <= %d", q.ReviewDueBefore))
+	}
+	for _, prop := range q.Properties {
+		if trimmed := strings.TrimSpace(prop); trimmed != "" {
+			filters = append(filters, fmt.Sprintf("properties = %q", trimmed))
+		}
 	}
 	if q.UpdatedAfter > 0 {
 		filters = append(filters, fmt.Sprintf("updatedAt >= %d", q.UpdatedAfter))

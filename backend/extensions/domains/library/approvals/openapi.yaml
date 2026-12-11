@@ -73,3 +73,35 @@ paths:
         - { name: requestId, in: path, required: true, schema: { type: string } }
       responses:
         "200": { description: Approval request withdrawn }
+  /api/v1/spaces/{spaceId}/approvals/{requestId}/delegate:
+    post:
+      operationId: delegateDocumentApproval
+      tags: [library, approvals]
+      summary: Delegate the active approval stage review slot to another authorized reviewer
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: requestId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Approval stage delegated }
+  /api/v1/me/approvals:
+    get:
+      operationId: listMyApprovals
+      tags: [library, approvals]
+      summary: List cross-space document approval requests awaiting the caller's review or submitted by the caller
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: role, in: query, required: false, schema: { type: string, enum: [pending_my_review, submitted, all], default: pending_my_review } }
+        - { name: status, in: query, required: false, schema: { type: string } }
+        - { name: page, in: query, required: false, schema: { type: integer } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200": { description: Paginated personal approval workbench list }
+  /api/v1/admin/approvals/summary:
+    get:
+      operationId: adminGetApprovalSummary
+      tags: [library, approvals, admin]
+      summary: Retrieve organization-wide approval workload, SLA escalations, and turnaround summary
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Approval workflow summary metrics }

@@ -29,13 +29,17 @@ type FulltextSearchResult = struct {
 
 // SearchFilters is an unnamed struct alias for optional multi-facet full-text search filters.
 type SearchFilters = struct {
-	Tags          []string
-	MIMEPrefix    string
-	UpdatedAfter  int64
-	UpdatedBefore int64
-	UpdatedBy     string
-	MinBytes      int64
-	MaxBytes      int64
+	Tags            []string
+	MIMEPrefix      string
+	UpdatedAfter    int64
+	UpdatedBefore   int64
+	UpdatedBy       string
+	OwnerAccountID  string
+	LifecycleStatus string
+	ReviewDueBefore int64
+	Properties      []string
+	MinBytes        int64
+	MaxBytes        int64
 }
 
 // FulltextProvider is exposed as "search.fulltext-provider@1" and consumed by domains/library/spaces.

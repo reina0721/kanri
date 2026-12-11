@@ -28,5 +28,15 @@ func Bind(in Inputs) (secrets Reader, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return client.NewReader(in.Settings.Region, in.Settings.KeyID, in.Settings.KeySecret, in.Settings.Resources, in.Client, gate), nil
+	return client.NewProviderReader(client.ProviderOptions{
+		Provider:  in.Settings.Provider,
+		Region:    in.Settings.Region,
+		KeyID:     in.Settings.KeyID,
+		KeySecret: in.Settings.KeySecret,
+		Endpoint:  in.Settings.Endpoint,
+		Namespace: in.Settings.Namespace,
+		AuthToken: in.Settings.AuthToken,
+		MountPath: in.Settings.MountPath,
+		KVVersion: in.Settings.KVVersion,
+	}, in.Settings.Resources, in.Client, gate), nil
 }

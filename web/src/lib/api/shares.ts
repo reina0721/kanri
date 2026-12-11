@@ -1,4 +1,4 @@
-import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
+import { apiRequest, apiRequestWithMeta, resolveApiUrl, unwrapList, type PageMeta } from './client'
 import type { AttachmentCandidate, ShareAccessPayload, ShareLink, SharePeekPayload, ShareTreeNode } from './types'
 
 export async function listSpaceShares(spaceId: string, nodeId?: string): Promise<ShareLink[]> {
@@ -105,4 +105,11 @@ export async function accessShareNode(
       body: { password, viewToken },
     },
   )
+}
+
+export function getShareArchiveZipUrl(token: string, password?: string): string {
+  const base = resolveApiUrl(`/api/v1/shares/${encodeURIComponent(token)}/archive.zip`)
+  if (!password) return base
+  const qs = new URLSearchParams({ password }).toString()
+  return `${base}?${qs}`
 }

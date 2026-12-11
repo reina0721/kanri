@@ -200,16 +200,87 @@ func isPDF(mimeType, filename string) bool {
 		strings.EqualFold(path.Ext(filename), ".pdf")
 }
 
-// Render implements docpreview.Converter for inline preview streaming in domains/storage/blobs.
+func isWatermarkableImage(mimeType, filename string) bool {
+	mt := strings.ToLower(strings.TrimSpace(mimeType))
+	if idx := strings.IndexByte(mt, ';'); idx >= 0 {
+		mt = strings.TrimSpace(mt[:idx])
+	}
+	switch mt {
+	case "image/png", "image/jpeg", "image/jpg", "image/webp":
+		return true
+	}
+	switch strings.ToLower(path.Ext(strings.TrimSpace(filename))) {
+	case ".png", ".jpg", ".jpeg", ".webp":
+		return true
+	}
+	return false
+}
+
+// Render implements docpreview.Converter for inline preview and controlled download watermarking
+// in domains/storage/blobs.
 func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpreview.RenderOutput, error) {
 	if s == nil {
 		return docpreview.RenderOutput{}, docpreview.ErrUnavailable
 	}
 	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
 	nativePDF := isPDF(in.MIMEType, in.Filename)
-	needsWatermark := strings.TrimSpace(in.WatermarkText) != "" && cfg.WatermarkEnabled
+	nativeImage := isWatermarkableImage(in.MIMEType, in.Filename)
+	hasWatermarkText := strings.TrimSpace(in.WatermarkText) != ""
+	needsWatermark := hasWatermarkText && cfg.WatermarkEnabled
+
+	// Raster image watermarking path (PNG/JPEG/WebP).
+	if nativeImage {
+		needsImageWatermark := needsWatermark && cfg.ImageWatermarkEnabled
+		if !needsImageWatermark {
+			if in.EnforceWatermarkPolicy {
+				return docpreview.RenderOutput{UseOriginalPDF: true}, nil
+			}
+			return docpreview.RenderOutput{}, docpreview.ErrUnsupportedFormat
+		}
+		if !cfg.Enabled || s.engine == nil || s.blobs == nil {
+			return docpreview.RenderOutput{}, docpreview.ErrUnavailable
+		}
+		imgEng, ok := s.engine.(docpreview.ImageWatermarker)
+		if !ok || !imgEng.SupportsImageWatermark(in.MIMEType, in.Filename) {
+			return docpreview.RenderOutput{}, docpreview.ErrUnavailable
+		}
+		raw, _, err := s.blobs.ReadBounded(ctx, in.SHA256, maxSourceReadLen)
+		if err != nil {
+			return docpreview.RenderOutput{}, err
+		}
+		wmRes, err := imgEng.WatermarkImage(ctx, docpreview.ImageWatermarkRequest{
+			Data:     raw,
+			MIMEType: in.MIMEType,
+			Filename: in.Filename,
+			Text:     in.WatermarkText,
+			Opacity:  cfg.WatermarkOpacity,
+			Rotation: cfg.WatermarkRotation,
+			FontSize: cfg.WatermarkFontSize,
+			Tiled:    cfg.WatermarkTiled,
+		})
+		if err != nil || len(wmRes.Data) == 0 {
+			if cfg.FailClosedOnWatermarkError || in.EnforceWatermarkPolicy {
+				return docpreview.RenderOutput{}, docpreview.ErrUnavailable
+			}
+			return docpreview.RenderOutput{UseOriginalPDF: true}, nil
+		}
+		outMIME := wmRes.MIMEType
+		if outMIME == "" {
+			outMIME = "image/png"
+		}
+		return docpreview.RenderOutput{
+			Body:        io.NopCloser(bytes.NewReader(wmRes.Data)),
+			MIMEType:    outMIME,
+			SizeBytes:   int64(len(wmRes.Data)),
+			Watermarked: true,
+		}, nil
+	}
+
 	if in.EnforceWatermarkPolicy && nativePDF && !needsWatermark {
 		return docpreview.RenderOutput{UseOriginalPDF: true}, nil
+	}
+	if in.ForDownload && !nativePDF {
+		return docpreview.RenderOutput{}, docpreview.ErrUnsupportedFormat
 	}
 	if !cfg.Enabled || s.engine == nil || s.blobs == nil {
 		return docpreview.RenderOutput{}, docpreview.ErrUnavailable
@@ -258,11 +329,12 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 			Opacity:  cfg.WatermarkOpacity,
 			Rotation: cfg.WatermarkRotation,
 			FontSize: cfg.WatermarkFontSize,
+			Tiled:    cfg.WatermarkTiled,
 		})
 		if err == nil && len(wmBytes) > 0 {
 			pdfBytes = wmBytes
 			watermarked = true
-		} else if cfg.FailClosedOnWatermarkError {
+		} else if cfg.FailClosedOnWatermarkError || in.EnforceWatermarkPolicy {
 			return docpreview.RenderOutput{}, docpreview.ErrUnavailable
 		} else {
 			useOriginalOnSkip = nativePDF

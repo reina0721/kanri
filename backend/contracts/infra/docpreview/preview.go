@@ -14,7 +14,8 @@ var (
 	ErrUnavailable       = errors.New("document preview converter unavailable")
 )
 
-// RenderInput describes a source document blob to render for inline online viewing.
+// RenderInput describes a source document blob to render for inline online viewing
+// or controlled watermarked download streaming.
 type RenderInput struct {
 	SHA256        string
 	Filename      string
@@ -23,6 +24,8 @@ type RenderInput struct {
 	WatermarkText string
 	// EnforceWatermarkPolicy requires successful marking when configured for the document.
 	EnforceWatermarkPolicy bool
+	// ForDownload requests watermarking of native PDF/image streams without Office-to-PDF conversion.
+	ForDownload bool
 }
 
 // RenderOutput holds the rendered inline preview stream and its content metadata.
@@ -32,7 +35,7 @@ type RenderOutput struct {
 	SizeBytes   int64
 	PageCount   int
 	Watermarked bool
-	// UseOriginalPDF permits serving the native PDF when its watermark policy requires no transformation.
+	// UseOriginalPDF permits serving the native PDF/media when its watermark policy requires no transformation.
 	UseOriginalPDF bool
 }
 
@@ -64,6 +67,31 @@ type WatermarkRequest struct {
 	Opacity  float64
 	Rotation int
 	FontSize int
+	Tiled    bool
+}
+
+// ImageWatermarkRequest applies a server-side diagonal tiled watermark onto a raster image stream.
+type ImageWatermarkRequest struct {
+	Data     []byte
+	MIMEType string
+	Filename string
+	Text     string
+	Opacity  float64
+	Rotation int
+	FontSize int
+	Tiled    bool
+}
+
+// ImageWatermarkResult holds the watermarked image bytes and resulting MIME type.
+type ImageWatermarkResult struct {
+	Data     []byte
+	MIMEType string
+}
+
+// ImageWatermarker is an optional capability on Engine for raster image watermarking (PNG/JPEG/WebP).
+type ImageWatermarker interface {
+	SupportsImageWatermark(mimeType, filename string) bool
+	WatermarkImage(ctx context.Context, req ImageWatermarkRequest) (ImageWatermarkResult, error)
 }
 
 // ThumbnailRequest generates a bounded raster preview thumbnail for an image or document.

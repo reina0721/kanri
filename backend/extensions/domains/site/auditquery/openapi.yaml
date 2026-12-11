@@ -145,6 +145,96 @@ paths:
         "503":
           $ref: '#/components/responses/Error'
 
+  /api/v1/admin/audit-logs/verify:
+    post:
+      operationId: verifyAdminAuditChain
+      summary: Verify cryptographic SHA-256 hash-chain integrity across sealed audit log records (Bearer-only)
+      tags: [admin, auditquery]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Cryptographic hash-chain verification report
+  /api/v1/admin/audit-siem/sinks:
+    get:
+      operationId: listAdminAuditSIEMSinks
+      summary: List configured SIEM forwarding sinks and cursor health metrics (Bearer-only)
+      tags: [admin, auditquery, siem]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: SIEM sink inventory and cursor status
+    post:
+      operationId: createAdminAuditSIEMSink
+      summary: Create a new SIEM forwarding sink (Syslog RFC 5424, CEF, HMAC Webhook, or S3 Archive) (Bearer-only)
+      tags: [admin, auditquery, siem]
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: SIEM sink created
+  /api/v1/admin/audit-siem/sinks/{sinkId}:
+    patch:
+      operationId: updateAdminAuditSIEMSink
+      summary: Update a SIEM forwarding sink configuration or secret (Bearer-only)
+      tags: [admin, auditquery, siem]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: sinkId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: SIEM sink updated
+    delete:
+      operationId: deleteAdminAuditSIEMSink
+      summary: Delete a SIEM forwarding sink and clean up its cursor and DLQ records (Bearer-only)
+      tags: [admin, auditquery, siem]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: sinkId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: SIEM sink deleted
+  /api/v1/admin/audit-siem/sinks/{sinkId}/test:
+    post:
+      operationId: testAdminAuditSIEMSink
+      summary: Send a synthetic audit probe event to verify SIEM sink connectivity (Bearer-only)
+      tags: [admin, auditquery, siem]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: sinkId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Probe succeeded
+  /api/v1/admin/audit-siem/dlq:
+    get:
+      operationId: listAdminAuditSIEMDLQ
+      summary: Inspect dead-lettered SIEM audit batches that exhausted retries (Bearer-only)
+      tags: [admin, auditquery, siem]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: sinkId, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200":
+          description: Dead-letter batches
+  /api/v1/admin/audit-siem/dlq/{dlqId}/retry:
+    post:
+      operationId: retryAdminAuditSIEMDLQ
+      summary: Replay one dead-lettered SIEM audit batch immediately (Bearer-only)
+      tags: [admin, auditquery, siem]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: dlqId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Dead-letter batch replayed successfully
+
 components:
   schemas:
     AuditFactRecord:
@@ -167,6 +257,17 @@ components:
         occurredAt:
           type: string
           format: date-time
+        chainStream:
+          type: string
+        chainSeq:
+          type: integer
+          format: int64
+        prevHash:
+          type: string
+        entryHash:
+          type: string
+        hashVersion:
+          type: integer
     AuditLogsPagePayload:
       type: object
       required: [items]

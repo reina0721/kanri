@@ -14,7 +14,7 @@
 ## 2. 员工账号、组织架构与资料空间治理
 
 - [x] **员工账号全生命周期管理（`/users`）**
-  - 支持按状态（全部 / 正常 / 禁言 / 封禁 / 锁定）与关键词（姓名、用户名、邮箱）检索与分页，展示账号状态、锁定状态、限制原因与角色标签。
+  - 支持按状态（全部 / 正常 / 禁言 / 封禁 / 锁定 / 已启用 MFA / 未启用 MFA）与关键词（姓名、用户名、邮箱）检索与分页，展示账号状态、MFA 方式（TOTP / 邮箱 / 未启用）、锁定状态、限制原因与角色标签。
   - 支持单个创建与 RFC-4180 CSV 批量导入（`papaparse` 解析、下载模板、校验预览、受 `security.login.adminBatchImportMaxRows` 动态行数限制、执行进度与失败行 CSV 导出）。
   - 员工详情抽屉涵盖资料编辑、管理员重置密码（默认下线策略读取 `security.login.adminPasswordResetRevokeSessions`）、解除登录锁定、活跃会话列表与强制全部下线、个人访问令牌（PAT）查看与单条/全部吊销、团队归属与直授 ACL 规则查看。
   - 超级管理员核验员工身份后，可在安全页提权并确认重置其两步验证。请求携带幂等标识，服务端撤销会话并记录审计。 [员工详情](../../../console/src/features/users/user-detail-sheet.tsx)
@@ -22,9 +22,14 @@
 - [x] **组织架构树与团队治理（`/teams`）**
   - 基于 `@dnd-kit/core` 的多级部门（`department`）与项目组（`group`）拖拽调级树，支持拖入顶部区域提升为根节点，前后端均校验防成环。
   - 支持编辑团队名称/Slug/类型/描述/上级、确认删除、内联切换成员角色（`member`/`manager`/`owner`）以及批量添加与批量移除成员（`POST /api/v1/admin/teams/{teamId}/members/batch`）。
-- [x] **资料空间治理（`/spaces`）**
-  - 全局空间列表（按活跃/已归档筛选与检索），展示归属部门、创建者、修订号、文件/目录计数（`fileCount` / `folderCount`）、容量占用与配额进度条、安全策略标签。
-  - 支持新建与编辑空间（归属部门、回收站保留天数、单文件大小上限、配额上限与预警阈值、防泄密动态水印开关与变量模板实时预览）、归档与取消归档（`POST /api/v1/spaces/{spaceId}/unarchive`）。
+- [x] **资料空间、蓝图、全局模板与结构化属性治理（`/spaces`）**
+  - 拆分为“空间列表 / 空间蓝图 / 全局文档模板”多标签页；空间列表展示归属部门、创建者、修订号、文件/目录计数、容量配额进度条与安全策略标签。
+  - 新建与编辑空间支持选择空间蓝图、配置下载流强制水印（`watermarkOnDownload`）、回收站保留天数、单文件上限、配额与预警阈值、防泄密水印模板预览以及归档/取消归档；空间行内提供结构化属性模式编辑抽屉（支持 `text`/`number`/`select`/`date`/`boolean`/`user` 字段增删改与排序）。
+  - 集中维护企业级空间蓝图（预设初始目录、种子文档、属性字段与默认策略）与组织级标准文档模板。
+- [x] **组织级运营洞察、安全态势与全组织会话治理仪表盘（`/`）**
+  - 汇总呈现公开外链数、全员与管理员 MFA 覆盖率、活跃会话数、锁定账号数以及跨空间待审/超时升级审批概况。
+  - 提供 `7d`/`30d`/`90d` Recharts 交互图表（每日存储容量增长面积图、组织 DAU/MAU 活跃折线图、登录失败与锁定趋势柱状图）与热门空间/文档排行表。
+  - 集成受 Sudo 提权保护的全组织活跃会话治理抽屉（`ActiveSessionsSheet`），支持按账号/国家/受信任状态筛选、单条吊销与批量强制下线（自动保护当前管理员会话）。
 
 ## 3. 细粒度权限中心、桌面同步、RBAC 与审计日志
 
@@ -40,9 +45,12 @@
 - [x] **控制台 RBAC 分权管理（`/rbac`）**
   - 覆盖全部后端 `admin.*` 权限码（含任务、集群与数据维护权限组）的 5 语种说明与分组绑定；内置 `super_admin` 角色前后端双重保护。
   - 提供一键套用二级管理员角色模板（组织与员工、空间与 ACL、安全审计、存储与运维）以及角色元信息编辑（`PATCH /api/v1/admin/rbac/roles/{roleId}`）。
-- [x] **合规审计日志中心（`/audit-logs`）**
-  - 受 Sudo 提权会话（`ElevatedBearerBar`）保护；支持按员工主体、动作建议、对象类型与 ID（`space:`/`team:`/`node:` 等前缀哈希）、执行结果、时间范围检索与分页。
-  - 支持 `csv` / `json` / `ndjson` 合规导出下载，并展示服务端返回的记录数（`X-Export-Count`）与防篡改校验摘要（`X-Export-SHA256`）。
+- [x] **合规审计日志、哈希链核验与 SIEM 转发中心（`/audit-logs`）**
+  - 受 Sudo 提权会话（`ElevatedBearerBar`）保护；拆分为“审计检索”与“SIEM 实时转发”双标签页。
+  - 审计检索支持输入任意主体 ID、扩展安全动作建议、最高 10 万条 `csv`/`json`/`ndjson` 合规导出（校验 `X-Export-Count` 与 `X-Export-SHA256`）、行详情抽屉（完整元数据与 `chainStream`/`chainSeq`/`prevHash`/`entryHash` 链式摘要）以及按时间窗口执行防篡改哈希链完整性核验弹窗。
+  - SIEM 实时转发支持配置 Syslog RFC 5424、CEF、HMAC Webhook 与 S3 归档目标，提供连通性测试、投递游标与健康状态监控，以及死信队列（DLQ）查看与一键重试。
+- [x] **深度合规治理中心（`/compliance`）**
+  - 受 `admin.retention.read` / `admin.retention.write` 权限与 Sudo 提权保护；提供法定保留（Legal Hold）案件创建、筛选与附理由解除，以及 WORM 留存策略管理（治理模式与不可逆合规模式强警示及缩短/禁用防护）。
 
 ## 4. 存储拓扑、容量与 GC、运行配置与系统运维
 
@@ -54,15 +62,15 @@
   - 接入全量后端 OpenAPI 3.1 → TypeScript 类型生成与漂移门禁（`pnpm run api:check`）；修复提权 Bearer 401 误触整站登出、Sudo 锁定清空密钥明文、空权限侧栏兜底放行、员工详情页 PAT/团队/会话/重置密码 DTO 契约漂移、规则到期本地时区偏移，并补齐 `/acl` Step-Up 2FA 弹窗与继承生效策略（`effective`）展示。
   - 基础设施工单重配补齐 PostgreSQL 选项；同步设备筛选补齐 `iOS` / `Android`；RBAC 字典与 5 语种补全 `admin.dlp.*`、`admin.search.*`、`admin.webhooks.*`、`admin.teams.read` 等权限标签。
   - 数据维护面板新增「跨库一致性协调备份」卡片，支持按 `system.backup` 策略创建备份、查看工件明细与执行恢复完整性校验（SHA-256）。
-- [x] **对象存储容量与垃圾回收监控面板（`/storage` Capacity & GC 标签页）**
-  - 展示全局 CAS 物理去重占用、逻辑/回收站/历史版本容量、去重比、待回收孤儿 Blob 指标（`GET /api/v1/admin/storage/gc-stats`）与 Recharts 部门容量对比柱状图，并在首页仪表盘（`/`）汇总呈现。
-  - 支持手动触发容量校准（`POST /api/v1/admin/storage/usage/reconcile`）、查看与即时触发后台定时清理任务（`blobs.gc-sweep`、`spaces.trash-purge`、`spaces.usage-reconcile`）及分页查阅任务结构化执行摘要。
+- [x] **对象存储容量增长、静态加密与垃圾回收监控（`/storage`）**
+  - 展示全局 CAS 物理去重占用、逻辑/回收站/历史版本容量、去重比、待回收孤儿 Blob 指标（`GET /api/v1/admin/storage/gc-stats`）、部门容量对比柱状图与 `7d`/`30d`/`90d` 每日存储容量增长曲线。
+  - 物理存储池表单补齐 S3 服务端加密（`none` / `sse-s3` / `sse-kms` 与 `sseKmsKeyId`）及本地对象存储静态加密（`encryptAtRest`）配置；支持手动触发容量校准、定时清理任务管理与结构化摘要查阅。
 - [x] **运行时配置、邮件测试、搜索索引与邀请码中心（`/system`）**
   - 按模块分组（`site`、`security`、`identity`、`storage`、`mail`、`search`、`sync`、`system`）渲染 Schema 表单、字符串列表标签编辑器、PAT 作用域多选器与版本历史回滚。
   - 在 `mail.delivery` 命名空间内嵌 Sudo 测试发信工具（`POST /api/v1/admin/mail/test`）；在 `search.engine` 内嵌索引状态查询与全量重建按钮。
   - 邀请码管理页签支持按状态筛选、搜索、分页、受 `identity.invitations.adminBatchMaxCount` 约束的批量生成与一键复制、详情检视及作废。
 - [x] **密钥状态、集群健康/节点监控与系统在线升级（`/system`）**
-  - 密钥状态页签在 Sudo 解锁后展示托管服务商与轮换元数据表，未配置 AWS Secrets Manager 时平滑回退本地环境模式并显示 `STORAGE_SIGNING_SECRET` 就绪状态。
+  - 密钥状态页签在 Sudo 解锁后展示多云密钥托管服务商、轮换元数据与静态加密密钥环状态（`enabled`、`activeKeyId`、`keyCount`、`source`），支持具备 `admin.secrets.write` 权限的管理员在确认后触发全库信封加密密钥轮换（`POST /api/v1/admin/secrets/rotate-envelopes`）并展示分域轮换统计。
   - 集群与探针页签展示 `/healthz`、`/readyz` 状态、各底层探针延迟明细（`GET /api/v1/admin/cluster/health`）与多节点心跳注册表（`GET /api/v1/admin/cluster/nodes`，同步在仪表盘显示在线节点汇总）。
   - 系统更新页签支持自定义更新源验证、版本检查、预下载与托管模式升级/回滚。
 - [x] **数据维护中心与统一诊断报告（`/system` Data Maintenance 标签页）**

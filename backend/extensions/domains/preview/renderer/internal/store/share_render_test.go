@@ -26,6 +26,13 @@ func (*sharePDFEngine) PageCount(context.Context, []byte) (int, error) { return 
 func (e *sharePDFEngine) WatermarkPDF(context.Context, docpreview.WatermarkRequest) ([]byte, error) {
 	return e.marked, e.err
 }
+func (*sharePDFEngine) SupportsImageWatermark(string, string) bool { return true }
+func (e *sharePDFEngine) WatermarkImage(context.Context, docpreview.ImageWatermarkRequest) (docpreview.ImageWatermarkResult, error) {
+	if e.err != nil {
+		return docpreview.ImageWatermarkResult{}, e.err
+	}
+	return docpreview.ImageWatermarkResult{Data: e.marked, MIMEType: "image/png"}, nil
+}
 
 func TestShareRenderEnforcesEffectiveWatermark(t *testing.T) {
 	for _, tc := range []struct {
@@ -54,5 +61,55 @@ func TestShareRenderEnforcesEffectiveWatermark(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestImagePreviewAndDownloadWatermarkEnforcement(t *testing.T) {
+	svc := New(Deps{
+		Engine:     &sharePDFEngine{marked: []byte("marked-png-bytes")},
+		Blobs:      pageBlobs{},
+		RuntimeCfg: shareRenderConfig(`{"watermarkEnabled":true,"imageWatermarkEnabled":true,"watermarkTiled":true}`),
+	})
+	out, err := svc.Render(t.Context(), docpreview.RenderInput{
+		Filename:               "arch.png",
+		MIMEType:               "image/png",
+		WatermarkText:          "alice@corp",
+		EnforceWatermarkPolicy: true,
+		ForDownload:            true,
+	})
+	if err != nil || !out.Watermarked || out.MIMEType != "image/png" || out.Body == nil {
+		t.Fatalf("expected watermarked png output, out=%+v err=%v", out, err)
+	}
+	_ = out.Body.Close() // Test cleanup.
+
+	// Image watermarking disabled by admin permits original stream explicitly.
+	svcOff := New(Deps{
+		Engine:     &sharePDFEngine{marked: []byte("marked-png-bytes")},
+		Blobs:      pageBlobs{},
+		RuntimeCfg: shareRenderConfig(`{"watermarkEnabled":true,"imageWatermarkEnabled":false}`),
+	})
+	outOff, err := svcOff.Render(t.Context(), docpreview.RenderInput{
+		Filename:               "arch.png",
+		MIMEType:               "image/png",
+		WatermarkText:          "alice@corp",
+		EnforceWatermarkPolicy: true,
+	})
+	if err != nil || !outOff.UseOriginalPDF || outOff.Body != nil {
+		t.Fatalf("expected original passthrough when imageWatermarkEnabled=false, out=%+v err=%v", outOff, err)
+	}
+
+	// Failing image watermarker must fail closed.
+	svcFail := New(Deps{
+		Engine:     &sharePDFEngine{err: errors.New("cjk font missing")},
+		Blobs:      pageBlobs{},
+		RuntimeCfg: shareRenderConfig(`{"watermarkEnabled":true,"imageWatermarkEnabled":true,"failClosedOnWatermarkError":true}`),
+	})
+	if _, err := svcFail.Render(t.Context(), docpreview.RenderInput{
+		Filename:               "arch.png",
+		MIMEType:               "image/png",
+		WatermarkText:          "机密",
+		EnforceWatermarkPolicy: true,
+	}); err == nil {
+		t.Fatal("expected fail-closed error when image watermarking fails")
 	}
 }

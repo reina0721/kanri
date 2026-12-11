@@ -6,6 +6,7 @@ import {
   Laptop,
   LayoutDashboard,
   Network,
+  Scale,
   Settings2,
   ShieldCheck,
   Users,
@@ -69,6 +70,10 @@ export function useKanriNavGroups(): NavGroup[] {
       anyOf: ['admin.audit.read'],
     },
     {
+      item: { title: t('nav.compliance'), url: '/compliance', icon: Scale },
+      anyOf: ['admin.retention.read', 'admin.retention.write'],
+    },
+    {
       item: { title: t('nav.storage'), url: '/storage', icon: Database },
       anyOf: ['admin.storage.read', 'admin.storage.write', 'admin.jobs.read'],
     },
@@ -118,6 +123,7 @@ export const sidebarData = {
       items: [
         { title: 'RBAC', url: '/rbac' as const, icon: KeyRound },
         { title: 'Audit Logs', url: '/audit-logs' as const, icon: FileText },
+        { title: 'Compliance & Retention', url: '/compliance' as const, icon: Scale },
         { title: 'Storage Topology', url: '/storage' as const, icon: Database },
         { title: 'System Ops', url: '/system' as const, icon: Settings2 },
       ],

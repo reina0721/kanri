@@ -1,10 +1,16 @@
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
 import type {
+  BatchOpResult,
   BreadcrumbItem,
   DownloadSessionPayload,
+  LifecycleStatus,
   PreviewSessionPayload,
+  PropertyFieldDef,
+  ReviewDueItem,
   SpaceNode,
+  SpacePropertySchema,
   TextContentPayload,
+  ZipArchiveSession,
 } from './types'
 
 export async function listTree(
@@ -119,10 +125,21 @@ export async function updateFileContent(
   )
 }
 
+export interface UpdateNodePayload {
+  name?: string
+  parentId?: string
+  tags?: string[]
+  ownerAccountId?: string
+  lifecycleStatus?: LifecycleStatus | ''
+  effectiveAt?: string | null
+  reviewCycleDays?: number
+  customProperties?: Record<string, unknown>
+}
+
 export async function updateNode(
   spaceId: string,
   nodeId: string,
-  payload: { name?: string; parentId?: string; tags?: string[] },
+  payload: UpdateNodePayload,
 ): Promise<SpaceNode> {
   return apiRequest<SpaceNode>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}`,
@@ -182,4 +199,125 @@ export async function createDownloadSession(
       signal: options?.signal,
     },
   )
+}
+
+// --- Batch Operations & Streaming ZIP ---
+
+export async function batchMoveNodes(
+  spaceId: string,
+  payload: { nodeIds: string[]; targetParentId?: string; moveToRoot?: boolean },
+): Promise<BatchOpResult> {
+  return apiRequest<BatchOpResult>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/batch/move`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  )
+}
+
+export async function batchCopyNodes(
+  spaceId: string,
+  payload: { nodeIds: string[]; targetParentId?: string },
+): Promise<BatchOpResult> {
+  return apiRequest<BatchOpResult>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/batch/copy`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  )
+}
+
+export async function batchDeleteNodes(
+  spaceId: string,
+  nodeIds: string[],
+): Promise<BatchOpResult> {
+  return apiRequest<BatchOpResult>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/batch/delete`,
+    {
+      method: 'POST',
+      body: { nodeIds },
+    },
+  )
+}
+
+export async function batchUpdateTags(
+  spaceId: string,
+  payload: {
+    nodeIds: string[]
+    addTags?: string[]
+    removeTags?: string[]
+    tags?: string[]
+  },
+): Promise<BatchOpResult> {
+  return apiRequest<BatchOpResult>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/batch/tags`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  )
+}
+
+export async function createZipArchiveSession(
+  spaceId: string,
+  payload: { nodeIds: string[]; archiveName?: string },
+): Promise<ZipArchiveSession> {
+  return apiRequest<ZipArchiveSession>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/archives/zip`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  )
+}
+
+// --- Structured Metadata & Reviews ---
+
+export async function getSpacePropertySchema(
+  spaceId: string,
+  signal?: AbortSignal,
+): Promise<SpacePropertySchema> {
+  return apiRequest<SpacePropertySchema>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/property-schema`,
+    { signal },
+  )
+}
+
+export async function putSpacePropertySchema(
+  spaceId: string,
+  fields: PropertyFieldDef[],
+): Promise<SpacePropertySchema> {
+  return apiRequest<SpacePropertySchema>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/property-schema`,
+    {
+      method: 'PUT',
+      body: { fields },
+    },
+  )
+}
+
+export async function markNodeReviewed(
+  spaceId: string,
+  nodeId: string,
+): Promise<SpaceNode> {
+  return apiRequest<SpaceNode>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/review`,
+    { method: 'POST' },
+  )
+}
+
+export async function listMyDueReviews(
+  days?: number,
+  signal?: AbortSignal,
+): Promise<ReviewDueItem[]> {
+  const data = await apiRequest<ReviewDueItem[] | { items?: ReviewDueItem[] }>(
+    '/api/v1/me/reviews-due',
+    {
+      query: days !== undefined ? { days } : undefined,
+      signal,
+    },
+  )
+  return unwrapList(data)
 }

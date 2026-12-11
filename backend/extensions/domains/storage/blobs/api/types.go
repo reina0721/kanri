@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
@@ -231,6 +232,12 @@ type RelayUploadStore interface {
 	EffectiveUploadTransportMode(ctx context.Context) string
 	VerifyRelayUploadToken(token string, now time.Time) (RelayUploadClaims, error)
 	IssueRelayUploadGrant(ctx context.Context, accountID, uploadID string, partNumber int32, now int64) (PresignedGrant, error)
+}
+
+// BlobOpener is an optional extension on Store providing zero-buffering streaming reads
+// for streaming ZIP archive downloads without altering structural blobs.store@1 types.
+type BlobOpener interface {
+	OpenBlob(ctx context.Context, sha256 string) (io.ReadCloser, BlobInfo, error)
 }
 
 // Grants mints and verifies physically isolated preview vs download tokens ("blobs.grants@1").

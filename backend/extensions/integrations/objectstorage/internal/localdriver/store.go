@@ -20,6 +20,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 )
 
 const (
@@ -39,6 +40,8 @@ var (
 type Options struct {
 	RootDir       string
 	SigningSecret string
+	EncryptAtRest bool
+	Cipher        secrets.EnvelopeCipher
 	Clock         clock.Source
 	Random        io.Reader
 }
@@ -50,12 +53,18 @@ type objectMetadata struct {
 	Size         int64             `json:"size"`
 	Metadata     map[string]string `json:"metadata,omitempty"`
 	LastModified time.Time         `json:"lastModified"`
+	Encrypted    bool              `json:"encrypted,omitempty"`
+	KeyID        string            `json:"keyId,omitempty"`
+	WrappedDEK   string            `json:"wrappedDek,omitempty"`
+	ChunkSize    int               `json:"chunkSize,omitempty"`
 }
 
 // Store implements objectstore.Store and local signed-URL token handling backed by os.Root.
 type Store struct {
 	rootDir       string
 	configuredKey []byte
+	encryptAtRest bool
+	cipher        secrets.EnvelopeCipher
 	clock         clock.Source
 	random        io.Reader
 
@@ -72,6 +81,8 @@ func New(opts Options) *Store {
 	return &Store{
 		rootDir:       opts.RootDir,
 		configuredKey: key,
+		encryptAtRest: opts.EncryptAtRest,
+		cipher:        opts.Cipher,
 		clock:         opts.Clock,
 		random:        opts.Random,
 	}
@@ -152,9 +163,26 @@ func (s *Store) putLocked(ctx context.Context, in objectstore.PutInput, maxBytes
 	if err != nil {
 		return objectstore.ObjectInfo{}, err
 	}
-	etag, written, err := writeTempFile(ctx, s.root, tmpPath, in.Body, maxBytes)
-	if err != nil {
-		return objectstore.ObjectInfo{}, err
+	var (
+		etag       string
+		written    int64
+		encrypted  bool
+		keyID      string
+		wrappedDEK string
+		chunkSize  int
+	)
+	if s.encryptAtRest && s.cipher != nil && s.cipher.Enabled() {
+		etag, written, wrappedDEK, keyID, err = writeEncryptedTempFile(ctx, s.root, tmpPath, in.Key, in.Body, maxBytes, s.cipher, s.random)
+		if err != nil {
+			return objectstore.ObjectInfo{}, err
+		}
+		encrypted = true
+		chunkSize = defaultEncChunkSize
+	} else {
+		etag, written, err = writeTempFile(ctx, s.root, tmpPath, in.Body, maxBytes)
+		if err != nil {
+			return objectstore.ObjectInfo{}, err
+		}
 	}
 
 	objPath := objectPath(in.Key)
@@ -179,6 +207,10 @@ func (s *Store) putLocked(ctx context.Context, in objectstore.PutInput, maxBytes
 		Size:         written,
 		Metadata:     cloneStringMap(in.Metadata),
 		LastModified: now,
+		Encrypted:    encrypted,
+		KeyID:        keyID,
+		WrappedDEK:   wrappedDEK,
+		ChunkSize:    chunkSize,
 	}
 	if err := s.writeMetadataLocked(in.Key, meta); err != nil {
 		return objectstore.ObjectInfo{}, err
@@ -224,8 +256,35 @@ func (s *Store) GetObject(ctx context.Context, in objectstore.GetInput) (objects
 		return objectstore.GetOutput{}, objectstore.ErrNotFound
 	}
 
-	info := s.buildObjectInfoLocked(in.Key, st)
-	totalSize := st.Size()
+	info, meta := s.buildObjectInfoAndMetaLocked(in.Key, st)
+	totalSize := info.Size
+
+	if meta.Encrypted {
+		start, end := int64(0), totalSize-1
+		contentRange := ""
+		length := totalSize
+		if in.Start != nil || in.End != nil {
+			var rErr error
+			start, end, rErr = resolveByteRange(in.Start, in.End, totalSize)
+			if rErr != nil {
+				_ = f.Close() // Encrypted file handle closed before returning invalid byte range error.
+				return objectstore.GetOutput{}, rErr
+			}
+			length = end - start + 1
+			contentRange = fmt.Sprintf("bytes %d-%d/%d", start, end, totalSize)
+		}
+		decReader, decErr := newEncryptedRangeReadCloser(f, in.Key, meta, s.cipher, start, end)
+		if decErr != nil {
+			_ = f.Close() // Encrypted file handle closed after decryption setup fails.
+			return objectstore.GetOutput{}, decErr
+		}
+		return objectstore.GetOutput{
+			Body:          decReader,
+			Info:          info,
+			ContentLength: length,
+			ContentRange:  contentRange,
+		}, nil
+	}
 
 	if in.Start == nil && in.End == nil {
 		return objectstore.GetOutput{
@@ -537,6 +596,11 @@ func (s *Store) writeMetadataLocked(key string, meta objectMetadata) error {
 }
 
 func (s *Store) buildObjectInfoLocked(key string, st fs.FileInfo) objectstore.ObjectInfo {
+	info, _ := s.buildObjectInfoAndMetaLocked(key, st)
+	return info
+}
+
+func (s *Store) buildObjectInfoAndMetaLocked(key string, st fs.FileInfo) (objectstore.ObjectInfo, objectMetadata) {
 	info := objectstore.ObjectInfo{
 		Key:          key,
 		Size:         st.Size(),
@@ -545,11 +609,14 @@ func (s *Store) buildObjectInfoLocked(key string, st fs.FileInfo) objectstore.Ob
 	}
 	raw, err := s.root.ReadFile(metaPath(key))
 	if err != nil {
-		return info
+		return info, objectMetadata{}
 	}
 	var meta objectMetadata
 	if err := json.Unmarshal(raw, &meta); err != nil {
-		return info
+		return info, objectMetadata{}
+	}
+	if meta.Encrypted {
+		info.Size = meta.Size
 	}
 	if meta.ETag != "" {
 		info.ETag = meta.ETag
@@ -560,7 +627,7 @@ func (s *Store) buildObjectInfoLocked(key string, st fs.FileInfo) objectstore.Ob
 	if !meta.LastModified.IsZero() {
 		info.LastModified = meta.LastModified.UTC()
 	}
-	return info
+	return info, meta
 }
 
 func objectPath(key string) string {

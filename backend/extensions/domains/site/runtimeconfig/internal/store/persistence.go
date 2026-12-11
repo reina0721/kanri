@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	secretport "github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/api"
 )
 
@@ -74,11 +76,129 @@ type flagRevisionDoc struct {
 // DatastoreBackend implements Backend over any datastore.Handle (SQLite, PostgreSQL, MongoDB).
 type DatastoreBackend struct {
 	handle datastore.Handle
+	cipher secretport.EnvelopeCipher
 }
 
-// NewDatastoreBackend binds DatastoreBackend to handle.
-func NewDatastoreBackend(handle datastore.Handle) *DatastoreBackend {
-	return &DatastoreBackend{handle: handle}
+// NewDatastoreBackend binds DatastoreBackend to handle and an optional envelope cipher for at-rest protection.
+func NewDatastoreBackend(handle datastore.Handle, ciphers ...secretport.EnvelopeCipher) *DatastoreBackend {
+	var c secretport.EnvelopeCipher
+	if len(ciphers) > 0 {
+		c = ciphers[0]
+	}
+	return &DatastoreBackend{handle: handle, cipher: c}
+}
+
+func settingAAD(namespace string) []byte {
+	return []byte("runtimeconfig:setting:" + namespace)
+}
+
+func revisionAAD(namespace string) []byte {
+	return []byte("runtimeconfig:revision:" + namespace)
+}
+
+func (b *DatastoreBackend) sealRawJSON(aad, raw []byte) (string, error) {
+	if len(raw) == 0 {
+		return "", nil
+	}
+	if b.cipher == nil || !b.cipher.Enabled() {
+		return string(raw), nil
+	}
+	return b.cipher.Encrypt(raw, aad)
+}
+
+func (b *DatastoreBackend) openRawJSON(aad []byte, stored string) ([]byte, error) {
+	if stored == "" {
+		return nil, nil
+	}
+	if !strings.HasPrefix(stored, secretport.EnvelopePrefix) {
+		return []byte(stored), nil
+	}
+	if b.cipher == nil {
+		return nil, secretport.ErrCipherDisabled
+	}
+	return b.cipher.Decrypt(stored, aad)
+}
+
+// RotateEnvelopes re-wraps all persisted setting documents and revision snapshots onto the active KEK.
+func (b *DatastoreBackend) RotateEnvelopes(ctx context.Context) (secretport.RotationResult, error) {
+	res := secretport.RotationResult{Target: "runtimeconfig"}
+	if b.cipher == nil || !b.cipher.Enabled() {
+		return res, secretport.ErrCipherDisabled
+	}
+	st, err := b.store()
+	if err != nil {
+		res.Error = "store_unavailable"
+		return res, err
+	}
+	var firstErr error
+	settings, err := datastore.FindAll[settingDoc](ctx, st.Collection(SettingsCollection), datastore.All())
+	if err != nil {
+		res.Error = "load_failed"
+		return res, err
+	}
+	// rtt-guard:bounded operator-triggered key rotation over small namespace configuration collection
+	for _, doc := range settings {
+		res.Scanned++
+		rewrapped, changed, rerr := b.cipher.Rewrap(doc.RawJSON, settingAAD(doc.Namespace))
+		if rerr != nil {
+			res.Failed++
+			if firstErr == nil {
+				firstErr = rerr
+				res.Error = "rewrap_failed"
+			}
+			continue
+		}
+		if !changed {
+			continue
+		}
+		doc.RawJSON = rewrapped
+		filter := datastore.And(datastore.Eq("namespace", doc.Namespace), datastore.Eq("version", doc.Version))
+		if _, uerr := st.Collection(SettingsCollection).Replace(ctx, filter, doc); uerr != nil {
+			res.Failed++
+			if firstErr == nil {
+				firstErr = uerr
+				res.Error = "persist_failed"
+			}
+			continue
+		}
+		res.Rotated++
+	}
+	revs, err := datastore.FindAll[settingRevisionDoc](ctx, st.Collection(SettingRevisionsCollection), datastore.All())
+	if err != nil {
+		if firstErr == nil {
+			firstErr = err
+			res.Error = "load_failed"
+		}
+		return res, firstErr
+	}
+	// rtt-guard:bounded operator-triggered key rotation over bounded revision history rows
+	for _, doc := range revs {
+		res.Scanned++
+		rewrapped, changed, rerr := b.cipher.Rewrap(doc.RawJSON, revisionAAD(doc.Namespace))
+		if rerr != nil {
+			res.Failed++
+			if firstErr == nil {
+				firstErr = rerr
+				res.Error = "rewrap_failed"
+			}
+			continue
+		}
+		if !changed {
+			continue
+		}
+		doc.RawJSON = rewrapped
+		filter := datastore.And(datastore.Eq("namespace", doc.Namespace), datastore.Eq("version", doc.Version))
+		if _, uerr := st.Collection(SettingRevisionsCollection).Replace(ctx, filter, doc); uerr != nil {
+			res.Failed++
+			if firstErr == nil {
+				firstErr = uerr
+				res.Error = "persist_failed"
+			}
+			continue
+		}
+		res.Rotated++
+	}
+	return res, firstErr
 }
 
 func (b *DatastoreBackend) store() (datastore.Store, error) {
@@ -105,7 +225,7 @@ func (b *DatastoreBackend) GetNamespace(ctx context.Context, namespace string) (
 	if !found {
 		return api.NamespaceRecord{}, false, nil
 	}
-	rec, err := decodeSettingDoc(doc)
+	rec, err := b.decodeSettingDoc(doc)
 	if err != nil {
 		return api.NamespaceRecord{}, false, err
 	}
@@ -127,7 +247,7 @@ func (b *DatastoreBackend) GetNamespaces(ctx context.Context, namespaces []strin
 		return nil, err
 	}
 	for _, row := range rows {
-		rec, err := decodeSettingDoc(row)
+		rec, err := b.decodeSettingDoc(row)
 		if err != nil {
 			return nil, err
 		}
@@ -141,10 +261,18 @@ func (b *DatastoreBackend) SaveNamespace(ctx context.Context, rec api.NamespaceR
 	if err != nil {
 		return err
 	}
+	sealedSetting, err := b.sealRawJSON(settingAAD(rec.Namespace), rec.RawJSON)
+	if err != nil {
+		return err
+	}
+	sealedRev, err := b.sealRawJSON(revisionAAD(rev.Namespace), rev.RawJSON)
+	if err != nil {
+		return err
+	}
 	sDoc := settingDoc{
 		Namespace:      rec.Namespace,
 		Version:        rec.Version,
-		RawJSON:        string(rec.RawJSON),
+		RawJSON:        sealedSetting,
 		UpdatedBy:      rec.UpdatedBy,
 		ChangeNote:     rec.ChangeNote,
 		UpdatedAtMilli: rec.UpdatedAtMilli,
@@ -152,7 +280,7 @@ func (b *DatastoreBackend) SaveNamespace(ctx context.Context, rec api.NamespaceR
 	rDoc := settingRevisionDoc{
 		Namespace:      rev.Namespace,
 		Version:        rev.Version,
-		RawJSON:        string(rev.RawJSON),
+		RawJSON:        sealedRev,
 		ActorAccountID: rev.ActorAccountID,
 		ChangeNote:     rev.ChangeNote,
 		Action:         rev.Action,
@@ -192,7 +320,7 @@ func (b *DatastoreBackend) GetNamespaceRevision(ctx context.Context, namespace s
 	if !found {
 		return api.NamespaceRevision{}, false, nil
 	}
-	rev, err := decodeSettingRevisionDoc(doc)
+	rev, err := b.decodeSettingRevisionDoc(doc)
 	if err != nil {
 		return api.NamespaceRevision{}, false, err
 	}
@@ -221,7 +349,7 @@ func (b *DatastoreBackend) ListNamespaceRevisions(ctx context.Context, namespace
 	}
 	items := make([]api.NamespaceRevision, 0, len(docs))
 	for _, doc := range docs {
-		rev, err := decodeSettingRevisionDoc(doc)
+		rev, err := b.decodeSettingRevisionDoc(doc)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -322,9 +450,12 @@ func (b *DatastoreBackend) DeleteFlag(ctx context.Context, key string, rev api.F
 	})
 }
 
-func decodeSettingDoc(doc settingDoc) (api.NamespaceRecord, error) {
+func (b *DatastoreBackend) decodeSettingDoc(doc settingDoc) (api.NamespaceRecord, error) {
 	vals := map[string]any{}
-	raw := []byte(doc.RawJSON)
+	raw, err := b.openRawJSON(settingAAD(doc.Namespace), doc.RawJSON)
+	if err != nil {
+		return api.NamespaceRecord{}, err
+	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &vals); err != nil {
 			return api.NamespaceRecord{}, err
@@ -341,9 +472,12 @@ func decodeSettingDoc(doc settingDoc) (api.NamespaceRecord, error) {
 	}, nil
 }
 
-func decodeSettingRevisionDoc(doc settingRevisionDoc) (api.NamespaceRevision, error) {
+func (b *DatastoreBackend) decodeSettingRevisionDoc(doc settingRevisionDoc) (api.NamespaceRevision, error) {
 	vals := map[string]any{}
-	raw := []byte(doc.RawJSON)
+	raw, err := b.openRawJSON(revisionAAD(doc.Namespace), doc.RawJSON)
+	if err != nil {
+		return api.NamespaceRevision{}, err
+	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &vals); err != nil {
 			return api.NamespaceRevision{}, err

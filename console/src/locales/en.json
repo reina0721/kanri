@@ -50,7 +50,8 @@
     "auditLogs": "Compliance Audit Logs",
     "storage": "Storage Topology",
     "system": "System & Runtime Ops",
-    "openWeb": "Open User Space"
+    "openWeb": "Open User Space",
+    "compliance": "Compliance & Retention"
   },
   "common": {
     "create": "Create",
@@ -121,7 +122,74 @@
     "unhealthy": "Degraded",
     "quickLinks": "Quick Governance Actions",
     "clusterNodesSummary": "Nodes: {{online}} / {{total}} online",
-    "storageSummaryTitle": "Global Storage Telemetry"
+    "storageSummaryTitle": "Global Storage Telemetry",
+    "rangeDays": "{{days}}d",
+    "publicSharesCard": "Public Shares",
+    "mfaCoverageCard": "MFA Coverage",
+    "mfaBreakdown": "TOTP: {{totp}} · Email: {{email}}",
+    "activeSessionsCard": "Active Sessions",
+    "lockedAccountsCard": "Locked Accounts",
+    "approvalsCard": "Pending Approvals",
+    "approvalsEscalated": "{{count}} escalated",
+    "approvalsMeta": "Overdue: {{overdue}} · Avg: {{avg}}",
+    "charts": {
+      "storageHistoryTitle": "Daily Storage Capacity Growth",
+      "storageHistoryDesc": "Logical vs. unique physical CAS bytes over time (MB).",
+      "activityTitle": "Organization Activity (DAU / MAU)",
+      "activityDesc": "Daily active users and rolling 30-day active users.",
+      "dauSeries": "DAU",
+      "mauSeries": "Rolling 30d MAU",
+      "securityPostureTitle": "Security Posture & Lockouts",
+      "securityPostureDesc": "Daily failed sign-in attempts and triggered account lockouts.",
+      "mfaBadge": "MFA {{pct}}%",
+      "loginFailures": "Login Failures",
+      "lockouts": "Lockouts",
+      "noData": "No trend data recorded for this window yet."
+    },
+    "topAnalytics": {
+      "title": "Top Spaces & Hot Documents",
+      "desc": "Ranked by views, downloads, and edits over the past {{days}} days.",
+      "spacesTab": "Top Spaces",
+      "docsTab": "Top Documents",
+      "colDocument": "Document",
+      "colViews": "Views",
+      "colDownloads": "Downloads",
+      "colEdits": "Edits",
+      "colTotal": "Total Hits"
+    },
+    "sessions": {
+      "openBtn": "Active Sessions",
+      "inspectHint": "Inspect & govern sessions →",
+      "title": "Organization Active Sessions Governance",
+      "subtitle": "Inspect active sign-in sessions across all employees and forcefully revoke compromised or stale sessions.",
+      "elevatedDesc": "Revoking active sessions across the organization requires an Elevated Ops Bearer session (your current session is always protected).",
+      "filterEmail": "Filter by email...",
+      "filterAccountId": "Filter by accountId...",
+      "filterCountry": "Country (e.g. US, JP)...",
+      "trustAll": "All Trust States",
+      "trustedOnly": "Trusted Devices Only",
+      "untrustedOnly": "Untrusted Devices Only",
+      "revokeSelectedBtn": "Revoke Selected ({{count}})",
+      "revokeInactiveBtn": "Revoke Inactive...",
+      "selectAll": "Select all revocable sessions",
+      "colAccount": "Account",
+      "colClient": "Client / IP / Region",
+      "colTrust": "Trust",
+      "colActivity": "Last Seen / Expiry",
+      "currentBadge": "Current Session",
+      "trustedBadge": "Trusted",
+      "untrustedBadge": "Untrusted",
+      "revokeBtn": "Revoke",
+      "revokedToast": "Session forcefully revoked",
+      "bulkRevokedToast": "Revoked {{count}} active session(s)",
+      "revokeConfirmTitle": "Revoke Active Session",
+      "revokeConfirmDesc": "Immediately terminate this active session for {{email}}?",
+      "bulkRevokeConfirmTitle": "Bulk Revoke Selected Sessions",
+      "bulkRevokeConfirmDesc": "Immediately terminate {{count}} selected active session(s)? Your own session is preserved.",
+      "revokeInactiveTitle": "Bulk Revoke Inactive Sessions",
+      "revokeInactiveDesc": "Terminate all sessions that have not been active within the specified number of hours.",
+      "inactiveHoursLabel": "Inactive for more than (hours)"
+    }
   },
   "users": {
     "title": "Employees & Accounts",
@@ -239,7 +307,13 @@
       "executeBtn": "Run Offboarding Sequence",
       "executing": "Running offboarding...",
       "partialWarning": "Offboarding completed with one or more step errors — inspect details above."
-    }
+    },
+    "mfaCol": "MFA",
+    "statusMfaEnabled": "MFA Enabled",
+    "statusMfaDisabled": "MFA Disabled",
+    "mfaTotp": "TOTP",
+    "mfaEmail": "Email",
+    "mfaDisabled": "Disabled"
   },
   "teams": {
     "title": "Departments & Teams",
@@ -311,7 +385,72 @@
     "unlimitedPlaceholder": "0 or blank = Unlimited",
     "unarchive": "Restore",
     "unarchiveConfirm": "Restore archived space \"{{name}}\" back to active status?",
-    "unarchivedToast": "Space restored to active status"
+    "unarchivedToast": "Space restored to active status",
+    "tabs": {
+      "spaces": "Spaces",
+      "blueprints": "Space Blueprints",
+      "templates": "Global Templates"
+    },
+    "blueprintSelectLabel": "Start from Blueprint (optional)",
+    "blueprintSelectBlank": "Blank Space (No Blueprint)",
+    "watermarkOnDownload": "Embed Watermark on Downloads",
+    "watermarkOnDownloadHint": "Burn user/timestamp watermark into downloaded PDF/image files in addition to online preview.",
+    "watermarkOnDownloadBadge": "Download WM",
+    "schema": {
+      "openBtn": "Property Schema",
+      "sheetTitle": "Property Schema · {{name}}",
+      "sheetDesc": "Define structured metadata fields enforced across documents in this space.",
+      "fieldsLabel": "Structured Metadata Fields",
+      "addFieldBtn": "Add Field",
+      "emptyFields": "No custom property fields defined yet.",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "keyLabel": "Field Key",
+      "labelCol": "Display Label",
+      "typeCol": "Type",
+      "defaultValueLabel": "Default Value",
+      "requiredLabel": "Required",
+      "optionsLabel": "Options (comma-separated)",
+      "savedToast": "Space property schema saved",
+      "types": {
+        "text": "Text",
+        "number": "Number",
+        "select": "Select (Enum)",
+        "date": "Date",
+        "boolean": "Boolean",
+        "user": "User Reference"
+      }
+    },
+    "blueprints": {
+      "desc": "Reusable space templates with pre-built folder trees, seed documents, watermark defaults, and property schemas.",
+      "createBtn": "New Blueprint",
+      "createTitle": "Create Space Blueprint",
+      "editTitle": "Edit Space Blueprint",
+      "colName": "Blueprint Name",
+      "colStructure": "Scaffold Contents",
+      "foldersCount": "{{count}} folder(s)",
+      "seedDocsCount": "{{count}} seed doc(s)",
+      "fieldsCount": "{{count}} schema field(s)",
+      "foldersLabel": "Initial Folder Paths (one per line)",
+      "foldersHint": "Nested paths like \"meetings/weekly\" are created automatically.",
+      "seedDocsLabel": "Seed Documents",
+      "addSeedDocBtn": "Add Seed Doc",
+      "seedDocTitlePlaceholder": "Optional display title",
+      "deleteConfirm": "Delete space blueprint \"{{name}}\"? Existing spaces scaffolded from it are unaffected."
+    },
+    "templates": {
+      "desc": "Organization-wide Markdown document templates available across every knowledge space.",
+      "createBtn": "New Global Template",
+      "createTitle": "Create Global Document Template",
+      "editTitle": "Edit Global Document Template",
+      "colName": "Template Name",
+      "colCategory": "Category",
+      "colFilename": "Default Filename",
+      "defaultTagsLabel": "Default Tags (comma-separated)",
+      "bodyLabel": "Markdown Body",
+      "variablesHint": "Supported placeholders: {{title}}, {{date}}, {{author}}.",
+      "deleteConfirm": "Delete global template \"{{name}}\"?"
+    }
   },
   "acl": {
     "title": "Fine-Grained ACL Center",
@@ -537,7 +676,11 @@
       "admin_webhooks_read": "Read webhook subscriptions",
       "admin_webhooks_write": "Manage webhook subscriptions",
       "admin_rbac_read": "Read RBAC roles and permissions",
-      "admin_rbac_write": "Manage RBAC roles and permissions"
+      "admin_rbac_write": "Manage RBAC roles and permissions",
+      "admin_audit_write": "Verify Audit Chain & Manage SIEM Sinks",
+      "admin_retention_read": "View Legal Holds & WORM Policies",
+      "admin_retention_write": "Manage Legal Holds & WORM Policies",
+      "admin_secrets_write": "Rotate Encryption Key Envelopes"
     },
     "templatesTitle": "Sub-Admin Role Templates (1-Click)",
     "templatesDesc": "Quickly bootstrap or resync least-privilege administrative roles without checking permissions one by one.",
@@ -591,12 +734,85 @@
     "exportDialogTitle": "Export Audit Logs",
     "exportDialogDesc": "Exports matching records with a tamper-evident SHA-256 checksum header and logs this export event.",
     "exportFormatLabel": "Export Format",
-    "exportMaxRecords": "Max Records (1 - 10,000)",
+    "exportMaxRecords": "Max Records (1 - 100,000)",
     "exportReason": "Audit Export Reason",
     "exportReasonPlaceholder": "e.g. Q4 ISO-27001 security audit",
     "exportSuccess": "Exported {{count}} audit record(s)",
     "exportChecksumTitle": "Downloaded {{file}} ({{count}} records) · Integrity Digest",
-    "copySha256": "Copy SHA-256"
+    "copySha256": "Copy SHA-256",
+    "actorPlaceholder": "Select employee or enter uuid:/uid:/hash",
+    "colChainSeq": "Chain Seq",
+    "tabs": {
+      "search": "Audit Search",
+      "siem": "SIEM Forwarding"
+    },
+    "detail": {
+      "inspectBtn": "Inspect",
+      "title": "Audit Event & Hash Chain Proof",
+      "metadataSection": "Event Metadata",
+      "hashChainSection": "Cryptographic Hash Chain",
+      "chainStream": "Chain Stream",
+      "prevHash": "Previous Entry Hash",
+      "entryHash": "Entry SHA-256 Hash"
+    },
+    "verify": {
+      "openBtn": "Verify Hash Chain",
+      "title": "Verify Audit Hash Chain Integrity",
+      "desc": "Recompute SHA-256 hash links across the selected window and compare against stored chain checkpoints.",
+      "runBtn": "Run Verification",
+      "statusValid": "Hash chain verified — no tampering detected",
+      "statusTampered": "Integrity anomalies detected in hash chain",
+      "summaryLine": "Checked {{count}} record(s) · seq #{{first}} to #{{last}}",
+      "anchorLabel": "Checkpoint anchor (seq #{{seq}})",
+      "anomaliesTitle": "Detected Anomalies ({{count}})",
+      "validToast": "Verified {{count}} audit record(s) cleanly",
+      "invalidToast": "Hash chain check found {{count}} anomaly(ies)"
+    },
+    "siem": {
+      "sinksTitle": "SIEM Forwarding Sinks",
+      "sinksDesc": "Stream immutable audit facts in real time to Syslog, ArcSight CEF, signed Webhooks, or S3 archive buckets.",
+      "addSinkBtn": "Add SIEM Sink",
+      "addSinkTitle": "Create SIEM Forwarding Sink",
+      "editSinkTitle": "Edit SIEM Forwarding Sink",
+      "sinkDialogDesc": "Configure destination protocol, optional signing secret, and action prefix filters.",
+      "colName": "Sink Name",
+      "colKind": "Kind",
+      "colTarget": "Destination",
+      "colCursor": "Cursor & Delivery",
+      "colEnabled": "Enabled",
+      "sinksEmpty": "No SIEM forwarding sinks configured yet.",
+      "deliveryCounts": "{{delivered}} delivered · {{failed}} failed",
+      "testBtn": "Test",
+      "testSuccess": "Connectivity test succeeded for \"{{name}}\"",
+      "deleteConfirm": "Delete SIEM sink \"{{name}}\" and remove its delivery cursor and DLQ records?",
+      "kinds": {
+        "syslog_rfc5424": "Syslog (RFC 5424)",
+        "cef": "ArcSight CEF",
+        "webhook": "Signed Webhook",
+        "s3_archive": "S3 Archive (NDJSON.gz)"
+      },
+      "syslogEndpointLabel": "Host:Port Endpoint",
+      "protocolLabel": "Transport Protocol",
+      "tlsSkipVerifyLabel": "Skip TLS Certificate Verification (self-signed)",
+      "webhookUrlLabel": "Webhook URL (HTTPS)",
+      "authHeaderLabel": "Auth Header Name (optional)",
+      "secretLabel": "HMAC / Auth Secret",
+      "secretPlaceholder": "Optional signing secret (encrypted at rest)",
+      "clearSecretLabel": "Clear stored secret",
+      "bucketPrefixLabel": "Archive Object Key Prefix",
+      "bucketPrefixHint": "Written to the active blob store as partitioned gzipped NDJSON batches.",
+      "actionPrefixesLabel": "Action Prefix Filters (optional)",
+      "actionPrefixesHint": "Comma or newline separated prefixes (e.g. auth., acl.). Leave blank to forward all audit events.",
+      "dlqTitle": "Dead Letter Queue (DLQ)",
+      "dlqDesc": "Failed SIEM batches waiting for inspection and manual replay.",
+      "allSinks": "All Sinks",
+      "dlqColSink": "Sink",
+      "dlqColRange": "Sequence Range",
+      "dlqColAttempts": "Attempts",
+      "dlqColError": "Last Error",
+      "dlqEmpty": "Dead letter queue is empty.",
+      "dlqRetrySuccess": "DLQ batch replayed successfully"
+    }
   },
   "system": {
     "title": "System Configuration & Ops",
@@ -679,7 +895,30 @@
       "colLastRotated": "Last Rotated",
       "colVersions": "Versions",
       "rotationOn": "Enabled",
-      "rotationOff": "Disabled"
+      "rotationOff": "Disabled",
+      "encryptionTitle": "At-Rest Envelope Encryption Keyring",
+      "encryptionDesc": "Inspect active KEK status and re-wrap stored encrypted envelopes across domains onto the active key.",
+      "encryptionEnabledBadge": "Keyring Active",
+      "encryptionDisabledBadge": "Not Configured",
+      "activeKeyIdLabel": "Active Key ID (KEK)",
+      "keyringCountLabel": "Loaded Keys",
+      "keyringSourceLabel": "Keyring Source",
+      "providerLabel": "Secret Provider",
+      "registeredDomains": "Registered Domain Rotators",
+      "rotateBtn": "Rotate Encryption Envelopes",
+      "rotateConfirmTitle": "Rotate Encryption Envelopes",
+      "rotateConfirmDesc": "Re-wrap all persisted encrypted envelopes across registered domains using active key \"{{keyId}}\"? Existing valid envelopes on older keys will be re-encrypted.",
+      "rotateSuccessToast": "Envelope rotation completed ({{rotated}} re-wrapped)",
+      "rotatePartialToast": "Envelope rotation finished with errors ({{rotated}} rotated, {{failed}} failed)",
+      "rotationResultTitle": "Rotation Summary · Active Key {{keyId}}",
+      "rotatedCount": "{{count}} rotated",
+      "skippedCount": "{{count}} skipped",
+      "failedCount": "{{count}} failed",
+      "colTarget": "Domain Target",
+      "colScanned": "Scanned",
+      "colRotated": "Rotated",
+      "colSkipped": "Skipped",
+      "colFailed": "Failed"
     },
     "infra": {
       "manageTopologyBtn": "Manage Storage Topology",
@@ -1212,7 +1451,10 @@
       "jobCanceled": "Job canceled",
       "jobRetried": "Job requeued for retry",
       "cancelJobBtn": "Cancel",
-      "retryJobBtn": "Retry"
+      "retryJobBtn": "Retry",
+      "historyChartTitle": "Daily Capacity Growth",
+      "historyChartDesc": "Historical daily snapshots of logical vs. unique physical CAS storage (MB).",
+      "historyChartEmpty": "No historical capacity snapshots recorded yet."
     },
     "lifecycle": {
       "idle": "Idle",
@@ -1315,6 +1557,21 @@
         "auto": "Auto — Direct S3 first with automatic proxy fallback",
         "direct": "Direct — Browser direct to S3 (Requires bucket CORS)"
       }
+    },
+    "localEncryption": {
+      "label": "Encrypt Blobs at Rest (AES-256-GCM)",
+      "hint": "Chunked authenticated encryption using the active instance envelope keyring before writing files to local disk."
+    },
+    "s3Encryption": {
+      "modeLabel": "Server-Side Encryption (SSE)",
+      "hint": "Apply S3 server-side encryption headers on uploaded objects and multipart uploads.",
+      "kmsKeyIdLabel": "KMS Key ID / ARN",
+      "kmsKeyIdPlaceholder": "Optional KMS Key ARN or alias (used with SSE-KMS)",
+      "options": {
+        "none": "None (Bucket Default)",
+        "sse-s3": "AES-256 (SSE-S3)",
+        "sse-kms": "AWS KMS (SSE-KMS)"
+      }
     }
   },
   "elevated": {
@@ -1338,5 +1595,76 @@
     "unlockedToast": "Elevated ops session unlocked for 15 minutes",
     "lockedToast": "Elevated ops session locked and cleared",
     "unlockRequired": "Unlock your Elevated Ops Session first before performing this action"
+  },
+  "compliance": {
+    "title": "Compliance & Retention Governance",
+    "subtitle": "Enforce litigation Legal Holds and immutable WORM retention policies across knowledge spaces",
+    "elevatedDesc": "Creating or releasing Legal Holds and modifying WORM retention policies require an Elevated Ops Bearer session.",
+    "tabs": {
+      "holds": "Legal Holds",
+      "worm": "WORM Policies"
+    },
+    "scopes": {
+      "space": "Space",
+      "folder": "Folder",
+      "node": "Document / Node",
+      "account": "Employee Account"
+    },
+    "holds": {
+      "title": "Active & Released Legal Holds",
+      "desc": "Items under an active Legal Hold cannot be purged, overwritten, or permanently deleted until explicitly released.",
+      "statusActive": "Active Hold",
+      "statusReleased": "Released",
+      "allScopes": "All Scopes",
+      "createBtn": "Create Legal Hold",
+      "colCase": "Case / Hold Name",
+      "colScope": "Scope & Target",
+      "colReason": "Preservation Reason",
+      "colTimestamps": "Created / Released",
+      "releaseReasonInline": "Release note: {{reason}}",
+      "releasedAtLabel": "Released",
+      "releaseBtn": "Release Hold",
+      "createDialogTitle": "Create Legal Hold",
+      "createDialogDesc": "Immediately place an immutable preservation hold on the target scope.",
+      "nameLabel": "Hold Name",
+      "caseNumberLabel": "Case / Matter Number",
+      "scopeTypeLabel": "Scope Type",
+      "targetIdLabel": "Target ID (Folder / Node / Account ID)",
+      "targetIdPlaceholder": "Enter target identifier",
+      "reasonPlaceholder": "Legal matter or audit reference",
+      "releaseDialogTitle": "Release Legal Hold",
+      "releaseDialogDesc": "Release preservation hold \"{{name}}\"? Standard retention and deletion rules will resume.",
+      "releaseReasonLabel": "Release Justification",
+      "releaseReasonPlaceholder": "e.g. Matter closed per General Counsel approval",
+      "createdToast": "Legal hold created and enforced",
+      "releasedToast": "Legal hold released"
+    },
+    "worm": {
+      "title": "WORM Immutable Retention Policies",
+      "desc": "Write-Once-Read-Many retention locks prevent premature deletion and optionally block edits for the configured period.",
+      "allSpaces": "All Spaces",
+      "createBtn": "New WORM Policy",
+      "colName": "Policy Name",
+      "colScope": "Scope",
+      "colMode": "Lock Mode",
+      "colRetention": "Retention Period",
+      "modeGovernance": "Governance Mode",
+      "modeCompliance": "Compliance Mode (Irreversible)",
+      "retentionDaysValue": "{{days}} days",
+      "immutableEditsBadge": "Immutable Edits",
+      "enabledBadge": "Active",
+      "disabledBadge": "Disabled",
+      "complianceImmutableTooltip": "Active Compliance-mode WORM policies cannot be deleted or shortened",
+      "createDialogTitle": "Create WORM Retention Policy",
+      "editDialogTitle": "Edit WORM Retention Policy",
+      "dialogDesc": "Define minimum retention lock duration and immutability rules.",
+      "folderNodeIdLabel": "Target Folder Node ID",
+      "retentionDaysLabel": "Retention Duration (days)",
+      "complianceModeWarning": "WARNING: Compliance mode is strictly irreversible. Once enabled, this policy cannot be deleted, disabled, or shortened even by a Super Admin until the retention period expires.",
+      "immutableEditsLabel": "Block Content Overwrites (Strict Immutability)",
+      "immutableEditsHint": "Reject in-place edits in addition to blocking deletion during the retention period.",
+      "enabledLabel": "Policy Active",
+      "deleteConfirm": "Delete Governance-mode WORM policy \"{{name}}\"?"
+    }
   }
 }

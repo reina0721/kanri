@@ -1,5 +1,6 @@
 {
   "spaces.approval_required": "This directory requires document publish approval. Please submit a publish approval request instead of direct editing.",
+  "spaces.batch_limit_exceeded": "The batch request exceeds the maximum number of items allowed per operation.",
   "spaces.blob_missing": "The referenced uploaded file content was not found. Please upload the file first.",
   "spaces.conflict": "This file or folder was updated by someone else or a sibling with the same name already exists.",
   "spaces.content_too_large": "The file exceeds the allowed size limit for this operation.",
@@ -7,6 +8,8 @@
   "spaces.forbidden": "You do not have permission to perform this action here.",
   "spaces.invalid_input": "The submitted request payload or query parameter is invalid.",
   "spaces.invalid_name": "The file or folder name contains characters or patterns that are not allowed across platforms.",
+  "spaces.invalid_zip_token": "The archive download link is invalid or has expired. Please request a new archive.",
+  "spaces.legal_hold_active": "This document is protected by an active Legal Hold and cannot be modified or deleted.",
   "spaces.move_into_self": "A folder cannot be moved into itself or one of its own subfolders.",
   "spaces.node_locked": "This file is currently checked out for exclusive editing by another user.",
   "spaces.not_a_file": "This action can only be performed on a file.",
@@ -19,5 +22,7 @@
   "spaces.share_unauthorized": "Sign-in or a valid password is required to access this shared link.",
   "spaces.slug_taken": "This space identifier is already in use.",
   "spaces.step_up_required": "Step-up 2FA verification is required before downloading files from this sensitive directory.",
-  "spaces.unavailable": "Knowledge space service is temporarily unavailable."
+  "spaces.unavailable": "Knowledge space service is temporarily unavailable.",
+  "spaces.worm_protected": "This document is locked by an active WORM retention policy and cannot be modified or purged before retention expiry.",
+  "spaces.zip_limit_exceeded": "The selected files exceed the maximum file count or total size allowed for ZIP archive download."
 }

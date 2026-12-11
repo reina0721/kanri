@@ -1,5 +1,6 @@
 {
   "spaces.approval_required": "该目录已启用文档发布审批，请提交审批申请而非直接写入正式版本。",
+  "spaces.batch_limit_exceeded": "批量操作的项目数量超出单次允许的上限。",
   "spaces.blob_missing": "未找到对应的文件内容对象，请先完成文件上传。",
   "spaces.conflict": "该文件刚被他人更新，或同目录下已存在同名文件/文件夹，请刷新确认后重试。",
   "spaces.content_too_large": "文件体积超出当前操作允许的大小上限。",
@@ -7,6 +8,8 @@
   "spaces.forbidden": "您没有权限在此处执行该操作。",
   "spaces.invalid_input": "提交的请求参数或查询条件无效。",
   "spaces.invalid_name": "文件或文件夹名称包含跨平台不允许的字符、尾随点号或系统保留名。",
+  "spaces.invalid_zip_token": "打包下载链接无效或已过期，请重新发起打包下载。",
+  "spaces.legal_hold_active": "该文档正处于诉讼保全（Legal Hold）保护状态，禁止删除或篡改。",
   "spaces.move_into_self": "不能将文件夹移动到自身或其子目录中。",
   "spaces.node_locked": "该文件当前正被其他协作者独占签出锁定，暂无法修改。",
   "spaces.not_a_file": "该操作仅适用于文件。",
@@ -19,5 +22,7 @@
   "spaces.share_unauthorized": "访问该分享链接需要先登录或输入正确的提取密码。",
   "spaces.slug_taken": "该资料空间唯一标识已被占用。",
   "spaces.step_up_required": "下载此敏感目录下的文件前，请先完成二次安全验证。",
-  "spaces.unavailable": "资料空间服务暂时不可用。"
+  "spaces.unavailable": "资料空间服务暂时不可用。",
+  "spaces.worm_protected": "该文档受 WORM 不可变留存策略保护，在保留期满前禁止修改或彻底清除。",
+  "spaces.zip_limit_exceeded": "所选文件总数或总体积超出 ZIP 流式打包下载上限。"
 }

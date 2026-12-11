@@ -129,6 +129,14 @@ export interface SpaceNode {
   mimeType?: string
   previewKind?: string
   tags: string[]
+  ownerAccountId?: string
+  lifecycleStatus?: LifecycleStatus
+  effectiveAt?: string | null
+  reviewCycleDays?: number
+  nextReviewAt?: string | null
+  lastReviewedAt?: string | null
+  lastReviewedBy?: string
+  customProperties?: Record<string, unknown>
   createdBy?: string
   createdAt: string
   updatedBy?: string
@@ -502,4 +510,285 @@ export interface RealtimeTicketGrant {
   ticket: string
   expiresAt: string
   channels?: string[]
+}
+
+// --- Structured Metadata, Lifecycle & Reviews ---
+
+export type LifecycleStatus = 'draft' | 'in_review' | 'published' | 'archived'
+
+export type PropertyFieldType =
+  | 'text'
+  | 'number'
+  | 'select'
+  | 'date'
+  | 'boolean'
+  | 'user'
+  | 'enum'
+  | 'multi_enum'
+
+export interface PropertyFieldDef {
+  key: string
+  label: string
+  type: PropertyFieldType | string
+  required?: boolean
+  options?: string[]
+  defaultValue?: unknown
+}
+
+export interface SpacePropertySchema {
+  spaceId: string
+  fields: PropertyFieldDef[]
+  updatedBy?: string
+  updatedAt?: string
+}
+
+export interface ReviewDueItem {
+  spaceId: string
+  spaceName?: string
+  nodeId: string
+  name: string
+  path?: string
+  ownerAccountId?: string
+  lifecycleStatus?: LifecycleStatus | string
+  reviewCycleDays: number
+  nextReviewAt: string
+  lastReviewedAt?: string | null
+  overdue: boolean
+}
+
+// --- Batch Operations & Streaming ZIP ---
+
+export interface BatchItemFailure {
+  nodeId: string
+  code: string
+  reason: string
+}
+
+export interface BatchOpResult {
+  spaceId: string
+  revisionNo: number
+  processed: number
+  nodeIds: string[]
+  failures: BatchItemFailure[]
+}
+
+export interface ZipArchiveSession {
+  spaceId: string
+  downloadUrl: string
+  archiveName: string
+  estimatedFiles: number
+  estimatedBytes: number
+  skippedCount: number
+  expiresAt: string
+}
+
+// --- Approvals Workbench ---
+
+export type ApprovalStatus =
+  | 'pending'
+  | 'publishing'
+  | 'approved'
+  | 'rejected'
+  | 'withdrawn'
+  | 'expired'
+
+export type ApprovalStageStatus =
+  | 'pending'
+  | 'active'
+  | 'approved'
+  | 'rejected'
+  | 'escalated'
+  | 'skipped'
+
+export interface ApprovalRecord {
+  accountId: string
+  reviewNote?: string
+  approvedAt: string
+}
+
+export interface DelegationRecord {
+  fromAccountId: string
+  toAccountId: string
+  reason?: string
+  delegatedBy: string
+  delegatedAt: string
+}
+
+export interface StageSpec {
+  name?: string
+  reviewerAccountIds?: string[]
+  requiredApprovals?: number
+  slaHours?: number
+  escalationAccountIds?: string[]
+}
+
+export interface ApprovalStage {
+  index: number
+  name: string
+  status: ApprovalStageStatus | string
+  reviewerAccountIds: string[]
+  requiredApprovals: number
+  approvals: ApprovalRecord[]
+  delegations: DelegationRecord[]
+  slaHours: number
+  dueAt?: string
+  escalationAccountIds?: string[]
+  escalatedAt?: string | null
+  escalatedTo?: string[]
+  completedAt?: string | null
+}
+
+export interface ApprovalRequest {
+  requestId: string
+  spaceId: string
+  nodeId?: string
+  parentId?: string
+  targetName?: string
+  baseVersionNo?: number
+  draftBlobHash?: string
+  draftSizeBytes?: number
+  draftMimeType?: string
+  title?: string
+  changeNote?: string
+  status: ApprovalStatus | string
+  submitterAccountId: string
+  reviewerAccountIds: string[]
+  requiredApprovals: number
+  approvals: ApprovalRecord[]
+  stages: ApprovalStage[]
+  currentStageIndex: number
+  escalationCount: number
+  decidedBy?: string
+  reviewNote?: string
+  publishedNodeId?: string
+  publishedVersionNo?: number
+  publishedRevisionNo?: number
+  expiresAt?: string
+  createdAt: string
+  updatedAt: string
+  decidedAt?: string | null
+}
+
+export interface ApprovalDiffPayload {
+  requestId: string
+  nodeId?: string
+  baseVersionNo: number
+  lines: DiffLine[]
+}
+
+// --- Bidirectional Links & Backlinks ---
+
+export interface NodeLink {
+  linkId: string
+  spaceId: string
+  sourceNodeId: string
+  sourceNodeName?: string
+  sourcePath?: string
+  targetSpaceId?: string
+  targetNodeId?: string
+  targetNodeName?: string
+  linkKind: 'node_uri' | 'wikilink' | string
+  rawTarget: string
+  anchor?: string
+  displayText?: string
+  broken: boolean
+  updatedAt: string
+}
+
+export interface LinkSuggestion {
+  spaceId: string
+  spaceName?: string
+  nodeId: string
+  name: string
+  path?: string
+  kind: 'folder' | 'file' | string
+  mimeType?: string
+}
+
+// --- Document Templates & Space Blueprints ---
+
+export interface DocTemplate {
+  templateId: string
+  scope: 'global' | 'space' | string
+  spaceId?: string
+  name: string
+  description?: string
+  category?: string
+  defaultFilename?: string
+  content: string
+  defaultTags?: string[]
+  defaultLifecycleStatus?: LifecycleStatus | string
+  defaultCustomProperties?: Record<string, unknown>
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BlueprintSeedDoc {
+  path: string
+  title?: string
+  content: string
+  tags?: string[]
+  properties?: Record<string, unknown>
+}
+
+export interface SpaceBlueprint {
+  blueprintId: string
+  name: string
+  description?: string
+  icon?: string
+  defaultTrashRetentionDays?: number
+  defaultQuotaBytes?: number
+  defaultWatermarkEnabled?: boolean
+  defaultWatermarkOnDownload?: boolean
+  defaultWatermarkTemplate?: string
+  folders: string[]
+  seedDocs: BlueprintSeedDoc[]
+  propertyFields: PropertyFieldDef[]
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+}
+
+// --- Compliance Retention Status ---
+
+export interface LegalHoldItem {
+  holdId: string
+  caseNumber?: string
+  name: string
+  reason?: string
+  scopeType: string
+  spaceId?: string
+  targetId: string
+  status: string
+  createdBy?: string
+  createdAt: string
+  releasedBy?: string
+  releasedAt?: string
+  releaseReason?: string
+}
+
+export interface WORMPolicyItem {
+  policyId: string
+  name: string
+  description?: string
+  scopeType: string
+  spaceId: string
+  targetId: string
+  retentionDays: number
+  mode: string
+  immutableEdits: boolean
+  enabled: boolean
+  effectiveFrom: string
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SpaceRetentionStatus {
+  spaceId: string
+  hasLegalHold: boolean
+  hasWorm: boolean
+  holds: LegalHoldItem[]
+  wormPolicies: WORMPolicyItem[]
 }

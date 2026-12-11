@@ -17,17 +17,21 @@ import (
 )
 
 type bleveDoc struct {
-	SpaceID   string   `json:"spaceId"`
-	NodeID    string   `json:"nodeId"`
-	Kind      string   `json:"kind"`
-	Name      string   `json:"name"`
-	Path      string   `json:"path"`
-	Tags      []string `json:"tags"`
-	MIMEType  string   `json:"mimeType"`
-	Content   string   `json:"content"`
-	UpdatedBy string   `json:"updatedBy"`
-	SizeBytes int64    `json:"sizeBytes"`
-	UpdatedAt int64    `json:"updatedAt"`
+	SpaceID         string   `json:"spaceId"`
+	NodeID          string   `json:"nodeId"`
+	Kind            string   `json:"kind"`
+	Name            string   `json:"name"`
+	Path            string   `json:"path"`
+	Tags            []string `json:"tags"`
+	MIMEType        string   `json:"mimeType"`
+	Content         string   `json:"content"`
+	UpdatedBy       string   `json:"updatedBy"`
+	OwnerAccountID  string   `json:"ownerAccountId,omitempty"`
+	LifecycleStatus string   `json:"lifecycleStatus,omitempty"`
+	NextReviewAt    int64    `json:"nextReviewAt,omitempty"`
+	Properties      []string `json:"properties,omitempty"`
+	SizeBytes       int64    `json:"sizeBytes"`
+	UpdatedAt       int64    `json:"updatedAt"`
 }
 
 type bleveBackend struct {
@@ -60,10 +64,14 @@ func openBleve(dataDir, indexName, analyzerName string) (*bleveBackend, error) {
 	docMapping.AddFieldMappingsAt("kind", kwField)
 	docMapping.AddFieldMappingsAt("mimeType", kwField)
 	docMapping.AddFieldMappingsAt("updatedBy", kwField)
+	docMapping.AddFieldMappingsAt("ownerAccountId", kwField)
+	docMapping.AddFieldMappingsAt("lifecycleStatus", kwField)
+	docMapping.AddFieldMappingsAt("properties", kwField)
 
 	numField := bleve.NewNumericFieldMapping()
 	docMapping.AddFieldMappingsAt("updatedAt", numField)
 	docMapping.AddFieldMappingsAt("sizeBytes", numField)
+	docMapping.AddFieldMappingsAt("nextReviewAt", numField)
 
 	textField := bleve.NewTextFieldMapping()
 	textField.Analyzer = analyzer
@@ -238,6 +246,31 @@ func (b *bleveBackend) Search(ctx context.Context, q searchindex.Query) (searchi
 		uq.SetField("updatedBy")
 		must = append(must, uq)
 	}
+	if own := strings.TrimSpace(q.OwnerAccountID); own != "" {
+		oq := bleve.NewTermQuery(own)
+		oq.SetField("ownerAccountId")
+		must = append(must, oq)
+	}
+	if ls := strings.TrimSpace(q.LifecycleStatus); ls != "" {
+		lq := bleve.NewTermQuery(ls)
+		lq.SetField("lifecycleStatus")
+		must = append(must, lq)
+	}
+	if q.ReviewDueBefore > 0 {
+		minV := float64(1)
+		maxV := float64(q.ReviewDueBefore)
+		inc := true
+		rq := bleve.NewNumericRangeInclusiveQuery(&minV, &maxV, &inc, &inc)
+		rq.SetField("nextReviewAt")
+		must = append(must, rq)
+	}
+	for _, prop := range q.Properties {
+		if trimmed := strings.TrimSpace(prop); trimmed != "" {
+			pq := bleve.NewTermQuery(trimmed)
+			pq.SetField("properties")
+			must = append(must, pq)
+		}
+	}
 	if q.UpdatedAfter > 0 || q.UpdatedBefore > 0 {
 		var minPtr, maxPtr *float64
 		if q.UpdatedAfter > 0 {
@@ -328,17 +361,21 @@ func (b *bleveBackend) Stats(_ context.Context) (searchindex.Stats, error) {
 
 func toBleveDoc(doc searchindex.Document) bleveDoc {
 	return bleveDoc{
-		SpaceID:   doc.SpaceID,
-		NodeID:    doc.NodeID,
-		Kind:      doc.Kind,
-		Name:      doc.Name,
-		Path:      doc.Path,
-		Tags:      doc.Tags,
-		MIMEType:  doc.MIMEType,
-		Content:   doc.Content,
-		UpdatedBy: doc.UpdatedBy,
-		SizeBytes: doc.SizeBytes,
-		UpdatedAt: doc.UpdatedAt,
+		SpaceID:         doc.SpaceID,
+		NodeID:          doc.NodeID,
+		Kind:            doc.Kind,
+		Name:            doc.Name,
+		Path:            doc.Path,
+		Tags:            doc.Tags,
+		MIMEType:        doc.MIMEType,
+		Content:         doc.Content,
+		UpdatedBy:       doc.UpdatedBy,
+		OwnerAccountID:  doc.OwnerAccountID,
+		LifecycleStatus: doc.LifecycleStatus,
+		NextReviewAt:    doc.NextReviewAt,
+		Properties:      doc.Properties,
+		SizeBytes:       doc.SizeBytes,
+		UpdatedAt:       doc.UpdatedAt,
 	}
 }
 

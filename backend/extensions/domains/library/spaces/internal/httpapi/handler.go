@@ -71,10 +71,13 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/unarchive", Handle: h.Guard.RequireActiveSession(h.unarchiveSpace)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/spaces/watermark-preview", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.previewWatermark)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminListSpaces)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.createSpace)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/usage", Handle: h.Guard.RequireSession(h.getSpaceUsage)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/storage/usage", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminGlobalStorageUsage)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/storage/usage/history", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminStorageUsageHistory)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/storage/usage/departments", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminDepartmentStorageUsage)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/storage/usage/reconcile", Permission: "admin.storage.write", Handle: h.Guard.RequirePermission("admin.storage.write", h.adminReconcileStorageUsage)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/analytics/spaces/top", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminTopSpaceAnalytics)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/tree", Handle: h.Guard.RequireSession(h.listTree)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}", Handle: h.Guard.RequireSession(h.getNode)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/breadcrumbs", Handle: h.Guard.RequireSession(h.getBreadcrumbs)},
@@ -108,6 +111,36 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodGet, Path: "/api/v1/me/bookmarks", Handle: h.Guard.RequireSession(h.listBookmarks)},
 		{Method: http.MethodPut, Path: "/api/v1/me/bookmarks/{spaceId}/{nodeId}", Handle: h.Guard.RequireActiveSession(h.addBookmark)},
 		{Method: http.MethodDelete, Path: "/api/v1/me/bookmarks/{spaceId}/{nodeId}", Handle: h.Guard.RequireActiveSession(h.removeBookmark)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/batch/move", Handle: h.Guard.RequireActiveSession(h.batchMoveNodes)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/batch/copy", Handle: h.Guard.RequireActiveSession(h.batchCopyNodes)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/batch/delete", Handle: h.Guard.RequireActiveSession(h.batchDeleteNodes)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/batch/tags", Handle: h.Guard.RequireActiveSession(h.batchUpdateTags)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/trash/batch/restore", Handle: h.Guard.RequireActiveSession(h.batchRestoreTrash)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/trash/batch/purge", Handle: h.Guard.RequireActiveSession(h.batchPurgeTrash)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/archives/zip", Handle: h.Guard.RequireSession(h.createZipArchiveSession)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/archives/zip/{token}", Streaming: true, Handle: http.HandlerFunc(h.streamZipArchive)},
+		{Method: http.MethodGet, Path: "/api/v1/shares/{token}/archive.zip", Streaming: true, Handle: h.Guard.Optional(h.streamShareZipArchive)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/backlinks", Handle: h.Guard.RequireSession(h.listNodeBacklinks)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/links", Handle: h.Guard.RequireSession(h.listNodeLinks)},
+		{Method: http.MethodGet, Path: "/api/v1/links/suggest", Handle: h.Guard.RequireSession(h.suggestLinks)},
+		{Method: http.MethodGet, Path: "/api/v1/templates", Handle: h.Guard.RequireSession(h.listGlobalTemplates)},
+		{Method: http.MethodPost, Path: "/api/v1/templates", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.createGlobalTemplate)},
+		{Method: http.MethodPatch, Path: "/api/v1/templates/{templateId}", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.updateGlobalTemplate)},
+		{Method: http.MethodDelete, Path: "/api/v1/templates/{templateId}", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.deleteGlobalTemplate)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/templates", Handle: h.Guard.RequireSession(h.listSpaceTemplates)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/templates", Handle: h.Guard.RequireActiveSession(h.createSpaceTemplate)},
+		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}/templates/{templateId}", Handle: h.Guard.RequireActiveSession(h.updateSpaceTemplate)},
+		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/templates/{templateId}", Handle: h.Guard.RequireActiveSession(h.deleteSpaceTemplate)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/from-template", Handle: h.Guard.RequireActiveSession(h.createNodeFromTemplate)},
+		{Method: http.MethodGet, Path: "/api/v1/space-blueprints", Handle: h.Guard.RequireSession(h.listBlueprints)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/space-blueprints", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.listBlueprints)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/space-blueprints", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.createBlueprint)},
+		{Method: http.MethodPatch, Path: "/api/v1/admin/space-blueprints/{blueprintId}", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.updateBlueprint)},
+		{Method: http.MethodDelete, Path: "/api/v1/admin/space-blueprints/{blueprintId}", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.deleteBlueprint)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/property-schema", Handle: h.Guard.RequireSession(h.getPropertySchema)},
+		{Method: http.MethodPut, Path: "/api/v1/spaces/{spaceId}/property-schema", Handle: h.Guard.RequireActiveSession(h.putPropertySchema)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/review", Handle: h.Guard.RequireActiveSession(h.markNodeReviewed)},
+		{Method: http.MethodGet, Path: "/api/v1/me/reviews-due", Handle: h.Guard.RequireSession(h.listMyDueReviews)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "spaces"
@@ -241,6 +274,16 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusLocked, "spaces.node_locked", nil)
 	case errors.Is(err, api.ErrPublicSharesDisabled):
 		h.writeErr(w, r, http.StatusForbidden, "spaces.public_shares_disabled", nil)
+	case errors.Is(err, api.ErrLegalHoldActive):
+		h.writeErr(w, r, http.StatusLocked, "spaces.legal_hold_active", nil)
+	case errors.Is(err, api.ErrWORMProtected):
+		h.writeErr(w, r, http.StatusLocked, "spaces.worm_protected", nil)
+	case errors.Is(err, api.ErrBatchLimitExceeded):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.batch_limit_exceeded", nil)
+	case errors.Is(err, api.ErrZipLimitExceeded):
+		h.writeErr(w, r, http.StatusRequestEntityTooLarge, "spaces.zip_limit_exceeded", nil)
+	case errors.Is(err, api.ErrInvalidZipToken):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.invalid_zip_token", nil)
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
 	}
@@ -268,6 +311,7 @@ type spaceDTO struct {
 	TrashRetentionDays  int      `json:"trashRetentionDays"`
 	MaxFileSizeBytes    int64    `json:"maxFileSizeBytes,omitempty"`
 	WatermarkEnabled    bool     `json:"watermarkEnabled"`
+	WatermarkOnDownload bool     `json:"watermarkOnDownload"`
 	WatermarkTemplate   string   `json:"watermarkTemplate,omitempty"`
 	OwnerAccountID      string   `json:"ownerAccountId"`
 	OwnerTeamID         string   `json:"ownerTeamId,omitempty"`
@@ -297,8 +341,16 @@ type nodeDTO struct {
 	SizeBytes        int64    `json:"sizeBytes,omitempty"`
 	MIMEType         string   `json:"mimeType,omitempty"`
 	PreviewKind      string   `json:"previewKind,omitempty"`
-	Tags             []string `json:"tags"`
-	CreatedBy        string   `json:"createdBy,omitempty"`
+	Tags             []string       `json:"tags"`
+	OwnerAccountID   string         `json:"ownerAccountId,omitempty"`
+	LifecycleStatus  string         `json:"lifecycleStatus,omitempty"`
+	EffectiveAt      *string        `json:"effectiveAt,omitempty"`
+	ReviewCycleDays  int            `json:"reviewCycleDays,omitempty"`
+	NextReviewAt     *string        `json:"nextReviewAt,omitempty"`
+	LastReviewedAt   *string        `json:"lastReviewedAt,omitempty"`
+	LastReviewedBy   string         `json:"lastReviewedBy,omitempty"`
+	CustomProperties map[string]any `json:"customProperties,omitempty"`
+	CreatedBy        string         `json:"createdBy,omitempty"`
 	CreatedAt        string   `json:"createdAt"`
 	UpdatedBy        string   `json:"updatedBy,omitempty"`
 	UpdatedAt        string   `json:"updatedAt"`
@@ -328,6 +380,7 @@ func toSpaceDTO(s api.Space) spaceDTO {
 		TrashRetentionDays:  s.TrashRetentionDays,
 		MaxFileSizeBytes:    s.MaxFileSizeBytes,
 		WatermarkEnabled:    s.WatermarkEnabled,
+		WatermarkOnDownload: s.WatermarkOnDownload,
 		WatermarkTemplate:   s.WatermarkTemplate,
 		OwnerAccountID:      s.OwnerAccountID,
 		OwnerTeamID:         s.OwnerTeamID,
@@ -383,6 +436,14 @@ func toNodeDTO(n api.Node) nodeDTO {
 		dto.SizeBytes = n.SizeBytes
 		dto.MIMEType = n.MIMEType
 		dto.PreviewKind = n.PreviewKind
+		dto.OwnerAccountID = n.OwnerAccountID
+		dto.LifecycleStatus = n.LifecycleStatus
+		dto.EffectiveAt = fmtOptTime(n.EffectiveAt)
+		dto.ReviewCycleDays = n.ReviewCycleDays
+		dto.NextReviewAt = fmtOptTime(n.NextReviewAt)
+		dto.LastReviewedAt = fmtOptTime(n.LastReviewedAt)
+		dto.LastReviewedBy = n.LastReviewedBy
+		dto.CustomProperties = n.CustomProperties
 		dto.CreatedBy = n.CreatedBy
 		dto.UpdatedBy = n.UpdatedBy
 		dto.DeletedBy = n.DeletedBy
@@ -438,10 +499,12 @@ type createSpaceRequest struct {
 	TrashRetentionDays  int     `json:"trashRetentionDays,omitempty"`
 	MaxFileSizeBytes    int64   `json:"maxFileSizeBytes,omitempty"`
 	WatermarkEnabled    bool    `json:"watermarkEnabled,omitempty"`
+	WatermarkOnDownload bool    `json:"watermarkOnDownload,omitempty"`
 	WatermarkTemplate   *string `json:"watermarkTemplate,omitempty"`
 	OwnerTeamID         string  `json:"ownerTeamId,omitempty"`
 	QuotaBytes          int64   `json:"quotaBytes,omitempty"`
 	QuotaWarningPercent int     `json:"quotaWarningPercent,omitempty"`
+	BlueprintID         string  `json:"blueprintId,omitempty"`
 }
 
 func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -468,11 +531,13 @@ func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.P
 		TrashRetentionDays:  req.TrashRetentionDays,
 		MaxFileSizeBytes:    req.MaxFileSizeBytes,
 		WatermarkEnabled:    req.WatermarkEnabled,
+		WatermarkOnDownload: req.WatermarkOnDownload,
 		WatermarkTemplate:   template,
 		OwnerTeamID:         req.OwnerTeamID,
 		QuotaBytes:          req.QuotaBytes,
 		QuotaWarningPercent: req.QuotaWarningPercent,
-		Actor:               h.actorForReq(r.Context(), r, p),
+		BlueprintID:         req.BlueprintID,
+		Actor:               h.actorForWatermarkReq(r.Context(), r, p),
 		Now:                 clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {
@@ -499,6 +564,7 @@ type updateSpaceRequest struct {
 	TrashRetentionDays  *int    `json:"trashRetentionDays,omitempty"`
 	MaxFileSizeBytes    *int64  `json:"maxFileSizeBytes,omitempty"`
 	WatermarkEnabled    *bool   `json:"watermarkEnabled,omitempty"`
+	WatermarkOnDownload *bool   `json:"watermarkOnDownload,omitempty"`
 	WatermarkTemplate   *string `json:"watermarkTemplate,omitempty"`
 	OwnerTeamID         *string `json:"ownerTeamId,omitempty"`
 	QuotaBytes          *int64  `json:"quotaBytes,omitempty"`
@@ -523,6 +589,7 @@ func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.P
 		TrashRetentionDays:  req.TrashRetentionDays,
 		MaxFileSizeBytes:    req.MaxFileSizeBytes,
 		WatermarkEnabled:    req.WatermarkEnabled,
+		WatermarkOnDownload: req.WatermarkOnDownload,
 		WatermarkTemplate:   req.WatermarkTemplate,
 		OwnerTeamID:         req.OwnerTeamID,
 		QuotaBytes:          req.QuotaBytes,
@@ -731,13 +798,18 @@ func (h Handlers) createFolder(w http.ResponseWriter, r *http.Request, p access.
 }
 
 type createFileRequest struct {
-	ParentID   string   `json:"parentId,omitempty"`
-	Name       string   `json:"name"`
-	BlobHash   string   `json:"blobHash,omitempty"`
-	Content    *string  `json:"content,omitempty"`
-	MIMEType   string   `json:"mimeType,omitempty"`
-	ChangeNote string   `json:"changeNote,omitempty"`
-	Tags       []string `json:"tags,omitempty"`
+	ParentID         string         `json:"parentId,omitempty"`
+	Name             string         `json:"name"`
+	BlobHash         string         `json:"blobHash,omitempty"`
+	Content          *string        `json:"content,omitempty"`
+	MIMEType         string         `json:"mimeType,omitempty"`
+	ChangeNote       string         `json:"changeNote,omitempty"`
+	Tags             []string       `json:"tags,omitempty"`
+	OwnerAccountID   string         `json:"ownerAccountId,omitempty"`
+	LifecycleStatus  string         `json:"lifecycleStatus,omitempty"`
+	EffectiveAt      string         `json:"effectiveAt,omitempty"`
+	ReviewCycleDays  int            `json:"reviewCycleDays,omitempty"`
+	CustomProperties map[string]any `json:"customProperties,omitempty"`
 }
 
 func (h Handlers) createFile(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -750,17 +822,31 @@ func (h Handlers) createFile(w http.ResponseWriter, r *http.Request, p access.Pr
 	if !h.Responder.Decode(w, r, &req) {
 		return
 	}
+	var effPtr *int64
+	if strings.TrimSpace(req.EffectiveAt) != "" {
+		v, ok := parseOptionalTimestampMS(req.EffectiveAt)
+		if !ok {
+			h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+			return
+		}
+		effPtr = &v
+	}
 	n, err := h.Store.CreateFile(r.Context(), api.CreateFileInput{
-		SpaceID:    strings.TrimSpace(r.PathValue("spaceId")),
-		ParentID:   req.ParentID,
-		Name:       req.Name,
-		BlobHash:   req.BlobHash,
-		InlineText: req.Content,
-		MIMEType:   req.MIMEType,
-		ChangeNote: req.ChangeNote,
-		Tags:       req.Tags,
-		Actor:      h.actorFor(r.Context(), p),
-		Now:        clock.Now(h.Clock).UnixMilli(),
+		SpaceID:          strings.TrimSpace(r.PathValue("spaceId")),
+		ParentID:         req.ParentID,
+		Name:             req.Name,
+		BlobHash:         req.BlobHash,
+		InlineText:       req.Content,
+		MIMEType:         req.MIMEType,
+		ChangeNote:       req.ChangeNote,
+		Tags:             req.Tags,
+		OwnerAccountID:   req.OwnerAccountID,
+		LifecycleStatus:  req.LifecycleStatus,
+		EffectiveAt:      effPtr,
+		ReviewCycleDays:  req.ReviewCycleDays,
+		CustomProperties: req.CustomProperties,
+		Actor:            h.actorFor(r.Context(), p),
+		Now:              clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -806,9 +892,14 @@ func (h Handlers) updateFileContent(w http.ResponseWriter, r *http.Request, p ac
 }
 
 type updateNodeRequest struct {
-	Name           *string                    `json:"name,omitempty"`
-	TargetParentID transport.Optional[string] `json:"parentId,omitempty"`
-	Tags           []string                   `json:"tags,omitempty"`
+	Name             *string                    `json:"name,omitempty"`
+	TargetParentID   transport.Optional[string] `json:"parentId,omitempty"`
+	Tags             []string                   `json:"tags,omitempty"`
+	OwnerAccountID   *string                    `json:"ownerAccountId,omitempty"`
+	LifecycleStatus  *string                    `json:"lifecycleStatus,omitempty"`
+	EffectiveAt      transport.Optional[string] `json:"effectiveAt,omitempty"`
+	ReviewCycleDays  *int                       `json:"reviewCycleDays,omitempty"`
+	CustomProperties map[string]any             `json:"customProperties,omitempty"`
 }
 
 func (h Handlers) updateNode(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -822,13 +913,30 @@ func (h Handlers) updateNode(w http.ResponseWriter, r *http.Request, p access.Pr
 		return
 	}
 	in := api.UpdateNodeInput{
-		SpaceID: strings.TrimSpace(r.PathValue("spaceId")),
-		NodeID:  strings.TrimSpace(r.PathValue("nodeId")),
-		Name:    req.Name,
-		Tags:    req.Tags,
-		HasTags: req.Tags != nil,
-		Actor:   h.actorFor(r.Context(), p),
-		Now:     clock.Now(h.Clock).UnixMilli(),
+		SpaceID:             strings.TrimSpace(r.PathValue("spaceId")),
+		NodeID:              strings.TrimSpace(r.PathValue("nodeId")),
+		Name:                req.Name,
+		Tags:                req.Tags,
+		HasTags:             req.Tags != nil,
+		OwnerAccountID:      req.OwnerAccountID,
+		LifecycleStatus:     req.LifecycleStatus,
+		ReviewCycleDays:     req.ReviewCycleDays,
+		CustomProperties:    req.CustomProperties,
+		HasCustomProperties: req.CustomProperties != nil,
+		Actor:               h.actorFor(r.Context(), p),
+		Now:                 clock.Now(h.Clock).UnixMilli(),
+	}
+	if req.EffectiveAt.Set {
+		if req.EffectiveAt.Null || strings.TrimSpace(req.EffectiveAt.Value) == "" {
+			in.ClearEffectiveAt = true
+		} else {
+			v, ok := parseOptionalTimestampMS(req.EffectiveAt.Value)
+			if !ok {
+				h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+				return
+			}
+			in.EffectiveAt = &v
+		}
 	}
 	if req.TargetParentID.Set {
 		if req.TargetParentID.Null || strings.TrimSpace(req.TargetParentID.Value) == "" {
@@ -1375,7 +1483,25 @@ func (h Handlers) searchNodes(w http.ResponseWriter, r *http.Request, p access.P
 		}
 	}
 	filters.MIMEPrefix = strings.TrimSpace(q.Get("mimePrefix"))
+	if filters.MIMEPrefix == "" {
+		filters.MIMEPrefix = strings.TrimSpace(q.Get("mime"))
+	}
 	filters.UpdatedBy = strings.TrimSpace(q.Get("updatedBy"))
+	filters.OwnerAccountID = strings.TrimSpace(q.Get("ownerAccountId"))
+	filters.LifecycleStatus = strings.TrimSpace(q.Get("lifecycleStatus"))
+	if v, ok := parseOptionalTimestampMS(q.Get("reviewDueBefore")); !ok {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+		return
+	} else {
+		filters.ReviewDueBefore = v
+	}
+	for _, rawProp := range q["property"] {
+		for _, part := range strings.Split(rawProp, ",") {
+			if pTrim := strings.TrimSpace(part); pTrim != "" {
+				filters.Properties = append(filters.Properties, pTrim)
+			}
+		}
+	}
 	if v, ok := parseOptionalTimestampMS(q.Get("updatedAfter")); !ok {
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
 		return

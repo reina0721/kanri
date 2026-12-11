@@ -102,6 +102,8 @@ type profileDTO struct {
 	LockedUntil       string   `json:"lockedUntil,omitempty"`
 	FailedLoginCount  int      `json:"failedLoginCount,omitempty"`
 	LifecycleState    string   `json:"lifecycleState,omitempty"`
+	AuthenticatorType string   `json:"authenticatorType,omitempty"`
+	MFAEnabled        *bool    `json:"mfaEnabled,omitempty"`
 	CreatedAt         string   `json:"createdAt,omitempty"`
 	UpdatedAt         string   `json:"updatedAt,omitempty"`
 }
@@ -177,6 +179,11 @@ func toProfileDTO(p api.Profile, includePrivate bool) profileDTO {
 		}
 		dto.FailedLoginCount = p.FailedLoginCount
 		dto.LifecycleState = p.LifecycleState
+		if p.AuthenticatorType != "" {
+			dto.AuthenticatorType = p.AuthenticatorType
+			enabled := p.AuthenticatorType == "totp" || p.AuthenticatorType == "email"
+			dto.MFAEnabled = &enabled
+		}
 	}
 	return dto
 }
@@ -754,7 +761,7 @@ func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, _ acces
 	}
 	statusFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
 	switch statusFilter {
-	case "", "active", "banned", "muted", "locked":
+	case "", "active", "banned", "muted", "locked", "mfa_enabled", "mfa_disabled":
 	default:
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
 		return

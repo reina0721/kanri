@@ -37,6 +37,8 @@ type Options struct {
 	Endpoint        string
 	PublicBaseURL   string
 	UploadMode      string // "" | "inherit" | "proxy" | "auto" | "direct"
+	SSEMode         string // "" | "none" | "sse-s3" | "sse-kms"
+	SSEKMSKeyID     string
 	Bucket          string
 	Region          string
 	AccessKeyID     string
@@ -48,12 +50,14 @@ type Options struct {
 }
 
 type Store struct {
-	bucket     string
-	uploadMode string
-	client     *s3.Client
-	presigner  *s3.PresignClient
-	gate       dependency.Gate
-	clock      clock.Source
+	bucket      string
+	uploadMode  string
+	sseMode     string
+	sseKMSKeyID string
+	client      *s3.Client
+	presigner   *s3.PresignClient
+	gate        dependency.Gate
+	clock       clock.Source
 }
 
 func normalizeUploadMode(raw string) string {
@@ -65,12 +69,37 @@ func normalizeUploadMode(raw string) string {
 	}
 }
 
+func normalizeSSEMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "sse-s3", "aes256":
+		return "sse-s3"
+	case "sse-kms", "aws:kms":
+		return "sse-kms"
+	default:
+		return ""
+	}
+}
+
+func (s *Store) applySSE(setAlg func(types.ServerSideEncryption), setKey func(*string)) {
+	switch s.sseMode {
+	case "sse-s3":
+		setAlg(types.ServerSideEncryptionAes256)
+	case "sse-kms":
+		setAlg(types.ServerSideEncryptionAwsKms)
+		if s.sseKMSKeyID != "" {
+			setKey(aws.String(s.sseKMSKeyID))
+		}
+	}
+}
+
 func New(opts Options) *Store {
 	st := &Store{
-		bucket:     strings.TrimSpace(opts.Bucket),
-		uploadMode: normalizeUploadMode(opts.UploadMode),
-		gate:       opts.Gate,
-		clock:      opts.Clock,
+		bucket:      strings.TrimSpace(opts.Bucket),
+		uploadMode:  normalizeUploadMode(opts.UploadMode),
+		sseMode:     normalizeSSEMode(opts.SSEMode),
+		sseKMSKeyID: strings.TrimSpace(opts.SSEKMSKeyID),
+		gate:        opts.Gate,
+		clock:       opts.Clock,
 	}
 	if st.bucket == "" || opts.AccessKeyID == "" || opts.SecretAccessKey == "" || opts.HTTPClient == nil {
 		return st
@@ -175,6 +204,7 @@ func (s *Store) PutObject(ctx context.Context, in objectstore.PutInput) (objects
 	if len(in.Metadata) > 0 {
 		input.Metadata = in.Metadata
 	}
+	s.applySSE(func(a types.ServerSideEncryption) { input.ServerSideEncryption = a }, func(k *string) { input.SSEKMSKeyId = k })
 
 	var out *s3.PutObjectOutput
 	err = s.runGated(ctx, func(callCtx context.Context) (bool, error) {
@@ -372,6 +402,7 @@ func (s *Store) PresignPut(ctx context.Context, in objectstore.PresignInput) (ob
 	if ct := strings.TrimSpace(in.ContentType); ct != "" {
 		input.ContentType = aws.String(ct)
 	}
+	s.applySSE(func(a types.ServerSideEncryption) { input.ServerSideEncryption = a }, func(k *string) { input.SSEKMSKeyId = k })
 	req, err := s.presigner.PresignPutObject(ctx, input, s3.WithPresignExpires(expires))
 	if err != nil {
 		return objectstore.PresignGrant{}, err
@@ -436,6 +467,7 @@ func (s *Store) InitMultipart(ctx context.Context, key, contentType string) (obj
 	if ct := strings.TrimSpace(contentType); ct != "" {
 		input.ContentType = aws.String(ct)
 	}
+	s.applySSE(func(a types.ServerSideEncryption) { input.ServerSideEncryption = a }, func(k *string) { input.SSEKMSKeyId = k })
 
 	var out *s3.CreateMultipartUploadOutput
 	err := s.runGated(ctx, func(callCtx context.Context) (bool, error) {

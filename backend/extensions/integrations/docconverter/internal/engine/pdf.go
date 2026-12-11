@@ -48,30 +48,37 @@ func WatermarkPDFWithFont(ctx context.Context, req docpreview.WatermarkRequest, 
 	// Sanitize commas and newlines so pdfcpu descriptor parsing cannot be altered.
 	safeText := strings.NewReplacer("\r", " ", "\n", " ", ",", " ").Replace(text)
 
-	if containsNonASCII(safeText) {
-		if cjkConf, fontName, ok := preparePDFCPUConfigWithCJKFont(ctx, cjkFontPath); ok {
-			desc := fmt.Sprintf("font:%s, points:%d, scale:0.8 abs, rot:%d, op:%.2f, fillc:#666666, pos:c", fontName, fontSize, rot, opacity)
-			if wm, err := pdfapi.TextWatermark(ctx, safeText, desc, true, false, types.POINTS, cjkConf); err == nil {
-				var out bytes.Buffer
-				if err := pdfapi.AddWatermarks(ctx, bytes.NewReader(req.PDF), &out, nil, wm, cjkConf); err == nil {
-					return out.Bytes(), nil
-				}
-			}
-		}
-	}
-
 	conf := model.NewDefaultConfiguration()
 	conf.ValidationMode = model.ValidationRelaxed
-	desc := fmt.Sprintf("font:Helvetica, points:%d, scale:0.8 abs, rot:%d, op:%.2f, fillc:#666666, pos:c", fontSize, rot, opacity)
-	wm, err := pdfapi.TextWatermark(ctx, safeText, desc, true, false, types.POINTS, conf)
-	if err != nil {
-		return nil, err
+	fontName := "Helvetica"
+	if containsNonASCII(safeText) {
+		cjkConf, resolvedFont, ok := preparePDFCPUConfigWithCJKFont(ctx, cjkFontPath)
+		if !ok {
+			// Fail closed rather than silently corrupting non-ASCII watermarks with Helvetica.
+			return nil, ErrCJKFontUnavailable
+		}
+		conf = cjkConf
+		fontName = resolvedFont
 	}
-	var out bytes.Buffer
-	if err := pdfapi.AddWatermarks(ctx, bytes.NewReader(req.PDF), &out, nil, wm, conf); err != nil {
-		return nil, err
+
+	positions := []string{"c"}
+	if req.Tiled {
+		positions = []string{"tl", "c", "br"}
 	}
-	return out.Bytes(), nil
+	cur := req.PDF
+	for _, pos := range positions {
+		desc := fmt.Sprintf("font:%s, points:%d, scale:0.8 abs, rot:%d, op:%.2f, fillc:#666666, pos:%s", fontName, fontSize, rot, opacity, pos)
+		wm, err := pdfapi.TextWatermark(ctx, safeText, desc, true, false, types.POINTS, conf)
+		if err != nil {
+			return nil, err
+		}
+		var out bytes.Buffer
+		if err := pdfapi.AddWatermarks(ctx, bytes.NewReader(cur), &out, nil, wm, conf); err != nil {
+			return nil, err
+		}
+		cur = out.Bytes()
+	}
+	return cur, nil
 }
 
 // PageCount returns the number of pages in a PDF byte slice.

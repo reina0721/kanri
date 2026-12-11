@@ -1127,3 +1127,43 @@ func (s *Store) BatchMutateMembers(ctx context.Context, teamID string, add []api
 	}
 	return addedCount, removedCount, nil
 }
+
+// ResolveAccountManagers returns deduplicated owner/manager account IDs across the
+// teams that accountID belongs to directly (excluding accountID itself).
+func (s *Store) ResolveAccountManagers(ctx context.Context, accountID string) ([]string, error) {
+	uid := strings.TrimSpace(accountID)
+	if s == nil || uid == "" {
+		return nil, nil
+	}
+	direct, _, err := s.ResolveAccountTeams(ctx, uid)
+	if err != nil || len(direct) == 0 {
+		return nil, err
+	}
+	st, err := s.store()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[memberDoc](ctx, st.Collection(colTeamMembers),
+		datastore.And(
+			datastore.In("teamId", direct...),
+			datastore.In("role", api.RoleOwner, api.RoleManager),
+		),
+	)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, len(rows))
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		mid := strings.TrimSpace(r.AccountID)
+		if mid == "" || mid == uid {
+			continue
+		}
+		if _, dup := seen[mid]; dup {
+			continue
+		}
+		seen[mid] = struct{}{}
+		out = append(out, mid)
+	}
+	return out, nil
+}

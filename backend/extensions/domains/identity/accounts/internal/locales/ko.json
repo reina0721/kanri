@@ -7,6 +7,7 @@
   "accounts.account_not_found": "지정된 사용자 계정을 찾을 수 없습니다.",
   "accounts.already_bootstrapped": "이 인스턴스는 이미 관리자 계정으로 초기화되었습니다.",
   "accounts.already_deactivating": "이 계정은 이미 진행 중인 탈퇴 신청이 있습니다.",
+  "accounts.cannot_revoke_current_session": "현재 사용 중인 관리자 세션은 직접 해지할 수 없습니다.",
   "accounts.email_code_invalid": "이메일 인증 코드가 올바르지 않거나 형식이 잘못되었습니다.",
   "accounts.email_code_required": "로그인을 완료하려면 이메일 인증 코드가 필요합니다.",
   "accounts.email_taken": "이미 등록된 이메일 주소입니다.",

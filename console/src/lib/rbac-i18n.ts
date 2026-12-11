@@ -6,7 +6,7 @@ const KNOWN_GROUPS: Array<{ groupKey: string; prefixes: string[] }> = [
   { groupKey: 'spaces', prefixes: ['admin.spaces.', 'admin.acl.', 'admin.dlp.'] },
   { groupKey: 'sync', prefixes: ['admin.sync.'] },
   { groupKey: 'rbac', prefixes: ['admin.rbac.'] },
-  { groupKey: 'audit', prefixes: ['admin.audit.'] },
+  { groupKey: 'audit', prefixes: ['admin.audit.', 'admin.retention.'] },
   { groupKey: 'storage', prefixes: ['admin.storage.'] },
   {
     groupKey: 'ops',

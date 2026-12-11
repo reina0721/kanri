@@ -93,6 +93,7 @@ type Profile struct {
 	LockedUntil       *int64
 	FailedLoginCount  int
 	LifecycleState    string
+	AuthenticatorType string
 	CreatedAt         int64
 	UpdatedAt         int64
 }

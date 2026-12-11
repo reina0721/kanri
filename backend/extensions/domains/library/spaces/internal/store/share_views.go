@@ -289,6 +289,9 @@ func (s *Store) buildShareFileAccess(ctx context.Context, d shareDoc, sp spaceDo
 		}
 		in.Action = "download"
 		in.RequireConversion = false
+		if !sp.WatermarkOnDownload {
+			in.WatermarkText = ""
+		}
 		g, err := s.shareGrants.IssueShareStream(ctx, in)
 		if err != nil {
 			return out, err

@@ -53,6 +53,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.Teams",
+          "name": "teams.membership",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Metadata",
           "name": "spaces.metadata-reader",
           "range": "1.0",
@@ -170,7 +177,10 @@
             "GET /api/v1/spaces/{spaceId}/approvals/{requestId}/diff",
             "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/approve",
             "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/reject",
-            "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/withdraw"
+            "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/withdraw",
+            "POST /api/v1/spaces/{spaceId}/approvals/{requestId}/delegate",
+            "GET /api/v1/me/approvals",
+            "GET /api/v1/admin/approvals/summary"
           ]
         }
       ]
@@ -183,6 +193,20 @@
           "to": "in.Store",
           "name": "approvals.store",
           "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -192,6 +216,22 @@
           "major": 1,
           "ids": [
             "approvals"
+          ]
+        },
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.handlers",
+          "major": 1,
+          "ids": [
+            "approvals.escalation-sweep"
+          ]
+        },
+        {
+          "to": "in.Schedules",
+          "slot": "jobs.schedules",
+          "major": 1,
+          "ids": [
+            "approvals.escalation-sweep-schedule"
           ]
         }
       ]

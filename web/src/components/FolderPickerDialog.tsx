@@ -29,6 +29,7 @@ interface FolderPickerDialogProps {
   description?: string
   confirmLabel: string
   excludeNodeId?: string
+  excludeNodeIds?: string[]
   initialTargetParentId?: string
   showNameInput?: boolean
   initialName?: string
@@ -45,6 +46,7 @@ export function FolderPickerDialog({
   description,
   confirmLabel,
   excludeNodeId,
+  excludeNodeIds,
   initialTargetParentId = '',
   showNameInput = false,
   initialName = '',
@@ -124,11 +126,14 @@ export function FolderPickerDialog({
         </div>
       )
     }
+    const excludedSet = new Set<string>(excludeNodeIds ?? [])
+    if (excludeNodeId) excludedSet.add(excludeNodeId)
+
     return folders.map((folder) => {
       const isExcluded =
-        Boolean(excludeNodeId) &&
-        (folder.nodeId === excludeNodeId ||
-          folder.ancestorIds?.includes(excludeNodeId!))
+        excludedSet.size > 0 &&
+        (excludedSet.has(folder.nodeId) ||
+          (folder.ancestorIds ?? []).some((id) => excludedSet.has(id)))
       const isSelectable =
         !isExcluded &&
         !folder.traverseOnly &&

@@ -11,11 +11,14 @@ import (
 const Namespace = "preview.renderer"
 
 type Settings struct {
-	Enabled                bool
-	WatermarkEnabled       bool
-	WatermarkOpacity       float64
-	WatermarkRotation      int
-	WatermarkFontSize      int
+	Enabled                    bool
+	WatermarkEnabled           bool
+	ImageWatermarkEnabled      bool
+	WatermarkTiled             bool
+	WatermarkOnDownloadDefault bool
+	WatermarkOpacity           float64
+	WatermarkRotation          int
+	WatermarkFontSize          int
 	MaxPages               int
 	ThumbnailMaxSize       int
 	ExternalServiceURL     string
@@ -34,6 +37,9 @@ type Settings struct {
 type rawSettings struct {
 	Enabled                    bool    `json:"enabled"`
 	WatermarkEnabled           bool    `json:"watermarkEnabled"`
+	ImageWatermarkEnabled      bool    `json:"imageWatermarkEnabled"`
+	WatermarkTiled             bool    `json:"watermarkTiled"`
+	WatermarkOnDownloadDefault bool    `json:"watermarkOnDownloadDefault"`
 	WatermarkOpacity           float64 `json:"watermarkOpacity"`
 	WatermarkRotation          int     `json:"watermarkRotation"`
 	WatermarkFontSize          int     `json:"watermarkFontSize"`
@@ -56,9 +62,12 @@ func Defaults() Settings {
 	return Settings{
 		Enabled:                    true,
 		WatermarkEnabled:           true,
-		WatermarkOpacity:           0.25,
-		WatermarkRotation:          -35,
-		WatermarkFontSize:          28,
+		ImageWatermarkEnabled:      true,
+		WatermarkTiled:             true,
+		WatermarkOnDownloadDefault: false,
+		WatermarkOpacity:           0.22,
+		WatermarkRotation:          -30,
+		WatermarkFontSize:          24,
 		MaxPages:                   200,
 		ThumbnailMaxSize:           320,
 		ExternalTimeoutSeconds:     60,
@@ -75,6 +84,9 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	raw := rawSettings{
 		Enabled:                    d.Enabled,
 		WatermarkEnabled:           d.WatermarkEnabled,
+		ImageWatermarkEnabled:      d.ImageWatermarkEnabled,
+		WatermarkTiled:             d.WatermarkTiled,
+		WatermarkOnDownloadDefault: d.WatermarkOnDownloadDefault,
 		WatermarkOpacity:           d.WatermarkOpacity,
 		WatermarkRotation:          d.WatermarkRotation,
 		WatermarkFontSize:          d.WatermarkFontSize,
@@ -91,6 +103,9 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	out := Settings{
 		Enabled:                    loaded.Enabled,
 		WatermarkEnabled:           loaded.WatermarkEnabled,
+		ImageWatermarkEnabled:      loaded.ImageWatermarkEnabled,
+		WatermarkTiled:             loaded.WatermarkTiled,
+		WatermarkOnDownloadDefault: loaded.WatermarkOnDownloadDefault,
 		WatermarkOpacity:           loaded.WatermarkOpacity,
 		WatermarkRotation:          loaded.WatermarkRotation,
 		WatermarkFontSize:          loaded.WatermarkFontSize,
@@ -170,9 +185,12 @@ func Schema() runtimecfg.SchemaSpec {
 		Fields: []runtimecfg.FieldSpec{
 			{Key: "enabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
 			{Key: "watermarkEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
-			{Key: "watermarkOpacity", Type: runtimecfg.TypeFloat, Default: 0.25, Min: &minOpacity, Max: &maxOpacity, HotReload: true},
-			{Key: "watermarkRotation", Type: runtimecfg.TypeInt, Default: -35, Min: &minRot, Max: &maxRot, HotReload: true},
-			{Key: "watermarkFontSize", Type: runtimecfg.TypeInt, Default: 28, Min: &minFont, Max: &maxFont, HotReload: true},
+			{Key: "imageWatermarkEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "watermarkTiled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "watermarkOnDownloadDefault", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
+			{Key: "watermarkOpacity", Type: runtimecfg.TypeFloat, Default: 0.22, Min: &minOpacity, Max: &maxOpacity, HotReload: true},
+			{Key: "watermarkRotation", Type: runtimecfg.TypeInt, Default: -30, Min: &minRot, Max: &maxRot, HotReload: true},
+			{Key: "watermarkFontSize", Type: runtimecfg.TypeInt, Default: 24, Min: &minFont, Max: &maxFont, HotReload: true},
 			{Key: "maxPages", Type: runtimecfg.TypeInt, Default: 200, Min: &minPages, Max: &maxPages, HotReload: true},
 			{Key: "thumbnailMaxSize", Type: runtimecfg.TypeInt, Default: 320, Min: &minThumb, Max: &maxThumb, HotReload: true},
 			{Key: "externalServiceUrl", Type: runtimecfg.TypeString, Default: "", HotReload: true},

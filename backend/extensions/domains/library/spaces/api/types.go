@@ -28,6 +28,11 @@ var (
 	ErrDownloadIPDenied     = errors.New("client ip is not allowed to download this file")
 	ErrNodeLocked           = errors.New("file is currently checked out by another user")
 	ErrPublicSharesDisabled = errors.New("public share links are disabled by administrator policy")
+	ErrLegalHoldActive      = errors.New("operation blocked by an active legal hold preservation order")
+	ErrWORMProtected        = errors.New("operation blocked by an active WORM retention policy")
+	ErrBatchLimitExceeded   = errors.New("batch operation exceeds configured item limit")
+	ErrZipLimitExceeded     = errors.New("archive exceeds configured file count or byte limit")
+	ErrInvalidZipToken      = errors.New("invalid or expired archive download token")
 )
 
 const (
@@ -208,6 +213,7 @@ type Space struct {
 	TrashRetentionDays  int
 	MaxFileSizeBytes    int64
 	WatermarkEnabled    bool
+	WatermarkOnDownload bool
 	WatermarkTemplate   string
 	OwnerAccountID      string
 	OwnerTeamID         string
@@ -240,6 +246,14 @@ type Node struct {
 	PreviewKind      string
 	ETag             string
 	Tags             []string
+	OwnerAccountID   string
+	LifecycleStatus  string
+	EffectiveAt      *int64
+	ReviewCycleDays  int
+	NextReviewAt     *int64
+	LastReviewedAt   *int64
+	LastReviewedBy   string
+	CustomProperties map[string]any
 	CreatedBy        string
 	CreatedAt        int64
 	UpdatedBy        string
@@ -256,13 +270,17 @@ type Node struct {
 }
 
 type SearchFilters struct {
-	Tags          []string
-	MIMEPrefix    string
-	UpdatedAfter  int64
-	UpdatedBefore int64
-	UpdatedBy     string
-	MinBytes      int64
-	MaxBytes      int64
+	Tags            []string
+	MIMEPrefix      string
+	UpdatedAfter    int64
+	UpdatedBefore   int64
+	UpdatedBy       string
+	OwnerAccountID  string
+	LifecycleStatus string
+	ReviewDueBefore int64
+	Properties      []string
+	MinBytes        int64
+	MaxBytes        int64
 }
 
 type Breadcrumb struct {
@@ -470,10 +488,12 @@ type CreateSpaceInput struct {
 	TrashRetentionDays  int
 	MaxFileSizeBytes    int64
 	WatermarkEnabled    bool
+	WatermarkOnDownload bool
 	WatermarkTemplate   string
 	OwnerTeamID         string
 	QuotaBytes          int64
 	QuotaWarningPercent int
+	BlueprintID         string
 	Actor               Actor
 	Now                 int64
 }
@@ -486,6 +506,7 @@ type UpdateSpaceInput struct {
 	TrashRetentionDays  *int
 	MaxFileSizeBytes    *int64
 	WatermarkEnabled    *bool
+	WatermarkOnDownload *bool
 	WatermarkTemplate   *string
 	OwnerTeamID         *string
 	QuotaBytes          *int64
@@ -503,16 +524,21 @@ type CreateFolderInput struct {
 }
 
 type CreateFileInput struct {
-	SpaceID    string
-	ParentID   string
-	Name       string
-	BlobHash   string
-	InlineText *string
-	MIMEType   string
-	ChangeNote string
-	Tags       []string
-	Actor      Actor
-	Now        int64
+	SpaceID          string
+	ParentID         string
+	Name             string
+	BlobHash         string
+	InlineText       *string
+	MIMEType         string
+	ChangeNote       string
+	Tags             []string
+	OwnerAccountID   string
+	LifecycleStatus  string
+	EffectiveAt      *int64
+	ReviewCycleDays  int
+	CustomProperties map[string]any
+	Actor            Actor
+	Now              int64
 }
 
 type UpdateFileContentInput struct {
@@ -528,15 +554,22 @@ type UpdateFileContentInput struct {
 }
 
 type UpdateNodeInput struct {
-	SpaceID        string
-	NodeID         string
-	Name           *string
-	TargetParentID *string
-	MoveToRoot     bool
-	Tags           []string
-	HasTags        bool
-	Actor          Actor
-	Now            int64
+	SpaceID             string
+	NodeID              string
+	Name                *string
+	TargetParentID      *string
+	MoveToRoot          bool
+	Tags                []string
+	HasTags             bool
+	OwnerAccountID      *string
+	LifecycleStatus     *string
+	EffectiveAt         *int64
+	ClearEffectiveAt    bool
+	ReviewCycleDays     *int
+	CustomProperties    map[string]any
+	HasCustomProperties bool
+	Actor               Actor
+	Now                 int64
 }
 
 type CopyNodeInput struct {

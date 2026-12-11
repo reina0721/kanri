@@ -12,22 +12,35 @@ import (
 )
 
 func NewReader(region, id, secret string, resources map[string]string, transport *http.Client, gate dependency.Gate) secrets.Reader {
-	return reader{resources: maps.Clone(resources), adapter: New(region, id, secret, transport), gate: gate}
+	return NewProviderReader(ProviderOptions{
+		Provider:  "aws",
+		Region:    region,
+		KeyID:     id,
+		KeySecret: secret,
+	}, resources, transport, gate)
+}
+
+func NewProviderReader(opts ProviderOptions, resources map[string]string, transport *http.Client, gate dependency.Gate) secrets.Reader {
+	return reader{
+		resources: maps.Clone(resources),
+		adapter:   buildProviderAdapter(opts, transport),
+		gate:      gate,
+	}
 }
 
 type reader struct {
 	resources map[string]string
-	adapter   Client
+	adapter   providerAdapter
 	gate      dependency.Gate
 }
 
-func (c reader) Configured() bool { return c.adapter.Configured() }
+func (c reader) Configured() bool { return c.adapter != nil && c.adapter.Configured() }
 
 func (c reader) Provider() string {
-	if c.Configured() {
-		return "aws_secrets_manager"
+	if c.adapter == nil {
+		return "none"
 	}
-	return "none"
+	return c.adapter.ProviderName()
 }
 
 func (c reader) ListResources() []string {

@@ -50,7 +50,8 @@
     "auditLogs": "合規稽核日誌",
     "storage": "儲存拓撲管理",
     "system": "系統設定與更新",
-    "openWeb": "前往使用者資料空間"
+    "openWeb": "前往使用者資料空間",
+    "compliance": "合規與保留治理"
   },
   "common": {
     "create": "建立",
@@ -121,7 +122,74 @@
     "unhealthy": "異常",
     "quickLinks": "快捷治理入口",
     "clusterNodesSummary": "節點：{{online}} / {{total}} 線上",
-    "storageSummaryTitle": "全域儲存容量概覽"
+    "storageSummaryTitle": "全域儲存容量概覽",
+    "rangeDays": "{{days}}天",
+    "publicSharesCard": "公開外鏈分享",
+    "mfaCoverageCard": "MFA 啟用率",
+    "mfaBreakdown": "TOTP: {{totp}} · 電子郵件: {{email}}",
+    "activeSessionsCard": "目前活躍工作階段",
+    "lockedAccountsCard": "鎖定帳號數",
+    "approvalsCard": "待處理審批",
+    "approvalsEscalated": "{{count}} 項已升級",
+    "approvalsMeta": "逾期: {{overdue}} · 平均耗時: {{avg}}",
+    "charts": {
+      "storageHistoryTitle": "每日儲存容量成長趨勢",
+      "storageHistoryDesc": "歷史每日邏輯用量與去重實體 CAS 儲存變化（MB）。",
+      "activityTitle": "組織活躍趨勢（DAU / MAU）",
+      "activityDesc": "每日活躍員工數與 30 天滾動月活趨勢。",
+      "dauSeries": "日活 (DAU)",
+      "mauSeries": "30日滾動月活 (MAU)",
+      "securityPostureTitle": "安全態勢與鎖定趨勢",
+      "securityPostureDesc": "每日登入失敗次數與觸發帳號鎖定次數。",
+      "mfaBadge": "MFA {{pct}}%",
+      "loginFailures": "登入失敗",
+      "lockouts": "觸發鎖定",
+      "noData": "目前時間範圍內尚無趨勢資料。"
+    },
+    "topAnalytics": {
+      "title": "熱門知識空間與高頻文件排行",
+      "desc": "依近 {{days}} 天內的檢視、下載與編輯總熱度排序。",
+      "spacesTab": "熱門空間",
+      "docsTab": "熱門文件",
+      "colDocument": "文件名稱",
+      "colViews": "檢視",
+      "colDownloads": "下載",
+      "colEdits": "編輯",
+      "colTotal": "總熱度"
+    },
+    "sessions": {
+      "openBtn": "活躍工作階段治理",
+      "inspectHint": "檢視與強制登出 →",
+      "title": "全組織活躍工作階段治理",
+      "subtitle": "檢索全組織員工的活躍登入工作階段，支援條件篩選、單筆強制登出與批次撤銷。",
+      "elevatedDesc": "跨組織強制撤銷活躍工作階段需解鎖高危維運 Bearer 工作階段（系統始終保護您目前的管理工作階段）。",
+      "filterEmail": "依電子郵件搜尋...",
+      "filterAccountId": "依 Account ID 篩選...",
+      "filterCountry": "國家/地區代碼（如 TW, US）...",
+      "trustAll": "全部信任狀態",
+      "trustedOnly": "僅受信任裝置",
+      "untrustedOnly": "僅未信任裝置",
+      "revokeSelectedBtn": "批次撤銷選取 ({{count}})",
+      "revokeInactiveBtn": "清理長期不活躍工作階段...",
+      "selectAll": "全選可撤銷工作階段",
+      "colAccount": "員工帳號",
+      "colClient": "用戶端 / IP / 地區",
+      "colTrust": "信任狀態",
+      "colActivity": "最近活躍 / 到期時間",
+      "currentBadge": "目前工作階段",
+      "trustedBadge": "已信任",
+      "untrustedBadge": "未信任",
+      "revokeBtn": "強制登出",
+      "revokedToast": "已強制終止該工作階段",
+      "bulkRevokedToast": "已批次撤銷 {{count}} 個活躍工作階段",
+      "revokeConfirmTitle": "強制撤銷活躍工作階段",
+      "revokeConfirmDesc": "確認立即終止 {{email}} 的該筆活躍工作階段？",
+      "bulkRevokeConfirmTitle": "批次撤銷選取工作階段",
+      "bulkRevokeConfirmDesc": "確認立即終止已選取的 {{count}} 個活躍工作階段？您目前的登入工作階段將被保留。",
+      "revokeInactiveTitle": "批次清理不活躍工作階段",
+      "revokeInactiveDesc": "強制終止超過指定小時數未活躍的所有工作階段（保留目前工作階段）。",
+      "inactiveHoursLabel": "不活躍時長門檻（小時）"
+    }
   },
   "users": {
     "title": "員工與帳號治理",
@@ -239,7 +307,13 @@
       "executeBtn": "立即執行離職回收",
       "executing": "正在執行離職回收...",
       "partialWarning": "離職回收已結束，但部分步驟發生錯誤，請檢查上方詳情。"
-    }
+    },
+    "mfaCol": "MFA 狀態",
+    "statusMfaEnabled": "已啟用 MFA",
+    "statusMfaDisabled": "未啟用 MFA",
+    "mfaTotp": "TOTP",
+    "mfaEmail": "電子郵件",
+    "mfaDisabled": "未開啟"
   },
   "teams": {
     "title": "組織架構與部門團隊",
@@ -311,7 +385,72 @@
     "unlimitedPlaceholder": "0 或留空表示不限制",
     "unarchive": "取消封存",
     "unarchiveConfirm": "確認將已封存空間「{{name}}」恢復為活躍狀態嗎？",
-    "unarchivedToast": "空間已取消封存並恢復活躍"
+    "unarchivedToast": "空間已取消封存並恢復活躍",
+    "tabs": {
+      "spaces": "知識空間",
+      "blueprints": "空間藍圖",
+      "templates": "全域文件範本"
+    },
+    "blueprintSelectLabel": "從藍圖初始化（選填）",
+    "blueprintSelectBlank": "空白空間（不使用藍圖）",
+    "watermarkOnDownload": "下載檔案嵌入防洩密浮水印",
+    "watermarkOnDownloadHint": "除線上預覽外，匯出/下載 PDF 與圖片時自動燒錄訪客與時間戳浮水印。",
+    "watermarkOnDownloadBadge": "下載浮水印",
+    "schema": {
+      "openBtn": "屬性 Schema",
+      "sheetTitle": "結構化屬性 Schema · {{name}}",
+      "sheetDesc": "定義該知識空間內文件可用的結構化中繼資料欄位規範。",
+      "fieldsLabel": "中繼資料欄位定義",
+      "addFieldBtn": "新增欄位",
+      "emptyFields": "尚未定義任何自訂屬性欄位。",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "keyLabel": "欄位鍵 (Key)",
+      "labelCol": "顯示名稱",
+      "typeCol": "資料類型",
+      "defaultValueLabel": "預設值",
+      "requiredLabel": "必填",
+      "optionsLabel": "可選項（逗號分隔）",
+      "savedToast": "空間屬性 Schema 已儲存",
+      "types": {
+        "text": "文字 (text)",
+        "number": "數字 (number)",
+        "select": "單選枚舉 (select)",
+        "date": "日期 (date)",
+        "boolean": "布林開關 (boolean)",
+        "user": "成員參照 (user)"
+      }
+    },
+    "blueprints": {
+      "desc": "可重複使用的空間腳手架藍圖，預設目錄結構、種子文件、浮水印策略與結構化屬性 Schema。",
+      "createBtn": "新增藍圖",
+      "createTitle": "建立空間藍圖",
+      "editTitle": "編輯空間藍圖",
+      "colName": "藍圖名稱",
+      "colStructure": "預置結構",
+      "foldersCount": "{{count}} 個目錄",
+      "seedDocsCount": "{{count}} 篇初始文件",
+      "fieldsCount": "{{count}} 個屬性欄位",
+      "foldersLabel": "初始目錄路徑（每行一個）",
+      "foldersHint": "支援多層路徑（如 meetings/weekly），建立空間時將自動建立。",
+      "seedDocsLabel": "初始種子文件",
+      "addSeedDocBtn": "新增種子文件",
+      "seedDocTitlePlaceholder": "選填標題",
+      "deleteConfirm": "確認刪除空間藍圖 \"{{name}}\"？已基於該藍圖建立的空間不受影響。"
+    },
+    "templates": {
+      "desc": "面向全組織所有知識空間共享的 Markdown 文件範本庫。",
+      "createBtn": "新增全域範本",
+      "createTitle": "建立全域文件範本",
+      "editTitle": "編輯全域文件範本",
+      "colName": "範本名稱",
+      "colCategory": "分類",
+      "colFilename": "預設檔名",
+      "defaultTagsLabel": "預設標籤（逗號分隔）",
+      "bodyLabel": "Markdown 本文內容",
+      "variablesHint": "支援變數預留位置：{{title}}、{{date}}、{{author}}。",
+      "deleteConfirm": "確認刪除全域文件範本 \"{{name}}\"？"
+    }
   },
   "acl": {
     "title": "精細權限治理中心",
@@ -537,7 +676,11 @@
       "admin_webhooks_read": "檢視 Webhook 訂閱設定",
       "admin_webhooks_write": "管理 Webhook 訂閱設定",
       "admin_rbac_read": "檢視 RBAC 角色與權限",
-      "admin_rbac_write": "管理 RBAC 角色與權限"
+      "admin_rbac_write": "管理 RBAC 角色與權限",
+      "admin_audit_write": "驗證稽核雜湊鏈與管理 SIEM 轉發目標",
+      "admin_retention_read": "檢視訴訟保留與 WORM 策略",
+      "admin_retention_write": "管理訴訟保留與 WORM 不可變策略",
+      "admin_secrets_write": "輪換靜態加密金鑰信封"
     },
     "templatesTitle": "二級管理員角色範本（一鍵套用）",
     "templatesDesc": "一鍵建立或同步常用最小權限分權角色，無需逐條勾選權限碼。",
@@ -591,12 +734,85 @@
     "exportDialogTitle": "匯出合規稽核日誌",
     "exportDialogDesc": "依目前篩選條件匯出合規日誌，回傳防竄改 SHA-256 摘要，並自動記錄本次匯出操作。",
     "exportFormatLabel": "匯出格式",
-    "exportMaxRecords": "最大匯出筆數 (1 - 10,000)",
+    "exportMaxRecords": "最大匯出筆數 (1 - 100,000)",
     "exportReason": "匯出事由（合規備案）",
     "exportReasonPlaceholder": "例如：Q4 安全合規審查備案",
     "exportSuccess": "已匯出 {{count}} 筆稽核日誌",
     "exportChecksumTitle": "已下載 {{file}}（共 {{count}} 筆）· 防竄改校驗摘要",
-    "copySha256": "複製 SHA-256"
+    "copySha256": "複製 SHA-256",
+    "actorPlaceholder": "選擇員工或輸入 uuid:/uid:/雜湊值",
+    "colChainSeq": "鏈序號",
+    "tabs": {
+      "search": "稽核日誌檢索",
+      "siem": "SIEM 日誌轉發"
+    },
+    "detail": {
+      "inspectBtn": "詳情",
+      "title": "稽核事件詳情與雜湊鏈憑證",
+      "metadataSection": "事件中繼資料",
+      "hashChainSection": "密碼學防竄改雜湊鏈",
+      "chainStream": "鏈流識別",
+      "prevHash": "前序紀錄雜湊",
+      "entryHash": "目前紀錄 SHA-256 雜湊"
+    },
+    "verify": {
+      "openBtn": "驗證雜湊鏈",
+      "title": "驗證稽核日誌雜湊鏈完整性",
+      "desc": "依序重算所選時間範圍內稽核紀錄的 SHA-256 鏈式雜湊，並與檢查點錨定值比對。",
+      "runBtn": "開始驗證",
+      "statusValid": "雜湊鏈驗證通過 — 未發現竄改痕跡",
+      "statusTampered": "偵測到雜湊鏈完整性異常",
+      "summaryLine": "共驗證 {{count}} 筆紀錄 · 序號 #{{first}} 至 #{{last}}",
+      "anchorLabel": "檢查點錨點 (序號 #{{seq}})",
+      "anomaliesTitle": "發現異常紀錄 ({{count}})",
+      "validToast": "已成功驗證 {{count}} 筆稽核紀錄，雜湊鏈完整",
+      "invalidToast": "雜湊鏈驗證發現 {{count}} 處異常"
+    },
+    "siem": {
+      "sinksTitle": "SIEM 轉發目標設定",
+      "sinksDesc": "將不可變稽核日誌即時串流推送至 Syslog、ArcSight CEF、簽章 Webhook 或 S3 合規歸檔。",
+      "addSinkBtn": "新增轉發目標",
+      "addSinkTitle": "建立 SIEM 轉發目標",
+      "editSinkTitle": "編輯 SIEM 轉發目標",
+      "sinkDialogDesc": "設定目標協定、選用簽章金鑰及事件動作前綴過濾規則。",
+      "colName": "目標名稱",
+      "colKind": "類型",
+      "colTarget": "推送位址",
+      "colCursor": "游標與投遞狀態",
+      "colEnabled": "啟用",
+      "sinksEmpty": "尚未設定任何 SIEM 轉發目標。",
+      "deliveryCounts": "成功 {{delivered}} · 失敗 {{failed}}",
+      "testBtn": "測試連線",
+      "testSuccess": "目標 \"{{name}}\" 連線測試通過",
+      "deleteConfirm": "確認刪除 SIEM 目標 \"{{name}}\" 並清除其游標與死信佇列紀錄？",
+      "kinds": {
+        "syslog_rfc5424": "Syslog (RFC 5424)",
+        "cef": "ArcSight CEF",
+        "webhook": "簽章 Webhook",
+        "s3_archive": "S3 合規歸檔 (NDJSON.gz)"
+      },
+      "syslogEndpointLabel": "主機:連接埠位址",
+      "protocolLabel": "傳輸協定",
+      "tlsSkipVerifyLabel": "略過 TLS 憑證驗證（僅自簽環境）",
+      "webhookUrlLabel": "Webhook URL (HTTPS)",
+      "authHeaderLabel": "自訂驗證標頭（選填）",
+      "secretLabel": "HMAC / 驗證金鑰",
+      "secretPlaceholder": "選用簽章金鑰（落盤加密儲存）",
+      "clearSecretLabel": "清除已儲存金鑰",
+      "bucketPrefixLabel": "歸檔物件鍵前綴",
+      "bucketPrefixHint": "依時間分區寫入目前物件儲存池的 gzip 壓縮 NDJSON 批次檔案。",
+      "actionPrefixesLabel": "事件動作前綴過濾（選填）",
+      "actionPrefixesHint": "以逗號或換行分隔前綴（如 auth., acl.），留空則轉發所有稽核事件。",
+      "dlqTitle": "死信佇列 (DLQ)",
+      "dlqDesc": "投遞失敗的 SIEM 日誌批次，支援排查錯誤後一鍵重試。",
+      "allSinks": "全部目標",
+      "dlqColSink": "目標",
+      "dlqColRange": "序號區間",
+      "dlqColAttempts": "重試次數",
+      "dlqColError": "最近錯誤",
+      "dlqEmpty": "目前死信佇列為空。",
+      "dlqRetrySuccess": "死信批次已重新投遞成功"
+    }
   },
   "system": {
     "title": "系統設定與維運",
@@ -679,7 +895,30 @@
       "colLastRotated": "最近輪換時間",
       "colVersions": "版本數",
       "rotationOn": "已開啟",
-      "rotationOff": "未開啟"
+      "rotationOff": "未開啟",
+      "encryptionTitle": "靜態信封加密金鑰環狀態",
+      "encryptionDesc": "檢視目前啟用的主金鑰 (KEK) 狀態，並將各域已落盤的加密信封重新封裝至最新金鑰。",
+      "encryptionEnabledBadge": "金鑰環已啟用",
+      "encryptionDisabledBadge": "未設定",
+      "activeKeyIdLabel": "目前啟用金鑰 ID",
+      "keyringCountLabel": "已載入金鑰數",
+      "keyringSourceLabel": "金鑰環來源",
+      "providerLabel": "金鑰託管引擎",
+      "registeredDomains": "已註冊輪換域",
+      "rotateBtn": "輪換加密信封",
+      "rotateConfirmTitle": "確認輪換全域加密信封",
+      "rotateConfirmDesc": "確認使用目前啟用金鑰 \"{{keyId}}\" 對所有已註冊域中的持久化加密信封執行重新封裝？舊金鑰加密資料將無縫遷移至新金鑰。",
+      "rotateSuccessToast": "加密信封輪換完成（已重封裝 {{rotated}} 筆）",
+      "rotatePartialToast": "加密信封輪換結束但存在失敗（成功 {{rotated}} 筆，失敗 {{failed}} 筆）",
+      "rotationResultTitle": "信封輪換結果 · 啟用金鑰 {{keyId}}",
+      "rotatedCount": "已輪換 {{count}}",
+      "skippedCount": "略過 {{count}}",
+      "failedCount": "失敗 {{count}}",
+      "colTarget": "目標域",
+      "colScanned": "掃描數",
+      "colRotated": "已輪換",
+      "colSkipped": "已略過",
+      "colFailed": "失敗數"
     },
     "infra": {
       "manageTopologyBtn": "管理儲存拓撲",
@@ -1212,7 +1451,10 @@
       "jobCanceled": "背景工作已取消",
       "jobRetried": "背景工作已重新排入重試",
       "cancelJobBtn": "取消",
-      "retryJobBtn": "重試"
+      "retryJobBtn": "重試",
+      "historyChartTitle": "每日容量成長趨勢",
+      "historyChartDesc": "按日紀錄的邏輯用量與去重實體 CAS 儲存快照曲線（MB）。",
+      "historyChartEmpty": "尚未產生歷史容量快照。"
     },
     "lifecycle": {
       "idle": "閒置待命",
@@ -1315,6 +1557,21 @@
         "auto": "auto — 瀏覽器直傳優先，受阻自動回退中繼",
         "direct": "direct — 強制瀏覽器直傳 S3（需設定儲存桶 CORS）"
       }
+    },
+    "localEncryption": {
+      "label": "本機落盤靜態加密 (AES-256-GCM)",
+      "hint": "檔案寫入本機磁碟前透過目前金鑰環執行分塊認證加密。"
+    },
+    "s3Encryption": {
+      "modeLabel": "伺服器端加密 (SSE)",
+      "hint": "在物件上傳與分段上傳請求中自動附加 S3 伺服器端加密標頭。",
+      "kmsKeyIdLabel": "KMS 金鑰 ID / ARN",
+      "kmsKeyIdPlaceholder": "選用 KMS 金鑰 ARN 或別名（僅 SSE-KMS 模式生效）",
+      "options": {
+        "none": "無（遵循儲存貯體預設）",
+        "sse-s3": "AES-256 (SSE-S3)",
+        "sse-kms": "AWS KMS (SSE-KMS)"
+      }
     }
   },
   "elevated": {
@@ -1338,5 +1595,76 @@
     "unlockedToast": "已解鎖 15 分鐘高危維運憑證",
     "lockedToast": "已鎖定並清除高危憑證",
     "unlockRequired": "請先點擊「驗證密碼解鎖」取得高危維運憑證後再操作"
+  },
+  "compliance": {
+    "title": "合規與保留治理",
+    "subtitle": "在知識空間與文件範圍內實施訴訟保留（Legal Hold）與 WORM 一次寫入多次讀取不可變策略",
+    "elevatedDesc": "建立或解除訴訟保留以及設定 WORM 不可變保留策略需解鎖高危維運 Bearer 工作階段。",
+    "tabs": {
+      "holds": "訴訟保留 (Legal Hold)",
+      "worm": "WORM 不可變策略"
+    },
+    "scopes": {
+      "space": "知識空間",
+      "folder": "資料夾",
+      "node": "文件 / 節點",
+      "account": "員工帳號"
+    },
+    "holds": {
+      "title": "訴訟保留清單",
+      "desc": "處於生效保留狀態下的文件與空間禁止被徹底刪除或清除，直至管理員明確解除保留。",
+      "statusActive": "保留生效中",
+      "statusReleased": "已解除",
+      "allScopes": "全部範圍",
+      "createBtn": "新增訴訟保留",
+      "colCase": "案件 / 保留名稱",
+      "colScope": "作用範圍與目標",
+      "colReason": "保留原因",
+      "colTimestamps": "建立 / 解除時間",
+      "releaseReasonInline": "解除說明：{{reason}}",
+      "releasedAtLabel": "解除時間",
+      "releaseBtn": "解除保留",
+      "createDialogTitle": "建立訴訟保留",
+      "createDialogDesc": "立即對目標範圍施加不可刪除的合規證據保全鎖定。",
+      "nameLabel": "保留名稱",
+      "caseNumberLabel": "案件 / 事項編號",
+      "scopeTypeLabel": "範圍類型",
+      "targetIdLabel": "目標 ID（資料夾 / 節點 / 帳號 ID）",
+      "targetIdPlaceholder": "輸入目標物件 ID",
+      "reasonPlaceholder": "填寫法務案件或稽核依據",
+      "releaseDialogTitle": "解除訴訟保留",
+      "releaseDialogDesc": "確認解除訴訟保留 \"{{name}}\"？解除後將恢復正常的清理與刪除規則。",
+      "releaseReasonLabel": "解除理由",
+      "releaseReasonPlaceholder": "例如：法務部確認案件已結案",
+      "createdToast": "訴訟保留已建立並生效",
+      "releasedToast": "訴訟保留已解除"
+    },
+    "worm": {
+      "title": "WORM 不可變保留策略",
+      "desc": "防止受保護範圍內的檔案在保留期屆滿前被刪除，並可選擇鎖定禁止覆寫編輯。",
+      "allSpaces": "全部空間",
+      "createBtn": "新增 WORM 策略",
+      "colName": "策略名稱",
+      "colScope": "作用範圍",
+      "colMode": "鎖定模式",
+      "colRetention": "保留期限",
+      "modeGovernance": "治理模式 (Governance)",
+      "modeCompliance": "合規模式 (Compliance · 不可逆)",
+      "retentionDaysValue": "{{days}} 天",
+      "immutableEditsBadge": "禁止編輯覆寫",
+      "enabledBadge": "已啟用",
+      "disabledBadge": "已停用",
+      "complianceImmutableTooltip": "生效中的合規模式 WORM 策略不可刪除或縮短保留期",
+      "createDialogTitle": "建立 WORM 保留策略",
+      "editDialogTitle": "編輯 WORM 保留策略",
+      "dialogDesc": "設定最短不可刪除保留天數及防竄改鎖定級別。",
+      "folderNodeIdLabel": "目標資料夾節點 ID",
+      "retentionDaysLabel": "保留天數",
+      "complianceModeWarning": "高危警告：合規模式（Compliance）嚴格不可逆！一旦啟用，在保留期屆滿前，即便是超級管理員也無法刪除、停用該策略或縮短保留天數。",
+      "immutableEditsLabel": "禁止覆寫編輯（嚴格不可變）",
+      "immutableEditsHint": "在保留期內不僅禁止刪除，同時拒絕覆寫既有檔案內容。",
+      "enabledLabel": "啟用策略",
+      "deleteConfirm": "確認刪除治理模式 WORM 策略 \"{{name}}\"？"
+    }
   }
 }

@@ -19,6 +19,8 @@ func Descriptor() storage.DomainDescriptor {
 			ColRegistrationPolicies,
 			ColEntranceQuizBank,
 			ColEntranceQuizPasses,
+			ColUserDailyActivity,
+			ColSecurityDailyMetrics,
 		},
 		TxPartners: []string{
 			"domains.profiles",

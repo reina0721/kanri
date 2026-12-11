@@ -94,6 +94,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.Cipher",
+          "name": "secrets.envelope",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "provides": [
@@ -194,6 +201,14 @@
             "DELETE /api/v1/admin/webhooks/{webhookId}",
             "GET /api/v1/admin/webhooks/{webhookId}/deliveries",
             "POST /api/v1/admin/webhooks/{webhookId}/test"
+          ]
+        },
+        {
+          "to": "in.Rotators",
+          "slot": "secrets.envelope-rotators",
+          "major": 1,
+          "ids": [
+            "webhooks"
           ]
         }
       ]

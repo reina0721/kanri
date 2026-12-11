@@ -21,6 +21,7 @@
     "platform.realtimehub.hub",
     "platform.webpolicy.admission",
     "platform.webpolicy.json",
+    "system.config.envelope",
     "system.config.source",
     "system.config.topology-store",
     "system.hotcache.factory",

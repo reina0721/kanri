@@ -22,6 +22,7 @@ import {
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import { ReviewsDueWidget } from './ReviewsDueWidget'
 
 export function WorkbenchHomeView() {
   const { t, i18n } = useTranslation('kanri')
@@ -178,7 +179,10 @@ export function WorkbenchHomeView() {
         )}
       </section>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Due for Review Widget */}
+        <ReviewsDueWidget />
+
         {/* Starred Documents */}
         <section className="rounded-xl border bg-card p-5 space-y-3">
           <h2 className="flex items-center gap-2 text-sm font-semibold">

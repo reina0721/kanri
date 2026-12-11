@@ -52,6 +52,13 @@
           "optional": true,
           "fallback": "local",
           "to": "in.Clock"
+        },
+        {
+          "name": "secrets.envelope",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Cipher"
         }
       ],
       "provides": [
@@ -156,6 +163,14 @@
             "GET /api/v1/feature-flags/evaluate"
           ],
           "to": "in.Routes"
+        },
+        {
+          "slot": "secrets.envelope-rotators",
+          "major": 1,
+          "ids": [
+            "runtimeconfig"
+          ],
+          "to": "in.Rotators"
         }
       ],
       "provides": [

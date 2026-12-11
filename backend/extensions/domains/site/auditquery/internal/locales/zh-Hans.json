@@ -6,6 +6,9 @@
   "auditquery.invalid_time_range": "时间范围无效，请使用 RFC3339 时间戳或 Unix 毫秒时间戳，且满足 from <= to。",
   "auditquery.query_failed": "查询持久化审计日志失败。",
   "auditquery.rate_limited": "审计日志查询请求过于频繁，请稍后再试。",
+  "auditquery.siem_delivery_failed": "SIEM 接收端投递或连通性测试失败。",
+  "auditquery.siem_invalid_input": "SIEM 接收端配置参数无效。",
+  "auditquery.siem_not_found": "未找到指定的 SIEM 接收端或死信记录。",
   "auditquery.store_unavailable": "持久化审计日志存储当前不可用。",
   "auditquery.unsupported_format": "不支持的导出格式，允许的值为：ndjson、csv。",
   "auditquery.window_too_large": "请求的审计日志时间窗口超过了允许的最大 {maxDays} 天限制。"

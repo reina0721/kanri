@@ -1,0 +1,8 @@
+{
+  "retention.invalid_input": "The retention hold or WORM policy parameters are invalid.",
+  "retention.not_found": "The requested legal hold or WORM policy was not found.",
+  "retention.already_released": "This legal hold has already been released.",
+  "retention.compliance_protected": "A compliance-mode WORM policy cannot be shortened, disabled, or deleted while active.",
+  "retention.disabled": "Retention governance is currently disabled in runtime configuration.",
+  "retention.unavailable": "Retention governance service is temporarily unavailable."
+}

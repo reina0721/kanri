@@ -30,6 +30,33 @@
           "from": "store"
         }
       ]
+    },
+    {
+      "id": "system.config.envelope",
+      "register": "RegisterEnvelope",
+      "load": "LoadEnvelope",
+      "config": [
+        "KANRI_ENCRYPTION_MASTER_KEY",
+        "KANRI_ENCRYPTION_PREVIOUS_KEYS"
+      ],
+      "requires": [
+        {
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Random"
+        }
+      ],
+      "provides": [
+        {
+          "name": "secrets.envelope",
+          "version": "1.0.0",
+          "from": "cipher"
+        }
+      ],
+      "settings": "in.Settings",
+      "loadMode": "section"
     }
   ]
 }

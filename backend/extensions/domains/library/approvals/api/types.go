@@ -7,17 +7,17 @@ import (
 )
 
 var (
-	ErrNotFound         = errors.New("approval request not found")
-	ErrForbidden        = errors.New("approval permission denied")
-	ErrInvalidInput     = errors.New("invalid approval input")
-	ErrAlreadyDecided   = errors.New("approval request is no longer pending")
-	ErrSelfApproval     = errors.New("submitter cannot approve their own request")
-	ErrConflict         = errors.New("target file changed since draft was submitted")
-	ErrDisabled         = errors.New("approval workflow is disabled")
-	ErrLimitReached     = errors.New("pending approval limit reached for space")
-	ErrContentTooLarge  = errors.New("draft exceeds inline diff size limit")
-	ErrBlobMissing      = errors.New("referenced draft blob not found")
-	ErrUnavailable      = errors.New("approval service unavailable")
+	ErrNotFound        = errors.New("approval request not found")
+	ErrForbidden       = errors.New("approval permission denied")
+	ErrInvalidInput    = errors.New("invalid approval input")
+	ErrAlreadyDecided  = errors.New("approval request is no longer pending")
+	ErrSelfApproval    = errors.New("submitter cannot approve their own request")
+	ErrConflict        = errors.New("target file changed since draft was submitted")
+	ErrDisabled        = errors.New("approval workflow is disabled")
+	ErrLimitReached    = errors.New("pending approval limit reached for space")
+	ErrContentTooLarge = errors.New("draft exceeds inline diff size limit")
+	ErrBlobMissing     = errors.New("referenced draft blob not found")
+	ErrUnavailable     = errors.New("approval service unavailable")
 )
 
 const (
@@ -27,12 +27,55 @@ const (
 	StatusRejected   = "rejected"
 	StatusWithdrawn  = "withdrawn"
 	StatusExpired    = "expired"
+
+	StagePending   = "pending"
+	StageActive    = "active"
+	StageApproved  = "approved"
+	StageRejected  = "rejected"
+	StageEscalated = "escalated"
+	StageSkipped   = "skipped"
+
+	MyRolePendingReview = "pending_my_review"
+	MyRoleSubmitted     = "submitted"
+	MyRoleAll           = "all"
 )
 
 type ApprovalRecord struct {
 	AccountID  string
 	ReviewNote string
 	ApprovedAt int64
+}
+
+type DelegationRecord struct {
+	FromAccountID string
+	ToAccountID   string
+	Reason        string
+	DelegatedBy   string
+	DelegatedAt   int64
+}
+
+type StageSpec struct {
+	Name                 string
+	ReviewerAccountIDs   []string
+	RequiredApprovals    int
+	SLAHours             int
+	EscalationAccountIDs []string
+}
+
+type ApprovalStage struct {
+	Index                int
+	Name                 string
+	Status               string
+	ReviewerAccountIDs   []string
+	RequiredApprovals    int
+	Approvals            []ApprovalRecord
+	Delegations          []DelegationRecord
+	SLAHours             int
+	DueAt                int64
+	EscalationAccountIDs []string
+	EscalatedAt          *int64
+	EscalatedTo          []string
+	CompletedAt          *int64
 }
 
 type Actor struct {
@@ -65,6 +108,9 @@ type Request struct {
 	ReviewerAccountIDs  []string
 	RequiredApprovals   int
 	Approvals           []ApprovalRecord
+	Stages              []ApprovalStage
+	CurrentStageIndex   int
+	EscalationCount     int
 	DecidedBy           string
 	ReviewNote          string
 	PublishedNodeID     string
@@ -103,6 +149,7 @@ type SubmitInput struct {
 	ChangeNote         string
 	ReviewerAccountIDs []string
 	RequiredApprovals  int
+	Stages             []StageSpec
 	Actor              Actor
 	Now                int64
 }
@@ -115,6 +162,32 @@ type DecisionInput struct {
 	Now        int64
 }
 
+type DelegateInput struct {
+	SpaceID       string
+	RequestID     string
+	FromAccountID string
+	ToAccountID   string
+	Reason        string
+	Actor         Actor
+	Now           int64
+}
+
+type ApprovalSummary struct {
+	PendingCount          int64
+	ApprovedCount         int64
+	RejectedCount         int64
+	WithdrawnCount        int64
+	ExpiredCount          int64
+	EscalatedPendingCount int64
+	OverduePendingCount   int64
+	AvgTurnaroundMs       int64
+}
+
+type EscalationSweepResult struct {
+	ExpiredCount   int64
+	EscalatedCount int64
+}
+
 type Store interface {
 	List(ctx context.Context, spaceID, status, nodeID string, actor Actor, page, pageSize int) ([]Request, int64, error)
 	Get(ctx context.Context, spaceID, requestID string, actor Actor) (Request, error)
@@ -124,4 +197,12 @@ type Store interface {
 	Reject(ctx context.Context, in DecisionInput) (Request, error)
 	Withdraw(ctx context.Context, in DecisionInput) (Request, error)
 	PendingBlobHashes(ctx context.Context) (map[string]struct{}, error)
+}
+
+// AdvancedStore exposes multi-stage delegation, cross-space queue, admin summary, and SLA escalation sweep.
+type AdvancedStore interface {
+	Delegate(ctx context.Context, in DelegateInput) (Request, error)
+	ListMyApprovals(ctx context.Context, role, status string, actor Actor, page, pageSize int) ([]Request, int64, error)
+	AdminSummary(ctx context.Context, now int64) (ApprovalSummary, error)
+	RunEscalationSweep(ctx context.Context, now int64) (EscalationSweepResult, error)
 }

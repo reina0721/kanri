@@ -254,6 +254,10 @@ func (d statusDirectoryView) MatchAccountIDs(ctx context.Context, emailQuery, st
 		clauses = append(clauses, activeLock)
 	case "active":
 		clauses = append(clauses, datastore.Nin("lifecycleState", "anonymized", "memorialized"))
+	case "mfa_enabled":
+		clauses = append(clauses, datastore.In("authenticatorType", "totp", "email"))
+	case "mfa_disabled":
+		clauses = append(clauses, datastore.Nin("authenticatorType", "totp", "email"))
 	}
 	filter := datastore.And(clauses...)
 	rows, err := datastore.FindAll[document](ctx, col, filter,
@@ -273,4 +277,35 @@ func (d statusDirectoryView) MatchAccountIDs(ctx context.Context, emailQuery, st
 		out = append(out, row.UUID)
 	}
 	return out, nil
+}
+
+// BatchMFAByAccountIDs returns the configured authenticatorType ("none" | "totp" | "email") per account.
+func (d statusDirectoryView) BatchMFAByAccountIDs(ctx context.Context, accountIDs []string) (map[string]string, error) {
+	out := make(map[string]string, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	col, err := d.store.col(ColUserAuths)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[document](ctx, col, datastore.In("UUID", accountIDs...),
+		datastore.WithPrimaryRead(),
+		datastore.WithProjection("UUID", "authenticatorType"))
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		factor := strings.TrimSpace(row.Factor)
+		if factor == "" {
+			factor = "none"
+		}
+		out[row.UUID] = factor
+	}
+	return out, nil
+}
+
+// DashboardSecuritySummary exposes lightweight MFA coverage, active session, and lockout counts for admin dashboard.
+func (d statusDirectoryView) DashboardSecuritySummary(ctx context.Context) (api.SecurityDashboardSummary, error) {
+	return d.store.DashboardSecuritySummary(ctx)
 }

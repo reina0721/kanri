@@ -1,5 +1,5 @@
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
-import type { SpaceNode } from './types'
+import type { BatchOpResult, SpaceNode } from './types'
 
 export async function listSpaceTrash(
   spaceId: string,
@@ -30,5 +30,31 @@ export async function purgeTrashNode(spaceId: string, nodeId: string): Promise<v
   await apiRequest(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/trash/${encodeURIComponent(nodeId)}`,
     { method: 'DELETE' },
+  )
+}
+
+export async function batchRestoreTrash(
+  spaceId: string,
+  nodeIds: string[],
+): Promise<BatchOpResult> {
+  return apiRequest<BatchOpResult>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/trash/batch/restore`,
+    {
+      method: 'POST',
+      body: { nodeIds },
+    },
+  )
+}
+
+export async function batchPurgeTrash(
+  spaceId: string,
+  nodeIds: string[],
+): Promise<BatchOpResult> {
+  return apiRequest<BatchOpResult>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/trash/batch/purge`,
+    {
+      method: 'POST',
+      body: { nodeIds },
+    },
   )
 }

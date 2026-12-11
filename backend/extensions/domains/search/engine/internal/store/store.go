@@ -78,6 +78,17 @@ type updatedByReader interface {
 	BatchNodeUpdatedBy(ctx context.Context, spaceID string, nodeIDs []string) (map[string]string, error)
 }
 
+type NodeStructuredMeta = struct {
+	OwnerAccountID  string
+	LifecycleStatus string
+	NextReviewAt    int64
+	Properties      []string
+}
+
+type structuredMetaReader interface {
+	BatchNodeStructuredMeta(ctx context.Context, spaceID string, nodeIDs []string) (map[string]NodeStructuredMeta, error)
+}
+
 type ACLNodeTarget = struct {
 	NodeID      string
 	AncestorIDs []string
@@ -231,18 +242,22 @@ func (s *Service) SearchFiltered(ctx context.Context, query string, spaceIDs []s
 
 	for round := 0; round < maxRounds; round++ {
 		rawRes, err := s.client.Search(ctx, searchindex.Query{
-			Text:          q,
-			SpaceIDs:      spaceIDs,
-			Kind:          kind,
-			Tags:          filters.Tags,
-			MIMEPrefix:    filters.MIMEPrefix,
-			UpdatedAfter:  filters.UpdatedAfter,
-			UpdatedBefore: filters.UpdatedBefore,
-			UpdatedBy:     filters.UpdatedBy,
-			MinBytes:      filters.MinBytes,
-			MaxBytes:      filters.MaxBytes,
-			Limit:         windowSize,
-			Offset:        round * windowSize,
+			Text:            q,
+			SpaceIDs:        spaceIDs,
+			Kind:            kind,
+			Tags:            filters.Tags,
+			MIMEPrefix:      filters.MIMEPrefix,
+			UpdatedAfter:    filters.UpdatedAfter,
+			UpdatedBefore:   filters.UpdatedBefore,
+			UpdatedBy:       filters.UpdatedBy,
+			OwnerAccountID:  filters.OwnerAccountID,
+			LifecycleStatus: filters.LifecycleStatus,
+			ReviewDueBefore: filters.ReviewDueBefore,
+			Properties:      filters.Properties,
+			MinBytes:        filters.MinBytes,
+			MaxBytes:        filters.MaxBytes,
+			Limit:           windowSize,
+			Offset:          round * windowSize,
 		})
 		if err != nil {
 			return api.FulltextSearchResult{}, err
@@ -468,6 +483,7 @@ func (s *Service) ReindexSync(ctx context.Context, spaceID string) (int64, error
 	indexableReader, hasIndexable := s.metadata.(indexableNodesReader)
 	pathResolver, hasPathResolver := s.metadata.(nodePathResolver)
 	ubReader, hasUpdatedBy := s.metadata.(updatedByReader)
+	smReader, hasStructuredMeta := s.metadata.(structuredMetaReader)
 	for _, sid := range spaceIDs {
 		// Best-effort clear before reindexing space documents.
 		_ = s.client.DeleteBySpace(ctx, sid)
@@ -490,16 +506,24 @@ func (s *Service) ReindexSync(ctx context.Context, spaceID string) (int64, error
 					paths, _ = pathResolver.ResolveNodePaths(ctx, sid, nodes)
 				}
 				var updatedBy map[string]string
-				if hasUpdatedBy {
+				var structuredMeta map[string]NodeStructuredMeta
+				if hasUpdatedBy || hasStructuredMeta {
 					ids := make([]string, 0, len(nodes))
 					for _, n := range nodes {
 						ids = append(ids, n.NodeID)
 					}
-					updatedBy, _ = ubReader.BatchNodeUpdatedBy(ctx, sid, ids)
+					if hasUpdatedBy {
+						// Best-effort updatedBy hydration for search facets.
+						updatedBy, _ = ubReader.BatchNodeUpdatedBy(ctx, sid, ids)
+					}
+					if hasStructuredMeta {
+						// Best-effort structured metadata hydration for search facets.
+						structuredMeta, _ = smReader.BatchNodeStructuredMeta(ctx, sid, ids)
+					}
 				}
 				batch := make([]searchindex.Document, 0, len(nodes))
 				for _, node := range nodes {
-					batch = append(batch, s.buildDocument(ctx, cfg, node, paths[node.NodeID], updatedBy[node.NodeID]))
+					batch = append(batch, s.buildDocument(ctx, cfg, node, paths[node.NodeID], updatedBy[node.NodeID], structuredMeta[node.NodeID]))
 				}
 				if err := s.client.IndexBatch(ctx, batch); err != nil {
 					return indexed, err
@@ -534,6 +558,7 @@ func (s *Service) IndexNode(ctx context.Context, spaceID, nodeID string) error {
 		return s.client.Delete(ctx, docID(spaceID, nodeID))
 	}
 	var nodePath, updBy string
+	var sm NodeStructuredMeta
 	if pathResolver, ok := s.metadata.(nodePathResolver); ok {
 		if paths, pErr := pathResolver.ResolveNodePaths(ctx, spaceID, []NodeDetail{node}); pErr == nil {
 			nodePath = paths[node.NodeID]
@@ -544,7 +569,12 @@ func (s *Service) IndexNode(ctx context.Context, spaceID, nodeID string) error {
 			updBy = m[node.NodeID]
 		}
 	}
-	return s.client.Index(ctx, s.buildDocument(ctx, cfg, node, nodePath, updBy))
+	if smReader, ok := s.metadata.(structuredMetaReader); ok {
+		if m, sErr := smReader.BatchNodeStructuredMeta(ctx, spaceID, []string{node.NodeID}); sErr == nil {
+			sm = m[node.NodeID]
+		}
+	}
+	return s.client.Index(ctx, s.buildDocument(ctx, cfg, node, nodePath, updBy, sm))
 }
 
 func (s *Service) DeleteNode(ctx context.Context, spaceID, nodeID string) error {
@@ -622,7 +652,7 @@ func (s *Service) HandleReindexJob(ctx context.Context, payload []byte) error {
 	return err
 }
 
-func (s *Service) buildDocument(ctx context.Context, cfg cfgpkg.Settings, node NodeDetail, nodePath, updatedBy string) searchindex.Document {
+func (s *Service) buildDocument(ctx context.Context, cfg cfgpkg.Settings, node NodeDetail, nodePath, updatedBy string, sm NodeStructuredMeta) searchindex.Document {
 	content := ""
 	if node.Kind == "file" && node.BlobHash != "" && s.blobs != nil {
 		if raw, _, err := s.blobs.ReadBounded(ctx, node.BlobHash, cfg.MaxExtractBytes); err == nil && len(raw) > 0 {
@@ -640,18 +670,22 @@ func (s *Service) buildDocument(ctx context.Context, cfg cfgpkg.Settings, node N
 		nodePath = "/" + node.Name
 	}
 	return searchindex.Document{
-		ID:        docID(node.SpaceID, node.NodeID),
-		SpaceID:   node.SpaceID,
-		NodeID:    node.NodeID,
-		Kind:      node.Kind,
-		Name:      node.Name,
-		Path:      nodePath,
-		Tags:      node.Tags,
-		MIMEType:  node.MIMEType,
-		Content:   content,
-		UpdatedBy: updatedBy,
-		SizeBytes: node.SizeBytes,
-		UpdatedAt: node.UpdatedAt,
+		ID:              docID(node.SpaceID, node.NodeID),
+		SpaceID:         node.SpaceID,
+		NodeID:          node.NodeID,
+		Kind:            node.Kind,
+		Name:            node.Name,
+		Path:            nodePath,
+		Tags:            node.Tags,
+		MIMEType:        node.MIMEType,
+		Content:         content,
+		UpdatedBy:       updatedBy,
+		OwnerAccountID:  sm.OwnerAccountID,
+		LifecycleStatus: sm.LifecycleStatus,
+		NextReviewAt:    sm.NextReviewAt,
+		Properties:      sm.Properties,
+		SizeBytes:       node.SizeBytes,
+		UpdatedAt:       node.UpdatedAt,
 	}
 }
 

@@ -646,16 +646,33 @@ func (h Handlers) streamPreview(w http.ResponseWriter, r *http.Request) {
 	h.servePreview(w, r, claims, storeID, false, false)
 }
 
+func isWatermarkableImage(mimeType, filename string) bool {
+	mt := strings.ToLower(strings.TrimSpace(mimeType))
+	if idx := strings.IndexByte(mt, ';'); idx >= 0 {
+		mt = strings.TrimSpace(mt[:idx])
+	}
+	switch mt {
+	case "image/png", "image/jpeg", "image/jpg", "image/webp":
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(filename))
+	return strings.HasSuffix(lower, ".png") ||
+		strings.HasSuffix(lower, ".jpg") ||
+		strings.HasSuffix(lower, ".jpeg") ||
+		strings.HasSuffix(lower, ".webp")
+}
+
 func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims api.StreamClaims, storeID string, shared, requireConversion bool) {
 	disp := formatDisposition("inline", claims.Filename)
 	w.Header().Set("X-Kanri-Preview-Mode", "inline-only")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	nativePDF := strings.EqualFold(strings.TrimSpace(claims.MIMEType), "application/pdf") || strings.HasSuffix(strings.ToLower(claims.Filename), ".pdf")
+	nativeImage := isWatermarkableImage(claims.MIMEType, claims.Filename)
 	hasWatermark := strings.TrimSpace(claims.WatermarkText) != ""
-	scopedPDF := nativePDF && hasWatermark
-	needsRenderedPDF := requireConversion || scopedPDF
-	originalAllowed := !needsRenderedPDF
-	if h.PreviewConverter != nil && (scopedPDF || h.PreviewConverter.Supports(claims.MIMEType, claims.Filename)) {
+	scopedMedia := (nativePDF || nativeImage) && hasWatermark
+	needsRendered := requireConversion || scopedMedia
+	originalAllowed := !needsRendered
+	if h.PreviewConverter != nil && (scopedMedia || h.PreviewConverter.Supports(claims.MIMEType, claims.Filename)) {
 		out, rErr := h.PreviewConverter.Render(r.Context(), docpreview.RenderInput{
 			SHA256:                 claims.SHA256,
 			Filename:               claims.Filename,
@@ -663,7 +680,7 @@ func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims ap
 			WatermarkText:          claims.WatermarkText,
 			EnforceWatermarkPolicy: shared || hasWatermark,
 		})
-		if scopedPDF && !requireConversion && rErr == nil && out.UseOriginalPDF && out.Body == nil {
+		if scopedMedia && !requireConversion && rErr == nil && out.UseOriginalPDF && out.Body == nil {
 			originalAllowed = true
 		}
 		if out.Body != nil {
@@ -672,8 +689,13 @@ func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims ap
 				_ = out.Body.Close()
 			}()
 		}
-		validFormat := !needsRenderedPDF || out.MIMEType == "application/pdf"
-		validWatermark := !scopedPDF || out.Watermarked || (!shared && out.UseOriginalPDF)
+		validFormat := true
+		if requireConversion || (nativePDF && hasWatermark) {
+			validFormat = out.MIMEType == "application/pdf"
+		} else if nativeImage && hasWatermark {
+			validFormat = strings.HasPrefix(strings.ToLower(out.MIMEType), "image/")
+		}
+		validWatermark := !scopedMedia || out.Watermarked
 		if rErr == nil && out.Body != nil && validFormat && validWatermark {
 			ct := out.MIMEType
 			if ct == "" {
@@ -704,6 +726,58 @@ func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims ap
 	h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, "", "private, no-store")
 }
 
+func (h Handlers) serveDownload(w http.ResponseWriter, r *http.Request, claims api.StreamClaims, storeID, etag, cacheControl string) {
+	disp := formatDisposition("attachment", claims.Filename)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	nativePDF := strings.EqualFold(strings.TrimSpace(claims.MIMEType), "application/pdf") || strings.HasSuffix(strings.ToLower(claims.Filename), ".pdf")
+	nativeImage := isWatermarkableImage(claims.MIMEType, claims.Filename)
+	hasWatermark := strings.TrimSpace(claims.WatermarkText) != ""
+	if (nativePDF || nativeImage) && hasWatermark {
+		if h.PreviewConverter == nil {
+			h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+			return
+		}
+		out, rErr := h.PreviewConverter.Render(r.Context(), docpreview.RenderInput{
+			SHA256:                 claims.SHA256,
+			Filename:               claims.Filename,
+			MIMEType:               claims.MIMEType,
+			WatermarkText:          claims.WatermarkText,
+			EnforceWatermarkPolicy: true,
+			ForDownload:            true,
+		})
+		if out.Body != nil {
+			defer func() {
+				// Release the watermarked download stream after copying or rejecting it.
+				_ = out.Body.Close()
+			}()
+		}
+		if rErr == nil && out.UseOriginalPDF && out.Body == nil {
+			h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, etag, cacheControl)
+			return
+		}
+		if rErr != nil || out.Body == nil || !out.Watermarked {
+			h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+			return
+		}
+		ct := out.MIMEType
+		if ct == "" {
+			ct = claims.MIMEType
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Content-Disposition", disp)
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("X-Kanri-Watermarked", "true")
+		if out.SizeBytes >= 0 {
+			w.Header().Set("Content-Length", strconv.FormatInt(out.SizeBytes, 10))
+		}
+		w.WriteHeader(http.StatusOK)
+		// Ignore stream copy failure after download response headers have been sent.
+		_, _ = io.Copy(w, out.Body)
+		return
+	}
+	h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, etag, cacheControl)
+}
+
 func (h Handlers) streamDownload(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.PathValue("token"), blobs.ShareTokenPrefix) {
 		h.shareStream(w, r, api.StreamActionDownload)
@@ -732,9 +806,7 @@ func (h Handlers) streamDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	disp := formatDisposition("attachment", claims.Filename)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, `"`+claims.SHA256+`"`, "private, max-age=60")
+	h.serveDownload(w, r, claims, storeID, `"`+claims.SHA256+`"`, "private, max-age=60")
 }
 
 func (h Handlers) serveObjectStreamHinted(w http.ResponseWriter, r *http.Request, storeID, key, contentType, disposition, etag, cacheControl string) {

@@ -34,6 +34,14 @@ type resourceStatusDTO struct {
 	Error           string  `json:"error,omitempty"`
 }
 
+type encryptionStatusDTO struct {
+	Enabled     bool     `json:"enabled"`
+	ActiveKeyID string   `json:"activeKeyId,omitempty"`
+	KeyCount    int      `json:"keyCount"`
+	Source      string   `json:"source"`
+	Rotators    []string `json:"rotators"`
+}
+
 type overviewPayload struct {
 	Configured         bool                `json:"configured"`
 	Provider           string              `json:"provider"`
@@ -42,6 +50,23 @@ type overviewPayload struct {
 		Configured bool   `json:"configured"`
 		Source     string `json:"source"`
 	} `json:"localSigningSecret"`
+	Encryption encryptionStatusDTO `json:"encryption"`
+}
+
+type rotationResultDTO struct {
+	Target  string `json:"target"`
+	Scanned int64  `json:"scanned"`
+	Rotated int64  `json:"rotated"`
+	Failed  int64  `json:"failed"`
+	Error   string `json:"error,omitempty"`
+}
+
+type rotateEnvelopesPayload struct {
+	ActiveKeyID  string              `json:"activeKeyId"`
+	TotalScanned int64               `json:"totalScanned"`
+	TotalRotated int64               `json:"totalRotated"`
+	TotalFailed  int64               `json:"totalFailed"`
+	Results      []rotationResultDTO `json:"results"`
 }
 
 func fmtOptTime(t *time.Time) *string {
@@ -69,6 +94,16 @@ func OverviewHandler(svc read.Service, guard Guard, resp transport.Responder) ht
 		}
 		payload.LocalSigningSecret.Configured = ov.LocalSigningSecret.Configured
 		payload.LocalSigningSecret.Source = ov.LocalSigningSecret.Source
+		payload.Encryption = encryptionStatusDTO{
+			Enabled:     ov.Encryption.Enabled,
+			ActiveKeyID: ov.Encryption.ActiveKeyID,
+			KeyCount:    ov.Encryption.KeyCount,
+			Source:      ov.Encryption.Source,
+			Rotators:    ov.Encryption.Rotators,
+		}
+		if payload.Encryption.Rotators == nil {
+			payload.Encryption.Rotators = []string{}
+		}
 		for _, item := range ov.Resources {
 			payload.Resources = append(payload.Resources, resourceStatusDTO{
 				Resource:        item.Resource,
@@ -108,6 +143,45 @@ func Handler(svc read.Service, guard Guard, resp transport.Responder) http.Handl
 		default:
 			if result.Err != nil {
 				transport.ReportResult(r.Context(), transport.Failure(result.Err))
+			}
+			transport.WriteError(resp, w, r, locales.Catalog(), http.StatusServiceUnavailable, "secrets.provider_unavailable", nil)
+		}
+	})
+}
+
+func RotateEnvelopesHandler(svc read.Service, guard Guard, resp transport.Responder) http.HandlerFunc {
+	return guard.RequireBearerOnly("admin.secrets.write", func(w http.ResponseWriter, r *http.Request, principal access.Principal) {
+		summary, fail, err := svc.RotateEnvelopes(r.Context(), principal.AccountID)
+		switch fail {
+		case read.None:
+			results := make([]rotationResultDTO, 0, len(summary.Results))
+			for _, item := range summary.Results {
+				results = append(results, rotationResultDTO{
+					Target:  item.Target,
+					Scanned: item.Scanned,
+					Rotated: item.Rotated,
+					Failed:  item.Failed,
+					Error:   item.Error,
+				})
+			}
+			if err != nil {
+				transport.ReportResult(r.Context(), transport.Failure(err))
+			} else {
+				transport.ReportResult(r.Context(), transport.Succeeded)
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			resp.OK(w, r, rotateEnvelopesPayload{
+				ActiveKeyID:  summary.ActiveKeyID,
+				TotalScanned: summary.TotalScanned,
+				TotalRotated: summary.TotalRotated,
+				TotalFailed:  summary.TotalFailed,
+				Results:      results,
+			})
+		case read.EncryptionDisabled:
+			transport.WriteError(resp, w, r, locales.Catalog(), http.StatusBadRequest, "secrets.encryption_disabled", nil)
+		default:
+			if err != nil {
+				transport.ReportResult(r.Context(), transport.Failure(err))
 			}
 			transport.WriteError(resp, w, r, locales.Catalog(), http.StatusServiceUnavailable, "secrets.provider_unavailable", nil)
 		}

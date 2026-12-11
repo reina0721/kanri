@@ -121,6 +121,8 @@ func (s *Store) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
+		// Best-effort sealing of any committed caller-TX staged audit facts.
+		_, _ = s.SealPending(ctx, 128)
 		if err != nil {
 			failedPass = true
 			if !s.replayProblem.Swap(true) && s.log != nil {

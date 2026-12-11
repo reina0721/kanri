@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Copy,
   Download,
+  Eye,
+  Link2,
+  Loader2,
   Search,
   ShieldCheck,
+  XCircle,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -28,6 +33,13 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import {
   Table,
   TableBody,
   TableCell,
@@ -35,14 +47,18 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConsoleHeader } from '@/components/console-header'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import { Main } from '@/components/layout/main'
+import { SiemForwardingPanel } from './siem-panel'
 
 const ACTION_SUGGESTIONS = [
   'auth.login',
   'auth.logout',
   'auth.password_reset',
+  'accounts.login.failed',
+  'accounts.lockout.triggered',
   'accounts.restriction.set',
   'acl.rule.create',
   'acl.rule.delete',
@@ -54,7 +70,19 @@ const ACTION_SUGGESTIONS = [
   'runtime_config.update',
   'storage.topology.apply',
   'maintenance.apply',
-  'audit.export',
+  'retention.legal_hold.create',
+  'retention.legal_hold.release',
+  'retention.worm.create',
+  'retention.worm.update',
+  'retention.worm.delete',
+  'auditquery.logs.export',
+  'auditquery.chain.verify',
+  'auditquery.siem.create',
+  'auditquery.siem.update',
+  'auditquery.siem.delete',
+  'auditquery.siem.test',
+  'auditquery.siem.dlq_retry',
+  'secrets.envelope.rotate',
 ] as const
 
 const OBJECT_KINDS = [
@@ -70,14 +98,28 @@ const OBJECT_KINDS = [
   'invitation',
   'secret',
   'store',
+  'legal_hold',
+  'worm_policy',
+  'siem_sink',
+  'audit_chain',
 ] as const
+
+function normalizeActorFilter(raw: string): string | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  if (trimmed.includes(':')) return trimmed
+  if (/^\d+$/.test(trimmed)) return `uid:${trimmed}`
+  if (/^[0-9a-f]{64}$/i.test(trimmed)) return trimmed
+  return `uuid:${trimmed}`
+}
 
 export function AuditLogsPage() {
   const { t } = useTranslation()
   const bearerToken = useAuthStore((s) => s.bearerToken)
+  const canAuditWrite = useAuthStore((s) => s.hasPermission('admin.audit.write'))
 
   const [action, setAction] = useState('')
-  const [actorAccountId, setActorAccountId] = useState('')
+  const [actorInput, setActorInput] = useState('')
   const [objectKind, setObjectKind] = useState('')
   const [objectId, setObjectId] = useState('')
   const [outcome, setOutcome] = useState('')
@@ -89,11 +131,12 @@ export function AuditLogsPage() {
   const [loading, setLoading] = useState(false)
   const [logs, setLogs] = useState<adminAPI.AuditFact[]>([])
   const [pageMeta, setPageMeta] = useState<PageMeta | undefined>(undefined)
+  const [detailRow, setDetailRow] = useState<adminAPI.AuditFact | null>(null)
 
   // Export dialog & digest banner
   const [exportOpen, setExportOpen] = useState(false)
   const [exportFormat, setExportFormat] = useState<'json' | 'csv' | 'ndjson'>('csv')
-  const [exportMaxRecords, setExportMaxRecords] = useState('1000')
+  const [exportMaxRecords, setExportMaxRecords] = useState('10000')
   const [exportReason, setExportReason] = useState('')
   const [exporting, setExporting] = useState(false)
   const [lastExport, setLastExport] = useState<{
@@ -102,13 +145,20 @@ export function AuditLogsPage() {
     count: number
   } | null>(null)
 
+  // Hash-chain verification dialog
+  const [verifyOpen, setVerifyOpen] = useState(false)
+  const [verifyFromLocal, setVerifyFromLocal] = useState('')
+  const [verifyToLocal, setVerifyToLocal] = useState('')
+  const [verifying, setVerifying] = useState(false)
+  const [verifyResult, setVerifyResult] = useState<adminAPI.AuditChainVerifyResult | null>(null)
+
   const usersQ = useQuery({
     queryKey: ['admin-users', 'lookup'],
     queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
   })
 
   const buildFilterParams = () => {
-    const actor = actorAccountId ? `uuid:${actorAccountId}` : undefined
+    const actor = normalizeActorFilter(actorInput)
     const trimmedObj = objectId.trim()
     const object = trimmedObj
       ? objectKind
@@ -163,7 +213,7 @@ export function AuditLogsPage() {
       const res = await adminAPI.exportAuditLogs(token, {
         format: exportFormat,
         ...buildFilterParams(),
-        maxRecords: Math.min(10000, Math.max(1, Number(exportMaxRecords) || 1000)),
+        maxRecords: Math.min(100000, Math.max(1, Number(exportMaxRecords) || 10000)),
         reason: exportReason.trim() || undefined,
       })
       const url = URL.createObjectURL(res.blob)
@@ -182,6 +232,39 @@ export function AuditLogsPage() {
     }
   }
 
+  const handleVerifyChain = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const token = bearerToken.trim()
+    if (!token) {
+      toast.error(t('elevated.unlockRequired'))
+      return
+    }
+    setVerifying(true)
+    setVerifyResult(null)
+    try {
+      const res = await adminAPI.verifyAuditChain(token, {
+        from: verifyFromLocal ? new Date(verifyFromLocal).toISOString() : undefined,
+        to: verifyToLocal ? new Date(verifyToLocal).toISOString() : undefined,
+      })
+      setVerifyResult(res)
+      if (res.valid) {
+        toast.success(t('auditLogs.verify.validToast', { count: res.checkedCount }))
+      } else {
+        toast.error(t('auditLogs.verify.invalidToast', { count: res.anomalies.length }))
+      }
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setVerifying(false)
+    }
+  }
+
+  const copyValue = (val: string) => {
+    if (!val) return
+    void navigator.clipboard.writeText(val)
+    toast.success(t('common.success'))
+  }
+
   const users = usersQ.data?.items ?? []
 
   return (
@@ -193,16 +276,33 @@ export function AuditLogsPage() {
             <h1 className='text-2xl font-bold tracking-tight'>{t('auditLogs.title')}</h1>
             <p className='text-sm text-muted-foreground'>{t('auditLogs.subtitle')}</p>
           </div>
-          <Button
-            variant='outline'
-            disabled={!bearerToken.trim()}
-            onClick={() => setExportOpen(true)}
-            className='gap-1.5'
-            data-testid='audit-export-open-btn'
-          >
-            <Download className='size-4' />
-            <span>{t('auditLogs.exportBtn')}</span>
-          </Button>
+          <div className='flex flex-wrap items-center gap-2'>
+            {canAuditWrite && (
+              <Button
+                variant='outline'
+                disabled={!bearerToken.trim()}
+                onClick={() => {
+                  setVerifyResult(null)
+                  setVerifyOpen(true)
+                }}
+                className='gap-1.5'
+                data-testid='audit-verify-open-btn'
+              >
+                <Link2 className='size-4' />
+                <span>{t('auditLogs.verify.openBtn')}</span>
+              </Button>
+            )}
+            <Button
+              variant='outline'
+              disabled={!bearerToken.trim()}
+              onClick={() => setExportOpen(true)}
+              className='gap-1.5'
+              data-testid='audit-export-open-btn'
+            >
+              <Download className='size-4' />
+              <span>{t('auditLogs.exportBtn')}</span>
+            </Button>
+          </div>
         </div>
 
         <ElevatedBearerBar
@@ -210,232 +310,391 @@ export function AuditLogsPage() {
           onUnlocked={(token) => void handleSearch(undefined, token, 1)}
         />
 
-        {lastExport && (
-          <div
-            className='flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 text-xs'
-            data-testid='audit-export-digest-banner'
-          >
-            <div className='space-y-0.5'>
-              <div className='flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300'>
-                <CheckCircle2 className='size-4' />
-                <span>
-                  {t('auditLogs.exportChecksumTitle', {
-                    file: lastExport.filename,
-                    count: lastExport.count,
-                  })}
-                </span>
-              </div>
-              <p className='font-mono text-[11px] break-all text-muted-foreground'>
-                SHA-256: {lastExport.sha256 || '—'}
-              </p>
-            </div>
-            {lastExport.sha256 && (
-              <Button
-                size='sm'
-                variant='outline'
-                onClick={() => {
-                  void navigator.clipboard.writeText(lastExport.sha256)
-                  toast.success(t('common.success'))
-                }}
+        <Tabs defaultValue='search' className='space-y-4'>
+          <TabsList>
+            <TabsTrigger value='search' data-testid='audit-tab-search'>
+              {t('auditLogs.tabs.search')}
+            </TabsTrigger>
+            <TabsTrigger value='siem' data-testid='audit-tab-siem'>
+              {t('auditLogs.tabs.siem')}
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value='search' className='space-y-4'>
+            {lastExport && (
+              <div
+                className='flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 text-xs'
+                data-testid='audit-export-digest-banner'
               >
-                <Copy className='mr-1.5 size-3.5' />
-                {t('auditLogs.copySha256')}
-              </Button>
+                <div className='space-y-0.5'>
+                  <div className='flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300'>
+                    <CheckCircle2 className='size-4' />
+                    <span>
+                      {t('auditLogs.exportChecksumTitle', {
+                        file: lastExport.filename,
+                        count: lastExport.count,
+                      })}
+                    </span>
+                  </div>
+                  <p className='font-mono text-[11px] break-all text-muted-foreground'>
+                    SHA-256: {lastExport.sha256 || '—'}
+                  </p>
+                </div>
+                {lastExport.sha256 && (
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    onClick={() => copyValue(lastExport.sha256)}
+                  >
+                    <Copy className='mr-1.5 size-3.5' />
+                    {t('auditLogs.copySha256')}
+                  </Button>
+                )}
+              </div>
             )}
-          </div>
-        )}
 
-        <Card>
-          <CardContent className='pt-6'>
-            <form onSubmit={(e) => void handleSearch(e, undefined, 1)} className='space-y-3'>
-              <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
-                <div className='space-y-1'>
-                  <Label className='text-xs'>{t('auditLogs.actorFilter')}</Label>
-                  <select
-                    value={actorAccountId}
-                    onChange={(e) => setActorAccountId(e.target.value)}
-                    className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
-                    data-testid='audit-filter-actor'
-                  >
-                    <option value=''>{t('syncClients.allEmployees')}</option>
-                    {users.map((u) => (
-                      <option key={u.accountId} value={u.accountId}>
-                        {u.nickname || u.username} ({u.email})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+            <Card>
+              <CardContent className='pt-6'>
+                <form onSubmit={(e) => void handleSearch(e, undefined, 1)} className='space-y-3'>
+                  <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
+                    <div className='space-y-1'>
+                      <Label className='text-xs'>{t('auditLogs.actorFilter')}</Label>
+                      <Input
+                        value={actorInput}
+                        onChange={(e) => setActorInput(e.target.value)}
+                        list='audit-actor-suggestions'
+                        placeholder={t('auditLogs.actorPlaceholder')}
+                        className='font-mono text-xs'
+                        data-testid='audit-filter-actor'
+                      />
+                      <datalist id='audit-actor-suggestions'>
+                        {users.map((u) => (
+                          <option
+                            key={u.accountId}
+                            value={`uuid:${u.accountId}`}
+                            label={`${u.nickname || u.username} (${u.email || u.uid})`}
+                          />
+                        ))}
+                      </datalist>
+                    </div>
 
-                <div className='space-y-1'>
-                  <Label className='text-xs'>{t('auditLogs.actionFilter')}</Label>
-                  <Input
-                    value={action}
-                    onChange={(e) => setAction(e.target.value)}
-                    list='audit-action-suggestions'
-                    placeholder='e.g. acl.rule.create'
-                  />
-                  <datalist id='audit-action-suggestions'>
-                    {ACTION_SUGGESTIONS.map((a) => (
-                      <option key={a} value={a} />
-                    ))}
-                  </datalist>
-                </div>
+                    <div className='space-y-1'>
+                      <Label className='text-xs'>{t('auditLogs.actionFilter')}</Label>
+                      <Input
+                        value={action}
+                        onChange={(e) => setAction(e.target.value)}
+                        list='audit-action-suggestions'
+                        placeholder='e.g. accounts.login.failed'
+                      />
+                      <datalist id='audit-action-suggestions'>
+                        {ACTION_SUGGESTIONS.map((a) => (
+                          <option key={a} value={a} />
+                        ))}
+                      </datalist>
+                    </div>
 
-                <div className='space-y-1'>
-                  <Label className='text-xs'>{t('auditLogs.objectFilter')}</Label>
-                  <div className='flex gap-1.5'>
-                    <select
-                      value={objectKind}
-                      onChange={(e) => setObjectKind(e.target.value)}
-                      className='h-9 rounded-md border border-input bg-background px-2 text-xs'
-                      aria-label={t('auditLogs.objectKindLabel')}
-                    >
-                      {OBJECT_KINDS.map((k) => (
-                        <option key={k || 'raw'} value={k}>
-                          {k || t('auditLogs.objectKindAny')}
-                        </option>
-                      ))}
-                    </select>
-                    <Input
-                      value={objectId}
-                      onChange={(e) => setObjectId(e.target.value)}
-                      placeholder={t('auditLogs.objectIdPlaceholder')}
-                      className='flex-1 font-mono text-xs'
-                    />
-                  </div>
-                </div>
+                    <div className='space-y-1'>
+                      <Label className='text-xs'>{t('auditLogs.objectFilter')}</Label>
+                      <div className='flex gap-1.5'>
+                        <select
+                          value={objectKind}
+                          onChange={(e) => setObjectKind(e.target.value)}
+                          className='h-9 rounded-md border border-input bg-background px-2 text-xs'
+                          aria-label={t('auditLogs.objectKindLabel')}
+                        >
+                          {OBJECT_KINDS.map((k) => (
+                            <option key={k || 'raw'} value={k}>
+                              {k || t('auditLogs.objectKindAny')}
+                            </option>
+                          ))}
+                        </select>
+                        <Input
+                          value={objectId}
+                          onChange={(e) => setObjectId(e.target.value)}
+                          placeholder={t('auditLogs.objectIdPlaceholder')}
+                          className='flex-1 font-mono text-xs'
+                        />
+                      </div>
+                    </div>
 
-                <div className='space-y-1'>
-                  <Label className='text-xs'>{t('auditLogs.colOutcome')}</Label>
-                  <select
-                    value={outcome}
-                    onChange={(e) => setOutcome(e.target.value)}
-                    className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
-                  >
-                    <option value=''>{t('auditLogs.outcomeFilter')}</option>
-                    <option value='succeeded'>succeeded</option>
-                    <option value='allowed'>allowed</option>
-                    <option value='denied'>denied</option>
-                    <option value='failed'>failed</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className='flex flex-wrap items-end justify-between gap-3'>
-                <div className='flex flex-wrap items-end gap-3'>
-                  <div className='space-y-1'>
-                    <Label className='text-xs'>{t('auditLogs.fromTime')}</Label>
-                    <Input
-                      type='datetime-local'
-                      value={fromLocal}
-                      onChange={(e) => setFromLocal(e.target.value)}
-                      className='h-9 text-xs'
-                    />
-                  </div>
-                  <div className='space-y-1'>
-                    <Label className='text-xs'>{t('auditLogs.toTime')}</Label>
-                    <Input
-                      type='datetime-local'
-                      value={toLocal}
-                      onChange={(e) => setToLocal(e.target.value)}
-                      className='h-9 text-xs'
-                    />
-                  </div>
-                </div>
-
-                <Button type='submit' disabled={loading} className='gap-1.5'>
-                  <Search className='size-4' />
-                  <span>{t('auditLogs.queryBtn')}</span>
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-
-        <div className='rounded-lg border bg-card'>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('auditLogs.colTime')}</TableHead>
-                <TableHead>{t('auditLogs.colAction')}</TableHead>
-                <TableHead>{t('auditLogs.colOutcome')}</TableHead>
-                <TableHead>{t('auditLogs.colActor')}</TableHead>
-                <TableHead>{t('auditLogs.colObject')}</TableHead>
-                <TableHead>{t('auditLogs.colCorrelation')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {logs.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className='py-10 text-center text-muted-foreground'>
-                    {loading ? t('common.loading') : t('common.empty')}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                logs.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell className='whitespace-nowrap text-xs text-muted-foreground'>
-                      {new Date(row.occurredAt).toLocaleString()}
-                    </TableCell>
-                    <TableCell className='font-mono text-xs font-medium'>{row.action}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          row.outcome === 'denied' || row.outcome === 'failed'
-                            ? 'destructive'
-                            : 'secondary'
-                        }
+                    <div className='space-y-1'>
+                      <Label className='text-xs'>{t('auditLogs.colOutcome')}</Label>
+                      <select
+                        value={outcome}
+                        onChange={(e) => setOutcome(e.target.value)}
+                        className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
                       >
-                        {row.outcome}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className='max-w-[160px] truncate font-mono text-xs' title={row.actor}>
-                      {row.actor}
-                    </TableCell>
-                    <TableCell className='max-w-[160px] truncate font-mono text-xs' title={row.object}>
-                      {row.object}
-                    </TableCell>
-                    <TableCell
-                      className='max-w-[130px] truncate font-mono text-[11px] text-muted-foreground'
-                      title={row.correlationId}
+                        <option value=''>{t('auditLogs.outcomeFilter')}</option>
+                        <option value='succeeded'>succeeded</option>
+                        <option value='allowed'>allowed</option>
+                        <option value='denied'>denied</option>
+                        <option value='failed'>failed</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className='flex flex-wrap items-end justify-between gap-3'>
+                    <div className='flex flex-wrap items-end gap-3'>
+                      <div className='space-y-1'>
+                        <Label className='text-xs'>{t('auditLogs.fromTime')}</Label>
+                        <Input
+                          type='datetime-local'
+                          value={fromLocal}
+                          onChange={(e) => setFromLocal(e.target.value)}
+                          className='h-9 text-xs'
+                        />
+                      </div>
+                      <div className='space-y-1'>
+                        <Label className='text-xs'>{t('auditLogs.toTime')}</Label>
+                        <Input
+                          type='datetime-local'
+                          value={toLocal}
+                          onChange={(e) => setToLocal(e.target.value)}
+                          className='h-9 text-xs'
+                        />
+                      </div>
+                    </div>
+
+                    <Button
+                      type='submit'
+                      disabled={loading}
+                      className='gap-1.5'
+                      data-testid='audit-search-submit'
                     >
-                      {row.correlationId || '—'}
-                    </TableCell>
+                      <Search className='size-4' />
+                      <span>{t('auditLogs.queryBtn')}</span>
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+
+            <div className='rounded-lg border bg-card'>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t('auditLogs.colTime')}</TableHead>
+                    <TableHead>{t('auditLogs.colAction')}</TableHead>
+                    <TableHead>{t('auditLogs.colOutcome')}</TableHead>
+                    <TableHead>{t('auditLogs.colActor')}</TableHead>
+                    <TableHead>{t('auditLogs.colObject')}</TableHead>
+                    <TableHead>{t('auditLogs.colChainSeq')}</TableHead>
+                    <TableHead className='text-right'>{t('common.actions')}</TableHead>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-
-        {pageMeta && pageMeta.total > pageSize && (
-          <div className='flex items-center justify-between text-xs text-muted-foreground'>
-            <span>
-              {t('common.paginationSummary', { page: pageMeta.page, total: pageMeta.total })}
-            </span>
-            <div className='flex items-center gap-2'>
-              <Button
-                size='sm'
-                variant='outline'
-                disabled={page <= 1 || loading}
-                onClick={() => void handleSearch(undefined, undefined, Math.max(1, page - 1))}
-              >
-                <ChevronLeft className='mr-1 size-3.5' />
-                {t('common.prevPage')}
-              </Button>
-              <Button
-                size='sm'
-                variant='outline'
-                disabled={loading || (!pageMeta.hasMore && page * pageSize >= pageMeta.total)}
-                onClick={() => void handleSearch(undefined, undefined, page + 1)}
-              >
-                {t('common.nextPage')}
-                <ChevronRight className='ml-1 size-3.5' />
-              </Button>
+                </TableHeader>
+                <TableBody>
+                  {logs.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className='py-10 text-center text-muted-foreground'>
+                        {loading ? t('common.loading') : t('common.empty')}
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    logs.map((row) => (
+                      <TableRow
+                        key={row.id}
+                        className='cursor-pointer hover:bg-muted/40'
+                        onClick={() => setDetailRow(row)}
+                        data-testid={`audit-row-${row.id}`}
+                      >
+                        <TableCell className='whitespace-nowrap text-xs text-muted-foreground'>
+                          {new Date(row.occurredAt).toLocaleString()}
+                        </TableCell>
+                        <TableCell className='font-mono text-xs font-medium'>
+                          {row.action}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              row.outcome === 'denied' || row.outcome === 'failed'
+                                ? 'destructive'
+                                : 'secondary'
+                            }
+                          >
+                            {row.outcome}
+                          </Badge>
+                        </TableCell>
+                        <TableCell
+                          className='max-w-[150px] truncate font-mono text-xs'
+                          title={row.actor}
+                        >
+                          {row.actor}
+                        </TableCell>
+                        <TableCell
+                          className='max-w-[150px] truncate font-mono text-xs'
+                          title={row.object}
+                        >
+                          {row.object}
+                        </TableCell>
+                        <TableCell className='font-mono text-xs text-muted-foreground'>
+                          {row.chainSeq ? `#${row.chainSeq}` : '—'}
+                        </TableCell>
+                        <TableCell className='text-right'>
+                          <Button
+                            type='button'
+                            size='sm'
+                            variant='ghost'
+                            className='h-7 gap-1 text-xs'
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setDetailRow(row)
+                            }}
+                            data-testid={`audit-detail-btn-${row.id}`}
+                          >
+                            <Eye className='size-3.5' />
+                            <span>{t('auditLogs.detail.inspectBtn')}</span>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
             </div>
-          </div>
-        )}
 
+            {pageMeta && pageMeta.total > pageSize && (
+              <div className='flex items-center justify-between text-xs text-muted-foreground'>
+                <span>
+                  {t('common.paginationSummary', { page: pageMeta.page, total: pageMeta.total })}
+                </span>
+                <div className='flex items-center gap-2'>
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    disabled={page <= 1 || loading}
+                    onClick={() => void handleSearch(undefined, undefined, Math.max(1, page - 1))}
+                  >
+                    <ChevronLeft className='mr-1 size-3.5' />
+                    {t('common.prevPage')}
+                  </Button>
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    disabled={loading || (!pageMeta.hasMore && page * pageSize >= pageMeta.total)}
+                    onClick={() => void handleSearch(undefined, undefined, page + 1)}
+                  >
+                    {t('common.nextPage')}
+                    <ChevronRight className='ml-1 size-3.5' />
+                  </Button>
+                </div>
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value='siem'>
+            <SiemForwardingPanel />
+          </TabsContent>
+        </Tabs>
+
+        {/* Row Detail & Hash Chain Drawer */}
+        <Sheet open={detailRow !== null} onOpenChange={(o) => !o && setDetailRow(null)}>
+          <SheetContent
+            className='w-full overflow-y-auto sm:max-w-lg'
+            data-testid='audit-detail-sheet'
+          >
+            <SheetHeader>
+              <SheetTitle className='flex items-center gap-2 text-base'>
+                <ShieldCheck className='size-4 text-primary' />
+                <span>{t('auditLogs.detail.title')}</span>
+              </SheetTitle>
+              <SheetDescription className='font-mono text-xs'>{detailRow?.id}</SheetDescription>
+            </SheetHeader>
+            {detailRow && (
+              <div className='space-y-4 px-4 pb-6 text-xs'>
+                <div className='space-y-2 rounded-lg border p-3'>
+                  <div className='font-semibold'>{t('auditLogs.detail.metadataSection')}</div>
+                  <dl className='space-y-2'>
+                    {[
+                      [t('auditLogs.colTime'), new Date(detailRow.occurredAt).toLocaleString()],
+                      [t('auditLogs.colAction'), detailRow.action],
+                      [t('auditLogs.colOutcome'), detailRow.outcome],
+                      [t('auditLogs.colActor'), detailRow.actor],
+                      [t('auditLogs.colObject'), detailRow.object],
+                      [t('auditLogs.colCorrelation'), detailRow.correlationId || '—'],
+                    ].map(([label, val]) => (
+                      <div key={label} className='space-y-0.5'>
+                        <dt className='text-[11px] text-muted-foreground'>{label}</dt>
+                        <dd className='font-mono break-all'>{val}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+
+                <div
+                  className='space-y-2 rounded-lg border bg-muted/20 p-3'
+                  data-testid='audit-detail-hash-chain'
+                >
+                  <div className='flex items-center gap-1.5 font-semibold'>
+                    <Link2 className='size-3.5 text-primary' />
+                    <span>{t('auditLogs.detail.hashChainSection')}</span>
+                  </div>
+                  <dl className='space-y-2'>
+                    <div className='grid grid-cols-2 gap-2'>
+                      <div>
+                        <dt className='text-[11px] text-muted-foreground'>
+                          {t('auditLogs.detail.chainStream')}
+                        </dt>
+                        <dd className='font-mono'>{detailRow.chainStream || 'default'}</dd>
+                      </div>
+                      <div>
+                        <dt className='text-[11px] text-muted-foreground'>
+                          {t('auditLogs.colChainSeq')}
+                        </dt>
+                        <dd className='font-mono'>
+                          {detailRow.chainSeq ? `#${detailRow.chainSeq}` : '—'}
+                        </dd>
+                      </div>
+                    </div>
+                    <div>
+                      <div className='flex items-center justify-between'>
+                        <dt className='text-[11px] text-muted-foreground'>
+                          {t('auditLogs.detail.prevHash')}
+                        </dt>
+                        {detailRow.prevHash && (
+                          <Button
+                            type='button'
+                            size='sm'
+                            variant='ghost'
+                            className='h-5 px-1.5 text-[10px]'
+                            onClick={() => copyValue(detailRow.prevHash!)}
+                          >
+                            <Copy className='size-3' />
+                          </Button>
+                        )}
+                      </div>
+                      <dd className='font-mono text-[11px] break-all text-muted-foreground'>
+                        {detailRow.prevHash || '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <div className='flex items-center justify-between'>
+                        <dt className='text-[11px] text-muted-foreground'>
+                          {t('auditLogs.detail.entryHash')}
+                        </dt>
+                        {detailRow.entryHash && (
+                          <Button
+                            type='button'
+                            size='sm'
+                            variant='ghost'
+                            className='h-5 px-1.5 text-[10px]'
+                            onClick={() => copyValue(detailRow.entryHash!)}
+                          >
+                            <Copy className='size-3' />
+                          </Button>
+                        )}
+                      </div>
+                      <dd className='font-mono text-[11px] break-all'>
+                        {detailRow.entryHash || '—'}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+            )}
+          </SheetContent>
+        </Sheet>
+
+        {/* Export Dialog */}
         <Dialog open={exportOpen} onOpenChange={setExportOpen}>
           <DialogContent className='sm:max-w-md' data-testid='audit-export-dialog'>
             <DialogHeader>
@@ -464,9 +723,10 @@ export function AuditLogsPage() {
                 <Input
                   type='number'
                   min='1'
-                  max='10000'
+                  max='100000'
                   value={exportMaxRecords}
                   onChange={(e) => setExportMaxRecords(e.target.value)}
+                  data-testid='audit-export-max-records'
                 />
               </div>
               <div className='space-y-1'>
@@ -484,6 +744,134 @@ export function AuditLogsPage() {
                 <Button type='submit' disabled={exporting} data-testid='audit-export-submit'>
                   <Download className='mr-1.5 size-4' />
                   {exporting ? t('common.loading') : t('auditLogs.exportBtn')}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Verify Hash Chain Dialog */}
+        <Dialog open={verifyOpen} onOpenChange={setVerifyOpen}>
+          <DialogContent
+            className='max-h-[85vh] overflow-y-auto sm:max-w-xl'
+            data-testid='audit-verify-dialog'
+          >
+            <DialogHeader>
+              <DialogTitle className='flex items-center gap-2'>
+                <Link2 className='size-4 text-primary' />
+                <span>{t('auditLogs.verify.title')}</span>
+              </DialogTitle>
+              <DialogDescription>{t('auditLogs.verify.desc')}</DialogDescription>
+            </DialogHeader>
+            <form onSubmit={(e) => void handleVerifyChain(e)} className='space-y-4'>
+              <div className='grid gap-3 sm:grid-cols-2'>
+                <div className='space-y-1'>
+                  <Label className='text-xs'>{t('auditLogs.fromTime')}</Label>
+                  <Input
+                    type='datetime-local'
+                    value={verifyFromLocal}
+                    onChange={(e) => setVerifyFromLocal(e.target.value)}
+                    className='h-9 text-xs'
+                  />
+                </div>
+                <div className='space-y-1'>
+                  <Label className='text-xs'>{t('auditLogs.toTime')}</Label>
+                  <Input
+                    type='datetime-local'
+                    value={verifyToLocal}
+                    onChange={(e) => setVerifyToLocal(e.target.value)}
+                    className='h-9 text-xs'
+                  />
+                </div>
+              </div>
+
+              {verifyResult && (
+                <div className='space-y-3' data-testid='audit-verify-result'>
+                  <div
+                    className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-xs ${
+                      verifyResult.valid
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+                        : 'border-destructive/40 bg-destructive/10 text-destructive'
+                    }`}
+                  >
+                    {verifyResult.valid ? (
+                      <CheckCircle2 className='mt-0.5 size-4 shrink-0' />
+                    ) : (
+                      <XCircle className='mt-0.5 size-4 shrink-0' />
+                    )}
+                    <div className='space-y-1'>
+                      <div className='font-semibold'>
+                        {verifyResult.valid
+                          ? t('auditLogs.verify.statusValid')
+                          : t('auditLogs.verify.statusTampered')}
+                      </div>
+                      <p className='font-mono text-[11px]'>
+                        {t('auditLogs.verify.summaryLine', {
+                          count: verifyResult.checkedCount,
+                          first: verifyResult.firstSeq,
+                          last: verifyResult.lastSeq,
+                        })}
+                      </p>
+                      {verifyResult.anchorHash && (
+                        <p className='font-mono text-[11px] break-all opacity-90'>
+                          {t('auditLogs.verify.anchorLabel', { seq: verifyResult.anchorSeq ?? 0 })}:{' '}
+                          {verifyResult.anchorHash}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {verifyResult.anomalies.length > 0 && (
+                    <div className='space-y-2'>
+                      <div className='flex items-center gap-1.5 text-xs font-semibold text-destructive'>
+                        <AlertTriangle className='size-3.5' />
+                        <span>
+                          {t('auditLogs.verify.anomaliesTitle', {
+                            count: verifyResult.anomalies.length,
+                          })}
+                        </span>
+                      </div>
+                      <div className='max-h-48 overflow-y-auto rounded-md border'>
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead className='text-xs'>Seq</TableHead>
+                              <TableHead className='text-xs'>Fact ID</TableHead>
+                              <TableHead className='text-xs'>Kind / Detail</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {verifyResult.anomalies.map((an, idx) => (
+                              <TableRow key={`${an.factId}-${idx}`}>
+                                <TableCell className='font-mono text-xs'>#{an.seq}</TableCell>
+                                <TableCell className='font-mono text-xs'>{an.factId}</TableCell>
+                                <TableCell className='text-xs'>
+                                  <Badge variant='destructive' className='mr-1 text-[10px]'>
+                                    {an.kind}
+                                  </Badge>
+                                  <span>{an.message}</span>
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <DialogFooter>
+                <Button type='button' variant='outline' onClick={() => setVerifyOpen(false)}>
+                  {t('common.cancel')}
+                </Button>
+                <Button type='submit' disabled={verifying} data-testid='audit-verify-submit'>
+                  {verifying ? (
+                    <Loader2 className='mr-1.5 size-4 animate-spin' />
+                  ) : (
+                    <ShieldCheck className='mr-1.5 size-4' />
+                  )}
+                  {verifying ? t('common.loading') : t('auditLogs.verify.runBtn')}
                 </Button>
               </DialogFooter>
             </form>

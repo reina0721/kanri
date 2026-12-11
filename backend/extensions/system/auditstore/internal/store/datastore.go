@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
@@ -28,12 +29,27 @@ type document struct {
 	Occurred    time.Time `json:"occurredAt"`
 	Confirmed   time.Time `json:"confirmedAt"`
 	Expires     time.Time `json:"expiresAt"`
+	ChainStream string    `json:"chainStream,omitempty"`
+	ChainSeq    int64     `json:"chainSeq,omitempty"`
+	PrevHash    string    `json:"prevHash,omitempty"`
+	EntryHash   string    `json:"entryHash,omitempty"`
+	HashVersion int       `json:"hashVersion,omitempty"`
 }
 
 func entry(f audit.Fact, days int, confirmed time.Time) document {
 	at := f.OccurredAt.UTC().Truncate(time.Millisecond)
 	now := confirmed.UTC().Truncate(time.Millisecond)
-	return document{f.ID, f.CorrelationID, f.Action, f.Actor, f.Object, f.Outcome, at, now, now.AddDate(0, 0, days)}
+	return document{
+		ID:          f.ID,
+		Correlation: f.CorrelationID,
+		Action:      f.Action,
+		Actor:       f.Actor,
+		Object:      f.Object,
+		Outcome:     f.Outcome,
+		Occurred:    at,
+		Confirmed:   now,
+		Expires:     now.AddDate(0, 0, days),
+	}
 }
 
 func (d document) same(other document) bool {
@@ -68,6 +84,29 @@ func Schemas() []datastore.SchemaSpec {
 					Name: "audit_facts_object_occurred_desc",
 					Keys: []datastore.IndexKey{{Field: "object"}, {Field: "occurredAt", Desc: true}},
 				},
+				{
+					Name:          "audit_facts_stream_seq_unique",
+					Keys:          []datastore.IndexKey{{Field: "chainStream"}, {Field: "chainSeq"}},
+					Unique:        true,
+					PartialFilter: datastore.Gt("chainSeq", int64(0)),
+				},
+				{
+					Name: "audit_facts_unsealed",
+					Keys: []datastore.IndexKey{{Field: "chainSeq"}, {Field: "occurredAt"}},
+				},
+			},
+		},
+		{
+			Collection: chainHeadsCollection,
+		},
+		{
+			Collection: chainCheckpointsCollection,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "audit_checkpoints_stream_seq_unique",
+					Keys:   []datastore.IndexKey{{Field: "stream"}, {Field: "seq"}},
+					Unique: true,
+				},
 			},
 		},
 	}
@@ -80,15 +119,16 @@ func Descriptor() storage.DomainDescriptor {
 		Group:       "system",
 		DefaultRole: storage.RoleAudit,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
-		Collections: []string{factsCollection},
+		Collections: []string{factsCollection, chainHeadsCollection, chainCheckpointsCollection},
 		Order:       8,
 	}.WithSchemas(Schemas(), nil)
 }
 
 type primary struct {
-	handle datastore.Handle
-	days   int
-	clock  clock.Source
+	handle  datastore.Handle
+	days    int
+	clock   clock.Source
+	chainMu sync.Mutex
 }
 
 func setupDatastore(ctx context.Context, handle datastore.Handle, cfg Settings, source clock.Source) (*primary, error) {
@@ -129,14 +169,42 @@ func (p *primary) put(ctx context.Context, f audit.Fact) error {
 		return err
 	}
 	col := ds.Collection(factsCollection)
-	doc := entry(f, p.days, clock.Now(p.clock))
+	now := clock.Now(p.clock)
+	doc := entry(f, p.days, now)
 	if ds.InTx(ctx) {
+		// Caller transaction path: insert unsealed (chainSeq=0) to avoid serializing business TXs
+		// on audit-chain-heads; background sealer chains committed rows asynchronously.
 		if err := p.existing(ctx, col, doc); !errors.Is(err, datastore.ErrNotFound) {
 			return err
 		}
+		return col.Insert(ctx, doc)
 	}
-	err = col.Insert(ctx, doc)
-	if !ds.InTx(ctx) && errors.Is(err, datastore.ErrDuplicateKey) {
+
+	// Detached write path: atomically seal into the primary hash chain.
+	p.chainMu.Lock()
+	defer p.chainMu.Unlock()
+
+	err = ds.WithinTx(ctx, func(txCtx context.Context) error {
+		seq, prevHash, hErr := p.loadHead(txCtx, ds, audit.DefaultChainStream)
+		if hErr != nil {
+			return hErr
+		}
+		seq++
+		sealDocument(&doc, audit.DefaultChainStream, seq, prevHash)
+		if iErr := col.Insert(txCtx, doc); iErr != nil {
+			return iErr
+		}
+		if err := p.saveHead(txCtx, ds, audit.DefaultChainStream, seq, doc.EntryHash, now); err != nil {
+			return err
+		}
+		if seq == 1 || seq%defaultCheckpointInterval == 0 {
+			if cpErr := p.saveCheckpoint(txCtx, ds, audit.DefaultChainStream, seq, doc.EntryHash, doc.ID, now); cpErr != nil {
+				return cpErr
+			}
+		}
+		return nil
+	})
+	if isDupErr(err) {
 		return p.existing(ctx, col, doc)
 	}
 	return err
@@ -180,10 +248,38 @@ func (p *primary) putBatch(ctx context.Context, facts []audit.Fact) error {
 	if err != nil {
 		return err
 	}
+	p.chainMu.Lock()
+	defer p.chainMu.Unlock()
+
 	confirmed := clock.Now(p.clock)
-	docs := make([]any, len(facts))
-	for i, f := range facts {
-		docs[i] = entry(f, p.days, confirmed)
-	}
-	return datastore.InsertBatch(ctx, ds, factsCollection, docs)
+	return ds.WithinTx(ctx, func(txCtx context.Context) error {
+		seq, prevHash, hErr := p.loadHead(txCtx, ds, audit.DefaultChainStream)
+		if hErr != nil {
+			return hErr
+		}
+		docs := make([]any, len(facts))
+		var checkpoints []document
+		for i, f := range facts {
+			doc := entry(f, p.days, confirmed)
+			seq++
+			sealDocument(&doc, audit.DefaultChainStream, seq, prevHash)
+			prevHash = doc.EntryHash
+			docs[i] = doc
+			if seq == 1 || seq%defaultCheckpointInterval == 0 {
+				checkpoints = append(checkpoints, doc)
+			}
+		}
+		if err := datastore.InsertBatch(txCtx, ds, factsCollection, docs); err != nil {
+			return err
+		}
+		if err := p.saveHead(txCtx, ds, audit.DefaultChainStream, seq, prevHash, confirmed); err != nil {
+			return err
+		}
+		for _, cp := range checkpoints {
+			if err := p.saveCheckpoint(txCtx, ds, audit.DefaultChainStream, cp.ChainSeq, cp.EntryHash, cp.ID, confirmed); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

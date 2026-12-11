@@ -6,6 +6,9 @@
   "auditquery.invalid_time_range": "시간 범위가 올바르지 않습니다. from <= to 조건을 만족하는 RFC3339 또는 Unix 밀리초를 사용하세요.",
   "auditquery.query_failed": "영구 감사 로그 조회에 실패했습니다.",
   "auditquery.rate_limited": "감사 로그 조회 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  "auditquery.siem_delivery_failed": "SIEM 수신 대상 전송 또는 연결 테스트에 실패했습니다.",
+  "auditquery.siem_invalid_input": "SIEM 수신 대상 설정이 올바르지 않습니다.",
+  "auditquery.siem_not_found": "요청한 SIEM 수신 대상 또는 데드레터 항목을 찾을 수 없습니다.",
   "auditquery.store_unavailable": "영구 감사 로그 저장소를 현재 사용할 수 없습니다.",
   "auditquery.unsupported_format": "지원되지 않는 내보내기 형식입니다. 허용 값: ndjson, csv.",
   "auditquery.window_too_large": "요청한 감사 로그 시간 범위가 최대 허용 기간인 {maxDays}일을 초과합니다."

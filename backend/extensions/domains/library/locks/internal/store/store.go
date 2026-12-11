@@ -353,6 +353,96 @@ func (c *CheckerStore) CheckWriteAllowed(ctx context.Context, spaceID, nodeID, a
 	}, nil
 }
 
+// CheckWriteAllowedBatch validates exclusive locks for multiple nodes in one space using a single lookup.
+func (c *CheckerStore) CheckWriteAllowedBatch(ctx context.Context, spaceID string, nodeIDs []string, accountID string) (map[string]api.LockCheckResult, error) {
+	out := make(map[string]api.LockCheckResult, len(nodeIDs))
+	if len(nodeIDs) == 0 {
+		return out, nil
+	}
+	if c == nil || c.handle == nil {
+		for _, id := range nodeIDs {
+			out[id] = api.LockCheckResult{Allowed: true}
+		}
+		return out, nil
+	}
+	now := clock.Now(c.clock).UnixMilli()
+	var byNode map[string]lockDoc
+	if c.cache != nil && c.broker != nil && spaceID != "" {
+		loaded, err := hotcache.GetOrLoad(ctx, c.cache, spaceID, func(loadCtx context.Context) (map[string]lockDoc, error) {
+			st, stErr := c.handle.Store()
+			if stErr != nil {
+				return nil, stErr
+			}
+			docs, qErr := datastore.FindAll[lockDoc](
+				loadCtx,
+				st.Collection(colLocks),
+				datastore.And(
+					datastore.Eq("spaceId", spaceID),
+					datastore.Gt("expiresAt", clock.Now(c.clock).UnixMilli()),
+				),
+				datastore.WithPrimaryRead(),
+			)
+			if qErr != nil {
+				return nil, qErr
+			}
+			m := make(map[string]lockDoc, len(docs))
+			for _, d := range docs {
+				m[d.NodeID] = d
+			}
+			return m, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		byNode = loaded
+	} else {
+		st, err := c.handle.Store()
+		if err != nil {
+			return nil, err
+		}
+		docs, err := datastore.FindAll[lockDoc](
+			ctx,
+			st.Collection(colLocks),
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.In("nodeId", nodeIDs...),
+				datastore.Gt("expiresAt", now),
+			),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return nil, err
+		}
+		byNode = make(map[string]lockDoc, len(docs))
+		for _, d := range docs {
+			byNode[d.NodeID] = d
+		}
+	}
+	for _, id := range nodeIDs {
+		doc, found := byNode[id]
+		if !found || doc.ExpiresAt <= now {
+			out[id] = api.LockCheckResult{Allowed: true}
+			continue
+		}
+		if doc.Kind == api.LockKindExclusive && doc.HolderID != accountID {
+			out[id] = api.LockCheckResult{
+				Allowed:       false,
+				LockedBy:      doc.HolderID,
+				LockKind:      doc.Kind,
+				LockExpiresAt: doc.ExpiresAt,
+			}
+			continue
+		}
+		out[id] = api.LockCheckResult{
+			Allowed:       true,
+			LockedBy:      doc.HolderID,
+			LockKind:      doc.Kind,
+			LockExpiresAt: doc.ExpiresAt,
+		}
+	}
+	return out, nil
+}
+
 type collabTicket struct {
 	SpaceID   string
 	NodeID    string

@@ -579,6 +579,30 @@ func (s *Store) ReadBounded(ctx context.Context, hash string, maxBytes int64) ([
 	return data, info, nil
 }
 
+// OpenBlob opens a direct streaming reader over the blob's underlying object storage entry
+// with zero full-file memory buffering (implements api.BlobOpener).
+func (s *Store) OpenBlob(ctx context.Context, hash string) (io.ReadCloser, api.BlobInfo, error) {
+	info, found, err := s.GetBlob(ctx, hash)
+	if err != nil {
+		return nil, api.BlobInfo{}, err
+	}
+	if !found {
+		return nil, api.BlobInfo{}, api.ErrNotFound
+	}
+	objects, err := s.objectStore()
+	if err != nil {
+		return nil, api.BlobInfo{}, err
+	}
+	out, err := objects.GetObject(ctx, objectstore.GetInput{Key: info.ObjectKey})
+	if err != nil {
+		if errors.Is(err, objectstore.ErrNotFound) {
+			return nil, api.BlobInfo{}, api.ErrNotFound
+		}
+		return nil, api.BlobInfo{}, err
+	}
+	return out.Body, info, nil
+}
+
 func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInput) (api.UploadSessionOut, error) {
 	objects, err := s.objectStore()
 	if err != nil {

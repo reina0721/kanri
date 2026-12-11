@@ -50,7 +50,8 @@
     "auditLogs": "감사 로그",
     "storage": "스토리지 토폴로지",
     "system": "시스템 설정 및 업데이트",
-    "openWeb": "사용자 자료 공간 열기"
+    "openWeb": "사용자 자료 공간 열기",
+    "compliance": "규정 준수 및 보존 관리"
   },
   "common": {
     "create": "생성",
@@ -121,7 +122,74 @@
     "unhealthy": "이상",
     "quickLinks": "빠른 관리 메뉴",
     "clusterNodesSummary": "노드: {{online}} / {{total}} 온라인",
-    "storageSummaryTitle": "전역 스토리지 용량 요약"
+    "storageSummaryTitle": "전역 스토리지 용량 요약",
+    "rangeDays": "{{days}}일",
+    "publicSharesCard": "공개 공유 링크",
+    "mfaCoverageCard": "MFA 적용률",
+    "mfaBreakdown": "TOTP: {{totp}} · 이메일: {{email}}",
+    "activeSessionsCard": "활성 세션",
+    "lockedAccountsCard": "잠긴 계정",
+    "approvalsCard": "승인 대기",
+    "approvalsEscalated": "{{count}}건 에스컬레이션",
+    "approvalsMeta": "기한 초과: {{overdue}} · 평균 처리: {{avg}}",
+    "charts": {
+      "storageHistoryTitle": "일별 스토리지 용량 증가 추이",
+      "storageHistoryDesc": "논리 용량 대비 중복 제거 물리 CAS 용량의 일별 추이 (MB).",
+      "activityTitle": "조직 활성 추이 (DAU / MAU)",
+      "activityDesc": "일간 활성 사용자 및 30일 롤링 월간 활성 사용자 추이.",
+      "dauSeries": "일간 활성 (DAU)",
+      "mauSeries": "30일 롤링 MAU",
+      "securityPostureTitle": "보안 태세 및 계정 잠금 추이",
+      "securityPostureDesc": "일별 로그인 실패 횟수 및 계정 잠금 발생 건수.",
+      "mfaBadge": "MFA {{pct}}%",
+      "loginFailures": "로그인 실패",
+      "lockouts": "계정 잠금",
+      "noData": "선택한 기간에 기록된 추세 데이터가 없습니다."
+    },
+    "topAnalytics": {
+      "title": "인기 스페이스 및 주요 문서 순위",
+      "desc": "최근 {{days}}일간 조회·다운로드·편집 합계 기준 순위입니다.",
+      "spacesTab": "인기 스페이스",
+      "docsTab": "인기 문서",
+      "colDocument": "문서명",
+      "colViews": "조회",
+      "colDownloads": "다운로드",
+      "colEdits": "편집",
+      "colTotal": "총 합계"
+    },
+    "sessions": {
+      "openBtn": "활성 세션 관리",
+      "inspectHint": "세션 조회 및 강제 해제 →",
+      "title": "조직 전체 활성 세션 거버넌스",
+      "subtitle": "전체 임직원의 활성 로그인 세션을 조회하고 개별 또는 일괄로 강제 종료합니다.",
+      "elevatedDesc": "조직 전체 세션 강제 해제는 고권한 Bearer 세션 잠금 해제가 필요합니다(현재 관리자 세션은 보호됩니다).",
+      "filterEmail": "이메일로 필터링...",
+      "filterAccountId": "Account ID 필터...",
+      "filterCountry": "국가 코드 (예: KR, US)...",
+      "trustAll": "모든 신뢰 상태",
+      "trustedOnly": "신뢰된 기기만",
+      "untrustedOnly": "미신뢰 기기만",
+      "revokeSelectedBtn": "선택 세션 해지 ({{count}})",
+      "revokeInactiveBtn": "장기 비활성 세션 정리...",
+      "selectAll": "해지 가능한 모든 세션 선택",
+      "colAccount": "계정",
+      "colClient": "클라이언트 / IP / 지역",
+      "colTrust": "신뢰 상태",
+      "colActivity": "최근 활동 / 만료 시각",
+      "currentBadge": "현재 세션",
+      "trustedBadge": "신뢰됨",
+      "untrustedBadge": "미신뢰",
+      "revokeBtn": "해지",
+      "revokedToast": "세션을 강제 종료했습니다",
+      "bulkRevokedToast": "{{count}}개의 활성 세션을 일괄 해지했습니다",
+      "revokeConfirmTitle": "활성 세션 해지",
+      "revokeConfirmDesc": "{{email}}의 해당 활성 세션을 즉시 종료하시겠습니까?",
+      "bulkRevokeConfirmTitle": "선택한 세션 일괄 해지",
+      "bulkRevokeConfirmDesc": "선택한 {{count}}개의 활성 세션을 즉시 종료하시겠습니까? 현재 본인 세션은 유지됩니다.",
+      "revokeInactiveTitle": "비활성 세션 일괄 정리",
+      "revokeInactiveDesc": "지정한 시간 이상 활동이 없는 모든 세션을 강제 종료합니다.",
+      "inactiveHoursLabel": "비활성 기준 시간 (시간)"
+    }
   },
   "users": {
     "title": "직원 및 계정 관리",
@@ -239,7 +307,13 @@
       "executeBtn": "퇴사 회수 절차 실행",
       "executing": "퇴사 회수 진행 중...",
       "partialWarning": "일부 단계에서 오류가 발생했습니다. 위 상세 내역을 확인하세요."
-    }
+    },
+    "mfaCol": "MFA 상태",
+    "statusMfaEnabled": "MFA 활성",
+    "statusMfaDisabled": "MFA 비활성",
+    "mfaTotp": "TOTP",
+    "mfaEmail": "이메일",
+    "mfaDisabled": "미사용"
   },
   "teams": {
     "title": "부서 및 팀 관리",
@@ -311,7 +385,72 @@
     "unlimitedPlaceholder": "0 또는 공백 = 무제한",
     "unarchive": "보관 해제",
     "unarchiveConfirm": "보관된 공간 \"{{name}}\"을(를) 다시 활성 상태로 복원하시겠습니까?",
-    "unarchivedToast": "공간이 활성 상태로 복원되었습니다"
+    "unarchivedToast": "공간이 활성 상태로 복원되었습니다",
+    "tabs": {
+      "spaces": "스페이스",
+      "blueprints": "스페이스 블루프린트",
+      "templates": "전역 문서 템플릿"
+    },
+    "blueprintSelectLabel": "블루프린트로 시작 (선택)",
+    "blueprintSelectBlank": "빈 스페이스 (블루프린트 없음)",
+    "watermarkOnDownload": "다운로드 시 워터마크 삽입",
+    "watermarkOnDownloadHint": "온라인 미리보기 외에 PDF·이미지 다운로드 시에도 사용자/시각 워터마크를 삽입합니다.",
+    "watermarkOnDownloadBadge": "다운로드 워터마크",
+    "schema": {
+      "openBtn": "속성 스키마",
+      "sheetTitle": "속성 스키마 · {{name}}",
+      "sheetDesc": "이 스페이스의 문서에 적용되는 구조화 메타데이터 필드를 정의합니다.",
+      "fieldsLabel": "구조화 메타데이터 필드",
+      "addFieldBtn": "필드 추가",
+      "emptyFields": "정의된 사용자 지정 속성 필드가 없습니다.",
+      "moveUp": "위로 이동",
+      "moveDown": "아래로 이동",
+      "keyLabel": "필드 키",
+      "labelCol": "표시 이름",
+      "typeCol": "유형",
+      "defaultValueLabel": "기본값",
+      "requiredLabel": "필수",
+      "optionsLabel": "옵션 (쉼표로 구분)",
+      "savedToast": "스페이스 속성 스키마가 저장되었습니다",
+      "types": {
+        "text": "텍스트 (text)",
+        "number": "숫자 (number)",
+        "select": "선택 목록 (select)",
+        "date": "날짜 (date)",
+        "boolean": "불리언 (boolean)",
+        "user": "사용자 참조 (user)"
+      }
+    },
+    "blueprints": {
+      "desc": "초기 폴더 트리, 시드 문서, 기본 워터마크 정책 및 속성 스키마를 포함한 재사용 가능한 스페이스 설계도입니다.",
+      "createBtn": "새 블루프린트",
+      "createTitle": "스페이스 블루프린트 생성",
+      "editTitle": "스페이스 블루프린트 편집",
+      "colName": "블루프린트명",
+      "colStructure": "구성 내용",
+      "foldersCount": "폴더 {{count}}개",
+      "seedDocsCount": "시드 문서 {{count}}개",
+      "fieldsCount": "스키마 필드 {{count}}개",
+      "foldersLabel": "초기 폴더 경로 (줄당 하나)",
+      "foldersHint": "meetings/weekly 같은 중첩 경로도 자동으로 생성됩니다.",
+      "seedDocsLabel": "초기 시드 문서",
+      "addSeedDocBtn": "시드 문서 추가",
+      "seedDocTitlePlaceholder": "표시 제목 (선택)",
+      "deleteConfirm": "스페이스 블루프린트 \"{{name}}\"을(를) 삭제하시겠습니까? 이미 생성된 스페이스에는 영향이 없습니다."
+    },
+    "templates": {
+      "desc": "조직 내 모든 지식 스페이스에서 사용할 수 있는 전역 Markdown 문서 템플릿입니다.",
+      "createBtn": "새 전역 템플릿",
+      "createTitle": "전역 문서 템플릿 생성",
+      "editTitle": "전역 문서 템플릿 편집",
+      "colName": "템플릿명",
+      "colCategory": "카테고리",
+      "colFilename": "기본 파일명",
+      "defaultTagsLabel": "기본 태그 (쉼표로 구분)",
+      "bodyLabel": "Markdown 본문",
+      "variablesHint": "지원 변수: {{title}}, {{date}}, {{author}}.",
+      "deleteConfirm": "전역 템플릿 \"{{name}}\"을(를) 삭제하시겠습니까?"
+    }
   },
   "acl": {
     "title": "세부 권한 센터",
@@ -537,7 +676,11 @@
       "admin_webhooks_read": "Webhook 구독 조회",
       "admin_webhooks_write": "Webhook 구독 관리",
       "admin_rbac_read": "RBAC 역할 및 권한 조회",
-      "admin_rbac_write": "RBAC 역할 및 권한 관리"
+      "admin_rbac_write": "RBAC 역할 및 권한 관리",
+      "admin_audit_write": "감사 해시 체인 검증 및 SIEM 싱크 관리",
+      "admin_retention_read": "법적 보존 및 WORM 정책 조회",
+      "admin_retention_write": "법적 보존 및 WORM 정책 관리",
+      "admin_secrets_write": "암호화 키 엔벨로프 순환"
     },
     "templatesTitle": "하위 관리자 역할 템플릿 (원클릭)",
     "templatesDesc": "권한을 하나씩 선택하지 않고 최소 권한 관리자 역할을 원클릭으로 생성하거나 동기화합니다.",
@@ -591,12 +734,85 @@
     "exportDialogTitle": "감사 로그 내보내기",
     "exportDialogDesc": "현재 필터와 일치하는 로그를 위변조 방지 SHA-256 체크섬과 함께 내보냅니다.",
     "exportFormatLabel": "내보내기 형식",
-    "exportMaxRecords": "최대 레코드 수 (1 - 10,000)",
+    "exportMaxRecords": "최대 내보내기 건수 (1 - 100,000)",
     "exportReason": "내보내기 사유",
     "exportReasonPlaceholder": "예: 4분기 보안 감사 제출용",
     "exportSuccess": "감사 로그 {{count}}건을 내보냈습니다",
     "exportChecksumTitle": "{{file}} 다운로드 완료 ({{count}}건) · 무결성 다이제스트",
-    "copySha256": "SHA-256 복사"
+    "copySha256": "SHA-256 복사",
+    "actorPlaceholder": "직원 선택 또는 uuid:/uid:/해시 입력",
+    "colChainSeq": "체인 순번",
+    "tabs": {
+      "search": "감사 로그 검색",
+      "siem": "SIEM 전달 관리"
+    },
+    "detail": {
+      "inspectBtn": "상세",
+      "title": "감사 이벤트 상세 및 해시 체인 증명",
+      "metadataSection": "이벤트 메타데이터",
+      "hashChainSection": "암호화 해시 체인",
+      "chainStream": "체인 스트림",
+      "prevHash": "이전 엔트리 해시",
+      "entryHash": "엔트리 SHA-256 해시"
+    },
+    "verify": {
+      "openBtn": "해시 체인 검증",
+      "title": "감사 해시 체인 무결성 검증",
+      "desc": "선택한 구간의 SHA-256 해시 연결을 재계산하고 체크포인트 앵커와 비교합니다.",
+      "runBtn": "검증 실행",
+      "statusValid": "해시 체인 검증 통과 — 위변조가 감지되지 않았습니다",
+      "statusTampered": "해시 체인 무결성 이상이 감지되었습니다",
+      "summaryLine": "{{count}}건 검증 완료 · 순번 #{{first}} ~ #{{last}}",
+      "anchorLabel": "체크포인트 앵커 (순번 #{{seq}})",
+      "anomaliesTitle": "감지된 이상 항목 ({{count}})",
+      "validToast": "{{count}}건의 감사 로그 무결성을 확인했습니다",
+      "invalidToast": "해시 체인 검증에서 {{count}}건의 이상이 발견되었습니다"
+    },
+    "siem": {
+      "sinksTitle": "SIEM 전달 싱크 목록",
+      "sinksDesc": "불변 감사 이벤트를 Syslog, ArcSight CEF, 서명된 Webhook 또는 S3 아카이브로 실시간 전송합니다.",
+      "addSinkBtn": "SIEM 싱크 추가",
+      "addSinkTitle": "SIEM 전달 싱크 생성",
+      "editSinkTitle": "SIEM 전달 싱크 편집",
+      "sinkDialogDesc": "대상 프로토콜, 선택적 서명 시크릿 및 액션 접두사 필터를 구성합니다.",
+      "colName": "싱크 이름",
+      "colKind": "유형",
+      "colTarget": "전송 대상",
+      "colCursor": "커서 및 전송 상태",
+      "colEnabled": "활성화",
+      "sinksEmpty": "구성된 SIEM 전달 싱크가 없습니다.",
+      "deliveryCounts": "전송 {{delivered}} · 실패 {{failed}}",
+      "testBtn": "연결 테스트",
+      "testSuccess": "싱크 \"{{name}}\" 연결 테스트에 성공했습니다",
+      "deleteConfirm": "SIEM 싱크 \"{{name}}\"과 관련 커서 및 DLQ 기록을 삭제하시겠습니까?",
+      "kinds": {
+        "syslog_rfc5424": "Syslog (RFC 5424)",
+        "cef": "ArcSight CEF",
+        "webhook": "서명된 Webhook",
+        "s3_archive": "S3 아카이브 (NDJSON.gz)"
+      },
+      "syslogEndpointLabel": "호스트:포트 엔드포인트",
+      "protocolLabel": "전송 프로토콜",
+      "tlsSkipVerifyLabel": "TLS 인증서 검증 건너뛰기 (자체 서명용)",
+      "webhookUrlLabel": "Webhook URL (HTTPS)",
+      "authHeaderLabel": "인증 헤더 이름 (선택)",
+      "secretLabel": "HMAC / 인증 시크릿",
+      "secretPlaceholder": "선택적 서명 시크릿 (저장 시 암호화)",
+      "clearSecretLabel": "저장된 시크릿 제거",
+      "bucketPrefixLabel": "아카이브 객체 키 접두사",
+      "bucketPrefixHint": "활성 오브젝트 스토리지에 gzip 압축 NDJSON 배치 파일로 기록됩니다.",
+      "actionPrefixesLabel": "액션 접두사 필터 (선택)",
+      "actionPrefixesHint": "쉼표 또는 줄바꿈으로 구분(예: auth., acl.). 비워두면 모든 이벤트를 전달합니다.",
+      "dlqTitle": "데드 레터 큐 (DLQ)",
+      "dlqDesc": "전송에 실패한 SIEM 배치를 확인하고 수동으로 재전송합니다.",
+      "allSinks": "모든 싱크",
+      "dlqColSink": "싱크",
+      "dlqColRange": "순번 범위",
+      "dlqColAttempts": "시도 횟수",
+      "dlqColError": "최근 오류",
+      "dlqEmpty": "데드 레터 큐가 비어 있습니다.",
+      "dlqRetrySuccess": "DLQ 배치를 다시 전송했습니다"
+    }
   },
   "system": {
     "title": "시스템 설정 및 운영",
@@ -679,7 +895,30 @@
       "colLastRotated": "마지막 로테이션",
       "colVersions": "버전 수",
       "rotationOn": "활성",
-      "rotationOff": "비활성"
+      "rotationOff": "비활성",
+      "encryptionTitle": "저장 시 엔벨로프 암호화 키링 상태",
+      "encryptionDesc": "활성 KEK 상태를 확인하고 등록된 도메인의 암호화 엔벨로프를 최신 키로 재래핑합니다.",
+      "encryptionEnabledBadge": "키링 활성",
+      "encryptionDisabledBadge": "미구성",
+      "activeKeyIdLabel": "활성 키 ID (KEK)",
+      "keyringCountLabel": "로드된 키 수",
+      "keyringSourceLabel": "키링 출처",
+      "providerLabel": "시크릿 공급자",
+      "registeredDomains": "등록된 순환 도메인",
+      "rotateBtn": "암호화 엔벨로프 순환",
+      "rotateConfirmTitle": "암호화 엔벨로프 순환 확인",
+      "rotateConfirmDesc": "등록된 모든 도메인의 저장된 암호화 엔벨로프를 활성 키 \"{{keyId}}\"로 다시 래핑하시겠습니까?",
+      "rotateSuccessToast": "암호화 엔벨로프 순환 완료 ({{rotated}}건 재래핑)",
+      "rotatePartialToast": "순환 완료 (성공 {{rotated}}건, 실패 {{failed}}건)",
+      "rotationResultTitle": "순환 요약 · 활성 키 {{keyId}}",
+      "rotatedCount": "순환 {{count}}",
+      "skippedCount": "건너뜀 {{count}}",
+      "failedCount": "실패 {{count}}",
+      "colTarget": "대상 도메인",
+      "colScanned": "스캔",
+      "colRotated": "순환됨",
+      "colSkipped": "건너뜀",
+      "colFailed": "실패"
     },
     "infra": {
       "manageTopologyBtn": "스토리지 토폴로지 관리",
@@ -1212,7 +1451,10 @@
       "jobCanceled": "작업이 취소되었습니다",
       "jobRetried": "작업이 재시도 대기열에 등록되었습니다",
       "cancelJobBtn": "취소",
-      "retryJobBtn": "재시도"
+      "retryJobBtn": "재시도",
+      "historyChartTitle": "일별 용량 증가 추이",
+      "historyChartDesc": "일별로 기록된 논리 사용량 대비 중복 제거 물리 CAS 스토리지 추이 (MB).",
+      "historyChartEmpty": "기록된 용량 이력 스냅샷이 없습니다."
     },
     "lifecycle": {
       "idle": "대기 중",
@@ -1315,6 +1557,21 @@
         "auto": "auto — 직접 업로드 우선, 차단 시 자동 중계 전환",
         "direct": "direct — 브라우저 S3 직접 업로드 (버킷 CORS 필요)"
       }
+    },
+    "localEncryption": {
+      "label": "로컬 저장 시 암호화 (AES-256-GCM)",
+      "hint": "디스크에 기록하기 전 활성 키링을 사용하여 청크 단위 인증 암호화를 수행합니다."
+    },
+    "s3Encryption": {
+      "modeLabel": "서버 측 암호화 (SSE)",
+      "hint": "객체 및 멀티파트 업로드 시 S3 서버 측 암호화 헤더를 적용합니다.",
+      "kmsKeyIdLabel": "KMS 키 ID / ARN",
+      "kmsKeyIdPlaceholder": "선택적 KMS 키 ARN 또는 별칭 (SSE-KMS 사용 시)",
+      "options": {
+        "none": "없음 (버킷 기본값)",
+        "sse-s3": "AES-256 (SSE-S3)",
+        "sse-kms": "AWS KMS (SSE-KMS)"
+      }
     }
   },
   "elevated": {
@@ -1338,5 +1595,76 @@
     "unlockedToast": "15분 고권한 운영 세션이 해제되었습니다",
     "lockedToast": "고권한 운영 세션이 잠금 처리되었습니다",
     "unlockRequired": "먼저 \"비밀번호로 잠금 해제\"로 고권한 운영 세션을 활성화하세요"
+  },
+  "compliance": {
+    "title": "규정 준수 및 보존 관리",
+    "subtitle": "지식 스페이스 전반에 법적 보존(Legal Hold)과 불변 WORM 보존 정책을 적용합니다",
+    "elevatedDesc": "법적 보존 생성/해제 및 WORM 보존 정책 변경에는 고권한 Bearer 세션 잠금 해제가 필요합니다.",
+    "tabs": {
+      "holds": "법적 보존 (Legal Hold)",
+      "worm": "WORM 보존 정책"
+    },
+    "scopes": {
+      "space": "스페이스",
+      "folder": "폴더",
+      "node": "문서 / 노드",
+      "account": "직원 계정"
+    },
+    "holds": {
+      "title": "법적 보존 목록",
+      "desc": "활성 법적 보존이 적용된 항목은 명시적으로 해제될 때까지 영구 삭제하거나 덮어쓸 수 없습니다.",
+      "statusActive": "보존 활성",
+      "statusReleased": "해제됨",
+      "allScopes": "모든 범위",
+      "createBtn": "법적 보존 생성",
+      "colCase": "사건 / 보존명",
+      "colScope": "적용 범위 및 대상",
+      "colReason": "보존 사유",
+      "colTimestamps": "생성 / 해제 시각",
+      "releaseReasonInline": "해제 사유: {{reason}}",
+      "releasedAtLabel": "해제 시각",
+      "releaseBtn": "보존 해제",
+      "createDialogTitle": "법적 보존 생성",
+      "createDialogDesc": "대상 범위에 삭제 불가 증거 보존 잠금을 즉시 적용합니다.",
+      "nameLabel": "보존명",
+      "caseNumberLabel": "사건 번호",
+      "scopeTypeLabel": "범위 유형",
+      "targetIdLabel": "대상 ID (폴더 / 노드 / 계정 ID)",
+      "targetIdPlaceholder": "대상 식별자 입력",
+      "reasonPlaceholder": "법무 사건 또는 감사 근거 입력",
+      "releaseDialogTitle": "법적 보존 해제",
+      "releaseDialogDesc": "법적 보존 \"{{name}}\"을(를) 해제하시겠습니까? 일반 보존 및 삭제 규칙이 다시 적용됩니다.",
+      "releaseReasonLabel": "해제 사유",
+      "releaseReasonPlaceholder": "예: 법무팀 승인에 따른 사건 종결",
+      "createdToast": "법적 보존이 생성되어 적용되었습니다",
+      "releasedToast": "법적 보존이 해제되었습니다"
+    },
+    "worm": {
+      "title": "WORM 불변 보존 정책",
+      "desc": "지정된 보존 기간이 끝나기 전 삭제를 차단하고 선택적으로 덮어쓰기 편집도 금지합니다.",
+      "allSpaces": "모든 스페이스",
+      "createBtn": "새 WORM 정책",
+      "colName": "정책명",
+      "colScope": "적용 범위",
+      "colMode": "잠금 모드",
+      "colRetention": "보존 기간",
+      "modeGovernance": "거버넌스 모드",
+      "modeCompliance": "컴플라이언스 모드 (되돌릴 수 없음)",
+      "retentionDaysValue": "{{days}}일",
+      "immutableEditsBadge": "편집 덮어쓰기 차단",
+      "enabledBadge": "활성",
+      "disabledBadge": "비활성",
+      "complianceImmutableTooltip": "활성 컴플라이언스 모드 WORM 정책은 삭제하거나 단축할 수 없습니다",
+      "createDialogTitle": "WORM 보존 정책 생성",
+      "editDialogTitle": "WORM 보존 정책 편집",
+      "dialogDesc": "최소 보존 일수와 불변 잠금 수준을 설정합니다.",
+      "folderNodeIdLabel": "대상 폴더 노드 ID",
+      "retentionDaysLabel": "보존 기간 (일)",
+      "complianceModeWarning": "경고: 컴플라이언스 모드는 엄격하게 되돌릴 수 없습니다. 활성화되면 보존 기간이 만료될 때까지 최고 관리자라도 삭제·비활성화·기간 단축이 불가능합니다.",
+      "immutableEditsLabel": "콘텐츠 덮어쓰기 차단 (엄격 불변)",
+      "immutableEditsHint": "보존 기간 중 삭제 차단뿐 아니라 파일 내용 덮어쓰기도 거부합니다.",
+      "enabledLabel": "정책 활성화",
+      "deleteConfirm": "거버넌스 모드 WORM 정책 \"{{name}}\"을(를) 삭제하시겠습니까?"
+    }
   }
 }

@@ -15,6 +15,8 @@ const (
 	ColRegistrationPolicies = "registration-policies"
 	ColEntranceQuizBank     = "entrance-quiz-bank"
 	ColEntranceQuizPasses   = "entrance-quiz-passes"
+	ColUserDailyActivity    = "user_daily_activity"
+	ColSecurityDailyMetrics = "security_daily_metrics"
 )
 
 func Schemas() []datastore.SchemaSpec {
@@ -41,6 +43,14 @@ func Schemas() []datastore.SchemaSpec {
 						{Field: "scheduledDeletionAt", KeyType: datastore.ValueNumber},
 					},
 				},
+				{
+					Name: "idx_user_auths_factor",
+					Keys: []datastore.IndexKey{{Field: "authenticatorType"}},
+				},
+				{
+					Name: "idx_user_auths_locked_until",
+					Keys: []datastore.IndexKey{{Field: "lockedUntil", KeyType: datastore.ValueNumber}},
+				},
 			},
 		},
 		{
@@ -53,6 +63,14 @@ func Schemas() []datastore.SchemaSpec {
 					Keys: []datastore.IndexKey{
 						{Field: "accountId"},
 						{Field: "revokedAt"},
+					},
+				},
+				{
+					Name: "idx_sessions_active_lastseen",
+					Keys: []datastore.IndexKey{
+						{Field: "revokedAt"},
+						{Field: "expiresAt", KeyType: datastore.ValueNumber},
+						{Field: "lastSeenAt", Desc: true, KeyType: datastore.ValueNumber},
 					},
 				},
 				{
@@ -96,6 +114,19 @@ func Schemas() []datastore.SchemaSpec {
 					TTL:         true,
 					ExpireAfter: 0,
 				},
+			},
+		},
+		{
+			Collection: ColUserDailyActivity,
+			Indexes: []datastore.IndexSpec{
+				{Name: "uniq_user_daily_activity_key", Keys: []datastore.IndexKey{{Field: "bucketKey"}}, Unique: true},
+				{Name: "idx_user_daily_activity_date", Keys: []datastore.IndexKey{{Field: "date"}, {Field: "accountId"}}},
+			},
+		},
+		{
+			Collection: ColSecurityDailyMetrics,
+			Indexes: []datastore.IndexSpec{
+				{Name: "uniq_security_daily_date", Keys: []datastore.IndexKey{{Field: "date"}}, Unique: true},
 			},
 		},
 	}

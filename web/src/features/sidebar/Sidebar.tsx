@@ -1,9 +1,11 @@
 import ScrollableContainer from '@/components/ScrollableContainer'
+import { usePendingApprovalsCount } from '@/features/approvals/usePendingApprovalsCount'
 import { hasCapability } from '@/lib/capabilities'
 import { useDrawersStore } from '@/stores/drawers'
 import { useSidebarStore } from '@/stores/sidebar'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
-import { FolderTree, History, Search, Star, Trash2 } from 'lucide-react'
+import { CheckSquare, FolderTree, History, Search, Star, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { FavoritesPanel } from './FavoritesPanel'
@@ -20,6 +22,9 @@ export default function Sidebar() {
     (s) => s.spaces.find((sp) => sp.spaceId === s.activeSpaceId) ?? null,
   )
   const openHistory = useDrawersStore((s) => s.openHistory)
+  const openApprovals = useDrawersStore((s) => s.openApprovals)
+  const approvalsEnabled = useSiteConfigStore((s) => s.config.features.approvalsEnabled)
+  const pendingApprovalsCount = usePendingApprovalsCount()
   const navigate = useNavigate()
 
   const tabs = [
@@ -73,6 +78,22 @@ export default function Sidebar() {
 
         {activeSpaceId && activeSpace && (
           <div className="flex items-center gap-1 border-t px-2 py-2">
+            {approvalsEnabled && (
+              <button
+                type="button"
+                onClick={() => openApprovals(activeSpaceId, 'space')}
+                className="flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted-surface hover:text-foreground"
+                data-testid="sidebar-approvals-btn"
+              >
+                <CheckSquare className="size-3.5 shrink-0" />
+                <span className="truncate">{t('nav.approvals')}</span>
+                {pendingApprovalsCount > 0 && (
+                  <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground">
+                    {pendingApprovalsCount > 99 ? '99+' : pendingApprovalsCount}
+                  </span>
+                )}
+              </button>
+            )}
             {hasCapability(activeSpace.effectiveCapabilities, 'history_view') && (
               <button
                 type="button"

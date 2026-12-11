@@ -43,6 +43,48 @@ export function mapApiError(
         status: err.status,
       }
     }
+    if (err.code === 'spaces.legal_hold_active') {
+      return {
+        message: i18next.t('errors.legalHoldActive', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'spaces.worm_protected') {
+      return {
+        message: i18next.t('errors.wormProtected', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'spaces.batch_limit_exceeded') {
+      return {
+        message: i18next.t('errors.batchLimitExceeded', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'spaces.zip_limit_exceeded') {
+      return {
+        message: i18next.t('errors.zipLimitExceeded', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'approvals.self_approval_denied') {
+      return {
+        message: i18next.t('errors.selfApprovalDenied', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'approvals.already_decided') {
+      return {
+        message: i18next.t('errors.approvalAlreadyDecided', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
     return {
       message: err.message || defaultMsg,
       code: err.code,
@@ -89,4 +131,12 @@ export function isApprovalRequiredError(err: unknown): err is KanriApiError {
 
 export function isQuotaExceededError(err: unknown): err is KanriApiError {
   return err instanceof KanriApiError && (err.status === 507 || err.code === 'spaces.quota_exceeded')
+}
+
+export function isLegalHoldError(err: unknown): err is KanriApiError {
+  return err instanceof KanriApiError && err.code === 'spaces.legal_hold_active'
+}
+
+export function isWormProtectedError(err: unknown): err is KanriApiError {
+  return err instanceof KanriApiError && err.code === 'spaces.worm_protected'
 }

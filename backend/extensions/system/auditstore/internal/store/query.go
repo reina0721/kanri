@@ -66,6 +66,11 @@ func (d document) toFact() audit.Fact {
 		Object:        d.Object,
 		Outcome:       d.Outcome,
 		OccurredAt:    d.Occurred.UTC(),
+		ChainStream:   d.ChainStream,
+		ChainSeq:      d.ChainSeq,
+		PrevHash:      d.PrevHash,
+		EntryHash:     d.EntryHash,
+		HashVersion:   d.HashVersion,
 	}
 }
 

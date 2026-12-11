@@ -83,12 +83,12 @@ func TestNormalizePaginationBounds(t *testing.T) {
 
 func TestSchemasMatchSpec(t *testing.T) {
 	specs := Schemas()
-	if len(specs) != 1 || specs[0].Collection != factsCollection {
+	if len(specs) != 3 || specs[0].Collection != factsCollection || specs[1].Collection != chainHeadsCollection || specs[2].Collection != chainCheckpointsCollection {
 		t.Fatalf("Schemas() = %#v", specs)
 	}
 	indexes := specs[0].Indexes
-	if len(indexes) != 5 {
-		t.Fatalf("index count = %d, want 5", len(indexes))
+	if len(indexes) != 7 {
+		t.Fatalf("index count = %d, want 7", len(indexes))
 	}
 	if !indexes[0].TTL || indexes[0].Name != "audit_confirmed_expiry" {
 		t.Fatalf("expected TTL expiry index first, got %#v", indexes[0])

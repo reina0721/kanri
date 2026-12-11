@@ -13,9 +13,15 @@
       "register": "Bind",
       "load": "Load",
       "config": [
+        "SECRET_PROVIDER",
         "SECRET_LOCATION",
         "SECRET_ACCESS_ID",
         "SECRET_ACCESS_KEY",
+        "SECRET_ENDPOINT",
+        "SECRET_NAMESPACE",
+        "SECRET_AUTH_TOKEN",
+        "SECRET_MOUNT_PATH",
+        "SECRET_KV_VERSION",
         "SECRET_RESOURCE_BINDINGS",
         "SECRET_READ_DEPENDENCY_POLICY"
       ],

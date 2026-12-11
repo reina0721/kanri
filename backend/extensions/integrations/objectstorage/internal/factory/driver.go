@@ -13,6 +13,7 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/dependency"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/integrations/objectstorage/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/integrations/objectstorage/internal/localdriver"
@@ -21,12 +22,17 @@ import (
 
 // LocalDriverFactory implements storage.DriverFactory for kind=blob, driver=local.
 type LocalDriverFactory struct {
-	clk clock.Source
-	rnd io.Reader
+	clk    clock.Source
+	rnd    io.Reader
+	cipher secrets.EnvelopeCipher
 }
 
-func NewLocalDriverFactory(clk clock.Source, rnd io.Reader) *LocalDriverFactory {
-	return &LocalDriverFactory{clk: clk, rnd: rnd}
+func NewLocalDriverFactory(clk clock.Source, rnd io.Reader, envCipher ...secrets.EnvelopeCipher) *LocalDriverFactory {
+	var c secrets.EnvelopeCipher
+	if len(envCipher) > 0 {
+		c = envCipher[0]
+	}
+	return &LocalDriverFactory{clk: clk, rnd: rnd, cipher: c}
 }
 
 func (*LocalDriverFactory) Meta() storage.DriverMeta {
@@ -35,9 +41,10 @@ func (*LocalDriverFactory) Meta() storage.DriverMeta {
 		SlotID:      "blob:local",
 		Kind:        storage.KindBlob,
 		DisplayName: "Local Filesystem",
-		Description: "Jailed local filesystem object store (os.Root) with HMAC-signed direct upload and download tokens.",
+		Description: "Jailed local filesystem object store (os.Root) with HMAC-signed direct upload/download tokens and optional chunked AES-256-GCM encryption at rest.",
 		Fields: []storage.DriverFieldSpec{
 			{Key: "root", Type: "string", Required: true, Placeholder: ".data/blobs"},
+			{Key: "encryptAtRest", Type: "bool", Default: false},
 		},
 	}
 }
@@ -75,9 +82,20 @@ func (f *LocalDriverFactory) Open(ctx context.Context, id string, spec storage.S
 	if root == "" {
 		return storage.OpenedStore{}, errors.New("local blob store requires non-empty 'root'")
 	}
+	encryptAtRest := false
+	switch v := spec.Config["encryptAtRest"].(type) {
+	case bool:
+		encryptAtRest = v
+	case string:
+		if parsed, pErr := strconv.ParseBool(strings.TrimSpace(v)); pErr == nil {
+			encryptAtRest = parsed
+		}
+	}
 	st := localdriver.New(localdriver.Options{
 		RootDir:       root,
 		SigningSecret: opts.SigningSecret,
+		EncryptAtRest: encryptAtRest,
+		Cipher:        f.cipher,
 		Clock:         f.clk,
 		Random:        f.rnd,
 	})
@@ -144,6 +162,8 @@ func (*S3DriverFactory) Meta() storage.DriverMeta {
 			{Key: "secretAccessKey", Type: "secret", Required: true, Sensitive: true, Placeholder: "Secret Access Key"},
 			{Key: "pathStyle", Type: "bool", Default: true},
 			{Key: "uploadMode", Type: "enum", Default: "inherit", Options: []string{"inherit", "proxy", "auto", "direct"}},
+			{Key: "sseMode", Type: "enum", Default: "none", Options: []string{"none", "sse-s3", "sse-kms"}},
+			{Key: "sseKmsKeyId", Type: "string", Placeholder: "Optional KMS Key ARN / ID (for sse-kms)"},
 			{Key: "publicBaseUrl", Type: "string", Placeholder: "Optional public endpoint for direct presigned URLs"},
 		},
 	}
@@ -158,6 +178,8 @@ func parseS3Options(spec storage.StoreSpec, httpClient *http.Client, gate depend
 	endpoint, _ := spec.Config["endpoint"].(string)
 	publicBaseURL, _ := spec.Config["publicBaseUrl"].(string)
 	uploadMode, _ := spec.Config["uploadMode"].(string)
+	sseMode, _ := spec.Config["sseMode"].(string)
+	sseKMSKeyID, _ := spec.Config["sseKmsKeyId"].(string)
 	region, _ := spec.Config["region"].(string)
 	if strings.TrimSpace(region) == "" {
 		region = "auto"
@@ -177,6 +199,8 @@ func parseS3Options(spec storage.StoreSpec, httpClient *http.Client, gate depend
 		Endpoint:        strings.TrimSpace(endpoint),
 		PublicBaseURL:   strings.TrimSpace(publicBaseURL),
 		UploadMode:      strings.TrimSpace(uploadMode),
+		SSEMode:         strings.TrimSpace(sseMode),
+		SSEKMSKeyID:     strings.TrimSpace(sseKMSKeyID),
 		Bucket:          bucket,
 		Region:          strings.TrimSpace(region),
 		AccessKeyID:     strings.TrimSpace(accessKey),

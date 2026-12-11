@@ -67,19 +67,28 @@ export function DriverFieldsForm({
         }
 
         if (field.type === 'bool') {
+          const isLocalEncrypt = driver?.driver === 'local' && field.key === 'encryptAtRest'
           return (
             <div
               key={field.key}
-              className='flex items-center justify-between rounded-lg border px-3 py-2 sm:col-span-2'
+              className='flex items-center justify-between gap-3 rounded-lg border px-3 py-2 sm:col-span-2'
             >
-              <Label htmlFor={inputId} className='text-xs font-medium'>
-                {field.key}
-              </Label>
+              <div className='space-y-0.5'>
+                <Label htmlFor={inputId} className='text-xs font-medium'>
+                  {isLocalEncrypt ? t('storage.localEncryption.label') : field.key}
+                </Label>
+                {isLocalEncrypt && (
+                  <p className='text-[11px] text-muted-foreground'>
+                    {t('storage.localEncryption.hint')}
+                  </p>
+                )}
+              </div>
               <Switch
                 id={inputId}
                 checked={Boolean(rawValue)}
                 onCheckedChange={(checked) => updateKey(field.key, checked)}
                 disabled={disabled}
+                data-testid={`driver-field-${field.key}`}
               />
             </div>
           )
@@ -107,11 +116,19 @@ export function DriverFieldsForm({
 
         if (field.type === 'enum' && (field.options?.length ?? 0) > 0) {
           const isS3UploadMode = driver?.driver === 's3' && field.key === 'uploadMode'
+          const isS3SseMode = driver?.driver === 's3' && field.key === 'sseMode'
           return (
-            <div key={field.key} className={isS3UploadMode ? 'space-y-1.5 sm:col-span-2' : 'space-y-1.5'}>
+            <div
+              key={field.key}
+              className={isS3UploadMode || isS3SseMode ? 'space-y-1.5 sm:col-span-2' : 'space-y-1.5'}
+            >
               <Label htmlFor={inputId} className='flex items-center gap-1.5 text-xs'>
                 <span className='font-mono'>
-                  {isS3UploadMode ? t('storage.s3UploadMode.label') : field.key}
+                  {isS3UploadMode
+                    ? t('storage.s3UploadMode.label')
+                    : isS3SseMode
+                      ? t('storage.s3Encryption.modeLabel')
+                      : field.key}
                 </span>
                 {field.required && <span className='text-destructive'>*</span>}
               </Label>
@@ -121,12 +138,15 @@ export function DriverFieldsForm({
                 onChange={(e) => updateKey(field.key, e.target.value)}
                 disabled={disabled}
                 className='h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs'
+                data-testid={`driver-field-${field.key}`}
               >
                 {(field.options ?? []).map((opt) => (
                   <option key={opt} value={opt}>
                     {isS3UploadMode
                       ? t(`storage.s3UploadMode.options.${opt}`, { defaultValue: opt })
-                      : opt}
+                      : isS3SseMode
+                        ? t(`storage.s3Encryption.options.${opt}`, { defaultValue: opt })
+                        : opt}
                   </option>
                 ))}
               </select>
@@ -135,9 +155,17 @@ export function DriverFieldsForm({
                   {t('storage.s3UploadMode.hint')}
                 </p>
               )}
+              {isS3SseMode && (
+                <p className='text-[11px] text-muted-foreground'>
+                  {t('storage.s3Encryption.hint')}
+                </p>
+              )}
             </div>
           )
         }
+
+        const isS3KmsKey = driver?.driver === 's3' && field.key === 'sseKmsKeyId'
+        const kmsDisabled = isS3KmsKey && values.sseMode !== 'sse-kms'
 
         const isFullWidth =
           field.key === 'path' ||
@@ -145,7 +173,8 @@ export function DriverFieldsForm({
           field.key === 'uri' ||
           field.key === 'endpoint' ||
           field.key === 'root' ||
-          field.key === 'publicBaseUrl'
+          field.key === 'publicBaseUrl' ||
+          isS3KmsKey
 
         const localize = (driver?.driver === 'mongodb' && (field.key === 'username' || field.key === 'database')) ||
           ((driver?.driver === 'mongodb' || driver?.driver === 'postgres') && field.key === 'password')
@@ -157,7 +186,13 @@ export function DriverFieldsForm({
           >
             <div className='flex items-center justify-between gap-2'>
               <Label htmlFor={inputId} className='flex items-center gap-1.5 text-xs'>
-                <span className='font-mono'>{localize ? t(`storage.connection.${field.key}`) : field.key}</span>
+                <span className='font-mono'>
+                  {isS3KmsKey
+                    ? t('storage.s3Encryption.kmsKeyIdLabel')
+                    : localize
+                      ? t(`storage.connection.${field.key}`)
+                      : field.key}
+                </span>
                 {field.required && !secretStored && <span className='text-destructive'>*</span>}
               </Label>
               {secretStored && (
@@ -175,11 +210,14 @@ export function DriverFieldsForm({
               placeholder={
                 secretStored
                   ? t('storage.stores.secretPreservedHint')
-                  : field.placeholder || ''
+                  : isS3KmsKey
+                    ? t('storage.s3Encryption.kmsKeyIdPlaceholder')
+                    : field.placeholder || ''
               }
               required={Boolean(field.required && !secretStored)}
-              disabled={disabled}
+              disabled={disabled || kmsDisabled}
               className='font-mono text-xs'
+              data-testid={`driver-field-${field.key}`}
             />
           </div>
         )

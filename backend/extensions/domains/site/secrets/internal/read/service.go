@@ -21,6 +21,7 @@ const (
 	NotFound
 	Unavailable
 	InvalidPayload
+	EncryptionDisabled
 )
 
 type Result struct {
@@ -34,11 +35,14 @@ type Service struct {
 	Reader                       secrets.Reader
 	Audit                        audit.Recorder
 	LocalSigningSecretConfigured bool
+	Cipher                       secrets.EnvelopeCipher
+	Rotators                     []secrets.EnvelopeRotator
 }
 
 var (
-	readAction = audit.Define("secrets.read")
-	listAction = audit.Define("secrets.list")
+	readAction   = audit.Define("secrets.read")
+	listAction   = audit.Define("secrets.list")
+	rotateAction = audit.Define("secrets.envelope.rotate")
 )
 
 type LocalSecretStatus struct {
@@ -46,11 +50,28 @@ type LocalSecretStatus struct {
 	Source     string
 }
 
+type EncryptionStatus struct {
+	Enabled     bool
+	ActiveKeyID string
+	KeyCount    int
+	Source      string
+	Rotators    []string
+}
+
 type Overview struct {
 	Configured         bool
 	Provider           string
 	Resources          []secrets.ResourceStatus
 	LocalSigningSecret LocalSecretStatus
+	Encryption         EncryptionStatus
+}
+
+type RotateSummary struct {
+	ActiveKeyID  string
+	TotalScanned int64
+	TotalRotated int64
+	TotalFailed  int64
+	Results      []secrets.RotationResult
 }
 
 // ListOverview returns configured secret provider status, logical resource bindings, and rotation metadata.
@@ -70,11 +91,28 @@ func (s Service) ListOverview(ctx context.Context, actorAccountID string) (Overv
 		Configured: s.LocalSigningSecretConfigured,
 		Source:     "env",
 	}
+	rotatorIDs := make([]string, 0, len(s.Rotators))
+	for _, rot := range s.Rotators {
+		if rot.ID != "" {
+			rotatorIDs = append(rotatorIDs, rot.ID)
+		}
+	}
+	encStatus := EncryptionStatus{Source: "none", Rotators: rotatorIDs}
+	if s.Cipher != nil {
+		st := s.Cipher.KeyringStatus()
+		encStatus.Enabled = st.Enabled
+		encStatus.ActiveKeyID = st.ActiveKeyID
+		encStatus.KeyCount = st.KeyCount
+		if st.Source != "" {
+			encStatus.Source = st.Source
+		}
+	}
 	out := Overview{
 		Configured:         s.Reader != nil && s.Reader.Configured(),
 		Provider:           "local_env",
 		Resources:          []secrets.ResourceStatus{},
 		LocalSigningSecret: localSecret,
+		Encryption:         encStatus,
 	}
 	if inspector, ok := s.Reader.(secrets.Inspector); ok {
 		if p := inspector.Provider(); p != "" && p != "none" {
@@ -88,6 +126,58 @@ func (s Service) ListOverview(ctx context.Context, actorAccountID string) (Overv
 		}
 	}
 	return out, None, nil
+}
+
+// RotateEnvelopes re-wraps persisted encrypted envelopes across all registered domain stores onto the active KEK.
+func (s Service) RotateEnvelopes(ctx context.Context, actorAccountID string) (RotateSummary, Failure, error) {
+	if s.Audit == nil {
+		return RotateSummary{}, Unavailable, errors.New("audit recorder missing")
+	}
+	event := audit.Event{
+		Action:  rotateAction,
+		Actor:   audit.UUID(actorAccountID),
+		Object:  audit.Ref("secret", "envelope_keyring"),
+		Outcome: audit.Allowed,
+	}
+	audit.Emit(ctx, s.Audit, event)
+	event.Outcome = audit.Failed
+	defer func() { audit.Emit(ctx, s.Audit, event) }()
+
+	if s.Cipher == nil || !s.Cipher.Enabled() {
+		event.Outcome = audit.Denied
+		return RotateSummary{}, EncryptionDisabled, secrets.ErrCipherDisabled
+	}
+
+	summary := RotateSummary{
+		ActiveKeyID: s.Cipher.ActiveKeyID(),
+		Results:     make([]secrets.RotationResult, 0, len(s.Rotators)),
+	}
+	var firstErr error
+	for _, rot := range s.Rotators {
+		if rot.Rotate == nil {
+			continue
+		}
+		res, err := rot.Rotate(ctx)
+		if res.Target == "" {
+			res.Target = rot.ID
+		}
+		if err != nil {
+			if res.Error == "" {
+				res.Error = "rotation_failed"
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+		summary.TotalScanned += res.Scanned
+		summary.TotalRotated += res.Rotated
+		summary.TotalFailed += res.Failed
+		summary.Results = append(summary.Results, res)
+	}
+	if summary.TotalFailed == 0 && firstErr == nil {
+		event.Outcome = audit.Succeeded
+	}
+	return summary, None, firstErr
 }
 
 // Read validates resource, records mandatory audit events, and loads the bound JSON object.

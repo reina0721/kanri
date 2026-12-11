@@ -12,6 +12,7 @@ import (
 	configport "github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/dependency"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/infra/setup"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
@@ -52,6 +53,7 @@ type Inputs struct {
 	Gates    dependency.Factory
 	Clock    clock.Source
 	Random   io.Reader
+	Cipher   secrets.EnvelopeCipher
 }
 
 type Outputs struct {
@@ -103,6 +105,7 @@ type LocalDriverInputs struct {
 	Drivers storage.DriverSink
 	Clock   clock.Source
 	Random  io.Reader
+	Cipher  secrets.EnvelopeCipher
 }
 
 // RegisterLocalDriver contributes the jailed local-filesystem blob driver to "storage.drivers@1".
@@ -110,7 +113,7 @@ func RegisterLocalDriver(in LocalDriverInputs) error {
 	if in.Drivers == nil {
 		return errors.New("integrations.objectstorage.driver-local requires storage drivers receiver")
 	}
-	return in.Drivers.AddDriver(factory.NewLocalDriverFactory(in.Clock, in.Random))
+	return in.Drivers.AddDriver(factory.NewLocalDriverFactory(in.Clock, in.Random, in.Cipher))
 }
 
 type S3DriverInputs struct {

@@ -47,6 +47,8 @@ export interface UserProfile {
   lockedUntil?: string | null
   failedLoginCount?: number
   lifecycleState?: string
+  authenticatorType?: 'none' | 'totp' | 'email' | string
+  mfaEnabled?: boolean
   createdAt?: string
   updatedAt?: string
 }
@@ -115,6 +117,7 @@ export interface Space {
   trashRetentionDays: number
   maxFileSizeBytes?: number
   watermarkEnabled: boolean
+  watermarkOnDownload?: boolean
   watermarkTemplate?: string
   ownerAccountId: string
   ownerTeamId?: string
@@ -362,6 +365,95 @@ export interface AuditFact {
   object: string
   outcome: string
   occurredAt: string
+  chainStream?: string
+  chainSeq?: number
+  prevHash?: string
+  entryHash?: string
+  hashVersion?: number
+}
+
+export interface AuditChainAnomaly {
+  seq: number
+  factId: string
+  kind: string
+  expected?: string
+  actual?: string
+  message: string
+}
+
+export interface AuditChainVerifyResult {
+  stream: string
+  valid: boolean
+  checkedCount: number
+  firstSeq: number
+  lastSeq: number
+  lastHash?: string
+  anchorSeq?: number
+  anchorHash?: string
+  anomalies: AuditChainAnomaly[]
+}
+
+export type AuditSIEMSinkKind = 'syslog_rfc5424' | 'cef' | 'webhook' | 's3_archive'
+
+export interface AuditSIEMSink {
+  sinkId: string
+  name: string
+  kind: AuditSIEMSinkKind
+  enabled: boolean
+  endpoint?: string
+  protocol?: 'tcp' | 'udp' | 'tcp+tls' | string
+  tlsSkipVerify?: boolean
+  authHeaderName?: string
+  hasSecret: boolean
+  bucketPrefix?: string
+  actionPrefixes: string[]
+  lastSeq: number
+  deliveredTotal: number
+  failedTotal: number
+  lastDeliveredAt?: string | null
+  lastError?: string
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateAuditSIEMSinkInput {
+  name: string
+  kind: AuditSIEMSinkKind
+  enabled?: boolean
+  endpoint?: string
+  protocol?: string
+  tlsSkipVerify?: boolean
+  authHeaderName?: string
+  secret?: string
+  bucketPrefix?: string
+  actionPrefixes?: string[]
+}
+
+export interface UpdateAuditSIEMSinkInput {
+  name?: string
+  enabled?: boolean
+  endpoint?: string
+  protocol?: string
+  tlsSkipVerify?: boolean
+  authHeaderName?: string
+  secret?: string
+  clearSecret?: boolean
+  bucketPrefix?: string
+  actionPrefixes?: string[]
+  hasActionPrefixes?: boolean
+}
+
+export interface AuditSIEMDLQEntry {
+  dlqId: string
+  sinkId: string
+  fromSeq: number
+  toSeq: number
+  eventCount: number
+  lastError: string
+  attempts: number
+  createdAt: string
+  updatedAt: string
 }
 
 export interface RuntimeConfigFieldSchema {
@@ -533,6 +625,14 @@ export interface SecretResourceStatus {
   error?: string
 }
 
+export interface SecretsEncryptionStatus {
+  enabled: boolean
+  activeKeyId?: string
+  keyCount: number
+  source: string
+  rotators: string[]
+}
+
 export interface AdminSecretsOverview {
   configured: boolean
   provider: string
@@ -541,6 +641,23 @@ export interface AdminSecretsOverview {
     configured: boolean
     source: string
   }
+  encryption?: SecretsEncryptionStatus
+}
+
+export interface EnvelopeRotationTargetResult {
+  target: string
+  scanned: number
+  rotated: number
+  failed: number
+  error?: string
+}
+
+export interface RotateEnvelopesResult {
+  activeKeyId: string
+  totalScanned: number
+  totalRotated: number
+  totalFailed: number
+  results: EnvelopeRotationTargetResult[]
 }
 
 export interface AdminInvitationItem {
@@ -766,7 +883,7 @@ export const checkReadyz = () =>
 // --- Employees ---
 export async function listAdminUsers(params?: {
   q?: string
-  status?: 'active' | 'banned' | 'muted' | 'locked' | ''
+  status?: 'active' | 'banned' | 'muted' | 'locked' | 'mfa_enabled' | 'mfa_disabled' | ''
   page?: number
   pageSize?: number
 }): Promise<{ items: UserProfile[]; page?: PageMeta }> {
@@ -1041,10 +1158,12 @@ export const createSpace = (body: {
   trashRetentionDays?: number
   maxFileSizeBytes?: number
   watermarkEnabled?: boolean
+  watermarkOnDownload?: boolean
   watermarkTemplate?: string
   ownerTeamId?: string
   quotaBytes?: number
   quotaWarningPercent?: number
+  blueprintId?: string
 }) =>
   apiRequest<Space>({
     method: 'POST',
@@ -1060,6 +1179,7 @@ export const updateSpace = (
     trashRetentionDays?: number
     maxFileSizeBytes?: number
     watermarkEnabled?: boolean
+    watermarkOnDownload?: boolean
     watermarkTemplate?: string
     ownerTeamId?: string
     quotaBytes?: number
@@ -1070,6 +1190,165 @@ export const updateSpace = (
     method: 'PATCH',
     url: `/api/v1/spaces/${encodeURIComponent(spaceId)}`,
     data: body,
+  })
+
+// --- Space Blueprints, Global Templates & Property Schemas ---
+export type PropertyFieldType = 'text' | 'number' | 'select' | 'date' | 'boolean' | 'user'
+
+export interface PropertyFieldDef {
+  key: string
+  label: string
+  type: PropertyFieldType
+  required: boolean
+  options?: string[]
+  defaultValue?: unknown
+}
+
+export interface BlueprintSeedDoc {
+  path: string
+  title?: string
+  content: string
+  tags?: string[]
+  properties?: Record<string, unknown>
+}
+
+export interface SpaceBlueprint {
+  blueprintId: string
+  name: string
+  description?: string
+  icon?: string
+  defaultTrashRetentionDays: number
+  defaultQuotaBytes: number
+  defaultWatermarkEnabled: boolean
+  defaultWatermarkOnDownload: boolean
+  defaultWatermarkTemplate?: string
+  folders: string[]
+  seedDocs: BlueprintSeedDoc[]
+  propertyFields: PropertyFieldDef[]
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SpaceBlueprintInput {
+  name: string
+  description?: string
+  icon?: string
+  defaultTrashRetentionDays?: number
+  defaultQuotaBytes?: number
+  defaultWatermarkEnabled?: boolean
+  defaultWatermarkOnDownload?: boolean
+  defaultWatermarkTemplate?: string
+  folders?: string[]
+  seedDocs?: BlueprintSeedDoc[]
+  propertyFields?: PropertyFieldDef[]
+}
+
+export interface GlobalDocTemplate {
+  templateId: string
+  scope: string
+  spaceId?: string
+  name: string
+  description?: string
+  category?: string
+  defaultFilename?: string
+  content: string
+  defaultTags?: string[]
+  defaultLifecycleStatus?: string
+  defaultCustomProperties?: Record<string, unknown>
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface GlobalDocTemplateInput {
+  name: string
+  description?: string
+  category?: string
+  defaultFilename?: string
+  content: string
+  defaultTags?: string[]
+  defaultLifecycleStatus?: string
+  defaultCustomProperties?: Record<string, unknown>
+}
+
+export interface SpacePropertySchema {
+  spaceId: string
+  fields: PropertyFieldDef[]
+  updatedBy?: string
+  updatedAt?: string
+}
+
+export async function listSpaceBlueprints(): Promise<SpaceBlueprint[]> {
+  const data = await apiRequest<SpaceBlueprint[] | { items?: SpaceBlueprint[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/space-blueprints',
+  })
+  return unwrapList(data)
+}
+
+export const createSpaceBlueprint = (body: SpaceBlueprintInput) =>
+  apiRequest<SpaceBlueprint>({
+    method: 'POST',
+    url: '/api/v1/admin/space-blueprints',
+    data: body,
+  })
+
+export const updateSpaceBlueprint = (blueprintId: string, body: Partial<SpaceBlueprintInput>) =>
+  apiRequest<SpaceBlueprint>({
+    method: 'PATCH',
+    url: `/api/v1/admin/space-blueprints/${encodeURIComponent(blueprintId)}`,
+    data: body,
+  })
+
+export const deleteSpaceBlueprint = (blueprintId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/space-blueprints/${encodeURIComponent(blueprintId)}`,
+  })
+
+export async function listGlobalDocTemplates(): Promise<GlobalDocTemplate[]> {
+  const data = await apiRequest<GlobalDocTemplate[] | { items?: GlobalDocTemplate[] }>({
+    method: 'GET',
+    url: '/api/v1/templates',
+  })
+  return unwrapList(data)
+}
+
+export const createGlobalDocTemplate = (body: GlobalDocTemplateInput) =>
+  apiRequest<GlobalDocTemplate>({
+    method: 'POST',
+    url: '/api/v1/templates',
+    data: body,
+  })
+
+export const updateGlobalDocTemplate = (
+  templateId: string,
+  body: Partial<GlobalDocTemplateInput>,
+) =>
+  apiRequest<GlobalDocTemplate>({
+    method: 'PATCH',
+    url: `/api/v1/templates/${encodeURIComponent(templateId)}`,
+    data: body,
+  })
+
+export const deleteGlobalDocTemplate = (templateId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/templates/${encodeURIComponent(templateId)}`,
+  })
+
+export const getSpacePropertySchema = (spaceId: string) =>
+  apiRequest<SpacePropertySchema>({
+    method: 'GET',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/property-schema`,
+  })
+
+export const putSpacePropertySchema = (spaceId: string, fields: PropertyFieldDef[]) =>
+  apiRequest<SpacePropertySchema>({
+    method: 'PUT',
+    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/property-schema`,
+    data: { fields },
   })
 
 export const archiveSpace = (spaceId: string) =>
@@ -1443,6 +1722,90 @@ export async function exportAuditLogs(
   }
 }
 
+export const verifyAuditChain = (
+  bearerToken: string,
+  body?: {
+    stream?: string
+    fromSeq?: number
+    toSeq?: number
+    from?: string
+    to?: string
+    maxItems?: number
+  },
+) =>
+  apiRequest<AuditChainVerifyResult>({
+    method: 'POST',
+    url: '/api/v1/admin/audit-logs/verify',
+    bearerToken,
+    data: body ?? {},
+  })
+
+export async function listAuditSIEMSinks(bearerToken: string): Promise<AuditSIEMSink[]> {
+  const data = await apiRequest<AuditSIEMSink[] | { items?: AuditSIEMSink[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/audit-siem/sinks',
+    bearerToken,
+  })
+  return unwrapList(data)
+}
+
+export const createAuditSIEMSink = (bearerToken: string, body: CreateAuditSIEMSinkInput) =>
+  apiRequest<AuditSIEMSink>({
+    method: 'POST',
+    url: '/api/v1/admin/audit-siem/sinks',
+    bearerToken,
+    data: body,
+  })
+
+export const updateAuditSIEMSink = (
+  bearerToken: string,
+  sinkId: string,
+  body: UpdateAuditSIEMSinkInput,
+) =>
+  apiRequest<AuditSIEMSink>({
+    method: 'PATCH',
+    url: `/api/v1/admin/audit-siem/sinks/${encodeURIComponent(sinkId)}`,
+    bearerToken,
+    data: body,
+  })
+
+export const deleteAuditSIEMSink = (bearerToken: string, sinkId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/audit-siem/sinks/${encodeURIComponent(sinkId)}`,
+    bearerToken,
+  })
+
+export const testAuditSIEMSink = (bearerToken: string, sinkId: string) =>
+  apiRequest<{ ok: boolean; sinkId: string }>({
+    method: 'POST',
+    url: `/api/v1/admin/audit-siem/sinks/${encodeURIComponent(sinkId)}/test`,
+    bearerToken,
+  })
+
+export async function listAuditSIEMDLQ(
+  bearerToken: string,
+  params?: { sinkId?: string; limit?: number },
+): Promise<AuditSIEMDLQEntry[]> {
+  const data = await apiRequest<AuditSIEMDLQEntry[] | { items?: AuditSIEMDLQEntry[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/audit-siem/dlq',
+    bearerToken,
+    params: {
+      sinkId: params?.sinkId || undefined,
+      limit: params?.limit ?? 50,
+    },
+  })
+  return unwrapList(data)
+}
+
+export const retryAuditSIEMDLQ = (bearerToken: string, dlqId: string) =>
+  apiRequest<{ ok: boolean; dlqId: string }>({
+    method: 'POST',
+    url: `/api/v1/admin/audit-siem/dlq/${encodeURIComponent(dlqId)}/retry`,
+    bearerToken,
+  })
+
 // Re-verify current password (Sudo Mode) to mint a short-lived (15m) session Bearer token
 // for RequireBearerOnly compliance/ops endpoints (audit logs, system update writes, secrets, infra).
 export interface ElevatedBearerResponse {
@@ -1658,6 +2021,13 @@ export const getAdminSecret = (bearerToken: string, resource: string) =>
     bearerToken,
   })
 
+export const rotateAdminSecretEnvelopes = (bearerToken: string) =>
+  apiRequest<RotateEnvelopesResult>({
+    method: 'POST',
+    url: '/api/v1/admin/secrets/rotate-envelopes',
+    bearerToken,
+  })
+
 export const testMailDelivery = (bearerToken: string, recipient: string) =>
   apiRequest<{ accepted: boolean; stage: string; recipient: string }>({
     method: 'POST',
@@ -1791,6 +2161,26 @@ export const getGlobalStorageUsage = () =>
     url: '/api/v1/admin/storage/usage',
   })
 
+export interface StorageUsageHistoryPoint {
+  date: string
+  totalSpaces: number
+  logicalUsedBytes: number
+  trashUsedBytes: number
+  historyUsedBytes: number
+  uniquePhysicalBytes: number
+  blobCount: number
+  recordedAt: string
+}
+
+export async function getStorageUsageHistory(days = 30): Promise<StorageUsageHistoryPoint[]> {
+  const data = await apiRequest<StorageUsageHistoryPoint[] | { items?: StorageUsageHistoryPoint[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/storage/usage/history',
+    params: { days },
+  })
+  return unwrapList(data)
+}
+
 export async function getDepartmentStorageUsage(): Promise<DepartmentStorageUsage[]> {
   const data = await apiRequest<DepartmentStorageUsage[] | { items?: DepartmentStorageUsage[] }>({
     method: 'GET',
@@ -1877,6 +2267,10 @@ export interface DashboardSummary {
   teamsCount?: number
   spacesCount?: number
   syncClientsCount?: number
+  publicSharesCount?: number
+  mfaCoveragePercent?: number
+  activeSessionsCount?: number
+  lockedAccountsCount?: number
   storage?: {
     totalSpaces: number
     uniquePhysicalBytes: number
@@ -1907,6 +2301,333 @@ export const getDashboardSummary = () =>
   apiRequest<DashboardSummary>({
     method: 'GET',
     url: '/api/v1/admin/dashboard/summary',
+  })
+
+// --- Analytics, Security Posture, Active Sessions & Approvals ---
+export interface TopSpaceAnalyticsItem {
+  spaceId: string
+  spaceName: string
+  views: number
+  downloads: number
+  edits: number
+  totalHits: number
+}
+
+export interface TopNodeAnalyticsItem {
+  spaceId: string
+  spaceName: string
+  nodeId: string
+  nodeName: string
+  views: number
+  downloads: number
+  edits: number
+  totalHits: number
+}
+
+export interface TopSpaceAnalytics {
+  days: number
+  spaces: TopSpaceAnalyticsItem[]
+  nodes: TopNodeAnalyticsItem[]
+}
+
+export const getTopSpaceAnalytics = (days = 30, limit = 10) =>
+  apiRequest<TopSpaceAnalytics>({
+    method: 'GET',
+    url: '/api/v1/admin/analytics/spaces/top',
+    params: { days, limit },
+  })
+
+export interface ActivityAnalyticsPoint {
+  date: string
+  dau: number
+  mauRolling30d: number
+}
+
+export interface ActivityAnalytics {
+  days: number
+  todayDau: number
+  wau7d: number
+  mau30d: number
+  totalAccounts: number
+  activeSessionsCount: number
+  series: ActivityAnalyticsPoint[]
+}
+
+export const getActivityAnalytics = (days = 30) =>
+  apiRequest<ActivityAnalytics>({
+    method: 'GET',
+    url: '/api/v1/admin/analytics/activity',
+    params: { days },
+  })
+
+export interface SecurityPostureDailyMetric {
+  date: string
+  loginSuccesses: number
+  loginFailures: number
+  lockoutsTriggered: number
+}
+
+export interface SecurityPosture {
+  days: number
+  totalAccounts: number
+  mfaEnabledCount: number
+  mfaTotpCount: number
+  mfaEmailCount: number
+  mfaCoveragePercent: number
+  currentlyLockedCount: number
+  activeSessionsCount: number
+  dailyMetrics: SecurityPostureDailyMetric[]
+}
+
+export const getSecurityPosture = (days = 30) =>
+  apiRequest<SecurityPosture>({
+    method: 'GET',
+    url: '/api/v1/admin/security/posture',
+    params: { days },
+  })
+
+export interface OrgActiveSession {
+  sessionId: string
+  accountId: string
+  uid: number
+  email: string
+  userAgent?: string
+  maskedIp?: string
+  geoCountry?: string
+  geoRegion?: string
+  geoCity?: string
+  trusted: boolean
+  trustedAt?: string
+  createdAt: string
+  lastSeenAt: string
+  expiresAt: string
+  current: boolean
+}
+
+export async function listOrgActiveSessions(params?: {
+  accountId?: string
+  uid?: number
+  email?: string
+  geoCountry?: string
+  trusted?: boolean
+  page?: number
+  pageSize?: number
+}): Promise<{ items: OrgActiveSession[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<OrgActiveSession[] | { items?: OrgActiveSession[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/sessions',
+    params: {
+      accountId: params?.accountId || undefined,
+      uid: params?.uid || undefined,
+      email: params?.email || undefined,
+      geoCountry: params?.geoCountry || undefined,
+      trusted: params?.trusted === undefined ? undefined : String(params.trusted),
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 30,
+    },
+  })
+  return { items: unwrapList(res.data), page: res.page }
+}
+
+export const revokeOrgSession = (bearerToken: string, sessionId: string) =>
+  apiRequest<{ sessionId: string; accountId: string; revoked: boolean }>({
+    method: 'DELETE',
+    url: `/api/v1/admin/sessions/${encodeURIComponent(sessionId)}`,
+    bearerToken,
+  })
+
+export const bulkRevokeOrgSessions = (
+  bearerToken: string,
+  body: {
+    sessionIds?: string[]
+    accountIds?: string[]
+    inactiveBeforeMs?: number
+  },
+) =>
+  apiRequest<{ revokedCount: number }>({
+    method: 'POST',
+    url: '/api/v1/admin/sessions/revoke-bulk',
+    bearerToken,
+    data: body,
+  })
+
+export interface ApprovalSummary {
+  pendingCount: number
+  approvedCount: number
+  rejectedCount: number
+  withdrawnCount: number
+  expiredCount: number
+  escalatedPendingCount: number
+  overduePendingCount: number
+  avgTurnaroundMs: number
+}
+
+export const getApprovalSummary = () =>
+  apiRequest<ApprovalSummary>({
+    method: 'GET',
+    url: '/api/v1/admin/approvals/summary',
+  })
+
+// --- Compliance Governance (Legal Hold & WORM Retention) ---
+export type LegalHoldScopeType = 'space' | 'folder' | 'node' | 'account'
+
+export interface LegalHold {
+  holdId: string
+  caseNumber?: string
+  name: string
+  reason?: string
+  scopeType: LegalHoldScopeType | string
+  spaceId?: string
+  targetId: string
+  status: 'active' | 'released' | string
+  createdBy?: string
+  createdAt: string
+  releasedBy?: string
+  releasedAt?: string
+  releaseReason?: string
+}
+
+export interface CreateLegalHoldInput {
+  caseNumber?: string
+  name: string
+  reason?: string
+  scopeType: LegalHoldScopeType
+  spaceId?: string
+  targetId: string
+}
+
+export type WORMMode = 'governance' | 'compliance'
+
+export interface WORMPolicy {
+  policyId: string
+  name: string
+  description?: string
+  scopeType: 'space' | 'folder' | string
+  spaceId: string
+  targetId: string
+  retentionDays: number
+  mode: WORMMode | string
+  immutableEdits: boolean
+  enabled: boolean
+  effectiveFrom: string
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateWORMPolicyInput {
+  name: string
+  description?: string
+  scopeType: 'space' | 'folder'
+  spaceId: string
+  targetId: string
+  retentionDays: number
+  mode?: WORMMode
+  immutableEdits?: boolean
+  enabled?: boolean
+}
+
+export interface UpdateWORMPolicyInput {
+  name?: string
+  description?: string
+  retentionDays?: number
+  immutableEdits?: boolean
+  enabled?: boolean
+}
+
+export async function listLegalHolds(params?: {
+  status?: 'active' | 'released' | ''
+  scopeType?: LegalHoldScopeType | ''
+  spaceId?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: LegalHold[]; total: number; page: number; pageSize: number }> {
+  const res = await apiRequest<
+    LegalHold[] | { items?: LegalHold[]; total?: number; page?: number; pageSize?: number }
+  >({
+    method: 'GET',
+    url: '/api/v1/admin/retention/legal-holds',
+    params: {
+      status: params?.status || undefined,
+      scopeType: params?.scopeType || undefined,
+      spaceId: params?.spaceId || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 50,
+    },
+  })
+  const items = unwrapList(res)
+  const total = !Array.isArray(res) && typeof res?.total === 'number' ? res.total : items.length
+  const page = !Array.isArray(res) && typeof res?.page === 'number' ? res.page : (params?.page ?? 1)
+  const pageSize =
+    !Array.isArray(res) && typeof res?.pageSize === 'number' ? res.pageSize : (params?.pageSize ?? 50)
+  return { items, total, page, pageSize }
+}
+
+export const createLegalHold = (bearerToken: string, body: CreateLegalHoldInput) =>
+  apiRequest<LegalHold>({
+    method: 'POST',
+    url: '/api/v1/admin/retention/legal-holds',
+    bearerToken,
+    data: body,
+  })
+
+export const releaseLegalHold = (bearerToken: string, holdId: string, reason?: string) =>
+  apiRequest<LegalHold>({
+    method: 'POST',
+    url: `/api/v1/admin/retention/legal-holds/${encodeURIComponent(holdId)}/release`,
+    bearerToken,
+    data: reason?.trim() ? { reason: reason.trim() } : {},
+  })
+
+export async function listWORMPolicies(params?: {
+  spaceId?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: WORMPolicy[]; total: number; page: number; pageSize: number }> {
+  const res = await apiRequest<
+    WORMPolicy[] | { items?: WORMPolicy[]; total?: number; page?: number; pageSize?: number }
+  >({
+    method: 'GET',
+    url: '/api/v1/admin/retention/worm-policies',
+    params: {
+      spaceId: params?.spaceId || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 50,
+    },
+  })
+  const items = unwrapList(res)
+  const total = !Array.isArray(res) && typeof res?.total === 'number' ? res.total : items.length
+  const page = !Array.isArray(res) && typeof res?.page === 'number' ? res.page : (params?.page ?? 1)
+  const pageSize =
+    !Array.isArray(res) && typeof res?.pageSize === 'number' ? res.pageSize : (params?.pageSize ?? 50)
+  return { items, total, page, pageSize }
+}
+
+export const createWORMPolicy = (bearerToken: string, body: CreateWORMPolicyInput) =>
+  apiRequest<WORMPolicy>({
+    method: 'POST',
+    url: '/api/v1/admin/retention/worm-policies',
+    bearerToken,
+    data: body,
+  })
+
+export const updateWORMPolicy = (
+  bearerToken: string,
+  policyId: string,
+  body: UpdateWORMPolicyInput,
+) =>
+  apiRequest<WORMPolicy>({
+    method: 'PATCH',
+    url: `/api/v1/admin/retention/worm-policies/${encodeURIComponent(policyId)}`,
+    bearerToken,
+    data: body,
+  })
+
+export const deleteWORMPolicy = (bearerToken: string, policyId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/retention/worm-policies/${encodeURIComponent(policyId)}`,
+    bearerToken,
   })
 
 export const getClusterHealth = () =>

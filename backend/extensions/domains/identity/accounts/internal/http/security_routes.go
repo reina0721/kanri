@@ -30,6 +30,18 @@ type SecurityOperations interface {
 	Unmemorialize(context.Context, access.Principal, int64) (api.MemorialRecord, error)
 }
 
+type AnalyticsGovernanceOperations interface {
+	GetActivityAnalytics(context.Context, int) (api.ActivityAnalytics, error)
+	GetSecurityPosture(context.Context, int) (api.SecurityPosture, error)
+	ListOrgSessions(context.Context, api.OrgSessionFilter) (api.OrgSessionList, error)
+	AdminRevokeOrgSession(context.Context, access.Principal, string) (string, error)
+	AdminBulkRevokeOrgSessions(context.Context, access.Principal, api.BulkRevokeSessionsInput) (api.BulkRevokeSessionsResult, error)
+}
+
+type bearerOnlyGuard interface {
+	RequireBearerOnly(string, func(stdhttp.ResponseWriter, *stdhttp.Request, access.Principal)) stdhttp.HandlerFunc
+}
+
 type SecurityActions struct {
 	Operations    SecurityOperations
 	PeerExtractor geoip.PeerExtractor
@@ -56,6 +68,12 @@ func RegisterSecurity(routes transport.Routes, acts SecurityActions, guard Guard
 		},
 		ops: acts.Operations,
 	}
+	requireBearerOrPerm := func(perm string, fn func(stdhttp.ResponseWriter, *stdhttp.Request, access.Principal)) stdhttp.HandlerFunc {
+		if bg, ok := guard.(bearerOnlyGuard); ok {
+			return bg.RequireBearerOnly(perm, fn)
+		}
+		return guard.RequirePermission(perm, fn)
+	}
 	for _, r := range []struct {
 		method, path, permission string
 		handle                   stdhttp.HandlerFunc
@@ -72,6 +90,11 @@ func RegisterSecurity(routes transport.Routes, acts SecurityActions, guard Guard
 		{"POST", "/api/v1/auth/deactivation/cancel", "", e.cancelDeactivation()},
 		{"POST", "/api/v1/admin/users/{uid}/memorialize", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.memorialize)},
 		{"DELETE", "/api/v1/admin/users/{uid}/memorialize", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.unmemorialize)},
+		{"GET", "/api/v1/admin/analytics/activity", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminActivityAnalytics)},
+		{"GET", "/api/v1/admin/security/posture", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminSecurityPosture)},
+		{"GET", "/api/v1/admin/sessions", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminListOrgSessions)},
+		{"DELETE", "/api/v1/admin/sessions/{sessionId}", "admin.accounts.moderate", requireBearerOrPerm("admin.accounts.moderate", e.adminRevokeOrgSession)},
+		{"POST", "/api/v1/admin/sessions/revoke-bulk", "admin.accounts.moderate", requireBearerOrPerm("admin.accounts.moderate", e.adminBulkRevokeOrgSessions)},
 	} {
 		id := r.method + " " + r.path
 		if err := routes.AddRoute(transport.Route{
@@ -365,4 +388,205 @@ func toMemorialData(r api.MemorialRecord) MemorialData {
 		MemorialReason:        r.MemorialReason,
 		MemorialCommentPolicy: r.MemorialCommentPolicy,
 	}
+}
+
+func (e securityEndpoints) adminActivityAnalytics(w stdhttp.ResponseWriter, r *stdhttp.Request, _ access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ag, ok := e.ops.(AnalyticsGovernanceOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	days := 30
+	if raw := strings.TrimSpace(r.URL.Query().Get("days")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 1 && n <= 365 {
+			days = n
+		}
+	}
+	res, err := ag.GetActivityAnalytics(r.Context(), days)
+	if err != nil {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	series := make([]map[string]any, 0, len(res.Series))
+	for _, pt := range res.Series {
+		series = append(series, map[string]any{
+			"date":          pt.Date,
+			"dau":           pt.DAU,
+			"mauRolling30d": pt.MAURolling30d,
+		})
+	}
+	e.responder.OK(w, r, map[string]any{
+		"days":                res.Days,
+		"todayDau":            res.TodayDAU,
+		"wau7d":               res.WAU7d,
+		"mau30d":              res.MAU30d,
+		"totalAccounts":       res.TotalAccounts,
+		"activeSessionsCount": res.ActiveSessionsCount,
+		"series":              series,
+	})
+}
+
+func (e securityEndpoints) adminSecurityPosture(w stdhttp.ResponseWriter, r *stdhttp.Request, _ access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ag, ok := e.ops.(AnalyticsGovernanceOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	days := 30
+	if raw := strings.TrimSpace(r.URL.Query().Get("days")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 1 && n <= 365 {
+			days = n
+		}
+	}
+	res, err := ag.GetSecurityPosture(r.Context(), days)
+	if err != nil {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	metrics := make([]map[string]any, 0, len(res.DailyMetrics))
+	for _, m := range res.DailyMetrics {
+		metrics = append(metrics, map[string]any{
+			"date":              m.Date,
+			"loginSuccesses":    m.LoginSuccesses,
+			"loginFailures":     m.LoginFailures,
+			"lockoutsTriggered": m.LockoutsTriggered,
+		})
+	}
+	e.responder.OK(w, r, map[string]any{
+		"days":                 res.Days,
+		"totalAccounts":        res.TotalAccounts,
+		"mfaEnabledCount":      res.MFAEnabledCount,
+		"mfaTotpCount":         res.MFATOTPCount,
+		"mfaEmailCount":        res.MFAEmailCount,
+		"mfaCoveragePercent":   res.MFACoveragePercent,
+		"currentlyLockedCount": res.CurrentlyLockedCount,
+		"activeSessionsCount":  res.ActiveSessionsCount,
+		"dailyMetrics":         metrics,
+	})
+}
+
+func (e securityEndpoints) adminListOrgSessions(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ag, ok := e.ops.(AnalyticsGovernanceOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	q := r.URL.Query()
+	filter := api.OrgSessionFilter{
+		AccountID:  strings.TrimSpace(q.Get("accountId")),
+		EmailQuery: strings.TrimSpace(q.Get("email")),
+		GeoCountry: strings.TrimSpace(q.Get("geoCountry")),
+		Page:       1,
+		PageSize:   30,
+	}
+	if raw := strings.TrimSpace(q.Get("uid")); raw != "" {
+		if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n > 0 {
+			filter.UID = n
+		}
+	}
+	if raw := strings.TrimSpace(q.Get("trusted")); raw == "true" || raw == "false" {
+		b := raw == "true"
+		filter.Trusted = &b
+	}
+	if raw := strings.TrimSpace(q.Get("page")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			filter.Page = n
+		}
+	}
+	if raw := strings.TrimSpace(q.Get("pageSize")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 200 {
+			filter.PageSize = n
+		}
+	}
+	res, err := ag.ListOrgSessions(r.Context(), filter)
+	if err != nil {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	items := make([]map[string]any, 0, len(res.Items))
+	for _, it := range res.Items {
+		items = append(items, map[string]any{
+			"sessionId":  it.SessionID,
+			"accountId":  it.AccountID,
+			"uid":        it.UID,
+			"email":      it.Email,
+			"userAgent":  it.UserAgent,
+			"maskedIp":   it.MaskedIP,
+			"geoCountry": it.GeoCountry,
+			"geoRegion":  it.GeoRegion,
+			"geoCity":    it.GeoCity,
+			"trusted":    it.Trusted,
+			"trustedAt":  formatOptionalMillis(it.TrustedAt),
+			"createdAt":  formatRFC3339Millis(it.CreatedAt),
+			"lastSeenAt": formatRFC3339Millis(it.LastSeenAt),
+			"expiresAt":  formatRFC3339Millis(it.ExpiresAt),
+			"current":    actor.SessionID != "" && it.SessionID == actor.SessionID,
+		})
+	}
+	e.responder.OK(w, r, items, &transport.Meta{
+		Page: &transport.PageMeta{
+			Page:     filter.Page,
+			PageSize: filter.PageSize,
+			Total:    res.Total,
+			HasMore:  int64(filter.Page*filter.PageSize) < res.Total,
+		},
+	})
+}
+
+func (e securityEndpoints) adminRevokeOrgSession(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ag, ok := e.ops.(AnalyticsGovernanceOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	sid := strings.TrimSpace(r.PathValue("sessionId"))
+	targetAcct, err := ag.AdminRevokeOrgSession(r.Context(), actor, sid)
+	if errors.Is(err, api.ErrCannotRevokeCurrentSession) {
+		e.writeError(w, r, stdhttp.StatusConflict, "accounts.cannot_revoke_current_session", nil)
+		return
+	}
+	if errors.Is(err, api.ErrSessionNotFound) {
+		e.writeError(w, r, stdhttp.StatusNotFound, "accounts.session_not_found", nil)
+		return
+	}
+	if err != nil {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	e.responder.OK(w, r, map[string]any{"sessionId": sid, "accountId": targetAcct, "revoked": true})
+}
+
+func (e securityEndpoints) adminBulkRevokeOrgSessions(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ag, ok := e.ops.(AnalyticsGovernanceOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	var req struct {
+		SessionIDs       []string `json:"sessionIds,omitempty"`
+		AccountIDs       []string `json:"accountIds,omitempty"`
+		InactiveBeforeMs int64    `json:"inactiveBeforeMs,omitempty"`
+	}
+	if !e.responder.Decode(w, r, &req) {
+		return
+	}
+	if len(req.SessionIDs) == 0 && len(req.AccountIDs) == 0 && req.InactiveBeforeMs <= 0 {
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		return
+	}
+	res, err := ag.AdminBulkRevokeOrgSessions(r.Context(), actor, api.BulkRevokeSessionsInput{
+		SessionIDs:       req.SessionIDs,
+		AccountIDs:       req.AccountIDs,
+		InactiveBeforeMs: req.InactiveBeforeMs,
+	})
+	if err != nil {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	e.responder.OK(w, r, map[string]any{"revokedCount": res.RevokedCount})
 }

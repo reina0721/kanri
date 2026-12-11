@@ -50,7 +50,8 @@
     "auditLogs": "監査ログ",
     "storage": "ストレージトポロジ",
     "system": "システム設定・更新",
-    "openWeb": "ユーザー資料空間を開く"
+    "openWeb": "ユーザー資料空間を開く",
+    "compliance": "コンプライアンス・保持管理"
   },
   "common": {
     "create": "作成",
@@ -121,7 +122,74 @@
     "unhealthy": "異常",
     "quickLinks": "クイックアクション",
     "clusterNodesSummary": "ノード: {{online}} / {{total}} オンライン",
-    "storageSummaryTitle": "グローバルストレージ容量概要"
+    "storageSummaryTitle": "グローバルストレージ容量概要",
+    "rangeDays": "{{days}}日",
+    "publicSharesCard": "公開共有リンク",
+    "mfaCoverageCard": "MFA 導入率",
+    "mfaBreakdown": "TOTP: {{totp}} · メール: {{email}}",
+    "activeSessionsCard": "アクティブセッション",
+    "lockedAccountsCard": "ロック中アカウント",
+    "approvalsCard": "承認待ち件数",
+    "approvalsEscalated": "{{count}} 件エスカレーション",
+    "approvalsMeta": "期限超過: {{overdue}} · 平均所要: {{avg}}",
+    "charts": {
+      "storageHistoryTitle": "日次ストレージ容量推移",
+      "storageHistoryDesc": "論理容量と重複排除後の物理 CAS 容量の日次推移 (MB)。",
+      "activityTitle": "組織アクティビティ推移 (DAU / MAU)",
+      "activityDesc": "日次アクティブユーザーと 30 日ローリング月次アクティブユーザー。",
+      "dauSeries": "DAU",
+      "mauSeries": "30日ローリング MAU",
+      "securityPostureTitle": "セキュリティ状況・ロックアウト推移",
+      "securityPostureDesc": "日次ログイン失敗回数とアカウントロックアウト発生件数。",
+      "mfaBadge": "MFA {{pct}}%",
+      "loginFailures": "ログイン失敗",
+      "lockouts": "ロックアウト",
+      "noData": "この期間の推移データはまだ記録されていません。"
+    },
+    "topAnalytics": {
+      "title": "人気スペース・注目ドキュメントランキング",
+      "desc": "過去 {{days}} 日間の閲覧・ダウンロード・編集合計で集計。",
+      "spacesTab": "人気スペース",
+      "docsTab": "人気ドキュメント",
+      "colDocument": "ドキュメント",
+      "colViews": "閲覧",
+      "colDownloads": "ダウンロード",
+      "colEdits": "編集",
+      "colTotal": "合計ヒット"
+    },
+    "sessions": {
+      "openBtn": "アクティブセッション",
+      "inspectHint": "セッションを確認・失効 →",
+      "title": "組織アクティブセッション管理",
+      "subtitle": "全社員の有効なログインセッションを検索し、単体または一括で強制失効できます。",
+      "elevatedDesc": "組織全体のセッション失効には特権 Bearer セッションのロック解除が必要です（自身のセッションは保護されます）。",
+      "filterEmail": "メールアドレスで絞り込み...",
+      "filterAccountId": "Account ID で絞り込み...",
+      "filterCountry": "国コード (例: JP, US)...",
+      "trustAll": "すべての信頼状態",
+      "trustedOnly": "信頼済みデバイスのみ",
+      "untrustedOnly": "未信頼デバイスのみ",
+      "revokeSelectedBtn": "選択中を失効 ({{count}})",
+      "revokeInactiveBtn": "非アクティブを一括失効...",
+      "selectAll": "失効可能なセッションを全選択",
+      "colAccount": "アカウント",
+      "colClient": "クライアント / IP / 地域",
+      "colTrust": "信頼状態",
+      "colActivity": "最終利用 / 有効期限",
+      "currentBadge": "現在のセッション",
+      "trustedBadge": "信頼済み",
+      "untrustedBadge": "未信頼",
+      "revokeBtn": "失効",
+      "revokedToast": "セッションを強制終了しました",
+      "bulkRevokedToast": "{{count}} 件のアクティブセッションを失効しました",
+      "revokeConfirmTitle": "アクティブセッションを失効",
+      "revokeConfirmDesc": "{{email}} のこのセッションを直ちに終了しますか？",
+      "bulkRevokeConfirmTitle": "選択したセッションを一括失効",
+      "bulkRevokeConfirmDesc": "選択中の {{count}} 件のセッションを直ちに終了しますか？自身のセッションは維持されます。",
+      "revokeInactiveTitle": "非アクティブセッションの一括失効",
+      "revokeInactiveDesc": "指定した時間以上操作のないセッションを一括で強制終了します。",
+      "inactiveHoursLabel": "非アクティブ経過時間 (時間)"
+    }
   },
   "users": {
     "title": "社員とアカウント管理",
@@ -239,7 +307,13 @@
       "executeBtn": "オフボーディングを実行",
       "executing": "オフボーディング実行中...",
       "partialWarning": "一部のステップでエラーが発生しました。上記の詳細を確認してください。"
-    }
+    },
+    "mfaCol": "MFA 状態",
+    "statusMfaEnabled": "MFA 有効",
+    "statusMfaDisabled": "MFA 無効",
+    "mfaTotp": "TOTP",
+    "mfaEmail": "メール",
+    "mfaDisabled": "未設定"
   },
   "teams": {
     "title": "部署・チーム管理",
@@ -311,7 +385,72 @@
     "unlimitedPlaceholder": "0 または空欄で無制限",
     "unarchive": "アーカイブ解除",
     "unarchiveConfirm": "アーカイブ済みのスペース「{{name}}」をアクティブに戻しますか？",
-    "unarchivedToast": "スペースのアーカイブを解除しました"
+    "unarchivedToast": "スペースのアーカイブを解除しました",
+    "tabs": {
+      "spaces": "スペース一覧",
+      "blueprints": "スペースブループリント",
+      "templates": "グローバルテンプレート"
+    },
+    "blueprintSelectLabel": "ブループリントから作成（任意）",
+    "blueprintSelectBlank": "空のスペース（ブループリントなし）",
+    "watermarkOnDownload": "ダウンロード時にも透かしを埋め込む",
+    "watermarkOnDownloadHint": "オンラインプレビューに加え、PDF・画像のダウンロード時にも利用者透かしを焼き付けます。",
+    "watermarkOnDownloadBadge": "DL 透かし",
+    "schema": {
+      "openBtn": "プロパティ Schema",
+      "sheetTitle": "プロパティ Schema · {{name}}",
+      "sheetDesc": "このスペース内のドキュメントに適用する構造化メタデータ項目を定義します。",
+      "fieldsLabel": "構造化メタデータ項目",
+      "addFieldBtn": "項目追加",
+      "emptyFields": "カスタムプロパティ項目はまだ定義されていません。",
+      "moveUp": "上へ移動",
+      "moveDown": "下へ移動",
+      "keyLabel": "フィールドキー",
+      "labelCol": "表示ラベル",
+      "typeCol": "型",
+      "defaultValueLabel": "既定値",
+      "requiredLabel": "必須",
+      "optionsLabel": "選択肢（カンマ区切り）",
+      "savedToast": "スペースのプロパティ Schema を保存しました",
+      "types": {
+        "text": "テキスト (text)",
+        "number": "数値 (number)",
+        "select": "選択リスト (select)",
+        "date": "日付 (date)",
+        "boolean": "真偽値 (boolean)",
+        "user": "ユーザー参照 (user)"
+      }
+    },
+    "blueprints": {
+      "desc": "初期フォルダ構造・シードドキュメント・透かし規定値・プロパティ Schema を含む再利用可能なスペース雛形。",
+      "createBtn": "ブループリント作成",
+      "createTitle": "スペースブループリントを作成",
+      "editTitle": "スペースブループリントを編集",
+      "colName": "ブループリント名",
+      "colStructure": "構成内容",
+      "foldersCount": "{{count}} フォルダ",
+      "seedDocsCount": "{{count}} 初期ドキュメント",
+      "fieldsCount": "{{count}} スキーマ項目",
+      "foldersLabel": "初期フォルダパス（1行に1つ）",
+      "foldersHint": "meetings/weekly のようなネストパスも自動作成されます。",
+      "seedDocsLabel": "初期シードドキュメント",
+      "addSeedDocBtn": "シードドキュメント追加",
+      "seedDocTitlePlaceholder": "表示タイトル（任意）",
+      "deleteConfirm": "スペースブループリント「{{name}}」を削除しますか？既存スペースには影響しません。"
+    },
+    "templates": {
+      "desc": "組織内のすべての知識スペースで利用できる共通 Markdown ドキュメントテンプレート。",
+      "createBtn": "グローバルテンプレート作成",
+      "createTitle": "グローバルドキュメントテンプレートを作成",
+      "editTitle": "グローバルドキュメントテンプレートを編集",
+      "colName": "テンプレート名",
+      "colCategory": "カテゴリ",
+      "colFilename": "既定ファイル名",
+      "defaultTagsLabel": "既定タグ（カンマ区切り）",
+      "bodyLabel": "Markdown 本文",
+      "variablesHint": "利用可能な変数: {{title}}, {{date}}, {{author}}",
+      "deleteConfirm": "グローバルテンプレート「{{name}}」を削除しますか？"
+    }
   },
   "acl": {
     "title": "詳細権限センター",
@@ -537,7 +676,11 @@
       "admin_webhooks_read": "Webhook 購読の閲覧",
       "admin_webhooks_write": "Webhook 購読の管理",
       "admin_rbac_read": "RBAC ロールと権限の閲覧",
-      "admin_rbac_write": "RBAC ロールと権限の管理"
+      "admin_rbac_write": "RBAC ロールと権限の管理",
+      "admin_audit_write": "監査ハッシュチェーン検証・SIEM 転送管理",
+      "admin_retention_read": "リーガルホールド・WORM ポリシー閲覧",
+      "admin_retention_write": "リーガルホールド・WORM ポリシー管理",
+      "admin_secrets_write": "暗号化キーエンベロープのローテーション"
     },
     "templatesTitle": "サブ管理者ロールテンプレート（ワンクリック）",
     "templatesDesc": "最小権限の管理者ロールをワンクリックで作成または同期できます。",
@@ -591,12 +734,85 @@
     "exportDialogTitle": "監査ログのエクスポート",
     "exportDialogDesc": "現在の条件に一致するログを改ざん検知用 SHA-256 チェックサム付きで出力します。",
     "exportFormatLabel": "出力形式",
-    "exportMaxRecords": "最大出力件数 (1 - 10,000)",
+    "exportMaxRecords": "最大出力件数 (1 - 100,000)",
     "exportReason": "エクスポート理由",
     "exportReasonPlaceholder": "例: Q4 セキュリティ監査対応",
     "exportSuccess": "{{count}} 件の監査ログをエクスポートしました",
     "exportChecksumTitle": "{{file}}（{{count}} 件）をダウンロードしました · 整合性ダイジェスト",
-    "copySha256": "SHA-256 をコピー"
+    "copySha256": "SHA-256 をコピー",
+    "actorPlaceholder": "社員を選択または uuid:/uid:/ハッシュを入力",
+    "colChainSeq": "チェーン連番",
+    "tabs": {
+      "search": "監査ログ検索",
+      "siem": "SIEM 転送管理"
+    },
+    "detail": {
+      "inspectBtn": "詳細",
+      "title": "監査イベント詳細・ハッシュチェーン証明",
+      "metadataSection": "イベントメタデータ",
+      "hashChainSection": "暗号ハッシュチェーン",
+      "chainStream": "ストリーム",
+      "prevHash": "直前エントリハッシュ",
+      "entryHash": "エントリ SHA-256 ハッシュ"
+    },
+    "verify": {
+      "openBtn": "ハッシュチェーン検証",
+      "title": "監査ハッシュチェーン整合性検証",
+      "desc": "対象期間の SHA-256 チェーン連結を再計算し、チェックポイントアンカーと照合します。",
+      "runBtn": "検証を実行",
+      "statusValid": "ハッシュチェーン検証成功 — 改ざんは検出されませんでした",
+      "statusTampered": "ハッシュチェーンに整合性異常が検出されました",
+      "summaryLine": "{{count}} 件を検証 · 連番 #{{first}} 〜 #{{last}}",
+      "anchorLabel": "チェックポイントアンカー (連番 #{{seq}})",
+      "anomaliesTitle": "検出された異常 ({{count}})",
+      "validToast": "{{count}} 件の監査ログの整合性を確認しました",
+      "invalidToast": "ハッシュチェーン検証で {{count}} 件の異常が見つかりました"
+    },
+    "siem": {
+      "sinksTitle": "SIEM 転送先シンク一覧",
+      "sinksDesc": "改ざん耐性のある監査イベントを Syslog・ArcSight CEF・署名付き Webhook・S3 アーカイブへ転送します。",
+      "addSinkBtn": "SIEM シンク追加",
+      "addSinkTitle": "SIEM 転送シンクを作成",
+      "editSinkTitle": "SIEM 転送シンクを編集",
+      "sinkDialogDesc": "送信プロトコル、署名シークレット、対象アクションプレフィックスを設定します。",
+      "colName": "シンク名",
+      "colKind": "種別",
+      "colTarget": "転送先",
+      "colCursor": "カーソル・配信状況",
+      "colEnabled": "有効",
+      "sinksEmpty": "SIEM 転送シンクはまだ設定されていません。",
+      "deliveryCounts": "成功 {{delivered}} · 失敗 {{failed}}",
+      "testBtn": "接続テスト",
+      "testSuccess": "シンク「{{name}}」の接続テストに成功しました",
+      "deleteConfirm": "SIEM シンク「{{name}}」と関連カーソル・DLQ データを削除しますか？",
+      "kinds": {
+        "syslog_rfc5424": "Syslog (RFC 5424)",
+        "cef": "ArcSight CEF",
+        "webhook": "署名付き Webhook",
+        "s3_archive": "S3 アーカイブ (NDJSON.gz)"
+      },
+      "syslogEndpointLabel": "ホスト:ポート エンドポイント",
+      "protocolLabel": "転送プロトコル",
+      "tlsSkipVerifyLabel": "TLS 証明書検証をスキップ（自己署名用）",
+      "webhookUrlLabel": "Webhook URL (HTTPS)",
+      "authHeaderLabel": "認証ヘッダー名（任意）",
+      "secretLabel": "HMAC / 認証シークレット",
+      "secretPlaceholder": "任意の署名シークレット（保存時に暗号化）",
+      "clearSecretLabel": "保存済みシークレットを削除",
+      "bucketPrefixLabel": "アーカイブオブジェクト接頭辞",
+      "bucketPrefixHint": "現在のオブジェクトストレージへ gzip 圧縮 NDJSON バッチとして書き出します。",
+      "actionPrefixesLabel": "アクションプレフィックス絞り込み（任意）",
+      "actionPrefixesHint": "カンマまたは改行区切り（例: auth., acl.）。空欄時は全イベントを転送します。",
+      "dlqTitle": "デッドレターキュー (DLQ)",
+      "dlqDesc": "送信に失敗した SIEM バッチの確認および手動リトライ。",
+      "allSinks": "すべてのシンク",
+      "dlqColSink": "シンク",
+      "dlqColRange": "連番範囲",
+      "dlqColAttempts": "試行回数",
+      "dlqColError": "最終エラー",
+      "dlqEmpty": "デッドレターキューは空です。",
+      "dlqRetrySuccess": "DLQ バッチを再送しました"
+    }
   },
   "system": {
     "title": "システム設定と運用",
@@ -679,7 +895,30 @@
       "colLastRotated": "最終ローテーション",
       "colVersions": "バージョン数",
       "rotationOn": "有効",
-      "rotationOff": "無効"
+      "rotationOff": "無効",
+      "encryptionTitle": "保存時エンベロープ暗号化キーリング",
+      "encryptionDesc": "アクティブな KEK の状態を確認し、各ドメインの暗号化エンベロープを最新キーで再ラップします。",
+      "encryptionEnabledBadge": "キーリング有効",
+      "encryptionDisabledBadge": "未設定",
+      "activeKeyIdLabel": "アクティブキー ID (KEK)",
+      "keyringCountLabel": "読み込み済みキー数",
+      "keyringSourceLabel": "キーリングソース",
+      "providerLabel": "シークレットプロバイダー",
+      "registeredDomains": "登録済みローテーション対象ドメイン",
+      "rotateBtn": "暗号化エンベロープをローテーション",
+      "rotateConfirmTitle": "暗号化エンベロープをローテーション",
+      "rotateConfirmDesc": "登録済みドメインのすべての永続化暗号エンベロープをアクティブキー「{{keyId}}」で再ラップしますか？",
+      "rotateSuccessToast": "エンベロープのローテーションが完了しました（{{rotated}} 件再ラップ）",
+      "rotatePartialToast": "ローテーション完了（成功 {{rotated}} 件 / 失敗 {{failed}} 件）",
+      "rotationResultTitle": "ローテーション結果 · アクティブキー {{keyId}}",
+      "rotatedCount": "更新 {{count}}",
+      "skippedCount": "スキップ {{count}}",
+      "failedCount": "失敗 {{count}}",
+      "colTarget": "対象ドメイン",
+      "colScanned": "スキャン数",
+      "colRotated": "更新数",
+      "colSkipped": "スキップ",
+      "colFailed": "失敗数"
     },
     "infra": {
       "manageTopologyBtn": "ストレージトポロジ管理",
@@ -1212,7 +1451,10 @@
       "jobCanceled": "ジョブをキャンセルしました",
       "jobRetried": "ジョブを再試行キューに追加しました",
       "cancelJobBtn": "キャンセル",
-      "retryJobBtn": "再試行"
+      "retryJobBtn": "再試行",
+      "historyChartTitle": "日次容量成長推移",
+      "historyChartDesc": "論理使用量と重複排除後の物理 CAS ストレージの日次スナップショット (MB)。",
+      "historyChartEmpty": "容量履歴スナップショットはまだありません。"
     },
     "lifecycle": {
       "idle": "待機中",
@@ -1315,6 +1557,21 @@
         "auto": "auto — 直接送信優先・失敗時自動中継フォールバック",
         "direct": "direct — ブラウザ直接 S3 送信（バケット CORS 必須）"
       }
+    },
+    "localEncryption": {
+      "label": "ローカル保存時の暗号化 (AES-256-GCM)",
+      "hint": "ディスク書き込み前にアクティブなキーリングでチャンク認証暗号化を実行します。"
+    },
+    "s3Encryption": {
+      "modeLabel": "サーバー側暗号化 (SSE)",
+      "hint": "オブジェクトアップロードおよびマルチパートアップロード時に S3 SSE ヘッダーを付与します。",
+      "kmsKeyIdLabel": "KMS キー ID / ARN",
+      "kmsKeyIdPlaceholder": "任意の KMS キー ARN またはエイリアス (SSE-KMS 時)",
+      "options": {
+        "none": "なし（バケット既定）",
+        "sse-s3": "AES-256 (SSE-S3)",
+        "sse-kms": "AWS KMS (SSE-KMS)"
+      }
     }
   },
   "elevated": {
@@ -1338,5 +1595,76 @@
     "unlockedToast": "15 分間の特権運用セッションを解除しました",
     "lockedToast": "特権運用セッションをロックしました",
     "unlockRequired": "先に「パスワードで解除」から特権運用セッションを有効にしてください"
+  },
+  "compliance": {
+    "title": "コンプライアンス・保持管理",
+    "subtitle": "知識スペース全体でリーガルホールド（訴訟保全）と WORM 不変保持ポリシーを統制します",
+    "elevatedDesc": "リーガルホールドの作成・解除および WORM ポリシーの変更には特権 Bearer セッションが必要です。",
+    "tabs": {
+      "holds": "リーガルホールド",
+      "worm": "WORM 保持ポリシー"
+    },
+    "scopes": {
+      "space": "スペース",
+      "folder": "フォルダ",
+      "node": "ドキュメント / ノード",
+      "account": "社員アカウント"
+    },
+    "holds": {
+      "title": "リーガルホールド一覧",
+      "desc": "有効なリーガルホールド対象の項目は、明示的に解除されるまで完全削除・パージできません。",
+      "statusActive": "保全中",
+      "statusReleased": "解除済み",
+      "allScopes": "すべての範囲",
+      "createBtn": "リーガルホールド作成",
+      "colCase": "案件 / 保全名",
+      "colScope": "対象範囲",
+      "colReason": "保全理由",
+      "colTimestamps": "作成 / 解除日時",
+      "releaseReasonInline": "解除理由: {{reason}}",
+      "releasedAtLabel": "解除日時",
+      "releaseBtn": "保全解除",
+      "createDialogTitle": "リーガルホールドを作成",
+      "createDialogDesc": "指定範囲に対して削除不可の法務保全ロックを即時適用します。",
+      "nameLabel": "保全名",
+      "caseNumberLabel": "案件番号",
+      "scopeTypeLabel": "範囲タイプ",
+      "targetIdLabel": "対象 ID (フォルダ / ノード / アカウント ID)",
+      "targetIdPlaceholder": "対象 ID を入力",
+      "reasonPlaceholder": "法務案件・監査参照情報",
+      "releaseDialogTitle": "リーガルホールドを解除",
+      "releaseDialogDesc": "リーガルホールド「{{name}}」を解除しますか？通常の保持・削除ルールが再開されます。",
+      "releaseReasonLabel": "解除理由",
+      "releaseReasonPlaceholder": "例: 法務部門の承認により案件終了",
+      "createdToast": "リーガルホールドを作成・適用しました",
+      "releasedToast": "リーガルホールドを解除しました"
+    },
+    "worm": {
+      "title": "WORM 不変保持ポリシー",
+      "desc": "保持期間満了前の削除を防止し、任意で編集上書きも禁止する WORM ロックを管理します。",
+      "allSpaces": "すべてのスペース",
+      "createBtn": "WORM ポリシー作成",
+      "colName": "ポリシー名",
+      "colScope": "適用範囲",
+      "colMode": "ロックモード",
+      "colRetention": "保持期間",
+      "modeGovernance": "ガバナンスモード",
+      "modeCompliance": "コンプライアンスモード（不可逆）",
+      "retentionDaysValue": "{{days}} 日",
+      "immutableEditsBadge": "編集上書き禁止",
+      "enabledBadge": "有効",
+      "disabledBadge": "無効",
+      "complianceImmutableTooltip": "有効なコンプライアンスモード WORM ポリシーは削除・期間短縮できません",
+      "createDialogTitle": "WORM 保持ポリシーを作成",
+      "editDialogTitle": "WORM 保持ポリシーを編集",
+      "dialogDesc": "最小保持日数と不変ロックレベルを設定します。",
+      "folderNodeIdLabel": "対象フォルダノード ID",
+      "retentionDaysLabel": "保持日数",
+      "complianceModeWarning": "警告: コンプライアンスモードは厳格に不可逆です。有効化すると保持期間満了までスーパー管理者であっても削除・無効化・期間短縮ができません。",
+      "immutableEditsLabel": "コンテンツ上書きも禁止（厳格不変）",
+      "immutableEditsHint": "保持期間中の削除禁止に加え、ファイル内容の上書き編集も拒否します。",
+      "enabledLabel": "ポリシーを有効化",
+      "deleteConfirm": "ガバナンスモード WORM ポリシー「{{name}}」を削除しますか？"
+    }
   }
 }

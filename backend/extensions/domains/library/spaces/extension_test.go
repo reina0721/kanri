@@ -549,7 +549,12 @@ func TestSpacesDescriptorPartialUniqueAndInspection(t *testing.T) {
 	if !slices.Equal(desc.TxPartners, []string{"domains.acl"}) {
 		t.Fatalf("expected TxPartners=[domains.acl], got %v", desc.TxPartners)
 	}
-	expectedCols := []string{"kb_spaces", "kb_nodes", "kb_node_versions", "kb_space_revisions", "kb_shares", "kb_share_views", "kb_bookmarks"}
+	expectedCols := []string{
+		"kb_spaces", "kb_nodes", "kb_node_versions", "kb_space_revisions",
+		"kb_shares", "kb_share_views", "kb_bookmarks",
+		"kb_node_links", "kb_doc_templates", "kb_space_blueprints",
+		"kb_space_property_schemas", "storage_capacity_snapshots", "kb_daily_node_metrics",
+	}
 	if !slices.Equal(desc.Collections, expectedCols) {
 		t.Fatalf("unexpected collections: %v", desc.Collections)
 	}

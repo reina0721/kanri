@@ -14,6 +14,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
@@ -26,6 +27,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
+	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/httpapi"
 	smaint "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/maintenance"
 	domain "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
@@ -41,6 +43,17 @@ func RegisterSetup(in SetupInputs) error {
 		return errors.New("domains.spaces.setup requires storage descriptor receiver")
 	}
 	return in.Descriptors.AddDescriptor(store.Descriptor())
+}
+
+type SchemaInputs struct {
+	Schemas runtimecfg.SchemaSink
+}
+
+func RegisterSchema(in SchemaInputs) error {
+	if in.Schemas == nil {
+		return errors.New("domains.spaces.schema requires runtimecfg schema sink")
+	}
+	return in.Schemas.AddSchema(cfgpkg.Schema())
 }
 
 type NodeLookupInputs struct {
@@ -92,6 +105,9 @@ type StoreInputs struct {
 	Events           domainevents.Dispatcher
 	Locks            store.LocksChecker
 	Search           store.FulltextSearchProvider
+	Retention        store.RetentionGuard
+	PreviewConverter docpreview.Converter
+	Notifications    store.NotificationsDispatcher
 }
 
 type StoreOutputs struct {
@@ -114,10 +130,13 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		Teams:      in.Teams,
 		RuntimeCfg: in.RuntimeCfg,
 		Events:     in.Events,
-		Locks:      in.Locks,
-		Search:     in.Search,
-		Cache:      in.Cache,
-		Broker:     in.Broker,
+		Locks:            in.Locks,
+		Search:           in.Search,
+		Cache:            in.Cache,
+		Broker:           in.Broker,
+		Retention:        in.Retention,
+		PreviewConverter: in.PreviewConverter,
+		Notifications:    in.Notifications,
 	})
 	in.Router.For(store.OwnerID).OnSwitch(st.PurgeCaches)
 	if in.Units != nil {
@@ -199,16 +218,20 @@ func RegisterChannelAuth(in ChannelAuthInputs) error {
 }
 
 type MaintenanceOpsInputs struct {
-	Router       datastore.Router
-	ACLLifecycle store.ACLLifecycle
-	Broker       realtime.Broker
+	Router        datastore.Router
+	ACLLifecycle  store.ACLLifecycle
+	Broker        realtime.Broker
+	Retention     store.RetentionGuard
+	RuntimeCfg    runtimecfg.Reader
+	Notifications store.NotificationsDispatcher
+	Blobs         store.BlobStore
 }
 
 func BindMaintenanceOps(in MaintenanceOpsInputs) (out api.MaintenanceOps, err error) {
 	if in.Router == nil {
 		return nil, errors.New("domains.spaces.maintenance-ops requires datastore router")
 	}
-	return store.NewMaintenanceOpsWithBroker(in.Router, in.ACLLifecycle, in.Broker), nil
+	return store.NewMaintenanceOpsFull(in.Router, in.ACLLifecycle, in.Broker, in.Retention, in.RuntimeCfg, in.Notifications, in.Blobs), nil
 }
 
 type WorkerInputs struct {
@@ -298,7 +321,7 @@ func RegisterWorker(in WorkerInputs) error {
 	}); err != nil {
 		return err
 	}
-	return in.Schedules.AddSchedule(jobs.ScheduleSpec{
+	if err := in.Schedules.AddSchedule(jobs.ScheduleSpec{
 		ID:       "spaces.usage-reconcile-schedule",
 		Queue:    jobs.QueueHeavy,
 		Kind:     "spaces.usage-reconcile",
@@ -307,6 +330,78 @@ func RegisterWorker(in WorkerInputs) error {
 			_, d := loadStorageIntervals(ctx, in.RuntimeCfg)
 			return d
 		},
+	}); err != nil {
+		return err
+	}
+	if err := in.Handlers.AddHandler(jobs.HandlerSpec{
+		ID:    "spaces.review-reminders",
+		Queue: jobs.QueueHeavy,
+		Kind:  "spaces.review-reminders",
+		Lease: 10 * time.Minute,
+		Handle: func(ctx context.Context, job jobs.JobContext) error {
+			type reviewReminderOps interface {
+				SendReviewReminders(ctx context.Context, now int64) (int64, error)
+			}
+			ext, ok := in.Ops.(reviewReminderOps)
+			if !ok {
+				return nil
+			}
+			reminded, err := ext.SendReviewReminders(ctx, clock.Now(in.Clock).UnixMilli())
+			if err != nil {
+				return err
+			}
+			if job.SetResult != nil {
+				// Best-effort job result telemetry.
+				_ = job.SetResult(ctx, map[string]any{"reminded": reminded})
+			}
+			return nil
+		},
+	}); err != nil {
+		return err
+	}
+	if err := in.Schedules.AddSchedule(jobs.ScheduleSpec{
+		ID:       "spaces.review-reminders-schedule",
+		Queue:    jobs.QueueHeavy,
+		Kind:     "spaces.review-reminders",
+		Interval: 12 * time.Hour,
+		IntervalProvider: func(ctx context.Context) time.Duration {
+			cfg := cfgpkg.Load(ctx, in.RuntimeCfg)
+			return time.Duration(cfg.ReviewReminderIntervalHours) * time.Hour
+		},
+	}); err != nil {
+		return err
+	}
+	if err := in.Handlers.AddHandler(jobs.HandlerSpec{
+		ID:    "spaces.capacity-snapshot",
+		Queue: jobs.QueueHeavy,
+		Kind:  "spaces.capacity-snapshot",
+		Lease: 10 * time.Minute,
+		Handle: func(ctx context.Context, job jobs.JobContext) error {
+			type capacitySnapshotOps interface {
+				RecordCapacitySnapshot(ctx context.Context, now int64) (api.StorageCapacitySnapshot, error)
+			}
+			ext, ok := in.Ops.(capacitySnapshotOps)
+			if !ok {
+				return nil
+			}
+			snap, err := ext.RecordCapacitySnapshot(ctx, clock.Now(in.Clock).UnixMilli())
+			if err != nil {
+				return err
+			}
+			if job.SetResult != nil {
+				// Best-effort job result telemetry.
+				_ = job.SetResult(ctx, map[string]any{"date": snap.Date, "logicalUsedBytes": snap.LogicalUsedBytes})
+			}
+			return nil
+		},
+	}); err != nil {
+		return err
+	}
+	return in.Schedules.AddSchedule(jobs.ScheduleSpec{
+		ID:       "spaces.capacity-snapshot-schedule",
+		Queue:    jobs.QueueHeavy,
+		Kind:     "spaces.capacity-snapshot",
+		Interval: 24 * time.Hour,
 	})
 }
 

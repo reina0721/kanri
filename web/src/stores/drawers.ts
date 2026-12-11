@@ -6,6 +6,11 @@ export type DrawerState =
   | { type: 'acl'; spaceId: string; node?: SpaceNode | null }
   | { type: 'history'; spaceId: string; node?: SpaceNode | null; initialTab?: 'versions' | 'activity' | 'sync' }
   | { type: 'share'; spaceId: string; node: SpaceNode }
+  | {
+      type: 'approvals'
+      spaceId?: string | null
+      initialTab?: 'pending_my_review' | 'submitted' | 'space'
+    }
 
 interface DrawersStore {
   active: DrawerState
@@ -16,6 +21,10 @@ interface DrawersStore {
     initialTab?: 'versions' | 'activity' | 'sync',
   ) => void
   openShare: (spaceId: string, node: SpaceNode) => void
+  openApprovals: (
+    spaceId?: string | null,
+    initialTab?: 'pending_my_review' | 'submitted' | 'space',
+  ) => void
   close: () => void
 }
 
@@ -25,5 +34,7 @@ export const useDrawersStore = create<DrawersStore>((set) => ({
   openHistory: (spaceId, node = null, initialTab) =>
     set({ active: { type: 'history', spaceId, node, initialTab } }),
   openShare: (spaceId, node) => set({ active: { type: 'share', spaceId, node } }),
+  openApprovals: (spaceId = null, initialTab = 'pending_my_review') =>
+    set({ active: { type: 'approvals', spaceId, initialTab } }),
   close: () => set({ active: { type: null } }),
 }))

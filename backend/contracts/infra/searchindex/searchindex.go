@@ -6,34 +6,42 @@ import "context"
 
 // Document represents one indexable knowledge node and its extracted text body.
 type Document struct {
-	ID        string
-	SpaceID   string
-	NodeID    string
-	Kind      string
-	Name      string
-	Path      string
-	Tags      []string
-	MIMEType  string
-	Content   string
-	UpdatedBy string
-	SizeBytes int64
-	UpdatedAt int64
+	ID              string
+	SpaceID         string
+	NodeID          string
+	Kind            string
+	Name            string
+	Path            string
+	Tags            []string
+	MIMEType        string
+	Content         string
+	UpdatedBy       string
+	OwnerAccountID  string
+	LifecycleStatus string
+	NextReviewAt    int64
+	Properties      []string // Flattened "key=value" tokens for exact metadata facet filtering.
+	SizeBytes       int64
+	UpdatedAt       int64
 }
 
 // Query specifies a full-text search query scoped by optional spaces, kind, and facet filters.
 type Query struct {
-	Text          string
-	SpaceIDs      []string
-	Kind          string
-	Tags          []string
-	MIMEPrefix    string
-	UpdatedAfter  int64
-	UpdatedBefore int64
-	UpdatedBy     string
-	MinBytes      int64
-	MaxBytes      int64
-	Limit         int
-	Offset        int
+	Text            string
+	SpaceIDs        []string
+	Kind            string
+	Tags            []string
+	MIMEPrefix      string
+	UpdatedAfter    int64
+	UpdatedBefore   int64
+	UpdatedBy       string
+	OwnerAccountID  string
+	LifecycleStatus string
+	ReviewDueBefore int64
+	Properties      []string
+	MinBytes        int64
+	MaxBytes        int64
+	Limit           int
+	Offset          int
 }
 
 // Hit represents one ranked search result returned by the search backend.

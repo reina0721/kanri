@@ -13,12 +13,16 @@ vi.mock('@/features/preview/PdfCanvasViewer', () => ({
   ),
 }))
 
-vi.mock('@/lib/api/shares', () => ({
-  peekShareLink: vi.fn(),
-  accessShareLink: vi.fn(),
-  listShareTree: vi.fn(),
-  accessShareNode: vi.fn(),
-}))
+vi.mock('@/lib/api/shares', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/shares')>()
+  return {
+    ...actual,
+    peekShareLink: vi.fn(),
+    accessShareLink: vi.fn(),
+    listShareTree: vi.fn(),
+    accessShareNode: vi.fn(),
+  }
+})
 
 function renderShareRoute(token = 'tok-123') {
   return render(
@@ -208,6 +212,10 @@ describe('ShareLandingPage', () => {
     renderShareRoute('tok-folder')
 
     const childBtn = await screen.findByText('brochure.pdf')
+    expect(screen.getByTestId('share-download-zip-btn')).toHaveAttribute(
+      'href',
+      '/api/v1/shares/tok-folder/archive.zip',
+    )
     fireEvent.click(childBtn)
 
     await waitFor(() => {

@@ -186,6 +186,11 @@
           "from": "result.VanityUID",
           "name": "accounts.vanity-uid",
           "version": "1.0.0"
+        },
+        {
+          "from": "result.SecuritySummary",
+          "name": "accounts.security-summary",
+          "version": "1.0.0"
         }
       ]
     },
@@ -552,7 +557,12 @@
             "POST /api/v1/me/deactivation",
             "POST /api/v1/auth/deactivation/cancel",
             "POST /api/v1/admin/users/{uid}/memorialize",
-            "DELETE /api/v1/admin/users/{uid}/memorialize"
+            "DELETE /api/v1/admin/users/{uid}/memorialize",
+            "GET /api/v1/admin/analytics/activity",
+            "GET /api/v1/admin/security/posture",
+            "GET /api/v1/admin/sessions",
+            "DELETE /api/v1/admin/sessions/{sessionId}",
+            "POST /api/v1/admin/sessions/revoke-bulk"
           ]
         }
       ]

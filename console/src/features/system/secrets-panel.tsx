@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   CheckCircle2,
   Eye,
@@ -7,7 +7,9 @@ import {
   Info,
   KeyRound,
   Loader2,
+  Lock,
   RefreshCw,
+  RotateCw,
   Search,
   ShieldCheck,
 } from 'lucide-react'
@@ -28,16 +30,20 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 
 export function SecretsPanel() {
   const { t } = useTranslation()
   const bearerToken = useAuthStore((s) => s.bearerToken)
+  const canWriteSecrets = useAuthStore((s) => s.hasPermission('admin.secrets.write'))
 
   const [resource, setResource] = useState('')
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<adminAPI.AdminSecretPayload | null>(null)
   const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({})
+  const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false)
+  const [rotationResult, setRotationResult] = useState<adminAPI.RotateEnvelopesResult | null>(null)
 
   const overviewQ = useQuery({
     queryKey: ['admin-secrets-overview', bearerToken],
@@ -47,6 +53,31 @@ export function SecretsPanel() {
   })
   const overview = bearerToken.trim() ? (overviewQ.data ?? null) : null
   const activeResult = bearerToken.trim() ? result : null
+  const encryption = overview?.encryption
+
+  const rotateMut = useMutation({
+    mutationFn: () => {
+      const tok = bearerToken.trim()
+      if (!tok) return Promise.reject(new Error(t('elevated.unlockRequired')))
+      return adminAPI.rotateAdminSecretEnvelopes(tok)
+    },
+    onSuccess: (res) => {
+      setRotationResult(res)
+      setRotateConfirmOpen(false)
+      if (res.totalFailed > 0) {
+        toast.warning(
+          t('system.secrets.rotatePartialToast', {
+            rotated: res.totalRotated,
+            failed: res.totalFailed,
+          }),
+        )
+      } else {
+        toast.success(t('system.secrets.rotateSuccessToast', { rotated: res.totalRotated }))
+      }
+      void overviewQ.refetch()
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
 
   const handleInspect = async (
     e?: React.FormEvent,
@@ -83,6 +114,166 @@ export function SecretsPanel() {
           if (resource.trim()) void handleInspect(undefined, tok)
         }}
       />
+
+      {overview && (
+        <Card data-testid='secrets-encryption-card'>
+          <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-2 pb-3'>
+            <div>
+              <CardTitle className='flex items-center gap-2 text-base'>
+                <Lock className='size-4 text-primary' />
+                <span>{t('system.secrets.encryptionTitle')}</span>
+                <Badge variant={encryption?.enabled ? 'secondary' : 'outline'}>
+                  {encryption?.enabled
+                    ? t('system.secrets.encryptionEnabledBadge')
+                    : t('system.secrets.encryptionDisabledBadge')}
+                </Badge>
+              </CardTitle>
+              <CardDescription className='text-xs'>
+                {t('system.secrets.encryptionDesc')}
+              </CardDescription>
+            </div>
+            {canWriteSecrets && (
+              <Button
+                type='button'
+                size='sm'
+                variant='destructive'
+                disabled={!encryption?.enabled || !bearerToken.trim() || rotateMut.isPending}
+                onClick={() => setRotateConfirmOpen(true)}
+                data-testid='secrets-rotate-envelopes-btn'
+              >
+                {rotateMut.isPending ? (
+                  <Loader2 className='mr-1.5 size-3.5 animate-spin' />
+                ) : (
+                  <RotateCw className='mr-1.5 size-3.5' />
+                )}
+                {t('system.secrets.rotateBtn')}
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent className='space-y-4'>
+            <div className='grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4'>
+              <div className='rounded-lg border p-2.5'>
+                <p className='text-muted-foreground'>{t('system.secrets.activeKeyIdLabel')}</p>
+                <p className='mt-1 font-mono text-sm font-semibold' data-testid='secrets-active-key-id'>
+                  {encryption?.activeKeyId || '—'}
+                </p>
+              </div>
+              <div className='rounded-lg border p-2.5'>
+                <p className='text-muted-foreground'>{t('system.secrets.keyringCountLabel')}</p>
+                <p className='mt-1 font-mono text-sm font-semibold'>
+                  {encryption?.keyCount ?? 0}
+                </p>
+              </div>
+              <div className='rounded-lg border p-2.5'>
+                <p className='text-muted-foreground'>{t('system.secrets.keyringSourceLabel')}</p>
+                <p className='mt-1 font-mono text-sm font-semibold'>
+                  {encryption?.source || 'none'}
+                </p>
+              </div>
+              <div className='rounded-lg border p-2.5'>
+                <p className='text-muted-foreground'>{t('system.secrets.providerLabel')}</p>
+                <p className='mt-1 font-mono text-sm font-semibold'>
+                  {overview.provider || 'local'}
+                </p>
+              </div>
+            </div>
+
+            {(encryption?.rotators?.length ?? 0) > 0 && (
+              <div className='flex flex-wrap items-center gap-1.5 text-xs'>
+                <span className='text-muted-foreground'>{t('system.secrets.registeredDomains')}:</span>
+                {encryption!.rotators.map((rot) => (
+                  <Badge key={rot} variant='outline' className='font-mono text-[10px]'>
+                    {rot}
+                  </Badge>
+                ))}
+              </div>
+            )}
+
+            {rotationResult && (
+              <div
+                className='space-y-3 rounded-lg border bg-muted/20 p-3'
+                data-testid='secrets-rotation-result'
+              >
+                <div className='flex flex-wrap items-center justify-between gap-2 text-xs'>
+                  <span className='font-semibold'>
+                    {t('system.secrets.rotationResultTitle', {
+                      keyId: rotationResult.activeKeyId,
+                    })}
+                  </span>
+                  <div className='flex flex-wrap gap-1.5 font-mono text-[11px]'>
+                    <Badge variant='secondary'>
+                      {t('system.secrets.rotatedCount', { count: rotationResult.totalRotated })}
+                    </Badge>
+                    <Badge variant='outline'>
+                      {t('system.secrets.skippedCount', {
+                        count: Math.max(
+                          0,
+                          rotationResult.totalScanned -
+                            rotationResult.totalRotated -
+                            rotationResult.totalFailed,
+                        ),
+                      })}
+                    </Badge>
+                    {rotationResult.totalFailed > 0 && (
+                      <Badge variant='destructive'>
+                        {t('system.secrets.failedCount', { count: rotationResult.totalFailed })}
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+                <div className='rounded-md border bg-background'>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className='text-xs'>{t('system.secrets.colTarget')}</TableHead>
+                        <TableHead className='text-right text-xs'>
+                          {t('system.secrets.colScanned')}
+                        </TableHead>
+                        <TableHead className='text-right text-xs'>
+                          {t('system.secrets.colRotated')}
+                        </TableHead>
+                        <TableHead className='text-right text-xs'>
+                          {t('system.secrets.colSkipped')}
+                        </TableHead>
+                        <TableHead className='text-right text-xs'>
+                          {t('system.secrets.colFailed')}
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {rotationResult.results.map((row) => {
+                        const skipped = Math.max(0, row.scanned - row.rotated - row.failed)
+                        return (
+                          <TableRow key={row.target}>
+                            <TableCell className='font-mono text-xs'>
+                              <div>{row.target}</div>
+                              {row.error && (
+                                <div className='text-[11px] text-destructive'>{row.error}</div>
+                              )}
+                            </TableCell>
+                            <TableCell className='text-right font-mono text-xs'>
+                              {row.scanned}
+                            </TableCell>
+                            <TableCell className='text-right font-mono text-xs font-medium text-emerald-700 dark:text-emerald-300'>
+                              {row.rotated}
+                            </TableCell>
+                            <TableCell className='text-right font-mono text-xs text-muted-foreground'>
+                              {skipped}
+                            </TableCell>
+                            <TableCell className='text-right font-mono text-xs text-destructive'>
+                              {row.failed}
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {overview && (
         <Card>
@@ -280,6 +471,20 @@ export function SecretsPanel() {
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={rotateConfirmOpen}
+        onOpenChange={setRotateConfirmOpen}
+        destructive
+        title={t('system.secrets.rotateConfirmTitle')}
+        desc={t('system.secrets.rotateConfirmDesc', {
+          keyId: encryption?.activeKeyId || 'active',
+        })}
+        confirmText={t('system.secrets.rotateBtn')}
+        cancelBtnText={t('common.cancel')}
+        isLoading={rotateMut.isPending}
+        handleConfirm={() => rotateMut.mutate()}
+      />
     </div>
   )
 }

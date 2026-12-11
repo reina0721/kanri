@@ -9,6 +9,20 @@
   },
   "units": [
     {
+      "id": "domains.auditquery.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.auditquery"
+          ],
+          "to": "in.Descriptors"
+        }
+      ]
+    },
+    {
       "id": "domains.auditquery.schema",
       "register": "RegisterSchema",
       "contributes": [
@@ -16,9 +30,78 @@
           "slot": "runtimecfg.schemas",
           "major": 1,
           "ids": [
-            "auditquery"
+            "auditquery",
+            "audit.siem"
           ],
           "to": "in.Schemas"
+        }
+      ]
+    },
+    {
+      "id": "domains.auditquery.siem",
+      "register": "BindSIEM",
+      "unitSink": "in.Units",
+      "requires": [
+        {
+          "name": "datastore.router",
+          "range": "1.0",
+          "to": "in.Router"
+        },
+        {
+          "name": "audit.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Reader"
+        },
+        {
+          "name": "objectstore.router",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Objects"
+        },
+        {
+          "name": "outboundhttp.safe-client",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.SafeHTTP"
+        },
+        {
+          "name": "secrets.envelope",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Cipher"
+        },
+        {
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.RuntimeCfg"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
+        },
+        {
+          "name": "telemetry.logger",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Logger"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "auditquery.siem",
+          "version": "1.0.0"
         }
       ]
     },
@@ -32,6 +115,13 @@
           "optional": true,
           "fallback": "empty",
           "to": "in.Reader"
+        },
+        {
+          "name": "auditquery.siem",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.SIEM"
         },
         {
           "name": "sessionguard.decisions",
@@ -78,9 +168,25 @@
           "major": 1,
           "ids": [
             "GET /api/v1/admin/audit-logs",
-            "POST /api/v1/admin/audit-logs/export"
+            "POST /api/v1/admin/audit-logs/export",
+            "POST /api/v1/admin/audit-logs/verify",
+            "GET /api/v1/admin/audit-siem/sinks",
+            "POST /api/v1/admin/audit-siem/sinks",
+            "PATCH /api/v1/admin/audit-siem/sinks/{sinkId}",
+            "DELETE /api/v1/admin/audit-siem/sinks/{sinkId}",
+            "POST /api/v1/admin/audit-siem/sinks/{sinkId}/test",
+            "GET /api/v1/admin/audit-siem/dlq",
+            "POST /api/v1/admin/audit-siem/dlq/{dlqId}/retry"
           ],
           "to": "in.Routes"
+        },
+        {
+          "slot": "secrets.envelope-rotators",
+          "major": 1,
+          "ids": [
+            "auditquery-siem"
+          ],
+          "to": "in.Rotators"
         }
       ]
     }

@@ -91,6 +91,14 @@ paths:
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: Organization-wide space inventory }
+    post:
+      operationId: adminCreateSpace
+      tags: [library, admin]
+      summary: Create a new knowledge space from the admin console, optionally scaffolded from a blueprint
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "201": { description: Space created }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/spaces/{spaceId}/tree:
     get:
       operationId: listSpaceTree
@@ -497,6 +505,10 @@ paths:
         - { name: updatedAfter, in: query, required: false, schema: { type: string } }
         - { name: updatedBefore, in: query, required: false, schema: { type: string } }
         - { name: updatedBy, in: query, required: false, schema: { type: string } }
+        - { name: ownerAccountId, in: query, required: false, schema: { type: string } }
+        - { name: lifecycleStatus, in: query, required: false, schema: { type: string, enum: [draft, in_review, published, archived] } }
+        - { name: reviewDueBefore, in: query, required: false, schema: { type: string } }
+        - { name: prop, in: query, required: false, schema: { type: string }, description: Repeated custom property facet in key=value format }
         - { name: minBytes, in: query, required: false, schema: { type: integer } }
         - { name: maxBytes, in: query, required: false, schema: { type: integer } }
         - { name: page, in: query, required: false, schema: { type: integer } }
@@ -573,6 +585,300 @@ paths:
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: Reconciliation summary }
+  /api/v1/admin/storage/usage/history:
+    get:
+      operationId: adminGetStorageUsageHistory
+      tags: [library, admin]
+      summary: Retrieve daily historical storage capacity snapshots
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, default: 30 } }
+      responses:
+        "200": { description: Daily capacity snapshots }
+  /api/v1/admin/analytics/spaces/top:
+    get:
+      operationId: adminGetTopSpaceAnalytics
+      tags: [library, admin]
+      summary: Retrieve top spaces and documents ranked by views, downloads, and edits
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, default: 30 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 10 } }
+      responses:
+        "200": { description: Top space and document analytics }
+  /api/v1/spaces/{spaceId}/nodes/batch/move:
+    post:
+      operationId: batchMoveSpaceNodes
+      tags: [library, spaces]
+      summary: Atomically move multiple files and folders to a target folder
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Batch move summary }
+  /api/v1/spaces/{spaceId}/nodes/batch/copy:
+    post:
+      operationId: batchCopySpaceNodes
+      tags: [library, spaces]
+      summary: Copy multiple files and folders to a target folder
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Batch copy summary }
+  /api/v1/spaces/{spaceId}/nodes/batch/delete:
+    post:
+      operationId: batchDeleteSpaceNodes
+      tags: [library, spaces]
+      summary: Atomically soft-delete multiple nodes into trash
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Batch delete summary }
+  /api/v1/spaces/{spaceId}/nodes/batch/tags:
+    post:
+      operationId: batchUpdateSpaceNodeTags
+      tags: [library, spaces]
+      summary: Bulk add, remove, or replace tags on multiple nodes
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Batch tag update summary }
+  /api/v1/spaces/{spaceId}/trash/batch/restore:
+    post:
+      operationId: batchRestoreSpaceTrash
+      tags: [library, spaces]
+      summary: Batch restore multiple trashed nodes
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Batch trash restore summary }
+  /api/v1/spaces/{spaceId}/trash/batch/purge:
+    post:
+      operationId: batchPurgeSpaceTrash
+      tags: [library, spaces]
+      summary: Batch permanently purge multiple trashed nodes
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Batch trash purge summary }
+  /api/v1/spaces/{spaceId}/archives/zip:
+    post:
+      operationId: createSpaceZipArchiveSession
+      tags: [library, spaces]
+      summary: Plan a permission-filtered streaming ZIP archive and issue a signed download token
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Signed ZIP archive download session }
+  /api/v1/spaces/{spaceId}/archives/zip/{token}:
+    get:
+      operationId: streamSpaceZipArchive
+      tags: [library, spaces]
+      summary: Stream a signed ZIP archive with constant-memory DEFLATE output
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Streaming application/zip response }
+  /api/v1/shares/{token}/archive.zip:
+    get:
+      operationId: streamShareZipArchive
+      tags: [library, shares]
+      summary: Stream a folder share link as a ZIP archive when download permission is enabled
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Streaming application/zip response }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/backlinks:
+    get:
+      operationId: listNodeBacklinks
+      tags: [library, spaces]
+      summary: List ACL-filtered incoming document references pointing to this node
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Incoming backlinks list }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/links:
+    get:
+      operationId: listNodeOutgoingLinks
+      tags: [library, spaces]
+      summary: List parsed outgoing wikilinks and kanri-node references from a document
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Outgoing links list }
+  /api/v1/links/suggest:
+    get:
+      operationId: suggestInternalLinks
+      tags: [library, spaces]
+      summary: Suggest link target documents across accessible spaces for wikilink completion
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: q, in: query, required: false, schema: { type: string } }
+        - { name: spaceId, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200": { description: Link suggestions }
+  /api/v1/templates:
+    get:
+      operationId: listGlobalDocTemplates
+      tags: [library, templates]
+      summary: List global organization document templates
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Global templates list }
+    post:
+      operationId: createGlobalDocTemplate
+      tags: [library, templates, admin]
+      summary: Create a global organization document template
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "201": { description: Template created }
+  /api/v1/templates/{templateId}:
+    patch:
+      operationId: updateGlobalDocTemplate
+      tags: [library, templates, admin]
+      summary: Update a global organization document template
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: templateId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Template updated }
+    delete:
+      operationId: deleteGlobalDocTemplate
+      tags: [library, templates, admin]
+      summary: Delete a global organization document template
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: templateId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Template deleted }
+  /api/v1/spaces/{spaceId}/templates:
+    get:
+      operationId: listSpaceDocTemplates
+      tags: [library, templates]
+      summary: List document templates available in a space (space-scoped and global)
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Space templates list }
+    post:
+      operationId: createSpaceDocTemplate
+      tags: [library, templates]
+      summary: Create a space-scoped document template
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "201": { description: Space template created }
+  /api/v1/spaces/{spaceId}/templates/{templateId}:
+    patch:
+      operationId: updateSpaceDocTemplate
+      tags: [library, templates]
+      summary: Update a space-scoped document template
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: templateId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Space template updated }
+    delete:
+      operationId: deleteSpaceDocTemplate
+      tags: [library, templates]
+      summary: Delete a space-scoped document template
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: templateId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Space template deleted }
+  /api/v1/spaces/{spaceId}/nodes/from-template:
+    post:
+      operationId: createSpaceNodeFromTemplate
+      tags: [library, templates]
+      summary: Instantiate a new document from a template with variable interpolation
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "201": { description: Document created from template }
+  /api/v1/space-blueprints:
+    get:
+      operationId: listSpaceBlueprints
+      tags: [library, blueprints]
+      summary: List available space blueprints for new space scaffolding
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Space blueprints list }
+  /api/v1/admin/space-blueprints:
+    get:
+      operationId: adminListSpaceBlueprints
+      tags: [library, blueprints, admin]
+      summary: List all space blueprints for administrators
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Space blueprints list }
+    post:
+      operationId: adminCreateSpaceBlueprint
+      tags: [library, blueprints, admin]
+      summary: Create a new space blueprint
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "201": { description: Blueprint created }
+  /api/v1/admin/space-blueprints/{blueprintId}:
+    patch:
+      operationId: adminUpdateSpaceBlueprint
+      tags: [library, blueprints, admin]
+      summary: Update a space blueprint
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: blueprintId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Blueprint updated }
+    delete:
+      operationId: adminDeleteSpaceBlueprint
+      tags: [library, blueprints, admin]
+      summary: Delete a space blueprint
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: blueprintId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Blueprint deleted }
+  /api/v1/spaces/{spaceId}/property-schema:
+    get:
+      operationId: getSpacePropertySchema
+      tags: [library, spaces]
+      summary: Retrieve custom structured property schema definitions for a space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Space property schema }
+    put:
+      operationId: putSpacePropertySchema
+      tags: [library, spaces]
+      summary: Replace custom structured property schema definitions for a space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Updated space property schema }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/review:
+    post:
+      operationId: markSpaceNodeReviewed
+      tags: [library, spaces]
+      summary: Record a completed periodic review on a document and schedule its next review date
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Updated node with refreshed review schedule }
+  /api/v1/me/reviews-due:
+    get:
+      operationId: listMyDueReviews
+      tags: [library, spaces]
+      summary: List documents owned by the authenticated user that are overdue or upcoming for periodic review
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200": { description: Due review items }
 components:
   schemas:
     SharedNodeAccess:

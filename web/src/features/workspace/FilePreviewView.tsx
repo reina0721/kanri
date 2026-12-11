@@ -3,6 +3,8 @@ import { WatermarkShield } from '@/components/WatermarkShield'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ImageLightbox } from '@/features/preview/ImageLightbox'
+import { RetentionBadges } from '@/features/retention/RetentionBadges'
+import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import { resolveApiUrl } from '@/lib/api/client'
 import { isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
@@ -43,6 +45,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
+import { DocumentMetadataBar } from './DocumentMetadataBar'
 
 const PdfCanvasViewer = lazy(() =>
   import('@/features/preview/PdfCanvasViewer').then((m) => ({ default: m.PdfCanvasViewer })),
@@ -70,6 +73,7 @@ export function FilePreviewView({
   const previewCfg = useSiteConfigStore((s) => s.config.preview)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
   const upsertNode = useTreeStore((s) => s.upsertNode)
+  const retention = useSpaceRetentionStatus(space.spaceId)
 
   const [loading, setLoading] = useState(true)
   const [session, setSession] = useState<PreviewSessionPayload | null>(null)
@@ -226,6 +230,7 @@ export function FilePreviewView({
                 {t('viewer.previewOnlyBadge')}
               </span>
             )}
+            <RetentionBadges status={retention.status} />
           </div>
           {node.sizeBytes !== undefined && (
             <p className="text-xs text-muted-foreground">
@@ -324,6 +329,13 @@ export function FilePreviewView({
           )}
         </div>
       </div>
+
+      <DocumentMetadataBar
+        spaceId={space.spaceId}
+        node={node}
+        canEdit={canEditTags}
+        onNodeUpdated={(updated) => onNodeUpdated?.(updated)}
+      />
 
       {loading ? (
         <div className="flex items-center justify-center py-20 text-muted-foreground">

@@ -9,6 +9,8 @@
 - **Architecture Decisions**
   - [ADR: Heterogeneous Multi-Store Topology and Vendor-Neutral Datastore Layer](changelog/adr/2026-12-08-heterogeneous-multi-store-topology.md)
   - [ADR: Enterprise Document Preview, Full-Text Search, Collaboration, DLP, and Console-Driven Runtime Configuration](changelog/adr/2026-12-08-enterprise-collaboration-search-preview-and-dlp.md)
+  - [ADR: Storage Observability, Multi-Pool Blob Coordination, and Unified Data Mobility](changelog/adr/2026-12-11-storage-observability-and-mobility.md)
+  - [ADR: At-Rest Encryption, All-Media Compliance, Audit Hash Chaining, and Knowledge Governance](changelog/adr/2026-12-11-encryption-compliance-siem-and-knowledge-governance.md)
 - **Upgrade Guides**
   - [Email Two-Factor Enrollment](changelog/upgrades/v1-email-factor-enrollment.md)
 - **Feature Checklists**

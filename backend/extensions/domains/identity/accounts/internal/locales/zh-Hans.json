@@ -7,6 +7,7 @@
   "accounts.account_not_found": "未找到指定的用户账号。",
   "accounts.already_bootstrapped": "当前系统已完成初始化，不能重复引导首个管理员账号。",
   "accounts.already_deactivating": "该账号已有进行中的注销申请。",
+  "accounts.cannot_revoke_current_session": "不能注销您当前正在使用的管理员会话。",
   "accounts.email_code_invalid": "邮箱验证码无效或格式错误。",
   "accounts.email_code_required": "需要提供邮箱验证码以完成登录。",
   "accounts.email_taken": "该邮箱地址已被注册。",

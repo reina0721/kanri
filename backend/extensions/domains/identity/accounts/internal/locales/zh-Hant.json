@@ -7,6 +7,7 @@
   "accounts.account_not_found": "找不到指定的使用者帳號。",
   "accounts.already_bootstrapped": "目前系統已完成初始化，無法重複引導首位管理員帳號。",
   "accounts.already_deactivating": "此帳號已有進行中的註銷申請。",
+  "accounts.cannot_revoke_current_session": "無法撤銷您目前正在使用的管理員工作階段。",
   "accounts.email_code_invalid": "電子郵件驗證碼無效或格式錯誤。",
   "accounts.email_code_required": "需要提供電子郵件驗證碼以完成登入。",
   "accounts.email_taken": "此電子郵件地址已被註冊。",

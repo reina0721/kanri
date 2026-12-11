@@ -1,6 +1,18 @@
 import { FolderPickerDialog } from '@/components/FolderPickerDialog'
+import { TooltipWrapper } from '@/components/TooltipWrapper'
 import { WatermarkShield } from '@/components/WatermarkShield'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -17,7 +29,12 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
-import { mapApiError } from '@/lib/api/errors'
+import { RetentionBadges } from '@/features/retention/RetentionBadges'
+import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
+import { ManageTemplatesDialog } from '@/features/templates/ManageTemplatesDialog'
+import { NewFromTemplateModal } from '@/features/templates/NewFromTemplateModal'
+import { resolveApiUrl } from '@/lib/api/client'
+import { isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import type { BreadcrumbItem, Space, SpaceNode, TextContentPayload } from '@/lib/api/types'
 import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
@@ -31,12 +48,14 @@ import {
 import { validateWindowsFilename } from '@/lib/windowsFilename'
 import { useDrawersStore } from '@/stores/drawers'
 import { useRealtimeStore } from '@/stores/realtime'
+import { useStepUpStore } from '@/stores/stepUp'
 import { ROOT_KEY, useTreeStore } from '@/stores/tree'
 import { useUserSettingsStore } from '@/stores/userSettings'
 import {
   BookOpen,
   Copy,
   File,
+  FileArchive,
   FilePlus2,
   FileText,
   Folder,
@@ -52,13 +71,17 @@ import {
   Pencil,
   Share2,
   Shield,
+  Sparkles,
+  Tag,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { BatchTagsDialog, type BatchTagsSubmission } from './BatchTagsDialog'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
 
 const EMPTY_NODES: SpaceNode[] = []
@@ -94,6 +117,8 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const openHistory = useDrawersStore((s) => s.openHistory)
   const openShare = useDrawersStore((s) => s.openShare)
   const enqueueFiles = useUploadQueueStore((s) => s.enqueueFiles)
+  const promptStepUp = useStepUpStore((s) => s.promptStepUp)
+  const retention = useSpaceRetentionStatus(space.spaceId)
 
   const [readme, setReadme] = useState<TextContentPayload | null>(null)
   const [dragActive, setDragActive] = useState(false)
@@ -106,6 +131,20 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const [renameValue, setRenameValue] = useState('')
   const [moveTarget, setMoveTarget] = useState<SpaceNode | null>(null)
   const [copyTarget, setCopyTarget] = useState<SpaceNode | null>(null)
+
+  // Batch selection & dialogs
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [batchMoveOpen, setBatchMoveOpen] = useState(false)
+  const [batchCopyOpen, setBatchCopyOpen] = useState(false)
+  const [batchTagsOpen, setBatchTagsOpen] = useState(false)
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [templateCreateOpen, setTemplateCreateOpen] = useState(false)
+  const [templateManageOpen, setTemplateManageOpen] = useState(false)
+
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [space.spaceId, folder?.nodeId])
 
   const isTraverseOnly = Boolean(folder?.traverseOnly)
   const caps = folder ? folder.effectiveCapabilities : space.effectiveCapabilities
@@ -236,10 +275,201 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
     }
   }
 
+  const selectableChildren = useMemo(
+    () => children.filter((c) => !c.traverseOnly),
+    [children],
+  )
+  const selectedNodes = useMemo(
+    () => selectableChildren.filter((c) => selectedIds.has(c.nodeId)),
+    [selectableChildren, selectedIds],
+  )
+  const allSelected =
+    selectableChildren.length > 0 && selectedNodes.length === selectableChildren.length
+  const someSelected =
+    selectedNodes.length > 0 && selectedNodes.length < selectableChildren.length
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(selectableChildren.map((c) => c.nodeId)))
+    }
+  }
+
+  const toggleSelectNode = (nodeId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(nodeId)) next.delete(nodeId)
+      else next.add(nodeId)
+      return next
+    })
+  }
+
+  const canBatchMove =
+    selectedNodes.length > 0 &&
+    selectedNodes.every((n) => hasCapability(n.effectiveCapabilities, 'rename_move'))
+  const canBatchCopy =
+    selectedNodes.length > 0 &&
+    selectedNodes.every(
+      (n) => n.kind === 'file' && hasCapability(n.effectiveCapabilities, 'create'),
+    )
+  const canBatchEditTags =
+    selectedNodes.length > 0 &&
+    selectedNodes.every((n) => hasCapability(n.effectiveCapabilities, 'edit'))
+  const canBatchDelete =
+    selectedNodes.length > 0 &&
+    selectedNodes.every((n) => hasCapability(n.effectiveCapabilities, 'delete'))
+  const canBatchZip =
+    selectedNodes.length > 0 &&
+    selectedNodes.some(
+      (n) => n.kind === 'folder' || hasCapability(n.effectiveCapabilities, 'download'),
+    )
+
+  const handleBatchMoveConfirm = async (targetParentId: string) => {
+    const nodeIds = selectedNodes.map((n) => n.nodeId)
+    if (nodeIds.length === 0) return
+    setBatchBusy(true)
+    try {
+      const res = await nodesAPI.batchMoveNodes(space.spaceId, {
+        nodeIds,
+        targetParentId: targetParentId || undefined,
+        moveToRoot: !targetParentId,
+      })
+      setSelectedIds(new Set())
+      await reloadAllLoaded(space.spaceId)
+      toast.success(t('batch.movedToast', { count: res.processed || nodeIds.length }))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  const handleBatchCopyConfirm = async (targetParentId: string) => {
+    const nodeIds = selectedNodes.map((n) => n.nodeId)
+    if (nodeIds.length === 0) return
+    setBatchBusy(true)
+    try {
+      const res = await nodesAPI.batchCopyNodes(space.spaceId, {
+        nodeIds,
+        targetParentId: targetParentId || undefined,
+      })
+      setSelectedIds(new Set())
+      await reloadAllLoaded(space.spaceId)
+      toast.success(t('batch.copiedToast', { count: res.processed || nodeIds.length }))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  const handleBatchTagsSubmit = async (payload: BatchTagsSubmission) => {
+    const nodeIds = selectedNodes.map((n) => n.nodeId)
+    if (nodeIds.length === 0) return
+    setBatchBusy(true)
+    try {
+      const res = await nodesAPI.batchUpdateTags(space.spaceId, {
+        nodeIds,
+        addTags: payload.addTags,
+        removeTags: payload.removeTags,
+        tags: payload.tags,
+      })
+      setSelectedIds(new Set())
+      await reloadAllLoaded(space.spaceId)
+      toast.success(t('batch.tagsUpdatedToast', { count: res.processed || nodeIds.length }))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  const executeBatchDelete = async () => {
+    const nodeIds = selectedNodes.map((n) => n.nodeId)
+    setBatchDeleteOpen(false)
+    if (nodeIds.length === 0) return
+    setBatchBusy(true)
+    try {
+      const res = await nodesAPI.batchDeleteNodes(space.spaceId, nodeIds)
+      for (const id of res.nodeIds.length > 0 ? res.nodeIds : nodeIds) {
+        removeNode(id)
+      }
+      setSelectedIds(new Set())
+      toast.success(t('batch.deletedToast', { count: res.processed || nodeIds.length }), {
+        action: {
+          label: t('viewer.viewTrash'),
+          onClick: () => navigate(`/s/${space.spaceId}/trash`),
+        },
+      })
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  const triggerZipDownload = async () => {
+    const nodeIds = selectedNodes.map((n) => n.nodeId)
+    if (nodeIds.length === 0) return
+    const archiveName = folder ? `${folder.name}.zip` : `${space.name}.zip`
+    setBatchBusy(true)
+    try {
+      const session = await nodesAPI.createZipArchiveSession(space.spaceId, {
+        nodeIds,
+        archiveName,
+      })
+      window.open(resolveApiUrl(session.downloadUrl), '_blank', 'noopener,noreferrer')
+      if (session.skippedCount > 0) {
+        toast.warning(
+          t('batch.zipSkippedWarning', {
+            skipped: session.skippedCount,
+            included: session.estimatedFiles,
+          }),
+        )
+      } else {
+        toast.success(t('batch.zipStartedToast', { count: session.estimatedFiles }))
+      }
+    } catch (err) {
+      if (isStepUpRequiredError(err)) {
+        const verified = await promptStepUp('download', nodeIds[0])
+        if (verified) {
+          try {
+            const session = await nodesAPI.createZipArchiveSession(space.spaceId, {
+              nodeIds,
+              archiveName,
+            })
+            window.open(resolveApiUrl(session.downloadUrl), '_blank', 'noopener,noreferrer')
+            if (session.skippedCount > 0) {
+              toast.warning(
+                t('batch.zipSkippedWarning', {
+                  skipped: session.skippedCount,
+                  included: session.estimatedFiles,
+                }),
+              )
+            }
+          } catch (retryErr) {
+            toast.error(mapApiError(retryErr).message)
+          }
+        }
+        return
+      }
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
   const handleDeleteRow = async (item: SpaceNode) => {
     try {
       await nodesAPI.deleteNodeToTrash(space.spaceId, item.nodeId)
       removeNode(item.nodeId)
+      setSelectedIds((prev) => {
+        if (!prev.has(item.nodeId)) return prev
+        const next = new Set(prev)
+        next.delete(item.nodeId)
+        return next
+      })
       toast.success(
         t('viewer.deletedWithRetention', {
           name: item.name,
@@ -344,6 +574,8 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem
+                disabled={retention.isDeleteProtected}
+                title={retention.isDeleteProtected ? t('retention.deleteDisabledTip') : undefined}
                 className="cursor-pointer gap-2 text-destructive focus:text-destructive"
                 onClick={() => void handleDeleteRow(item)}
               >
@@ -394,7 +626,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
 
       <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-tight">
               {folder ? folder.name : space.name}
             </h1>
@@ -404,6 +636,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                 {t('tree.traverseOnlyBadge')}
               </span>
             )}
+            <RetentionBadges status={retention.status} />
           </div>
           {!folder && space.description && (
             <p className="text-sm text-muted-foreground">{space.description}</p>
@@ -427,6 +660,16 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
               >
                 <FilePlus2 className="size-4" />
                 <span>{t('tree.newDoc')}</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setTemplateCreateOpen(true)}
+                className="gap-1.5"
+                data-testid="folder-new-from-template-btn"
+              >
+                <Sparkles className="size-4" />
+                <span>{t('templates.newFromTemplateButton')}</span>
               </Button>
               <Button
                 size="sm"
@@ -589,64 +832,105 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
           )}
         </div>
       ) : defaultViewMode === 'grid' ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {children.map((item) => (
-            <div
-              key={item.nodeId}
-              role="button"
-              tabIndex={0}
-              onClick={() => navigate(`/s/${space.spaceId}/node/${item.nodeId}`)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  navigate(`/s/${space.spaceId}/node/${item.nodeId}`)
-                }
-              }}
-              className="flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-all hover:border-primary/40 hover:shadow-xs cursor-pointer"
-              data-testid={`folder-card-${item.name}`}
-            >
-              <div className="flex items-center gap-2">
-                {item.kind === 'folder' ? (
-                  <Folder className="size-5 shrink-0 text-amber-500" />
-                ) : isMarkdownFile(item.name, item.mimeType) ? (
-                  <FileText className="size-5 shrink-0 text-primary" />
-                ) : (
-                  <File className="size-5 shrink-0 text-muted-foreground" />
-                )}
-                <span className="truncate font-medium flex-1">{item.name}</span>
-                {item.traverseOnly && (
-                  <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                )}
-                {renderItemActions(item)}
-              </div>
-              {item.tags && item.tags.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {item.tags.slice(0, 3).map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                    >
-                      #{tag}
-                    </span>
-                  ))}
-                </div>
-              )}
-              <div className="flex items-center justify-between text-xs text-muted-foreground mt-auto">
-                <span>
-                  {item.kind === 'file' && item.sizeBytes !== undefined
-                    ? formatBytes(item.sizeBytes)
-                    : ''}
-                </span>
-                <span>{formatRelativeTime(item.updatedAt, i18n.language)}</span>
-              </div>
+        <div className="space-y-3">
+          {selectableChildren.length > 0 && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Checkbox
+                checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                onCheckedChange={toggleSelectAll}
+                aria-label={t('batch.selectAll')}
+                data-testid="folder-select-all-grid"
+              />
+              <span>{t('batch.selectAll')}</span>
             </div>
-          ))}
+          )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {children.map((item) => {
+              const isSelected = selectedIds.has(item.nodeId)
+              return (
+                <div
+                  key={item.nodeId}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => navigate(`/s/${space.spaceId}/node/${item.nodeId}`)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      navigate(`/s/${space.spaceId}/node/${item.nodeId}`)
+                    }
+                  }}
+                  className={`flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-all hover:border-primary/40 hover:shadow-xs cursor-pointer ${
+                    isSelected ? 'border-primary bg-primary/5' : ''
+                  }`}
+                  data-testid={`folder-card-${item.name}`}
+                >
+                  <div className="flex items-center gap-2">
+                    {!item.traverseOnly && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      >
+                        <Checkbox
+                          checked={isSelected}
+                          onCheckedChange={() => toggleSelectNode(item.nodeId)}
+                          aria-label={item.name}
+                          data-testid={`folder-select-${item.name}`}
+                        />
+                      </div>
+                    )}
+                    {item.kind === 'folder' ? (
+                      <Folder className="size-5 shrink-0 text-amber-500" />
+                    ) : isMarkdownFile(item.name, item.mimeType) ? (
+                      <FileText className="size-5 shrink-0 text-primary" />
+                    ) : (
+                      <File className="size-5 shrink-0 text-muted-foreground" />
+                    )}
+                    <span className="truncate font-medium flex-1">{item.name}</span>
+                    {item.traverseOnly && (
+                      <Lock className="size-3.5 shrink-0 text-muted-foreground" />
+                    )}
+                    {renderItemActions(item)}
+                  </div>
+                  {item.tags && item.tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {item.tags.slice(0, 3).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between text-xs text-muted-foreground mt-auto">
+                    <span>
+                      {item.kind === 'file' && item.sizeBytes !== undefined
+                        ? formatBytes(item.sizeBytes)
+                        : ''}
+                    </span>
+                    <span>{formatRelativeTime(item.updatedAt, i18n.language)}</span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border bg-card">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted-surface/40 text-left text-xs text-muted-foreground">
+                {selectableChildren.length > 0 && (
+                  <th className="w-10 px-3 py-2.5">
+                    <Checkbox
+                      checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+                      onCheckedChange={toggleSelectAll}
+                      aria-label={t('batch.selectAll')}
+                      data-testid="folder-select-all"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-2.5 font-medium">{t('folder.nameCol')}</th>
                 <th className="hidden px-4 py-2.5 font-medium sm:table-cell">
                   {t('folder.sizeCol')}
@@ -659,55 +943,75 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {children.map((item) => (
-                <tr
-                  key={item.nodeId}
-                  onClick={() => navigate(`/s/${space.spaceId}/node/${item.nodeId}`)}
-                  className="cursor-pointer transition-colors hover:bg-muted-surface/50"
-                  data-testid={`folder-row-${item.name}`}
-                >
-                  <td className="px-4 py-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {item.kind === 'folder' ? (
-                        <Folder className="size-4 shrink-0 text-amber-500" />
-                      ) : isMarkdownFile(item.name, item.mimeType) ? (
-                        <FileText className="size-4 shrink-0 text-primary" />
-                      ) : (
-                        <File className="size-4 shrink-0 text-muted-foreground" />
-                      )}
-                      <span className="font-medium">{item.name}</span>
-                      {item.traverseOnly && (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-muted-surface px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                          <Lock className="size-2.5" />
-                          {t('tree.traverseOnlyBadge')}
-                        </span>
-                      )}
-                      {item.tags?.slice(0, 3).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="hidden px-4 py-2.5 text-xs text-muted-foreground sm:table-cell">
-                    {item.kind === 'file' && item.sizeBytes !== undefined
-                      ? formatBytes(item.sizeBytes)
-                      : '—'}
-                  </td>
-                  <td className="hidden px-4 py-2.5 text-xs text-muted-foreground md:table-cell">
-                    {item.kind === 'file' && item.currentVersionNo
-                      ? t('viewer.versionTag', { version: item.currentVersionNo })
-                      : '—'}
-                  </td>
-                  <td className="px-4 py-2.5 text-right text-xs text-muted-foreground">
-                    {formatRelativeTime(item.updatedAt, i18n.language) || '—'}
-                  </td>
-                  <td className="px-2 py-2.5 text-right">{renderItemActions(item)}</td>
-                </tr>
-              ))}
+              {children.map((item) => {
+                const isSelected = selectedIds.has(item.nodeId)
+                return (
+                  <tr
+                    key={item.nodeId}
+                    onClick={() => navigate(`/s/${space.spaceId}/node/${item.nodeId}`)}
+                    className={`cursor-pointer transition-colors hover:bg-muted-surface/50 ${
+                      isSelected ? 'bg-primary/5' : ''
+                    }`}
+                    data-testid={`folder-row-${item.name}`}
+                  >
+                    {selectableChildren.length > 0 && (
+                      <td
+                        className="px-3 py-2.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {!item.traverseOnly && (
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={() => toggleSelectNode(item.nodeId)}
+                            aria-label={item.name}
+                            data-testid={`folder-select-${item.name}`}
+                          />
+                        )}
+                      </td>
+                    )}
+                    <td className="px-4 py-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.kind === 'folder' ? (
+                          <Folder className="size-4 shrink-0 text-amber-500" />
+                        ) : isMarkdownFile(item.name, item.mimeType) ? (
+                          <FileText className="size-4 shrink-0 text-primary" />
+                        ) : (
+                          <File className="size-4 shrink-0 text-muted-foreground" />
+                        )}
+                        <span className="font-medium">{item.name}</span>
+                        {item.traverseOnly && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-muted-surface px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            <Lock className="size-2.5" />
+                            {t('tree.traverseOnlyBadge')}
+                          </span>
+                        )}
+                        {item.tags?.slice(0, 3).map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="hidden px-4 py-2.5 text-xs text-muted-foreground sm:table-cell">
+                      {item.kind === 'file' && item.sizeBytes !== undefined
+                        ? formatBytes(item.sizeBytes)
+                        : '—'}
+                    </td>
+                    <td className="hidden px-4 py-2.5 text-xs text-muted-foreground md:table-cell">
+                      {item.kind === 'file' && item.currentVersionNo
+                        ? t('viewer.versionTag', { version: item.currentVersionNo })
+                        : '—'}
+                    </td>
+                    <td className="px-4 py-2.5 text-right text-xs text-muted-foreground">
+                      {formatRelativeTime(item.updatedAt, i18n.language) || '—'}
+                    </td>
+                    <td className="px-2 py-2.5 text-right">{renderItemActions(item)}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -860,6 +1164,198 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
               toast.error(mapApiError(err).message)
             }
           }}
+        />
+      )}
+
+      {/* Floating Bottom Batch Action Bar */}
+      {selectedNodes.length > 0 && (
+        <div
+          className="fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-2xl border bg-background/95 px-3 py-2 shadow-lg backdrop-blur-md"
+          role="region"
+          aria-label={t('batch.actionBarLabel')}
+          data-testid="folder-batch-bar"
+        >
+          <span className="px-2 text-xs font-semibold text-foreground">
+            {t('batch.selectedCount', { count: selectedNodes.length })}
+          </span>
+          <div className="h-4 w-px bg-border" />
+          {canBatchMove && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={batchBusy}
+              onClick={() => setBatchMoveOpen(true)}
+              className="h-8 gap-1.5 px-2.5 text-xs"
+              data-testid="batch-move-btn"
+            >
+              <Move className="size-3.5" />
+              <span>{t('common.move')}</span>
+            </Button>
+          )}
+          {selectedNodes.some((n) => hasCapability(n.effectiveCapabilities, 'create')) && (
+            <TooltipWrapper
+              label={!canBatchCopy ? t('batch.copyFilesOnlyHint') : ''}
+            >
+              <span className="inline-flex">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={batchBusy || !canBatchCopy}
+                  onClick={() => setBatchCopyOpen(true)}
+                  className="h-8 gap-1.5 px-2.5 text-xs"
+                  data-testid="batch-copy-btn"
+                >
+                  <Copy className="size-3.5" />
+                  <span>{t('common.copy')}</span>
+                </Button>
+              </span>
+            </TooltipWrapper>
+          )}
+          {canBatchEditTags && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={batchBusy}
+              onClick={() => setBatchTagsOpen(true)}
+              className="h-8 gap-1.5 px-2.5 text-xs"
+              data-testid="batch-tags-btn"
+            >
+              <Tag className="size-3.5" />
+              <span>{t('batch.tagsButton')}</span>
+            </Button>
+          )}
+          {canBatchZip && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={batchBusy}
+              onClick={() => void triggerZipDownload()}
+              className="h-8 gap-1.5 px-2.5 text-xs"
+              data-testid="batch-zip-btn"
+            >
+              {batchBusy ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <FileArchive className="size-3.5" />
+              )}
+              <span>{t('batch.downloadZip')}</span>
+            </Button>
+          )}
+          {canBatchDelete && (
+            <TooltipWrapper
+              label={retention.isDeleteProtected ? t('retention.deleteDisabledTip') : ''}
+            >
+              <span className="inline-flex">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={batchBusy || retention.isDeleteProtected}
+                  onClick={() => setBatchDeleteOpen(true)}
+                  className="h-8 gap-1.5 px-2.5 text-xs text-destructive hover:text-destructive"
+                  data-testid="batch-delete-btn"
+                >
+                  <Trash2 className="size-3.5" />
+                  <span>{t('common.delete')}</span>
+                </Button>
+              </span>
+            </TooltipWrapper>
+          )}
+          <div className="h-4 w-px bg-border" />
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="h-7 w-7"
+            onClick={() => setSelectedIds(new Set())}
+            aria-label={t('batch.clearSelection')}
+            data-testid="batch-clear-btn"
+          >
+            <X className="size-3.5" />
+          </Button>
+        </div>
+      )}
+
+      {/* Batch Move Picker */}
+      {batchMoveOpen && (
+        <FolderPickerDialog
+          open
+          onOpenChange={setBatchMoveOpen}
+          spaceId={space.spaceId}
+          spaceName={space.name}
+          title={t('batch.moveTitle', { count: selectedNodes.length })}
+          confirmLabel={t('common.move')}
+          excludeNodeIds={selectedNodes.map((n) => n.nodeId)}
+          initialTargetParentId={folder?.nodeId || ''}
+          onConfirm={handleBatchMoveConfirm}
+        />
+      )}
+
+      {/* Batch Copy Picker */}
+      {batchCopyOpen && (
+        <FolderPickerDialog
+          open
+          onOpenChange={setBatchCopyOpen}
+          spaceId={space.spaceId}
+          spaceName={space.name}
+          title={t('batch.copyTitle', { count: selectedNodes.length })}
+          confirmLabel={t('common.copy')}
+          initialTargetParentId={folder?.nodeId || ''}
+          onConfirm={handleBatchCopyConfirm}
+        />
+      )}
+
+      {/* Batch Tags Dialog */}
+      <BatchTagsDialog
+        open={batchTagsOpen}
+        onOpenChange={setBatchTagsOpen}
+        selectedCount={selectedNodes.length}
+        onSubmit={handleBatchTagsSubmit}
+      />
+
+      {/* Batch Delete Confirmation */}
+      <AlertDialog open={batchDeleteOpen} onOpenChange={setBatchDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('batch.deleteConfirmTitle', { count: selectedNodes.length })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('batch.deleteConfirmDesc', { days: space.trashRetentionDays || 30 })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => void executeBatchDelete()}
+              data-testid="batch-delete-confirm"
+            >
+              {t('tree.moveToTrash')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* New From Template & Manage Space Templates */}
+      <NewFromTemplateModal
+        open={templateCreateOpen}
+        onOpenChange={setTemplateCreateOpen}
+        spaceId={space.spaceId}
+        spaceName={space.name}
+        parentId={folder?.nodeId}
+        canManageTemplates={canManageAcl}
+        onOpenManage={() => setTemplateManageOpen(true)}
+      />
+      {canManageAcl && (
+        <ManageTemplatesDialog
+          open={templateManageOpen}
+          onOpenChange={setTemplateManageOpen}
+          spaceId={space.spaceId}
         />
       )}
     </div>

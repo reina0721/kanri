@@ -1,0 +1,8 @@
+{
+  "retention.invalid_input": "法定保留或 WORM 留存策略参数无效。",
+  "retention.not_found": "未找到指定的法定保留或 WORM 留存策略。",
+  "retention.already_released": "该法定保留案件已解除，无需重复操作。",
+  "retention.compliance_protected": "合规模式（Compliance）的 WORM 策略在生效期间禁止缩短留存期、停用或删除。",
+  "retention.disabled": "当前运行时配置已关闭留存合规治理功能。",
+  "retention.unavailable": "留存合规治理服务暂时不可用，请稍后重试。"
+}

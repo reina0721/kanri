@@ -7,6 +7,7 @@
   "accounts.account_not_found": "指定されたユーザーアカウントが見つかりません。",
   "accounts.already_bootstrapped": "このインスタンスはすでに管理者アカウントで初期化されています。",
   "accounts.already_deactivating": "このアカウントには既に進行中の退会申請があります。",
+  "accounts.cannot_revoke_current_session": "現在使用中の管理者セッション自体は失効できません。",
   "accounts.email_code_invalid": "メール認証コードが無効または形式不正です。",
   "accounts.email_code_required": "ログインを完了するにはメール認証コードが必要です。",
   "accounts.email_taken": "このメールアドレスは既に登録されています。",

@@ -150,3 +150,54 @@ func TestHandlerSuccessAuditAndLocalizedErrors(t *testing.T) {
 		t.Fatalf("503 response: code=%d body=%s", w503.Code, w503.Body.String())
 	}
 }
+
+func TestRotateEnvelopesAndOverviewEncryptionStatus(t *testing.T) {
+	aud := &fakeAudit{}
+	k1, err := secrets.ParseKeyEntry("k1:first-master-passphrase", "k1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cipher := secrets.NewKeyringCipher(&k1, nil, "env", nil)
+	rotGuard := fakeGuard{
+		wantPerm:  "admin.secrets.write",
+		principal: access.Principal{AccountID: "0194f000-0000-7000-8000-000000000001", UID: 1, AuthMethod: access.AuthBearer},
+	}
+	readGuard := fakeGuard{
+		wantPerm:  "admin.secrets.read",
+		principal: access.Principal{AccountID: "0194f000-0000-7000-8000-000000000001", UID: 1, AuthMethod: access.AuthBearer},
+	}
+
+	// Disabled keyring rejects rotation with 400.
+	disabledSvc := read.Service{Reader: fakeReader{}, Audit: aud}
+	wDisabled := httptest.NewRecorder()
+	RotateEnvelopesHandler(disabledSvc, rotGuard, testResponder{}).ServeHTTP(wDisabled, httptest.NewRequest(http.MethodPost, "/api/v1/admin/secrets/rotate-envelopes", nil))
+	if wDisabled.Code != http.StatusBadRequest || !strings.Contains(wDisabled.Body.String(), "secrets.encryption_disabled") {
+		t.Fatalf("expected 400 encryption_disabled, got code=%d body=%s", wDisabled.Code, wDisabled.Body.String())
+	}
+
+	// Enabled keyring reports status and executes rotators.
+	svc := read.Service{
+		Reader: fakeReader{},
+		Audit:  aud,
+		Cipher: cipher,
+		Rotators: []secrets.EnvelopeRotator{
+			{
+				ID: "runtimeconfig",
+				Rotate: func(context.Context) (secrets.RotationResult, error) {
+					return secrets.RotationResult{Target: "runtimeconfig", Scanned: 4, Rotated: 3}, nil
+				},
+			},
+		},
+	}
+	wOv := httptest.NewRecorder()
+	OverviewHandler(svc, readGuard, testResponder{}).ServeHTTP(wOv, httptest.NewRequest(http.MethodGet, "/api/v1/admin/secrets", nil))
+	if wOv.Code != http.StatusOK || !strings.Contains(wOv.Body.String(), `"activeKeyId":"k1"`) || !strings.Contains(wOv.Body.String(), `"runtimeconfig"`) {
+		t.Fatalf("unexpected overview response: code=%d body=%s", wOv.Code, wOv.Body.String())
+	}
+
+	wRot := httptest.NewRecorder()
+	RotateEnvelopesHandler(svc, rotGuard, testResponder{}).ServeHTTP(wRot, httptest.NewRequest(http.MethodPost, "/api/v1/admin/secrets/rotate-envelopes", nil))
+	if wRot.Code != http.StatusOK || !strings.Contains(wRot.Body.String(), `"totalRotated":3`) {
+		t.Fatalf("unexpected rotate response: code=%d body=%s", wRot.Code, wRot.Body.String())
+	}
+}

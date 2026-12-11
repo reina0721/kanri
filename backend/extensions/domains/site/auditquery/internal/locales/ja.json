@@ -6,6 +6,9 @@
   "auditquery.invalid_time_range": "時間範囲が無効です。RFC3339 形式または Unix ミリ秒で from <= to となるよう指定してください。",
   "auditquery.query_failed": "永続化された監査ログの検索に失敗しました。",
   "auditquery.rate_limited": "監査ログ検索のリクエストが多すぎます。しばらくしてから再試行してください。",
+  "auditquery.siem_delivery_failed": "SIEM 送信先への配信または接続テストに失敗しました。",
+  "auditquery.siem_invalid_input": "SIEM 送信先の設定が無効です。",
+  "auditquery.siem_not_found": "指定された SIEM 送信先またはデッドレター記録が見つかりません。",
   "auditquery.store_unavailable": "永続化された監査ログストアは現在利用できません。",
   "auditquery.unsupported_format": "未対応のエクスポート形式です。ndjson または csv を指定してください。",
   "auditquery.window_too_large": "指定された監査ログの時間範囲が上限の {maxDays} 日を超えています。"

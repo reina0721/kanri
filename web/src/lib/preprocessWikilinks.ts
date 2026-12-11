@@ -1,39 +1,54 @@
-import { PageNode } from '@/lib/api/pages'
+import type { PageNode } from '@/lib/api/pages'
+import type { NodeLink } from '@/lib/api/types'
 
-const WIKILINK_RE = /\[\[(\S[^\]|#\n]*?)(?:\|([^\]\n]+?))?\]\]/g
+const WIKILINK_RE = /\[\[(\S[^\]|#\n]*?)(?:#([^\]|\n]+?))?(?:\|([^\]\n]+?))?\]\]/g
 
 // Splits content into alternating [text, code, text, code, ...] segments.
 // The capture group keeps the code spans in the result array at odd indices.
 const CODE_SPLIT_RE = /(```[\s\S]*?```|`[^`\n]+`)/g
 
+function trimMdExtension(title: string): string {
+  return title.replace(/\.(md|markdown)$/i, '')
+}
+
 /**
- * Replaces [[Title]] wiki-link syntax with standard Markdown links before the
- * content is passed to the Markdown renderer.
+ * Replaces [[Title]], [[Title#Anchor]], and [[Title|Alias]] wiki-link syntax
+ * with standard Markdown links before passing content to ReactMarkdown.
  *
- * Code blocks and inline code spans are preserved unchanged because only
- * the even-indexed segments (plain text) are processed by the wiki-link regex.
- * Repeated [[Title]] occurrences within a single call are resolved only once
- * (cached) to avoid O(numLinks × numPages) scans.
- *
- * Resolution rules (mirrors the backend's resolveWikiLinkTargets):
- *  - [[Title]]                → [Title](/path)                 (single match in tree)
- *  - [[Title|Alias]]          → [Alias](/path)                 (with custom display text)
- *  - multiple matches         → uses wikilink-ambiguous: scheme (opens disambiguation)
- *  - no match, no "/"         → uses wikilink-notfound: scheme (rendered red)
- *  - no match, contains "/"   → [Folder/Title](</Folder/Title>)  (path hint fallback)
- *
- * A "/" in the target does NOT short-circuit the title lookup: a target like
- * "TCP/IP" or "ADR-0011: SMTP as a CLI/ENV-Only Optional Feature" is resolved
- * by title first, and only retried as a route-path hint when no page title
- * matches at all. The path-hint destination is angle-bracketed so targets
- * containing spaces still parse as a CommonMark link instead of rendering as
- * raw text.
+ * Resolution priority:
+ *  1. Backend-resolved outgoing links (when provided, enables cross-folder & unexpanded targets)
+ *  2. Local tree title index (exact filename OR stem without .md/.markdown)
+ *  3. Unresolved targets emit `wikilink-notfound:<encodedTarget>` (clickable to create page)
+ *     or `wikilink-ambiguous:<encodedTarget>` when multiple titles collide.
  */
 export function preprocessWikilinks(
   content: string,
   getPagesByTitle: (title: string) => PageNode[],
+  outgoingLinks?: NodeLink[],
 ): string {
   const cache = new Map<string, PageNode[]>()
+  const resolvedByRaw = new Map<string, NodeLink>()
+
+  if (outgoingLinks && outgoingLinks.length > 0) {
+    for (const link of outgoingLinks) {
+      if (
+        link.linkKind === 'wikilink' &&
+        !link.broken &&
+        link.targetSpaceId &&
+        link.targetNodeId &&
+        link.rawTarget
+      ) {
+        const key = link.rawTarget.trim().toLowerCase()
+        if (!resolvedByRaw.has(key)) {
+          resolvedByRaw.set(key, link)
+        }
+        const stemKey = trimMdExtension(link.rawTarget.trim()).toLowerCase()
+        if (!resolvedByRaw.has(stemKey)) {
+          resolvedByRaw.set(stemKey, link)
+        }
+      }
+    }
+  }
 
   const getMatches = (title: string): PageNode[] => {
     const key = title.toLowerCase()
@@ -42,54 +57,72 @@ export function preprocessWikilinks(
   }
 
   const replaceWikilinks = (text: string): string =>
-    text.replace(WIKILINK_RE, (_raw, target: string, alias?: string) => {
-      const trimmedTarget = target.trim()
-      const displayText = alias ? alias.trim() : trimmedTarget
+    text.replace(
+      WIKILINK_RE,
+      (_raw, target: string, anchor?: string, alias?: string) => {
+        const trimmedTarget = target.trim()
+        const trimmedAnchor = anchor?.trim()
+        const displayText = alias ? alias.trim() : trimmedTarget
+        const anchorSuffix = trimmedAnchor
+          ? `#${encodeURIComponent(trimmedAnchor)}`
+          : ''
 
-      const matches = getMatches(trimmedTarget)
-
-      if (matches.length === 1) {
-        return `[${displayText}](/${matches[0].path})`
-      }
-
-      if (matches.length === 0) {
-        // No exact title match. A slash-containing target is retried as a
-        // route-path hint ([[Folder/Title]] → /Folder/Title). The destination
-        // is angle-bracketed so spaces in the target stay parseable; leading
-        // slashes are collapsed to exactly one (so the target can't become a
-        // protocol-relative "//host" URL) and "<"/">" are percent-escaped (so
-        // they can't terminate the <...> destination early).
-        const routePath = trimmedTarget
-          .replace(/^\/+/, '')
-          .replace(/</g, '%3C')
-          .replace(/>/g, '%3E')
-        if (trimmedTarget.includes('/') && routePath !== '') {
-          return `[${displayText}](</${routePath}>)`
+        const serverLink =
+          resolvedByRaw.get(trimmedTarget.toLowerCase()) ??
+          resolvedByRaw.get(trimMdExtension(trimmedTarget).toLowerCase())
+        if (serverLink && serverLink.targetSpaceId && serverLink.targetNodeId) {
+          return `[${displayText}](/s/${serverLink.targetSpaceId}/node/${serverLink.targetNodeId}${anchorSuffix})`
         }
-        return `[${displayText}](wikilink-notfound:${encodeURIComponent(trimmedTarget)})`
-      }
 
-      return `[${displayText}](wikilink-ambiguous:${encodeURIComponent(trimmedTarget)})`
-    })
+        const matches = getMatches(trimmedTarget)
 
-  // Split preserves code spans at odd indices; only even indices (plain text)
-  // are processed for wiki-links.
+        if (matches.length === 1) {
+          return `[${displayText}](/${matches[0].path}${anchorSuffix})`
+        }
+
+        if (matches.length === 0) {
+          const routePath = trimmedTarget
+            .replace(/^\/+/, '')
+            .replace(/</g, '%3C')
+            .replace(/>/g, '%3E')
+          if (trimmedTarget.includes('/') && routePath !== '') {
+            return `[${displayText}](</${routePath}${anchorSuffix}>)`
+          }
+          return `[${displayText}](wikilink-notfound:${encodeURIComponent(trimmedTarget)})`
+        }
+
+        return `[${displayText}](wikilink-ambiguous:${encodeURIComponent(trimmedTarget)})`
+      },
+    )
+
   return content
     .split(CODE_SPLIT_RE)
     .map((segment, i) => (i % 2 === 0 ? replaceWikilinks(segment) : segment))
     .join('')
 }
 
-/** Keeps all matching nodes in tree traversal order, including ambiguous titles. */
+/** Keeps all matching nodes in tree traversal order, indexing both full name and .md stem. */
 export function buildWikiTitleIndex(
   byId: Record<string, PageNode>,
 ): Map<string, PageNode[]> {
   const index = new Map<string, PageNode[]>()
+  const pushUnique = (key: string, node: PageNode) => {
+    const matches = index.get(key)
+    if (matches) {
+      if (!matches.some((m) => m.id === node.id)) {
+        matches.push(node)
+      }
+    } else {
+      index.set(key, [node])
+    }
+  }
   for (const node of Object.values(byId)) {
-    const title = node.title.toLowerCase()
-    const matches = index.get(title)
-    if (matches) matches.push(node)
-    else index.set(title, [node])
+    const fullKey = node.title.toLowerCase()
+    pushUnique(fullKey, node)
+    const stemKey = trimMdExtension(node.title).toLowerCase()
+    if (stemKey && stemKey !== fullKey) {
+      pushUnique(stemKey, node)
+    }
   }
   return index
 }

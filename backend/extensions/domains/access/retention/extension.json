@@ -1,0 +1,179 @@
+{
+  "format": 2,
+  "id": "domains.retention",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.retention.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.retention"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.retention.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "security.retention"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.retention.checker",
+      "register": "BindChecker",
+      "unitSink": "in.Units",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.HotCache",
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Guard",
+          "name": "retention.guard",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.Store",
+          "name": "retention.store",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.retention.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "retention.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/admin/retention/legal-holds",
+            "POST /api/v1/admin/retention/legal-holds",
+            "POST /api/v1/admin/retention/legal-holds/{holdId}/release",
+            "GET /api/v1/admin/retention/worm-policies",
+            "POST /api/v1/admin/retention/worm-policies",
+            "PATCH /api/v1/admin/retention/worm-policies/{policyId}",
+            "DELETE /api/v1/admin/retention/worm-policies/{policyId}",
+            "GET /api/v1/spaces/{spaceId}/retention/status"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.retention.worker",
+      "register": "RegisterWorker",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "retention.store",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.BlobUses",
+          "slot": "blobs.uses",
+          "major": 1,
+          "ids": [
+            "retention"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.retention.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "retention"
+          ]
+        }
+      ]
+    }
+  ]
+}

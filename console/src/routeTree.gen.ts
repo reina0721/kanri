@@ -26,6 +26,7 @@ import { Route as AuthenticatedSyncClientsIndexRouteImport } from './routes/_aut
 import { Route as AuthenticatedStorageIndexRouteImport } from './routes/_authenticated/storage/index'
 import { Route as AuthenticatedSpacesIndexRouteImport } from './routes/_authenticated/spaces/index'
 import { Route as AuthenticatedRbacIndexRouteImport } from './routes/_authenticated/rbac/index'
+import { Route as AuthenticatedComplianceIndexRouteImport } from './routes/_authenticated/compliance/index'
 import { Route as AuthenticatedAuditLogsIndexRouteImport } from './routes/_authenticated/audit-logs/index'
 import { Route as AuthenticatedAclIndexRouteImport } from './routes/_authenticated/acl/index'
 
@@ -117,6 +118,12 @@ const AuthenticatedRbacIndexRoute = AuthenticatedRbacIndexRouteImport.update({
   path: '/rbac/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedComplianceIndexRoute =
+  AuthenticatedComplianceIndexRouteImport.update({
+    id: '/compliance/',
+    path: '/compliance/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedAuditLogsIndexRoute =
   AuthenticatedAuditLogsIndexRouteImport.update({
     id: '/audit-logs/',
@@ -141,6 +148,7 @@ export interface FileRoutesByFullPath {
   '/503': typeof errors503Route
   '/acl/': typeof AuthenticatedAclIndexRoute
   '/audit-logs/': typeof AuthenticatedAuditLogsIndexRoute
+  '/compliance/': typeof AuthenticatedComplianceIndexRoute
   '/rbac/': typeof AuthenticatedRbacIndexRoute
   '/spaces/': typeof AuthenticatedSpacesIndexRoute
   '/storage/': typeof AuthenticatedStorageIndexRoute
@@ -161,6 +169,7 @@ export interface FileRoutesByTo {
   '/': typeof AuthenticatedIndexRoute
   '/acl': typeof AuthenticatedAclIndexRoute
   '/audit-logs': typeof AuthenticatedAuditLogsIndexRoute
+  '/compliance': typeof AuthenticatedComplianceIndexRoute
   '/rbac': typeof AuthenticatedRbacIndexRoute
   '/spaces': typeof AuthenticatedSpacesIndexRoute
   '/storage': typeof AuthenticatedStorageIndexRoute
@@ -183,6 +192,7 @@ export interface FileRoutesById {
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/acl/': typeof AuthenticatedAclIndexRoute
   '/_authenticated/audit-logs/': typeof AuthenticatedAuditLogsIndexRoute
+  '/_authenticated/compliance/': typeof AuthenticatedComplianceIndexRoute
   '/_authenticated/rbac/': typeof AuthenticatedRbacIndexRoute
   '/_authenticated/spaces/': typeof AuthenticatedSpacesIndexRoute
   '/_authenticated/storage/': typeof AuthenticatedStorageIndexRoute
@@ -205,6 +215,7 @@ export interface FileRouteTypes {
     | '/503'
     | '/acl/'
     | '/audit-logs/'
+    | '/compliance/'
     | '/rbac/'
     | '/spaces/'
     | '/storage/'
@@ -225,6 +236,7 @@ export interface FileRouteTypes {
     | '/'
     | '/acl'
     | '/audit-logs'
+    | '/compliance'
     | '/rbac'
     | '/spaces'
     | '/storage'
@@ -246,6 +258,7 @@ export interface FileRouteTypes {
     | '/_authenticated/'
     | '/_authenticated/acl/'
     | '/_authenticated/audit-logs/'
+    | '/_authenticated/compliance/'
     | '/_authenticated/rbac/'
     | '/_authenticated/spaces/'
     | '/_authenticated/storage/'
@@ -388,6 +401,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRbacIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/compliance/': {
+      id: '/_authenticated/compliance/'
+      path: '/compliance'
+      fullPath: '/compliance/'
+      preLoaderRoute: typeof AuthenticatedComplianceIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/audit-logs/': {
       id: '/_authenticated/audit-logs/'
       path: '/audit-logs'
@@ -409,6 +429,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedAclIndexRoute: typeof AuthenticatedAclIndexRoute
   AuthenticatedAuditLogsIndexRoute: typeof AuthenticatedAuditLogsIndexRoute
+  AuthenticatedComplianceIndexRoute: typeof AuthenticatedComplianceIndexRoute
   AuthenticatedRbacIndexRoute: typeof AuthenticatedRbacIndexRoute
   AuthenticatedSpacesIndexRoute: typeof AuthenticatedSpacesIndexRoute
   AuthenticatedStorageIndexRoute: typeof AuthenticatedStorageIndexRoute
@@ -422,6 +443,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedAclIndexRoute: AuthenticatedAclIndexRoute,
   AuthenticatedAuditLogsIndexRoute: AuthenticatedAuditLogsIndexRoute,
+  AuthenticatedComplianceIndexRoute: AuthenticatedComplianceIndexRoute,
   AuthenticatedRbacIndexRoute: AuthenticatedRbacIndexRoute,
   AuthenticatedSpacesIndexRoute: AuthenticatedSpacesIndexRoute,
   AuthenticatedStorageIndexRoute: AuthenticatedStorageIndexRoute,

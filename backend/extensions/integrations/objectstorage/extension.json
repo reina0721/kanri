@@ -54,6 +54,13 @@
           "optional": true,
           "fallback": "empty",
           "to": "in.Random"
+        },
+        {
+          "name": "secrets.envelope",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Cipher"
         }
       ],
       "provides": [
@@ -106,6 +113,13 @@
           "optional": true,
           "fallback": "empty",
           "to": "in.Random"
+        },
+        {
+          "name": "secrets.envelope",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Cipher"
         }
       ],
       "contributes": [

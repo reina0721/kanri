@@ -192,8 +192,12 @@ func TestTruncateUTF8BytesNeverSplitsRune(t *testing.T) {
 	svc := New(Deps{})
 	doc := svc.buildDocument(t.Context(), cfgpkg.Defaults(), NodeDetail{
 		SpaceID: "sp1", NodeID: "f1", Kind: "folder", Name: "架构", SizeBytes: 123,
-	}, "/知识库/架构", "alice")
-	if doc.Path != "/知识库/架构" || doc.UpdatedBy != "alice" || doc.SizeBytes != 123 {
+	}, "/知识库/架构", "alice", NodeStructuredMeta{
+		OwnerAccountID:  "acct-1",
+		LifecycleStatus: "published",
+		Properties:      []string{"department=eng"},
+	})
+	if doc.Path != "/知识库/架构" || doc.UpdatedBy != "alice" || doc.SizeBytes != 123 || doc.OwnerAccountID != "acct-1" || doc.LifecycleStatus != "published" || len(doc.Properties) != 1 || doc.Properties[0] != "department=eng" {
 		t.Fatalf("buildDocument = %+v", doc)
 	}
 }

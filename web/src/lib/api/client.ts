@@ -50,12 +50,14 @@ export class KanriApiError extends Error {
   }
 }
 
+export type QueryParamValue = string | number | boolean | string[] | undefined | null
+
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
   signal?: AbortSignal
   headers?: Record<string, string>
-  query?: Record<string, string | number | boolean | undefined | null>
+  query?: Record<string, QueryParamValue>
 }
 
 export function getActiveLocale(): string {
@@ -78,13 +80,19 @@ export function resolveApiUrl(path: string): string {
 
 function buildUrl(
   path: string,
-  query?: Record<string, string | number | boolean | undefined | null>,
+  query?: Record<string, QueryParamValue>,
 ): string {
   const base = resolveApiUrl(path)
   if (!query) return base
   const params = new URLSearchParams()
   for (const [k, v] of Object.entries(query)) {
-    if (v !== undefined && v !== null && v !== '') {
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        if (item !== undefined && item !== null && item !== '') {
+          params.append(k, String(item))
+        }
+      }
+    } else if (v !== undefined && v !== null && v !== '') {
       params.set(k, String(v))
     }
   }

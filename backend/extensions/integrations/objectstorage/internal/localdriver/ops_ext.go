@@ -29,38 +29,31 @@ func (s *Store) CopyObject(ctx context.Context, srcKey, dstKey, contentType stri
 	if !objectstore.ValidObjectKey(srcKey) || !objectstore.ValidObjectKey(dstKey) {
 		return objectstore.ObjectInfo{}, objectstore.ErrInvalidKey
 	}
+	srcOut, err := s.GetObject(ctx, objectstore.GetInput{Key: srcKey})
+	if err != nil {
+		return objectstore.ObjectInfo{}, err
+	}
+	defer func() {
+		// Release source object stream after copying to destination key.
+		_ = srcOut.Body.Close()
+	}()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.root == nil {
 		return objectstore.ObjectInfo{}, objectstore.ErrUnavailable
 	}
-	srcObj := objectPath(srcKey)
-	f, err := s.root.Open(srcObj)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return objectstore.ObjectInfo{}, objectstore.ErrNotFound
-		}
-		return objectstore.ObjectInfo{}, err
-	}
-	defer func() {
-		// Release source file handle after copying to destination key.
-		_ = f.Close()
-	}()
-	stat, err := f.Stat()
-	if err != nil {
-		return objectstore.ObjectInfo{}, err
-	}
+	srcMeta, _ := readMeta(s.root, metaPath(srcKey))
 	ct := strings.TrimSpace(contentType)
 	if ct == "" {
-		if srcMeta, mErr := readMeta(s.root, metaPath(srcKey)); mErr == nil && srcMeta.ContentType != "" {
-			ct = srcMeta.ContentType
-		}
+		ct = srcMeta.ContentType
 	}
 	return s.putLocked(ctx, objectstore.PutInput{
-		Key:         dstKey,
-		Body:        f,
-		Size:        stat.Size(),
-		ContentType: ct,
+		Key:          dstKey,
+		Body:         srcOut.Body,
+		Size:         srcOut.Info.Size,
+		ContentType:  ct,
+		CacheControl: srcMeta.CacheControl,
+		Metadata:     cloneStringMap(srcMeta.Metadata),
 	}, 0)
 }
 
@@ -108,7 +101,7 @@ func (s *Store) ListIncompleteMultiparts(ctx context.Context, prefix string, max
 			continue
 		}
 		uploadID := ent.Name()
-		raw, rErr := s.root.ReadFile(path.Join(multipartDir, uploadID, "meta.json"))
+		raw, rErr := s.root.ReadFile(path.Join(multipartDir, uploadID, "upload.json"))
 		if rErr != nil {
 			continue
 		}
