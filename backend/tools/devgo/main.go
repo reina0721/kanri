@@ -23,7 +23,7 @@ var embeddedMainGo []byte
 //go:embed tasks.go
 var embeddedTasksGo []byte
 
-const workspaceTemplate = `go 1.27.4
+const workspaceTemplate = `go 1.27.5
 
 use (
 	..
@@ -403,7 +403,7 @@ func resolveGoBinary(roots checkoutRoots, explicitGo string) (string, error) {
 		}
 	}
 
-	return "", errors.New("Go toolchain not found: install Go 1.27.4+, add go to PATH, or set GO=/path/to/go")
+	return "", errors.New("Go toolchain not found: install Go 1.27.5+, add go to PATH, or set GO=/path/to/go")
 }
 
 func shimPathsSet(backendRoot string) map[string]bool {

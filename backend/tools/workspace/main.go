@@ -16,7 +16,7 @@ import (
 // Paths in go.work are relative to its location under backend/.cache.
 // Pin the unpublished local development revisions for operations such as
 // "go list -m all", which resolve the versioned edges of every workspace module.
-const workspace = `go 1.27.4
+const workspace = `go 1.27.5
 
 use (
 	..

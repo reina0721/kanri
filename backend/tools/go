@@ -75,7 +75,7 @@ find_go() {
 
 go_exe=$(find_go || true)
 if [ -z "$go_exe" ]; then
-    echo "Go toolchain not found: install Go 1.27.4+, add go to PATH, or set GO=/path/to/go" >&2
+    echo "Go toolchain not found: install Go 1.27.5+, add go to PATH, or set GO=/path/to/go" >&2
     exit 1
 fi
 
