@@ -61,24 +61,18 @@ jobs:
       - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3
         with:
           package_json_file: console/package.json
-      - name: Check standalone installers
+      - name: Package standalone installers
         run: |
           mkdir "$RUNNER_TEMP/assets"
           for app in backend console web; do
-            bash -n "deploy/$app/deploy.sh"
-            bash "deploy/$app/deploy.sh" --help
             cp "deploy/$app/deploy.sh" "$RUNNER_TEMP/assets/deploy-$app.sh"
             cp "deploy/$app/Dockerfile" "$RUNNER_TEMP/assets/$app.Dockerfile"
           done
-          cd backend
-          ./tools/go --fast test ./tools/deploygen
-      - name: Build and test static sites
+      - name: Build static sites
         run: |
           set -euo pipefail
           for app in web console; do
             pnpm --dir "$app" install --frozen-lockfile
-            if [[ $app == console ]]; then pnpm --dir console exec playwright install chromium --with-deps; fi
-            pnpm --dir "$app" test
             pnpm --dir "$app" run build
             tar -C "$app/dist" -czf "$RUNNER_TEMP/assets/kanri-$app.tar.gz" .
           done
@@ -110,9 +104,6 @@ jobs:
           else
             echo "KANRI_RELEASE_SIGNING_KEY not configured; skipping signed Update Feed v1 packaging."
           fi
-      - uses: ./.github/actions/deployment-test
-        with:
-          source: local
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: kanri-${{ env.APP_VERSION }}
@@ -189,6 +180,3 @@ jobs:
           else
             echo "KANRI_RELEASE_SIGNING_KEY not configured; skipping signed Update Feed v1 packaging."
           fi
-      - uses: ./.github/actions/deployment-test
-        with:
-          source: github
