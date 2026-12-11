@@ -12,6 +12,8 @@
 - **Upgrade Guides**
   - [Email Two-Factor Enrollment](changelog/upgrades/v1-email-factor-enrollment.md)
 - **Feature Checklists**
+  - [Iteration Roadmap and Capability Plan](plans/iteration-roadmap.md)
+  - [Storage Observability and Data Mobility Architecture Study](plans/storage-observability-and-mobility.md)
   - [Backend — Implemented Features](plans/backend-features-implemented.md)
   - [Backend — Unimplemented Roadmap](plans/backend-features-unimplemented.md)
   - [Web User Client — Implemented Features](plans/web-features-implemented.md)

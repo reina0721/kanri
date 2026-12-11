@@ -10,7 +10,7 @@
   - `P2`：国际化（i18n）缺失、术语晦涩、界面展示异常等影响可用性的缺陷。
   - `P3`：交互引导、表单校验提示等细节体验优化。
 - **状态流转**：`open`（待修复）→ `in_progress`（修复中）→ `fixed`（已修复并验证，合入时填写关联提交或日期）。
-- **跨端归属**：使用标签 `web` / `console` / `backend` / `desktop-win` 标识所有需要联动的端，避免同一根因分散在多个文档中重复记录。
+- **跨端归属**：使用标签 `web` / `console` / `backend` / `desktop-win` / `deploy` 标识所有需要联动的端，避免同一根因分散在多个文档中重复记录。
 
 ## 汇总索引
 
@@ -33,12 +33,238 @@
 | [ISS-015](#iss-015-markdown-编辑器附件协议被清洗剥离且非图片附件交互与渲染缺失) | `P1` | `bug` / `ux` | `web`, `backend`, `console` | `fixed` | Markdown 预览管线清洗吞掉 `kanri-node://` 导致插入图片全部裂图；非图片附件无链接解析与卡片渲染、PDF 误走图片标签，且「附件」按钮定位与副作用不清晰 |
 | [ISS-016](#iss-016-资料空间水印模板前后端占位符语法不一致导致字面量泄漏) | `P2` | `contract` / `bug` | `console`, `backend`, `web` | `fixed` | Console 默认生成双花括号 `{{user}} · {{date}}` 而后端仅替换单花括号 `{userName}` / `{date}`，导致文档与分享预览水印显示畸形字面量 `{{user}} · {2026-12-09}` |
 | [ISS-017](#iss-017-非回环明文-http-部署下会话-cookie-被浏览器拒收导致无法登录且报错误导) | `P1` | `auth` / `deploy` / `ux` | `backend`, `console`, `web` | `fixed` | 非回环明文 HTTP 部署下，`kanri_session` 硬编码 `Secure: true` 导致浏览器静默丢弃 Cookie；登录成功后的 `/api/v1/me` 返回 401，Console 误报「Authentication is required」，Web 静默重定向死循环 |
+| [ISS-018](#iss-018-yjs-实时协同日志无压缩截断票据仅存进程内存且绕过审批闸口) | `P0` | `security` / `bug` / `scale` | `backend` | `open` | Yjs 协同删除历史更新前不做 CRDT 状态压缩、协同票据存于进程内 map 破坏多节点、自动归档配置未接线、且协同归档直接绕过目录 `approvalRequired` 策略 |
+| [ISS-019](#iss-019-文档审批未校验指定审批人且先发布正式版本后改状态存在并发竞态) | `P1` | `security` / `bug` | `backend` | `open` | `canApprove()` 忽略 `reviewerAccountIds` 仅按 `manage_acl` 放行；`Approve()` 先提交正式文件版本再更新审批状态，并发审批或中途崩溃可致重复发布 |
+| [ISS-020](#iss-020-纯-go-文档预览剥离非-ascii-字符且-pdf-水印硬编码拉丁字体导致-cjk-失效) | `P1` | `bug` / `i18n` | `backend` | `open` | 无 Gotenberg 时纯 Go Office 预览通过 `sanitizeASCII` 将所有 CJK 字符替换为空格；`WatermarkPDF` 硬编码 Helvetica 导致中文员工姓名水印渲染异常，且预览缓存无淘汰机制 |
+| [ISS-021](#iss-021-全文检索丢弃正文高亮片段存在-n1-回表风暴及嵌入式索引跨进程锁冲突) | `P1` | `bug` / `perf` | `backend`, `web` | `open` | `spaces.SearchNodes` 丢弃全文引擎返回的 `Snippet` 与 `Score`；搜索热路径逐条回表 `GetNodeDetail`（最多 500 次）、按字节截断 UTF-8，且默认嵌入式 Bleve 无法在多进程/多副本间共享 |
+| [ISS-022](#iss-022-桌面同步清单每页全扫空间且子树筛选晚于分页导致越界返回) | `P1` | `bug` / `security` / `perf` | `backend` | `open` | `GetSyncManifest` 每次分页均加载全空间活跃节点与 ACL；`filterManifestSubtree` 在分页切片后执行，目标根目录不在当前页时会原样返回整页未过滤节点 |
+| [ISS-023](#iss-023-console-员工详情页-pat团队与活跃会话存在三处实态-dto-契约漂移) | `P1` | `contract` / `bug` | `console` | `open` | Console 员工详情页手写 DTO 与后端实际字段失配：单条吊销 PAT 请求 `/tokens/undefined`、所属团队渲染空白 `()`、活跃会话 IP 与最后活跃时间恒为 `—` |
+| [ISS-024](#iss-024-console-提权-bearer-过期触发整站登出非管理员无权兜底放行且缺失-acl-二次验证入口) | `P1` | `auth` / `security` / `ux` | `console` | `open` | 任意 React Query 401（含提权 Bearer 过期）均清空会话并跳回登录；空权限数组导致普通员工看到全量导航；开启 `requireStepUpOnAclChange` 后 `/acl` 缺少解锁入口导致管理员自锁 |
+| [ISS-025](#iss-025-web-单片续传提交旧会话-id超百条目录上传冲突失灵且登出未清理上传队列) | `P1` | `bug` | `web` | `open` | 单片续传重建会话后仍用旧 `activeUploadId` 调用完成与中止接口；目录上传与覆盖查找硬编码仅查第 1 页 100 条；用户登出后未清空 `useUploadQueueStore` 导致上传跨账号残留 |
+| [ISS-026](#iss-026-web-编辑器双链自动补全数据源恒为空且自动保存开关未接落盘逻辑) | `P2` | `bug` / `ux` | `web` | `open` | `internalLinkCompletion` 读取的 `flatPages` 始终为空数组导致 `[...]` 与 `[[...]]` 补全失效；工具栏自动保存勾选框未绑定任何持久化逻辑，刷新或崩溃直接丢稿 |
+| [ISS-027](#iss-027-web-窄屏目录大纲消失可下载水印文档被打印样式隐藏且多处交互缺少无障碍语义) | `P2` | `ux` / `a11y` | `web` | `open` | `<1280px` 视口隐藏侧栏 TOC 且正文 TOC 硬编码关闭导致窄屏完全无大纲；`@media print` 隐藏所有带水印文档影响有下载权限者打印；文件列表行与大量图标按钮缺少键盘访问与本地化 `aria-label` |
+| [ISS-028](#iss-028-console-多处列表与下拉硬编码百条截断错误静默呈空且高危操作缺确认) | `P2` | `ux` / `contract` | `console` | `open` | 员工/部门/空间/角色/特性开关等下拉与列表硬编码 `pageSize: 100` 且无分页；多页面吞掉 `isError` 伪装为空列表；特性急停、配置回滚、角色覆盖、ACL/PAT 删除与立即 GC 缺少二次确认 |
+| [ISS-029](#iss-029-ci-缺少-pr-门禁与前端静态检查发布未产出签名更新源且容器指标仅回环监听) | `P2` | `ops` / `ci` | `backend`, `console`, `web`, `deploy` | `open` | GitHub Workflows 仅监听 `push` 到 `main`/标签，PR 无自动检查且未跑前端 Lint/Knip；发布流程未启用 `-audit` 与 `-publish-feed`；`/metrics` 硬限回环地址导致容器外 Prometheus 无法采集 |
+| [ISS-030](#iss-030-对象存储缺少位置归属头像脱离拓扑声明且实时网关缓存路由过早求值失效) | `P1` | `architecture` / `bug` | `backend` | `open` | `storage_blobs` 未记录物理 `storeId`，热切对象存储即导致旧文件 404 与假去重；`profiles` 头像未声明 `KindBlob` 脱离拓扑与 GC；`realtime/gateway` 装配期提前求值缓存路由恒获 `nil` |
 
 ---
 
 ## 待修复清单
 
-暂无待修复条目。
+### ISS-018 Yjs 实时协同日志无压缩截断、票据仅存进程内存且绕过审批闸口
+
+- **状态**：`open`
+- **级别**：`P0`（数据一致性与安全边界缺陷）
+- **影响端**：`backend`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - [locks/internal/store/store.go](../../extensions/domains/library/locks/internal/store/store.go#L1075-L1084) 中 `appendUpdate()` 超过 `maxHistory` 时直接删除 `seq < seq - maxHistory` 的历史更新记录，未先将其合并压缩为完整的 Yjs 状态基线，导致后续新加入协作者无法正确重建文档状态；`broadcastLocal()` 在客户端发送缓冲满时静默丢帧，造成 CRDT 状态分叉。
+  - [locks/internal/store/store.go](../../extensions/domains/library/locks/internal/store/store.go#L744-L757) 将一次性协同票据保存在进程内 `map` 中，多节点无粘性路由下 `POST /collab/session` 与 `GET /collab/ws` 跨实例必报 `401`。
+  - `CreateCollabSession` 与 `ArchiveCollabSnapshot` 未校验目录策略 `approvalRequired`，允许普通编辑者通过协同归档直接绕过审批流发布正式版本；`ArchiveIntervalSeconds` 配置项从未接入调度器；[collab.go](../../extensions/domains/library/locks/internal/httpapi/collab.go#L31) 设置 `InsecureSkipVerify: true` 跳过 Origin 校验；`AcquireLock` 存在非原子竞态且 `CheckWriteAllowed` 在存储异常时 fail-open。
+- **验收标准**：
+  - [ ] 历史更新修剪前必须先完成 CRDT 状态快照压缩，发送缓冲区溢出时主动断开慢客户端触发重同步而非静默丢帧。
+  - [ ] 协同票据改存分布式缓存（复用 `realtime/gateway` 模式），`ArchiveIntervalSeconds` 接入定时归档作业，移除 `InsecureSkipVerify: true` 并按可信源策略校验 WebSocket Origin。
+  - [ ] 在启用 `approvalRequired` 的目录中拦截协同直发（或转交审批草稿），`AcquireLock` 改为原子条件写入，锁校验遇存储异常保持 fail-closed。
+  - [ ] 补充跨节点票据、历史压缩回放、审批拦截与并发抢锁负向测试。
+
+---
+
+### ISS-019 文档审批未校验指定审批人且先发布正式版本后改状态存在并发竞态
+
+- **状态**：`open`
+- **级别**：`P1`（权限边界与并发正确性缺陷）
+- **影响端**：`backend`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - [approvals/internal/store/store.go](../../extensions/domains/library/approvals/internal/store/store.go#L588-L597) 中 `canApprove()` 仅判断 `SuperAdmin || capManageACL`，完全忽略审批单指定的 `doc.ReviewerAccountIDs`，导致被指定的非 `manage_acl` 审批人被拒（403）而未指定的空间管理员可越权审批。
+  - [approvals/internal/store/store.go](../../extensions/domains/library/approvals/internal/store/store.go#L676-L725) 中 `Approve()` 先调用 `versionWriter.CommitFileVersion` 发布正式文件版本，随后才以 `status == pending` 条件更新审批单；并发批准或中间失败可能造成同一审批单被重复发布或已发布但状态仍为 `pending`。
+- **验收标准**：
+  - [ ] 明确并执行 `ReviewerAccountIDs` 鉴权规则（指定审批人列表非空时允许名单内审批人操作并约束越权审批，超级管理员按治理策略兜底）。
+  - [ ] 批准流程先原子抢占中间态（如 `pending -> publishing`）或纳入同库事务/幂等发布键，再提交文件版本并落终态 `approved`，失败时可安全回滚或重试恢复。
+  - [ ] 新增并发双审批竞态测试与指定审批人权限矩阵测试。
+
+---
+
+### ISS-020 纯 Go 文档预览剥离非 ASCII 字符且 PDF 水印硬编码拉丁字体导致 CJK 失效
+
+- **状态**：`open`
+- **级别**：`P1`（核心预览与防泄密功能缺陷）
+- **影响端**：`backend`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - [docconverter/internal/engine/convert.go](../../extensions/integrations/docconverter/internal/engine/convert.go#L210-L253) 中纯 Go 文本转 PDF 回退路径先调用 `sanitizeASCII()`，将所有 `rune >= 160`（全部中文、日文、韩文及扩展字符）替换为空格，导致未部署外部 Gotenberg 时 CJK Office 文档预览几乎空白。
+  - [docconverter/internal/engine/pdf.go](../../extensions/integrations/docconverter/internal/engine/pdf.go#L46) 中 `WatermarkPDF()` 硬编码 Base-14 `font:Helvetica`，不支持 CJK 字符，中文员工姓名与空间名水印渲染异常；非分享预览在转换或加水印失败时会静默回退原文件流；`preview_artifacts` 无 TTL/LRU 淘汰，衍生预览 Blob 永久阻止 CAS GC 回收。
+- **验收标准**：
+  - [ ] 内置或按需加载兼容 CJK 的开源可商用字体（如 Noto Sans / 等效 permissive 字体子集或外置字体路径配置）用于纯 Go PDF 预览与动态 PDF 水印，确保中/日/韩/英字符均正确渲染。
+  - [ ] 明确强制水印场景下加水印失败的 fail-closed 行为，避免回退无水印原文流。
+  - [ ] 为 `preview_artifacts` 增加可配置保留周期/LRU 清理任务，并在源节点彻底清除后释放对应衍生 Blob 引用。
+
+---
+
+### ISS-021 全文检索丢弃正文高亮片段、存在 N+1 回表风暴及嵌入式索引跨进程锁冲突
+
+- **状态**：`open`
+- **级别**：`P1`（核心能力断层与性能瓶颈）
+- **影响端**：`backend`、`web`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - [spaces/internal/store/store.go](../../extensions/domains/library/spaces/internal/store/store.go#L1661-L1675) 消费全文检索结果后直接经 `toNode(d, dec)` 转换，丢弃了 `search/engine` 已计算好的 `hit.Snippet` 与 `hit.Score`，前端无法展示正文命中高亮。
+  - [search/engine/internal/store/store.go](../../extensions/domains/search/engine/internal/store/store.go#L186-L237) 在 ACL 后过滤阶段循环调用 `GetNodeDetail`（单次查询最多 500 次串行 DB 往返），随后 `spaces` 又重复查库并二次 `EvaluateBatch`；正文抽取在 256 KiB 处按字节切片可能截断多字节 UTF-8；`Document.Path` 未写入且重建索引遗漏目录；Bleve `DeleteBySpace` 上限 5,000 条且默认本地文件锁在 `cmd/server` 与 `cmd/async-worker` 混跑或多副本下冲突。
+- **验收标准**：
+  - [ ] `GET /api/v1/search` 响应结构新增可选 `snippet`、`score` 与 `path` 字段（无 `preview` 权限继续剥离片段），Web 搜索面板与命令面板渲染正文高亮片段与分页。
+  - [ ] 消除搜索热路径中的逐条 `GetNodeDetail` N+1 查询与重复 ACL 计算，修复按符文安全截断 UTF-8、`DeleteBySpace` 分批清理与目录节点索引。
+  - [ ] 明确嵌入式 Bleve 与独立 `async-worker` / 多副本部署的互斥检测与切换至 Meilisearch/OpenSearch 的运行期提示。
+
+---
+
+### ISS-022 桌面同步清单每页全扫空间且子树筛选晚于分页导致越界返回
+
+- **状态**：`open`
+- **级别**：`P1`（协议正确性与扩展性缺陷）
+- **影响端**：`backend`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - [spaces/internal/store/sync_engine.go](../../extensions/domains/library/spaces/internal/store/sync_engine.go#L34-L96) 中 `GetSyncManifest()` 每次分页请求都加载空间内全部活跃节点并全量计算 ACL，最后再按 `cursor` 与 `limit` 截断，大空间同步呈 `O(N^2)` 退化。
+  - [offline_handlers.go](../../extensions/domains/sync/desktop/internal/httpapi/offline_handlers.go#L24-L45) 中 `filterManifestSubtree()` 在分页结果上查找 `rootNodeID` 对应的路径前缀；当 `rootNodeID` 未落入当前页时 `targetPrefix` 为空，直接返回整页未过滤节点。
+- **验收标准**：
+  - [ ] 将 `cursor`、子树祖先条件（基于 `ancestorIds` / `rootNodeID`）下推至数据层查询，避免每页全表扫描与分页后过滤错漏。
+  - [ ] 消除 `GetSyncChanges()` 中的逐节点 N+1 读取，并补充跨页子树同步回归测试。
+
+---
+
+### ISS-023 Console 员工详情页 PAT、团队与活跃会话存在三处实态 DTO 契约漂移
+
+- **状态**：`open`
+- **级别**：`P1`（核心治理功能阻断）
+- **影响端**：`console`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - [admin-api.ts](../../../console/src/lib/admin-api.ts#L54-L76) 与 [user-detail-sheet.tsx](../../../console/src/features/users/user-detail-sheet.tsx#L444-L580) 手写类型与后端真实 JSON 失配，单元测试因 mock 了漂移结构而未拦截：
+    1. PAT 列表接口返回 `id` / `tokenPrefix`，Console 读取 `tokenId` / `prefix`，导致单条吊销发出 `DELETE .../tokens/undefined`。
+    2. 员工团队接口返回 `{ team, role }[]`，Console 按扁平 `Team[]` 读取 `tm.teamId` / `tm.name` / `tm.kind`，渲染为空白 `()` 徽标。
+    3. 活跃会话接口返回 `maskedIp` / `geoCity` / `lastSeenAt`，Console 读取 `ip` / `lastUsedAt`，始终显示 `—`。
+    4. 管理员重置密码与全量登出返回的 `sessionsRevoked` / `revokedSessions` 字段名亦与前端提示判断不一致。
+- **验收标准**：
+  - [ ] 对齐员工详情页会话、PAT、团队与重置密码响应契约（优先接入全量 OpenAPI TypeScript 类型生成）。
+  - [ ] 使用真实 Go 后端响应样例或集成测试覆盖员工详情页 4 个页签的展示与单条 PAT 吊销。
+
+---
+
+### ISS-024 Console 提权 Bearer 过期触发整站登出、非管理员无权兜底放行且缺失 ACL 二次验证入口
+
+- **状态**：`open`
+- **级别**：`P1`（鉴权体验与权限门禁缺陷）
+- **影响端**：`console`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - [query-client.ts](../../../console/src/lib/query-client.ts#L28-L34) 在任意 Query 返回 `401` 时清空缓存并强制跳回 `/sign-in`，导致仅需提权 Bearer 的请求（如密钥概览、存储绑定预演）在 15 分钟 Sudo 过期时直接把管理员整站踢出登录；此外在锁回 Sudo 会话后，`secrets-panel` 已揭示的明文结果未同步清空。
+  - [sidebar-data.ts](../../../console/src/components/layout/data/sidebar-data.ts#L31) 在 `permissions.length === 0` 时返回 `true`，且登录布局未校验是否拥有任一控制台权限，普通员工登录管理台可看到全部菜单并满屏触发 `403`。
+  - 开启 `security.dlp.requireStepUpOnAclChange` 后，后端 ACL 写接口返回 `403 acl.step_up_required`，但 [acl/index.tsx](../../../console/src/features/acl/index.tsx) 未接入 `/api/v1/security/step-up/*` 弹窗且未展示继承生效的 `effective` 目录策略，同时编辑规则到期时间存在 UTC 与本地时区偏移。
+- **验收标准**：
+  - [ ] 区分普通会话 `401` 与提权 Bearer `401`（过期仅重置 Sudo 状态并提示重新解锁，不登出主会话），锁定 Sudo 时立即清空已揭示密钥状态。
+  - [ ] 移除 `permissions.length === 0` 放行兜底，无任一 `admin.*` 权限的登录主体展示明确的无控制台访问权限引导页。
+  - [ ] 在 Console `/acl` 集成 DLP Step-Up 弹窗、展示继承生效策略并修复到期时间时区转换。
+
+---
+
+### ISS-025 Web 单片续传提交旧会话 ID、超百条目录上传冲突失灵且登出未清理上传队列
+
+- **状态**：`open`
+- **级别**：`P1`（上传可靠性与多账号隔离缺陷）
+- **影响端**：`web`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - [storage.ts](../../../web/src/lib/api/storage.ts#L320-L372) 在单片上传续传重建 `fresh` 会话并向 `fresh.uploadGrant.url` 写入字节后，未将 `activeUploadId` 更新为 `fresh.uploadId`，随后仍用过期 `activeUploadId` 调用 `completeUploadSession` / `abortUploadSession`。
+  - [uploadManager.ts](../../../web/src/lib/upload/uploadManager.ts#L184-L194) 查找重名文件与目标目录时硬编码 `listTree(..., { page: 1, pageSize: 100 })`，目录超过 100 项时静默漏判重名与已有目录。
+  - [session.ts](../../../web/src/stores/session.ts#L214-L228) 登出时未中止并重置 `useUploadQueueStore`，切换账号后前序上传任务继续滞留；`DesignToggle` 在登录页未登录态也会发出 `PATCH /api/v1/me/settings`。
+- **验收标准**：
+  - [ ] 单片续传重建会话后同步更新 `activeUploadId`，并补充单元测试验证完成与中止均使用新会话 ID。
+  - [ ] 目录上传查找重名/子目录支持完整分页遍历或按名称精确探测，避免 100 项后误判。
+  - [ ] 登出时中止并清空上传队列；未登录态切换主题仅写本地存储，不发远端配置请求。
+
+---
+
+### ISS-026 Web 编辑器双链自动补全数据源恒为空且自动保存开关未接落盘逻辑
+
+- **状态**：`open`
+- **级别**：`P2`（核心编辑体验缺陷）
+- **影响端**：`web`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - [internalLinkCompletion.ts](../../../web/src/features/editor/internalLinkCompletion.ts#L120-L150) 依赖 `useTreeStore.getState().flatPages`，而 `tree.ts` 仅初始化为空数组从未填充，导致 `[...]` 与 `[[...]]` 补全永久失效；预览区解析 `[[Title]]` 也仅覆盖当前已展开目录且带 `.md` 后缀。
+  - [MarkdownToolbar.tsx](../../../web/src/features/editor/MarkdownToolbar.tsx#L586-L598) 渲染的自动保存开关绑定了 `autoSave` 状态，但没有任何本地草稿落盘或定时保存执行逻辑；标题工具栏命令对已有 `#` 标题行会重复前置 `#`。
+- **验收标准**：
+  - [ ] 对接后端轻量化节点补全索引（或空间树索引）填充补全数据源，并兼容去扩展名与跨目录匹配。
+  - [ ] 实现真实本地草稿自动保存与恢复（或在未启用前隐藏无效开关），修复标题命令重复叠加 `#`。
+
+---
+
+### ISS-027 Web 窄屏目录大纲消失、可下载水印文档被打印样式隐藏且多处交互缺少无障碍语义
+
+- **状态**：`open`
+- **级别**：`P2`（响应式、打印与无障碍体验缺陷）
+- **影响端**：`web`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - [index.css](../../../web/src/index.css#L595-L600) 在 `<1280px` 隐藏 `.app-layout__toc-pane`，同时 [DocumentView.tsx](../../../web/src/features/workspace/DocumentView.tsx#L585) 将正文内 `showToc` 硬编码为 `false`，导致平板、手机与窄屏笔记本完全无法查看文档大纲。
+  - [index.css](../../../web/src/index.css#L3805-L3809) 打印样式无条件隐藏 `[data-watermark-active='true']`，即使当前用户具备 `canDownload: true` 也会打出空白页。
+  - [FolderView.tsx](../../../web/src/features/workspace/FolderView.tsx#L663) 与分享目录表直接将点击绑在 `<tr>` 上且无键盘焦点支持；编辑器工具栏与侧栏大量纯图标按钮缺少本地化 `aria-label`；表单 `<Label>` 缺少 `htmlFor` 绑定；分享文本预览使用 `credentials: 'same-origin'` 在跨源 API 下丢失登录态。
+- **验收标准**：
+  - [ ] `<1280px` 视口提供抽屉式或浮动 TOC 入口；打印样式仅阻止 `canDownload === false` 的受限文档，允许有下载权限者正常打印。
+  - [ ] 补齐表格行键盘导航、图标按钮本地化 `aria-label`、表单 `htmlFor` 关联与分享文本预览 `credentials: 'include'`。
+
+---
+
+### ISS-028 Console 多处列表与下拉硬编码百条截断、错误静默呈空且高危操作缺确认
+
+- **状态**：`open`
+- **级别**：`P2`（大组织可用性与防误操作缺陷）
+- **影响端**：`console`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - 员工下拉、部门树、空间列表、RBAC 角色/权限、特性开关、同步终端、任务历史与维护报告多处硬编码 `pageSize: 100` 或忽略 `PageMeta`，超过 100 名员工的组织在下拉中无法选中后续员工；员工与邀请搜索未防抖。
+  - 多个列表与面板未处理 `isError`，接口 `403`/`500` 时静默渲染“暂无数据”；`cluster-health-panel` 加载态闪烁红色 `unhealthy` 徽标；错误页、命令菜单与部分面板残留硬编码英文及开发命令 `cd backend && make run`。
+  - 特性开关急停、运行时配置回滚、角色模板覆盖、单条 ACL/PAT/团队成员删除与立即触发 GC 均未设二次确认弹窗；基础设施工单重配缺少 PostgreSQL 选项，且未透传后端 `requiresRestart` 提示。
+- **验收标准**：
+  - [ ] 所有主列表与选择器支持真实分页或远程防抖搜索，消除 100 条硬上限。
+  - [ ] 统一区分加载态、错误态（含重试按钮）与空态，清除硬编码英文与开发命令残留。
+  - [ ] 为全部破坏性或全局生效运维操作增加确认守卫，补齐重配 PostgreSQL 与重启提示。
+
+---
+
+### ISS-029 CI 缺少 PR 门禁与前端静态检查、发布未产出签名更新源且容器指标仅回环监听
+
+- **状态**：`open`
+- **级别**：`P2`（工程质量门禁与生产可观测缺陷）
+- **影响端**：`backend`、`console`、`web`、`deploy`
+- **发现日期**：2026-12-10
+- **问题定位**：
+  - [backend.yml](../../../.github/workflows/backend.yml) 与 [release.yml](../../../.github/workflows/release.yml) 仅配置了 `push` 触发，Pull Request 阶段无自动验证，且双端 `eslint`、`prettier --check` 与 `knip` 未接入任何 CI 流程。
+  - [release.yml](../../../.github/workflows/release.yml#L88) 调用 `localrelease -target all` 时未启用 `-audit`（SBOM/漏洞扫描）与 `-publish-feed`（签名 `Update Feed v1`），导致 Console 系统更新页缺乏官方签名更新源。
+  - [metrics.go](../../extensions/system/http/metrics.go#L26-L29) 强制要求 `TELEMETRY_METRICS_LISTEN` 为回环地址，在 Docker 桥接网络下容器外部 Prometheus 无法直接采集指标。
+- **验收标准**：
+  - [ ] 补齐 `pull_request` CI 流水线并纳入双端 Lint、格式校验、死代码检查与契约生成一致性验证。
+  - [ ] 发布流水线产出并校验 SBOM、漏洞审计报告与签名 `Update Feed v1` 资产。
+  - [ ] 为 `/metrics` 提供显式内网监听白名单或鉴权机制，配套容器采集说明与测试。
+
+---
+
+### ISS-030 对象存储缺少位置归属、头像脱离拓扑声明且实时网关缓存路由过早求值失效
+
+- **状态**：`open`
+- **级别**：`P1`（多存储切换数据可达性与跨副本实时连接缺陷）
+- **影响端**：`backend`
+- **发现日期**：2026-12-11
+- **问题定位**：
+  - [blobs/internal/store/store.go](../../extensions/domains/storage/blobs/internal/store/store.go#L34-L44) 中 `blobDoc` 不记录物理 `storeId`，预览/下载流直接拼接路径读取当前 `roles.blob`；热切对象存储后历史文件全部 404，且上传预检与 `resurrectExistingBlob` 仅检查数据库记录，会对不存在于新池的历史哈希返回假去重秒传。
+  - [profiles/internal/store/store.go](../../extensions/domains/identity/profiles/internal/store/store.go#L205-L215) 仅在 `DomainDescriptor.Needs` 中声明 `KindDatastore`，但头像读写调用了 `BlobRouter.For("domains.profiles")`，导致头像脱离 Console `/storage` 覆盖矩阵、`PreviewBindings` 校验、容量统计与 GC 治理。
+  - [gateway/extension.go](../../extensions/domains/realtime/gateway/extension.go#L59-L63) 在装配期（`system.storage.registry.Init` 打开存储前）即调用 `in.CacheRouter.For("domains.gateway")`，导致 `remoteCache` 永久捕获 `nil`，多副本 WS 票据无法共享；同时 [cachestore/internal/store/driver.go](../../extensions/integrations/cachestore/internal/store/driver.go#L117-L127) 中 `memory` 缓存驱动返回非空 `noopRemoteCache{}`，若改为延迟求值会导致 `tickets.Store` 跳过本地 `hotcache` 而使所有握手票据失效。
+- **验收标准**：
+  - [ ] 引入对象位置归属（`blob_placements` 或等效位置账本），确保多池并存或切换时按真实物理位置读取并校验新池物理存在性后再触发去重秒传。
+  - [ ] 为 `domains.profiles` 补齐 `KindBlob` 存储声明并将 `avatars/` 纳入对象池容量与迁移范围。
+  - [ ] 将 `realtime/gateway` 改为运行期延迟解析缓存路由，明确区分 `memory` 无远程缓存模式（返回 `nil` 或显式 `Enabled()` 能力接口）与 Redis 分布式模式，补充多副本 WS 票据与单机 `memory` 模式双回归测试。
+
+---
 
 ## 已完成清单
 
