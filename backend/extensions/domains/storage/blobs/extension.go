@@ -84,6 +84,7 @@ type StoreOutputs struct {
 	Store       api.Store
 	Grants      api.Grants
 	ShareGrants api.ShareGrants
+	Inventory   api.InventoryManager
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -99,7 +100,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	}
 	st := store.New(in.Router.For(store.OwnerID), in.BlobRouter, signer, in.Clock, in.Settings.MaxFileBytes)
 	st.SetRuntimeCfg(in.RuntimeCfg)
-	return StoreOutputs{Store: st, Grants: st, ShareGrants: st}, nil
+	return StoreOutputs{Store: st, Grants: st, ShareGrants: st, Inventory: st}, nil
 }
 
 type HTTPInputs struct {
@@ -144,6 +145,9 @@ func NewUsageScanners() *UsageScanners { return gc.NewUsageScanners() }
 
 type GCWorkerInputs struct {
 	Store      api.Store
+	Inventory  api.InventoryManager
+	BlobRouter objectstore.Router
+	Topology   storage.TopologyManager
 	Clock      clock.Source
 	Scanners   *UsageScanners
 	Handlers   jobs.HandlerSink
@@ -152,7 +156,7 @@ type GCWorkerInputs struct {
 }
 
 func RegisterGCWorker(in GCWorkerInputs) error {
-	return gc.RegisterWithConfig(in.Handlers, in.Schedules, in.Store, in.Scanners, in.Clock, in.RuntimeCfg)
+	return gc.RegisterAll(in.Handlers, in.Schedules, in.Store, in.Inventory, in.BlobRouter, in.Topology, in.Scanners, in.Clock, in.RuntimeCfg)
 }
 
 type IndexInspectionInputs struct {

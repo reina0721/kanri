@@ -6,6 +6,9 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 )
 
 var (
@@ -27,6 +30,9 @@ const (
 
 	StreamActionPreview  = "preview"
 	StreamActionDownload = "download"
+
+	RelayActionPut  = "relay_put"
+	RelayActionPart = "relay_part"
 )
 
 // BlobInfo is an unnamed struct alias exposed across leaves without Go imports.
@@ -177,6 +183,54 @@ type Store interface {
 	RunGCSweep(ctx context.Context, referenced map[string]struct{}, grace time.Duration, now int64) (GCSweepResult, error)
 	GCStats(ctx context.Context) (GCStats, error)
 	GlobalPhysicalStats(ctx context.Context) (GlobalPhysicalStats, error)
+}
+
+// OrphanCleanupResult summarizes one orphan & stale staging cleanup run on a blob pool.
+type OrphanCleanupResult = struct {
+	DeletedObjects    int64
+	ReclaimedBytes    int64
+	AbortedMultiparts int64
+}
+
+// InventoryManager exposes multi-pool placement ledger, drift inventory scanning,
+// orphan cleanup, and GC mobility lease coordination ("blobs.inventory@1").
+type InventoryManager interface {
+	ScanStoreInventory(ctx context.Context, storeID string, st objectstore.Store, now int64) (storage.BlobCompositionStats, error)
+	GetStoreInventorySnapshot(ctx context.Context, storeID string) (storage.BlobCompositionStats, int64, bool, error)
+	CleanupStoreOrphans(ctx context.Context, storeID string, st objectstore.Store, grace time.Duration, now int64) (OrphanCleanupResult, error)
+	ListKnownBlobs(ctx context.Context, afterSHA256 string, limit int) ([]BlobInfo, error)
+	ListPlacedHashes(ctx context.Context, storeID string) (map[string]struct{}, error)
+	RecordPlacement(ctx context.Context, sha256, storeID string, sizeBytes int64, now int64) error
+	DeletePlacement(ctx context.Context, sha256, storeID string) error
+	AcquireMobilityLease(ctx context.Context, leaseID, storeID string, ttl time.Duration, now int64) error
+	ReleaseMobilityLease(ctx context.Context, leaseID string) error
+}
+
+// HintedGrants is an optional extension on Grants/ShareGrants returning the 0-RTT storeId hint embedded in tokens.
+type HintedGrants interface {
+	VerifyStreamTokenHinted(token string, expectedAction string, now time.Time) (StreamClaims, []string, string, error)
+	VerifyShareStreamHinted(token string, expectedAction string, now time.Time) (ShareStreamClaims, string, error)
+}
+
+// RelayUploadClaims represents verified HMAC grant claims for driver-agnostic same-origin upload relay.
+type RelayUploadClaims = struct {
+	Action           string
+	UploadID         string
+	StoreID          string
+	Key              string
+	ProviderUploadID string
+	PartNumber       int32
+	ContentType      string
+	MaxBytes         int64
+	ExpiresAt        int64
+}
+
+// RelayUploadStore is an optional extension on Store supporting driver-agnostic same-origin
+// upload relay tokens and auto-mode fallback grants without altering structural blobs.store@1 types.
+type RelayUploadStore interface {
+	EffectiveUploadTransportMode(ctx context.Context) string
+	VerifyRelayUploadToken(token string, now time.Time) (RelayUploadClaims, error)
+	IssueRelayUploadGrant(ctx context.Context, accountID, uploadID string, partNumber int32, now int64) (PresignedGrant, error)
 }
 
 // Grants mints and verifies physically isolated preview vs download tokens ("blobs.grants@1").

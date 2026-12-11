@@ -24,6 +24,11 @@ const mockRunMaintenanceAction = vi.fn()
 const mockGetClusterHealth = vi.fn()
 const mockListClusterNodes = vi.fn()
 const mockGetAdminSecretsOverview = vi.fn()
+const mockListMaintenanceBackups = vi.fn()
+const mockCreateMaintenanceBackup = vi.fn()
+const mockVerifyMaintenanceRestore = vi.fn()
+const mockCancelAdminJob = vi.fn()
+const mockRetryAdminJob = vi.fn()
 
 vi.mock('@/lib/admin-api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/admin-api')>()
@@ -43,6 +48,11 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
     getClusterHealth: () => mockGetClusterHealth(),
     listClusterNodes: () => mockListClusterNodes(),
     getAdminSecretsOverview: (...args: unknown[]) => mockGetAdminSecretsOverview(...args),
+    listMaintenanceBackups: (...args: unknown[]) => mockListMaintenanceBackups(...args),
+    createMaintenanceBackup: (...args: unknown[]) => mockCreateMaintenanceBackup(...args),
+    verifyMaintenanceRestore: (...args: unknown[]) => mockVerifyMaintenanceRestore(...args),
+    cancelAdminJob: (...args: unknown[]) => mockCancelAdminJob(...args),
+    retryAdminJob: (...args: unknown[]) => mockRetryAdminJob(...args),
   }
 })
 
@@ -56,6 +66,7 @@ describe('P2 Ops Panels (Capacity & GC, Maintenance, Cluster, Secrets)', () => {
     vi.clearAllMocks()
     await i18n.changeLanguage('en')
     useAuthStore.setState({ bearerToken: '', bearerExpiresAt: null })
+    mockListMaintenanceBackups.mockResolvedValue({ items: [], total: 0 })
   })
 
   it('renders Storage Capacity & GC metrics and triggers scheduled jobs & usage reconcile', async () => {
@@ -224,5 +235,122 @@ describe('P2 Ops Panels (Capacity & GC, Maintenance, Cluster, Secrets)', () => {
 
     const secretsScreen = await withQueryClient(<SecretsPanel />)
     await expect.element(secretsScreen.getByTestId('secrets-local-mode-notice')).toBeVisible()
+  })
+
+  it('creates and verifies coordinated backups and cancels/retries background jobs', async () => {
+    useAuthStore.setState({ bearerToken: 'elevated-test-token', bearerExpiresAt: null })
+    mockListMaintenanceTargets.mockResolvedValue({
+      inspections: [],
+      repairs: [],
+      retentions: [],
+      checkpoints: [],
+    })
+    mockListMaintenanceReports.mockResolvedValue({ items: [] })
+    mockListMaintenanceBackups.mockResolvedValue({
+      items: [
+        {
+          backupId: 'bk-1',
+          status: 'completed',
+          targetBlobStoreId: 'local-blobs',
+          includeBlobs: false,
+          artifacts: [],
+          manifestKey: 'backups/bk-1/manifest.json',
+          manifestSha256: 'abc',
+          totalBytes: 4096,
+          createdAt: '2026-12-08T12:00:00Z',
+        },
+      ],
+      total: 1,
+    })
+    mockCreateMaintenanceBackup.mockResolvedValue({
+      backupId: 'bk-2',
+      status: 'completed',
+      targetBlobStoreId: 'local-blobs',
+      includeBlobs: false,
+      artifacts: [],
+      manifestKey: 'backups/bk-2/manifest.json',
+      manifestSha256: 'def',
+      totalBytes: 2048,
+      createdAt: '2026-12-08T13:00:00Z',
+    })
+    mockVerifyMaintenanceRestore.mockResolvedValue({
+      backupId: 'bk-1',
+      valid: true,
+      verifiedArtifacts: 2,
+      checkedAt: '2026-12-08T13:05:00Z',
+    })
+
+    const mScreen = await withQueryClient(<MaintenancePanel />)
+    await userEvent.click(mScreen.getByTestId('maintenance-create-backup-btn'))
+    expect(mockCreateMaintenanceBackup).toHaveBeenCalledWith('elevated-test-token', {
+      targetBlobStoreId: undefined,
+      includeBlobs: false,
+    })
+    await userEvent.click(mScreen.getByTestId('maintenance-verify-backup-bk-1'))
+    expect(mockVerifyMaintenanceRestore).toHaveBeenCalledWith('elevated-test-token', 'bk-1')
+    await expect.element(mScreen.getByTestId('maintenance-backup-verify-result')).toBeVisible()
+
+    // Job Cancel & Retry
+    mockGetGlobalStorageUsage.mockResolvedValue({
+      totalSpaces: 1,
+      logicalUsedBytes: 0,
+      trashUsedBytes: 0,
+      historyUsedBytes: 0,
+      uniquePhysicalBytes: 0,
+      blobCount: 0,
+      globalQuotaBytes: 0,
+      warningPercent: 80,
+      usagePercent: 0,
+      warningTriggered: false,
+      deduplicationRatio: 1,
+    })
+    mockGetDepartmentStorageUsage.mockResolvedValue([])
+    mockGetStorageGCStats.mockResolvedValue({
+      readyBlobCount: 0,
+      readyBytes: 0,
+      pendingGcCount: 0,
+      pendingGcBytes: 0,
+      gcGraceHours: 24,
+      gcSweepIntervalHours: 6,
+    })
+    mockAdminListSpaces.mockResolvedValue([])
+    mockListJobSchedules.mockResolvedValue([])
+    mockListAdminJobs.mockResolvedValue({
+      items: [
+        {
+          id: 'job-run',
+          queue: 'heavy',
+          kind: 'blobs.inventory-scan',
+          state: 'running',
+          attempts: 1,
+          maxAttempts: 3,
+          progressPct: 40,
+          runAt: '2026-12-08T00:00:00Z',
+          createdAt: '2026-12-08T00:00:00Z',
+          updatedAt: '2026-12-08T00:00:00Z',
+        },
+        {
+          id: 'job-fail',
+          queue: 'heavy',
+          kind: 'blobs.inventory-scan',
+          state: 'failed',
+          attempts: 3,
+          maxAttempts: 3,
+          progressPct: 10,
+          lastError: 'timeout',
+          runAt: '2026-12-08T00:00:00Z',
+          createdAt: '2026-12-08T00:00:00Z',
+          updatedAt: '2026-12-08T00:00:00Z',
+        },
+      ],
+    })
+    mockCancelAdminJob.mockResolvedValue({ id: 'job-run', state: 'canceled' })
+    mockRetryAdminJob.mockResolvedValue({ id: 'job-fail', state: 'pending' })
+
+    const capScreen = await withQueryClient(<CapacityGcPanel />)
+    await userEvent.click(capScreen.getByTestId('job-cancel-job-run'))
+    expect(mockCancelAdminJob).toHaveBeenCalledWith('job-run')
+    await userEvent.click(capScreen.getByTestId('job-retry-job-fail'))
+    expect(mockRetryAdminJob).toHaveBeenCalledWith('job-fail', true)
   })
 })

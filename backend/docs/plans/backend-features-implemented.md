@@ -1,6 +1,6 @@
 # Kanri 后端功能清单（已实现）
 
-> 架构基线：纯 Go 1.27 (`CGO_ENABLED=0`) 四象限零跨叶耦合内核 + 异构多存储拓扑（默认 3 个纯 Go SQLite 物理隔离 `config.db` / `data.db` / `audit.db`，可混搭 SQLite / PostgreSQL / MongoDB、Memory / Redis、Local / S3 / R2 / MinIO、Memory / Redis / NATS）+ 5 语种（`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`）全量校验 + OpenAPI 3.1（299 个接口，25 个存储域描述符，40 个配置单元）。
+> 架构基线：纯 Go 1.27 (`CGO_ENABLED=0`) 四象限零跨叶耦合内核 + 异构多存储拓扑（默认 3 个纯 Go SQLite 物理隔离 `config.db` / `data.db` / `audit.db`，可混搭 SQLite / PostgreSQL / MongoDB、Memory / Redis、Local / S3 / R2 / MinIO、Memory / Redis / NATS）+ 5 语种（`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`）全量校验 + OpenAPI 3.1（328 个接口，27 个存储域描述符，42 个配置单元）。
 
 ---
 
@@ -78,4 +78,11 @@
   - 合规审计支持按命名对象引用（`space:`/`team:`/`node:`/`sync_client:` 等）检索与 `csv`/`json`/`ndjson` 带 SHA-256 摘要流式导出。
   - 新增集群心跳与探针延迟看板 (`domains/site/cluster`：`/api/v1/admin/cluster/nodes`, `/health`)、定时任务检视与手动触发 (`domains/site/jobsadmin`：`/api/v1/admin/jobs*`)、密钥托管元数据与本地签名状态概览 (`GET /api/v1/admin/secrets`)，以及统一持久化 CLI/Console 报告的数据维护 HTTP 控制面 (`system/maintenance` + `domains/site/maintenanceadmin`：`/api/v1/admin/maintenance/*`)。
 - [x] **统一领域事件总线 (`platform/domainevents`)、统一实时网关 (`domains/realtime/gateway`) 与 SSRF 安全出网 (`system/outboundhttp`)**：支持多副本分布式 WS 票据、`fail-closed` 频道鉴权插槽 (`realtime.channel-authorizers@1`)、主服务同端口挂载 `GET /api/v1/realtime/ws` 与 `GET /api/v1/realtime/sse` 并接入优雅停机排空（`Quiesce`），以及带显式内网白名单策略的安全 HTTP 传输 (`DoWithPolicy`)。
-- [x] **异构多存储拓扑与热切换 (`system/storage`, `domains/site/storageadmin`) + 全量工程门禁**：10 个中立存储驱动、25 个领域存储描述符、6 套静态编译 Profile、域物理可移除性验证、`tests/arch` 架构守卫、`tools/surfacecheck` Schema v2 与纯 permissive SPDX 许可证检查。
+- [x] **事务性领域事件发件箱、后台任务取消/重试与 OTel 可观测 (`platform/domainevents`, `system/jobs`, `domains/site/jobsadmin`, `system/observability`, `system/http`)**：持久化发件箱表（`domain_outbox_events`，指数退避重试与死信队列，支持 `system.outbox` 动态配置）；后台任务检查点续传、运行中任务取消（`POST /api/v1/admin/jobs/{jobId}/cancel`）与死信/失败重试（`POST /api/v1/admin/jobs/{jobId}/retry`）；OpenTelemetry OTLP 链路追踪与指标导出，以及支持内网 CIDR 白名单/Bearer 鉴权的 `/metrics` 暴露（`system.observability`）。
+- [x] **核心引擎不变量与性能优化 (`domains/library/locks`, `domains/library/approvals`, `integrations/docconverter`, `domains/preview/renderer`, `domains/search/engine`, `domains/library/spaces`)**：Yjs 实时协同 CRDT 压缩（`reearth/ygo`）、分布式票据缓存、Origin 严格校验、定时自动归档与目录审批拦截；审批流指定审批人校验、原子 `pending -> publishing -> approved` 发布状态机与多人会签（`quorumCount`）；纯 Go CJK TrueType 预览与动态 PDF 水印（强制水印 fail-closed）及 `preview_artifacts` TTL/LRU 自动淘汰；`gse` 中文分词、搜索正文高亮片段与多维筛选（`mime`/`kind`/`updatedBy`/`updatedAfter`/`updatedBefore`/`sizeMin`/`sizeMax`）、批量回表消除 N+1 与目录索引；桌面同步清单下推 `cursor`/子树条件与批量变更查询。
+- [x] **异构多存储拓扑、单节点遥测、多池协作与统一数据流转 (`system/storage`, `domains/storage/blobs`, `domains/site/storageadmin`)**：
+  - 对象位置账本（`blob_placements`、`store_inventory_snapshots`、`blob_mobility_leases`）、`domains.profiles` `KindBlob` 声明、0-RTT 令牌 `storeId` 提示（`api.HintedGrants`）、离线 5 层成分盘点作业（`blobs.inventory-scan`）及租约感知 GC/孤儿清理。
+  - 解耦健康态与生命周期态（`idle`/`active`/`replica`/`syncing`/`migrating`/`draining`）、锁无关 `blobHandle` 多池协作组（`blobGroups`：`single_active`、`active_standby`、`read_fallback`）、缓存双读排空宽限与 `KindPubSub` 双桥去重零重启热切换；多节点拓扑镜像同步（`system_topology_snapshots` + `storage:topology-changed`）。
+  - 统一数据流转引擎（`storage_mobility_jobs`，令牌桶限速 + 源库 RTT 自适应避让 + 断点续传）：覆盖 Blob 增量克隆/在线迁移/副本同步/静默坏块自愈/冷热分层、Datastore 快照克隆（支持 PII 脱敏与 `TxPartners` 护栏）/在线迁移以及 Cache/PubSub 平滑切换；动态策略由 `storage.telemetry` 与 `storage.mobility` 控制台热配。
+- [x] **跨库一致性协调备份与恢复校验 (`system/maintenance`, `domains/site/maintenanceadmin`, `system.backup`)**：协调 `config`/`data`/`audit`/`jobs` 快照（原生 `SnapshotCopier` 或 gzipped NDJSON）与可选 Blob 清单，提供 `POST /api/v1/admin/maintenance/backup`、`GET /backups`、`POST /restore/verify` SHA-256 完整性核验与保留份数自动修剪。
+- [x] **全量工程门禁**：10 个中立存储驱动、27 个领域存储描述符、6 套静态编译 Profile、域物理可移除性验证、`tests/arch` 架构守卫、`tools/surfacecheck` Schema v2 与纯 permissive SPDX 许可证检查。

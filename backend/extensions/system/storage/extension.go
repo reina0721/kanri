@@ -34,6 +34,30 @@ func NewDescriptors() *Descriptors                                      { return
 func (d *Descriptors) AddDescriptor(x storageport.DomainDescriptor) error { return d.inner.Add(x) }
 func (d *Descriptors) Identity(x storageport.DomainDescriptor) string    { return x.OwnerID }
 
+// SettingsProviders collects passive dynamic policy loaders ("storage.settings-provider@1").
+type SettingsProviders = registry.SettingsProviders
+
+func NewSettingsProviders() *SettingsProviders { return registry.NewSettingsProviders() }
+func SettingsProviderID(item storageport.SettingsProvider) string {
+	return item.ID
+}
+
+type PolicyInputs struct {
+	Manager   storageport.TopologyManager
+	Providers *SettingsProviders
+}
+
+// RegisterPolicy attaches Console-editable dynamic storage.telemetry and storage.mobility
+// settings providers onto the storage registry without creating quadrant cycles.
+func RegisterPolicy(in PolicyInputs) error {
+	reg, ok := in.Manager.(*registry.Registry)
+	if !ok || reg == nil {
+		return errors.New("system.storage.policy requires *registry.Registry manager")
+	}
+	reg.SetSettingsProviders(in.Providers)
+	return nil
+}
+
 type DriverCatalogInputs struct {
 	Drivers *Drivers
 }
@@ -74,6 +98,7 @@ func Register(in Inputs) (out Outputs, err error) {
 		ID:         "system.storage.registry",
 		InitBudget: 25 * time.Second,
 		Init:       reg.Init,
+		Start:      reg.Start,
 		Quiesce:    reg.Quiesce,
 	}); err != nil {
 		return out, err

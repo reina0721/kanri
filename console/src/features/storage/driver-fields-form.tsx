@@ -106,10 +106,13 @@ export function DriverFieldsForm({
         }
 
         if (field.type === 'enum' && (field.options?.length ?? 0) > 0) {
+          const isS3UploadMode = driver?.driver === 's3' && field.key === 'uploadMode'
           return (
-            <div key={field.key} className='space-y-1.5'>
+            <div key={field.key} className={isS3UploadMode ? 'space-y-1.5 sm:col-span-2' : 'space-y-1.5'}>
               <Label htmlFor={inputId} className='flex items-center gap-1.5 text-xs'>
-                <span className='font-mono'>{field.key}</span>
+                <span className='font-mono'>
+                  {isS3UploadMode ? t('storage.s3UploadMode.label') : field.key}
+                </span>
                 {field.required && <span className='text-destructive'>*</span>}
               </Label>
               <select
@@ -121,10 +124,17 @@ export function DriverFieldsForm({
               >
                 {(field.options ?? []).map((opt) => (
                   <option key={opt} value={opt}>
-                    {opt}
+                    {isS3UploadMode
+                      ? t(`storage.s3UploadMode.options.${opt}`, { defaultValue: opt })
+                      : opt}
                   </option>
                 ))}
               </select>
+              {isS3UploadMode && (
+                <p className='text-[11px] text-muted-foreground'>
+                  {t('storage.s3UploadMode.hint')}
+                </p>
+              )}
             </div>
           )
         }

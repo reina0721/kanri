@@ -125,6 +125,13 @@ func (s *Store) PresignUploadPart(ctx context.Context, key, uploadID string, par
 	}, nil
 }
 
+var _ objectstore.PartUploader = (*Store)(nil)
+
+// UploadPart implements objectstore.PartUploader for server-side multipart chunk uploads.
+func (s *Store) UploadPart(ctx context.Context, key, uploadID string, partNumber int32, body io.Reader, _ int64) (string, error) {
+	return s.PutMultipartPart(ctx, key, uploadID, partNumber, body)
+}
+
 // PutMultipartPart writes one staged part for an active local multipart upload.
 func (s *Store) PutMultipartPart(ctx context.Context, key, uploadID string, partNumber int32, r io.Reader) (string, error) {
 	if err := ctx.Err(); err != nil {

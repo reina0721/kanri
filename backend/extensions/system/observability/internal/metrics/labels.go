@@ -47,6 +47,19 @@ func allowed(s telemetry.Sample) bool {
 		return s.Operation == "check" && slices.Contains([]string{"both_ready", "host_only", "dependencies_only", "neither_ready", "skipped_host_unready"}, s.Outcome)
 	case "trace.export":
 		return s.Operation == "batch" && exportOutcome(s.Outcome)
+	case "datastore.rtt":
+		return s.Operation != "" && slices.Contains([]string{"ok", "error"}, s.Outcome)
+	case "jobs":
+		return s.Operation != "" && slices.Contains([]string{"succeeded", "retry", "manual", "released", "lease_lost", "settle_error", "triggered"}, s.Outcome)
+	case "blob.op":
+		return slices.Contains([]string{"put", "get", "head", "delete", "copy", "list", "presign", "multipart"}, s.Operation) &&
+			slices.Contains([]string{"ok", "error", "fallback", "not_found"}, s.Outcome)
+	case "storage.mobility":
+		return slices.Contains([]string{"clone", "migrate", "mirror", "scrub", "tier", "inventory", "backup"}, s.Operation) &&
+			slices.Contains([]string{"ok", "error", "paused", "canceled"}, s.Outcome)
+	case "domainevents.outbox":
+		return slices.Contains([]string{"enqueue", "relay"}, s.Operation) &&
+			slices.Contains([]string{"ok", "retry", "dead_letter", "error"}, s.Outcome)
 	}
 	return false
 }

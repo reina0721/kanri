@@ -62,6 +62,22 @@ type MetadataReader interface {
 	ListActiveSpaceIDs(ctx context.Context) ([]string, error)
 }
 
+type batchMetadataReader interface {
+	BatchNodeDetails(ctx context.Context, spaceID string, nodeIDs []string) (map[string]NodeDetail, error)
+}
+
+type indexableNodesReader interface {
+	ListSpaceIndexableNodes(ctx context.Context, spaceID, cursor string, limit int, includeFolders bool) ([]NodeDetail, string, error)
+}
+
+type nodePathResolver interface {
+	ResolveNodePaths(ctx context.Context, spaceID string, nodes []NodeDetail) (map[string]string, error)
+}
+
+type updatedByReader interface {
+	BatchNodeUpdatedBy(ctx context.Context, spaceID string, nodeIDs []string) (map[string]string, error)
+}
+
 type ACLNodeTarget = struct {
 	NodeID      string
 	AncestorIDs []string
@@ -162,6 +178,12 @@ func docID(spaceID, nodeID string) string {
 // Search queries the configured full-text search backend and enforces mandatory
 // live ACL filtering via acl.evaluator@1 before returning any hit or snippet.
 func (s *Service) Search(ctx context.Context, query string, spaceIDs []string, kind string, accountID string, superAdmin bool, page, pageSize int) (api.FulltextSearchResult, error) {
+	return s.SearchFiltered(ctx, query, spaceIDs, kind, api.SearchFilters{}, accountID, superAdmin, page, pageSize)
+}
+
+// SearchFiltered runs full-text search with optional multi-facet filters, batched metadata
+// lookup (eliminating per-hit N+1 DB queries), and iterative ACL window expansion.
+func (s *Service) SearchFiltered(ctx context.Context, query string, spaceIDs []string, kind string, filters api.SearchFilters, accountID string, superAdmin bool, page, pageSize int) (api.FulltextSearchResult, error) {
 	if s == nil || s.client == nil {
 		return api.FulltextSearchResult{}, api.ErrUnavailable
 	}
@@ -183,110 +205,164 @@ func (s *Service) Search(ctx context.Context, query string, spaceIDs []string, k
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
-	fetchLimit := page * pageSize * 4
-	if fetchLimit < 100 {
-		fetchLimit = 100
+	needed := page * pageSize
+	windowSize := pageSize * 4
+	if windowSize < 100 {
+		windowSize = 100
 	}
-	if fetchLimit > 500 {
-		fetchLimit = 500
+	if windowSize > 250 {
+		windowSize = 250
 	}
-
-	rawRes, err := s.client.Search(ctx, searchindex.Query{
-		Text:     q,
-		SpaceIDs: spaceIDs,
-		Kind:     kind,
-		Limit:    fetchLimit,
-		Offset:   0,
-	})
-	if err != nil {
-		return api.FulltextSearchResult{}, err
-	}
-	if len(rawRes.Hits) == 0 {
-		return api.FulltextSearchResult{}, nil
-	}
-
-	// Group candidate hits by space for batched live metadata + ACL evaluation.
-	bySpace := make(map[string][]searchindex.Hit)
-	for _, h := range rawRes.Hits {
-		if h.SpaceID == "" || h.NodeID == "" {
-			continue
-		}
-		bySpace[h.SpaceID] = append(bySpace[h.SpaceID], h)
+	maxRounds := cfg.ACLFilterMaxRounds
+	if maxRounds < 1 {
+		maxRounds = 1
 	}
 
 	type authMeta struct {
 		allowBrowse  bool
 		allowPreview bool
 	}
-	authorized := make(map[string]authMeta, len(rawRes.Hits))
 
-	for sid, spaceHits := range bySpace {
-		targets := make([]ACLNodeTarget, 0, len(spaceHits))
-		for _, h := range spaceHits {
+	filtered := make([]api.FulltextHit, 0, needed)
+	seen := make(map[string]struct{}, needed*2)
+	batchReader, hasBatch := s.metadata.(batchMetadataReader)
+	var backendTotal int64
+	exhausted := false
+
+	for round := 0; round < maxRounds; round++ {
+		rawRes, err := s.client.Search(ctx, searchindex.Query{
+			Text:          q,
+			SpaceIDs:      spaceIDs,
+			Kind:          kind,
+			Tags:          filters.Tags,
+			MIMEPrefix:    filters.MIMEPrefix,
+			UpdatedAfter:  filters.UpdatedAfter,
+			UpdatedBefore: filters.UpdatedBefore,
+			UpdatedBy:     filters.UpdatedBy,
+			MinBytes:      filters.MinBytes,
+			MaxBytes:      filters.MaxBytes,
+			Limit:         windowSize,
+			Offset:        round * windowSize,
+		})
+		if err != nil {
+			return api.FulltextSearchResult{}, err
+		}
+		backendTotal = rawRes.Total
+		if len(rawRes.Hits) == 0 {
+			exhausted = true
+			break
+		}
+
+		bySpace := make(map[string][]searchindex.Hit)
+		for _, h := range rawRes.Hits {
+			if h.SpaceID == "" || h.NodeID == "" {
+				continue
+			}
+			key := docID(h.SpaceID, h.NodeID)
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			bySpace[h.SpaceID] = append(bySpace[h.SpaceID], h)
+		}
+
+		authorized := make(map[string]authMeta, len(rawRes.Hits))
+		for sid, spaceHits := range bySpace {
 			if s.metadata == nil {
 				continue
 			}
-			node, nErr := s.metadata.GetNodeDetail(ctx, sid, h.NodeID)
-			if nErr != nil || !node.Exists {
+			targets := make([]ACLNodeTarget, 0, len(spaceHits))
+			if hasBatch {
+				nodeIDs := make([]string, 0, len(spaceHits))
+				for _, h := range spaceHits {
+					nodeIDs = append(nodeIDs, h.NodeID)
+				}
+				details, bErr := batchReader.BatchNodeDetails(ctx, sid, nodeIDs)
+				if bErr == nil {
+					for _, h := range spaceHits {
+						if node, ok := details[h.NodeID]; ok && node.Exists {
+							targets = append(targets, ACLNodeTarget{
+								NodeID:      h.NodeID,
+								AncestorIDs: node.AncestorIDs,
+							})
+						}
+					}
+				}
+			} else {
+				for _, h := range spaceHits {
+					node, nErr := s.metadata.GetNodeDetail(ctx, sid, h.NodeID)
+					if nErr != nil || !node.Exists {
+						continue
+					}
+					targets = append(targets, ACLNodeTarget{
+						NodeID:      h.NodeID,
+						AncestorIDs: node.AncestorIDs,
+					})
+				}
+			}
+			if len(targets) == 0 {
 				continue
 			}
-			targets = append(targets, ACLNodeTarget{
-				NodeID:      h.NodeID,
-				AncestorIDs: node.AncestorIDs,
+			if superAdmin {
+				for _, t := range targets {
+					authorized[docID(sid, t.NodeID)] = authMeta{allowBrowse: true, allowPreview: true}
+				}
+				continue
+			}
+			decisions, aErr := s.acl.EvaluateBatch(ctx, sid, accountID, false, targets)
+			if aErr != nil {
+				continue
+			}
+			for _, t := range targets {
+				dec, ok := decisions[t.NodeID]
+				if !ok || !slices.Contains(dec.Capabilities, "browse") {
+					continue
+				}
+				authorized[docID(sid, t.NodeID)] = authMeta{
+					allowBrowse:  true,
+					allowPreview: slices.Contains(dec.Capabilities, "preview"),
+				}
+			}
+		}
+
+		for _, h := range rawRes.Hits {
+			key := docID(h.SpaceID, h.NodeID)
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			am, ok := authorized[key]
+			if !ok || !am.allowBrowse {
+				continue
+			}
+			seen[key] = struct{}{}
+			snippet := ""
+			if am.allowPreview {
+				snippet = trimSnippet(h.Snippet, cfg.SnippetLength)
+			}
+			filtered = append(filtered, api.FulltextHit{
+				SpaceID: h.SpaceID,
+				NodeID:  h.NodeID,
+				Score:   h.Score,
+				Snippet: snippet,
 			})
 		}
-		if len(targets) == 0 {
-			continue
-		}
-		if superAdmin {
-			for _, t := range targets {
-				authorized[docID(sid, t.NodeID)] = authMeta{allowBrowse: true, allowPreview: true}
-			}
-			continue
-		}
-		decisions, aErr := s.acl.EvaluateBatch(ctx, sid, accountID, false, targets)
-		if aErr != nil {
-			continue
-		}
-		for _, t := range targets {
-			dec, ok := decisions[t.NodeID]
-			if !ok {
-				continue
-			}
-			canBrowse := slices.Contains(dec.Capabilities, "browse")
-			if !canBrowse {
-				continue
-			}
-			canPreview := slices.Contains(dec.Capabilities, "preview")
-			authorized[docID(sid, t.NodeID)] = authMeta{
-				allowBrowse:  true,
-				allowPreview: canPreview,
-			}
-		}
-	}
 
-	filtered := make([]api.FulltextHit, 0, len(rawRes.Hits))
-	for _, h := range rawRes.Hits {
-		am, ok := authorized[docID(h.SpaceID, h.NodeID)]
-		if !ok || !am.allowBrowse {
-			continue
+		if len(rawRes.Hits) < windowSize || int64((round+1)*windowSize) >= backendTotal {
+			exhausted = true
+			break
 		}
-		snippet := ""
-		if am.allowPreview {
-			snippet = trimSnippet(h.Snippet, cfg.SnippetLength)
+		if len(filtered) >= needed+1 {
+			break
 		}
-		filtered = append(filtered, api.FulltextHit{
-			SpaceID: h.SpaceID,
-			NodeID:  h.NodeID,
-			Score:   h.Score,
-			Snippet: snippet,
-		})
 	}
 
 	total := int64(len(filtered))
+	if !exhausted && backendTotal > total {
+		// Signal hasMore when additional unexamined backend windows exist.
+		total = int64(needed + 1)
+	}
 	start := (page - 1) * pageSize
 	if start >= len(filtered) {
-		return api.FulltextSearchResult{Hits: nil, Total: total}, nil
+		return api.FulltextSearchResult{Hits: nil, Total: int64(len(filtered))}, nil
 	}
 	end := start + pageSize
 	if end > len(filtered) {
@@ -389,18 +465,41 @@ func (s *Service) ReindexSync(ctx context.Context, spaceID string) (int64, error
 		}
 	}
 	var indexed int64
+	indexableReader, hasIndexable := s.metadata.(indexableNodesReader)
+	pathResolver, hasPathResolver := s.metadata.(nodePathResolver)
+	ubReader, hasUpdatedBy := s.metadata.(updatedByReader)
 	for _, sid := range spaceIDs {
+		// Best-effort clear before reindexing space documents.
 		_ = s.client.DeleteBySpace(ctx, sid)
 		cursor := ""
 		for {
-			nodes, next, err := s.metadata.ListSpaceFileNodes(ctx, sid, cursor, 100)
+			var nodes []NodeDetail
+			var next string
+			var err error
+			if hasIndexable {
+				nodes, next, err = indexableReader.ListSpaceIndexableNodes(ctx, sid, cursor, 100, cfg.IndexFolders)
+			} else {
+				nodes, next, err = s.metadata.ListSpaceFileNodes(ctx, sid, cursor, 100)
+			}
 			if err != nil {
 				return indexed, err
 			}
 			if len(nodes) > 0 {
+				var paths map[string]string
+				if hasPathResolver {
+					paths, _ = pathResolver.ResolveNodePaths(ctx, sid, nodes)
+				}
+				var updatedBy map[string]string
+				if hasUpdatedBy {
+					ids := make([]string, 0, len(nodes))
+					for _, n := range nodes {
+						ids = append(ids, n.NodeID)
+					}
+					updatedBy, _ = ubReader.BatchNodeUpdatedBy(ctx, sid, ids)
+				}
 				batch := make([]searchindex.Document, 0, len(nodes))
 				for _, node := range nodes {
-					batch = append(batch, s.buildDocument(ctx, cfg, node))
+					batch = append(batch, s.buildDocument(ctx, cfg, node, paths[node.NodeID], updatedBy[node.NodeID]))
 				}
 				if err := s.client.IndexBatch(ctx, batch); err != nil {
 					return indexed, err
@@ -431,10 +530,21 @@ func (s *Service) IndexNode(ctx context.Context, spaceID, nodeID string) error {
 	if err != nil {
 		return err
 	}
-	if !node.Exists {
+	if !node.Exists || (node.Kind == "folder" && !cfg.IndexFolders) {
 		return s.client.Delete(ctx, docID(spaceID, nodeID))
 	}
-	return s.client.Index(ctx, s.buildDocument(ctx, cfg, node))
+	var nodePath, updBy string
+	if pathResolver, ok := s.metadata.(nodePathResolver); ok {
+		if paths, pErr := pathResolver.ResolveNodePaths(ctx, spaceID, []NodeDetail{node}); pErr == nil {
+			nodePath = paths[node.NodeID]
+		}
+	}
+	if ubReader, ok := s.metadata.(updatedByReader); ok {
+		if m, uErr := ubReader.BatchNodeUpdatedBy(ctx, spaceID, []string{node.NodeID}); uErr == nil {
+			updBy = m[node.NodeID]
+		}
+	}
+	return s.client.Index(ctx, s.buildDocument(ctx, cfg, node, nodePath, updBy))
 }
 
 func (s *Service) DeleteNode(ctx context.Context, spaceID, nodeID string) error {
@@ -512,7 +622,7 @@ func (s *Service) HandleReindexJob(ctx context.Context, payload []byte) error {
 	return err
 }
 
-func (s *Service) buildDocument(ctx context.Context, cfg cfgpkg.Settings, node NodeDetail) searchindex.Document {
+func (s *Service) buildDocument(ctx context.Context, cfg cfgpkg.Settings, node NodeDetail, nodePath, updatedBy string) searchindex.Document {
 	content := ""
 	if node.Kind == "file" && node.BlobHash != "" && s.blobs != nil {
 		if raw, _, err := s.blobs.ReadBounded(ctx, node.BlobHash, cfg.MaxExtractBytes); err == nil && len(raw) > 0 {
@@ -525,8 +635,9 @@ func (s *Service) buildDocument(ctx context.Context, cfg cfgpkg.Settings, node N
 			}
 		}
 	}
-	if len(content) > maxTextLen {
-		content = content[:maxTextLen]
+	content = truncateUTF8Bytes(content, maxTextLen)
+	if nodePath == "" {
+		nodePath = "/" + node.Name
 	}
 	return searchindex.Document{
 		ID:        docID(node.SpaceID, node.NodeID),
@@ -534,11 +645,26 @@ func (s *Service) buildDocument(ctx context.Context, cfg cfgpkg.Settings, node N
 		NodeID:    node.NodeID,
 		Kind:      node.Kind,
 		Name:      node.Name,
+		Path:      nodePath,
 		Tags:      node.Tags,
 		MIMEType:  node.MIMEType,
 		Content:   content,
+		UpdatedBy: updatedBy,
+		SizeBytes: node.SizeBytes,
 		UpdatedAt: node.UpdatedAt,
 	}
+}
+
+// truncateUTF8Bytes trims s to at most maxBytes bytes without ever splitting a multi-byte UTF-8 rune.
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if maxBytes <= 0 || len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 func (s *Service) saveState(ctx context.Context, doc stateDoc) {

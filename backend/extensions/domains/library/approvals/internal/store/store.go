@@ -127,36 +127,56 @@ type NotificationDispatcher interface {
 	Dispatch(ctx context.Context, in NotifyInput) error
 }
 
+type approvalVoteDoc struct {
+	AccountID  string `ds:"accountId"`
+	ReviewNote string `ds:"reviewNote,omitempty"`
+	ApprovedAt int64  `ds:"approvedAt"`
+}
+
 type requestDoc struct {
-	RequestID           string   `ds:"requestId"`
-	SpaceID             string   `ds:"spaceId"`
-	NodeID              string   `ds:"nodeId,omitempty"`
-	ParentID            string   `ds:"parentId,omitempty"`
-	TargetName          string   `ds:"targetName"`
-	BaseVersionNo       int64    `ds:"baseVersionNo"`
-	DraftBlobHash       string   `ds:"draftBlobHash"`
-	DraftSizeBytes      int64    `ds:"draftSizeBytes"`
-	DraftMIMEType       string   `ds:"draftMimeType"`
-	Title               string   `ds:"title"`
-	ChangeNote          string   `ds:"changeNote,omitempty"`
-	Status              string   `ds:"status"`
-	SubmitterAccountID  string   `ds:"submitterAccountId"`
-	ReviewerAccountIDs  []string `ds:"reviewerAccountIds,omitempty"`
-	DecidedBy           string   `ds:"decidedBy,omitempty"`
-	ReviewNote          string   `ds:"reviewNote,omitempty"`
-	PublishedNodeID     string   `ds:"publishedNodeId,omitempty"`
-	PublishedVersionNo  int64    `ds:"publishedVersionNo,omitempty"`
-	PublishedRevisionNo int64    `ds:"publishedRevisionNo,omitempty"`
-	ExpiresAt           int64    `ds:"expiresAt"`
-	CreatedAt           int64    `ds:"createdAt"`
-	UpdatedAt           int64    `ds:"updatedAt"`
-	DecidedAt           *int64   `ds:"decidedAt,omitempty"`
+	RequestID           string            `ds:"requestId"`
+	SpaceID             string            `ds:"spaceId"`
+	NodeID              string            `ds:"nodeId,omitempty"`
+	ParentID            string            `ds:"parentId,omitempty"`
+	TargetName          string            `ds:"targetName"`
+	BaseVersionNo       int64             `ds:"baseVersionNo"`
+	DraftBlobHash       string            `ds:"draftBlobHash"`
+	DraftSizeBytes      int64             `ds:"draftSizeBytes"`
+	DraftMIMEType       string            `ds:"draftMimeType"`
+	Title               string            `ds:"title"`
+	ChangeNote          string            `ds:"changeNote,omitempty"`
+	Status              string            `ds:"status"`
+	SubmitterAccountID  string            `ds:"submitterAccountId"`
+	ReviewerAccountIDs  []string          `ds:"reviewerAccountIds,omitempty"`
+	RequiredApprovals   int               `ds:"requiredApprovals,omitempty"`
+	Approvals           []approvalVoteDoc `ds:"approvals,omitempty"`
+	DecidedBy           string            `ds:"decidedBy,omitempty"`
+	ReviewNote          string            `ds:"reviewNote,omitempty"`
+	PublishedNodeID     string            `ds:"publishedNodeId,omitempty"`
+	PublishedVersionNo  int64             `ds:"publishedVersionNo,omitempty"`
+	PublishedRevisionNo int64             `ds:"publishedRevisionNo,omitempty"`
+	ExpiresAt           int64             `ds:"expiresAt"`
+	CreatedAt           int64             `ds:"createdAt"`
+	UpdatedAt           int64             `ds:"updatedAt"`
+	DecidedAt           *int64            `ds:"decidedAt,omitempty"`
 }
 
 func toRequest(d requestDoc) api.Request {
 	reviewers := d.ReviewerAccountIDs
 	if reviewers == nil {
 		reviewers = []string{}
+	}
+	reqApprovals := d.RequiredApprovals
+	if reqApprovals <= 0 {
+		reqApprovals = 1
+	}
+	votes := make([]api.ApprovalRecord, 0, len(d.Approvals))
+	for _, v := range d.Approvals {
+		votes = append(votes, api.ApprovalRecord{
+			AccountID:  v.AccountID,
+			ReviewNote: v.ReviewNote,
+			ApprovedAt: v.ApprovedAt,
+		})
 	}
 	return api.Request{
 		RequestID:           d.RequestID,
@@ -173,6 +193,8 @@ func toRequest(d requestDoc) api.Request {
 		Status:              d.Status,
 		SubmitterAccountID:  d.SubmitterAccountID,
 		ReviewerAccountIDs:  reviewers,
+		RequiredApprovals:   reqApprovals,
+		Approvals:           votes,
 		DecidedBy:           d.DecidedBy,
 		ReviewNote:          d.ReviewNote,
 		PublishedNodeID:     d.PublishedNodeID,
@@ -469,6 +491,17 @@ func (s *Store) Submit(ctx context.Context, in api.SubmitInput) (api.Request, er
 			reviewers = append(reviewers, t)
 		}
 	}
+	requiredApprovals := in.RequiredApprovals
+	if requiredApprovals <= 0 {
+		requiredApprovals = cfg.DefaultRequiredApprovals
+		if len(reviewers) > 0 && requiredApprovals > len(reviewers) {
+			requiredApprovals = len(reviewers)
+		}
+	} else {
+		if requiredApprovals > 10 || (len(reviewers) > 0 && requiredApprovals > len(reviewers)) {
+			return api.Request{}, api.ErrInvalidInput
+		}
+	}
 	doc := requestDoc{
 		RequestID:          reqID,
 		SpaceID:            in.SpaceID,
@@ -484,6 +517,7 @@ func (s *Store) Submit(ctx context.Context, in api.SubmitInput) (api.Request, er
 		Status:             api.StatusPending,
 		SubmitterAccountID: in.Actor.AccountID,
 		ReviewerAccountIDs: reviewers,
+		RequiredApprovals:  requiredApprovals,
 		ExpiresAt:          in.Now + int64(cfg.AutoExpireDays)*int64(24*time.Hour/time.Millisecond),
 		CreatedAt:          in.Now,
 		UpdatedAt:          in.Now,
@@ -585,13 +619,25 @@ func (s *Store) canView(ctx context.Context, doc requestDoc, actor api.Actor) (b
 	return s.evalCap(ctx, doc.SpaceID, targetID, anc, actor, capManageACL)
 }
 
-func (s *Store) canApprove(ctx context.Context, doc requestDoc, actor api.Actor) (bool, error) {
+func (s *Store) canApprove(ctx context.Context, doc requestDoc, actor api.Actor, cfg cfgpkg.Settings) (bool, error) {
 	if actor.SuperAdmin {
 		return true, nil
 	}
 	targetID, anc, err := s.targetAncestors(ctx, doc.SpaceID, doc.NodeID, doc.ParentID)
 	if err != nil {
 		return false, err
+	}
+	if len(doc.ReviewerAccountIDs) > 0 {
+		if slices.Contains(doc.ReviewerAccountIDs, actor.AccountID) {
+			// Designated reviewer must still retain browse (or manage_acl) access to the target space/node.
+			if ok, bErr := s.evalCap(ctx, doc.SpaceID, targetID, anc, actor, capBrowse); bErr == nil && ok {
+				return true, nil
+			}
+			return s.evalCap(ctx, doc.SpaceID, targetID, anc, actor, capManageACL)
+		}
+		if cfg.EnforceDesignatedReviewers && !cfg.AllowStageDelegation {
+			return false, nil
+		}
 	}
 	return s.evalCap(ctx, doc.SpaceID, targetID, anc, actor, capManageACL)
 }
@@ -648,72 +694,174 @@ func (s *Store) Diff(ctx context.Context, spaceID, requestID string, actor api.A
 }
 
 func (s *Store) Approve(ctx context.Context, in api.DecisionInput) (api.Request, error) {
-	doc, err := s.loadDoc(ctx, in.SpaceID, in.RequestID)
-	if err != nil {
-		return api.Request{}, err
-	}
-	if doc.Status != api.StatusPending {
-		return api.Request{}, api.ErrAlreadyDecided
-	}
-	if doc.ExpiresAt > 0 && doc.ExpiresAt <= in.Now {
-		return api.Request{}, api.ErrAlreadyDecided
-	}
-	ok, err := s.canApprove(ctx, doc, in.Actor)
-	if err != nil {
-		return api.Request{}, err
-	}
-	if !ok {
-		return api.Request{}, api.ErrForbidden
-	}
 	cfg := cfgpkg.LoadSettings(ctx, s.runtimeCfg)
-	if !cfg.AllowSelfApproval && doc.SubmitterAccountID == in.Actor.AccountID {
-		return api.Request{}, api.ErrSelfApproval
-	}
 	if s.versionWriter == nil {
 		return api.Request{}, api.ErrUnavailable
 	}
+	st, err := s.store()
+	if err != nil {
+		return api.Request{}, err
+	}
+	col := st.Collection(colRequests)
+	note := strings.TrimSpace(in.ReviewNote)
 
+	var claimed requestDoc
+	var prevApprovals []approvalVoteDoc
+	// rtt-guard:bounded max 4 optimistic CAS attempts for concurrent quorum votes
+	for attempt := 0; attempt < 4; attempt++ {
+		doc, err := s.loadDoc(ctx, in.SpaceID, in.RequestID)
+		if err != nil {
+			return api.Request{}, err
+		}
+		if doc.Status != api.StatusPending {
+			return api.Request{}, api.ErrAlreadyDecided
+		}
+		if doc.ExpiresAt > 0 && doc.ExpiresAt <= in.Now {
+			return api.Request{}, api.ErrAlreadyDecided
+		}
+		ok, err := s.canApprove(ctx, doc, in.Actor, cfg)
+		if err != nil {
+			return api.Request{}, err
+		}
+		if !ok {
+			return api.Request{}, api.ErrForbidden
+		}
+		if !cfg.AllowSelfApproval && doc.SubmitterAccountID == in.Actor.AccountID {
+			return api.Request{}, api.ErrSelfApproval
+		}
+		for _, v := range doc.Approvals {
+			if v.AccountID == in.Actor.AccountID {
+				return api.Request{}, api.ErrAlreadyDecided
+			}
+		}
+
+		required := doc.RequiredApprovals
+		if required <= 0 {
+			required = 1
+		}
+		prevApprovals = slices.Clone(doc.Approvals)
+		nextApprovals := append(slices.Clone(doc.Approvals), approvalVoteDoc{
+			AccountID:  in.Actor.AccountID,
+			ReviewNote: note,
+			ApprovedAt: in.Now,
+		})
+		nextUpdatedAt := in.Now
+		if nextUpdatedAt <= doc.UpdatedAt {
+			nextUpdatedAt = doc.UpdatedAt + 1
+		}
+
+		if len(nextApprovals) < required {
+			// Record quorum vote atomically without publishing yet.
+			var partial requestDoc
+			found, uErr := col.FindOneAndUpdate(
+				ctx,
+				datastore.And(
+					datastore.Eq("spaceId", in.SpaceID),
+					datastore.Eq("requestId", in.RequestID),
+					datastore.Eq("status", api.StatusPending),
+					datastore.Eq("updatedAt", doc.UpdatedAt),
+				),
+				datastore.NewUpdate().
+					Set("approvals", nextApprovals).
+					Set("updatedAt", nextUpdatedAt),
+				&partial,
+				datastore.WithReturnAfter(true),
+			)
+			if uErr != nil {
+				return api.Request{}, uErr
+			}
+			if !found {
+				continue
+			}
+			s.emit(ctx, "approval.step_approved", partial, in.Actor.AccountID)
+			return toRequest(partial), nil
+		}
+
+		// Phase 1: Atomically claim exclusive publish right (pending -> publishing) BEFORE CommitFileVersion.
+		found, uErr := col.FindOneAndUpdate(
+			ctx,
+			datastore.And(
+				datastore.Eq("spaceId", in.SpaceID),
+				datastore.Eq("requestId", in.RequestID),
+				datastore.Eq("status", api.StatusPending),
+				datastore.Eq("updatedAt", doc.UpdatedAt),
+			),
+			datastore.NewUpdate().
+				Set("status", api.StatusPublishing).
+				Set("approvals", nextApprovals).
+				Set("decidedBy", in.Actor.AccountID).
+				Set("reviewNote", note).
+				Set("updatedAt", nextUpdatedAt),
+			&claimed,
+			datastore.WithReturnAfter(true),
+		)
+		if uErr != nil {
+			return api.Request{}, uErr
+		}
+		if found {
+			break
+		}
+	}
+	if claimed.RequestID == "" {
+		return api.Request{}, api.ErrAlreadyDecided
+	}
+
+	// Only the single winner of pending -> publishing commits the new file version.
 	pubRes, err := s.versionWriter.CommitFileVersion(ctx, CommitFileInput{
-		SpaceID:        doc.SpaceID,
-		NodeID:         doc.NodeID,
-		ParentID:       doc.ParentID,
-		Name:           doc.TargetName,
-		BaseVersionNo:  doc.BaseVersionNo,
-		BlobHash:       doc.DraftBlobHash,
-		MIMEType:       doc.DraftMIMEType,
-		ChangeNote:     doc.ChangeNote,
+		SpaceID:        claimed.SpaceID,
+		NodeID:         claimed.NodeID,
+		ParentID:       claimed.ParentID,
+		Name:           claimed.TargetName,
+		BaseVersionNo:  claimed.BaseVersionNo,
+		BlobHash:       claimed.DraftBlobHash,
+		MIMEType:       claimed.DraftMIMEType,
+		ChangeNote:     claimed.ChangeNote,
 		Source:         "approval_publish",
-		ActorAccountID: doc.SubmitterAccountID,
+		ActorAccountID: claimed.SubmitterAccountID,
 		Now:            in.Now,
 	})
 	if err != nil {
+		// Compensate publishing -> pending so a version conflict or transient error does not wedge the request.
+		compCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_, _ = col.UpdateOne(
+			compCtx,
+			datastore.And(
+				datastore.Eq("spaceId", in.SpaceID),
+				datastore.Eq("requestId", in.RequestID),
+				datastore.Eq("status", api.StatusPublishing),
+			),
+			datastore.NewUpdate().
+				Set("status", api.StatusPending).
+				Set("approvals", prevApprovals).
+				Set("decidedBy", "").
+				Set("reviewNote", "").
+				Set("updatedAt", claimed.UpdatedAt+1),
+		)
+		cancel()
 		if strings.Contains(err.Error(), "conflict") {
 			return api.Request{}, api.ErrConflict
 		}
 		return api.Request{}, err
 	}
 
-	st, err := s.store()
-	if err != nil {
-		return api.Request{}, err
-	}
+	// Phase 2: Finalize publishing -> approved with published version coordinates.
 	var updated requestDoc
-	found, err := st.Collection(colRequests).FindOneAndUpdate(
+	found, err := col.FindOneAndUpdate(
 		ctx,
 		datastore.And(
 			datastore.Eq("spaceId", in.SpaceID),
 			datastore.Eq("requestId", in.RequestID),
-			datastore.Eq("status", api.StatusPending),
+			datastore.Eq("status", api.StatusPublishing),
 		),
 		datastore.NewUpdate().
 			Set("status", api.StatusApproved).
 			Set("decidedBy", in.Actor.AccountID).
-			Set("reviewNote", strings.TrimSpace(in.ReviewNote)).
+			Set("reviewNote", note).
 			Set("publishedNodeId", pubRes.NodeID).
 			Set("publishedVersionNo", pubRes.VersionNo).
 			Set("publishedRevisionNo", pubRes.RevisionNo).
 			Set("decidedAt", in.Now).
-			Set("updatedAt", in.Now),
+			Set("updatedAt", claimed.UpdatedAt+1),
 		&updated,
 		datastore.WithReturnAfter(true),
 	)
@@ -736,7 +884,8 @@ func (s *Store) Reject(ctx context.Context, in api.DecisionInput) (api.Request, 
 	if doc.Status != api.StatusPending {
 		return api.Request{}, api.ErrAlreadyDecided
 	}
-	ok, err := s.canApprove(ctx, doc, in.Actor)
+	cfg := cfgpkg.LoadSettings(ctx, s.runtimeCfg)
+	ok, err := s.canApprove(ctx, doc, in.Actor, cfg)
 	if err != nil {
 		return api.Request{}, err
 	}
@@ -784,7 +933,8 @@ func (s *Store) Withdraw(ctx context.Context, in api.DecisionInput) (api.Request
 		return api.Request{}, api.ErrAlreadyDecided
 	}
 	if doc.SubmitterAccountID != in.Actor.AccountID {
-		ok, err := s.canApprove(ctx, doc, in.Actor)
+		cfg := cfgpkg.LoadSettings(ctx, s.runtimeCfg)
+		ok, err := s.canApprove(ctx, doc, in.Actor, cfg)
 		if err != nil {
 			return api.Request{}, err
 		}
@@ -833,7 +983,7 @@ func (s *Store) PendingBlobHashes(ctx context.Context) (map[string]struct{}, err
 	}](
 		ctx,
 		st.Collection(colRequests),
-		datastore.Eq("status", api.StatusPending),
+		datastore.In("status", []any{api.StatusPending, api.StatusPublishing}),
 		datastore.WithProjection("draftBlobHash"),
 		datastore.WithPrimaryRead(),
 	)

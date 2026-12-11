@@ -176,3 +176,267 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/storage/stores/{storeId}/telemetry:
+    get:
+      operationId: getAdminStorageStoreTelemetry
+      summary: Read live health, lifecycle, physical capacity, engine footprint, cached composition drift, and atomic I/O traffic counters for a single storage node
+      tags: [System, Storage]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Node telemetry snapshot
+        "404":
+          description: Store not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/storage/stores/{storeId}/inventory-scan:
+    post:
+      operationId: triggerAdminStorageInventoryScan
+      summary: Trigger a background or synchronous object storage inventory and drift scan
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sync
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Scan job queued or completed composition result
+        "401":
+          description: Elevated Bearer session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/storage/stores/{storeId}/cleanup-orphans:
+    post:
+      operationId: cleanupAdminStorageStoreOrphans
+      summary: Reclaim expired staging files, unreferenced CAS orphans beyond orphanGraceHours, and incomplete multipart uploads on a blob store
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Reclaimed object counts and bytes
+        "409":
+          description: Store is protected by an active mobility lease
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/storage/blob-groups:
+    get:
+      operationId: listAdminStorageBlobGroups
+      summary: List configured multi-pool object storage groups
+      tags: [System, Storage]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Map of configured blob groups
+  /api/v1/admin/storage/blob-groups/{groupId}:
+    put:
+      operationId: upsertAdminStorageBlobGroup
+      summary: Create or update a multi-pool object storage group (single_active, active_standby, read_fallback)
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated topology snapshot
+    delete:
+      operationId: deleteAdminStorageBlobGroup
+      summary: Delete an unreferenced object storage group
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated topology snapshot
+  /api/v1/admin/storage/mobility/preview:
+    post:
+      operationId: previewAdminStorageMobility
+      summary: Dry-run a cross-node clone, migration, replica sync, bit-rot scrub, or tier rebalance job
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Mobility dry-run impact preview including TxPartner warnings and volume estimates
+  /api/v1/admin/storage/mobility/jobs:
+    get:
+      operationId: listAdminStorageMobilityJobs
+      summary: List persisted data mobility jobs with pagination and optional status/kind filters
+      tags: [System, Storage]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: kind
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Paginated mobility jobs list
+    post:
+      operationId: createAdminStorageMobilityJob
+      summary: Start a rate-limited, checkpointed background data mobility job
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Mobility job created and queued
+  /api/v1/admin/storage/mobility/jobs/{jobId}:
+    get:
+      operationId: getAdminStorageMobilityJob
+      summary: Inspect progress, verification hashes, and status of a data mobility job
+      tags: [System, Storage]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Mobility job record
+        "404":
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/admin/storage/mobility/jobs/{jobId}/pause:
+    post:
+      operationId: pauseAdminStorageMobilityJob
+      summary: Pause an active data mobility job at the next checkpoint
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated mobility job record
+  /api/v1/admin/storage/mobility/jobs/{jobId}/resume:
+    post:
+      operationId: resumeAdminStorageMobilityJob
+      summary: Resume a paused or failed data mobility job from its last checkpoint
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Updated mobility job record
+  /api/v1/admin/storage/mobility/jobs/{jobId}/cancel:
+    post:
+      operationId: cancelAdminStorageMobilityJob
+      summary: Cancel an active or paused data mobility job
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cancelled mobility job record
+  /api/v1/admin/storage/mobility/jobs/{jobId}/cutover:
+    post:
+      operationId: cutoverAdminStorageMobilityJob
+      summary: Atomically switch live bindings onto the verified migration target store
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Completed mobility job record after live cutover
+  /api/v1/admin/storage/mobility/jobs/{jobId}/rollback:
+    post:
+      operationId: rollbackAdminStorageMobilityJob
+      summary: Revert live bindings back to the pre-cutover snapshot saved by the mobility job
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Rolled-back mobility job record

@@ -40,6 +40,11 @@ const mockApplyBindings = vi.fn<
     },
   ) => Promise<BindingApplyResult>
 >()
+const mockGetStoreTelemetry = vi.fn()
+const mockTriggerInventoryScan = vi.fn()
+const mockListMobilityJobs = vi.fn()
+const mockPreviewMobility = vi.fn()
+const mockCreateMobilityJob = vi.fn()
 
 vi.mock('@/components/console-header', () => ({
   ConsoleHeader: () => <header data-testid='mock-console-header' />,
@@ -67,6 +72,11 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
       bearerToken: string,
       body: Parameters<typeof actual.applyAdminStorageBindings>[1],
     ) => mockApplyBindings(bearerToken, body),
+    getAdminStorageStoreTelemetry: (...args: unknown[]) => mockGetStoreTelemetry(...args),
+    triggerAdminStorageInventoryScan: (...args: unknown[]) => mockTriggerInventoryScan(...args),
+    listAdminStorageMobilityJobs: (...args: unknown[]) => mockListMobilityJobs(...args),
+    previewAdminStorageMobility: (...args: unknown[]) => mockPreviewMobility(...args),
+    createAdminStorageMobilityJob: (...args: unknown[]) => mockCreateMobilityJob(...args),
   }
 })
 
@@ -505,5 +515,86 @@ describe('StorageTopologyPage', () => {
       .element(screen.getByTestId('preview-blocked-banner'))
       .toHaveTextContent('connection refused')
     await expect.element(screen.getByTestId('confirm-apply-bindings-btn')).toBeDisabled()
+  })
+
+  it('opens store telemetry drawer and runs mobility dry-run preview & job start', async () => {
+    mockGetStoreTelemetry.mockResolvedValue({
+      storeId: 'local-blobs',
+      kind: 'blob',
+      driver: 'local',
+      lifecycle: 'active',
+      health: { state: 'ready', latencyMs: 1 },
+      usedBytes: 12 * 1024 * 1024,
+      budgetBytes: 100 * 1024 * 1024,
+      utilizationPct: 12,
+      composition: {
+        casBytes: 10 * 1024 * 1024,
+        casCount: 20,
+        stagingBytes: 0,
+        stagingCount: 0,
+        avatarBytes: 1024 * 1024,
+        avatarCount: 4,
+        previewBytes: 1024 * 1024,
+        previewCount: 2,
+        orphanBytes: 0,
+        orphanCount: 0,
+        incompleteMultiparts: 0,
+      },
+      traffic: {
+        ingressBytesTotal: 1024,
+        egressBytesTotal: 2048,
+        readOpsTotal: 10,
+        writeOpsTotal: 5,
+        deleteOpsTotal: 0,
+        errorTotal: 0,
+        ewmaLatencyMs: 2,
+        circuitState: 'closed',
+      },
+      collectedAt: '2026-12-08T00:00:00Z',
+    })
+    mockTriggerInventoryScan.mockResolvedValue({ queued: false, storeId: 'local-blobs' })
+    mockListMobilityJobs.mockResolvedValue({ items: [], total: 0 })
+    mockPreviewMobility.mockResolvedValue({
+      allowed: true,
+      estimatedItems: 20,
+      estimatedBytes: 12 * 1024 * 1024,
+      recommendedMode: 'blob_bitrot_scrub',
+    })
+    mockCreateMobilityJob.mockResolvedValue({
+      jobId: 'mob-1',
+      kind: 'blob_bitrot_scrub',
+      status: 'running',
+      sourceStoreId: 'local-blobs',
+      options: {},
+      progress: {
+        totalItems: 20,
+        processedItems: 0,
+        skippedItems: 0,
+        failedItems: 0,
+        totalBytes: 0,
+        processedBytes: 0,
+        verifiedItems: 0,
+      },
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+
+    const screen = await renderPage()
+    await userEvent.click(screen.getByTestId('store-telemetry-local-blobs'))
+    await expect.element(screen.getByTestId('store-telemetry-drawer')).toBeVisible()
+    await userEvent.click(screen.getByTestId('telemetry-scan-now-btn'))
+    expect(mockTriggerInventoryScan).toHaveBeenCalledWith('test-elevated-bearer', 'local-blobs', true)
+
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByTestId('tab-mobility'))
+    await expect.element(screen.getByTestId('storage-mobility-panel')).toBeVisible()
+    await userEvent.selectOptions(screen.getByTestId('mobility-kind-select'), 'blob_bitrot_scrub')
+    await userEvent.click(screen.getByTestId('mobility-preview-btn'))
+    await expect.element(screen.getByTestId('mobility-preview-result')).toBeVisible()
+    await userEvent.click(screen.getByTestId('mobility-start-btn'))
+    expect(mockCreateMobilityJob).toHaveBeenCalledWith(
+      'test-elevated-bearer',
+      expect.objectContaining({ kind: 'blob_bitrot_scrub', sourceStoreId: 'local-blobs' }),
+    )
   })
 })

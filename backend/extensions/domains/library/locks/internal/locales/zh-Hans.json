@@ -7,5 +7,7 @@
   "locks.room_full": "此协同编辑房间已达到最大参与人数上限。",
   "locks.invalid_ticket": "协同编辑会话票据无效或已过期。",
   "locks.unavailable": "签出锁与协同编辑服务暂时不可用。",
-  "locks.rate_limited": "签出锁或协同请求过于频繁，请稍后重试。"
+  "locks.rate_limited": "签出锁或协同请求过于频繁，请稍后重试。",
+  "locks.approval_required": "当前目录已启用发布审批，不允许直接通过协同编辑修改文件。",
+  "locks.origin_denied": "当前 WebSocket 请求来源未被允许接入协同编辑。"
 }

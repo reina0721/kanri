@@ -17,6 +17,12 @@ import (
 // WatermarkPDF burns a dynamic server-side diagonal watermark onto every page
 // of a PDF stream in memory using pdfcpu.
 func WatermarkPDF(ctx context.Context, req docpreview.WatermarkRequest) ([]byte, error) {
+	return WatermarkPDFWithFont(ctx, req, "")
+}
+
+// WatermarkPDFWithFont burns a diagonal watermark onto every page of a PDF stream,
+// loading a TrueType CJK font into an isolated pdfcpu font store when text contains non-ASCII runes.
+func WatermarkPDFWithFont(ctx context.Context, req docpreview.WatermarkRequest, cjkFontPath string) ([]byte, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -39,10 +45,23 @@ func WatermarkPDF(ctx context.Context, req docpreview.WatermarkRequest) ([]byte,
 	if fontSize < 8 || fontSize > 96 {
 		fontSize = 28
 	}
-	conf := model.NewDefaultConfiguration()
-	conf.ValidationMode = model.ValidationRelaxed
 	// Sanitize commas and newlines so pdfcpu descriptor parsing cannot be altered.
 	safeText := strings.NewReplacer("\r", " ", "\n", " ", ",", " ").Replace(text)
+
+	if containsNonASCII(safeText) {
+		if cjkConf, fontName, ok := preparePDFCPUConfigWithCJKFont(ctx, cjkFontPath); ok {
+			desc := fmt.Sprintf("font:%s, points:%d, scale:0.8 abs, rot:%d, op:%.2f, fillc:#666666, pos:c", fontName, fontSize, rot, opacity)
+			if wm, err := pdfapi.TextWatermark(ctx, safeText, desc, true, false, types.POINTS, cjkConf); err == nil {
+				var out bytes.Buffer
+				if err := pdfapi.AddWatermarks(ctx, bytes.NewReader(req.PDF), &out, nil, wm, cjkConf); err == nil {
+					return out.Bytes(), nil
+				}
+			}
+		}
+	}
+
+	conf := model.NewDefaultConfiguration()
+	conf.ValidationMode = model.ValidationRelaxed
 	desc := fmt.Sprintf("font:Helvetica, points:%d, scale:0.8 abs, rot:%d, op:%.2f, fillc:#666666, pos:c", fontSize, rot, opacity)
 	wm, err := pdfapi.TextWatermark(ctx, safeText, desc, true, false, types.POINTS, conf)
 	if err != nil {

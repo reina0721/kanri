@@ -93,19 +93,60 @@ func (s StoreSpec) Clone() StoreSpec {
 	return out
 }
 
+// LifecycleState describes the operational role of a physical storage node,
+// decoupled from connectivity Health.
+type LifecycleState string
+
+const (
+	LifecycleIdle      LifecycleState = "idle"
+	LifecycleSyncing   LifecycleState = "syncing"
+	LifecycleMigrating LifecycleState = "migrating"
+	LifecycleReplica   LifecycleState = "replica"
+	LifecycleActive    LifecycleState = "active"
+	LifecycleDraining  LifecycleState = "draining"
+)
+
 // RedactedStoreSpec is safe to return to the Admin Console without leaking credentials.
 type RedactedStoreSpec struct {
-	ID          string          `json:"id"`
-	Kind        StoreKind       `json:"kind"`
-	Driver      string          `json:"driver"`
-	Label       string          `json:"label,omitempty"`
-	Config      map[string]any  `json:"config,omitempty"`
-	HasSecrets  map[string]bool `json:"hasSecrets,omitempty"`
-	Locked      bool            `json:"locked"`
-	LockReason  string          `json:"lockReason,omitempty"`
-	UsedByRoles []Role          `json:"usedByRoles,omitempty"`
-	UsedByOwners []string       `json:"usedByOwners,omitempty"`
-	Health      StoreHealth     `json:"health"`
+	ID               string          `json:"id"`
+	Kind             StoreKind       `json:"kind"`
+	Driver           string          `json:"driver"`
+	Label            string          `json:"label,omitempty"`
+	Config           map[string]any  `json:"config,omitempty"`
+	HasSecrets       map[string]bool `json:"hasSecrets,omitempty"`
+	Locked           bool            `json:"locked"`
+	LockReason       string          `json:"lockReason,omitempty"`
+	UsedByRoles      []Role          `json:"usedByRoles,omitempty"`
+	UsedByOwners     []string        `json:"usedByOwners,omitempty"`
+	Lifecycle        LifecycleState  `json:"lifecycle"`
+	BudgetBytes      int64           `json:"budgetBytes,omitempty"`
+	WarnThresholdPct int             `json:"warnThresholdPct,omitempty"`
+	CritThresholdPct int             `json:"critThresholdPct,omitempty"`
+	Health           StoreHealth     `json:"health"`
+}
+
+// BlobGroupSpec configures optional multi-pool object storage orchestration
+// (single_active, active_standby async replication, or read_fallback migration).
+type BlobGroupSpec struct {
+	Mode                string   `json:"mode"` // "single_active" | "active_standby" | "read_fallback"
+	PrimaryStoreID      string   `json:"primaryStoreId"`
+	ReplicaStoreIDs     []string `json:"replicaStoreIds,omitempty"`
+	FallbackStoreIDs    []string `json:"fallbackStoreIds,omitempty"`
+	ReadFailover        bool     `json:"readFailover,omitempty"`
+	ReplicationMode     string   `json:"replicationMode,omitempty"` // "async" (default) | "sync"
+	WriteFenceTimeoutMs int      `json:"writeFenceTimeoutMs,omitempty"`
+}
+
+// Clone returns a deep copy of BlobGroupSpec.
+func (g BlobGroupSpec) Clone() BlobGroupSpec {
+	out := g
+	if g.ReplicaStoreIDs != nil {
+		out.ReplicaStoreIDs = append([]string(nil), g.ReplicaStoreIDs...)
+	}
+	if g.FallbackStoreIDs != nil {
+		out.FallbackStoreIDs = append([]string(nil), g.FallbackStoreIDs...)
+	}
+	return out
 }
 
 // StoreHealth reports live status for one physical store instance.
@@ -192,6 +233,7 @@ type TopologyDocument struct {
 	ConfiguredAt  string                   `json:"configuredAt,omitempty"`
 	LocalKeys     []string                 `json:"localKeys,omitempty"`
 	Stores        map[string]StoreSpec     `json:"stores"`
+	BlobGroups    map[string]BlobGroupSpec `json:"blobGroups,omitempty"`
 	Roles         RoleBindings             `json:"roles"`
 	Bindings      map[string]DomainBinding `json:"bindings,omitempty"`
 	SigningSecret string                   `json:"signingSecret,omitempty"`
@@ -209,6 +251,12 @@ func (d TopologyDocument) Clone() TopologyDocument {
 			out.Stores[k] = v.Clone()
 		}
 	}
+	if d.BlobGroups != nil {
+		out.BlobGroups = make(map[string]BlobGroupSpec, len(d.BlobGroups))
+		for k, v := range d.BlobGroups {
+			out.BlobGroups[k] = v.Clone()
+		}
+	}
 	if d.Bindings != nil {
 		out.Bindings = make(map[string]DomainBinding, len(d.Bindings))
 		for k, v := range d.Bindings {
@@ -216,6 +264,25 @@ func (d TopologyDocument) Clone() TopologyDocument {
 		}
 	}
 	return out
+}
+
+// ResolveBlobGroup looks up a named BlobGroupSpec by group ID.
+func (d TopologyDocument) ResolveBlobGroup(ref string) (BlobGroupSpec, bool) {
+	if len(d.BlobGroups) == 0 {
+		return BlobGroupSpec{}, false
+	}
+	g, ok := d.BlobGroups[strings.TrimSpace(ref)]
+	return g, ok
+}
+
+// ResolvePrimaryBlobStoreID returns the underlying physical primary store ID for a
+// blob reference that may point either directly to a store or to a BlobGroup.
+func (d TopologyDocument) ResolvePrimaryBlobStoreID(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if g, ok := d.ResolveBlobGroup(ref); ok {
+		return strings.TrimSpace(g.PrimaryStoreID)
+	}
+	return ref
 }
 
 // ResolveStoreID resolves the effective physical StoreID for an owner & kind, returning
@@ -258,6 +325,35 @@ func (d TopologyDocument) Validate() error {
 			return fmt.Errorf("topology: store %q missing driver", id)
 		}
 	}
+	for gid, grp := range d.BlobGroups {
+		if !ValidStoreID(gid) {
+			return fmt.Errorf("topology: invalid blob group id %q", gid)
+		}
+		if _, collision := d.Stores[gid]; collision {
+			return fmt.Errorf("topology: blob group id %q collides with an existing store id", gid)
+		}
+		switch grp.Mode {
+		case "", "single_active", "active_standby", "read_fallback":
+		default:
+			return fmt.Errorf("topology: blob group %q has invalid mode %q", gid, grp.Mode)
+		}
+		primary, ok := d.Stores[strings.TrimSpace(grp.PrimaryStoreID)]
+		if !ok || primary.Kind != KindBlob {
+			return fmt.Errorf("topology: blob group %q primary %q must reference a blob store", gid, grp.PrimaryStoreID)
+		}
+		for _, rid := range grp.ReplicaStoreIDs {
+			st, ok := d.Stores[strings.TrimSpace(rid)]
+			if !ok || st.Kind != KindBlob {
+				return fmt.Errorf("topology: blob group %q replica %q must reference a blob store", gid, rid)
+			}
+		}
+		for _, fid := range grp.FallbackStoreIDs {
+			st, ok := d.Stores[strings.TrimSpace(fid)]
+			if !ok || st.Kind != KindBlob {
+				return fmt.Errorf("topology: blob group %q fallback %q must reference a blob store", gid, fid)
+			}
+		}
+	}
 	checkRole := func(role Role, required bool) error {
 		id := d.Roles.Get(role)
 		if id == "" {
@@ -265,6 +361,11 @@ func (d TopologyDocument) Validate() error {
 				return fmt.Errorf("topology: role %q must reference a store", role)
 			}
 			return nil
+		}
+		if role == RoleBlob {
+			if _, isGroup := d.BlobGroups[id]; isGroup {
+				return nil
+			}
 		}
 		spec, ok := d.Stores[id]
 		if !ok {
@@ -306,6 +407,11 @@ func (d TopologyDocument) Validate() error {
 		} {
 			if pair.id == "" {
 				continue
+			}
+			if pair.kind == KindBlob {
+				if _, isGroup := d.BlobGroups[pair.id]; isGroup {
+					continue
+				}
 			}
 			spec, ok := d.Stores[pair.id]
 			if !ok {

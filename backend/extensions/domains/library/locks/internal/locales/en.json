@@ -7,5 +7,7 @@
   "locks.room_full": "This collaborative editing room has reached its maximum participant limit.",
   "locks.invalid_ticket": "Collaborative editing session ticket is invalid or expired.",
   "locks.unavailable": "Lock and collaboration service is temporarily unavailable.",
-  "locks.rate_limited": "Too many lock or collaboration requests; please retry shortly."
+  "locks.rate_limited": "Too many lock or collaboration requests; please retry shortly.",
+  "locks.approval_required": "This directory requires publish approval before modifying files.",
+  "locks.origin_denied": "WebSocket origin is not permitted for collaborative editing."
 }

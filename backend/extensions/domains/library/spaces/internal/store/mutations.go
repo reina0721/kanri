@@ -343,7 +343,11 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 		return api.Node{}, err
 	}
 	if s.locks != nil {
-		if lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, doc.NodeID, in.Actor.AccountID); lkErr == nil && !lk.Allowed {
+		lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, doc.NodeID, in.Actor.AccountID)
+		if lkErr != nil {
+			return api.Node{}, lkErr
+		}
+		if !lk.Allowed {
 			return api.Node{}, api.ErrNodeLocked
 		}
 	}
@@ -505,7 +509,11 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 			return api.Node{}, err
 		}
 		if s.locks != nil && doc.Kind == api.NodeKindFile {
-			if lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, doc.NodeID, in.Actor.AccountID); lkErr == nil && !lk.Allowed {
+			lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, doc.NodeID, in.Actor.AccountID)
+			if lkErr != nil {
+				return api.Node{}, lkErr
+			}
+			if !lk.Allowed {
 				return api.Node{}, api.ErrNodeLocked
 			}
 		}
@@ -738,7 +746,11 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 		return err
 	}
 	if s.locks != nil && doc.Kind == api.NodeKindFile {
-		if lk, lkErr := s.locks.CheckWriteAllowed(ctx, spaceID, doc.NodeID, actor.AccountID); lkErr == nil && !lk.Allowed {
+		lk, lkErr := s.locks.CheckWriteAllowed(ctx, spaceID, doc.NodeID, actor.AccountID)
+		if lkErr != nil {
+			return lkErr
+		}
+		if !lk.Allowed {
 			return api.ErrNodeLocked
 		}
 	}

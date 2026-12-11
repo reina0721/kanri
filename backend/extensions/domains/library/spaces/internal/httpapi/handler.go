@@ -305,6 +305,9 @@ type nodeDTO struct {
 	DeletedAt        *string  `json:"deletedAt,omitempty"`
 	DeletedBy        string   `json:"deletedBy,omitempty"`
 	OriginalPath     string   `json:"originalPath,omitempty"`
+	Path             string   `json:"path,omitempty"`
+	Snippet          string   `json:"snippet,omitempty"`
+	Score            float64  `json:"score,omitempty"`
 	TraverseOnly     bool     `json:"traverseOnly"`
 	EffectiveCaps    []string `json:"effectiveCapabilities"`
 }
@@ -368,6 +371,9 @@ func toNodeDTO(n api.Node) nodeDTO {
 		UpdatedAt:     fmtTime(n.UpdatedAt),
 		DeletedAt:     fmtOptTime(n.DeletedAt),
 		OriginalPath:  n.OriginalPath,
+		Path:          n.Path,
+		Snippet:       n.Snippet,
+		Score:         n.Score,
 		TraverseOnly:  n.TraverseOnly,
 		EffectiveCaps: caps,
 	}
@@ -1339,17 +1345,71 @@ func (h Handlers) accessShareNode(w http.ResponseWriter, r *http.Request, p *acc
 	h.Responder.OK(w, r, toShareAccessDTO(res))
 }
 
+func parseOptionalTimestampMS(raw string) (int64, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, true
+	}
+	if ms, err := strconv.ParseInt(raw, 10, 64); err == nil && ms > 0 {
+		return ms, true
+	}
+	if ts, err := time.Parse(time.RFC3339, raw); err == nil {
+		return ts.UTC().UnixMilli(), true
+	}
+	return 0, false
+}
+
 func (h Handlers) searchNodes(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 30, 100, []string{"updatedAt"}, "updatedAt", "desc")
+	q := r.URL.Query()
+	pq, fieldErrs := transport.ParseOffsetPage(q, 30, 100, []string{"updatedAt"}, "updatedAt", "desc")
 	if len(fieldErrs) > 0 {
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "spaces.invalid_input", nil, fieldErrs...)
 		return
 	}
-	items, total, err := h.Store.SearchNodes(
+	var filters api.SearchFilters
+	if rawTags := strings.TrimSpace(q.Get("tags")); rawTags != "" {
+		for _, part := range strings.Split(rawTags, ",") {
+			if t := strings.TrimSpace(part); t != "" {
+				filters.Tags = append(filters.Tags, t)
+			}
+		}
+	}
+	filters.MIMEPrefix = strings.TrimSpace(q.Get("mimePrefix"))
+	filters.UpdatedBy = strings.TrimSpace(q.Get("updatedBy"))
+	if v, ok := parseOptionalTimestampMS(q.Get("updatedAfter")); !ok {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+		return
+	} else {
+		filters.UpdatedAfter = v
+	}
+	if v, ok := parseOptionalTimestampMS(q.Get("updatedBefore")); !ok {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+		return
+	} else {
+		filters.UpdatedBefore = v
+	}
+	if rawMin := strings.TrimSpace(q.Get("minBytes")); rawMin != "" {
+		v, err := strconv.ParseInt(rawMin, 10, 64)
+		if err != nil || v < 0 {
+			h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+			return
+		}
+		filters.MinBytes = v
+	}
+	if rawMax := strings.TrimSpace(q.Get("maxBytes")); rawMax != "" {
+		v, err := strconv.ParseInt(rawMax, 10, 64)
+		if err != nil || v < 0 {
+			h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+			return
+		}
+		filters.MaxBytes = v
+	}
+	items, total, err := h.Store.SearchNodesFiltered(
 		r.Context(),
-		strings.TrimSpace(r.URL.Query().Get("spaceId")),
-		strings.TrimSpace(r.URL.Query().Get("q")),
-		strings.TrimSpace(r.URL.Query().Get("kind")),
+		strings.TrimSpace(q.Get("spaceId")),
+		strings.TrimSpace(q.Get("q")),
+		strings.TrimSpace(q.Get("kind")),
+		filters,
 		h.actorFor(r.Context(), p),
 		pq.Page,
 		pq.PageSize,

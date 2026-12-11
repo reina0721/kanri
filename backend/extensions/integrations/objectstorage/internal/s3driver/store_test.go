@@ -27,13 +27,14 @@ type mockS3Object struct {
 }
 
 type mockS3Server struct {
-	mu        sync.Mutex
-	bucket    string
-	objects   map[string]mockS3Object
-	uploads   map[string]map[int32][]byte
-	uploadKey map[string]string
-	requests  []string
-	aborted   []string
+	mu          sync.Mutex
+	bucket      string
+	objects     map[string]mockS3Object
+	uploads     map[string]map[int32][]byte
+	uploadKey   map[string]string
+	requests    []string
+	aborted     []string
+	copySources []string
 }
 
 func newMockS3(t *testing.T, bucket string) (*httptest.Server, *mockS3Server) {
@@ -158,6 +159,21 @@ func (m *mockS3Server) serve(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodPut:
+		if copySrc := r.Header.Get("X-Amz-Copy-Source"); copySrc != "" {
+			m.copySources = append(m.copySources, copySrc)
+			srcKey := strings.TrimPrefix(copySrc, m.bucket+"/")
+			srcObj, ok := m.objects[srcKey]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			m.objects[key] = srcObj
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusOK)
+			_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><CopyObjectResult><ETag>"%s"</ETag><LastModified>%s</LastModified></CopyObjectResult>`,
+				srcObj.etag, srcObj.modTime.UTC().Format(time.RFC3339))
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		ct := r.Header.Get("Content-Type")
 		if ct == "" {
@@ -388,5 +404,101 @@ func TestS3DriverUnconfiguredReturnsUnavailable(t *testing.T) {
 	st := New(Options{})
 	if _, err := st.HeadObject(t.Context(), "a/b"); !errors.Is(err, objectstore.ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable, got %v", err)
+	}
+}
+
+type nonSeekableReader struct{ r io.Reader }
+
+func (n nonSeekableReader) Read(p []byte) (int, error) { return n.r.Read(p) }
+
+func TestS3DriverRelayUploadPartNonSeekableCopySourceAndPublicBaseURL(t *testing.T) {
+	srv, mock := newMockS3(t, "media-test")
+	st := New(Options{
+		Endpoint:        srv.URL,
+		PublicBaseURL:   "https://public-s3.example.test",
+		UploadMode:      "auto",
+		Bucket:          "media-test",
+		Region:          "auto",
+		AccessKeyID:     "AKIAEXAMPLE123",
+		SecretAccessKey: "SECRETEXAMPLE456",
+		PathStyle:       true,
+		HTTPClient:      srv.Client(),
+	})
+
+	if modeProvider, ok := objectstore.AsUploadModeProvider(st); !ok || modeProvider.UploadTransportMode() != "auto" {
+		t.Fatalf("UploadTransportMode = (%v, %q), want (true, auto)", ok, modeProvider.UploadTransportMode())
+	}
+	if New(Options{UploadMode: "inherit"}).UploadTransportMode() != "" {
+		t.Fatalf("inherit uploadMode must normalize to empty string")
+	}
+
+	// Presigned URLs must use PublicBaseURL while server-side calls use internal Endpoint.
+	presigned, err := st.PresignPut(t.Context(), objectstore.PresignInput{
+		Key:         "staging/up-1",
+		Expires:     5 * time.Minute,
+		ContentType: "application/json",
+	})
+	if err != nil {
+		t.Fatalf("PresignPut: %v", err)
+	}
+	pu, err := url.Parse(presigned.URL)
+	if err != nil || pu.Host != "public-s3.example.test" || pu.Scheme != "https" {
+		t.Fatalf("expected presigned URL to target PublicBaseURL, got %s", presigned.URL)
+	}
+
+	// Non-seekable io.Reader with unknown size (-1) must upload cleanly over plain HTTP.
+	payload := `{"hello":"rustfs-relay"}`
+	putInfo, err := st.PutObject(t.Context(), objectstore.PutInput{
+		Key:         "staging/up-1",
+		Body:        nonSeekableReader{r: strings.NewReader(payload)},
+		Size:        -1,
+		ContentType: "application/json",
+	})
+	if err != nil || putInfo.Size != int64(len(payload)) {
+		t.Fatalf("PutObject non-seekable: info=%+v err=%v", putInfo, err)
+	}
+
+	// CopyObject must preserve '/' path separators in X-Amz-Copy-Source (never '%2F').
+	if _, err := st.CopyObject(t.Context(), "staging/up-1", "blobs/ab/cd/hash1", "application/json"); err != nil {
+		t.Fatalf("CopyObject: %v", err)
+	}
+	mock.mu.Lock()
+	copySrcs := slices.Clone(mock.copySources)
+	mock.mu.Unlock()
+	if len(copySrcs) != 1 || copySrcs[0] != "media-test/staging/up-1" {
+		t.Fatalf("CopySource = %v, want [media-test/staging/up-1]", copySrcs)
+	}
+
+	// Server-side UploadPart with non-seekable body returns authoritative S3 ETag.
+	partUploader, ok := objectstore.AsPartUploader(st)
+	if !ok {
+		t.Fatalf("s3driver must implement objectstore.PartUploader")
+	}
+	mp, err := st.InitMultipart(t.Context(), "staging/mp-relay", "application/octet-stream")
+	if err != nil {
+		t.Fatalf("InitMultipart: %v", err)
+	}
+	etag1, err := partUploader.UploadPart(t.Context(), mp.Key, mp.UploadID, 1, nonSeekableReader{r: strings.NewReader("PART1-")}, -1)
+	if err != nil || etag1 != "part-1-etag" {
+		t.Fatalf("UploadPart 1: etag=%q err=%v", etag1, err)
+	}
+	etag2, err := partUploader.UploadPart(t.Context(), mp.Key, mp.UploadID, 2, strings.NewReader("PART2"), 5)
+	if err != nil || etag2 != "part-2-etag" {
+		t.Fatalf("UploadPart 2: etag=%q err=%v", etag2, err)
+	}
+	if _, err := st.CompleteMultipart(t.Context(), mp.Key, mp.UploadID, []objectstore.CompletedPart{
+		{PartNumber: 1, ETag: etag1},
+		{PartNumber: 2, ETag: etag2},
+	}); err != nil {
+		t.Fatalf("CompleteMultipart: %v", err)
+	}
+	out, err := st.GetObject(t.Context(), objectstore.GetInput{Key: mp.Key})
+	if err != nil {
+		t.Fatalf("GetObject assembled: %v", err)
+	}
+	gotBytes, _ := io.ReadAll(out.Body)
+	_ = out.Body.Close()
+	if string(gotBytes) != "PART1-PART2" {
+		t.Fatalf("assembled relayed multipart = %q, want PART1-PART2", gotBytes)
 	}
 }

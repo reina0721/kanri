@@ -248,8 +248,21 @@ type Node struct {
 	DeletedBy        string
 	OriginalParentID string
 	OriginalPath     string
+	Path             string
+	Snippet          string
+	Score            float64
 	TraverseOnly     bool
 	EffectiveCaps    []string
+}
+
+type SearchFilters struct {
+	Tags          []string
+	MIMEPrefix    string
+	UpdatedAfter  int64
+	UpdatedBefore int64
+	UpdatedBy     string
+	MinBytes      int64
+	MaxBytes      int64
 }
 
 type Breadcrumb struct {
@@ -744,6 +757,7 @@ type Store interface {
 	ListShareTree(ctx context.Context, rawToken, password, parentID string, actor Actor, now int64, page, pageSize int) ([]ShareNodeItem, int64, error)
 	AccessShareNode(ctx context.Context, rawToken, password, nodeID string, actor Actor, now int64) (ShareAccessResult, error)
 	SearchNodes(ctx context.Context, spaceID, query, kind string, actor Actor, page, pageSize int) ([]Node, int64, error)
+	SearchNodesFiltered(ctx context.Context, spaceID, query, kind string, filters SearchFilters, actor Actor, page, pageSize int) ([]Node, int64, error)
 	ListBookmarks(ctx context.Context, actor Actor) ([]Bookmark, error)
 	AddBookmark(ctx context.Context, accountID, spaceID, nodeID string, actor Actor, now int64) error
 	RemoveBookmark(ctx context.Context, accountID, spaceID, nodeID string) error

@@ -15,16 +15,25 @@ type Document struct {
 	Tags      []string
 	MIMEType  string
 	Content   string
+	UpdatedBy string
+	SizeBytes int64
 	UpdatedAt int64
 }
 
-// Query specifies a full-text search query scoped by optional spaces and node kind.
+// Query specifies a full-text search query scoped by optional spaces, kind, and facet filters.
 type Query struct {
-	Text     string
-	SpaceIDs []string
-	Kind     string
-	Limit    int
-	Offset   int
+	Text          string
+	SpaceIDs      []string
+	Kind          string
+	Tags          []string
+	MIMEPrefix    string
+	UpdatedAfter  int64
+	UpdatedBefore int64
+	UpdatedBy     string
+	MinBytes      int64
+	MaxBytes      int64
+	Limit         int
+	Offset        int
 }
 
 // Hit represents one ranked search result returned by the search backend.
@@ -69,6 +78,7 @@ type RuntimeSettings struct {
 	Password             string
 	IndexName            string
 	DataDir              string
+	Analyzer             string
 	AllowedInternalCIDRs []string
 }
 

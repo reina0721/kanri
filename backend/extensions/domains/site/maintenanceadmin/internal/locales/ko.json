@@ -4,5 +4,7 @@
   "maintenanceadmin.rate_limited": "데이터 유지 관리 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
   "maintenanceadmin.report_not_found": "지정된 진단 보고서를 찾을 수 없습니다.",
   "maintenanceadmin.target_not_found": "지정된 복구 또는 보존 대상을 찾을 수 없습니다.",
-  "maintenanceadmin.unavailable": "데이터 유지 관리 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."
+  "maintenanceadmin.unavailable": "데이터 유지 관리 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+  "maintenanceadmin.backup_not_found": "지정된 백업 레코드를 찾을 수 없습니다.",
+  "maintenanceadmin.backup_failed": "일관된 시스템 백업을 생성하지 못했습니다."
 }

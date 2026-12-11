@@ -3,12 +3,14 @@ package driver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/analysis/analyzer/keyword"
+	"github.com/blevesearch/bleve/v2/analysis/analyzer/standard"
 	"github.com/blevesearch/bleve/v2/analysis/lang/cjk"
 	"github.com/blevesearch/bleve/v2/search/query"
 	"github.com/reina0721/kanri/backend/contracts/infra/searchindex"
@@ -23,6 +25,8 @@ type bleveDoc struct {
 	Tags      []string `json:"tags"`
 	MIMEType  string   `json:"mimeType"`
 	Content   string   `json:"content"`
+	UpdatedBy string   `json:"updatedBy"`
+	SizeBytes int64    `json:"sizeBytes"`
 	UpdatedAt int64    `json:"updatedAt"`
 }
 
@@ -30,7 +34,22 @@ type bleveBackend struct {
 	idx bleve.Index
 }
 
-func openBleve(dataDir, indexName string) (*bleveBackend, error) {
+func resolveBleveAnalyzer(name string) string {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "cjk":
+		return cjk.AnalyzerName
+	case "standard":
+		return standard.Name
+	default:
+		if _, err := loadGSESegmenter(); err == nil {
+			return gseAnalyzerName
+		}
+		return cjk.AnalyzerName
+	}
+}
+
+func openBleve(dataDir, indexName, analyzerName string) (*bleveBackend, error) {
+	analyzer := resolveBleveAnalyzer(analyzerName)
 	mapping := bleve.NewIndexMapping()
 	docMapping := bleve.NewDocumentMapping()
 
@@ -40,17 +59,22 @@ func openBleve(dataDir, indexName string) (*bleveBackend, error) {
 	docMapping.AddFieldMappingsAt("nodeId", kwField)
 	docMapping.AddFieldMappingsAt("kind", kwField)
 	docMapping.AddFieldMappingsAt("mimeType", kwField)
+	docMapping.AddFieldMappingsAt("updatedBy", kwField)
 
-	cjkField := bleve.NewTextFieldMapping()
-	cjkField.Analyzer = cjk.AnalyzerName
-	cjkField.Store = true
-	docMapping.AddFieldMappingsAt("name", cjkField)
-	docMapping.AddFieldMappingsAt("path", cjkField)
-	docMapping.AddFieldMappingsAt("tags", cjkField)
-	docMapping.AddFieldMappingsAt("content", cjkField)
+	numField := bleve.NewNumericFieldMapping()
+	docMapping.AddFieldMappingsAt("updatedAt", numField)
+	docMapping.AddFieldMappingsAt("sizeBytes", numField)
+
+	textField := bleve.NewTextFieldMapping()
+	textField.Analyzer = analyzer
+	textField.Store = true
+	docMapping.AddFieldMappingsAt("name", textField)
+	docMapping.AddFieldMappingsAt("path", textField)
+	docMapping.AddFieldMappingsAt("tags", textField)
+	docMapping.AddFieldMappingsAt("content", textField)
 
 	mapping.DefaultMapping = docMapping
-	mapping.DefaultAnalyzer = cjk.AnalyzerName
+	mapping.DefaultAnalyzer = analyzer
 
 	var idx bleve.Index
 	var err error
@@ -67,6 +91,9 @@ func openBleve(dataDir, indexName string) (*bleveBackend, error) {
 		}
 		if _, statErr := os.Stat(target); statErr == nil {
 			idx, err = bleve.Open(target)
+			if err != nil && isLockError(err) {
+				return nil, fmt.Errorf("embedded search index at %q is locked by another process (switch search.engine.driver to meilisearch or opensearch for multi-replica deployments): %w", target, err)
+			}
 		} else {
 			idx, err = bleve.New(target, mapping)
 		}
@@ -75,6 +102,14 @@ func openBleve(dataDir, indexName string) (*bleveBackend, error) {
 		return nil, err
 	}
 	return &bleveBackend{idx: idx}, nil
+}
+
+func isLockError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "lock") || strings.Contains(msg, "resource temporarily unavailable") || strings.Contains(msg, "used by another process")
 }
 
 func (b *bleveBackend) Close() error {
@@ -114,25 +149,36 @@ func (b *bleveBackend) Delete(_ context.Context, id string) error {
 	return b.idx.Delete(id)
 }
 
-func (b *bleveBackend) DeleteBySpace(_ context.Context, spaceID string) error {
+func (b *bleveBackend) DeleteBySpace(ctx context.Context, spaceID string) error {
 	if strings.TrimSpace(spaceID) == "" {
 		return nil
 	}
-	q := bleve.NewTermQuery(spaceID)
-	q.SetField("spaceId")
-	req := bleve.NewSearchRequestOptions(q, 5000, 0, false)
-	res, err := b.idx.Search(req)
-	if err != nil {
-		return err
+	const batchSize = 1000
+	for {
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		q := bleve.NewTermQuery(spaceID)
+		q.SetField("spaceId")
+		req := bleve.NewSearchRequestOptions(q, batchSize, 0, false)
+		res, err := b.idx.Search(req)
+		if err != nil {
+			return err
+		}
+		if len(res.Hits) == 0 {
+			return nil
+		}
+		batch := b.idx.NewBatch()
+		for _, h := range res.Hits {
+			batch.Delete(h.ID)
+		}
+		if err := b.idx.Batch(batch); err != nil {
+			return err
+		}
+		if len(res.Hits) < batchSize {
+			return nil
+		}
 	}
-	if len(res.Hits) == 0 {
-		return nil
-	}
-	batch := b.idx.NewBatch()
-	for _, h := range res.Hits {
-		batch.Delete(h.ID)
-	}
-	return b.idx.Batch(batch)
 }
 
 func (b *bleveBackend) Search(ctx context.Context, q searchindex.Query) (searchindex.SearchResult, error) {
@@ -174,6 +220,53 @@ func (b *bleveBackend) Search(ctx context.Context, q searchindex.Query) (searchi
 		kq := bleve.NewTermQuery(kind)
 		kq.SetField("kind")
 		must = append(must, kq)
+	}
+	for _, tag := range q.Tags {
+		if trimmed := strings.TrimSpace(tag); trimmed != "" {
+			tq := bleve.NewMatchQuery(trimmed)
+			tq.SetField("tags")
+			must = append(must, tq)
+		}
+	}
+	if mp := strings.TrimSpace(q.MIMEPrefix); mp != "" {
+		pq := bleve.NewPrefixQuery(mp)
+		pq.SetField("mimeType")
+		must = append(must, pq)
+	}
+	if ub := strings.TrimSpace(q.UpdatedBy); ub != "" {
+		uq := bleve.NewTermQuery(ub)
+		uq.SetField("updatedBy")
+		must = append(must, uq)
+	}
+	if q.UpdatedAfter > 0 || q.UpdatedBefore > 0 {
+		var minPtr, maxPtr *float64
+		if q.UpdatedAfter > 0 {
+			v := float64(q.UpdatedAfter)
+			minPtr = &v
+		}
+		if q.UpdatedBefore > 0 {
+			v := float64(q.UpdatedBefore)
+			maxPtr = &v
+		}
+		inc := true
+		rq := bleve.NewNumericRangeInclusiveQuery(minPtr, maxPtr, &inc, &inc)
+		rq.SetField("updatedAt")
+		must = append(must, rq)
+	}
+	if q.MinBytes > 0 || q.MaxBytes > 0 {
+		var minPtr, maxPtr *float64
+		if q.MinBytes > 0 {
+			v := float64(q.MinBytes)
+			minPtr = &v
+		}
+		if q.MaxBytes > 0 {
+			v := float64(q.MaxBytes)
+			maxPtr = &v
+		}
+		inc := true
+		rq := bleve.NewNumericRangeInclusiveQuery(minPtr, maxPtr, &inc, &inc)
+		rq.SetField("sizeBytes")
+		must = append(must, rq)
 	}
 
 	conj := bleve.NewConjunctionQuery(must...)
@@ -243,6 +336,8 @@ func toBleveDoc(doc searchindex.Document) bleveDoc {
 		Tags:      doc.Tags,
 		MIMEType:  doc.MIMEType,
 		Content:   doc.Content,
+		UpdatedBy: doc.UpdatedBy,
+		SizeBytes: doc.SizeBytes,
 		UpdatedAt: doc.UpdatedAt,
 	}
 }

@@ -4,6 +4,7 @@ package observability
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"time"
@@ -15,9 +16,33 @@ import (
 	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
+type SettingsProviders = tracing.SettingsProviders
+
+func NewSettingsProviders() *SettingsProviders {
+	return tracing.NewSettingsProviders()
+}
+
+func ProviderID(item telemetry.SettingsProvider) string {
+	return item.ID
+}
+
 type observation struct {
 	*tracing.Tracer
 	*metrics.Registry
+}
+
+type PolicyInputs struct {
+	Observer  telemetry.Observer
+	Providers *SettingsProviders
+}
+
+func RegisterPolicy(in PolicyInputs) error {
+	obs, ok := in.Observer.(*observation)
+	if !ok || obs == nil || obs.Tracer == nil {
+		return errors.New("system.observability.policy requires observability runtime observer")
+	}
+	obs.Tracer.SetSettingsProviders(in.Providers)
+	return nil
 }
 
 type Inputs struct {

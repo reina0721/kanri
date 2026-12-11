@@ -4,5 +4,7 @@
   "maintenanceadmin.rate_limited": "データメンテナンスのリクエストが多すぎます。しばらくしてから再試行してください。",
   "maintenanceadmin.report_not_found": "指定された診断レポートが見つかりません。",
   "maintenanceadmin.target_not_found": "指定された修復または保持レポートの対象が見つかりません。",
-  "maintenanceadmin.unavailable": "データメンテナンスサービスは一時的に利用できません。しばらくしてから再試行してください。"
+  "maintenanceadmin.unavailable": "データメンテナンスサービスは一時的に利用できません。しばらくしてから再試行してください。",
+  "maintenanceadmin.backup_not_found": "指定されたバックアップ記録が見つかりません。",
+  "maintenanceadmin.backup_failed": "整合システムバックアップの作成に失敗しました。"
 }

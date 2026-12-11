@@ -1,13 +1,21 @@
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { SearchSnippet } from '@/features/search/SearchSnippet'
 import * as bookmarksAPI from '@/lib/api/bookmarks'
-import type { SpaceNode } from '@/lib/api/types'
 import { useDebounce } from '@/lib/useDebounce'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
+import { useQuery } from '@tanstack/react-query'
 import { File, FileText, Folder, Loader2, Search } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+
+function computeUpdatedAfterIso(range: '' | '7d' | '30d'): string | undefined {
+  if (!range) return undefined
+  const days = range === '7d' ? 7 : 30
+  return new Date(Date.now() - days * 86400 * 1000).toISOString()
+}
 
 export function SearchPanel() {
   const { t } = useTranslation('kanri')
@@ -20,11 +28,13 @@ export function SearchPanel() {
   const [query, setQuery] = useState('')
   const [scopeAll, setScopeAll] = useState(false)
   const [kindFilter, setKindFilter] = useState<'all' | 'file' | 'folder'>('all')
-  const [loading, setLoading] = useState(false)
-  const [searched, setSearched] = useState(false)
-  const [results, setResults] = useState<SpaceNode[]>([])
+  const [mimeFilter, setMimeFilter] = useState('')
+  const [timeRange, setTimeRange] = useState<'' | '7d' | '30d'>('')
+  const [page, setPage] = useState(1)
 
   const debouncedQuery = useDebounce(query, debounceMs)
+  const trimmedQuery = debouncedQuery.trim()
+  const updatedAfter = useMemo(() => computeUpdatedAfterIso(timeRange), [timeRange])
 
   const spacesById = useMemo(() => {
     const map: Record<string, string> = {}
@@ -32,35 +42,35 @@ export function SearchPanel() {
     return map
   }, [spaces])
 
-  useEffect(() => {
-    const q = debouncedQuery.trim()
-    if (!q) {
-      setResults([])
-      setSearched(false)
-      return
-    }
-    let cancelled = false
-    setLoading(true)
-    setSearched(true)
-    bookmarksAPI
-      .searchLibraryNodes({
-        q,
+  const searchQ = useQuery({
+    queryKey: [
+      'library-search',
+      trimmedQuery,
+      scopeAll ? 'all' : activeSpaceId || '',
+      kindFilter,
+      mimeFilter,
+      timeRange,
+      page,
+    ],
+    queryFn: ({ signal }) =>
+      bookmarksAPI.searchLibraryNodes({
+        q: trimmedQuery,
         spaceId: scopeAll ? undefined : activeSpaceId || undefined,
         kind: kindFilter === 'all' ? undefined : kindFilter,
-      })
-      .then((res) => {
-        if (!cancelled) setResults(res.items)
-      })
-      .catch(() => {
-        if (!cancelled) setResults([])
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [debouncedQuery, scopeAll, activeSpaceId, kindFilter])
+        mime: mimeFilter || undefined,
+        updatedAfter,
+        page,
+        pageSize: 20,
+        signal,
+      }),
+    enabled: Boolean(trimmedQuery),
+    staleTime: 15_000,
+  })
+
+  const loading = searchQ.isFetching
+  const searched = Boolean(trimmedQuery)
+  const results = searchQ.data?.items ?? []
+  const pageMeta = searchQ.data?.page
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -73,7 +83,10 @@ export function SearchPanel() {
           <Search className="text-muted-foreground pointer-events-none absolute left-2.5 top-2.5 size-4" />
           <Input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setPage(1)
+            }}
             placeholder={t('search.placeholder')}
             className="pl-8 text-sm"
             data-testid="sidebar-search-input"
@@ -117,6 +130,35 @@ export function SearchPanel() {
             ))}
           </div>
         </div>
+        <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+          <select
+            value={mimeFilter}
+            onChange={(e) => {
+              setMimeFilter(e.target.value)
+              setPage(1)
+            }}
+            className="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+            aria-label={t('search.filterTypeLabel')}
+          >
+            <option value="">{t('search.filterTypeAll')}</option>
+            <option value="text/markdown">Markdown</option>
+            <option value="application/pdf">PDF</option>
+            <option value="image/">{t('search.filterTypeImages')}</option>
+          </select>
+          <select
+            value={timeRange}
+            onChange={(e) => {
+              setTimeRange(e.target.value as '' | '7d' | '30d')
+              setPage(1)
+            }}
+            className="h-7 rounded border border-input bg-background px-1.5 text-[11px]"
+            aria-label={t('search.filterTimeLabel')}
+          >
+            <option value="">{t('search.filterTimeAny')}</option>
+            <option value="7d">{t('search.filterTime7d')}</option>
+            <option value="30d">{t('search.filterTime30d')}</option>
+          </select>
+        </div>
       </form>
 
       {loading ? (
@@ -150,6 +192,12 @@ export function SearchPanel() {
               )}
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{item.name}</p>
+                {item.path && (
+                  <p className="truncate font-mono text-[10px] text-muted-foreground">
+                    {item.path}
+                  </p>
+                )}
+                <SearchSnippet snippet={item.snippet} query={trimmedQuery} />
                 <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                   {scopeAll && spacesById[item.spaceId] && (
                     <span>{spacesById[item.spaceId]}</span>
@@ -163,6 +211,31 @@ export function SearchPanel() {
               </div>
             </button>
           ))}
+          {(page > 1 || pageMeta?.hasMore) && (
+            <div className="flex items-center justify-between pt-2 text-xs">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                {t('search.prevPage')}
+              </Button>
+              <span className="font-mono text-[11px] text-muted-foreground">#{page}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs"
+                disabled={!pageMeta?.hasMore || loading}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                {t('search.nextPage')}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>

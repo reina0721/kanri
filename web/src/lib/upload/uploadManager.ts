@@ -144,6 +144,29 @@ export function extractInputEntries(files: FileList | File[]): DroppedFileEntry[
   })
 }
 
+async function findChildNodeByName(
+  spaceId: string,
+  parentId: string | undefined,
+  kind: 'folder' | 'file',
+  name: string,
+) {
+  const target = name.toLowerCase()
+  let page = 1
+  const maxPages = 50
+  while (page <= maxPages) {
+    const res = await nodesAPI.listTree(spaceId, {
+      parentId,
+      page,
+      pageSize: 100,
+    })
+    const match = res.items.find((n) => n.kind === kind && n.name.toLowerCase() === target)
+    if (match) return match
+    if (!res.page?.hasMore || res.items.length === 0) break
+    page += 1
+  }
+  return null
+}
+
 async function ensureFolderHierarchy(
   spaceId: string,
   rootParentId: string | undefined,
@@ -181,14 +204,7 @@ async function ensureFolderHierarchy(
       useTreeStore.getState().upsertNode(created)
     } catch (err) {
       if (isConflictError(err)) {
-        const { items } = await nodesAPI.listTree(spaceId, {
-          parentId,
-          page: 1,
-          pageSize: 100,
-        })
-        const match = items.find(
-          (n) => n.kind === 'folder' && n.name.toLowerCase() === name.toLowerCase(),
-        )
+        const match = await findChildNodeByName(spaceId, parentId, 'folder', name)
         if (match) {
           dirToNodeId.set(fullPath, match.nodeId)
         }
@@ -433,13 +449,11 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
       if (!task || !task.sha256) return
       updateTask(id, { status: 'completing', error: undefined })
       try {
-        const { items } = await nodesAPI.listTree(task.spaceId, {
-          parentId: task.targetParentId,
-          page: 1,
-          pageSize: 100,
-        })
-        const existing = items.find(
-          (n) => n.kind === 'file' && n.name.toLowerCase() === task.filename.toLowerCase(),
+        const existing = await findChildNodeByName(
+          task.spaceId,
+          task.targetParentId,
+          'file',
+          task.filename,
         )
         if (!existing) {
           throw new Error('Target file no longer exists')

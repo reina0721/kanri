@@ -3,6 +3,8 @@ package registry
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -243,6 +245,17 @@ func (c *DriverCatalog) Probe(ctx context.Context, spec storage.StoreSpec, opts 
 	return f.Probe(ctx, spec, opts)
 }
 
+type drainingStoreEntry struct {
+	opened storage.OpenedStore
+	timer  *time.Timer
+	until  time.Time
+}
+
+type drainingCacheRef struct {
+	storeID string
+	store   cache.RemoteStore
+}
+
 // Registry is the runtime multi-store coordinator implementing TopologyManager and providing
 // atomic routers for datastores, caches, blobs, and pub/sub brokers.
 type Registry struct {
@@ -253,23 +266,33 @@ type Registry struct {
 	descCol   *DescriptorCollection
 	observer  telemetry.Observer
 
-	mutMu        sync.Mutex
-	mu           sync.RWMutex
-	drivers      map[string]storage.DriverFactory
-	descriptors  []storage.DomainDescriptor
-	descByOwner  map[string]storage.DomainDescriptor
-	doc          storage.TopologyDocument
-	dataDir      string
-	configPath   string
-	opened       map[string]storage.OpenedStore
-	health       map[string]storage.StoreHealth
-	dsHandles    map[string]*dsHandle
-	quiescing    bool
-	activePubSub string
-	brokerFacade *defaultBrokerFacade
+	mutMu              sync.Mutex
+	mu                 sync.RWMutex
+	settingsProviders  *SettingsProviders
+	drivers            map[string]storage.DriverFactory
+	descriptors        []storage.DomainDescriptor
+	descByOwner        map[string]storage.DomainDescriptor
+	doc                storage.TopologyDocument
+	dataDir            string
+	configPath         string
+	opened             map[string]storage.OpenedStore
+	drainingStores     map[string]*drainingStoreEntry
+	health             map[string]storage.StoreHealth
+	lifecycleOverrides map[string]storage.LifecycleState
+	dsHandles          map[string]*dsHandle
+	blobHandles        map[string]*blobHandle
+	cacheHandles       map[string]*cacheHandle
+	quiescing          bool
+	instanceID         string
+	activePubSub       string
+	brokerFacade       *defaultBrokerFacade
 }
 
-var _ storage.TopologyManager = (*Registry)(nil)
+var (
+	_ storage.TopologyManager     = (*Registry)(nil)
+	_ storage.BlobGroupManager    = (*Registry)(nil)
+	_ storage.MobilityCoordinator = (*Registry)(nil)
+)
 
 func New(topoStore storage.TopologyStore, httpClient *http.Client, drivers *DriverCollection, descriptors *DescriptorCollection) *Registry {
 	return NewWithCatalog(topoStore, httpClient, NewDriverCatalog(drivers), descriptors)
@@ -283,15 +306,23 @@ func (r *Registry) SetObserver(obs telemetry.Observer) {
 }
 
 func NewWithCatalog(topoStore storage.TopologyStore, httpClient *http.Client, catalog storage.DriverCatalog, descriptors *DescriptorCollection) *Registry {
+	var idBuf [8]byte
+	// Best-effort random instance ID for cluster broadcast self-filtering.
+	_, _ = rand.Read(idBuf[:])
 	reg := &Registry{
-		topoStore:   topoStore,
-		http:        httpClient,
-		catalog:     catalog,
-		descCol:     descriptors,
-		descByOwner: map[string]storage.DomainDescriptor{},
-		opened:      map[string]storage.OpenedStore{},
-		health:      map[string]storage.StoreHealth{},
-		dsHandles:   map[string]*dsHandle{},
+		topoStore:          topoStore,
+		http:               httpClient,
+		catalog:            catalog,
+		descCol:            descriptors,
+		descByOwner:        map[string]storage.DomainDescriptor{},
+		opened:             map[string]storage.OpenedStore{},
+		drainingStores:     map[string]*drainingStoreEntry{},
+		health:             map[string]storage.StoreHealth{},
+		lifecycleOverrides: map[string]storage.LifecycleState{},
+		dsHandles:          map[string]*dsHandle{},
+		blobHandles:        map[string]*blobHandle{},
+		cacheHandles:       map[string]*cacheHandle{},
+		instanceID:         hex.EncodeToString(idBuf[:]),
 	}
 	reg.brokerFacade = newDefaultBrokerFacade(reg)
 	return reg
@@ -461,9 +492,36 @@ func (r *Registry) Init(ctx context.Context, res host.ResourceScope, _ host.Task
 			initSwitchCBs = append(initSwitchCBs, h.swap(storeID, opened.Datastore)...)
 		}
 	}
+	r.refreshBlobHandlesLocked()
+	r.refreshCacheHandlesLocked(nil, 0)
 	r.mu.Unlock()
 	runSwitchCallbacks(initSwitchCBs)
 	return nil
+}
+
+func (r *Registry) Start(ctx context.Context, res host.ResourceScope, _ host.TaskScope) error {
+	if r.brokerFacade == nil {
+		return nil
+	}
+	unsub, err := r.brokerFacade.Subscribe(ctx, "storage:topology-changed", func(_ context.Context, payload []byte) {
+		var msg struct {
+			InstanceID string `json:"instanceId"`
+		}
+		if json.Unmarshal(payload, &msg) == nil && msg.InstanceID != "" && msg.InstanceID == r.instanceID {
+			return
+		}
+		reloadCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		// Best-effort hot reload on peer cluster replicas after topology broadcast.
+		_ = r.ReloadFromTopologyStore(reloadCtx)
+	})
+	if err != nil {
+		return nil // Non-fatal if pubsub is not configured in this profile.
+	}
+	return res.Defer("storage topology cluster sync", func(context.Context) error {
+		unsub()
+		return nil
+	})
 }
 
 func (r *Registry) Quiesce(_ context.Context) error {
@@ -474,6 +532,9 @@ func (r *Registry) Quiesce(_ context.Context) error {
 }
 
 func (r *Registry) closeAll(ctx context.Context) error {
+	if r.brokerFacade != nil {
+		r.brokerFacade.endBridgeNow()
+	}
 	r.mu.Lock()
 	ids := make([]string, 0, len(r.opened))
 	for id := range r.opened {
@@ -484,11 +545,24 @@ func (r *Registry) closeAll(ctx context.Context) error {
 	for _, h := range r.dsHandles {
 		h.slot.Store(nil)
 	}
-	toClose := make([]storage.OpenedStore, 0, len(ids))
+	for _, h := range r.blobHandles {
+		h.slot.Store(nil)
+	}
+	for _, h := range r.cacheHandles {
+		h.slot.Store(nil)
+	}
+	toClose := make([]storage.OpenedStore, 0, len(ids)+len(r.drainingStores))
 	for i := len(ids) - 1; i >= 0; i-- {
 		id := ids[i]
 		toClose = append(toClose, r.opened[id])
 		delete(r.opened, id)
+	}
+	for id, dr := range r.drainingStores {
+		if dr.timer != nil {
+			dr.timer.Stop()
+		}
+		toClose = append(toClose, dr.opened)
+		delete(r.drainingStores, id)
 	}
 	r.mu.Unlock()
 
@@ -549,15 +623,29 @@ func (r *Registry) openOne(ctx context.Context, id string, spec storage.StoreSpe
 	if opened.Datastore != nil {
 		opened.Datastore = wrapObservedStore(opened.Datastore, r.observer)
 	}
+	if opened.Blob != nil {
+		opened.Blob = wrapObservedBlobStore(opened.Blob)
+	}
+	if opened.Cache != nil {
+		opened.Cache = wrapObservedCacheStore(opened.Cache)
+	}
 	return opened, nil
 }
 
 func (r *Registry) referencedStoreIDs(doc storage.TopologyDocument, descs []storage.DomainDescriptor) []string {
 	seen := map[string]bool{}
 	add := func(id string) {
-		if id != "" {
-			seen[id] = true
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return
 		}
+		if grp, isGroup := doc.ResolveBlobGroup(id); isGroup {
+			for _, mid := range blobGroupMemberIDs(grp) {
+				seen[mid] = true
+			}
+			return
+		}
+		seen[id] = true
 	}
 	for _, role := range []storage.Role{storage.RoleConfig, storage.RoleData, storage.RoleAudit, storage.RoleJobs, storage.RoleCache, storage.RoleBlob, storage.RolePubSub} {
 		add(doc.Roles.Get(role))
@@ -722,6 +810,12 @@ func (r *Registry) Snapshot(ctx context.Context) (storage.TopologySnapshot, erro
 	for _, role := range allRoles {
 		roleLocks[role] = storage.IsKeyLocked(doc.LocalKeys, "roles."+string(role))
 		if id := doc.Roles.Get(role); id != "" {
+			if role == storage.RoleBlob {
+				if grp, ok := doc.ResolveBlobGroup(id); ok {
+					roleUsage[grp.PrimaryStoreID] = append(roleUsage[grp.PrimaryStoreID], role)
+					continue
+				}
+			}
 			roleUsage[id] = append(roleUsage[id], role)
 		}
 	}
@@ -735,8 +829,12 @@ func (r *Registry) Snapshot(ctx context.Context) (storage.TopologySnapshot, erro
 			sid, isOvr, _ := doc.ResolveStoreID(d.OwnerID, d.DefaultRole, k)
 			eff[k] = sid
 			ovr[k] = isOvr
-			if sid != "" && !slices.Contains(ownerUsage[sid], d.OwnerID) {
-				ownerUsage[sid] = append(ownerUsage[sid], d.OwnerID)
+			usageTarget := sid
+			if k == storage.KindBlob {
+				usageTarget = doc.ResolvePrimaryBlobStoreID(sid)
+			}
+			if usageTarget != "" && !slices.Contains(ownerUsage[usageTarget], d.OwnerID) {
+				ownerUsage[usageTarget] = append(ownerUsage[usageTarget], d.OwnerID)
 			}
 		}
 		mode, splitPartners := r.computeConsistency(doc, d)
@@ -755,15 +853,22 @@ func (r *Registry) Snapshot(ctx context.Context) (storage.TopologySnapshot, erro
 		})
 	}
 
+	settings := r.CurrentRuntimeSettings(ctx)
 	storeIDs := make([]string, 0, len(doc.Stores))
 	for id := range doc.Stores {
 		storeIDs = append(storeIDs, id)
 	}
 	sort.Strings(storeIDs)
 	stores := make([]storage.RedactedStoreSpec, 0, len(storeIDs))
+	r.mu.RLock()
+	lifecycles := make(map[string]storage.LifecycleState, len(storeIDs))
+	for _, id := range storeIDs {
+		lifecycles[id] = r.deriveLifecycleLocked(doc, descs, id)
+	}
+	r.mu.RUnlock()
 	for _, id := range storeIDs {
 		spec := doc.Stores[id]
-		stores = append(stores, r.redactStore(id, spec, doc.LocalKeys, roleUsage[id], ownerUsage[id], healthMap[id]))
+		stores = append(stores, r.redactStore(id, spec, doc.LocalKeys, roleUsage[id], ownerUsage[id], lifecycles[id], settings.Telemetry, healthMap[id]))
 	}
 
 	return storage.TopologySnapshot{
@@ -775,12 +880,76 @@ func (r *Registry) Snapshot(ctx context.Context) (storage.TopologySnapshot, erro
 		Roles:        doc.Roles,
 		RoleLocks:    roleLocks,
 		Stores:       stores,
+		BlobGroups:   doc.BlobGroups,
 		Domains:      domains,
 		Drivers:      r.Drivers(),
 	}, nil
 }
 
-func (r *Registry) redactStore(id string, spec storage.StoreSpec, localKeys []string, roles []storage.Role, owners []string, health storage.StoreHealth) storage.RedactedStoreSpec {
+func (r *Registry) deriveLifecycleLocked(doc storage.TopologyDocument, descs []storage.DomainDescriptor, storeID string) storage.LifecycleState {
+	if ovr, ok := r.lifecycleOverrides[storeID]; ok && ovr != "" {
+		return ovr
+	}
+	if _, draining := r.drainingStores[storeID]; draining {
+		return storage.LifecycleDraining
+	}
+	// Check active direct bindings & BlobGroup primary references.
+	for _, role := range []storage.Role{storage.RoleConfig, storage.RoleData, storage.RoleAudit, storage.RoleJobs, storage.RoleCache, storage.RoleBlob, storage.RolePubSub} {
+		ref := doc.Roles.Get(role)
+		if ref == storeID {
+			return storage.LifecycleActive
+		}
+		if role == storage.RoleBlob {
+			if grp, ok := doc.ResolveBlobGroup(ref); ok && grp.PrimaryStoreID == storeID {
+				return storage.LifecycleActive
+			}
+		}
+	}
+	for _, b := range doc.Bindings {
+		if b.Datastore == storeID || b.Cache == storeID || b.Blob == storeID || b.PubSub == storeID {
+			return storage.LifecycleActive
+		}
+		if grp, ok := doc.ResolveBlobGroup(b.Blob); ok && grp.PrimaryStoreID == storeID {
+			return storage.LifecycleActive
+		}
+	}
+	for _, d := range descs {
+		for _, k := range d.Needs {
+			ref, _, _ := doc.ResolveStoreID(d.OwnerID, d.DefaultRole, k)
+			if ref == storeID {
+				return storage.LifecycleActive
+			}
+			if k == storage.KindBlob {
+				if grp, ok := doc.ResolveBlobGroup(ref); ok && grp.PrimaryStoreID == storeID {
+					return storage.LifecycleActive
+				}
+			}
+		}
+	}
+	// Check active BlobGroup replica/fallback membership.
+	referencedGroups := map[string]bool{}
+	if ref := doc.Roles.Get(storage.RoleBlob); ref != "" {
+		if _, ok := doc.ResolveBlobGroup(ref); ok {
+			referencedGroups[ref] = true
+		}
+	}
+	for _, b := range doc.Bindings {
+		if b.Blob != "" {
+			if _, ok := doc.ResolveBlobGroup(b.Blob); ok {
+				referencedGroups[b.Blob] = true
+			}
+		}
+	}
+	for gid := range referencedGroups {
+		grp := doc.BlobGroups[gid]
+		if slices.Contains(grp.ReplicaStoreIDs, storeID) || slices.Contains(grp.FallbackStoreIDs, storeID) {
+			return storage.LifecycleReplica
+		}
+	}
+	return storage.LifecycleIdle
+}
+
+func (r *Registry) redactStore(id string, spec storage.StoreSpec, localKeys []string, roles []storage.Role, owners []string, lifecycle storage.LifecycleState, telemetryDefaults storage.TelemetrySettings, health storage.StoreHealth) storage.RedactedStoreSpec {
 	secretFields := r.secretFieldsFor(spec.Kind, spec.Driver)
 	cleanCfg := make(map[string]any, len(spec.Config))
 	hasSecrets := make(map[string]bool)
@@ -798,18 +967,26 @@ func (r *Registry) redactStore(id string, spec storage.StoreSpec, localKeys []st
 	if locked {
 		lockReason = "locked by localKeys"
 	}
+	if lifecycle == "" {
+		lifecycle = storage.LifecycleIdle
+	}
+	budget, warnPct, critPct := extractStoreBudget(spec, telemetryDefaults)
 	return storage.RedactedStoreSpec{
-		ID:           id,
-		Kind:         spec.Kind,
-		Driver:       spec.Driver,
-		Label:        spec.Label,
-		Config:       cleanCfg,
-		HasSecrets:   hasSecrets,
-		Locked:       locked,
-		LockReason:   lockReason,
-		UsedByRoles:  roles,
-		UsedByOwners: owners,
-		Health:       health,
+		ID:               id,
+		Kind:             spec.Kind,
+		Driver:           spec.Driver,
+		Label:            spec.Label,
+		Config:           cleanCfg,
+		HasSecrets:       hasSecrets,
+		Locked:           locked,
+		LockReason:       lockReason,
+		UsedByRoles:      roles,
+		UsedByOwners:     owners,
+		Lifecycle:        lifecycle,
+		BudgetBytes:      budget,
+		WarnThresholdPct: warnPct,
+		CritThresholdPct: critPct,
+		Health:           health,
 	}
 }
 
@@ -936,6 +1113,12 @@ func (r *Registry) UpsertStore(ctx context.Context, storeID string, spec storage
 				}
 			}
 		}
+		if replacement.Kind == storage.KindBlob {
+			r.refreshBlobHandlesLocked()
+		}
+		if replacement.Kind == storage.KindCache {
+			r.refreshCacheHandlesLocked(nil, 0)
+		}
 		if replacement.Kind == storage.KindPubSub && (r.activePubSub == storeID || r.doc.Roles.Get(storage.RolePubSub) == storeID) {
 			pubsubSwapped = true
 			// Also collect all OnSwitch callbacks so domain L1 caches purge across the broker reconnection gap.
@@ -961,6 +1144,7 @@ func (r *Registry) UpsertStore(ctx context.Context, storeID string, spec storage
 	}
 	r.health[storeID] = health
 	localKeys := append([]string(nil), r.doc.LocalKeys...)
+	lifecycle := r.deriveLifecycleLocked(r.doc, r.descriptors, storeID)
 	r.mu.Unlock()
 
 	if pubsubSwapped {
@@ -973,7 +1157,7 @@ func (r *Registry) UpsertStore(ctx context.Context, storeID string, spec storage
 		_ = oldToClose.Close(context.Background())
 	}
 
-	return r.redactStore(storeID, effective, localKeys, nil, nil, health), nil
+	return r.redactStore(storeID, effective, localKeys, nil, nil, lifecycle, r.CurrentRuntimeSettings(ctx).Telemetry, health), nil
 }
 
 func (r *Registry) DeleteStore(ctx context.Context, storeID string) error {
@@ -1036,14 +1220,15 @@ func (r *Registry) PreviewBindings(ctx context.Context, roles storage.RoleBindin
 		return res, nil
 	}
 
-	// Check role locks & restart requirements.
+	// Check role locks & restart requirements (only bootstrap RoleConfig requires restart;
+	// RolePubSub switches live via bounded dual-publish + dedup bridge).
 	for _, role := range []storage.Role{storage.RoleConfig, storage.RoleData, storage.RoleAudit, storage.RoleJobs, storage.RoleCache, storage.RoleBlob, storage.RolePubSub} {
 		if curDoc.Roles.Get(role) != nextDoc.Roles.Get(role) {
 			if storage.IsKeyLocked(curDoc.LocalKeys, "roles."+string(role)) {
 				res.Allowed = false
 				res.BlockedReasons = append(res.BlockedReasons, fmt.Sprintf("roles.%s is locked by localKeys", role))
 			}
-			if role == storage.RoleConfig || role == storage.RolePubSub {
+			if role == storage.RoleConfig {
 				res.RequiresRestart = true
 			}
 		}
@@ -1081,7 +1266,17 @@ func (r *Registry) PreviewBindings(ctx context.Context, roles storage.RoleBindin
 				res.Allowed = false
 				res.BlockedReasons = append(res.BlockedReasons, fmt.Sprintf("bindings.%s is locked by localKeys", d.OwnerID))
 			}
-			uniqueTargets[toID] = true
+			if k == storage.KindBlob {
+				if grp, ok := nextDoc.ResolveBlobGroup(toID); ok {
+					for _, mid := range blobGroupMemberIDs(grp) {
+						uniqueTargets[mid] = true
+					}
+				} else {
+					uniqueTargets[toID] = true
+				}
+			} else {
+				uniqueTargets[toID] = true
+			}
 			if k == storage.KindDatastore && len(d.Collections) > 0 {
 				if targetCollections[toID] == nil {
 					targetCollections[toID] = map[string]bool{}
@@ -1140,10 +1335,24 @@ func (r *Registry) PreviewBindings(ctx context.Context, roles storage.RoleBindin
 	probeWG.Wait()
 
 	for _, diff := range diffs {
-		pr := probed[diff.toID]
+		probeTarget := diff.toID
+		if diff.kind == storage.KindBlob {
+			probeTarget = nextDoc.ResolvePrimaryBlobStoreID(diff.toID)
+		}
+		pr := probed[probeTarget]
 		if !pr.OK {
 			res.Allowed = false
-			res.BlockedReasons = append(res.BlockedReasons, fmt.Sprintf("target store %q probe failed: %s", diff.toID, pr.Message))
+			res.BlockedReasons = append(res.BlockedReasons, fmt.Sprintf("target store %q probe failed: %s", probeTarget, pr.Message))
+		}
+		if diff.kind == storage.KindBlob {
+			if grp, ok := nextDoc.ResolveBlobGroup(diff.toID); ok {
+				for _, mid := range blobGroupMemberIDs(grp) {
+					if mpr := probed[mid]; !mpr.OK {
+						res.Allowed = false
+						res.BlockedReasons = append(res.BlockedReasons, fmt.Sprintf("blob group %q member %q probe failed: %s", diff.toID, mid, mpr.Message))
+					}
+				}
+			}
 		}
 		impact := storage.BindingChangeImpact{
 			OwnerID:           diff.desc.OwnerID,
@@ -1154,7 +1363,7 @@ func (r *Registry) PreviewBindings(ctx context.Context, roles storage.RoleBindin
 			ConsistencyBefore: diff.beforeCons,
 			ConsistencyAfter:  diff.afterCons,
 			SplitPartners:     diff.afterSplit,
-			RequiresRestart:   diff.desc.DefaultRole == storage.RoleConfig || diff.kind == storage.KindPubSub,
+			RequiresRestart:   diff.desc.DefaultRole == storage.RoleConfig,
 			Locked:            diff.locked,
 			LockReason:        diff.lockReason,
 		}
@@ -1313,13 +1522,25 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 		return storage.BindingApplyResult{}, err
 	}
 
-	// Atomically swap live domain datastore handles and collect OnSwitch callbacks
-	// to invoke strictly after releasing r.mu (avoiding re-entrant RLock deadlocks
-	// when callbacks publish invalidations through defaultBrokerFacade).
+	// Atomically swap live domain datastore, blob, cache, and pubsub handles and collect
+	// OnSwitch callbacks to invoke strictly after releasing r.mu (avoiding re-entrant RLock
+	// deadlocks when callbacks publish invalidations through defaultBrokerFacade).
+	settings := r.CurrentRuntimeSettings(ctx)
+	cacheGrace := time.Duration(settings.Mobility.CacheDrainGraceSeconds) * time.Second
+	pubsubGrace := time.Duration(settings.Mobility.PubSubBridgeSeconds) * time.Second
+
 	switched := make([]string, 0, len(preview.Impacts))
 	var switchCBs []func()
+	var oldBroker, newBroker realtime.Broker
+	var oldPubSubStore *storage.OpenedStore
+	pubsubChanged := false
+
 	r.mu.Lock()
+	prevDoc := r.doc
+	prevPubSubID := r.activePubSub
+	nextPubSubID := nextDoc.Roles.Get(storage.RolePubSub)
 	r.doc = nextDoc
+
 	for _, imp := range preview.Impacts {
 		if imp.Kind == storage.KindDatastore {
 			if target, ok := r.opened[imp.ToStoreID]; ok && target.Datastore != nil {
@@ -1348,17 +1569,93 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 			}
 		}
 	}
-	// Close any stores no longer referenced by any role or binding.
+
+	// Refresh blob handles atomically.
+	r.refreshBlobHandlesLocked()
+
+	// Refresh cache handles with optional dual-read drain window for superseded cache stores.
+	drainingByOwner := map[string]drainingCacheRef{}
+	keepDrainingCache := map[string]bool{}
+	var drainUntilNano int64
+	if cacheGrace > 0 {
+		drainUntilNano = time.Now().Add(cacheGrace).UnixNano()
+		cacheOwners := make([]string, 0, len(r.cacheHandles)+1)
+		cacheOwners = append(cacheOwners, "")
+		for ownerID := range r.cacheHandles {
+			if ownerID != "" {
+				cacheOwners = append(cacheOwners, ownerID)
+			}
+		}
+		for _, ownerID := range cacheOwners {
+			oldID, _, _ := prevDoc.ResolveStoreID(ownerID, storage.RoleCache, storage.KindCache)
+			newID, _, _ := nextDoc.ResolveStoreID(ownerID, storage.RoleCache, storage.KindCache)
+			if oldID != "" && oldID != newID {
+				if oldOpened, ok := r.opened[oldID]; ok && oldOpened.Cache != nil {
+					drainingByOwner[ownerID] = drainingCacheRef{storeID: oldID, store: oldOpened.Cache}
+					keepDrainingCache[oldID] = true
+				}
+			}
+		}
+	}
+	r.refreshCacheHandlesLocked(drainingByOwner, drainUntilNano)
+
+	// Detect live PubSub role switch for bounded dual-publish + dedup bridge.
+	if prevPubSubID != nextPubSubID {
+		pubsubChanged = true
+		if prev, ok := r.opened[prevPubSubID]; ok {
+			oldBroker = prev.PubSub
+			if !slices.Contains(neededIDs, prevPubSubID) {
+				cp := prev
+				oldPubSubStore = &cp
+			}
+		}
+		if next, ok := r.opened[nextPubSubID]; ok {
+			newBroker = next.PubSub
+		}
+		r.activePubSub = nextPubSubID
+		for _, h := range r.dsHandles {
+			h.mu.Lock()
+			for _, fn := range h.callbacks {
+				switchCBs = append(switchCBs, fn)
+			}
+			h.mu.Unlock()
+		}
+	}
+
+	// Close or drain any stores no longer referenced by any role or binding.
 	unreferenced := make([]storage.OpenedStore, 0)
 	for id, st := range r.opened {
-		if !slices.Contains(neededIDs, id) {
-			unreferenced = append(unreferenced, st)
-			delete(r.opened, id)
-			r.health[id] = storage.StoreHealth{State: "idle", Message: "not bound"}
+		if slices.Contains(neededIDs, id) {
+			continue
 		}
+		delete(r.opened, id)
+		if keepDrainingCache[id] {
+			r.scheduleDrainingCloseLocked(id, st, cacheGrace)
+			continue
+		}
+		if pubsubChanged && id == prevPubSubID && oldPubSubStore != nil {
+			r.health[id] = storage.StoreHealth{State: "idle", Message: "draining pubsub bridge"}
+			continue
+		}
+		r.health[id] = storage.StoreHealth{State: "idle", Message: "not bound"}
+		unreferenced = append(unreferenced, st)
 	}
 	broker := r.resolvePubSubLocked("")
 	r.mu.Unlock()
+
+	if pubsubChanged {
+		r.brokerFacade.BeginBridge(ctx, oldBroker, newBroker, pubsubGrace, func() {
+			r.mu.Lock()
+			if _, stillOpen := r.opened[prevPubSubID]; !stillOpen {
+				r.health[prevPubSubID] = storage.StoreHealth{State: "idle", Message: "not bound"}
+			}
+			r.mu.Unlock()
+			if oldPubSubStore != nil && oldPubSubStore.Close != nil {
+				// Best-effort close of bridged pubsub store after overlap grace period elapsed.
+				_ = oldPubSubStore.Close(context.Background())
+			}
+		})
+	}
 
 	runSwitchCallbacks(switchCBs)
 
@@ -1369,13 +1666,16 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 		}
 	}
 
-	// Broadcast topology change notice across nodes (best-effort).
-	if broker != nil && len(switched) > 0 {
+	// Broadcast topology change notice across nodes (best-effort) and mirror to shared config datastore.
+	r.mirrorTopologyToConfigStore(ctx, nextDoc)
+	if broker != nil && (len(switched) > 0 || pubsubChanged) {
 		payload, _ := json.Marshal(map[string]any{
-			"event":  "storage.topology.switched",
-			"owners": switched,
-			"at":     time.Now().UTC().Format(time.RFC3339),
+			"event":      "storage.topology.switched",
+			"instanceId": r.instanceID,
+			"owners":     switched,
+			"at":         time.Now().UTC().Format(time.RFC3339),
 		})
+		// Best-effort cluster broadcast; local topology persistence already succeeded.
 		_ = broker.Publish(ctx, "storage:topology-changed", payload)
 	}
 
@@ -1486,38 +1786,191 @@ func (d *dsRouter) WithinCoLocatedTx(ctx context.Context, owners []string, fn fu
 	return st.WithinTx(ctx, fn)
 }
 
+func (r *Registry) scheduleDrainingCloseLocked(storeID string, st storage.OpenedStore, grace time.Duration) {
+	if prev, ok := r.drainingStores[storeID]; ok {
+		if prev.timer != nil {
+			prev.timer.Stop()
+		}
+	}
+	entry := &drainingStoreEntry{
+		opened: st,
+		until:  time.Now().Add(grace),
+	}
+	entry.timer = time.AfterFunc(grace, func() {
+		var toClose *storage.OpenedStore
+		r.mu.Lock()
+		if cur, ok := r.drainingStores[storeID]; ok && cur == entry {
+			delete(r.drainingStores, storeID)
+			cp := cur.opened
+			toClose = &cp
+			if _, reOpened := r.opened[storeID]; !reOpened {
+				r.health[storeID] = storage.StoreHealth{State: "idle", Message: "not bound"}
+			}
+			r.refreshCacheHandlesLocked(nil, 0)
+		}
+		r.mu.Unlock()
+		if toClose != nil && toClose.Close != nil {
+			// Best-effort close of draining cache store once dual-read grace period elapsed.
+			_ = toClose.Close(context.Background())
+		}
+	})
+	r.drainingStores[storeID] = entry
+}
+
+func (r *Registry) buildBlobRouteSlotLocked(ownerID string) *blobRouteSlot {
+	ref, _, _ := r.doc.ResolveStoreID(ownerID, storage.RoleBlob, storage.KindBlob)
+	if ref == "" {
+		return nil
+	}
+	if grp, isGroup := r.doc.ResolveBlobGroup(ref); isGroup {
+		primaryID := strings.TrimSpace(grp.PrimaryStoreID)
+		primaryOpened, ok := r.opened[primaryID]
+		if !ok || primaryOpened.Blob == nil {
+			return nil
+		}
+		mode := grp.Mode
+		if mode == "" {
+			mode = "single_active"
+		}
+		slot := &blobRouteSlot{
+			mode:         mode,
+			primaryID:    primaryID,
+			primary:      primaryOpened.Blob,
+			primaryLocal: primaryOpened.LocalTokens,
+			readFailover: grp.ReadFailover,
+			syncTimeout:  time.Duration(grp.WriteFenceTimeoutMs) * time.Millisecond,
+		}
+		switch mode {
+		case "read_fallback":
+			for _, fid := range grp.FallbackStoreIDs {
+				if fb, ok := r.opened[strings.TrimSpace(fid)]; ok && fb.Blob != nil {
+					slot.readFallbacks = append(slot.readFallbacks, blobMember{storeID: fid, store: fb.Blob})
+				}
+			}
+		case "active_standby":
+			for _, rid := range grp.ReplicaStoreIDs {
+				if rep, ok := r.opened[strings.TrimSpace(rid)]; ok && rep.Blob != nil {
+					m := blobMember{storeID: rid, store: rep.Blob}
+					if grp.ReadFailover {
+						slot.readFallbacks = append(slot.readFallbacks, m)
+					}
+					if grp.ReplicationMode == "sync" {
+						slot.syncReplicas = append(slot.syncReplicas, m)
+					}
+				}
+			}
+		}
+		return slot
+	}
+	st, ok := r.opened[ref]
+	if !ok || st.Blob == nil {
+		return nil
+	}
+	return &blobRouteSlot{
+		mode:         "single_active",
+		primaryID:    ref,
+		primary:      st.Blob,
+		primaryLocal: st.LocalTokens,
+	}
+}
+
+func (r *Registry) blobHandleFor(ownerID string) *blobHandle {
+	r.mu.RLock()
+	h, ok := r.blobHandles[ownerID]
+	r.mu.RUnlock()
+	if ok {
+		return h
+	}
+	r.mu.Lock()
+	h, ok = r.blobHandles[ownerID]
+	if !ok {
+		h = newBlobHandle(ownerID)
+		h.swap(r.buildBlobRouteSlotLocked(ownerID))
+		r.blobHandles[ownerID] = h
+	}
+	r.mu.Unlock()
+	return h
+}
+
+func (r *Registry) refreshBlobHandlesLocked() {
+	for ownerID, h := range r.blobHandles {
+		h.swap(r.buildBlobRouteSlotLocked(ownerID))
+	}
+}
+
+func (r *Registry) buildCacheRouteSlotLocked(ownerID string, draining drainingCacheRef, drainUntilNano int64) *cacheRouteSlot {
+	id, _, _ := r.doc.ResolveStoreID(ownerID, storage.RoleCache, storage.KindCache)
+	if id == "" {
+		return nil
+	}
+	st, ok := r.opened[id]
+	if !ok || st.Cache == nil {
+		return nil
+	}
+	slot := &cacheRouteSlot{
+		primaryID: id,
+		primary:   st.Cache,
+	}
+	if draining.store != nil && draining.storeID != id && drainUntilNano > 0 {
+		slot.drainingID = draining.storeID
+		slot.draining = draining.store
+		slot.drainUntilNano = drainUntilNano
+	}
+	return slot
+}
+
+func (r *Registry) cacheHandleFor(ownerID string) *cacheHandle {
+	r.mu.RLock()
+	h, ok := r.cacheHandles[ownerID]
+	r.mu.RUnlock()
+	if ok {
+		return h
+	}
+	r.mu.Lock()
+	h, ok = r.cacheHandles[ownerID]
+	if !ok {
+		h = newCacheHandle(ownerID)
+		h.swap(r.buildCacheRouteSlotLocked(ownerID, drainingCacheRef{}, 0))
+		r.cacheHandles[ownerID] = h
+	}
+	r.mu.Unlock()
+	return h
+}
+
+func (r *Registry) refreshCacheHandlesLocked(drainingByOwner map[string]drainingCacheRef, drainUntilNano int64) {
+	for ownerID, h := range r.cacheHandles {
+		var dr drainingCacheRef
+		if drainingByOwner != nil {
+			dr = drainingByOwner[ownerID]
+		}
+		h.swap(r.buildCacheRouteSlotLocked(ownerID, dr, drainUntilNano))
+	}
+}
+
 type cacheRouter struct{ reg *Registry }
 
 func (c *cacheRouter) For(ownerID string) cache.RemoteStore {
-	c.reg.mu.RLock()
-	defer c.reg.mu.RUnlock()
-	id, _, _ := c.reg.doc.ResolveStoreID(ownerID, storage.RoleCache, storage.KindCache)
-	if st, ok := c.reg.opened[id]; ok && st.Cache != nil {
-		return st.Cache
+	h := c.reg.cacheHandleFor(ownerID)
+	if h.slot.Load() == nil {
+		return nil
 	}
-	return nil
+	return h
 }
 
 type blobRouter struct{ reg *Registry }
 
+var _ objectstore.MultiPoolRouter = (*blobRouter)(nil)
+
 func (b *blobRouter) For(ownerID string) (objectstore.Store, error) {
-	b.reg.mu.RLock()
-	defer b.reg.mu.RUnlock()
-	id, _, _ := b.reg.doc.ResolveStoreID(ownerID, storage.RoleBlob, storage.KindBlob)
-	if st, ok := b.reg.opened[id]; ok && st.Blob != nil {
-		return st.Blob, nil
+	h := b.reg.blobHandleFor(ownerID)
+	if h.slot.Load() == nil {
+		return nil, objectstore.ErrUnavailable
 	}
-	return nil, objectstore.ErrUnavailable
+	return h, nil
 }
 
 func (b *blobRouter) LocalTokensFor(ownerID string) objectstore.LocalTokenHandler {
-	b.reg.mu.RLock()
-	defer b.reg.mu.RUnlock()
-	id, _, _ := b.reg.doc.ResolveStoreID(ownerID, storage.RoleBlob, storage.KindBlob)
-	if st, ok := b.reg.opened[id]; ok && st.LocalTokens != nil {
-		return st.LocalTokens
-	}
-	return nil
+	return b.reg.blobHandleFor(ownerID).LocalTokens()
 }
 
 func (b *blobRouter) StoreByID(storeID string) (objectstore.Store, bool) {
@@ -1526,7 +1979,23 @@ func (b *blobRouter) StoreByID(storeID string) (objectstore.Store, bool) {
 	if st, ok := b.reg.opened[storeID]; ok && st.Blob != nil {
 		return st.Blob, true
 	}
+	if dr, ok := b.reg.drainingStores[storeID]; ok && dr.opened.Blob != nil {
+		return dr.opened.Blob, true
+	}
 	return nil, false
+}
+
+func (b *blobRouter) PrimaryStoreIDFor(ownerID string) string {
+	return b.reg.blobHandleFor(ownerID).PrimaryStoreID()
+}
+
+func (b *blobRouter) LocalTokensByID(storeID string) objectstore.LocalTokenHandler {
+	b.reg.mu.RLock()
+	defer b.reg.mu.RUnlock()
+	if st, ok := b.reg.opened[storeID]; ok && st.LocalTokens != nil {
+		return st.LocalTokens
+	}
+	return nil
 }
 
 type pubsubRouter struct{ reg *Registry }

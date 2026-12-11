@@ -5,6 +5,8 @@
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "scripts": {
+    "api:generate": "openapi-typescript ../backend/extensions/catalog/serverfull/openapi.generated.json -o src/lib/api-generated.d.ts",
+    "api:check": "openapi-typescript ../backend/extensions/catalog/serverfull/openapi.generated.json -o src/lib/api-generated.d.ts --check",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
@@ -91,6 +93,7 @@
     "globals": "^17.5.0",
     "i18next-cli": "1.97.0",
     "knip": "^6.4.1",
+    "openapi-typescript": "7.13.0",
     "playwright": "1.65.1",
     "prettier": "^3.8.3",
     "prettier-plugin-tailwindcss": "^0.7.2",

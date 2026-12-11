@@ -27,9 +27,21 @@ type FulltextSearchResult = struct {
 	Total int64
 }
 
+// SearchFilters is an unnamed struct alias for optional multi-facet full-text search filters.
+type SearchFilters = struct {
+	Tags          []string
+	MIMEPrefix    string
+	UpdatedAfter  int64
+	UpdatedBefore int64
+	UpdatedBy     string
+	MinBytes      int64
+	MaxBytes      int64
+}
+
 // FulltextProvider is exposed as "search.fulltext-provider@1" and consumed by domains/library/spaces.
 type FulltextProvider interface {
 	Search(ctx context.Context, query string, spaceIDs []string, kind string, accountID string, superAdmin bool, page, pageSize int) (FulltextSearchResult, error)
+	SearchFiltered(ctx context.Context, query string, spaceIDs []string, kind string, filters SearchFilters, accountID string, superAdmin bool, page, pageSize int) (FulltextSearchResult, error)
 }
 
 // EngineStatus reports search backend health and reindex telemetry.

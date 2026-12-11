@@ -128,6 +128,14 @@ func (h Handlers) admitWrite(w http.ResponseWriter, r *http.Request, accountID s
 }
 
 func toDTO(req api.Request) map[string]any {
+	votes := make([]map[string]any, 0, len(req.Approvals))
+	for _, v := range req.Approvals {
+		votes = append(votes, map[string]any{
+			"accountId":  v.AccountID,
+			"reviewNote": v.ReviewNote,
+			"approvedAt": fmtTime(v.ApprovedAt),
+		})
+	}
 	return map[string]any{
 		"requestId":           req.RequestID,
 		"spaceId":             req.SpaceID,
@@ -143,6 +151,8 @@ func toDTO(req api.Request) map[string]any {
 		"status":              req.Status,
 		"submitterAccountId":  req.SubmitterAccountID,
 		"reviewerAccountIds":  req.ReviewerAccountIDs,
+		"requiredApprovals":   req.RequiredApprovals,
+		"approvals":           votes,
 		"decidedBy":           req.DecidedBy,
 		"reviewNote":          req.ReviewNote,
 		"publishedNodeId":     req.PublishedNodeID,
@@ -166,6 +176,7 @@ type submitRequest struct {
 	Title              string   `json:"title,omitempty"`
 	ChangeNote         string   `json:"changeNote,omitempty"`
 	ReviewerAccountIDs []string `json:"reviewerAccountIds,omitempty"`
+	RequiredApprovals  int      `json:"requiredApprovals,omitempty"`
 }
 
 type decisionRequest struct {
@@ -220,6 +231,7 @@ func (h Handlers) submit(w http.ResponseWriter, r *http.Request, p access.Princi
 		Title:              req.Title,
 		ChangeNote:         req.ChangeNote,
 		ReviewerAccountIDs: req.ReviewerAccountIDs,
+		RequiredApprovals:  req.RequiredApprovals,
 		Actor:              h.actorFor(r.Context(), p),
 		Now:                clock.Now(h.Clock).UnixMilli(),
 	})

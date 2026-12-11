@@ -19,6 +19,7 @@ func (b *Broker) publishMemory(qualified string, payload []byte) error {
 	if b.quiescing || b.closed {
 		return ErrClosed
 	}
+	b.publishedTotal.Add(1)
 	subs := b.memSubs[qualified]
 	if len(subs) == 0 {
 		return nil
@@ -27,7 +28,9 @@ func (b *Broker) publishMemory(qualified string, payload []byte) error {
 		msg := bytes.Clone(payload)
 		select {
 		case sub.ch <- msg:
+			b.deliveredTotal.Add(1)
 		default:
+			b.droppedTotal.Add(1)
 			// Slow subscriber queue is full; drop frame rather than stalling fanout.
 		}
 	}

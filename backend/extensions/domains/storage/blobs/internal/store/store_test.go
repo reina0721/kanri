@@ -402,18 +402,18 @@ func TestDescriptorMetadataAndPrepare(t *testing.T) {
 	if !slices.Equal(desc.Needs, []storage.StoreKind{storage.KindDatastore, storage.KindBlob}) {
 		t.Fatalf("unexpected Needs: %+v", desc.Needs)
 	}
-	if !slices.Equal(desc.Collections, []string{"storage_blobs", "storage_upload_sessions"}) {
+	if !slices.Equal(desc.Collections, []string{"storage_blobs", "storage_upload_sessions", "blob_placements", "store_inventory_snapshots", "blob_mobility_leases"}) {
 		t.Fatalf("unexpected Collections: %+v", desc.Collections)
 	}
 	ds := newMemDS()
 	if err := desc.Prepare(t.Context(), ds); err != nil {
 		t.Fatal(err)
 	}
-	if len(ds.ensured) != 2 {
-		t.Fatalf("expected 2 ensured schemas, got %d", len(ds.ensured))
+	if len(ds.ensured) != 5 {
+		t.Fatalf("expected 5 ensured schemas, got %d", len(ds.ensured))
 	}
 	reports, err := desc.Inspect(t.Context(), ds)
-	if err != nil || len(reports) != 2 {
+	if err != nil || len(reports) != 5 {
 		t.Fatalf("unexpected inspect reports=%+v err=%v", reports, err)
 	}
 }

@@ -10,6 +10,7 @@
       "load": "Load",
       "config": [
         "TELEMETRY_TRACE_ENDPOINT",
+        "TELEMETRY_TRACE_PROTOCOL",
         "TELEMETRY_TRACE_SAMPLE_RATIO",
         "TELEMETRY_TRUSTED_PEERS",
         "TELEMETRY_TRACE_ORIGINS"
@@ -29,6 +30,28 @@
       "unitSink": "in.Units",
       "settings": "in.Settings",
       "loadMode": "section"
+    },
+    {
+      "id": "system.observability.policy",
+      "register": "RegisterPolicy",
+      "requires": [
+        {
+          "name": "telemetry.observe",
+          "range": "1.0",
+          "to": "in.Observer"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "observability.settings-provider",
+          "major": 1,
+          "afterContributors": true,
+          "factory": "NewSettingsProviders",
+          "method": "AddSettingsProvider",
+          "identity": "ProviderID",
+          "to": "in.Providers"
+        }
+      ]
     }
   ]
 }

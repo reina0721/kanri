@@ -24,6 +24,7 @@ import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import { Main } from '@/components/layout/main'
 import { BindingsPanel } from './bindings-panel'
 import { CapacityGcPanel } from './capacity-gc-panel'
+import { MobilityPanel } from './mobility-panel'
 import { StoresPanel } from './stores-panel'
 import { TopologyGraph } from './topology-graph'
 
@@ -253,6 +254,9 @@ export function StorageTopologyPage() {
               <TabsTrigger value='topology' data-testid='tab-topology'>
                 {t('storage.tabs.topology')}
               </TabsTrigger>
+              <TabsTrigger value='mobility' data-testid='tab-mobility'>
+                {t('storage.tabs.mobility')}
+              </TabsTrigger>
               <TabsTrigger value='capacity' data-testid='tab-capacity'>
                 {t('storage.tabs.capacity')}
               </TabsTrigger>
@@ -272,6 +276,10 @@ export function StorageTopologyPage() {
 
             <TabsContent value='topology'>
               <TopologyGraph snapshot={snapshot} />
+            </TabsContent>
+
+            <TabsContent value='mobility'>
+              <MobilityPanel snapshot={snapshot} />
             </TabsContent>
 
             <TabsContent value='capacity'>

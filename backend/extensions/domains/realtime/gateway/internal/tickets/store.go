@@ -34,10 +34,12 @@ var ErrCapacityExceeded = errors.New("realtime ticket capacity exceeded")
 type Store struct {
 	ttl        time.Duration
 	maxEntries int
-	clock      clock.Source
-	random     io.Reader
-	remote     cache.RemoteStore
-	cache      hotcache.Namespace
+	clock       clock.Source
+	random      io.Reader
+	remote      cache.RemoteStore
+	cacheRouter cache.Router
+	ownerID     string
+	cache       hotcache.Namespace
 
 	mu       sync.Mutex
 	fallback map[string]api.TicketIdentity
@@ -46,6 +48,8 @@ type Store struct {
 // Options configures ticket Store construction.
 type Options struct {
 	RemoteCache cache.RemoteStore
+	CacheRouter cache.Router
+	OwnerID     string
 	HotCache    hotcache.Factory
 	Clock       clock.Source
 	Random      io.Reader
@@ -73,11 +77,13 @@ func NewStore(opts Options) (*Store, error) {
 		maxEntries = DefaultMaxEntries
 	}
 	s := &Store{
-		ttl:        ttl,
-		maxEntries: maxEntries,
-		clock:      opts.Clock,
-		random:     opts.Random,
-		remote:     opts.RemoteCache,
+		ttl:         ttl,
+		maxEntries:  maxEntries,
+		clock:       opts.Clock,
+		random:      opts.Random,
+		remote:      opts.RemoteCache,
+		cacheRouter: opts.CacheRouter,
+		ownerID:     opts.OwnerID,
 	}
 	if opts.HotCache != nil {
 		ns, err := opts.HotCache.Namespace(hotcache.Spec{
@@ -89,10 +95,22 @@ func NewStore(opts Options) (*Store, error) {
 			return nil, err
 		}
 		s.cache = ns
-	} else if s.remote == nil {
+	} else {
 		s.fallback = make(map[string]api.TicketIdentity, 128)
 	}
 	return s, nil
+}
+
+func (s *Store) resolveRemote() cache.RemoteStore {
+	if s.cacheRouter != nil {
+		if r := s.cacheRouter.For(s.ownerID); cache.IsActive(r) {
+			return r
+		}
+	}
+	if cache.IsActive(s.remote) {
+		return s.remote
+	}
+	return nil
 }
 
 // Issue generates a cryptographically random one-time ticket bound to accountID/uid.
@@ -123,7 +141,7 @@ func (s *Store) IssueWithOptions(ctx context.Context, accountID string, uid int6
 		ExpiresAt:  expiresAt,
 	}
 
-	if s.remote != nil {
+	if remote := s.resolveRemote(); remote != nil {
 		raw, err := json.Marshal(wireTicket{
 			AccountID:  rec.AccountID,
 			UID:        rec.UID,
@@ -134,7 +152,7 @@ func (s *Store) IssueWithOptions(ctx context.Context, accountID string, uid int6
 		if err != nil {
 			return api.TicketGrant{}, err
 		}
-		if err := s.remote.Set(ctx, remoteKeyPrefix+token, raw, ttl); err != nil {
+		if err := remote.Set(ctx, remoteKeyPrefix+token, raw, ttl); err != nil {
 			return api.TicketGrant{}, err
 		}
 		return api.TicketGrant{
@@ -178,13 +196,13 @@ func (s *Store) Redeem(ctx context.Context, token string) (api.TicketIdentity, b
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.remote != nil {
+	if remote := s.resolveRemote(); remote != nil {
 		key := remoteKeyPrefix + token
-		raw, found, err := s.remote.Get(ctx, key)
+		raw, found, err := remote.Get(ctx, key)
 		if err != nil || !found || len(raw) == 0 {
 			return api.TicketIdentity{}, false
 		}
-		if delErr := s.remote.Delete(ctx, key); delErr != nil {
+		if delErr := remote.Delete(ctx, key); delErr != nil {
 			return api.TicketIdentity{}, false
 		}
 		var wt wireTicket

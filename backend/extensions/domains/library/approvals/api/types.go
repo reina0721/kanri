@@ -21,12 +21,19 @@ var (
 )
 
 const (
-	StatusPending   = "pending"
-	StatusApproved  = "approved"
-	StatusRejected  = "rejected"
-	StatusWithdrawn = "withdrawn"
-	StatusExpired   = "expired"
+	StatusPending    = "pending"
+	StatusPublishing = "publishing"
+	StatusApproved   = "approved"
+	StatusRejected   = "rejected"
+	StatusWithdrawn  = "withdrawn"
+	StatusExpired    = "expired"
 )
+
+type ApprovalRecord struct {
+	AccountID  string
+	ReviewNote string
+	ApprovedAt int64
+}
 
 type Actor struct {
 	AccountID  string
@@ -56,6 +63,8 @@ type Request struct {
 	Status              string
 	SubmitterAccountID  string
 	ReviewerAccountIDs  []string
+	RequiredApprovals   int
+	Approvals           []ApprovalRecord
 	DecidedBy           string
 	ReviewNote          string
 	PublishedNodeID     string
@@ -93,6 +102,7 @@ type SubmitInput struct {
 	Title              string
 	ChangeNote         string
 	ReviewerAccountIDs []string
+	RequiredApprovals  int
 	Actor              Actor
 	Now                int64
 }

@@ -7,5 +7,7 @@
   "locks.room_full": "この共同編集ルームは最大参加者数に達しました。",
   "locks.invalid_ticket": "共同編集セッションチケットが無効または期限切れです。",
   "locks.unavailable": "ロックおよび共同編集サービスは一時的に利用できません。",
-  "locks.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。"
+  "locks.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
+  "locks.approval_required": "このディレクトリは公開承認が必要なため、共同編集で直接変更できません。",
+  "locks.origin_denied": "この WebSocket オリジンは共同編集への接続が許可されていません。"
 }

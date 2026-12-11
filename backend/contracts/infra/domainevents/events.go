@@ -49,6 +49,40 @@ type Dispatcher interface {
 	Publish(ctx context.Context, evt Event) error
 }
 
+// OutboxSettings holds dynamically configurable durable outbox relay parameters.
+type OutboxSettings struct {
+	Enabled           bool `json:"enabled"`
+	PollIntervalMs    int  `json:"pollIntervalMs"`
+	BatchSize         int  `json:"batchSize"`
+	MaxAttempts       int  `json:"maxAttempts"`
+	RetentionDays     int  `json:"retentionDays"`
+	DeadLetterMaxKeep int  `json:"deadLetterMaxKeep"`
+}
+
+// DefaultOutboxSettings returns balanced defaults for the transactional outbox relay.
+func DefaultOutboxSettings() OutboxSettings {
+	return OutboxSettings{
+		Enabled:           true,
+		PollIntervalMs:    1000,
+		BatchSize:         64,
+		MaxAttempts:       8,
+		RetentionDays:     7,
+		DeadLetterMaxKeep: 5000,
+	}
+}
+
+// SettingsProvider supplies console-managed outbox settings to platform.domainevents
+// through passive slot "domainevents.settings-provider@1".
+type SettingsProvider struct {
+	ID   string
+	Load func(ctx context.Context) (OutboxSettings, bool, error)
+}
+
+// SettingsProviderSink collects passive outbox settings providers during assembly.
+type SettingsProviderSink interface {
+	AddSettingsProvider(SettingsProvider) error
+}
+
 // Publish is a nil-safe helper for optional domain event emission hooks.
 func Publish(ctx context.Context, d Dispatcher, evt Event) error {
 	if d == nil || evt.Type == "" {

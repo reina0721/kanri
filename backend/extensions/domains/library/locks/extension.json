@@ -93,6 +93,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.PolicyEval",
+          "name": "acl.policy-evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Metadata",
           "name": "spaces.metadata-reader",
           "range": "1.0",
@@ -130,6 +137,13 @@
         {
           "to": "in.Realtime",
           "name": "realtime.publish",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.CacheRouter",
+          "name": "cache.router",
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
@@ -236,6 +250,42 @@
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/session",
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/archive",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/ws"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.locks.worker",
+      "register": "RegisterWorker",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "locks.store",
+          "range": "2.0"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.handlers",
+          "major": 1,
+          "ids": [
+            "locks.collab-archive"
+          ]
+        },
+        {
+          "to": "in.Schedules",
+          "slot": "jobs.schedules",
+          "major": 1,
+          "ids": [
+            "locks.collab-archive-schedule"
           ]
         }
       ]

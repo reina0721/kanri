@@ -19,6 +19,7 @@ const (
 	OwnerID           = "system.maintenance"
 	ledgerName        = "maintenance-checkpoints"
 	reportsCollection = "maintenance-reports"
+	BackupsCollection = "maintenance-backups"
 	leaseDuration     = time.Minute
 )
 
@@ -42,6 +43,13 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "created_desc", Keys: []datastore.IndexKey{{Field: "createdAt", Desc: true}}},
 			},
 		},
+		{
+			Collection: BackupsCollection,
+			Indexes: []datastore.IndexSpec{
+				{Name: "backupId_unique", Keys: []datastore.IndexKey{{Field: "backupId"}}, Unique: true},
+				{Name: "created_desc", Keys: []datastore.IndexKey{{Field: "createdAt", Desc: true}}},
+			},
+		},
 	}
 }
 
@@ -52,7 +60,7 @@ func Descriptor() storage.DomainDescriptor {
 		Group:       "system",
 		DefaultRole: storage.RoleConfig,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
-		Collections: []string{ledgerName, reportsCollection},
+		Collections: []string{ledgerName, reportsCollection, BackupsCollection},
 		Order:       9,
 	}.WithSchemas(Schemas(), nil)
 }

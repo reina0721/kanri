@@ -142,3 +142,49 @@ func TestEnqueueDedupeCancelClaimFailCompleteAndScheduleLifecycle(t *testing.T) 
 		t.Fatalf("EnsureScheduleDue too early: fired=%v err=%v", fired2, err)
 	}
 }
+
+func TestCheckpointCancelAndRetryLifecycle(t *testing.T) {
+	clk := &manualClock{now: time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)}
+	ctx, s, _ := openTestStore(t, clk)
+
+	jobID, err := s.Enqueue(ctx, jobs.Request{Queue: jobs.QueueHeavy, Kind: "storage.mobility", MaxAttempts: 1})
+	if err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	claimed, ok, err := s.Claim(ctx, jobs.QueueHeavy, time.Minute, nil)
+	if err != nil || !ok {
+		t.Fatalf("Claim: ok=%v err=%v", ok, err)
+	}
+	saved, err := s.SaveCheckpoint(ctx, claimed.JobID, claimed.LeaseToken, `{"cursor":"sha256:abc","copied":12}`)
+	if err != nil || !saved {
+		t.Fatalf("SaveCheckpoint: saved=%v err=%v", saved, err)
+	}
+	// Wrong lease token must be rejected.
+	if wrong, err := s.SaveCheckpoint(ctx, claimed.JobID, "bad-token", `{"cursor":"bad"}`); err != nil || wrong {
+		t.Fatalf("SaveCheckpoint with bad token should fail: wrong=%v err=%v", wrong, err)
+	}
+	// Cancel running job.
+	canceled, err := s.CancelJob(ctx, jobID)
+	if err != nil || canceled.State != jobs.StateCanceled || string(canceled.Checkpoint) != `{"cursor":"sha256:abc","copied":12}` {
+		t.Fatalf("CancelJob: %+v err=%v", canceled, err)
+	}
+	// Canceling an already canceled job must fail with ErrInvalidState.
+	if _, err := s.CancelJob(ctx, jobID); !errors.Is(err, jobs.ErrInvalidState) {
+		t.Fatalf("expected ErrInvalidState on double cancel, got %v", err)
+	}
+	// Retry resets attempts and preserves checkpoint on re-claim.
+	retried, err := s.RetryJob(ctx, jobID, true)
+	if err != nil || retried.State != jobs.StatePending || retried.Attempts != 0 {
+		t.Fatalf("RetryJob: %+v err=%v", retried, err)
+	}
+	reclaimed, ok, err := s.Claim(ctx, jobs.QueueHeavy, time.Minute, nil)
+	if err != nil || !ok || string(reclaimed.Checkpoint) != `{"cursor":"sha256:abc","copied":12}` {
+		t.Fatalf("re-claim checkpoint mismatch: %+v ok=%v err=%v", reclaimed, ok, err)
+	}
+	if _, err := s.Complete(ctx, reclaimed.JobID, reclaimed.LeaseToken); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if _, err := s.RetryJob(ctx, jobID, false); !errors.Is(err, jobs.ErrInvalidState) {
+		t.Fatalf("expected ErrInvalidState retrying succeeded job, got %v", err)
+	}
+}

@@ -427,7 +427,20 @@
     "expiresLabel": "만료 일시 (선택)",
     "noteLabel": "규칙 메모",
     "deletePresetConfirm": "사용자 지정 프리셋 \"{{name}}\"을(를) 삭제하시겠습니까? 이미 생성된 규칙에는 영향을 주지 않습니다.",
-    "revokeAllDirectConfirm": "이 직원의 모든 공간에 적용된 직접 ACL 규칙을 모두 폐기하시겠습니까?"
+    "revokeAllDirectConfirm": "이 직원의 모든 공간에 적용된 직접 ACL 규칙을 모두 폐기하시겠습니까?",
+    "effectivePolicyLabel": "최종 적용 정책",
+    "effectivePolicyNone": "상속된 제한 없음",
+    "stepUp": {
+      "openBtn": "추가 인증 (Step-Up)",
+      "title": "민감 작업 추가 인증 (Step-Up 2FA)",
+      "desc": "보호된 ACL 변경을 이 세션에서 잠금 해제하려면 2차 인증을 완료하세요.",
+      "emailMethod": "이메일 코드",
+      "sendCodeBtn": "이메일 코드 발송",
+      "codeLabel": "인증 코드",
+      "verifyBtn": "인증 및 잠금 해제",
+      "emailSent": "이메일로 추가 인증 코드를 발송했습니다",
+      "verified": "이 세션의 Step-Up 2FA 인증이 완료되었습니다"
+    }
   },
   "syncClients": {
     "title": "데스크톱 동기화 기기 현황",
@@ -515,7 +528,16 @@
       "admin_jobs_write": "백그라운드 작업 수동 실행",
       "admin_cluster_read": "클러스터 노드 및 프로브 상태 조회",
       "admin_maintenance_read": "데이터 유지보수 점검 및 보고서 조회",
-      "admin_maintenance_write": "데이터 유지보수 복구(Apply) 실행"
+      "admin_maintenance_write": "데이터 유지보수 복구(Apply) 실행",
+      "admin_teams_read": "팀 및 조직 구조 조회",
+      "admin_dlp_read": "DLP 정책 및 추가 인증 상태 조회",
+      "admin_dlp_write": "DLP 정책 관리",
+      "admin_search_read": "검색 인덱스 상태 조회",
+      "admin_search_write": "검색 인덱스 재구축 실행",
+      "admin_webhooks_read": "Webhook 구독 조회",
+      "admin_webhooks_write": "Webhook 구독 관리",
+      "admin_rbac_read": "RBAC 역할 및 권한 조회",
+      "admin_rbac_write": "RBAC 역할 및 권한 관리"
     },
     "templatesTitle": "하위 관리자 역할 템플릿 (원클릭)",
     "templatesDesc": "권한을 하나씩 선택하지 않고 최소 권한 관리자 역할을 원클릭으로 생성하거나 동기화합니다.",
@@ -835,7 +857,21 @@
       "colTarget": "대상",
       "colDuration": "소요 시간",
       "confirmApplyTitle": "데이터 복구 적용 확인",
-      "confirmApplyDesc": "대상 \"{{target}}\"에 데이터 복구(Apply)를 적용하시겠습니까? 먼저 사전 계획(Dry-Run Plan)을 확인하세요."
+      "confirmApplyDesc": "대상 \"{{target}}\"에 데이터 복구(Apply)를 적용하시겠습니까? 먼저 사전 계획(Dry-Run Plan)을 확인하세요.",
+      "backups": {
+        "title": "크로스 스토어 일관 백업",
+        "desc": "config/data/audit/jobs 스냅샷을 SHA-256 매니페스트로 검증하고 보존 정책에 따라 관리합니다.",
+        "targetStoreLabel": "대상 Blob 스토어 (선택)",
+        "targetStorePlaceholder": "미지정 시 system.backup 정책 또는 기본 풀 사용",
+        "includeBlobs": "Blob 매니페스트 포함",
+        "createBtn": "백업 생성",
+        "createdToast": "백업 {{id}}이(가) 완료되었습니다",
+        "verifyBtn": "복원 무결성 검증",
+        "verifyValidToast": "복원 무결성 검증 통과 ({{artifacts}}개 아티팩트)",
+        "verifyFailedToast": "백업 무결성 검증 실패",
+        "colArtifacts": "아티팩트",
+        "colSize": "전체 크기"
+      }
     }
   },
   "setup": {
@@ -994,7 +1030,8 @@
       "stores": "스토어 풀",
       "bindings": "역할 및 도메인 바인딩",
       "topology": "시각적 토폴로지",
-      "capacity": "용량 및 GC 관리"
+      "capacity": "용량 및 GC 관리",
+      "mobility": "데이터 이동 및 멀티 풀"
     },
     "kinds": {
       "all": "전체",
@@ -1064,7 +1101,10 @@
       "lockedTooltip": "localKeys에 의해 잠겨 있어 수정하거나 삭제할 수 없습니다",
       "inUseTooltip": "역할 또는 도메인에서 사용 중인 스토어는 삭제할 수 없습니다",
       "deleteConfirmTitle": "물리 스토어 삭제",
-      "deleteConfirmDesc": "topology.json에서 스토어 \"{{id}}\"를 제거하시겠습니까? 실제 파일이나 외부 DB 데이터는 삭제되지 않습니다."
+      "deleteConfirmDesc": "topology.json에서 스토어 \"{{id}}\"를 제거하시겠습니까? 실제 파일이나 외부 DB 데이터는 삭제되지 않습니다.",
+      "budgetGbLabel": "소프트 용량 예산 (GB)",
+      "budgetGbPlaceholder": "선택적 경고 상한 (예: 500)",
+      "cloneBtn": "설정 복제"
     },
     "bindings": {
       "rolesTitle": "전역 기본 역할 바인딩",
@@ -1168,7 +1208,113 @@
       "allJobKinds": "모든 작업 유형",
       "jobKindCol": "작업 유형 / 큐",
       "jobResultCol": "실행 결과 / 오류",
-      "jobTimeCol": "완료 / 업데이트 시각"
+      "jobTimeCol": "완료 / 업데이트 시각",
+      "jobCanceled": "작업이 취소되었습니다",
+      "jobRetried": "작업이 재시도 대기열에 등록되었습니다",
+      "cancelJobBtn": "취소",
+      "retryJobBtn": "재시도"
+    },
+    "lifecycle": {
+      "idle": "대기 중",
+      "active": "활성 기본",
+      "replica": "복제본",
+      "syncing": "동기화 중",
+      "migrating": "온라인 마이그레이션 중",
+      "draining": "드레이닝 중"
+    },
+    "telemetry": {
+      "openBtn": "텔레메트리",
+      "capacityTitle": "물리 디스크 및 예산 용량",
+      "volumeFree": "여유: {{free}} / 전체: {{total}}",
+      "liveTrafficTitle": "실시간 프로세스 내 I/O 텔레메트리",
+      "ingress": "수신량",
+      "egress": "송신량",
+      "opsReadWrite": "읽기 / 쓰기 횟수",
+      "ewmaErrors": "EWMA 지연 / 오류",
+      "blobCompositionTitle": "오브젝트 5계층 용량 구성",
+      "lastScanned": "최근 스캔",
+      "scanNowBtn": "지금 스캔",
+      "cleanupOrphansBtn": "고아 객체 정리",
+      "scanQueuedToast": "인벤토리 스캔이 대기열에 등록되었습니다 ({{jobId}})",
+      "scanDoneToast": "인벤토리 스캔이 완료되었습니다",
+      "orphansCleanedToast": "고아 객체 {{deleted}}개를 삭제하고 {{bytes}}를 회수했습니다",
+      "layerCas": "CAS 본문",
+      "layerStaging": "스테이징",
+      "layerAvatars": "아바타",
+      "layerPreviews": "미리보기",
+      "layerOrphans": "고아 객체",
+      "orphanSummary": "고아 객체 {{orphans}}개({{bytes}})와 미완료 멀티파트 업로드 {{multiparts}}건이 감지되었습니다.",
+      "noInventorySnapshot": "스캔 스냅샷이 없습니다. \"지금 스캔\"을 실행해 구성을 확인하세요.",
+      "datastoreEngineTitle": "데이터스토어 엔진 사용량"
+    },
+    "blobGroups": {
+      "title": "멀티 풀 Blob 그룹",
+      "desc": "기본 및 복제 오브젝트 스토리지 풀을 무잠금 라우팅, 비동기 복제, 장애 조치와 함께 조율합니다.",
+      "addBtn": "Blob 그룹 추가",
+      "empty": "구성된 Blob 그룹이 없습니다. 현재 개별 스토어로 직접 라우팅됩니다.",
+      "dialogTitle": "Blob 그룹 구성",
+      "groupIdLabel": "그룹 ID",
+      "modeLabel": "협업 모드",
+      "primaryLabel": "기본 스토어",
+      "replicasLabel": "복제 / 폴백 스토어",
+      "failoverLabel": "읽기 장애 조치 활성화",
+      "syncWriteLabel": "동기 이중 쓰기 (엄격 RPO=0)",
+      "savedToast": "Blob 그룹 {{id}}이(가) 저장되었습니다",
+      "deletedToast": "Blob 그룹 {{id}}이(가) 삭제되었습니다",
+      "modes": {
+        "single_active": "단일 활성",
+        "active_standby": "활성 / 대기 (비동기 복제)",
+        "read_fallback": "읽기 폴백 (마이그레이션)"
+      }
+    },
+    "mobility": {
+      "wizardTitle": "통합 데이터 이동 엔진",
+      "wizardDesc": "대역폭 제한을 적용해 Blob 복제/마이그레이션/비트롯 검사/계층 이동 및 데이터스토어 복제/마이그레이션, 캐시/PubSub 무중단 전환을 수행합니다.",
+      "kindLabel": "작업 유형",
+      "sourceLabel": "원본 스토어",
+      "targetLabel": "대상 스토어",
+      "noTargetCandidate": "호환되는 대상 스토어가 없습니다",
+      "maxMBpsLabel": "최대 MB/s",
+      "coldDaysLabel": "콜드 일수",
+      "redactPii": "복제 시 PII 및 비밀정보 마스킹",
+      "allowSplitTx": "TxPartners 분할 허용",
+      "autoCutover": "검증 후 자동 전환",
+      "deleteSourceAfter": "전환 후 원본 삭제",
+      "previewBtn": "사전 점검",
+      "startBtn": "작업 시작",
+      "startedToast": "데이터 이동 작업 {{id}}이(가) 시작되었습니다",
+      "previewAllowed": "사전 점검 통과",
+      "previewBlocked": "차단됨",
+      "jobsTitle": "데이터 이동 작업 목록",
+      "jobsDesc": "체크포인트 재개, 속도 제한, 해시 검증 및 원클릭 롤백을 지원합니다.",
+      "colJob": "작업",
+      "colRoute": "이동 경로",
+      "colProgress": "진행률 및 검증",
+      "pauseBtn": "일시 중지",
+      "resumeBtn": "재개",
+      "cutoverBtn": "전환 실행",
+      "rollbackBtn": "롤백",
+      "kinds": {
+        "blob_delta_clone": "Blob 증분 복제",
+        "blob_online_migrate": "Blob 온라인 마이그레이션",
+        "blob_replica_sync": "Blob 복제본 동기화",
+        "blob_bitrot_scrub": "Blob 비트롯 검사 및 자가 복구",
+        "blob_tier_rebalance": "Blob 콜드 계층 재배치",
+        "datastore_snapshot_clone": "데이터스토어 스냅샷 복제",
+        "datastore_online_migrate": "데이터스토어 온라인 마이그레이션",
+        "cache_switch": "캐시 무중단 전환",
+        "pubsub_switch": "PubSub 듀얼 브리지 전환"
+      }
+    },
+    "s3UploadMode": {
+      "label": "업로드 전송 모드 (uploadMode)",
+      "hint": "\"proxy\"는 Kanri 동일 출처 스트리밍 중계로 S3 CORS 설정 없이 RustFS/MinIO/내부 엔드포인트에서 즉시 동작합니다. \"auto\"는 직접 업로드를 우선 시도하고 CORS/네트워크 차단 시 중계로 자동 전환합니다. \"direct\"는 버킷 CORS(PUT, Content-Type, ExposeHeaders: ETag)가 필요합니다.",
+      "options": {
+        "inherit": "전역 정책 상속 (storage.quotas.uploadTransportMode)",
+        "proxy": "proxy — 동일 출처 서버 중계 (권장, CORS 불필요)",
+        "auto": "auto — 직접 업로드 우선, 차단 시 자동 중계 전환",
+        "direct": "direct — 브라우저 S3 직접 업로드 (버킷 CORS 필요)"
+      }
     }
   },
   "elevated": {

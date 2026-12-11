@@ -195,7 +195,9 @@
     "conflictRename": "名前を変更して両方残す",
     "conflictAppendOnly": "追加専用権限のため上書きできません。新しいファイル名を入力してください：",
     "newNamePlaceholder": "新しいファイル名を入力",
-    "foldersCreating": "フォルダー構造を作成中..."
+    "foldersCreating": "フォルダー構造を作成中...",
+    "directCorsError": "オブジェクトストレージへの直接アップロードが CORS またはネットワークポリシーによりブロックされました。管理コンソールでアップロード転送モードを「proxy」または「auto」に変更するか、S3 バケットの CORS を設定してください。",
+    "directMissingEtag": "オブジェクトストレージの直接アップロードで ETag ヘッダーが公開されていません（CORS ExposeHeaders: ETag 不足）。管理コンソールで「proxy / auto」に切り替えるか、S3 CORS で ETag を公開してください。"
   },
   "viewer": {
     "streamDenied": "プレビューリンクの期限が切れたか、アクセスが拒否されました。",
@@ -250,7 +252,11 @@
     "tagsSaved": "タグを更新しました",
     "attachmentsUpload": "添付をアップロード",
     "deletedWithRetention": "「{{name}}」をゴミ箱に移動しました（{{days}} 日間保持）",
-    "viewTrash": "ゴミ箱を開く"
+    "viewTrash": "ゴミ箱を開く",
+    "draftFoundBanner": "この端末に未保存のローカル下書きが見つかりました。",
+    "draftRestoreBtn": "下書きを復元",
+    "draftDiscardBtn": "破棄",
+    "draftRestored": "ローカル下書きを復元しました"
   },
   "history": {
     "title": "バージョン履歴とアクティビティ",
@@ -448,7 +454,16 @@
     "hint": "Enter で閲覧可能なファイルを検索します（権限のない項目は表示されません）",
     "noResults": "一致する資料が見つかりません",
     "inCurrentSpace": "現在のスペース",
-    "allSpaces": "すべてのスペース"
+    "allSpaces": "すべてのスペース",
+    "filterTypeLabel": "ファイル種別で絞り込む",
+    "filterTypeAll": "すべての種別",
+    "filterTypeImages": "画像",
+    "filterTimeLabel": "更新日時で絞り込む",
+    "filterTimeAny": "すべての期間",
+    "filterTime7d": "過去 7 日間",
+    "filterTime30d": "過去 30 日間",
+    "prevPage": "前へ",
+    "nextPage": "次へ"
   },
   "commandPalette": {
     "trigger": "クイック検索...",

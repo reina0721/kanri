@@ -107,6 +107,7 @@ export function WatermarkShield({
         onCopy={disableDownload ? (e) => e.preventDefault() : undefined}
         data-testid="watermark-shield"
         data-watermark-active={active}
+        data-print-protected={disableDownload}
       >
         {active && !compact && (
           <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">

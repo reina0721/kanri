@@ -20,7 +20,16 @@ func (h Handlers) shareStream(w http.ResponseWriter, r *http.Request, action str
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 		return
 	}
-	claims, err := h.ShareGrants.VerifyShareStream(r.PathValue("token"), action, clock.Now(h.Clock))
+	var (
+		claims  api.ShareStreamClaims
+		storeID string
+		err     error
+	)
+	if hg, ok := h.ShareGrants.(api.HintedGrants); ok {
+		claims, storeID, err = hg.VerifyShareStreamHinted(r.PathValue("token"), action, clock.Now(h.Clock))
+	} else {
+		claims, err = h.ShareGrants.VerifyShareStream(r.PathValue("token"), action, clock.Now(h.Clock))
+	}
 	if err != nil {
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
 		return
@@ -48,10 +57,10 @@ func (h Handlers) shareStream(w http.ResponseWriter, r *http.Request, action str
 			return
 		}
 		if action == api.StreamActionPreview {
-			h.servePreview(w, r, claims.StreamClaims, true, claims.RequireConversion)
+			h.servePreview(w, r, claims.StreamClaims, storeID, true, claims.RequireConversion)
 			return
 		}
-		h.serveObjectStream(w, r, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType,
+		h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType,
 			formatDisposition("attachment", claims.Filename), "", "private, no-store")
 	})(w, r)
 }

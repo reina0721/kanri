@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/opensearch-project/opensearch-go/v4"
 	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
@@ -15,8 +16,9 @@ import (
 )
 
 type opensearchBackend struct {
-	client    *opensearchapi.Client
-	indexName string
+	client      *opensearchapi.Client
+	indexName   string
+	mappingOnce sync.Once
 }
 
 func newOpenSearchBackend(cfg searchindex.RuntimeSettings, rt http.RoundTripper) (*opensearchBackend, error) {
@@ -52,10 +54,38 @@ func newOpenSearchBackend(cfg searchindex.RuntimeSettings, rt http.RoundTripper)
 
 func (o *opensearchBackend) Close() error { return nil }
 
+func (o *opensearchBackend) ensureIndex(ctx context.Context) {
+	o.mappingOnce.Do(func() {
+		body, _ := json.Marshal(map[string]any{
+			"mappings": map[string]any{
+				"properties": map[string]any{
+					"spaceId":   map[string]any{"type": "keyword"},
+					"nodeId":    map[string]any{"type": "keyword"},
+					"kind":      map[string]any{"type": "keyword"},
+					"mimeType":  map[string]any{"type": "keyword"},
+					"updatedBy": map[string]any{"type": "keyword"},
+					"tags":      map[string]any{"type": "text", "fields": map[string]any{"keyword": map[string]any{"type": "keyword"}}},
+					"name":      map[string]any{"type": "text"},
+					"path":      map[string]any{"type": "text"},
+					"content":   map[string]any{"type": "text"},
+					"sizeBytes": map[string]any{"type": "long"},
+					"updatedAt": map[string]any{"type": "long"},
+				},
+			},
+		})
+		// Best-effort idempotent index creation; already-existing index returns 400 resource_already_exists_exception.
+		_, _ = o.client.Indices.Create(ctx, opensearchapi.IndicesCreateReq{
+			Index: o.indexName,
+			Body:  bytes.NewReader(body),
+		})
+	})
+}
+
 func (o *opensearchBackend) Index(ctx context.Context, doc searchindex.Document) error {
 	if strings.TrimSpace(doc.ID) == "" {
 		return errors.New("search document id required")
 	}
+	o.ensureIndex(ctx)
 	raw, err := json.Marshal(toBleveDoc(doc))
 	if err != nil {
 		return err
@@ -72,6 +102,7 @@ func (o *opensearchBackend) IndexBatch(ctx context.Context, docs []searchindex.D
 	if len(docs) == 0 {
 		return nil
 	}
+	o.ensureIndex(ctx)
 	var buf bytes.Buffer
 	for _, doc := range docs {
 		if strings.TrimSpace(doc.ID) == "" {
@@ -113,7 +144,7 @@ func (o *opensearchBackend) DeleteBySpace(ctx context.Context, spaceID string) e
 	}
 	body, _ := json.Marshal(map[string]any{
 		"query": map[string]any{
-			"term": map[string]any{"spaceId.keyword": spaceID},
+			"term": map[string]any{"spaceId": spaceID},
 		},
 	})
 	_, err := o.client.Document.DeleteByQuery(ctx, opensearchapi.DocumentDeleteByQueryReq{
@@ -128,16 +159,53 @@ func (o *opensearchBackend) Search(ctx context.Context, q searchindex.Query) (se
 	if text == "" {
 		return searchindex.SearchResult{}, nil
 	}
-	filters := make([]map[string]any, 0, 2)
+	filters := make([]map[string]any, 0, 6)
 	if len(q.SpaceIDs) > 0 {
 		filters = append(filters, map[string]any{
-			"terms": map[string]any{"spaceId.keyword": q.SpaceIDs},
+			"terms": map[string]any{"spaceId": q.SpaceIDs},
 		})
 	}
 	if kind := strings.TrimSpace(q.Kind); kind != "" {
 		filters = append(filters, map[string]any{
-			"term": map[string]any{"kind.keyword": kind},
+			"term": map[string]any{"kind": kind},
 		})
+	}
+	for _, tag := range q.Tags {
+		if trimmed := strings.TrimSpace(tag); trimmed != "" {
+			filters = append(filters, map[string]any{
+				"term": map[string]any{"tags.keyword": trimmed},
+			})
+		}
+	}
+	if mp := strings.TrimSpace(q.MIMEPrefix); mp != "" {
+		filters = append(filters, map[string]any{
+			"prefix": map[string]any{"mimeType": mp},
+		})
+	}
+	if ub := strings.TrimSpace(q.UpdatedBy); ub != "" {
+		filters = append(filters, map[string]any{
+			"term": map[string]any{"updatedBy": ub},
+		})
+	}
+	if q.UpdatedAfter > 0 || q.UpdatedBefore > 0 {
+		rng := map[string]any{}
+		if q.UpdatedAfter > 0 {
+			rng["gte"] = q.UpdatedAfter
+		}
+		if q.UpdatedBefore > 0 {
+			rng["lte"] = q.UpdatedBefore
+		}
+		filters = append(filters, map[string]any{"range": map[string]any{"updatedAt": rng}})
+	}
+	if q.MinBytes > 0 || q.MaxBytes > 0 {
+		rng := map[string]any{}
+		if q.MinBytes > 0 {
+			rng["gte"] = q.MinBytes
+		}
+		if q.MaxBytes > 0 {
+			rng["lte"] = q.MaxBytes
+		}
+		filters = append(filters, map[string]any{"range": map[string]any{"sizeBytes": rng}})
 	}
 	limit := q.Limit
 	if limit <= 0 || limit > 500 {

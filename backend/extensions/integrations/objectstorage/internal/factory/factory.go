@@ -48,6 +48,7 @@ func Build(cfg config.Settings, borrowedHTTP *http.Client, gate dependency.Gate,
 	if cfg.Driver == config.DriverS3 {
 		st := s3driver.New(s3driver.Options{
 			Endpoint:        cfg.Endpoint,
+			PublicBaseURL:   cfg.PublicBaseURL,
 			Bucket:          cfg.Bucket,
 			Region:          cfg.Region,
 			AccessKeyID:     cfg.AccessKeyID,

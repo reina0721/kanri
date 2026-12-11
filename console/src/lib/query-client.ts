@@ -5,9 +5,14 @@ import { KanriAdminError } from './api-client'
 export const PUBLIC_SITE_CONFIG_QUERY_KEY = ['public-site-config'] as const
 
 let unauthorizedHandler: (() => void) | null = null
+let bearerUnauthorizedHandler: (() => void) | null = null
 
 export function registerAuth401Handler(handler: () => void) {
   unauthorizedHandler = handler
+}
+
+export function registerBearer401Handler(handler: () => void) {
+  bearerUnauthorizedHandler = handler
 }
 
 export const queryClient = new QueryClient({
@@ -28,6 +33,10 @@ export const queryClient = new QueryClient({
   queryCache: new QueryCache({
     onError: (error) => {
       if (error instanceof KanriAdminError && error.status === 401) {
+        if (error.usedBearerToken) {
+          bearerUnauthorizedHandler?.()
+          return
+        }
         queryClient.clear()
         unauthorizedHandler?.()
       }

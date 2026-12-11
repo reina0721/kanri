@@ -532,14 +532,31 @@ func (h Handlers) getManifest(w http.ResponseWriter, r *http.Request, p access.P
 		}
 		limit = n
 	}
-	res, err := h.Engine.GetSyncManifest(r.Context(), spaceID, p.AccountID, h.isSuperAdmin(r.Context(), p), cursor, limit)
+	var res api.SyncManifestPage
+	var err error
+	subtreePushedDown := false
+	if cfg.AllowSelectiveSubtreePull && rootNodeID != "" {
+		if subEng, ok := h.Engine.(interface {
+			GetSyncManifestSubtree(ctx context.Context, spaceID, accountID string, superAdmin bool, cursor string, limit int, rootNodeID string) (api.SyncManifestPage, error)
+		}); ok {
+			res, err = subEng.GetSyncManifestSubtree(r.Context(), spaceID, p.AccountID, h.isSuperAdmin(r.Context(), p), cursor, limit, rootNodeID)
+			subtreePushedDown = true
+		}
+	}
+	if !subtreePushedDown {
+		res, err = h.Engine.GetSyncManifest(r.Context(), spaceID, p.AccountID, h.isSuperAdmin(r.Context(), p), cursor, limit)
+	}
 	if err != nil {
 		h.mapEngineErr(w, r, err, nil)
 		return
 	}
 	filtered := res.Items
-	if cfg.AllowSelectiveSubtreePull && (rootNodeID != "" || prefix != "") {
-		filtered = filterManifestSubtree(res.Items, rootNodeID, prefix)
+	if cfg.AllowSelectiveSubtreePull && ((!subtreePushedDown && rootNodeID != "") || prefix != "") {
+		effRoot := rootNodeID
+		if subtreePushedDown {
+			effRoot = ""
+		}
+		filtered = filterManifestSubtree(res.Items, effRoot, prefix)
 	}
 	items := make([]manifestItemDTO, len(filtered))
 	for i, it := range filtered {

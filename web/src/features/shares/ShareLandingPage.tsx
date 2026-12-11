@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ImageLightbox } from '@/features/preview/ImageLightbox'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
-import { PdfCanvasViewer } from '@/features/preview/PdfCanvasViewer'
 import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
@@ -38,9 +37,13 @@ import {
   Lock,
   LogIn,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
+
+const PdfCanvasViewer = lazy(() =>
+  import('@/features/preview/PdfCanvasViewer').then((m) => ({ default: m.PdfCanvasViewer })),
+)
 
 type RenewShareStream = () => Promise<ShareAccessPayload>
 
@@ -65,7 +68,7 @@ function SharedTextPreview({ url, data, renew }: { url: string; data: ShareAcces
         }
         const stream = lastUrl.current
         const response = await fetch(stream, {
-          credentials: 'same-origin',
+          credentials: 'include',
           signal: ctrl.signal,
         })
         if (!response.ok) {
@@ -145,7 +148,9 @@ function SharedFileViewer({ data, renew }: { data: ShareAccessPayload; renew?: R
             return resolveApiUrl(fresh.previewUrl)
           })} />
         ) : previewUrl && isPdfPreview ? (
-          <PdfCanvasViewer src={previewUrl} title={data.name} />
+          <Suspense fallback={<div className="flex justify-center py-14"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
+            <PdfCanvasViewer src={previewUrl} title={data.name} />
+          </Suspense>
         ) : isText ? (
           previewUrl ? (
             <SharedTextPreview key={previewUrl} url={previewUrl} data={data} renew={renew} />

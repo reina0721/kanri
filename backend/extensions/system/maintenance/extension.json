@@ -108,6 +108,34 @@
           "optional": true,
           "fallback": "empty",
           "to": "in.Runner"
+        },
+        {
+          "name": "datastore.router",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Router"
+        },
+        {
+          "name": "storage.topology-manager",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Topology"
+        },
+        {
+          "name": "objectstore.router",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.BlobRouter"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
         }
       ],
       "accepts": [
@@ -143,7 +171,12 @@
         {
           "name": "maintenance.service",
           "version": "1.0.0",
-          "from": "service"
+          "from": "out.Service"
+        },
+        {
+          "name": "maintenance.backup",
+          "version": "1.0.0",
+          "from": "out.Backup"
         }
       ]
     }

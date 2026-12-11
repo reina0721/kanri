@@ -486,10 +486,23 @@ paths:
     get:
       operationId: searchLibraryNodes
       tags: [library, spaces]
-      summary: Search filenames and tags across accessible spaces with ACL filtering
+      summary: Full-text and metadata search across accessible spaces with ACL filtering, highlights, and multi-facet filters
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: spaceId, in: query, required: false, schema: { type: string } }
+        - { name: kind, in: query, required: false, schema: { type: string, enum: [file, folder] } }
+        - { name: tags, in: query, required: false, schema: { type: string } }
+        - { name: mimePrefix, in: query, required: false, schema: { type: string } }
+        - { name: updatedAfter, in: query, required: false, schema: { type: string } }
+        - { name: updatedBefore, in: query, required: false, schema: { type: string } }
+        - { name: updatedBy, in: query, required: false, schema: { type: string } }
+        - { name: minBytes, in: query, required: false, schema: { type: integer } }
+        - { name: maxBytes, in: query, required: false, schema: { type: integer } }
+        - { name: page, in: query, required: false, schema: { type: integer } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer } }
       responses:
-        "200": { description: Matching visible nodes }
+        "200": { description: Matching visible nodes with optional snippet, score, and path }
   /api/v1/me/activity:
     get:
       operationId: listMyRecentActivity

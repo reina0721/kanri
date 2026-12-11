@@ -83,15 +83,17 @@ type pool struct {
 	waiter     clock.Waiter
 	logger     *slog.Logger
 	observer   telemetry.Observer
-	wakeCh     chan struct{}
-	unsubWake  func()
+	wakeCh      chan struct{}
+	unsubWake   func()
+	unsubCancel func()
 
-	mu        sync.Mutex
-	started   bool
-	stopping  bool
-	cancels   []context.CancelFunc
-	remaining atomic.Int32
-	drained   chan struct{}
+	mu           sync.Mutex
+	started      bool
+	stopping     bool
+	cancels      []context.CancelFunc
+	activeCancel map[string]context.CancelCauseFunc
+	remaining    atomic.Int32
+	drained      chan struct{}
 }
 
 // Unit constructs a host.Unit supervising worker goroutines and optional schedule ticking.
@@ -190,9 +192,10 @@ func Unit(
 		clock:      clk,
 		waiter:     waiter,
 		logger:     logger,
-		observer:   observer,
-		wakeCh:     make(chan struct{}, 1),
-		drained:    make(chan struct{}),
+		observer:     observer,
+		wakeCh:       make(chan struct{}, 1),
+		activeCancel: make(map[string]context.CancelCauseFunc),
+		drained:      make(chan struct{}),
 	}
 
 	return host.Unit{
@@ -256,6 +259,14 @@ func (p *pool) start(_ context.Context, resources host.ResourceScope, tasks host
 				p.unsubWake = unsub
 				p.mu.Unlock()
 			}
+			unsubC, subCErr := p.cfg.Broker.Subscribe(context.Background(), "jobs:cancel:"+p.cfg.Queue, func(_ context.Context, payload []byte) {
+				p.cancelActiveJob(string(payload))
+			})
+			if subCErr == nil {
+				p.mu.Lock()
+				p.unsubCancel = unsubC
+				p.mu.Unlock()
+			}
 		}
 		if err := launch(p.cfg.Queue+"-dispatcher", p.dispatcherLoop); err != nil {
 			launchErr = err
@@ -297,14 +308,31 @@ func (p *pool) stopAll() bool {
 	started := p.started
 	unsub := p.unsubWake
 	p.unsubWake = nil
+	unsubC := p.unsubCancel
+	p.unsubCancel = nil
 	p.mu.Unlock()
 	if unsub != nil {
 		unsub()
+	}
+	if unsubC != nil {
+		unsubC()
 	}
 	for _, cancel := range cancels {
 		cancel()
 	}
 	return started
+}
+
+func (p *pool) cancelActiveJob(jobID string) {
+	if jobID == "" {
+		return
+	}
+	p.mu.Lock()
+	cancel := p.activeCancel[jobID]
+	p.mu.Unlock()
+	if cancel != nil {
+		cancel(errLeaseLost)
+	}
 }
 
 func (p *pool) signalWake() {
@@ -586,12 +614,24 @@ func (p *pool) executeClaim(workerCtx context.Context, claim queue.ClaimedJob) {
 	jobCtx, cancelJob := context.WithCancelCause(workerCtx)
 	defer cancelJob(nil)
 
+	var leaseLost atomic.Bool
+	p.mu.Lock()
+	p.activeCancel[claim.JobID] = func(cause error) {
+		leaseLost.Store(true)
+		cancelJob(cause)
+	}
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		delete(p.activeCancel, claim.JobID)
+		p.mu.Unlock()
+	}()
+
 	spanEnd := func(error) {}
 	if p.observer != nil {
 		jobCtx, spanEnd = p.observer.Start(jobCtx, "jobs."+claim.Queue+"."+claim.Kind)
 	}
 
-	var leaseLost atomic.Bool
 	hbCtx, stopHB := context.WithCancel(workerCtx)
 	var hbWG sync.WaitGroup
 	hbWG.Add(1)
@@ -620,11 +660,12 @@ func (p *pool) executeClaim(workerCtx context.Context, claim queue.ClaimedJob) {
 	}()
 
 	jctx := jobs.JobContext{
-		JobID:   claim.JobID,
-		Queue:   claim.Queue,
-		Kind:    claim.Kind,
-		Attempt: claim.Attempt,
-		Payload: slices.Clone(claim.Payload),
+		JobID:      claim.JobID,
+		Queue:      claim.Queue,
+		Kind:       claim.Kind,
+		Attempt:    claim.Attempt,
+		Payload:    slices.Clone(claim.Payload),
+		Checkpoint: slices.Clone(claim.Checkpoint),
 		Heartbeat: func(callCtx context.Context, progressPct int, stage string) error {
 			if callCtx == nil {
 				callCtx = jobCtx
@@ -657,6 +698,32 @@ func (p *pool) executeClaim(workerCtx context.Context, claim queue.ClaimedJob) {
 			}
 			_, err = rw.SetResult(callCtx, claim.JobID, claim.LeaseToken, string(raw))
 			return err
+		},
+		SaveCheckpoint: func(callCtx context.Context, value any) error {
+			if callCtx == nil {
+				callCtx = jobCtx
+			}
+			type checkpointWriter interface {
+				SaveCheckpoint(ctx context.Context, jobID, leaseToken, checkpointJSON string) (bool, error)
+			}
+			cw, ok := p.store.(checkpointWriter)
+			if !ok {
+				return nil
+			}
+			raw, err := json.Marshal(value)
+			if err != nil {
+				return err
+			}
+			okSaved, err := cw.SaveCheckpoint(callCtx, claim.JobID, claim.LeaseToken, string(raw))
+			if err != nil {
+				return err
+			}
+			if !okSaved {
+				leaseLost.Store(true)
+				cancelJob(errLeaseLost)
+				return errLeaseLost
+			}
+			return nil
 		},
 	}
 

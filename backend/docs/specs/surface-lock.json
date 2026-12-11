@@ -27,6 +27,11 @@
       "unit": "domains.rbac.http"
     },
     {
+      "route": "DELETE /api/v1/admin/storage/blob-groups/{groupId}",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
       "route": "DELETE /api/v1/admin/storage/stores/{storeId}",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
@@ -227,6 +232,16 @@
       "unit": "domains.jobsadmin.http"
     },
     {
+      "route": "GET /api/v1/admin/jobs/{jobId}",
+      "leaf": "extensions/domains/site/jobsadmin",
+      "unit": "domains.jobsadmin.http"
+    },
+    {
+      "route": "GET /api/v1/admin/maintenance/backups",
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "unit": "domains.maintenanceadmin.http"
+    },
+    {
       "route": "GET /api/v1/admin/maintenance/reports",
       "leaf": "extensions/domains/site/maintenanceadmin",
       "unit": "domains.maintenanceadmin.http"
@@ -287,6 +302,11 @@
       "unit": "domains.spaces.http"
     },
     {
+      "route": "GET /api/v1/admin/storage/blob-groups",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
       "route": "GET /api/v1/admin/storage/drivers",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
@@ -295,6 +315,21 @@
       "route": "GET /api/v1/admin/storage/gc-stats",
       "leaf": "extensions/domains/storage/blobs",
       "unit": "domains.blobs.http"
+    },
+    {
+      "route": "GET /api/v1/admin/storage/mobility/jobs",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "GET /api/v1/admin/storage/mobility/jobs/{jobId}",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "GET /api/v1/admin/storage/stores/{storeId}/telemetry",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
     },
     {
       "route": "GET /api/v1/admin/storage/topology",
@@ -882,6 +917,16 @@
       "unit": "domains.jobsadmin.http"
     },
     {
+      "route": "POST /api/v1/admin/jobs/{jobId}/cancel",
+      "leaf": "extensions/domains/site/jobsadmin",
+      "unit": "domains.jobsadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/jobs/{jobId}/retry",
+      "leaf": "extensions/domains/site/jobsadmin",
+      "unit": "domains.jobsadmin.http"
+    },
+    {
       "route": "POST /api/v1/admin/mail/test",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
@@ -892,12 +937,22 @@
       "unit": "domains.maintenanceadmin.http"
     },
     {
+      "route": "POST /api/v1/admin/maintenance/backup",
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "unit": "domains.maintenanceadmin.http"
+    },
+    {
       "route": "POST /api/v1/admin/maintenance/inspect",
       "leaf": "extensions/domains/site/maintenanceadmin",
       "unit": "domains.maintenanceadmin.http"
     },
     {
       "route": "POST /api/v1/admin/maintenance/plan",
+      "leaf": "extensions/domains/site/maintenanceadmin",
+      "unit": "domains.maintenanceadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/maintenance/restore/verify",
       "leaf": "extensions/domains/site/maintenanceadmin",
       "unit": "domains.maintenanceadmin.http"
     },
@@ -942,12 +997,57 @@
       "unit": "domains.storageadmin.http"
     },
     {
+      "route": "POST /api/v1/admin/storage/mobility/jobs",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/mobility/jobs/{jobId}/cancel",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/mobility/jobs/{jobId}/cutover",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/mobility/jobs/{jobId}/pause",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/mobility/jobs/{jobId}/resume",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/mobility/jobs/{jobId}/rollback",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/mobility/preview",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
       "route": "POST /api/v1/admin/storage/stores",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
     },
     {
       "route": "POST /api/v1/admin/storage/stores/probe",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/stores/{storeId}/cleanup-orphans",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "POST /api/v1/admin/storage/stores/{storeId}/inventory-scan",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
     },
@@ -1462,6 +1562,11 @@
       "unit": "domains.storageadmin.http"
     },
     {
+      "route": "PUT /api/v1/admin/storage/blob-groups/{groupId}",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
       "route": "PUT /api/v1/admin/storage/stores/{storeId}",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
@@ -1592,7 +1697,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "665387f67bc911028c1ea7620d27814c201c8728585877eb86db99be79be2214"
+      "sha256": "2f3708cdcb616c52b5c3040fb7cdce12ba4371e0ade2cf277af466a45b3a422e"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -1620,11 +1725,11 @@
     },
     {
       "leaf": "extensions/domains/site/jobsadmin",
-      "sha256": "2fe5db76ffcbccba8d281b38b964593d95f2d86da350229880dc582bed89b1c5"
+      "sha256": "5bead7e5a2457b760b562debaaab5aab07cc6de51f7fdb0a308f4d9ead6345cc"
     },
     {
       "leaf": "extensions/domains/site/maintenanceadmin",
-      "sha256": "ceb7a624868ad734623af762ee025f553d3c08747ff17f52332e6f572a374b55"
+      "sha256": "04fd5f8bf16ec5dc05911bac25e446f215e22ae80d42c8b6beadaae310033b6d"
     },
     {
       "leaf": "extensions/domains/site/probes",
@@ -1644,7 +1749,7 @@
     },
     {
       "leaf": "extensions/domains/site/storageadmin",
-      "sha256": "9594db939ea07b830bc3a317398634f13861e6971f9ef8d06f0848aa62b2a599"
+      "sha256": "67f6a7bb8377f0ccbb077b8e3942b4c645081866dd4326cb2e382d271773564f"
     },
     {
       "leaf": "extensions/domains/site/systemupdate",
@@ -1652,7 +1757,7 @@
     },
     {
       "leaf": "extensions/domains/storage/blobs",
-      "sha256": "136217e6d5c3f20f6864e8d641cf83a61d16f17ad22cf48d7f9c52f2e134852a"
+      "sha256": "303108d0e924aed0d721434cdae35bd00246caf894ac771b4d8671927d9a3796"
     },
     {
       "leaf": "extensions/domains/sync/desktop",
@@ -1764,6 +1869,7 @@
       "leaf": "extensions/integrations/docconverter",
       "unit": "integrations.docconverter.engine",
       "keys": [
+        "DOCCONVERTER_CJK_FONT_PATH",
         "DOCCONVERTER_EXTERNAL_TOKEN",
         "DOCCONVERTER_EXTERNAL_URL"
       ]
@@ -1983,6 +2089,8 @@
       "leaf": "extensions/system/http",
       "unit": "system.http.metrics",
       "keys": [
+        "TELEMETRY_METRICS_ALLOWED_CIDRS",
+        "TELEMETRY_METRICS_BEARER_TOKEN",
         "TELEMETRY_METRICS_LISTEN"
       ]
     },
@@ -2039,6 +2147,7 @@
       "keys": [
         "TELEMETRY_TRACE_ENDPOINT",
         "TELEMETRY_TRACE_ORIGINS",
+        "TELEMETRY_TRACE_PROTOCOL",
         "TELEMETRY_TRACE_SAMPLE_RATIO",
         "TELEMETRY_TRUSTED_PEERS"
       ]
@@ -2222,6 +2331,13 @@
       ]
     },
     {
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.setup",
+      "ids": [
+        "domains.storageadmin"
+      ]
+    },
+    {
       "leaf": "extensions/domains/site/systemupdate",
       "unit": "domains.systemupdate.setup",
       "ids": [
@@ -2240,6 +2356,13 @@
       "unit": "domains.sync.setup",
       "ids": [
         "domains.sync"
+      ]
+    },
+    {
+      "leaf": "extensions/platform/domainevents",
+      "unit": "platform.domainevents.setup",
+      "ids": [
+        "platform.domainevents"
       ]
     },
     {
@@ -2970,8 +3093,19 @@
     {
       "leaf": "extensions/domains/library/approvals",
       "pkg": "extensions/domains/library/approvals/internal/store",
+      "struct": "approvalVoteDoc",
+      "fields": [
+        "accountId",
+        "approvedAt",
+        "reviewNote"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/approvals",
+      "pkg": "extensions/domains/library/approvals/internal/store",
       "struct": "requestDoc",
       "fields": [
+        "approvals",
         "baseVersionNo",
         "changeNote",
         "createdAt",
@@ -2987,6 +3121,7 @@
         "publishedRevisionNo",
         "publishedVersionNo",
         "requestId",
+        "requiredApprovals",
         "reviewNote",
         "reviewerAccountIds",
         "spaceId",
@@ -3011,6 +3146,9 @@
       "pkg": "extensions/domains/library/locks/internal/store",
       "struct": "collabDocRecord",
       "fields": [
+        "compactedStateB64",
+        "compactedUpToSeq",
+        "lastActorId",
         "lastArchivedAt",
         "lastSeq",
         "nodeId",
@@ -3052,6 +3190,18 @@
       "pkg": "extensions/domains/library/locks/internal/store",
       "struct": "lockInvalidMsg",
       "fields": [
+        "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/locks",
+      "pkg": "extensions/domains/library/locks/internal/store",
+      "struct": "wireCollabTicket",
+      "fields": [
+        "accountId",
+        "expiresAt",
+        "nodeId",
+        "readOnly",
         "spaceId"
       ]
     },
@@ -3289,7 +3439,9 @@
       "pkg": "extensions/domains/preview/renderer/internal/store",
       "struct": "artifactDoc",
       "fields": [
+        "artifactSizeBytes",
         "errorCode",
+        "lastAccessedAt",
         "pageCount",
         "pdfBlobHash",
         "sourceSha256",
@@ -3496,6 +3648,50 @@
     {
       "leaf": "extensions/domains/storage/blobs",
       "pkg": "extensions/domains/storage/blobs/internal/store",
+      "struct": "inventorySnapshotDoc",
+      "fields": [
+        "avatarBytes",
+        "avatarCount",
+        "casBytes",
+        "casCount",
+        "incompleteMultiparts",
+        "orphanBytes",
+        "orphanCount",
+        "orphanSampleKeys",
+        "previewBytes",
+        "previewCount",
+        "scannedAt",
+        "stagingBytes",
+        "stagingCount",
+        "storeId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/storage/blobs",
+      "pkg": "extensions/domains/storage/blobs/internal/store",
+      "struct": "mobilityLeaseDoc",
+      "fields": [
+        "expiresAt",
+        "leaseId",
+        "storeId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/storage/blobs",
+      "pkg": "extensions/domains/storage/blobs/internal/store",
+      "struct": "placementDoc",
+      "fields": [
+        "sha256",
+        "sizeBytes",
+        "status",
+        "storeId",
+        "updatedAt",
+        "verifiedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/storage/blobs",
+      "pkg": "extensions/domains/storage/blobs/internal/store",
       "struct": "uploadSessionDoc",
       "fields": [
         "accountId",
@@ -3508,6 +3704,7 @@
         "providerUploadId",
         "stagingKey",
         "status",
+        "storeId",
         "uploadId",
         "uploadedParts"
       ]
@@ -3623,6 +3820,30 @@
       ]
     },
     {
+      "leaf": "extensions/platform/domainevents",
+      "pkg": "extensions/platform/domainevents/internal/bus",
+      "struct": "outboxDocument",
+      "fields": [
+        "actorAccountId",
+        "attempts",
+        "createdAt",
+        "deliveredListeners",
+        "eventId",
+        "eventType",
+        "expiresAt",
+        "lastError",
+        "leaseUntil",
+        "maxAttempts",
+        "nextAttemptAt",
+        "nodeId",
+        "occurredAt",
+        "payloadJson",
+        "spaceId",
+        "status",
+        "updatedAt"
+      ]
+    },
+    {
       "leaf": "extensions/system/auditstore",
       "pkg": "extensions/system/auditstore/internal/store",
       "struct": "document",
@@ -3644,6 +3865,7 @@
       "struct": "jobDocument",
       "fields": [
         "attempts",
+        "checkpointJson",
         "createdAt",
         "dedupeKey",
         "finishedAt",

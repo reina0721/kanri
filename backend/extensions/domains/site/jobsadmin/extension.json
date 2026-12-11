@@ -50,7 +50,10 @@
           "ids": [
             "GET /api/v1/admin/jobs/schedules",
             "GET /api/v1/admin/jobs",
-            "POST /api/v1/admin/jobs/schedules/{scheduleId}/trigger"
+            "GET /api/v1/admin/jobs/{jobId}",
+            "POST /api/v1/admin/jobs/schedules/{scheduleId}/trigger",
+            "POST /api/v1/admin/jobs/{jobId}/cancel",
+            "POST /api/v1/admin/jobs/{jobId}/retry"
           ]
         }
       ]

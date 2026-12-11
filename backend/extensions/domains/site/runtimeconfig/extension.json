@@ -207,6 +207,69 @@
           "to": "in.Out"
         }
       ]
+    },
+    {
+      "id": "domains.runtimeconfig.outbox-bridge",
+      "register": "RegisterOutboxBridge",
+      "requires": [
+        {
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "to": "in.Reader"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "domainevents.settings-provider",
+          "major": 1,
+          "ids": [
+            "system-outbox"
+          ],
+          "to": "in.Out"
+        }
+      ]
+    },
+    {
+      "id": "domains.runtimeconfig.observability-bridge",
+      "register": "RegisterObservabilityBridge",
+      "requires": [
+        {
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "to": "in.Reader"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "observability.settings-provider",
+          "major": 1,
+          "ids": [
+            "system-observability"
+          ],
+          "to": "in.Out"
+        }
+      ]
+    },
+    {
+      "id": "domains.runtimeconfig.storage-bridge",
+      "register": "RegisterStorageBridge",
+      "requires": [
+        {
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "to": "in.Reader"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "storage.settings-provider",
+          "major": 1,
+          "ids": [
+            "storage-policy"
+          ],
+          "to": "in.Out"
+        }
+      ]
     }
   ]
 }

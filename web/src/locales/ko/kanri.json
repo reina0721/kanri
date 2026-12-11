@@ -195,7 +195,9 @@
     "conflictRename": "이름을 바꿔 둘 다 보관",
     "conflictAppendOnly": "업로드 전용 권한으로 기존 파일을 덮어쓸 수 없습니다. 새 이름을 입력하세요:",
     "newNamePlaceholder": "새 파일 이름 입력",
-    "foldersCreating": "폴더 구조 준비 중..."
+    "foldersCreating": "폴더 구조 준비 중...",
+    "directCorsError": "오브젝트 스토리지 직접 업로드가 CORS 또는 네트워크 정책에 의해 차단되었습니다. 관리 콘솔에서 업로드 전송 모드를 \"proxy\" 또는 \"auto\"로 전환하거나 S3 버킷 CORS를 구성하세요.",
+    "directMissingEtag": "오브젝트 스토리지 직접 업로드에서 ETag 응답 헤더가 노출되지 않아(CORS ExposeHeaders: ETag 누락) 멀티파트 완료에 실패했습니다. 관리 콘솔에서 \"proxy / auto\"로 전환하거나 S3 CORS에서 ETag를 노출하세요."
   },
   "viewer": {
     "streamDenied": "미리보기 링크가 만료되었거나 접근이 거부되었습니다.",
@@ -250,7 +252,11 @@
     "tagsSaved": "태그가 업데이트되었습니다",
     "attachmentsUpload": "첨부 파일 업로드",
     "deletedWithRetention": "'{{name}}'을(를) 휴지통으로 이동했습니다 ({{days}}일간 보관)",
-    "viewTrash": "휴지통 열기"
+    "viewTrash": "휴지통 열기",
+    "draftFoundBanner": "이 기기에 저장되지 않은 로컬 초안이 있습니다.",
+    "draftRestoreBtn": "초안 복원",
+    "draftDiscardBtn": "버리기",
+    "draftRestored": "로컬 초안을 복원했습니다"
   },
   "history": {
     "title": "버전 기록 및 활동",
@@ -448,7 +454,16 @@
     "hint": "Enter를 눌러 접근 가능한 파일을 검색합니다 (제한된 항목은 표시되지 않음)",
     "noResults": "일치하는 문서가 없습니다",
     "inCurrentSpace": "현재 스페이스",
-    "allSpaces": "모든 스페이스"
+    "allSpaces": "모든 스페이스",
+    "filterTypeLabel": "파일 유형 필터",
+    "filterTypeAll": "모든 유형",
+    "filterTypeImages": "이미지",
+    "filterTimeLabel": "수정 시간 필터",
+    "filterTimeAny": "전체 기간",
+    "filterTime7d": "최근 7일",
+    "filterTime30d": "최근 30일",
+    "prevPage": "이전",
+    "nextPage": "다음"
   },
   "commandPalette": {
     "trigger": "빠른 검색...",

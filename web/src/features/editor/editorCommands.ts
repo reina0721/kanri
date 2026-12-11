@@ -166,16 +166,22 @@ export function replaceFilenameInText(
   )
 }
 
-// Inserts a heading of the specified level (1, 2, or 3) at the current line at the start position
+// Sets or toggles a heading of the specified level (1, 2, or 3) at the start of the current line
 export function insertHeadingAtStart(view: EditorView, level: 1 | 2 | 3) {
   const { from } = view.state.selection.main
   const line = view.state.doc.lineAt(from)
   const lineStart = line.from
+  const offsetInLine = from - lineStart
   const prefix = '#'.repeat(level) + ' '
+  const existingMatch = line.text.match(/^(#{1,6}\s+)/)
+  const existingPrefix = existingMatch?.[1] ?? ''
+  const nextPrefix = existingPrefix === prefix ? '' : prefix
+  const delta = nextPrefix.length - existingPrefix.length
+  const nextAnchor = Math.max(lineStart + nextPrefix.length, from + delta)
 
   const transaction = view.state.update({
-    changes: { from: lineStart, insert: prefix },
-    selection: { anchor: from + prefix.length - (from - lineStart) },
+    changes: { from: lineStart, to: lineStart + existingPrefix.length, insert: nextPrefix },
+    selection: { anchor: offsetInLine < existingPrefix.length ? lineStart + nextPrefix.length : nextAnchor },
     scrollIntoView: true,
   })
   view.dispatch(transaction)

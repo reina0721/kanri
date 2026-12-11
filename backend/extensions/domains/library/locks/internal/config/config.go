@@ -16,16 +16,18 @@ type Settings struct {
 	ArchiveIntervalSeconds  int
 	MaxRoomParticipants     int
 	MaxUpdateHistoryEntries int
+	AllowedOrigins          []string
 }
 
 type rawSettings struct {
-	LocksEnabled            bool `json:"locksEnabled"`
-	DefaultLockTTLMinutes   int  `json:"defaultLockTtlMinutes"`
-	MaxLockTTLMinutes       int  `json:"maxLockTtlMinutes"`
-	CollabEnabled           bool `json:"collabEnabled"`
-	ArchiveIntervalSeconds  int  `json:"archiveIntervalSeconds"`
-	MaxRoomParticipants     int  `json:"maxRoomParticipants"`
-	MaxUpdateHistoryEntries int  `json:"maxUpdateHistoryEntries"`
+	LocksEnabled            bool     `json:"locksEnabled"`
+	DefaultLockTTLMinutes   int      `json:"defaultLockTtlMinutes"`
+	MaxLockTTLMinutes       int      `json:"maxLockTtlMinutes"`
+	CollabEnabled           bool     `json:"collabEnabled"`
+	ArchiveIntervalSeconds  int      `json:"archiveIntervalSeconds"`
+	MaxRoomParticipants     int      `json:"maxRoomParticipants"`
+	MaxUpdateHistoryEntries int      `json:"maxUpdateHistoryEntries"`
+	AllowedOrigins          []string `json:"allowedOrigins"`
 }
 
 func Defaults() Settings {
@@ -60,6 +62,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		ArchiveIntervalSeconds:  loaded.ArchiveIntervalSeconds,
 		MaxRoomParticipants:     loaded.MaxRoomParticipants,
 		MaxUpdateHistoryEntries: loaded.MaxUpdateHistoryEntries,
+		AllowedOrigins:          loaded.AllowedOrigins,
 	}
 	if out.DefaultLockTTLMinutes < 1 || out.DefaultLockTTLMinutes > 1440 {
 		out.DefaultLockTTLMinutes = d.DefaultLockTTLMinutes
@@ -100,6 +103,7 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "archiveIntervalSeconds", Type: runtimecfg.TypeInt, Default: 300, Min: &minArch, Max: &maxArch, HotReload: true},
 			{Key: "maxRoomParticipants", Type: runtimecfg.TypeInt, Default: 32, Min: &minPart, Max: &maxPart, HotReload: true},
 			{Key: "maxUpdateHistoryEntries", Type: runtimecfg.TypeInt, Default: 2000, Min: &minHist, Max: &maxHist, HotReload: true},
+			{Key: "allowedOrigins", Type: runtimecfg.TypeStringList, Default: []string{}, HotReload: true},
 		},
 	}
 }

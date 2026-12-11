@@ -91,6 +91,7 @@ export interface Team {
   parentTeamId?: string
   ancestorTeamIds: string[]
   memberCount: number
+  memberRole?: string
   createdAt: string
   updatedAt: string
 }
@@ -262,6 +263,27 @@ export interface NodeACLPolicy {
   approvalRequired: boolean
   allowedCidrs: string[]
   updatedAt?: string
+  effective?: {
+    inheritParent: boolean
+    requireStepUp2FA: boolean
+    approvalRequired: boolean
+    allowedCidrs: string[]
+  }
+}
+
+export interface DLPStatus {
+  clientIp: string
+  downloadIpAllowed: boolean
+  syncIpAllowed: boolean
+  requireStepUpOnAclChange: boolean
+  requireStepUpOnSensitiveDownload: boolean
+  stepUpTtlMinutes: number
+  activeGrants: Array<{
+    scope: string
+    targetId: string
+    method: string
+    expiresAt: string
+  }>
 }
 
 export interface ACLExplainResponse {
@@ -648,9 +670,11 @@ export interface RedactedInfrastructureConfig {
   configPath: string
   envOverrides: string[]
   database: {
-    mode: 'embedded' | 'mongodb' | string
+    mode: 'embedded' | 'mongodb' | 'postgres' | string
     embeddedPath?: string
     uri?: string
+    dsn?: string
+    hasDsn?: boolean
     name?: string
     username?: string
     hasPassword: boolean
@@ -765,22 +789,47 @@ export const adminUnlockUser = (uid: number) =>
     url: `/api/v1/admin/users/${uid}/unlock`,
   })
 
-export const adminResetUserPassword = (
+export async function adminResetUserPassword(
   uid: number,
   body: { newPassword: string; revokeSessions?: boolean },
-) =>
-  apiRequest<{ uid: number; revokedSessions: boolean }>({
+): Promise<{ uid: number; revokedSessions: boolean }> {
+  const res = await apiRequest<{
+    uid: number
+    revokedSessions?: boolean
+    sessionsRevoked?: boolean
+  }>({
     method: 'POST',
     url: `/api/v1/admin/users/${uid}/password-reset`,
     data: body,
   })
+  return {
+    uid: res.uid,
+    revokedSessions: Boolean(res.revokedSessions ?? res.sessionsRevoked),
+  }
+}
+
+interface RawUserSessionDTO extends Partial<UserSessionInfo> {
+  maskedIp?: string
+  lastSeenAt?: string
+}
 
 export async function adminListUserSessions(uid: number): Promise<UserSessionInfo[]> {
-  const data = await apiRequest<UserSessionInfo[] | { items?: UserSessionInfo[] }>({
+  const data = await apiRequest<RawUserSessionDTO[] | { items?: RawUserSessionDTO[] }>({
     method: 'GET',
     url: `/api/v1/admin/users/${uid}/sessions`,
   })
-  return unwrapList(data)
+  return unwrapList(data).map((item) => ({
+    sessionId: item.sessionId ?? '',
+    userAgent: item.userAgent,
+    deviceType: item.deviceType,
+    ip: item.ip ?? item.maskedIp,
+    country: item.country,
+    city: item.city,
+    trusted: item.trusted,
+    createdAt: item.createdAt ?? '',
+    lastUsedAt: item.lastUsedAt ?? item.lastSeenAt ?? item.createdAt ?? '',
+    expiresAt: item.expiresAt ?? '',
+  }))
 }
 
 export const adminLogoutAllUserSessions = (uid: number) =>
@@ -789,12 +838,26 @@ export const adminLogoutAllUserSessions = (uid: number) =>
     url: `/api/v1/admin/users/${uid}/logout-all`,
   })
 
+interface RawUserPATDTO extends Partial<UserPATInfo> {
+  id?: string
+  tokenPrefix?: string
+}
+
 export async function adminListUserTokens(accountId: string): Promise<UserPATInfo[]> {
-  const data = await apiRequest<UserPATInfo[] | { items?: UserPATInfo[] }>({
+  const data = await apiRequest<RawUserPATDTO[] | { items?: RawUserPATDTO[] }>({
     method: 'GET',
     url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/tokens`,
   })
-  return unwrapList(data)
+  return unwrapList(data).map((item) => ({
+    tokenId: item.tokenId ?? item.id ?? '',
+    name: item.name ?? '',
+    prefix: item.prefix ?? item.tokenPrefix ?? '',
+    scopes: item.scopes ?? [],
+    expiresAt: item.expiresAt ?? null,
+    lastUsedAt: item.lastUsedAt ?? null,
+    revokedAt: item.revokedAt ?? null,
+    createdAt: item.createdAt ?? '',
+  }))
 }
 
 export const adminRevokeUserToken = (accountId: string, tokenId: string) =>
@@ -904,12 +967,18 @@ export const batchMutateTeamMembers = (
     data: body,
   })
 
+type RawUserTeamDTO = Team | { team: Team; role?: string }
+
 export async function adminListUserTeams(accountId: string): Promise<Team[]> {
-  const data = await apiRequest<Team[] | { items?: Team[] }>({
+  const data = await apiRequest<RawUserTeamDTO[] | { items?: RawUserTeamDTO[] }>({
     method: 'GET',
     url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/teams`,
   })
-  return unwrapList(data)
+  return unwrapList(data).map((item) =>
+    'team' in item && item.team
+      ? { ...item.team, memberRole: item.role ?? item.team.memberRole }
+      : (item as Team),
+  )
 }
 
 export const adminRemoveAllUserTeams = (accountId: string) =>
@@ -1185,6 +1254,30 @@ export const revokeAllUserDirectACL = (accountId: string) =>
   apiRequest<{ accountId: string; revokedCount: number }>({
     method: 'DELETE',
     url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/acl-audit`,
+  })
+
+export const getDLPStatus = () =>
+  apiRequest<DLPStatus>({
+    method: 'GET',
+    url: '/api/v1/security/dlp/status',
+  })
+
+export const sendStepUpEmailCode = () =>
+  apiRequest<{ sent: boolean; expiresAt?: string }>({
+    method: 'POST',
+    url: '/api/v1/security/step-up/email-code',
+  })
+
+export const verifyStepUpChallenge = (body: {
+  method: 'totp' | 'email'
+  code: string
+  scope?: string
+  targetId?: string
+}) =>
+  apiRequest<{ verified?: boolean; expiresAt?: string; activeGrants?: DLPStatus['activeGrants'] }>({
+    method: 'POST',
+    url: '/api/v1/security/step-up/verify',
+    data: body,
   })
 
 // --- Sync Clients Fleet ---
@@ -1753,6 +1846,25 @@ export const triggerJobSchedule = (scheduleId: string) =>
     url: `/api/v1/admin/jobs/schedules/${encodeURIComponent(scheduleId)}/trigger`,
   })
 
+export const getAdminJob = (jobId: string) =>
+  apiRequest<AdminJobRecord>({
+    method: 'GET',
+    url: `/api/v1/admin/jobs/${encodeURIComponent(jobId)}`,
+  })
+
+export const cancelAdminJob = (jobId: string) =>
+  apiRequest<AdminJobRecord>({
+    method: 'POST',
+    url: `/api/v1/admin/jobs/${encodeURIComponent(jobId)}/cancel`,
+  })
+
+export const retryAdminJob = (jobId: string, resetAttempts = true) =>
+  apiRequest<AdminJobRecord>({
+    method: 'POST',
+    url: `/api/v1/admin/jobs/${encodeURIComponent(jobId)}/retry`,
+    data: { resetAttempts },
+  })
+
 // --- Cluster Health & Nodes ---
 export const listClusterNodes = () =>
   apiRequest<ClusterNodesOverview>({
@@ -1847,6 +1959,78 @@ export const runMaintenanceAction = (
     data: body ?? {},
   })
 
+export interface BackupStoreArtifact {
+  roles: string[]
+  storeId: string
+  driver: string
+  format: string
+  key: string
+  sizeBytes: number
+  sha256: string
+  collections?: string[]
+  docCount: number
+}
+
+export interface BackupRecord {
+  backupId: string
+  status: 'completed' | 'failed' | string
+  targetBlobStoreId: string
+  includeBlobs: boolean
+  artifacts: BackupStoreArtifact[]
+  manifestKey: string
+  manifestSha256: string
+  totalBytes: number
+  actorAccountId?: string
+  errorMessage?: string
+  createdAt: string
+  completedAt?: string | null
+}
+
+export interface BackupVerifyResult {
+  backupId: string
+  valid: boolean
+  verifiedArtifacts: number
+  missingArtifacts?: string[]
+  corruptedArtifacts?: string[]
+  checkedAt: string
+}
+
+export const createMaintenanceBackup = (
+  bearerToken: string,
+  body?: { targetBlobStoreId?: string; includeBlobs?: boolean },
+) =>
+  apiRequest<BackupRecord>({
+    method: 'POST',
+    url: '/api/v1/admin/maintenance/backup',
+    bearerToken,
+    data: body ?? {},
+  })
+
+export async function listMaintenanceBackups(params?: {
+  page?: number
+  pageSize?: number
+}): Promise<{ items: BackupRecord[]; total: number }> {
+  const res = await apiRequest<{ items?: BackupRecord[]; total?: number } | BackupRecord[]>({
+    method: 'GET',
+    url: '/api/v1/admin/maintenance/backups',
+    params: {
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    },
+  })
+  const items = unwrapList(res)
+  const total = !Array.isArray(res) && typeof res?.total === 'number' ? res.total : items.length
+  return { items, total }
+}
+
+export const verifyMaintenanceRestore = (bearerToken: string, backupId: string) =>
+  apiRequest<BackupVerifyResult>({
+    method: 'POST',
+    url: '/api/v1/admin/maintenance/restore/verify',
+    bearerToken,
+    data: { backupId },
+  })
+
 // ---------- Multi-Store Storage Topology ----------
 export type StorageKind = 'datastore' | 'cache' | 'blob' | 'pubsub'
 
@@ -1878,11 +2062,35 @@ export interface DriverMeta {
   fields?: DriverFieldSpec[]
 }
 
+export type StoreLifecycleState =
+  | 'idle'
+  | 'active'
+  | 'replica'
+  | 'syncing'
+  | 'migrating'
+  | 'draining'
+  | string
+
+export type BlobGroupMode = 'single_active' | 'active_standby' | 'read_fallback'
+
+export interface BlobGroupSpec {
+  mode: BlobGroupMode
+  primary: string
+  replicas?: string[]
+  syncWrite?: boolean
+  readStrategy?: 'primary_only' | 'failover' | string
+  failoverEnabled?: boolean
+  writeThrough?: boolean
+}
+
 export interface StoreSpec {
   kind: StorageKind
   driver: string
   label?: string
   config?: Record<string, unknown>
+  budgetBytes?: number
+  warnThresholdPct?: number
+  critThresholdPct?: number
 }
 
 export interface StoreHealth {
@@ -1900,10 +2108,14 @@ export interface RedactedStoreSpec {
   label?: string
   config?: Record<string, unknown>
   hasSecrets?: Record<string, boolean>
+  budgetBytes?: number
+  warnThresholdPct?: number
+  critThresholdPct?: number
   locked: boolean
   lockReason?: string
   usedByRoles?: StorageRole[]
   usedByOwners?: string[]
+  lifecycle?: StoreLifecycleState
   health: StoreHealth
 }
 
@@ -1958,9 +2170,172 @@ export interface TopologySnapshot {
   envOverrides: string[]
   roles: RoleBindings
   roleLocks: Partial<Record<StorageRole, boolean>>
+  blobGroups?: Record<string, BlobGroupSpec>
   stores: RedactedStoreSpec[]
   domains: ResolvedDomainView[]
   drivers: DriverMeta[]
+}
+
+export interface LiveTrafficStats {
+  ingressBytesTotal: number
+  egressBytesTotal: number
+  readOpsTotal: number
+  writeOpsTotal: number
+  deleteOpsTotal: number
+  errorTotal: number
+  ewmaLatencyMs: number
+  circuitState?: string
+}
+
+export interface BlobCompositionStats {
+  casBytes: number
+  casCount: number
+  stagingBytes: number
+  stagingCount: number
+  avatarBytes: number
+  avatarCount: number
+  previewBytes: number
+  previewCount: number
+  orphanBytes: number
+  orphanCount: number
+  incompleteMultiparts: number
+  orphanSampleKeys?: string[]
+}
+
+export interface StoreTelemetry {
+  storeId: string
+  kind: StorageKind
+  driver: string
+  lifecycle: StoreLifecycleState
+  health: StoreHealth
+  budgetBytes?: number
+  usedBytes: number
+  utilizationPct?: number
+  warnThresholdPct?: number
+  critThresholdPct?: number
+  volume?: {
+    totalBytes: number
+    freeBytes: number
+    usedBytes: number
+    inodesTotal?: number
+    inodesFree?: number
+  }
+  engine?: {
+    totalBytes: number
+    dataBytes: number
+    indexBytes: number
+    walBytes?: number
+    connectionsOpen?: number
+    collections?: Array<{ name: string; count: number; sizeBytes: number; indexBytes?: number }>
+  }
+  cacheStats?: {
+    usedMemoryBytes: number
+    maxMemoryBytes: number
+    keyCount: number
+    hitRate?: number
+    evictedKeys?: number
+  }
+  brokerStats?: {
+    connectedClients: number
+    channelsCount: number
+    messagesPublished: number
+    messagesDelivered: number
+    droppedMessages?: number
+  }
+  composition?: BlobCompositionStats
+  traffic: LiveTrafficStats
+  lastScannedAt?: string
+  collectedAt: string
+}
+
+export type MobilityJobKind =
+  | 'blob_delta_clone'
+  | 'blob_online_migrate'
+  | 'blob_replica_sync'
+  | 'blob_bitrot_scrub'
+  | 'blob_tier_rebalance'
+  | 'datastore_snapshot_clone'
+  | 'datastore_online_migrate'
+  | 'cache_switch'
+  | 'pubsub_switch'
+
+export type MobilityJobStatus =
+  | 'pending'
+  | 'preflight'
+  | 'running'
+  | 'paused'
+  | 'verifying'
+  | 'awaiting_cutover'
+  | 'completed'
+  | 'rolled_back'
+  | 'failed'
+  | 'canceled'
+  | string
+
+export interface MobilityJobOptions {
+  owners?: string[]
+  bindRole?: StorageRole | ''
+  groupId?: string
+  redactPii?: boolean
+  deleteSourceAfter?: boolean
+  allowSplitTxPartners?: boolean
+  maxMBps?: number
+  maxIOPS?: number
+  concurrency?: number
+  coldThresholdDays?: number
+  autoCutover?: boolean
+}
+
+export interface MobilityJobProgress {
+  totalItems: number
+  processedItems: number
+  skippedItems: number
+  failedItems: number
+  totalBytes: number
+  processedBytes: number
+  verifiedItems: number
+  healedItems?: number
+  currentPhase?: string
+  currentItem?: string
+  lastCursor?: string
+  sourceHashes?: Record<string, string>
+  targetHashes?: Record<string, string>
+  corruptKeys?: string[]
+  backoffEvents?: number
+}
+
+export interface MobilityJobRecord {
+  jobId: string
+  kind: MobilityJobKind
+  status: MobilityJobStatus
+  sourceStoreId: string
+  targetStoreId?: string
+  options: MobilityJobOptions
+  progress: MobilityJobProgress
+  actorAccountId?: string
+  errorMessage?: string
+  createdAt: number
+  startedAt?: number | null
+  updatedAt: number
+  completedAt?: number | null
+}
+
+export interface MobilityPreviewResult {
+  allowed: boolean
+  blockedReasons?: string[]
+  warnings?: string[]
+  txPartnerWarnings?: string[]
+  collections?: string[]
+  estimatedItems: number
+  estimatedBytes: number
+  recommendedMode?: string
+}
+
+export interface CreateMobilityJobInput {
+  kind: MobilityJobKind
+  sourceStoreId: string
+  targetStoreId?: string
+  options?: MobilityJobOptions
 }
 
 export interface StorageProbeResult {
@@ -2086,11 +2461,157 @@ export const applyAdminStorageBindings = (
     data: body,
   })
 
+export const getAdminStorageStoreTelemetry = (storeId: string) =>
+  apiRequest<StoreTelemetry>({
+    method: 'GET',
+    url: `/api/v1/admin/storage/stores/${encodeURIComponent(storeId)}/telemetry`,
+  })
+
+export const triggerAdminStorageInventoryScan = (
+  bearerToken: string,
+  storeId: string,
+  sync = false,
+) =>
+  apiRequest<{
+    queued: boolean
+    jobId?: string
+    storeId: string
+    composition?: BlobCompositionStats
+  }>({
+    method: 'POST',
+    url: `/api/v1/admin/storage/stores/${encodeURIComponent(storeId)}/inventory-scan`,
+    bearerToken,
+    params: sync ? { sync: 'true' } : undefined,
+  })
+
+export const cleanupAdminStorageStoreOrphans = (bearerToken: string, storeId: string) =>
+  apiRequest<{
+    storeId: string
+    deletedObjects: number
+    reclaimedBytes: number
+    abortedMultiparts: number
+  }>({
+    method: 'POST',
+    url: `/api/v1/admin/storage/stores/${encodeURIComponent(storeId)}/orphans/cleanup`,
+    bearerToken,
+  })
+
+export async function listAdminStorageBlobGroups(): Promise<Record<string, BlobGroupSpec>> {
+  const res = await apiRequest<{ items?: Record<string, BlobGroupSpec> }>({
+    method: 'GET',
+    url: '/api/v1/admin/storage/blob-groups',
+  })
+  return res.items ?? {}
+}
+
+export const upsertAdminStorageBlobGroup = (
+  bearerToken: string,
+  groupId: string,
+  spec: BlobGroupSpec,
+) =>
+  apiRequest<TopologySnapshot>({
+    method: 'PUT',
+    url: `/api/v1/admin/storage/blob-groups/${encodeURIComponent(groupId)}`,
+    bearerToken,
+    data: spec,
+  })
+
+export const deleteAdminStorageBlobGroup = (bearerToken: string, groupId: string) =>
+  apiRequest<TopologySnapshot>({
+    method: 'DELETE',
+    url: `/api/v1/admin/storage/blob-groups/${encodeURIComponent(groupId)}`,
+    bearerToken,
+  })
+
+export const previewAdminStorageMobility = (
+  bearerToken: string,
+  body: CreateMobilityJobInput,
+) =>
+  apiRequest<MobilityPreviewResult>({
+    method: 'POST',
+    url: '/api/v1/admin/storage/mobility/preview',
+    bearerToken,
+    data: body,
+  })
+
+export const createAdminStorageMobilityJob = (
+  bearerToken: string,
+  body: CreateMobilityJobInput,
+) =>
+  apiRequest<MobilityJobRecord>({
+    method: 'POST',
+    url: '/api/v1/admin/storage/mobility/jobs',
+    bearerToken,
+    data: body,
+  })
+
+export async function listAdminStorageMobilityJobs(params?: {
+  status?: string
+  kind?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: MobilityJobRecord[]; total: number }> {
+  const res = await apiRequest<{ items?: MobilityJobRecord[]; total?: number } | MobilityJobRecord[]>({
+    method: 'GET',
+    url: '/api/v1/admin/storage/mobility/jobs',
+    params: {
+      status: params?.status || undefined,
+      kind: params?.kind || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    },
+  })
+  const items = unwrapList(res)
+  const total = !Array.isArray(res) && typeof res?.total === 'number' ? res.total : items.length
+  return { items, total }
+}
+
+export const getAdminStorageMobilityJob = (jobId: string) =>
+  apiRequest<MobilityJobRecord>({
+    method: 'GET',
+    url: `/api/v1/admin/storage/mobility/jobs/${encodeURIComponent(jobId)}`,
+  })
+
+export const pauseAdminStorageMobilityJob = (bearerToken: string, jobId: string) =>
+  apiRequest<MobilityJobRecord>({
+    method: 'POST',
+    url: `/api/v1/admin/storage/mobility/jobs/${encodeURIComponent(jobId)}/pause`,
+    bearerToken,
+  })
+
+export const resumeAdminStorageMobilityJob = (bearerToken: string, jobId: string) =>
+  apiRequest<MobilityJobRecord>({
+    method: 'POST',
+    url: `/api/v1/admin/storage/mobility/jobs/${encodeURIComponent(jobId)}/resume`,
+    bearerToken,
+  })
+
+export const cancelAdminStorageMobilityJob = (bearerToken: string, jobId: string) =>
+  apiRequest<MobilityJobRecord>({
+    method: 'POST',
+    url: `/api/v1/admin/storage/mobility/jobs/${encodeURIComponent(jobId)}/cancel`,
+    bearerToken,
+  })
+
+export const cutoverAdminStorageMobilityJob = (bearerToken: string, jobId: string) =>
+  apiRequest<MobilityJobRecord>({
+    method: 'POST',
+    url: `/api/v1/admin/storage/mobility/jobs/${encodeURIComponent(jobId)}/cutover`,
+    bearerToken,
+  })
+
+export const rollbackAdminStorageMobilityJob = (bearerToken: string, jobId: string) =>
+  apiRequest<MobilityJobRecord>({
+    method: 'POST',
+    url: `/api/v1/admin/storage/mobility/jobs/${encodeURIComponent(jobId)}/rollback`,
+    bearerToken,
+  })
+
 // ---------- Initial Setup & Runtime Overview ----------
 export interface SetupDefaults {
   dataDir: string
   configPath: string
-  dbMode: 'embedded' | 'mongodb'
+  dbMode: 'embedded' | 'mongodb' | 'postgres'
   embeddedPath: string
   dbName: string
   cacheMode: 'memory' | 'redis'
@@ -2133,9 +2654,10 @@ export interface SetupProbeResult {
 }
 
 export interface SetupDatabaseConfig {
-  mode: 'embedded' | 'mongodb'
+  mode: 'embedded' | 'mongodb' | 'postgres'
   embeddedPath?: string
   uri?: string
+  dsn?: string
   name?: string
   username?: string
   password?: string

@@ -78,6 +78,7 @@ Driver integration leaves contribute `storage.DriverFactory` implementations to 
 | `pubsub` | `nats` | `pubsub:stream` | `addr` | — |
 
 - **Secret Redaction and Preservation**: API snapshots omit every key listed in `DriverMeta.SecretFields` and report presence in `hasSecrets`. When probing or updating an existing `storeId` with the same `(kind, driver)`, empty secret fields inherit the currently persisted credential instead of clearing it.
+- **S3 Upload Transport Policy & Same-Origin Relay**: `storage.quotas.uploadTransportMode` (default `proxy`, hot-reloadable to `auto` or `direct`) and optional per-store S3 `uploadMode` (`inherit`, `proxy`, `auto`, `direct`) govern how clients upload bytes to remote object stores. In `proxy` mode (and as `fallbackGrant` in `auto` mode), `domains/storage/blobs` mints HMAC-signed `relay1.` tokens routed through same-origin `PUT /api/v1/storage/direct/{token}` using `objectstore.Store.PutObject` and optional `objectstore.PartUploader.UploadPart`, eliminating mandatory S3 bucket CORS configuration while preserving pinned session `storeId` continuity across live pool switches. When `publicBaseUrl` is configured on an S3 store, direct presigned URLs sign against `publicBaseUrl` while server-to-S3 calls stay on internal `endpoint`.
 - **Active-Kind Filtering**: During `Registry.Init` and `Registry.ApplyBindings`, store kinds with neither a compiled driver nor a requesting descriptor in the active catalog profile (such as `datamaintain` or `realtimegateway`) are skipped rather than failing startup.
 
 ## 4. Domain Storage Descriptors (`storage.descriptors@1`)
@@ -99,15 +100,16 @@ Each physical PostgreSQL store owns a connection pool. Its default pgx query mod
 | --- | --- | --- | --- | --- | --- | --- |
 | `system.jobs` | `serverfull`, `asyncworker` | `jobs` | `datastore` | `5` | `background-jobs`, `background-job-schedules` | — |
 | `system.auditstore` | `serverfull` | `audit` | `datastore` | `8` | `audit-facts` | — |
-| `system.maintenance` | `datamaintain` | `config` | `datastore` | `9` | `maintenance-checkpoints` | — |
+| `system.maintenance` | `serverfull`, `datamaintain` | `config` | `datastore` | `9` | `maintenance-checkpoints`, `maintenance-reports`, `maintenance-backups` | — |
+| `platform.domainevents` | `serverfull`, `asyncworker` | `jobs` | `datastore` | `9` | `domain_outbox_events` | — |
 | `domains.rbac` | `serverfull` | `data` | `datastore` | `10` | `rbac-api-lists`, `rbac-roles`, `rbac_role_assignments` | — |
 | `domains.accounts` | `serverfull` | `data` | `datastore` | `20` | `user-auths`, `user_sessions`, `sequence-values`, `registration-policies`, `entrance-quiz-bank`, `entrance-quiz-passes`, `factor-reset-receipts` | `domains.profiles`, `domains.invitations`, `domains.verification` |
-| `domains.profiles` | `serverfull` | `data` | `datastore` | `21` | `user-infos`, `user-settings` | `domains.accounts` |
+| `domains.profiles` | `serverfull` | `data` | `datastore`, `blob` | `21` | `user-infos`, `user-settings` | `domains.accounts` |
 | `domains.invitations` | `serverfull` | `data` | `datastore` | `22` | `user-invitation-codes` | `domains.accounts` |
 | `domains.pats` | `serverfull` | `data` | `datastore` | `23` | `personal-access-tokens` | — |
 | `domains.verification` | `serverfull` | `data` | `datastore` | `30` | `general-email-verification-codes`, `general-2fa-email-verification-codes`, `user-totp-authenticators`, `magic-login-tokens`, `verification-delivery-statements` | `domains.accounts` |
 | `domains.teams` | `serverfull` | `data` | `datastore` | `40` | `org_teams`, `org_team_members`, `org_team_state` | — |
-| `domains.blobs` | `serverfull`, `asyncworker` | `data` | `datastore`, `blob` | `42` | `storage_blobs`, `storage_upload_sessions` | — |
+| `domains.blobs` | `serverfull`, `asyncworker` | `data` | `datastore`, `blob` | `42` | `storage_blobs`, `storage_upload_sessions`, `blob_placements`, `store_inventory_snapshots`, `blob_mobility_leases` | — |
 | `domains.acl` | `serverfull` | `data` | `datastore` | `44` | `acl_rules`, `acl_node_policies`, `acl_presets`, `acl_epochs` | `domains.spaces` |
 | `domains.dlp` | `serverfull` | `data` | `datastore` | `45` | `dlp_stepup_grants`, `dlp_stepup_challenges` | — |
 | `domains.spaces` | `serverfull`, `asyncworker` | `data` | `datastore` | `46` | `kb_spaces`, `kb_nodes`, `kb_node_versions`, `kb_space_revisions`, `kb_shares`, `kb_bookmarks` | `domains.acl` |
@@ -119,6 +121,7 @@ Each physical PostgreSQL store owns a connection pool. Its default pgx query mod
 | `domains.notifications` | `serverfull`, `asyncworker` | `data` | `datastore` | `52` | `user_notifications`, `user_notification_prefs`, `user_push_devices` | — |
 | `domains.comments` | `serverfull` | `data` | `datastore` | `53` | `kb_comments` | — |
 | `domains.webhooks` | `serverfull`, `asyncworker` | `data` | `datastore` | `54` | `webhook_subscriptions`, `webhook_deliveries` | — |
+| `domains.storageadmin` | `serverfull`, `asyncworker` | `config` | `datastore` | `155` | `storage_mobility_jobs` | — |
 | `domains.systemupdate` | `serverfull` | `config` | `datastore` | `160` | `system-update-config`, `system-update-operations` | — |
 | `domains.runtimeconfig` | `serverfull`, `asyncworker` | `config` | `datastore` | `165` | `runtime-settings`, `runtime-setting-revisions`, `feature-flags`, `feature-flag-revisions` | — |
 
@@ -171,7 +174,7 @@ Domain and system packages interact exclusively with `contracts/infra/datastore`
 3. Probes every newly targeted physical store (`DriverFactory.Probe`).
 4. Reads target `CollectionStats` for changed datastore owners (`targetCollections`, `targetHasData`).
 5. Computes `consistencyBefore`, `consistencyAfter`, and `splitPartners`.
-6. Sets `requiresRestart: true` whenever `roles.config`, `roles.pubsub`, any owner with `DefaultRole == config`, or any `pubsub` binding changes.
+6. Sets `requiresRestart: true` whenever `roles.config` or any owner with `DefaultRole == config` changes. `roles.cache` switches live with dual-read drain grace (`cacheHandle`) and `roles.pubsub` switches live via SHA-256 deduplicated dual-publish bridging (`defaultBrokerFacade.BeginBridge`).
 
 ### Atomic Apply (`PUT /api/v1/admin/storage/bindings`)
 
@@ -181,26 +184,35 @@ Domain and system packages interact exclusively with `contracts/infra/datastore`
 - **Zero-Restart Hot-Switch Path (`requiresRestart == false`)**:
   1. Opens any newly referenced physical stores for active profile kinds (closing newly opened stores on error).
   2. Executes `desc.Prepare(ctx, targetStore)` for every switched datastore owner before routing traffic.
-  3. Atomically persists `topology.json`.
-  4. Atomically swaps each affected owner's `dsHandle` pointer and invokes all registered `OnSwitch` callbacks to flush domain-local L1 caches.
-  5. Closes stores that are no longer referenced by any role or domain binding and marks them `idle`.
-  6. Publishes a best-effort `storage.topology.switched` notice on pub/sub channel `storage:topology-changed`.
-- **Non-Migration Boundary**: Switching a store binding changes future reads and writes immediately; it never copies historical records from the previous store.
+  3. Atomically persists `topology.json` and mirrors the versioned topology snapshot into `system_topology_snapshots` in the `config` datastore.
+  4. Atomically swaps each affected owner's `dsHandle` / `blobHandle` / `cacheHandle` / `pubsub` bridge pointer and invokes all registered `OnSwitch` callbacks to flush domain-local L1 caches.
+  5. Closes stores that are no longer referenced by any role, `blobGroup`, or domain binding and marks their lifecycle `idle`.
+  6. Publishes a `storage.topology.switched` notice on pub/sub channel `storage:topology-changed`; peer replicas reload the mirrored snapshot automatically without restart.
+- **Managed Data Mobility**: Binding switches remain instant and non-blocking; moving or cloning existing datasets uses the checkpointed, rate-limited Data Mobility Engine (`/api/v1/admin/storage/mobility/*`).
 
-## 9. Storage Administration and Setup HTTP APIs
+## 9. Storage Administration, Telemetry, BlobGroups, and Mobility HTTP APIs
 
 All `/api/v1/admin/storage/*` responses set `Cache-Control: no-store`.
 
 | Method & Path | Auth & Permission | Audit Action | Purpose |
 | --- | --- | --- | --- |
-| `GET /api/v1/admin/storage/topology` | Session or Bearer (`admin.storage.read`) | — | Redacted topology snapshot, live store health, domain consistency modes, and locks |
+| `GET /api/v1/admin/storage/topology` | Session or Bearer (`admin.storage.read`) | — | Redacted topology snapshot, decoupled store health and lifecycle, `blobGroups`, domain consistency modes, and locks |
 | `GET /api/v1/admin/storage/drivers` | Session or Bearer (`admin.storage.read`) | — | Compiled driver catalog and dynamic form field schemas |
 | `POST /api/v1/admin/storage/stores/probe` | `RequireBearerOnly` (`admin.storage.write`) | — | Live connectivity probe with optional existing-store secret inheritance |
 | `POST /api/v1/admin/storage/stores` | `RequireBearerOnly` (`admin.storage.write`) | `storage.store.upsert` | Probe and register a new named physical store |
 | `PUT /api/v1/admin/storage/stores/{storeId}` | `RequireBearerOnly` (`admin.storage.write`) | `storage.store.upsert` | Probe, update, and re-open an active store while preserving omitted secrets |
 | `DELETE /api/v1/admin/storage/stores/{storeId}` | `RequireBearerOnly` (`admin.storage.write`) | `storage.store.delete` | Delete an unreferenced, unlocked store (`409` if referenced) |
+| `GET /api/v1/admin/storage/stores/{storeId}/telemetry` | Session or Bearer (`admin.storage.read`) | — | Per-node capacity, physical volume/soft budget, atomic live I/O counters, 5-layer blob composition, and DB/cache/broker engine stats |
+| `POST /api/v1/admin/storage/stores/{storeId}/inventory-scan` | `RequireBearerOnly` (`admin.storage.write`) | `storage.inventory.scan` | Queue (`QueueHeavy`) or synchronously run (`?sync=true`) 5-layer bucket composition inventory scan |
+| `POST /api/v1/admin/storage/stores/{storeId}/orphans/cleanup` | `RequireBearerOnly` (`admin.storage.write`) | `storage.orphans.cleanup` | Reclaim lease-safe orphan objects and incomplete multipart uploads past `storage.telemetry.orphanGraceHours` |
+| `GET /api/v1/admin/storage/blob-groups` | Session or Bearer (`admin.storage.read`) | — | List configured multi-pool `blobGroups` (`single_active`, `active_standby`, `read_fallback`) |
+| `PUT/DELETE /api/v1/admin/storage/blob-groups/{groupId}` | `RequireBearerOnly` (`admin.storage.write`) | `storage.blob_group.upsert` / `delete` | Configure or remove a multi-pool object storage coordination group |
+| `POST /api/v1/admin/storage/mobility/preview` | `RequireBearerOnly` (`admin.storage.write`) | — | Dry-run impact preview including `TxPartners` warnings and estimated volume |
+| `GET/POST /api/v1/admin/storage/mobility/jobs` | Read: Session/Bearer; Create: `RequireBearerOnly` | `storage.mobility.create` | List or launch checkpointed, rate-limited blob, datastore, cache, or pub/sub mobility jobs |
+| `GET /api/v1/admin/storage/mobility/jobs/{jobId}` | Session or Bearer (`admin.storage.read`) | — | Inspect job progress, verification hashes, healed/corrupt keys, and phase |
+| `POST /api/v1/admin/storage/mobility/jobs/{jobId}/{pause,resume,cancel,cutover,rollback}` | `RequireBearerOnly` (`admin.storage.write`) | `storage.mobility.*` | Control active mobility jobs, confirm cutover, or roll back bindings |
 | `POST /api/v1/admin/storage/bindings/preview` | `RequireBearerOnly` (`admin.storage.write`) | — | Dry-run impact analysis before committing role or domain binding changes |
 | `PUT /api/v1/admin/storage/bindings` | `RequireBearerOnly` (`admin.storage.write`) | `storage.bindings.apply` | Prepare target schemas, persist `topology.json`, and hot-switch or stage restart |
 
-- **Error Codes (`storageadmin.*`)**: `storageadmin.unavailable` (`503`), `storageadmin.invalid_store_id` (`422`), `storageadmin.unknown_driver` (`422`), `storageadmin.store_not_found` (`404`), `storageadmin.store_in_use` (`409`), `storageadmin.key_locked` (`403`), `storageadmin.probe_failed` (`422`), `storageadmin.binding_blocked` (`422`), `storageadmin.apply_failed` (`500`).
+- **Error Codes (`storageadmin.*`)**: `storageadmin.unavailable` (`503`), `storageadmin.invalid_store_id` (`422`), `storageadmin.unknown_driver` (`422`), `storageadmin.store_not_found` (`404`), `storageadmin.store_in_use` (`409`), `storageadmin.store_leased` (`409`), `storageadmin.key_locked` (`403`), `storageadmin.probe_failed` (`422`), `storageadmin.binding_blocked` (`422`), `storageadmin.invalid_job` (`422`), `storageadmin.job_not_found` (`404`), `storageadmin.invalid_transition` (`409`), `storageadmin.concurrency_limit` (`429`), `storageadmin.apply_failed` (`500`).
 - **Setup Mode & Legacy Adapter**: During initial Setup Mode, `GET /api/v1/system/setup/drivers` and `POST /api/v1/system/setup/probe-store` expose heterogeneous driver schemas and probing directly via `storage.driver-catalog@1`. Legacy endpoints (`/api/v1/system/setup/test-*`, `/api/v1/admin/system/infrastructure*`) map through `setup.LegacyConfigAdapter` onto `TopologyFileStore` and `DriverCatalog`.

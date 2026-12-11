@@ -21,69 +21,92 @@ type Settings struct {
 	ExternalServiceURL     string
 	ExternalServiceToken   string
 	ExternalTimeoutSeconds int
-	AllowedInternalCIDRs   []string
-	EnableExternalFallback bool
-	PrewarmOnUpload        bool
+	AllowedInternalCIDRs       []string
+	EnableExternalFallback     bool
+	PrewarmOnUpload            bool
+	CJKFontPath                string
+	FailClosedOnWatermarkError bool
+	ArtifactRetentionDays      int
+	ArtifactMaxBytes           int64
+	ArtifactEvictIntervalHours int
 }
 
 type rawSettings struct {
-	Enabled                bool    `json:"enabled"`
-	WatermarkEnabled       bool    `json:"watermarkEnabled"`
-	WatermarkOpacity       float64 `json:"watermarkOpacity"`
-	WatermarkRotation      int     `json:"watermarkRotation"`
-	WatermarkFontSize      int     `json:"watermarkFontSize"`
-	MaxPages               int     `json:"maxPages"`
-	ThumbnailMaxSize       int     `json:"thumbnailMaxSize"`
-	ExternalServiceURL     string  `json:"externalServiceUrl"`
-	ExternalServiceToken   string  `json:"externalServiceToken"`
-	ExternalTimeoutSeconds int     `json:"externalTimeoutSeconds"`
-	AllowedInternalCIDRs   string  `json:"allowedInternalCidrs"`
-	EnableExternalFallback bool    `json:"enableExternalFallback"`
-	PrewarmOnUpload        bool    `json:"prewarmOnUpload"`
+	Enabled                    bool    `json:"enabled"`
+	WatermarkEnabled           bool    `json:"watermarkEnabled"`
+	WatermarkOpacity           float64 `json:"watermarkOpacity"`
+	WatermarkRotation          int     `json:"watermarkRotation"`
+	WatermarkFontSize          int     `json:"watermarkFontSize"`
+	MaxPages                   int     `json:"maxPages"`
+	ThumbnailMaxSize           int     `json:"thumbnailMaxSize"`
+	ExternalServiceURL         string  `json:"externalServiceUrl"`
+	ExternalServiceToken       string  `json:"externalServiceToken"`
+	ExternalTimeoutSeconds     int     `json:"externalTimeoutSeconds"`
+	AllowedInternalCIDRs       string  `json:"allowedInternalCidrs"`
+	EnableExternalFallback     bool    `json:"enableExternalFallback"`
+	PrewarmOnUpload            bool    `json:"prewarmOnUpload"`
+	CJKFontPath                string  `json:"cjkFontPath"`
+	FailClosedOnWatermarkError bool    `json:"failClosedOnWatermarkError"`
+	ArtifactRetentionDays      int     `json:"artifactRetentionDays"`
+	ArtifactMaxBytes           int64   `json:"artifactMaxBytes"`
+	ArtifactEvictIntervalHours int     `json:"artifactEvictIntervalHours"`
 }
 
 func Defaults() Settings {
 	return Settings{
-		Enabled:                true,
-		WatermarkEnabled:       true,
-		WatermarkOpacity:       0.25,
-		WatermarkRotation:      -35,
-		WatermarkFontSize:      28,
-		MaxPages:               200,
-		ThumbnailMaxSize:       320,
-		ExternalTimeoutSeconds: 60,
-		PrewarmOnUpload:        true,
+		Enabled:                    true,
+		WatermarkEnabled:           true,
+		WatermarkOpacity:           0.25,
+		WatermarkRotation:          -35,
+		WatermarkFontSize:          28,
+		MaxPages:                   200,
+		ThumbnailMaxSize:           320,
+		ExternalTimeoutSeconds:     60,
+		PrewarmOnUpload:            true,
+		FailClosedOnWatermarkError: true,
+		ArtifactRetentionDays:      30,
+		ArtifactMaxBytes:           0,
+		ArtifactEvictIntervalHours: 6,
 	}
 }
 
 func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	d := Defaults()
 	raw := rawSettings{
-		Enabled:                d.Enabled,
-		WatermarkEnabled:       d.WatermarkEnabled,
-		WatermarkOpacity:       d.WatermarkOpacity,
-		WatermarkRotation:      d.WatermarkRotation,
-		WatermarkFontSize:      d.WatermarkFontSize,
-		MaxPages:               d.MaxPages,
-		ThumbnailMaxSize:       d.ThumbnailMaxSize,
-		ExternalTimeoutSeconds: d.ExternalTimeoutSeconds,
-		PrewarmOnUpload:        d.PrewarmOnUpload,
+		Enabled:                    d.Enabled,
+		WatermarkEnabled:           d.WatermarkEnabled,
+		WatermarkOpacity:           d.WatermarkOpacity,
+		WatermarkRotation:          d.WatermarkRotation,
+		WatermarkFontSize:          d.WatermarkFontSize,
+		MaxPages:                   d.MaxPages,
+		ThumbnailMaxSize:           d.ThumbnailMaxSize,
+		ExternalTimeoutSeconds:     d.ExternalTimeoutSeconds,
+		PrewarmOnUpload:            d.PrewarmOnUpload,
+		FailClosedOnWatermarkError: d.FailClosedOnWatermarkError,
+		ArtifactRetentionDays:      d.ArtifactRetentionDays,
+		ArtifactMaxBytes:           d.ArtifactMaxBytes,
+		ArtifactEvictIntervalHours: d.ArtifactEvictIntervalHours,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, raw)
 	out := Settings{
-		Enabled:                loaded.Enabled,
-		WatermarkEnabled:       loaded.WatermarkEnabled,
-		WatermarkOpacity:       loaded.WatermarkOpacity,
-		WatermarkRotation:      loaded.WatermarkRotation,
-		WatermarkFontSize:      loaded.WatermarkFontSize,
-		MaxPages:               loaded.MaxPages,
-		ThumbnailMaxSize:       loaded.ThumbnailMaxSize,
-		ExternalServiceURL:     strings.TrimRight(strings.TrimSpace(loaded.ExternalServiceURL), "/"),
-		ExternalServiceToken:   strings.TrimSpace(loaded.ExternalServiceToken),
-		ExternalTimeoutSeconds: loaded.ExternalTimeoutSeconds,
-		AllowedInternalCIDRs:   splitCSV(loaded.AllowedInternalCIDRs),
-		EnableExternalFallback: loaded.EnableExternalFallback,
-		PrewarmOnUpload:        loaded.PrewarmOnUpload,
+		Enabled:                    loaded.Enabled,
+		WatermarkEnabled:           loaded.WatermarkEnabled,
+		WatermarkOpacity:           loaded.WatermarkOpacity,
+		WatermarkRotation:          loaded.WatermarkRotation,
+		WatermarkFontSize:          loaded.WatermarkFontSize,
+		MaxPages:                   loaded.MaxPages,
+		ThumbnailMaxSize:           loaded.ThumbnailMaxSize,
+		ExternalServiceURL:         strings.TrimRight(strings.TrimSpace(loaded.ExternalServiceURL), "/"),
+		ExternalServiceToken:       strings.TrimSpace(loaded.ExternalServiceToken),
+		ExternalTimeoutSeconds:     loaded.ExternalTimeoutSeconds,
+		AllowedInternalCIDRs:       splitCSV(loaded.AllowedInternalCIDRs),
+		EnableExternalFallback:     loaded.EnableExternalFallback,
+		PrewarmOnUpload:            loaded.PrewarmOnUpload,
+		CJKFontPath:                strings.TrimSpace(loaded.CJKFontPath),
+		FailClosedOnWatermarkError: loaded.FailClosedOnWatermarkError,
+		ArtifactRetentionDays:      loaded.ArtifactRetentionDays,
+		ArtifactMaxBytes:           loaded.ArtifactMaxBytes,
+		ArtifactEvictIntervalHours: loaded.ArtifactEvictIntervalHours,
 	}
 	if out.WatermarkOpacity <= 0 || out.WatermarkOpacity > 1 {
 		out.WatermarkOpacity = d.WatermarkOpacity
@@ -100,6 +123,15 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	if out.ExternalTimeoutSeconds < 5 || out.ExternalTimeoutSeconds > 600 {
 		out.ExternalTimeoutSeconds = d.ExternalTimeoutSeconds
 	}
+	if out.ArtifactRetentionDays < 1 || out.ArtifactRetentionDays > 365 {
+		out.ArtifactRetentionDays = d.ArtifactRetentionDays
+	}
+	if out.ArtifactMaxBytes < 0 {
+		out.ArtifactMaxBytes = 0
+	}
+	if out.ArtifactEvictIntervalHours < 1 || out.ArtifactEvictIntervalHours > 168 {
+		out.ArtifactEvictIntervalHours = d.ArtifactEvictIntervalHours
+	}
 	return out
 }
 
@@ -110,6 +142,7 @@ func ToConverterRuntimeSettings(s Settings) docpreview.RuntimeSettings {
 		ExternalTimeoutSeconds: s.ExternalTimeoutSeconds,
 		AllowedInternalCIDRs:   s.AllowedInternalCIDRs,
 		EnableExternalFallback: s.EnableExternalFallback,
+		CJKFontPath:            s.CJKFontPath,
 	}
 }
 
@@ -126,6 +159,11 @@ func Schema() runtimecfg.SchemaSpec {
 	maxThumb := 1024.0
 	minTimeout := 5.0
 	maxTimeout := 600.0
+	minRetDays := 1.0
+	maxRetDays := 365.0
+	minMaxBytes := 0.0
+	minEvictHrs := 1.0
+	maxEvictHrs := 168.0
 	return runtimecfg.SchemaSpec{
 		Namespace: Namespace,
 		Owner:     "domains.preview",
@@ -143,6 +181,11 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "allowedInternalCidrs", Type: runtimecfg.TypeString, Default: "", HotReload: true},
 			{Key: "enableExternalFallback", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
 			{Key: "prewarmOnUpload", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "cjkFontPath", Type: runtimecfg.TypeString, Default: "", HotReload: true},
+			{Key: "failClosedOnWatermarkError", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "artifactRetentionDays", Type: runtimecfg.TypeInt, Default: 30, Min: &minRetDays, Max: &maxRetDays, HotReload: true},
+			{Key: "artifactMaxBytes", Type: runtimecfg.TypeInt, Default: 0, Min: &minMaxBytes, HotReload: true},
+			{Key: "artifactEvictIntervalHours", Type: runtimecfg.TypeInt, Default: 6, Min: &minEvictHrs, Max: &maxEvictHrs, HotReload: true},
 		},
 	}
 }

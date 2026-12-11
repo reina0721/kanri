@@ -2,6 +2,7 @@ package gc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -13,15 +14,19 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/blobs"
 )
 
 const (
-	HandlerIDGCSweep  = "blobs.gc-sweep"
-	ScheduleIDGCSweep = "blobs.gc-schedule"
-	defaultGrace      = 24 * time.Hour
-	sweepInterval     = 6 * time.Hour
+	HandlerIDGCSweep         = "blobs.gc-sweep"
+	ScheduleIDGCSweep        = "blobs.gc-schedule"
+	HandlerIDInventoryScan   = "blobs.inventory-scan"
+	ScheduleIDInventoryScan  = "blobs.inventory-scan-schedule"
+	defaultGrace             = 24 * time.Hour
+	sweepInterval            = 6 * time.Hour
+	defaultInventoryInterval = 12 * time.Hour
 )
 
 type UsageScanners struct {
@@ -67,6 +72,34 @@ func Register(handlers jobs.HandlerSink, schedules jobs.ScheduleSink, st api.Sto
 }
 
 func RegisterWithConfig(handlers jobs.HandlerSink, schedules jobs.ScheduleSink, st api.Store, scanners *UsageScanners, clk clock.Source, cfg runtimecfg.Reader) error {
+	return RegisterAll(handlers, schedules, st, nil, nil, nil, scanners, clk, cfg)
+}
+
+func loadInventoryScanInterval(ctx context.Context, cfg runtimecfg.Reader) time.Duration {
+	if cfg == nil {
+		return defaultInventoryInterval
+	}
+	type wireTelemetry struct {
+		InventoryScanIntervalHours int `json:"inventoryScanIntervalHours"`
+	}
+	loaded, _, err := runtimecfg.Load(ctx, cfg, "storage.telemetry", wireTelemetry{InventoryScanIntervalHours: 12})
+	if err != nil || loaded.InventoryScanIntervalHours <= 0 {
+		return defaultInventoryInterval
+	}
+	return time.Duration(loaded.InventoryScanIntervalHours) * time.Hour
+}
+
+func RegisterAll(
+	handlers jobs.HandlerSink,
+	schedules jobs.ScheduleSink,
+	st api.Store,
+	inv api.InventoryManager,
+	blobRouter objectstore.Router,
+	topo storage.TopologyManager,
+	scanners *UsageScanners,
+	clk clock.Source,
+	cfg runtimecfg.Reader,
+) error {
 	if err := handlers.AddHandler(jobs.HandlerSpec{
 		ID:    HandlerIDGCSweep,
 		Queue: jobs.QueueHeavy,
@@ -94,6 +127,7 @@ func RegisterWithConfig(handlers jobs.HandlerSink, schedules jobs.ScheduleSink, 
 				return err
 			}
 			if job.SetResult != nil {
+				// Best-effort job result summary; GC sweep already committed.
 				_ = job.SetResult(ctx, map[string]any{
 					"markedPending":  res.MarkedPending,
 					"restored":       res.Restored,
@@ -106,13 +140,95 @@ func RegisterWithConfig(handlers jobs.HandlerSink, schedules jobs.ScheduleSink, 
 	}); err != nil {
 		return err
 	}
-	return schedules.AddSchedule(jobs.ScheduleSpec{
+	if err := schedules.AddSchedule(jobs.ScheduleSpec{
 		ID:       ScheduleIDGCSweep,
 		Queue:    jobs.QueueHeavy,
 		Kind:     HandlerIDGCSweep,
 		Interval: sweepInterval,
 		IntervalProvider: func(ctx context.Context) time.Duration {
 			return blobs.LoadQuotaSettings(ctx, cfg, 0).GCSweepInterval()
+		},
+	}); err != nil {
+		return err
+	}
+	if err := handlers.AddHandler(jobs.HandlerSpec{
+		ID:    HandlerIDInventoryScan,
+		Queue: jobs.QueueHeavy,
+		Kind:  HandlerIDInventoryScan,
+		Lease: 15 * time.Minute,
+		Handle: func(ctx context.Context, job jobs.JobContext) error {
+			if inv == nil || blobRouter == nil {
+				return nil
+			}
+			now := clock.Now(clk).UnixMilli()
+			var targetStoreIDs []string
+			if len(job.Payload) > 0 {
+				var p struct {
+					StoreID string `json:"storeId"`
+				}
+				if json.Unmarshal(job.Payload, &p) == nil && strings.TrimSpace(p.StoreID) != "" {
+					targetStoreIDs = []string{strings.TrimSpace(p.StoreID)}
+				}
+			}
+			if len(targetStoreIDs) == 0 && topo != nil {
+				if snap, err := topo.Snapshot(ctx); err == nil {
+					for _, spec := range snap.Stores {
+						if spec.Kind == storage.KindBlob && spec.Lifecycle != storage.LifecycleIdle {
+							targetStoreIDs = append(targetStoreIDs, spec.ID)
+						}
+					}
+				}
+			}
+			if len(targetStoreIDs) == 0 {
+				if mpr, ok := blobRouter.(objectstore.MultiPoolRouter); ok {
+					if pid := strings.TrimSpace(mpr.PrimaryStoreIDFor("domains.blobs")); pid != "" {
+						targetStoreIDs = []string{pid}
+					}
+				}
+			}
+			scanned := 0
+			for _, sid := range targetStoreIDs {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				var objStore objectstore.Store
+				var release func()
+				if sByID, ok := blobRouter.StoreByID(sid); ok && sByID != nil {
+					objStore = sByID
+				} else if coord, ok := topo.(storage.MobilityCoordinator); ok {
+					if opened, rel, oErr := coord.OpenStoreTransient(ctx, sid); oErr == nil && opened.Blob != nil {
+						objStore = opened.Blob
+						release = rel
+					}
+				}
+				if objStore == nil {
+					continue
+				}
+				_, scanErr := inv.ScanStoreInventory(ctx, sid, objStore, now)
+				if release != nil {
+					release()
+				}
+				if scanErr != nil {
+					return scanErr
+				}
+				scanned++
+			}
+			if job.SetResult != nil {
+				// Best-effort result recording after inventory snapshots persisted.
+				_ = job.SetResult(ctx, map[string]any{"scannedStores": scanned})
+			}
+			return nil
+		},
+	}); err != nil {
+		return err
+	}
+	return schedules.AddSchedule(jobs.ScheduleSpec{
+		ID:       ScheduleIDInventoryScan,
+		Queue:    jobs.QueueHeavy,
+		Kind:     HandlerIDInventoryScan,
+		Interval: defaultInventoryInterval,
+		IntervalProvider: func(ctx context.Context) time.Duration {
+			return loadInventoryScanInterval(ctx, cfg)
 		},
 	})
 }

@@ -14,14 +14,23 @@ export class KanriAdminError extends Error {
   code: string
   requestId?: string
   params?: Record<string, unknown>
+  usedBearerToken?: boolean
 
-  constructor(status: number, code: string, message: string, requestId?: string, params?: Record<string, unknown>) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    requestId?: string,
+    params?: Record<string, unknown>,
+    usedBearerToken?: boolean,
+  ) {
     super(message)
     this.name = 'KanriAdminError'
     this.status = status
     this.code = code
     this.requestId = requestId
     this.params = params
+    this.usedBearerToken = usedBearerToken
   }
 }
 
@@ -84,7 +93,11 @@ export async function apiRequestWithMeta<T>(
     }
     return { data: payload as T }
   } catch (err) {
-    throw parseAdminError(err)
+    const parsed = parseAdminError(err)
+    if (config.bearerToken?.trim()) {
+      parsed.usedBearerToken = true
+    }
+    throw parsed
   }
 }
 

@@ -1,23 +1,56 @@
 import i18next from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import zhCommon from '../locales/zh-Hans/common.json'
+import zhEditor from '../locales/zh-Hans/editor.json'
+import zhKanri from '../locales/zh-Hans/kanri.json'
+import zhViewer from '../locales/zh-Hans/viewer.json'
+import enCommon from '../locales/en/common.json'
+import enEditor from '../locales/en/editor.json'
+import enKanri from '../locales/en/kanri.json'
+import enViewer from '../locales/en/viewer.json'
 import './dateLocale'
 import './documentLang'
 
-const localeModules = import.meta.glob<{ default: Record<string, unknown> }>(
-  '../locales/*/*.json',
-  { eager: true },
+const lazyLocaleModules = import.meta.glob<{ default: Record<string, unknown> }>(
+  '../locales/{zh-Hant,ja,ko}/*.json',
 )
 
 const LOCALE_PATH_PATTERN = /\.\.\/locales\/([^/]+)\/([^/]+)\.json$/
 
-const resources: Record<string, Record<string, Record<string, unknown>>> = {}
+const resources: Record<string, Record<string, Record<string, unknown>>> = {
+  'zh-Hans': {
+    common: zhCommon,
+    editor: zhEditor,
+    kanri: zhKanri,
+    viewer: zhViewer,
+  },
+  en: {
+    common: enCommon,
+    editor: enEditor,
+    kanri: enKanri,
+    viewer: enViewer,
+  },
+}
 
-for (const path in localeModules) {
-  const match = LOCALE_PATH_PATTERN.exec(path)
-  if (!match) continue
-  const [, lang, namespace] = match
-  resources[lang] ??= {}
-  resources[lang][namespace] = localeModules[path].default
+const loadedLocales = new Set<string>(['zh-Hans', 'en'])
+
+export async function loadLocaleBundle(locale: string): Promise<void> {
+  const normalized = normalizeLocale(locale)
+  if (loadedLocales.has(normalized)) return
+  const loaders: Promise<void>[] = []
+  for (const [filePath, loader] of Object.entries(lazyLocaleModules)) {
+    const match = LOCALE_PATH_PATTERN.exec(filePath)
+    if (!match) continue
+    const [, lang, namespace] = match
+    if (lang !== normalized) continue
+    loaders.push(
+      loader().then((mod) => {
+        i18next.addResourceBundle(lang, namespace, mod.default, true, true)
+      }),
+    )
+  }
+  await Promise.all(loaders)
+  loadedLocales.add(normalized)
 }
 
 export const SUPPORTED_LOCALES = [
@@ -57,8 +90,10 @@ export function detectInitialLocale(siteDefault?: string): SupportedLocale {
   return 'zh-Hans'
 }
 
+const initialLocale = detectInitialLocale()
+
 i18next.use(initReactI18next).init({
-  lng: detectInitialLocale(),
+  lng: initialLocale,
   fallbackLng: 'zh-Hans',
   defaultNS: 'kanri',
   resources,
@@ -66,5 +101,21 @@ i18next.use(initReactI18next).init({
     escapeValue: false,
   },
 })
+
+const origChangeLanguage = i18next.changeLanguage.bind(i18next)
+i18next.changeLanguage = ((lng?: string, callback?: Parameters<typeof origChangeLanguage>[1]) => {
+  const res = origChangeLanguage(lng, callback)
+  if (lng) {
+    const normalized = normalizeLocale(lng)
+    if (!loadedLocales.has(normalized)) {
+      return loadLocaleBundle(normalized).then(() => origChangeLanguage(lng, callback))
+    }
+  }
+  return res
+}) as typeof i18next.changeLanguage
+
+if (!loadedLocales.has(initialLocale)) {
+  void loadLocaleBundle(initialLocale).then(() => origChangeLanguage(initialLocale))
+}
 
 export default i18next

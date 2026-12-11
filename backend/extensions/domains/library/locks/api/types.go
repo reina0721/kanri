@@ -15,6 +15,7 @@ var (
 	ErrDisabled         = errors.New("locking or collaborative editing is disabled")
 	ErrRoomFull         = errors.New("collaborative room reached participant capacity")
 	ErrInvalidTicket    = errors.New("invalid or expired collaborative session ticket")
+	ErrApprovalRequired = errors.New("directory requires publish approval before modifying files")
 	ErrUnavailable      = errors.New("locks or collaboration service unavailable")
 )
 
@@ -103,5 +104,7 @@ type Store interface {
 	ReleaseLock(ctx context.Context, spaceID, nodeID string, force bool, actor Actor) error
 	CreateCollabSession(ctx context.Context, spaceID, nodeID string, actor Actor) (CollabSession, error)
 	ArchiveCollabSnapshot(ctx context.Context, spaceID, nodeID, contentText, changeNote string, actor Actor) (ArchiveResult, error)
+	ArchiveDirtyCollabDocs(ctx context.Context) (int, error)
+	AllowedOrigins(ctx context.Context) []string
 	JoinCollabRoom(ctx context.Context, spaceID, nodeID, ticket string) (CollabPeer, error)
 }

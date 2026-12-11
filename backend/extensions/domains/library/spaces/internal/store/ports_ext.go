@@ -77,8 +77,22 @@ type FulltextSearchResult = struct {
 	Total int64
 }
 
+type SearchFilters = struct {
+	Tags          []string
+	MIMEPrefix    string
+	UpdatedAfter  int64
+	UpdatedBefore int64
+	UpdatedBy     string
+	MinBytes      int64
+	MaxBytes      int64
+}
+
 type FulltextSearchProvider interface {
 	Search(ctx context.Context, query string, spaceIDs []string, kind string, accountID string, superAdmin bool, page, pageSize int) (FulltextSearchResult, error)
+}
+
+type fulltextFilteredProvider interface {
+	SearchFiltered(ctx context.Context, query string, spaceIDs []string, kind string, filters SearchFilters, accountID string, superAdmin bool, page, pageSize int) (FulltextSearchResult, error)
 }
 
 type BlobGlobalPhysicalStats = struct {

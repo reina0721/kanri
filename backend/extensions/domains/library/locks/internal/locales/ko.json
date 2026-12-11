@@ -7,5 +7,7 @@
   "locks.room_full": "이 공동 편집 방의 최대 참여자 수에 도달했습니다.",
   "locks.invalid_ticket": "공동 편집 세션 티켓이 잘못되었거나 만료되었습니다.",
   "locks.unavailable": "잠금 및 공동 편집 서비스를 일시적으로 사용할 수 없습니다.",
-  "locks.rate_limited": "요청이 너무 많습니다. 잠시 후 다시 시도하세요."
+  "locks.rate_limited": "요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
+  "locks.approval_required": "이 디렉터리는 게시 승인이 필요하여 공동 편집으로 직접 수정할 수 없습니다.",
+  "locks.origin_denied": "이 WebSocket 출처는 공동 편집 연결이 허용되지 않습니다."
 }

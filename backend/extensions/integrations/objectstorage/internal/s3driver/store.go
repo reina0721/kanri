@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -24,14 +26,17 @@ import (
 )
 
 const (
-	defaultRegion     = "us-east-1"
-	defaultPresignTTL = 15 * time.Minute
-	maxListKeys       = 1000
-	maxPartNumber     = int32(10000)
+	defaultRegion         = "us-east-1"
+	defaultPresignTTL     = 15 * time.Minute
+	maxListKeys           = 1000
+	maxPartNumber         = int32(10000)
+	maxInMemorySpoolBytes = 4 << 20 // 4 MiB RAM cap before spilling unseekable bodies to temp file
 )
 
 type Options struct {
 	Endpoint        string
+	PublicBaseURL   string
+	UploadMode      string // "" | "inherit" | "proxy" | "auto" | "direct"
 	Bucket          string
 	Region          string
 	AccessKeyID     string
@@ -43,18 +48,29 @@ type Options struct {
 }
 
 type Store struct {
-	bucket    string
-	client    *s3.Client
-	presigner *s3.PresignClient
-	gate      dependency.Gate
-	clock     clock.Source
+	bucket     string
+	uploadMode string
+	client     *s3.Client
+	presigner  *s3.PresignClient
+	gate       dependency.Gate
+	clock      clock.Source
+}
+
+func normalizeUploadMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "proxy", "auto", "direct":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
 }
 
 func New(opts Options) *Store {
 	st := &Store{
-		bucket: strings.TrimSpace(opts.Bucket),
-		gate:   opts.Gate,
-		clock:  opts.Clock,
+		bucket:     strings.TrimSpace(opts.Bucket),
+		uploadMode: normalizeUploadMode(opts.UploadMode),
+		gate:       opts.Gate,
+		clock:      opts.Clock,
 	}
 	if st.bucket == "" || opts.AccessKeyID == "" || opts.SecretAccessKey == "" || opts.HTTPClient == nil {
 		return st
@@ -88,11 +104,19 @@ func New(opts Options) *Store {
 
 	client := s3.New(s3Opts)
 	st.client = client
-	st.presigner = s3.NewPresignClient(client)
+	presignClient := client
+	if pub := strings.TrimRight(strings.TrimSpace(opts.PublicBaseURL), "/"); pub != "" && pub != strings.TrimRight(strings.TrimSpace(opts.Endpoint), "/") {
+		pubOpts := s3Opts
+		pubOpts.BaseEndpoint = aws.String(pub)
+		presignClient = s3.New(pubOpts)
+	}
+	st.presigner = s3.NewPresignClient(presignClient)
 	return st
 }
 
 func (s *Store) DriverName() string { return "s3" }
+
+func (s *Store) UploadTransportMode() string { return s.uploadMode }
 
 func (s *Store) Open(context.Context) error { return nil }
 
@@ -130,19 +154,17 @@ func (s *Store) PutObject(ctx context.Context, in objectstore.PutInput) (objects
 		return objectstore.ObjectInfo{}, err
 	}
 
-	body := in.Body
-	if body == nil {
-		body = bytes.NewReader(nil)
+	body, exactSize, cleanup, err := ensureSeekableBody(in.Body, in.Size)
+	if err != nil {
+		return objectstore.ObjectInfo{}, err
 	}
+	defer cleanup()
+
 	input := &s3.PutObjectInput{
-		Bucket: aws.String(s.bucket),
-		Key:    aws.String(in.Key),
-		Body:   body,
-	}
-	if in.Size > 0 {
-		input.ContentLength = aws.Int64(in.Size)
-	} else if in.Body == nil {
-		input.ContentLength = aws.Int64(0)
+		Bucket:        aws.String(s.bucket),
+		Key:           aws.String(in.Key),
+		Body:          body,
+		ContentLength: aws.Int64(exactSize),
 	}
 	if ct := strings.TrimSpace(in.ContentType); ct != "" {
 		input.ContentType = aws.String(ct)
@@ -155,7 +177,7 @@ func (s *Store) PutObject(ctx context.Context, in objectstore.PutInput) (objects
 	}
 
 	var out *s3.PutObjectOutput
-	err := s.runGated(ctx, func(callCtx context.Context) (bool, error) {
+	err = s.runGated(ctx, func(callCtx context.Context) (bool, error) {
 		var callErr error
 		out, callErr = s.client.PutObject(callCtx, input)
 		mapped, failed := mapS3Error(callErr)
@@ -167,7 +189,7 @@ func (s *Store) PutObject(ctx context.Context, in objectstore.PutInput) (objects
 
 	return objectstore.ObjectInfo{
 		Key:          in.Key,
-		Size:         in.Size,
+		Size:         exactSize,
 		ETag:         trimETag(aws.ToString(out.ETag)),
 		ContentType:  strings.TrimSpace(in.ContentType),
 		LastModified: clock.Now(s.clock).UTC(),
@@ -564,6 +586,58 @@ func normalizeTTL(d time.Duration) time.Duration {
 
 func trimETag(etag string) string {
 	return strings.Trim(strings.TrimSpace(etag), `"`)
+}
+
+// ensureSeekableBody guarantees an io.ReadSeeker with an exact byte length so AWS SDK v2
+// can always compute standard SigV4 payload hashes over both HTTP and HTTPS and retry safely.
+// Bodies <= 4 MiB buffer in memory; larger or unknown-length streams spill to a self-cleaning temp file.
+func ensureSeekableBody(body io.Reader, size int64) (io.ReadSeeker, int64, func(), error) {
+	noop := func() {}
+	if body == nil {
+		return bytes.NewReader(nil), 0, noop, nil
+	}
+	if rs, ok := body.(io.ReadSeeker); ok {
+		if size > 0 {
+			return rs, size, noop, nil
+		}
+		if cur, err := rs.Seek(0, io.SeekCurrent); err == nil {
+			if end, err := rs.Seek(0, io.SeekEnd); err == nil {
+				if _, err := rs.Seek(cur, io.SeekStart); err == nil {
+					return rs, end - cur, noop, nil
+				}
+			}
+		}
+	}
+	head, err := io.ReadAll(io.LimitReader(body, maxInMemorySpoolBytes+1))
+	if err != nil {
+		return nil, 0, noop, err
+	}
+	if int64(len(head)) <= maxInMemorySpoolBytes {
+		return bytes.NewReader(head), int64(len(head)), noop, nil
+	}
+	tmp, err := os.CreateTemp("", "kanri-s3-spool-*")
+	if err != nil {
+		return nil, 0, noop, err
+	}
+	tmpName := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()       // Ephemeral S3 upload spool descriptor is closed after upload finishes or aborts.
+		_ = os.Remove(tmpName) // Ephemeral S3 upload spool file is unreferenced outside this request.
+	}
+	if _, err := tmp.Write(head); err != nil {
+		cleanup()
+		return nil, 0, noop, err
+	}
+	rest, err := io.Copy(tmp, body)
+	if err != nil {
+		cleanup()
+		return nil, 0, noop, err
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		cleanup()
+		return nil, 0, noop, err
+	}
+	return tmp, int64(len(head)) + rest, cleanup, nil
 }
 
 func flattenSignedHeaders(h http.Header) map[string]string {

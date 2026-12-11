@@ -136,6 +136,7 @@ type WorkerInputs struct {
 	RuntimeCfg runtimecfg.Reader
 	BlobUses   objectstore.BlobUsageSink
 	Handlers   jobs.HandlerSink
+	Schedules  jobs.ScheduleSink
 	Listeners  domainevents.ListenerSink
 }
 
@@ -166,6 +167,39 @@ func RegisterWorker(in WorkerInputs) error {
 			}); err != nil {
 				return err
 			}
+			if err := in.Handlers.AddHandler(jobs.HandlerSpec{
+				ID:    "preview.artifact-evict",
+				Queue: jobs.QueueHeavy,
+				Kind:  "preview.artifact-evict",
+				Lease: 10 * time.Minute,
+				Handle: func(ctx context.Context, job jobs.JobContext) error {
+					evicted, err := svc.EvictStaleArtifacts(ctx)
+					if err != nil {
+						return err
+					}
+					if job.SetResult != nil {
+						// Summary metric persistence is informational after eviction rows are removed.
+						_ = job.SetResult(ctx, map[string]any{"evictedArtifacts": evicted})
+					}
+					return nil
+				},
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	if in.Schedules != nil {
+		if err := in.Schedules.AddSchedule(jobs.ScheduleSpec{
+			ID:       "preview.artifact-evict-schedule",
+			Queue:    jobs.QueueHeavy,
+			Kind:     "preview.artifact-evict",
+			Interval: time.Duration(cfgpkg.Defaults().ArtifactEvictIntervalHours) * time.Hour,
+			IntervalProvider: func(ctx context.Context) time.Duration {
+				cfg := cfgpkg.Load(ctx, in.RuntimeCfg)
+				return time.Duration(cfg.ArtifactEvictIntervalHours) * time.Hour
+			},
+		}); err != nil {
+			return err
 		}
 	}
 	if in.Listeners != nil {
@@ -185,6 +219,19 @@ func RegisterWorker(in WorkerInputs) error {
 						return nil
 					}
 					return svc.EnqueueRender(ctx, sha, name, mime)
+				},
+			}); err != nil {
+				return err
+			}
+			if err := in.Listeners.AddListener(domainevents.Listener{
+				ID:         "preview.purge-cleanup",
+				EventTypes: []string{"node.purged"},
+				Handle: func(ctx context.Context, evt domainevents.Event) error {
+					sha, _ := evt.Payload["blobHash"].(string)
+					if sha == "" {
+						return nil
+					}
+					return svc.PurgeBySourceSHA(ctx, sha)
 				},
 			}); err != nil {
 				return err

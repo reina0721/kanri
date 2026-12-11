@@ -143,7 +143,8 @@ func (*S3DriverFactory) Meta() storage.DriverMeta {
 			{Key: "accessKeyId", Type: "string", Required: true, Placeholder: "Access Key ID"},
 			{Key: "secretAccessKey", Type: "secret", Required: true, Sensitive: true, Placeholder: "Secret Access Key"},
 			{Key: "pathStyle", Type: "bool", Default: true},
-			{Key: "publicBaseUrl", Type: "string", Placeholder: "Optional public CDN base URL"},
+			{Key: "uploadMode", Type: "enum", Default: "inherit", Options: []string{"inherit", "proxy", "auto", "direct"}},
+			{Key: "publicBaseUrl", Type: "string", Placeholder: "Optional public endpoint for direct presigned URLs"},
 		},
 	}
 }
@@ -155,6 +156,8 @@ func parseS3Options(spec storage.StoreSpec, httpClient *http.Client, gate depend
 		return s3driver.Options{}, errors.New("s3 blob store requires non-empty 'bucket'")
 	}
 	endpoint, _ := spec.Config["endpoint"].(string)
+	publicBaseURL, _ := spec.Config["publicBaseUrl"].(string)
+	uploadMode, _ := spec.Config["uploadMode"].(string)
 	region, _ := spec.Config["region"].(string)
 	if strings.TrimSpace(region) == "" {
 		region = "auto"
@@ -172,6 +175,8 @@ func parseS3Options(spec storage.StoreSpec, httpClient *http.Client, gate depend
 	}
 	return s3driver.Options{
 		Endpoint:        strings.TrimSpace(endpoint),
+		PublicBaseURL:   strings.TrimSpace(publicBaseURL),
+		UploadMode:      strings.TrimSpace(uploadMode),
 		Bucket:          bucket,
 		Region:          strings.TrimSpace(region),
 		AccessKeyID:     strings.TrimSpace(accessKey),

@@ -94,13 +94,15 @@ type ACLEvaluator interface {
 }
 
 type artifactDoc struct {
-	SourceSHA256  string `ds:"sourceSha256"`
-	Status        string `ds:"status"`
-	PDFBlobHash   string `ds:"pdfBlobHash,omitempty"`
-	ThumbBlobHash string `ds:"thumbBlobHash,omitempty"`
-	PageCount     int    `ds:"pageCount"`
-	ErrorCode     string `ds:"errorCode,omitempty"`
-	UpdatedAt     int64  `ds:"updatedAt"`
+	SourceSHA256      string `ds:"sourceSha256"`
+	Status            string `ds:"status"`
+	PDFBlobHash       string `ds:"pdfBlobHash,omitempty"`
+	ThumbBlobHash     string `ds:"thumbBlobHash,omitempty"`
+	PageCount         int    `ds:"pageCount"`
+	ArtifactSizeBytes int64  `ds:"artifactSizeBytes,omitempty"`
+	ErrorCode         string `ds:"errorCode,omitempty"`
+	LastAccessedAt    int64  `ds:"lastAccessedAt,omitempty"`
+	UpdatedAt         int64  `ds:"updatedAt"`
 }
 
 func Descriptor() storage.DomainDescriptor {
@@ -127,6 +129,10 @@ func Schemas() []datastore.SchemaSpec {
 				{
 					Name: "idx_preview_updated",
 					Keys: []datastore.IndexKey{{Field: "updatedAt", Desc: true}},
+				},
+				{
+					Name: "idx_preview_last_accessed",
+					Keys: []datastore.IndexKey{{Field: "lastAccessedAt"}},
 				},
 			},
 		},
@@ -244,6 +250,7 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 	}
 
 	watermarked := false
+	useOriginalOnSkip := false
 	if needsWatermark {
 		wmBytes, err := s.engine.WatermarkPDF(ctx, docpreview.WatermarkRequest{
 			PDF:      pdfBytes,
@@ -255,17 +262,20 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 		if err == nil && len(wmBytes) > 0 {
 			pdfBytes = wmBytes
 			watermarked = true
-		} else if in.EnforceWatermarkPolicy {
+		} else if cfg.FailClosedOnWatermarkError {
 			return docpreview.RenderOutput{}, docpreview.ErrUnavailable
+		} else {
+			useOriginalOnSkip = nativePDF
 		}
 	}
 
 	return docpreview.RenderOutput{
-		Body:        io.NopCloser(bytes.NewReader(pdfBytes)),
-		MIMEType:    "application/pdf",
-		SizeBytes:   int64(len(pdfBytes)),
-		PageCount:   pageCount,
-		Watermarked: watermarked,
+		Body:           io.NopCloser(bytes.NewReader(pdfBytes)),
+		MIMEType:       "application/pdf",
+		SizeBytes:      int64(len(pdfBytes)),
+		PageCount:      pageCount,
+		Watermarked:    watermarked,
+		UseOriginalPDF: useOriginalOnSkip,
 	}, nil
 }
 
@@ -373,6 +383,7 @@ func (s *Service) GetNodeThumbnail(ctx context.Context, spaceID, nodeID, account
 		return nil, "", api.ErrUnavailable
 	}
 	if art, found, err := s.getArtifact(ctx, node.BlobHash); err == nil && found && art.ThumbBlobHash != "" {
+		s.touchArtifactAccess(ctx, art)
 		raw, info, rErr := s.blobs.ReadBounded(ctx, art.ThumbBlobHash, 8<<20)
 		if rErr == nil && len(raw) > 0 {
 			mt := info.MIMEType
@@ -471,6 +482,7 @@ func (s *Service) GetNodePreviewPage(ctx context.Context, spaceID, nodeID string
 func (s *Service) ensureRendered(ctx context.Context, sha256, filename, mimeType string, force bool) (api.ArtifactStatus, error) {
 	if !force {
 		if art, found, err := s.getArtifact(ctx, sha256); err == nil && found && art.Status == api.StatusReady && art.PDFBlobHash != "" {
+			s.touchArtifactAccess(ctx, art)
 			return toArtifactStatus(art), nil
 		}
 	}
@@ -502,9 +514,10 @@ func (s *Service) RenderBlob(ctx context.Context, sha256, filename, mimeType str
 	}
 	now := clock.Now(s.clock).UnixMilli()
 	doc := artifactDoc{
-		SourceSHA256: sha256,
-		Status:       api.StatusReady,
-		UpdatedAt:    now,
+		SourceSHA256:   sha256,
+		Status:         api.StatusReady,
+		LastAccessedAt: now,
+		UpdatedAt:      now,
 	}
 
 	if s.engine.SupportsConvert(mimeType, filename) {
@@ -525,6 +538,7 @@ func (s *Service) RenderBlob(ctx context.Context, sha256, filename, mimeType str
 			if convErr != nil {
 				doc.Status = api.StatusFailed
 				doc.ErrorCode = "conversion_failed"
+				// Best-effort status persistence; original conversion error is returned to caller.
 				_ = s.upsertArtifact(ctx, doc)
 				return toArtifactStatus(doc), convErr
 			}
@@ -533,6 +547,7 @@ func (s *Service) RenderBlob(ctx context.Context, sha256, filename, mimeType str
 				return api.ArtifactStatus{}, putErr
 			}
 			doc.PDFBlobHash = pdfBlob.SHA256
+			doc.ArtifactSizeBytes += pdfBlob.SizeBytes
 			doc.PageCount = res.PageCount
 		}
 	}
@@ -552,6 +567,7 @@ func (s *Service) RenderBlob(ctx context.Context, sha256, filename, mimeType str
 		}
 		if tb, pErr := s.blobs.PutBytes(ctx, thumbRes.Data, mt, "system:preview", now); pErr == nil {
 			doc.ThumbBlobHash = tb.SHA256
+			doc.ArtifactSizeBytes += tb.SizeBytes
 		}
 	}
 
@@ -646,10 +662,119 @@ func (s *Service) getArtifact(ctx context.Context, sha256 string) (artifactDoc, 
 	return doc, found, nil
 }
 
+func (s *Service) touchArtifactAccess(ctx context.Context, art artifactDoc) {
+	now := clock.Now(s.clock).UnixMilli()
+	if art.LastAccessedAt > 0 && now-art.LastAccessedAt < int64(time.Hour/time.Millisecond) {
+		return
+	}
+	st, err := s.ds()
+	if err != nil {
+		return
+	}
+	// Best-effort LRU timestamp refresh; a missed write only delays eviction by one sweep cycle.
+	_, _ = st.Collection(colArtifacts).UpdateOne(
+		ctx,
+		datastore.Eq("sourceSha256", art.SourceSHA256),
+		datastore.NewUpdate().Set("lastAccessedAt", now),
+	)
+}
+
+// PurgeBySourceSHA removes a preview artifact entry so subsequent blob GC can reclaim derived blobs.
+func (s *Service) PurgeBySourceSHA(ctx context.Context, sha256 string) error {
+	sha256 = strings.TrimSpace(sha256)
+	if sha256 == "" {
+		return nil
+	}
+	st, err := s.ds()
+	if err != nil {
+		return err
+	}
+	_, err = st.Collection(colArtifacts).DeleteMany(ctx, datastore.Eq("sourceSha256", sha256))
+	return err
+}
+
+// EvictStaleArtifacts removes preview artifacts past ArtifactRetentionDays and enforces
+// optional LRU byte budget (ArtifactMaxBytes) so derived preview blobs are unpinned for GC.
+func (s *Service) EvictStaleArtifacts(ctx context.Context) (int, error) {
+	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
+	st, err := s.ds()
+	if err != nil {
+		return 0, err
+	}
+	col := st.Collection(colArtifacts)
+	now := clock.Now(s.clock).UnixMilli()
+	cutoff := now - int64(cfg.ArtifactRetentionDays)*int64(24*time.Hour/time.Millisecond)
+
+	all, err := datastore.FindAll[artifactDoc](ctx, col, datastore.All(), datastore.WithPrimaryRead())
+	if err != nil {
+		return 0, err
+	}
+	toDelete := make([]string, 0)
+	remaining := make([]artifactDoc, 0, len(all))
+	var totalBytes int64
+	for _, doc := range all {
+		lastTouch := doc.LastAccessedAt
+		if lastTouch <= 0 {
+			lastTouch = doc.UpdatedAt
+		}
+		if lastTouch > 0 && lastTouch < cutoff {
+			toDelete = append(toDelete, doc.SourceSHA256)
+			continue
+		}
+		totalBytes += doc.ArtifactSizeBytes
+		remaining = append(remaining, doc)
+	}
+
+	if cfg.ArtifactMaxBytes > 0 && totalBytes > cfg.ArtifactMaxBytes {
+		slices.SortFunc(remaining, func(a, b artifactDoc) int {
+			ta, tb := a.LastAccessedAt, b.LastAccessedAt
+			if ta <= 0 {
+				ta = a.UpdatedAt
+			}
+			if tb <= 0 {
+				tb = b.UpdatedAt
+			}
+			if ta < tb {
+				return -1
+			}
+			if ta > tb {
+				return 1
+			}
+			return strings.Compare(a.SourceSHA256, b.SourceSHA256)
+		})
+		for _, doc := range remaining {
+			if totalBytes <= cfg.ArtifactMaxBytes {
+				break
+			}
+			toDelete = append(toDelete, doc.SourceSHA256)
+			totalBytes -= doc.ArtifactSizeBytes
+		}
+	}
+	if len(toDelete) == 0 {
+		return 0, nil
+	}
+	const chunkSize = 500
+	evicted := 0
+	// rtt-guard:bounded chunked 500-item batch delete for preview artifact eviction
+	for start := 0; start < len(toDelete); start += chunkSize {
+		chunk := toDelete[start:min(start+chunkSize, len(toDelete))]
+		n, dErr := col.DeleteMany(ctx, datastore.In("sourceSha256", chunk...))
+		if dErr != nil {
+			return evicted, dErr
+		}
+		evicted += int(n)
+	}
+	return evicted, nil
+}
+
 func (s *Service) upsertArtifact(ctx context.Context, doc artifactDoc) error {
 	st, err := s.ds()
 	if err != nil {
 		return err
+	}
+	lastAcc := doc.LastAccessedAt
+	if lastAcc <= 0 {
+		lastAcc = doc.UpdatedAt
 	}
 	_, err = st.Collection(colArtifacts).UpdateOne(
 		ctx,
@@ -660,7 +785,9 @@ func (s *Service) upsertArtifact(ctx context.Context, doc artifactDoc) error {
 			Set("pdfBlobHash", doc.PDFBlobHash).
 			Set("thumbBlobHash", doc.ThumbBlobHash).
 			Set("pageCount", doc.PageCount).
+			Set("artifactSizeBytes", doc.ArtifactSizeBytes).
 			Set("errorCode", doc.ErrorCode).
+			Set("lastAccessedAt", lastAcc).
 			Set("updatedAt", doc.UpdatedAt),
 		datastore.WithUpsert(true),
 	)

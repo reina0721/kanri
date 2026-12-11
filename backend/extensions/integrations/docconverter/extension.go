@@ -18,6 +18,7 @@ import (
 type Settings struct {
 	ExternalServiceURL   string
 	ExternalServiceToken string
+	CJKFontPath          string
 }
 
 func LoadSettings(_ context.Context, s configport.Section) (Settings, error) {
@@ -27,6 +28,9 @@ func LoadSettings(_ context.Context, s configport.Section) (Settings, error) {
 	}
 	if v, ok := s.Lookup("DOCCONVERTER_EXTERNAL_TOKEN"); ok {
 		out.ExternalServiceToken = strings.TrimSpace(v)
+	}
+	if v, ok := s.Lookup("DOCCONVERTER_CJK_FONT_PATH"); ok {
+		out.CJKFontPath = strings.TrimSpace(v)
 	}
 	return out, nil
 }
@@ -82,5 +86,7 @@ type EngineInputs struct {
 }
 
 func BindEngine(in EngineInputs) (out docpreview.Engine, err error) {
-	return engine.New(in.HTTPClient, in.Settings.ExternalServiceURL, in.Settings.ExternalServiceToken, in.Providers.load), nil
+	eng := engine.New(in.HTTPClient, in.Settings.ExternalServiceURL, in.Settings.ExternalServiceToken, in.Providers.load)
+	eng.SetDefaultCJKFontPath(in.Settings.CJKFontPath)
+	return eng, nil
 }

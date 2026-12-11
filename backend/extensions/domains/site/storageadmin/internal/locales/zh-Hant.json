@@ -7,5 +7,10 @@
   "storageadmin.key_locked": "該拓撲設定已被 localKeys 或環境變數鎖定，禁止透過後台修改",
   "storageadmin.probe_failed": "目標儲存連線測試失敗",
   "storageadmin.binding_blocked": "儲存綁定變更被驗證或鎖定規則攔截",
-  "storageadmin.apply_failed": "套用儲存拓撲變更失敗"
+  "storageadmin.apply_failed": "套用儲存拓撲變更失敗",
+  "storageadmin.invalid_job": "資料遷移/複製工作參數無效，或拆分了同交易夥伴域",
+  "storageadmin.job_not_found": "找不到指定的資料遷移工作",
+  "storageadmin.invalid_transition": "目前工作狀態不允許執行此操作",
+  "storageadmin.concurrency_limit": "已達到並行資料遷移工作數量上限",
+  "storageadmin.store_leased": "該儲存池正受活躍的資料遷移租約保護，暫不可執行清理"
 }

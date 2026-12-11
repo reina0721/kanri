@@ -10,8 +10,10 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/config"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	maintport "github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	storageport "github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
+	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/backup"
 	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/repairrunner"
 )
@@ -79,8 +81,30 @@ type ServiceInputs struct {
 	Repairs     *Repairs
 	Reports     *Reports
 	Runner      RepairRunner
+	Router      datastore.Router
+	Topology    storageport.TopologyManager
+	BlobRouter  objectstore.Router
+	Clock       clock.Source
 }
 
-func BindService(in ServiceInputs) (service maintport.Service, err error) {
-	return maintenance.NewService(in.Runner, in.Inspections, in.Repairs, in.Reports)
+type ServiceOutputs struct {
+	Service maintport.Service
+	Backup  maintport.BackupService
+}
+
+func BindService(in ServiceInputs) (out ServiceOutputs, err error) {
+	svc, err := maintenance.NewService(in.Runner, in.Inspections, in.Repairs, in.Reports)
+	if err != nil {
+		return ServiceOutputs{}, err
+	}
+	var bk maintport.BackupService
+	if in.Router != nil && in.Topology != nil {
+		bk = backup.NewService(backup.ServiceDeps{
+			Handle:     in.Router.For(repairrunner.OwnerID),
+			Topology:   in.Topology,
+			BlobRouter: in.BlobRouter,
+			Clock:      in.Clock,
+		})
+	}
+	return ServiceOutputs{Service: svc, Backup: bk}, nil
 }

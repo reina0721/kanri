@@ -58,6 +58,22 @@ type DrainSink interface {
 	AddDrainHook(DrainHook) error
 }
 
+// BrokerStats summarizes active channel/subscriber counts and publish/drop metrics.
+type BrokerStats struct {
+	Driver            string `json:"driver"`
+	ActiveChannels    int64  `json:"activeChannels"`
+	ActiveSubscribers int64  `json:"activeSubscribers"`
+	PublishedTotal    int64  `json:"publishedTotal"`
+	DeliveredTotal    int64  `json:"deliveredTotal"`
+	DroppedTotal      int64  `json:"droppedTotal"`
+	Supported         bool   `json:"supported"`
+}
+
+// StatsProvider is an optional interface implemented by pub/sub brokers to expose telemetry.
+type StatsProvider interface {
+	Stats(ctx context.Context) (BrokerStats, error)
+}
+
 // Router resolves the active pub/sub Broker bound to a given owner ("realtime.router@1").
 type Router interface {
 	For(ownerID string) Broker

@@ -7,5 +7,10 @@
   "storageadmin.key_locked": "このトポロジ設定は localKeys または環境変数によりロックされています",
   "storageadmin.probe_failed": "対象ストレージへの接続テストに失敗しました",
   "storageadmin.binding_blocked": "ストレージバインドの変更が検証またはロック制約により拒否されました",
-  "storageadmin.apply_failed": "ストレージトポロジの変更適用に失敗しました"
+  "storageadmin.apply_failed": "ストレージトポロジの変更適用に失敗しました",
+  "storageadmin.invalid_job": "データ移行/クローンジョブの指定が無効、またはトランザクション連携ドメインが分割されています",
+  "storageadmin.job_not_found": "指定されたデータ移行ジョブが見つかりません",
+  "storageadmin.invalid_transition": "現在のジョブ状態ではこの操作を実行できません",
+  "storageadmin.concurrency_limit": "同時実行可能なデータ移行ジョブの上限に達しました",
+  "storageadmin.store_leased": "このストレージプールは進行中のデータ移行リースにより保護されています"
 }

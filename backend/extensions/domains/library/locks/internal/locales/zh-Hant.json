@@ -7,5 +7,7 @@
   "locks.room_full": "此協同編輯房間已達最大參與人數上限。",
   "locks.invalid_ticket": "協同編輯工作階段票據無效或已過期。",
   "locks.unavailable": "簽出鎖與協同編輯服務暫時無法使用。",
-  "locks.rate_limited": "簽出鎖或協同請求過於頻繁，請稍後重試。"
+  "locks.rate_limited": "簽出鎖或協同請求過於頻繁，請稍後重試。",
+  "locks.approval_required": "目前目錄已啟用發布審批，不允許直接透過協同編輯修改檔案。",
+  "locks.origin_denied": "目前 WebSocket 請求來源未被允許接入協同編輯。"
 }

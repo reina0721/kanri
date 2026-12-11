@@ -136,6 +136,9 @@ export interface SpaceNode {
   deletedAt?: string | null
   deletedBy?: string
   originalPath?: string
+  path?: string
+  snippet?: string
+  score?: number
   traverseOnly: boolean
   effectiveCapabilities: Capability[]
 }

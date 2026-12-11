@@ -1602,6 +1602,10 @@ func (s *Store) CreateDownloadSession(ctx context.Context, spaceID, nodeID strin
 }
 
 func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, actor api.Actor, page, pageSize int) ([]api.Node, int64, error) {
+	return s.SearchNodesFiltered(ctx, spaceID, query, kind, api.SearchFilters{}, actor, page, pageSize)
+}
+
+func (s *Store) SearchNodesFiltered(ctx context.Context, spaceID, query, kind string, filters api.SearchFilters, actor api.Actor, page, pageSize int) ([]api.Node, int64, error) {
 	if !actor.ScopeAllowed("spaces:read") {
 		return nil, 0, api.ErrForbidden
 	}
@@ -1623,7 +1627,21 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 		allowedSpaces = ids
 	}
 	if s.search != nil {
-		ftRes, ftErr := s.search.Search(ctx, kw, allowedSpaces, kind, actor.AccountID, actor.SuperAdmin, page, pageSize)
+		var ftRes FulltextSearchResult
+		var ftErr error
+		if fp, ok := s.search.(fulltextFilteredProvider); ok {
+			ftRes, ftErr = fp.SearchFiltered(ctx, kw, allowedSpaces, kind, SearchFilters{
+				Tags:          filters.Tags,
+				MIMEPrefix:    filters.MIMEPrefix,
+				UpdatedAfter:  filters.UpdatedAfter,
+				UpdatedBefore: filters.UpdatedBefore,
+				UpdatedBy:     filters.UpdatedBy,
+				MinBytes:      filters.MinBytes,
+				MaxBytes:      filters.MaxBytes,
+			}, actor.AccountID, actor.SuperAdmin, page, pageSize)
+		} else {
+			ftRes, ftErr = s.search.Search(ctx, kw, allowedSpaces, kind, actor.AccountID, actor.SuperAdmin, page, pageSize)
+		}
 		if ftErr == nil && len(ftRes.Hits) > 0 {
 			st, err := s.store()
 			if err != nil {
@@ -1647,14 +1665,23 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 					bySpace[d.SpaceID] = append(bySpace[d.SpaceID], d)
 				}
 				decisions := make(map[string]ACLDecision, len(docs))
+				resolvedPaths := make(map[string]string, len(docs))
+				lookup := NewNodeLookup(s.handle)
 				for sid, list := range bySpace {
 					targets := make([]ACLNodeTarget, 0, len(list))
+					details := make([]api.NodeDetail, 0, len(list))
 					for _, d := range list {
 						targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
+						details = append(details, toNodeDetail(d))
 					}
 					if m, eErr := s.acl.EvaluateBatch(ctx, sid, actor.AccountID, actor.SuperAdmin, targets); eErr == nil {
 						for k, v := range m {
 							decisions[k] = v
+						}
+					}
+					if pMap, pErr := lookup.ResolveNodePaths(ctx, sid, details); pErr == nil {
+						for k, v := range pMap {
+							resolvedPaths[k] = v
 						}
 					}
 				}
@@ -1668,7 +1695,13 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 					if !hasCap(dec, capBrowse) {
 						continue
 					}
-					visible = append(visible, toNode(d, dec))
+					n := toNode(d, dec)
+					n.Score = hit.Score
+					n.Path = resolvedPaths[d.NodeID]
+					if hasCap(dec, capPreview) {
+						n.Snippet = hit.Snippet
+					}
+					visible = append(visible, n)
 				}
 				if len(visible) > 0 {
 					return visible, ftRes.Total, nil
@@ -1680,7 +1713,7 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 	if err != nil {
 		return nil, 0, err
 	}
-	filters := []datastore.Filter{
+	dsFilters := []datastore.Filter{
 		datastore.Exists("deletedAt", false),
 		datastore.Or(
 			datastore.ContainsFold("name", kw),
@@ -1688,15 +1721,35 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 		),
 	}
 	if len(allowedSpaces) > 0 {
-		filters = append(filters, datastore.In("spaceId", allowedSpaces...))
+		dsFilters = append(dsFilters, datastore.In("spaceId", allowedSpaces...))
 	}
 	if kind == api.NodeKindFile || kind == api.NodeKindFolder {
-		filters = append(filters, datastore.Eq("kind", kind))
+		dsFilters = append(dsFilters, datastore.Eq("kind", kind))
+	}
+	for _, tag := range filters.Tags {
+		if t := strings.TrimSpace(tag); t != "" {
+			dsFilters = append(dsFilters, datastore.ArrayContains("tags", t))
+		}
+	}
+	if ub := strings.TrimSpace(filters.UpdatedBy); ub != "" {
+		dsFilters = append(dsFilters, datastore.Eq("updatedBy", ub))
+	}
+	if filters.UpdatedAfter > 0 {
+		dsFilters = append(dsFilters, datastore.Gte("updatedAt", filters.UpdatedAfter))
+	}
+	if filters.UpdatedBefore > 0 {
+		dsFilters = append(dsFilters, datastore.Lte("updatedAt", filters.UpdatedBefore))
+	}
+	if filters.MinBytes > 0 {
+		dsFilters = append(dsFilters, datastore.Gte("sizeBytes", filters.MinBytes))
+	}
+	if filters.MaxBytes > 0 {
+		dsFilters = append(dsFilters, datastore.Lte("sizeBytes", filters.MaxBytes))
 	}
 	ordered, err := datastore.FindAll[nodeDoc](
 		ctx,
 		st.Collection(colNodes),
-		datastore.And(filters...),
+		datastore.And(dsFilters...),
 		datastore.WithSort(datastore.Desc("updatedAt")),
 		datastore.WithLimit(500),
 		datastore.WithPrimaryRead(),
@@ -1704,15 +1757,29 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 	if err != nil {
 		return nil, 0, err
 	}
+	mimePrefix := strings.ToLower(strings.TrimSpace(filters.MIMEPrefix))
+	if mimePrefix != "" {
+		matched := ordered[:0]
+		for _, d := range ordered {
+			if strings.HasPrefix(strings.ToLower(d.MIMEType), mimePrefix) {
+				matched = append(matched, d)
+			}
+		}
+		ordered = matched
+	}
 	bySpace := make(map[string][]nodeDoc)
 	for _, d := range ordered {
 		bySpace[d.SpaceID] = append(bySpace[d.SpaceID], d)
 	}
 	decisions := make(map[string]ACLDecision, len(ordered))
+	resolvedPaths := make(map[string]string, len(ordered))
+	lookup := NewNodeLookup(s.handle)
 	for sid, list := range bySpace {
 		targets := make([]ACLNodeTarget, 0, len(list))
+		details := make([]api.NodeDetail, 0, len(list))
 		for _, d := range list {
 			targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
+			details = append(details, toNodeDetail(d))
 		}
 		m, err := s.acl.EvaluateBatch(ctx, sid, actor.AccountID, actor.SuperAdmin, targets)
 		if err != nil {
@@ -1721,6 +1788,11 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 		for k, v := range m {
 			decisions[k] = v
 		}
+		if pMap, pErr := lookup.ResolveNodePaths(ctx, sid, details); pErr == nil {
+			for k, v := range pMap {
+				resolvedPaths[k] = v
+			}
+		}
 	}
 	visible := make([]api.Node, 0, len(ordered))
 	for _, d := range ordered {
@@ -1728,7 +1800,9 @@ func (s *Store) SearchNodes(ctx context.Context, spaceID, query, kind string, ac
 		if !hasCap(dec, capBrowse) {
 			continue
 		}
-		visible = append(visible, toNode(d, dec))
+		n := toNode(d, dec)
+		n.Path = resolvedPaths[d.NodeID]
+		visible = append(visible, n)
 	}
 	total := int64(len(visible))
 	start := (page - 1) * pageSize

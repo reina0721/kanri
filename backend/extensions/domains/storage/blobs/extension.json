@@ -94,6 +94,11 @@
           "from": "out.Grants",
           "name": "blobs.grants",
           "version": "1.0.0"
+        },
+        {
+          "from": "out.Inventory",
+          "name": "blobs.inventory",
+          "version": "1.0.0"
         }
       ]
     },
@@ -213,6 +218,27 @@
           "range": "1.0"
         },
         {
+          "to": "in.Inventory",
+          "name": "blobs.inventory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.BlobRouter",
+          "name": "objectstore.router",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Topology",
+          "name": "storage.topology-manager",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Clock",
           "name": "time.clock",
           "range": "1.0",
@@ -244,7 +270,8 @@
           "slot": "jobs.heavy-handlers",
           "major": 1,
           "ids": [
-            "blobs.gc-sweep"
+            "blobs.gc-sweep",
+            "blobs.inventory-scan"
           ]
         },
         {
@@ -252,7 +279,8 @@
           "slot": "jobs.heavy-schedules",
           "major": 1,
           "ids": [
-            "blobs.gc-schedule"
+            "blobs.gc-schedule",
+            "blobs.inventory-scan-schedule"
           ]
         }
       ]

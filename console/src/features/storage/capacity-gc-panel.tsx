@@ -8,7 +8,9 @@ import {
   Loader2,
   Play,
   RefreshCw,
+  RotateCcw,
   Scale,
+  Square,
   Trash2,
 } from 'lucide-react'
 import {
@@ -73,6 +75,7 @@ export function CapacityGcPanel() {
   const qc = useQueryClient()
   const [jobKindFilter, setJobKindFilter] = useState('')
   const [triggeringId, setTriggeringId] = useState<string | null>(null)
+  const [mutatingJobId, setMutatingJobId] = useState<string | null>(null)
 
   const globalQ = useQuery({
     queryKey: ['admin-storage-usage-global'],
@@ -123,6 +126,32 @@ export function CapacityGcPanel() {
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
+
+  const handleCancelJob = async (jobId: string) => {
+    setMutatingJobId(jobId)
+    try {
+      await adminAPI.cancelAdminJob(jobId)
+      toast.success(t('storage.capacity.jobCanceled'))
+      void qc.invalidateQueries({ queryKey: ['admin-jobs'] })
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setMutatingJobId(null)
+    }
+  }
+
+  const handleRetryJob = async (jobId: string) => {
+    setMutatingJobId(jobId)
+    try {
+      await adminAPI.retryAdminJob(jobId, true)
+      toast.success(t('storage.capacity.jobRetried'))
+      void qc.invalidateQueries({ queryKey: ['admin-jobs'] })
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setMutatingJobId(null)
+    }
+  }
 
   const handleTriggerSchedule = async (scheduleId: string) => {
     setTriggeringId(scheduleId)
@@ -453,53 +482,99 @@ export function CapacityGcPanel() {
                     <TableHead>{t('common.status')}</TableHead>
                     <TableHead>{t('storage.capacity.jobResultCol')}</TableHead>
                     <TableHead>{t('storage.capacity.jobTimeCol')}</TableHead>
+                    <TableHead className='text-right'>{t('common.actions')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {jobs.length === 0 ? (
                     <TableRow>
                       <TableCell
-                        colSpan={4}
+                        colSpan={5}
                         className='py-6 text-center text-xs text-muted-foreground'
                       >
                         {t('common.empty')}
                       </TableCell>
                     </TableRow>
                   ) : (
-                    jobs.map((job) => (
-                      <TableRow key={job.id}>
-                        <TableCell className='font-mono text-xs'>
-                          <div>{job.kind}</div>
-                          <div className='text-[10px] text-muted-foreground'>{job.queue}</div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              job.state === 'failed'
-                                ? 'destructive'
-                                : job.state === 'succeeded'
-                                  ? 'secondary'
-                                  : 'outline'
-                            }
-                            className='text-[10px]'
-                          >
-                            {job.state}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className='max-w-xs text-xs'>
-                          {job.lastError ? (
-                            <span className='text-destructive'>{job.lastError}</span>
-                          ) : (
-                            <span className='font-mono text-[11px] text-muted-foreground'>
-                              {summarizeJobResult(job.result)}
-                            </span>
-                          )}
-                        </TableCell>
-                        <TableCell className='whitespace-nowrap text-xs text-muted-foreground'>
-                          {new Date(job.finishedAt || job.updatedAt || job.createdAt).toLocaleString()}
-                        </TableCell>
-                      </TableRow>
-                    ))
+                    jobs.map((job) => {
+                      const canCancel = job.state === 'pending' || job.state === 'running'
+                      const canRetry =
+                        job.state === 'failed' ||
+                        job.state === 'manual' ||
+                        job.state === 'canceled'
+                      return (
+                        <TableRow key={job.id}>
+                          <TableCell className='font-mono text-xs'>
+                            <div>{job.kind}</div>
+                            <div className='text-[10px] text-muted-foreground'>{job.queue}</div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                job.state === 'failed'
+                                  ? 'destructive'
+                                  : job.state === 'succeeded'
+                                    ? 'secondary'
+                                    : 'outline'
+                              }
+                              className='text-[10px]'
+                            >
+                              {job.state}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className='max-w-xs text-xs'>
+                            {job.lastError ? (
+                              <span className='text-destructive'>{job.lastError}</span>
+                            ) : (
+                              <span className='font-mono text-[11px] text-muted-foreground'>
+                                {summarizeJobResult(job.result)}
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className='whitespace-nowrap text-xs text-muted-foreground'>
+                            {new Date(job.finishedAt || job.updatedAt || job.createdAt).toLocaleString()}
+                          </TableCell>
+                          <TableCell className='text-right'>
+                            <div className='flex justify-end gap-1'>
+                              {canCancel && (
+                                <Button
+                                  size='sm'
+                                  variant='outline'
+                                  className='h-7 px-2 text-xs text-destructive'
+                                  disabled={mutatingJobId === job.id}
+                                  onClick={() => void handleCancelJob(job.id)}
+                                  data-testid={`job-cancel-${job.id}`}
+                                >
+                                  {mutatingJobId === job.id ? (
+                                    <Loader2 className='mr-1 size-3 animate-spin' />
+                                  ) : (
+                                    <Square className='mr-1 size-3' />
+                                  )}
+                                  {t('storage.capacity.cancelJobBtn')}
+                                </Button>
+                              )}
+                              {canRetry && (
+                                <Button
+                                  size='sm'
+                                  variant='outline'
+                                  className='h-7 px-2 text-xs'
+                                  disabled={mutatingJobId === job.id}
+                                  onClick={() => void handleRetryJob(job.id)}
+                                  data-testid={`job-retry-${job.id}`}
+                                >
+                                  {mutatingJobId === job.id ? (
+                                    <Loader2 className='mr-1 size-3 animate-spin' />
+                                  ) : (
+                                    <RotateCcw className='mr-1 size-3' />
+                                  )}
+                                  {t('storage.capacity.retryJobBtn')}
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
                   )}
                 </TableBody>
               </Table>

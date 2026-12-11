@@ -11,27 +11,42 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	zipkin "github.com/openzipkin/zipkin-go"
 	"github.com/openzipkin/zipkin-go/model"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/kernel/operation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 type Settings struct {
 	Endpoint       string
+	Protocol       string
 	SampleRatio    float64
 	TrustedPeers   []netip.Prefix
 	AllowedOrigins []string
 }
 
+type cachedDynamicPolicy struct {
+	loadedAt time.Time
+	hasValue bool
+	cfg      telemetry.TraceRuntimeSettings
+}
+
 type Tracer struct {
-	sdk      *zipkin.Tracer
-	reporter *batchReporter
-	peers    []netip.Prefix
-	origins  map[string]struct{}
+	sdk        *zipkin.Tracer
+	reporter   *batchReporter
+	otelTP     *sdktrace.TracerProvider
+	otelTracer oteltrace.Tracer
+	peers      []netip.Prefix
+	origins    map[string]struct{}
+
+	providers atomic.Pointer[SettingsProviders]
+	policyMu  sync.RWMutex
+	policy    cachedDynamicPolicy
 }
 
 // New performs no I/O. The owner supplies a dedicated, non-instrumented collector client
@@ -57,12 +72,24 @@ func New(s Settings, client *http.Client, count func(string, int64), batch func(
 		}
 	}
 	t := &Tracer{
-		reporter: newReporter(s.Endpoint, client, count, batch),
-		peers:    slices.Clone(s.TrustedPeers), origins: origins,
+		peers:   slices.Clone(s.TrustedPeers),
+		origins: origins,
 	}
 	if s.Endpoint == "" {
+		t.reporter = newReporter("", client, count, batch)
 		return t, nil
 	}
+	if useOTLPProtocol(s) {
+		tp, err := newOTLPProvider(s, client)
+		if err != nil {
+			return nil, err
+		}
+		t.otelTP = tp
+		t.otelTracer = tp.Tracer("kanri")
+		t.reporter = newReporter("", client, count, batch)
+		return t, nil
+	}
+	t.reporter = newReporter(s.Endpoint, client, count, batch)
 	// The high 53 bits of a random 64-bit word permit deterministic sampling of a
 	// trace ID without the rounding bias of converting a full uint64 to float64.
 	threshold := uint64(s.SampleRatio * (1 << 53))
@@ -77,8 +104,57 @@ func New(s Settings, client *http.Client, count func(string, int64), batch func(
 	return t, nil
 }
 
-func (t *Tracer) Run(ctx context.Context) error  { return t.reporter.run(ctx) }
-func (t *Tracer) Stop(ctx context.Context) error { return t.reporter.stop(ctx) }
+func (t *Tracer) SetSettingsProviders(p *SettingsProviders) {
+	t.providers.Store(p)
+}
+
+func (t *Tracer) dynamicAllowed(ctx context.Context, group string) bool {
+	p := t.providers.Load()
+	if p == nil {
+		return true
+	}
+	now := time.Now()
+	t.policyMu.RLock()
+	cached := t.policy
+	t.policyMu.RUnlock()
+	if !cached.loadedAt.IsZero() && now.Sub(cached.loadedAt) < 5*time.Second {
+		if !cached.hasValue {
+			return true
+		}
+		if !cached.cfg.Enabled {
+			return false
+		}
+		return len(cached.cfg.EnabledSpanGroups) == 0 || slices.Contains(cached.cfg.EnabledSpanGroups, group)
+	}
+	cfg, found := p.load(ctx)
+	t.policyMu.Lock()
+	t.policy = cachedDynamicPolicy{loadedAt: now, hasValue: found, cfg: cfg}
+	t.policyMu.Unlock()
+	if !found {
+		return true
+	}
+	if !cfg.Enabled {
+		return false
+	}
+	return len(cfg.EnabledSpanGroups) == 0 || slices.Contains(cfg.EnabledSpanGroups, group)
+}
+
+func (t *Tracer) Run(ctx context.Context) error {
+	if t.otelTP != nil {
+		<-ctx.Done()
+		return nil
+	}
+	return t.reporter.run(ctx)
+}
+
+func (t *Tracer) Stop(ctx context.Context) error {
+	if t.otelTP != nil {
+		stopCtx, cancel := context.WithTimeout(ctx, stopBudget)
+		defer cancel()
+		return t.otelTP.Shutdown(stopCtx)
+	}
+	return t.reporter.stop(ctx)
+}
 
 // WaitRunning lets host Start publish readiness only after the task has claimed its queue.
 func (t *Tracer) WaitRunning(ctx context.Context) error {
@@ -96,17 +172,24 @@ func (t *Tracer) WaitRunning(ctx context.Context) error {
 }
 
 func (t *Tracer) Start(ctx context.Context, name string) (context.Context, func(error)) {
-	if t.sdk == nil && len(t.peers) == 0 && len(t.origins) == 0 {
+	if t.sdk == nil && t.otelTracer == nil && len(t.peers) == 0 && len(t.origins) == 0 {
 		return ctx, ignoreEnd
 	}
-	var kind model.Kind
-	switch name {
-	case "http.server":
-		kind = model.Server
-	case "http.client", "database.transaction", "mail.delivery":
-		kind = model.Client
-	default:
+	group, otelKind, ok := spanGroupOf(name)
+	if !ok {
 		return ctx, ignoreEnd
+	}
+	if !t.dynamicAllowed(ctx, group) {
+		return ctx, ignoreEnd
+	}
+	if t.otelTracer != nil {
+		return t.startOTLP(ctx, name, otelKind)
+	}
+	var kind model.Kind
+	if otelKind == oteltrace.SpanKindServer {
+		kind = model.Server
+	} else {
+		kind = model.Client
 	}
 	parent := oteltrace.SpanContextFromContext(ctx)
 	if t.sdk == nil {

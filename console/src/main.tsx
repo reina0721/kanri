@@ -2,8 +2,13 @@ import { StrictMode } from 'react'
 import ReactDOM from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
-import '@/lib/i18n'
-import { queryClient, registerAuth401Handler } from '@/lib/query-client'
+import i18next from '@/lib/i18n'
+import {
+  queryClient,
+  registerAuth401Handler,
+  registerBearer401Handler,
+} from '@/lib/query-client'
+import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import { DirectionProvider } from './context/direction-provider'
 import { FontProvider } from './context/font-provider'
@@ -21,6 +26,11 @@ const router = createRouter({
 registerAuth401Handler(() => {
   useAuthStore.getState().auth.reset()
   void router.navigate({ to: '/sign-in' })
+})
+
+registerBearer401Handler(() => {
+  useAuthStore.getState().auth.clearBearerSession()
+  toast.error(i18next.t('elevated.unlockRequired'))
 })
 
 declare module '@tanstack/react-router' {

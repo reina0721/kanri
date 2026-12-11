@@ -28,6 +28,7 @@ func RegisterSchema(in SchemaInputs) error {
 type RouteInputs struct {
 	Routes     transport.Routes
 	Service    maintenance.Service
+	Backup     maintenance.BackupService
 	Guard      Guard
 	Responder  transport.Responder
 	Audit      audit.Recorder
@@ -41,6 +42,7 @@ func RegisterRoutes(in RouteInputs) error {
 	}
 	return httpapi.Handlers{
 		Service:    in.Service,
+		Backup:     in.Backup,
 		Guard:      in.Guard,
 		Responder:  in.Responder,
 		Audit:      in.Audit,

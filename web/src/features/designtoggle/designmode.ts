@@ -1,4 +1,5 @@
 import * as authAPI from '@/lib/api/auth'
+import { useSessionStore } from '@/stores/session'
 import { create } from 'zustand'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
@@ -24,7 +25,7 @@ export const useDesignModeStore = create<DesignModeStore>((set) => ({
       window.localStorage.removeItem('design-mode')
     }
     set({ mode })
-    if (persistRemote) {
+    if (persistRemote && Boolean(useSessionStore.getState().profile?.accountId)) {
       authAPI.patchMySettings({ themeType: mode }).catch(() => {})
     }
   },

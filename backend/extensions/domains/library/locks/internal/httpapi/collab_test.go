@@ -92,3 +92,35 @@ func TestCollabSessionTicketAndWSBroadcast(t *testing.T) {
 		t.Fatalf("idle connection after drain = %v (deadline %v)", err, ctx.Err())
 	}
 }
+
+func TestCollabWSOriginValidation(t *testing.T) {
+	router := memstore.NewRouter(memstore.New("collab-origin"), nil)
+	st := store.New(store.Deps{
+		Handle:     router.For(store.OwnerID),
+		RuntimeCfg: collabSettings(`{"allowedOrigins":["https://trusted.kanri.test"]}`),
+	})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{spaceId}/{nodeId}", Handlers{Store: st}.serveCollabWS)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	sess, err := st.CreateCollabSession(ctx, "sp", "nd", api.Actor{AccountID: "editor", SuperAdmin: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/sp/nd?ticket=" + sess.Ticket
+	if _, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": []string{"https://evil.example"}},
+	}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("untrusted origin = %v, %v; want 403", resp, err)
+	}
+	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": []string{"https://trusted.kanri.test"}},
+	})
+	if err != nil {
+		t.Fatalf("trusted origin rejected: %v", err)
+	}
+	_ = conn.CloseNow()
+}

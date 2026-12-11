@@ -46,8 +46,14 @@
 
 ## 4. 存储拓扑、容量与 GC、运行配置与系统运维
 
-- [x] **异构多存储拓扑与按模块绑定管理（`/storage`）**
-  - 物理存储池管理、实时连通性探活、全局角色默认绑定与按领域覆写、`Native ACID` / `Split Saga` 一致性影响预演弹窗、`localKeys` 与环境变量锁提示及交互式依赖拓扑图。
+- [x] **异构多存储拓扑、单节点遥测、多池协作与统一数据流转（`/storage`）**
+  - 物理存储池卡片独立展示「连通健康」与「生命周期角色」徽标（`idle`/`active`/`replica`/`syncing`/`migrating`/`draining`）、软预算配置（GB）、一键「克隆配置」及滑出式「节点遥测与运维抽屉」（物理/预算容量水位、进程内实时 I/O 吞吐与熔断状态、Recharts 5 层对象构成、立即盘点、租约安全孤儿清理，以及 Datastore/Cache/PubSub 引擎统计）。
+  - 新增「数据流转与多池协作」页签：支持多池 `blobGroups` 编排（单活 / 主备异步复制与故障转移 / 迁移只读回退）、9 类数据流转向导（Blob 增量克隆/在线迁移/副本同步/坏块自愈/冷热分层、Datastore 脱敏快照克隆与 `TxPartners` 预警/在线迁移、Cache/PubSub 无重启切换）、干跑预检与任务暂停/继续/切流/回滚/取消控制。
+  - 后台任务控制面板支持取消运行中/待执行任务（`POST /api/v1/admin/jobs/{jobId}/cancel`）与失败/死信任务重试（`POST /api/v1/admin/jobs/{jobId}/retry`）。
+- [x] **全量 OpenAPI 契约类型生成、安全修复与协调备份（`/acl`, `/sync-clients`, `/rbac`, `/system`）**
+  - 接入全量后端 OpenAPI 3.1 → TypeScript 类型生成与漂移门禁（`pnpm run api:check`）；修复提权 Bearer 401 误触整站登出、Sudo 锁定清空密钥明文、空权限侧栏兜底放行、员工详情页 PAT/团队/会话/重置密码 DTO 契约漂移、规则到期本地时区偏移，并补齐 `/acl` Step-Up 2FA 弹窗与继承生效策略（`effective`）展示。
+  - 基础设施工单重配补齐 PostgreSQL 选项；同步设备筛选补齐 `iOS` / `Android`；RBAC 字典与 5 语种补全 `admin.dlp.*`、`admin.search.*`、`admin.webhooks.*`、`admin.teams.read` 等权限标签。
+  - 数据维护面板新增「跨库一致性协调备份」卡片，支持按 `system.backup` 策略创建备份、查看工件明细与执行恢复完整性校验（SHA-256）。
 - [x] **对象存储容量与垃圾回收监控面板（`/storage` Capacity & GC 标签页）**
   - 展示全局 CAS 物理去重占用、逻辑/回收站/历史版本容量、去重比、待回收孤儿 Blob 指标（`GET /api/v1/admin/storage/gc-stats`）与 Recharts 部门容量对比柱状图，并在首页仪表盘（`/`）汇总呈现。
   - 支持手动触发容量校准（`POST /api/v1/admin/storage/usage/reconcile`）、查看与即时触发后台定时清理任务（`blobs.gc-sweep`、`spaces.trash-purge`、`spaces.usage-reconcile`）及分页查阅任务结构化执行摘要。

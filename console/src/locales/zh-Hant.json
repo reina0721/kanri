@@ -427,7 +427,20 @@
     "expiresLabel": "有效期截止（可選）",
     "noteLabel": "規則備註",
     "deletePresetConfirm": "確認刪除自訂權限預設「{{name}}」嗎？已基於該預設產生的歷史規則不會被刪除。",
-    "revokeAllDirectConfirm": "確認立即撤銷該員工在所有空間下的全部直授 ACL 規則嗎？"
+    "revokeAllDirectConfirm": "確認立即撤銷該員工在所有空間下的全部直授 ACL 規則嗎？",
+    "effectivePolicyLabel": "最終生效原則",
+    "effectivePolicyNone": "無繼承限制",
+    "stepUp": {
+      "openBtn": "二次驗證 (Step-Up)",
+      "title": "敏感操作二次驗證 (Step-Up 2FA)",
+      "desc": "驗證 TOTP 或電子郵件驗證碼，為目前工作階段解鎖受保護的 ACL 變更權限。",
+      "emailMethod": "郵件驗證碼",
+      "sendCodeBtn": "發送郵件驗證碼",
+      "codeLabel": "驗證碼",
+      "verifyBtn": "驗證並解鎖",
+      "emailSent": "二次驗證碼已發送至您的信箱",
+      "verified": "目前工作階段已完成 Step-Up 2FA 驗證"
+    }
   },
   "syncClients": {
     "title": "桌面同步用戶端監控",
@@ -515,7 +528,16 @@
       "admin_jobs_write": "手動觸發背景清理與維護任務",
       "admin_cluster_read": "檢視叢集節點心跳與探針延遲",
       "admin_maintenance_read": "執行維護巡檢/乾跑與檢視報告",
-      "admin_maintenance_write": "執行資料維護修復 (Apply)"
+      "admin_maintenance_write": "執行資料維護修復 (Apply)",
+      "admin_teams_read": "檢視組織架構與團隊",
+      "admin_dlp_read": "檢視防外洩 (DLP) 原則與二次驗證狀態",
+      "admin_dlp_write": "管理防外洩 (DLP) 原則",
+      "admin_search_read": "檢視全文搜尋索引狀態",
+      "admin_search_write": "觸發全文搜尋重建索引",
+      "admin_webhooks_read": "檢視 Webhook 訂閱設定",
+      "admin_webhooks_write": "管理 Webhook 訂閱設定",
+      "admin_rbac_read": "檢視 RBAC 角色與權限",
+      "admin_rbac_write": "管理 RBAC 角色與權限"
     },
     "templatesTitle": "二級管理員角色範本（一鍵套用）",
     "templatesDesc": "一鍵建立或同步常用最小權限分權角色，無需逐條勾選權限碼。",
@@ -835,7 +857,21 @@
       "colTarget": "目標",
       "colDuration": "耗時",
       "confirmApplyTitle": "確認執行資料修復 (Apply)",
-      "confirmApplyDesc": "確認對目標「{{target}}」執行持久化資料修復 (Apply) 嗎？建議先執行乾跑預演確認影響範圍。"
+      "confirmApplyDesc": "確認對目標「{{target}}」執行持久化資料修復 (Apply) 嗎？建議先執行乾跑預演確認影響範圍。",
+      "backups": {
+        "title": "跨庫一致性協調備份",
+        "desc": "統一協調 config/data/audit/jobs 儲存快照，自動計算 SHA-256 清單並依保留原則清理舊備份。",
+        "targetStoreLabel": "目標備份物件池 (選填)",
+        "targetStorePlaceholder": "預設讀取 system.backup 原則或主物件池",
+        "includeBlobs": "包含物件清單",
+        "createBtn": "立即建立備份",
+        "createdToast": "一致性備份 {{id}} 已完成",
+        "verifyBtn": "驗證還原完整性",
+        "verifyValidToast": "還原完整性驗證通過（共 {{artifacts}} 個成品）",
+        "verifyFailedToast": "備份完整性驗證失敗，存在缺失或損毀成品",
+        "colArtifacts": "成品數",
+        "colSize": "總大小"
+      }
     }
   },
   "setup": {
@@ -994,7 +1030,8 @@
       "stores": "儲存實例池",
       "bindings": "角色與域繫結",
       "topology": "視覺化拓撲",
-      "capacity": "容量配額與 GC 治理"
+      "capacity": "容量配額與 GC 治理",
+      "mobility": "資料流轉與多池協作"
     },
     "kinds": {
       "all": "全部",
@@ -1064,7 +1101,10 @@
       "lockedTooltip": "此實例已被 localKeys 鎖定，無法修改或刪除",
       "inUseTooltip": "此實例正被角色或業務域引用，請先解除繫結後再刪除",
       "deleteConfirmTitle": "刪除實體儲存實例",
-      "deleteConfirmDesc": "確定從 topology.json 移除實例「{{id}}」？此操作不會刪除底層本機檔案或外部資料庫資料。"
+      "deleteConfirmDesc": "確定從 topology.json 移除實例「{{id}}」？此操作不會刪除底層本機檔案或外部資料庫資料。",
+      "budgetGbLabel": "容量軟預算上限 (GB)",
+      "budgetGbPlaceholder": "選填警示上限，例如 500",
+      "cloneBtn": "複製設定"
     },
     "bindings": {
       "rolesTitle": "全域預設角色繫結",
@@ -1168,7 +1208,113 @@
       "allJobKinds": "全部任務類型",
       "jobKindCol": "任務類型 / 佇列",
       "jobResultCol": "執行結果摘要 / 錯誤",
-      "jobTimeCol": "完成 / 更新時間"
+      "jobTimeCol": "完成 / 更新時間",
+      "jobCanceled": "背景工作已取消",
+      "jobRetried": "背景工作已重新排入重試",
+      "cancelJobBtn": "取消",
+      "retryJobBtn": "重試"
+    },
+    "lifecycle": {
+      "idle": "閒置待命",
+      "active": "活躍主節點",
+      "replica": "從副本節點",
+      "syncing": "同步追平中",
+      "migrating": "線上遷移中",
+      "draining": "平滑排空中"
+    },
+    "telemetry": {
+      "openBtn": "遙測與用量",
+      "capacityTitle": "實體磁碟與預算容量",
+      "volumeFree": "可用: {{free}} / 總計: {{total}}",
+      "liveTrafficTitle": "即時處理程序內 I/O 遙測",
+      "ingress": "寫入流量",
+      "egress": "讀取流量",
+      "opsReadWrite": "讀 / 寫次數",
+      "ewmaErrors": "EWMA 延遲 / 錯誤",
+      "blobCompositionTitle": "物件儲存 5 層空間構成",
+      "lastScanned": "上次盤點",
+      "scanNowBtn": "立即盤點",
+      "cleanupOrphansBtn": "清理孤兒物件",
+      "scanQueuedToast": "盤點工作已排入佇列 ({{jobId}})",
+      "scanDoneToast": "物件池盤點已完成",
+      "orphansCleanedToast": "已清理 {{deleted}} 個孤兒物件，回收 {{bytes}}",
+      "layerCas": "內容尋址內文",
+      "layerStaging": "上傳暫存區",
+      "layerAvatars": "使用者頭像",
+      "layerPreviews": "預覽快取",
+      "layerOrphans": "孤兒與碎片",
+      "orphanSummary": "偵測到 {{orphans}} 個孤兒物件 ({{bytes}}) 與 {{multiparts}} 個未完成分段上傳。",
+      "noInventorySnapshot": "尚無盤點快照，請點擊「立即盤點」分析儲存構成。",
+      "datastoreEngineTitle": "資料庫引擎空間統計"
+    },
+    "blobGroups": {
+      "title": "多池物件儲存協作組 (Blob Groups)",
+      "desc": "編排主節點與備/副本物件儲存池，支援無鎖路由、非同步複製與唯讀容錯轉移。",
+      "addBtn": "新增協作組",
+      "empty": "尚未設定物件協作組，目前業務直接路由至單一物件儲存節點。",
+      "dialogTitle": "設定物件儲存協作組",
+      "groupIdLabel": "協作組 ID",
+      "modeLabel": "協作模式",
+      "primaryLabel": "主物件池 (Primary)",
+      "replicasLabel": "副本 / 回退物件池",
+      "failoverLabel": "啟用讀取容錯切換",
+      "syncWriteLabel": "同步雙寫 (嚴格 RPO=0)",
+      "savedToast": "協作組 {{id}} 已儲存",
+      "deletedToast": "協作組 {{id}} 已刪除",
+      "modes": {
+        "single_active": "單節點活躍 (Single Active)",
+        "active_standby": "主備協同非同步複製 (Active / Standby)",
+        "read_fallback": "唯讀回退遷移組 (Read Fallback)"
+      }
+    },
+    "mobility": {
+      "wizardTitle": "統一資料流轉與複製引擎",
+      "wizardDesc": "支援物件儲存增量複製/線上遷移/副本同步/靜默壞塊巡檢/冷熱分層，以及資料庫去識別複製/線上遷移、快取與訊息匯流排無重啟切換。",
+      "kindLabel": "工作類型",
+      "sourceLabel": "來源節點",
+      "targetLabel": "目標節點",
+      "noTargetCandidate": "暫無同類型可選目標節點",
+      "maxMBpsLabel": "限速 (MB/s)",
+      "coldDaysLabel": "冷資料天數",
+      "redactPii": "複製時自動去識別隱私與憑證",
+      "allowSplitTx": "允許拆分強一致交易域",
+      "autoCutover": "驗證通過後自動切流",
+      "deleteSourceAfter": "切流後清理來源副本",
+      "previewBtn": "預檢評估",
+      "startBtn": "發起工作",
+      "startedToast": "資料流轉工作 {{id}} 已發起",
+      "previewAllowed": "預檢通過",
+      "previewBlocked": "已攔截",
+      "jobsTitle": "資料流轉工作列表",
+      "jobsDesc": "支援斷點續傳、限速避讓、驗證比對與一鍵回滾。",
+      "colJob": "工作",
+      "colRoute": "流轉路徑",
+      "colProgress": "進度與驗證",
+      "pauseBtn": "暫停",
+      "resumeBtn": "繼續",
+      "cutoverBtn": "執行切流",
+      "rollbackBtn": "一鍵回滾",
+      "kinds": {
+        "blob_delta_clone": "物件池增量複製",
+        "blob_online_migrate": "物件池線上遷移",
+        "blob_replica_sync": "物件池副本追平",
+        "blob_bitrot_scrub": "物件池靜默壞塊巡檢自癒",
+        "blob_tier_rebalance": "物件池冷熱分層遷移",
+        "datastore_snapshot_clone": "資料庫快照複製 (支援脫敏)",
+        "datastore_online_migrate": "資料庫線上遷移",
+        "cache_switch": "快取無重啟平滑切換",
+        "pubsub_switch": "訊息匯流排雙橋無重啟切換"
+      }
+    },
+    "s3UploadMode": {
+      "label": "上傳傳輸模式 (uploadMode)",
+      "hint": "「伺服端中繼（proxy）」經由 Kanri 同源串流轉發，無需設定 S3 CORS 且支援 RustFS / MinIO / 內網端點；「自動回退（auto）」優先直傳並在遇 CORS/網路受阻時無縫回退中繼；「強制直傳（direct）」要求 S3 桶已設定允許 PUT、Content-Type 與 ExposeHeaders: ETag 的 CORS。",
+      "options": {
+        "inherit": "跟隨全域策略 (storage.quotas.uploadTransportMode)",
+        "proxy": "proxy — 同源伺服端串流中繼（推薦，無需設定 S3 CORS）",
+        "auto": "auto — 瀏覽器直傳優先，受阻自動回退中繼",
+        "direct": "direct — 強制瀏覽器直傳 S3（需設定儲存桶 CORS）"
+      }
     }
   },
   "elevated": {

@@ -20,6 +20,15 @@ func Load(ctx context.Context, section config.Section) (Settings, error) {
 	if cfg.Endpoint != "" && !validEndpoint(cfg.Endpoint) {
 		return Settings{}, &config.FieldError{Field: "TELEMETRY_TRACE_ENDPOINT"}
 	}
+	if raw, _ := section.Lookup("TELEMETRY_TRACE_PROTOCOL"); strings.TrimSpace(raw) != "" {
+		proto := strings.ToLower(strings.TrimSpace(raw))
+		switch proto {
+		case "auto", "otlp", "legacy", "zipkin":
+			cfg.Protocol = proto
+		default:
+			return Settings{}, &config.FieldError{Field: "TELEMETRY_TRACE_PROTOCOL"}
+		}
+	}
 	cfg.SampleRatio = 0.1
 	if raw, _ := section.Lookup("TELEMETRY_TRACE_SAMPLE_RATIO"); raw != "" {
 		ratio, err := strconv.ParseFloat(raw, 64)

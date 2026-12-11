@@ -11,10 +11,12 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/api"
@@ -218,6 +220,132 @@ func RegisterMailBridge(in MailBridgeInputs) error {
 				FromAddress:    cfg.FromAddress,
 				FromName:       cfg.FromName,
 				TimeoutSeconds: cfg.TimeoutSeconds,
+			}, true, nil
+		},
+	})
+}
+
+type OutboxBridgeInputs struct {
+	Reader runtimecfg.Reader
+	Out    domainevents.SettingsProviderSink
+}
+
+func RegisterOutboxBridge(in OutboxBridgeInputs) error {
+	if in.Out == nil {
+		return errors.New("domains.runtimeconfig.outbox-bridge requires outbox settings sink")
+	}
+	return in.Out.AddSettingsProvider(domainevents.SettingsProvider{
+		ID: "system-outbox",
+		Load: func(ctx context.Context) (domainevents.OutboxSettings, bool, error) {
+			if in.Reader == nil {
+				return domainevents.DefaultOutboxSettings(), false, nil
+			}
+			cfg, _, err := runtimecfg.Load(ctx, in.Reader, "system.outbox", domainevents.DefaultOutboxSettings())
+			if err != nil {
+				return domainevents.DefaultOutboxSettings(), false, err
+			}
+			return cfg, true, nil
+		},
+	})
+}
+
+type ObservabilityBridgeInputs struct {
+	Reader runtimecfg.Reader
+	Out    telemetry.SettingsProviderSink
+}
+
+func RegisterObservabilityBridge(in ObservabilityBridgeInputs) error {
+	if in.Out == nil {
+		return errors.New("domains.runtimeconfig.observability-bridge requires observability settings sink")
+	}
+	return in.Out.AddSettingsProvider(telemetry.SettingsProvider{
+		ID: "system-observability",
+		Load: func(ctx context.Context) (telemetry.TraceRuntimeSettings, bool, error) {
+			if in.Reader == nil {
+				return telemetry.DefaultTraceRuntimeSettings(), false, nil
+			}
+			cfg, _, err := runtimecfg.Load(ctx, in.Reader, "system.observability", telemetry.DefaultTraceRuntimeSettings())
+			if err != nil {
+				return telemetry.DefaultTraceRuntimeSettings(), false, err
+			}
+			return cfg, true, nil
+		},
+	})
+}
+
+type StorageBridgeInputs struct {
+	Reader runtimecfg.Reader
+	Out    storage.SettingsProviderSink
+}
+
+func RegisterStorageBridge(in StorageBridgeInputs) error {
+	if in.Out == nil {
+		return errors.New("domains.runtimeconfig.storage-bridge requires storage settings sink")
+	}
+	return in.Out.AddSettingsProvider(storage.SettingsProvider{
+		ID: "storage-policy",
+		Load: func(ctx context.Context) (storage.RuntimeSettings, bool, error) {
+			def := storage.DefaultRuntimeSettings()
+			if in.Reader == nil {
+				return def, false, nil
+			}
+			type wireTelemetry struct {
+				DefaultSoftBudgetBytes     int64 `json:"defaultSoftBudgetBytes"`
+				WarnThresholdPct           int   `json:"warnThresholdPct"`
+				CritThresholdPct           int   `json:"critThresholdPct"`
+				InventoryScanIntervalHours int   `json:"inventoryScanIntervalHours"`
+				OrphanGraceHours           int   `json:"orphanGraceHours"`
+				LiveWindowSeconds          int   `json:"liveWindowSeconds"`
+			}
+			type wireMobility struct {
+				DefaultMaxMBps          int `json:"defaultMaxMBps"`
+				DefaultMaxIOPS          int `json:"defaultMaxIOPS"`
+				DefaultConcurrency      int `json:"defaultConcurrency"`
+				SourceDBRTTBackoffMs    int `json:"sourceDbRttBackoffMs"`
+				CacheDrainGraceSeconds  int `json:"cacheDrainGraceSeconds"`
+				PubSubBridgeSeconds     int `json:"pubsubBridgeSeconds"`
+				BitrotScrubIntervalDays int `json:"bitrotScrubIntervalDays"`
+				MaxConcurrentJobs       int `json:"maxConcurrentJobs"`
+			}
+			tDef := wireTelemetry{
+				DefaultSoftBudgetBytes:     def.Telemetry.DefaultSoftBudgetBytes,
+				WarnThresholdPct:           def.Telemetry.WarnThresholdPct,
+				CritThresholdPct:           def.Telemetry.CritThresholdPct,
+				InventoryScanIntervalHours: def.Telemetry.InventoryScanIntervalHours,
+				OrphanGraceHours:           def.Telemetry.OrphanGraceHours,
+				LiveWindowSeconds:          def.Telemetry.LiveWindowSeconds,
+			}
+			mDef := wireMobility{
+				DefaultMaxMBps:          def.Mobility.DefaultMaxMBps,
+				DefaultMaxIOPS:          def.Mobility.DefaultMaxIOPS,
+				DefaultConcurrency:      def.Mobility.DefaultConcurrency,
+				SourceDBRTTBackoffMs:    def.Mobility.SourceDBRTTBackoffMs,
+				CacheDrainGraceSeconds:  def.Mobility.CacheDrainGraceSeconds,
+				PubSubBridgeSeconds:     def.Mobility.PubSubBridgeSeconds,
+				BitrotScrubIntervalDays: def.Mobility.BitrotScrubIntervalDays,
+				MaxConcurrentJobs:       def.Mobility.MaxConcurrentJobs,
+			}
+			tVal, _, _ := runtimecfg.Load(ctx, in.Reader, "storage.telemetry", tDef)
+			mVal, _, _ := runtimecfg.Load(ctx, in.Reader, "storage.mobility", mDef)
+			return storage.RuntimeSettings{
+				Telemetry: storage.TelemetrySettings{
+					DefaultSoftBudgetBytes:     tVal.DefaultSoftBudgetBytes,
+					WarnThresholdPct:           tVal.WarnThresholdPct,
+					CritThresholdPct:           tVal.CritThresholdPct,
+					InventoryScanIntervalHours: tVal.InventoryScanIntervalHours,
+					OrphanGraceHours:           tVal.OrphanGraceHours,
+					LiveWindowSeconds:          tVal.LiveWindowSeconds,
+				},
+				Mobility: storage.MobilitySettings{
+					DefaultMaxMBps:          mVal.DefaultMaxMBps,
+					DefaultMaxIOPS:          mVal.DefaultMaxIOPS,
+					DefaultConcurrency:      mVal.DefaultConcurrency,
+					SourceDBRTTBackoffMs:    mVal.SourceDBRTTBackoffMs,
+					CacheDrainGraceSeconds:  mVal.CacheDrainGraceSeconds,
+					PubSubBridgeSeconds:     mVal.PubSubBridgeSeconds,
+					BitrotScrubIntervalDays: mVal.BitrotScrubIntervalDays,
+					MaxConcurrentJobs:       mVal.MaxConcurrentJobs,
+				},
 			}, true, nil
 		},
 	})

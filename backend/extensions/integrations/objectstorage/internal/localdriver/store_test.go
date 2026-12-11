@@ -297,3 +297,30 @@ func TestLocalStoreUnconfiguredReturnsUnavailable(t *testing.T) {
 		t.Fatalf("expected ErrUnavailable, got %v", err)
 	}
 }
+
+func TestLocalStoreImplementsPartUploader(t *testing.T) {
+	st := New(Options{RootDir: t.TempDir(), SigningSecret: "part-uploader-test-secret"})
+	if err := st.Open(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	pu, ok := objectstore.AsPartUploader(st)
+	if !ok {
+		t.Fatal("localdriver must implement objectstore.PartUploader")
+	}
+	initOut, err := st.InitMultipart(t.Context(), "staging/local-pu", "text/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	etag, err := pu.UploadPart(t.Context(), initOut.Key, initOut.UploadID, 1, strings.NewReader("chunk-data"), 10)
+	if err != nil || etag == "" {
+		t.Fatalf("UploadPart = (%q, %v)", etag, err)
+	}
+	info, err := st.CompleteMultipart(t.Context(), initOut.Key, initOut.UploadID, []objectstore.CompletedPart{
+		{PartNumber: 1, ETag: etag},
+	})
+	if err != nil || info.Size != 10 {
+		t.Fatalf("CompleteMultipart = (%+v, %v)", info, err)
+	}
+}

@@ -128,9 +128,154 @@ type LocalTokenHandler interface {
 	PutMultipartPart(ctx context.Context, key, uploadID string, partNumber int32, r io.Reader) (etag string, err error)
 }
 
+// VolumeStats reports underlying host filesystem or bucket volume capacity when supported.
+type VolumeStats struct {
+	TotalBytes     int64  `json:"totalBytes"`
+	FreeBytes      int64  `json:"freeBytes"`
+	AvailableBytes int64  `json:"availableBytes"`
+	UsedBytes      int64  `json:"usedBytes"`
+	Filesystem     string `json:"filesystem,omitempty"`
+	Supported      bool   `json:"supported"`
+}
+
+// IncompleteMultipart identifies an uncommitted multipart upload occupying staging storage.
+type IncompleteMultipart struct {
+	Key         string    `json:"key"`
+	UploadID    string    `json:"uploadId"`
+	InitiatedAt time.Time `json:"initiatedAt,omitempty"`
+}
+
+// Copier is an optional capability for server-side / intra-store object copy without streaming bytes through the app.
+type Copier interface {
+	CopyObject(ctx context.Context, srcKey, dstKey, contentType string) (ObjectInfo, error)
+}
+
+// BatchDeleter is an optional capability for deleting multiple objects in one batch round-trip.
+type BatchDeleter interface {
+	DeleteObjects(ctx context.Context, keys []string) (int, error)
+}
+
+// VolumeStatser is an optional capability reporting physical volume capacity and free space.
+type VolumeStatser interface {
+	VolumeStats(ctx context.Context) (VolumeStats, error)
+}
+
+// MultipartLister is an optional capability listing incomplete multipart uploads for drift cleanup.
+type MultipartLister interface {
+	ListIncompleteMultiparts(ctx context.Context, prefix string, maxKeys int) ([]IncompleteMultipart, error)
+}
+
+// PartUploader is an optional capability for server-side upload of a single multipart chunk,
+// enabling driver-agnostic same-origin upload relay for S3 and remote object stores.
+type PartUploader interface {
+	UploadPart(ctx context.Context, key, uploadID string, partNumber int32, body io.Reader, size int64) (etag string, err error)
+}
+
+// UploadModeProvider is an optional capability reporting a per-store upload transport mode override
+// ("proxy", "auto", "direct", or "" to inherit global storage.quotas.uploadTransportMode).
+type UploadModeProvider interface {
+	UploadTransportMode() string
+}
+
 // Router resolves the active object Store and local token handler bound to a given owner ("objectstore.router@1").
 type Router interface {
 	For(ownerID string) (Store, error)
 	LocalTokensFor(ownerID string) LocalTokenHandler
 	StoreByID(storeID string) (Store, bool)
+}
+
+// MultiPoolRouter is an optional extension on Router exposing store IDs and per-store local token handlers.
+type MultiPoolRouter interface {
+	PrimaryStoreIDFor(ownerID string) string
+	LocalTokensByID(storeID string) LocalTokenHandler
+}
+
+// AsCopier locates an optional Copier through wrapper layers implementing Unwrap().
+func AsCopier(s Store) (Copier, bool) {
+	for s != nil {
+		if c, ok := s.(Copier); ok {
+			return c, true
+		}
+		u, ok := s.(interface{ Unwrap() Store })
+		if !ok {
+			break
+		}
+		s = u.Unwrap()
+	}
+	return nil, false
+}
+
+// AsBatchDeleter locates an optional BatchDeleter through wrapper layers implementing Unwrap().
+func AsBatchDeleter(s Store) (BatchDeleter, bool) {
+	for s != nil {
+		if d, ok := s.(BatchDeleter); ok {
+			return d, true
+		}
+		u, ok := s.(interface{ Unwrap() Store })
+		if !ok {
+			break
+		}
+		s = u.Unwrap()
+	}
+	return nil, false
+}
+
+// AsVolumeStatser locates an optional VolumeStatser through wrapper layers implementing Unwrap().
+func AsVolumeStatser(s Store) (VolumeStatser, bool) {
+	for s != nil {
+		if v, ok := s.(VolumeStatser); ok {
+			return v, true
+		}
+		u, ok := s.(interface{ Unwrap() Store })
+		if !ok {
+			break
+		}
+		s = u.Unwrap()
+	}
+	return nil, false
+}
+
+// AsMultipartLister locates an optional MultipartLister through wrapper layers implementing Unwrap().
+func AsMultipartLister(s Store) (MultipartLister, bool) {
+	for s != nil {
+		if m, ok := s.(MultipartLister); ok {
+			return m, true
+		}
+		u, ok := s.(interface{ Unwrap() Store })
+		if !ok {
+			break
+		}
+		s = u.Unwrap()
+	}
+	return nil, false
+}
+
+// AsPartUploader locates an optional PartUploader through wrapper layers implementing Unwrap().
+func AsPartUploader(s Store) (PartUploader, bool) {
+	for s != nil {
+		if p, ok := s.(PartUploader); ok {
+			return p, true
+		}
+		u, ok := s.(interface{ Unwrap() Store })
+		if !ok {
+			break
+		}
+		s = u.Unwrap()
+	}
+	return nil, false
+}
+
+// AsUploadModeProvider locates an optional UploadModeProvider through wrapper layers implementing Unwrap().
+func AsUploadModeProvider(s Store) (UploadModeProvider, bool) {
+	for s != nil {
+		if p, ok := s.(UploadModeProvider); ok {
+			return p, true
+		}
+		u, ok := s.(interface{ Unwrap() Store })
+		if !ok {
+			break
+		}
+		s = u.Unwrap()
+	}
+	return nil, false
 }

@@ -50,8 +50,11 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 ## 搜索定位、个人设置与实时更新
 
 - [x] **全局搜索与命令面板（`Ctrl+K`）**
-  - 顶部快捷入口与 `Ctrl+K` 唤起基于 `cmdk` 的全局命令面板（`CommandPalette`），支持按防抖配置（`site.portal.searchDebounceMs`）跨全库或当前空间搜索文件名与标签、按文件/文件夹筛选，并支持键盘直达收藏、空间与主题切换。
-  - 侧边栏搜索面板（`SearchPanel`）同步提供实时防抖搜索、类型筛选及结果空间与标签展示。
+  - 顶部快捷入口与 `Ctrl+K` 唤起基于 `cmdk` 的全局命令面板（`CommandPalette`），接入 TanStack Query 请求去重与取消、正文命中高亮片段（纯 React 安全渲染 `SearchSnippet`）、相对路径展示、文件类型（Markdown/PDF/图片）与时间范围多维筛选。
+  - 侧边栏搜索面板（`SearchPanel`）同步提供实时防抖搜索、类型与时间多维筛选、高亮片段展示及翻页浏览。
+- [x] **前端工程底座、编辑可靠性与窄屏/打印体验升级**
+  - 接入全量后端 OpenAPI 3.1 → TypeScript 契约类型生成（`pnpm run api:generate` / `api:check`）、TanStack Query（`QueryClientProvider`）、路由与重型查看器/编辑器（`MarkdownEditor`、`PdfCanvasViewer`）`React.lazy` 代码分割与动态五语种按需加载，清理未使用依赖。
+  - 实现基于 IndexedDB（含 `localStorage` 回退）的本地草稿自动保存与恢复横幅；修复树索引 `flatPages` 双链自动补全、标题快捷切换重复叠加 `#`、单片续传会话 ID、超百条目录分页查找、登出清空上传队列、未登录主题切换误发远端 PATCH、`<1280px` 移动端 TOC 下拉入口、可下载水印文档打印恢复（`data-print-protected`）以及分享文本预览跨源凭据（`credentials: 'include'`）。
 - [x] **个人中心、双因素认证、PAT 与桌面同步设备管理**
   - 个人设置页（`SettingsPage`）支持头像上传与实时预览（`POST /api/v1/me/avatar`）、昵称修改、5 语种实时切换与三态主题（跟随系统/浅色/深色）同步至 `/api/v1/me/settings`、按 `security.login` 动态密码策略提示修改密码。
   - 账号安全页支持验证器登记、恢复码、经密码和实收验证码确认的邮箱登记，以及密码与验证码双重确认的关闭操作。登录需要强制绑定时，员工可先登记验证器或可用的邮箱。 [登记组件](../../../web/src/features/auth/FactorEnrollment.tsx)

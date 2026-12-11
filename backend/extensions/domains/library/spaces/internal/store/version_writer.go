@@ -66,7 +66,113 @@ func (l *NodeLookupStore) GetNodeDetail(ctx context.Context, spaceID, nodeID str
 	return toNodeDetail(doc), nil
 }
 
+func (l *NodeLookupStore) BatchNodeDetails(ctx context.Context, spaceID string, nodeIDs []string) (map[string]api.NodeDetail, error) {
+	if len(nodeIDs) == 0 {
+		return map[string]api.NodeDetail{}, nil
+	}
+	st, err := l.store()
+	if err != nil {
+		return nil, err
+	}
+	docs, err := datastore.FindAll[nodeDoc](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.In("nodeId", nodeIDs...),
+			datastore.Exists("deletedAt", false),
+		),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]api.NodeDetail, len(docs))
+	for _, d := range docs {
+		out[d.NodeID] = toNodeDetail(d)
+	}
+	return out, nil
+}
+
+func (l *NodeLookupStore) BatchNodeUpdatedBy(ctx context.Context, spaceID string, nodeIDs []string) (map[string]string, error) {
+	if len(nodeIDs) == 0 {
+		return map[string]string{}, nil
+	}
+	st, err := l.store()
+	if err != nil {
+		return nil, err
+	}
+	docs, err := datastore.FindAll[nodeDoc](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.In("nodeId", nodeIDs...),
+			datastore.Exists("deletedAt", false),
+		),
+		datastore.WithProjection("nodeId", "updatedBy"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(docs))
+	for _, d := range docs {
+		out[d.NodeID] = d.UpdatedBy
+	}
+	return out, nil
+}
+
+func (l *NodeLookupStore) ResolveNodePaths(ctx context.Context, spaceID string, nodes []api.NodeDetail) (map[string]string, error) {
+	if len(nodes) == 0 {
+		return map[string]string{}, nil
+	}
+	ancSet := make(map[string]struct{})
+	for _, n := range nodes {
+		for _, a := range n.AncestorIDs {
+			if a != "" {
+				ancSet[a] = struct{}{}
+			}
+		}
+	}
+	names := make(map[string]string, len(ancSet))
+	if len(ancSet) > 0 {
+		ids := make([]string, 0, len(ancSet))
+		for id := range ancSet {
+			ids = append(ids, id)
+		}
+		if st, err := l.store(); err == nil {
+			if ancDocs, qErr := datastore.FindAll[nodeDoc](
+				ctx,
+				st.Collection(colNodes),
+				datastore.And(datastore.Eq("spaceId", spaceID), datastore.In("nodeId", ids...)),
+				datastore.WithProjection("nodeId", "name"),
+			); qErr == nil {
+				for _, d := range ancDocs {
+					names[d.NodeID] = d.Name
+				}
+			}
+		}
+	}
+	out := make(map[string]string, len(nodes))
+	for _, n := range nodes {
+		parts := make([]string, 0, len(n.AncestorIDs)+1)
+		for _, a := range n.AncestorIDs {
+			if nm := names[a]; nm != "" {
+				parts = append(parts, nm)
+			}
+		}
+		parts = append(parts, n.Name)
+		out[n.NodeID] = "/" + strings.Join(parts, "/")
+	}
+	return out, nil
+}
+
 func (l *NodeLookupStore) ListSpaceFileNodes(ctx context.Context, spaceID, cursor string, limit int) ([]api.NodeDetail, string, error) {
+	return l.ListSpaceIndexableNodes(ctx, spaceID, cursor, limit, false)
+}
+
+func (l *NodeLookupStore) ListSpaceIndexableNodes(ctx context.Context, spaceID, cursor string, limit int, includeFolders bool) ([]api.NodeDetail, string, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
@@ -76,8 +182,10 @@ func (l *NodeLookupStore) ListSpaceFileNodes(ctx context.Context, spaceID, curso
 	}
 	filters := []datastore.Filter{
 		datastore.Eq("spaceId", spaceID),
-		datastore.Eq("kind", api.NodeKindFile),
 		datastore.Exists("deletedAt", false),
+	}
+	if !includeFolders {
+		filters = append(filters, datastore.Eq("kind", api.NodeKindFile))
 	}
 	if strings.TrimSpace(cursor) != "" {
 		filters = append(filters, datastore.Gt("nodeId", strings.TrimSpace(cursor)))
@@ -168,6 +276,22 @@ func (s *Store) GetSpaceBrief(ctx context.Context, spaceID string) (api.SpaceBri
 
 func (s *Store) ListSpaceFileNodes(ctx context.Context, spaceID, cursor string, limit int) ([]api.NodeDetail, string, error) {
 	return NewNodeLookup(s.handle).ListSpaceFileNodes(ctx, spaceID, cursor, limit)
+}
+
+func (s *Store) ListSpaceIndexableNodes(ctx context.Context, spaceID, cursor string, limit int, includeFolders bool) ([]api.NodeDetail, string, error) {
+	return NewNodeLookup(s.handle).ListSpaceIndexableNodes(ctx, spaceID, cursor, limit, includeFolders)
+}
+
+func (s *Store) BatchNodeDetails(ctx context.Context, spaceID string, nodeIDs []string) (map[string]api.NodeDetail, error) {
+	return NewNodeLookup(s.handle).BatchNodeDetails(ctx, spaceID, nodeIDs)
+}
+
+func (s *Store) BatchNodeUpdatedBy(ctx context.Context, spaceID string, nodeIDs []string) (map[string]string, error) {
+	return NewNodeLookup(s.handle).BatchNodeUpdatedBy(ctx, spaceID, nodeIDs)
+}
+
+func (s *Store) ResolveNodePaths(ctx context.Context, spaceID string, nodes []api.NodeDetail) (map[string]string, error) {
+	return NewNodeLookup(s.handle).ResolveNodePaths(ctx, spaceID, nodes)
 }
 
 func (s *Store) ListActiveSpaceIDs(ctx context.Context) ([]string, error) {

@@ -3,6 +3,8 @@ import { KanriApiError } from '@/lib/api/client'
 import * as setupAPI from '@/lib/api/setup'
 import type { UserProfile, UserSettings } from '@/lib/api/types'
 import { create } from 'zustand'
+import { queryClient } from '@/lib/queryClient'
+import { useUploadQueueStore } from '@/lib/upload/uploadManager'
 import { useDrawersStore } from './drawers'
 import { useRealtimeStore } from './realtime'
 import { useSiteConfigStore } from './siteConfig'
@@ -223,6 +225,8 @@ export const useSessionStore = create<SessionState>((set) => ({
       useDrawersStore.getState().close()
       useUserDirectoryStore.getState().reset()
       useRealtimeStore.getState().reset()
+      useUploadQueueStore.getState().clearAll()
+      queryClient.clear()
       set({ profile: null, settings: null, initialized: true, isLoading: false })
     }
   },

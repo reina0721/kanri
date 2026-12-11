@@ -27,8 +27,6 @@ export function useKanriNavGroups(): NavGroup[] {
   const canSee = (anyOf?: string[]) => {
     if (!anyOf || anyOf.length === 0) return true
     if (isSuperAdmin || permissions.includes('*')) return true
-    // If permissions have not been populated yet (e.g. non-RBAC test harness), show all items
-    if (permissions.length === 0) return true
     return anyOf.some((code) => permissions.includes(code))
   }
 

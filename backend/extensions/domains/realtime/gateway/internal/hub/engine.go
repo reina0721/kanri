@@ -215,6 +215,7 @@ type Options struct {
 	Hub              RealtimeHub
 	Broker           realtime.Broker
 	RemoteCache      cache.RemoteStore
+	CacheRouter      cache.Router
 	HotCache         hotcache.Factory
 	RuntimeCfg       runtimecfg.Reader
 	Authorizers      *ChannelAuthorizers
@@ -273,6 +274,8 @@ func NewEngine(opts Options) (*Engine, error) {
 	}
 	tStore, err := tickets.NewStore(tickets.Options{
 		RemoteCache: opts.RemoteCache,
+		CacheRouter: opts.CacheRouter,
+		OwnerID:     "domains.gateway",
 		HotCache:    opts.HotCache,
 		Clock:       opts.Clock,
 		Random:      opts.Random,

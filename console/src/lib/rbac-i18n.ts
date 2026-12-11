@@ -3,14 +3,14 @@ import type { TFunction } from 'i18next'
 const KNOWN_GROUPS: Array<{ groupKey: string; prefixes: string[] }> = [
   { groupKey: 'users', prefixes: ['admin.users.', 'admin.accounts.', 'admin.invitations.'] },
   { groupKey: 'teams', prefixes: ['admin.teams.'] },
-  { groupKey: 'spaces', prefixes: ['admin.spaces.', 'admin.acl.'] },
+  { groupKey: 'spaces', prefixes: ['admin.spaces.', 'admin.acl.', 'admin.dlp.'] },
   { groupKey: 'sync', prefixes: ['admin.sync.'] },
   { groupKey: 'rbac', prefixes: ['admin.rbac.'] },
   { groupKey: 'audit', prefixes: ['admin.audit.'] },
   { groupKey: 'storage', prefixes: ['admin.storage.'] },
   {
     groupKey: 'ops',
-    prefixes: ['admin.jobs.', 'admin.cluster.', 'admin.maintenance.'],
+    prefixes: ['admin.jobs.', 'admin.cluster.', 'admin.maintenance.', 'admin.search.'],
   },
   {
     groupKey: 'system',
@@ -19,6 +19,7 @@ const KNOWN_GROUPS: Array<{ groupKey: string; prefixes: string[] }> = [
       'admin.featureflags.',
       'admin.system_update.',
       'admin.secrets.',
+      'admin.webhooks.',
     ],
   },
 ]

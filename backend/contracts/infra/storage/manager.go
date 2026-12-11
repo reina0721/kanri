@@ -102,16 +102,17 @@ type TopologyStore interface {
 
 // TopologySnapshot is returned to the Admin Console to render stores, roles, domains, and health.
 type TopologySnapshot struct {
-	Version      int                  `json:"version"`
-	ConfiguredAt string               `json:"configuredAt,omitempty"`
-	ConfigPath   string               `json:"configPath"`
-	LocalKeys    []string             `json:"localKeys"`
-	EnvOverrides []string             `json:"envOverrides"`
-	Roles        RoleBindings         `json:"roles"`
-	RoleLocks    map[Role]bool        `json:"roleLocks"`
-	Stores       []RedactedStoreSpec  `json:"stores"`
-	Domains      []ResolvedDomainView `json:"domains"`
-	Drivers      []DriverMeta         `json:"drivers"`
+	Version      int                      `json:"version"`
+	ConfiguredAt string                   `json:"configuredAt,omitempty"`
+	ConfigPath   string                   `json:"configPath"`
+	LocalKeys    []string                 `json:"localKeys"`
+	EnvOverrides []string                 `json:"envOverrides"`
+	Roles        RoleBindings             `json:"roles"`
+	RoleLocks    map[Role]bool            `json:"roleLocks"`
+	Stores       []RedactedStoreSpec      `json:"stores"`
+	BlobGroups   map[string]BlobGroupSpec `json:"blobGroups,omitempty"`
+	Domains      []ResolvedDomainView     `json:"domains"`
+	Drivers      []DriverMeta             `json:"drivers"`
 }
 
 // BindingChangeImpact summarizes the dry-run effect of changing a role or domain binding.
@@ -158,4 +159,24 @@ type TopologyManager interface {
 	DeleteStore(ctx context.Context, storeID string) error
 	PreviewBindings(ctx context.Context, roles RoleBindings, bindings map[string]DomainBinding) (BindingPreviewResult, error)
 	ApplyBindings(ctx context.Context, roles RoleBindings, bindings map[string]DomainBinding) (BindingApplyResult, error)
+}
+
+// BlobGroupManager is an optional extension implemented by TopologyManager to manage
+// multi-pool object storage groups (single_active, active_standby, read_fallback).
+type BlobGroupManager interface {
+	UpsertBlobGroup(ctx context.Context, groupID string, spec BlobGroupSpec) (TopologySnapshot, error)
+	DeleteBlobGroup(ctx context.Context, groupID string) (TopologySnapshot, error)
+}
+
+// MobilityCoordinator is an optional extension implemented by TopologyManager for
+// per-node telemetry inspection, transient opening of idle stores, and lifecycle state
+// signaling during background data mobility jobs.
+type MobilityCoordinator interface {
+	InspectStoreTelemetry(ctx context.Context, storeID string) (StoreTelemetry, error)
+	OpenStoreTransient(ctx context.Context, storeID string) (OpenedStore, func(), error)
+	SetStoreLifecycle(storeID string, state LifecycleState)
+	CurrentRuntimeSettings(ctx context.Context) RuntimeSettings
+	TopologyDocumentCopy() TopologyDocument
+	Descriptors() []DomainDescriptor
+	ReloadFromTopologyStore(ctx context.Context) error
 }

@@ -3,7 +3,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
+  Copy,
   Cpu,
   Database,
   HardDrive,
@@ -44,6 +46,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { DriverFieldsForm } from './driver-fields-form'
+import { StoreTelemetryDrawer } from './store-telemetry-drawer'
 import {
   STORAGE_KINDS,
   buildDefaultConfigForDriver,
@@ -97,9 +100,26 @@ function healthBadgeClass(state: string): string {
   }
 }
 
+function lifecycleBadgeClass(state?: string): string {
+  switch (state) {
+    case 'active':
+      return 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300'
+    case 'replica':
+      return 'border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+    case 'syncing':
+    case 'migrating':
+      return 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+    case 'draining':
+      return 'border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300'
+    default:
+      return 'border-dashed border-border text-muted-foreground'
+  }
+}
+
 interface StoreEditorDialogProps {
   open: boolean
   editingStore: RedactedStoreSpec | null
+  cloningStore?: RedactedStoreSpec | null
   drivers: DriverMeta[]
   onOpenChange: (open: boolean) => void
   onSaved: () => void
@@ -108,6 +128,7 @@ interface StoreEditorDialogProps {
 function StoreEditorDialog({
   open,
   editingStore,
+  cloningStore,
   drivers,
   onOpenChange,
   onSaved,
@@ -115,21 +136,31 @@ function StoreEditorDialog({
   const { t } = useTranslation()
   const bearerToken = useAuthStore((s) => s.bearerToken)
   const isEdit = Boolean(editingStore)
+  const templateStore = editingStore ?? cloningStore ?? null
 
-  const initialKind: StorageKind = editingStore?.kind ?? 'datastore'
+  const initialKind: StorageKind = templateStore?.kind ?? 'datastore'
   const initialDriversForKind = drivers.filter((d) => d.kind === initialKind)
-  const initialDriverName = editingStore?.driver ?? initialDriversForKind[0]?.driver ?? ''
+  const initialDriverName = templateStore?.driver ?? initialDriversForKind[0]?.driver ?? ''
   const initialDriverMeta = drivers.find(
     (d) => d.kind === initialKind && d.driver === initialDriverName,
   )
 
-  const [storeId, setStoreId] = useState(() => editingStore?.id ?? '')
+  const [storeId, setStoreId] = useState(() =>
+    editingStore ? editingStore.id : cloningStore ? `${cloningStore.id}-clone` : '',
+  )
   const [kind, setKind] = useState<StorageKind>(initialKind)
   const [driverName, setDriverName] = useState(initialDriverName)
-  const [label, setLabel] = useState(() => editingStore?.label ?? '')
+  const [label, setLabel] = useState(() =>
+    editingStore ? (editingStore.label ?? '') : cloningStore?.label ? `${cloningStore.label} (Clone)` : '',
+  )
+  const [budgetGb, setBudgetGb] = useState(() =>
+    templateStore?.budgetBytes && templateStore.budgetBytes > 0
+      ? String(Math.round(templateStore.budgetBytes / (1024 * 1024 * 1024)))
+      : '',
+  )
   const [configValues, setConfigValues] = useState<Record<string, unknown>>(() => ({
     ...buildDefaultConfigForDriver(initialDriverMeta),
-    ...(editingStore?.config ?? {}),
+    ...(templateStore?.config ?? {}),
   }))
   const [probeResult, setProbeResult] = useState<StorageProbeResult | null>(null)
   const [probing, setProbing] = useState(false)
@@ -163,12 +194,19 @@ function StoreEditorDialog({
     setProbeResult(null)
   }
 
-  const buildSpec = (): StoreSpec => ({
-    kind,
-    driver: activeDriver?.driver ?? driverName,
-    label: label.trim() || undefined,
-    config: prepareConfigPayload(activeDriver, configValues, editingStore?.hasSecrets),
-  })
+  const buildSpec = (): StoreSpec => {
+    const parsedGb = Number(budgetGb)
+    return {
+      kind,
+      driver: activeDriver?.driver ?? driverName,
+      label: label.trim() || undefined,
+      config: prepareConfigPayload(activeDriver, configValues, editingStore?.hasSecrets),
+      budgetBytes:
+        Number.isFinite(parsedGb) && parsedGb > 0
+          ? Math.round(parsedGb * 1024 * 1024 * 1024)
+          : undefined,
+    }
+  }
 
   const requireToken = (): string | null => {
     const tok = bearerToken.trim()
@@ -319,6 +357,21 @@ function StoreEditorDialog({
                 ))}
               </select>
             </div>
+
+            <div className='space-y-1.5 sm:col-span-2'>
+              <Label htmlFor='store-budget-gb' className='text-xs'>
+                {t('storage.stores.budgetGbLabel')}
+              </Label>
+              <Input
+                id='store-budget-gb'
+                type='number'
+                min={0}
+                value={budgetGb}
+                onChange={(e) => setBudgetGb(e.target.value)}
+                placeholder={t('storage.stores.budgetGbPlaceholder')}
+                className='font-mono text-xs'
+              />
+            </div>
           </div>
 
           {activeDriver?.description && (
@@ -433,6 +486,8 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
   const [kindFilter, setKindFilter] = useState<'all' | StorageKind>('all')
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingStore, setEditingStore] = useState<RedactedStoreSpec | null>(null)
+  const [cloningStore, setCloningStore] = useState<RedactedStoreSpec | null>(null)
+  const [telemetryStore, setTelemetryStore] = useState<RedactedStoreSpec | null>(null)
   const [deletingStore, setDeletingStore] = useState<RedactedStoreSpec | null>(null)
 
   const counts = useMemo(() => {
@@ -477,11 +532,19 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
 
   const openAdd = () => {
     setEditingStore(null)
+    setCloningStore(null)
     setEditorOpen(true)
   }
 
   const openEdit = (store: RedactedStoreSpec) => {
+    setCloningStore(null)
     setEditingStore(store)
+    setEditorOpen(true)
+  }
+
+  const openClone = (store: RedactedStoreSpec) => {
+    setEditingStore(null)
+    setCloningStore(store)
     setEditorOpen(true)
   }
 
@@ -624,6 +687,16 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
                         </Tooltip>
                       )}
 
+                      {store.lifecycle && (
+                        <Badge
+                          variant='outline'
+                          className={cn('text-[11px]', lifecycleBadgeClass(store.lifecycle))}
+                          data-testid={`store-lifecycle-${store.id}`}
+                        >
+                          {t(`storage.lifecycle.${store.lifecycle}`, { defaultValue: store.lifecycle })}
+                        </Badge>
+                      )}
+
                       <Badge
                         variant='outline'
                         className={cn('gap-1.5 text-[11px]', healthBadgeClass(store.health.state))}
@@ -703,7 +776,31 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
                       {t(`storage.kinds.${store.kind}`)}
                     </Badge>
 
-                    <div className='flex items-center gap-1.5'>
+                    <div className='flex flex-wrap items-center gap-1.5'>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        className='h-7 gap-1 text-xs'
+                        onClick={() => setTelemetryStore(store)}
+                        data-testid={`store-telemetry-${store.id}`}
+                      >
+                        <BarChart3 className='size-3.5' />
+                        <span>{t('storage.telemetry.openBtn')}</span>
+                      </Button>
+
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='ghost'
+                        className='h-7 gap-1 text-xs'
+                        onClick={() => openClone(store)}
+                        data-testid={`store-clone-${store.id}`}
+                      >
+                        <Copy className='size-3.5' />
+                        <span>{t('storage.stores.cloneBtn')}</span>
+                      </Button>
+
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <span>
@@ -758,14 +855,29 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
 
       {editorOpen && (
         <StoreEditorDialog
-          key={editingStore ? `edit-${editingStore.id}` : 'create-new'}
+          key={
+            editingStore
+              ? `edit-${editingStore.id}`
+              : cloningStore
+                ? `clone-${cloningStore.id}`
+                : 'create-new'
+          }
           open={editorOpen}
           editingStore={editingStore}
+          cloningStore={cloningStore}
           drivers={drivers}
           onOpenChange={setEditorOpen}
           onSaved={refreshAll}
         />
       )}
+
+      <StoreTelemetryDrawer
+        store={telemetryStore}
+        open={Boolean(telemetryStore)}
+        onOpenChange={(v) => {
+          if (!v) setTelemetryStore(null)
+        }}
+      />
 
       <Dialog
         open={Boolean(deletingStore)}

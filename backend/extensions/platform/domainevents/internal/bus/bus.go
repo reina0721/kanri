@@ -8,10 +8,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
+	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 )
 
 // Listeners collects domain event listener contributions before serving starts.
@@ -74,29 +78,52 @@ func (l *Listeners) snapshot() []domainevents.Listener {
 // Options configures a Bus instance.
 type Options struct {
 	Listeners *Listeners
+	Handle    datastore.Handle
+	Broker    realtime.Broker
+	Observer  telemetry.Observer
 	Clock     clock.Source
 	Logger    *slog.Logger
 }
 
-// Bus fans out domain events to matching registered listeners with fault isolation.
+// Bus fans out domain events to matching registered listeners with fault isolation
+// and optional transactional outbox durability when backed by a datastore handle.
 type Bus struct {
 	listeners *Listeners
+	handle    datastore.Handle
+	broker    realtime.Broker
+	observer  telemetry.Observer
 	clock     clock.Source
 	logger    *slog.Logger
+
+	providers atomic.Pointer[SettingsProviders]
+	wakeCh    chan struct{}
+
+	relayMu       sync.Mutex
+	relayStarted  bool
+	relayStopping bool
+	relayCancel   context.CancelFunc
+	unsubWake     func()
+	relayDone     chan struct{}
+	relayRunning  atomic.Bool
 }
 
 // New constructs a Bus without spawning goroutines or performing I/O.
 func New(opts Options) *Bus {
 	return &Bus{
 		listeners: opts.Listeners,
+		handle:    opts.Handle,
+		broker:    opts.Broker,
+		observer:  opts.Observer,
 		clock:     opts.Clock,
 		logger:    opts.Logger,
+		wakeCh:    make(chan struct{}, 1),
 	}
 }
 
 // Publish dispatches evt to every registered listener matching evt.Type.
-// Listener errors and panics are logged and isolated so one downstream failure
-// never blocks sibling listeners or aborts the primary domain write.
+// When backed by a datastore handle with outbox enabled, events persist durably
+// (atomically inside active co-located transactions) and relay asynchronously.
+// When no datastore handle is configured or outbox is disabled, events dispatch synchronously.
 func (b *Bus) Publish(ctx context.Context, evt domainevents.Event) error {
 	if evt.Type == "" {
 		return nil
@@ -110,6 +137,25 @@ func (b *Bus) Publish(ctx context.Context, evt domainevents.Event) error {
 		evt.OccurredAt = clock.Now(b.clock).UTC().UnixMilli()
 	}
 
+	if b.handle != nil {
+		cfg := b.effectiveSettings(ctx)
+		if cfg.Enabled {
+			if err := b.persistOutbox(ctx, evt, cfg); err == nil {
+				return nil
+			} else if b.logger != nil {
+				b.logger.WarnContext(ctx, "domainevents outbox persist failed; falling back to inline dispatch",
+					slog.String("event_type", evt.Type),
+					slog.String("error", err.Error()),
+				)
+			}
+		}
+	}
+
+	b.dispatchInline(ctx, evt)
+	return nil
+}
+
+func (b *Bus) dispatchInline(ctx context.Context, evt domainevents.Event) {
 	listeners := b.listeners.snapshot()
 	var matched []domainevents.Listener
 	for _, listener := range listeners {
@@ -120,7 +166,7 @@ func (b *Bus) Publish(ctx context.Context, evt domainevents.Event) error {
 	}
 	if len(matched) == 1 {
 		b.invokeSafe(ctx, matched[0], evt.Clone())
-		return nil
+		return
 	}
 	if len(matched) > 1 {
 		var wg sync.WaitGroup
@@ -133,24 +179,34 @@ func (b *Bus) Publish(ctx context.Context, evt domainevents.Event) error {
 		}
 		wg.Wait()
 	}
-	return nil
 }
 
 func (b *Bus) invokeSafe(ctx context.Context, listener domainevents.Listener, evt domainevents.Event) {
+	_ = b.invokeWithError(ctx, listener, evt) // inline dispatch isolates listener failure by logging inside invokeWithError
+}
+
+func (b *Bus) invokeWithError(ctx context.Context, listener domainevents.Listener, evt domainevents.Event) (retErr error) {
 	defer func() {
-		if r := recover(); r != nil && b.logger != nil {
-			b.logger.ErrorContext(ctx, "domainevents listener panicked",
-				slog.String("listener_id", listener.ID),
-				slog.String("event_type", evt.Type),
-				slog.Any("panic", r),
-			)
+		if r := recover(); r != nil {
+			retErr = fmt.Errorf("panic: %v", r)
+			if b.logger != nil {
+				b.logger.ErrorContext(ctx, "domainevents listener panicked",
+					slog.String("listener_id", listener.ID),
+					slog.String("event_type", evt.Type),
+					slog.Any("panic", r),
+				)
+			}
 		}
 	}()
-	if err := listener.Handle(ctx, evt); err != nil && b.logger != nil {
-		b.logger.WarnContext(ctx, "domainevents listener failed",
-			slog.String("listener_id", listener.ID),
-			slog.String("event_type", evt.Type),
-			slog.String("error", err.Error()),
-		)
+	if err := listener.Handle(ctx, evt); err != nil {
+		if b.logger != nil {
+			b.logger.WarnContext(ctx, "domainevents listener failed",
+				slog.String("listener_id", listener.ID),
+				slog.String("event_type", evt.Type),
+				slog.String("error", err.Error()),
+			)
+		}
+		return err
 	}
+	return nil
 }

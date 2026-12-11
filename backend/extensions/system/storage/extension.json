@@ -146,6 +146,28 @@
           "from": "out.Broker"
         }
       ]
+    },
+    {
+      "id": "system.storage.policy",
+      "register": "RegisterPolicy",
+      "requires": [
+        {
+          "name": "storage.topology-manager",
+          "range": "1.0",
+          "to": "in.Manager"
+        }
+      ],
+      "accepts": [
+        {
+          "slot": "storage.settings-provider",
+          "major": 1,
+          "afterContributors": true,
+          "factory": "NewSettingsProviders",
+          "method": "AddSettingsProvider",
+          "identity": "SettingsProviderID",
+          "to": "in.Providers"
+        }
+      ]
     }
   ]
 }

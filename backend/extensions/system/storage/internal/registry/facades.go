@@ -2,9 +2,11 @@ package registry
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
@@ -26,6 +28,10 @@ func (r *Registry) DefaultLocalTokensFacade() objectstore.LocalTokenHandler {
 func (r *Registry) DefaultBrokerFacade() realtime.Broker { return r.brokerFacade }
 
 type defaultCacheFacade struct{ reg *Registry }
+
+func (f *defaultCacheFacade) Enabled() bool {
+	return cache.IsActive(f.reg.CacheRouter().For(""))
+}
 
 func (f *defaultCacheFacade) Get(ctx context.Context, key string) ([]byte, bool, error) {
 	if s := f.reg.CacheRouter().For(""); s != nil {
@@ -189,10 +195,11 @@ func (f *defaultLocalTokensFacade) PutMultipartPart(ctx context.Context, key, up
 }
 
 type trackedBrokerSub struct {
-	channel     string
-	handler     func(ctx context.Context, payload []byte)
-	cancelInner func()
-	closed      bool
+	channel      string
+	handler      func(ctx context.Context, payload []byte)
+	cancelInner  func()
+	cancelBridge func()
+	closed       bool
 }
 
 type defaultBrokerFacade struct {
@@ -200,12 +207,22 @@ type defaultBrokerFacade struct {
 	mu     sync.Mutex
 	nextID uint64
 	subs   map[uint64]*trackedBrokerSub
+
+	bridgeActive atomic.Bool
+	bridgeMu     sync.RWMutex
+	bridgeBroker realtime.Broker
+	bridgeUntil  time.Time
+	bridgeTimer  *time.Timer
+
+	seenMu sync.Mutex
+	seen   map[[32]byte]time.Time
 }
 
 func newDefaultBrokerFacade(reg *Registry) *defaultBrokerFacade {
 	return &defaultBrokerFacade{
 		reg:  reg,
 		subs: make(map[uint64]*trackedBrokerSub),
+		seen: make(map[[32]byte]time.Time),
 	}
 }
 
@@ -214,29 +231,94 @@ func (f *defaultBrokerFacade) Active() bool {
 	return f != nil && f.reg != nil && f.reg.PubSubRouter().For("") != nil
 }
 
-func (f *defaultBrokerFacade) Publish(ctx context.Context, channel string, payload []byte) error {
-	if b := f.reg.PubSubRouter().For(""); b != nil {
-		return b.Publish(ctx, channel, payload)
+func (f *defaultBrokerFacade) deduplicate(channel string, payload []byte) bool {
+	if !f.bridgeActive.Load() {
+		return false
 	}
-	return nil
+	h := sha256.New()
+	_, _ = h.Write([]byte(channel))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write(payload)
+	var key [32]byte
+	h.Sum(key[:0])
+
+	now := time.Now()
+	f.seenMu.Lock()
+	defer f.seenMu.Unlock()
+	if exp, ok := f.seen[key]; ok && now.Before(exp) {
+		return true
+	}
+	if len(f.seen) >= 4096 {
+		for k, exp := range f.seen {
+			if !now.Before(exp) {
+				delete(f.seen, k)
+			}
+		}
+		if len(f.seen) >= 4096 {
+			clear(f.seen)
+		}
+	}
+	f.seen[key] = now.Add(45 * time.Second)
+	return false
+}
+
+func (f *defaultBrokerFacade) wrapHandler(channel string, handler func(ctx context.Context, payload []byte)) func(ctx context.Context, payload []byte) {
+	return func(ctx context.Context, payload []byte) {
+		if f.deduplicate(channel, payload) {
+			return
+		}
+		handler(ctx, payload)
+	}
+}
+
+func (f *defaultBrokerFacade) Publish(ctx context.Context, channel string, payload []byte) error {
+	var err error
+	if b := f.reg.PubSubRouter().For(""); b != nil {
+		err = b.Publish(ctx, channel, payload)
+	}
+	if f.bridgeActive.Load() {
+		f.bridgeMu.RLock()
+		oldB := f.bridgeBroker
+		until := f.bridgeUntil
+		f.bridgeMu.RUnlock()
+		if oldB != nil && time.Now().Before(until) {
+			// Best-effort dual-publish during live PubSub bridge grace so peers switching over still receive events.
+			_ = oldB.Publish(ctx, channel, payload)
+		}
+	}
+	return err
 }
 
 func (f *defaultBrokerFacade) Subscribe(ctx context.Context, channel string, handler func(ctx context.Context, payload []byte)) (func(), error) {
+	wrapped := f.wrapHandler(channel, handler)
 	var cancelInner func()
 	if b := f.reg.PubSubRouter().For(""); b != nil {
-		unsub, err := b.Subscribe(ctx, channel, handler)
+		unsub, err := b.Subscribe(ctx, channel, wrapped)
 		if err != nil {
 			return nil, err
 		}
 		cancelInner = unsub
 	}
+	var cancelBridge func()
+	if f.bridgeActive.Load() {
+		f.bridgeMu.RLock()
+		oldB := f.bridgeBroker
+		until := f.bridgeUntil
+		f.bridgeMu.RUnlock()
+		if oldB != nil && time.Now().Before(until) {
+			if unsubOld, err := oldB.Subscribe(ctx, channel, wrapped); err == nil {
+				cancelBridge = unsubOld
+			}
+		}
+	}
 	f.mu.Lock()
 	f.nextID++
 	id := f.nextID
 	sub := &trackedBrokerSub{
-		channel:     channel,
-		handler:     handler,
-		cancelInner: cancelInner,
+		channel:      channel,
+		handler:      handler,
+		cancelInner:  cancelInner,
+		cancelBridge: cancelBridge,
 	}
 	f.subs[id] = sub
 	f.mu.Unlock()
@@ -251,11 +333,122 @@ func (f *defaultBrokerFacade) Subscribe(ctx context.Context, channel string, han
 				delete(f.subs, id)
 			}
 			f.mu.Unlock()
-			if ok && s.cancelInner != nil {
-				s.cancelInner()
+			if ok {
+				if s.cancelInner != nil {
+					s.cancelInner()
+				}
+				if s.cancelBridge != nil {
+					s.cancelBridge()
+				}
 			}
 		})
 	}, nil
+}
+
+// BeginBridge activates a bounded dual-publish + deduplicating subscription bridge during
+// a zero-restart KindPubSub switch, then tears down the superseded broker after grace elapses.
+func (f *defaultBrokerFacade) BeginBridge(ctx context.Context, oldBroker, newBroker realtime.Broker, grace time.Duration, onFinish func()) {
+	if f == nil || f.reg == nil {
+		if onFinish != nil {
+			onFinish()
+		}
+		return
+	}
+	if oldBroker == nil || newBroker == nil || oldBroker == newBroker || grace <= 0 {
+		f.ResubscribeAll(ctx)
+		if onFinish != nil {
+			onFinish()
+		}
+		return
+	}
+
+	// Cancel any superseded bridge timer first.
+	f.endBridgeNow()
+
+	f.bridgeMu.Lock()
+	f.bridgeBroker = oldBroker
+	f.bridgeUntil = time.Now().Add(grace)
+	f.bridgeActive.Store(true)
+	f.bridgeMu.Unlock()
+
+	// Subscribe every tracked listener onto the new broker while retaining its old subscription
+	// inside cancelBridge during the overlap window.
+	f.mu.Lock()
+	snapshot := make([]*trackedBrokerSub, 0, len(f.subs))
+	for _, s := range f.subs {
+		snapshot = append(snapshot, s)
+	}
+	f.mu.Unlock()
+
+	for _, s := range snapshot {
+		f.mu.Lock()
+		if s.closed {
+			f.mu.Unlock()
+			continue
+		}
+		prevCancel := s.cancelInner
+		prevBridge := s.cancelBridge
+		f.mu.Unlock()
+
+		if prevBridge != nil {
+			prevBridge()
+		}
+		unsubNew, err := newBroker.Subscribe(ctx, s.channel, f.wrapHandler(s.channel, s.handler))
+		if err != nil {
+			continue
+		}
+		f.mu.Lock()
+		if s.closed {
+			f.mu.Unlock()
+			if unsubNew != nil {
+				unsubNew()
+			}
+			continue
+		}
+		s.cancelInner = unsubNew
+		s.cancelBridge = prevCancel
+		f.mu.Unlock()
+	}
+
+	f.bridgeMu.Lock()
+	f.bridgeTimer = time.AfterFunc(grace, func() {
+		f.endBridgeNow()
+		if onFinish != nil {
+			onFinish()
+		}
+	})
+	f.bridgeMu.Unlock()
+}
+
+func (f *defaultBrokerFacade) endBridgeNow() {
+	if f == nil {
+		return
+	}
+	f.bridgeMu.Lock()
+	if f.bridgeTimer != nil {
+		f.bridgeTimer.Stop()
+		f.bridgeTimer = nil
+	}
+	f.bridgeBroker = nil
+	f.bridgeUntil = time.Time{}
+	f.bridgeActive.Store(false)
+	f.bridgeMu.Unlock()
+
+	f.mu.Lock()
+	var cancels []func()
+	for _, s := range f.subs {
+		if s.cancelBridge != nil {
+			cancels = append(cancels, s.cancelBridge)
+			s.cancelBridge = nil
+		}
+	}
+	f.mu.Unlock()
+	for _, c := range cancels {
+		c()
+	}
+	f.seenMu.Lock()
+	clear(f.seen)
+	f.seenMu.Unlock()
 }
 
 // ResubscribeAll re-attaches all tracked subscriptions onto the currently active
@@ -264,6 +457,7 @@ func (f *defaultBrokerFacade) ResubscribeAll(ctx context.Context) {
 	if f == nil || f.reg == nil {
 		return
 	}
+	f.endBridgeNow()
 	b := f.reg.PubSubRouter().For("")
 	f.mu.Lock()
 	snapshot := make([]*trackedBrokerSub, 0, len(f.subs))
@@ -288,7 +482,7 @@ func (f *defaultBrokerFacade) ResubscribeAll(ctx context.Context) {
 		if b == nil {
 			continue
 		}
-		unsub, err := b.Subscribe(ctx, s.channel, s.handler)
+		unsub, err := b.Subscribe(ctx, s.channel, f.wrapHandler(s.channel, s.handler))
 		if err != nil {
 			continue
 		}

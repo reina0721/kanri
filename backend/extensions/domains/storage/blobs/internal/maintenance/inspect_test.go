@@ -43,8 +43,8 @@ func (h staticHandle) OnSwitch(func()) func()          { return func() {} }
 func TestInspectionReportsMissingAndHealthyIndexes(t *testing.T) {
 	ctx := context.Background()
 	missing, err := Inspection(staticHandle{st: stubStore{missing: true}}).Inspect(ctx)
-	if err != nil || len(missing) != 5 {
-		t.Fatalf("expected 5 missing index findings, got %v err=%v", missing, err)
+	if err != nil || len(missing) != 10 {
+		t.Fatalf("expected 10 missing index findings, got %v err=%v", missing, err)
 	}
 	okFindings, err := Inspection(staticHandle{st: stubStore{missing: false}}).Inspect(ctx)
 	if err != nil || len(okFindings) != 0 {

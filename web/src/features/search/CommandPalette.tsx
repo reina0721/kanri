@@ -1,11 +1,12 @@
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useDesignModeStore } from '@/features/designtoggle/designmode'
+import { SearchSnippet } from '@/features/search/SearchSnippet'
 import * as bookmarksAPI from '@/lib/api/bookmarks'
-import type { SpaceNode } from '@/lib/api/types'
 import { useDebounce } from '@/lib/useDebounce'
 import { useFavoritesStore } from '@/stores/favorites'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
+import { useQuery } from '@tanstack/react-query'
 import { Command } from 'cmdk'
 import {
   File,
@@ -43,10 +44,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const [query, setQuery] = useState('')
   const [scopeAll, setScopeAll] = useState(true)
   const [kindFilter, setKindFilter] = useState<'all' | 'file' | 'folder'>('all')
-  const [loading, setLoading] = useState(false)
-  const [results, setResults] = useState<SpaceNode[]>([])
+  const [mimeFilter, setMimeFilter] = useState('')
 
   const debouncedQuery = useDebounce(query, debounceMs)
+  const trimmedQuery = debouncedQuery.trim()
 
   const spacesById = useMemo(() => {
     const map: Record<string, string> = {}
@@ -57,8 +58,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   useEffect(() => {
     if (!open) {
       setQuery('')
-      setResults([])
-      return
+      setMimeFilter('')
     }
   }, [open])
 
@@ -77,37 +77,30 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [open, onOpenChange])
 
-  useEffect(() => {
-    if (!open) return
-    const q = debouncedQuery.trim()
-    if (!q) {
-      setResults([])
-      setLoading(false)
-      return
-    }
-    let cancelled = false
-    setLoading(true)
-    bookmarksAPI
-      .searchLibraryNodes({
-        q,
+  const searchQ = useQuery({
+    queryKey: [
+      'command-palette-search',
+      trimmedQuery,
+      scopeAll ? 'all' : activeSpaceId || '',
+      kindFilter,
+      mimeFilter,
+    ],
+    queryFn: ({ signal }) =>
+      bookmarksAPI.searchLibraryNodes({
+        q: trimmedQuery,
         spaceId: scopeAll ? undefined : activeSpaceId || undefined,
         kind: kindFilter === 'all' ? undefined : kindFilter,
+        mime: mimeFilter || undefined,
         page: 1,
         pageSize: 20,
-      })
-      .then((res) => {
-        if (!cancelled) setResults(res.items)
-      })
-      .catch(() => {
-        if (!cancelled) setResults([])
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [open, debouncedQuery, scopeAll, activeSpaceId, kindFilter])
+        signal,
+      }),
+    enabled: open && Boolean(trimmedQuery),
+    staleTime: 15_000,
+  })
+
+  const loading = searchQ.isFetching
+  const results = trimmedQuery ? (searchQ.data?.items ?? []) : []
 
   const runAndClose = (fn: () => void) => {
     onOpenChange(false)
@@ -177,6 +170,17 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                       : t('commandPalette.filterFolders')}
                 </button>
               ))}
+              <select
+                value={mimeFilter}
+                onChange={(e) => setMimeFilter(e.target.value)}
+                className="h-6 rounded border border-input bg-background px-1.5 text-[11px]"
+                aria-label={t('search.filterTypeLabel')}
+              >
+                <option value="">{t('search.filterTypeAll')}</option>
+                <option value="text/markdown">Markdown</option>
+                <option value="application/pdf">PDF</option>
+                <option value="image/">{t('search.filterTypeImages')}</option>
+              </select>
             </div>
           </div>
 
@@ -223,9 +227,11 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                           </span>
                         ))}
                       </div>
-                      {spacesById[item.spaceId] && (
+                      <SearchSnippet snippet={item.snippet} query={trimmedQuery} />
+                      {(spacesById[item.spaceId] || item.path) && (
                         <p className="truncate text-[11px] text-muted-foreground">
                           {spacesById[item.spaceId]}
+                          {item.path ? ` · ${item.path}` : ''}
                         </p>
                       )}
                     </div>

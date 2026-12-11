@@ -17,6 +17,22 @@ function toPageNode(node: SpaceNode): PageNode {
   }
 }
 
+function buildFlatPages(nodesById: Record<string, SpaceNode>): FlatPageSearchItem[] {
+  const items: FlatPageSearchItem[] = []
+  for (const node of Object.values(nodesById)) {
+    const ancestorNames = (node.ancestorIds ?? [])
+      .map((id) => nodesById[id]?.name)
+      .filter((n): n is string => Boolean(n))
+    items.push({
+      id: node.nodeId,
+      title: node.name,
+      path: `s/${node.spaceId}/node/${node.nodeId}`,
+      breadcrumb: ancestorNames.length > 0 ? `${ancestorNames.join(' / ')} / ${node.name}` : node.name,
+    })
+  }
+  return items
+}
+
 function sortNodes(items: SpaceNode[]): SpaceNode[] {
   return [...items].sort((a, b) => {
     if (a.kind !== b.kind) {
@@ -92,6 +108,7 @@ export const useTreeStore = create<TreeState>((set, get) => ({
       pageByParent: {},
       nodesById: {},
       byId: {},
+      flatPages: [],
       expandedIds: [],
       loadingParents: {},
       error: null,
@@ -154,6 +171,7 @@ export const useTreeStore = create<TreeState>((set, get) => ({
             pageByParent: { ...s.pageByParent, [key]: 1 },
             nodesById: nextNodesById,
             byId: nextById,
+            flatPages: buildFlatPages(nextNodesById),
             loadingParents: { ...s.loadingParents, [key]: false },
           }
         })
@@ -236,6 +254,7 @@ export const useTreeStore = create<TreeState>((set, get) => ({
           pageByParent: { ...s.pageByParent, [key]: nextPage },
           nodesById: nextNodesById,
           byId: nextById,
+          flatPages: buildFlatPages(nextNodesById),
           loadingParents: { ...s.loadingParents, [key]: false },
         }
       })
@@ -326,10 +345,12 @@ export const useTreeStore = create<TreeState>((set, get) => ({
       const existingList = s.childrenByParent[parentKey] ?? []
       const filtered = existingList.filter((item) => item.nodeId !== node.nodeId)
       const nextList = sortNodes([...filtered, node])
+      const nextNodesById = { ...s.nodesById, [node.nodeId]: node }
       return {
         childrenByParent: { ...s.childrenByParent, [parentKey]: nextList },
-        nodesById: { ...s.nodesById, [node.nodeId]: node },
+        nodesById: nextNodesById,
         byId: { ...s.byId, [node.nodeId]: toPageNode(node) },
+        flatPages: buildFlatPages(nextNodesById),
       }
     }),
 
@@ -351,6 +372,7 @@ export const useTreeStore = create<TreeState>((set, get) => ({
         childrenByParent: nextChildren,
         nodesById: nextNodesById,
         byId: nextById,
+        flatPages: buildFlatPages(nextNodesById),
       }
     }),
 
@@ -365,6 +387,7 @@ export const useTreeStore = create<TreeState>((set, get) => ({
       pageByParent: {},
       nodesById: {},
       byId: {},
+      flatPages: [],
       expandedIds: [],
       loadingParents: {},
       error: null,

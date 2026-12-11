@@ -57,15 +57,11 @@ type EngineInputs struct {
 }
 
 func BindEngine(in EngineInputs) (out api.Engine, err error) {
-	var remoteCache cache.RemoteStore
-	if in.CacheRouter != nil {
-		remoteCache = in.CacheRouter.For("domains.gateway")
-	}
 	eng, err := hub.NewEngine(hub.Options{
 		Settings:    in.Settings,
 		Hub:         in.Hub,
 		Broker:      in.Broker,
-		RemoteCache: remoteCache,
+		CacheRouter: in.CacheRouter,
 		HotCache:    in.HotCache,
 		RuntimeCfg:  in.RuntimeCfg,
 		Authorizers: in.Authorizers,

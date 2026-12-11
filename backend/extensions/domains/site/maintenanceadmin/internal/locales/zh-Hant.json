@@ -4,5 +4,7 @@
   "maintenanceadmin.rate_limited": "資料維護請求過於頻繁，請稍後再試。",
   "maintenanceadmin.report_not_found": "找不到指定的診斷報告。",
   "maintenanceadmin.target_not_found": "找不到指定的維護修復或保留策略目標。",
-  "maintenanceadmin.unavailable": "資料維護服務暫時無法使用，請稍後再試。"
+  "maintenanceadmin.unavailable": "資料維護服務暫時無法使用，請稍後再試。",
+  "maintenanceadmin.backup_not_found": "找不到指定的系統備份記錄。",
+  "maintenanceadmin.backup_failed": "建立一致性系統備份失敗。"
 }

@@ -2,9 +2,13 @@ package store
 
 import (
 	"context"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/searchindex"
+	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/search/engine/internal/config"
 )
 
 type stubClient struct {
@@ -96,5 +100,100 @@ func TestSearchEnforcesLiveACLAndStripsSnippetWithoutPreview(t *testing.T) {
 	}
 	if len(res2.Hits) != 0 {
 		t.Fatalf("expected 0 hits for unauthorized user, got %+v", res2.Hits)
+	}
+}
+
+type batchStubMetadata struct {
+	stubMetadata
+	batchCalls  atomic.Int32
+	singleCalls atomic.Int32
+}
+
+func (m *batchStubMetadata) GetNodeDetail(ctx context.Context, spaceID, nodeID string) (NodeDetail, error) {
+	m.singleCalls.Add(1)
+	return m.stubMetadata.GetNodeDetail(ctx, spaceID, nodeID)
+}
+
+func (m *batchStubMetadata) BatchNodeDetails(_ context.Context, spaceID string, nodeIDs []string) (map[string]NodeDetail, error) {
+	m.batchCalls.Add(1)
+	out := make(map[string]NodeDetail, len(nodeIDs))
+	for _, id := range nodeIDs {
+		if n, ok := m.nodes[spaceID+":"+id]; ok {
+			out[id] = n
+		}
+	}
+	return out, nil
+}
+
+type paginatedStubClient struct {
+	hits []searchindex.Hit
+}
+
+func (c *paginatedStubClient) Index(context.Context, searchindex.Document) error        { return nil }
+func (c *paginatedStubClient) IndexBatch(context.Context, []searchindex.Document) error { return nil }
+func (c *paginatedStubClient) Delete(context.Context, string) error                     { return nil }
+func (c *paginatedStubClient) DeleteBySpace(context.Context, string) error              { return nil }
+func (c *paginatedStubClient) Stats(context.Context) (searchindex.Stats, error) {
+	return searchindex.Stats{Driver: "stub", DocCount: int64(len(c.hits)), Ready: true}, nil
+}
+func (c *paginatedStubClient) Search(_ context.Context, q searchindex.Query) (searchindex.SearchResult, error) {
+	if q.Offset >= len(c.hits) {
+		return searchindex.SearchResult{Total: int64(len(c.hits))}, nil
+	}
+	end := q.Offset + q.Limit
+	if end > len(c.hits) {
+		end = len(c.hits)
+	}
+	return searchindex.SearchResult{Hits: c.hits[q.Offset:end], Total: int64(len(c.hits))}, nil
+}
+
+func TestSearchUsesBatchLookupAndExpandsACLWindows(t *testing.T) {
+	// 120 hits: first 105 denied, last 15 allowed -> requires expanding beyond 1st 100-item window.
+	hits := make([]searchindex.Hit, 0, 120)
+	nodes := make(map[string]NodeDetail, 120)
+	caps := make(map[string][]string, 15)
+	for i := 0; i < 120; i++ {
+		id := "n-" + string(rune('a'+i/26)) + string(rune('a'+i%26))
+		hits = append(hits, searchindex.Hit{ID: "sp1:" + id, SpaceID: "sp1", NodeID: id, Score: float64(200 - i), Snippet: "match"})
+		nodes["sp1:"+id] = NodeDetail{Exists: true, SpaceID: "sp1", NodeID: id, Kind: "file"}
+		if i >= 105 {
+			caps["u1:sp1:"+id] = []string{"browse", "preview"}
+		}
+	}
+	meta := &batchStubMetadata{stubMetadata: stubMetadata{nodes: nodes}}
+	svc := New(Deps{
+		Client:   &paginatedStubClient{hits: hits},
+		Metadata: meta,
+		ACL:      &stubACL{caps: caps},
+	})
+	res, err := svc.Search(t.Context(), "match", []string{"sp1"}, "", "u1", false, 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hits) != 10 {
+		t.Fatalf("expected 10 hits after ACL window expansion, got %d", len(res.Hits))
+	}
+	if meta.singleCalls.Load() != 0 {
+		t.Fatalf("expected 0 sequential GetNodeDetail calls, got %d", meta.singleCalls.Load())
+	}
+	if meta.batchCalls.Load() != 2 {
+		t.Fatalf("expected 2 batched BatchNodeDetails calls across 2 windows, got %d", meta.batchCalls.Load())
+	}
+}
+
+func TestTruncateUTF8BytesNeverSplitsRune(t *testing.T) {
+	// 3-byte Chinese rune repeated; cutting at byte 10 splits inside a 3-byte rune.
+	s := strings.Repeat("中", 10) // 30 bytes
+	got := truncateUTF8Bytes(s, 10)
+	if !utf8.ValidString(got) || len(got) != 9 || got != "中中中" {
+		t.Fatalf("truncateUTF8Bytes = %q (len=%d valid=%v); want 9-byte valid UTF-8", got, len(got), utf8.ValidString(got))
+	}
+	// Verify buildDocument populates Path and SizeBytes cleanly.
+	svc := New(Deps{})
+	doc := svc.buildDocument(t.Context(), cfgpkg.Defaults(), NodeDetail{
+		SpaceID: "sp1", NodeID: "f1", Kind: "folder", Name: "架构", SizeBytes: 123,
+	}, "/知识库/架构", "alice")
+	if doc.Path != "/知识库/架构" || doc.UpdatedBy != "alice" || doc.SizeBytes != 123 {
+		t.Fatalf("buildDocument = %+v", doc)
 	}
 }

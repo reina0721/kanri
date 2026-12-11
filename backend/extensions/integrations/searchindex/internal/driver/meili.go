@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/meilisearch/meilisearch-go"
@@ -14,8 +15,9 @@ import (
 )
 
 type meiliBackend struct {
-	client    meilisearch.ServiceManager
-	indexName string
+	client     meilisearch.ServiceManager
+	indexName  string
+	filterOnce sync.Once
 }
 
 type meiliDoc struct {
@@ -28,6 +30,8 @@ type meiliDoc struct {
 	Tags      []string `json:"tags"`
 	MIMEType  string   `json:"mimeType"`
 	Content   string   `json:"content"`
+	UpdatedBy string   `json:"updatedBy"`
+	SizeBytes int64    `json:"sizeBytes"`
 	UpdatedAt int64    `json:"updatedAt"`
 }
 
@@ -55,9 +59,11 @@ func newMeiliBackend(cfg searchindex.RuntimeSettings, hc *http.Client) (*meiliBa
 func (m *meiliBackend) Close() error { return nil }
 
 func (m *meiliBackend) ensureFilterable(ctx context.Context) {
-	attrs := []interface{}{"spaceId", "kind"}
-	// Best-effort filterable attribute setup on Meilisearch index.
-	_, _ = m.client.Index(m.indexName).UpdateFilterableAttributes(ctx, &attrs)
+	m.filterOnce.Do(func() {
+		attrs := []interface{}{"spaceId", "kind", "tags", "mimeType", "updatedBy", "updatedAt", "sizeBytes"}
+		// One-time best-effort filterable attribute setup on Meilisearch index creation/init.
+		_, _ = m.client.Index(m.indexName).UpdateFilterableAttributes(ctx, &attrs)
+	})
 }
 
 func (m *meiliBackend) Index(ctx context.Context, doc searchindex.Document) error {
@@ -81,6 +87,8 @@ func (m *meiliBackend) IndexBatch(ctx context.Context, docs []searchindex.Docume
 			Tags:      d.Tags,
 			MIMEType:  d.MIMEType,
 			Content:   d.Content,
+			UpdatedBy: d.UpdatedBy,
+			SizeBytes: d.SizeBytes,
 			UpdatedAt: d.UpdatedAt,
 		})
 	}
@@ -129,6 +137,29 @@ func (m *meiliBackend) Search(ctx context.Context, q searchindex.Query) (searchi
 	}
 	if kind := strings.TrimSpace(q.Kind); kind != "" {
 		filters = append(filters, fmt.Sprintf("kind = %q", kind))
+	}
+	for _, tag := range q.Tags {
+		if trimmed := strings.TrimSpace(tag); trimmed != "" {
+			filters = append(filters, fmt.Sprintf("tags = %q", trimmed))
+		}
+	}
+	if mp := strings.TrimSpace(q.MIMEPrefix); mp != "" {
+		filters = append(filters, fmt.Sprintf("mimeType STARTS WITH %q", mp))
+	}
+	if ub := strings.TrimSpace(q.UpdatedBy); ub != "" {
+		filters = append(filters, fmt.Sprintf("updatedBy = %q", ub))
+	}
+	if q.UpdatedAfter > 0 {
+		filters = append(filters, fmt.Sprintf("updatedAt >= %d", q.UpdatedAfter))
+	}
+	if q.UpdatedBefore > 0 {
+		filters = append(filters, fmt.Sprintf("updatedAt <= %d", q.UpdatedBefore))
+	}
+	if q.MinBytes > 0 {
+		filters = append(filters, fmt.Sprintf("sizeBytes >= %d", q.MinBytes))
+	}
+	if q.MaxBytes > 0 {
+		filters = append(filters, fmt.Sprintf("sizeBytes <= %d", q.MaxBytes))
 	}
 	req := &meilisearch.SearchRequest{
 		Limit:                 limit,

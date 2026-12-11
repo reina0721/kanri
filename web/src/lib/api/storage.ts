@@ -1,5 +1,6 @@
 import { createSHA256 } from 'hash-wasm'
 import pLimit from 'p-limit'
+import i18next from '@/lib/i18n'
 import { apiRequest, resolveApiUrl } from './client'
 
 export interface BlobMeta {
@@ -14,6 +15,7 @@ export interface UploadGrant {
   method: string
   headers?: Record<string, string>
   expiresAt: string
+  fallbackGrant?: UploadGrant
 }
 
 export interface CompletedPart {
@@ -27,6 +29,7 @@ export interface UploadSession {
   uploadId?: string
   mode?: string
   uploadGrant?: UploadGrant
+  fallbackGrant?: UploadGrant
   expiresAt?: string
 }
 
@@ -162,6 +165,160 @@ const DEFAULT_MULTIPART_THRESHOLD = 16 * 1024 * 1024
 const DEFAULT_PART_SIZE = 8 * 1024 * 1024
 const DEFAULT_CONCURRENCY = 3
 
+// Session-scoped cache of external S3 origins that blocked direct browser PUT (e.g. missing CORS
+// or missing ExposeHeaders: ETag), so subsequent parts/files use fallbackGrant immediately.
+const blockedDirectUploadOrigins = new Set<string>()
+
+export function resetBlockedDirectUploadOrigins(): void {
+  blockedDirectUploadOrigins.clear()
+}
+
+function buildUploadHeaders(
+  grantHeaders?: Record<string, string>,
+  fallbackContentType?: string,
+): Headers {
+  const headers = new Headers()
+  if (grantHeaders) {
+    for (const [key, value] of Object.entries(grantHeaders)) {
+      if (key && value !== undefined && value !== null) {
+        headers.set(key, value)
+      }
+    }
+  }
+  if (fallbackContentType && !headers.has('content-type')) {
+    headers.set('Content-Type', fallbackContentType)
+  }
+  return headers
+}
+
+function extractExternalOrigin(rawUrl: string): string | null {
+  if (!/^https?:\/\//i.test(rawUrl)) {
+    return null
+  }
+  try {
+    const parsed = new URL(rawUrl)
+    if (
+      typeof window !== 'undefined' &&
+      window.location?.origin &&
+      parsed.origin === window.location.origin
+    ) {
+      return null
+    }
+    return parsed.origin
+  } catch {
+    return null
+  }
+}
+
+async function readUploadEtag(res: Response, isExternal: boolean): Promise<string> {
+  const headerEtag = res.headers.get('ETag') || res.headers.get('etag')
+  const cleaned = (headerEtag ? headerEtag.replaceAll('"', '') : '').trim()
+  if (cleaned) {
+    return cleaned
+  }
+  if (!isExternal) {
+    try {
+      const json = (await res.clone().json()) as {
+        etag?: string
+        data?: { etag?: string }
+      }
+      const bodyEtag = (json?.data?.etag ?? json?.etag ?? '').replaceAll('"', '').trim()
+      if (bodyEtag) {
+        return bodyEtag
+      }
+    } catch {
+      // Non-JSON response body
+    }
+  }
+  return ''
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'AbortError'
+}
+
+async function executeGrantPut(
+  grant: UploadGrant,
+  fallbackGrant: UploadGrant | undefined,
+  body: Blob,
+  opts: {
+    contentType?: string
+    signal?: AbortSignal
+    requireEtag?: boolean
+    partNumber?: number
+  },
+): Promise<{ etag: string }> {
+  const runOnce = async (activeGrant: UploadGrant, isFallback: boolean): Promise<{ etag: string }> => {
+    const targetUrl = resolveApiUrl(activeGrant.url)
+    const externalOrigin = extractExternalOrigin(activeGrant.url)
+    const headers = buildUploadHeaders(activeGrant.headers, opts.contentType)
+    const putRes = await fetch(targetUrl, {
+      method: activeGrant.method || 'PUT',
+      headers,
+      body,
+      credentials: activeGrant.url.startsWith('/') ? 'include' : 'omit',
+      signal: opts.signal,
+    })
+    if (!putRes.ok) {
+      const label = opts.partNumber
+        ? `Part ${opts.partNumber} upload failed (${putRes.status})`
+        : `Blob upload failed (${putRes.status})`
+      throw new Error(label)
+    }
+    if (!opts.requireEtag) {
+      return { etag: '' }
+    }
+    const etag = await readUploadEtag(putRes, Boolean(externalOrigin))
+    if (etag) {
+      return { etag }
+    }
+    if (!isFallback && externalOrigin) {
+      throw new Error('DIRECT_UPLOAD_MISSING_ETAG')
+    }
+    return { etag: opts.partNumber ? `part-${opts.partNumber}` : '' }
+  }
+
+  const externalOrigin = extractExternalOrigin(grant.url)
+  const effectiveFallback = fallbackGrant?.url ? fallbackGrant : grant.fallbackGrant
+
+  if (externalOrigin && effectiveFallback?.url && blockedDirectUploadOrigins.has(externalOrigin)) {
+    return runOnce(effectiveFallback, true)
+  }
+
+  try {
+    return await runOnce(grant, false)
+  } catch (err) {
+    if (isAbortError(err)) {
+      throw err
+    }
+    if (externalOrigin && effectiveFallback?.url) {
+      blockedDirectUploadOrigins.add(externalOrigin)
+      return runOnce(effectiveFallback, true)
+    }
+    if (externalOrigin) {
+      if (err instanceof Error && err.message === 'DIRECT_UPLOAD_MISSING_ETAG') {
+        throw new Error(
+          i18next.t('upload.directMissingEtag', {
+            ns: 'kanri',
+            defaultValue:
+              'Direct object storage upload did not expose the ETag header (CORS ExposeHeaders: ETag missing). Switch upload transport mode to proxy/auto in Admin Console or enable ETag in S3 CORS.',
+          }),
+        )
+      }
+      if (err instanceof TypeError) {
+        throw new Error(
+          i18next.t('upload.directCorsError', {
+            ns: 'kanri',
+            defaultValue:
+              'Direct upload to object storage was blocked by CORS or network policy. Switch upload transport mode to proxy/auto in Admin Console or configure S3 bucket CORS.',
+          }),
+        )
+      }
+    }
+    throw err
+  }
+}
+
 export async function uploadBlobWithDedup(
   file: File,
   onProgressOrOpts?:
@@ -202,6 +359,7 @@ export async function uploadBlobWithDedup(
   let uploadId = opts.resumeUploadId
   let mode: string | undefined
   let uploadGrant: UploadGrant | undefined
+  let fallbackGrant: UploadGrant | undefined
   const uploadedPartsMap = new Map<number, string>()
 
   if (uploadId) {
@@ -245,10 +403,11 @@ export async function uploadBlobWithDedup(
     uploadId = session.uploadId
     mode = session.mode
     uploadGrant = session.uploadGrant
+    fallbackGrant = session.fallbackGrant ?? session.uploadGrant?.fallbackGrant
     onUploadId?.(uploadId)
   }
 
-  const activeUploadId = uploadId
+  let activeUploadId = uploadId
 
   try {
     if (mode === 'multipart') {
@@ -279,19 +438,11 @@ export async function uploadBlobWithDedup(
               Math.min(file.size, (i + 1) * safePartSize),
             )
             const grant = await presignUploadPart(activeUploadId, partNumber)
-            const targetUrl = resolveApiUrl(grant.url)
-            const putRes = await fetch(targetUrl, {
-              method: grant.method || 'PUT',
-              headers: grant.headers,
-              body: chunk,
-              credentials: grant.url.startsWith('/') ? 'include' : 'omit',
+            const { etag } = await executeGrantPut(grant, grant.fallbackGrant, chunk, {
               signal,
+              requireEtag: true,
+              partNumber,
             })
-            if (!putRes.ok) {
-              throw new Error(`Part ${partNumber} upload failed (${putRes.status})`)
-            }
-            const rawEtag = putRes.headers.get('ETag') || putRes.headers.get('etag')
-            const etag = (rawEtag ? rawEtag.replaceAll('"', '') : '').trim()
             const finalEtag = etag || `part-${partNumber}`
             uploadedPartsMap.set(partNumber, finalEtag)
             await ackUploadPart(activeUploadId, partNumber, finalEtag).catch(() => {})
@@ -335,26 +486,18 @@ export async function uploadBlobWithDedup(
           }
         }
         uploadGrant = fresh.uploadGrant
+        fallbackGrant = fresh.fallbackGrant ?? fresh.uploadGrant?.fallbackGrant
         if (!fresh.uploadId || !uploadGrant?.url) {
           throw new Error('Upload session missing uploadGrant')
         }
+        activeUploadId = fresh.uploadId
         onUploadId?.(fresh.uploadId)
       }
       onProgress?.(30, 'uploading')
-      const targetUrl = resolveApiUrl(uploadGrant.url)
-      const putRes = await fetch(targetUrl, {
-        method: uploadGrant.method || 'PUT',
-        headers: {
-          'Content-Type': mimeType,
-          ...(uploadGrant.headers ?? {}),
-        },
-        body: file,
-        credentials: uploadGrant.url.startsWith('/') ? 'include' : 'omit',
+      await executeGrantPut(uploadGrant, fallbackGrant, file, {
+        contentType: mimeType,
         signal,
       })
-      if (!putRes.ok) {
-        throw new Error(`Blob upload failed (${putRes.status})`)
-      }
       onProgress?.(92, 'completing')
       const blob = await completeUploadSession(activeUploadId)
       onProgress?.(100, 'completing')
@@ -366,7 +509,7 @@ export async function uploadBlobWithDedup(
       }
     }
   } catch (err) {
-    const isAbort = err instanceof DOMException && err.name === 'AbortError'
+    const isAbort = isAbortError(err)
     if (!isAbort || abortOnCancel) {
       await abortUploadSession(activeUploadId).catch(() => {})
     }

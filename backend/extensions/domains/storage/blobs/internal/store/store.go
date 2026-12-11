@@ -26,9 +26,11 @@ const (
 	BlobsCollection          = "storage_blobs"
 	UploadSessionsCollection = "storage_upload_sessions"
 
-	defaultMaxFileBytes = int64(2) << 30 // 2 GiB default max file size
-	defaultUploadTTL    = 2 * time.Hour
-	defaultPartURLTTL   = 30 * time.Minute
+	defaultMaxFileBytes   = int64(2) << 30 // 2 GiB default max file size
+	defaultUploadTTL      = 2 * time.Hour
+	defaultPartURLTTL     = 30 * time.Minute
+	maxRelayPartBytes     = int64(512) << 20 // 512 MiB cap per relayed multipart chunk
+	defaultRelayPartBytes = int64(128) << 20
 )
 
 type blobDoc struct {
@@ -51,6 +53,7 @@ type completedPartDoc struct {
 type uploadSessionDoc struct {
 	UploadID          string             `json:"uploadId"`
 	AccountID         string             `json:"accountId"`
+	StoreID           string             `json:"storeId,omitempty"`
 	ExpectedSHA256    string             `json:"expectedSha256,omitempty"`
 	ExpectedSizeBytes int64              `json:"expectedSizeBytes"`
 	MIMEType          string             `json:"mimeType"`
@@ -108,6 +111,44 @@ func Schemas() []datastore.SchemaSpec {
 				},
 			},
 		},
+		{
+			Collection: PlacementsCollection,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "sha256_1_storeId_1",
+					Keys:   []datastore.IndexKey{{Field: "sha256"}, {Field: "storeId"}},
+					Unique: true,
+				},
+				{
+					Name: "storeId_1_status_1",
+					Keys: []datastore.IndexKey{{Field: "storeId"}, {Field: "status"}},
+				},
+			},
+		},
+		{
+			Collection: InventorySnapshotsCollection,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "storeId_1",
+					Keys:   []datastore.IndexKey{{Field: "storeId"}},
+					Unique: true,
+				},
+			},
+		},
+		{
+			Collection: MobilityLeasesCollection,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "leaseId_1",
+					Keys:   []datastore.IndexKey{{Field: "leaseId"}},
+					Unique: true,
+				},
+				{
+					Name: "storeId_1_expiresAt_1",
+					Keys: []datastore.IndexKey{{Field: "storeId"}, {Field: "expiresAt"}},
+				},
+			},
+		},
 	}
 }
 
@@ -118,7 +159,7 @@ func Descriptor() storage.DomainDescriptor {
 		Group:       "storage",
 		DefaultRole: storage.RoleData,
 		Needs:       []storage.StoreKind{storage.KindDatastore, storage.KindBlob},
-		Collections: []string{BlobsCollection, UploadSessionsCollection},
+		Collections: []string{BlobsCollection, UploadSessionsCollection, PlacementsCollection, InventorySnapshotsCollection, MobilityLeasesCollection},
 		Order:       42,
 	}.WithSchemas(Schemas(), nil)
 }
@@ -189,6 +230,119 @@ func (s *Store) objectStore() (objectstore.Store, error) {
 	return st, nil
 }
 
+func (s *Store) objectStoreForSession(storeID string) (objectstore.Store, error) {
+	storeID = strings.TrimSpace(storeID)
+	if storeID != "" && s != nil && s.blobRouter != nil {
+		if pinned, ok := s.blobRouter.StoreByID(storeID); ok && pinned != nil {
+			return pinned, nil
+		}
+	}
+	return s.objectStore()
+}
+
+func (s *Store) effectiveUploadMode(ctx context.Context, objects objectstore.Store) string {
+	if p, ok := objectstore.AsUploadModeProvider(objects); ok {
+		if m := strings.ToLower(strings.TrimSpace(p.UploadTransportMode())); m == blobs.UploadTransportProxy || m == blobs.UploadTransportAuto || m == blobs.UploadTransportDirect {
+			return m
+		}
+	}
+	return blobs.LoadQuotaSettings(ctx, s.runtimeCfg, s.maxFileBytes).UploadTransportMode
+}
+
+func isExternalGrantURL(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+}
+
+func computeRelayPartMaxBytes(expectedSize, globalMax int64) int64 {
+	limit := maxRelayPartBytes
+	if globalMax > 0 && globalMax < limit {
+		limit = globalMax
+	}
+	if expectedSize > 0 {
+		if expectedSize < limit {
+			return expectedSize
+		}
+		return limit
+	}
+	if defaultRelayPartBytes < limit {
+		return defaultRelayPartBytes
+	}
+	return limit
+}
+
+// EffectiveUploadTransportMode returns the effective upload transport policy ("proxy" | "auto" | "direct")
+// for the currently active blob pool.
+func (s *Store) EffectiveUploadTransportMode(ctx context.Context) string {
+	objects, _ := s.objectStore()
+	return s.effectiveUploadMode(ctx, objects)
+}
+
+// VerifyRelayUploadToken verifies a driver-agnostic HMAC-signed same-origin upload relay token.
+func (s *Store) VerifyRelayUploadToken(token string, now time.Time) (api.RelayUploadClaims, error) {
+	if s == nil || s.signer == nil {
+		return api.RelayUploadClaims{}, api.ErrInvalidToken
+	}
+	return s.signer.VerifyRelayUpload(token, now)
+}
+
+// IssueRelayUploadGrant mints a same-origin streaming relay grant for an open upload session
+// (partNumber == 0 for single-shot uploads; partNumber >= 1 for multipart chunks).
+func (s *Store) IssueRelayUploadGrant(ctx context.Context, accountID, uploadID string, partNumber int32, now int64) (api.PresignedGrant, error) {
+	if s == nil || s.signer == nil {
+		return api.PresignedGrant{}, api.ErrUnavailable
+	}
+	st, err := s.store()
+	if err != nil {
+		return api.PresignedGrant{}, err
+	}
+	var doc uploadSessionDoc
+	found, err := st.Collection(UploadSessionsCollection).FindOne(ctx, datastore.Eq("uploadId", uploadID), &doc, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return api.PresignedGrant{}, err
+	}
+	if !found {
+		return api.PresignedGrant{}, api.ErrNotFound
+	}
+	if doc.AccountID != accountID {
+		return api.PresignedGrant{}, api.ErrOwnershipMismatch
+	}
+	if doc.Status != "open" || doc.ExpiresAt <= now {
+		return api.PresignedGrant{}, api.ErrSessionClosed
+	}
+	nowTime := time.UnixMilli(now).UTC()
+	if partNumber > 0 {
+		if doc.Mode != api.UploadModeMultipart || partNumber > 10000 {
+			return api.PresignedGrant{}, api.ErrInvalidInput
+		}
+		return s.signer.SignRelayUpload(api.RelayUploadClaims{
+			Action:           api.RelayActionPart,
+			UploadID:         doc.UploadID,
+			StoreID:          doc.StoreID,
+			Key:              doc.StagingKey,
+			ProviderUploadID: doc.ProviderUploadID,
+			PartNumber:       partNumber,
+			ContentType:      doc.MIMEType,
+			MaxBytes:         computeRelayPartMaxBytes(doc.ExpectedSizeBytes, s.effectiveMaxFileBytes(ctx)),
+		}, defaultPartURLTTL, nowTime)
+	}
+	if doc.Mode != api.UploadModeSingle {
+		return api.PresignedGrant{}, api.ErrInvalidInput
+	}
+	maxBytes := doc.ExpectedSizeBytes
+	if maxBytes <= 0 {
+		maxBytes = s.effectiveMaxFileBytes(ctx)
+	}
+	return s.signer.SignRelayUpload(api.RelayUploadClaims{
+		Action:      api.RelayActionPut,
+		UploadID:    doc.UploadID,
+		StoreID:     doc.StoreID,
+		Key:         doc.StagingKey,
+		ContentType: doc.MIMEType,
+		MaxBytes:    maxBytes,
+	}, defaultUploadTTL, nowTime)
+}
+
 func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.BlobInfo, error) {
 	out := make(map[string]api.BlobInfo, len(hashes))
 	uniq := make([]string, 0, len(hashes))
@@ -212,9 +366,42 @@ func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.
 	if err != nil {
 		return nil, err
 	}
+	primaryID := s.primaryStoreID()
+	var placementsByHash map[string]map[string]bool
+	if primaryID != "" && len(docs) > 0 {
+		foundHashes := make([]string, 0, len(docs))
+		for _, d := range docs {
+			if d.Status != "gc_deleting" {
+				foundHashes = append(foundHashes, d.SHA256)
+			}
+		}
+		if len(foundHashes) > 0 {
+			if pDocs, pErr := datastore.FindAll[placementDoc](ctx, st.Collection(PlacementsCollection), datastore.In("sha256", foundHashes...), datastore.WithPrimaryRead()); pErr == nil && len(pDocs) > 0 {
+				placementsByHash = make(map[string]map[string]bool, len(foundHashes))
+				for _, pd := range pDocs {
+					if pd.Status != "present" {
+						continue
+					}
+					if placementsByHash[pd.SHA256] == nil {
+						placementsByHash[pd.SHA256] = map[string]bool{}
+					}
+					placementsByHash[pd.SHA256][pd.StoreID] = true
+				}
+			}
+		}
+	}
 	for _, d := range docs {
 		if d.Status == "gc_deleting" {
 			continue
+		}
+		if primaryID != "" && len(placementsByHash[d.SHA256]) > 0 && !placementsByHash[d.SHA256][primaryID] {
+			// Blob has explicit placements elsewhere but not on the active write pool yet:
+			// verify whether the active router (e.g., read_fallback group) can still serve it.
+			if objStore, oErr := s.objectStore(); oErr != nil {
+				continue
+			} else if _, hErr := objStore.HeadObject(ctx, d.ObjectKey); hErr != nil {
+				continue
+			}
 		}
 		out[d.SHA256] = toBlobInfo(d)
 	}
@@ -269,6 +456,10 @@ func (s *Store) resurrectExistingBlob(ctx context.Context, hash string, now int6
 }
 
 func (s *Store) upsertReadyBlob(ctx context.Context, hash, key string, size int64, mimeType, actorID string, now int64) (api.BlobInfo, error) {
+	return s.upsertReadyBlobOnStore(ctx, hash, key, size, mimeType, actorID, s.primaryStoreID(), now)
+}
+
+func (s *Store) upsertReadyBlobOnStore(ctx context.Context, hash, key string, size int64, mimeType, actorID, storeID string, now int64) (api.BlobInfo, error) {
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
@@ -308,6 +499,14 @@ func (s *Store) upsertReadyBlob(ctx context.Context, hash, key string, size int6
 	}
 	if err != nil {
 		return api.BlobInfo{}, err
+	}
+	pid := strings.TrimSpace(storeID)
+	if pid == "" {
+		pid = s.primaryStoreID()
+	}
+	if pid != "" {
+		// Best-effort location ledger recording; object bytes and storage_blobs metadata are already durable.
+		_ = s.RecordPlacement(ctx, updated.SHA256, pid, updated.SizeBytes, now)
 	}
 	return toBlobInfo(updated), nil
 }
@@ -433,6 +632,8 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 		mode = api.UploadModeMultipart
 	}
 
+	pinnedStoreID := s.primaryStoreID()
+	uploadMode := s.effectiveUploadMode(ctx, objects)
 	var providerUploadID string
 	var uploadGrant *api.PresignedGrant
 	if in.Multipart {
@@ -442,26 +643,57 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 		}
 		providerUploadID = initOut.UploadID
 	} else {
-		grant, err := objects.PresignPut(ctx, objectstore.PresignInput{
-			Key:         stagingKey,
-			Expires:     defaultUploadTTL,
-			ContentType: mimeType,
-			MaxBytes:    in.SizeBytes,
-		})
-		if err != nil {
-			return api.UploadSessionOut{}, err
-		}
-		uploadGrant = &api.PresignedGrant{
-			URL:       grant.URL,
-			Method:    grant.Method,
-			Headers:   grant.Headers,
-			ExpiresAt: grant.ExpiresAt.UTC().UnixMilli(),
+		if uploadMode == blobs.UploadTransportProxy && strings.EqualFold(objects.DriverName(), "s3") && s.signer != nil {
+			g, err := s.signer.SignRelayUpload(api.RelayUploadClaims{
+				Action:      api.RelayActionPut,
+				UploadID:    uploadID,
+				StoreID:     pinnedStoreID,
+				Key:         stagingKey,
+				ContentType: mimeType,
+				MaxBytes:    in.SizeBytes,
+			}, defaultUploadTTL, time.UnixMilli(in.Now).UTC())
+			if err != nil {
+				return api.UploadSessionOut{}, err
+			}
+			uploadGrant = &g
+		} else {
+			grant, err := objects.PresignPut(ctx, objectstore.PresignInput{
+				Key:         stagingKey,
+				Expires:     defaultUploadTTL,
+				ContentType: mimeType,
+				MaxBytes:    in.SizeBytes,
+			})
+			if err != nil {
+				return api.UploadSessionOut{}, err
+			}
+			if uploadMode == blobs.UploadTransportProxy && isExternalGrantURL(grant.URL) && s.signer != nil {
+				g, signErr := s.signer.SignRelayUpload(api.RelayUploadClaims{
+					Action:      api.RelayActionPut,
+					UploadID:    uploadID,
+					StoreID:     pinnedStoreID,
+					Key:         stagingKey,
+					ContentType: mimeType,
+					MaxBytes:    in.SizeBytes,
+				}, defaultUploadTTL, time.UnixMilli(in.Now).UTC())
+				if signErr != nil {
+					return api.UploadSessionOut{}, signErr
+				}
+				uploadGrant = &g
+			} else {
+				uploadGrant = &api.PresignedGrant{
+					URL:       grant.URL,
+					Method:    grant.Method,
+					Headers:   grant.Headers,
+					ExpiresAt: grant.ExpiresAt.UTC().UnixMilli(),
+				}
+			}
 		}
 	}
 
 	doc := uploadSessionDoc{
 		UploadID:          uploadID,
 		AccountID:         in.AccountID,
+		StoreID:           pinnedStoreID,
 		ExpectedSHA256:    expectedHash,
 		ExpectedSizeBytes: in.SizeBytes,
 		MIMEType:          mimeType,
@@ -495,10 +727,6 @@ func (s *Store) PresignUploadPart(ctx context.Context, accountID, uploadID strin
 	if err != nil {
 		return api.PresignedGrant{}, err
 	}
-	objects, err := s.objectStore()
-	if err != nil {
-		return api.PresignedGrant{}, err
-	}
 	var doc uploadSessionDoc
 	found, err := st.Collection(UploadSessionsCollection).FindOne(ctx, datastore.Eq("uploadId", uploadID), &doc, datastore.WithOnePrimaryRead())
 	if err != nil {
@@ -513,9 +741,38 @@ func (s *Store) PresignUploadPart(ctx context.Context, accountID, uploadID strin
 	if doc.Status != "open" || doc.ExpiresAt <= now || doc.Mode != api.UploadModeMultipart {
 		return api.PresignedGrant{}, api.ErrSessionClosed
 	}
+	objects, err := s.objectStoreForSession(doc.StoreID)
+	if err != nil {
+		return api.PresignedGrant{}, err
+	}
+	uploadMode := s.effectiveUploadMode(ctx, objects)
+	if uploadMode == blobs.UploadTransportProxy && strings.EqualFold(objects.DriverName(), "s3") && s.signer != nil {
+		return s.signer.SignRelayUpload(api.RelayUploadClaims{
+			Action:           api.RelayActionPart,
+			UploadID:         doc.UploadID,
+			StoreID:          doc.StoreID,
+			Key:              doc.StagingKey,
+			ProviderUploadID: doc.ProviderUploadID,
+			PartNumber:       partNumber,
+			ContentType:      doc.MIMEType,
+			MaxBytes:         computeRelayPartMaxBytes(doc.ExpectedSizeBytes, s.effectiveMaxFileBytes(ctx)),
+		}, defaultPartURLTTL, time.UnixMilli(now).UTC())
+	}
 	grant, err := objects.PresignUploadPart(ctx, doc.StagingKey, doc.ProviderUploadID, partNumber, defaultPartURLTTL)
 	if err != nil {
 		return api.PresignedGrant{}, err
+	}
+	if uploadMode == blobs.UploadTransportProxy && isExternalGrantURL(grant.URL) && s.signer != nil {
+		return s.signer.SignRelayUpload(api.RelayUploadClaims{
+			Action:           api.RelayActionPart,
+			UploadID:         doc.UploadID,
+			StoreID:          doc.StoreID,
+			Key:              doc.StagingKey,
+			ProviderUploadID: doc.ProviderUploadID,
+			PartNumber:       partNumber,
+			ContentType:      doc.MIMEType,
+			MaxBytes:         computeRelayPartMaxBytes(doc.ExpectedSizeBytes, s.effectiveMaxFileBytes(ctx)),
+		}, defaultPartURLTTL, time.UnixMilli(now).UTC())
 	}
 	return api.PresignedGrant{
 		URL:       grant.URL,
@@ -613,10 +870,6 @@ func (s *Store) AckUploadPart(ctx context.Context, accountID, uploadID string, p
 }
 
 func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID string, parts []api.CompletedPart, now int64) (api.BlobInfo, error) {
-	objects, err := s.objectStore()
-	if err != nil {
-		return api.BlobInfo{}, err
-	}
 	st, err := s.store()
 	if err != nil {
 		return api.BlobInfo{}, err
@@ -635,6 +888,10 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 	}
 	if doc.Status != "open" || doc.ExpiresAt <= now {
 		return api.BlobInfo{}, api.ErrSessionClosed
+	}
+	objects, err := s.objectStoreForSession(doc.StoreID)
+	if err != nil {
+		return api.BlobInfo{}, err
 	}
 	if doc.Mode == api.UploadModeMultipart {
 		osParts := make([]objectstore.CompletedPart, 0, len(parts))
@@ -671,26 +928,34 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 	}
 
 	finalKey := blobs.ObjectKeyForHash(actualHash)
-	// Write immutable CAS object if not already present.
+	// Write immutable CAS object if not already present (prefer intra-store server-side CopyObject).
 	if _, headErr := objects.HeadObject(ctx, finalKey); headErr != nil {
-		stageRead, readErr := objects.GetObject(ctx, objectstore.GetInput{Key: doc.StagingKey})
-		if readErr != nil {
-			return api.BlobInfo{}, readErr
+		copied := false
+		if cp, ok := objectstore.AsCopier(objects); ok {
+			if _, cpErr := cp.CopyObject(ctx, doc.StagingKey, finalKey, doc.MIMEType); cpErr == nil {
+				copied = true
+			}
 		}
-		_, putErr := objects.PutObject(ctx, objectstore.PutInput{
-			Key:         finalKey,
-			Body:        stageRead.Body,
-			Size:        n,
-			ContentType: doc.MIMEType,
-		})
-		_ = stageRead.Body.Close() // best-effort release after read completes or aborts
-		if putErr != nil {
-			return api.BlobInfo{}, putErr
+		if !copied {
+			stageRead, readErr := objects.GetObject(ctx, objectstore.GetInput{Key: doc.StagingKey})
+			if readErr != nil {
+				return api.BlobInfo{}, readErr
+			}
+			_, putErr := objects.PutObject(ctx, objectstore.PutInput{
+				Key:         finalKey,
+				Body:        stageRead.Body,
+				Size:        n,
+				ContentType: doc.MIMEType,
+			})
+			_ = stageRead.Body.Close() // best-effort release after read completes or aborts
+			if putErr != nil {
+				return api.BlobInfo{}, putErr
+			}
 		}
 	}
 	_ = objects.DeleteObject(ctx, doc.StagingKey)
 
-	info, err := s.upsertReadyBlob(ctx, actualHash, finalKey, n, doc.MIMEType, doc.AccountID, now)
+	info, err := s.upsertReadyBlobOnStore(ctx, actualHash, finalKey, n, doc.MIMEType, doc.AccountID, doc.StoreID, now)
 	if err != nil {
 		return api.BlobInfo{}, err
 	}
@@ -715,7 +980,7 @@ func (s *Store) AbortUploadSession(ctx context.Context, accountID, uploadID stri
 	if doc.AccountID != accountID {
 		return api.ErrOwnershipMismatch
 	}
-	if objects, objErr := s.objectStore(); objErr == nil {
+	if objects, objErr := s.objectStoreForSession(doc.StoreID); objErr == nil {
 		if doc.Mode == api.UploadModeMultipart && doc.ProviderUploadID != "" {
 			_ = objects.AbortMultipart(ctx, doc.StagingKey, doc.ProviderUploadID)
 		}
@@ -797,6 +1062,8 @@ func (s *Store) RunGCSweep(ctx context.Context, referenced map[string]struct{}, 
 		}
 		res.MarkedPending += n
 	}
+	leasedStores := s.activeLeasedStores(ctx, now)
+	placementsCol := st.Collection(PlacementsCollection)
 	// rtt-guard:bounded chunked 500-item GC sweep loop
 	for start := 0; start < len(deleteCandidates); start += chunkSize {
 		chunk := deleteCandidates[start:min(start+chunkSize, len(deleteCandidates))]
@@ -826,20 +1093,59 @@ func (s *Store) RunGCSweep(ctx context.Context, referenced map[string]struct{}, 
 		if err != nil {
 			return res, err
 		}
+		// Load all placements for this claimed chunk in one query.
+		claimedHashes := make([]string, 0, len(claimed))
+		for _, c := range claimed {
+			claimedHashes = append(claimedHashes, c.SHA256)
+		}
+		placedByHash := map[string][]string{}
+		if len(claimedHashes) > 0 {
+			if pDocs, pErr := datastore.FindAll[placementDoc](ctx, placementsCol, datastore.In("sha256", claimedHashes...), datastore.WithPrimaryRead()); pErr == nil {
+				for _, pd := range pDocs {
+					placedByHash[pd.SHA256] = append(placedByHash[pd.SHA256], pd.StoreID)
+				}
+			}
+		}
+
 		var deletedHashes, failedHashes []string
 		var chunkReclaimed int64
 		for _, c := range claimed {
-			if objects != nil {
-				if delErr := objects.DeleteObject(ctx, c.ObjectKey); delErr != nil && !errors.Is(delErr, objectstore.ErrNotFound) {
-					failedHashes = append(failedHashes, c.SHA256)
-					continue
+			storeIDs := placedByHash[c.SHA256]
+			// Skip deleting blobs placed on any store holding an active mobility lease.
+			leaseProtected := false
+			for _, sid := range storeIDs {
+				if leasedStores[sid] {
+					leaseProtected = true
+					break
 				}
+			}
+			if leaseProtected {
+				failedHashes = append(failedHashes, c.SHA256)
+				continue
+			}
+			deleteOK := true
+			if len(storeIDs) > 0 && s.blobRouter != nil {
+				for _, sid := range storeIDs {
+					if targetStore, ok := s.blobRouter.StoreByID(sid); ok && targetStore != nil {
+						if delErr := targetStore.DeleteObject(ctx, c.ObjectKey); delErr != nil && !errors.Is(delErr, objectstore.ErrNotFound) {
+							deleteOK = false
+						}
+					}
+				}
+			} else if objects != nil {
+				if delErr := objects.DeleteObject(ctx, c.ObjectKey); delErr != nil && !errors.Is(delErr, objectstore.ErrNotFound) {
+					deleteOK = false
+				}
+			}
+			if !deleteOK {
+				failedHashes = append(failedHashes, c.SHA256)
+				continue
 			}
 			deletedHashes = append(deletedHashes, c.SHA256)
 			chunkReclaimed += c.SizeBytes
 		}
 		if len(failedHashes) > 0 {
-			// Best-effort revert of failed physical deletes back to gc_pending; even if revert fails, gc_deleting is retried on next sweep.
+			// Best-effort revert of failed or lease-protected deletes back to gc_pending.
 			_, _ = blobsCol.UpdateMany(ctx, datastore.And(datastore.In("sha256", failedHashes...), datastore.Eq("status", "gc_deleting")), datastore.NewUpdate().Set("status", "gc_pending").Set("updatedAt", now))
 		}
 		if len(deletedHashes) > 0 {
@@ -850,6 +1156,8 @@ func (s *Store) RunGCSweep(ctx context.Context, referenced map[string]struct{}, 
 			if err != nil {
 				return res, err
 			}
+			// Clean up placement rows for reclaimed blobs (best-effort; blobs row is already gone).
+			_, _ = placementsCol.DeleteMany(ctx, datastore.In("sha256", deletedHashes...))
 			res.Deleted += n
 			res.ReclaimedBytes += chunkReclaimed
 		}
@@ -915,11 +1223,15 @@ func (s *Store) GlobalPhysicalStats(ctx context.Context) (api.GlobalPhysicalStat
 }
 
 func (s *Store) IssueShareStream(_ context.Context, in api.ShareStreamInput) (api.PresignedGrant, error) {
-	return s.signer.SignShare(in, clock.Now(s.clock))
+	return s.signer.SignShareWithStoreHint(in, s.primaryStoreID(), clock.Now(s.clock))
 }
 
 func (s *Store) VerifyShareStream(token, action string, now time.Time) (api.ShareStreamClaims, error) {
 	return s.signer.VerifyShare(token, action, now)
+}
+
+func (s *Store) VerifyShareStreamHinted(token, action string, now time.Time) (api.ShareStreamClaims, string, error) {
+	return s.signer.VerifyShareWithHint(token, action, now)
 }
 
 func (s *Store) IssuePreviewGrant(ctx context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {
@@ -928,7 +1240,7 @@ func (s *Store) IssuePreviewGrant(ctx context.Context, in api.StreamGrantInput) 
 		return api.PresignedGrant{}, api.ErrInvalidHash
 	}
 	in.SHA256 = norm
-	return s.signer.Sign(api.StreamActionPreview, in, nil, clock.Now(s.clock))
+	return s.signer.SignWithStoreHint(api.StreamActionPreview, in, s.primaryStoreID(), nil, clock.Now(s.clock))
 }
 
 func (s *Store) IssueDownloadGrant(ctx context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {
@@ -941,7 +1253,7 @@ func (s *Store) IssueDownloadGrantWithCIDRs(ctx context.Context, in api.StreamGr
 		return api.PresignedGrant{}, api.ErrInvalidHash
 	}
 	in.SHA256 = norm
-	return s.signer.Sign(api.StreamActionDownload, in, allowedCIDRs, clock.Now(s.clock))
+	return s.signer.SignWithStoreHint(api.StreamActionDownload, in, s.primaryStoreID(), allowedCIDRs, clock.Now(s.clock))
 }
 
 func (s *Store) VerifyStreamToken(token string, expectedAction string, now time.Time) (api.StreamClaims, error) {
@@ -950,4 +1262,8 @@ func (s *Store) VerifyStreamToken(token string, expectedAction string, now time.
 
 func (s *Store) VerifyStreamTokenWithCIDRs(token string, expectedAction string, now time.Time) (api.StreamClaims, []string, error) {
 	return s.signer.VerifyWithCIDRs(token, expectedAction, now)
+}
+
+func (s *Store) VerifyStreamTokenHinted(token string, expectedAction string, now time.Time) (api.StreamClaims, []string, string, error) {
+	return s.signer.VerifyWithHint(token, expectedAction, now)
 }

@@ -114,3 +114,45 @@ paths:
       responses:
         "200":
           description: Retention count diagnostic report
+  /api/v1/admin/maintenance/backup:
+    post:
+      operationId: createMaintenanceBackup
+      summary: Trigger a coordinated consistent backup across config, data, audit, and jobs datastores with optional blob inventory manifest
+      tags: [system, maintenance, admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Backup record and artifact digests
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/maintenance/backups:
+    get:
+      operationId: listMaintenanceBackups
+      summary: List coordinated system backup bundles with artifact checksums
+      tags: [system, maintenance, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Paginated backup records
+  /api/v1/admin/maintenance/restore/verify:
+    post:
+      operationId: verifyMaintenanceRestore
+      summary: Verify SHA-256 integrity of every artifact and manifest inside a backup bundle prior to restore
+      tags: [system, maintenance, admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Restore verification result
+        "404":
+          $ref: "#/components/responses/Error"

@@ -9,6 +9,96 @@
   },
   "units": [
     {
+      "id": "domains.storageadmin.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.storageadmin"
+          ],
+          "to": "in.Descriptors"
+        }
+      ]
+    },
+    {
+      "id": "domains.storageadmin.engine",
+      "register": "RegisterEngine",
+      "requires": [
+        {
+          "name": "datastore.router",
+          "range": "1.0",
+          "to": "in.Router"
+        },
+        {
+          "name": "storage.topology-manager",
+          "range": "1.0",
+          "to": "in.Manager"
+        },
+        {
+          "name": "blobs.inventory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Inventory"
+        },
+        {
+          "name": "jobs.enqueuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Enqueuer"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
+        }
+      ],
+      "provides": [
+        {
+          "name": "storageadmin.mobility-engine",
+          "version": "1.0.0",
+          "from": "out.Engine"
+        }
+      ]
+    },
+    {
+      "id": "domains.storageadmin.worker",
+      "register": "RegisterWorker",
+      "requires": [
+        {
+          "name": "storageadmin.mobility-engine",
+          "range": "1.0",
+          "to": "in.Engine"
+        }
+      ],
+      "contributes": [
+        {
+          "slot": "jobs.heavy-handlers",
+          "major": 1,
+          "ids": [
+            "storage.mobility.run",
+            "storage.mobility.blob-replica-sync",
+            "storage.mobility.blob-bitrot-scrub"
+          ],
+          "to": "in.Handlers"
+        },
+        {
+          "slot": "jobs.heavy-schedules",
+          "major": 1,
+          "ids": [
+            "storage.mobility.blob-replica-sync-schedule",
+            "storage.mobility.blob-bitrot-scrub-schedule"
+          ],
+          "to": "in.Schedules"
+        }
+      ]
+    },
+    {
       "id": "domains.storageadmin.http",
       "register": "RegisterHTTP",
       "requires": [
@@ -16,6 +106,34 @@
           "name": "storage.topology-manager",
           "range": "1.0",
           "to": "in.Manager"
+        },
+        {
+          "name": "storageadmin.mobility-engine",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Mobility"
+        },
+        {
+          "name": "blobs.inventory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Inventory"
+        },
+        {
+          "name": "jobs.enqueuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Enqueuer"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
         },
         {
           "name": "sessionguard.decisions",
@@ -47,7 +165,22 @@
             "PUT /api/v1/admin/storage/stores/{storeId}",
             "DELETE /api/v1/admin/storage/stores/{storeId}",
             "POST /api/v1/admin/storage/bindings/preview",
-            "PUT /api/v1/admin/storage/bindings"
+            "PUT /api/v1/admin/storage/bindings",
+            "GET /api/v1/admin/storage/stores/{storeId}/telemetry",
+            "POST /api/v1/admin/storage/stores/{storeId}/inventory-scan",
+            "POST /api/v1/admin/storage/stores/{storeId}/cleanup-orphans",
+            "GET /api/v1/admin/storage/blob-groups",
+            "PUT /api/v1/admin/storage/blob-groups/{groupId}",
+            "DELETE /api/v1/admin/storage/blob-groups/{groupId}",
+            "POST /api/v1/admin/storage/mobility/preview",
+            "POST /api/v1/admin/storage/mobility/jobs",
+            "GET /api/v1/admin/storage/mobility/jobs",
+            "GET /api/v1/admin/storage/mobility/jobs/{jobId}",
+            "POST /api/v1/admin/storage/mobility/jobs/{jobId}/pause",
+            "POST /api/v1/admin/storage/mobility/jobs/{jobId}/resume",
+            "POST /api/v1/admin/storage/mobility/jobs/{jobId}/cancel",
+            "POST /api/v1/admin/storage/mobility/jobs/{jobId}/cutover",
+            "POST /api/v1/admin/storage/mobility/jobs/{jobId}/rollback"
           ],
           "to": "in.Routes"
         }

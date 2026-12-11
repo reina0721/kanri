@@ -427,7 +427,20 @@
     "expiresLabel": "Expiration (optional)",
     "noteLabel": "Rule Note",
     "deletePresetConfirm": "Delete custom ACL preset \"{{name}}\"? Existing rules already expanded from this preset will remain intact.",
-    "revokeAllDirectConfirm": "Immediately revoke ALL cross-space direct ACL rules for this employee?"
+    "revokeAllDirectConfirm": "Immediately revoke ALL cross-space direct ACL rules for this employee?",
+    "effectivePolicyLabel": "Effective Policy",
+    "effectivePolicyNone": "No inherited restrictions",
+    "stepUp": {
+      "openBtn": "Step-Up 2FA",
+      "title": "Step-Up 2FA Verification",
+      "desc": "Verify a second factor to unlock protected ACL changes for this session.",
+      "emailMethod": "Email Code",
+      "sendCodeBtn": "Send Email Code",
+      "codeLabel": "Verification Code",
+      "verifyBtn": "Verify & Unlock",
+      "emailSent": "Step-up verification code sent to your email",
+      "verified": "Step-up 2FA verified for this session"
+    }
   },
   "syncClients": {
     "title": "Desktop Sync Client Fleet",
@@ -515,7 +528,16 @@
       "admin_jobs_write": "Trigger Background Jobs Manually",
       "admin_cluster_read": "View Cluster Nodes & Probe Latency",
       "admin_maintenance_read": "Inspect Data Maintenance & Reports",
-      "admin_maintenance_write": "Execute Data Maintenance Repairs (Apply)"
+      "admin_maintenance_write": "Execute Data Maintenance Repairs (Apply)",
+      "admin_teams_read": "Read teams and organizational structure",
+      "admin_dlp_read": "Read DLP policies and step-up status",
+      "admin_dlp_write": "Manage DLP policies",
+      "admin_search_read": "Inspect search index status",
+      "admin_search_write": "Trigger search reindexing",
+      "admin_webhooks_read": "Read webhook subscriptions",
+      "admin_webhooks_write": "Manage webhook subscriptions",
+      "admin_rbac_read": "Read RBAC roles and permissions",
+      "admin_rbac_write": "Manage RBAC roles and permissions"
     },
     "templatesTitle": "Sub-Admin Role Templates (1-Click)",
     "templatesDesc": "Quickly bootstrap or resync least-privilege administrative roles without checking permissions one by one.",
@@ -835,7 +857,21 @@
       "colTarget": "Target",
       "colDuration": "Duration",
       "confirmApplyTitle": "Confirm Mutating Data Repair",
-      "confirmApplyDesc": "Apply data repairs for \"{{target}}\"? Ensure you have inspected the Dry-Run Plan first."
+      "confirmApplyDesc": "Apply data repairs for \"{{target}}\"? Ensure you have inspected the Dry-Run Plan first.",
+      "backups": {
+        "title": "Coordinated Consistent Backups",
+        "desc": "Snapshot config, data, audit, and jobs stores with SHA-256 verification and retention pruning.",
+        "targetStoreLabel": "Target Blob Store (optional)",
+        "targetStorePlaceholder": "Defaults to system.backup policy or primary blob pool",
+        "includeBlobs": "Include Blob Manifest",
+        "createBtn": "Create Backup",
+        "createdToast": "Backup {{id}} completed",
+        "verifyBtn": "Verify Restore",
+        "verifyValidToast": "Restore verified cleanly ({{artifacts}} artifacts)",
+        "verifyFailedToast": "Backup integrity verification failed",
+        "colArtifacts": "Artifacts",
+        "colSize": "Total Size"
+      }
     }
   },
   "setup": {
@@ -994,7 +1030,8 @@
       "stores": "Stores Pool",
       "bindings": "Roles & Domain Bindings",
       "topology": "Visual Topology",
-      "capacity": "Capacity & GC"
+      "capacity": "Capacity & GC",
+      "mobility": "Data Mobility & Pools"
     },
     "kinds": {
       "all": "All",
@@ -1064,7 +1101,10 @@
       "lockedTooltip": "This store is locked by localKeys and cannot be modified or deleted",
       "inUseTooltip": "Cannot delete a store currently bound to an active role or domain",
       "deleteConfirmTitle": "Delete Physical Store",
-      "deleteConfirmDesc": "Remove store \"{{id}}\" from topology.json? No underlying data files or external databases will be erased."
+      "deleteConfirmDesc": "Remove store \"{{id}}\" from topology.json? No underlying data files or external databases will be erased.",
+      "budgetGbLabel": "Soft Capacity Budget (GB)",
+      "budgetGbPlaceholder": "Optional alert ceiling, e.g. 500",
+      "cloneBtn": "Clone"
     },
     "bindings": {
       "rolesTitle": "Global Default Role Bindings",
@@ -1168,7 +1208,113 @@
       "allJobKinds": "All Job Kinds",
       "jobKindCol": "Job Kind / Queue",
       "jobResultCol": "Result Summary / Error",
-      "jobTimeCol": "Finished / Updated"
+      "jobTimeCol": "Finished / Updated",
+      "jobCanceled": "Job canceled",
+      "jobRetried": "Job requeued for retry",
+      "cancelJobBtn": "Cancel",
+      "retryJobBtn": "Retry"
+    },
+    "lifecycle": {
+      "idle": "Idle",
+      "active": "Active",
+      "replica": "Replica",
+      "syncing": "Syncing",
+      "migrating": "Migrating",
+      "draining": "Draining"
+    },
+    "telemetry": {
+      "openBtn": "Telemetry",
+      "capacityTitle": "Physical & Budget Capacity",
+      "volumeFree": "Free: {{free}} / Total: {{total}}",
+      "liveTrafficTitle": "Live In-Process I/O Telemetry",
+      "ingress": "Ingress",
+      "egress": "Egress",
+      "opsReadWrite": "Reads / Writes",
+      "ewmaErrors": "EWMA / Errors",
+      "blobCompositionTitle": "5-Layer Blob Composition",
+      "lastScanned": "Last scanned",
+      "scanNowBtn": "Scan Now",
+      "cleanupOrphansBtn": "Cleanup Orphans",
+      "scanQueuedToast": "Inventory scan queued ({{jobId}})",
+      "scanDoneToast": "Inventory scan completed",
+      "orphansCleanedToast": "Removed {{deleted}} orphan object(s), reclaimed {{bytes}}",
+      "layerCas": "CAS Blobs",
+      "layerStaging": "Staging",
+      "layerAvatars": "Avatars",
+      "layerPreviews": "Previews",
+      "layerOrphans": "Orphans",
+      "orphanSummary": "Detected {{orphans}} orphan object(s) ({{bytes}}) and {{multiparts}} incomplete multipart upload(s).",
+      "noInventorySnapshot": "No inventory snapshot yet. Click Scan Now to inspect bucket composition.",
+      "datastoreEngineTitle": "Datastore Engine Usage"
+    },
+    "blobGroups": {
+      "title": "Multi-Pool Blob Groups",
+      "desc": "Coordinate primary and standby/replica object storage pools with lock-free routing and optional failover.",
+      "addBtn": "Add Blob Group",
+      "empty": "No multi-pool blob groups configured. Bindings route directly to individual blob stores.",
+      "dialogTitle": "Configure Blob Group",
+      "groupIdLabel": "Group ID",
+      "modeLabel": "Coordination Mode",
+      "primaryLabel": "Primary Store",
+      "replicasLabel": "Replica / Fallback Stores",
+      "failoverLabel": "Enable Read Failover",
+      "syncWriteLabel": "Synchronous Dual-Write (Strict RPO=0)",
+      "savedToast": "Blob group {{id}} saved",
+      "deletedToast": "Blob group {{id}} deleted",
+      "modes": {
+        "single_active": "Single Active",
+        "active_standby": "Active / Standby (Async Replication)",
+        "read_fallback": "Read Fallback (Migration)"
+      }
+    },
+    "mobility": {
+      "wizardTitle": "Unified Data Mobility Engine",
+      "wizardDesc": "Clone, migrate, sync replicas, scrub bit-rot, rebalance cold tiers, or switch cache/pubsub live with rate limiting.",
+      "kindLabel": "Operation Type",
+      "sourceLabel": "Source Store",
+      "targetLabel": "Target Store",
+      "noTargetCandidate": "No compatible target store available",
+      "maxMBpsLabel": "Max MB/s",
+      "coldDaysLabel": "Cold Age (days)",
+      "redactPii": "Redact PII & secrets on clone",
+      "allowSplitTx": "Allow splitting TxPartners",
+      "autoCutover": "Auto cutover after verify",
+      "deleteSourceAfter": "Delete source after cutover",
+      "previewBtn": "Dry-Run Preview",
+      "startBtn": "Start Job",
+      "startedToast": "Mobility job {{id}} started",
+      "previewAllowed": "Preflight Passed",
+      "previewBlocked": "Blocked",
+      "jobsTitle": "Mobility Jobs",
+      "jobsDesc": "Resumable checkpointed transfers, bit-rot scrubs, and zero-downtime cutovers.",
+      "colJob": "Job",
+      "colRoute": "Route",
+      "colProgress": "Progress",
+      "pauseBtn": "Pause",
+      "resumeBtn": "Resume",
+      "cutoverBtn": "Cutover",
+      "rollbackBtn": "Rollback",
+      "kinds": {
+        "blob_delta_clone": "Blob Delta Clone",
+        "blob_online_migrate": "Blob Online Migrate",
+        "blob_replica_sync": "Blob Replica Sync",
+        "blob_bitrot_scrub": "Blob Bit-Rot Scrub & Heal",
+        "blob_tier_rebalance": "Blob Cold-Tier Rebalance",
+        "datastore_snapshot_clone": "Datastore Snapshot Clone",
+        "datastore_online_migrate": "Datastore Online Migrate",
+        "cache_switch": "Cache Zero-Restart Switch",
+        "pubsub_switch": "PubSub Dual-Bridge Switch"
+      }
+    },
+    "s3UploadMode": {
+      "label": "Upload Transport Mode",
+      "hint": "Proxy streams uploads through Kanri on the same origin (zero S3 CORS needed, works with RustFS/MinIO/internal endpoints). Auto tries direct S3 first and falls back to proxy automatically. Direct requires S3 bucket CORS (PUT, Content-Type, ExposeHeaders: ETag).",
+      "options": {
+        "inherit": "Inherit global policy (storage.quotas.uploadTransportMode)",
+        "proxy": "Proxy — Same-origin server relay (Recommended, no CORS needed)",
+        "auto": "Auto — Direct S3 first with automatic proxy fallback",
+        "direct": "Direct — Browser direct to S3 (Requires bucket CORS)"
+      }
     }
   },
   "elevated": {

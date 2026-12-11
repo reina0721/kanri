@@ -82,10 +82,11 @@ jobs:
             pnpm --dir "$app" run build
             tar -C "$app/dist" -czf "$RUNNER_TEMP/assets/kanri-$app.tar.gz" .
           done
-      - name: Build stamped Linux binaries
+      - name: Build and audit stamped Linux binaries
         working-directory: backend
         run: |
           ./tools/go run ./tools/localrelease -target all -version "${APP_VERSION#v}" -channel "$RELEASE_CHANNEL"
+          ./tools/go run ./tools/localrelease -audit -target all
           for arch in amd64 arm64; do
             m="dist/release-linux-$arch.json"
             jq -e --arg sha "$GITHUB_SHA" '.Source.Revision == $sha and (.Binaries|length) == 5' "$m"
@@ -96,6 +97,19 @@ jobs:
           cd "$RUNNER_TEMP/assets"
           sha256sum ./*.tar.gz ./*.Dockerfile ./*.sh | sed 's|  \./|  |' > SHA256SUMS
           sha256sum -c SHA256SUMS
+      - name: Build signed Update Feed v1 (when signing key is configured)
+        working-directory: backend
+        env:
+          KANRI_RELEASE_SIGNING_KEY: ${{ secrets.KANRI_RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KANRI_RELEASE_SIGNING_KEY:-}" ]]; then
+            ./tools/go run ./tools/localrelease -publish-feed -target all \
+              -version "${APP_VERSION#v}" -channel "$RELEASE_CHANNEL" \
+              -feed-dir "$RUNNER_TEMP/update-feed"
+          else
+            echo "KANRI_RELEASE_SIGNING_KEY not configured; skipping signed Update Feed v1 packaging."
+          fi
       - uses: ./.github/actions/deployment-test
         with:
           source: local
@@ -161,6 +175,19 @@ jobs:
           diff -u "$RUNNER_TEMP/local" "$RUNNER_TEMP/remote"
           if jq -e '.isDraft' <<<"$info" >/dev/null; then
             gh release edit "$APP_VERSION" -R "$repo" --draft=false --prerelease="$prerelease" --latest="$latest"
+          fi
+      - name: Build signed Update Feed v1 (when signing key is configured)
+        working-directory: backend
+        env:
+          KANRI_RELEASE_SIGNING_KEY: ${{ secrets.KANRI_RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KANRI_RELEASE_SIGNING_KEY:-}" ]]; then
+            ./tools/go run ./tools/localrelease -publish-feed -target all \
+              -version "${APP_VERSION#v}" -channel "$RELEASE_CHANNEL" \
+              -feed-dir "$RUNNER_TEMP/update-feed"
+          else
+            echo "KANRI_RELEASE_SIGNING_KEY not configured; skipping signed Update Feed v1 packaging."
           fi
       - uses: ./.github/actions/deployment-test
         with:

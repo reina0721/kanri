@@ -88,6 +88,9 @@ func (r *Router) effectiveConfig(ctx context.Context) searchindex.RuntimeSetting
 			if strings.TrimSpace(loaded.DataDir) != "" {
 				out.DataDir = strings.TrimSpace(loaded.DataDir)
 			}
+			if strings.TrimSpace(loaded.Analyzer) != "" {
+				out.Analyzer = strings.ToLower(strings.TrimSpace(loaded.Analyzer))
+			}
 			if len(loaded.AllowedInternalCIDRs) > 0 {
 				out.AllowedInternalCIDRs = loaded.AllowedInternalCIDRs
 			}
@@ -111,6 +114,7 @@ func fingerprint(c searchindex.RuntimeSettings) string {
 		c.Password,
 		c.IndexName,
 		c.DataDir,
+		c.Analyzer,
 		strings.Join(c.AllowedInternalCIDRs, ","),
 	}, "\x00")
 }
@@ -129,7 +133,7 @@ func (r *Router) resolve(ctx context.Context) (backend, error) {
 	var err error
 	switch cfg.Driver {
 	case "embedded", "bleve":
-		next, err = openBleve(cfg.DataDir, cfg.IndexName)
+		next, err = openBleve(cfg.DataDir, cfg.IndexName, cfg.Analyzer)
 	case "meilisearch":
 		rt := &policyRoundTripper{client: r.httpClient, allowedCIDRs: cfg.AllowedInternalCIDRs}
 		hc := &http.Client{Transport: rt, Timeout: 30 * time.Second}

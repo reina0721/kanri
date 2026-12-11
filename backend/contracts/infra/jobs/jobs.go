@@ -18,6 +18,7 @@ var (
 	ErrDuplicateJob     = errors.New("job with active dedupe key already exists")
 	ErrJobNotFound      = errors.New("job not found")
 	ErrScheduleNotFound = errors.New("job schedule not found")
+	ErrInvalidState     = errors.New("job state does not permit this operation")
 	ErrUnavailable      = errors.New("job queue unavailable")
 )
 
@@ -54,6 +55,7 @@ type Record struct {
 	Stage        string
 	LastError    string
 	Result       json.RawMessage
+	Checkpoint   json.RawMessage
 	RunAt        time.Time
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
@@ -89,17 +91,22 @@ type Enqueuer interface {
 type Inspector interface {
 	ListSchedules(ctx context.Context) ([]ScheduleRecord, error)
 	ListJobs(ctx context.Context, filter ListJobsFilter) ([]Record, int64, error)
+	GetJob(ctx context.Context, jobID string) (Record, bool, error)
 	TriggerSchedule(ctx context.Context, scheduleID string) (string, error)
+	CancelJob(ctx context.Context, jobID string) (Record, error)
+	RetryJob(ctx context.Context, jobID string, resetAttempts bool) (Record, error)
 }
 
 type JobContext struct {
-	JobID     string
-	Queue     string
-	Kind      string
-	Attempt   int
-	Payload   []byte
-	Heartbeat func(ctx context.Context, progressPct int, stage string) error
-	SetResult func(ctx context.Context, value any) error
+	JobID          string
+	Queue          string
+	Kind           string
+	Attempt        int
+	Payload        []byte
+	Checkpoint     json.RawMessage
+	Heartbeat      func(ctx context.Context, progressPct int, stage string) error
+	SetResult      func(ctx context.Context, value any) error
+	SaveCheckpoint func(ctx context.Context, value any) error
 }
 
 type HandlerSpec struct {

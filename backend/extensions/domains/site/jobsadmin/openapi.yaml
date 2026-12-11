@@ -61,3 +61,70 @@ paths:
           description: Job enqueued or already active
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/jobs/{jobId}:
+    get:
+      operationId: getAdminJob
+      summary: Inspect one background job record including result and resumable checkpoint
+      tags: [system, jobs, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Background job detail
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/jobs/{jobId}/cancel:
+    post:
+      operationId: cancelAdminJob
+      summary: Cancel a pending or running background job
+      tags: [system, jobs, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Job canceled
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/jobs/{jobId}/retry:
+    post:
+      operationId: retryAdminJob
+      summary: Requeue a failed, manual dead-letter, or canceled background job
+      tags: [system, jobs, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resetAttempts:
+                  type: boolean
+      responses:
+        "200":
+          description: Job requeued
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"

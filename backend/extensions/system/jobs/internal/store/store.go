@@ -43,10 +43,11 @@ type jobDocument struct {
 	Attempts    int        `json:"attempts"`
 	MaxAttempts int        `json:"maxAttempts"`
 	ProgressPct int        `json:"progressPct"`
-	Stage       string     `json:"stage,omitempty"`
-	LastError   string     `json:"lastError,omitempty"`
-	ResultJSON  string     `json:"resultJson,omitempty"`
-	LeaseToken  string     `json:"leaseToken,omitempty"`
+	Stage          string     `json:"stage,omitempty"`
+	LastError      string     `json:"lastError,omitempty"`
+	ResultJSON     string     `json:"resultJson,omitempty"`
+	CheckpointJSON string     `json:"checkpointJson,omitempty"`
+	LeaseToken     string     `json:"leaseToken,omitempty"`
 	LeaseUntil  *time.Time `json:"leaseUntil,omitempty"`
 	RunAt       time.Time  `json:"runAt"`
 	CreatedAt   time.Time  `json:"createdAt"`
@@ -92,6 +93,11 @@ func NewWithBroker(handle datastore.Handle, clk clock.Source, broker realtime.Br
 // WakeChannel returns the pub/sub channel used to wake workers for targetQueue.
 func WakeChannel(targetQueue string) string {
 	return "jobs:wake:" + targetQueue
+}
+
+// CancelChannel returns the pub/sub channel used to signal running workers that a job was canceled.
+func CancelChannel(targetQueue string) string {
+	return "jobs:cancel:" + targetQueue
 }
 
 func (s *Store) ds() (datastore.Store, error) {
@@ -262,6 +268,165 @@ func (s *Store) GetStatus(ctx context.Context, jobID string) (jobs.Record, bool,
 	return toRecord(doc), true, nil
 }
 
+// GetJob implements jobs.Inspector.
+func (s *Store) GetJob(ctx context.Context, jobID string) (jobs.Record, bool, error) {
+	return s.GetStatus(ctx, jobID)
+}
+
+// CancelJob cancels a pending or running job by ID and signals workers to abort active leases.
+func (s *Store) CancelJob(ctx context.Context, jobID string) (jobs.Record, error) {
+	jobID = strings.TrimSpace(jobID)
+	if jobID == "" {
+		return jobs.Record{}, jobs.ErrJobNotFound
+	}
+	st, err := s.ds()
+	if err != nil {
+		return jobs.Record{}, err
+	}
+	col := st.Collection(JobsCollection)
+	var updated jobDocument
+	var invalidState bool
+	var notFound bool
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := col.LockForUpdate(txCtx, datastore.Eq("jobId", jobID)); err != nil {
+			return err
+		}
+		var doc jobDocument
+		found, err := col.FindOne(txCtx, datastore.Eq("jobId", jobID), &doc, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return err
+		}
+		if !found {
+			notFound = true
+			return nil
+		}
+		switch jobs.State(doc.Status) {
+		case jobs.StatePending, jobs.StateRunning:
+		default:
+			invalidState = true
+			return nil
+		}
+		now := s.now()
+		_, err = col.UpdateOne(txCtx, datastore.Eq("jobId", jobID),
+			datastore.NewUpdate().
+				Set("status", string(jobs.StateCanceled)).
+				Set("leaseToken", "").
+				Unset("leaseUntil").
+				Set("finishedAt", now).
+				Set("updatedAt", now),
+		)
+		if err != nil {
+			return err
+		}
+		doc.Status = string(jobs.StateCanceled)
+		doc.LeaseToken = ""
+		doc.LeaseUntil = nil
+		doc.FinishedAt = &now
+		doc.UpdatedAt = now
+		updated = doc
+		return nil
+	})
+	if err != nil {
+		return jobs.Record{}, err
+	}
+	if notFound {
+		return jobs.Record{}, jobs.ErrJobNotFound
+	}
+	if invalidState {
+		return jobs.Record{}, jobs.ErrInvalidState
+	}
+	if s.broker != nil {
+		// Best-effort cancellation broadcast; active workers also detect cancellation on the next lease heartbeat.
+		_ = s.broker.Publish(ctx, CancelChannel(updated.Queue), []byte(updated.JobID))
+	}
+	return toRecord(updated), nil
+}
+
+// RetryJob requeues a terminal non-succeeded job (manual, failed, or canceled) for immediate execution.
+func (s *Store) RetryJob(ctx context.Context, jobID string, resetAttempts bool) (jobs.Record, error) {
+	jobID = strings.TrimSpace(jobID)
+	if jobID == "" {
+		return jobs.Record{}, jobs.ErrJobNotFound
+	}
+	st, err := s.ds()
+	if err != nil {
+		return jobs.Record{}, err
+	}
+	col := st.Collection(JobsCollection)
+	var updated jobDocument
+	var invalidState bool
+	var notFound bool
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := col.LockForUpdate(txCtx, datastore.Eq("jobId", jobID)); err != nil {
+			return err
+		}
+		var doc jobDocument
+		found, err := col.FindOne(txCtx, datastore.Eq("jobId", jobID), &doc, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return err
+		}
+		if !found {
+			notFound = true
+			return nil
+		}
+		switch jobs.State(doc.Status) {
+		case jobs.StateManual, jobs.StateFailed, jobs.StateCanceled:
+		default:
+			invalidState = true
+			return nil
+		}
+		now := s.now()
+		nextAttempts := doc.Attempts
+		nextMax := doc.MaxAttempts
+		if resetAttempts {
+			nextAttempts = 0
+		} else if nextAttempts >= nextMax {
+			nextMax = nextAttempts + 1
+		}
+		upd := datastore.NewUpdate().
+			Set("status", string(jobs.StatePending)).
+			Set("attempts", nextAttempts).
+			Set("maxAttempts", nextMax).
+			Set("lastError", "").
+			Set("leaseToken", "").
+			Unset("leaseUntil").
+			Unset("finishedAt").
+			Set("runAt", now).
+			Set("updatedAt", now)
+		if _, err := col.UpdateOne(txCtx, datastore.Eq("jobId", jobID), upd); err != nil {
+			if errors.Is(err, datastore.ErrDuplicateKey) && doc.DedupeKey != "" {
+				return jobs.ErrDuplicateJob
+			}
+			return err
+		}
+		doc.Status = string(jobs.StatePending)
+		doc.Attempts = nextAttempts
+		doc.MaxAttempts = nextMax
+		doc.LastError = ""
+		doc.LeaseToken = ""
+		doc.LeaseUntil = nil
+		doc.FinishedAt = nil
+		doc.RunAt = now
+		doc.UpdatedAt = now
+		updated = doc
+		return nil
+	})
+	if err != nil {
+		return jobs.Record{}, err
+	}
+	if notFound {
+		return jobs.Record{}, jobs.ErrJobNotFound
+	}
+	if invalidState {
+		return jobs.Record{}, jobs.ErrInvalidState
+	}
+	if s.broker != nil {
+		// Best-effort worker wakeup; idle pollers still claim the pending job if broadcast drops.
+		_ = s.broker.Publish(ctx, WakeChannel(updated.Queue), []byte("1"))
+	}
+	return toRecord(updated), nil
+}
+
 func toRecord(doc jobDocument) jobs.Record {
 	var finished *time.Time
 	if doc.FinishedAt != nil {
@@ -271,6 +436,10 @@ func toRecord(doc jobDocument) jobs.Record {
 	var result json.RawMessage
 	if strings.TrimSpace(doc.ResultJSON) != "" {
 		result = json.RawMessage(doc.ResultJSON)
+	}
+	var checkpoint json.RawMessage
+	if strings.TrimSpace(doc.CheckpointJSON) != "" {
+		checkpoint = json.RawMessage(doc.CheckpointJSON)
 	}
 	return jobs.Record{
 		ID:          doc.JobID,
@@ -284,6 +453,7 @@ func toRecord(doc jobDocument) jobs.Record {
 		Stage:       doc.Stage,
 		LastError:   doc.LastError,
 		Result:      result,
+		Checkpoint:  checkpoint,
 		RunAt:       doc.RunAt.UTC(),
 		CreatedAt:   doc.CreatedAt.UTC(),
 		UpdatedAt:   doc.UpdatedAt.UTC(),
@@ -385,12 +555,17 @@ func (s *Store) Claim(ctx context.Context, targetQueue string, defaultLease time
 			if err != nil {
 				return err
 			}
+			var cp json.RawMessage
+			if strings.TrimSpace(locked.CheckpointJSON) != "" {
+				cp = json.RawMessage(locked.CheckpointJSON)
+			}
 			claimed = queue.ClaimedJob{
 				JobID:       locked.JobID,
 				Queue:       locked.Queue,
 				Kind:        locked.Kind,
 				DedupeKey:   locked.DedupeKey,
 				Payload:     slices.Clone(locked.Payload),
+				Checkpoint:  cp,
 				Attempt:     nextAttempts,
 				MaxAttempts: locked.MaxAttempts,
 				LeaseToken:  token,
@@ -451,7 +626,10 @@ func (s *Store) ExtendLease(ctx context.Context, jobID, leaseToken string, lease
 	return matched == 1, err
 }
 
-const maxResultBytes = 16 * 1024
+const (
+	maxResultBytes     = 16 * 1024
+	maxCheckpointBytes = 32 * 1024
+)
 
 func (s *Store) SetResult(ctx context.Context, jobID, leaseToken, resultJSON string) (bool, error) {
 	if jobID == "" || leaseToken == "" {
@@ -469,6 +647,28 @@ func (s *Store) SetResult(ctx context.Context, jobID, leaseToken, resultJSON str
 	matched, err := st.Collection(JobsCollection).UpdateOne(ctx, s.activeLeaseFilter(jobID, leaseToken, now),
 		datastore.NewUpdate().
 			Set("resultJson", trimmed).
+			Set("updatedAt", now),
+	)
+	return matched == 1, err
+}
+
+// SaveCheckpoint persists a resumable JSON checkpoint guarded by the active worker lease.
+func (s *Store) SaveCheckpoint(ctx context.Context, jobID, leaseToken, checkpointJSON string) (bool, error) {
+	if jobID == "" || leaseToken == "" {
+		return false, nil
+	}
+	trimmed := strings.TrimSpace(checkpointJSON)
+	if len(trimmed) > maxCheckpointBytes {
+		return false, errInvalidRequest
+	}
+	st, err := s.ds()
+	if err != nil {
+		return false, err
+	}
+	now := s.now()
+	matched, err := st.Collection(JobsCollection).UpdateOne(ctx, s.activeLeaseFilter(jobID, leaseToken, now),
+		datastore.NewUpdate().
+			Set("checkpointJson", trimmed).
 			Set("updatedAt", now),
 	)
 	return matched == 1, err

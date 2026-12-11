@@ -8,12 +8,17 @@ import (
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 )
 
 type latencyReporter interface {
 	EWMALatencyMs() int64
+}
+
+type dsTrafficReporter interface {
+	LiveTrafficStats() storage.LiveTrafficStats
 }
 
 type observerHolder struct {
@@ -25,10 +30,14 @@ type observerHolder struct {
 // datastore.rtt telemetry samples while preserving only the optional capabilities that the
 // underlying driver genuinely implements.
 type observedStore struct {
-	inner    datastore.Store
-	observer atomic.Pointer[observerHolder]
-	ewmaNs   atomic.Int64
-	calls    atomic.Int64
+	inner     datastore.Store
+	observer  atomic.Pointer[observerHolder]
+	ewmaNs    atomic.Int64
+	calls     atomic.Int64
+	readOps   atomic.Int64
+	writeOps  atomic.Int64
+	deleteOps atomic.Int64
+	errOps    atomic.Int64
 }
 
 // observedPlain exposes only datastore.Store so fallback helpers execute through
@@ -107,7 +116,9 @@ var (
 	_ datastore.SeedBatcher   = (*observedStore)(nil)
 	_ datastore.GroupCounter  = (*observedStore)(nil)
 	_ datastore.BatchInserter = (*observedStore)(nil)
+	_ datastore.EngineStatser = (*observedStore)(nil)
 	_ latencyReporter         = (*observedStore)(nil)
+	_ dsTrafficReporter       = (*observedStore)(nil)
 
 	_ datastore.GuardedInserter = (*observedWithGuarded)(nil)
 	_ datastore.ReadBatcher     = (*observedWithReadBatch)(nil)
@@ -168,10 +179,37 @@ func unwrapObservedStore(s datastore.Store) (*observedStore, bool) {
 	}
 }
 
+func (s *observedStore) Unwrap() datastore.Store { return s.inner }
+
+func (s *observedStore) EngineStats(ctx context.Context) (datastore.EngineStats, error) {
+	if es, ok := datastore.AsEngineStatser(s.inner); ok {
+		return es.EngineStats(ctx)
+	}
+	return datastore.EngineStats{Driver: s.inner.Driver(), Supported: false}, nil
+}
+
+func (s *observedStore) LiveTrafficStats() storage.LiveTrafficStats {
+	return storage.LiveTrafficStats{
+		ReadOpsTotal:   s.readOps.Load(),
+		WriteOpsTotal:  s.writeOps.Load(),
+		DeleteOpsTotal: s.deleteOps.Load(),
+		ErrorTotal:     s.errOps.Load(),
+		EWMALatencyMs:  s.EWMALatencyMs(),
+	}
+}
+
 func (s *observedStore) record(ctx context.Context, op, col string, rtts int64, started time.Time, updateEWMA bool) {
 	dur := time.Since(started)
 	transport.RecordDatastoreRTT(ctx, rtts, dur)
 	s.calls.Add(rtts)
+	switch op {
+	case "FindOne", "Find", "Count", "GroupCount", "ReadBatch", "CollectionStats", "Ping", "InspectSchema":
+		s.readOps.Add(1)
+	case "DeleteOne", "DeleteMany":
+		s.deleteOps.Add(1)
+	default:
+		s.writeOps.Add(1)
+	}
 	if h := s.observer.Load(); h != nil && h.obs != nil && rtts > 0 {
 		operation := op
 		if col != "" {

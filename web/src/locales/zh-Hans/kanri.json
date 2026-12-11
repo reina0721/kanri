@@ -195,7 +195,9 @@
     "conflictRename": "改名并保留两份",
     "conflictAppendOnly": "您当前为“仅可上传新资料”权限，无法覆盖同名文件，请修改名称后继续：",
     "newNamePlaceholder": "输入新的文件名",
-    "foldersCreating": "正在创建目录结构..."
+    "foldersCreating": "正在创建目录结构...",
+    "directCorsError": "浏览器直传对象存储被跨域（CORS）或网络策略拦截。请在管理台将上传传输模式设为「proxy（服务端中继）」或「auto（自动回退）」，或为 S3 存储桶配置允许 PUT 与 Content-Type 的 CORS 规则。",
+    "directMissingEtag": "对象存储直传未暴露 ETag 响应头（S3 CORS 缺少 ExposeHeaders: ETag），无法完成分片合并。请在管理台切换为「proxy / auto」模式，或在 S3 CORS 中放行 ETag 响应头。"
   },
   "viewer": {
     "streamDenied": "预览链接已过期或无权访问。",
@@ -250,7 +252,11 @@
     "tagsSaved": "标签已更新",
     "attachmentsUpload": "上传附件",
     "deletedWithRetention": "已将「{{name}}」移入回收站（保留 {{days}} 天）",
-    "viewTrash": "前往回收站"
+    "viewTrash": "前往回收站",
+    "draftFoundBanner": "检测到本设备存在尚未保存的本地草稿。",
+    "draftRestoreBtn": "恢复草稿",
+    "draftDiscardBtn": "丢弃",
+    "draftRestored": "已恢复本地草稿"
   },
   "history": {
     "title": "历史版本与动态",
@@ -448,7 +454,16 @@
     "hint": "输入关键词回车搜索，无权限的机密文件不会出现在结果中",
     "noResults": "没有找到匹配的资料",
     "inCurrentSpace": "仅当前空间",
-    "allSpaces": "全部可访问空间"
+    "allSpaces": "全部可访问空间",
+    "filterTypeLabel": "按文件类型筛选",
+    "filterTypeAll": "全部类型",
+    "filterTypeImages": "图片",
+    "filterTimeLabel": "按更新时间筛选",
+    "filterTimeAny": "任意时间",
+    "filterTime7d": "近 7 天",
+    "filterTime30d": "近 30 天",
+    "prevPage": "上一页",
+    "nextPage": "下一页"
   },
   "commandPalette": {
     "trigger": "快速搜索...",

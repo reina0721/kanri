@@ -2,6 +2,7 @@ package blobs
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
@@ -9,6 +10,10 @@ import (
 
 const (
 	StorageQuotasNamespace = "storage.quotas"
+
+	UploadTransportProxy  = "proxy"
+	UploadTransportAuto   = "auto"
+	UploadTransportDirect = "direct"
 
 	DefaultMaxFileBytes                = int64(2) << 30
 	DefaultGCGraceHours                = 24
@@ -26,17 +31,28 @@ type QuotaSettings struct {
 	GCSweepIntervalHours        int
 	TrashPurgeIntervalHours     int
 	UsageReconcileIntervalHours int
+	UploadTransportMode         string
 }
 
 type rawQuotaSettings struct {
-	GlobalQuotaBytes            int64 `json:"globalQuotaBytes"`
-	GlobalWarningPercent        int   `json:"globalWarningPercent"`
-	DefaultSpaceQuotaBytes      int64 `json:"defaultSpaceQuotaBytes"`
-	GlobalMaxFileBytes          int64 `json:"globalMaxFileBytes"`
-	GCGraceHours                int   `json:"gcGraceHours"`
-	GCSweepIntervalHours        int   `json:"gcSweepIntervalHours"`
-	TrashPurgeIntervalHours     int   `json:"trashPurgeIntervalHours"`
-	UsageReconcileIntervalHours int   `json:"usageReconcileIntervalHours"`
+	GlobalQuotaBytes            int64  `json:"globalQuotaBytes"`
+	GlobalWarningPercent        int    `json:"globalWarningPercent"`
+	DefaultSpaceQuotaBytes      int64  `json:"defaultSpaceQuotaBytes"`
+	GlobalMaxFileBytes          int64  `json:"globalMaxFileBytes"`
+	GCGraceHours                int    `json:"gcGraceHours"`
+	GCSweepIntervalHours        int    `json:"gcSweepIntervalHours"`
+	TrashPurgeIntervalHours     int    `json:"trashPurgeIntervalHours"`
+	UsageReconcileIntervalHours int    `json:"usageReconcileIntervalHours"`
+	UploadTransportMode         string `json:"uploadTransportMode"`
+}
+
+func NormalizeUploadTransportMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case UploadTransportProxy, UploadTransportAuto, UploadTransportDirect:
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return UploadTransportProxy
+	}
 }
 
 func StorageQuotasSchema() runtimecfg.SchemaSpec {
@@ -60,6 +76,7 @@ func StorageQuotasSchema() runtimecfg.SchemaSpec {
 			{Key: "gcSweepIntervalHours", Type: runtimecfg.TypeInt, Default: DefaultGCSweepIntervalHours, Min: &minInterval, Max: &maxInterval, HotReload: true},
 			{Key: "trashPurgeIntervalHours", Type: runtimecfg.TypeInt, Default: DefaultTrashPurgeIntervalHours, Min: &minInterval, Max: &maxInterval, HotReload: true},
 			{Key: "usageReconcileIntervalHours", Type: runtimecfg.TypeInt, Default: DefaultUsageReconcileIntervalHours, Min: &minInterval, Max: &maxInterval, HotReload: true},
+			{Key: "uploadTransportMode", Type: runtimecfg.TypeString, Default: UploadTransportProxy, Enum: []string{UploadTransportProxy, UploadTransportAuto, UploadTransportDirect}, HotReload: true},
 		},
 	}
 }
@@ -76,6 +93,7 @@ func LoadQuotaSettings(ctx context.Context, cfg runtimecfg.Reader, fallbackMaxFi
 		GCSweepIntervalHours:        DefaultGCSweepIntervalHours,
 		TrashPurgeIntervalHours:     DefaultTrashPurgeIntervalHours,
 		UsageReconcileIntervalHours: DefaultUsageReconcileIntervalHours,
+		UploadTransportMode:         UploadTransportProxy,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, cfg, StorageQuotasNamespace, defaults)
 	out := QuotaSettings{
@@ -87,6 +105,7 @@ func LoadQuotaSettings(ctx context.Context, cfg runtimecfg.Reader, fallbackMaxFi
 		GCSweepIntervalHours:        loaded.GCSweepIntervalHours,
 		TrashPurgeIntervalHours:     loaded.TrashPurgeIntervalHours,
 		UsageReconcileIntervalHours: loaded.UsageReconcileIntervalHours,
+		UploadTransportMode:         NormalizeUploadTransportMode(loaded.UploadTransportMode),
 	}
 	if out.GlobalWarningPercent < 1 || out.GlobalWarningPercent > 100 {
 		out.GlobalWarningPercent = 80

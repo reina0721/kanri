@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Lock, Pencil, Plus, SearchCheck, Shield, ShieldCheck, Trash2 } from 'lucide-react'
+import { KeyRound, Lock, Pencil, Plus, SearchCheck, Shield, ShieldCheck, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
@@ -33,6 +33,14 @@ import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
 import { ExplainGraph } from './explain-graph'
 import { SpaceTreeBrowser } from './space-tree-browser'
+
+function toLocalDateTimeInput(iso?: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 
 export function AclCenterPage() {
   const { t } = useTranslation()
@@ -83,6 +91,21 @@ export function AclCenterPage() {
   const [auditAccountId, setAuditAccountId] = useState('')
   const [auditRes, setAuditRes] = useState<adminAPI.UserACLAudit | null>(null)
   const [confirmRevokeAllAudit, setConfirmRevokeAllAudit] = useState(false)
+
+  // Step-Up 2FA challenge dialog
+  const [stepUpOpen, setStepUpOpen] = useState(false)
+  const [stepUpMethod, setStepUpMethod] = useState<'totp' | 'email'>('totp')
+  const [stepUpCode, setStepUpCode] = useState('')
+  const [sendingStepUpEmail, setSendingStepUpEmail] = useState(false)
+  const [verifyingStepUp, setVerifyingStepUp] = useState(false)
+
+  const handleAclError = (err: unknown) => {
+    const parsed = parseAdminError(err)
+    toast.error(parsed.message)
+    if (parsed.code.includes('step_up') || parsed.code.includes('stepup')) {
+      setStepUpOpen(true)
+    }
+  }
 
   const presetsQ = useQuery({
     queryKey: ['acl-presets'],
@@ -203,7 +226,7 @@ export function AclCenterPage() {
       void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
       void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit'] })
     },
-    onError: (err) => toast.error(parseAdminError(err).message),
+    onError: (err) => handleAclError(err),
   })
 
   const updateRuleMut = useMutation({
@@ -221,7 +244,7 @@ export function AclCenterPage() {
       void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
       void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit'] })
     },
-    onError: (err) => toast.error(parseAdminError(err).message),
+    onError: (err) => handleAclError(err),
   })
 
   const savePolicyMut = useMutation({
@@ -243,7 +266,7 @@ export function AclCenterPage() {
       void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
       void qc.invalidateQueries({ queryKey: ['node-acl-policy', activeSpaceId, nodeId] })
     },
-    onError: (err) => toast.error(parseAdminError(err).message),
+    onError: (err) => handleAclError(err),
   })
 
   const handleToggleInheritance = async (inheritParentVal: boolean) => {
@@ -254,7 +277,7 @@ export function AclCenterPage() {
       void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
       void qc.invalidateQueries({ queryKey: ['node-acl-policy', activeSpaceId, nodeId] })
     } catch (err) {
-      toast.error(parseAdminError(err).message)
+      handleAclError(err)
     }
   }
 
@@ -269,7 +292,40 @@ export function AclCenterPage() {
         setAuditRes(next)
       }
     } catch (err) {
+      handleAclError(err)
+    }
+  }
+
+  const handleSendStepUpEmail = async () => {
+    setSendingStepUpEmail(true)
+    try {
+      await adminAPI.sendStepUpEmailCode()
+      toast.success(t('acl.stepUp.emailSent'))
+    } catch (err) {
       toast.error(parseAdminError(err).message)
+    } finally {
+      setSendingStepUpEmail(false)
+    }
+  }
+
+  const handleVerifyStepUp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!stepUpCode.trim()) return
+    setVerifyingStepUp(true)
+    try {
+      await adminAPI.verifyStepUpChallenge({
+        method: stepUpMethod,
+        code: stepUpCode.trim(),
+        scope: 'acl_change',
+        targetId: nodeId || activeSpaceId || undefined,
+      })
+      toast.success(t('acl.stepUp.verified'))
+      setStepUpCode('')
+      setStepUpOpen(false)
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setVerifyingStepUp(false)
     }
   }
 
@@ -332,9 +388,7 @@ export function AclCenterPage() {
     setEditRuleEffect(r.effect)
     setEditRuleCaps([...r.capabilities])
     setEditRuleInherit(r.inheritToChildren)
-    setEditRuleExpiresAt(
-      r.expiresAt ? new Date(r.expiresAt).toISOString().slice(0, 16) : '',
-    )
+    setEditRuleExpiresAt(toLocalDateTimeInput(r.expiresAt))
     setEditRuleNote(r.note || '')
   }
 
@@ -349,9 +403,21 @@ export function AclCenterPage() {
     <>
       <ConsoleHeader />
       <Main className='space-y-6'>
-        <div>
-          <h1 className='text-2xl font-bold tracking-tight'>{t('acl.title')}</h1>
-          <p className='text-sm text-muted-foreground'>{t('acl.subtitle')}</p>
+        <div className='flex flex-wrap items-start justify-between gap-4'>
+          <div>
+            <h1 className='text-2xl font-bold tracking-tight'>{t('acl.title')}</h1>
+            <p className='text-sm text-muted-foreground'>{t('acl.subtitle')}</p>
+          </div>
+          <Button
+            type='button'
+            size='sm'
+            variant='outline'
+            onClick={() => setStepUpOpen(true)}
+            data-testid='acl-step-up-btn'
+          >
+            <KeyRound className='mr-1.5 size-3.5' />
+            {t('acl.stepUp.openBtn')}
+          </Button>
         </div>
 
         <Tabs defaultValue='matrix' className='space-y-4'>
@@ -469,6 +535,35 @@ export function AclCenterPage() {
                           {savePolicyMut.isPending ? t('common.saving') : t('acl.savePolicyBtn')}
                         </Button>
                       </div>
+
+                      {nodePolicyQ.data?.effective && (
+                        <div
+                          className='flex flex-wrap items-center gap-1.5 border-t pt-2.5 text-[11px] text-muted-foreground'
+                          data-testid='acl-node-effective-policy'
+                        >
+                          <span className='font-medium'>{t('acl.effectivePolicyLabel')}:</span>
+                          {nodePolicyQ.data.effective.approvalRequired && (
+                            <Badge variant='secondary' className='text-[10px]'>
+                              {t('acl.policyApprovalRequired')}
+                            </Badge>
+                          )}
+                          {nodePolicyQ.data.effective.requireStepUp2FA && (
+                            <Badge variant='secondary' className='text-[10px]'>
+                              {t('acl.policyStepUp2FA')}
+                            </Badge>
+                          )}
+                          {(nodePolicyQ.data.effective.allowedCidrs?.length ?? 0) > 0 && (
+                            <Badge variant='outline' className='font-mono text-[10px]'>
+                              CIDR: {nodePolicyQ.data.effective.allowedCidrs.join(', ')}
+                            </Badge>
+                          )}
+                          {!nodePolicyQ.data.effective.approvalRequired &&
+                            !nodePolicyQ.data.effective.requireStepUp2FA &&
+                            (nodePolicyQ.data.effective.allowedCidrs?.length ?? 0) === 0 && (
+                              <span>{t('acl.effectivePolicyNone')}</span>
+                            )}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className='flex h-full items-center justify-center rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground'>
@@ -1150,6 +1245,68 @@ export function AclCenterPage() {
           cancelBtnText={t('common.cancel')}
           handleConfirm={() => void handleRevokeAllDirect()}
         />
+
+        <Dialog open={stepUpOpen} onOpenChange={setStepUpOpen}>
+          <DialogContent className='sm:max-w-md' data-testid='acl-step-up-dialog'>
+            <DialogHeader>
+              <DialogTitle className='flex items-center gap-2'>
+                <KeyRound className='size-4 text-primary' />
+                <span>{t('acl.stepUp.title')}</span>
+              </DialogTitle>
+            </DialogHeader>
+            <form onSubmit={(e) => void handleVerifyStepUp(e)} className='space-y-3'>
+              <p className='text-xs text-muted-foreground'>{t('acl.stepUp.desc')}</p>
+              <div className='flex gap-2'>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant={stepUpMethod === 'totp' ? 'default' : 'outline'}
+                  onClick={() => setStepUpMethod('totp')}
+                >
+                  TOTP
+                </Button>
+                <Button
+                  type='button'
+                  size='sm'
+                  variant={stepUpMethod === 'email' ? 'default' : 'outline'}
+                  onClick={() => setStepUpMethod('email')}
+                >
+                  {t('acl.stepUp.emailMethod')}
+                </Button>
+                {stepUpMethod === 'email' && (
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='secondary'
+                    disabled={sendingStepUpEmail}
+                    onClick={() => void handleSendStepUpEmail()}
+                  >
+                    {t('acl.stepUp.sendCodeBtn')}
+                  </Button>
+                )}
+              </div>
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('acl.stepUp.codeLabel')}</Label>
+                <Input
+                  value={stepUpCode}
+                  onChange={(e) => setStepUpCode(e.target.value)}
+                  placeholder='000000'
+                  required
+                  className='font-mono'
+                  data-testid='acl-step-up-code-input'
+                />
+              </div>
+              <DialogFooter>
+                <Button type='button' variant='outline' onClick={() => setStepUpOpen(false)}>
+                  {t('common.cancel')}
+                </Button>
+                <Button type='submit' disabled={verifyingStepUp} data-testid='acl-step-up-submit'>
+                  {verifyingStepUp ? t('common.saving') : t('acl.stepUp.verifyBtn')}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </Main>
     </>
   )

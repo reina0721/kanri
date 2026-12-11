@@ -195,7 +195,9 @@
     "conflictRename": "Keep both (rename)",
     "conflictAppendOnly": "You have upload-only permission and cannot overwrite existing files. Choose a new name:",
     "newNamePlaceholder": "Enter a new filename",
-    "foldersCreating": "Preparing folder structure..."
+    "foldersCreating": "Preparing folder structure...",
+    "directCorsError": "Direct upload to object storage was blocked by CORS or network policy. Switch upload transport mode to proxy/auto in Admin Console or configure S3 bucket CORS.",
+    "directMissingEtag": "Direct object storage upload did not expose the ETag header (CORS ExposeHeaders: ETag missing). Switch upload transport mode to proxy/auto in Admin Console or expose ETag in S3 CORS."
   },
   "viewer": {
     "streamDenied": "The preview link expired or access was denied.",
@@ -250,7 +252,11 @@
     "tagsSaved": "Tags updated",
     "attachmentsUpload": "Upload attachment",
     "deletedWithRetention": "Moved \"{{name}}\" to Trash (kept for {{days}} days)",
-    "viewTrash": "Open Trash"
+    "viewTrash": "Open Trash",
+    "draftFoundBanner": "A newer unsaved local draft was found on this device.",
+    "draftRestoreBtn": "Restore Draft",
+    "draftDiscardBtn": "Discard",
+    "draftRestored": "Local draft restored"
   },
   "history": {
     "title": "Version History & Activity",
@@ -448,7 +454,16 @@
     "hint": "Press Enter to search across visible files; restricted items stay hidden",
     "noResults": "No matching documents found",
     "inCurrentSpace": "Current space",
-    "allSpaces": "All spaces"
+    "allSpaces": "All spaces",
+    "filterTypeLabel": "Filter by file type",
+    "filterTypeAll": "All types",
+    "filterTypeImages": "Images",
+    "filterTimeLabel": "Filter by update time",
+    "filterTimeAny": "Any time",
+    "filterTime7d": "Last 7 days",
+    "filterTime30d": "Last 30 days",
+    "prevPage": "Previous",
+    "nextPage": "Next"
   },
   "commandPalette": {
     "trigger": "Quick Search...",

@@ -78,7 +78,9 @@
       "register": "RegisterMetrics",
       "load": "LoadMetricsAddress",
       "config": [
-        "TELEMETRY_METRICS_LISTEN"
+        "TELEMETRY_METRICS_LISTEN",
+        "TELEMETRY_METRICS_ALLOWED_CIDRS",
+        "TELEMETRY_METRICS_BEARER_TOKEN"
       ],
       "requires": [
         {
@@ -93,7 +95,7 @@
         }
       ],
       "unitSink": "in.Units",
-      "settings": "in.Address",
+      "settings": "in.Settings",
       "loadMode": "section"
     },
     {

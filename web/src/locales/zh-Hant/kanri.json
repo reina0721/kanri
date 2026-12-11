@@ -195,7 +195,9 @@
     "conflictRename": "重新命名並保留兩份",
     "conflictAppendOnly": "您目前僅具新增上傳權限，無法覆寫同名檔案，請輸入新檔名繼續：",
     "newNamePlaceholder": "輸入新的檔名",
-    "foldersCreating": "正在建立資料夾結構..."
+    "foldersCreating": "正在建立資料夾結構...",
+    "directCorsError": "瀏覽器直傳物件儲存遭到跨域（CORS）或網路策略攔截。請在管理台將上傳傳輸模式設為「proxy（伺服端中繼）」或「auto（自動回退）」，或為 S3 儲存桶設定允許 PUT 與 Content-Type 的 CORS 規則。",
+    "directMissingEtag": "物件儲存直傳未暴露 ETag 回應標頭（S3 CORS 缺少 ExposeHeaders: ETag），無法完成分片合併。請在管理台切換為「proxy / auto」模式，或在 S3 CORS 中放行 ETag 回應標頭。"
   },
   "viewer": {
     "streamDenied": "預覽連結已過期或無權存取。",
@@ -250,7 +252,11 @@
     "tagsSaved": "標籤已更新",
     "attachmentsUpload": "上傳附件",
     "deletedWithRetention": "已將「{{name}}」移至回收桶（保留 {{days}} 天）",
-    "viewTrash": "前往回收桶"
+    "viewTrash": "前往回收桶",
+    "draftFoundBanner": "偵測到此裝置存有尚未儲存的本機草稿。",
+    "draftRestoreBtn": "還原草稿",
+    "draftDiscardBtn": "捨棄",
+    "draftRestored": "已還原本機草稿"
   },
   "history": {
     "title": "歷史版本與動態",
@@ -448,7 +454,16 @@
     "hint": "輸入關鍵字按 Enter 搜尋，無權存取的機密項目不會出現",
     "noResults": "找不到符合的資料",
     "inCurrentSpace": "僅目前空間",
-    "allSpaces": "全部可存取空間"
+    "allSpaces": "全部可存取空間",
+    "filterTypeLabel": "依檔案類型篩選",
+    "filterTypeAll": "全部類型",
+    "filterTypeImages": "圖片",
+    "filterTimeLabel": "依更新時間篩選",
+    "filterTimeAny": "任意時間",
+    "filterTime7d": "近 7 天",
+    "filterTime30d": "近 30 天",
+    "prevPage": "上一頁",
+    "nextPage": "下一頁"
   },
   "commandPalette": {
     "trigger": "快速搜尋...",

@@ -21,10 +21,11 @@ type SafeHTTPClient interface {
 }
 
 type Engine struct {
-	httpClient   SafeHTTPClient
-	fallbackURL  string
-	fallbackTok  string
-	loadSettings func(ctx context.Context) docpreview.RuntimeSettings
+	httpClient         SafeHTTPClient
+	fallbackURL        string
+	fallbackTok        string
+	defaultCJKFontPath string
+	loadSettings       func(ctx context.Context) docpreview.RuntimeSettings
 }
 
 func New(httpClient SafeHTTPClient, fallbackURL, fallbackTok string, loadSettings func(ctx context.Context) docpreview.RuntimeSettings) *Engine {
@@ -33,6 +34,14 @@ func New(httpClient SafeHTTPClient, fallbackURL, fallbackTok string, loadSetting
 		fallbackURL:  strings.TrimRight(strings.TrimSpace(fallbackURL), "/"),
 		fallbackTok:  strings.TrimSpace(fallbackTok),
 		loadSettings: loadSettings,
+	}
+}
+
+// SetDefaultCJKFontPath configures an optional static fallback TTF font path when
+// runtimecfg preview.renderer.cjkFontPath is unset.
+func (e *Engine) SetDefaultCJKFontPath(p string) {
+	if e != nil {
+		e.defaultCJKFontPath = strings.TrimSpace(p)
 	}
 }
 
@@ -99,7 +108,7 @@ func (e *Engine) ConvertToPDF(ctx context.Context, req docpreview.ConvertRequest
 	if err != nil {
 		return docpreview.ConvertResult{}, err
 	}
-	pdfBytes, err := renderTextToPDF(req.Filename, txt, req.MaxPages)
+	pdfBytes, err := renderTextToPDF(req.Filename, txt, req.MaxPages, cfg.CJKFontPath)
 	if err != nil {
 		return docpreview.ConvertResult{}, err
 	}
@@ -115,7 +124,8 @@ func (e *Engine) ConvertToPDF(ctx context.Context, req docpreview.ConvertRequest
 }
 
 func (e *Engine) WatermarkPDF(ctx context.Context, req docpreview.WatermarkRequest) ([]byte, error) {
-	return WatermarkPDF(ctx, req)
+	cfg := e.effectiveSettings(ctx)
+	return WatermarkPDFWithFont(ctx, req, cfg.CJKFontPath)
 }
 
 func (e *Engine) GenerateThumbnail(_ context.Context, req docpreview.ThumbnailRequest) (docpreview.ThumbnailResult, error) {
@@ -140,6 +150,7 @@ func (e *Engine) effectiveSettings(ctx context.Context) docpreview.RuntimeSettin
 		ExternalServiceToken:   e.fallbackTok,
 		ExternalTimeoutSeconds: 60,
 		EnableExternalFallback: e.fallbackURL != "",
+		CJKFontPath:            e.defaultCJKFontPath,
 	}
 	if e.loadSettings != nil {
 		loaded := e.loadSettings(ctx)
@@ -154,6 +165,9 @@ func (e *Engine) effectiveSettings(ctx context.Context) docpreview.RuntimeSettin
 		}
 		if len(loaded.AllowedInternalCIDRs) > 0 {
 			out.AllowedInternalCIDRs = loaded.AllowedInternalCIDRs
+		}
+		if strings.TrimSpace(loaded.CJKFontPath) != "" {
+			out.CJKFontPath = strings.TrimSpace(loaded.CJKFontPath)
 		}
 		out.EnableExternalFallback = loaded.EnableExternalFallback
 	}
@@ -207,19 +221,43 @@ func (e *Engine) convertViaExternalService(ctx context.Context, cfg docpreview.R
 	return io.ReadAll(io.LimitReader(resp.Body, 128<<20))
 }
 
-func renderTextToPDF(filename, text string, maxPages int) ([]byte, error) {
+func renderTextToPDF(filename, text string, maxPages int, cjkFontPath string) ([]byte, error) {
 	pdf := fpdf.New("P", "mm", "A4", "")
 	pdf.SetMargins(15, 18, 15)
 	pdf.SetAutoPageBreak(true, 18)
+
+	useUTF8 := false
+	if ttfBytes, _ := resolveCJKFont(cjkFontPath); len(ttfBytes) > 0 {
+		pdf.AddUTF8FontFromBytes(cjkFontAlias, "", ttfBytes)
+		if pdf.Ok() {
+			useUTF8 = true
+		} else {
+			// Reset PDF builder if the discovered font could not be parsed by fpdf.
+			pdf = fpdf.New("P", "mm", "A4", "")
+			pdf.SetMargins(15, 18, 15)
+			pdf.SetAutoPageBreak(true, 18)
+		}
+	}
+
 	pdf.AddPage()
-	pdf.SetFont("Helvetica", "B", 13)
-	title := sanitizeASCII(filename)
+	clean := sanitizeASCII
+	if useUTF8 {
+		clean = sanitizeUTF8
+		pdf.SetFont(cjkFontAlias, "", 13)
+	} else {
+		pdf.SetFont("Helvetica", "B", 13)
+	}
+	title := clean(filename)
 	if title == "" {
 		title = "Document Preview"
 	}
 	pdf.MultiCell(0, 7, title, "", "L", false)
 	pdf.Ln(3)
-	pdf.SetFont("Helvetica", "", 10)
+	if useUTF8 {
+		pdf.SetFont(cjkFontAlias, "", 10)
+	} else {
+		pdf.SetFont("Helvetica", "", 10)
+	}
 	if strings.TrimSpace(text) == "" {
 		text = "(No extractable text preview available)"
 	}
@@ -228,13 +266,31 @@ func renderTextToPDF(filename, text string, maxPages int) ([]byte, error) {
 		if maxPages > 0 && pdf.PageNo() > maxPages {
 			break
 		}
-		pdf.MultiCell(0, 5.2, sanitizeASCII(line), "", "L", false)
+		pdf.MultiCell(0, 5.2, clean(line), "", "L", false)
 	}
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func sanitizeUTF8(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch {
+		case r == '\t':
+			b.WriteString("    ")
+		case r == '\r':
+			continue
+		case r < 32:
+			b.WriteByte(' ')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func sanitizeASCII(s string) string {

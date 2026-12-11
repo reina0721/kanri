@@ -427,7 +427,20 @@
     "expiresLabel": "有効期限（任意）",
     "noteLabel": "ルール備考",
     "deletePresetConfirm": "カスタムプリセット「{{name}}」を削除しますか？既に展開済みのルールには影響しません。",
-    "revokeAllDirectConfirm": "この従業員の全スペース横断の直接 ACL ルールをすべて失効しますか？"
+    "revokeAllDirectConfirm": "この従業員の全スペース横断の直接 ACL ルールをすべて失効しますか？",
+    "effectivePolicyLabel": "実効ポリシー",
+    "effectivePolicyNone": "継承された制限はありません",
+    "stepUp": {
+      "openBtn": "ステップアップ 2FA",
+      "title": "ステップアップ 2FA 認証",
+      "desc": "保護された ACL 変更をこのセッションで許可するために追加認証を行います。",
+      "emailMethod": "メールコード",
+      "sendCodeBtn": "メールコードを送信",
+      "codeLabel": "認証コード",
+      "verifyBtn": "認証して解除",
+      "emailSent": "ステップアップ認証コードをメールで送信しました",
+      "verified": "このセッションのステップアップ 2FA 認証が完了しました"
+    }
   },
   "syncClients": {
     "title": "デスクトップ同期端末フリート",
@@ -515,7 +528,16 @@
       "admin_jobs_write": "バックグラウンドジョブの手動実行",
       "admin_cluster_read": "クラスタノード・プローブ監視",
       "admin_maintenance_read": "データ保守診断・レポート閲覧",
-      "admin_maintenance_write": "データ保守修復 (Apply) の実行"
+      "admin_maintenance_write": "データ保守修復 (Apply) の実行",
+      "admin_teams_read": "チームと組織構造の閲覧",
+      "admin_dlp_read": "DLP ポリシーとステップアップ状態の閲覧",
+      "admin_dlp_write": "DLP ポリシーの管理",
+      "admin_search_read": "検索インデックス状態の閲覧",
+      "admin_search_write": "検索インデックス再構築の実行",
+      "admin_webhooks_read": "Webhook 購読の閲覧",
+      "admin_webhooks_write": "Webhook 購読の管理",
+      "admin_rbac_read": "RBAC ロールと権限の閲覧",
+      "admin_rbac_write": "RBAC ロールと権限の管理"
     },
     "templatesTitle": "サブ管理者ロールテンプレート（ワンクリック）",
     "templatesDesc": "最小権限の管理者ロールをワンクリックで作成または同期できます。",
@@ -835,7 +857,21 @@
       "colTarget": "対象",
       "colDuration": "所要時間",
       "confirmApplyTitle": "データ修復適用の確認",
-      "confirmApplyDesc": "対象「{{target}}」へデータ修復を適用しますか？事前に Dry-Run Plan の結果を確認してください。"
+      "confirmApplyDesc": "対象「{{target}}」へデータ修復を適用しますか？事前に Dry-Run Plan の結果を確認してください。",
+      "backups": {
+        "title": "クロスストア整合バックアップ",
+        "desc": "config/data/audit/jobs の整合スナップショットを作成し、SHA-256 検証と世代管理を行います。",
+        "targetStoreLabel": "保存先 Blob ストア (任意)",
+        "targetStorePlaceholder": "未指定時は system.backup 設定またはプライマリを使用",
+        "includeBlobs": "Blob マニフェストを含める",
+        "createBtn": "バックアップ作成",
+        "createdToast": "バックアップ {{id}} が完了しました",
+        "verifyBtn": "復元整合性を検証",
+        "verifyValidToast": "復元整合性チェックに合格しました ({{artifacts}} 件)",
+        "verifyFailedToast": "バックアップ整合性検証に失敗しました",
+        "colArtifacts": "成果物",
+        "colSize": "合計サイズ"
+      }
     }
   },
   "setup": {
@@ -994,7 +1030,8 @@
       "stores": "ストアプール",
       "bindings": "ロール・ドメイン割当",
       "topology": "ビジュアルトポロジ",
-      "capacity": "容量・GC 管理"
+      "capacity": "容量・GC 管理",
+      "mobility": "データ移動・マルチプール"
     },
     "kinds": {
       "all": "すべて",
@@ -1064,7 +1101,10 @@
       "lockedTooltip": "localKeys によりロックされているため編集・削除できません",
       "inUseTooltip": "ロールまたはドメインで使用中のため削除できません",
       "deleteConfirmTitle": "物理ストアを削除",
-      "deleteConfirmDesc": "topology.json からストア「{{id}}」を削除しますか？物理ファイルや外部 DB のデータは削除されません。"
+      "deleteConfirmDesc": "topology.json からストア「{{id}}」を削除しますか？物理ファイルや外部 DB のデータは削除されません。",
+      "budgetGbLabel": "ソフト容量予算 (GB)",
+      "budgetGbPlaceholder": "任意のアラート上限 (例: 500)",
+      "cloneBtn": "設定を複製"
     },
     "bindings": {
       "rolesTitle": "グローバル既定ロールバインディング",
@@ -1168,7 +1208,113 @@
       "allJobKinds": "すべてのジョブ種別",
       "jobKindCol": "ジョブ種別 / キュー",
       "jobResultCol": "実行結果 / エラー",
-      "jobTimeCol": "完了 / 更新日時"
+      "jobTimeCol": "完了 / 更新日時",
+      "jobCanceled": "ジョブをキャンセルしました",
+      "jobRetried": "ジョブを再試行キューに追加しました",
+      "cancelJobBtn": "キャンセル",
+      "retryJobBtn": "再試行"
+    },
+    "lifecycle": {
+      "idle": "待機中",
+      "active": "稼働プライマリ",
+      "replica": "レプリカ",
+      "syncing": "同期中",
+      "migrating": "オンライン移行中",
+      "draining": "ドレイン中"
+    },
+    "telemetry": {
+      "openBtn": "テレメトリ",
+      "capacityTitle": "物理ディスク・予算容量",
+      "volumeFree": "空き: {{free}} / 合計: {{total}}",
+      "liveTrafficTitle": "リアルタイム I/O テレメトリ",
+      "ingress": "受信量",
+      "egress": "送信量",
+      "opsReadWrite": "読込 / 書込回数",
+      "ewmaErrors": "EWMA 遅延 / エラー",
+      "blobCompositionTitle": "オブジェクト 5 層容量内訳",
+      "lastScanned": "最終スキャン",
+      "scanNowBtn": "今すぐスキャン",
+      "cleanupOrphansBtn": "孤立オブジェクト清掃",
+      "scanQueuedToast": "インベントリスキャンをキュー登録しました ({{jobId}})",
+      "scanDoneToast": "インベントリスキャンが完了しました",
+      "orphansCleanedToast": "{{deleted}} 件の孤立オブジェクトを削除し、{{bytes}} を回収しました",
+      "layerCas": "CAS 本文",
+      "layerStaging": "ステージング",
+      "layerAvatars": "アバター",
+      "layerPreviews": "プレビュー",
+      "layerOrphans": "孤立データ",
+      "orphanSummary": "{{orphans}} 件の孤立オブジェクト ({{bytes}}) と {{multiparts}} 件の未完了マルチパートを検出しました。",
+      "noInventorySnapshot": "スナップショットがありません。「今すぐスキャン」を実行してください。",
+      "datastoreEngineTitle": "データストアエンジン使用状況"
+    },
+    "blobGroups": {
+      "title": "マルチプール Blob グループ",
+      "desc": "プライマリおよびレプリカ Blob プールをロックフリーにルーティングし、非同期複製やフェイルオーバーを構成します。",
+      "addBtn": "グループを追加",
+      "empty": "Blob グループは未設定です。現在は個別ストアへ直接ルーティングされます。",
+      "dialogTitle": "Blob グループの構成",
+      "groupIdLabel": "グループ ID",
+      "modeLabel": "協調モード",
+      "primaryLabel": "プライマリストア",
+      "replicasLabel": "レプリカ / フォールバックストア",
+      "failoverLabel": "読込フェイルオーバーを有効化",
+      "syncWriteLabel": "同期二重書込 (厳格 RPO=0)",
+      "savedToast": "Blob グループ {{id}} を保存しました",
+      "deletedToast": "Blob グループ {{id}} を削除しました",
+      "modes": {
+        "single_active": "単一アクティブ",
+        "active_standby": "アクティブ / スタンバイ (非同期複製)",
+        "read_fallback": "読込フォールバック (移行用)"
+      }
+    },
+    "mobility": {
+      "wizardTitle": "統合データ移動エンジン",
+      "wizardDesc": "帯域制限付きで Blob 複製・移行・ビットロット検査・階層再配置や、データストア複製・移行、キャッシュ/PubSub 無停止切替を実行します。",
+      "kindLabel": "操作種別",
+      "sourceLabel": "ソースストア",
+      "targetLabel": "ターゲットストア",
+      "noTargetCandidate": "互換性のあるターゲットストアがありません",
+      "maxMBpsLabel": "上限 MB/s",
+      "coldDaysLabel": "コールド日数",
+      "redactPii": "複製時に PII と機密情報をマスク",
+      "allowSplitTx": "TxPartners の分割を許可",
+      "autoCutover": "検証後に自動切替",
+      "deleteSourceAfter": "切替後にソースを削除",
+      "previewBtn": "ドライラン確認",
+      "startBtn": "ジョブ開始",
+      "startedToast": "データ移動ジョブ {{id}} を開始しました",
+      "previewAllowed": "事前チェック合格",
+      "previewBlocked": "ブロックされました",
+      "jobsTitle": "データ移動ジョブ一覧",
+      "jobsDesc": "チェックポイント再開、スロットリング、ハッシュ検証、ロールバックに対応。",
+      "colJob": "ジョブ",
+      "colRoute": "経路",
+      "colProgress": "進捗・検証",
+      "pauseBtn": "一時停止",
+      "resumeBtn": "再開",
+      "cutoverBtn": "切替実行",
+      "rollbackBtn": "ロールバック",
+      "kinds": {
+        "blob_delta_clone": "Blob 差分クローン",
+        "blob_online_migrate": "Blob オンライン移行",
+        "blob_replica_sync": "Blob レプリカ同期",
+        "blob_bitrot_scrub": "Blob ビットロット検査・自己修復",
+        "blob_tier_rebalance": "Blob コールド階層再配置",
+        "datastore_snapshot_clone": "データストア スナップショット複製",
+        "datastore_online_migrate": "データストア オンライン移行",
+        "cache_switch": "キャッシュ無停止切替",
+        "pubsub_switch": "PubSub デュアルブリッジ切替"
+      }
+    },
+    "s3UploadMode": {
+      "label": "アップロード転送モード (uploadMode)",
+      "hint": "「proxy」は Kanri 経由の同一オリジン中継で S3 CORS 設定不要（RustFS/MinIO/社内エンドポイント対応）。「auto」は直接送信を試し CORS 等で失敗時に自動で中継へフォールバックします。「direct」はバケット CORS（PUT / Content-Type / ExposeHeaders: ETag）が必須です。",
+      "options": {
+        "inherit": "グローバル設定を継承 (storage.quotas.uploadTransportMode)",
+        "proxy": "proxy — 同一オリジンサーバー中継（推奨・CORS 不要）",
+        "auto": "auto — 直接送信優先・失敗時自動中継フォールバック",
+        "direct": "direct — ブラウザ直接 S3 送信（バケット CORS 必須）"
+      }
     }
   },
   "elevated": {

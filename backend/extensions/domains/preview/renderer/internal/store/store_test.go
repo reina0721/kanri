@@ -2,10 +2,14 @@ package store
 
 import (
 	"context"
-	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
-	"github.com/reina0721/kanri/backend/extensions/domains/preview/renderer/api"
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore/memstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
+	"github.com/reina0721/kanri/backend/extensions/domains/preview/renderer/api"
 )
 
 type pageMetadata struct{ on bool }
@@ -59,5 +63,75 @@ func TestPreviewPageUsesSpaceWatermarkProjection(t *testing.T) {
 		if !enabled && (string(got) != "page" || e.text != "") {
 			t.Fatal(string(got), e.text)
 		}
+	}
+}
+
+type fixedClock struct{ t time.Time }
+
+func (f fixedClock) Now() time.Time { return f.t }
+
+func TestPreviewArtifactEvictionAndPurgeCleanup(t *testing.T) {
+	db := memstore.New("preview-evict")
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	svc := New(Deps{
+		Handle:     memstore.NewRouter(db, nil).For(OwnerID),
+		Clock:      clock.Source(fixedClock{t: now}),
+		RuntimeCfg: shareRenderConfig(`{"artifactRetentionDays":30,"artifactMaxBytes":150}`),
+	})
+	ctx := t.Context()
+
+	oldMS := now.Add(-40 * 24 * time.Hour).UnixMilli()
+	midMS := now.Add(-5 * 24 * time.Hour).UnixMilli()
+	newMS := now.Add(-1 * time.Hour).UnixMilli()
+
+	for _, doc := range []artifactDoc{
+		{SourceSHA256: "expired", Status: api.StatusReady, PDFBlobHash: "p1", ArtifactSizeBytes: 50, LastAccessedAt: oldMS, UpdatedAt: oldMS},
+		{SourceSHA256: "older-lru", Status: api.StatusReady, PDFBlobHash: "p2", ArtifactSizeBytes: 100, LastAccessedAt: midMS, UpdatedAt: midMS},
+		{SourceSHA256: "fresh", Status: api.StatusReady, PDFBlobHash: "p3", ArtifactSizeBytes: 100, LastAccessedAt: newMS, UpdatedAt: newMS},
+	} {
+		if err := svc.upsertArtifact(ctx, doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	evicted, err := svc.EvictStaleArtifacts(ctx)
+	if err != nil || evicted != 2 {
+		t.Fatalf("EvictStaleArtifacts = %d, %v; want 2 (expired + older-lru)", evicted, err)
+	}
+	refs, err := svc.ReferencedBlobHashes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := refs["p3"]; !ok || len(refs) != 1 {
+		t.Fatalf("remaining refs = %v; want only p3", refs)
+	}
+	if err := svc.PurgeBySourceSHA(ctx, "fresh"); err != nil {
+		t.Fatal(err)
+	}
+	refs2, err := svc.ReferencedBlobHashes(ctx)
+	if err != nil || len(refs2) != 0 {
+		t.Fatalf("refs after purge = %v, %v; want empty", refs2, err)
+	}
+}
+
+func TestPreviewFailClosedOnWatermarkError(t *testing.T) {
+	failEngine := &sharePDFEngine{err: errors.New("pdfcpu failed")}
+	// Default (failClosedOnWatermarkError=true) rejects non-shared preview when watermark fails.
+	svcClosed := New(Deps{Engine: failEngine, Blobs: pageBlobs{}, RuntimeCfg: shareRenderConfig(`{}`)})
+	if _, err := svcClosed.Render(t.Context(), docpreview.RenderInput{
+		Filename: "doc.pdf", MIMEType: "application/pdf", WatermarkText: "Alice", EnforceWatermarkPolicy: false,
+	}); err == nil {
+		t.Fatal("expected fail-closed error when failClosedOnWatermarkError is true")
+	}
+	// Explicit opt-out (failClosedOnWatermarkError=false) permits fallback for non-shared previews.
+	svcOpen := New(Deps{Engine: failEngine, Blobs: pageBlobs{}, RuntimeCfg: shareRenderConfig(`{"failClosedOnWatermarkError":false}`)})
+	out, err := svcOpen.Render(t.Context(), docpreview.RenderInput{
+		Filename: "doc.pdf", MIMEType: "application/pdf", WatermarkText: "Alice", EnforceWatermarkPolicy: false,
+	})
+	if err != nil || out.Watermarked || !out.UseOriginalPDF {
+		t.Fatalf("open fallback = %+v, %v; want UseOriginalPDF=true Watermarked=false", out, err)
+	}
+	if out.Body != nil {
+		_ = out.Body.Close()
 	}
 }

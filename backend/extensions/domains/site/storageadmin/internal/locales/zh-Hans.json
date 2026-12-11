@@ -7,5 +7,10 @@
   "storageadmin.key_locked": "该拓扑配置已被 localKeys 或环境变量锁定，禁止通过后台修改",
   "storageadmin.probe_failed": "目标存储连通性测试失败",
   "storageadmin.binding_blocked": "存储绑定变更被校验或锁定规则拦截",
-  "storageadmin.apply_failed": "应用存储拓扑变更失败"
+  "storageadmin.apply_failed": "应用存储拓扑变更失败",
+  "storageadmin.invalid_job": "数据迁移/克隆任务参数无效，或拆分了同事务伙伴域",
+  "storageadmin.job_not_found": "未找到指定的数据迁移任务",
+  "storageadmin.invalid_transition": "当前任务状态不允许执行此操作",
+  "storageadmin.concurrency_limit": "已达到并发数据迁移任务数量上限",
+  "storageadmin.store_leased": "该存储池正受活跃的数据迁移租约保护，暂不可执行清理"
 }

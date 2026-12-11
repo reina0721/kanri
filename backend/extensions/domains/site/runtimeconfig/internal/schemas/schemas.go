@@ -10,7 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/api"
 )
 
@@ -116,6 +119,11 @@ func (s *Schemas) Snapshot() []runtimecfg.SchemaSpec {
 		DefaultSiteBrandingSchema(),
 		DefaultSitePortalSchema(),
 		DefaultMailDeliverySchema(),
+		DefaultSystemOutboxSchema(),
+		DefaultSystemObservabilitySchema(),
+		DefaultSystemBackupSchema(),
+		DefaultStorageTelemetrySchema(),
+		DefaultStorageMobilitySchema(),
 	}
 	seen := make(map[string]bool, len(builtins))
 	out := make([]runtimecfg.SchemaSpec, 0, len(s.items)+len(builtins))
@@ -154,8 +162,119 @@ func (s *Schemas) Lookup(namespace string) (runtimecfg.SchemaSpec, bool) {
 		return DefaultSitePortalSchema(), true
 	case "mail.delivery":
 		return DefaultMailDeliverySchema(), true
+	case "system.outbox":
+		return DefaultSystemOutboxSchema(), true
+	case "system.observability":
+		return DefaultSystemObservabilitySchema(), true
+	case "system.backup":
+		return DefaultSystemBackupSchema(), true
+	case "storage.telemetry":
+		return DefaultStorageTelemetrySchema(), true
+	case "storage.mobility":
+		return DefaultStorageMobilitySchema(), true
 	default:
 		return runtimecfg.SchemaSpec{}, false
+	}
+}
+
+// DefaultSystemOutboxSchema declares the console-editable schema for "system.outbox".
+func DefaultSystemOutboxSchema() runtimecfg.SchemaSpec {
+	def := domainevents.DefaultOutboxSettings()
+	minPoll, maxPoll := 100.0, 60000.0
+	minBatch, maxBatch := 1.0, 500.0
+	minAttempts, maxAttempts := 1.0, 50.0
+	minRetention, maxRetention := 1.0, 365.0
+	minDLQ, maxDLQ := 100.0, 100000.0
+	return runtimecfg.SchemaSpec{
+		Namespace: "system.outbox",
+		Owner:     "platform.domainevents",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "enabled", Type: runtimecfg.TypeBool, Default: def.Enabled, HotReload: true, DescriptionKey: "system.outbox.enabled"},
+			{Key: "pollIntervalMs", Type: runtimecfg.TypeInt, Default: def.PollIntervalMs, Min: &minPoll, Max: &maxPoll, HotReload: true, DescriptionKey: "system.outbox.poll_interval_ms"},
+			{Key: "batchSize", Type: runtimecfg.TypeInt, Default: def.BatchSize, Min: &minBatch, Max: &maxBatch, HotReload: true, DescriptionKey: "system.outbox.batch_size"},
+			{Key: "maxAttempts", Type: runtimecfg.TypeInt, Default: def.MaxAttempts, Min: &minAttempts, Max: &maxAttempts, HotReload: true, DescriptionKey: "system.outbox.max_attempts"},
+			{Key: "retentionDays", Type: runtimecfg.TypeInt, Default: def.RetentionDays, Min: &minRetention, Max: &maxRetention, HotReload: true, DescriptionKey: "system.outbox.retention_days"},
+			{Key: "deadLetterMaxKeep", Type: runtimecfg.TypeInt, Default: def.DeadLetterMaxKeep, Min: &minDLQ, Max: &maxDLQ, HotReload: true, DescriptionKey: "system.outbox.dead_letter_max_keep"},
+		},
+	}
+}
+
+// DefaultSystemObservabilitySchema declares the console-editable schema for "system.observability".
+func DefaultSystemObservabilitySchema() runtimecfg.SchemaSpec {
+	def := telemetry.DefaultTraceRuntimeSettings()
+	minRatio, maxRatio := 0.0, 1.0
+	return runtimecfg.SchemaSpec{
+		Namespace: "system.observability",
+		Owner:     "system.observability",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "enabled", Type: runtimecfg.TypeBool, Default: def.Enabled, HotReload: true, DescriptionKey: "system.observability.enabled"},
+			{Key: "sampleRatio", Type: runtimecfg.TypeFloat, Default: def.SampleRatio, Min: &minRatio, Max: &maxRatio, HotReload: true, DescriptionKey: "system.observability.sample_ratio"},
+			{Key: "enabledSpanGroups", Type: runtimecfg.TypeStringList, Default: def.EnabledSpanGroups, HotReload: true, DescriptionKey: "system.observability.enabled_span_groups"},
+		},
+	}
+}
+
+// DefaultSystemBackupSchema declares the console-editable schema for "system.backup".
+func DefaultSystemBackupSchema() runtimecfg.SchemaSpec {
+	minInterval, maxInterval := 1.0, 720.0
+	minRetention, maxRetention := 1.0, 365.0
+	return runtimecfg.SchemaSpec{
+		Namespace: "system.backup",
+		Owner:     "system.maintenance",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "backupIntervalHours", Type: runtimecfg.TypeInt, Default: 24, Min: &minInterval, Max: &maxInterval, HotReload: true, DescriptionKey: "system.backup.backup_interval_hours"},
+			{Key: "retentionCount", Type: runtimecfg.TypeInt, Default: 7, Min: &minRetention, Max: &maxRetention, HotReload: true, DescriptionKey: "system.backup.retention_count"},
+			{Key: "targetBlobStoreId", Type: runtimecfg.TypeString, Default: "", HotReload: true, DescriptionKey: "system.backup.target_blob_store_id"},
+			{Key: "includeBlobs", Type: runtimecfg.TypeBool, Default: false, HotReload: true, DescriptionKey: "system.backup.include_blobs"},
+			{Key: "encryptionKeyRef", Type: runtimecfg.TypeString, Default: "", HotReload: true, DescriptionKey: "system.backup.encryption_key_ref"},
+		},
+	}
+}
+
+// DefaultStorageTelemetrySchema declares the console-editable schema for "storage.telemetry".
+func DefaultStorageTelemetrySchema() runtimecfg.SchemaSpec {
+	def := storage.DefaultRuntimeSettings().Telemetry
+	minZero := 0.0
+	minPct, maxPct := 1.0, 100.0
+	minHours, maxHours := 1.0, 720.0
+	minWin, maxWin := 10.0, 3600.0
+	return runtimecfg.SchemaSpec{
+		Namespace: "storage.telemetry",
+		Owner:     "system.storage",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "defaultSoftBudgetBytes", Type: runtimecfg.TypeInt, Default: int(def.DefaultSoftBudgetBytes), Min: &minZero, HotReload: true, DescriptionKey: "storage.telemetry.default_soft_budget_bytes"},
+			{Key: "warnThresholdPct", Type: runtimecfg.TypeInt, Default: def.WarnThresholdPct, Min: &minPct, Max: &maxPct, HotReload: true, DescriptionKey: "storage.telemetry.warn_threshold_pct"},
+			{Key: "critThresholdPct", Type: runtimecfg.TypeInt, Default: def.CritThresholdPct, Min: &minPct, Max: &maxPct, HotReload: true, DescriptionKey: "storage.telemetry.crit_threshold_pct"},
+			{Key: "inventoryScanIntervalHours", Type: runtimecfg.TypeInt, Default: def.InventoryScanIntervalHours, Min: &minHours, Max: &maxHours, HotReload: true, DescriptionKey: "storage.telemetry.inventory_scan_interval_hours"},
+			{Key: "orphanGraceHours", Type: runtimecfg.TypeInt, Default: def.OrphanGraceHours, Min: &minHours, Max: &maxHours, HotReload: true, DescriptionKey: "storage.telemetry.orphan_grace_hours"},
+			{Key: "liveWindowSeconds", Type: runtimecfg.TypeInt, Default: def.LiveWindowSeconds, Min: &minWin, Max: &maxWin, HotReload: true, DescriptionKey: "storage.telemetry.live_window_seconds"},
+		},
+	}
+}
+
+// DefaultStorageMobilitySchema declares the console-editable schema for "storage.mobility".
+func DefaultStorageMobilitySchema() runtimecfg.SchemaSpec {
+	def := storage.DefaultRuntimeSettings().Mobility
+	minMBps, maxMBps := 1.0, 2000.0
+	minIOPS, maxIOPS := 10.0, 50000.0
+	minConc, maxConc := 1.0, 64.0
+	minRTT, maxRTT := 10.0, 5000.0
+	minGrace, maxGrace := 0.0, 3600.0
+	minDays, maxDays := 1.0, 365.0
+	minJobs, maxJobs := 1.0, 16.0
+	return runtimecfg.SchemaSpec{
+		Namespace: "storage.mobility",
+		Owner:     "system.storage",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "defaultMaxMBps", Type: runtimecfg.TypeInt, Default: def.DefaultMaxMBps, Min: &minMBps, Max: &maxMBps, HotReload: true, DescriptionKey: "storage.mobility.default_max_mbps"},
+			{Key: "defaultMaxIOPS", Type: runtimecfg.TypeInt, Default: def.DefaultMaxIOPS, Min: &minIOPS, Max: &maxIOPS, HotReload: true, DescriptionKey: "storage.mobility.default_max_iops"},
+			{Key: "defaultConcurrency", Type: runtimecfg.TypeInt, Default: def.DefaultConcurrency, Min: &minConc, Max: &maxConc, HotReload: true, DescriptionKey: "storage.mobility.default_concurrency"},
+			{Key: "sourceDbRttBackoffMs", Type: runtimecfg.TypeInt, Default: def.SourceDBRTTBackoffMs, Min: &minRTT, Max: &maxRTT, HotReload: true, DescriptionKey: "storage.mobility.source_db_rtt_backoff_ms"},
+			{Key: "cacheDrainGraceSeconds", Type: runtimecfg.TypeInt, Default: def.CacheDrainGraceSeconds, Min: &minGrace, Max: &maxGrace, HotReload: true, DescriptionKey: "storage.mobility.cache_drain_grace_seconds"},
+			{Key: "pubsubBridgeSeconds", Type: runtimecfg.TypeInt, Default: def.PubSubBridgeSeconds, Min: &minGrace, Max: &maxGrace, HotReload: true, DescriptionKey: "storage.mobility.pubsub_bridge_seconds"},
+			{Key: "bitrotScrubIntervalDays", Type: runtimecfg.TypeInt, Default: def.BitrotScrubIntervalDays, Min: &minDays, Max: &maxDays, HotReload: true, DescriptionKey: "storage.mobility.bitrot_scrub_interval_days"},
+			{Key: "maxConcurrentJobs", Type: runtimecfg.TypeInt, Default: def.MaxConcurrentJobs, Min: &minJobs, Max: &maxJobs, HotReload: true, DescriptionKey: "storage.mobility.max_concurrent_jobs"},
+		},
 	}
 }
 

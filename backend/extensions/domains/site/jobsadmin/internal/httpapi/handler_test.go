@@ -77,6 +77,61 @@ func (fakeInspector) TriggerSchedule(_ context.Context, scheduleID string) (stri
 	}
 	return "job-triggered-1", nil
 }
+func (fakeInspector) GetJob(_ context.Context, jobID string) (jobs.Record, bool, error) {
+	if jobID == "missing" {
+		return jobs.Record{}, false, nil
+	}
+	return jobs.Record{
+		ID:         jobID,
+		Queue:      jobs.QueueHeavy,
+		Kind:       "storage.mobility",
+		State:      jobs.StateRunning,
+		Checkpoint: json.RawMessage(`{"cursor":"node-42"}`),
+		RunAt:      time.Now().UTC(),
+		CreatedAt:  time.Now().UTC(),
+		UpdatedAt:  time.Now().UTC(),
+	}, true, nil
+}
+func (fakeInspector) CancelJob(_ context.Context, jobID string) (jobs.Record, error) {
+	if jobID == "missing" {
+		return jobs.Record{}, jobs.ErrJobNotFound
+	}
+	if jobID == "done" {
+		return jobs.Record{}, jobs.ErrInvalidState
+	}
+	return jobs.Record{
+		ID:        jobID,
+		Queue:     jobs.QueueHeavy,
+		Kind:      "storage.mobility",
+		State:     jobs.StateCanceled,
+		RunAt:     time.Now().UTC(),
+		CreatedAt: time.Now().UTC(),
+		UpdatedAt: time.Now().UTC(),
+	}, nil
+}
+func (fakeInspector) RetryJob(_ context.Context, jobID string, resetAttempts bool) (jobs.Record, error) {
+	if jobID == "missing" {
+		return jobs.Record{}, jobs.ErrJobNotFound
+	}
+	if jobID == "running" {
+		return jobs.Record{}, jobs.ErrInvalidState
+	}
+	attempts := 2
+	if resetAttempts {
+		attempts = 0
+	}
+	return jobs.Record{
+		ID:          jobID,
+		Queue:       jobs.QueueHeavy,
+		Kind:        "storage.mobility",
+		State:       jobs.StatePending,
+		Attempts:    attempts,
+		MaxAttempts: 5,
+		RunAt:       time.Now().UTC(),
+		CreatedAt:   time.Now().UTC(),
+		UpdatedAt:   time.Now().UTC(),
+	}, nil
+}
 
 func TestJobsAdminEndpoints(t *testing.T) {
 	routes := fakeRoutes{}
@@ -88,8 +143,8 @@ func TestJobsAdminEndpoints(t *testing.T) {
 	if err := h.Register(routes); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 3 {
-		t.Fatalf("expected 3 jobsadmin routes, got %d", len(routes))
+	if len(routes) != 6 {
+		t.Fatalf("expected 6 jobsadmin routes, got %d", len(routes))
 	}
 
 	rec := httptest.NewRecorder()
@@ -110,5 +165,29 @@ func TestJobsAdminEndpoints(t *testing.T) {
 	routes["POST /api/v1/admin/jobs/schedules/{scheduleId}/trigger"].ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "jobsadmin.schedule_not_found") {
 		t.Fatalf("missing schedule failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/jobs/job-9", nil)
+	req.SetPathValue("jobId", "job-9")
+	rec = httptest.NewRecorder()
+	routes["GET /api/v1/admin/jobs/{jobId}"].ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"cursor":"node-42"`) {
+		t.Fatalf("get job failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/admin/jobs/done/cancel", nil)
+	req.SetPathValue("jobId", "done")
+	rec = httptest.NewRecorder()
+	routes["POST /api/v1/admin/jobs/{jobId}/cancel"].ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "jobsadmin.invalid_state") {
+		t.Fatalf("cancel done job should conflict: %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/admin/jobs/job-9/retry", strings.NewReader(`{"resetAttempts":true}`))
+	req.SetPathValue("jobId", "job-9")
+	rec = httptest.NewRecorder()
+	routes["POST /api/v1/admin/jobs/{jobId}/retry"].ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"attempts":0`) {
+		t.Fatalf("retry job failed: %d %s", rec.Code, rec.Body.String())
 	}
 }

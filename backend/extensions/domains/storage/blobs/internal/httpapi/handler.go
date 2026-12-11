@@ -152,10 +152,11 @@ type blobDTO struct {
 }
 
 type grantDTO struct {
-	URL       string            `json:"url"`
-	Method    string            `json:"method"`
-	Headers   map[string]string `json:"headers,omitempty"`
-	ExpiresAt string            `json:"expiresAt"`
+	URL           string            `json:"url"`
+	Method        string            `json:"method"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	ExpiresAt     string            `json:"expiresAt"`
+	FallbackGrant *grantDTO         `json:"fallbackGrant,omitempty"`
 }
 
 type createUploadRequest struct {
@@ -171,6 +172,7 @@ type uploadSessionDTO struct {
 	UploadID      string    `json:"uploadId,omitempty"`
 	Mode          string    `json:"mode,omitempty"`
 	UploadGrant   *grantDTO `json:"uploadGrant,omitempty"`
+	FallbackGrant *grantDTO `json:"fallbackGrant,omitempty"`
 	ExpiresAt     string    `json:"expiresAt,omitempty"`
 }
 
@@ -291,6 +293,11 @@ func (h Handlers) checkBlobs(w http.ResponseWriter, r *http.Request, p access.Pr
 	})
 }
 
+func isExternalGrantURL(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+}
+
 func (h Handlers) createUpload(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
 	release, ok := h.admitSigning(w, r, p.AccountID)
@@ -302,13 +309,14 @@ func (h Handlers) createUpload(w http.ResponseWriter, r *http.Request, p access.
 	if !h.Responder.Decode(w, r, &req) {
 		return
 	}
+	nowMs := clock.Now(h.Clock).UnixMilli()
 	out, err := h.Store.CreateUploadSession(r.Context(), api.CreateUploadInput{
 		AccountID:      p.AccountID,
 		ExpectedSHA256: req.ExpectedSHA256,
 		SizeBytes:      req.SizeBytes,
 		MIMEType:       req.MIMEType,
 		Multipart:      req.Multipart,
-		Now:            clock.Now(h.Clock).UnixMilli(),
+		Now:            nowMs,
 	})
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -327,6 +335,14 @@ func (h Handlers) createUpload(w http.ResponseWriter, r *http.Request, p access.
 	if out.UploadGrant != nil {
 		g := toGrantDTO(*out.UploadGrant)
 		dto.UploadGrant = &g
+		if isExternalGrantURL(out.UploadGrant.URL) {
+			if relayStore, ok := h.Store.(api.RelayUploadStore); ok && relayStore.EffectiveUploadTransportMode(r.Context()) == blobs.UploadTransportAuto {
+				if fg, fgErr := relayStore.IssueRelayUploadGrant(r.Context(), p.AccountID, out.UploadID, 0, nowMs); fgErr == nil {
+					fgDTO := toGrantDTO(fg)
+					dto.FallbackGrant = &fgDTO
+				}
+			}
+		}
 	}
 	h.Responder.Created(w, r, dto)
 }
@@ -391,12 +407,22 @@ func (h Handlers) presignPart(w http.ResponseWriter, r *http.Request, p access.P
 	if !h.Responder.Decode(w, r, &req) {
 		return
 	}
-	grant, err := h.Store.PresignUploadPart(r.Context(), p.AccountID, uploadID, req.PartNumber, clock.Now(h.Clock).UnixMilli())
+	nowMs := clock.Now(h.Clock).UnixMilli()
+	grant, err := h.Store.PresignUploadPart(r.Context(), p.AccountID, uploadID, req.PartNumber, nowMs)
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
 	}
-	h.Responder.OK(w, r, toGrantDTO(grant))
+	dto := toGrantDTO(grant)
+	if isExternalGrantURL(grant.URL) {
+		if relayStore, ok := h.Store.(api.RelayUploadStore); ok && relayStore.EffectiveUploadTransportMode(r.Context()) == blobs.UploadTransportAuto {
+			if fg, fgErr := relayStore.IssueRelayUploadGrant(r.Context(), p.AccountID, uploadID, req.PartNumber, nowMs); fgErr == nil {
+				fgDTO := toGrantDTO(fg)
+				dto.FallbackGrant = &fgDTO
+			}
+		}
+	}
+	h.Responder.OK(w, r, dto)
 }
 
 func (h Handlers) completeUpload(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -434,13 +460,61 @@ func (h Handlers) abortUpload(w http.ResponseWriter, r *http.Request, p access.P
 	h.Responder.NoContent(w, r)
 }
 
+type boundedBodyReader struct {
+	r   io.Reader
+	max int64
+	n   int64
+}
+
+func (b *boundedBodyReader) Read(p []byte) (int, error) {
+	if b.max > 0 && b.n >= b.max {
+		var probe [1]byte
+		nr, err := b.r.Read(probe[:])
+		if nr > 0 {
+			return 0, api.ErrSizeExceeded
+		}
+		if err != nil {
+			return 0, err
+		}
+		return 0, io.EOF
+	}
+	if b.max > 0 {
+		remaining := b.max - b.n
+		if int64(len(p)) > remaining {
+			p = p[:remaining]
+		}
+	}
+	nr, err := b.r.Read(p)
+	b.n += int64(nr)
+	return nr, err
+}
+
+func (h Handlers) objectStoreForRelay(storeID string) (objectstore.Store, error) {
+	storeID = strings.TrimSpace(storeID)
+	if storeID != "" && h.BlobRouter != nil {
+		if pinned, ok := h.BlobRouter.StoreByID(storeID); ok && pinned != nil {
+			return pinned, nil
+		}
+	}
+	return h.objectStore()
+}
+
 func (h Handlers) directPut(w http.ResponseWriter, r *http.Request) {
+	// Best-effort deadline extension so streaming uploads are not aborted by short listener defaults.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(10 * time.Minute))
+	_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Minute))
+
+	token := strings.TrimSpace(r.PathValue("token"))
+	if strings.HasPrefix(token, blobs.RelayTokenPrefix) {
+		h.relayDirectPut(w, r, token)
+		return
+	}
 	localTokens := h.localTokens()
 	if localTokens == nil {
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 		return
 	}
-	token := strings.TrimSpace(r.PathValue("token"))
 	etag, written, err := localTokens.VerifyAndWriteUpload(r.Context(), token, r.Body, r.ContentLength)
 	if err != nil {
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
@@ -451,6 +525,86 @@ func (h Handlers) directPut(w http.ResponseWriter, r *http.Request) {
 		"etag":         etag,
 		"writtenBytes": written,
 	})
+}
+
+func (h Handlers) relayDirectPut(w http.ResponseWriter, r *http.Request, token string) {
+	relayStore, ok := h.Store.(api.RelayUploadStore)
+	if !ok || relayStore == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+		return
+	}
+	claims, err := relayStore.VerifyRelayUploadToken(token, clock.Now(h.Clock))
+	if err != nil {
+		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
+		return
+	}
+	if claims.MaxBytes > 0 && r.ContentLength > claims.MaxBytes {
+		h.writeErr(w, r, http.StatusRequestEntityTooLarge, "blobs.size_exceeded")
+		return
+	}
+	objects, err := h.objectStoreForRelay(claims.StoreID)
+	if err != nil || objects == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+		return
+	}
+	bounded := &boundedBodyReader{r: r.Body, max: claims.MaxBytes}
+	switch claims.Action {
+	case api.RelayActionPut:
+		ct := strings.TrimSpace(claims.ContentType)
+		if ct == "" {
+			ct = strings.TrimSpace(r.Header.Get("Content-Type"))
+		}
+		if ct == "" {
+			ct = "application/octet-stream"
+		}
+		info, putErr := objects.PutObject(r.Context(), objectstore.PutInput{
+			Key:         claims.Key,
+			Body:        bounded,
+			Size:        r.ContentLength,
+			ContentType: ct,
+		})
+		if putErr != nil {
+			if errors.Is(putErr, api.ErrSizeExceeded) {
+				h.writeErr(w, r, http.StatusRequestEntityTooLarge, "blobs.size_exceeded")
+				return
+			}
+			h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+			return
+		}
+		cleanETag := strings.Trim(strings.TrimSpace(info.ETag), `"`)
+		if cleanETag != "" {
+			w.Header().Set("ETag", `"`+cleanETag+`"`)
+		}
+		h.Responder.OK(w, r, map[string]any{
+			"etag":         cleanETag,
+			"writtenBytes": bounded.n,
+		})
+	case api.RelayActionPart:
+		pu, hasPU := objectstore.AsPartUploader(objects)
+		if !hasPU {
+			h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+			return
+		}
+		etag, upErr := pu.UploadPart(r.Context(), claims.Key, claims.ProviderUploadID, claims.PartNumber, bounded, r.ContentLength)
+		if upErr != nil {
+			if errors.Is(upErr, api.ErrSizeExceeded) {
+				h.writeErr(w, r, http.StatusRequestEntityTooLarge, "blobs.size_exceeded")
+				return
+			}
+			h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+			return
+		}
+		cleanETag := strings.Trim(strings.TrimSpace(etag), `"`)
+		if cleanETag != "" {
+			w.Header().Set("ETag", `"`+cleanETag+`"`)
+		}
+		h.Responder.OK(w, r, map[string]any{
+			"etag":         cleanETag,
+			"writtenBytes": bounded.n,
+		})
+	default:
+		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
+	}
 }
 
 func (h Handlers) localObjectGet(w http.ResponseWriter, r *http.Request) {
@@ -475,20 +629,30 @@ func (h Handlers) streamPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := strings.TrimSpace(r.PathValue("token"))
-	claims, err := h.Grants.VerifyStreamToken(token, api.StreamActionPreview, clock.Now(h.Clock))
+	var (
+		claims  api.StreamClaims
+		storeID string
+		err     error
+	)
+	if hg, ok := h.Grants.(api.HintedGrants); ok {
+		claims, _, storeID, err = hg.VerifyStreamTokenHinted(token, api.StreamActionPreview, clock.Now(h.Clock))
+	} else {
+		claims, err = h.Grants.VerifyStreamToken(token, api.StreamActionPreview, clock.Now(h.Clock))
+	}
 	if err != nil {
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
 		return
 	}
-	h.servePreview(w, r, claims, false, false)
+	h.servePreview(w, r, claims, storeID, false, false)
 }
 
-func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims api.StreamClaims, shared, requireConversion bool) {
+func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims api.StreamClaims, storeID string, shared, requireConversion bool) {
 	disp := formatDisposition("inline", claims.Filename)
 	w.Header().Set("X-Kanri-Preview-Mode", "inline-only")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	nativePDF := strings.EqualFold(strings.TrimSpace(claims.MIMEType), "application/pdf") || strings.HasSuffix(strings.ToLower(claims.Filename), ".pdf")
-	scopedPDF := shared && nativePDF && strings.TrimSpace(claims.WatermarkText) != ""
+	hasWatermark := strings.TrimSpace(claims.WatermarkText) != ""
+	scopedPDF := nativePDF && hasWatermark
 	needsRenderedPDF := requireConversion || scopedPDF
 	originalAllowed := !needsRenderedPDF
 	if h.PreviewConverter != nil && (scopedPDF || h.PreviewConverter.Supports(claims.MIMEType, claims.Filename)) {
@@ -497,7 +661,7 @@ func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims ap
 			Filename:               claims.Filename,
 			MIMEType:               claims.MIMEType,
 			WatermarkText:          claims.WatermarkText,
-			EnforceWatermarkPolicy: shared,
+			EnforceWatermarkPolicy: shared || hasWatermark,
 		})
 		if scopedPDF && !requireConversion && rErr == nil && out.UseOriginalPDF && out.Body == nil {
 			originalAllowed = true
@@ -509,7 +673,7 @@ func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims ap
 			}()
 		}
 		validFormat := !needsRenderedPDF || out.MIMEType == "application/pdf"
-		validWatermark := !scopedPDF || out.Watermarked
+		validWatermark := !scopedPDF || out.Watermarked || (!shared && out.UseOriginalPDF)
 		if rErr == nil && out.Body != nil && validFormat && validWatermark {
 			ct := out.MIMEType
 			if ct == "" {
@@ -530,14 +694,14 @@ func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims ap
 			return
 		}
 	}
+	if !originalAllowed {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+		return
+	}
 	if shared {
-		if !originalAllowed {
-			h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
-			return
-		}
 		claims.MIMEType = inlineMediaType(claims.MIMEType)
 	}
-	h.serveObjectStream(w, r, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, "", "private, no-store")
+	h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, "", "private, no-store")
 }
 
 func (h Handlers) streamDownload(w http.ResponseWriter, r *http.Request) {
@@ -546,7 +710,17 @@ func (h Handlers) streamDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := strings.TrimSpace(r.PathValue("token"))
-	claims, allowedCIDRs, err := h.Grants.VerifyStreamTokenWithCIDRs(token, api.StreamActionDownload, clock.Now(h.Clock))
+	var (
+		claims       api.StreamClaims
+		allowedCIDRs []string
+		storeID      string
+		err          error
+	)
+	if hg, ok := h.Grants.(api.HintedGrants); ok {
+		claims, allowedCIDRs, storeID, err = hg.VerifyStreamTokenHinted(token, api.StreamActionDownload, clock.Now(h.Clock))
+	} else {
+		claims, allowedCIDRs, err = h.Grants.VerifyStreamTokenWithCIDRs(token, api.StreamActionDownload, clock.Now(h.Clock))
+	}
 	if err != nil {
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
 		return
@@ -560,25 +734,33 @@ func (h Handlers) streamDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	disp := formatDisposition("attachment", claims.Filename)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	h.serveObjectStream(w, r, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, `"`+claims.SHA256+`"`, "private, max-age=60")
+	h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, `"`+claims.SHA256+`"`, "private, max-age=60")
 }
 
-func (h Handlers) serveObjectStream(w http.ResponseWriter, r *http.Request, key, contentType, disposition, etag, cacheControl string) {
-	objects, err := h.objectStore()
-	if err != nil {
-		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
-		return
+func (h Handlers) serveObjectStreamHinted(w http.ResponseWriter, r *http.Request, storeID, key, contentType, disposition, etag, cacheControl string) {
+	storeID = strings.TrimSpace(storeID)
+	if storeID != "" && h.BlobRouter != nil {
+		if hinted, ok := h.BlobRouter.StoreByID(storeID); ok && hinted != nil {
+			// Zero extra DB RTTs: attempt direct open on the hinted store, falling back to
+			// the active owner router only if the object was migrated off that pool.
+			var startPtr, endPtr *int64
+			startPtr, endPtr = parseByteRange(r.Header.Get("Range"))
+			out, err := hinted.GetObject(r.Context(), objectstore.GetInput{Key: key, Start: startPtr, End: endPtr})
+			if err == nil {
+				h.writeObjectStreamOutput(w, out, contentType, disposition, etag, cacheControl)
+				return
+			}
+			if !errors.Is(err, objectstore.ErrNotFound) {
+				// Fall through to primary/failover handle on transient errors too.
+			}
+		}
 	}
-	h.serveObjectStreamWith(w, r, objects, key, contentType, disposition, etag, cacheControl)
+	h.serveObjectStream(w, r, key, contentType, disposition, etag, cacheControl)
 }
 
-func (h Handlers) serveObjectStreamWith(w http.ResponseWriter, r *http.Request, objects objectstore.Store, key, contentType, disposition, etag, cacheControl string) {
-	if objects == nil {
-		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
-		return
-	}
+func parseByteRange(rng string) (*int64, *int64) {
 	var startPtr, endPtr *int64
-	if rng := strings.TrimSpace(r.Header.Get("Range")); strings.HasPrefix(rng, "bytes=") {
+	if rng := strings.TrimSpace(rng); strings.HasPrefix(rng, "bytes=") {
 		spec := strings.TrimPrefix(rng, "bytes=")
 		if idx := strings.IndexByte(spec, '-'); idx >= 0 {
 			left := strings.TrimSpace(spec[:idx])
@@ -595,6 +777,24 @@ func (h Handlers) serveObjectStreamWith(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	}
+	return startPtr, endPtr
+}
+
+func (h Handlers) serveObjectStream(w http.ResponseWriter, r *http.Request, key, contentType, disposition, etag, cacheControl string) {
+	objects, err := h.objectStore()
+	if err != nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+		return
+	}
+	h.serveObjectStreamWith(w, r, objects, key, contentType, disposition, etag, cacheControl)
+}
+
+func (h Handlers) serveObjectStreamWith(w http.ResponseWriter, r *http.Request, objects objectstore.Store, key, contentType, disposition, etag, cacheControl string) {
+	if objects == nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
+		return
+	}
+	startPtr, endPtr := parseByteRange(r.Header.Get("Range"))
 	out, err := objects.GetObject(r.Context(), objectstore.GetInput{
 		Key:   key,
 		Start: startPtr,
@@ -608,6 +808,10 @@ func (h Handlers) serveObjectStreamWith(w http.ResponseWriter, r *http.Request, 
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 		return
 	}
+	h.writeObjectStreamOutput(w, out, contentType, disposition, etag, cacheControl)
+}
+
+func (h Handlers) writeObjectStreamOutput(w http.ResponseWriter, out objectstore.GetOutput, contentType, disposition, etag, cacheControl string) {
 	defer out.Body.Close()
 	if contentType == "" {
 		contentType = out.Info.ContentType
@@ -635,6 +839,7 @@ func (h Handlers) serveObjectStreamWith(w http.ResponseWriter, r *http.Request, 
 	} else {
 		w.WriteHeader(http.StatusOK)
 	}
+	// Ignore stream copy errors after response headers have already been written.
 	_, _ = io.Copy(w, out.Body)
 }
 

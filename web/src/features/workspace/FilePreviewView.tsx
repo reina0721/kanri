@@ -3,7 +3,6 @@ import { WatermarkShield } from '@/components/WatermarkShield'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ImageLightbox } from '@/features/preview/ImageLightbox'
-import { PdfCanvasViewer } from '@/features/preview/PdfCanvasViewer'
 import { resolveApiUrl } from '@/lib/api/client'
 import { isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
@@ -40,10 +39,14 @@ import {
   Tag,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
+
+const PdfCanvasViewer = lazy(() =>
+  import('@/features/preview/PdfCanvasViewer').then((m) => ({ default: m.PdfCanvasViewer })),
+)
 
 interface FilePreviewViewProps {
   space: Space
@@ -344,17 +347,21 @@ export function FilePreviewView({
                 renewSource={async () => resolveApiUrl((await nodesAPI.createPreviewSession(space.spaceId, node.nodeId)).streamUrl)}
               />
             ) : isPdfFile(node.name, session.mimeType, session.previewKind) ? (
-              <PdfCanvasViewer src={streamUrl} title={node.name} />
+              <Suspense fallback={<div className="flex justify-center py-14"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
+                <PdfCanvasViewer src={streamUrl} title={node.name} />
+              </Suspense>
             ) : isOffice ? (
               previewCfg.enabled ? (
                 officeArtifact?.status === 'ready' && officeArtifact.pageCount > 0 ? (
-                  <PdfCanvasViewer
-                    title={node.name}
-                    totalPagesOverride={officeArtifact.pageCount}
-                    getPageUrl={(page) =>
-                      previewAPI.getNodePreviewPageUrl(space.spaceId, node.nodeId, page)
-                    }
-                  />
+                  <Suspense fallback={<div className="flex justify-center py-14"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
+                    <PdfCanvasViewer
+                      title={node.name}
+                      totalPagesOverride={officeArtifact.pageCount}
+                      getPageUrl={(page) =>
+                        previewAPI.getNodePreviewPageUrl(space.spaceId, node.nodeId, page)
+                      }
+                    />
+                  </Suspense>
                 ) : officeLoading ||
                   officeArtifact?.status === 'pending' ||
                   officeArtifact?.status === 'processing' ? (

@@ -135,6 +135,8 @@ export function SyncClientsPage() {
             <option value='windows'>Windows</option>
             <option value='macos'>macOS</option>
             <option value='linux'>Linux</option>
+            <option value='ios'>iOS</option>
+            <option value='android'>Android</option>
           </select>
 
           <div className='flex items-center gap-2 rounded-md border bg-card px-3 py-1.5'>
@@ -163,7 +165,13 @@ export function SyncClientsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.length === 0 ? (
+              {clientsQ.isError ? (
+                <TableRow>
+                  <TableCell colSpan={6} className='py-10 text-center text-destructive'>
+                    {parseAdminError(clientsQ.error).message}
+                  </TableCell>
+                </TableRow>
+              ) : items.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className='py-10 text-center text-muted-foreground'>
                     {clientsQ.isLoading ? t('common.loading') : t('common.empty')}

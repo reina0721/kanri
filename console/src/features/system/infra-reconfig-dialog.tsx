@@ -71,11 +71,16 @@ function InfraReconfigForm({ initial, bearerToken, onSaved, onCancel }: InfraRec
   const { t } = useTranslation()
 
   // Database state
-  const [dbMode, setDbMode] = useState<'embedded' | 'mongodb'>(() =>
-    initial?.database.mode === 'mongodb' ? 'mongodb' : 'embedded',
+  const [dbMode, setDbMode] = useState<'embedded' | 'mongodb' | 'postgres'>(() =>
+    initial?.database.mode === 'mongodb'
+      ? 'mongodb'
+      : initial?.database.mode === 'postgres'
+        ? 'postgres'
+        : 'embedded',
   )
   const [embeddedPath, setEmbeddedPath] = useState(() => initial?.database.embeddedPath || '')
   const [mongoUri, setMongoUri] = useState(() => initial?.database.uri || '')
+  const [postgresDsn, setPostgresDsn] = useState(() => initial?.database.dsn || '')
   const [dbName, setDbName] = useState(() => initial?.database.name || 'kanri')
   const [dbUsername, setDbUsername] = useState(() => initial?.database.username || '')
   const [dbPassword, setDbPassword] = useState('')
@@ -110,13 +115,19 @@ function InfraReconfigForm({ initial, bearerToken, onSaved, onCancel }: InfraRec
   const buildDatabase = (): adminAPI.SetupDatabaseConfig =>
     dbMode === 'embedded'
       ? { mode: 'embedded', embeddedPath: embeddedPath.trim(), name: dbName.trim() }
-      : {
-          mode: 'mongodb',
-          uri: mongoUri.trim(),
-          name: dbName.trim(),
-          username: dbUsername.trim() || undefined,
-          password: dbPassword || undefined,
-        }
+      : dbMode === 'postgres'
+        ? {
+            mode: 'postgres',
+            dsn: postgresDsn.trim() || undefined,
+            name: dbName.trim() || undefined,
+          }
+        : {
+            mode: 'mongodb',
+            uri: mongoUri.trim(),
+            name: dbName.trim(),
+            username: dbUsername.trim() || undefined,
+            password: dbPassword || undefined,
+          }
 
   const buildCache = (): adminAPI.SetupCacheConfig =>
     cacheMode === 'memory'
@@ -209,11 +220,12 @@ function InfraReconfigForm({ initial, bearerToken, onSaved, onCancel }: InfraRec
           </Label>
           <select
             value={dbMode}
-            onChange={(e) => setDbMode(e.target.value as 'embedded' | 'mongodb')}
+            onChange={(e) => setDbMode(e.target.value as 'embedded' | 'mongodb' | 'postgres')}
             className='h-8 rounded-md border border-input bg-background px-2 text-xs'
           >
             <option value='embedded'>{t('setup.dbEmbeddedTitle')}</option>
             <option value='mongodb'>{t('setup.dbMongoTitle')}</option>
+            <option value='postgres'>PostgreSQL</option>
           </select>
         </div>
 
@@ -232,6 +244,23 @@ function InfraReconfigForm({ initial, bearerToken, onSaved, onCancel }: InfraRec
               <Input
                 value={dbName}
                 onChange={(e) => setDbName(e.target.value)}
+                className='font-mono text-xs'
+              />
+            </div>
+          </div>
+        ) : dbMode === 'postgres' ? (
+          <div className='grid gap-3 sm:grid-cols-2'>
+            <div className='space-y-1 sm:col-span-2'>
+              <Label className='text-xs'>PostgreSQL DSN</Label>
+              <Input
+                type='password'
+                value={postgresDsn}
+                onChange={(e) => setPostgresDsn(e.target.value)}
+                placeholder={
+                  initial?.database.hasDsn
+                    ? t('system.infra.secretPreservedHint')
+                    : 'postgres://user:pass@127.0.0.1:5432/kanri?sslmode=disable'
+                }
                 className='font-mono text-xs'
               />
             </div>

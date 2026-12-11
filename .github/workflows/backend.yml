@@ -1,14 +1,56 @@
-name: Backend verification
+name: Verification
 on:
   push:
     branches: [main]
     paths:
       - 'backend/**'
+      - 'web/**'
+      - 'console/**'
+      - '.github/workflows/backend.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'web/**'
+      - 'console/**'
       - '.github/workflows/backend.yml'
 permissions:
   contents: read
 
 jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3
+        with:
+          package_json_file: console/package.json
+      - name: Verify Web frontend (API codegen, site-config, lint, i18n, tests, build)
+        run: |
+          set -euo pipefail
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web run api:check
+          pnpm --dir web run site-config:check
+          pnpm --dir web run lint
+          pnpm --dir web test
+          pnpm --dir web run build
+      - name: Verify Console frontend (API codegen, lint, i18n, browser tests, build)
+        run: |
+          set -euo pipefail
+          pnpm --dir console install --frozen-lockfile
+          pnpm --dir console exec playwright install chromium --with-deps
+          pnpm --dir console run api:check
+          pnpm --dir console run lint
+          pnpm --dir console test
+          pnpm --dir console run build
+
   databases:
     runs-on: ubuntu-24.04
     timeout-minutes: 55

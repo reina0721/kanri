@@ -113,6 +113,7 @@ type Guard interface {
 
 type Handlers struct {
 	Service    maintenance.Service
+	Backup     maintenance.BackupService
 	Guard      Guard
 	Responder  transport.Responder
 	Audit      audit.Recorder
@@ -193,6 +194,33 @@ func (h Handlers) Register(routes transport.Routes) error {
 			OperationName:  "POST /api/v1/admin/maintenance/retention",
 			Permission:     PermMaintenanceRead,
 			Handle:         h.Guard.RequirePermission(PermMaintenanceRead, h.runMode("retention", auditRetention)),
+		},
+		{
+			ID:             "POST /api/v1/admin/maintenance/backup",
+			Method:         http.MethodPost,
+			Path:           "/api/v1/admin/maintenance/backup",
+			OperationOwner: "maintenanceadmin",
+			OperationName:  "POST /api/v1/admin/maintenance/backup",
+			Permission:     PermMaintenanceWrite,
+			Handle:         h.Guard.RequireBearerOnly(PermMaintenanceWrite, h.createBackup),
+		},
+		{
+			ID:             "GET /api/v1/admin/maintenance/backups",
+			Method:         http.MethodGet,
+			Path:           "/api/v1/admin/maintenance/backups",
+			OperationOwner: "maintenanceadmin",
+			OperationName:  "GET /api/v1/admin/maintenance/backups",
+			Permission:     PermMaintenanceRead,
+			Handle:         h.Guard.RequirePermission(PermMaintenanceRead, h.listBackups),
+		},
+		{
+			ID:             "POST /api/v1/admin/maintenance/restore/verify",
+			Method:         http.MethodPost,
+			Path:           "/api/v1/admin/maintenance/restore/verify",
+			OperationOwner: "maintenanceadmin",
+			OperationName:  "POST /api/v1/admin/maintenance/restore/verify",
+			Permission:     PermMaintenanceWrite,
+			Handle:         h.Guard.RequireBearerOnly(PermMaintenanceWrite, h.verifyRestore),
 		},
 	} {
 		if err := routes.AddRoute(rt); err != nil {

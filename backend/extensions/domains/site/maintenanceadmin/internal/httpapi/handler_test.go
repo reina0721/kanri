@@ -103,8 +103,8 @@ func TestMaintenanceAdminAuthBoundariesAndErrorMapping(t *testing.T) {
 	if err := h.Register(routes); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 8 {
-		t.Fatalf("expected 8 maintenance routes, got %d", len(routes))
+	if len(routes) != 11 {
+		t.Fatalf("expected 11 maintenance routes, got %d", len(routes))
 	}
 
 	// Read-only inspect uses standard RBAC guard (not Bearer-only)

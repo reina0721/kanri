@@ -89,6 +89,7 @@ func (noopRemoteCache) Set(context.Context, string, []byte, time.Duration) error
 	return nil
 }
 func (noopRemoteCache) Delete(context.Context, ...string) error { return nil }
+func (noopRemoteCache) Enabled() bool                           { return false }
 
 // MemoryDriverFactory implements storage.DriverFactory for kind=cache, driver=memory.
 type MemoryDriverFactory struct{}

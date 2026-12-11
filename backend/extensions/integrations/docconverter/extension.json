@@ -16,7 +16,8 @@
       "settings": "in.Settings",
       "config": [
         "DOCCONVERTER_EXTERNAL_URL",
-        "DOCCONVERTER_EXTERNAL_TOKEN"
+        "DOCCONVERTER_EXTERNAL_TOKEN",
+        "DOCCONVERTER_CJK_FONT_PATH"
       ],
       "requires": [
         {

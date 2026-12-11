@@ -5,14 +5,71 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/locks/api"
 )
 
+func normalizeCollabOrigin(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	if trimmed == "*" {
+		return "*", true
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", false
+	}
+	return scheme + "://" + strings.ToLower(u.Host), true
+}
+
+func (h Handlers) validateCollabOrigin(r *http.Request) bool {
+	rawOrigin := strings.TrimSpace(r.Header.Get("Origin"))
+	if rawOrigin == "" {
+		return true
+	}
+	normOrigin, ok := normalizeCollabOrigin(rawOrigin)
+	if !ok || normOrigin == "*" {
+		return false
+	}
+	if h.Store != nil {
+		if allowed := h.Store.AllowedOrigins(r.Context()); len(allowed) > 0 {
+			for _, a := range allowed {
+				if a == "*" || a == normOrigin {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	if originURL, err := url.Parse(normOrigin); err == nil && strings.EqualFold(originURL.Host, r.Host) {
+		return true
+	}
+	if h.Admission != nil {
+		return admission.AllowOrigin(r.Context(), h.Admission, admission.Interaction)
+	}
+	return false
+}
+
 func (h Handlers) serveCollabWS(w http.ResponseWriter, r *http.Request) {
+	if !h.validateCollabOrigin(r) {
+		if h.Responder != nil {
+			h.writeErr(w, r, http.StatusForbidden, "locks.origin_denied")
+		} else {
+			http.Error(w, "origin not allowed", http.StatusForbidden)
+		}
+		return
+	}
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
 	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
 	ticket := strings.TrimSpace(r.URL.Query().Get("ticket"))
@@ -28,6 +85,7 @@ func (h Handlers) serveCollabWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "collaboration unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	// Explicit CSWSH Origin validation already succeeded above; allow verified origins here.
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		if peer != nil {

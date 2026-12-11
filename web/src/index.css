@@ -3801,9 +3801,9 @@
 ------------------------------------------------------- */
 @layer print {
   @media print {
-    /* Anti-download & watermarked preview print protection */
-    [data-watermark-active='true'],
-    [data-watermark-active='true'] * {
+    /* Anti-download preview-only print protection (allows printing downloadable watermarked docs) */
+    [data-print-protected='true'],
+    [data-print-protected='true'] * {
       display: none !important;
       visibility: hidden !important;
     }

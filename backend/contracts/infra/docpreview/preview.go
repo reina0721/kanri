@@ -102,6 +102,7 @@ type RuntimeSettings struct {
 	ExternalTimeoutSeconds int
 	AllowedInternalCIDRs   []string
 	EnableExternalFallback bool
+	CJKFontPath            string
 }
 
 // SettingsProvider is contributed passively by domains/preview/renderer to slot

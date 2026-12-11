@@ -46,6 +46,7 @@ export function SecretsPanel() {
     retry: false,
   })
   const overview = bearerToken.trim() ? (overviewQ.data ?? null) : null
+  const activeResult = bearerToken.trim() ? result : null
 
   const handleInspect = async (
     e?: React.FormEvent,
@@ -238,16 +239,16 @@ export function SecretsPanel() {
             </Button>
           </form>
 
-          {result && (
+          {activeResult && (
             <div className='space-y-2 rounded-lg border p-3 text-xs'>
               <div className='flex items-center justify-between'>
-                <span className='font-mono font-semibold'>{result.resource}</span>
+                <span className='font-mono font-semibold'>{activeResult.resource}</span>
                 <Badge variant='secondary'>
-                  {t('system.secrets.keyCount', { count: Object.keys(result.values ?? {}).length })}
+                  {t('system.secrets.keyCount', { count: Object.keys(activeResult.values ?? {}).length })}
                 </Badge>
               </div>
               <div className='space-y-1.5'>
-                {Object.entries(result.values ?? {}).map(([k, v]) => {
+                {Object.entries(activeResult.values ?? {}).map(([k, v]) => {
                   const revealed = Boolean(revealedKeys[k])
                   return (
                     <div

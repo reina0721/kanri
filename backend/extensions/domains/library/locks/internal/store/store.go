@@ -6,11 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/cache"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
@@ -56,6 +58,17 @@ type ACLEvaluateInput = struct {
 
 type ACLEvaluator interface {
 	Evaluate(ctx context.Context, in ACLEvaluateInput) (ACLDecision, error)
+}
+
+type EffectiveNodePolicy = struct {
+	InheritParent    bool
+	RequireStepUp2FA bool
+	ApprovalRequired bool
+	AllowedCIDRs     []string
+}
+
+type PolicyEvaluator interface {
+	EffectiveNodePolicy(ctx context.Context, spaceID, nodeID string, ancestorIDs []string) (EffectiveNodePolicy, error)
 }
 
 type NodeDetail = struct {
@@ -130,12 +143,15 @@ type lockDoc struct {
 }
 
 type collabDocRecord struct {
-	SpaceID        string `ds:"spaceId"`
-	NodeID         string `ds:"nodeId"`
-	LastSeq        int64  `ds:"lastSeq"`
-	SnapshotText   string `ds:"snapshotText,omitempty"`
-	LastArchivedAt int64  `ds:"lastArchivedAt,omitempty"`
-	UpdatedAt      int64  `ds:"updatedAt"`
+	SpaceID           string `ds:"spaceId"`
+	NodeID            string `ds:"nodeId"`
+	LastSeq           int64  `ds:"lastSeq"`
+	CompactedStateB64 string `ds:"compactedStateB64,omitempty"`
+	CompactedUpToSeq  int64  `ds:"compactedUpToSeq,omitempty"`
+	SnapshotText      string `ds:"snapshotText,omitempty"`
+	LastActorID       string `ds:"lastActorId,omitempty"`
+	LastArchivedAt    int64  `ds:"lastArchivedAt,omitempty"`
+	UpdatedAt         int64  `ds:"updatedAt"`
 }
 
 type collabUpdateRecord struct {
@@ -171,6 +187,7 @@ func Schemas() []datastore.SchemaSpec {
 			Collection: colCollabDocs,
 			Indexes: []datastore.IndexSpec{
 				{Name: "uniq_collab_doc_space_node", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}}, Unique: true},
+				{Name: "idx_collab_doc_updated", Keys: []datastore.IndexKey{{Field: "updatedAt"}}},
 			},
 		},
 		{
@@ -292,13 +309,14 @@ func (c *CheckerStore) CheckWriteAllowed(ctx context.Context, spaceID, nodeID, a
 			return m, nil
 		})
 		if err != nil {
-			return api.LockCheckResult{Allowed: true}, nil
+			// Fail closed on datastore/cache lookup failure so active exclusive locks are never bypassed.
+			return api.LockCheckResult{Allowed: false}, err
 		}
 		doc, found = byNode[nodeID]
 	} else {
 		st, err := c.handle.Store()
 		if err != nil {
-			return api.LockCheckResult{Allowed: true}, nil
+			return api.LockCheckResult{Allowed: false}, err
 		}
 		var errFind error
 		found, errFind = st.Collection(colLocks).FindOne(
@@ -308,7 +326,7 @@ func (c *CheckerStore) CheckWriteAllowed(ctx context.Context, spaceID, nodeID, a
 			datastore.WithOnePrimaryRead(),
 		)
 		if errFind != nil {
-			return api.LockCheckResult{Allowed: true}, nil
+			return api.LockCheckResult{Allowed: false}, errFind
 		}
 	}
 	if !found {
@@ -343,6 +361,14 @@ type collabTicket struct {
 	ExpiresAt int64
 }
 
+type wireCollabTicket struct {
+	SpaceID   string `json:"spaceId"`
+	NodeID    string `json:"nodeId"`
+	AccountID string `json:"accountId"`
+	ReadOnly  bool   `json:"readOnly"`
+	ExpiresAt int64  `json:"expiresAt"`
+}
+
 type collabPeer struct {
 	store      *Store
 	room       *collabRoom
@@ -351,6 +377,13 @@ type collabPeer struct {
 	accountID  string
 	readOnly   bool
 	send       chan []byte
+	closeOnce  sync.Once
+}
+
+func (p *collabPeer) closeSend() {
+	p.closeOnce.Do(func() {
+		close(p.send)
+	})
 }
 
 type collabRoom struct {
@@ -370,11 +403,13 @@ type brokerEnvelope struct {
 type Deps struct {
 	Handle        datastore.Handle
 	ACL           ACLEvaluator
+	PolicyEval    PolicyEvaluator
 	Metadata      MetadataReader
 	VersionWriter VersionWriter
 	Blobs         BlobStore
 	Broker        realtime.Broker
 	Realtime      realtime.Publisher
+	CacheRouter   cache.Router
 	Events        domainevents.Dispatcher
 	RuntimeCfg    runtimecfg.Reader
 	Clock         clock.Source
@@ -384,19 +419,22 @@ type Deps struct {
 type Store struct {
 	handle        datastore.Handle
 	acl           ACLEvaluator
+	policyEval    PolicyEvaluator
 	metadata      MetadataReader
 	versionWriter VersionWriter
 	blobs         BlobStore
 	broker        realtime.Broker
 	realtime      realtime.Publisher
+	cacheRouter   cache.Router
 	events        domainevents.Dispatcher
 	runtimeCfg    runtimecfg.Reader
 	clock         clock.Source
 	checker       api.Checker
 	instanceID    string
 
-	ticketMu sync.Mutex
-	tickets  map[string]collabTicket
+	ticketMu  sync.Mutex
+	tickets   map[string]collabTicket
+	compactMu sync.Mutex
 
 	roomMu sync.Mutex
 	rooms  map[string]*collabRoom
@@ -406,11 +444,13 @@ func New(d Deps) *Store {
 	return &Store{
 		handle:        d.Handle,
 		acl:           d.ACL,
+		policyEval:    d.PolicyEval,
 		metadata:      d.Metadata,
 		versionWriter: d.VersionWriter,
 		blobs:         d.Blobs,
 		broker:        d.Broker,
 		realtime:      d.Realtime,
+		cacheRouter:   d.CacheRouter,
 		events:        d.Events,
 		runtimeCfg:    d.RuntimeCfg,
 		clock:         d.Clock,
@@ -449,26 +489,26 @@ func (s *Store) ds() (datastore.Store, error) {
 	return st, nil
 }
 
-func (s *Store) requireCap(ctx context.Context, spaceID, nodeID string, actor api.Actor, capName string) (NodeDetail, error) {
+func (s *Store) requireCap(ctx context.Context, spaceID, nodeID string, actor api.Actor, capName string) (NodeDetail, ACLDecision, error) {
 	if actor.SuperAdmin {
 		if nodeID != "" && s.metadata != nil {
 			node, err := s.metadata.GetNodeDetail(ctx, spaceID, nodeID)
 			if err == nil && node.Exists {
-				return node, nil
+				return node, ACLDecision{}, nil
 			}
-			return NodeDetail{}, api.ErrNotFound
+			return NodeDetail{}, ACLDecision{}, api.ErrNotFound
 		}
-		return NodeDetail{Exists: true, SpaceID: spaceID, NodeID: nodeID}, nil
+		return NodeDetail{Exists: true, SpaceID: spaceID, NodeID: nodeID}, ACLDecision{}, nil
 	}
 	if s.acl == nil {
-		return NodeDetail{}, api.ErrForbidden
+		return NodeDetail{}, ACLDecision{}, api.ErrForbidden
 	}
 	var node NodeDetail
 	if nodeID != "" && s.metadata != nil {
 		var err error
 		node, err = s.metadata.GetNodeDetail(ctx, spaceID, nodeID)
 		if err != nil || !node.Exists {
-			return NodeDetail{}, api.ErrNotFound
+			return NodeDetail{}, ACLDecision{}, api.ErrNotFound
 		}
 	}
 	dec, err := s.acl.Evaluate(ctx, ACLEvaluateInput{
@@ -479,13 +519,31 @@ func (s *Store) requireCap(ctx context.Context, spaceID, nodeID string, actor ap
 		SuperAdmin:  false,
 	})
 	if err != nil || !slices.Contains(dec.Capabilities, capName) {
-		return NodeDetail{}, api.ErrForbidden
+		return NodeDetail{}, ACLDecision{}, api.ErrForbidden
 	}
-	return node, nil
+	return node, dec, nil
+}
+
+func (s *Store) requireNotApprovalGated(ctx context.Context, spaceID, nodeID string, node NodeDetail, actor api.Actor, dec ACLDecision) error {
+	if s.policyEval == nil || actor.SuperAdmin || slices.Contains(dec.Capabilities, "manage_acl") {
+		return nil
+	}
+	targetID := node.NodeID
+	if targetID == "" {
+		targetID = nodeID
+	}
+	pol, err := s.policyEval.EffectiveNodePolicy(ctx, spaceID, targetID, node.AncestorIDs)
+	if err != nil {
+		return api.ErrUnavailable
+	}
+	if pol.ApprovalRequired {
+		return api.ErrApprovalRequired
+	}
+	return nil
 }
 
 func (s *Store) ListSpaceLocks(ctx context.Context, spaceID string, actor api.Actor) ([]api.NodeLock, error) {
-	if _, err := s.requireCap(ctx, spaceID, "", actor, "browse"); err != nil {
+	if _, _, err := s.requireCap(ctx, spaceID, "", actor, "browse"); err != nil {
 		return nil, err
 	}
 	st, err := s.ds()
@@ -516,7 +574,7 @@ func (s *Store) ListSpaceLocks(ctx context.Context, spaceID string, actor api.Ac
 }
 
 func (s *Store) GetNodeLock(ctx context.Context, spaceID, nodeID string, actor api.Actor) (*api.NodeLock, error) {
-	if _, err := s.requireCap(ctx, spaceID, nodeID, actor, "browse"); err != nil {
+	if _, _, err := s.requireCap(ctx, spaceID, nodeID, actor, "browse"); err != nil {
 		return nil, err
 	}
 	st, err := s.ds()
@@ -545,7 +603,7 @@ func (s *Store) AcquireLock(ctx context.Context, in api.AcquireLockInput) (api.N
 	if !cfg.LocksEnabled {
 		return api.NodeLock{}, api.ErrDisabled
 	}
-	if _, err := s.requireCap(ctx, in.SpaceID, in.NodeID, in.Actor, "edit"); err != nil {
+	if _, _, err := s.requireCap(ctx, in.SpaceID, in.NodeID, in.Actor, "edit"); err != nil {
 		return api.NodeLock{}, err
 	}
 	kind := strings.ToLower(strings.TrimSpace(in.Kind))
@@ -566,57 +624,101 @@ func (s *Store) AcquireLock(ctx context.Context, in api.AcquireLockInput) (api.N
 	if err != nil {
 		return api.NodeLock{}, err
 	}
-	now := clock.Now(s.clock).UnixMilli()
-	expiresAt := now + int64(ttl)*int64(time.Minute/time.Millisecond)
+	col := st.Collection(colLocks)
+	reason := strings.TrimSpace(in.Reason)
 
-	var existing lockDoc
-	found, err := st.Collection(colLocks).FindOne(
-		ctx,
-		datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", in.NodeID)),
-		&existing,
-		datastore.WithOnePrimaryRead(),
-	)
-	if err != nil {
-		return api.NodeLock{}, err
-	}
-	if found && existing.ExpiresAt > now && existing.HolderID != in.Actor.AccountID {
-		return api.NodeLock{}, api.ErrLockConflict
-	}
+	// rtt-guard:bounded max 2 CAS attempts to resolve unique-index race on lock acquisition
+	for attempt := 0; attempt < 2; attempt++ {
+		now := clock.Now(s.clock).UnixMilli()
+		expiresAt := now + int64(ttl)*int64(time.Minute/time.Millisecond)
 
-	acquiredAt := now
-	if found && existing.HolderID == in.Actor.AccountID && existing.ExpiresAt > now {
-		acquiredAt = existing.AcquiredAt
+		// 1. Atomically refresh an active lock already held by this actor (preserving acquiredAt).
+		var refreshed lockDoc
+		found, err := col.FindOneAndUpdate(
+			ctx,
+			datastore.And(
+				datastore.Eq("spaceId", in.SpaceID),
+				datastore.Eq("nodeId", in.NodeID),
+				datastore.Eq("holderId", in.Actor.AccountID),
+				datastore.Gt("expiresAt", now),
+			),
+			datastore.NewUpdate().
+				Set("kind", kind).
+				Set("reason", reason).
+				Set("renewedAt", now).
+				Set("expiresAt", expiresAt),
+			&refreshed,
+			datastore.WithReturnAfter(true),
+		)
+		if err != nil {
+			return api.NodeLock{}, err
+		}
+		if found {
+			s.invalidateSpaceLocks(ctx, in.SpaceID)
+			s.notifyLockEvent(ctx, "node.locked", refreshed, in.Actor.AccountID)
+			return toNodeLock(refreshed), nil
+		}
+
+		// 2. Atomically take over an expired lock if one exists for (spaceId, nodeId).
+		doc := lockDoc{
+			SpaceID:    in.SpaceID,
+			NodeID:     in.NodeID,
+			HolderID:   in.Actor.AccountID,
+			Kind:       kind,
+			Reason:     reason,
+			AcquiredAt: now,
+			RenewedAt:  now,
+			ExpiresAt:  expiresAt,
+		}
+		matched, err := col.UpdateOne(
+			ctx,
+			datastore.And(
+				datastore.Eq("spaceId", in.SpaceID),
+				datastore.Eq("nodeId", in.NodeID),
+				datastore.Lte("expiresAt", now),
+			),
+			datastore.NewUpdate().
+				Set("holderId", doc.HolderID).
+				Set("kind", doc.Kind).
+				Set("reason", doc.Reason).
+				Set("acquiredAt", doc.AcquiredAt).
+				Set("renewedAt", doc.RenewedAt).
+				Set("expiresAt", doc.ExpiresAt),
+		)
+		if err != nil {
+			return api.NodeLock{}, err
+		}
+		if matched > 0 {
+			s.invalidateSpaceLocks(ctx, in.SpaceID)
+			s.notifyLockEvent(ctx, "node.locked", doc, in.Actor.AccountID)
+			return toNodeLock(doc), nil
+		}
+
+		// 3. Insert a brand-new lock guarded by the unique (spaceId, nodeId) index.
+		if err := col.Insert(ctx, doc); err == nil {
+			s.invalidateSpaceLocks(ctx, in.SpaceID)
+			s.notifyLockEvent(ctx, "node.locked", doc, in.Actor.AccountID)
+			return toNodeLock(doc), nil
+		} else if !errors.Is(err, datastore.ErrDuplicateKey) {
+			return api.NodeLock{}, err
+		}
+		// Another actor or concurrent refresh already owns (spaceId, nodeId). Check once more
+		// in case that record just expired or belongs to this actor.
+		var competing lockDoc
+		exists, findErr := col.FindOne(
+			ctx,
+			datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", in.NodeID)),
+			&competing,
+			datastore.WithOnePrimaryRead(),
+		)
+		if findErr != nil {
+			return api.NodeLock{}, findErr
+		}
+		if exists && competing.ExpiresAt > now && competing.HolderID != in.Actor.AccountID {
+			return api.NodeLock{}, api.ErrLockConflict
+		}
 	}
-	doc := lockDoc{
-		SpaceID:    in.SpaceID,
-		NodeID:     in.NodeID,
-		HolderID:   in.Actor.AccountID,
-		Kind:       kind,
-		Reason:     strings.TrimSpace(in.Reason),
-		AcquiredAt: acquiredAt,
-		RenewedAt:  now,
-		ExpiresAt:  expiresAt,
-	}
-	_, err = st.Collection(colLocks).UpdateOne(
-		ctx,
-		datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", in.NodeID)),
-		datastore.NewUpdate().
-			Set("spaceId", doc.SpaceID).
-			Set("nodeId", doc.NodeID).
-			Set("holderId", doc.HolderID).
-			Set("kind", doc.Kind).
-			Set("reason", doc.Reason).
-			Set("acquiredAt", doc.AcquiredAt).
-			Set("renewedAt", doc.RenewedAt).
-			Set("expiresAt", doc.ExpiresAt),
-		datastore.WithUpsert(true),
-	)
-	if err != nil {
-		return api.NodeLock{}, err
-	}
-	s.invalidateSpaceLocks(ctx, in.SpaceID)
-	s.notifyLockEvent(ctx, "node.locked", doc, in.Actor.AccountID)
-	return toNodeLock(doc), nil
+	return api.NodeLock{}, api.ErrLockConflict
 }
 
 func (s *Store) RenewLock(ctx context.Context, spaceID, nodeID string, ttlMinutes int, actor api.Actor) (api.NodeLock, error) {
@@ -628,23 +730,6 @@ func (s *Store) RenewLock(ctx context.Context, spaceID, nodeID string, ttlMinute
 	if err != nil {
 		return api.NodeLock{}, err
 	}
-	var existing lockDoc
-	found, err := st.Collection(colLocks).FindOne(
-		ctx,
-		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
-		&existing,
-		datastore.WithOnePrimaryRead(),
-	)
-	if err != nil {
-		return api.NodeLock{}, err
-	}
-	now := clock.Now(s.clock).UnixMilli()
-	if !found || existing.ExpiresAt <= now {
-		return api.NodeLock{}, api.ErrNotFound
-	}
-	if existing.HolderID != actor.AccountID && !actor.SuperAdmin {
-		return api.NodeLock{}, api.ErrLockConflict
-	}
 	ttl := ttlMinutes
 	if ttl <= 0 {
 		ttl = cfg.DefaultLockTTLMinutes
@@ -652,20 +737,48 @@ func (s *Store) RenewLock(ctx context.Context, spaceID, nodeID string, ttlMinute
 	if ttl > cfg.MaxLockTTLMinutes {
 		ttl = cfg.MaxLockTTLMinutes
 	}
-	existing.RenewedAt = now
-	existing.ExpiresAt = now + int64(ttl)*int64(time.Minute/time.Millisecond)
-	_, err = st.Collection(colLocks).UpdateOne(
+	now := clock.Now(s.clock).UnixMilli()
+	expiresAt := now + int64(ttl)*int64(time.Minute/time.Millisecond)
+	conds := []datastore.Filter{
+		datastore.Eq("spaceId", spaceID),
+		datastore.Eq("nodeId", nodeID),
+		datastore.Gt("expiresAt", now),
+	}
+	if !actor.SuperAdmin {
+		conds = append(conds, datastore.Eq("holderId", actor.AccountID))
+	}
+	var updated lockDoc
+	found, err := st.Collection(colLocks).FindOneAndUpdate(
 		ctx,
-		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
+		datastore.And(conds...),
 		datastore.NewUpdate().
-			Set("renewedAt", existing.RenewedAt).
-			Set("expiresAt", existing.ExpiresAt),
+			Set("renewedAt", now).
+			Set("expiresAt", expiresAt),
+		&updated,
+		datastore.WithReturnAfter(true),
 	)
 	if err != nil {
 		return api.NodeLock{}, err
 	}
+	if !found {
+		// Distinguish missing/expired vs held by another user.
+		var existing lockDoc
+		exists, fErr := st.Collection(colLocks).FindOne(
+			ctx,
+			datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
+			&existing,
+			datastore.WithOnePrimaryRead(),
+		)
+		if fErr != nil {
+			return api.NodeLock{}, fErr
+		}
+		if !exists || existing.ExpiresAt <= now {
+			return api.NodeLock{}, api.ErrNotFound
+		}
+		return api.NodeLock{}, api.ErrLockConflict
+	}
 	s.invalidateSpaceLocks(ctx, spaceID)
-	return toNodeLock(existing), nil
+	return toNodeLock(updated), nil
 }
 
 func (s *Store) ReleaseLock(ctx context.Context, spaceID, nodeID string, force bool, actor api.Actor) error {
@@ -690,7 +803,7 @@ func (s *Store) ReleaseLock(ctx context.Context, spaceID, nodeID string, force b
 		if !force {
 			return api.ErrLockConflict
 		}
-		if _, err := s.requireCap(ctx, spaceID, nodeID, actor, "manage_acl"); err != nil {
+		if _, _, err := s.requireCap(ctx, spaceID, nodeID, actor, "manage_acl"); err != nil {
 			return api.ErrForbidden
 		}
 	}
@@ -713,19 +826,29 @@ func (s *Store) CreateCollabSession(ctx context.Context, spaceID, nodeID string,
 	}
 	// Caller must have edit (writable) or preview (read-only) access.
 	readOnly := false
-	if _, err := s.requireCap(ctx, spaceID, nodeID, actor, "edit"); err != nil {
-		if _, pErr := s.requireCap(ctx, spaceID, nodeID, actor, "preview"); pErr != nil {
+	node, dec, err := s.requireCap(ctx, spaceID, nodeID, actor, "edit")
+	if err != nil {
+		var pErr error
+		node, dec, pErr = s.requireCap(ctx, spaceID, nodeID, actor, "preview")
+		if pErr != nil {
 			return api.CollabSession{}, api.ErrForbidden
 		}
 		readOnly = true
 	}
-	// If writable, respect exclusive locks held by another user.
+	// If writable, enforce publish-approval directory policies and exclusive locks.
 	if !readOnly {
+		if err := s.requireNotApprovalGated(ctx, spaceID, nodeID, node, actor, dec); err != nil {
+			return api.CollabSession{}, err
+		}
 		var chk api.LockCheckResult
+		var chkErr error
 		if s.checker != nil {
-			chk, _ = s.checker.CheckWriteAllowed(ctx, spaceID, nodeID, actor.AccountID)
+			chk, chkErr = s.checker.CheckWriteAllowed(ctx, spaceID, nodeID, actor.AccountID)
 		} else {
-			chk, _ = NewChecker(s.handle, s.clock).CheckWriteAllowed(ctx, spaceID, nodeID, actor.AccountID)
+			chk, chkErr = NewChecker(s.handle, s.clock).CheckWriteAllowed(ctx, spaceID, nodeID, actor.AccountID)
+		}
+		if chkErr != nil {
+			return api.CollabSession{}, api.ErrUnavailable
 		}
 		if !chk.Allowed {
 			return api.CollabSession{}, api.ErrLockConflict
@@ -737,24 +860,20 @@ func (s *Store) CreateCollabSession(ctx context.Context, spaceID, nodeID string,
 		return api.CollabSession{}, api.ErrRoomFull
 	}
 
+	const ticketTTL = 2 * time.Minute
 	now := clock.Now(s.clock).UnixMilli()
-	exp := now + int64(2*time.Minute/time.Millisecond)
+	exp := now + int64(ticketTTL/time.Millisecond)
 	tok := randomHex(24)
-
-	s.ticketMu.Lock()
-	for k, v := range s.tickets {
-		if v.ExpiresAt <= now {
-			delete(s.tickets, k)
-		}
-	}
-	s.tickets[tok] = collabTicket{
+	ticket := collabTicket{
 		SpaceID:   spaceID,
 		NodeID:    nodeID,
 		AccountID: actor.AccountID,
 		ReadOnly:  readOnly,
 		ExpiresAt: exp,
 	}
-	s.ticketMu.Unlock()
+	if err := s.storeTicket(ctx, tok, ticket, ticketTTL); err != nil {
+		return api.CollabSession{}, api.ErrUnavailable
+	}
 
 	return api.CollabSession{
 		SpaceID:      spaceID,
@@ -771,8 +890,11 @@ func (s *Store) ArchiveCollabSnapshot(ctx context.Context, spaceID, nodeID, cont
 	if !cfg.CollabEnabled {
 		return api.ArchiveResult{}, api.ErrDisabled
 	}
-	node, err := s.requireCap(ctx, spaceID, nodeID, actor, "edit")
+	node, dec, err := s.requireCap(ctx, spaceID, nodeID, actor, "edit")
 	if err != nil {
+		return api.ArchiveResult{}, err
+	}
+	if err := s.requireNotApprovalGated(ctx, spaceID, nodeID, node, actor, dec); err != nil {
 		return api.ArchiveResult{}, err
 	}
 	if s.blobs == nil || s.versionWriter == nil {
@@ -782,11 +904,11 @@ func (s *Store) ArchiveCollabSnapshot(ctx context.Context, spaceID, nodeID, cont
 	if contentText == "" {
 		if st, dsErr := s.ds(); dsErr == nil {
 			var rec collabDocRecord
-			if found, _ := st.Collection(colCollabDocs).FindOne(
+			if found, fErr := st.Collection(colCollabDocs).FindOne(
 				ctx,
 				datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
 				&rec,
-			); found {
+			); fErr == nil && found {
 				contentText = rec.SnapshotText
 			}
 		}
@@ -820,6 +942,7 @@ func (s *Store) ArchiveCollabSnapshot(ctx context.Context, spaceID, nodeID, cont
 		return api.ArchiveResult{}, err
 	}
 	if st, dsErr := s.ds(); dsErr == nil {
+		// Recording lastArchivedAt after a committed version is best-effort metadata; the version itself is durable.
 		_, _ = st.Collection(colCollabDocs).UpdateOne(
 			ctx,
 			datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
@@ -827,6 +950,7 @@ func (s *Store) ArchiveCollabSnapshot(ctx context.Context, spaceID, nodeID, cont
 				Set("spaceId", spaceID).
 				Set("nodeId", nodeID).
 				Set("snapshotText", contentText).
+				Set("lastActorId", actor.AccountID).
 				Set("lastArchivedAt", now).
 				Set("updatedAt", now),
 			datastore.WithUpsert(true),
@@ -842,9 +966,113 @@ func (s *Store) ArchiveCollabSnapshot(ctx context.Context, spaceID, nodeID, cont
 	}, nil
 }
 
+// ArchiveDirtyCollabDocs periodically persists collaborative snapshots modified since their
+// last archival into official file version history while respecting approval policies and locks.
+func (s *Store) ArchiveDirtyCollabDocs(ctx context.Context) (int, error) {
+	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
+	if !cfg.CollabEnabled || s.blobs == nil || s.versionWriter == nil || s.metadata == nil {
+		return 0, nil
+	}
+	st, err := s.ds()
+	if err != nil {
+		return 0, err
+	}
+	docs, err := datastore.FindAll[collabDocRecord](
+		ctx,
+		st.Collection(colCollabDocs),
+		datastore.Ne("snapshotText", ""),
+		datastore.WithSort(datastore.SortKey{Field: "updatedAt"}),
+		datastore.WithLimit(100),
+	)
+	if err != nil {
+		return 0, err
+	}
+	archived := 0
+	// rtt-guard:bounded background archive batch capped at 100 dirty docs per scheduled tick
+	for _, rec := range docs {
+		if ctx.Err() != nil {
+			return archived, ctx.Err()
+		}
+		if rec.SnapshotText == "" || rec.UpdatedAt <= rec.LastArchivedAt {
+			continue
+		}
+		node, nErr := s.metadata.GetNodeDetail(ctx, rec.SpaceID, rec.NodeID)
+		if nErr != nil || !node.Exists {
+			continue
+		}
+		if s.policyEval != nil {
+			pol, pErr := s.policyEval.EffectiveNodePolicy(ctx, rec.SpaceID, node.NodeID, node.AncestorIDs)
+			if pErr != nil || pol.ApprovalRequired {
+				continue
+			}
+		}
+		actorID := rec.LastActorID
+		if actorID == "" {
+			actorID = "system:collab-archive"
+		}
+		if s.checker != nil {
+			chk, cErr := s.checker.CheckWriteAllowed(ctx, rec.SpaceID, rec.NodeID, actorID)
+			if cErr != nil || !chk.Allowed {
+				continue
+			}
+		}
+		now := clock.Now(s.clock).UnixMilli()
+		mt := node.MIMEType
+		if mt == "" {
+			mt = "text/markdown"
+		}
+		blob, bErr := s.blobs.PutBytes(ctx, []byte(rec.SnapshotText), mt, actorID, now)
+		if bErr != nil {
+			continue
+		}
+		if _, cErr := s.versionWriter.CommitFileVersion(ctx, CommitFileInput{
+			SpaceID:        rec.SpaceID,
+			NodeID:         rec.NodeID,
+			ParentID:       node.ParentID,
+			Name:           node.Name,
+			BaseVersionNo:  node.CurrentVersionNo,
+			BlobHash:       blob.SHA256,
+			MIMEType:       mt,
+			ChangeNote:     "Scheduled collaborative snapshot archive",
+			Source:         "collab_auto_archive",
+			ActorAccountID: actorID,
+			Now:            now,
+		}); cErr != nil {
+			continue
+		}
+		// Advance archival watermark only when the snapshot has not been overwritten concurrently.
+		_, _ = st.Collection(colCollabDocs).UpdateOne(
+			ctx,
+			datastore.And(
+				datastore.Eq("spaceId", rec.SpaceID),
+				datastore.Eq("nodeId", rec.NodeID),
+				datastore.Eq("updatedAt", rec.UpdatedAt),
+			),
+			datastore.NewUpdate().Set("lastArchivedAt", now),
+		)
+		archived++
+	}
+	return archived, nil
+}
+
+// AllowedOrigins returns normalized cross-origin WebSocket origins configured for collaboration.
+func (s *Store) AllowedOrigins(ctx context.Context) []string {
+	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
+	if len(cfg.AllowedOrigins) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(cfg.AllowedOrigins))
+	for _, raw := range cfg.AllowedOrigins {
+		if trimmed := strings.TrimSpace(strings.ToLower(raw)); trimmed != "" {
+			out = append(out, strings.TrimRight(trimmed, "/"))
+		}
+	}
+	return out
+}
+
 // JoinCollabRoom consumes a single-use ticket and reserves a participant slot.
 func (s *Store) JoinCollabRoom(ctx context.Context, spaceID, nodeID, ticket string) (api.CollabPeer, error) {
-	t, ok := s.consumeTicket(spaceID, nodeID, ticket)
+	t, ok := s.consumeTicket(ctx, spaceID, nodeID, ticket)
 	if !ok {
 		return nil, api.ErrInvalidTicket
 	}
@@ -878,7 +1106,7 @@ func (p *collabPeer) History(ctx context.Context) ([][]byte, error) {
 
 func (p *collabPeer) SaveSnapshot(ctx context.Context, text string) {
 	if !p.readOnly {
-		p.store.saveSnapshotText(ctx, p.room.spaceID, p.room.nodeID, text)
+		p.store.saveSnapshotText(ctx, p.room.spaceID, p.room.nodeID, p.accountID, text)
 	}
 }
 
@@ -917,7 +1145,7 @@ func (s *Store) Drain(_ context.Context, _ time.Duration) error {
 	for _, r := range rooms {
 		r.mu.Lock()
 		for id, p := range r.peers {
-			close(p.send)
+			p.closeSend()
 			delete(r.peers, id)
 		}
 		unsub := r.unsubscribe
@@ -930,12 +1158,86 @@ func (s *Store) Drain(_ context.Context, _ time.Duration) error {
 	return nil
 }
 
-func (s *Store) consumeTicket(spaceID, nodeID, tok string) (collabTicket, bool) {
+const collabTicketCachePrefix = "locks:collab-ticket:"
+
+func (s *Store) resolveRemoteCache() cache.RemoteStore {
+	if s == nil || s.cacheRouter == nil {
+		return nil
+	}
+	if rc := s.cacheRouter.For(OwnerID); cache.IsActive(rc) {
+		return rc
+	}
+	return nil
+}
+
+func (s *Store) storeTicket(ctx context.Context, tok string, ticket collabTicket, ttl time.Duration) error {
+	if rc := s.resolveRemoteCache(); rc != nil {
+		raw, err := json.Marshal(wireCollabTicket{
+			SpaceID:   ticket.SpaceID,
+			NodeID:    ticket.NodeID,
+			AccountID: ticket.AccountID,
+			ReadOnly:  ticket.ReadOnly,
+			ExpiresAt: ticket.ExpiresAt,
+		})
+		if err != nil {
+			return err
+		}
+		if err := rc.Set(ctx, collabTicketCachePrefix+tok, raw, ttl); err == nil {
+			return nil
+		}
+	}
+	now := clock.Now(s.clock).UnixMilli()
+	s.ticketMu.Lock()
+	for k, v := range s.tickets {
+		if v.ExpiresAt <= now {
+			delete(s.tickets, k)
+		}
+	}
+	// Bound local fallback map size under abuse.
+	if len(s.tickets) >= 4096 {
+		for k := range s.tickets {
+			delete(s.tickets, k)
+			if len(s.tickets) < 3072 {
+				break
+			}
+		}
+	}
+	s.tickets[tok] = ticket
+	s.ticketMu.Unlock()
+	return nil
+}
+
+func (s *Store) consumeTicket(ctx context.Context, spaceID, nodeID, tok string) (collabTicket, bool) {
 	tok = strings.TrimSpace(tok)
 	if tok == "" {
 		return collabTicket{}, false
 	}
 	now := clock.Now(s.clock).UnixMilli()
+	if rc := s.resolveRemoteCache(); rc != nil {
+		key := collabTicketCachePrefix + tok
+		raw, found, err := rc.Get(ctx, key)
+		if err == nil && found {
+			// Single-use ticket: delete immediately; fail closed if delete cannot be confirmed.
+			if delErr := rc.Delete(ctx, key); delErr != nil {
+				return collabTicket{}, false
+			}
+			var w wireCollabTicket
+			if json.Unmarshal(raw, &w) != nil {
+				return collabTicket{}, false
+			}
+			t := collabTicket{
+				SpaceID:   w.SpaceID,
+				NodeID:    w.NodeID,
+				AccountID: w.AccountID,
+				ReadOnly:  w.ReadOnly,
+				ExpiresAt: w.ExpiresAt,
+			}
+			if t.ExpiresAt <= now || t.SpaceID != spaceID || t.NodeID != nodeID {
+				return collabTicket{}, false
+			}
+			return t, true
+		}
+	}
 	s.ticketMu.Lock()
 	defer s.ticketMu.Unlock()
 	t, ok := s.tickets[tok]
@@ -997,7 +1299,7 @@ func (s *Store) leaveRoom(room *collabRoom, peerID string) {
 	s.roomMu.Lock()
 	room.mu.Lock()
 	if p, ok := room.peers[peerID]; ok {
-		close(p.send)
+		p.closeSend()
 		delete(room.peers, peerID)
 	}
 	var unsub func()
@@ -1037,6 +1339,9 @@ func (r *collabRoom) broadcastLocal(excludePeerID string, data []byte) {
 		select {
 		case p.send <- data:
 		default:
+			// Never silently drop CRDT frames: disconnect slow peers so they reconnect and replay full state.
+			delete(r.peers, id)
+			p.closeSend()
 		}
 	}
 }
@@ -1048,12 +1353,14 @@ func (s *Store) appendUpdate(ctx context.Context, spaceID, nodeID, actorID strin
 	}
 	now := clock.Now(s.clock).UnixMilli()
 	var doc collabDocRecord
+	// Sequence increment failures fall back to timestamp ordering so live relay continues.
 	_, _ = st.Collection(colCollabDocs).FindOneAndUpdate(
 		ctx,
 		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
 		datastore.NewUpdate().
 			Set("spaceId", spaceID).
 			Set("nodeId", nodeID).
+			Set("lastActorId", actorID).
 			Set("updatedAt", now).
 			Inc("lastSeq", int64(1)),
 		&doc,
@@ -1064,32 +1371,108 @@ func (s *Store) appendUpdate(ctx context.Context, spaceID, nodeID, actorID strin
 	if seq <= 0 {
 		seq = now
 	}
-	_ = st.Collection(colCollabUpdates).Insert(ctx, collabUpdateRecord{
+	// Best-effort durable log write alongside real-time broadcast.
+	if insErr := st.Collection(colCollabUpdates).Insert(ctx, collabUpdateRecord{
 		SpaceID:    spaceID,
 		NodeID:     nodeID,
 		Seq:        seq,
 		ActorID:    actorID,
 		PayloadB64: base64.StdEncoding.EncodeToString(frame),
 		CreatedAt:  now,
-	})
-	if maxHistory > 0 && seq > int64(maxHistory) {
-		_, _ = st.Collection(colCollabUpdates).DeleteMany(
-			ctx,
-			datastore.And(
-				datastore.Eq("spaceId", spaceID),
-				datastore.Eq("nodeId", nodeID),
-				datastore.Lt("seq", seq-int64(maxHistory)),
-			),
-		)
+	}); insErr != nil {
+		return
+	}
+	if maxHistory > 0 && seq-doc.CompactedUpToSeq > int64(maxHistory) {
+		keepTail := int64(maxHistory) / 2
+		if keepTail < 1 {
+			keepTail = 1
+		}
+		cutoff := seq - keepTail
+		if cutoff > doc.CompactedUpToSeq {
+			s.compactUpdatesUpTo(ctx, st, spaceID, nodeID, cutoff, now)
+		}
 	}
 }
 
-func (s *Store) saveSnapshotText(ctx context.Context, spaceID, nodeID, text string) {
+func (s *Store) compactUpdatesUpTo(ctx context.Context, st datastore.Store, spaceID, nodeID string, cutoff, now int64) {
+	s.compactMu.Lock()
+	defer s.compactMu.Unlock()
+
+	var doc collabDocRecord
+	found, err := st.Collection(colCollabDocs).FindOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
+		&doc,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil || !found || cutoff <= doc.CompactedUpToSeq {
+		return
+	}
+	rows, err := datastore.FindAll[collabUpdateRecord](
+		ctx,
+		st.Collection(colCollabUpdates),
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+			datastore.Gt("seq", doc.CompactedUpToSeq),
+			datastore.Lte("seq", cutoff),
+		),
+		datastore.WithSort(datastore.SortKey{Field: "seq"}),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil || len(rows) == 0 {
+		return
+	}
+	var base []byte
+	if doc.CompactedStateB64 != "" {
+		if decoded, dErr := base64.StdEncoding.DecodeString(doc.CompactedStateB64); dErr == nil {
+			base = decoded
+		}
+	}
+	frames := make([][]byte, 0, len(rows))
+	var maxSeq int64
+	for _, r := range rows {
+		if r.Seq > maxSeq {
+			maxSeq = r.Seq
+		}
+		if raw, dErr := base64.StdEncoding.DecodeString(r.PayloadB64); dErr == nil && len(raw) > 0 {
+			frames = append(frames, raw)
+		}
+	}
+	merged, ok := compactYjsUpdates(base, frames)
+	if !ok {
+		// Do not delete rows if none could be compacted into a valid Yjs CRDT state.
+		return
+	}
+	// Persist the compacted Yjs state BEFORE pruning compacted rows so crashes never lose history.
+	if _, uErr := st.Collection(colCollabDocs).UpdateOne(
+		ctx,
+		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
+		datastore.NewUpdate().
+			Set("compactedStateB64", base64.StdEncoding.EncodeToString(merged)).
+			Set("compactedUpToSeq", maxSeq).
+			Set("updatedAt", now),
+	); uErr != nil {
+		return
+	}
+	// Pruned rows are already merged into compactedStateB64; cleanup failure will retry on next compaction.
+	_, _ = st.Collection(colCollabUpdates).DeleteMany(
+		ctx,
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+			datastore.Lte("seq", maxSeq),
+		),
+	)
+}
+
+func (s *Store) saveSnapshotText(ctx context.Context, spaceID, nodeID, actorID, text string) {
 	st, err := s.ds()
 	if err != nil {
 		return
 	}
 	now := clock.Now(s.clock).UnixMilli()
+	// Client snapshot caching is best-effort; Yjs update log remains authoritative.
 	_, _ = st.Collection(colCollabDocs).UpdateOne(
 		ctx,
 		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
@@ -1097,6 +1480,7 @@ func (s *Store) saveSnapshotText(ctx context.Context, spaceID, nodeID, text stri
 			Set("spaceId", spaceID).
 			Set("nodeId", nodeID).
 			Set("snapshotText", text).
+			Set("lastActorId", actorID).
 			Set("updatedAt", now),
 		datastore.WithUpsert(true),
 	)
@@ -1107,9 +1491,35 @@ func (s *Store) loadPersistedUpdates(ctx context.Context, spaceID, nodeID string
 	if err != nil {
 		return nil, err
 	}
-	cur, err := st.Collection(colCollabUpdates).Find(
+	out := make([][]byte, 0)
+	var doc collabDocRecord
+	var compactedUpTo int64
+	if found, dErr := st.Collection(colCollabDocs).FindOne(
 		ctx,
 		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID)),
+		&doc,
+		datastore.WithOnePrimaryRead(),
+	); dErr == nil && found {
+		compactedUpTo = doc.CompactedUpToSeq
+		if doc.CompactedStateB64 != "" {
+			if raw, bErr := base64.StdEncoding.DecodeString(doc.CompactedStateB64); bErr == nil && len(raw) > 0 {
+				if frame := wrapYjsUpdateFrame(raw); len(frame) > 0 {
+					out = append(out, frame)
+				}
+			}
+		}
+	}
+	filter := datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID))
+	if compactedUpTo > 0 {
+		filter = datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+			datastore.Gt("seq", compactedUpTo),
+		)
+	}
+	cur, err := st.Collection(colCollabUpdates).Find(
+		ctx,
+		filter,
 		datastore.WithSort(datastore.SortKey{Field: "seq"}),
 		datastore.WithLimit(int64(limit)),
 	)
@@ -1120,7 +1530,6 @@ func (s *Store) loadPersistedUpdates(ctx context.Context, spaceID, nodeID string
 		// Release datastore cursor after loading Yjs update history.
 		_ = cur.Close(ctx)
 	}()
-	out := make([][]byte, 0)
 	for cur.Next(ctx) {
 		var rec collabUpdateRecord
 		if err := cur.Decode(&rec); err != nil {

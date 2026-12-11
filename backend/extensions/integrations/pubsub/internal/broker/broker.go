@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/nats-io/nats.go"
 	"github.com/redis/go-redis/v9"
@@ -55,7 +56,33 @@ type Broker struct {
 	redisClient *redis.Client
 	natsConn    *nats.Conn
 
+	publishedTotal atomic.Int64
+	deliveredTotal atomic.Int64
+	droppedTotal   atomic.Int64
+
 	wg sync.WaitGroup
+}
+
+// Stats returns live active channel/subscriber counts and publish/drop metrics.
+func (b *Broker) Stats(context.Context) (realtime.BrokerStats, error) {
+	b.mu.RLock()
+	chans := int64(len(b.memSubs))
+	var subs int64
+	for _, m := range b.memSubs {
+		subs += int64(len(m))
+	}
+	subs += int64(len(b.extSubs))
+	drv := string(b.cfg.Driver)
+	b.mu.RUnlock()
+	return realtime.BrokerStats{
+		Driver:            drv,
+		ActiveChannels:    chans,
+		ActiveSubscribers: subs,
+		PublishedTotal:    b.publishedTotal.Load(),
+		DeliveredTotal:    b.deliveredTotal.Load(),
+		DroppedTotal:      b.droppedTotal.Load(),
+		Supported:         true,
+	}, nil
 }
 
 // New constructs a Broker without performing network I/O or spawning goroutines.

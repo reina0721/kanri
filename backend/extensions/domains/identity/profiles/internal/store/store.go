@@ -207,7 +207,7 @@ func Descriptor() storage.DomainDescriptor {
 		OwnerID:     OwnerID,
 		Group:       "identity",
 		DefaultRole: storage.RoleData,
-		Needs:       []storage.StoreKind{storage.KindDatastore},
+		Needs:       []storage.StoreKind{storage.KindDatastore, storage.KindBlob},
 		Collections: []string{colUserInfos, colUserSettings},
 		TxPartners:  []string{"domains.accounts"},
 		Order:       21,

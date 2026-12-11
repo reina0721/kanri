@@ -238,7 +238,16 @@
           "slot": "jobs.handlers",
           "major": 1,
           "ids": [
-            "preview.render"
+            "preview.render",
+            "preview.artifact-evict"
+          ]
+        },
+        {
+          "to": "in.Schedules",
+          "slot": "jobs.schedules",
+          "major": 1,
+          "ids": [
+            "preview.artifact-evict-schedule"
           ]
         },
         {
@@ -246,7 +255,8 @@
           "slot": "domainevents.listeners",
           "major": 1,
           "ids": [
-            "preview.prewarm"
+            "preview.prewarm",
+            "preview.purge-cleanup"
           ]
         }
       ]

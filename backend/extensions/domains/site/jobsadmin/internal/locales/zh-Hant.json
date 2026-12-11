@@ -1,6 +1,8 @@
 {
-  "jobsadmin.invalid_input": "任務查詢或手動觸發參數無效。",
-  "jobsadmin.rate_limited": "觸發任務的請求過於頻繁，請稍後再試。",
+  "jobsadmin.invalid_input": "任務查詢或控制參數無效。",
+  "jobsadmin.invalid_state": "任務目前狀態不允許執行此操作。",
+  "jobsadmin.job_not_found": "找不到指定的背景任務。",
+  "jobsadmin.rate_limited": "操作任務的請求過於頻繁，請稍後再試。",
   "jobsadmin.schedule_not_found": "找不到指定的排程任務。",
   "jobsadmin.unavailable": "背景任務服務暫時無法使用，請稍後再試。"
 }

@@ -13,13 +13,15 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ConflictMergeModal } from '@/features/editor/ConflictMergeModal'
-import MarkdownEditor, { type MarkdownEditorRef } from '@/features/editor/MarkdownEditor'
+import type { MarkdownEditorRef } from '@/features/editor/MarkdownEditor'
 import { useExternalUnloadBlocker } from '@/features/editor/useExternalUnloadBlocker'
 import { extractTocEntries } from '@/features/preview/extractTocEntries'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
+import { TocDropdownButton } from '@/features/preview/TocDropdownButton'
 import { TocSidePanel } from '@/features/preview/TocSidePanel'
 import { useHeadingsSection } from '@/features/preview/useHeadingsSection'
+import { clearLocalDraft, loadLocalDraft, saveLocalDraft, type LocalDraftRecord } from '@/lib/draftStorage'
 import { resolveApiUrl } from '@/lib/api/client'
 import { isConflictError, isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
@@ -41,12 +43,14 @@ import {
   Tag,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
+
+const MarkdownEditor = lazy(() => import('@/features/editor/MarkdownEditor'))
 
 interface DocumentViewProps {
   space: Space
@@ -88,8 +92,10 @@ export function DocumentView({
   const [serverConflictContent, setServerConflictContent] = useState('')
   const [serverConflictVersion, setServerConflictVersion] = useState(1)
 
-  // Unsaved leave guard
+  // Unsaved leave guard & local draft recovery
   const [exitGuardOpen, setExitGuardOpen] = useState(false)
+  const [recoverableDraft, setRecoverableDraft] = useState<LocalDraftRecord | null>(null)
+  const [editorResetRev, setEditorResetRev] = useState(0)
 
   // Inline tags
   const [tags, setTags] = useState<string[]>(node.tags ?? [])
@@ -121,6 +127,14 @@ export function DocumentView({
         if (signal?.aborted) return
         setDoc(data)
         setDraft(data.content)
+        const saved = await loadLocalDraft(space.spaceId, node.nodeId)
+        if (!signal?.aborted) {
+          if (saved && saved.content !== data.content) {
+            setRecoverableDraft(saved)
+          } else {
+            setRecoverableDraft(null)
+          }
+        }
       } catch (err) {
         if (signal?.aborted) return
         setLoadError(mapApiError(err, t('common.unknownError')).message)
@@ -152,9 +166,33 @@ export function DocumentView({
     setSearchParams({})
   }
 
+  // Autosave dirty draft locally to IndexedDB (with localStorage fallback)
+  useEffect(() => {
+    if (!isEditing || !doc || draft === doc.content) return
+    const timer = window.setTimeout(() => {
+      void saveLocalDraft(space.spaceId, node.nodeId, doc.versionNo, draft)
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [isEditing, doc, draft, space.spaceId, node.nodeId])
+
+  const restoreRecoveredDraft = () => {
+    if (!recoverableDraft) return
+    setDraft(recoverableDraft.content)
+    setRecoverableDraft(null)
+    setEditorResetRev((r) => r + 1)
+    toast.success(t('viewer.draftRestored'))
+  }
+
+  const discardRecoveredDraft = () => {
+    setRecoverableDraft(null)
+    void clearLocalDraft(space.spaceId, node.nodeId)
+  }
+
   const confirmExitEdit = () => {
     setExitGuardOpen(false)
     if (doc) setDraft(doc.content)
+    setRecoverableDraft(null)
+    void clearLocalDraft(space.spaceId, node.nodeId)
     setSearchParams({})
   }
 
@@ -189,6 +227,8 @@ export function DocumentView({
         setDraft(contentToSave)
         setChangeNote('')
         setConflictOpen(false)
+        setRecoverableDraft(null)
+        void clearLocalDraft(space.spaceId, node.nodeId)
         toast.success(
           t('viewer.savedToast', { version: updated.currentVersionNo ?? doc.versionNo + 1 }),
         )
@@ -381,20 +421,45 @@ export function DocumentView({
           </div>
         </div>
 
+        {recoverableDraft && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-900 dark:text-amber-200"
+            data-testid="editor-draft-recovery-banner"
+          >
+            <span>{t('viewer.draftFoundBanner')}</span>
+            <div className="flex items-center gap-1.5">
+              <Button size="sm" variant="secondary" className="h-7 text-xs" onClick={restoreRecoveredDraft}>
+                {t('viewer.draftRestoreBtn')}
+              </Button>
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={discardRecoveredDraft}>
+                {t('viewer.draftDiscardBtn')}
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className="min-h-0 flex-1 overflow-hidden">
-          <MarkdownEditor
-            ref={editorRef}
-            key={`${node.nodeId}-${doc.versionNo}`}
-            initialValue={draft}
-            onChange={setDraft}
-            spaceId={space.spaceId}
-            nodeId={node.nodeId}
-            parentId={node.parentId}
-            spaceFileLimit={space.maxFileSizeBytes}
-            path={`s/${space.spaceId}/node/${node.nodeId}`}
-            mode={isMd ? 'markdown' : 'code'}
-            language={editorLanguage}
-          />
+          <Suspense
+            fallback={
+              <div className="flex h-full items-center justify-center text-muted-foreground">
+                <Loader2 className="size-6 animate-spin" />
+              </div>
+            }
+          >
+            <MarkdownEditor
+              ref={editorRef}
+              key={`${node.nodeId}-${doc.versionNo}-${editorResetRev}`}
+              initialValue={draft}
+              onChange={setDraft}
+              spaceId={space.spaceId}
+              nodeId={node.nodeId}
+              parentId={node.parentId}
+              spaceFileLimit={space.maxFileSizeBytes}
+              path={`s/${space.spaceId}/node/${node.nodeId}`}
+              mode={isMd ? 'markdown' : 'code'}
+              language={editorLanguage}
+            />
+          </Suspense>
         </div>
 
         <ConflictMergeModal
@@ -499,6 +564,11 @@ export function DocumentView({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {isMd && tocEntries.length > 0 && (
+            <div className="xl:hidden" data-testid="doc-mobile-toc">
+              <TocDropdownButton sections={[headingsSection]} />
+            </div>
+          )}
           <Button
             size="sm"
             variant="ghost"

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Archive,
   CheckCircle2,
   ClipboardCheck,
   Download,
@@ -10,6 +11,7 @@ import {
   Loader2,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Wrench,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -26,7 +28,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -48,6 +52,14 @@ function downloadReportJson(report: adminAPI.MaintenanceReportRecord) {
   URL.revokeObjectURL(url)
 }
 
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+  const val = bytes / 1024 ** idx
+  return `${val >= 100 || idx === 0 ? Math.round(val) : val.toFixed(1)} ${units[idx]}`
+}
+
 export function MaintenancePanel() {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -62,6 +74,13 @@ export function MaintenancePanel() {
   const [latestReport, setLatestReport] = useState<adminAPI.MaintenanceReportRecord | null>(null)
   const [viewingReport, setViewingReport] = useState<adminAPI.MaintenanceReportRecord | null>(null)
   const [confirmApplyOpen, setConfirmApplyOpen] = useState(false)
+
+  // Coordinated backups state
+  const [backupTargetStore, setBackupTargetStore] = useState('')
+  const [backupIncludeBlobs, setBackupIncludeBlobs] = useState(false)
+  const [creatingBackup, setCreatingBackup] = useState(false)
+  const [verifyingBackupId, setVerifyingBackupId] = useState<string | null>(null)
+  const [verifyResult, setVerifyResult] = useState<adminAPI.BackupVerifyResult | null>(null)
 
   const targetsQ = useQuery({
     queryKey: ['admin-maintenance-targets'],
@@ -78,6 +97,57 @@ export function MaintenancePanel() {
         pageSize: 20,
       }),
   })
+
+  const backupsQ = useQuery({
+    queryKey: ['admin-maintenance-backups'],
+    queryFn: () => adminAPI.listMaintenanceBackups({ page: 1, pageSize: 20 }),
+    retry: false,
+  })
+
+  const handleCreateBackup = async () => {
+    const tok = bearerToken.trim()
+    if (!tok) {
+      toast.error(t('elevated.unlockRequired'))
+      return
+    }
+    setCreatingBackup(true)
+    try {
+      const rec = await adminAPI.createMaintenanceBackup(tok, {
+        targetBlobStoreId: backupTargetStore.trim() || undefined,
+        includeBlobs: backupIncludeBlobs,
+      })
+      toast.success(t('system.maintenance.backups.createdToast', { id: rec.backupId }))
+      void qc.invalidateQueries({ queryKey: ['admin-maintenance-backups'] })
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setCreatingBackup(false)
+    }
+  }
+
+  const handleVerifyBackup = async (backupId: string) => {
+    const tok = bearerToken.trim()
+    if (!tok) {
+      toast.error(t('elevated.unlockRequired'))
+      return
+    }
+    setVerifyingBackupId(backupId)
+    try {
+      const res = await adminAPI.verifyMaintenanceRestore(tok, backupId)
+      setVerifyResult(res)
+      if (res.valid) {
+        toast.success(
+          t('system.maintenance.backups.verifyValidToast', { artifacts: res.verifiedArtifacts }),
+        )
+      } else {
+        toast.error(t('system.maintenance.backups.verifyFailedToast'))
+      }
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setVerifyingBackupId(null)
+    }
+  }
 
   const handleRun = async (mode: 'inspect' | 'plan' | 'apply' | 'verify' | 'retention') => {
     if (mode === 'apply' && !bearerToken.trim()) {
@@ -123,6 +193,7 @@ export function MaintenancePanel() {
   const retentions = targets?.retentions ?? []
   const checkpoints = targets?.checkpoints ?? []
   const reports = reportsQ.data?.items ?? []
+  const backups = backupsQ.data?.items ?? []
 
   return (
     <div className='space-y-5' data-testid='system-maintenance-panel'>
@@ -342,6 +413,172 @@ export function MaintenancePanel() {
           </CardContent>
         </Card>
       )}
+
+      {/* Coordinated Consistent Backups & Restore Verification */}
+      <Card data-testid='maintenance-backups-card'>
+        <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-2 pb-3'>
+          <div>
+            <CardTitle className='flex items-center gap-2 text-base'>
+              <Archive className='size-4 text-primary' />
+              <span>{t('system.maintenance.backups.title')}</span>
+            </CardTitle>
+            <CardDescription className='text-xs'>
+              {t('system.maintenance.backups.desc')}
+            </CardDescription>
+          </div>
+          <Button
+            size='sm'
+            variant='outline'
+            onClick={() => void backupsQ.refetch()}
+            disabled={backupsQ.isFetching}
+          >
+            <RefreshCw
+              className={`mr-1.5 size-3.5 ${backupsQ.isFetching ? 'animate-spin' : ''}`}
+            />
+            {t('common.refresh')}
+          </Button>
+        </CardHeader>
+        <CardContent className='space-y-4'>
+          <div className='flex flex-wrap items-end gap-3 rounded-lg border bg-muted/20 p-3'>
+            <div className='min-w-[200px] flex-1 space-y-1'>
+              <Label className='text-xs'>{t('system.maintenance.backups.targetStoreLabel')}</Label>
+              <Input
+                value={backupTargetStore}
+                onChange={(e) => setBackupTargetStore(e.target.value)}
+                placeholder={t('system.maintenance.backups.targetStorePlaceholder')}
+                className='h-8 font-mono text-xs'
+              />
+            </div>
+            <div className='flex items-center gap-2 rounded-md border bg-background px-3 py-1.5'>
+              <Switch
+                id='backup-include-blobs'
+                checked={backupIncludeBlobs}
+                onCheckedChange={setBackupIncludeBlobs}
+              />
+              <Label htmlFor='backup-include-blobs' className='cursor-pointer text-xs'>
+                {t('system.maintenance.backups.includeBlobs')}
+              </Label>
+            </div>
+            <Button
+              type='button'
+              size='sm'
+              disabled={creatingBackup || !bearerToken.trim()}
+              onClick={() => void handleCreateBackup()}
+              data-testid='maintenance-create-backup-btn'
+            >
+              {creatingBackup ? (
+                <Loader2 className='mr-1.5 size-3.5 animate-spin' />
+              ) : (
+                <Archive className='mr-1.5 size-3.5' />
+              )}
+              {t('system.maintenance.backups.createBtn')}
+            </Button>
+          </div>
+
+          {verifyResult && (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                verifyResult.valid
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+                  : 'border-destructive/30 bg-destructive/10 text-destructive'
+              }`}
+              data-testid='maintenance-backup-verify-result'
+            >
+              <div className='flex items-center gap-2'>
+                <ShieldCheck className='size-4 shrink-0' />
+                <span className='font-mono'>{verifyResult.backupId}</span>
+                <span>
+                  {verifyResult.valid
+                    ? t('system.maintenance.backups.verifyValidToast', {
+                        artifacts: verifyResult.verifiedArtifacts,
+                      })
+                    : t('system.maintenance.backups.verifyFailedToast')}
+                </span>
+              </div>
+              {((verifyResult.missingArtifacts?.length ?? 0) > 0 ||
+                (verifyResult.corruptedArtifacts?.length ?? 0) > 0) && (
+                <span className='font-mono text-[11px]'>
+                  missing={verifyResult.missingArtifacts?.length ?? 0} · corrupt=
+                  {verifyResult.corruptedArtifacts?.length ?? 0}
+                </span>
+              )}
+            </div>
+          )}
+
+          <div className='rounded-md border'>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>ID</TableHead>
+                  <TableHead>{t('common.status')}</TableHead>
+                  <TableHead>{t('system.maintenance.backups.colArtifacts')}</TableHead>
+                  <TableHead>{t('system.maintenance.backups.colSize')}</TableHead>
+                  <TableHead>{t('auditLogs.colTime')}</TableHead>
+                  <TableHead className='text-right'>{t('common.actions')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {backups.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={6}
+                      className='py-6 text-center text-xs text-muted-foreground'
+                    >
+                      {backupsQ.isLoading ? t('common.loading') : t('common.empty')}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  backups.map((bk) => (
+                    <TableRow key={bk.backupId}>
+                      <TableCell className='font-mono text-xs'>
+                        <div>{bk.backupId}</div>
+                        <div className='text-[10px] text-muted-foreground'>
+                          {bk.targetBlobStoreId}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={bk.status === 'failed' ? 'destructive' : 'secondary'}
+                          className='text-[10px]'
+                        >
+                          {bk.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className='font-mono text-xs'>
+                        {bk.artifacts?.length ?? 0}
+                        {bk.includeBlobs ? ' (+blobs)' : ''}
+                      </TableCell>
+                      <TableCell className='font-mono text-xs'>
+                        {formatBytes(bk.totalBytes)}
+                      </TableCell>
+                      <TableCell className='whitespace-nowrap text-xs text-muted-foreground'>
+                        {new Date(bk.createdAt).toLocaleString()}
+                      </TableCell>
+                      <TableCell className='text-right'>
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          className='h-7 text-xs'
+                          disabled={verifyingBackupId === bk.backupId || !bearerToken.trim()}
+                          onClick={() => void handleVerifyBackup(bk.backupId)}
+                          data-testid={`maintenance-verify-backup-${bk.backupId}`}
+                        >
+                          {verifyingBackupId === bk.backupId ? (
+                            <Loader2 className='mr-1 size-3 animate-spin' />
+                          ) : (
+                            <ShieldCheck className='mr-1 size-3' />
+                          )}
+                          {t('system.maintenance.backups.verifyBtn')}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Unified CLI & Console Diagnostic Report History */}
       <Card>

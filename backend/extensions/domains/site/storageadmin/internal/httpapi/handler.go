@@ -6,9 +6,12 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/storageadmin/internal/locales"
+	"github.com/reina0721/kanri/backend/extensions/domains/site/storageadmin/internal/mobility"
 )
 
 const (
@@ -23,6 +26,10 @@ type Guard interface {
 
 type Dependencies struct {
 	Manager   storage.TopologyManager
+	Mobility  *mobility.Engine
+	Inventory mobility.BlobInventory
+	Enqueuer  jobs.Enqueuer
+	Clock     clock.Source
 	Guard     Guard
 	Responder transport.Responder
 	Audit     audit.Recorder
@@ -44,6 +51,21 @@ func (h *Handler) Register(routes transport.Routes) error {
 		{ID: "DELETE /api/v1/admin/storage/stores/{storeId}", Method: http.MethodDelete, Path: "/api/v1/admin/storage/stores/{storeId}", OperationOwner: "storageadmin", OperationName: "DELETE /api/v1/admin/storage/stores/{storeId}", Permission: PermStorageWrite, Handle: h.DeleteStore()},
 		{ID: "POST /api/v1/admin/storage/bindings/preview", Method: http.MethodPost, Path: "/api/v1/admin/storage/bindings/preview", OperationOwner: "storageadmin", OperationName: "POST /api/v1/admin/storage/bindings/preview", Permission: PermStorageWrite, Handle: h.PreviewBindings()},
 		{ID: "PUT /api/v1/admin/storage/bindings", Method: http.MethodPut, Path: "/api/v1/admin/storage/bindings", OperationOwner: "storageadmin", OperationName: "PUT /api/v1/admin/storage/bindings", Permission: PermStorageWrite, Handle: h.ApplyBindings()},
+		{ID: "GET /api/v1/admin/storage/stores/{storeId}/telemetry", Method: http.MethodGet, Path: "/api/v1/admin/storage/stores/{storeId}/telemetry", OperationOwner: "storageadmin", OperationName: "GET /api/v1/admin/storage/stores/{storeId}/telemetry", Permission: PermStorageRead, Handle: h.GetStoreTelemetry()},
+		{ID: "POST /api/v1/admin/storage/stores/{storeId}/inventory-scan", Method: http.MethodPost, Path: "/api/v1/admin/storage/stores/{storeId}/inventory-scan", OperationOwner: "storageadmin", OperationName: "POST /api/v1/admin/storage/stores/{storeId}/inventory-scan", Permission: PermStorageWrite, Handle: h.TriggerInventoryScan()},
+		{ID: "POST /api/v1/admin/storage/stores/{storeId}/cleanup-orphans", Method: http.MethodPost, Path: "/api/v1/admin/storage/stores/{storeId}/cleanup-orphans", OperationOwner: "storageadmin", OperationName: "POST /api/v1/admin/storage/stores/{storeId}/cleanup-orphans", Permission: PermStorageWrite, Handle: h.CleanupStoreOrphans()},
+		{ID: "GET /api/v1/admin/storage/blob-groups", Method: http.MethodGet, Path: "/api/v1/admin/storage/blob-groups", OperationOwner: "storageadmin", OperationName: "GET /api/v1/admin/storage/blob-groups", Permission: PermStorageRead, Handle: h.ListBlobGroups()},
+		{ID: "PUT /api/v1/admin/storage/blob-groups/{groupId}", Method: http.MethodPut, Path: "/api/v1/admin/storage/blob-groups/{groupId}", OperationOwner: "storageadmin", OperationName: "PUT /api/v1/admin/storage/blob-groups/{groupId}", Permission: PermStorageWrite, Handle: h.UpsertBlobGroup()},
+		{ID: "DELETE /api/v1/admin/storage/blob-groups/{groupId}", Method: http.MethodDelete, Path: "/api/v1/admin/storage/blob-groups/{groupId}", OperationOwner: "storageadmin", OperationName: "DELETE /api/v1/admin/storage/blob-groups/{groupId}", Permission: PermStorageWrite, Handle: h.DeleteBlobGroup()},
+		{ID: "POST /api/v1/admin/storage/mobility/preview", Method: http.MethodPost, Path: "/api/v1/admin/storage/mobility/preview", OperationOwner: "storageadmin", OperationName: "POST /api/v1/admin/storage/mobility/preview", Permission: PermStorageWrite, Handle: h.PreviewMobility()},
+		{ID: "POST /api/v1/admin/storage/mobility/jobs", Method: http.MethodPost, Path: "/api/v1/admin/storage/mobility/jobs", OperationOwner: "storageadmin", OperationName: "POST /api/v1/admin/storage/mobility/jobs", Permission: PermStorageWrite, Handle: h.CreateMobilityJob()},
+		{ID: "GET /api/v1/admin/storage/mobility/jobs", Method: http.MethodGet, Path: "/api/v1/admin/storage/mobility/jobs", OperationOwner: "storageadmin", OperationName: "GET /api/v1/admin/storage/mobility/jobs", Permission: PermStorageRead, Handle: h.ListMobilityJobs()},
+		{ID: "GET /api/v1/admin/storage/mobility/jobs/{jobId}", Method: http.MethodGet, Path: "/api/v1/admin/storage/mobility/jobs/{jobId}", OperationOwner: "storageadmin", OperationName: "GET /api/v1/admin/storage/mobility/jobs/{jobId}", Permission: PermStorageRead, Handle: h.GetMobilityJob()},
+		{ID: "POST /api/v1/admin/storage/mobility/jobs/{jobId}/pause", Method: http.MethodPost, Path: "/api/v1/admin/storage/mobility/jobs/{jobId}/pause", OperationOwner: "storageadmin", OperationName: "POST /api/v1/admin/storage/mobility/jobs/{jobId}/pause", Permission: PermStorageWrite, Handle: h.PauseMobilityJob()},
+		{ID: "POST /api/v1/admin/storage/mobility/jobs/{jobId}/resume", Method: http.MethodPost, Path: "/api/v1/admin/storage/mobility/jobs/{jobId}/resume", OperationOwner: "storageadmin", OperationName: "POST /api/v1/admin/storage/mobility/jobs/{jobId}/resume", Permission: PermStorageWrite, Handle: h.ResumeMobilityJob()},
+		{ID: "POST /api/v1/admin/storage/mobility/jobs/{jobId}/cancel", Method: http.MethodPost, Path: "/api/v1/admin/storage/mobility/jobs/{jobId}/cancel", OperationOwner: "storageadmin", OperationName: "POST /api/v1/admin/storage/mobility/jobs/{jobId}/cancel", Permission: PermStorageWrite, Handle: h.CancelMobilityJob()},
+		{ID: "POST /api/v1/admin/storage/mobility/jobs/{jobId}/cutover", Method: http.MethodPost, Path: "/api/v1/admin/storage/mobility/jobs/{jobId}/cutover", OperationOwner: "storageadmin", OperationName: "POST /api/v1/admin/storage/mobility/jobs/{jobId}/cutover", Permission: PermStorageWrite, Handle: h.CutoverMobilityJob()},
+		{ID: "POST /api/v1/admin/storage/mobility/jobs/{jobId}/rollback", Method: http.MethodPost, Path: "/api/v1/admin/storage/mobility/jobs/{jobId}/rollback", OperationOwner: "storageadmin", OperationName: "POST /api/v1/admin/storage/mobility/jobs/{jobId}/rollback", Permission: PermStorageWrite, Handle: h.RollbackMobilityJob()},
 	} {
 		if err := routes.AddRoute(rt); err != nil {
 			return err

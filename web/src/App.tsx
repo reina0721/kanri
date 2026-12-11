@@ -1,12 +1,7 @@
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import LoginForm from '@/features/auth/LoginForm'
-import MagicLinkVerifyPage from '@/features/auth/MagicLinkVerifyPage'
 import RequireAuth from '@/features/auth/RequireAuth'
-import { SettingsPage } from '@/features/settings/SettingsPage'
 import { SystemUnconfiguredView } from '@/features/setup/SystemUnconfiguredView'
-import ShareLandingPage from '@/features/shares/ShareLandingPage'
-import { TrashPage } from '@/features/trash/TrashPage'
 import { NodeWorkspaceView, SpaceHomeView } from '@/features/workspace/NodeWorkspaceView'
 import AppLayout from '@/layout/AppLayout'
 import { BASE_PATH } from '@/lib/config'
@@ -17,10 +12,32 @@ import { useSpacesStore } from '@/stores/spaces'
 import { useUserSettingsStore } from '@/stores/userSettings'
 import useApplyDesignMode from '@/useApplyDesignMode'
 import { Loader2 } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
+import { lazy, Suspense, useEffect, useMemo } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider, useLocation } from 'react-router'
 import { Toaster } from 'sonner'
 import './App.css'
+
+const LoginForm = lazy(() => import('@/features/auth/LoginForm'))
+const MagicLinkVerifyPage = lazy(() => import('@/features/auth/MagicLinkVerifyPage'))
+const ShareLandingPage = lazy(() => import('@/features/shares/ShareLandingPage'))
+const TrashPage = lazy(() =>
+  import('@/features/trash/TrashPage').then((m) => ({ default: m.TrashPage })),
+)
+const SettingsPage = lazy(() =>
+  import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+)
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center text-muted-foreground">
+      <Loader2 className="size-6 animate-spin" />
+    </div>
+  )
+}
+
+function LazyRoute({ children }: { children: React.ReactNode }) {
+  return <Suspense fallback={<RouteFallback />}>{children}</Suspense>
+}
 
 function ProtectedShell({ children }: { children: React.ReactNode }) {
   const location = useLocation()
@@ -71,9 +88,9 @@ export default function App() {
     () =>
       createBrowserRouter(
         [
-          { path: '/login', element: <LoginForm /> },
-          { path: '/auth/magic-link', element: <MagicLinkVerifyPage /> },
-          { path: '/share/:token', element: <ShareLandingPage /> },
+          { path: '/login', element: <LazyRoute><LoginForm /></LazyRoute> },
+          { path: '/auth/magic-link', element: <LazyRoute><MagicLinkVerifyPage /></LazyRoute> },
+          { path: '/share/:token', element: <LazyRoute><ShareLandingPage /></LazyRoute> },
           {
             path: '/',
             element: (
@@ -102,7 +119,9 @@ export default function App() {
             path: '/s/:spaceId/trash',
             element: (
               <ProtectedShell>
-                <TrashPage />
+                <LazyRoute>
+                  <TrashPage />
+                </LazyRoute>
               </ProtectedShell>
             ),
           },
@@ -110,7 +129,9 @@ export default function App() {
             path: '/settings',
             element: (
               <ProtectedShell>
-                <SettingsPage />
+                <LazyRoute>
+                  <SettingsPage />
+                </LazyRoute>
               </ProtectedShell>
             ),
           },

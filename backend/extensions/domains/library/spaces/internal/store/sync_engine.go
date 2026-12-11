@@ -16,6 +16,12 @@ import (
 // CRITICAL SECURITY RULE: files without `download` permission (e.g. preview-only confidential docs)
 // are STRICTLY EXCLUDED so a desktop sync client can never bypass online-only view policies!
 func (s *Store) GetSyncManifest(ctx context.Context, spaceID, accountID string, superAdmin bool, cursor string, limit int) (api.SyncManifestPage, error) {
+	return s.GetSyncManifestSubtree(ctx, spaceID, accountID, superAdmin, cursor, limit, "")
+}
+
+// GetSyncManifestSubtree returns a cursor-paginated, ACL-filtered baseline pushed down to the
+// datastore by cursor and optional rootNodeID subtree ancestry (O(pageSize) memory & query cost).
+func (s *Store) GetSyncManifestSubtree(ctx context.Context, spaceID, accountID string, superAdmin bool, cursor string, limit int, rootNodeID string) (api.SyncManifestPage, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
@@ -31,65 +37,126 @@ func (s *Store) GetSyncManifest(ctx context.Context, spaceID, accountID string, 
 	if err != nil {
 		return api.SyncManifestPage{}, err
 	}
-	all, err := datastore.FindAll[nodeDoc](
-		ctx,
-		st.Collection(colNodes),
-		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Exists("deletedAt", false)),
-		datastore.WithSort(datastore.Asc("nodeId")),
-		datastore.WithPrimaryRead(),
-	)
-	if err != nil {
-		return api.SyncManifestPage{}, err
+
+	rootNodeID = strings.TrimSpace(rootNodeID)
+	scanCursor := strings.TrimSpace(cursor)
+	chunkSize := limit * 2
+	if chunkSize < 100 {
+		chunkSize = 100
 	}
-	byID := make(map[string]nodeDoc, len(all))
-	targets := make([]ACLNodeTarget, 0, len(all))
-	for _, d := range all {
-		byID[d.NodeID] = d
-		targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
-	}
-	decisions, err := s.acl.EvaluateBatch(ctx, spaceID, accountID, superAdmin, targets)
-	if err != nil {
-		return api.SyncManifestPage{}, err
+	if chunkSize > 500 {
+		chunkSize = 500
 	}
 
-	buildPathFromMap := func(n nodeDoc) string {
-		parts := make([]string, 0, len(n.AncestorIDs)+1)
-		for _, anc := range n.AncestorIDs {
-			if a, ok := byID[anc]; ok {
-				parts = append(parts, a.Name)
+	// Cache resolved ancestor folder names across chunks within this single request.
+	ancestorNames := make(map[string]string, 64)
+	filtered := make([]api.SyncManifestItem, 0, limit+1)
+
+	for len(filtered) <= limit {
+		conds := []datastore.Filter{
+			datastore.Eq("spaceId", spaceID),
+			datastore.Exists("deletedAt", false),
+		}
+		if scanCursor != "" {
+			conds = append(conds, datastore.Gt("nodeId", scanCursor))
+		}
+		if rootNodeID != "" {
+			conds = append(conds, datastore.Or(
+				datastore.Eq("nodeId", rootNodeID),
+				datastore.ArrayContains("ancestorIds", rootNodeID),
+			))
+		}
+		chunk, qErr := datastore.FindAll[nodeDoc](
+			ctx,
+			st.Collection(colNodes),
+			datastore.And(conds...),
+			datastore.WithSort(datastore.Asc("nodeId")),
+			datastore.WithLimit(int64(chunkSize)),
+			datastore.WithPrimaryRead(),
+		)
+		if qErr != nil {
+			return api.SyncManifestPage{}, qErr
+		}
+		if len(chunk) == 0 {
+			break
+		}
+		scanCursor = chunk[len(chunk)-1].NodeID
+
+		targets := make([]ACLNodeTarget, 0, len(chunk))
+		missingAncestors := make(map[string]struct{})
+		for _, d := range chunk {
+			ancestorNames[d.NodeID] = d.Name
+			targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
+			for _, anc := range d.AncestorIDs {
+				if _, known := ancestorNames[anc]; !known && anc != "" {
+					missingAncestors[anc] = struct{}{}
+				}
 			}
 		}
-		parts = append(parts, n.Name)
-		return strings.Join(parts, "/")
+		if len(missingAncestors) > 0 {
+			ids := make([]string, 0, len(missingAncestors))
+			for id := range missingAncestors {
+				ids = append(ids, id)
+			}
+			ancDocs, aErr := datastore.FindAll[nodeDoc](
+				ctx,
+				st.Collection(colNodes),
+				datastore.And(datastore.Eq("spaceId", spaceID), datastore.In("nodeId", ids...)),
+				datastore.WithProjection("nodeId", "name"),
+				datastore.WithPrimaryRead(),
+			)
+			if aErr != nil {
+				return api.SyncManifestPage{}, aErr
+			}
+			for _, ad := range ancDocs {
+				ancestorNames[ad.NodeID] = ad.Name
+			}
+		}
+
+		decisions, dErr := s.acl.EvaluateBatch(ctx, spaceID, accountID, superAdmin, targets)
+		if dErr != nil {
+			return api.SyncManifestPage{}, dErr
+		}
+
+		for _, d := range chunk {
+			dec := decisions[d.NodeID]
+			if d.Kind == api.NodeKindFile {
+				// Must have BOTH browse AND download to pull file bytes to local disk!
+				if !hasCap(dec, capBrowse) || !hasCap(dec, capDownload) {
+					continue
+				}
+			} else {
+				if !hasCap(dec, capBrowse) && !dec.TraverseOnly {
+					continue
+				}
+			}
+			parts := make([]string, 0, len(d.AncestorIDs)+1)
+			for _, anc := range d.AncestorIDs {
+				if name := ancestorNames[anc]; name != "" {
+					parts = append(parts, name)
+				}
+			}
+			parts = append(parts, d.Name)
+			filtered = append(filtered, api.SyncManifestItem{
+				NodeID:    d.NodeID,
+				Path:      strings.Join(parts, "/"),
+				Kind:      d.Kind,
+				VersionNo: d.CurrentVersionNo,
+				BlobHash:  d.BlobHash,
+				SizeBytes: d.SizeBytes,
+				MIMEType:  d.MIMEType,
+				UpdatedAt: d.UpdatedAt,
+			})
+			if len(filtered) > limit {
+				break
+			}
+		}
+
+		if len(chunk) < chunkSize {
+			break
+		}
 	}
 
-	filtered := make([]api.SyncManifestItem, 0, len(all))
-	for _, d := range all {
-		if cursor != "" && d.NodeID <= cursor {
-			continue
-		}
-		dec := decisions[d.NodeID]
-		if d.Kind == api.NodeKindFile {
-			// Must have BOTH browse AND download to pull file bytes to local disk!
-			if !hasCap(dec, capBrowse) || !hasCap(dec, capDownload) {
-				continue
-			}
-		} else {
-			if !hasCap(dec, capBrowse) && !dec.TraverseOnly {
-				continue
-			}
-		}
-		filtered = append(filtered, api.SyncManifestItem{
-			NodeID:    d.NodeID,
-			Path:      buildPathFromMap(d),
-			Kind:      d.Kind,
-			VersionNo: d.CurrentVersionNo,
-			BlobHash:  d.BlobHash,
-			SizeBytes: d.SizeBytes,
-			MIMEType:  d.MIMEType,
-			UpdatedAt: d.UpdatedAt,
-		})
-	}
 	hasMore := len(filtered) > limit
 	if hasMore {
 		filtered = filtered[:limit]
@@ -139,13 +206,58 @@ func (s *Store) GetSyncChanges(ctx context.Context, spaceID, accountID string, s
 	if err != nil {
 		return api.SyncChangesResult{}, err
 	}
+
+	// Batch-load all unique active nodes referenced by non-delete changes and evaluate ACLs once.
+	uniqueNodeIDs := make([]string, 0)
+	seenNodeIDs := make(map[string]struct{})
+	for _, r := range revs {
+		for _, c := range r.Changes {
+			if c.Op == "delete" || c.NodeID == "" {
+				continue
+			}
+			if _, ok := seenNodeIDs[c.NodeID]; !ok {
+				seenNodeIDs[c.NodeID] = struct{}{}
+				uniqueNodeIDs = append(uniqueNodeIDs, c.NodeID)
+			}
+		}
+	}
+	activeByID := make(map[string]nodeDoc, len(uniqueNodeIDs))
+	decisions := make(map[string]ACLDecision, len(uniqueNodeIDs))
+	if len(uniqueNodeIDs) > 0 {
+		activeDocs, aErr := datastore.FindAll[nodeDoc](
+			ctx,
+			st.Collection(colNodes),
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.In("nodeId", uniqueNodeIDs...),
+				datastore.Exists("deletedAt", false),
+			),
+			datastore.WithPrimaryRead(),
+		)
+		if aErr != nil {
+			return api.SyncChangesResult{}, aErr
+		}
+		targets := make([]ACLNodeTarget, 0, len(activeDocs))
+		for _, n := range activeDocs {
+			activeByID[n.NodeID] = n
+			targets = append(targets, ACLNodeTarget{NodeID: n.NodeID, AncestorIDs: n.AncestorIDs})
+		}
+		if len(targets) > 0 {
+			decMap, dErr := s.acl.EvaluateBatch(ctx, spaceID, accountID, superAdmin, targets)
+			if dErr != nil {
+				return api.SyncChangesResult{}, dErr
+			}
+			decisions = decMap
+		}
+	}
+
 	var out []api.SyncChangeItem
 	for _, r := range revs {
 		for _, c := range r.Changes {
 			// Verify current node visibility before emitting non-delete content changes.
 			if c.Op != "delete" {
-				if n, nErr := s.loadActiveNode(ctx, spaceID, c.NodeID); nErr == nil {
-					dec, _ := s.evalNode(ctx, spaceID, n.NodeID, n.AncestorIDs, api.Actor{AccountID: accountID, SuperAdmin: superAdmin})
+				if n, ok := activeByID[c.NodeID]; ok {
+					dec := decisions[n.NodeID]
 					if n.Kind == api.NodeKindFile && (!hasCap(dec, capBrowse) || !hasCap(dec, capDownload)) {
 						continue
 					}
@@ -332,7 +444,12 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 					continue
 				}
 				if s.locks != nil {
-					if lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, existing.NodeID, in.AccountID); lkErr == nil && !lk.Allowed {
+					lk, lkErr := s.locks.CheckWriteAllowed(ctx, in.SpaceID, existing.NodeID, in.AccountID)
+					if lkErr != nil {
+						res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "lock_check_unavailable"})
+						continue
+					}
+					if !lk.Allowed {
 						res.DeniedOps = append(res.DeniedOps, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "node_locked"})
 						continue
 					}

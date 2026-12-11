@@ -118,7 +118,7 @@ paths:
     put:
       operationId: directUploadLocalBlob
       tags: [storage, blobs]
-      summary: Streaming direct upload endpoint for local disk object storage driver
+      summary: Streaming same-origin upload endpoint for local disk tokens and driver-agnostic S3/remote upload relay tokens
       parameters:
         - name: token
           in: path

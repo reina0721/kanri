@@ -7,5 +7,10 @@
   "storageadmin.key_locked": "This topology entry is locked by localKeys or environment overrides",
   "storageadmin.probe_failed": "Target storage connectivity probe failed",
   "storageadmin.binding_blocked": "Storage binding change was blocked by validation or lock constraints",
-  "storageadmin.apply_failed": "Failed to apply storage topology change"
+  "storageadmin.apply_failed": "Failed to apply storage topology change",
+  "storageadmin.invalid_job": "Invalid data mobility job specification or split transactional partners",
+  "storageadmin.job_not_found": "Data mobility job not found",
+  "storageadmin.invalid_transition": "Requested action is not valid for the current job state",
+  "storageadmin.concurrency_limit": "Maximum concurrent data mobility jobs limit reached",
+  "storageadmin.store_leased": "Storage pool is protected by an active data mobility lease"
 }

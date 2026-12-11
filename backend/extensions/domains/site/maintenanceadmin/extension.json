@@ -32,6 +32,13 @@
           "range": "1.0"
         },
         {
+          "to": "in.Backup",
+          "name": "maintenance.backup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Guard",
           "name": "sessionguard.decisions",
           "range": "1.0"
@@ -76,7 +83,10 @@
             "POST /api/v1/admin/maintenance/plan",
             "POST /api/v1/admin/maintenance/apply",
             "POST /api/v1/admin/maintenance/verify",
-            "POST /api/v1/admin/maintenance/retention"
+            "POST /api/v1/admin/maintenance/retention",
+            "POST /api/v1/admin/maintenance/backup",
+            "GET /api/v1/admin/maintenance/backups",
+            "POST /api/v1/admin/maintenance/restore/verify"
           ]
         }
       ]

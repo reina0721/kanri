@@ -1,6 +1,8 @@
 {
-  "jobsadmin.invalid_input": "The job query or schedule trigger parameters are invalid.",
-  "jobsadmin.rate_limited": "Too many job trigger requests. Please try again later.",
+  "jobsadmin.invalid_input": "The job query or control parameters are invalid.",
+  "jobsadmin.invalid_state": "The job's current state does not allow this operation.",
+  "jobsadmin.job_not_found": "The specified background job was not found.",
+  "jobsadmin.rate_limited": "Too many job control requests. Please try again later.",
   "jobsadmin.schedule_not_found": "The specified job schedule was not found.",
   "jobsadmin.unavailable": "Background job service is temporarily unavailable. Please try again later."
 }
