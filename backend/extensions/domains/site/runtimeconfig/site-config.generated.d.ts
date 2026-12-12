@@ -87,6 +87,24 @@ export interface components {
                 pollTimeoutSeconds?: number;
                 zipPreviewMaxMb?: number;
                 csvPreviewMaxRows?: number;
+                /** @enum {string} */
+                secureRasterMode?: "off" | "sensitivity_driven" | "preview_only" | "always";
+                /** @enum {string} */
+                officeClientViewerMode?: "disabled" | "download_allowed_only" | "always_with_overlay";
+                officeClientMaxFileMb?: number;
+                /** @enum {string} */
+                defaultSpreadsheetView?: "grid" | "pdf";
+                /** @enum {string} */
+                defaultPresentationView?: "slides" | "pdf";
+                spreadsheetMaxFileMb?: number;
+                spreadsheetMaxRowsPerSheet?: number;
+                spreadsheetMaxCols?: number;
+                spreadsheetPageSize?: number;
+                hideHiddenSheetsOnPreviewOnly?: boolean;
+                hideFormulasOnPreviewOnly?: boolean;
+                enabledFormats?: string[];
+                disabledFormats?: string[];
+                emailBlockRemoteImages?: boolean;
             };
             realtime: {
                 heartbeatSeconds: number;

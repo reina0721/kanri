@@ -28,8 +28,9 @@ type sensitivityLabelDoc struct {
 	Color             string   `ds:"color"`
 	Rank              int      `ds:"rank"`
 	Enabled           bool     `ds:"enabled"`
-	ForceWatermark    bool     `ds:"forceWatermark"`
-	ForbidPublicShare bool     `ds:"forbidPublicShare"`
+	ForceWatermark     bool     `ds:"forceWatermark"`
+	ForceRasterPreview bool     `ds:"forceRasterPreview,omitempty"`
+	ForbidPublicShare  bool     `ds:"forbidPublicShare"`
 	ForbidAnyShare    bool     `ds:"forbidAnyShare"`
 	RequireStepUp2FA  bool     `ds:"requireStepUp2FA"`
 	DisableDownload   bool     `ds:"disableDownload"`
@@ -52,8 +53,9 @@ func toSensitivityLabel(d sensitivityLabelDoc) api.SensitivityLabel {
 		Color:             d.Color,
 		Rank:              d.Rank,
 		Enabled:           d.Enabled,
-		ForceWatermark:    d.ForceWatermark,
-		ForbidPublicShare: d.ForbidPublicShare,
+		ForceWatermark:     d.ForceWatermark,
+		ForceRasterPreview: d.ForceRasterPreview,
+		ForbidPublicShare:  d.ForbidPublicShare,
 		ForbidAnyShare:    d.ForbidAnyShare,
 		RequireStepUp2FA:  d.RequireStepUp2FA,
 		DisableDownload:   d.DisableDownload,
@@ -140,8 +142,9 @@ func (s *Store) CreateSensitivityLabel(ctx context.Context, in api.CreateSensiti
 		Color:             color,
 		Rank:              in.Rank,
 		Enabled:           enabled,
-		ForceWatermark:    in.ForceWatermark,
-		ForbidPublicShare: forbidPublic,
+		ForceWatermark:     in.ForceWatermark,
+		ForceRasterPreview: in.ForceRasterPreview,
+		ForbidPublicShare:  forbidPublic,
 		ForbidAnyShare:    in.ForbidAnyShare,
 		RequireStepUp2FA:  in.RequireStepUp2FA,
 		DisableDownload:   in.DisableDownload,
@@ -209,6 +212,9 @@ func (s *Store) UpdateSensitivityLabel(ctx context.Context, in api.UpdateSensiti
 	}
 	if in.ForceWatermark != nil {
 		existing.ForceWatermark = *in.ForceWatermark
+	}
+	if in.ForceRasterPreview != nil {
+		existing.ForceRasterPreview = *in.ForceRasterPreview
 	}
 	if in.ForbidPublicShare != nil {
 		existing.ForbidPublicShare = *in.ForbidPublicShare
@@ -354,4 +360,55 @@ func (s *Store) ResolveEffectivePolicy(ctx context.Context, labelIDs []string) (
 		}
 	}
 	return out, nil
+}
+
+// RequiresRasterPreview reports whether any matching enabled sensitivity label
+// enforces high-security rasterized page preview when sensitivity labels are enabled.
+func (s *Store) RequiresRasterPreview(ctx context.Context, labelIDs []string) (bool, error) {
+	cfg, err := policy.Read(ctx, s.runtimeCfg)
+	if err != nil {
+		return false, err
+	}
+	if !cfg.SensitivityLabelsEnabled {
+		return false, nil
+	}
+	clean := make([]string, 0, len(labelIDs))
+	for _, raw := range labelIDs {
+		id := strings.TrimSpace(raw)
+		if id != "" && !slices.Contains(clean, id) {
+			clean = append(clean, id)
+		}
+	}
+	if len(clean) == 0 {
+		return false, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return false, err
+	}
+	lowerKeys := make([]string, 0, len(clean))
+	for _, id := range clean {
+		lowerKeys = append(lowerKeys, strings.ToLower(id))
+	}
+	docs, err := datastore.FindAll[sensitivityLabelDoc](
+		ctx,
+		st.Collection(colSensitivityLabels),
+		datastore.And(
+			datastore.Eq("enabled", true),
+			datastore.Or(
+				datastore.In("labelId", clean...),
+				datastore.In("key", lowerKeys...),
+			),
+		),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return false, err
+	}
+	for _, d := range docs {
+		if d.ForceRasterPreview {
+			return true, nil
+		}
+	}
+	return false, nil
 }

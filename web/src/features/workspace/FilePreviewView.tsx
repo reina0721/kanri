@@ -1,17 +1,25 @@
-import { useStepUpStore } from '@/stores/stepUp'
 import { WatermarkShield } from '@/components/WatermarkShield'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { LockBadgeBar } from '@/features/collab/LockBadgeBar'
 import { ImageLightbox, type LightboxGalleryItem } from '@/features/preview/ImageLightbox'
 import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import { resolveApiUrl } from '@/lib/api/client'
+import * as commentsAPI from '@/lib/api/comments'
 import { isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import * as previewAPI from '@/lib/api/preview'
 import * as recentAPI from '@/lib/api/recent'
 import type {
   BreadcrumbItem,
+  DocumentMeta,
   PreviewArtifactStatus,
   PreviewSessionPayload,
   Space,
@@ -20,6 +28,9 @@ import type {
 import {
   hasCapability,
   isAudioFile,
+  isEbookFile,
+  isEmailFile,
+  isFormatAllowedByPolicy,
   isImageFile,
   isOfficeFile,
   isPdfFile,
@@ -27,16 +38,22 @@ import {
   isZipFile,
 } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
+import { subscribeRealtimeEventType } from '@/lib/realtime/realtimeClient'
 import { useDrawersStore } from '@/stores/drawers'
 import { useFavoritesStore } from '@/stores/favorites'
+import { isLockActive, useLocksStore } from '@/stores/locks'
 import { useSiteConfigStore } from '@/stores/siteConfig'
+import { useStepUpStore } from '@/stores/stepUp'
 import { ROOT_KEY, useTreeStore } from '@/stores/tree'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Download,
   File as FileIcon,
   History,
+  Info,
   Loader2,
-  RefreshCw,
+  Lock,
+  MessageSquare,
   Share2,
   Shield,
   Star,
@@ -45,7 +62,7 @@ import {
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
 import { DocumentMetadataBar } from './DocumentMetadataBar'
@@ -55,6 +72,19 @@ const PdfCanvasViewer = lazy(() =>
 )
 const ZipPreviewViewer = lazy(() =>
   import('@/features/preview/ZipPreviewViewer').then((m) => ({ default: m.ZipPreviewViewer })),
+)
+const OfficeDocumentViewer = lazy(() =>
+  import('@/features/preview/OfficeDocumentViewer').then((m) => ({
+    default: m.OfficeDocumentViewer,
+  })),
+)
+const EmailArchiveViewer = lazy(() =>
+  import('@/features/preview/EmailArchiveViewer').then((m) => ({
+    default: m.EmailArchiveViewer,
+  })),
+)
+const EpubBookViewer = lazy(() =>
+  import('@/features/preview/EpubBookViewer').then((m) => ({ default: m.EpubBookViewer })),
 )
 
 const EMPTY_SIBLINGS: SpaceNode[] = []
@@ -199,36 +229,87 @@ export function FilePreviewView({
 }: FilePreviewViewProps) {
   const { t } = useTranslation('kanri')
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const queryClient = useQueryClient()
   const openAcl = useDrawersStore((s) => s.openAcl)
   const openHistory = useDrawersStore((s) => s.openHistory)
   const openShare = useDrawersStore((s) => s.openShare)
+  const openComments = useDrawersStore((s) => s.openComments)
   const isBookmarked = useFavoritesStore((s) => s.isBookmarked(space.spaceId, node.nodeId))
   const toggleBookmark = useFavoritesStore((s) => s.toggleBookmark)
   const previewCfg = useSiteConfigStore((s) => s.config.preview)
+  const commentsEnabled = useSiteConfigStore((s) => s.config.features.commentsEnabled)
+  const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
   const upsertNode = useTreeStore((s) => s.upsertNode)
   const parentKey = node.parentId || ROOT_KEY
   const siblingNodes = useTreeStore((s) => s.childrenByParent[parentKey] ?? EMPTY_SIBLINGS)
   const retention = useSpaceRetentionStatus(space.spaceId)
+  const rawNodeLock = useLocksStore(
+    (s) => s.locksBySpace[space.spaceId]?.[node.nodeId] ?? null,
+  )
+  const activeLock = locksEnabled && isLockActive(rawNodeLock) ? rawNodeLock : null
 
   const [loading, setLoading] = useState(true)
   const [session, setSession] = useState<PreviewSessionPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [officeArtifact, setOfficeArtifact] = useState<PreviewArtifactStatus | null>(null)
-  const [officeLoading, setOfficeLoading] = useState(false)
-  const [officeTimedOut, setOfficeTimedOut] = useState(false)
-  const [officeError, setOfficeError] = useState<string | null>(null)
-  const pollStartedAtRef = useRef<number>(0)
-  const officeAbortRef = useRef<AbortController | null>(null)
+  const [exportingPdf, setExportingPdf] = useState(false)
+
+  // Document Info Modal
+  const [docInfoOpen, setDocInfoOpen] = useState(false)
+  const [docMetaLoading, setDocMetaLoading] = useState(false)
+  const [docMeta, setDocMeta] = useState<DocumentMeta | null>(null)
 
   const [tags, setTags] = useState<string[]>(node.tags ?? [])
   const [tagDraft, setTagDraft] = useState('')
   const [savingTags, setSavingTags] = useState(false)
 
+  const handledCommentLinkRef = useRef<string | null>(null)
+
+  const initialSearchQuery = searchParams.get('q') || ''
+  const deepLinkCommentId = searchParams.get('commentId')
+
   const canHistory = hasCapability(node.effectiveCapabilities, 'history_view')
   const canShare = hasCapability(node.effectiveCapabilities, 'share')
   const canManageAcl = hasCapability(node.effectiveCapabilities, 'manage_acl')
-  const canEditTags = hasCapability(node.effectiveCapabilities, 'edit')
+  const canEdit = hasCapability(node.effectiveCapabilities, 'edit')
+
+  const openCommentsQ = useQuery({
+    queryKey: ['node-comments-open-count', space.spaceId, node.nodeId],
+    queryFn: ({ signal }) =>
+      commentsAPI.listNodeComments(space.spaceId, node.nodeId, {
+        status: 'open',
+        page: 1,
+        pageSize: 1,
+        signal,
+      }),
+    enabled: Boolean(commentsEnabled && space.spaceId && node.nodeId),
+    staleTime: 30_000,
+    retry: false,
+  })
+  const openCommentsCount = openCommentsQ.data?.total ?? 0
+
+  useEffect(() => {
+    if (!commentsEnabled) return
+    return subscribeRealtimeEventType(/^comment\./i, (evt) => {
+      if (evt.spaceId === space.spaceId && evt.nodeId === node.nodeId) {
+        void queryClient.invalidateQueries({
+          queryKey: ['node-comments-open-count', space.spaceId, node.nodeId],
+        })
+      }
+    })
+  }, [commentsEnabled, space.spaceId, node.nodeId, queryClient])
+
+  useEffect(() => {
+    if (!commentsEnabled || !deepLinkCommentId) return
+    if (handledCommentLinkRef.current === deepLinkCommentId) return
+    handledCommentLinkRef.current = deepLinkCommentId
+    openComments(space.spaceId, node, {
+      highlightCommentId: deepLinkCommentId,
+      initialVersionNo: session?.versionNo ?? node.currentVersionNo,
+    })
+  }, [commentsEnabled, deepLinkCommentId, openComments, space.spaceId, node, session?.versionNo])
 
   useEffect(() => {
     setTags(node.tags ?? [])
@@ -239,8 +320,7 @@ export function FilePreviewView({
     setLoading(true)
     setError(null)
     setOfficeArtifact(null)
-    setOfficeTimedOut(false)
-    setOfficeError(null)
+    setDocMeta(null)
     nodesAPI
       .createPreviewSession(space.spaceId, node.nodeId, { signal: controller.signal })
       .then((res) => {
@@ -258,100 +338,6 @@ export function FilePreviewView({
       })
     return () => controller.abort()
   }, [space.spaceId, node.nodeId, node.currentVersionNo, t])
-
-  const isOffice = Boolean(
-    session && isOfficeFile(node.name, session.mimeType, session.previewKind),
-  )
-
-  const checkOrTriggerOfficePreview = useCallback(
-    async (force = false) => {
-      if (!isOffice || !previewCfg.enabled) return
-      officeAbortRef.current?.abort()
-      const controller = new AbortController()
-      officeAbortRef.current = controller
-      pollStartedAtRef.current = Date.now()
-      setOfficeLoading(true)
-      setOfficeTimedOut(false)
-      setOfficeError(null)
-      try {
-        const status = await previewAPI.triggerNodePreviewRender(
-          space.spaceId,
-          node.nodeId,
-          force,
-          controller.signal,
-        )
-        if (!controller.signal.aborted) {
-          setOfficeArtifact(status)
-        }
-      } catch (err) {
-        if (!controller.signal.aborted) {
-          setOfficeError(mapApiError(err, t('viewer.officeRenderFailed')).message)
-          setOfficeArtifact({ sourceSha256: '', status: 'failed', pageCount: 0 })
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setOfficeLoading(false)
-        }
-      }
-    },
-    [isOffice, previewCfg.enabled, space.spaceId, node.nodeId, t],
-  )
-
-  useEffect(() => {
-    if (!isOffice || !previewCfg.enabled) return
-    void checkOrTriggerOfficePreview(false)
-    return () => {
-      officeAbortRef.current?.abort()
-    }
-  }, [isOffice, previewCfg.enabled, checkOrTriggerOfficePreview])
-
-  // Poll while Office preview is pending/processing with dynamic timeout cap and AbortController
-  useEffect(() => {
-    if (
-      !officeArtifact ||
-      (officeArtifact.status !== 'pending' && officeArtifact.status !== 'processing')
-    ) {
-      return
-    }
-    const timeoutMs = Math.max(5, previewCfg.pollTimeoutSeconds || 120) * 1000
-    const elapsed = Date.now() - (pollStartedAtRef.current || Date.now())
-    if (elapsed >= timeoutMs) {
-      setOfficeTimedOut(true)
-      setOfficeArtifact((prev) =>
-        prev ? { ...prev, status: 'failed', errorCode: 'timeout' } : prev,
-      )
-      return
-    }
-
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => {
-      const nowElapsed = Date.now() - (pollStartedAtRef.current || Date.now())
-      if (nowElapsed >= timeoutMs) {
-        setOfficeTimedOut(true)
-        setOfficeArtifact((prev) =>
-          prev ? { ...prev, status: 'failed', errorCode: 'timeout' } : prev,
-        )
-        return
-      }
-      void previewAPI
-        .getNodePreviewStatus(space.spaceId, node.nodeId, controller.signal)
-        .then((nextStatus) => {
-          if (!controller.signal.aborted) {
-            setOfficeArtifact(nextStatus)
-          }
-        })
-        .catch((err) => {
-          if (!controller.signal.aborted) {
-            setOfficeError(mapApiError(err, t('viewer.officeRenderFailed')).message)
-            setOfficeArtifact({ sourceSha256: '', status: 'failed', pageCount: 0 })
-          }
-        })
-    }, 2000)
-    return () => {
-      window.clearTimeout(timer)
-      controller.abort()
-    }
-  }, [officeArtifact, space.spaceId, node.nodeId, previewCfg.pollTimeoutSeconds, t])
 
   const handleDownload = async () => {
     try {
@@ -371,6 +357,48 @@ export function FilePreviewView({
         return
       }
       toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
+  const handleExportPdf = async () => {
+    setExportingPdf(true)
+    try {
+      const dl = await nodesAPI.createPDFExportSession(space.spaceId, node.nodeId)
+      window.open(resolveApiUrl(dl.downloadUrl), '_blank', 'noopener,noreferrer')
+    } catch (err) {
+      if (isStepUpRequiredError(err)) {
+        const verified = await promptStepUp('download', node.nodeId)
+        if (verified) {
+          try {
+            const dl = await nodesAPI.createPDFExportSession(space.spaceId, node.nodeId)
+            window.open(resolveApiUrl(dl.downloadUrl), '_blank', 'noopener,noreferrer')
+          } catch (retryErr) {
+            toast.error(mapApiError(retryErr).message)
+          }
+        }
+        return
+      }
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setExportingPdf(false)
+    }
+  }
+
+  const handleOpenDocInfo = async () => {
+    setDocInfoOpen(true)
+    if (docMeta) return
+    if (officeArtifact?.docMeta) {
+      setDocMeta(officeArtifact.docMeta)
+      return
+    }
+    setDocMetaLoading(true)
+    try {
+      const meta = await previewAPI.getNodePreviewMeta(space.spaceId, node.nodeId)
+      setDocMeta(meta)
+    } catch {
+      // Fall back to basic node metadata shown in dialog
+    } finally {
+      setDocMetaLoading(false)
     }
   }
 
@@ -407,6 +435,63 @@ export function FilePreviewView({
   const renewCurrentSession = useCallback(
     () => nodesAPI.createPreviewSession(space.spaceId, node.nodeId),
     [space.spaceId, node.nodeId],
+  )
+
+  const getOfficeStatus = useCallback(
+    (signal?: AbortSignal) => previewAPI.getNodePreviewStatus(space.spaceId, node.nodeId, signal),
+    [space.spaceId, node.nodeId],
+  )
+  const triggerOfficeRender = useCallback(
+    (force?: boolean, signal?: AbortSignal) =>
+      previewAPI.triggerNodePreviewRender(space.spaceId, node.nodeId, Boolean(force), signal),
+    [space.spaceId, node.nodeId],
+  )
+  const getOfficePageUrl = useCallback(
+    (page: number) => previewAPI.getNodePreviewPageUrl(space.spaceId, node.nodeId, page),
+    [space.spaceId, node.nodeId],
+  )
+  const loadOfficeSpreadsheetMeta = useCallback(
+    (signal?: AbortSignal) =>
+      previewAPI.getNodeSpreadsheetMeta(space.spaceId, node.nodeId, { signal }),
+    [space.spaceId, node.nodeId],
+  )
+  const loadOfficeSpreadsheetRows = useCallback(
+    (params: {
+      sheetIndex: number
+      offset: number
+      limit: number
+      q?: string
+      filterCol?: number
+      signal?: AbortSignal
+    }) =>
+      previewAPI.getNodeSpreadsheetRows(space.spaceId, node.nodeId, params.sheetIndex, {
+        offset: params.offset,
+        limit: params.limit,
+        q: params.q,
+        filterCol: params.filterCol,
+        signal: params.signal,
+      }),
+    [space.spaceId, node.nodeId],
+  )
+  const loadOfficeSlidesMeta = useCallback(
+    (signal?: AbortSignal) =>
+      previewAPI.getNodeSlidesMeta(space.spaceId, node.nodeId, { signal }),
+    [space.spaceId, node.nodeId],
+  )
+
+  const isOffice = Boolean(
+    session && isOfficeFile(node.name, session.mimeType, session.previewKind),
+  )
+  const isEmail = Boolean(
+    session && isEmailFile(node.name, session.mimeType, session.previewKind),
+  )
+  const isEbook = Boolean(
+    session && isEbookFile(node.name, session.mimeType, session.previewKind),
+  )
+  const formatAllowed = isFormatAllowedByPolicy(
+    node.name,
+    previewCfg.enabledFormats,
+    previewCfg.disabledFormats,
   )
 
   const siblingGallery = useMemo<{
@@ -466,7 +551,7 @@ export function FilePreviewView({
               {formatBytes(node.sizeBytes)} · {node.mimeType || 'application/octet-stream'}
             </p>
           )}
-          {(tags.length > 0 || canEditTags) && (
+          {(tags.length > 0 || canEdit) && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <Tag className="size-3.5 text-muted-foreground" />
               {tags.map((tag) => (
@@ -481,7 +566,7 @@ export function FilePreviewView({
                   >
                     #{tag}
                   </button>
-                  {canEditTags && (
+                  {canEdit && (
                     <button
                       type="button"
                       disabled={savingTags}
@@ -494,7 +579,7 @@ export function FilePreviewView({
                   )}
                 </span>
               ))}
-              {canEditTags && (
+              {canEdit && (
                 <Input
                   value={tagDraft}
                   onChange={(e) => setTagDraft(e.target.value)}
@@ -517,6 +602,46 @@ export function FilePreviewView({
             <Star
               className={`size-4 ${isBookmarked ? 'fill-amber-400 text-amber-400' : ''}`}
             />
+          </Button>
+          {locksEnabled && !activeLock && (
+            <LockBadgeBar
+              spaceId={space.spaceId}
+              nodeId={node.nodeId}
+              canEdit={canEdit}
+              canManageAcl={canManageAcl}
+              compact
+            />
+          )}
+          {commentsEnabled && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                openComments(space.spaceId, node, {
+                  initialVersionNo: session?.versionNo ?? node.currentVersionNo,
+                })
+              }
+              className="gap-1.5"
+              data-testid="file-comments-btn"
+            >
+              <MessageSquare className="size-3.5" />
+              <span>{t('comments.buttonLabel')}</span>
+              {openCommentsCount > 0 && (
+                <span className="rounded-full bg-primary/15 px-1.5 py-0.2 text-[10px] font-semibold text-primary">
+                  {openCommentsCount}
+                </span>
+              )}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void handleOpenDocInfo()}
+            className="gap-1.5"
+            data-testid="file-info-btn"
+          >
+            <Info className="size-3.5" />
+            <span className="hidden sm:inline">{t('viewer.docInfo')}</span>
           </Button>
           {canDownload && (
             <Button
@@ -565,10 +690,19 @@ export function FilePreviewView({
         </div>
       </div>
 
+      {locksEnabled && activeLock && (
+        <LockBadgeBar
+          spaceId={space.spaceId}
+          nodeId={node.nodeId}
+          canEdit={canEdit}
+          canManageAcl={canManageAcl}
+        />
+      )}
+
       <DocumentMetadataBar
         spaceId={space.spaceId}
         node={node}
-        canEdit={canEditTags}
+        canEdit={canEdit}
         onNodeUpdated={(updated) => onNodeUpdated?.(updated)}
       />
 
@@ -612,80 +746,81 @@ export function FilePreviewView({
                   src={streamUrl}
                   title={node.name}
                   disableTextSelection={!session.canDownload}
+                  initialSearchQuery={initialSearchQuery}
                 />
               </Suspense>
             ) : isOffice ? (
-              previewCfg.enabled ? (
-                officeArtifact?.status === 'ready' && officeArtifact.pageCount > 0 ? (
-                  <Suspense
-                    fallback={
-                      <div className="flex justify-center py-14">
-                        <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                      </div>
-                    }
-                  >
-                    <PdfCanvasViewer
-                      title={node.name}
-                      totalPagesOverride={officeArtifact.pageCount}
-                      disableTextSelection={!session.canDownload}
-                      getPageUrl={(page) =>
-                        previewAPI.getNodePreviewPageUrl(space.spaceId, node.nodeId, page)
-                      }
-                    />
-                  </Suspense>
-                ) : officeLoading ||
-                  officeArtifact?.status === 'pending' ||
-                  officeArtifact?.status === 'processing' ? (
-                  <div className="flex flex-col items-center justify-center gap-3 py-16 text-muted-foreground">
-                    <Loader2 className="size-6 animate-spin text-primary" />
-                    <p className="text-sm">{t('viewer.officeConverting')}</p>
+              <Suspense
+                fallback={
+                  <div className="flex justify-center py-14">
+                    <Loader2 className="size-5 animate-spin text-muted-foreground" />
                   </div>
-                ) : (
-                  <div
-                    className="flex flex-col items-center justify-center gap-3 py-16 text-center"
-                    data-testid="office-preview-failed"
-                  >
-                    <FileIcon className="size-12 text-muted-foreground/50" />
-                    <p className="text-sm font-medium">
-                      {officeTimedOut
-                        ? t('viewer.officeTimeout')
-                        : officeError || t('viewer.officeRenderFailed')}
-                    </p>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void checkOrTriggerOfficePreview(true)}
-                        className="gap-1.5"
-                        data-testid="office-preview-retry-btn"
-                      >
-                        <RefreshCw className="size-3.5" />
-                        {t('viewer.officeRetryRender')}
-                      </Button>
-                      {session.canDownload && (
-                        <Button
-                          size="sm"
-                          onClick={() => void handleDownload()}
-                          className="gap-1.5"
-                        >
-                          <Download className="size-4" />
-                          <span>{t('viewer.download')}</span>
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                )
-              ) : (
+                }
+              >
+                <OfficeDocumentViewer
+                  filename={node.name}
+                  mimeType={session.mimeType}
+                  sizeBytes={node.sizeBytes ?? session.sizeBytes}
+                  canDownload={session.canDownload}
+                  watermarkEnabled={session.watermarkEnabled}
+                  watermarkText={session.watermarkText}
+                  rawStreamUrl={streamUrl}
+                  initialSearchQuery={initialSearchQuery}
+                  getStatus={getOfficeStatus}
+                  triggerRender={triggerOfficeRender}
+                  getPageUrl={getOfficePageUrl}
+                  loadSpreadsheetMeta={loadOfficeSpreadsheetMeta}
+                  loadSpreadsheetRows={loadOfficeSpreadsheetRows}
+                  loadSlidesMeta={loadOfficeSlidesMeta}
+                  onDownload={() => void handleDownload()}
+                  onExportPdf={() => void handleExportPdf()}
+                  exportingPdf={exportingPdf}
+                  onOpenDocInfo={() => void handleOpenDocInfo()}
+                  onArtifactChange={setOfficeArtifact}
+                />
+              </Suspense>
+            ) : isEmail ? (
+              !formatAllowed ? (
                 <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-                  <FileIcon className="size-12 text-muted-foreground/50" />
-                  <p className="text-sm font-medium">{t('viewer.officeUnavailable')}</p>
-                  {session.canDownload && (
-                    <Button size="sm" onClick={() => void handleDownload()} className="gap-1.5">
-                      <Download className="size-4" />
-                      <span>{t('viewer.download')}</span>
-                    </Button>
-                  )}
+                  <Lock className="size-10 text-amber-500/70" />
+                  <p className="text-sm font-medium">{t('viewer.officeErrorFormatDisabled')}</p>
                 </div>
+              ) : (
+                <Suspense
+                  fallback={
+                    <div className="flex justify-center py-14">
+                      <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                    </div>
+                  }
+                >
+                  <EmailArchiveViewer
+                    src={streamUrl}
+                    filename={node.name}
+                    canDownload={session.canDownload}
+                    blockRemoteImages={previewCfg.emailBlockRemoteImages}
+                  />
+                </Suspense>
+              )
+            ) : isEbook ? (
+              !formatAllowed ? (
+                <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+                  <Lock className="size-10 text-amber-500/70" />
+                  <p className="text-sm font-medium">{t('viewer.officeErrorFormatDisabled')}</p>
+                </div>
+              ) : (
+                <Suspense
+                  fallback={
+                    <div className="flex justify-center py-14">
+                      <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                    </div>
+                  }
+                >
+                  <EpubBookViewer
+                    src={streamUrl}
+                    title={node.name}
+                    disableTextSelection={!session.canDownload}
+                  />
+                </Suspense>
               )
             ) : isZipFile(session.mimeType, node.name) ? (
               <Suspense
@@ -734,6 +869,97 @@ export function FilePreviewView({
           </div>
         </WatermarkShield>
       )}
+
+      {/* Document Info Modal */}
+      <Dialog open={docInfoOpen} onOpenChange={setDocInfoOpen}>
+        <DialogContent className="sm:max-w-md" data-testid="doc-info-dialog">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Info className="size-4 text-primary" />
+              <span>{t('viewer.docInfo')}</span>
+            </DialogTitle>
+          </DialogHeader>
+          {docMetaLoading ? (
+            <div className="flex justify-center py-8">
+              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            </div>
+          ) : (
+            <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-xs">
+              <dt className="text-muted-foreground">{t('viewer.docInfoFilename')}</dt>
+              <dd className="break-all font-medium">{node.name}</dd>
+              {docMeta?.title && (
+                <>
+                  <dt className="text-muted-foreground">{t('viewer.docInfoTitle')}</dt>
+                  <dd className="break-words">{docMeta.title}</dd>
+                </>
+              )}
+              {docMeta?.author && (
+                <>
+                  <dt className="text-muted-foreground">{t('viewer.docInfoAuthor')}</dt>
+                  <dd className="break-words">{docMeta.author}</dd>
+                </>
+              )}
+              {docMeta?.subject && (
+                <>
+                  <dt className="text-muted-foreground">{t('viewer.docInfoSubject')}</dt>
+                  <dd className="break-words">{docMeta.subject}</dd>
+                </>
+              )}
+              <dt className="text-muted-foreground">{t('viewer.docInfoMime')}</dt>
+              <dd className="font-mono break-all">
+                {session?.mimeType || node.mimeType || 'application/octet-stream'}
+              </dd>
+              {node.sizeBytes !== undefined && (
+                <>
+                  <dt className="text-muted-foreground">{t('viewer.docInfoSize')}</dt>
+                  <dd>{formatBytes(node.sizeBytes)}</dd>
+                </>
+              )}
+              {node.currentVersionNo && (
+                <>
+                  <dt className="text-muted-foreground">{t('viewer.docInfoVersion')}</dt>
+                  <dd>v{node.currentVersionNo}</dd>
+                </>
+              )}
+              {(docMeta?.pageCount || officeArtifact?.pageCount) ? (
+                <>
+                  <dt className="text-muted-foreground">{t('viewer.docInfoPages')}</dt>
+                  <dd>{docMeta?.pageCount || officeArtifact?.pageCount}</dd>
+                </>
+              ) : null}
+              {docMeta?.sheetCount ? (
+                <>
+                  <dt className="text-muted-foreground">{t('viewer.docInfoSheets')}</dt>
+                  <dd>{docMeta.sheetCount}</dd>
+                </>
+              ) : null}
+              {docMeta?.slideCount ? (
+                <>
+                  <dt className="text-muted-foreground">{t('viewer.docInfoSlides')}</dt>
+                  <dd>{docMeta.slideCount}</dd>
+                </>
+              ) : null}
+              {officeArtifact?.converterEngine && (
+                <>
+                  <dt className="text-muted-foreground">{t('viewer.docInfoEngine')}</dt>
+                  <dd className="font-mono">
+                    {officeArtifact.converterEngine}
+                    {officeArtifact.engineVersion ? ` (${officeArtifact.engineVersion})` : ''}
+                  </dd>
+                </>
+              )}
+              {(officeArtifact?.sourceSha256 || node.blobHash) && (
+                <>
+                  <dt className="text-muted-foreground">SHA-256</dt>
+                  <dd className="font-mono break-all text-[11px]">
+                    {officeArtifact?.sourceSha256 || node.blobHash}
+                  </dd>
+                </>
+              )}
+            </dl>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

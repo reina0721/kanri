@@ -23,9 +23,9 @@ type viewerService struct {
 	viewer api.WatermarkActor
 }
 
-func (s *viewerService) GetNodePreviewPage(_ context.Context, _, _ string, v api.WatermarkActor, _ bool, _ int) ([]byte, bool, error) {
+func (s *viewerService) GetNodePreviewPageEx(_ context.Context, _, _ string, v api.WatermarkActor, _ bool, _ int, _ api.PreviewPageOptions) (api.PreviewPageResult, error) {
 	s.viewer = v
-	return []byte("page"), true, nil
+	return api.PreviewPageResult{Data: []byte("page"), MIMEType: "application/pdf", Watermarked: true}, nil
 }
 func TestPDFViewerUsesTrustedSourceAndAuthenticatedUID(t *testing.T) {
 	for _, tc := range []struct {

@@ -213,6 +213,13 @@ type HintedGrants interface {
 	VerifyShareStreamHinted(token string, expectedAction string, now time.Time) (ShareStreamClaims, string, error)
 }
 
+// PDFExportGrants is an optional extension on Grants issuing and verifying download tokens
+// that stream an Office document converted to PDF under full DLP, CIDR, and watermark controls.
+type PDFExportGrants interface {
+	IssuePDFExportGrantWithCIDRs(ctx context.Context, in StreamGrantInput, allowedCIDRs []string) (PresignedGrant, error)
+	VerifyStreamTokenWithExport(token string, expectedAction string, now time.Time) (StreamClaims, []string, string, bool, error)
+}
+
 // RelayUploadClaims represents verified HMAC grant claims for driver-agnostic same-origin upload relay.
 type RelayUploadClaims = struct {
 	Action           string

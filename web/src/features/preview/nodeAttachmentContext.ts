@@ -7,6 +7,7 @@ export interface AttachmentAccess {
   name: string
   mimeType?: string
   previewKind?: string
+  sizeBytes?: number
   previewUrl?: string
   downloadUrl?: string
   watermarkEnabled?: boolean

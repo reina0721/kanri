@@ -74,7 +74,8 @@
     "success": "완료되었습니다",
     "prevPage": "이전",
     "nextPage": "다음",
-    "paginationSummary": "{{page}}페이지 · 총 {{total}}건"
+    "paginationSummary": "{{page}}페이지 · 총 {{total}}건",
+    "clear": "지우기"
   },
   "auth": {
     "signInTitle": "관리자 로그인",
@@ -1263,7 +1264,41 @@
         "watermarkFontSizeLabel": "글꼴 크기",
         "watermarkTiledLabel": "타일 반복 패턴",
         "watermarkGenerateBtn": "PNG 미리보기 생성",
-        "watermarkEmptyHint": "옵션을 조정한 뒤 \"PNG 미리보기 생성\"을 클릭하여 실제 렌더링 결과를 확인하세요."
+        "watermarkEmptyHint": "옵션을 조정한 뒤 \"PNG 미리보기 생성\"을 클릭하여 실제 렌더링 결과를 확인하세요.",
+        "engineBreakdownTitle": "엔진별 분포 및 형식 지원 매트릭스",
+        "engineBreakdownDesc": "변환 엔진별 캐시 아티팩트 분포와 각 파일 형식의 실시간 지원 상태.",
+        "colFormat": "형식",
+        "colGroup": "그룹",
+        "colStatus": "상태",
+        "colEngines": "서버 PDF 엔진",
+        "colCapabilities": "기능",
+        "libreofficeProbeTitle": "로컬 LibreOffice CLI 프로브",
+        "libreofficeProbeDesc": "헤드리스 soffice 바이너리 가용성 및 버전을 확인합니다.",
+        "rasterizerProbeTitle": "PDF 래스터라이저 프로브",
+        "rasterizerProbeDesc": "pdftoppm, mutool 또는 외부 HTTP 래스터라이저 상태를 확인합니다.",
+        "binPathLabel": "바이너리 경로",
+        "smokeTitle": "변환 스모크 테스트 실행기",
+        "smokeDesc": "내장 샘플 또는 사용자 업로드 파일로 Office 변환을 실행해 엔진, 지연 시간, 결과를 검증합니다.",
+        "smokeSampleLabel": "내장 샘플",
+        "smokeUploadLabel": "사용자 파일 (선택)",
+        "smokeOptionalFile": "Office 파일 선택...",
+        "smokeRunBtn": "스모크 테스트 실행",
+        "smokeSuccessToast": "스모크 테스트 통과 (엔진 {{engine}}, {{latencyMs}} ms)",
+        "cacheGovernanceTitle": "실패한 변환 및 캐시 거버넌스",
+        "cacheGovernanceDesc": "최근 변환 오류 확인, 실패 작업 재시도, 내장 또는 전체 미리보기 캐시 삭제를 수행합니다.",
+        "retryFailedBtn": "실패 재시도",
+        "purgeBuiltinBtn": "내장 캐시 삭제",
+        "purgeAllBtn": "전체 캐시 삭제",
+        "noFailedArtifacts": "기록된 실패 변환 항목이 없습니다.",
+        "colFile": "문서",
+        "colErrorCode": "오류 코드",
+        "colDetail": "진단 상세",
+        "colUpdatedAt": "업데이트 시간",
+        "purgeConfirmTitle": "미리보기 캐시 삭제 확인",
+        "purgeBuiltinConfirmDesc": "내장 렌더러로 생성된 캐시를 모두 삭제하여 다음 열람 시 고충실도 엔진으로 다시 렌더링합니다.",
+        "purgeAllConfirmDesc": "모든 엔진의 캐시를 삭제합니다. 다음 열람 시 다시 변환됩니다.",
+        "purgeSuccessToast": "{{count}}개의 캐시 아티팩트를 삭제했습니다",
+        "retrySuccessToast": "{{count}}개의 실패 작업을 재시도 큐에 등록했습니다"
       },
       "notifications": {
         "statusTitle": "알림 및 푸시 전송 상태",
@@ -1317,6 +1352,38 @@
           "teams": "Microsoft Teams"
         }
       }
+    },
+    "officePolicy": {
+      "title": "Office 온라인 열람 정책 거버넌스",
+      "readonlyBadge": "읽기 전용",
+      "desc": "재시작 없이 Office 변환 라우팅, 브라우저 네이티브 보안 경계, 래스터화, 스프레드시트 제한 및 형식 정책을 동적으로 구성합니다.",
+      "engineSection": "변환 엔진 및 Gotenberg 레이아웃",
+      "conversionStrategy": "변환 라우팅 전략",
+      "gotenbergApiVersion": "Gotenberg API 버전",
+      "maxSourceSizeMb": "최대 원본 파일 크기 (MB)",
+      "maxConcurrent": "최대 동시 변환 작업 수",
+      "libreofficeBinPath": "LibreOffice CLI 경로",
+      "failoverToBuiltin": "외부 실패 시 내장 PDF로 폴백",
+      "landscapeSpreadsheets": "스프레드시트 가로 내보내기 (Gotenberg)",
+      "singlePageSheets": "시트를 한 페이지에 맞추기 (Gotenberg)",
+      "nativeBookmarks": "네이티브 북마크 내보내기",
+      "securitySection": "브라우저 네이티브 뷰어 및 고보안 래스터화",
+      "clientViewerMode": "브라우저 네이티브 Office 뷰어 모드",
+      "clientMaxFileMb": "클라이언트 뷰어 최대 크기 (MB)",
+      "clientRiskWarning": "경고: always_with_overlay는 미리보기 전용 세션에서도 원본 Office 바이너리를 브라우저로 전송합니다. 민감 문서는 download_allowed_only를 권장합니다.",
+      "rasterizerDriver": "PDF 래스터라이저 드라이버",
+      "secureRasterMode": "보안 래스터 미리보기 모드",
+      "secureRasterFallback": "래스터 불가 시 폴백 정책",
+      "emailBlockRemoteImages": "이메일 미리보기에서 원격 이미지 차단",
+      "structuredSection": "스프레드시트 및 프레젠테이션 기본 보기",
+      "defaultSpreadsheetView": "기본 스프레드시트 보기",
+      "defaultPresentationView": "기본 프레젠테이션 보기",
+      "spreadsheetMaxRows": "시트당 최대 행 수",
+      "spreadsheetPageSize": "페이지당 행 수",
+      "hideHiddenSheets": "미리보기 전용 시 숨김 시트 숨기기",
+      "hideFormulas": "미리보기 전용 시 수식 마스킹",
+      "formatMatrixTitle": "형식 보안 매트릭스 (클릭하여 차단/허용)",
+      "formatMatrixDesc": "차단된 확장자는 disabledFormats에 추가되어 온라인 미리보기 API에서 거부됩니다."
     }
   },
   "setup": {
@@ -1918,7 +1985,8 @@
       "updatedToast": "민감도 레이블을 수정했습니다",
       "deletedToast": "민감도 레이블을 삭제했습니다",
       "deleteConfirmTitle": "민감도 레이블 삭제",
-      "deleteConfirmDesc": "민감도 레이블 \"{{name}}\"({{key}})을(를) 삭제하시겠습니까? 이 레이블을 참조하는 공간이나 노드의 연결이 해제됩니다."
+      "deleteConfirmDesc": "민감도 레이블 \"{{name}}\"({{key}})을(를) 삭제하시겠습니까? 이 레이블을 참조하는 공간이나 노드의 연결이 해제됩니다.",
+      "policyForceRaster": "강제 래스터 이미지 미리보기"
     },
     "reports": {
       "postureTitle": "컴플라이언스 현황 개요",

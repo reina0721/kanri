@@ -66,6 +66,132 @@ func (l *NodeLookupStore) GetNodeDetail(ctx context.Context, spaceID, nodeID str
 	return toNodeDetail(doc), nil
 }
 
+// NodeVersionDetail is an unnamed struct alias returned to cross-leaf preview/renderer
+// for historical version preview without introducing cross-leaf Go imports.
+type NodeVersionDetail = struct {
+	Exists    bool
+	VersionNo int64
+	BlobHash  string
+	SizeBytes int64
+	MIMEType  string
+	Name      string
+}
+
+func (l *NodeLookupStore) GetNodeVersionDetail(ctx context.Context, spaceID, nodeID string, versionNo int64) (NodeVersionDetail, error) {
+	st, err := l.store()
+	if err != nil {
+		return NodeVersionDetail{}, err
+	}
+	var doc nodeDoc
+	found, err := st.Collection(colNodes).FindOne(
+		ctx,
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+			datastore.Exists("deletedAt", false),
+		),
+		&doc,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return NodeVersionDetail{}, err
+	}
+	if !found {
+		return NodeVersionDetail{Exists: false}, nil
+	}
+	var v versionDoc
+	vFound, err := st.Collection(colVersions).FindOne(
+		ctx,
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+			datastore.Eq("versionNo", versionNo),
+		),
+		&v,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil {
+		return NodeVersionDetail{}, err
+	}
+	if !vFound {
+		return NodeVersionDetail{Exists: false}, nil
+	}
+	mime := v.MIMEType
+	if mime == "" {
+		mime = doc.MIMEType
+	}
+	return NodeVersionDetail{
+		Exists:    true,
+		VersionNo: v.VersionNo,
+		BlobHash:  v.BlobHash,
+		SizeBytes: v.SizeBytes,
+		MIMEType:  mime,
+		Name:      doc.Name,
+	}, nil
+}
+
+// GetNodeSensitivityLabelIDs returns the ordered, deduplicated sensitivity label IDs
+// applicable to a node (space default + ancestor folders + node itself).
+func (l *NodeLookupStore) GetNodeSensitivityLabelIDs(ctx context.Context, spaceID, nodeID string) ([]string, error) {
+	st, err := l.store()
+	if err != nil {
+		return nil, err
+	}
+	var sp spaceDoc
+	spFound, err := st.Collection(colSpaces).FindOne(ctx, datastore.Eq("spaceId", spaceID), &sp, datastore.WithOnePrimaryRead())
+	if err != nil || !spFound {
+		return nil, err
+	}
+	var doc nodeDoc
+	found, err := st.Collection(colNodes).FindOne(
+		ctx,
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+			datastore.Exists("deletedAt", false),
+		),
+		&doc,
+		datastore.WithOnePrimaryRead(),
+	)
+	if err != nil || !found {
+		return nil, err
+	}
+	labelIDs := make([]string, 0, len(doc.AncestorIDs)+2)
+	addLabel := func(id string) {
+		trimmed := strings.TrimSpace(id)
+		if trimmed != "" && !slices.Contains(labelIDs, trimmed) {
+			labelIDs = append(labelIDs, trimmed)
+		}
+	}
+	addLabel(sp.DefaultSensitivityLabelID)
+	if len(doc.AncestorIDs) > 0 {
+		ancDocs, err := datastore.FindAll[nodeDoc](
+			ctx,
+			st.Collection(colNodes),
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.In("nodeId", doc.AncestorIDs...),
+			),
+			datastore.WithProjection("nodeId", "sensitivityLabelId"),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return nil, err
+		}
+		ancLabels := make(map[string]string, len(ancDocs))
+		for _, a := range ancDocs {
+			if a.SensitivityLabelID != "" {
+				ancLabels[a.NodeID] = a.SensitivityLabelID
+			}
+		}
+		for _, ancID := range doc.AncestorIDs {
+			addLabel(ancLabels[ancID])
+		}
+	}
+	addLabel(doc.SensitivityLabelID)
+	return labelIDs, nil
+}
+
 func (l *NodeLookupStore) BatchNodeDetails(ctx context.Context, spaceID string, nodeIDs []string) (map[string]api.NodeDetail, error) {
 	if len(nodeIDs) == 0 {
 		return map[string]api.NodeDetail{}, nil

@@ -74,7 +74,8 @@
     "success": "操作成功",
     "prevPage": "上一頁",
     "nextPage": "下一頁",
-    "paginationSummary": "第 {{page}} 頁 · 共 {{total}} 筆記錄"
+    "paginationSummary": "第 {{page}} 頁 · 共 {{total}} 筆記錄",
+    "clear": "清除"
   },
   "auth": {
     "signInTitle": "管理員登入",
@@ -1263,7 +1264,41 @@
         "watermarkFontSizeLabel": "字體大小",
         "watermarkTiledLabel": "平鋪模式",
         "watermarkGenerateBtn": "產生 PNG 實景預覽",
-        "watermarkEmptyHint": "調整左側參數後點擊「產生 PNG 實景預覽」檢視伺服器渲染結果。"
+        "watermarkEmptyHint": "調整左側參數後點擊「產生 PNG 實景預覽」檢視伺服器渲染結果。",
+        "engineBreakdownTitle": "引擎產物分佈與格式支援矩陣",
+        "engineBreakdownDesc": "檢視各轉換引擎快取產物分佈及各文件格式的即時支援能力。",
+        "colFormat": "格式",
+        "colGroup": "分組",
+        "colStatus": "狀態",
+        "colEngines": "伺服器 PDF 引擎",
+        "colCapabilities": "能力",
+        "libreofficeProbeTitle": "本地 LibreOffice CLI 探針",
+        "libreofficeProbeDesc": "檢測本機無頭 soffice 執行檔狀態與版本。",
+        "rasterizerProbeTitle": "PDF 光柵化探針",
+        "rasterizerProbeDesc": "檢測 pdftoppm、mutool 或外部 HTTP 光柵化服務健康狀態。",
+        "binPathLabel": "執行檔路徑",
+        "smokeTitle": "端到端轉換冒煙測試",
+        "smokeDesc": "使用內建中英文範例或上傳測試檔案執行一次真實轉換，驗證引擎路由、耗時與首頁效果。",
+        "smokeSampleLabel": "內建範例",
+        "smokeUploadLabel": "自訂檔案（選填）",
+        "smokeOptionalFile": "選擇 Office 檔案...",
+        "smokeRunBtn": "執行冒煙測試",
+        "smokeSuccessToast": "冒煙測試通過（引擎 {{engine}}，耗時 {{latencyMs}} ms）",
+        "cacheGovernanceTitle": "失敗轉換列表與快取治理",
+        "cacheGovernanceDesc": "檢視最近轉換失敗的文件錯誤碼、批次重試失敗任務，或清理內建/全部預覽快取。",
+        "retryFailedBtn": "重試失敗任務",
+        "purgeBuiltinBtn": "清理內建引擎快取",
+        "purgeAllBtn": "清空全部預覽快取",
+        "noFailedArtifacts": "目前沒有轉換失敗的文件記錄。",
+        "colFile": "文件",
+        "colErrorCode": "錯誤碼",
+        "colDetail": "診斷詳情",
+        "colUpdatedAt": "更新時間",
+        "purgeConfirmTitle": "確認清理預覽快取",
+        "purgeBuiltinConfirmDesc": "將刪除所有由內建純 Go 引擎產生的快取產物，下次瀏覽時自動以高保真引擎重新渲染。",
+        "purgeAllConfirmDesc": "將清空所有引擎的預覽快取產物，文件將在下次開啟時按需重新轉換。",
+        "purgeSuccessToast": "已清理 {{count}} 筆預覽快取記錄",
+        "retrySuccessToast": "已重新提交 {{count}} 筆失敗轉換任務"
       },
       "notifications": {
         "statusTitle": "通知與推播通道總覽",
@@ -1317,6 +1352,38 @@
           "teams": "Microsoft Teams"
         }
       }
+    },
+    "officePolicy": {
+      "title": "Office 線上瀏覽策略治理",
+      "readonlyBadge": "僅線上瀏覽",
+      "desc": "無需重啟即可動態治理 Office 轉換引擎路由、前端原生渲染安全邊界、安全光柵化、試算表上限與格式黑白名單。",
+      "engineSection": "轉換引擎與 Gotenberg 排版",
+      "conversionStrategy": "轉換路由策略",
+      "gotenbergApiVersion": "Gotenberg API 版本",
+      "maxSourceSizeMb": "單檔最大轉換體積 (MB)",
+      "maxConcurrent": "最大並發轉換任務數",
+      "libreofficeBinPath": "本地 LibreOffice CLI 路徑",
+      "failoverToBuiltin": "外部失敗時降級內建 PDF",
+      "landscapeSpreadsheets": "試算表預設橫向匯出 (Gotenberg)",
+      "singlePageSheets": "工作表單頁自適應 (Gotenberg)",
+      "nativeBookmarks": "匯出原生目錄書籤",
+      "securitySection": "前端原生渲染與高安全光柵化",
+      "clientViewerMode": "瀏覽器原生 Office 渲染策略",
+      "clientMaxFileMb": "前端原生渲染體積上限 (MB)",
+      "clientRiskWarning": "風險提示：always_with_overlay 即使在僅預覽會話中也會向瀏覽器傳輸原始 Office 二進位檔案。高敏文件請保持 download_allowed_only。",
+      "rasterizerDriver": "PDF 光柵化驅動",
+      "secureRasterMode": "安全光柵化預覽模式",
+      "secureRasterFallback": "光柵化不可用回退策略",
+      "emailBlockRemoteImages": "郵件預覽預設攔截遠端追蹤圖片",
+      "structuredSection": "試算表與簡報預設檢視",
+      "defaultSpreadsheetView": "試算表預設檢視",
+      "defaultPresentationView": "簡報預設檢視",
+      "spreadsheetMaxRows": "單工作表最大行數",
+      "spreadsheetPageSize": "試算表每頁載入行數",
+      "hideHiddenSheets": "僅預覽時隱藏隱藏工作表",
+      "hideFormulas": "僅預覽時遮蔽公式僅回傳結果值",
+      "formatMatrixTitle": "格式安全矩陣（點擊停用或允許）",
+      "formatMatrixDesc": "停用的副檔名會寫入 disabledFormats，線上預覽 API 將統一拒絕存取。"
     }
   },
   "setup": {
@@ -1918,7 +1985,8 @@
       "updatedToast": "已更新機密標籤",
       "deletedToast": "已刪除機密標籤",
       "deleteConfirmTitle": "刪除機密標籤",
-      "deleteConfirmDesc": "確定刪除機密標籤「{{name}}」（{{key}}）嗎？參照此標籤的空間或節點將失去該標籤繫結。"
+      "deleteConfirmDesc": "確定刪除機密標籤「{{name}}」（{{key}}）嗎？參照此標籤的空間或節點將失去該標籤繫結。",
+      "policyForceRaster": "強制安全光柵化預覽"
     },
     "reports": {
       "postureTitle": "組織合規態勢總覽",

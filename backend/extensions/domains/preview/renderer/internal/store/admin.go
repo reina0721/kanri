@@ -8,9 +8,11 @@ import (
 	"image/draw"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/extensions/domains/preview/renderer/api"
@@ -24,7 +26,8 @@ const (
 	watermarkSampleMaxRunes    = 200
 )
 
-// GetAdminStatus returns runtime preview/OCR configuration state and cached artifact metrics.
+// GetAdminStatus returns runtime preview/OCR configuration state, artifact breakdowns,
+// format support matrix, and cached artifact metrics.
 func (s *Service) GetAdminStatus(ctx context.Context) (api.AdminPreviewStatus, error) {
 	if s == nil {
 		return api.AdminPreviewStatus{}, api.ErrUnavailable
@@ -34,6 +37,10 @@ func (s *Service) GetAdminStatus(ctx context.Context) (api.AdminPreviewStatus, e
 
 	var artifactCount int64
 	var artifactTotalBytes int64
+	var failedCount int64
+	byEngine := make(map[string]int64)
+	byStatus := make(map[string]int64)
+
 	if s.handle != nil {
 		st, err := s.ds()
 		if err != nil {
@@ -56,28 +63,206 @@ func (s *Service) GetAdminStatus(ctx context.Context) (api.AdminPreviewStatus, e
 			if doc.ArtifactSizeBytes > 0 {
 				artifactTotalBytes += doc.ArtifactSizeBytes
 			}
+			statusKey := doc.Status
+			if statusKey == "" {
+				statusKey = "unknown"
+			}
+			byStatus[statusKey]++
+			if doc.Status == api.StatusFailed {
+				failedCount++
+			}
+			engKey := doc.ConverterEngine
+			if engKey == "" {
+				engKey = docpreview.EngineBuiltin
+			}
+			byEngine[engKey]++
 		}
 		if err := cur.Err(); err != nil {
 			return api.AdminPreviewStatus{}, err
 		}
 	}
 
+	var formatMatrix []docpreview.FormatSupportEntry
+	if reporter, ok := s.engine.(docpreview.FormatSupportReporter); ok {
+		formatMatrix = reporter.FormatSupportMatrix(ctx)
+	}
+
 	return api.AdminPreviewStatus{
-		Enabled:            cfg.Enabled,
-		ExternalConfigured: cfg.ExternalServiceURL != "",
-		ExternalEnabled:    cfg.EnableExternalFallback && cfg.ExternalServiceURL != "",
-		ExternalURL:        cfg.ExternalServiceURL,
-		CJKFontConfigured:  cfg.CJKFontPath != "",
-		WatermarkEnabled:   cfg.WatermarkEnabled,
-		WatermarkTiled:     cfg.WatermarkTiled,
-		WatermarkOpacity:   cfg.WatermarkOpacity,
-		WatermarkRotation:  cfg.WatermarkRotation,
-		WatermarkFontSize:  cfg.WatermarkFontSize,
-		OCREnabled:         ocrCfg.Enabled && ocrCfg.Driver != "disabled",
-		OCRDriver:          ocrCfg.Driver,
-		ArtifactCount:      artifactCount,
-		ArtifactTotalBytes: artifactTotalBytes,
+		Enabled:                cfg.Enabled,
+		ExternalConfigured:     cfg.ExternalServiceURL != "",
+		ExternalEnabled:        cfg.EnableExternalFallback && cfg.ExternalServiceURL != "",
+		ExternalURL:            cfg.ExternalServiceURL,
+		ConversionStrategy:     cfg.ConversionStrategy,
+		LibreOfficeConfigured:  strings.TrimSpace(cfg.LibreOfficeBinPath) != "" || cfg.ConversionStrategy == docpreview.StrategyLibreOfficeCLI,
+		LibreOfficeBinPath:     cfg.LibreOfficeBinPath,
+		RasterizerDriver:       cfg.RasterizerDriver,
+		SecureRasterMode:       cfg.SecureRasterMode,
+		OfficeClientViewerMode: cfg.OfficeClientViewerMode,
+		CJKFontConfigured:      cfg.CJKFontPath != "",
+		WatermarkEnabled:       cfg.WatermarkEnabled,
+		WatermarkTiled:         cfg.WatermarkTiled,
+		WatermarkOpacity:       cfg.WatermarkOpacity,
+		WatermarkRotation:      cfg.WatermarkRotation,
+		WatermarkFontSize:      cfg.WatermarkFontSize,
+		OCREnabled:             ocrCfg.Enabled && ocrCfg.Driver != "disabled",
+		OCRDriver:              ocrCfg.Driver,
+		ArtifactCount:          artifactCount,
+		ArtifactTotalBytes:     artifactTotalBytes,
+		FailedCount:            failedCount,
+		ByEngine:               byEngine,
+		ByStatus:               byStatus,
+		FormatMatrix:           formatMatrix,
 	}, nil
+}
+
+// ListFailedArtifacts returns failed preview artifact records ordered newest-first.
+func (s *Service) ListFailedArtifacts(ctx context.Context, limit int) (api.FailedArtifactsPage, error) {
+	if s == nil {
+		return api.FailedArtifactsPage{}, api.ErrUnavailable
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	st, err := s.ds()
+	if err != nil {
+		return api.FailedArtifactsPage{}, err
+	}
+	docs, err := datastore.FindAll[artifactDoc](ctx, st.Collection(colArtifacts), datastore.Eq("status", api.StatusFailed))
+	if err != nil {
+		return api.FailedArtifactsPage{}, err
+	}
+	slices.SortFunc(docs, func(a, b artifactDoc) int {
+		if a.UpdatedAt > b.UpdatedAt {
+			return -1
+		}
+		if a.UpdatedAt < b.UpdatedAt {
+			return 1
+		}
+		return strings.Compare(a.SourceSHA256, b.SourceSHA256)
+	})
+	total := int64(len(docs))
+	if len(docs) > limit {
+		docs = docs[:limit]
+	}
+	items := make([]api.ArtifactStatus, 0, len(docs))
+	for _, d := range docs {
+		items = append(items, toArtifactStatus(d))
+	}
+	return api.FailedArtifactsPage{Items: items, Total: total}, nil
+}
+
+// PurgeArtifacts deletes cached preview artifacts matching the requested scope
+// (builtin_only, failed_only, or all) so blobs become eligible for GC and re-rendering.
+func (s *Service) PurgeArtifacts(ctx context.Context, in api.PurgeArtifactsInput) (api.PurgeArtifactsResult, error) {
+	if s == nil {
+		return api.PurgeArtifactsResult{}, api.ErrUnavailable
+	}
+	scope := strings.ToLower(strings.TrimSpace(in.Scope))
+	if scope == "" {
+		scope = "builtin_only"
+	}
+	st, err := s.ds()
+	if err != nil {
+		return api.PurgeArtifactsResult{}, err
+	}
+	col := st.Collection(colArtifacts)
+	var filter datastore.Filter
+	switch scope {
+	case "all":
+		filter = datastore.All()
+	case "failed_only":
+		filter = datastore.Eq("status", api.StatusFailed)
+	case "builtin_only":
+		all, err := datastore.FindAll[artifactDoc](ctx, col, datastore.All())
+		if err != nil {
+			return api.PurgeArtifactsResult{}, err
+		}
+		keys := make([]string, 0)
+		for _, doc := range all {
+			if doc.ConverterEngine == "" || doc.ConverterEngine == docpreview.EngineBuiltin {
+				keys = append(keys, doc.SourceSHA256)
+			}
+		}
+		if len(keys) == 0 {
+			return api.PurgeArtifactsResult{DeletedCount: 0}, nil
+		}
+		var deleted int64
+		const chunkSize = 500
+		// rtt-guard:bounded chunked 500-item batch delete for admin builtin artifact purge
+		for start := 0; start < len(keys); start += chunkSize {
+			chunk := keys[start:min(start+chunkSize, len(keys))]
+			n, dErr := col.DeleteMany(ctx, datastore.In("sourceSha256", chunk...))
+			if dErr != nil {
+				return api.PurgeArtifactsResult{DeletedCount: deleted}, dErr
+			}
+			deleted += n
+		}
+		return api.PurgeArtifactsResult{DeletedCount: deleted}, nil
+	default:
+		return api.PurgeArtifactsResult{}, api.ErrInvalidInput
+	}
+
+	deleted, err := col.DeleteMany(ctx, filter)
+	if err != nil {
+		return api.PurgeArtifactsResult{}, err
+	}
+	return api.PurgeArtifactsResult{DeletedCount: deleted}, nil
+}
+
+// RetryFailedArtifacts resets failed conversion artifacts back to pending and re-enqueues them.
+func (s *Service) RetryFailedArtifacts(ctx context.Context, in api.RetryFailedInput) (api.RetryFailedResult, error) {
+	if s == nil {
+		return api.RetryFailedResult{}, api.ErrUnavailable
+	}
+	limit := in.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	page, err := s.ListFailedArtifacts(ctx, limit)
+	if err != nil {
+		return api.RetryFailedResult{}, err
+	}
+	now := clock.Now(s.clock).UnixMilli()
+	retried := 0
+	for _, item := range page.Items {
+		if item.SourceSHA256 == "" {
+			continue
+		}
+		if s.enqueuer != nil {
+			if err := s.EnqueueRender(ctx, item.SourceSHA256, item.SourceFilename, item.SourceMIMEType); err == nil {
+				// Best-effort status reset to pending once job is queued.
+				_ = s.upsertArtifact(ctx, artifactDoc{
+					SourceSHA256:   item.SourceSHA256,
+					Status:         api.StatusPending,
+					SourceFilename: item.SourceFilename,
+					SourceMIMEType: item.SourceMIMEType,
+					UpdatedAt:      now,
+				})
+				retried++
+			}
+		} else {
+			// Synchronous fallback when job queue is absent (single-process mode).
+			_, _ = s.renderBlob(ctx, "", "", item.SourceSHA256, item.SourceFilename, item.SourceMIMEType, true)
+			retried++
+		}
+	}
+	return api.RetryFailedResult{RetriedCount: retried}, nil
+}
+
+// RunSmokeTest executes an end-to-end sample document conversion diagnostic via docpreview.SmokeTester.
+func (s *Service) RunSmokeTest(ctx context.Context, in api.SmokeTestInput) (docpreview.SmokeTestResult, error) {
+	if s == nil || s.engine == nil {
+		return docpreview.SmokeTestResult{}, api.ErrUnavailable
+	}
+	tester, ok := s.engine.(docpreview.SmokeTester)
+	if !ok {
+		return docpreview.SmokeTestResult{}, api.ErrUnavailable
+	}
+	return tester.RunSmokeTest(ctx, docpreview.SmokeTestRequest{
+		Format:   in.Format,
+		Data:     in.Data,
+		Filename: in.Filename,
+	})
 }
 
 // ProbeExternal tests connectivity against a candidate or saved external converter (e.g. Gotenberg),
@@ -106,6 +291,62 @@ func (s *Service) ProbeExternal(ctx context.Context, in api.ProbeExternalInput) 
 	}
 
 	res, err := prober.ProbeExternal(ctx, effective)
+	if err != nil {
+		res.Healthy = false
+		return res, err
+	}
+	return res, nil
+}
+
+// ProbeLibreOffice verifies local headless LibreOffice CLI health and version.
+func (s *Service) ProbeLibreOffice(ctx context.Context, in api.ProbeLibreOfficeInput) (docpreview.ProbeResult, error) {
+	if s == nil || s.engine == nil {
+		return docpreview.ProbeResult{}, api.ErrUnavailable
+	}
+	prober, ok := s.engine.(docpreview.LibreOfficeProber)
+	if !ok {
+		return docpreview.ProbeResult{}, api.ErrUnavailable
+	}
+	saved := cfgpkg.Load(ctx, s.runtimeCfg)
+	effective := cfgpkg.ToConverterRuntimeSettings(saved)
+	if p := strings.TrimSpace(in.LibreOfficeBinPath); p != "" {
+		effective.LibreOfficeBinPath = p
+	}
+	res, err := prober.ProbeLibreOffice(ctx, effective)
+	if err != nil {
+		res.Healthy = false
+		return res, err
+	}
+	return res, nil
+}
+
+// ProbeRasterizer verifies PDF-to-image rasterizer health (pdftoppm, mutool, or HTTP).
+func (s *Service) ProbeRasterizer(ctx context.Context, in api.ProbeRasterizerInput) (docpreview.ProbeResult, error) {
+	if s == nil || s.engine == nil {
+		return docpreview.ProbeResult{}, api.ErrUnavailable
+	}
+	rasterizer, ok := s.engine.(docpreview.PageRasterizer)
+	if !ok {
+		return docpreview.ProbeResult{}, api.ErrUnavailable
+	}
+	saved := cfgpkg.Load(ctx, s.runtimeCfg)
+	effective := cfgpkg.ToConverterRuntimeSettings(saved)
+	if d := strings.TrimSpace(in.Driver); d != "" {
+		effective.RasterizerDriver = d
+	}
+	if b := strings.TrimSpace(in.BinPath); b != "" {
+		effective.RasterizerBinPath = b
+	}
+	if ep := strings.TrimRight(strings.TrimSpace(in.Endpoint), "/"); ep != "" {
+		effective.RasterizerEndpoint = ep
+	}
+	if tok := strings.TrimSpace(in.Token); tok != "" {
+		effective.RasterizerToken = tok
+	}
+	if len(in.AllowedInternalCIDRs) > 0 {
+		effective.AllowedInternalCIDRs = trimCIDRs(in.AllowedInternalCIDRs)
+	}
+	res, err := rasterizer.ProbeRasterizer(ctx, effective)
 	if err != nil {
 		res.Healthy = false
 		return res, err

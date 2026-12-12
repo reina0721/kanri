@@ -74,7 +74,8 @@
     "success": "完了しました",
     "prevPage": "前へ",
     "nextPage": "次へ",
-    "paginationSummary": "{{page}} ページ目 · 全 {{total}} 件"
+    "paginationSummary": "{{page}} ページ目 · 全 {{total}} 件",
+    "clear": "クリア"
   },
   "auth": {
     "signInTitle": "管理者ログイン",
@@ -1263,7 +1264,41 @@
         "watermarkFontSizeLabel": "フォントサイズ",
         "watermarkTiledLabel": "タイル配置",
         "watermarkGenerateBtn": "PNG プレビューを生成",
-        "watermarkEmptyHint": "パラメーターを設定して「PNG プレビューを生成」を押すと実レンダリング結果が表示されます。"
+        "watermarkEmptyHint": "パラメーターを設定して「PNG プレビューを生成」を押すと実レンダリング結果が表示されます。",
+        "engineBreakdownTitle": "エンジン内訳と対応形式マトリクス",
+        "engineBreakdownDesc": "変換エンジン別のキャッシュ内訳と各ファイル形式のライブ対応状況。",
+        "colFormat": "形式",
+        "colGroup": "グループ",
+        "colStatus": "状態",
+        "colEngines": "サーバー PDF エンジン",
+        "colCapabilities": "機能",
+        "libreofficeProbeTitle": "ローカル LibreOffice CLI プローブ",
+        "libreofficeProbeDesc": "ヘッドレス soffice バイナリの疎通とバージョンを確認します。",
+        "rasterizerProbeTitle": "PDF ラスタライザプローブ",
+        "rasterizerProbeDesc": "pdftoppm、mutool、または HTTP ラスタライザの稼働状況を確認します。",
+        "binPathLabel": "バイナリパス",
+        "smokeTitle": "変換スモークテストランナー",
+        "smokeDesc": "内蔵サンプルまたは任意ファイルで Office 変換を実行し、エンジン・遅延・出力を検証します。",
+        "smokeSampleLabel": "内蔵サンプル",
+        "smokeUploadLabel": "カスタムファイル（任意）",
+        "smokeOptionalFile": "Office ファイルを選択...",
+        "smokeRunBtn": "スモークテスト実行",
+        "smokeSuccessToast": "スモークテスト成功（エンジン: {{engine}} / {{latencyMs}} ms）",
+        "cacheGovernanceTitle": "失敗した変換とキャッシュ管理",
+        "cacheGovernanceDesc": "変換失敗の一覧確認、一括再試行、内蔵キャッシュまたは全キャッシュの削除を行います。",
+        "retryFailedBtn": "失敗を再試行",
+        "purgeBuiltinBtn": "内蔵キャッシュ削除",
+        "purgeAllBtn": "全キャッシュ削除",
+        "noFailedArtifacts": "失敗した変換レコードはありません。",
+        "colFile": "ドキュメント",
+        "colErrorCode": "エラーコード",
+        "colDetail": "診断詳細",
+        "colUpdatedAt": "更新日時",
+        "purgeConfirmTitle": "プレビューキャッシュ削除の確認",
+        "purgeBuiltinConfirmDesc": "内蔵レンダラーで生成されたキャッシュを削除し、次回閲覧時に高精細エンジンで再変換します。",
+        "purgeAllConfirmDesc": "全エンジンのキャッシュを削除します。次回閲覧時にオンデマンドで再変換されます。",
+        "purgeSuccessToast": "{{count}} 件のキャッシュを削除しました",
+        "retrySuccessToast": "{{count}} 件の失敗ジョブを再投入しました"
       },
       "notifications": {
         "statusTitle": "通知・プッシュ配信ステータス",
@@ -1317,6 +1352,38 @@
           "teams": "Microsoft Teams"
         }
       }
+    },
+    "officePolicy": {
+      "title": "Office オンライン閲覧ガバナンス",
+      "readonlyBadge": "閲覧専用",
+      "desc": "再起動なしで Office 変換ルーティング、クライアント描画セキュリティ境界、ラスタライズ、表計算上限、形式制限を動的に管理します。",
+      "engineSection": "変換エンジンと Gotenberg レイアウト",
+      "conversionStrategy": "変換ルーティング戦略",
+      "gotenbergApiVersion": "Gotenberg API バージョン",
+      "maxSourceSizeMb": "最大変換ファイルサイズ (MB)",
+      "maxConcurrent": "最大同時変換ジョブ数",
+      "libreofficeBinPath": "LibreOffice CLI パス",
+      "failoverToBuiltin": "外部失敗時に内蔵 PDF へフォールバック",
+      "landscapeSpreadsheets": "表計算を横向き出力 (Gotenberg)",
+      "singlePageSheets": "シートを1ページに収める (Gotenberg)",
+      "nativeBookmarks": "ネイティブしおりを出力",
+      "securitySection": "ブラウザネイティブ描画と高セキュリティラスタ化",
+      "clientViewerMode": "ブラウザネイティブ Office 閲覧モード",
+      "clientMaxFileMb": "クライアント閲覧サイズ上限 (MB)",
+      "clientRiskWarning": "警告：always_with_overlay は閲覧専用セッションでも元の Office バイナリをブラウザへ送信します。機密文書は download_allowed_only を推奨します。",
+      "rasterizerDriver": "PDF ラスタライザドライバ",
+      "secureRasterMode": "セキュアラスタプレビューモード",
+      "secureRasterFallback": "ラスタ不可時のフォールバック",
+      "emailBlockRemoteImages": "メールプレビューで外部画像をブロック",
+      "structuredSection": "表計算・プレゼンテーション既定ビュー",
+      "defaultSpreadsheetView": "表計算の既定ビュー",
+      "defaultPresentationView": "プレゼンの既定ビュー",
+      "spreadsheetMaxRows": "シートあたり最大行数",
+      "spreadsheetPageSize": "1ページあたり行数",
+      "hideHiddenSheets": "閲覧専用時に非表示シートを隠す",
+      "hideFormulas": "閲覧専用時に数式をマスク",
+      "formatMatrixTitle": "形式セキュリティマトリクス（クリックで切替）",
+      "formatMatrixDesc": "無効化した拡張子は disabledFormats に追加され、プレビュー API で拒否されます。"
     }
   },
   "setup": {
@@ -1918,7 +1985,8 @@
       "updatedToast": "秘密度ラベルを更新しました",
       "deletedToast": "秘密度ラベルを削除しました",
       "deleteConfirmTitle": "秘密度ラベルを削除",
-      "deleteConfirmDesc": "秘密度ラベル「{{name}}」（{{key}}）を削除しますか？参照しているスペースやノードの紐付けが解除されます。"
+      "deleteConfirmDesc": "秘密度ラベル「{{name}}」（{{key}}）を削除しますか？参照しているスペースやノードの紐付けが解除されます。",
+      "policyForceRaster": "強制ラスタ画像プレビュー"
     },
     "reports": {
       "postureTitle": "コンプライアンスポスチャ概要",

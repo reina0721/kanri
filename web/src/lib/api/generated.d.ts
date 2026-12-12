@@ -1081,6 +1081,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/preview/failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recently failed document preview conversions with structured error codes */
+        get: operations["listAdminPreviewFailed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/preview/libreoffice/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe local headless LibreOffice CLI availability and version */
+        post: operations["probeAdminPreviewLibreOffice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/preview/ocr/probe": {
         parameters: {
             query?: never;
@@ -1115,6 +1149,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/preview/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Purge cached preview artifacts by scope (builtin_only, failed_only, or all) */
+        post: operations["purgeAdminPreviewArtifacts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/preview/rasterizer/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe PDF-to-image rasterizer (pdftoppm, mutool, or HTTP) availability */
+        post: operations["probeAdminPreviewRasterizer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/preview/retry-failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-queue failed preview artifacts for conversion retry */
+        post: operations["retryAdminPreviewFailed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/preview/smoke-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run an end-to-end Office conversion smoke test using a built-in CJK sample or uploaded file */
+        post: operations["runAdminPreviewSmokeTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/preview/status": {
         parameters: {
             query?: never;
@@ -1122,7 +1224,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get preview renderer, OCR runtime status, and cached artifact metrics */
+        /** Get preview renderer, OCR runtime status, format matrix, and cached artifact metrics */
         get: operations["getAdminPreviewStatus"];
         put?: never;
         post?: never;
@@ -4099,6 +4201,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shares/{token}/preview/pages/{page}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream a single rendered PDF or watermarked raster page for a shared file */
+        get: operations["getSharePreviewPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/{token}/preview/render": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger asynchronous Office conversion rendering for a shared file */
+        post: operations["triggerSharePreviewRender"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/{token}/preview/slides/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get read-only presentation slide outline and speaker notes for a shared deck */
+        get: operations["getShareSlidesMeta"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/{token}/preview/spreadsheet/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get read-only spreadsheet metadata for a shared workbook */
+        get: operations["getShareSpreadsheetMeta"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/{token}/preview/spreadsheet/sheets/{sheetIndex}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream paginated read-only spreadsheet rows for a shared workbook */
+        get: operations["getShareSpreadsheetRows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/{token}/preview/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get asynchronous Office conversion status for a shared file */
+        get: operations["getSharePreviewStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shares/{token}/tree": {
         parameters: {
             query?: never;
@@ -4930,6 +5134,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/export-pdf-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue a controlled Office-to-PDF export download link (requires download capability, honors DLP and watermark) */
+        post: operations["createNodePDFExportSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/links": {
         parameters: {
             query?: never;
@@ -4984,6 +5205,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get read-only document properties, counts, and heading outline */
+        get: operations["getNodePreviewMeta"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}": {
         parameters: {
             query?: never;
@@ -4991,7 +5229,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Stream a single rendered PDF page with optional dynamic watermark */
+        /** Stream a single rendered PDF page or watermarked raster image */
         get: operations["getNodePreviewPage"];
         put?: never;
         post?: never;
@@ -5012,6 +5250,57 @@ export interface paths {
         put?: never;
         /** Trigger server-side preview conversion and thumbnail rendering */
         post: operations["triggerNodePreviewRender"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/slides/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get read-only presentation aspect ratio, slide titles, and speaker notes */
+        get: operations["getNodeSlidesMeta"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/spreadsheet/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get read-only workbook sheet list, frozen panes, merged ranges, and dimensions */
+        get: operations["getNodeSpreadsheetMeta"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/spreadsheet/sheets/{sheetIndex}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream paginated read-only spreadsheet rows with optional search and redaction */
+        get: operations["getNodeSpreadsheetRows"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6587,6 +6876,24 @@ export interface components {
                 pollTimeoutSeconds?: number;
                 zipPreviewMaxMb?: number;
                 csvPreviewMaxRows?: number;
+                /** @enum {string} */
+                secureRasterMode?: "off" | "sensitivity_driven" | "preview_only" | "always";
+                /** @enum {string} */
+                officeClientViewerMode?: "disabled" | "download_allowed_only" | "always_with_overlay";
+                officeClientMaxFileMb?: number;
+                /** @enum {string} */
+                defaultSpreadsheetView?: "grid" | "pdf";
+                /** @enum {string} */
+                defaultPresentationView?: "slides" | "pdf";
+                spreadsheetMaxFileMb?: number;
+                spreadsheetMaxRowsPerSheet?: number;
+                spreadsheetMaxCols?: number;
+                spreadsheetPageSize?: number;
+                hideHiddenSheetsOnPreviewOnly?: boolean;
+                hideFormulasOnPreviewOnly?: boolean;
+                enabledFormats?: string[];
+                disabledFormats?: string[];
+                emailBlockRemoteImages?: boolean;
             };
             realtime: {
                 heartbeatSeconds: number;
@@ -7483,6 +7790,7 @@ export interface operations {
                     rank?: number;
                     enabled?: boolean;
                     forceWatermark?: boolean;
+                    forceRasterPreview?: boolean;
                     forbidPublicShare?: boolean;
                     forbidAnyShare?: boolean;
                     requireStepUp2FA?: boolean;
@@ -7542,6 +7850,7 @@ export interface operations {
                     rank?: number;
                     enabled?: boolean;
                     forceWatermark?: boolean;
+                    forceRasterPreview?: boolean;
                     forbidPublicShare?: boolean;
                     forbidAnyShare?: boolean;
                     requireStepUp2FA?: boolean;
@@ -8380,6 +8689,50 @@ export interface operations {
             };
         };
     };
+    listAdminPreviewFailed: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failed preview artifact records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    probeAdminPreviewLibreOffice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    libreofficeBinPath?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description LibreOffice CLI probe result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     probeAdminPreviewOCR: {
         parameters: {
             query?: never;
@@ -8441,6 +8794,111 @@ export interface operations {
             };
         };
     };
+    purgeAdminPreviewArtifacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    scope?: "builtin_only" | "failed_only" | "all";
+                };
+            };
+        };
+        responses: {
+            /** @description Count of deleted preview artifact rows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    probeAdminPreviewRasterizer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    driver?: "disabled" | "pdftoppm_cli" | "mutool_cli" | "http";
+                    binPath?: string;
+                    endpoint?: string;
+                    token?: string;
+                    allowedInternalCidrs?: string | string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Rasterizer probe result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryAdminPreviewFailed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Count of retried preview artifacts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    runAdminPreviewSmokeTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    format?: "docx" | "xlsx" | "pptx";
+                    filename?: string;
+                    dataBase64?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Conversion smoke test diagnostics and optional preview PNG */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getAdminPreviewStatus: {
         parameters: {
             query?: never;
@@ -8450,7 +8908,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Structured preview and OCR status */
+            /** @description Structured preview and OCR diagnostics status */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13521,6 +13979,154 @@ export interface operations {
             };
         };
     };
+    getSharePreviewPage: {
+        parameters: {
+            query?: {
+                nodeId?: string;
+                format?: "auto" | "pdf" | "image";
+            };
+            header?: never;
+            path: {
+                token: string;
+                page: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Single-page PDF or raster PNG stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    triggerSharePreviewRender: {
+        parameters: {
+            query?: {
+                nodeId?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    force?: boolean;
+                    nodeId?: string;
+                    viewToken?: string;
+                    password?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Share preview artifact status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getShareSlidesMeta: {
+        parameters: {
+            query?: {
+                nodeId?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Presentation slides metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getShareSpreadsheetMeta: {
+        parameters: {
+            query?: {
+                nodeId?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Spreadsheet metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getShareSpreadsheetRows: {
+        parameters: {
+            query?: {
+                nodeId?: string;
+                offset?: number;
+                limit?: number;
+                q?: string;
+                filterCol?: number;
+            };
+            header?: never;
+            path: {
+                token: string;
+                sheetIndex: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated spreadsheet rows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getSharePreviewStatus: {
+        parameters: {
+            query?: {
+                nodeId?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Share preview artifact status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listSharedFolderTree: {
         parameters: {
             query?: never;
@@ -14789,6 +15395,30 @@ export interface operations {
             403: components["responses"]["Error"];
         };
     };
+    createNodePDFExportSession: {
+        parameters: {
+            query?: {
+                versionNo?: number;
+            };
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PDF export download grant */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+        };
+    };
     listNodeOutgoingLinks: {
         parameters: {
             query?: never;
@@ -14915,9 +15545,35 @@ export interface operations {
             };
         };
     };
+    getNodePreviewMeta: {
+        parameters: {
+            query?: {
+                versionNo?: number;
+            };
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Document structural metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getNodePreviewPage: {
         parameters: {
-            query?: never;
+            query?: {
+                versionNo?: number;
+                format?: "auto" | "pdf" | "image";
+            };
             header?: never;
             path: {
                 spaceId: string;
@@ -14928,7 +15584,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Single-page inline PDF stream */
+            /** @description Single-page inline PDF or watermarked raster PNG stream */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14939,7 +15595,9 @@ export interface operations {
     };
     triggerNodePreviewRender: {
         parameters: {
-            query?: never;
+            query?: {
+                versionNo?: number;
+            };
             header?: never;
             path: {
                 spaceId: string;
@@ -14947,7 +15605,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    force?: boolean;
+                    versionNo?: number;
+                };
+            };
+        };
         responses: {
             /** @description Preview artifact status */
             200: {
@@ -14958,9 +15623,85 @@ export interface operations {
             };
         };
     };
+    getNodeSlidesMeta: {
+        parameters: {
+            query?: {
+                versionNo?: number;
+            };
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Presentation slide metadata and speaker notes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getNodeSpreadsheetMeta: {
+        parameters: {
+            query?: {
+                versionNo?: number;
+            };
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Spreadsheet workbook metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getNodeSpreadsheetRows: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+                q?: string;
+                filterCol?: number;
+                versionNo?: number;
+            };
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+                sheetIndex: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated spreadsheet rows slice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getNodePreviewStatus: {
         parameters: {
-            query?: never;
+            query?: {
+                versionNo?: number;
+            };
             header?: never;
             path: {
                 spaceId: string;

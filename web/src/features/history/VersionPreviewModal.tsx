@@ -12,18 +12,37 @@ import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
+import * as previewAPI from '@/lib/api/preview'
 import type { PreviewSessionPayload, SpaceNode, TextContentPayload } from '@/lib/api/types'
 import {
   isAudioFile,
+  isEbookFile,
   isEditableTextFile,
+  isEmailFile,
   isImageFile,
   isMarkdownFile,
+  isOfficeFile,
   isPdfFile,
   isVideoFile,
 } from '@/lib/capabilities'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+
+const OfficeDocumentViewer = lazy(() =>
+  import('@/features/preview/OfficeDocumentViewer').then((m) => ({
+    default: m.OfficeDocumentViewer,
+  })),
+)
+const EmailArchiveViewer = lazy(() =>
+  import('@/features/preview/EmailArchiveViewer').then((m) => ({
+    default: m.EmailArchiveViewer,
+  })),
+)
+const EpubBookViewer = lazy(() =>
+  import('@/features/preview/EpubBookViewer').then((m) => ({ default: m.EpubBookViewer })),
+)
 
 interface VersionPreviewModalProps {
   open: boolean
@@ -41,6 +60,7 @@ export function VersionPreviewModal({
   versionNo,
 }: VersionPreviewModalProps) {
   const { t } = useTranslation('kanri')
+  const previewCfg = useSiteConfigStore((s) => s.config.preview)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [textDoc, setTextDoc] = useState<TextContentPayload | null>(null)
@@ -90,6 +110,49 @@ export function VersionPreviewModal({
 
     return () => controller.abort()
   }, [open, spaceId, node.nodeId, versionNo, isText])
+
+  const getVersionOfficeStatus = useCallback(
+    (signal?: AbortSignal) =>
+      previewAPI.getNodePreviewStatus(spaceId, node.nodeId, { versionNo, signal }),
+    [spaceId, node.nodeId, versionNo],
+  )
+  const triggerVersionOfficeRender = useCallback(
+    (force?: boolean, signal?: AbortSignal) =>
+      previewAPI.triggerNodePreviewRender(spaceId, node.nodeId, Boolean(force), {
+        versionNo,
+        signal,
+      }),
+    [spaceId, node.nodeId, versionNo],
+  )
+  const getVersionOfficePageUrl = useCallback(
+    (page: number) => previewAPI.getNodePreviewPageUrl(spaceId, node.nodeId, page, { versionNo }),
+    [spaceId, node.nodeId, versionNo],
+  )
+  const loadVersionSpreadsheetMeta = useCallback(
+    (signal?: AbortSignal) =>
+      previewAPI.getNodeSpreadsheetMeta(spaceId, node.nodeId, { versionNo, signal }),
+    [spaceId, node.nodeId, versionNo],
+  )
+  const loadVersionSpreadsheetRows = useCallback(
+    (params: {
+      sheetIndex: number
+      offset: number
+      limit: number
+      q?: string
+      filterCol?: number
+      signal?: AbortSignal
+    }) =>
+      previewAPI.getNodeSpreadsheetRows(spaceId, node.nodeId, params.sheetIndex, {
+        ...params,
+        versionNo,
+      }),
+    [spaceId, node.nodeId, versionNo],
+  )
+  const loadVersionSlidesMeta = useCallback(
+    (signal?: AbortSignal) =>
+      previewAPI.getNodeSlidesMeta(spaceId, node.nodeId, { versionNo, signal }),
+    [spaceId, node.nodeId, versionNo],
+  )
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -143,7 +206,61 @@ export function VersionPreviewModal({
                 <PdfCanvasViewer
                   src={resolveApiUrl(previewSession.streamUrl)}
                   title={node.name}
+                  disableTextSelection={!previewSession.canDownload}
                 />
+              ) : isOfficeFile(node.name, previewSession.mimeType, previewSession.previewKind) ? (
+                <Suspense
+                  fallback={
+                    <div className="flex justify-center py-14">
+                      <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                    </div>
+                  }
+                >
+                  <OfficeDocumentViewer
+                    filename={node.name}
+                    mimeType={previewSession.mimeType}
+                    sizeBytes={previewSession.sizeBytes}
+                    canDownload={previewSession.canDownload}
+                    watermarkEnabled={previewSession.watermarkEnabled}
+                    watermarkText={previewSession.watermarkText}
+                    rawStreamUrl={resolveApiUrl(previewSession.streamUrl)}
+                    getStatus={getVersionOfficeStatus}
+                    triggerRender={triggerVersionOfficeRender}
+                    getPageUrl={getVersionOfficePageUrl}
+                    loadSpreadsheetMeta={loadVersionSpreadsheetMeta}
+                    loadSpreadsheetRows={loadVersionSpreadsheetRows}
+                    loadSlidesMeta={loadVersionSlidesMeta}
+                  />
+                </Suspense>
+              ) : isEmailFile(node.name, previewSession.mimeType, previewSession.previewKind) ? (
+                <Suspense
+                  fallback={
+                    <div className="flex justify-center py-14">
+                      <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                    </div>
+                  }
+                >
+                  <EmailArchiveViewer
+                    src={resolveApiUrl(previewSession.streamUrl)}
+                    filename={node.name}
+                    canDownload={previewSession.canDownload}
+                    blockRemoteImages={previewCfg.emailBlockRemoteImages}
+                  />
+                </Suspense>
+              ) : isEbookFile(node.name, previewSession.mimeType, previewSession.previewKind) ? (
+                <Suspense
+                  fallback={
+                    <div className="flex justify-center py-14">
+                      <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                    </div>
+                  }
+                >
+                  <EpubBookViewer
+                    src={resolveApiUrl(previewSession.streamUrl)}
+                    title={node.name}
+                    disableTextSelection={!previewSession.canDownload}
+                  />
+                </Suspense>
               ) : isAudioFile(node.name, previewSession.mimeType, previewSession.previewKind) ? (
                 <div className="flex justify-center py-10">
                   <audio

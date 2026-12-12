@@ -63,7 +63,21 @@
       "maxPages": 47,
       "pollTimeoutSeconds": 120,
       "zipPreviewMaxMb": 50,
-      "csvPreviewMaxRows": 500
+      "csvPreviewMaxRows": 500,
+      "secureRasterMode": "off",
+      "officeClientViewerMode": "download_allowed_only",
+      "officeClientMaxFileMb": 25,
+      "defaultSpreadsheetView": "grid",
+      "defaultPresentationView": "slides",
+      "spreadsheetMaxFileMb": 30,
+      "spreadsheetMaxRowsPerSheet": 10000,
+      "spreadsheetMaxCols": 200,
+      "spreadsheetPageSize": 200,
+      "hideHiddenSheetsOnPreviewOnly": true,
+      "hideFormulasOnPreviewOnly": true,
+      "enabledFormats": [],
+      "disabledFormats": [],
+      "emailBlockRemoteImages": true
     },
     "realtime": {
       "heartbeatSeconds": 39

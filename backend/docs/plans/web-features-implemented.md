@@ -1,6 +1,6 @@
 # Kanri Web 用户端功能清单（已实现）
 
-Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 19、TypeScript、Vite、Zustand、TanStack Query/Virtual、CodeMirror 6、Yjs + `y-codemirror.next`、Radix UI、`pdfjs-dist`、`react-zoom-pan-pinch`、`fflate`、`qrcode.react`、`cmdk`、`hash-wasm`、`papaparse`、`diff`、`p-limit` 与 `lowlight` 构建。界面全程采用面向文档与目录的自然语言，内置 5 种语言包（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`）源码静态用键、词库键集与插值占位符自动校验，所有站点品牌、上传分片、搜索防抖、预览超时/截断阈值、分享策略、水印样式与实时推送开关均通过 `GET /api/v1/site/config` 从后端管理控制台动态下发。
+Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 19、TypeScript、Vite、Zustand、TanStack Query/Virtual、CodeMirror 6、Yjs + `y-codemirror.next`、Radix UI、`pdfjs-dist`、`docx-preview`、`rtf.js`、`postal-mime`、`@kenjiuno/msgreader`、`epubjs`、`rehype-sanitize`、`react-zoom-pan-pinch`、`fflate`、`qrcode.react`、`cmdk`、`hash-wasm`、`papaparse`、`diff`、`p-limit` 与 `lowlight` 构建。界面全程采用面向文档与目录的自然语言，内置 5 种语言包（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`）源码静态用键、词库键集与插值占位符自动校验，所有站点品牌、上传分片、搜索防抖、预览超时/截断阈值、Office 安全浏览策略、分享策略、水印样式与实时推送开关均通过 `GET /api/v1/site/config` 从后端管理控制台动态下发。
 
 ---
 
@@ -84,3 +84,23 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 文档头部挂载结构化属性条（`DocumentMetadataBar`），支持行内编辑生命周期状态、负责人、生效日期、复审周期、“标记已复审”及按空间属性模式驱动的自定义字段；工作台与侧边栏提供“待复审文档”卡片（`ReviewsDueWidget`）；侧边栏搜索面板支持按文件类型、体积区间、生命周期、负责人、复审截止日、标签与自定义属性分面筛选并保存检索预设。
 - [x] **合规保护态标识（`features/retention`）**
   - 在空间切换器、目录页、文档页与回收站实时读取空间合规状态，展示 Legal Hold 与 WORM 只读保护徽标，并对受保护节点的删除与清空按钮提供禁用态与原因提示。
+
+## Office 全家桶只读在线浏览、协作与伴随格式（纯只读、零在线编辑）
+
+- [x] **电子表格交互式只读阅读器（`SpreadsheetPreviewViewer`，`.xlsx`/`.xlsm`/`.xltx`/`.xls`/`.ods`）**
+  - 对接后端分页结构化电子表格预览接口，基于 `@tanstack/react-virtual` 实现大表虚拟滚动只读浏览：支持底部多工作表标签切换、冻结首行、列宽还原、隐藏工作表脱敏提示、选中单元格只读内容与公式栏（遵循后台脱敏策略）、表内实时搜索与按列筛选、分页加载更多，并支持在「表格视图」与「PDF 视图」间一键切换（遵循 `defaultSpreadsheetView`）。
+  - 全程挂载 `WatermarkShield` 保护层，`preview_only` 模式禁用复制并隐藏复制操作，零原始二进制下载泄露。
+- [x] **演示文稿只读放映阅读器（`PresentationSlideViewer`，`.pptx`/`.pptm`/`.ppsx`/`.potx`/`.ppt`/`.odp`/`.dps`）**
+  - 提供独立只读放映界面：左侧幻灯片胶片栏 + 自适应 16:9 / 4:3 主舞台 + 键盘翻页（`←`/`→`/`Space`/`Home`/`End`/`G`/`N`/`F`）+ 缩略图总览网格 + 可折叠演讲者备注面板（对接 `/preview/slides/meta`）+ 全屏演示模式（全屏根节点内部持续保留 `WatermarkShield` 水印与防下载保护），并支持「幻灯片视图 / PDF 视图」切换（遵循 `defaultPresentationView`）。
+- [x] **Word / 富文本只读阅读器增强与统一协调器（`OfficeDocumentViewer`、`DocxNativeViewer`、`PdfCanvasViewer`）**
+  - 在服务端 PDF / 高密栅格图片页流视图中支持后端 `DocumentMeta` 书签大纲侧栏、转换引擎来源徽标（`Gotenberg` / `LibreOffice` / `Built-in`）、高密栅格保护徽标、手动重绘与受控「导出为 PDF」（含 Step-Up 2FA 重试）；对 `password_protected`、`file_too_large`、`corrupted_archive`、`format_disabled`、`timeout`、`converter_unavailable` 与 `rasterizer_unavailable` 展示本地化诊断卡片。
+  - 当控制台 `officeClientViewerMode` 放行且非 `preview_only`/强制水印/高密栅格模式时，按需代码分割懒加载 `docx-preview`（Apache-2.0）与 `rtf.js`（MIT）提供保留页边距、表格、图片与自动标题大纲的浏览器原生只读排版视图；默认策略（`download_allowed_only`）下严格拒绝在受保护场景加载原始 Office 二进制。
+- [x] **Office 文件协作壳、文档属性与搜索命中定位（`FilePreviewView`、`CommandPalette`、`SearchPanel`）**
+  - 为非纯文本与 Office 预览页补齐文档/版本评论抽屉入口（`CommentsDrawer`、实时未解决评论徽标与 `?commentId=` 通知深链）、签出锁状态栏（`LockBadgeBar`，支撑本地编辑签出锁定与同步回传防覆盖流程）及文档属性弹窗（标题、作者、主题、页/表/幻灯片数、转换引擎、MIME、大小、版本与 SHA-256）。
+  - 全局命令面板（`CommandPalette`）与侧栏搜索面板（`SearchPanel`）点击文件命中结果时自动携带 `?q=` 查询词，在 PDF 与电子表格预览器中自动填充检索并定位匹配项。
+- [x] **Office 历史版本预览、语义对比、分享异步化与 Markdown 内嵌卡片**
+  - `VersionPreviewModal` 完整支持 Office 历史版本只读预览（对接 `?versionNo=` 渲染、表格/幻灯片视图与水印继承）以及邮件/EPUB 历史版本预览；`HistoryDrawer` 对 Office/PDF/邮件/EPUB 任意两版本展示服务端抽取的红绿语义文本 Diff 与说明提示。
+  - `ShareLandingPage` 接入专属分享 Office 异步预览、按页懒加载、电子表格只读标签视图、幻灯片放映视图及邮件/EPUB 预览，严格传递 `viewToken`/`password` 并执行 `preview_only` 与 `WatermarkShield` 保护。
+  - `MarkdownNodeAttachment` 对嵌入正文的 `kanri-node://` Office 节点渲染带格式图标、体积、缩略图与一键只读预览弹窗的文档卡片（工作区与分享落地页均保留 `WatermarkShield`）。
+- [x] **伴随办公格式只读阅读器（`EmailArchiveViewer` `.eml`/`.msg` 与 `EpubBookViewer` `.epub`）**
+  - 受站点 `enabledFormats` / `disabledFormats` 动态策略控制并独立懒加载：使用 `postal-mime`（MIT-0）与 `@kenjiuno/msgreader`（Apache-2.0）解析邮件头、正文与附件清单，经 `rehype-parse` + `rehype-sanitize` 纯 HAST→React 渲染防 XSS（零 `dangerouslySetInnerHTML`），默认按 `emailBlockRemoteImages` 拦截外链追踪图片并提供手动放行入口；使用 `epubjs`（BSD-2-Clause）提供 `.epub` 章节目录、翻页与字号调节并挂载 `WatermarkShield`。

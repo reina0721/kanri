@@ -143,6 +143,7 @@ export function CompliancePage() {
   const [labelRank, setLabelRank] = useState('10')
   const [labelEnabled, setLabelEnabled] = useState(true)
   const [labelForceWatermark, setLabelForceWatermark] = useState(false)
+  const [labelForceRasterPreview, setLabelForceRasterPreview] = useState(false)
   const [labelForbidPublicShare, setLabelForbidPublicShare] = useState(false)
   const [labelForbidAnyShare, setLabelForbidAnyShare] = useState(false)
   const [labelRequireStepUp, setLabelRequireStepUp] = useState(false)
@@ -368,6 +369,7 @@ export function CompliancePage() {
     setLabelRank('10')
     setLabelEnabled(true)
     setLabelForceWatermark(false)
+    setLabelForceRasterPreview(false)
     setLabelForbidPublicShare(false)
     setLabelForbidAnyShare(false)
     setLabelRequireStepUp(false)
@@ -387,6 +389,7 @@ export function CompliancePage() {
     setLabelRank(String(lbl.rank ?? 10))
     setLabelEnabled(lbl.enabled)
     setLabelForceWatermark(lbl.forceWatermark)
+    setLabelForceRasterPreview(Boolean(lbl.forceRasterPreview))
     setLabelForbidPublicShare(lbl.forbidPublicShare)
     setLabelForbidAnyShare(lbl.forbidAnyShare)
     setLabelRequireStepUp(lbl.requireStepUp2FA)
@@ -423,6 +426,7 @@ export function CompliancePage() {
           rank: rankNum,
           enabled: labelEnabled,
           forceWatermark: labelForceWatermark,
+          forceRasterPreview: labelForceRasterPreview,
           forbidPublicShare: labelForbidPublicShare,
           forbidAnyShare: labelForbidAnyShare,
           requireStepUp2FA: labelRequireStepUp,
@@ -438,6 +442,7 @@ export function CompliancePage() {
         rank: rankNum,
         enabled: labelEnabled,
         forceWatermark: labelForceWatermark,
+        forceRasterPreview: labelForceRasterPreview,
         forbidPublicShare: labelForbidPublicShare,
         forbidAnyShare: labelForbidAnyShare,
         requireStepUp2FA: labelRequireStepUp,
@@ -1077,6 +1082,11 @@ export function CompliancePage() {
                                     {t('compliance.labels.policyWatermark')}
                                   </Badge>
                                 )}
+                                {lbl.forceRasterPreview && (
+                                  <Badge variant='secondary' className='text-[10px]'>
+                                    {t('compliance.labels.policyForceRaster')}
+                                  </Badge>
+                                )}
                                 {lbl.forbidAnyShare ? (
                                   <Badge variant='destructive' className='text-[10px]'>
                                     {t('compliance.labels.policyForbidAnyShare')}
@@ -1104,6 +1114,7 @@ export function CompliancePage() {
                                   </Badge>
                                 )}
                                 {!lbl.forceWatermark &&
+                                  !lbl.forceRasterPreview &&
                                   !lbl.forbidPublicShare &&
                                   !lbl.forbidAnyShare &&
                                   !lbl.requireStepUp2FA &&
@@ -1939,6 +1950,16 @@ export function CompliancePage() {
                     checked={labelForceWatermark}
                     onCheckedChange={setLabelForceWatermark}
                     data-testid='label-form-force-watermark'
+                  />
+                </div>
+                <div className='flex items-center justify-between'>
+                  <Label className='text-xs font-normal'>
+                    {t('compliance.labels.policyForceRaster')}
+                  </Label>
+                  <Switch
+                    checked={labelForceRasterPreview}
+                    onCheckedChange={setLabelForceRasterPreview}
+                    data-testid='label-form-force-raster'
                   />
                 </div>
                 <div className='flex items-center justify-between'>

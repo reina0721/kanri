@@ -372,6 +372,11 @@
       "unit": "domains.notifications.http"
     },
     {
+      "route": "GET /api/v1/admin/preview/failed",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
       "route": "GET /api/v1/admin/preview/status",
       "leaf": "extensions/domains/preview/renderer",
       "unit": "domains.preview.http"
@@ -757,6 +762,31 @@
       "unit": "domains.spaces.http"
     },
     {
+      "route": "GET /api/v1/shares/{token}/preview/pages/{page}",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/shares/{token}/preview/slides/meta",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/shares/{token}/preview/spreadsheet/meta",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/shares/{token}/preview/spreadsheet/sheets/{sheetIndex}/rows",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/shares/{token}/preview/status",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
       "route": "GET /api/v1/site/config",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
@@ -877,7 +907,27 @@
       "unit": "domains.locks.http"
     },
     {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/meta",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
       "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/slides/meta",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/spreadsheet/meta",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/spreadsheet/sheets/{sheetIndex}/rows",
       "leaf": "extensions/domains/preview/renderer",
       "unit": "domains.preview.http"
     },
@@ -1327,12 +1377,37 @@
       "unit": "domains.notifications.http"
     },
     {
+      "route": "POST /api/v1/admin/preview/libreoffice/probe",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
       "route": "POST /api/v1/admin/preview/ocr/probe",
       "leaf": "extensions/domains/preview/renderer",
       "unit": "domains.preview.http"
     },
     {
       "route": "POST /api/v1/admin/preview/probe",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
+      "route": "POST /api/v1/admin/preview/purge",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
+      "route": "POST /api/v1/admin/preview/rasterizer/probe",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
+      "route": "POST /api/v1/admin/preview/retry-failed",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
+    },
+    {
+      "route": "POST /api/v1/admin/preview/smoke-test",
       "leaf": "extensions/domains/preview/renderer",
       "unit": "domains.preview.http"
     },
@@ -1757,6 +1832,11 @@
       "unit": "domains.spaces.http"
     },
     {
+      "route": "POST /api/v1/shares/{token}/preview/render",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
       "route": "POST /api/v1/shares/{token}/tree",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
@@ -1888,6 +1968,11 @@
     },
     {
       "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/download-session",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/export-pdf-session",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
     },
@@ -2184,7 +2269,7 @@
     },
     {
       "leaf": "extensions/domains/access/dlp",
-      "sha256": "23978dbf9379eafec179e22405f3fbd5a94efc3c7e7a4b375a41a22d414c1d88"
+      "sha256": "59e99b478b6bf2fa2edd35060f55aa03a822538e28e119f4913f3c516e3fe6fe"
     },
     {
       "leaf": "extensions/domains/access/retention",
@@ -2236,7 +2321,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "758c6096ff7f95c77c90dc44149c1f8418f1f48e9644f6f28738c869d05f18dd"
+      "sha256": "054581fea46297bb40841a34a24827a0874b8eeef587a0ec335c962c8e63c8c2"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -2244,7 +2329,7 @@
     },
     {
       "leaf": "extensions/domains/preview/renderer",
-      "sha256": "ddff01296205ea99598f27ff61e4c7b9e4a0cdf4063154fec87f7ecb5449886d"
+      "sha256": "57a3a85e7106a2c0d688fa29c17605ebd33c7ef9e2f3459b22fdfe476189899d"
     },
     {
       "leaf": "extensions/domains/realtime/gateway",
@@ -2276,7 +2361,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "e2bb294151ea4934f6e93b85a277363798a05b71def999d80250eab4898f3ece"
+      "sha256": "b34f0290ef48d16fdf6b02f2a0c2ce4171aa8c8aafcc8deac43c897839a281df"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -3142,6 +3227,7 @@
         "enabled",
         "forbidAnyShare",
         "forbidPublicShare",
+        "forceRasterPreview",
         "forceWatermark",
         "key",
         "labelId",
@@ -4452,7 +4538,11 @@
       "struct": "artifactDoc",
       "fields": [
         "artifactSizeBytes",
+        "converterEngine",
+        "docMetaJson",
+        "engineVersion",
         "errorCode",
+        "errorDetail",
         "lastAccessedAt",
         "ocrEngine",
         "ocrStatus",
@@ -4460,6 +4550,9 @@
         "ocrUpdatedAt",
         "pageCount",
         "pdfBlobHash",
+        "renderProfileHash",
+        "sourceFilename",
+        "sourceMimeType",
         "sourceSha256",
         "status",
         "thumbBlobHash",

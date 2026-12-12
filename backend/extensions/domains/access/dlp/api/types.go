@@ -115,8 +115,9 @@ type SensitivityLabel struct {
 	Color             string
 	Rank              int
 	Enabled           bool
-	ForceWatermark    bool
-	ForbidPublicShare bool
+	ForceWatermark     bool
+	ForceRasterPreview bool
+	ForbidPublicShare  bool
 	ForbidAnyShare    bool
 	RequireStepUp2FA  bool
 	DisableDownload   bool
@@ -133,8 +134,9 @@ type CreateSensitivityLabelInput struct {
 	Color             string
 	Rank              int
 	Enabled           *bool
-	ForceWatermark    bool
-	ForbidPublicShare bool
+	ForceWatermark     bool
+	ForceRasterPreview bool
+	ForbidPublicShare  bool
 	ForbidAnyShare    bool
 	RequireStepUp2FA  bool
 	DisableDownload   bool
@@ -150,8 +152,9 @@ type UpdateSensitivityLabelInput struct {
 	Color             *string
 	Rank              *int
 	Enabled           *bool
-	ForceWatermark    *bool
-	ForbidPublicShare *bool
+	ForceWatermark     *bool
+	ForceRasterPreview *bool
+	ForbidPublicShare  *bool
 	ForbidAnyShare    *bool
 	RequireStepUp2FA  *bool
 	DisableDownload   *bool
@@ -178,6 +181,12 @@ type SensitivityPolicy = struct {
 // SensitivityResolver is exposed as dlp.sensitivity@1 for library/spaces and other leaves.
 type SensitivityResolver interface {
 	ResolveEffectivePolicy(ctx context.Context, labelIDs []string) (SensitivityPolicy, error)
+}
+
+// RasterPolicyResolver is an optional extension on dlp.sensitivity@1 reporting whether
+// any matching enabled sensitivity label enforces high-security rasterized page preview.
+type RasterPolicyResolver interface {
+	RequiresRasterPreview(ctx context.Context, labelIDs []string) (bool, error)
 }
 
 type Store interface {

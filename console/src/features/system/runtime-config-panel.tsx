@@ -36,6 +36,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import type { DiagnosticsSection } from './diagnostics-panel'
+import { OfficePreviewPolicyCard } from './office-preview-policy-card'
 
 const NS_GROUP_ORDER = [
   'site',
@@ -597,10 +598,18 @@ export function RuntimeConfigPanel({
             ) : (
               <>
                 {viewMode === 'form' && activeSchema ? (
-                  <div className='space-y-3'>
-                    {activeSchema.fields.map((field) => (
-                      <div key={field.key}>{renderFieldControl(field)}</div>
-                    ))}
+                  <div className='space-y-4'>
+                    {selectedNs === 'preview.renderer' && (
+                      <OfficePreviewPolicyCard
+                        values={effectiveValues}
+                        onChange={updateFieldValue}
+                      />
+                    )}
+                    <div className='space-y-3'>
+                      {activeSchema.fields.map((field) => (
+                        <div key={field.key}>{renderFieldControl(field)}</div>
+                      ))}
+                    </div>
                   </div>
                 ) : (
                   <Textarea

@@ -203,7 +203,11 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     onSelect={() =>
                       runAndClose(() => {
                         setActiveSpaceId(item.spaceId)
-                        navigate(`/s/${item.spaceId}/node/${item.nodeId}`)
+                        const qs =
+                          item.kind === 'file' && trimmedQuery
+                            ? `?q=${encodeURIComponent(trimmedQuery)}`
+                            : ''
+                        navigate(`/s/${item.spaceId}/node/${item.nodeId}${qs}`)
                       })
                     }
                     className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm aria-selected:bg-accent"

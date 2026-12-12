@@ -74,7 +74,8 @@
     "success": "操作成功",
     "prevPage": "上一页",
     "nextPage": "下一页",
-    "paginationSummary": "第 {{page}} 页 · 共 {{total}} 条记录"
+    "paginationSummary": "第 {{page}} 页 · 共 {{total}} 条记录",
+    "clear": "清除"
   },
   "auth": {
     "signInTitle": "管理员登录",
@@ -1263,7 +1264,41 @@
         "watermarkFontSizeLabel": "字号",
         "watermarkTiledLabel": "平铺模式",
         "watermarkGenerateBtn": "生成 PNG 实景预览",
-        "watermarkEmptyHint": "调整左侧参数后点击「生成 PNG 实景预览」查看服务端渲染效果。"
+        "watermarkEmptyHint": "调整左侧参数后点击「生成 PNG 实景预览」查看服务端渲染效果。",
+        "engineBreakdownTitle": "引擎产物分布与格式支持矩阵",
+        "engineBreakdownDesc": "查看各转换引擎缓存产物分布及各文档格式的实时支持能力。",
+        "colFormat": "格式",
+        "colGroup": "分组",
+        "colStatus": "状态",
+        "colEngines": "服务端 PDF 引擎",
+        "colCapabilities": "能力",
+        "libreofficeProbeTitle": "本地 LibreOffice CLI 探针",
+        "libreofficeProbeDesc": "检测本机无头 soffice 可执行文件状态与版本。",
+        "rasterizerProbeTitle": "PDF 光栅化探针",
+        "rasterizerProbeDesc": "检测 pdftoppm、mutool 或外部 HTTP 光栅化服务健康状态。",
+        "binPathLabel": "可执行文件路径",
+        "smokeTitle": "端到端转换冒烟测试",
+        "smokeDesc": "使用内置中英文样例或上传测试文件执行一次真实转换，验证引擎路由、耗时与首屏效果。",
+        "smokeSampleLabel": "内置样例",
+        "smokeUploadLabel": "自定义文件（可选）",
+        "smokeOptionalFile": "选择 Office 文件...",
+        "smokeRunBtn": "运行冒烟测试",
+        "smokeSuccessToast": "冒烟测试通过（引擎 {{engine}}，耗时 {{latencyMs}} ms）",
+        "cacheGovernanceTitle": "失败转换列表与缓存治理",
+        "cacheGovernanceDesc": "查看最近转换失败的文档错误码、批量重试失败任务，或清理内置/全部预览缓存。",
+        "retryFailedBtn": "重试失败任务",
+        "purgeBuiltinBtn": "清理内置引擎缓存",
+        "purgeAllBtn": "清空全部预览缓存",
+        "noFailedArtifacts": "当前没有转换失败的文档记录。",
+        "colFile": "文档",
+        "colErrorCode": "错误码",
+        "colDetail": "诊断详情",
+        "colUpdatedAt": "更新时间",
+        "purgeConfirmTitle": "确认清理预览缓存",
+        "purgeBuiltinConfirmDesc": "将删除所有由内置纯 Go 引擎生成的缓存产物，下次浏览时自动按高保真引擎重新渲染。",
+        "purgeAllConfirmDesc": "将清空所有引擎的预览缓存产物，文档将在下次打开时按需重新转换。",
+        "purgeSuccessToast": "已清理 {{count}} 条预览缓存记录",
+        "retrySuccessToast": "已重新提交 {{count}} 条失败转换任务"
       },
       "notifications": {
         "statusTitle": "通知与推送通道总览",
@@ -1317,6 +1352,38 @@
           "teams": "Microsoft Teams"
         }
       }
+    },
+    "officePolicy": {
+      "title": "Office 在线浏览策略治理",
+      "readonlyBadge": "仅在线浏览",
+      "desc": "无需重启即可动态治理 Office 转换引擎路由、前端原生渲染安全边界、安全光栅化、表格上限与格式黑白名单。",
+      "engineSection": "转换引擎与 Gotenberg 排版",
+      "conversionStrategy": "转换路由策略",
+      "gotenbergApiVersion": "Gotenberg API 版本",
+      "maxSourceSizeMb": "单文件最大转换体积 (MB)",
+      "maxConcurrent": "最大并发转换任务数",
+      "libreofficeBinPath": "本地 LibreOffice CLI 路径",
+      "failoverToBuiltin": "外部失败时降级内置 PDF",
+      "landscapeSpreadsheets": "表格默认横向导出 (Gotenberg)",
+      "singlePageSheets": "工作表单页自适应 (Gotenberg)",
+      "nativeBookmarks": "导出原生目录书签",
+      "securitySection": "前端原生渲染与高安全光栅化",
+      "clientViewerMode": "浏览器原生 Office 渲染策略",
+      "clientMaxFileMb": "前端原生渲染体积上限 (MB)",
+      "clientRiskWarning": "风险提示：always_with_overlay 即使在仅预览会话中也会向浏览器传输原始 Office 二进制文件。高敏文档请保持 download_allowed_only。",
+      "rasterizerDriver": "PDF 光栅化驱动",
+      "secureRasterMode": "安全光栅化预览模式",
+      "secureRasterFallback": "光栅化不可用回退策略",
+      "emailBlockRemoteImages": "邮件预览默认拦截远程追踪图片",
+      "structuredSection": "表格与演示文稿默认视图",
+      "defaultSpreadsheetView": "表格默认视图",
+      "defaultPresentationView": "演示文稿默认视图",
+      "spreadsheetMaxRows": "单工作表最大行数",
+      "spreadsheetPageSize": "表格每页加载行数",
+      "hideHiddenSheets": "仅预览时隐藏隐藏工作表",
+      "hideFormulas": "仅预览时脱敏公式仅返回结果值",
+      "formatMatrixTitle": "格式安全矩阵（点击禁用或允许）",
+      "formatMatrixDesc": "被禁用的扩展名会写入 disabledFormats，在线预览接口将统一拒绝访问。"
     }
   },
   "setup": {
@@ -1918,7 +1985,8 @@
       "updatedToast": "已更新密级标签",
       "deletedToast": "已删除密级标签",
       "deleteConfirmTitle": "删除密级标签",
-      "deleteConfirmDesc": "确定删除密级标签“{{name}}”（{{key}}）吗？引用该标签的空间或节点将失去该密级绑定。"
+      "deleteConfirmDesc": "确定删除密级标签“{{name}}”（{{key}}）吗？引用该标签的空间或节点将失去该密级绑定。",
+      "policyForceRaster": "强制安全光栅化预览"
     },
     "reports": {
       "postureTitle": "组织合规态势总览",

@@ -595,13 +595,21 @@ export function SearchPanel() {
               tabIndex={0}
               onClick={() => {
                 setActiveSpaceId(item.spaceId)
-                navigate(`/s/${item.spaceId}/node/${item.nodeId}`)
+                const qs =
+                  item.kind === 'file' && trimmedQuery
+                    ? `?q=${encodeURIComponent(trimmedQuery)}`
+                    : ''
+                navigate(`/s/${item.spaceId}/node/${item.nodeId}${qs}`)
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
                   setActiveSpaceId(item.spaceId)
-                  navigate(`/s/${item.spaceId}/node/${item.nodeId}`)
+                  const qs =
+                    item.kind === 'file' && trimmedQuery
+                      ? `?q=${encodeURIComponent(trimmedQuery)}`
+                      : ''
+                  navigate(`/s/${item.spaceId}/node/${item.nodeId}${qs}`)
                 }
               }}
               className="flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted-surface/70"

@@ -125,8 +125,12 @@ func ClassifyPreviewKind(filename, mimeType string) string {
 		return "audio"
 	case ".mp4", ".webm", ".mov", ".mkv":
 		return "video"
-	case ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp":
+	case ".doc", ".docx", ".docm", ".dotx", ".xls", ".xlsx", ".xlsm", ".xltx", ".ppt", ".pptx", ".pptm", ".ppsx", ".potx", ".odt", ".ods", ".odp", ".rtf", ".wps", ".et", ".dps":
 		return "office"
+	case ".eml", ".msg":
+		return "email"
+	case ".epub":
+		return "ebook"
 	}
 	switch {
 	case mime == "text/markdown":
@@ -141,6 +145,15 @@ func ClassifyPreviewKind(filename, mimeType string) string {
 		return "audio"
 	case strings.HasPrefix(mime, "video/"):
 		return "video"
+	case strings.Contains(mime, "wordprocessingml"), strings.Contains(mime, "spreadsheetml"), strings.Contains(mime, "presentationml"),
+		mime == "application/msword", mime == "application/vnd.ms-excel", mime == "application/vnd.ms-powerpoint",
+		mime == "application/vnd.oasis.opendocument.text", mime == "application/vnd.oasis.opendocument.spreadsheet", mime == "application/vnd.oasis.opendocument.presentation",
+		mime == "application/rtf", mime == "text/rtf", mime == "application/kswps", mime == "application/kset", mime == "application/ksdps":
+		return "office"
+	case mime == "message/rfc822", mime == "application/vnd.ms-outlook":
+		return "email"
+	case mime == "application/epub+zip":
+		return "ebook"
 	default:
 		return "binary"
 	}
@@ -173,12 +186,38 @@ func DefaultMIMEForName(filename string) string {
 		return "image/webp"
 	case ".svg":
 		return "image/svg+xml"
-	case ".docx":
+	case ".doc":
+		return "application/msword"
+	case ".docx", ".docm", ".dotx":
 		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-	case ".xlsx":
+	case ".xls":
+		return "application/vnd.ms-excel"
+	case ".xlsx", ".xlsm", ".xltx":
 		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-	case ".pptx":
+	case ".ppt":
+		return "application/vnd.ms-powerpoint"
+	case ".pptx", ".pptm", ".ppsx", ".potx":
 		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	case ".odt":
+		return "application/vnd.oasis.opendocument.text"
+	case ".ods":
+		return "application/vnd.oasis.opendocument.spreadsheet"
+	case ".odp":
+		return "application/vnd.oasis.opendocument.presentation"
+	case ".rtf":
+		return "application/rtf"
+	case ".wps":
+		return "application/kswps"
+	case ".et":
+		return "application/kset"
+	case ".dps":
+		return "application/ksdps"
+	case ".eml":
+		return "message/rfc822"
+	case ".msg":
+		return "application/vnd.ms-outlook"
+	case ".epub":
+		return "application/epub+zip"
 	default:
 		return "application/octet-stream"
 	}

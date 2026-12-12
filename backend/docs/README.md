@@ -12,6 +12,7 @@
   - [ADR: Storage Observability, Multi-Pool Blob Coordination, and Unified Data Mobility](changelog/adr/2026-12-11-storage-observability-and-mobility.md)
   - [ADR: At-Rest Encryption, All-Media Compliance, Audit Hash Chaining, and Knowledge Governance](changelog/adr/2026-12-11-encryption-compliance-siem-and-knowledge-governance.md)
   - [ADR: Cross-Space Governance, Dependency Probes, Async KB Import, Multi-Channel Push/IM, Optional OCR, and Sensitivity Compliance](changelog/adr/2026-12-11-governance-probes-kb-import-im-ocr-and-sensitivity.md)
+  - [ADR: Read-Only Office Suite Preview Pipeline, Multi-Engine Orchestration, and Secure Rasterization](changelog/adr/2026-12-12-office-suite-readonly-preview-architecture.md)
 - **Upgrade Guides**
   - [Email Two-Factor Enrollment](changelog/upgrades/v1-email-factor-enrollment.md)
 - **Feature Checklists**

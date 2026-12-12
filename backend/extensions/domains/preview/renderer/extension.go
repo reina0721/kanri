@@ -94,15 +94,16 @@ func RegisterOCRBridge(in OCRBridgeInputs) error {
 }
 
 type ServiceInputs struct {
-	Router     datastore.Router
-	Engine     docpreview.Engine
-	Blobs      store.BlobStore
-	Metadata   store.MetadataReader
-	Watermarks store.WatermarkRenderer
-	ACL        store.ACLEvaluator
-	Enqueuer   jobs.Enqueuer
-	RuntimeCfg runtimecfg.Reader
-	Clock      clock.Source
+	Router      datastore.Router
+	Engine      docpreview.Engine
+	Blobs       store.BlobStore
+	Metadata    store.MetadataReader
+	Watermarks  store.WatermarkRenderer
+	ACL         store.ACLEvaluator
+	Sensitivity store.SensitivityResolver
+	Enqueuer    jobs.Enqueuer
+	RuntimeCfg  runtimecfg.Reader
+	Clock       clock.Source
 }
 
 type ServiceOutputs struct {
@@ -115,15 +116,16 @@ func BindService(in ServiceInputs) (out ServiceOutputs, err error) {
 		return ServiceOutputs{}, errors.New("domains.preview.service requires datastore router")
 	}
 	svc := store.New(store.Deps{
-		Handle:     in.Router.For(store.OwnerID),
-		Engine:     in.Engine,
-		Blobs:      in.Blobs,
-		Metadata:   in.Metadata,
-		Watermarks: in.Watermarks,
-		ACL:        in.ACL,
-		Enqueuer:   in.Enqueuer,
-		RuntimeCfg: in.RuntimeCfg,
-		Clock:      in.Clock,
+		Handle:      in.Router.For(store.OwnerID),
+		Engine:      in.Engine,
+		Blobs:       in.Blobs,
+		Metadata:    in.Metadata,
+		Watermarks:  in.Watermarks,
+		ACL:         in.ACL,
+		Sensitivity: in.Sensitivity,
+		Enqueuer:    in.Enqueuer,
+		RuntimeCfg:  in.RuntimeCfg,
+		Clock:       in.Clock,
 	})
 	return ServiceOutputs{
 		Service:   svc,

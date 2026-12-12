@@ -21,6 +21,11 @@ vi.mock('@/lib/api/shares', async (importOriginal) => {
     accessShareLink: vi.fn(),
     listShareTree: vi.fn(),
     accessShareNode: vi.fn(),
+    getSharePreviewStatus: vi.fn(),
+    triggerSharePreviewRender: vi.fn(),
+    getShareSpreadsheetMeta: vi.fn(),
+    getShareSpreadsheetRows: vi.fn(),
+    getShareSlidesMeta: vi.fn(),
   }
 })
 
@@ -60,14 +65,11 @@ describe('ShareLandingPage', () => {
     expect(sharesAPI.accessShareLink).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['secret.pdf', 'application/pdf', 'pdf'],
-    ['sheet.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'office'],
-  ])('opens the authorized PDF preview for a password-protected %s', async (name, mimeType, previewKind) => {
+  it('opens the authorized PDF preview for a password-protected secret.pdf', async () => {
     vi.mocked(sharesAPI.peekShareLink).mockResolvedValue({
       shareId: 'shr-1',
       kind: 'file',
-      name,
+      name: 'secret.pdf',
       mode: 'preview_only',
       accessScope: 'public',
       hasPassword: true,
@@ -79,9 +81,9 @@ describe('ShareLandingPage', () => {
       spaceId: 'spc-1',
       nodeId: 'nd-1',
       kind: 'file',
-      name,
-      mimeType,
-      previewKind,
+      name: 'secret.pdf',
+      mimeType: 'application/pdf',
+      previewKind: 'pdf',
       mode: 'preview_only',
       previewUrl: '/api/v1/blobs/preview/secret.pdf',
       watermarkEnabled: true,
@@ -101,6 +103,69 @@ describe('ShareLandingPage', () => {
       expect(sharesAPI.accessShareLink).toHaveBeenCalledWith('tok-123', '1234', expect.stringMatching(/^[a-f0-9]{32}$/))
       expect(screen.getByTestId('mock-pdf-viewer')).toBeInTheDocument()
     })
+  })
+
+  it('opens the dedicated read-only Office preview for a password-protected sheet.xlsx under WatermarkShield', async () => {
+    const cfg = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
+    cfg.preview.enabled = true
+    useSiteConfigStore.setState({ config: cfg, loaded: true, loading: false })
+
+    vi.mocked(sharesAPI.peekShareLink).mockResolvedValue({
+      shareId: 'shr-xls',
+      kind: 'file',
+      name: 'sheet.xlsx',
+      mode: 'preview_only',
+      accessScope: 'public',
+      hasPassword: true,
+      requiresAuth: false,
+      expired: false,
+    })
+    vi.mocked(sharesAPI.accessShareLink).mockResolvedValue({
+      shareId: 'shr-xls',
+      spaceId: 'spc-1',
+      nodeId: 'nd-xls',
+      kind: 'file',
+      name: 'sheet.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      previewKind: 'office',
+      mode: 'preview_only',
+      previewUrl: '/api/v1/blobs/preview/sheet.xlsx',
+      watermarkEnabled: true,
+      watermarkText: 'Guest Preview',
+    })
+    vi.mocked(sharesAPI.getShareSpreadsheetMeta).mockResolvedValue({
+      format: 'xlsx',
+      totalSheets: 1,
+      sheets: [{ index: 0, name: 'Revenue', rowCount: 1, colCount: 2, frozen: { rows: 0, cols: 0 } }],
+    })
+    vi.mocked(sharesAPI.getShareSpreadsheetRows).mockResolvedValue({
+      sheetIndex: 0,
+      sheetName: 'Revenue',
+      offset: 0,
+      limit: 200,
+      totalRows: 1,
+      matchedRows: 1,
+      colCount: 2,
+      hasMore: false,
+      rows: [{ rowNumber: 1, cells: [{ col: 0, value: 'Q4' }, { col: 1, value: '100' }] }],
+    })
+
+    renderShareRoute()
+
+    const pwdInput = await screen.findByPlaceholderText(/password|passcode|密码|提取码/i)
+    fireEvent.change(pwdInput, { target: { value: '1234' } })
+    fireEvent.click(screen.getByRole('button', { name: /Open|Unlock|查看|解锁/i }))
+
+    await waitFor(() => {
+      expect(sharesAPI.accessShareLink).toHaveBeenCalledWith('tok-123', '1234', expect.stringMatching(/^[a-f0-9]{32}$/))
+      expect(screen.getByTestId('office-document-viewer')).toBeInTheDocument()
+      expect(screen.getByTestId('spreadsheet-preview-viewer')).toBeInTheDocument()
+    })
+    expect(screen.getByTestId('watermark-shield')).toHaveAttribute('data-watermark-active', 'true')
+    expect(sharesAPI.getShareSpreadsheetMeta).toHaveBeenCalledWith(
+      'tok-123',
+      expect.objectContaining({ password: '1234' }),
+    )
   })
 
   it('offers a new opening only after the admitted visit ends', async () => {

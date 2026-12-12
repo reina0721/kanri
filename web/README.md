@@ -37,7 +37,7 @@ web/src/
 │   ├── auth/       # Dynamic-branded login (password, TOTP/Email 2FA, Magic Link) & route guard
 │   ├── editor/     # CodeMirror 6 Markdown/code editor, toolbar asset uploader, 409 ConflictMergeModal
 │   ├── history/    # Version timeline drawer, DiffViewer (side-by-side & unified), VersionPreviewModal
-│   ├── preview/    # MarkdownPreview, PdfCanvasViewer, ImageLightbox, StructuredTextPreview (CSV/code)
+│   ├── preview/    # MarkdownPreview, PdfCanvasViewer, OfficeDocumentViewer, SpreadsheetPreviewViewer, PresentationSlideViewer, DocxNativeViewer, EmailArchiveViewer, EpubBookViewer, ImageLightbox, StructuredTextPreview
 │   ├── search/     # Ctrl+K CommandPalette (cmdk)
 │   ├── settings/   # Avatar upload, profile, 5-locale/theme sync, password policy, TOTP/Email 2FA, PATs, sync devices
 │   ├── shares/     # ShareModal (file/folder links) & ShareLandingPage (peek, passcode, folder tree browsing)
@@ -58,13 +58,16 @@ Administrators edit runtime settings in the Console. The backend publishes the a
 - `security.login` supplies password rules and MFA policy. Email sign-in requires the corresponding login policy and an available delivery channel.
 - `pats` controls token issuance, active token count and maximum lifetime. The scope picker reads the permitted scopes from `GET /api/v1/pats/scopes`.
 - `storage.quotas` supplies the global file size limit. A lower per-space limit also applies.
-- `preview.renderer` controls document conversion and supplies watermark styles. `realtime.gateway` supplies the connection heartbeat interval.
+- `preview.renderer` controls read-only Office document conversion, format allow/block lists, client viewer gating, spreadsheet limits, secure rasterization, email remote image blocking, and watermark styles. `realtime.gateway` supplies the connection heartbeat interval.
 
 ## Third-Party Libraries
 
 Core permissive open-source libraries (MIT / Apache-2.0 / BSD-3-Clause / ISC):
 
 - `pdfjs-dist`: Canvas PDF and converted Office page rendering.
+- `docx-preview` & `rtf.js`: Policy-gated read-only native Word (`.docx`) and RTF rendering.
+- `postal-mime`, `@kenjiuno/msgreader` & `rehype-sanitize`: Sanitized read-only `.eml`/`.msg` email archive viewing with remote image blocking.
+- `epubjs`: Read-only `.epub` chapter navigation and viewing.
 - `react-zoom-pan-pinch`: Image and SVG lightbox pan/zoom/rotate controls.
 - `cmdk`: Accessible `Ctrl+K` command palette.
 - `hash-wasm`: Streaming SHA-256 hashing for upload deduplication.

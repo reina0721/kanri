@@ -4,11 +4,11 @@ Kanri is a knowledge and document workspace built for teams and organizations. U
 
 ## Docker deployment
 
-[Kanri v0.1.0-rc.2](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.2) is a Linux preview for AMD64 and ARM64. Each service has a single install and upgrade command. The commands fetch prebuilt GitHub Release assets and verify their checksums.
+[Kanri v0.1.0-rc.7](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.7) is a Linux preview for AMD64 and ARM64. Each service has a single install and upgrade command. The commands fetch prebuilt GitHub Release assets and verify their checksums.
 
 [Backend](deploy/README.md#后端) · [Console](deploy/README.md#console) · [Web](deploy/README.md#web) · [Options and defaults](deploy/README.md#参数) · [HTTPS across hosts](deploy/README.md#跨服务器与直接-https)
 
-Run the same command to refresh the latest preview, select `--version stable` for a stable release, or use `--version v0.1.0-rc.2` to pin a version. Keep the backend data directory across upgrades. The Console setup wizard creates the first administrator.
+Run the same command to refresh the latest preview, select `--version stable` for a stable release, or use `--version v0.1.0-rc.7` to pin a version. Keep the backend data directory across upgrades. The Console setup wizard creates the first administrator.
 
 The [release workflow](.github/workflows/release.yml) builds and tests `main`. Tags on its history select the [release channel](deploy/README.md#发布渠道). A tag such as `v1.2.3` publishes a stable release. A tag such as `v1.2.3-rc.1` publishes a prerelease.
 
@@ -39,8 +39,8 @@ flowchart LR
 
 - `deploy/`: [Standalone Docker installers, parameters and upgrade guidance](deploy/README.md).
 - `backend/`: Pure-Go (`CGO_ENABLED=0`) modular backend with four-quadrant extension leaves, 6 static catalog profiles, 5 executables, 53 architecture guard tests, and multi-store E2E tests.
-- `console/`: Web management console covering bootstrap & setup wizards, employee lifecycle (CSV bulk import & 5-step offboarding), drag-and-drop org tree, space governance, ACL tree & Explain graph, desktop sync fleet, RBAC templates, compliance audit exports, capacity & GC telemetry, cluster/probe monitoring, data maintenance, system updates, and visual multi-store topology (`/storage`).
-- `web/`: End-user knowledge workspace client featuring personal workbench, implicit-traversal directory tree, multi-format online viewers (Markdown, PDF canvas, image lightbox, CSV/code, Office-to-PDF) with anti-download watermark shield, inline editor with 409 conflict merge, deduplicated resumable folder/file uploads, version diff & restore, activity stream, trash recovery, file/folder shares, employee-picker ACL drawer with Explain diagnostics, `Ctrl+K` command palette, self-service 2FA/PAT/sync-device settings, realtime WS/SSE updates, 5-locale i18n, and dynamic runtime configuration via `GET /api/v1/site/config`.
+- `console/`: Web management console covering bootstrap & setup wizards, employee lifecycle (CSV bulk import & 5-step offboarding), drag-and-drop org tree, space governance, ACL tree & Explain graph, desktop sync fleet, RBAC templates, compliance & sensitivity labels, audit exports, capacity & GC telemetry, Office preview policy & diagnostics, cluster/probe monitoring, data maintenance, system updates, and visual multi-store topology (`/storage`).
+- `web/`: End-user knowledge workspace client featuring personal workbench, implicit-traversal directory tree, strictly read-only multi-format online viewers (Markdown, PDF canvas/secure raster, image lightbox, CSV/code, Office Suite Word/Excel/PowerPoint, email `.eml`/`.msg`, EPUB) with anti-download watermark shield, inline Markdown/code editor with 409 conflict merge, deduplicated resumable folder/file uploads, version semantic diff & restore, comments, checkout locks, activity stream, trash recovery, file/folder shares, employee-picker ACL drawer with Explain diagnostics, `Ctrl+K` command palette, self-service 2FA/PAT/sync-device settings, realtime WS/SSE updates, 5-locale i18n, and dynamic runtime configuration via `GET /api/v1/site/config`.
 - `backend/docs/`:
   - [Architecture Overview](backend/docs/architecture/overview.md)
   - [Multi-Store Topology and Datastore Spec](backend/docs/specs/storage-topology-and-datastore.md)

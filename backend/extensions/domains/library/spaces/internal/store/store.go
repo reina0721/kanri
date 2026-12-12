@@ -516,6 +516,8 @@ type Store struct {
 	search           FulltextSearchProvider
 	retention        RetentionGuard
 	previewConv      docpreview.Converter
+	previewSvc       SharePreviewService
+	docEngine        docpreview.Engine
 	notifications    NotificationsDispatcher
 	enqueuer         jobs.Enqueuer
 	spaceCache       hotcache.Namespace

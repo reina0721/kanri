@@ -53,6 +53,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
+import { OfficePreviewDiagnosticsExtras } from './office-preview-diagnostics'
 
 export type DiagnosticsSection = 'search' | 'preview' | 'notifications'
 
@@ -939,6 +940,16 @@ export function DiagnosticsPanel({
                           {extProbeResult.version}
                         </Badge>
                       )}
+                      {extProbeResult.submodules &&
+                        Object.entries(extProbeResult.submodules).map(([mod, status]) => (
+                          <Badge
+                            key={mod}
+                            variant={status === 'up' || status === 'ok' ? 'secondary' : 'destructive'}
+                            className='font-mono text-[10px]'
+                          >
+                            {mod}: {status}
+                          </Badge>
+                        ))}
                     </div>
                     {extProbeResult.message && (
                       <p className='mt-1 text-muted-foreground'>{extProbeResult.message}</p>
@@ -1198,6 +1209,12 @@ export function DiagnosticsPanel({
               </div>
             </CardContent>
           </Card>
+
+          <OfficePreviewDiagnosticsExtras
+            previewSt={previewSt}
+            canWriteConfig={canWriteConfig}
+            onRefreshStatus={() => void previewStatusQ.refetch()}
+          />
         </TabsContent>
 
         {/* 3. Notifications, Web Push & Enterprise IM Diagnostics */}

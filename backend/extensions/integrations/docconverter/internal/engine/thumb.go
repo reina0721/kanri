@@ -3,12 +3,12 @@ package engine
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
-	"io"
 	"path"
 	"strings"
 
@@ -16,19 +16,57 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 )
 
-// GenerateThumbnail creates a bounded PNG thumbnail for raster images, embedded OOXML
+func (e *Engine) generateThumbnailWithRasterizer(ctx context.Context, req docpreview.ThumbnailRequest) (docpreview.ThumbnailResult, error) {
+	maxW, maxH := clampThumbDims(req.MaxWidth, req.MaxHeight)
+	ext := cleanExt(req.Filename)
+	mt := cleanMIME(req.MIMEType)
+
+	var srcImg image.Image
+
+	// 1. Direct raster images.
+	if strings.HasPrefix(mt, "image/") && !strings.Contains(mt, "svg") && len(req.Data) > 0 {
+		if img, err := imaging.Decode(bytes.NewReader(req.Data), imaging.AutoOrientation(true)); err == nil {
+			srcImg = img
+		}
+	}
+
+	// 2. Real first-page PDF thumbnail when a PDF rasterizer is configured and PDF bytes are available.
+	if srcImg == nil && e != nil && e.RasterizerAvailable(ctx) {
+		pdfBytes := req.RenderedPDF
+		if len(pdfBytes) == 0 && (ext == ".pdf" || mt == "application/pdf") && bytes.HasPrefix(req.Data, []byte("%PDF-")) {
+			pdfBytes = req.Data
+		}
+		if len(pdfBytes) > 0 {
+			if raster, err := e.RasterizePDFPage(ctx, docpreview.RasterPageRequest{PDF: pdfBytes, Page: 1, DPI: 96}); err == nil && len(raster.Data) > 0 {
+				if img, dErr := imaging.Decode(bytes.NewReader(raster.Data)); dErr == nil {
+					srcImg = img
+				}
+			}
+		}
+	}
+
+	// 3. Embedded Office / ODF thumbnail (docProps/thumbnail.* or Thumbnails/thumbnail.png).
+	if srcImg == nil && len(req.Data) > 0 && (isOOXMLExt(ext) || isODFExt(ext) || ext == ".epub") {
+		if emb := extractEmbeddedArchiveThumbnail(req.Data); len(emb) > 0 {
+			if img, err := imaging.Decode(bytes.NewReader(emb)); err == nil {
+				srcImg = img
+			}
+		}
+	}
+
+	// 4. Fallback to styled format-branded document card.
+	if srcImg == nil {
+		srcImg = renderDocumentCard(ext, maxW, maxH)
+	}
+	return encodeThumbnail(srcImg, maxW, maxH)
+}
+
+// GenerateThumbnail creates a bounded PNG thumbnail for raster images, embedded OOXML/ODF
 // thumbnails, or a crisp minimal placeholder card for non-raster document types.
 func GenerateThumbnail(req docpreview.ThumbnailRequest) (docpreview.ThumbnailResult, error) {
-	maxW := req.MaxWidth
-	if maxW <= 0 || maxW > 2048 {
-		maxW = 320
-	}
-	maxH := req.MaxHeight
-	if maxH <= 0 || maxH > 2048 {
-		maxH = 320
-	}
-	ext := strings.ToLower(path.Ext(req.Filename))
-	mt := strings.ToLower(strings.TrimSpace(req.MIMEType))
+	maxW, maxH := clampThumbDims(req.MaxWidth, req.MaxHeight)
+	ext := cleanExt(req.Filename)
+	mt := cleanMIME(req.MIMEType)
 
 	var srcImg image.Image
 	if strings.HasPrefix(mt, "image/") && !strings.Contains(mt, "svg") && len(req.Data) > 0 {
@@ -36,9 +74,8 @@ func GenerateThumbnail(req docpreview.ThumbnailRequest) (docpreview.ThumbnailRes
 			srcImg = img
 		}
 	}
-	// OOXML files (.docx/.xlsx/.pptx) frequently include docProps/thumbnail.jpeg|png.
-	if srcImg == nil && (ext == ".docx" || ext == ".xlsx" || ext == ".pptx") && len(req.Data) > 0 {
-		if emb := extractOOXMLThumbnail(req.Data); len(emb) > 0 {
+	if srcImg == nil && len(req.Data) > 0 && (isOOXMLExt(ext) || isODFExt(ext) || ext == ".epub") {
+		if emb := extractEmbeddedArchiveThumbnail(req.Data); len(emb) > 0 {
 			if img, err := imaging.Decode(bytes.NewReader(emb)); err == nil {
 				srcImg = img
 			}
@@ -47,6 +84,20 @@ func GenerateThumbnail(req docpreview.ThumbnailRequest) (docpreview.ThumbnailRes
 	if srcImg == nil {
 		srcImg = renderDocumentCard(ext, maxW, maxH)
 	}
+	return encodeThumbnail(srcImg, maxW, maxH)
+}
+
+func clampThumbDims(w, h int) (int, int) {
+	if w <= 0 || w > 2048 {
+		w = 320
+	}
+	if h <= 0 || h > 2048 {
+		h = 320
+	}
+	return w, h
+}
+
+func encodeThumbnail(srcImg image.Image, maxW, maxH int) (docpreview.ThumbnailResult, error) {
 	fitted := imaging.Fit(srcImg, maxW, maxH, imaging.Lanczos)
 	var buf bytes.Buffer
 	if err := imaging.Encode(&buf, fitted, imaging.PNG); err != nil {
@@ -61,23 +112,33 @@ func GenerateThumbnail(req docpreview.ThumbnailRequest) (docpreview.ThumbnailRes
 	}, nil
 }
 
-func extractOOXMLThumbnail(data []byte) []byte {
+func extractEmbeddedArchiveThumbnail(data []byte) []byte {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil
 	}
+	// First pass: explicit thumbnail files (OOXML docProps/thumbnail.* or ODF Thumbnails/thumbnail.png).
 	for _, f := range zr.File {
 		lower := strings.ToLower(f.Name)
-		if strings.HasPrefix(lower, "docprops/thumbnail.") {
-			rc, err := f.Open()
-			if err != nil {
-				return nil
-			}
-			raw, rErr := io.ReadAll(io.LimitReader(rc, 4<<20))
-			// Release zip entry reader immediately after bounded thumbnail read.
-			_ = rc.Close()
-			if rErr == nil && len(raw) > 0 {
+		if strings.HasPrefix(lower, "docprops/thumbnail.") ||
+			lower == "thumbnails/thumbnail.png" ||
+			strings.Contains(lower, "cover.jpg") ||
+			strings.Contains(lower, "cover.jpeg") ||
+			strings.Contains(lower, "cover.png") {
+			if raw := readBoundedZipFile(f, 4<<20); len(raw) > 0 {
 				return raw
+			}
+		}
+	}
+	// Second pass: first embedded raster image inside OOXML media folders.
+	for _, f := range zr.File {
+		lower := strings.ToLower(f.Name)
+		if strings.HasPrefix(lower, "word/media/") || strings.HasPrefix(lower, "ppt/media/") || strings.HasPrefix(lower, "xl/media/") {
+			ext := strings.ToLower(path.Ext(lower))
+			if ext == ".png" || ext == ".jpg" || ext == ".jpeg" {
+				if raw := readBoundedZipFile(f, 4<<20); len(raw) > 0 {
+					return raw
+				}
 			}
 		}
 	}
@@ -93,14 +154,18 @@ func renderDocumentCard(ext string, w, h int) image.Image {
 	}
 	canvas := image.NewRGBA(image.Rect(0, 0, w, h))
 	bg := color.RGBA{R: 245, G: 247, B: 250, A: 255}
-	accent := color.RGBA{R: 79, G: 112, B: 229, A: 255}
+	accent := color.RGBA{R: 37, G: 99, B: 235, A: 255} // Word blue default
 	switch ext {
 	case ".pdf":
 		accent = color.RGBA{R: 220, G: 53, B: 69, A: 255}
-	case ".xlsx", ".xls", ".csv":
-		accent = color.RGBA{R: 25, G: 135, B: 84, A: 255}
-	case ".pptx", ".ppt":
-		accent = color.RGBA{R: 214, G: 90, B: 49, A: 255}
+	case ".xlsx", ".xlsm", ".xltx", ".xls", ".ods", ".et", ".csv":
+		accent = color.RGBA{R: 22, G: 163, B: 74, A: 255}
+	case ".pptx", ".pptm", ".ppsx", ".potx", ".ppt", ".odp", ".dps":
+		accent = color.RGBA{R: 234, G: 88, B: 12, A: 255}
+	case ".eml", ".msg":
+		accent = color.RGBA{R: 124, G: 58, B: 237, A: 255}
+	case ".epub":
+		accent = color.RGBA{R: 13, G: 148, B: 136, A: 255}
 	}
 	draw.Draw(canvas, canvas.Bounds(), &image.Uniform{C: bg}, image.Point{}, draw.Src)
 	barH := max(h/6, 12)

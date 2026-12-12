@@ -1,5 +1,15 @@
 import { apiRequest, apiRequestWithMeta, resolveApiUrl, unwrapList, type PageMeta } from './client'
-import type { AttachmentCandidate, ShareAccessPayload, ShareLink, SharePeekPayload, ShareTreeNode } from './types'
+import type {
+  AttachmentCandidate,
+  PreviewArtifactStatus,
+  ShareAccessPayload,
+  ShareLink,
+  SharePeekPayload,
+  ShareTreeNode,
+  SlidesMeta,
+  SpreadsheetMeta,
+  SpreadsheetRowsPage,
+} from './types'
 
 export async function listSpaceShares(spaceId: string, nodeId?: string): Promise<ShareLink[]> {
   const items: ShareLink[] = []
@@ -112,4 +122,120 @@ export function getShareArchiveZipUrl(token: string, password?: string): string 
   if (!password) return base
   const qs = new URLSearchParams({ password }).toString()
   return `${base}?${qs}`
+}
+
+export interface SharePreviewAuth {
+  nodeId?: string
+  viewToken?: string
+  password?: string
+  signal?: AbortSignal
+}
+
+function shareAuthHeaders(auth?: SharePreviewAuth): Record<string, string> | undefined {
+  const headers: Record<string, string> = {}
+  if (auth?.viewToken) headers['X-Kanri-Share-View-Token'] = auth.viewToken
+  if (auth?.password) headers['X-Kanri-Share-Password'] = auth.password
+  return Object.keys(headers).length > 0 ? headers : undefined
+}
+
+export async function getSharePreviewStatus(
+  token: string,
+  auth?: SharePreviewAuth,
+): Promise<PreviewArtifactStatus> {
+  return apiRequest<PreviewArtifactStatus>(
+    `/api/v1/shares/${encodeURIComponent(token)}/preview/status`,
+    {
+      query: auth?.nodeId ? { nodeId: auth.nodeId } : undefined,
+      headers: shareAuthHeaders(auth),
+      signal: auth?.signal,
+    },
+  )
+}
+
+export async function triggerSharePreviewRender(
+  token: string,
+  force = false,
+  auth?: SharePreviewAuth,
+): Promise<PreviewArtifactStatus> {
+  return apiRequest<PreviewArtifactStatus>(
+    `/api/v1/shares/${encodeURIComponent(token)}/preview/render`,
+    {
+      method: 'POST',
+      body: {
+        force: force || undefined,
+        nodeId: auth?.nodeId || undefined,
+        viewToken: auth?.viewToken || undefined,
+        password: auth?.password || undefined,
+      },
+      headers: shareAuthHeaders(auth),
+      signal: auth?.signal,
+    },
+  )
+}
+
+export function getSharePreviewPageUrl(
+  token: string,
+  page: number,
+  auth?: { nodeId?: string; viewToken?: string; password?: string; format?: 'auto' | 'pdf' | 'image' },
+): string {
+  const base = resolveApiUrl(`/api/v1/shares/${encodeURIComponent(token)}/preview/pages/${page}`)
+  const params = new URLSearchParams()
+  if (auth?.nodeId) params.set('nodeId', auth.nodeId)
+  if (auth?.viewToken) params.set('viewToken', auth.viewToken)
+  if (auth?.password) params.set('password', auth.password)
+  if (auth?.format && auth.format !== 'auto') params.set('format', auth.format)
+  const qs = params.toString()
+  return qs ? `${base}?${qs}` : base
+}
+
+export async function getShareSpreadsheetMeta(
+  token: string,
+  auth?: SharePreviewAuth,
+): Promise<SpreadsheetMeta> {
+  return apiRequest<SpreadsheetMeta>(
+    `/api/v1/shares/${encodeURIComponent(token)}/preview/spreadsheet/meta`,
+    {
+      query: auth?.nodeId ? { nodeId: auth.nodeId } : undefined,
+      headers: shareAuthHeaders(auth),
+      signal: auth?.signal,
+    },
+  )
+}
+
+export async function getShareSpreadsheetRows(
+  token: string,
+  sheetIndex: number,
+  options?: SharePreviewAuth & { offset?: number; limit?: number; q?: string; filterCol?: number },
+): Promise<SpreadsheetRowsPage> {
+  return apiRequest<SpreadsheetRowsPage>(
+    `/api/v1/shares/${encodeURIComponent(token)}/preview/spreadsheet/sheets/${sheetIndex}/rows`,
+    {
+      query: {
+        nodeId: options?.nodeId,
+        offset: options?.offset,
+        limit: options?.limit,
+        q: options?.q || undefined,
+        filterCol:
+          options?.filterCol !== undefined && options.filterCol >= 0
+            ? options.filterCol
+            : undefined,
+      },
+      headers: shareAuthHeaders(options),
+      signal: options?.signal,
+    },
+  )
+}
+
+export async function getShareSlidesMeta(
+  token: string,
+  auth?: SharePreviewAuth,
+): Promise<SlidesMeta> {
+  return apiRequest<SlidesMeta>(
+    `/api/v1/shares/${encodeURIComponent(token)}/preview/slides/meta`,
+    {
+      query: auth?.nodeId ? { nodeId: auth.nodeId } : undefined,
+      headers: shareAuthHeaders(auth),
+      signal: auth?.signal,
+    },
+  )
 }

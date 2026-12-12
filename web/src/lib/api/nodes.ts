@@ -201,6 +201,21 @@ export async function createDownloadSession(
   )
 }
 
+export async function createPDFExportSession(
+  spaceId: string,
+  nodeId: string,
+  options?: { versionNo?: number; signal?: AbortSignal },
+): Promise<DownloadSessionPayload> {
+  return apiRequest<DownloadSessionPayload>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/export-pdf-session`,
+    {
+      method: 'POST',
+      query: options?.versionNo ? { versionNo: options.versionNo } : undefined,
+      signal: options?.signal,
+    },
+  )
+}
+
 // --- Batch Operations & Streaming ZIP ---
 
 export async function batchMoveNodes(

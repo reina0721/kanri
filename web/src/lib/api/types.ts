@@ -187,14 +187,116 @@ export interface PreviewSessionPayload {
   canDownload: boolean
 }
 
+export interface OutlineItem {
+  title: string
+  level: number
+  page?: number
+}
+
+export interface DocumentMeta {
+  title?: string
+  author?: string
+  subject?: string
+  formatGroup?: string
+  pageCount?: number
+  sheetCount?: number
+  slideCount?: number
+  sheetNames?: string[]
+  outline?: OutlineItem[]
+  passwordProtected?: boolean
+}
+
 export interface PreviewArtifactStatus {
   sourceSha256: string
-  status: 'none' | 'pending' | 'processing' | 'ready' | 'failed' | string
+  status: 'none' | 'pending' | 'processing' | 'ready' | 'failed' | 'unsupported' | string
   pdfBlobHash?: string
   thumbBlobHash?: string
   pageCount: number
+  converterEngine?: string
+  engineVersion?: string
+  renderProfileHash?: string
   errorCode?: string
+  errorDetail?: string
+  sourceFilename?: string
+  sourceMimeType?: string
+  docMeta?: DocumentMeta
+  rasterEnforced?: boolean
   updatedAt?: string
+}
+
+export interface MergedRange {
+  startRow: number
+  startCol: number
+  endRow: number
+  endCol: number
+}
+
+export interface FrozenPane {
+  rows: number
+  cols: number
+}
+
+export interface SheetInfo {
+  index: number
+  name: string
+  hidden?: boolean
+  rowCount: number
+  colCount: number
+  truncated?: boolean
+  frozen: FrozenPane
+  mergedRanges?: MergedRange[]
+  colWidths?: number[]
+}
+
+export interface SpreadsheetMeta {
+  format: string
+  totalSheets: number
+  hiddenSheetCount?: number
+  sheets: SheetInfo[]
+}
+
+export interface SpreadsheetCell {
+  col: number
+  value: string
+  formula?: string
+  align?: string
+  bold?: boolean
+  bgColor?: string
+  fgColor?: string
+  type?: string
+}
+
+export interface SpreadsheetRow {
+  rowNumber: number
+  cells: SpreadsheetCell[]
+}
+
+export interface SpreadsheetRowsPage {
+  sheetIndex: number
+  sheetName: string
+  offset: number
+  limit: number
+  totalRows: number
+  matchedRows: number
+  colCount: number
+  hasMore: boolean
+  truncated?: boolean
+  rows: SpreadsheetRow[]
+}
+
+export interface SlideMeta {
+  index: number
+  title?: string
+  notes?: string
+}
+
+export interface SlidesMeta {
+  format: string
+  slideCount: number
+  aspectRatio: string
+  widthPt?: number
+  heightPt?: number
+  slides: SlideMeta[]
 }
 
 export interface DownloadSessionPayload {

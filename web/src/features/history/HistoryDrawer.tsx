@@ -28,7 +28,7 @@ import type {
   VersionDiffPayload,
 } from '@/lib/api/types'
 import * as versionsAPI from '@/lib/api/versions'
-import { hasCapability } from '@/lib/capabilities'
+import { hasCapability, isEbookFile, isEmailFile, isOfficeFile, isPdfFile } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
 import { formatRelativeTime } from '@/lib/dateLocale'
 import { useRealtimeStore } from '@/stores/realtime'
@@ -282,7 +282,20 @@ export function HistoryDrawer({
                 </div>
               )}
 
-              {diff && <DiffViewer diff={diff} onClose={() => setDiff(null)} />}
+              {diff && (
+                <div className="space-y-1.5">
+                  {node &&
+                    (isOfficeFile(node.name, node.mimeType, node.previewKind) ||
+                      isPdfFile(node.name, node.mimeType, node.previewKind) ||
+                      isEmailFile(node.name, node.mimeType, node.previewKind) ||
+                      isEbookFile(node.name, node.mimeType, node.previewKind)) && (
+                      <p className="rounded-md border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-[11px] text-blue-900 dark:text-blue-200">
+                        {t('history.semanticTextDiffHint')}
+                      </p>
+                    )}
+                  <DiffViewer diff={diff} onClose={() => setDiff(null)} />
+                </div>
+              )}
 
               {loading && versions.length === 0 ? (
                 <div className="flex justify-center py-10">

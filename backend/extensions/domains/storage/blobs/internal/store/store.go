@@ -1291,3 +1291,16 @@ func (s *Store) VerifyStreamTokenWithCIDRs(token string, expectedAction string, 
 func (s *Store) VerifyStreamTokenHinted(token string, expectedAction string, now time.Time) (api.StreamClaims, []string, string, error) {
 	return s.signer.VerifyWithHint(token, expectedAction, now)
 }
+
+func (s *Store) IssuePDFExportGrantWithCIDRs(ctx context.Context, in api.StreamGrantInput, allowedCIDRs []string) (api.PresignedGrant, error) {
+	norm, ok := blobs.NormalizeSHA256(in.SHA256)
+	if !ok {
+		return api.PresignedGrant{}, api.ErrInvalidHash
+	}
+	in.SHA256 = norm
+	return s.signer.SignPDFExportWithStoreHint(in, s.primaryStoreID(), allowedCIDRs, clock.Now(s.clock))
+}
+
+func (s *Store) VerifyStreamTokenWithExport(token string, expectedAction string, now time.Time) (api.StreamClaims, []string, string, bool, error) {
+	return s.signer.VerifyWithExport(token, expectedAction, now)
+}

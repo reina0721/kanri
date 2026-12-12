@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
 import { resolveApiUrl } from '@/lib/api/client'
+import type { OutlineItem } from '@/lib/api/types'
 import {
   ChevronDown,
   ChevronLeft,
@@ -47,6 +48,12 @@ interface PdfCanvasViewerProps {
   className?: string
   /** Explicitly disable text selection & copy overlay (auto-enforced when download is disabled) */
   disableTextSelection?: boolean
+  /** True when the server serves rasterized watermarked page images instead of PDF streams */
+  rasterMode?: boolean
+  /** Optional initial in-document search query (e.g., forwarded from global search ?q=...) */
+  initialSearchQuery?: string
+  /** Optional document heading outline supplied by backend DocumentMeta */
+  externalOutline?: OutlineItem[]
 }
 
 function applySearchHighlight(
@@ -77,6 +84,8 @@ interface PageSurfaceProps {
   scale: number
   rotation: number
   disableTextSelection: boolean
+  rasterMode?: boolean
+  rasterUrl?: string
   searchQuery: string
   activeMatchIndexInPage: number | null
   loadPageDoc: (pageNo: number) => Promise<{ doc: pdfjsLib.PDFDocumentProxy; docPageNo: number } | null>
@@ -92,6 +101,8 @@ function PdfPageSurface({
   scale,
   rotation,
   disableTextSelection,
+  rasterMode = false,
+  rasterUrl,
   searchQuery,
   activeMatchIndexInPage,
   loadPageDoc,
@@ -110,6 +121,11 @@ function PdfPageSurface({
 
   const [isVisible, setIsVisible] = useState(!lazy || forceVisible)
   const [rendering, setRendering] = useState(false)
+  const [detectedRasterUrl, setDetectedRasterUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    setDetectedRasterUrl(null)
+  }, [pageNo, rasterUrl, rasterMode])
 
   useEffect(() => {
     if (!lazy || forceVisible) {
@@ -137,14 +153,31 @@ function PdfPageSurface({
   }, [lazy, forceVisible, pageNo, onVisible])
 
   useEffect(() => {
-    if (!isVisible) return
+    if (!isVisible || rasterMode || detectedRasterUrl) return
     let cancelled = false
 
     const renderPage = async () => {
       setRendering(true)
       try {
         const resolved = await loadPageDoc(pageNo)
-        if (!resolved || cancelled) return
+        if (!resolved || cancelled) {
+          if (!cancelled && !resolved && rasterUrl) {
+            // Fallback probe: backend may have enforced secure raster PNG dynamically
+            try {
+              const probe = await fetch(rasterUrl, { credentials: 'include' })
+              const ct = (probe.headers.get('content-type') || '').toLowerCase()
+              if (!cancelled && probe.ok && ct.startsWith('image/')) {
+                setDetectedRasterUrl(rasterUrl)
+                setRendering(false)
+                return
+              }
+            } catch {
+              // ignore probe error
+            }
+          }
+          if (!cancelled) setRendering(false)
+          return
+        }
         const { doc, docPageNo } = resolved
         const page = await doc.getPage(Math.max(1, Math.min(doc.numPages, docPageNo)))
         if (cancelled) return
@@ -248,6 +281,9 @@ function PdfPageSurface({
     }
   }, [
     isVisible,
+    rasterMode,
+    detectedRasterUrl,
+    rasterUrl,
     pageNo,
     scale,
     rotation,
@@ -260,10 +296,12 @@ function PdfPageSurface({
   ])
 
   useEffect(() => {
-    if (!disableTextSelection) {
+    if (!disableTextSelection && !rasterMode && !detectedRasterUrl) {
       applySearchHighlight(textLayerRef.current, searchQuery, activeMatchIndexInPage)
     }
-  }, [disableTextSelection, searchQuery, activeMatchIndexInPage])
+  }, [disableTextSelection, rasterMode, detectedRasterUrl, searchQuery, activeMatchIndexInPage])
+
+  const effectiveRasterSrc = rasterMode ? rasterUrl : detectedRasterUrl
 
   return (
     <div
@@ -273,16 +311,33 @@ function PdfPageSurface({
       }}
       data-testid={`pdf-page-${pageNo}`}
       className={`relative inline-block min-h-[240px] min-w-[200px] shadow-md bg-white ${
-        disableTextSelection ? 'select-none' : ''
+        disableTextSelection || effectiveRasterSrc ? 'select-none' : ''
       }`}
     >
-      <canvas ref={canvasRef} className="block max-w-none" />
-      {!disableTextSelection && (
-        <div
-          ref={textLayerRef}
-          className="kanri-pdf-text-layer textLayer"
-          data-testid={`pdf-text-layer-${pageNo}`}
+      {effectiveRasterSrc ? (
+        <img
+          src={effectiveRasterSrc}
+          alt={`Page ${pageNo}`}
+          crossOrigin="use-credentials"
+          draggable={false}
+          data-testid={`pdf-raster-page-${pageNo}`}
+          style={{
+            width: `${Math.round(720 * scale)}px`,
+            transform: rotation ? `rotate(${rotation}deg)` : undefined,
+          }}
+          className="block max-w-none"
         />
+      ) : (
+        <>
+          <canvas ref={canvasRef} className="block max-w-none" />
+          {!disableTextSelection && (
+            <div
+              ref={textLayerRef}
+              className="kanri-pdf-text-layer textLayer"
+              data-testid={`pdf-text-layer-${pageNo}`}
+            />
+          )}
+        </>
       )}
       {rendering && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/40">
@@ -300,10 +355,13 @@ export function PdfCanvasViewer({
   title,
   className,
   disableTextSelection = false,
+  rasterMode = false,
+  initialSearchQuery = '',
+  externalOutline,
 }: PdfCanvasViewerProps) {
   const { t } = useTranslation('kanri')
   const protection = useWatermarkProtection()
-  const textSelectionDisabled = disableTextSelection || protection.disableDownload
+  const textSelectionDisabled = disableTextSelection || protection.disableDownload || rasterMode
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null)
@@ -326,11 +384,18 @@ export function PdfCanvasViewer({
   const [outlineOpen, setOutlineOpen] = useState(false)
 
   // In-PDF Full-Text Search
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(Boolean(initialSearchQuery.trim()))
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery)
   const [searching, setSearching] = useState(false)
   const [matches, setMatches] = useState<PdfSearchMatch[]>([])
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
+
+  useEffect(() => {
+    if (initialSearchQuery.trim()) {
+      setSearchOpen(true)
+      setSearchQuery(initialSearchQuery)
+    }
+  }, [initialSearchQuery])
 
   const isPagedStream = Boolean(getPageUrl && totalPagesOverride && totalPagesOverride > 0)
 
@@ -609,6 +674,9 @@ export function PdfCanvasViewer({
       </div>
     ))
 
+  const hasExternalOutline = Boolean(externalOutline && externalOutline.length > 0)
+  const hasAnyOutline = (!isPagedStream && outline.length > 0) || hasExternalOutline
+
   return (
     <div
       className={`flex flex-col rounded-lg border border-border/60 bg-muted/20 ${className ?? ''}`}
@@ -629,7 +697,7 @@ export function PdfCanvasViewer({
       {/* Controls bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-card/80 px-3 py-2 text-xs">
         <div className="flex items-center gap-1.5">
-          {!isPagedStream && outline.length > 0 && (
+          {hasAnyOutline && (
             <Button
               type="button"
               variant={outlineOpen ? 'secondary' : 'outline'}
@@ -854,7 +922,7 @@ export function PdfCanvasViewer({
 
       {/* Body: optional outline sidebar + page canvas viewport */}
       <div className="flex min-h-[420px] max-h-[75vh] overflow-hidden">
-        {outlineOpen && outline.length > 0 && (
+        {outlineOpen && hasAnyOutline && (
           <aside
             className="w-56 shrink-0 overflow-y-auto border-r bg-card/60 p-2 custom-scrollbar"
             data-testid="pdf-outline-sidebar"
@@ -862,7 +930,21 @@ export function PdfCanvasViewer({
             <p className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               {t('viewer.pdfOutline')}
             </p>
-            <div className="space-y-0.5">{renderOutlineItems(outline)}</div>
+            <div className="space-y-0.5">
+              {!isPagedStream && outline.length > 0
+                ? renderOutlineItems(outline)
+                : (externalOutline ?? []).map((item, idx) => (
+                    <button
+                      key={`ext-${idx}-${item.title}`}
+                      type="button"
+                      onClick={() => goToPage(item.page && item.page > 0 ? item.page : 1)}
+                      style={{ paddingLeft: `${Math.max(0, (item.level || 1) - 1) * 12 + 8}px` }}
+                      className="w-full truncate rounded px-2 py-1 text-left text-xs text-foreground/90 hover:bg-muted-surface hover:text-primary"
+                    >
+                      {item.title}
+                    </button>
+                  ))}
+            </div>
           </aside>
         )}
 
@@ -885,6 +967,8 @@ export function PdfCanvasViewer({
                   scale={scale}
                   rotation={rotation}
                   disableTextSelection={textSelectionDisabled}
+                  rasterMode={rasterMode}
+                  rasterUrl={getPageUrl ? resolveApiUrl(getPageUrl(p)) : undefined}
                   searchQuery={searchQuery}
                   activeMatchIndexInPage={
                     activeMatch && activeMatch.page === p ? activeMatch.matchIndexInPage : null
@@ -911,6 +995,8 @@ export function PdfCanvasViewer({
               scale={scale}
               rotation={rotation}
               disableTextSelection={textSelectionDisabled}
+              rasterMode={rasterMode}
+              rasterUrl={getPageUrl ? resolveApiUrl(getPageUrl(pageNumber)) : undefined}
               searchQuery={searchQuery}
               activeMatchIndexInPage={
                 activeMatch && activeMatch.page === pageNumber ? activeMatch.matchIndexInPage : null

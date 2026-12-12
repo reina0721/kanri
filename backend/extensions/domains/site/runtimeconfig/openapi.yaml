@@ -836,6 +836,42 @@ components:
               type: integer
             csvPreviewMaxRows:
               type: integer
+            secureRasterMode:
+              type: string
+              enum: [off, sensitivity_driven, preview_only, always]
+            officeClientViewerMode:
+              type: string
+              enum: [disabled, download_allowed_only, always_with_overlay]
+            officeClientMaxFileMb:
+              type: integer
+            defaultSpreadsheetView:
+              type: string
+              enum: [grid, pdf]
+            defaultPresentationView:
+              type: string
+              enum: [slides, pdf]
+            spreadsheetMaxFileMb:
+              type: integer
+            spreadsheetMaxRowsPerSheet:
+              type: integer
+            spreadsheetMaxCols:
+              type: integer
+            spreadsheetPageSize:
+              type: integer
+            hideHiddenSheetsOnPreviewOnly:
+              type: boolean
+            hideFormulasOnPreviewOnly:
+              type: boolean
+            enabledFormats:
+              type: array
+              items:
+                type: string
+            disabledFormats:
+              type: array
+              items:
+                type: string
+            emailBlockRemoteImages:
+              type: boolean
         realtime:
           type: object
           required: [heartbeatSeconds]

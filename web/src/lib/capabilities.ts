@@ -83,20 +83,95 @@ export function isPdfFile(name: string, mimeType?: string, previewKind?: string)
   return previewKind === 'pdf' || mimeType === 'application/pdf' || name.toLowerCase().endsWith('.pdf')
 }
 
-export function isOfficeFile(name: string, mimeType?: string, previewKind?: string): boolean {
-  if (previewKind === 'office') return true
+export function isWordFile(name: string, mimeType?: string): boolean {
   const ext = getFileExtension(name)
-  if (['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf'].includes(ext)) {
-    return true
-  }
+  if (['doc', 'docx', 'docm', 'dotx', 'odt', 'rtf', 'wps'].includes(ext)) return true
   if (!mimeType) return false
   return (
-    mimeType.includes('officedocument') ||
+    mimeType.includes('wordprocessingml') ||
     mimeType === 'application/msword' ||
-    mimeType === 'application/vnd.ms-excel' ||
-    mimeType === 'application/vnd.ms-powerpoint' ||
-    mimeType.startsWith('application/vnd.oasis.opendocument.')
+    mimeType === 'application/vnd.oasis.opendocument.text' ||
+    mimeType === 'application/rtf' ||
+    mimeType === 'text/rtf' ||
+    mimeType === 'application/kswps'
   )
+}
+
+export function isSpreadsheetFile(name: string, mimeType?: string): boolean {
+  const ext = getFileExtension(name)
+  if (['xls', 'xlsx', 'xlsm', 'xltx', 'ods', 'et'].includes(ext)) return true
+  if (!mimeType) return false
+  return (
+    mimeType.includes('spreadsheetml') ||
+    mimeType === 'application/vnd.ms-excel' ||
+    mimeType === 'application/vnd.oasis.opendocument.spreadsheet' ||
+    mimeType === 'application/kset'
+  )
+}
+
+export function isPresentationFile(name: string, mimeType?: string): boolean {
+  const ext = getFileExtension(name)
+  if (['ppt', 'pptx', 'pptm', 'ppsx', 'potx', 'odp', 'dps'].includes(ext)) return true
+  if (!mimeType) return false
+  return (
+    mimeType.includes('presentationml') ||
+    mimeType === 'application/vnd.ms-powerpoint' ||
+    mimeType === 'application/vnd.oasis.opendocument.presentation' ||
+    mimeType === 'application/ksdps'
+  )
+}
+
+export function isOfficeFile(name: string, mimeType?: string, previewKind?: string): boolean {
+  if (previewKind === 'office') return true
+  return (
+    isWordFile(name, mimeType) ||
+    isSpreadsheetFile(name, mimeType) ||
+    isPresentationFile(name, mimeType)
+  )
+}
+
+export function isEmailFile(name: string, mimeType?: string, previewKind?: string): boolean {
+  if (previewKind === 'email') return true
+  const ext = getFileExtension(name)
+  if (ext === 'eml' || ext === 'msg') return true
+  return mimeType === 'message/rfc822' || mimeType === 'application/vnd.ms-outlook'
+}
+
+export function isEbookFile(name: string, mimeType?: string, previewKind?: string): boolean {
+  if (previewKind === 'ebook') return true
+  return getFileExtension(name) === 'epub' || mimeType === 'application/epub+zip'
+}
+
+export function isFormatAllowedByPolicy(
+  name: string,
+  enabledFormats?: readonly string[],
+  disabledFormats?: readonly string[],
+): boolean {
+  const ext = getFileExtension(name)
+  if (!ext) return true
+  const norm = (list?: readonly string[]) =>
+    (list ?? []).map((s) => s.trim().toLowerCase().replace(/^\./, '')).filter(Boolean)
+  const disabled = norm(disabledFormats)
+  if (disabled.includes(ext)) return false
+  const enabled = norm(enabledFormats)
+  if (enabled.length > 0 && !enabled.includes(ext)) return false
+  return true
+}
+
+export function canUseClientNativeOfficeViewer(opts: {
+  mode?: string
+  maxFileMb?: number
+  canDownload: boolean
+  watermarkEnabled: boolean
+  sizeBytes?: number
+}): boolean {
+  const mode = opts.mode || 'download_allowed_only'
+  if (mode === 'disabled') return false
+  const maxBytes = Math.max(1, opts.maxFileMb ?? 20) * 1024 * 1024
+  if (opts.sizeBytes !== undefined && opts.sizeBytes > maxBytes) return false
+  if (mode === 'always_with_overlay') return true
+  // Default download_allowed_only: never leak raw Office binaries when download is disabled or watermarked.
+  return opts.canDownload && !opts.watermarkEnabled
 }
 
 export function isAudioFile(name: string, mimeType?: string, previewKind?: string): boolean {

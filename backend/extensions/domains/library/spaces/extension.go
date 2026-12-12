@@ -109,6 +109,8 @@ type StoreInputs struct {
 	Search           store.FulltextSearchProvider
 	Retention        store.RetentionGuard
 	PreviewConverter docpreview.Converter
+	PreviewService   store.SharePreviewService
+	DocEngine        docpreview.Engine
 	Notifications    store.NotificationsDispatcher
 	Enqueuer         jobs.Enqueuer
 	Compliance       compliance.SectionContributorSink
@@ -141,6 +143,8 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		Broker:           in.Broker,
 		Retention:        in.Retention,
 		PreviewConverter: in.PreviewConverter,
+		PreviewService:   in.PreviewService,
+		DocEngine:        in.DocEngine,
 		Notifications:    in.Notifications,
 		Enqueuer:         in.Enqueuer,
 	})

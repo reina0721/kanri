@@ -182,6 +182,36 @@ type blobGrantsWithCIDRs interface {
 	IssueDownloadGrantWithCIDRs(ctx context.Context, in StreamGrantInput, allowedCIDRs []string) (PresignedGrant, error)
 }
 
+type pdfExportGrants interface {
+	IssuePDFExportGrantWithCIDRs(ctx context.Context, in StreamGrantInput, allowedCIDRs []string) (PresignedGrant, error)
+}
+
+type rasterSensitivityResolver interface {
+	RequiresRasterPreview(ctx context.Context, labelIDs []string) (bool, error)
+}
+
+type PreviewBlobStatus = struct {
+	SourceSHA256    string
+	Status          string
+	PageCount       int
+	ConverterEngine string
+	EngineVersion   string
+	ErrorCode       string
+	ErrorDetail     string
+	UpdatedAt       int64
+}
+
+// SharePreviewService structurally matches preview.service@1 for share Office preview delegation
+// without introducing cross-leaf Go imports.
+type SharePreviewService interface {
+	GetBlobPreviewStatus(ctx context.Context, sha256, filename, mimeType string) (PreviewBlobStatus, error)
+	TriggerBlobRender(ctx context.Context, sha256, filename, mimeType string, force bool) (PreviewBlobStatus, error)
+	GetBlobPreviewPage(ctx context.Context, sha256, filename, mimeType string, page int, watermarkText string, forceRaster bool, format string) (data []byte, contentType string, watermarked bool, err error)
+	GetBlobSpreadsheetMeta(ctx context.Context, sha256, filename, mimeType string, hideHiddenSheets bool) (docpreview.SpreadsheetMeta, error)
+	GetBlobSpreadsheetRows(ctx context.Context, sha256, filename, mimeType string, sheetIndex, offset, limit int, query string, filterCol int, hideHiddenSheets, hideFormulas bool) (docpreview.SpreadsheetRowsPage, error)
+	GetBlobSlidesMeta(ctx context.Context, sha256, filename, mimeType string) (docpreview.SlidesMeta, error)
+}
+
 type batchACLEpochs interface {
 	SpaceACLEpochs(ctx context.Context, spaceIDs []string) (map[string]int64, error)
 }
@@ -203,6 +233,8 @@ type Extensions struct {
 	Broker           realtime.Broker
 	Retention        RetentionGuard
 	PreviewConverter docpreview.Converter
+	PreviewService   SharePreviewService
+	DocEngine        docpreview.Engine
 	Notifications    NotificationsDispatcher
 	Enqueuer         jobs.Enqueuer
 }
@@ -226,6 +258,8 @@ func (s *Store) SetExtensions(ext Extensions) {
 	s.broker = ext.Broker
 	s.retention = ext.Retention
 	s.previewConv = ext.PreviewConverter
+	s.previewSvc = ext.PreviewService
+	s.docEngine = ext.DocEngine
 	s.notifications = ext.Notifications
 	s.enqueuer = ext.Enqueuer
 	if ext.Cache != nil && s.spaceCache == nil {

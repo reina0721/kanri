@@ -15,7 +15,9 @@ import * as sharesAPI from '@/lib/api/shares'
 import type { ShareAccessPayload, SharePeekPayload, ShareTreeNode } from '@/lib/api/types'
 import {
   isAudioFile,
+  isEbookFile,
   isEditableTextFile,
+  isEmailFile,
   isImageFile,
   isMarkdownFile,
   isOfficeFile,
@@ -49,6 +51,19 @@ import { toast } from 'sonner'
 
 const PdfCanvasViewer = lazy(() =>
   import('@/features/preview/PdfCanvasViewer').then((m) => ({ default: m.PdfCanvasViewer })),
+)
+const OfficeDocumentViewer = lazy(() =>
+  import('@/features/preview/OfficeDocumentViewer').then((m) => ({
+    default: m.OfficeDocumentViewer,
+  })),
+)
+const EmailArchiveViewer = lazy(() =>
+  import('@/features/preview/EmailArchiveViewer').then((m) => ({
+    default: m.EmailArchiveViewer,
+  })),
+)
+const EpubBookViewer = lazy(() =>
+  import('@/features/preview/EpubBookViewer').then((m) => ({ default: m.EpubBookViewer })),
 )
 
 type RenewShareStream = () => Promise<ShareAccessPayload>
@@ -134,11 +149,86 @@ function ShareVisitExpiry({ deadline }: { deadline: string }) {
   )
 }
 
-function SharedFileViewer({ data, renew }: { data: ShareAccessPayload; renew?: RenewShareStream }) {
+function SharedFileViewer({
+  data,
+  renew,
+  shareToken,
+  sharePassword,
+  shareViewToken,
+  nodeIdOverride,
+}: {
+  data: ShareAccessPayload
+  renew?: RenewShareStream
+  shareToken: string
+  sharePassword?: string
+  shareViewToken?: string
+  nodeIdOverride?: string
+}) {
   const { t } = useTranslation('kanri')
+  const previewCfg = useSiteConfigStore((s) => s.config.preview)
   const previewUrl = data.previewUrl ? resolveApiUrl(data.previewUrl) : ''
-  const isPdfPreview = isPdfFile(data.name, data.mimeType, data.previewKind) || isOfficeFile(data.name, data.mimeType, data.previewKind)
+  const isPdf = isPdfFile(data.name, data.mimeType, data.previewKind)
+  const isOffice = isOfficeFile(data.name, data.mimeType, data.previewKind)
+  const isEmail = isEmailFile(data.name, data.mimeType, data.previewKind)
+  const isEbook = isEbookFile(data.name, data.mimeType, data.previewKind)
   const isText = isEditableTextFile(data.name, data.mimeType, data.previewKind)
+  const canDownload = data.mode === 'preview_and_download' && Boolean(data.downloadUrl)
+
+  const authBase = useMemo(
+    () => ({
+      nodeId: nodeIdOverride,
+      viewToken: shareViewToken || data.viewToken,
+      password: sharePassword,
+    }),
+    [nodeIdOverride, shareViewToken, data.viewToken, sharePassword],
+  )
+
+  const getShareOfficeStatus = useCallback(
+    (signal?: AbortSignal) => sharesAPI.getSharePreviewStatus(shareToken, { ...authBase, signal }),
+    [shareToken, authBase],
+  )
+  const triggerShareOfficeRender = useCallback(
+    (force?: boolean, signal?: AbortSignal) =>
+      sharesAPI.triggerSharePreviewRender(shareToken, Boolean(force), { ...authBase, signal }),
+    [shareToken, authBase],
+  )
+  const getShareOfficePageUrl = useCallback(
+    (page: number) => sharesAPI.getSharePreviewPageUrl(shareToken, page, authBase),
+    [shareToken, authBase],
+  )
+  const loadShareSpreadsheetMeta = useCallback(
+    (signal?: AbortSignal) =>
+      sharesAPI.getShareSpreadsheetMeta(shareToken, { ...authBase, signal }),
+    [shareToken, authBase],
+  )
+  const loadShareSpreadsheetRows = useCallback(
+    (params: {
+      sheetIndex: number
+      offset: number
+      limit: number
+      q?: string
+      filterCol?: number
+      signal?: AbortSignal
+    }) =>
+      sharesAPI.getShareSpreadsheetRows(shareToken, params.sheetIndex, {
+        ...authBase,
+        offset: params.offset,
+        limit: params.limit,
+        q: params.q,
+        filterCol: params.filterCol,
+        signal: params.signal,
+      }),
+    [shareToken, authBase],
+  )
+  const loadShareSlidesMeta = useCallback(
+    (signal?: AbortSignal) => sharesAPI.getShareSlidesMeta(shareToken, { ...authBase, signal }),
+    [shareToken, authBase],
+  )
+
+  const handleDownloadShared = useCallback(() => {
+    if (!canDownload || !data.downloadUrl) return
+    window.open(resolveApiUrl(data.downloadUrl), '_blank', 'noopener,noreferrer')
+  }, [canDownload, data.downloadUrl])
 
   return (
     <WatermarkShield
@@ -153,9 +243,45 @@ function SharedFileViewer({ data, renew }: { data: ShareAccessPayload; renew?: R
             if (!fresh.previewUrl) throw new Error(t('viewer.streamDenied'))
             return resolveApiUrl(fresh.previewUrl)
           })} />
-        ) : previewUrl && isPdfPreview ? (
+        ) : previewUrl && isPdf ? (
           <Suspense fallback={<div className="flex justify-center py-14"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
             <PdfCanvasViewer
+              src={previewUrl}
+              title={data.name}
+              disableTextSelection={data.mode === 'preview_only'}
+            />
+          </Suspense>
+        ) : isOffice ? (
+          <Suspense fallback={<div className="flex justify-center py-14"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
+            <OfficeDocumentViewer
+              filename={data.name}
+              mimeType={data.mimeType}
+              sizeBytes={data.sizeBytes}
+              canDownload={canDownload}
+              watermarkEnabled={Boolean(data.watermarkEnabled)}
+              watermarkText={data.watermarkText}
+              rawStreamUrl={previewUrl || undefined}
+              getStatus={getShareOfficeStatus}
+              triggerRender={triggerShareOfficeRender}
+              getPageUrl={getShareOfficePageUrl}
+              loadSpreadsheetMeta={loadShareSpreadsheetMeta}
+              loadSpreadsheetRows={loadShareSpreadsheetRows}
+              loadSlidesMeta={loadShareSlidesMeta}
+              onDownload={canDownload ? handleDownloadShared : undefined}
+            />
+          </Suspense>
+        ) : previewUrl && isEmail ? (
+          <Suspense fallback={<div className="flex justify-center py-14"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
+            <EmailArchiveViewer
+              src={previewUrl}
+              filename={data.name}
+              canDownload={canDownload}
+              blockRemoteImages={previewCfg.emailBlockRemoteImages}
+            />
+          </Suspense>
+        ) : previewUrl && isEbook ? (
+          <Suspense fallback={<div className="flex justify-center py-14"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
+            <EpubBookViewer
               src={previewUrl}
               title={data.name}
               disableTextSelection={data.mode === 'preview_only'}
@@ -669,7 +795,14 @@ function ShareReader({ token }: { token: string }) {
                     </Button>
                   )}
                 </div>
-                <SharedFileViewer data={selectedFile} renew={() => attachments.load({ spaceId: selectedFile.spaceId, nodeId: selectedFile.nodeId })} />
+                <SharedFileViewer
+                  data={selectedFile}
+                  shareToken={token}
+                  sharePassword={unlockedPassword}
+                  shareViewToken={data.viewToken}
+                  nodeIdOverride={selectedFile.nodeId}
+                  renew={() => attachments.load({ spaceId: selectedFile.spaceId, nodeId: selectedFile.nodeId })}
+                />
               </div>
             ) : folderLoading ? (
               <div className="flex justify-center py-16">
@@ -762,13 +895,26 @@ function ShareReader({ token }: { token: string }) {
               )}
             </div>
 
-            <SharedFileViewer data={data} renew={() => attachments.load({ spaceId: data.spaceId, nodeId: data.nodeId })} />
+            <SharedFileViewer
+              data={data}
+              shareToken={token}
+              sharePassword={unlockedPassword}
+              shareViewToken={data.viewToken}
+              renew={() => attachments.load({ spaceId: data.spaceId, nodeId: data.nodeId })}
+            />
           </div>
         )}
         {openedAttachment && <Dialog open onOpenChange={open => { if (!open) setOpenedAttachment(null) }}>
           <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-4xl">
             <DialogHeader><DialogTitle>{openedAttachment.name}</DialogTitle></DialogHeader>
-            <SharedFileViewer data={openedAttachment} renew={() => attachments.load(openedAttachment)} />
+            <SharedFileViewer
+              data={openedAttachment}
+              shareToken={token}
+              sharePassword={unlockedPassword}
+              shareViewToken={data?.viewToken}
+              nodeIdOverride={openedAttachment.nodeId}
+              renew={() => attachments.load(openedAttachment)}
+            />
             {openedAttachment.downloadUrl && <Button asChild><a href={resolveApiUrl(openedAttachment.downloadUrl)}>{t('viewer.download')}</a></Button>}
           </DialogContent>
         </Dialog>}

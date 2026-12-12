@@ -200,6 +200,19 @@ paths:
       responses:
         "201": { description: Download grant }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/export-pdf-session:
+    post:
+      operationId: createNodePDFExportSession
+      tags: [library, spaces]
+      summary: Issue a controlled Office-to-PDF export download link (requires download capability, honors DLP and watermark)
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: versionNo, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      responses:
+        "201": { description: PDF export download grant }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/spaces/{spaceId}/folders:
     post:
       operationId: createFolder
@@ -495,6 +508,84 @@ paths:
                 required: [data]
                 properties:
                   data: { $ref: "#/components/schemas/SharedNodeAccess" }
+  /api/v1/shares/{token}/preview/status:
+    get:
+      operationId: getSharePreviewStatus
+      tags: [library, spaces]
+      summary: Get asynchronous Office conversion status for a shared file
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: Share preview artifact status }
+  /api/v1/shares/{token}/preview/render:
+    post:
+      operationId: triggerSharePreviewRender
+      tags: [library, spaces]
+      summary: Trigger asynchronous Office conversion rendering for a shared file
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: query, required: false, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force: { type: boolean }
+                nodeId: { type: string }
+                viewToken: { type: string }
+                password: { type: string }
+      responses:
+        "200": { description: Share preview artifact status }
+  /api/v1/shares/{token}/preview/pages/{page}:
+    get:
+      operationId: getSharePreviewPage
+      tags: [library, spaces]
+      summary: Stream a single rendered PDF or watermarked raster page for a shared file
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: page, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: nodeId, in: query, required: false, schema: { type: string } }
+        - { name: format, in: query, required: false, schema: { type: string, enum: [auto, pdf, image] } }
+      responses:
+        "200": { description: Single-page PDF or raster PNG stream }
+  /api/v1/shares/{token}/preview/spreadsheet/meta:
+    get:
+      operationId: getShareSpreadsheetMeta
+      tags: [library, spaces]
+      summary: Get read-only spreadsheet metadata for a shared workbook
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: Spreadsheet metadata }
+  /api/v1/shares/{token}/preview/spreadsheet/sheets/{sheetIndex}/rows:
+    get:
+      operationId: getShareSpreadsheetRows
+      tags: [library, spaces]
+      summary: Stream paginated read-only spreadsheet rows for a shared workbook
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: sheetIndex, in: path, required: true, schema: { type: integer, minimum: 0 } }
+        - { name: nodeId, in: query, required: false, schema: { type: string } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000 } }
+        - { name: q, in: query, required: false, schema: { type: string } }
+        - { name: filterCol, in: query, required: false, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200": { description: Paginated spreadsheet rows }
+  /api/v1/shares/{token}/preview/slides/meta:
+    get:
+      operationId: getShareSlidesMeta
+      tags: [library, spaces]
+      summary: Get read-only presentation slide outline and speaker notes for a shared deck
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: Presentation slides metadata }
   /api/v1/search:
     get:
       operationId: searchLibraryNodes

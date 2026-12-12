@@ -273,6 +273,20 @@
           "fallback": "empty"
         },
         {
+          "to": "in.PreviewService",
+          "name": "preview.service",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.DocEngine",
+          "name": "docconverter.engine",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Notifications",
           "name": "notifications.dispatcher",
           "range": "1.0",
@@ -423,6 +437,7 @@
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview-session",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/content",
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/download-session",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/export-pdf-session",
             "POST /api/v1/spaces/{spaceId}/folders",
             "POST /api/v1/spaces/{spaceId}/files",
             "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/content",
@@ -443,6 +458,12 @@
             "POST /api/v1/shares/{token}/access",
             "POST /api/v1/shares/{token}/tree",
             "POST /api/v1/shares/{token}/nodes/{nodeId}/access",
+            "GET /api/v1/shares/{token}/preview/status",
+            "POST /api/v1/shares/{token}/preview/render",
+            "GET /api/v1/shares/{token}/preview/pages/{page}",
+            "GET /api/v1/shares/{token}/preview/spreadsheet/meta",
+            "GET /api/v1/shares/{token}/preview/spreadsheet/sheets/{sheetIndex}/rows",
+            "GET /api/v1/shares/{token}/preview/slides/meta",
             "GET /api/v1/search",
             "GET /api/v1/me/activity",
             "GET /api/v1/me/bookmarks",

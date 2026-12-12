@@ -105,14 +105,20 @@ func TestRegisterDeclaresAdminRoutesWithPermissions(t *testing.T) {
 	if err := h.Register(rc); err != nil {
 		t.Fatalf("Register err: %v", err)
 	}
-	if len(rc.routes) != 8 {
-		t.Fatalf("expected 8 routes, got %d", len(rc.routes))
+	if len(rc.routes) != 18 {
+		t.Fatalf("expected 18 routes, got %d", len(rc.routes))
 	}
 	wantPerms := map[string]string{
-		"GET /api/v1/admin/preview/status":            "admin.runtimeconfig.read",
-		"POST /api/v1/admin/preview/probe":            "admin.runtimeconfig.write",
-		"POST /api/v1/admin/preview/ocr/probe":        "admin.runtimeconfig.write",
-		"POST /api/v1/admin/preview/watermark-sample": "admin.runtimeconfig.read",
+		"GET /api/v1/admin/preview/status":             "admin.runtimeconfig.read",
+		"GET /api/v1/admin/preview/failed":             "admin.runtimeconfig.read",
+		"POST /api/v1/admin/preview/purge":             "admin.runtimeconfig.write",
+		"POST /api/v1/admin/preview/retry-failed":      "admin.runtimeconfig.write",
+		"POST /api/v1/admin/preview/smoke-test":        "admin.runtimeconfig.write",
+		"POST /api/v1/admin/preview/probe":             "admin.runtimeconfig.write",
+		"POST /api/v1/admin/preview/libreoffice/probe": "admin.runtimeconfig.write",
+		"POST /api/v1/admin/preview/rasterizer/probe":  "admin.runtimeconfig.write",
+		"POST /api/v1/admin/preview/ocr/probe":         "admin.runtimeconfig.write",
+		"POST /api/v1/admin/preview/watermark-sample":  "admin.runtimeconfig.read",
 	}
 	seen := map[string]string{}
 	for _, rt := range rc.routes {

@@ -2866,6 +2866,7 @@ export interface SensitivityLabel {
   rank: number
   enabled: boolean
   forceWatermark: boolean
+  forceRasterPreview?: boolean
   forbidPublicShare: boolean
   forbidAnyShare: boolean
   requireStepUp2FA: boolean
@@ -2884,6 +2885,7 @@ interface CreateSensitivityLabelInput {
   rank?: number
   enabled?: boolean
   forceWatermark?: boolean
+  forceRasterPreview?: boolean
   forbidPublicShare?: boolean
   forbidAnyShare?: boolean
   requireStepUp2FA?: boolean
@@ -2898,6 +2900,7 @@ interface UpdateSensitivityLabelInput {
   rank?: number
   enabled?: boolean
   forceWatermark?: boolean
+  forceRasterPreview?: boolean
   forbidPublicShare?: boolean
   forbidAnyShare?: boolean
   requireStepUp2FA?: boolean
@@ -4425,11 +4428,29 @@ export const forceUnlockAdminLock = (spaceId: string, nodeId: string, reason?: s
   })
 
 // ---------- Preview, Watermark, OCR & Notifications/Push/IM Diagnostics ----------
+export interface AdminPreviewFormatSupportEntry {
+  extension: string
+  group: string
+  enabled: boolean
+  extractText: boolean
+  builtinPdf: boolean
+  externalPdf: boolean
+  structuredViewer: boolean
+  clientNative: boolean
+  engines?: string[]
+}
+
 export interface AdminPreviewStatus {
   enabled: boolean
   externalConfigured: boolean
   externalEnabled: boolean
   externalUrl: string
+  conversionStrategy?: string
+  libreofficeConfigured?: boolean
+  libreofficeBinPath?: string
+  rasterizerDriver?: string
+  secureRasterMode?: string
+  officeClientViewerMode?: string
   cjkFontConfigured: boolean
   watermarkEnabled: boolean
   watermarkTiled: boolean
@@ -4440,6 +4461,10 @@ export interface AdminPreviewStatus {
   ocrDriver: string
   artifactCount: number
   artifactTotalBytes: number
+  failedCount?: number
+  byEngine?: Record<string, number>
+  byStatus?: Record<string, number>
+  formatMatrix?: AdminPreviewFormatSupportEntry[]
 }
 
 export interface AdminPreviewExternalProbeResult {
@@ -4447,8 +4472,50 @@ export interface AdminPreviewExternalProbeResult {
   healthy: boolean
   statusCode?: number
   latencyMs: number
+  engine?: string
   version?: string
   message?: string
+  submodules?: Record<string, string>
+}
+
+export interface AdminPreviewFailedItem {
+  sourceSha256: string
+  status: string
+  converterEngine?: string
+  errorCode?: string
+  errorDetail?: string
+  sourceFilename?: string
+  sourceMimeType?: string
+  updatedAt?: string
+}
+
+export interface AdminPreviewFailedPage {
+  items: AdminPreviewFailedItem[]
+  total: number
+}
+
+export interface AdminPreviewPurgeResult {
+  deletedCount: number
+}
+
+export interface AdminPreviewRetryResult {
+  retriedCount: number
+}
+
+export interface AdminPreviewSmokeTestResult {
+  format: string
+  filename: string
+  healthy: boolean
+  engine: string
+  engineVersion?: string
+  latencyMs: number
+  pageCount: number
+  pdfSizeBytes: number
+  extractedTextSnippet?: string
+  previewDataBase64?: string
+  errorCode?: string
+  message?: string
+  warnings?: string[]
 }
 
 export interface AdminPreviewOcrProbeResult {
@@ -4547,6 +4614,58 @@ export const probeAdminPreviewExternal = (body?: {
   apiRequest<AdminPreviewExternalProbeResult>({
     method: 'POST',
     url: '/api/v1/admin/preview/probe',
+    data: body ?? {},
+  })
+
+export const probeAdminPreviewLibreOffice = (body?: { libreofficeBinPath?: string }) =>
+  apiRequest<AdminPreviewExternalProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/preview/libreoffice/probe',
+    data: body ?? {},
+  })
+
+export const probeAdminPreviewRasterizer = (body?: {
+  driver?: string
+  binPath?: string
+  endpoint?: string
+  token?: string
+  allowedInternalCidrs?: string[]
+}) =>
+  apiRequest<AdminPreviewExternalProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/preview/rasterizer/probe',
+    data: body ?? {},
+  })
+
+export const listAdminPreviewFailed = (limit = 50) =>
+  apiRequest<AdminPreviewFailedPage>({
+    method: 'GET',
+    url: '/api/v1/admin/preview/failed',
+    params: { limit },
+  })
+
+export const purgeAdminPreviewArtifacts = (scope: 'builtin_only' | 'failed_only' | 'all') =>
+  apiRequest<AdminPreviewPurgeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/preview/purge',
+    data: { scope },
+  })
+
+export const retryAdminPreviewFailed = (limit = 50) =>
+  apiRequest<AdminPreviewRetryResult>({
+    method: 'POST',
+    url: '/api/v1/admin/preview/retry-failed',
+    data: { limit },
+  })
+
+export const runAdminPreviewSmokeTest = (body?: {
+  format?: 'docx' | 'xlsx' | 'pptx' | string
+  filename?: string
+  dataBase64?: string
+}) =>
+  apiRequest<AdminPreviewSmokeTestResult>({
+    method: 'POST',
+    url: '/api/v1/admin/preview/smoke-test',
     data: body ?? {},
   })
 

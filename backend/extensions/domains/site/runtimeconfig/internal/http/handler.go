@@ -133,15 +133,29 @@ type sitePATPolicyDTO struct {
 }
 
 type sitePreviewPolicyDTO struct {
-	Enabled            bool    `json:"enabled"`
-	WatermarkEnabled   bool    `json:"watermarkEnabled"`
-	WatermarkOpacity   float64 `json:"watermarkOpacity"`
-	WatermarkRotation  float64 `json:"watermarkRotation"`
-	WatermarkFontSize  int     `json:"watermarkFontSize"`
-	MaxPages           int     `json:"maxPages"`
-	PollTimeoutSeconds int     `json:"pollTimeoutSeconds"`
-	ZipPreviewMaxMB    int     `json:"zipPreviewMaxMb"`
-	CSVPreviewMaxRows  int     `json:"csvPreviewMaxRows"`
+	Enabled                       bool     `json:"enabled"`
+	WatermarkEnabled              bool     `json:"watermarkEnabled"`
+	WatermarkOpacity              float64  `json:"watermarkOpacity"`
+	WatermarkRotation             float64  `json:"watermarkRotation"`
+	WatermarkFontSize             int      `json:"watermarkFontSize"`
+	MaxPages                      int      `json:"maxPages"`
+	PollTimeoutSeconds            int      `json:"pollTimeoutSeconds"`
+	ZipPreviewMaxMB               int      `json:"zipPreviewMaxMb"`
+	CSVPreviewMaxRows             int      `json:"csvPreviewMaxRows"`
+	SecureRasterMode              string   `json:"secureRasterMode"`
+	OfficeClientViewerMode        string   `json:"officeClientViewerMode"`
+	OfficeClientMaxFileMB         int      `json:"officeClientMaxFileMb"`
+	DefaultSpreadsheetView        string   `json:"defaultSpreadsheetView"`
+	DefaultPresentationView       string   `json:"defaultPresentationView"`
+	SpreadsheetMaxFileMB          int      `json:"spreadsheetMaxFileMb"`
+	SpreadsheetMaxRowsPerSheet    int      `json:"spreadsheetMaxRowsPerSheet"`
+	SpreadsheetMaxCols            int      `json:"spreadsheetMaxCols"`
+	SpreadsheetPageSize           int      `json:"spreadsheetPageSize"`
+	HideHiddenSheetsOnPreviewOnly bool     `json:"hideHiddenSheetsOnPreviewOnly"`
+	HideFormulasOnPreviewOnly     bool     `json:"hideFormulasOnPreviewOnly"`
+	EnabledFormats                []string `json:"enabledFormats"`
+	DisabledFormats               []string `json:"disabledFormats"`
+	EmailBlockRemoteImages        bool     `json:"emailBlockRemoteImages"`
 }
 
 type siteRealtimePolicyDTO struct {
@@ -684,6 +698,31 @@ func (p publicPolicy) str(key string) string {
 	return s
 }
 
+func (p publicPolicy) strDefault(key, fallback string) string {
+	if s := strings.TrimSpace(p.str(key)); s != "" {
+		return s
+	}
+	return fallback
+}
+
+func (p publicPolicy) formatList(key string) []string {
+	raw := p.str(key)
+	if strings.TrimSpace(raw) == "" {
+		return []string{}
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n'
+	})
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		ext := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(part), "."))
+		if ext != "" && !slices.Contains(out, ext) {
+			out = append(out, ext)
+		}
+	}
+	return out
+}
+
 func (p publicPolicy) integerDefault(key string, fallback int64) int64 {
 	if v := p.integer(key); v > 0 {
 		return v
@@ -846,15 +885,29 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			MaxExpiryDays:    int(policies["pats"].integer("maxExpiryDays")),
 		},
 		Preview: sitePreviewPolicyDTO{
-			Enabled:            policies["preview.renderer"].enabled("enabled"),
-			WatermarkEnabled:   policies["preview.renderer"].enabled("watermarkEnabled"),
-			WatermarkOpacity:   policies["preview.renderer"].number("watermarkOpacity"),
-			WatermarkRotation:  policies["preview.renderer"].number("watermarkRotation"),
-			WatermarkFontSize:  int(policies["preview.renderer"].integer("watermarkFontSize")),
-			MaxPages:           int(policies["preview.renderer"].integer("maxPages")),
-			PollTimeoutSeconds: int(policies["preview.renderer"].integerDefault("pollTimeoutSeconds", 120)),
-			ZipPreviewMaxMB:    int(policies["preview.renderer"].integerDefault("zipPreviewMaxMb", 50)),
-			CSVPreviewMaxRows:  int(policies["preview.renderer"].integerDefault("csvPreviewMaxRows", 500)),
+			Enabled:                       policies["preview.renderer"].enabled("enabled"),
+			WatermarkEnabled:              policies["preview.renderer"].enabled("watermarkEnabled"),
+			WatermarkOpacity:              policies["preview.renderer"].number("watermarkOpacity"),
+			WatermarkRotation:             policies["preview.renderer"].number("watermarkRotation"),
+			WatermarkFontSize:             int(policies["preview.renderer"].integer("watermarkFontSize")),
+			MaxPages:                      int(policies["preview.renderer"].integer("maxPages")),
+			PollTimeoutSeconds:            int(policies["preview.renderer"].integerDefault("pollTimeoutSeconds", 120)),
+			ZipPreviewMaxMB:               int(policies["preview.renderer"].integerDefault("zipPreviewMaxMb", 50)),
+			CSVPreviewMaxRows:             int(policies["preview.renderer"].integerDefault("csvPreviewMaxRows", 500)),
+			SecureRasterMode:              policies["preview.renderer"].strDefault("secureRasterMode", "off"),
+			OfficeClientViewerMode:        policies["preview.renderer"].strDefault("officeClientViewerMode", "download_allowed_only"),
+			OfficeClientMaxFileMB:         int(policies["preview.renderer"].integerDefault("officeClientMaxFileMb", 25)),
+			DefaultSpreadsheetView:        policies["preview.renderer"].strDefault("defaultSpreadsheetView", "grid"),
+			DefaultPresentationView:       policies["preview.renderer"].strDefault("defaultPresentationView", "slides"),
+			SpreadsheetMaxFileMB:          int(policies["preview.renderer"].integerDefault("spreadsheetMaxFileMb", 30)),
+			SpreadsheetMaxRowsPerSheet:    int(policies["preview.renderer"].integerDefault("spreadsheetMaxRowsPerSheet", 10000)),
+			SpreadsheetMaxCols:            int(policies["preview.renderer"].integerDefault("spreadsheetMaxCols", 200)),
+			SpreadsheetPageSize:           int(policies["preview.renderer"].integerDefault("spreadsheetPageSize", 200)),
+			HideHiddenSheetsOnPreviewOnly: policies["preview.renderer"].enabledDefault("hideHiddenSheetsOnPreviewOnly", true),
+			HideFormulasOnPreviewOnly:     policies["preview.renderer"].enabledDefault("hideFormulasOnPreviewOnly", true),
+			EnabledFormats:                policies["preview.renderer"].formatList("enabledFormats"),
+			DisabledFormats:               policies["preview.renderer"].formatList("disabledFormats"),
+			EmailBlockRemoteImages:        policies["preview.renderer"].enabledDefault("emailBlockRemoteImages", true),
 		},
 		Realtime: siteRealtimePolicyDTO{
 			HeartbeatSeconds: int(policies["realtime.gateway"].integer("heartbeatSeconds")),

@@ -167,6 +167,8 @@ paths:
                   type: boolean
                 forceWatermark:
                   type: boolean
+                forceRasterPreview:
+                  type: boolean
                 forbidPublicShare:
                   type: boolean
                 forbidAnyShare:
@@ -218,6 +220,8 @@ paths:
                 enabled:
                   type: boolean
                 forceWatermark:
+                  type: boolean
+                forceRasterPreview:
                   type: boolean
                 forbidPublicShare:
                   type: boolean

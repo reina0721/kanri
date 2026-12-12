@@ -627,6 +627,42 @@ components:
               type: integer
             csvPreviewMaxRows:
               type: integer
+            secureRasterMode:
+              type: string
+              enum: [off, sensitivity_driven, preview_only, always]
+            officeClientViewerMode:
+              type: string
+              enum: [disabled, download_allowed_only, always_with_overlay]
+            officeClientMaxFileMb:
+              type: integer
+            defaultSpreadsheetView:
+              type: string
+              enum: [grid, pdf]
+            defaultPresentationView:
+              type: string
+              enum: [slides, pdf]
+            spreadsheetMaxFileMb:
+              type: integer
+            spreadsheetMaxRowsPerSheet:
+              type: integer
+            spreadsheetMaxCols:
+              type: integer
+            spreadsheetPageSize:
+              type: integer
+            hideHiddenSheetsOnPreviewOnly:
+              type: boolean
+            hideFormulasOnPreviewOnly:
+              type: boolean
+            enabledFormats:
+              type: array
+              items:
+                type: string
+            disabledFormats:
+              type: array
+              items:
+                type: string
+            emailBlockRemoteImages:
+              type: boolean
         realtime:
           type: object
           required: [heartbeatSeconds]
@@ -1622,6 +1658,8 @@ paths:
                   type: boolean
                 forceWatermark:
                   type: boolean
+                forceRasterPreview:
+                  type: boolean
                 forbidPublicShare:
                   type: boolean
                 forbidAnyShare:
@@ -1673,6 +1711,8 @@ paths:
                 enabled:
                   type: boolean
                 forceWatermark:
+                  type: boolean
+                forceRasterPreview:
                   type: boolean
                 forbidPublicShare:
                   type: boolean
@@ -2479,6 +2519,37 @@ paths:
       responses:
         "200":
           description: Generated VAPID keypair metadata
+  /api/v1/admin/preview/failed:
+    get:
+      operationId: listAdminPreviewFailed
+      summary: List recently failed document preview conversions with structured error codes
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: Failed preview artifact records
+  /api/v1/admin/preview/libreoffice/probe:
+    post:
+      operationId: probeAdminPreviewLibreOffice
+      summary: Probe local headless LibreOffice CLI availability and version
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                libreofficeBinPath:
+                  type: string
+      responses:
+        "200":
+          description: LibreOffice CLI probe result
   /api/v1/admin/preview/ocr/probe:
     post:
       operationId: probeAdminPreviewOCR
@@ -2543,13 +2614,98 @@ paths:
       responses:
         "200":
           description: External converter probe result
+  /api/v1/admin/preview/purge:
+    post:
+      operationId: purgeAdminPreviewArtifacts
+      summary: Purge cached preview artifacts by scope (builtin_only, failed_only, or all)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope:
+                  type: string
+                  enum: [builtin_only, failed_only, all]
+      responses:
+        "200":
+          description: Count of deleted preview artifact rows
+  /api/v1/admin/preview/rasterizer/probe:
+    post:
+      operationId: probeAdminPreviewRasterizer
+      summary: Probe PDF-to-image rasterizer (pdftoppm, mutool, or HTTP) availability
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                driver:
+                  type: string
+                  enum: [disabled, pdftoppm_cli, mutool_cli, http]
+                binPath:
+                  type: string
+                endpoint:
+                  type: string
+                token:
+                  type: string
+                allowedInternalCidrs:
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items:
+                        type: string
+      responses:
+        "200":
+          description: Rasterizer probe result
+  /api/v1/admin/preview/retry-failed:
+    post:
+      operationId: retryAdminPreviewFailed
+      summary: Re-queue failed preview artifacts for conversion retry
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 200
+      responses:
+        "200":
+          description: Count of retried preview artifacts
+  /api/v1/admin/preview/smoke-test:
+    post:
+      operationId: runAdminPreviewSmokeTest
+      summary: Run an end-to-end Office conversion smoke test using a built-in CJK sample or uploaded file
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                format:
+                  type: string
+                  enum: [docx, xlsx, pptx]
+                filename:
+                  type: string
+                dataBase64:
+                  type: string
+      responses:
+        "200":
+          description: Conversion smoke test diagnostics and optional preview PNG
   /api/v1/admin/preview/status:
     get:
       operationId: getAdminPreviewStatus
-      summary: Get preview renderer, OCR runtime status, and cached artifact metrics
+      summary: Get preview renderer, OCR runtime status, format matrix, and cached artifact metrics
       responses:
         "200":
-          description: Structured preview and OCR status
+          description: Structured preview and OCR diagnostics status
   /api/v1/admin/preview/watermark-sample:
     post:
       operationId: generateAdminPreviewWatermarkSample
@@ -6743,6 +6899,177 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/SharedNodeAccess"
+  /api/v1/shares/{token}/preview/pages/{page}:
+    get:
+      operationId: getSharePreviewPage
+      tags: [library, spaces]
+      summary: Stream a single rendered PDF or watermarked raster page for a shared file
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: nodeId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [auto, pdf, image]
+      responses:
+        "200":
+          description: Single-page PDF or raster PNG stream
+  /api/v1/shares/{token}/preview/render:
+    post:
+      operationId: triggerSharePreviewRender
+      tags: [library, spaces]
+      summary: Trigger asynchronous Office conversion rendering for a shared file
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force:
+                  type: boolean
+                nodeId:
+                  type: string
+                viewToken:
+                  type: string
+                password:
+                  type: string
+      responses:
+        "200":
+          description: Share preview artifact status
+  /api/v1/shares/{token}/preview/slides/meta:
+    get:
+      operationId: getShareSlidesMeta
+      tags: [library, spaces]
+      summary: Get read-only presentation slide outline and speaker notes for a shared deck
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Presentation slides metadata
+  /api/v1/shares/{token}/preview/spreadsheet/meta:
+    get:
+      operationId: getShareSpreadsheetMeta
+      tags: [library, spaces]
+      summary: Get read-only spreadsheet metadata for a shared workbook
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Spreadsheet metadata
+  /api/v1/shares/{token}/preview/spreadsheet/sheets/{sheetIndex}/rows:
+    get:
+      operationId: getShareSpreadsheetRows
+      tags: [library, spaces]
+      summary: Stream paginated read-only spreadsheet rows for a shared workbook
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sheetIndex
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+        - name: nodeId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: filterCol
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Paginated spreadsheet rows
+  /api/v1/shares/{token}/preview/status:
+    get:
+      operationId: getSharePreviewStatus
+      tags: [library, spaces]
+      summary: Get asynchronous Office conversion status for a shared file
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Share preview artifact status
   /api/v1/shares/{token}/tree:
     post:
       operationId: listSharedFolderTree
@@ -7818,6 +8145,34 @@ paths:
           description: Download grant
         "403":
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/export-pdf-session:
+    post:
+      operationId: createNodePDFExportSession
+      tags: [library, spaces]
+      summary: Issue a controlled Office-to-PDF export download link (requires download capability, honors DLP and watermark)
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "201":
+          description: PDF export download grant
+        "403":
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/links:
     get:
       operationId: listNodeOutgoingLinks
@@ -7927,10 +8282,34 @@ paths:
       responses:
         "201":
           description: Controlled inline preview session
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/meta:
+    get:
+      operationId: getNodePreviewMeta
+      summary: Get read-only document properties, counts, and heading outline
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Document structural metadata
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}:
     get:
       operationId: getNodePreviewPage
-      summary: Stream a single rendered PDF page with optional dynamic watermark
+      summary: Stream a single rendered PDF page or watermarked raster image
       parameters:
         - name: spaceId
           in: path
@@ -7948,9 +8327,21 @@ paths:
           schema:
             type: integer
             minimum: 1
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [auto, pdf, image]
       responses:
         "200":
-          description: Single-page inline PDF stream
+          description: Single-page inline PDF or watermarked raster PNG stream
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/render:
     post:
       operationId: triggerNodePreviewRender
@@ -7966,9 +8357,128 @@ paths:
           required: true
           schema:
             type: string
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force:
+                  type: boolean
+                versionNo:
+                  type: integer
       responses:
         "200":
           description: Preview artifact status
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/slides/meta:
+    get:
+      operationId: getNodeSlidesMeta
+      summary: Get read-only presentation aspect ratio, slide titles, and speaker notes
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Presentation slide metadata and speaker notes
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/spreadsheet/meta:
+    get:
+      operationId: getNodeSpreadsheetMeta
+      summary: Get read-only workbook sheet list, frozen panes, merged ranges, and dimensions
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Spreadsheet workbook metadata
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/spreadsheet/sheets/{sheetIndex}/rows:
+    get:
+      operationId: getNodeSpreadsheetRows
+      summary: Stream paginated read-only spreadsheet rows with optional search and redaction
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sheetIndex
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: filterCol
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Paginated spreadsheet rows slice
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/status:
     get:
       operationId: getNodePreviewStatus
@@ -7984,6 +8494,12 @@ paths:
           required: true
           schema:
             type: string
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
       responses:
         "200":
           description: Preview artifact status

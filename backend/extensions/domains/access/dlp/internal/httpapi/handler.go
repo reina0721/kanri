@@ -188,8 +188,9 @@ type sensitivityLabelDTO struct {
 	Color             string   `json:"color"`
 	Rank              int      `json:"rank"`
 	Enabled           bool     `json:"enabled"`
-	ForceWatermark    bool     `json:"forceWatermark"`
-	ForbidPublicShare bool     `json:"forbidPublicShare"`
+	ForceWatermark     bool     `json:"forceWatermark"`
+	ForceRasterPreview bool     `json:"forceRasterPreview"`
+	ForbidPublicShare  bool     `json:"forbidPublicShare"`
 	ForbidAnyShare    bool     `json:"forbidAnyShare"`
 	RequireStepUp2FA  bool     `json:"requireStepUp2FA"`
 	DisableDownload   bool     `json:"disableDownload"`
@@ -206,8 +207,9 @@ type createLabelRequest struct {
 	Color             string   `json:"color"`
 	Rank              int      `json:"rank"`
 	Enabled           *bool    `json:"enabled"`
-	ForceWatermark    bool     `json:"forceWatermark"`
-	ForbidPublicShare bool     `json:"forbidPublicShare"`
+	ForceWatermark     bool     `json:"forceWatermark"`
+	ForceRasterPreview bool     `json:"forceRasterPreview"`
+	ForbidPublicShare  bool     `json:"forbidPublicShare"`
 	ForbidAnyShare    bool     `json:"forbidAnyShare"`
 	RequireStepUp2FA  bool     `json:"requireStepUp2FA"`
 	DisableDownload   bool     `json:"disableDownload"`
@@ -220,8 +222,9 @@ type updateLabelRequest struct {
 	Color             *string  `json:"color"`
 	Rank              *int     `json:"rank"`
 	Enabled           *bool    `json:"enabled"`
-	ForceWatermark    *bool    `json:"forceWatermark"`
-	ForbidPublicShare *bool    `json:"forbidPublicShare"`
+	ForceWatermark     *bool    `json:"forceWatermark"`
+	ForceRasterPreview *bool    `json:"forceRasterPreview"`
+	ForbidPublicShare  *bool    `json:"forbidPublicShare"`
 	ForbidAnyShare    *bool    `json:"forbidAnyShare"`
 	RequireStepUp2FA  *bool    `json:"requireStepUp2FA"`
 	DisableDownload   *bool    `json:"disableDownload"`
@@ -255,8 +258,9 @@ func toLabelDTO(l api.SensitivityLabel) sensitivityLabelDTO {
 		Color:             l.Color,
 		Rank:              l.Rank,
 		Enabled:           l.Enabled,
-		ForceWatermark:    l.ForceWatermark,
-		ForbidPublicShare: l.ForbidPublicShare,
+		ForceWatermark:     l.ForceWatermark,
+		ForceRasterPreview: l.ForceRasterPreview,
+		ForbidPublicShare:  l.ForbidPublicShare,
 		ForbidAnyShare:    l.ForbidAnyShare,
 		RequireStepUp2FA:  l.RequireStepUp2FA,
 		DisableDownload:   l.DisableDownload,
@@ -610,8 +614,9 @@ func (h Handlers) createSensitivityLabel(w http.ResponseWriter, r *http.Request,
 		Color:             req.Color,
 		Rank:              req.Rank,
 		Enabled:           req.Enabled,
-		ForceWatermark:    req.ForceWatermark,
-		ForbidPublicShare: req.ForbidPublicShare,
+		ForceWatermark:     req.ForceWatermark,
+		ForceRasterPreview: req.ForceRasterPreview,
+		ForbidPublicShare:  req.ForbidPublicShare,
 		ForbidAnyShare:    req.ForbidAnyShare,
 		RequireStepUp2FA:  req.RequireStepUp2FA,
 		DisableDownload:   req.DisableDownload,
@@ -647,8 +652,9 @@ func (h Handlers) updateSensitivityLabel(w http.ResponseWriter, r *http.Request,
 		Color:             req.Color,
 		Rank:              req.Rank,
 		Enabled:           req.Enabled,
-		ForceWatermark:    req.ForceWatermark,
-		ForbidPublicShare: req.ForbidPublicShare,
+		ForceWatermark:     req.ForceWatermark,
+		ForceRasterPreview: req.ForceRasterPreview,
+		ForbidPublicShare:  req.ForbidPublicShare,
 		ForbidAnyShare:    req.ForbidAnyShare,
 		RequireStepUp2FA:  req.RequireStepUp2FA,
 		DisableDownload:   req.DisableDownload,

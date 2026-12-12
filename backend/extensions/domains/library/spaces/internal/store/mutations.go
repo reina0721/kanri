@@ -1072,19 +1072,61 @@ func (s *Store) DiffNodeVersions(ctx context.Context, spaceID, nodeID string, fr
 	if err != nil || !found {
 		return api.VersionDiff{}, api.ErrNotFound
 	}
-	bFrom, _, err := s.blobs.ReadBounded(ctx, vFrom.BlobHash, defaultMaxInlineTextBytes)
-	if err != nil {
-		return api.VersionDiff{}, api.ErrContentTooLarge
-	}
-	bTo, _, err := s.blobs.ReadBounded(ctx, vTo.BlobHash, defaultMaxInlineTextBytes)
-	if err != nil {
-		return api.VersionDiff{}, api.ErrContentTooLarge
+	var oldText, newText string
+	if spaces.IsTextPreviewKind(doc.PreviewKind) {
+		bFrom, _, err := s.blobs.ReadBounded(ctx, vFrom.BlobHash, defaultMaxInlineTextBytes)
+		if err != nil {
+			return api.VersionDiff{}, api.ErrContentTooLarge
+		}
+		bTo, _, err := s.blobs.ReadBounded(ctx, vTo.BlobHash, defaultMaxInlineTextBytes)
+		if err != nil {
+			return api.VersionDiff{}, api.ErrContentTooLarge
+		}
+		oldText = string(bFrom)
+		newText = string(bTo)
+	} else if s.docEngine != nil && (doc.PreviewKind == "office" || doc.PreviewKind == "pdf" || doc.PreviewKind == "email" || doc.PreviewKind == "ebook") {
+		const maxExtractDiffBytes = 32 << 20
+		bFrom, _, err := s.blobs.ReadBounded(ctx, vFrom.BlobHash, maxExtractDiffBytes)
+		if err != nil {
+			return api.VersionDiff{}, api.ErrContentTooLarge
+		}
+		bTo, _, err := s.blobs.ReadBounded(ctx, vTo.BlobHash, maxExtractDiffBytes)
+		if err != nil {
+			return api.VersionDiff{}, api.ErrContentTooLarge
+		}
+		mFrom := vFrom.MIMEType
+		if mFrom == "" {
+			mFrom = doc.MIMEType
+		}
+		mTo := vTo.MIMEType
+		if mTo == "" {
+			mTo = doc.MIMEType
+		}
+		oldText, err = s.docEngine.ExtractText(ctx, bFrom, mFrom, doc.Name)
+		if err != nil {
+			return api.VersionDiff{}, api.ErrInvalidInput
+		}
+		newText, err = s.docEngine.ExtractText(ctx, bTo, mTo, doc.Name)
+		if err != nil {
+			return api.VersionDiff{}, api.ErrInvalidInput
+		}
+	} else {
+		bFrom, _, err := s.blobs.ReadBounded(ctx, vFrom.BlobHash, defaultMaxInlineTextBytes)
+		if err != nil {
+			return api.VersionDiff{}, api.ErrContentTooLarge
+		}
+		bTo, _, err := s.blobs.ReadBounded(ctx, vTo.BlobHash, defaultMaxInlineTextBytes)
+		if err != nil {
+			return api.VersionDiff{}, api.ErrContentTooLarge
+		}
+		oldText = string(bFrom)
+		newText = string(bTo)
 	}
 	return api.VersionDiff{
 		NodeID:      nodeID,
 		FromVersion: fromVersion,
 		ToVersion:   toVersion,
-		Lines:       spaces.ComputeLineDiff(string(bFrom), string(bTo)),
+		Lines:       spaces.ComputeLineDiff(oldText, newText),
 	}, nil
 }
 

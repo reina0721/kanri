@@ -90,3 +90,7 @@
 - [x] **数据维护中心与统一诊断报告（`/system` Data Maintenance 标签页）**
   - 提供「1. 巡检（Inspect）→ 2. 干跑预演（Plan）→ 3. 高权应用（Apply，强制 Sudo 会话与确认弹窗）→ 4. 校验（Verify）」与留存报告（Retention）流程，展示检查点租约状态。
   - 统一检索、筛选（按模式与 `cli`/`console` 来源）、在线查看与下载 `cmd/data-maintenance` CLI 和控制台生成的持久化诊断报告。
+- [x] **Office 在线浏览策略中心、格式安全矩阵与转换诊断自检（`/system`、`/compliance`）**
+  - 在运行时配置 `preview.renderer` 单元内嵌结构化热生效策略面板（`OfficePreviewPolicyCard`）：配置转换引擎路由策略（`external_preferred`/`external_required`/`libreoffice_cli`/`builtin_only`）、Gotenberg 电子表格横向/单页适配/原生书签大纲/PDF/A、本地无头 LibreOffice 路径、源文件体积上限与并发数。
+  - 提供安全浏览与防泄密治理配置：客户端原生只读渲染策略（`disabled`/`download_allowed_only`/`always_with_overlay` 及安全风险警示）、电子表格行列/分页上限、`preview_only` 隐藏工作表与公式脱敏开关、高密栅格防泄密预览模式（同步在 `/compliance` 文档密级标签表单补齐 `forceRasterPreview` 开关与徽标）、各格式默认视图（表格/幻灯片 vs PDF）以及按扩展名启停的格式白/黑名单安全矩阵。
+  - 升级系统诊断中心文档预览标签页（`OfficePreviewDiagnosticsExtras`）：展示按引擎来源（`gotenberg`/`libreoffice_cli`/`builtin`）与状态拆分的缓存产物计数与占用体积、格式支持矩阵、Gotenberg 子模块健康、本地无头 LibreOffice 与栅格化器探活、结构化失败明细列表、带 `ConfirmDialog` 二次确认的缓存清理/失败重试动作，以及交互式样例转换自检（`.docx`/`.xlsx`/`.pptx` 端到端耗时、页数、引擎与错误码回显）。
