@@ -13,8 +13,8 @@ curl --fail --silent --show-error --location --retry 3 --max-time 600 \
   --proto '=http,https' --proto-redir '=https' "$RELEASE_URL/$asset" -o /tmp/package
 printf '%s  /tmp/package\n' "$ASSET_SHA256" | sha256sum -c -
 mkdir /out
-tar -xzf /tmp/package -C /out "kanri-realtime-gateway-linux-$TARGETARCH"
-mv "/out/kanri-realtime-gateway-linux-$TARGETARCH" /out/kanri
+tar -xzf /tmp/package -C /out "realtime-gateway-linux-$TARGETARCH"
+mv "/out/realtime-gateway-linux-$TARGETARCH" /out/kanri
 test -x /out/kanri
 FETCH
 

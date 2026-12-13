@@ -42,10 +42,10 @@ func render(root string) (map[string][]byte, error) {
 	joinedKeys := strings.Join(slices.Compact(keys), "|")
 	apps := []component{
 		{Name: "backend", Port: "30000", ListenPort: "30000", Backend: true, Installer: true, BinaryPrefix: "kanri", Keys: joinedKeys},
-		{Name: "realtime-gateway", Port: "30001", ListenPort: "30001", Backend: true, BinaryPrefix: "kanri-realtime-gateway", Keys: joinedKeys},
-		{Name: "async-worker", Port: "30002", ListenPort: "30002", Backend: true, BinaryPrefix: "kanri-async-worker", Keys: joinedKeys},
-		{Name: "data-maintenance", Port: "30003", ListenPort: "30003", Backend: true, BinaryPrefix: "kanri-data-maintenance", Keys: joinedKeys},
-		{Name: "system-updater", Port: "30004", ListenPort: "30004", Backend: true, BinaryPrefix: "kanri-system-updater", Keys: joinedKeys},
+		{Name: "realtime-gateway", Port: "30001", ListenPort: "30001", Backend: true, BinaryPrefix: "realtime-gateway", Keys: joinedKeys},
+		{Name: "async-worker", Port: "30002", ListenPort: "30002", Backend: true, BinaryPrefix: "async-worker", Keys: joinedKeys},
+		{Name: "data-maintenance", Port: "30003", ListenPort: "30003", Backend: true, BinaryPrefix: "data-maintenance", Keys: joinedKeys},
+		{Name: "system-updater", Port: "30004", ListenPort: "30004", Backend: true, BinaryPrefix: "system-updater", Keys: joinedKeys},
 		{Name: "console", Peer: "web", Port: "5174", ListenPort: "8080", Installer: true},
 		{Name: "web", Peer: "console", Port: "5173", ListenPort: "8080", Installer: true},
 	}
