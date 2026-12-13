@@ -64,12 +64,18 @@ export function UserDetailSheet({
 
   const [newPassword, setNewPassword] = useState('')
   const [revokeSessionsOverride, setRevokeSessionsOverride] = useState<boolean | null>(null)
+  const [memorialReason, setMemorialReason] = useState('')
+  const [memorialCommentPolicy, setMemorialCommentPolicy] = useState<'disabled' | 'readonly' | 'open'>(
+    'readonly',
+  )
   const [nowMs] = useState(() => Date.now())
 
   const [confirmAction, setConfirmAction] = useState<
     | null
     | { kind: 'reset-factor'; requestId: string }
     | { kind: 'logout-all' }
+    | { kind: 'memorialize' }
+    | { kind: 'unmemorialize' }
     | { kind: 'revoke-all-pats' }
     | { kind: 'revoke-single-pat'; tokenId: string; tokenName: string }
     | { kind: 'remove-all-teams' }
@@ -173,6 +179,31 @@ export function UserDetailSheet({
       toast.success(t('users.detail.logoutAllDone'))
       setConfirmAction(null)
       void qc.invalidateQueries({ queryKey: ['admin-user-sessions', user?.uid] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const memorializeMut = useMutation({
+    mutationFn: () =>
+      adminAPI.memorializeUserAccount(user!.uid, {
+        reason: memorialReason.trim() || undefined,
+        commentPolicy: memorialCommentPolicy,
+      }),
+    onSuccess: () => {
+      toast.success(t('users.detail.memorializeDone'))
+      setConfirmAction(null)
+      setMemorialReason('')
+      onUpdated()
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const unmemorializeMut = useMutation({
+    mutationFn: () => adminAPI.unmemorializeUserAccount(user!.uid),
+    onSuccess: () => {
+      toast.success(t('users.detail.unmemorializeDone'))
+      setConfirmAction(null)
+      onUpdated()
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -468,6 +499,72 @@ export function UserDetailSheet({
                       </div>
                     )}
                   </div>
+
+                  {/* Account Memorial Protection */}
+                  <div
+                    className='space-y-3 rounded-lg border p-4'
+                    data-testid='user-detail-memorial-card'
+                  >
+                    <div className='flex items-center justify-between gap-2'>
+                      <span className='text-sm font-semibold'>
+                        {t('users.detail.memorialTitle')}
+                      </span>
+                      <Badge
+                        variant={user.lifecycleState === 'memorialized' ? 'secondary' : 'outline'}
+                        className='text-[10px]'
+                      >
+                        {user.lifecycleState || 'active'}
+                      </Badge>
+                    </div>
+                    <p className='text-xs text-muted-foreground'>
+                      {t('users.detail.memorialDesc')}
+                    </p>
+                    {user.lifecycleState === 'memorialized' ? (
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        onClick={() => setConfirmAction({ kind: 'unmemorialize' })}
+                        data-testid='user-detail-unmemorialize-btn'
+                      >
+                        {t('users.detail.unmemorializeBtn')}
+                      </Button>
+                    ) : (
+                      <div className='space-y-2'>
+                        <div className='grid gap-2 sm:grid-cols-2'>
+                          <Input
+                            value={memorialReason}
+                            onChange={(e) => setMemorialReason(e.target.value)}
+                            placeholder={t('users.detail.memorialReasonPlaceholder')}
+                            className='h-8 text-xs'
+                            data-testid='user-detail-memorial-reason'
+                          />
+                          <select
+                            value={memorialCommentPolicy}
+                            onChange={(e) =>
+                              setMemorialCommentPolicy(
+                                e.target.value as 'disabled' | 'readonly' | 'open',
+                              )
+                            }
+                            className='flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs'
+                          >
+                            <option value='readonly'>{t('users.detail.memorialPolicyReadonly')}</option>
+                            <option value='disabled'>{t('users.detail.memorialPolicyDisabled')}</option>
+                            <option value='open'>{t('users.detail.memorialPolicyOpen')}</option>
+                          </select>
+                        </div>
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='destructive'
+                          onClick={() => setConfirmAction({ kind: 'memorialize' })}
+                          data-testid='user-detail-memorialize-btn'
+                        >
+                          {t('users.detail.memorializeBtn')}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                 </TabsContent>
 
                 <TabsContent value='pats' className='mt-0 space-y-3'>
@@ -661,6 +758,72 @@ export function UserDetailSheet({
                       </div>
                     )}
                   </div>
+
+                  {/* Account Memorial Protection */}
+                  <div
+                    className='space-y-3 rounded-lg border p-4'
+                    data-testid='user-detail-memorial-card'
+                  >
+                    <div className='flex items-center justify-between gap-2'>
+                      <span className='text-sm font-semibold'>
+                        {t('users.detail.memorialTitle')}
+                      </span>
+                      <Badge
+                        variant={user.lifecycleState === 'memorialized' ? 'secondary' : 'outline'}
+                        className='text-[10px]'
+                      >
+                        {user.lifecycleState || 'active'}
+                      </Badge>
+                    </div>
+                    <p className='text-xs text-muted-foreground'>
+                      {t('users.detail.memorialDesc')}
+                    </p>
+                    {user.lifecycleState === 'memorialized' ? (
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        onClick={() => setConfirmAction({ kind: 'unmemorialize' })}
+                        data-testid='user-detail-unmemorialize-btn'
+                      >
+                        {t('users.detail.unmemorializeBtn')}
+                      </Button>
+                    ) : (
+                      <div className='space-y-2'>
+                        <div className='grid gap-2 sm:grid-cols-2'>
+                          <Input
+                            value={memorialReason}
+                            onChange={(e) => setMemorialReason(e.target.value)}
+                            placeholder={t('users.detail.memorialReasonPlaceholder')}
+                            className='h-8 text-xs'
+                            data-testid='user-detail-memorial-reason'
+                          />
+                          <select
+                            value={memorialCommentPolicy}
+                            onChange={(e) =>
+                              setMemorialCommentPolicy(
+                                e.target.value as 'disabled' | 'readonly' | 'open',
+                              )
+                            }
+                            className='flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs'
+                          >
+                            <option value='readonly'>{t('users.detail.memorialPolicyReadonly')}</option>
+                            <option value='disabled'>{t('users.detail.memorialPolicyDisabled')}</option>
+                            <option value='open'>{t('users.detail.memorialPolicyOpen')}</option>
+                          </select>
+                        </div>
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='destructive'
+                          onClick={() => setConfirmAction({ kind: 'memorialize' })}
+                          data-testid='user-detail-memorialize-btn'
+                        >
+                          {t('users.detail.memorializeBtn')}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                 </TabsContent>
               </div>
             </Tabs>
@@ -677,15 +840,19 @@ export function UserDetailSheet({
             ? t('factorRecovery.reset')
             : confirmAction?.kind === 'logout-all'
               ? t('users.detail.logoutAllBtn')
-              : confirmAction?.kind === 'revoke-all-pats'
-                ? t('users.detail.revokeAllPats')
-                : confirmAction?.kind === 'revoke-single-pat'
-                  ? t('users.detail.revokeSinglePatTitle')
-                  : confirmAction?.kind === 'remove-all-teams'
-                    ? t('users.detail.removeAllTeams')
-                    : confirmAction?.kind === 'delete-single-acl'
-                      ? t('acl.deleteRuleConfirmTitle')
-                      : t('acl.revokeAllDirect')
+              : confirmAction?.kind === 'memorialize'
+                ? t('users.detail.memorializeBtn')
+                : confirmAction?.kind === 'unmemorialize'
+                  ? t('users.detail.unmemorializeBtn')
+                  : confirmAction?.kind === 'revoke-all-pats'
+                    ? t('users.detail.revokeAllPats')
+                    : confirmAction?.kind === 'revoke-single-pat'
+                      ? t('users.detail.revokeSinglePatTitle')
+                      : confirmAction?.kind === 'remove-all-teams'
+                        ? t('users.detail.removeAllTeams')
+                        : confirmAction?.kind === 'delete-single-acl'
+                          ? t('acl.deleteRuleConfirmTitle')
+                          : t('acl.revokeAllDirect')
         }
         desc={
           confirmAction?.kind === 'revoke-single-pat'
@@ -699,6 +866,8 @@ export function UserDetailSheet({
         isLoading={
           resetFactorMut.isPending ||
           logoutAllMut.isPending ||
+          memorializeMut.isPending ||
+          unmemorializeMut.isPending ||
           revokeTokenMut.isPending ||
           revokeAllTokensMut.isPending ||
           removeAllTeamsMut.isPending ||
@@ -709,6 +878,8 @@ export function UserDetailSheet({
           if (!confirmAction) return
           if (confirmAction.kind === 'reset-factor') resetFactorMut.mutate(confirmAction.requestId)
           else if (confirmAction.kind === 'logout-all') logoutAllMut.mutate()
+          else if (confirmAction.kind === 'memorialize') memorializeMut.mutate()
+          else if (confirmAction.kind === 'unmemorialize') unmemorializeMut.mutate()
           else if (confirmAction.kind === 'revoke-all-pats') revokeAllTokensMut.mutate()
           else if (confirmAction.kind === 'revoke-single-pat')
             revokeTokenMut.mutate(confirmAction.tokenId)

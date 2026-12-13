@@ -18,6 +18,7 @@ type PermissionChecks struct{ check access.PermissionCheck }
 type DirectPermissionChecks struct{ check access.DirectPermissionCheck }
 type ComplianceEvaluators struct{ eval access.ComplianceEvaluator }
 type PATResolvers struct{ resolve access.PATResolver }
+type ServiceTokenResolvers struct{ resolve access.ServiceTokenResolver }
 type CapabilityGuards struct{ guard access.CapabilityGuard }
 type CaptchaGuards struct{ guard access.CaptchaGuard }
 type LevelGuards struct{ guard access.LevelGuard }
@@ -28,6 +29,7 @@ func NewPermissionChecks() *PermissionChecks                                 { r
 func NewDirectPermissionChecks() *DirectPermissionChecks                     { return &DirectPermissionChecks{} }
 func NewComplianceEvaluators() *ComplianceEvaluators                         { return &ComplianceEvaluators{} }
 func NewPATResolvers() *PATResolvers                                         { return &PATResolvers{} }
+func NewServiceTokenResolvers() *ServiceTokenResolvers                       { return &ServiceTokenResolvers{} }
 func NewCapabilityGuards() *CapabilityGuards                                 { return &CapabilityGuards{} }
 func NewCaptchaGuards() *CaptchaGuards                                       { return &CaptchaGuards{} }
 func NewLevelGuards() *LevelGuards                                           { return &LevelGuards{} }
@@ -37,6 +39,7 @@ func (*PermissionChecks) Identity(access.PermissionCheck) string             { r
 func (*DirectPermissionChecks) Identity(access.DirectPermissionCheck) string { return "direct-permission-check" }
 func (*ComplianceEvaluators) Identity(access.ComplianceEvaluator) string     { return "compliance-evaluator" }
 func (*PATResolvers) Identity(access.PATResolver) string                     { return "pat-resolver" }
+func (*ServiceTokenResolvers) Identity(access.ServiceTokenResolver) string   { return "service-token-resolver" }
 func (*CapabilityGuards) Identity(access.CapabilityGuard) string             { return "capability-guard" }
 func (*CaptchaGuards) Identity(access.CaptchaGuard) string                   { return "captcha-guard" }
 func (*LevelGuards) Identity(access.LevelGuard) string                       { return "level-guard" }
@@ -89,6 +92,14 @@ func (s *PATResolvers) AddPATResolver(r access.PATResolver) error {
 	return nil
 }
 
+func (s *ServiceTokenResolvers) AddServiceTokenResolver(r access.ServiceTokenResolver) error {
+	if r == nil || s.resolve != nil {
+		return errors.New("missing or duplicate service token resolver")
+	}
+	s.resolve = r
+	return nil
+}
+
 func (s *CapabilityGuards) AddCapabilityGuard(g access.CapabilityGuard) error {
 	if g == nil || s.guard != nil {
 		return errors.New("missing or duplicate capability guard")
@@ -120,6 +131,7 @@ type ProofInputs struct {
 	DirectPermissionChecks *DirectPermissionChecks
 	ComplianceEvaluators   *ComplianceEvaluators
 	PATResolvers           *PATResolvers
+	ServiceTokenResolvers  *ServiceTokenResolvers
 	CapabilityGuards       *CapabilityGuards
 	CaptchaGuards          *CaptchaGuards
 	LevelGuards            *LevelGuards
@@ -150,6 +162,10 @@ func BindProofs(in ProofInputs) (result *api.Auth, err error) {
 	if in.PATResolvers != nil {
 		patRes = in.PATResolvers.resolve
 	}
+	var saRes access.ServiceTokenResolver
+	if in.ServiceTokenResolvers != nil {
+		saRes = in.ServiceTokenResolvers.resolve
+	}
 	var capGuard access.CapabilityGuard
 	if in.CapabilityGuards != nil {
 		capGuard = in.CapabilityGuards.guard
@@ -168,7 +184,8 @@ func BindProofs(in ProofInputs) (result *api.Auth, err error) {
 		PermCheck:           in.PermissionChecks.check,
 		DirectPerm:          directPerm,
 		ComplianceEvaluator: compliance,
-		PATResolver:         patRes,
+		PATResolver:          patRes,
+		ServiceTokenResolver: saRes,
 		CapabilityGuard:     capGuard,
 		CaptchaGuard:        captchaGuard,
 		LevelGuard:          levelGuard,

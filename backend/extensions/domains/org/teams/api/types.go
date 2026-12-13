@@ -107,6 +107,25 @@ type SearchStore interface {
 	SearchMembers(ctx context.Context, teamID, query string, page, pageSize int) ([]Member, int64, error)
 }
 
+// ExternalTeamInput is an unnamed struct alias exposed via teams.directory-sync@1.
+type ExternalTeamInput = struct {
+	ExternalID  string
+	Source      string // e.g. "scim" | "ldap" | "sso"
+	Name        string
+	Description string
+	Kind        string
+	ActorID     string
+	Now         int64
+}
+
+// DirectorySync is the narrow write SPI (teams.directory-sync@1) used by identity/federation
+// to synchronize enterprise SCIM 2.0 / LDAP / SSO departments and memberships without cross-leaf imports.
+type DirectorySync interface {
+	UpsertExternalTeam(ctx context.Context, in ExternalTeamInput) (teamID string, err error)
+	SyncExternalMembers(ctx context.Context, teamID string, accountIDs []string, actorID string, now int64) error
+	RemoveAccountFromSource(ctx context.Context, accountID, source string, now int64) error
+}
+
 type Store interface {
 	Membership
 	CreateTeam(ctx context.Context, in CreateTeamInput) (Team, error)

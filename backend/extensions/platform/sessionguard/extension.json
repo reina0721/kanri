@@ -117,6 +117,16 @@
           "to": "in.PATResolvers"
         },
         {
+          "slot": "sessionguard.service-token-resolver",
+          "major": 1,
+          "afterContributors": true,
+          "cardinality": "0..1",
+          "factory": "NewServiceTokenResolvers",
+          "method": "AddServiceTokenResolver",
+          "identity": "Identity",
+          "to": "in.ServiceTokenResolvers"
+        },
+        {
           "slot": "sessionguard.capability-guard",
           "major": 1,
           "afterContributors": true,

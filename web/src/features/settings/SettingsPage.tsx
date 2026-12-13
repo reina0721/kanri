@@ -25,6 +25,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useDesignModeStore, type ThemeMode } from '@/features/designtoggle/designmode'
 import { NotificationSettingsTab } from '@/features/settings/NotificationSettingsTab'
+import { OfflineCacheCard, PasskeysCard } from '@/features/settings/PasskeysAndOfflineCard'
 import * as authAPI from '@/lib/api/auth'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as dlpAPI from '@/lib/api/dlp'
@@ -712,20 +713,20 @@ export function SettingsPage() {
 
           <form onSubmit={(e) => void handleSaveProfile(e)} className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>{t('settings.nickname')}</Label>
-              <Input value={nickname} onChange={(e) => setNickname(e.target.value)} />
+              <Label htmlFor="settings-nickname">{t('settings.nickname')}</Label>
+              <Input id="settings-nickname" value={nickname} onChange={(e) => setNickname(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label>{t('settings.jobTitle')}</Label>
-              <Input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
+              <Label htmlFor="settings-job-title">{t('settings.jobTitle')}</Label>
+              <Input id="settings-job-title" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label>{t('settings.department')}</Label>
-              <Input value={department} onChange={(e) => setDepartment(e.target.value)} />
+              <Label htmlFor="settings-department">{t('settings.department')}</Label>
+              <Input id="settings-department" value={department} onChange={(e) => setDepartment(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label>{t('settings.signature')}</Label>
-              <Input value={signature} onChange={(e) => setSignature(e.target.value)} />
+              <Label htmlFor="settings-signature">{t('settings.signature')}</Label>
+              <Input id="settings-signature" value={signature} onChange={(e) => setSignature(e.target.value)} />
             </div>
             <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
               <Button type="submit" disabled={savingProfile}>
@@ -800,8 +801,9 @@ export function SettingsPage() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
-                <Label>{t('settings.oldPassword')}</Label>
+                <Label htmlFor="settings-old-password">{t('settings.oldPassword')}</Label>
                 <Input
+                  id="settings-old-password"
                   type="password"
                   value={oldPassword}
                   onChange={(e) => setOldPassword(e.target.value)}
@@ -809,8 +811,9 @@ export function SettingsPage() {
                 />
               </div>
               <div className="space-y-1">
-                <Label>{t('settings.newPassword')}</Label>
+                <Label htmlFor="settings-new-password">{t('settings.newPassword')}</Label>
                 <Input
+                  id="settings-new-password"
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
@@ -1038,6 +1041,9 @@ export function SettingsPage() {
               ))}
             </div>
           </div>
+
+          <PasskeysCard />
+          <OfflineCacheCard />
         </TabsContent>
 
         {/* ACCESS TOKENS TAB */}

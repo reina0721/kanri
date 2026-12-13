@@ -6,8 +6,9 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 
 ## 核心资料浏览、在线阅读与目录操作
 
-- [x] **登录、自助注册、找回密码与个人工作台**
-  - 登录页（`LoginForm`）动态读取站点品牌、标语与登录方式配置，支持账号密码登录、TOTP 与邮箱双因素验证（2FA）、免密邮箱登录链接（`/auth/magic-link`），并按站点动态配置呈现自助注册（`/register`，支持开放/邀请码/入站测验模式与账号可用性校验）与找回密码（`/forgot-password`）入口。
+- [x] **登录、自助注册、企业 SSO、Passkeys 与个人工作台**
+  - 登录页（`LoginForm`）动态读取站点品牌、标语与登录方式配置，支持账号密码、企业 OIDC/SAML 单点登录按钮、LDAP 企业目录登录、WebAuthn / Passkey 无密码登录（`@simplewebauthn/browser`）、强制 SSO 策略引导、TOTP 与邮箱双因素验证（2FA）、免密邮箱登录链接（`/auth/magic-link`），并按站点动态配置呈现自助注册（`/register`）与找回密码（`/forgot-password`）入口。
+  - 敏感操作二次验证弹窗（`StepUpDialog`）与账号安全页（`SettingsPage`）支持 Passkey 生物识别/安全密钥登记、管理、删除与 Passkey Step-Up 验证。
   - 根路径（`/`）渲染个人工作台（`WorkbenchHomeView`），展示当前员工可访问的资料空间（无权空间不展示）、“我的收藏”、“最近打开/编辑”、“我的分享 / 共享给我”、“标签汇总”快捷入口、空间容量摘要与全空间最近动态流（`/recent`、`/shares`、`/tags`）。
 - [x] **目录树、排序筛选、拖拽整理与缩略图网格**
   - 顶部面包屑导航（`BreadcrumbsBar`，支持拖拽节点直接移入上级路径）、左侧可折叠与可拖拽调宽目录树（`TreePanel`，根节点与子文件夹均支持“加载更多”分页与签出锁徽标）、右侧网格/列表双视图切换（`FolderView`）。
@@ -104,3 +105,17 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - `MarkdownNodeAttachment` 对嵌入正文的 `kanri-node://` Office 节点渲染带格式图标、体积、缩略图与一键只读预览弹窗的文档卡片（工作区与分享落地页均保留 `WatermarkShield`）。
 - [x] **伴随办公格式只读阅读器（`EmailArchiveViewer` `.eml`/`.msg` 与 `EpubBookViewer` `.epub`）**
   - 受站点 `enabledFormats` / `disabledFormats` 动态策略控制并独立懒加载：使用 `postal-mime`（MIT-0）与 `@kenjiuno/msgreader`（Apache-2.0）解析邮件头、正文与附件清单，经 `rehype-parse` + `rehype-sanitize` 纯 HAST→React 渲染防 XSS（零 `dangerouslySetInnerHTML`），默认按 `emailBlockRemoteImages` 拦截外链追踪图片并提供手动放行入口；使用 `epubjs`（BSD-2-Clause）提供 `.epub` 章节目录、翻页与字号调节并挂载 `WatermarkShield`。
+
+## 移动响应式、无障碍、PWA 离线阅读、外部导入与 AI 知识助手
+
+- [x] **移动端、平板适配与无障碍（a11y）全面达标**
+  - 为 `<1280px` 视口提供浮动目录大纲（TOC）按钮与滑出式抽屉；文档编辑器使用 `100dvh` 避免移动端地址栏裁切；触屏设备与键盘焦点（`focus-within`）可直接点按目录树节点操作菜单。
+  - 在工作区与分享落地页新增「跳至主内容」（Skip-to-main）入口与 `<main id="main-content">` 地标；文件列表与分享目录行补齐 `Enter`/`Space` 键盘激活与 `focus-visible` 焦点环；`TooltipWrapper` 为图标按钮自动补齐本地化 `aria-label`，表单控件补齐 `htmlFor`/`id` 语义关联。
+- [x] **PWA 安装与策略合规离线只读缓存**
+  - 基于 `vite-plugin-pwa`（`injectManifest` 模式）与统一 `src/sw.ts` 生成 `manifest.webmanifest` 与 Service Worker（融合静态资源预缓存、`/api/` 强制 `NetworkOnly` 与浏览器 Web Push 事件），并提供安装提示横幅（`PwaInstallPrompt`）。
+  - 实现基于 IndexedDB 的离线只读缓存（`offlineCache.ts`），严格执行 `canCacheDocumentForOffline` 策略护栏：拒绝缓存带水印、仅预览（`preview_only`）或禁止下载的文档，离线状态自动降级只读展示缓存副本，登出时自动清空本地缓存，并在个人设置页提供缓存管理与一键清理。
+- [x] **外部知识库导入向导（`ImportWizardDialog`）**
+  - 对接后端异步外部知识库导入接口（`/api/v1/spaces/{spaceId}/imports*`），在空间目录页提供 Markdown / Obsidian / Yuque ZIP、Confluence Space Export 与 Notion Export 上传向导，采用去重上传实时轮询解析进度，展示成功节点数、重写链接数与结构化告警明细。
+- [x] **可选 AI 知识助手与编辑器内辅助（`AiAssistantDrawer`、`DocumentView`）**
+  - 按 `GET /api/v1/site/config` 中 `ai.enabled` 动态启停；提供右侧滑出式 AI 知识助手抽屉，支持针对当前空间或全库发起问答与混合语义检索，展示附带来源节点与版本链接的引用卡片。
+  - 在文档视图与编辑器顶栏集成 AI 辅助菜单，一键触发文档摘要生成与自动标签建议。

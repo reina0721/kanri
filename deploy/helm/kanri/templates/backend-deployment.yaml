@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kanri.fullname" . }}-backend
+  labels:
+    {{- include "kanri.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  replicas: {{ .Values.backend.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: backend
+  template:
+    metadata:
+      labels:
+        {{- include "kanri.labels" . | nindent 8 }}
+        app.kubernetes.io/component: backend
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        fsGroup: 65532
+      containers:
+        - name: backend
+          image: "{{ .Values.image.registry }}/kanri-backend:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.backend.port }}
+          env:
+            - name: KANRI_DATA_DIR
+              value: /data
+            - name: SERVER_HOST
+              value: "0.0.0.0"
+            - name: SERVER_PORT
+              value: {{ .Values.backend.port | quote }}
+            - name: SERVER_TLS_MODE
+              value: proxy
+            - name: KANRI_WEB_URL
+              value: {{ .Values.global.webUrl | quote }}
+            - name: KANRI_CONSOLE_URL
+              value: "{{ .Values.global.consoleUrl }}/setup"
+            - name: CORS_ALLOWED_ORIGINS
+              value: "{{ .Values.global.webUrl }},{{ .Values.global.consoleUrl }}"
+            - name: ADMISSION_ALLOWED_ORIGINS
+              value: "{{ .Values.global.webUrl }},{{ .Values.global.consoleUrl }}"
+            - name: AUTH_SESSION_COOKIE_SECURE
+              value: {{ .Values.global.sessionCookieSecure | quote }}
+            - name: DATABASE_MODE
+              value: {{ .Values.global.databaseMode | quote }}
+            - name: DATABASE_NAME
+              value: {{ .Values.global.databaseName | quote }}
+            - name: DATABASE_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default (printf "%s-secrets" (include "kanri.fullname" .)) .Values.global.existingSecret }}
+                  key: DATABASE_URI
+                  optional: true
+            - name: REDIS_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default (printf "%s-secrets" (include "kanri.fullname" .)) .Values.global.existingSecret }}
+                  key: REDIS_URI
+                  optional: true
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "kanri.fullname" . }}-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}

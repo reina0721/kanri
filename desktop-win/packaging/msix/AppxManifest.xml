@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MSIX / Sparse Package Manifest enabling Windows 11 top-level Explorer Context Menu and StartupTask -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  IgnorableNamespaces="uap uap10 rescap desktop desktop4">
+
+  <Identity
+    Name="Kanri.Desktop"
+    Publisher="CN=Kanri"
+    Version="0.1.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Kanri Desktop</DisplayName>
+    <PublisherDisplayName>Kanri</PublisherDisplayName>
+    <Description>Enterprise Knowledge Base Bidirectional Windows Sync Client</Description>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="zh-cn" />
+    <Resource Language="zh-tw" />
+    <Resource Language="ja-jp" />
+    <Resource Language="ko-kr" />
+  </Resources>
+
+  <Applications>
+    <Application
+      Id="KanriDesktop"
+      Executable="kanri-desktop.exe"
+      EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Kanri Desktop"
+        Description="Kanri Windows Bidirectional Sync Client"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="kanri-desktop.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="KanriDesktopStartup" Enabled="true" DisplayName="Kanri Desktop" />
+        </desktop:Extension>
+
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop4:ItemType Type="*">
+              <desktop4:Verb Id="KanriOpenWeb" Clsid="6B616E72-6957-494E-9153-796E63526F01" />
+            </desktop4:ItemType>
+            <desktop4:ItemType Type="Directory">
+              <desktop4:Verb Id="KanriSyncFolder" Clsid="6B616E72-6957-494E-9153-796E63526F02" />
+            </desktop4:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

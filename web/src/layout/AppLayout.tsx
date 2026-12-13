@@ -3,6 +3,7 @@ import { SiteFooter } from '@/components/SiteFooter'
 import { HotKeyHandler } from '@/components/HotKeyHandler'
 import { KanriDrawerHost } from '@/components/KanriDrawerHost'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
+import { PwaInstallPrompt } from '@/components/PwaInstallPrompt'
 import { RealtimeBanner } from '@/components/RealtimeBanner'
 import { StepUpDialogHost } from '@/components/StepUpDialog'
 import { Button } from '@/components/ui/button'
@@ -35,7 +36,7 @@ import {
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTocPanelStore } from '@/stores/tocPanel'
-import { Bell, BookOpenCheck, CheckSquare, Megaphone, MenuIcon, Search, X } from 'lucide-react'
+import { Bell, BookOpenCheck, CheckSquare, Megaphone, MenuIcon, Search, Sparkles, X } from 'lucide-react'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -70,7 +71,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const activeSpaceId = useSpacesStore((s) => s.activeSpaceId)
   const openApprovals = useDrawersStore((s) => s.openApprovals)
   const openNotifications = useDrawersStore((s) => s.openNotifications)
+  const openAi = useDrawersStore((s) => s.openAi)
   const branding = useSiteConfigStore((s) => s.config)
+  const aiEnabled = useSiteConfigStore((s) => Boolean(s.config.ai?.enabled))
   const approvalsEnabled = useSiteConfigStore((s) => s.config.features.approvalsEnabled)
   const notificationsEnabled = useSiteConfigStore((s) => s.config.features.notificationsEnabled)
   const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
@@ -202,6 +205,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-primary-foreground focus:shadow-md"
+        data-testid="skip-to-main-link"
+      >
+        {t('a11y.skipToMain')}
+      </a>
       <Progressbar />
       <HotKeyHandler />
       <KanriDrawerHost />
@@ -226,7 +236,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               variant="outline"
               className="app-layout__sidebar-toggle-button"
               onClick={() => setSidebarVisible(!sidebarVisible)}
-              aria-label="Toggle sidebar"
+              aria-label={t('a11y.toggleSidebar')}
               aria-expanded={sidebarVisible}
               data-testid="sidebar-toggle-button"
             >
@@ -269,6 +279,21 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 Ctrl K
               </kbd>
             </Button>
+            {aiEnabled && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 px-2.5 text-xs"
+                onClick={() => openAi(activeSpaceId)}
+                aria-label={t('ai.drawerTitle')}
+                data-testid="header-ai-trigger"
+              >
+                <Sparkles className="size-3.5 text-primary" />
+                <span className="hidden md:inline">{t('ai.triggerLabel')}</span>
+              </Button>
+            )}
+            <PwaInstallPrompt />
             {notificationsEnabled && (
               <Button
                 type="button"
@@ -370,7 +395,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             type="button"
             className="app-layout__sidebar-overlay-mobile"
             onClick={() => setSidebarVisible(false)}
-            aria-label="Close sidebar"
+            aria-label={t('a11y.closeSidebar')}
           />
         )}
 
@@ -408,7 +433,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             ref={scrollContainerRef}
             className={`app-layout__content-row custom-scrollbar ${isMobile && sidebarVisible ? 'overflow-hidden' : ''}`}
           >
-            <main className={`${mainContainerStyle} app-layout__main-content-area`}>
+            <main
+              id="main-content"
+              tabIndex={-1}
+              className={`${mainContainerStyle} app-layout__main-content-area focus:outline-none`}
+            >
               {children}
             </main>
             <div

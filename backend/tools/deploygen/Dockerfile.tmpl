@@ -14,15 +14,18 @@ asset="bundle-linux-$TARGETARCH.tar.gz"
   --proto '=http,https' --proto-redir '=https' "$RELEASE_URL/$asset" -o /tmp/package
 printf '%s  /tmp/package\n' "$ASSET_SHA256" | sha256sum -c -
 mkdir /out
-<%if .Backend%>tar -xzf /tmp/package -C /out "kanri-linux-$TARGETARCH"
-mv "/out/kanri-linux-$TARGETARCH" /out/kanri
+<%if .Backend%>tar -xzf /tmp/package -C /out "<%.BinaryPrefix%>-linux-$TARGETARCH"
+mv "/out/<%.BinaryPrefix%>-linux-$TARGETARCH" /out/kanri
 test -x /out/kanri
 <%else%>tar -xzf /tmp/package -C /out
 test -s /out/index.html
 <%end%>FETCH
 
 <%if .Backend%>FROM alpine:3.23
-RUN apk add --no-cache su-exec ca-certificates
+LABEL org.opencontainers.image.source="https://github.com/reina0721/kanri" \
+      org.opencontainers.image.title="kanri-<%.Name%>" \
+      org.opencontainers.image.licenses="Apache-2.0"
+RUN apk add --no-cache su-exec ca-certificates wget
 COPY --from=download /out/kanri /usr/local/bin/kanri
 COPY --chmod=755 <<'BOOT' /usr/local/bin/start-kanri
 #!/bin/sh
@@ -43,10 +46,17 @@ su-exec 65532:65532 test -w "$KANRI_DATA_DIR" || {
 }
 exec su-exec 65532:65532 /usr/local/bin/kanri
 BOOT
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- "http://127.0.0.1:${SERVER_PORT:-<%.ListenPort%>}/healthz" >/dev/null 2>&1 || exit 1
 ENTRYPOINT ["/usr/local/bin/start-kanri"]
-<%else%>FROM nginx:stable-alpine
-COPY --from=download /out/ /srv/kanri/
-COPY <<'CONF' /etc/nginx/kanri.conf.template
+<%else%>FROM nginxinc/nginx-unprivileged:1.27-alpine
+LABEL org.opencontainers.image.source="https://github.com/reina0721/kanri" \
+      org.opencontainers.image.title="kanri-<%.Name%>" \
+      org.opencontainers.image.licenses="Apache-2.0"
+USER root
+RUN mkdir -p /srv/kanri /tmp/kanri && chown -R 101:101 /srv/kanri /tmp/kanri /etc/nginx/conf.d
+COPY --from=download --chown=101:101 /out/ /srv/kanri/
+COPY --chown=101:101 <<'CONF' /etc/nginx/kanri.conf.template
 map $http_upgrade $connection_upgrade {
     default upgrade;
     '' '';
@@ -107,7 +117,10 @@ sed "s|<head>|<head><meta name=\"kanri-console-url\" content=\"$CONSOLE_URL\"><m
   /etc/nginx/kanri.index >/srv/kanri/index.html
 exec nginx -g 'daemon off;'
 BOOT
-RUN mv /srv/kanri/index.html /etc/nginx/kanri.index
+RUN mv /srv/kanri/index.html /etc/nginx/kanri.index && chown 101:101 /etc/nginx/kanri.index
+USER 101:101
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -qO- "http://127.0.0.1:${LISTEN_PORT:-8080}/index.html" >/dev/null 2>&1 || exit 1
 ENTRYPOINT ["/usr/local/bin/start-kanri"]
 CMD []
 <%end -%>

@@ -1,0 +1,10 @@
+{
+  "passkeys.disabled": "패스키 인증 기능이 비활성화되어 있습니다",
+  "passkeys.stepup_disabled": "패스키 추가 생체 인증이 비활성화되어 있습니다",
+  "passkeys.limit_reached": "등록 가능한 최대 패스키 수에 도달했습니다",
+  "passkeys.not_found": "패스키 자격 증명을 찾을 수 없습니다",
+  "passkeys.challenge_invalid": "패스키 챌린지가 유효하지 않거나 만료되었습니다",
+  "passkeys.verify_failed": "패스키 서명 검증에 실패했습니다",
+  "passkeys.account_banned": "정지된 계정은 로그인할 수 없습니다",
+  "passkeys.internal_error": "패스키 서비스 내부 오류가 발생했습니다"
+}

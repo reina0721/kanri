@@ -4,6 +4,7 @@
 package pats
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/contributions"
 	httpapi "github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/http"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/issuer"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/resolver"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/pats/internal/store"
 )
@@ -172,6 +174,54 @@ func RegisterExport(in ExportInputs) error {
 		return errors.New("domains.pats.export requires export source sink")
 	}
 	return in.Sources.AddExportSource(contributions.NewExportSource(in.Store))
+}
+
+type IssuerInputs struct {
+	Store       api.Store
+	Invalidator api.CacheInvalidator
+	RuntimeCfg  runtimecfg.Reader
+	Audit       audit.Recorder
+	Clock       clock.Source
+	Random      io.Reader
+}
+
+type IssuerOutputs struct {
+	Issuer  api.Issuer
+	Revoker api.Revoker
+}
+
+type accountRevoker struct {
+	store       api.Store
+	invalidator api.CacheInvalidator
+}
+
+func (r accountRevoker) RevokeAllForAccount(ctx context.Context, accountID string) error {
+	hashes, err := r.store.CleanupAccountData(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if r.invalidator != nil {
+		for _, h := range hashes {
+			r.invalidator.InvalidateHash(h)
+		}
+	}
+	return nil
+}
+
+func BindIssuer(in IssuerInputs) (out IssuerOutputs, err error) {
+	if in.Store == nil {
+		return IssuerOutputs{}, errors.New("domains.pats.issuer requires pats.store")
+	}
+	return IssuerOutputs{
+		Issuer: issuer.New(issuer.Options{
+			Store:      in.Store,
+			RuntimeCfg: in.RuntimeCfg,
+			Audit:      in.Audit,
+			Clock:      in.Clock,
+			Random:     in.Random,
+		}),
+		Revoker: accountRevoker{store: in.Store, invalidator: in.Invalidator},
+	}, nil
 }
 
 type CleanupInputs struct {

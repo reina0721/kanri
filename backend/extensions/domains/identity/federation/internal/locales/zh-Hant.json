@@ -1,0 +1,17 @@
+{
+  "federation.disabled": "企業身分聯邦功能未啟用",
+  "federation.provider_not_found": "找不到對應的身分提供者",
+  "federation.provider_disabled": "該身分提供者已停用",
+  "federation.invalid_input": "身分聯邦請求參數無效",
+  "federation.state_invalid": "認證狀態無效或已過期，請重新發起登入",
+  "federation.auth_failed": "聯邦身分認證失敗",
+  "federation.jit_disabled": "該身分提供者未開啟自動開戶（JIT）",
+  "federation.account_banned": "該帳號已被停用，無法登入",
+  "federation.guest_disabled": "外部訪客帳號功能未啟用",
+  "federation.guest_domain_denied": "該電子郵件網域不在允許的外部訪客白名單內",
+  "federation.guest_not_found": "找不到對應的外部訪客帳號",
+  "federation.sa_disabled": "OAuth 2.0 服務帳號功能未啟用",
+  "federation.sa_not_found": "找不到對應的服務帳號",
+  "federation.ldap_failed": "LDAP 目錄認證或查詢失敗",
+  "federation.internal_error": "身分聯邦服務內部錯誤"
+}

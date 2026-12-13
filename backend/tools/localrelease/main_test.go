@@ -183,6 +183,34 @@ func TestValidateLicensesEnforcesPermissiveAllowlist(t *testing.T) {
 	}
 }
 
+func TestVerifiedLicenseDocumentPinRequiresExactSHA256(t *testing.T) {
+	pinned := licenseEvidence{
+		Module:    "github.com/tinylib/msgp",
+		Version:   "v1.6.4",
+		Documents: []licenseFile{{Name: "LICENSE", SHA256: "17df22e31ef6a84f70909eed5185f41443a03dd05b14e8dec319d5c2bd7d7b3b"}},
+		Review:    true,
+	}
+	applyVerifiedLicenseDocuments(&pinned)
+	if pinned.Review || !slices.Equal(pinned.Identified, []string{"MIT"}) {
+		t.Fatalf("expected pinned MIT document to resolve cleanly, got %+v", pinned)
+	}
+	if err := validateLicenses([]licenseEvidence{pinned}); err != nil {
+		t.Fatalf("expected pinned MIT document to pass policy, got %v", err)
+	}
+
+	// Negative control: any byte change alters SHA-256 and forces review failure.
+	tampered := licenseEvidence{
+		Module:    "github.com/tinylib/msgp",
+		Version:   "v1.6.4",
+		Documents: []licenseFile{{Name: "LICENSE", SHA256: "0000000000000000000000000000000000000000000000000000000000000000"}},
+		Review:    true,
+	}
+	applyVerifiedLicenseDocuments(&tampered)
+	if !tampered.Review || validateLicenses([]licenseEvidence{tampered}) == nil {
+		t.Fatalf("expected mismatched SHA-256 document to remain review-required")
+	}
+}
+
 func TestPublishFeedEmitsSignedMultiVersionStaticContract(t *testing.T) {
 	dir := t.TempDir()
 	distDir := filepath.Join(dir, "dist")

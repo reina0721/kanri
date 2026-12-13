@@ -1,0 +1,36 @@
+# Kanri production Caddyfile (automatic HTTPS via Let's Encrypt)
+
+kb.example.com {
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+    @api path /api/* /healthz /readyz /events*
+    handle @api {
+        reverse_proxy 127.0.0.1:30000 {
+            flush_interval -1
+        }
+    }
+    handle {
+        reverse_proxy 127.0.0.1:5173
+    }
+}
+
+console.example.com {
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+    }
+    @api path /api/* /healthz /readyz /events*
+    handle @api {
+        reverse_proxy 127.0.0.1:30000 {
+            flush_interval -1
+        }
+    }
+    handle {
+        reverse_proxy 127.0.0.1:5174
+    }
+}

@@ -20,6 +20,7 @@ import (
 
 const (
 	patTokenPrefix     = "kr_pat_"
+	serviceTokenPrefix = "kr_sa_"
 	captchaTokenHeader = "X-Captcha-Token"
 )
 
@@ -34,7 +35,8 @@ type Options struct {
 	PermCheck           access.PermissionCheck
 	DirectPerm          access.DirectPermissionCheck
 	ComplianceEvaluator access.ComplianceEvaluator
-	PATResolver         access.PATResolver
+	PATResolver          access.PATResolver
+	ServiceTokenResolver access.ServiceTokenResolver
 	CapabilityGuard     access.CapabilityGuard
 	CaptchaGuard        access.CaptchaGuard
 	LevelGuard          access.LevelGuard
@@ -51,7 +53,8 @@ type Auth struct {
 	permCheck           access.PermissionCheck
 	directPerm          access.DirectPermissionCheck
 	complianceEvaluator access.ComplianceEvaluator
-	patResolver         access.PATResolver
+	patResolver          access.PATResolver
+	serviceTokenResolver access.ServiceTokenResolver
 	capabilityGuard     access.CapabilityGuard
 	captchaGuard        access.CaptchaGuard
 	levelGuard          access.LevelGuard
@@ -82,7 +85,8 @@ func NewModernAuthWithOptions(opts Options) *Auth {
 		permCheck:           opts.PermCheck,
 		directPerm:          opts.DirectPerm,
 		complianceEvaluator: opts.ComplianceEvaluator,
-		patResolver:         opts.PATResolver,
+		patResolver:          opts.PATResolver,
+		serviceTokenResolver: opts.ServiceTokenResolver,
 		capabilityGuard:     opts.CapabilityGuard,
 		captchaGuard:        opts.CaptchaGuard,
 		levelGuard:          opts.LevelGuard,
@@ -127,6 +131,9 @@ func (a *Auth) Optional(next func(http.ResponseWriter, *http.Request, *access.Pr
 		if method == access.AuthBearer && strings.HasPrefix(raw, patTokenPrefix) && a.patResolver != nil {
 			principal, valid, err = a.patResolver(r.Context(), raw)
 			method = access.AuthPAT
+		} else if method == access.AuthBearer && strings.HasPrefix(raw, serviceTokenPrefix) && a.serviceTokenResolver != nil {
+			principal, valid, err = a.serviceTokenResolver(r.Context(), raw)
+			method = access.AuthServiceAccount
 		} else {
 			if a.resolver == nil {
 				next(w, r, nil)
@@ -280,6 +287,9 @@ func (a *Auth) authenticateAny(w http.ResponseWriter, r *http.Request) (access.P
 	if method == access.AuthBearer && strings.HasPrefix(raw, patTokenPrefix) && a.patResolver != nil {
 		principal, valid, err = a.patResolver(r.Context(), raw)
 		method = access.AuthPAT
+	} else if method == access.AuthBearer && strings.HasPrefix(raw, serviceTokenPrefix) && a.serviceTokenResolver != nil {
+		principal, valid, err = a.serviceTokenResolver(r.Context(), raw)
+		method = access.AuthServiceAccount
 	} else {
 		if a.resolver == nil {
 			a.recordRejection(r.Context(), sessionDecision, audit.Failed)
@@ -307,7 +317,7 @@ func (a *Auth) authenticateAny(w http.ResponseWriter, r *http.Request) (access.P
 		return access.Principal{}, nil, false
 	}
 	var release func()
-	if method == access.AuthPAT && a.policy != nil {
+	if (method == access.AuthPAT || method == access.AuthServiceAccount) && a.policy != nil {
 		rel, allowed, retryAfter := admission.BeginWithRetry(r.Context(), a.policy, admission.OpenAPI, admission.VerifiedUUID(principal.AccountID))
 		if !allowed {
 			if rel != nil {

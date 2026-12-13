@@ -1,0 +1,10 @@
+{
+  "passkeys.disabled": "Passkeys authentication is disabled",
+  "passkeys.stepup_disabled": "Passkey step-up verification is disabled",
+  "passkeys.limit_reached": "Maximum number of registered passkeys reached",
+  "passkeys.not_found": "Passkey credential not found",
+  "passkeys.challenge_invalid": "Passkey challenge is invalid or expired",
+  "passkeys.verify_failed": "Passkey verification failed",
+  "passkeys.account_banned": "This account is suspended and cannot sign in",
+  "passkeys.internal_error": "Internal passkeys service error"
+}

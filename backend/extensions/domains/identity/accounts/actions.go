@@ -48,6 +48,7 @@ func RegisterRegistration(deps RegistrationDependencies) (Registration, error) {
 type RegistrationOutputs struct {
 	Registration       Registration
 	RegistrationPolicy api.RegistrationPolicyReader
+	Provisioning       api.ProvisioningPort
 }
 
 type RegistrationInputs struct {
@@ -74,6 +75,7 @@ func BindRegistrationSources(in RegistrationInputs) (result RegistrationOutputs,
 	return RegistrationOutputs{
 		Registration:       reg,
 		RegistrationPolicy: reg,
+		Provisioning:       reg,
 	}, nil
 }
 

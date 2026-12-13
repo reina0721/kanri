@@ -16,9 +16,14 @@ tar -xzf /tmp/package -C /out
 test -s /out/index.html
 FETCH
 
-FROM nginx:stable-alpine
-COPY --from=download /out/ /srv/kanri/
-COPY <<'CONF' /etc/nginx/kanri.conf.template
+FROM nginxinc/nginx-unprivileged:1.27-alpine
+LABEL org.opencontainers.image.source="https://github.com/reina0721/kanri" \
+      org.opencontainers.image.title="kanri-web" \
+      org.opencontainers.image.licenses="Apache-2.0"
+USER root
+RUN mkdir -p /srv/kanri /tmp/kanri && chown -R 101:101 /srv/kanri /tmp/kanri /etc/nginx/conf.d
+COPY --from=download --chown=101:101 /out/ /srv/kanri/
+COPY --chown=101:101 <<'CONF' /etc/nginx/kanri.conf.template
 map $http_upgrade $connection_upgrade {
     default upgrade;
     '' '';
@@ -79,6 +84,9 @@ sed "s|<head>|<head><meta name=\"kanri-console-url\" content=\"$CONSOLE_URL\"><m
   /etc/nginx/kanri.index >/srv/kanri/index.html
 exec nginx -g 'daemon off;'
 BOOT
-RUN mv /srv/kanri/index.html /etc/nginx/kanri.index
+RUN mv /srv/kanri/index.html /etc/nginx/kanri.index && chown 101:101 /etc/nginx/kanri.index
+USER 101:101
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -qO- "http://127.0.0.1:${LISTEN_PORT:-8080}/index.html" >/dev/null 2>&1 || exit 1
 ENTRYPOINT ["/usr/local/bin/start-kanri"]
 CMD []

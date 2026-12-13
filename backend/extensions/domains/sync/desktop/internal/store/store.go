@@ -112,6 +112,22 @@ func Schemas() []datastore.SchemaSpec {
 				},
 			},
 		},
+		{
+			Collection: AuthSessionsCollection,
+			Indexes: []datastore.IndexSpec{
+				{
+					Name:   "ux_sync_auth_sessions_sessionId",
+					Keys:   []datastore.IndexKey{{Field: "sessionId"}},
+					Unique: true,
+				},
+				{
+					Name:        "ttl_sync_auth_sessions_expireDate",
+					Keys:        []datastore.IndexKey{{Field: "expireDate"}},
+					TTL:         true,
+					ExpireAfter: 0,
+				},
+			},
+		},
 	}
 }
 
@@ -122,7 +138,7 @@ func Descriptor() storage.DomainDescriptor {
 		Group:       "sync",
 		DefaultRole: storage.RoleData,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
-		Collections: []string{ClientsCollection, PlansCollection, BatchesCollection, OfflineSessionsCollection},
+		Collections: []string{ClientsCollection, PlansCollection, BatchesCollection, OfflineSessionsCollection, AuthSessionsCollection},
 		Order:       48,
 	}.WithSchemas(Schemas(), nil)
 }
@@ -615,6 +631,28 @@ func (s *Store) RevokeAllClientsForAccount(ctx context.Context, accountID string
 		ctx,
 		datastore.And(datastore.Eq("accountId", accountID), datastore.Exists("revokedAt", false)),
 		datastore.NewUpdate().Set("revokedAt", now),
+	)
+	return err
+}
+
+func (s *Store) WipeAllClientsForAccount(ctx context.Context, accountID string, remoteWipe bool, now int64) error {
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	_, _ = st.Collection(OfflineSessionsCollection).UpdateMany(
+		ctx,
+		datastore.And(datastore.Eq("accountId", accountID), datastore.Exists("revokedAt", false)),
+		datastore.NewUpdate().Set("revokedAt", now),
+	)
+	upd := datastore.NewUpdate().Set("revokedAt", now)
+	if remoteWipe {
+		upd = upd.Set("remoteWipePending", true).Set("remoteWipeRequestedAt", now)
+	}
+	_, err = st.Collection(ClientsCollection).UpdateMany(
+		ctx,
+		datastore.And(datastore.Eq("accountId", accountID), datastore.Exists("revokedAt", false)),
+		upd,
 	)
 	return err
 }

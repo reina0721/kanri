@@ -12,6 +12,11 @@
       "unit": "domains.auditquery.http"
     },
     {
+      "route": "DELETE /api/v1/admin/dlp/quarantine/{sha256}",
+      "leaf": "extensions/domains/access/dlp",
+      "unit": "domains.dlp.http"
+    },
+    {
       "route": "DELETE /api/v1/admin/dlp/sensitivity-labels/{labelId}",
       "leaf": "extensions/domains/access/dlp",
       "unit": "domains.dlp.http"
@@ -20,6 +25,26 @@
       "route": "DELETE /api/v1/admin/feature-flags/{key}",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/identity/guests/{guestId}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/identity/providers/{providerId}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/identity/scim/tokens/{tokenId}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/identity/service-accounts/{saId}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
     },
     {
       "route": "DELETE /api/v1/admin/invitations/{code}",
@@ -132,6 +157,11 @@
       "unit": "domains.spaces.http"
     },
     {
+      "route": "DELETE /api/v1/me/passkeys/{credentialId}",
+      "leaf": "extensions/domains/identity/passkeys",
+      "unit": "domains.passkeys.http"
+    },
+    {
       "route": "DELETE /api/v1/me/push-devices/{deviceId}",
       "leaf": "extensions/domains/collab/notifications",
       "unit": "domains.notifications.http"
@@ -150,6 +180,16 @@
       "route": "DELETE /api/v1/me/tokens/{tokenId}",
       "leaf": "extensions/domains/identity/pats",
       "unit": "domains.pats.http"
+    },
+    {
+      "route": "DELETE /api/v1/scim/v2/Groups/{id}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "DELETE /api/v1/scim/v2/Users/{id}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
     },
     {
       "route": "DELETE /api/v1/spaces/{spaceId}",
@@ -237,6 +277,11 @@
       "unit": "domains.acl.http"
     },
     {
+      "route": "GET /api/v1/admin/ai/status",
+      "leaf": "extensions/domains/ai/assistant",
+      "unit": "domains.ai.http"
+    },
+    {
       "route": "GET /api/v1/admin/analytics/activity",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.security-http"
@@ -302,6 +347,16 @@
       "unit": "domains.dlp.http"
     },
     {
+      "route": "GET /api/v1/admin/dlp/quarantine",
+      "leaf": "extensions/domains/access/dlp",
+      "unit": "domains.dlp.http"
+    },
+    {
+      "route": "GET /api/v1/admin/dlp/scans",
+      "leaf": "extensions/domains/access/dlp",
+      "unit": "domains.dlp.http"
+    },
+    {
       "route": "GET /api/v1/admin/dlp/sensitivity-labels",
       "leaf": "extensions/domains/access/dlp",
       "unit": "domains.dlp.http"
@@ -310,6 +365,36 @@
       "route": "GET /api/v1/admin/feature-flags",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "GET /api/v1/admin/identity/guests",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "GET /api/v1/admin/identity/presets",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "GET /api/v1/admin/identity/providers",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "GET /api/v1/admin/identity/scim/tokens",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "GET /api/v1/admin/identity/service-accounts",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "GET /api/v1/admin/identity/sync-logs",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
     },
     {
       "route": "GET /api/v1/admin/invitations",
@@ -577,6 +662,11 @@
       "unit": "domains.webhooks.http"
     },
     {
+      "route": "GET /api/v1/ai/usage/me",
+      "leaf": "extensions/domains/ai/assistant",
+      "unit": "domains.ai.http"
+    },
+    {
       "route": "GET /api/v1/auth/2fa/status",
       "leaf": "extensions/domains/identity/verification",
       "unit": "domains.verification.http"
@@ -600,6 +690,26 @@
       "route": "GET /api/v1/auth/session",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.http"
+    },
+    {
+      "route": "GET /api/v1/auth/sso/providers",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "GET /api/v1/auth/sso/{providerId}/callback",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "GET /api/v1/auth/sso/{providerId}/metadata",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "GET /api/v1/auth/sso/{providerId}/start",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
     },
     {
       "route": "GET /api/v1/avatars/{accountId}/{file}",
@@ -665,6 +775,11 @@
       "route": "GET /api/v1/me/notifications",
       "leaf": "extensions/domains/collab/notifications",
       "unit": "domains.notifications.http"
+    },
+    {
+      "route": "GET /api/v1/me/passkeys",
+      "leaf": "extensions/domains/identity/passkeys",
+      "unit": "domains.passkeys.http"
     },
     {
       "route": "GET /api/v1/me/permissions",
@@ -735,6 +850,26 @@
       "route": "GET /api/v1/realtime/ws",
       "leaf": "extensions/domains/realtime/gateway",
       "unit": "domains.gateway.http"
+    },
+    {
+      "route": "GET /api/v1/scim/v2/Groups",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "GET /api/v1/scim/v2/ServiceProviderConfig",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "GET /api/v1/scim/v2/Users",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "GET /api/v1/scim/v2/Users/{id}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
     },
     {
       "route": "GET /api/v1/search",
@@ -1047,6 +1182,11 @@
       "unit": "domains.blobs.http"
     },
     {
+      "route": "GET /api/v1/sync/auth/sessions/{sessionId}",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
       "route": "GET /api/v1/sync/clients",
       "leaf": "extensions/domains/sync/desktop",
       "unit": "domains.sync.http"
@@ -1137,6 +1277,11 @@
       "unit": "domains.runtimeconfig.http"
     },
     {
+      "route": "PATCH /api/v1/admin/identity/guests/{guestId}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
       "route": "PATCH /api/v1/admin/notifications/im-channels/{channelId}",
       "leaf": "extensions/domains/collab/notifications",
       "unit": "domains.notifications.http"
@@ -1192,6 +1337,16 @@
       "unit": "domains.profiles.http"
     },
     {
+      "route": "PATCH /api/v1/scim/v2/Groups/{id}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "PATCH /api/v1/scim/v2/Users/{id}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
       "route": "PATCH /api/v1/spaces/{spaceId}",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
@@ -1237,6 +1392,16 @@
       "unit": "domains.acl.http"
     },
     {
+      "route": "POST /api/v1/admin/ai/probe",
+      "leaf": "extensions/domains/ai/assistant",
+      "unit": "domains.ai.http"
+    },
+    {
+      "route": "POST /api/v1/admin/ai/reindex",
+      "leaf": "extensions/domains/ai/assistant",
+      "unit": "domains.ai.http"
+    },
+    {
       "route": "POST /api/v1/admin/approvals/{requestId}/delegate",
       "leaf": "extensions/domains/library/approvals",
       "unit": "domains.approvals.http"
@@ -1277,7 +1442,17 @@
       "unit": "domains.retention.http"
     },
     {
+      "route": "POST /api/v1/admin/dlp/av/probe",
+      "leaf": "extensions/domains/access/dlp",
+      "unit": "domains.dlp.http"
+    },
+    {
       "route": "POST /api/v1/admin/dlp/ip-test",
+      "leaf": "extensions/domains/access/dlp",
+      "unit": "domains.dlp.http"
+    },
+    {
+      "route": "POST /api/v1/admin/dlp/quarantine/{sha256}/release",
       "leaf": "extensions/domains/access/dlp",
       "unit": "domains.dlp.http"
     },
@@ -1295,6 +1470,41 @@
       "route": "POST /api/v1/admin/feature-flags/{key}/kill-switch",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "POST /api/v1/admin/identity/guests",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "POST /api/v1/admin/identity/providers",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "POST /api/v1/admin/identity/providers/{providerId}/sync",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "POST /api/v1/admin/identity/providers/{providerId}/test",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "POST /api/v1/admin/identity/scim/tokens",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "POST /api/v1/admin/identity/service-accounts",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "POST /api/v1/admin/identity/service-accounts/{saId}/rotate-secret",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
     },
     {
       "route": "POST /api/v1/admin/invitations",
@@ -1667,6 +1877,21 @@
       "unit": "domains.webhooks.http"
     },
     {
+      "route": "POST /api/v1/ai/ask",
+      "leaf": "extensions/domains/ai/assistant",
+      "unit": "domains.ai.http"
+    },
+    {
+      "route": "POST /api/v1/ai/assist",
+      "leaf": "extensions/domains/ai/assistant",
+      "unit": "domains.ai.http"
+    },
+    {
+      "route": "POST /api/v1/ai/search",
+      "leaf": "extensions/domains/ai/assistant",
+      "unit": "domains.ai.http"
+    },
+    {
       "route": "POST /api/v1/auth/bootstrap",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.http"
@@ -1685,6 +1910,11 @@
       "route": "POST /api/v1/auth/entrance-quiz/submit",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "POST /api/v1/auth/ldap/login",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
     },
     {
       "route": "POST /api/v1/auth/login",
@@ -1712,6 +1942,16 @@
       "unit": "domains.accounts.security-http"
     },
     {
+      "route": "POST /api/v1/auth/passkey/login/begin",
+      "leaf": "extensions/domains/identity/passkeys",
+      "unit": "domains.passkeys.http"
+    },
+    {
+      "route": "POST /api/v1/auth/passkey/login/finish",
+      "leaf": "extensions/domains/identity/passkeys",
+      "unit": "domains.passkeys.http"
+    },
+    {
       "route": "POST /api/v1/auth/password-reset",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.http"
@@ -1720,6 +1960,11 @@
       "route": "POST /api/v1/auth/register",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/auth/sso/{providerId}/callback",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
     },
     {
       "route": "POST /api/v1/me/2fa/email",
@@ -1787,6 +2032,16 @@
       "unit": "domains.notifications.http"
     },
     {
+      "route": "POST /api/v1/me/passkeys/register/begin",
+      "leaf": "extensions/domains/identity/passkeys",
+      "unit": "domains.passkeys.http"
+    },
+    {
+      "route": "POST /api/v1/me/passkeys/register/finish",
+      "leaf": "extensions/domains/identity/passkeys",
+      "unit": "domains.passkeys.http"
+    },
+    {
       "route": "POST /api/v1/me/push-devices",
       "leaf": "extensions/domains/collab/notifications",
       "unit": "domains.notifications.http"
@@ -1807,14 +2062,39 @@
       "unit": "domains.pats.http"
     },
     {
+      "route": "POST /api/v1/oauth/token",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
       "route": "POST /api/v1/realtime/tickets",
       "leaf": "extensions/domains/realtime/gateway",
       "unit": "domains.gateway.http"
     },
     {
+      "route": "POST /api/v1/scim/v2/Groups",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "POST /api/v1/scim/v2/Users",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
       "route": "POST /api/v1/security/step-up/email-code",
       "leaf": "extensions/domains/access/dlp",
       "unit": "domains.dlp.http"
+    },
+    {
+      "route": "POST /api/v1/security/step-up/passkey/begin",
+      "leaf": "extensions/domains/identity/passkeys",
+      "unit": "domains.passkeys.http"
+    },
+    {
+      "route": "POST /api/v1/security/step-up/passkey/finish",
+      "leaf": "extensions/domains/identity/passkeys",
+      "unit": "domains.passkeys.http"
     },
     {
       "route": "POST /api/v1/security/step-up/verify",
@@ -2092,6 +2372,26 @@
       "unit": "domains.blobs.http"
     },
     {
+      "route": "POST /api/v1/sync/auth/exchange",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "POST /api/v1/sync/auth/sessions",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "POST /api/v1/sync/auth/sessions/{sessionId}/approve",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "POST /api/v1/sync/auth/sessions/{sessionId}/deny",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
       "route": "POST /api/v1/sync/clients/register",
       "leaf": "extensions/domains/sync/desktop",
       "unit": "domains.sync.http"
@@ -2162,6 +2462,11 @@
       "unit": "domains.accounts.security-http"
     },
     {
+      "route": "PUT /api/v1/admin/identity/providers/{providerId}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
       "route": "PUT /api/v1/admin/rbac/roles/{roleId}/permissions",
       "leaf": "extensions/domains/identity/rbac",
       "unit": "domains.rbac.http"
@@ -2227,6 +2532,16 @@
       "unit": "domains.accounts.security-http"
     },
     {
+      "route": "PUT /api/v1/scim/v2/Groups/{id}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
+      "route": "PUT /api/v1/scim/v2/Users/{id}",
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.http"
+    },
+    {
       "route": "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/inheritance",
       "leaf": "extensions/domains/access/acl",
       "unit": "domains.acl.http"
@@ -2269,11 +2584,15 @@
     },
     {
       "leaf": "extensions/domains/access/dlp",
-      "sha256": "59e99b478b6bf2fa2edd35060f55aa03a822538e28e119f4913f3c516e3fe6fe"
+      "sha256": "77153c56b3b2f4764f46b0a5e0a3268005ad0f9d0b2351a5d325fdab68d1ed27"
     },
     {
       "leaf": "extensions/domains/access/retention",
       "sha256": "fe29a26bfcfb20bd002454c7b407e012c36376da6b75ebb1c82c0345b63fd813"
+    },
+    {
+      "leaf": "extensions/domains/ai/assistant",
+      "sha256": "edae97e54d354c55a35c729246ec3b971165f653e19f0aa37195d2a4afc9e867"
     },
     {
       "leaf": "extensions/domains/collab/comments",
@@ -2288,8 +2607,16 @@
       "sha256": "17b7a444155e17f23e3ba804d740bae3082b9835e98cb144c8b02b66f595c044"
     },
     {
+      "leaf": "extensions/domains/identity/federation",
+      "sha256": "f41325da4946f950afce535dd2ef10099cac54c56ad54affec8cbc180433ad5f"
+    },
+    {
       "leaf": "extensions/domains/identity/invitations",
       "sha256": "59b1b90f11a85bde61e4790e1d240d76f11b1324a27d14a69adb3c1909678d27"
+    },
+    {
+      "leaf": "extensions/domains/identity/passkeys",
+      "sha256": "cfacd77bb201c8240d781aefc20a3c7a9806851ab4a697e4c0f9c31fd59ace0a"
     },
     {
       "leaf": "extensions/domains/identity/pats",
@@ -2361,7 +2688,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "b34f0290ef48d16fdf6b02f2a0c2ce4171aa8c8aafcc8deac43c897839a281df"
+      "sha256": "170a528c3d3f50e594a532e0665b44d0ecd61d01ad71e450a693a096a76c0697"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -2385,7 +2712,7 @@
     },
     {
       "leaf": "extensions/domains/sync/desktop",
-      "sha256": "21513210ca61083aadc77d7e7af9dc5d80642f671bbdf49eaaf4cada1a260aa0"
+      "sha256": "e6efba0d79f13ad4b83f83b47230c4e6db2d561f1d09a57d0dddcabe193077ce"
     }
   ],
   "configUnits": [
@@ -2857,6 +3184,13 @@
       ]
     },
     {
+      "leaf": "extensions/domains/ai/assistant",
+      "unit": "domains.ai.setup",
+      "ids": [
+        "domains.ai"
+      ]
+    },
+    {
       "leaf": "extensions/domains/collab/comments",
       "unit": "domains.comments.setup",
       "ids": [
@@ -2878,10 +3212,24 @@
       ]
     },
     {
+      "leaf": "extensions/domains/identity/federation",
+      "unit": "domains.federation.setup",
+      "ids": [
+        "domains.federation"
+      ]
+    },
+    {
       "leaf": "extensions/domains/identity/invitations",
       "unit": "domains.invitations.setup",
       "ids": [
         "domains.invitations"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/passkeys",
+      "unit": "domains.passkeys.setup",
+      "ids": [
+        "domains.passkeys"
       ]
     },
     {
@@ -3216,6 +3564,35 @@
     {
       "leaf": "extensions/domains/access/dlp",
       "pkg": "extensions/domains/access/dlp/internal/store",
+      "struct": "scanEventDoc",
+      "fields": [
+        "action",
+        "actorId",
+        "createdAt",
+        "eventId",
+        "filename",
+        "findings",
+        "mimeType",
+        "scanner",
+        "sha256",
+        "sizeBytes",
+        "summary"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/access/dlp",
+      "pkg": "extensions/domains/access/dlp/internal/store",
+      "struct": "scanFindingDoc",
+      "fields": [
+        "category",
+        "rule",
+        "severity",
+        "snippet"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/access/dlp",
+      "pkg": "extensions/domains/access/dlp/internal/store",
       "struct": "sensitivityLabelDoc",
       "fields": [
         "allowedCidrs",
@@ -3300,6 +3677,36 @@
         "targetId",
         "updatedAt",
         "updatedBy"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/ai/assistant",
+      "pkg": "extensions/domains/ai/assistant/internal/store",
+      "struct": "chunkDoc",
+      "fields": [
+        "ancestorIds",
+        "blobHash",
+        "chunkId",
+        "content",
+        "embedding",
+        "nodeId",
+        "path",
+        "spaceId",
+        "title",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/ai/assistant",
+      "pkg": "extensions/domains/ai/assistant/internal/store",
+      "struct": "usageDoc",
+      "fields": [
+        "accountId",
+        "completionTokens",
+        "day",
+        "promptTokens",
+        "requests",
+        "usageKey"
       ]
     },
     {
@@ -3642,6 +4049,141 @@
       ]
     },
     {
+      "leaf": "extensions/domains/identity/federation",
+      "pkg": "extensions/domains/identity/federation/internal/store",
+      "struct": "authStateDoc",
+      "fields": [
+        "createdAt",
+        "expireDate",
+        "expiresAt",
+        "nonce",
+        "providerId",
+        "redirectTo",
+        "state"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/federation",
+      "pkg": "extensions/domains/identity/federation/internal/store",
+      "struct": "guestDoc",
+      "fields": [
+        "accountId",
+        "createdAt",
+        "domain",
+        "email",
+        "expiresAt",
+        "guestId",
+        "invitedBy",
+        "nickname",
+        "requireMfa",
+        "spaceIds",
+        "status",
+        "uid",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/federation",
+      "pkg": "extensions/domains/identity/federation/internal/store",
+      "struct": "providerDoc",
+      "fields": [
+        "allowedCidrs",
+        "autoProvision",
+        "clientId",
+        "clientSecret",
+        "createdAt",
+        "departmentClaim",
+        "emailClaim",
+        "enabled",
+        "groupsClaim",
+        "issuerUrl",
+        "kind",
+        "ldapBaseDn",
+        "ldapBindDn",
+        "ldapBindPassword",
+        "ldapGroupFilter",
+        "ldapUrl",
+        "ldapUseTls",
+        "ldapUserFilter",
+        "name",
+        "nameClaim",
+        "preset",
+        "providerId",
+        "redirectUrl",
+        "roleMapping",
+        "samlEntityId",
+        "samlIdpCertPem",
+        "samlMetadataUrl",
+        "samlSsoUrl",
+        "scopes",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/federation",
+      "pkg": "extensions/domains/identity/federation/internal/store",
+      "struct": "scimTokenDoc",
+      "fields": [
+        "createdAt",
+        "createdBy",
+        "enabled",
+        "lastUsedAt",
+        "name",
+        "revokedAt",
+        "tokenHash",
+        "tokenId",
+        "tokenPrefix"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/federation",
+      "pkg": "extensions/domains/identity/federation/internal/store",
+      "struct": "serviceAccountDoc",
+      "fields": [
+        "clientId",
+        "createdAt",
+        "createdBy",
+        "description",
+        "enabled",
+        "lastUsedAt",
+        "name",
+        "revokedAt",
+        "scopes",
+        "secretHash",
+        "secretPrefix",
+        "serviceAccountId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/federation",
+      "pkg": "extensions/domains/identity/federation/internal/store",
+      "struct": "serviceTokenDoc",
+      "fields": [
+        "createdAt",
+        "expireDate",
+        "expiresAt",
+        "revokedAt",
+        "scopes",
+        "serviceAccountId",
+        "tokenHash",
+        "tokenId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/federation",
+      "pkg": "extensions/domains/identity/federation/internal/store",
+      "struct": "syncLogDoc",
+      "fields": [
+        "action",
+        "createdAt",
+        "logId",
+        "message",
+        "source",
+        "status",
+        "target"
+      ]
+    },
+    {
       "leaf": "extensions/domains/identity/invitations",
       "pkg": "extensions/domains/identity/invitations/internal/store",
       "struct": "Invitation",
@@ -3667,6 +4209,40 @@
       "fields": [
         "adminBatchMaxCount",
         "userCooldownHours"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/passkeys",
+      "pkg": "extensions/domains/identity/passkeys/internal/store",
+      "struct": "challengeDoc",
+      "fields": [
+        "accountId",
+        "challengeId",
+        "createdAt",
+        "expireDate",
+        "expiresAt",
+        "kind",
+        "sessionB64"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/passkeys",
+      "pkg": "extensions/domains/identity/passkeys/internal/store",
+      "struct": "credDoc",
+      "fields": [
+        "aaguidB64",
+        "accountId",
+        "attestationType",
+        "backupEligible",
+        "backupState",
+        "createdAt",
+        "credentialId",
+        "lastUsedAt",
+        "name",
+        "publicKeyB64",
+        "rawIdB64",
+        "signCount",
+        "transports"
       ]
     },
     {
@@ -4523,11 +5099,13 @@
         "createdAt",
         "createdBy",
         "description",
+        "externalId",
         "kind",
         "memberCount",
         "name",
         "parentTeamId",
         "slug",
+        "source",
         "teamId",
         "updatedAt"
       ]
@@ -4794,6 +5372,7 @@
         "gcMarkedAt",
         "mimeType",
         "objectKey",
+        "quarantineReason",
         "sha256",
         "sizeBytes",
         "status",
@@ -4871,6 +5450,33 @@
         "storeId",
         "uploadId",
         "uploadedParts"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/sync/desktop",
+      "pkg": "extensions/domains/sync/desktop/internal/store",
+      "struct": "authSessionDoc",
+      "fields": [
+        "accountId",
+        "appVersion",
+        "approvedAt",
+        "arch",
+        "codeChallenge",
+        "codeChallengeMethod",
+        "codeHash",
+        "consumedAt",
+        "createdAt",
+        "deviceName",
+        "expireDate",
+        "expiresAt",
+        "osVersion",
+        "platform",
+        "redirectUri",
+        "scopes",
+        "sessionId",
+        "state",
+        "status",
+        "uid"
       ]
     },
     {

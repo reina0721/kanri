@@ -64,6 +64,11 @@
           "from": "out.Membership",
           "name": "teams.membership",
           "version": "1.0.0"
+        },
+        {
+          "from": "out.DirectorySync",
+          "name": "teams.directory-sync",
+          "version": "1.0.0"
         }
       ]
     },

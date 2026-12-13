@@ -24,6 +24,7 @@ go.work
 go.work.sum
 *.exe
 *.log
+*.tsbuildinfo
 
 # Editor and OS files
 .idea/

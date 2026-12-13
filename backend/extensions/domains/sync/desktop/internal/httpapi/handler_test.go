@@ -292,8 +292,8 @@ func TestSyncHandlerRouteCountAndLifecycle(t *testing.T) {
 	if err := h.Register(&rr); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(rr.routes); got != 17 {
-		t.Fatalf("expected 17 routes, got %d", got)
+	if got := len(rr.routes); got != 22 {
+		t.Fatalf("expected 22 routes, got %d", got)
 	}
 
 	mux := http.NewServeMux()

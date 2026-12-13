@@ -708,7 +708,7 @@ components:
             $ref: '#/components/schemas/FeatureFlagEvaluationResult'
     SiteConfigView:
       type: object
-      required: [siteName, defaultLocale, announcementEnabled, portal, auth, storage, pats, preview, realtime, features]
+      required: [siteName, defaultLocale, announcementEnabled, portal, auth, storage, pats, preview, realtime, sync, ai, features]
       properties:
         siteName:
           type: string
@@ -797,6 +797,28 @@ components:
               type: boolean
             requireMfaForAllUsers:
               type: boolean
+            ssoEnabled:
+              type: boolean
+            forceSsoLogin:
+              type: boolean
+            ldapEnabled:
+              type: boolean
+            ssoProviders:
+              type: array
+              items:
+                type: object
+                required: [providerId, kind, name]
+                properties:
+                  providerId:
+                    type: string
+                  kind:
+                    type: string
+                  preset:
+                    type: string
+                  name:
+                    type: string
+            passkeysEnabled:
+              type: boolean
         storage:
           type: object
           required: [globalMaxFileBytes]
@@ -878,6 +900,84 @@ components:
           properties:
             heartbeatSeconds:
               type: integer
+        sync:
+          type: object
+          required: [desktopSyncEnabled, allowBrowserAuth, defaultSyncMode, allowAutoSync, autoSyncDebounceMs, fullScanIntervalMinutes, pollFallbackSeconds, ignoredFilenamePatterns, allowSelectiveSubtreePull, requireRegisteredClientId, multipartThresholdMb, multipartChunkSizeMb, maxConcurrentUploads, maxConcurrentDownloads, maxUploadRateKbps, maxDownloadRateKbps, maxOpsPerBatch, remoteWipePolicy, desktopUpdateChannel, allowWindowsServiceMode, allowExplorerIntegration]
+          properties:
+            desktopSyncEnabled:
+              type: boolean
+            allowBrowserAuth:
+              type: boolean
+            defaultSyncMode:
+              type: string
+              enum: [manual, auto]
+            allowAutoSync:
+              type: boolean
+            autoSyncDebounceMs:
+              type: integer
+            fullScanIntervalMinutes:
+              type: integer
+            pollFallbackSeconds:
+              type: integer
+            ignoredFilenamePatterns:
+              type: array
+              items:
+                type: string
+            allowSelectiveSubtreePull:
+              type: boolean
+            requireRegisteredClientId:
+              type: boolean
+            multipartThresholdMb:
+              type: integer
+            multipartChunkSizeMb:
+              type: integer
+            maxConcurrentUploads:
+              type: integer
+            maxConcurrentDownloads:
+              type: integer
+            maxUploadRateKbps:
+              type: integer
+            maxDownloadRateKbps:
+              type: integer
+            maxOpsPerBatch:
+              type: integer
+            remoteWipePolicy:
+              type: string
+              enum: [prompt, wipe_metadata_only, wipe_local_files]
+            desktopMinAppVersion:
+              type: string
+            desktopUpdateChannel:
+              type: string
+              enum: [stable, preview, disabled]
+            desktopUpdateFeedUrl:
+              type: string
+            allowWindowsServiceMode:
+              type: boolean
+            allowExplorerIntegration:
+              type: boolean
+            allowOnDemandHydration:
+              type: boolean
+            defaultHydrationMode:
+              type: string
+              enum: [full, on_demand]
+            allowMultiAccount:
+              type: boolean
+            allowWindowsHelloUnlock:
+              type: boolean
+            windowsHelloCacheMinutes:
+              type: integer
+        ai:
+          type: object
+          required: [enabled, semanticSearchEnabled, ragEnabled, editorAssistEnabled]
+          properties:
+            enabled:
+              type: boolean
+            semanticSearchEnabled:
+              type: boolean
+            ragEnabled:
+              type: boolean
+            editorAssistEnabled:
+              type: boolean
         features:
           type: object
           required: [fulltextSearchEnabled, commentsEnabled, approvalsEnabled, locksEnabled, collabEnabled, notificationsEnabled]

@@ -121,7 +121,9 @@ export function NotificationSettingsTab() {
 
       if (pushSupported) {
         try {
-          const reg = await navigator.serviceWorker.getRegistration('/sw-push.js')
+          const reg =
+            (await navigator.serviceWorker.getRegistration('/')) ??
+            (await navigator.serviceWorker.getRegistration('/sw-push.js'))
           const sub = await reg?.pushManager.getSubscription()
           setBrowserSubscribed(Boolean(sub))
           setBrowserEndpoint(sub?.endpoint || '')
@@ -188,7 +190,9 @@ export function NotificationSettingsTab() {
         return
       }
 
-      const registration = await navigator.serviceWorker.register('/sw-push.js')
+      const registration =
+        (await navigator.serviceWorker.getRegistration('/')) ??
+        (await navigator.serviceWorker.register('/sw-push.js'))
       await navigator.serviceWorker.ready
       const sub = await registration.pushManager.subscribe({
         userVisibleOnly: true,
@@ -225,7 +229,9 @@ export function NotificationSettingsTab() {
     if (!pushSupported) return
     setPushBusy(true)
     try {
-      const reg = await navigator.serviceWorker.getRegistration('/sw-push.js')
+      const reg =
+        (await navigator.serviceWorker.getRegistration('/')) ??
+        (await navigator.serviceWorker.getRegistration('/sw-push.js'))
       const sub = await reg?.pushManager.getSubscription()
       const endpoint = sub?.endpoint || browserEndpoint
       if (sub) {

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- WiX v4 Enterprise MSI Package for GPO / Intune silent deployment (msiexec /i KanriDesktop.msi /qn) -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Kanri Desktop"
+    Manufacturer="Kanri"
+    Version="$(var.ProductVersion)"
+    UpgradeCode="94B2E1F4-7C55-4E1C-A8F6-71A0847E0F4B"
+    Scope="perMachine">
+
+    <MajorUpgrade
+      DowngradeErrorMessage="A newer version of Kanri Desktop is already installed."
+      Schedule="afterInstallInitialize" />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="KanriDesktop" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Kanri Desktop" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="KanriDesktopComponents" Directory="INSTALLFOLDER">
+      <Component Id="KanriDesktopExe" Guid="2D16F7D8-0D43-4F24-9D0D-11F02E4F55A1">
+        <File Id="kanri_desktop_exe" Source="$(var.DistDir)\kanri-desktop.exe" KeyPath="yes">
+          <Shortcut
+            Id="StartMenuShortcut"
+            Directory="ApplicationProgramsFolder"
+            Name="Kanri Desktop"
+            WorkingDirectory="INSTALLFOLDER"
+            Advertise="yes" />
+        </File>
+      </Component>
+
+      <Component Id="KanriSyncDaemonExe" Guid="7E55C192-4882-4A43-B390-6C9C1F2D8C77">
+        <File Id="kanri_syncd_exe" Source="$(var.DistDir)\kanri-syncd.exe" KeyPath="yes" />
+        <ServiceInstall
+          Id="KanriSyncDaemonService"
+          Name="KanriSyncDaemon"
+          DisplayName="Kanri Desktop Sync Service"
+          Description="Background bidirectional file synchronization service for Kanri Knowledge Base"
+          Type="ownProcess"
+          Start="demand"
+          ErrorControl="normal"
+          Arguments="--service" />
+        <ServiceControl
+          Id="ControlKanriSyncDaemon"
+          Name="KanriSyncDaemon"
+          Stop="both"
+          Remove="uninstall"
+          Wait="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="Kanri Desktop" Level="1">
+      <ComponentGroupRef Id="KanriDesktopComponents" />
+    </Feature>
+  </Package>
+</Wix>

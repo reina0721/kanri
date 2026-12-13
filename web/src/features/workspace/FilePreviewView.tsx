@@ -572,7 +572,7 @@ export function FilePreviewView({
                       disabled={savingTags}
                       onClick={() => void persistTags(tags.filter((x) => x !== tag))}
                       className="text-muted-foreground hover:text-destructive"
-                      aria-label={`Remove ${tag}`}
+                      aria-label={t('a11y.removeTag', { tag })}
                     >
                       <X className="size-3" />
                     </button>
@@ -597,7 +597,10 @@ export function FilePreviewView({
           <Button
             size="sm"
             variant="ghost"
+            title={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
+            aria-label={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
             onClick={() => void toggleBookmark(space.spaceId, node.nodeId, node.name, node.kind)}
+            data-testid="file-star-btn"
           >
             <Star
               className={`size-4 ${isBookmarked ? 'fill-amber-400 text-amber-400' : ''}`}

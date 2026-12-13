@@ -4,13 +4,14 @@ import * as nodesAPI from '@/lib/api/nodes'
 import * as spacesAPI from '@/lib/api/spaces'
 import type { BreadcrumbItem, Space, SpaceNode } from '@/lib/api/types'
 import { isEditableTextFile } from '@/lib/capabilities'
+import { useDrawersStore } from '@/stores/drawers'
 import { useRealtimeStore } from '@/stores/realtime'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTreeStore } from '@/stores/tree'
 import { FolderKanban, Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 import { DocumentView } from './DocumentView'
 import { FilePreviewView } from './FilePreviewView'
 import { FolderView } from './FolderView'
@@ -79,6 +80,8 @@ export function SpaceHomeView() {
 export function NodeWorkspaceView() {
   const { t } = useTranslation('kanri')
   const { spaceId, nodeId } = useParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const openHistory = useDrawersStore((s) => s.openHistory)
   const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
   const upsertSpace = useSpacesStore((s) => s.upsertSpace)
   const ensureExpanded = useTreeStore((s) => s.ensureExpanded)
@@ -125,6 +128,15 @@ export function NodeWorkspaceView() {
       controller.abort()
     }
   }, [spaceId, nodeId, refreshNonce, setActiveSpaceId, upsertSpace, ensureExpanded, t])
+
+  useEffect(() => {
+    if (loading || !space || !node) return
+    if (searchParams.get('drawer') !== 'history') return
+    openHistory(space.spaceId, node, node.kind === 'folder' ? 'activity' : 'versions')
+    const next = new URLSearchParams(searchParams)
+    next.delete('drawer')
+    setSearchParams(next, { replace: true })
+  }, [loading, space, node, searchParams, setSearchParams, openHistory])
 
   if (loading) {
     return (

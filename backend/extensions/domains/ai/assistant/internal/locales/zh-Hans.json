@@ -1,0 +1,7 @@
+{
+  "assistant.disabled": "管理员尚未启用 AI 知识库助手",
+  "assistant.quota_exceeded": "今日 AI 令牌使用额度已达上限",
+  "assistant.invalid_input": "AI 检索或辅助请求参数无效",
+  "assistant.llm_failed": "上游大模型接口调用失败，请检查模型端点与密钥配置",
+  "assistant.internal_error": "AI 知识库引擎内部错误"
+}

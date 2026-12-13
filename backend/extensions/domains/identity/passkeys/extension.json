@@ -1,0 +1,157 @@
+{
+  "format": 2,
+  "id": "domains.passkeys",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.passkeys.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.passkeys"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.passkeys.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "identity.passkeys"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.passkeys.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Store",
+          "name": "passkeys.store",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.PublicInfo",
+          "name": "passkeys.public-info",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.passkeys.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "passkeys.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Accounts",
+          "name": "accounts.provisioning",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.StepUpGrant",
+          "name": "dlp.stepup-grant",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cookies",
+          "name": "sessionguard.cookies",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.Random",
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "POST /api/v1/me/passkeys/register/begin",
+            "POST /api/v1/me/passkeys/register/finish",
+            "GET /api/v1/me/passkeys",
+            "DELETE /api/v1/me/passkeys/{credentialId}",
+            "POST /api/v1/auth/passkey/login/begin",
+            "POST /api/v1/auth/passkey/login/finish",
+            "POST /api/v1/security/step-up/passkey/begin",
+            "POST /api/v1/security/step-up/passkey/finish"
+          ]
+        }
+      ]
+    }
+  ]
+}

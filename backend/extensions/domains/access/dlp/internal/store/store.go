@@ -24,6 +24,7 @@ const (
 	colGrants            = "dlp_stepup_grants"
 	colChallenges        = "dlp_stepup_challenges"
 	colSensitivityLabels = "dlp_sensitivity_labels"
+	colScanEvents        = "dlp_scan_events"
 
 	challengeTTL         = 10 * time.Minute
 	maxChallengeAttempts = 5
@@ -101,6 +102,14 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "enabled_rank", Keys: []datastore.IndexKey{{Field: "enabled"}, {Field: "rank", Desc: true}}},
 			},
 		},
+		{
+			Collection: colScanEvents,
+			Indexes: []datastore.IndexSpec{
+				{Name: "eventId_unique", Keys: []datastore.IndexKey{{Field: "eventId"}}, Unique: true},
+				{Name: "createdAt_desc", Keys: []datastore.IndexKey{{Field: "createdAt", Desc: true}}},
+				{Name: "sha256_idx", Keys: []datastore.IndexKey{{Field: "sha256"}}},
+			},
+		},
 	}
 }
 
@@ -110,7 +119,7 @@ func Descriptor() storage.DomainDescriptor {
 		Group:       "access",
 		DefaultRole: storage.RoleData,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
-		Collections: []string{colGrants, colChallenges, colSensitivityLabels},
+		Collections: []string{colGrants, colChallenges, colSensitivityLabels, colScanEvents},
 		Order:       45,
 	}.WithSchemas(Schemas(), nil)
 }
@@ -252,7 +261,7 @@ func (s *Store) CheckStepUp(ctx context.Context, accountID, sessionID, scope, ta
 		st.Collection(colGrants),
 		datastore.And(
 			datastore.Eq("accountId", accountID),
-			datastore.Eq("sessionId", sessionID),
+			datastore.In("sessionId", sessionID, "*"),
 			datastore.Gt("expiresAt", now),
 		),
 		datastore.WithPrimaryRead(),
@@ -299,7 +308,7 @@ func (s *Store) GetStatus(ctx context.Context, accountID, sessionID, clientIP st
 		st.Collection(colGrants),
 		datastore.And(
 			datastore.Eq("accountId", accountID),
-			datastore.Eq("sessionId", sessionID),
+			datastore.In("sessionId", sessionID, "*"),
 			datastore.Gt("expiresAt", now),
 		),
 		datastore.WithPrimaryRead(),

@@ -1,0 +1,7 @@
+{
+  "assistant.disabled": "관리자가 AI 지식 어시스턴트를 비활성화했습니다",
+  "assistant.quota_exceeded": "일일 AI 토큰 사용 한도를 초과했습니다",
+  "assistant.invalid_input": "잘못된 AI 검색 또는 지원 요청입니다",
+  "assistant.llm_failed": "외부 AI 모델 공급자 호출에 실패했습니다",
+  "assistant.internal_error": "AI 지식 엔진 내부 오류가 발생했습니다"
+}

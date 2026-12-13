@@ -1,0 +1,254 @@
+{
+  "format": 2,
+  "id": "domains.ai",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.ai.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.ai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.ai.permissions",
+      "register": "RegisterPermissions",
+      "contributes": [
+        {
+          "to": "in.Permissions",
+          "slot": "rbac.permissions",
+          "major": 1,
+          "ids": [
+            "admin.ai.read",
+            "admin.ai.write"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.ai.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "ai.assistant"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.ai.engine",
+      "register": "BindEngine",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Blobs",
+          "name": "blobs.store",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Metadata",
+          "name": "spaces.metadata-reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ACL",
+          "name": "acl.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.SafeHTTP",
+          "name": "outboundhttp.safe-client",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Enqueuer",
+          "name": "jobs.enqueuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Store",
+          "name": "ai.store",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.Service",
+          "name": "ai.service",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.PublicInfo",
+          "name": "ai.public-info",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.ai.workers",
+      "register": "RegisterWorkers",
+      "requires": [
+        {
+          "to": "in.Service",
+          "name": "ai.service",
+          "range": "1.0"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Listeners",
+          "slot": "domainevents.listeners",
+          "major": 1,
+          "ids": [
+            "ai.assistant.indexer"
+          ]
+        },
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.handlers",
+          "major": 1,
+          "ids": [
+            "ai.index-node",
+            "ai.delete-node"
+          ]
+        },
+        {
+          "to": "in.HeavyHandlers",
+          "slot": "jobs.heavy-handlers",
+          "major": 1,
+          "ids": [
+            "ai.reindex"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.ai.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Service",
+          "name": "ai.service",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Store",
+          "name": "ai.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Enqueuer",
+          "name": "jobs.enqueuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "POST /api/v1/ai/search",
+            "POST /api/v1/ai/ask",
+            "POST /api/v1/ai/assist",
+            "GET /api/v1/ai/usage/me",
+            "GET /api/v1/admin/ai/status",
+            "POST /api/v1/admin/ai/probe",
+            "POST /api/v1/admin/ai/reindex"
+          ]
+        }
+      ]
+    }
+  ]
+}

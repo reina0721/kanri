@@ -1,0 +1,91 @@
+image:
+  registry: ghcr.io/reina0721
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+global:
+  webUrl: https://kb.example.com
+  consoleUrl: https://console.example.com
+  sessionCookieSecure: true
+  databaseMode: postgres
+  databaseUri: ""
+  databaseName: kanri
+  redisUri: ""
+  existingSecret: ""
+
+backend:
+  replicaCount: 2
+  port: 30000
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 75
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+web:
+  replicaCount: 2
+  port: 8080
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+console:
+  replicaCount: 1
+  port: 8080
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+distributed:
+  enabled: false
+  realtimeGateway:
+    replicaCount: 2
+    port: 30001
+  asyncWorker:
+    replicaCount: 2
+    port: 30002
+
+persistence:
+  enabled: true
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  size: 20Gi
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  webHost: kb.example.com
+  consoleHost: console.example.com
+  tls:
+    enabled: true
+    secretName: kanri-tls
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  scrapeTimeout: 10s
+  labels: {}

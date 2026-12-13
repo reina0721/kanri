@@ -1,6 +1,8 @@
 # Kanri Backend Documentation
 
-- [Docker deployment and upgrades](../../deploy/README.md)
+- [Docker deployment, Compose, Helm, and proxies](../../deploy/README.md)
+- [Official Kanri CLI (`kanri-cli`)](../../cli/README.md)
+- [Windows Desktop Sync Client (`desktop-win`)](../../desktop-win/README.md)
 - **Architecture and Specifications**
   - [Backend Architecture Overview](architecture/overview.md)
   - [Multi-Store Topology and Datastore Specification](specs/storage-topology-and-datastore.md)
@@ -13,6 +15,8 @@
   - [ADR: At-Rest Encryption, All-Media Compliance, Audit Hash Chaining, and Knowledge Governance](changelog/adr/2026-12-11-encryption-compliance-siem-and-knowledge-governance.md)
   - [ADR: Cross-Space Governance, Dependency Probes, Async KB Import, Multi-Channel Push/IM, Optional OCR, and Sensitivity Compliance](changelog/adr/2026-12-11-governance-probes-kb-import-im-ocr-and-sensitivity.md)
   - [ADR: Read-Only Office Suite Preview Pipeline, Multi-Engine Orchestration, and Secure Rasterization](changelog/adr/2026-12-12-office-suite-readonly-preview-architecture.md)
+  - [ADR: Windows Desktop Bidirectional Sync Client Architecture and Dynamic Sync Governance](changelog/adr/2026-12-12-windows-desktop-sync-client-architecture.md)
+  - [ADR: Enterprise Identity Federation, Passkeys, Content DLP/Antivirus, ACL-Isolated RAG AI, Cloud-Native Delivery, and Desktop Client Evolution](changelog/adr/2026-12-12-enterprise-identity-dlp-rag-delivery-and-desktop-evolution.md)
 - **Upgrade Guides**
   - [Email Two-Factor Enrollment](changelog/upgrades/v1-email-factor-enrollment.md)
 - **Feature Checklists**
@@ -22,7 +26,8 @@
   - [Backend — Unimplemented Roadmap](plans/backend-features-unimplemented.md)
   - [Web User Client — Implemented Features](plans/web-features-implemented.md)
   - [Web User Client — Unimplemented Roadmap](plans/web-features-unimplemented.md)
-  - [Windows Desktop Client — Feature Checklist](plans/desktop-win-features-unimplemented.md)
+  - [Windows Desktop Client — Implemented Features](plans/desktop-win-features-implemented.md)
+  - [Windows Desktop Client — Unimplemented Roadmap](plans/desktop-win-features-unimplemented.md)
   - [Web Management Console — Implemented Features](plans/console-features-implemented.md)
   - [Web Management Console — Unimplemented Roadmap](plans/console-features-unimplemented.md)
 - **Known Issues and Defect Backlog**

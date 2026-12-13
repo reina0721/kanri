@@ -23,6 +23,8 @@ var (
 	ErrInvalidToken      = errors.New("invalid or expired stream token")
 	ErrContentTooLarge   = errors.New("blob exceeds inline text read limit")
 	ErrUnavailable       = errors.New("storage backend unavailable")
+	ErrIngestionBlocked  = errors.New("blob upload blocked by security or content policy")
+	ErrQuarantined       = errors.New("blob upload was quarantined pending administrator review")
 )
 
 const (
@@ -245,6 +247,24 @@ type RelayUploadStore interface {
 // for streaming ZIP archive downloads without altering structural blobs.store@1 types.
 type BlobOpener interface {
 	OpenBlob(ctx context.Context, sha256 string) (io.ReadCloser, BlobInfo, error)
+}
+
+// QuarantinedBlob is an unnamed struct alias exposed via blobs.quarantine@1.
+type QuarantinedBlob = struct {
+	SHA256    string
+	SizeBytes int64
+	MIMEType  string
+	Reason    string
+	CreatedBy string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+// QuarantineManager is exposed as blobs.quarantine@1 for access/dlp admin triage.
+type QuarantineManager interface {
+	ListQuarantinedBlobs(ctx context.Context, limit int) ([]QuarantinedBlob, error)
+	ReleaseQuarantinedBlob(ctx context.Context, sha256 string, now int64) error
+	PurgeQuarantinedBlob(ctx context.Context, sha256 string) error
 }
 
 // Grants mints and verifies physically isolated preview vs download tokens ("blobs.grants@1").

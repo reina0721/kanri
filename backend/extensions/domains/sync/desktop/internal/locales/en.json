@@ -1,5 +1,8 @@
 {
   "desktop.already_rolled_back": "This sync update has already been rolled back.",
+  "desktop.auth_code_invalid": "Invalid or already used desktop authorization code.",
+  "desktop.auth_disabled": "Desktop browser sign-in is disabled by site policy.",
+  "desktop.auth_session_expired": "This desktop authorization request has expired or was already completed. Please start sign-in again from the desktop client.",
   "desktop.blob_missing": "Some changed files have not finished uploading yet. Please upload missing files before completing sync.",
   "desktop.client_required": "A registered sync client identifier is required by site policy.",
   "desktop.client_revoked": "This desktop sync device has been unlinked or revoked. Please sign in again.",
@@ -12,5 +15,6 @@
   "desktop.offline_disabled": "Mobile offline cache is disabled by site policy.",
   "desktop.plan_expired": "This sync plan has expired or has already been applied. Please re-scan and try again.",
   "desktop.rate_limited": "Too many sync requests. Please wait a moment and try again.",
+  "desktop.sync_disabled": "Desktop folder synchronization is currently disabled by administrator policy.",
   "desktop.unavailable": "Desktop sync service is temporarily unavailable."
 }

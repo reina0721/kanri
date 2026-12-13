@@ -15,6 +15,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
+	"github.com/reina0721/kanri/backend/contracts/infra/ingestion"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
@@ -71,6 +72,12 @@ func RegisterSchema(in SchemaInputs) error {
 	return in.Schemas.AddSchema(iblob.StorageQuotasSchema())
 }
 
+type IngestionGates = store.IngestionGates
+
+func NewIngestionGates() *IngestionGates { return store.NewIngestionGates() }
+
+func IngestionGateID(g ingestion.Gate) string { return store.IngestionGateID(g) }
+
 type StoreInputs struct {
 	Settings   Settings
 	Router     datastore.Router
@@ -78,6 +85,7 @@ type StoreInputs struct {
 	Clock      clock.Source
 	Random     io.Reader
 	RuntimeCfg runtimecfg.Reader
+	Gates      *IngestionGates
 }
 
 type StoreOutputs struct {
@@ -85,6 +93,7 @@ type StoreOutputs struct {
 	Grants      api.Grants
 	ShareGrants api.ShareGrants
 	Inventory   api.InventoryManager
+	Quarantine  api.QuarantineManager
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -100,7 +109,8 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	}
 	st := store.New(in.Router.For(store.OwnerID), in.BlobRouter, signer, in.Clock, in.Settings.MaxFileBytes)
 	st.SetRuntimeCfg(in.RuntimeCfg)
-	return StoreOutputs{Store: st, Grants: st, ShareGrants: st, Inventory: st}, nil
+	st.SetIngestionGates(in.Gates)
+	return StoreOutputs{Store: st, Grants: st, ShareGrants: st, Inventory: st, Quarantine: st}, nil
 }
 
 type HTTPInputs struct {

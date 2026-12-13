@@ -101,3 +101,43 @@ type BootstrapStatusChecker interface {
 type RegistrationPolicyReader interface {
 	GetRegistrationMode(ctx context.Context) (string, error)
 }
+
+// FederatedProvisionInput is an unnamed struct alias exposed via accounts.provisioning@1.
+type FederatedProvisionInput = struct {
+	Email      string
+	Username   string
+	Nickname   string
+	Roles      []string
+	ActorID    string
+	AllowCreate bool
+}
+
+// FederatedAccount is an unnamed struct alias exposed via accounts.provisioning@1.
+type FederatedAccount = struct {
+	AccountID string
+	UID       int64
+	Email     string
+	Roles     []string
+	Created   bool
+	Banned    bool
+}
+
+// FederatedSession is an unnamed struct alias exposed via accounts.provisioning@1.
+type FederatedSession = struct {
+	AccountID string
+	UID       int64
+	SessionID string
+	Token     string
+	ExpiresAt int64
+}
+
+// ProvisioningPort is the structural cross-leaf SPI (accounts.provisioning@1) used by
+// identity/federation and identity/passkeys for JIT provisioning, session issuance, and offboarding.
+type ProvisioningPort interface {
+	LookupAccountByEmail(ctx context.Context, email string) (FederatedAccount, bool, error)
+	LookupAccountByID(ctx context.Context, accountID string) (FederatedAccount, bool, error)
+	EnsureFederatedAccount(ctx context.Context, in FederatedProvisionInput) (FederatedAccount, error)
+	IssueInteractiveSession(ctx context.Context, accountID, userAgent string) (FederatedSession, error)
+	OffboardAccount(ctx context.Context, accountID, reason, actorID string) error
+	ReactivateAccount(ctx context.Context, accountID, actorID string) error
+}

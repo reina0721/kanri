@@ -1,0 +1,7 @@
+{
+  "assistant.disabled": "AI knowledge assistant is disabled by administrator",
+  "assistant.quota_exceeded": "Daily AI token quota exceeded",
+  "assistant.invalid_input": "Invalid AI query or assist request",
+  "assistant.llm_failed": "Upstream AI model provider request failed",
+  "assistant.internal_error": "Internal AI knowledge engine error"
+}

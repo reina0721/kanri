@@ -42,6 +42,8 @@ type teamDoc struct {
 	ParentTeamID    string   `ds:"parentTeamId"`
 	AncestorTeamIDs []string `ds:"ancestorTeamIds"`
 	MemberCount     int64    `ds:"memberCount"`
+	ExternalID      string   `ds:"externalId,omitempty"`
+	Source          string   `ds:"source,omitempty"`
 	CreatedBy       string   `ds:"createdBy"`
 	CreatedAt       int64    `ds:"createdAt"`
 	UpdatedAt       int64    `ds:"updatedAt"`

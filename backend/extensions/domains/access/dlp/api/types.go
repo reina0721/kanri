@@ -23,8 +23,10 @@ const (
 	ScopeDownload  = "download"
 	ScopeACLChange = "acl_change"
 
-	MethodTOTP  = "totp"
-	MethodEmail = "email"
+	MethodTOTP    = "totp"
+	MethodEmail   = "email"
+	MethodPasskey = "passkey"
+	MethodHello   = "windows_hello"
 
 	IPScopeDownload = "download"
 	IPScopeSync     = "sync"
@@ -189,9 +191,67 @@ type RasterPolicyResolver interface {
 	RequiresRasterPreview(ctx context.Context, labelIDs []string) (bool, error)
 }
 
+type CustomContentRule struct {
+	Name     string `json:"name"`
+	Pattern  string `json:"pattern"`
+	Severity string `json:"severity"` // "low" | "medium" | "high" | "critical"
+	Action   string `json:"action"`   // "" (use global mode) | "alert" | "block" | "quarantine"
+}
+
+type ScanFinding struct {
+	Rule     string
+	Category string // "pii" | "secret" | "custom" | "keyword" | "malware"
+	Severity string
+	Snippet  string
+}
+
+type ScanEvent struct {
+	EventID   string
+	Scanner   string // "content_dlp" | "antivirus"
+	SHA256    string
+	Filename  string
+	MIMEType  string
+	SizeBytes int64
+	ActorID   string
+	Action    string // "allow" | "alert" | "block" | "quarantine"
+	Summary   string
+	Findings  []ScanFinding
+	CreatedAt int64
+}
+
+// StepUpGrantResult is an unnamed struct alias exposed via dlp.stepup-grant@1.
+type StepUpGrantResult = struct {
+	Granted   bool
+	ExpiresAt int64
+	Method    string
+}
+
+// StepUpGranter is exposed as dlp.stepup-grant@1 for passkeys and biometric step-up leaves.
+type StepUpGranter interface {
+	IssueStepUpGrant(ctx context.Context, accountID, method string) (StepUpGrantResult, error)
+}
+
+// QuarantinedBlob mirrors blobs.quarantine@1 structurally (zero cross-leaf Go imports).
+type QuarantinedBlob = struct {
+	SHA256    string
+	SizeBytes int64
+	MIMEType  string
+	Reason    string
+	CreatedBy string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+type BlobQuarantineManager interface {
+	ListQuarantinedBlobs(ctx context.Context, limit int) ([]QuarantinedBlob, error)
+	ReleaseQuarantinedBlob(ctx context.Context, sha256 string, now int64) error
+	PurgeQuarantinedBlob(ctx context.Context, sha256 string) error
+}
+
 type Store interface {
 	Evaluator
 	SensitivityResolver
+	StepUpGranter
 	GetStatus(ctx context.Context, accountID, sessionID, clientIP string) (StatusView, error)
 	SendStepUpEmailCode(ctx context.Context, accountID, sessionID string, now int64) (expiresAt int64, err error)
 	VerifyStepUp(ctx context.Context, in VerifyStepUpInput) (StepUpStatus, error)
@@ -201,4 +261,6 @@ type Store interface {
 	CreateSensitivityLabel(ctx context.Context, in CreateSensitivityLabelInput) (SensitivityLabel, error)
 	UpdateSensitivityLabel(ctx context.Context, in UpdateSensitivityLabelInput) (SensitivityLabel, error)
 	DeleteSensitivityLabel(ctx context.Context, labelID string) error
+	RecordScanEvent(ctx context.Context, ev ScanEvent) error
+	ListScanEvents(ctx context.Context, scannerFilter, actionFilter string, limit int) ([]ScanEvent, error)
 }

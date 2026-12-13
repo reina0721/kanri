@@ -36,6 +36,7 @@ import { useHeadingsSection } from '@/features/preview/useHeadingsSection'
 import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft, type LocalDraftRecord } from '@/lib/draftStorage'
+import * as aiAPI from '@/lib/api/ai'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as commentsAPI from '@/lib/api/comments'
 import {
@@ -47,6 +48,7 @@ import {
 import * as linksAPI from '@/lib/api/links'
 import * as nodesAPI from '@/lib/api/nodes'
 import * as recentAPI from '@/lib/api/recent'
+import * as offlineCache from '@/lib/offlineCache'
 import type { BreadcrumbItem, Space, SpaceNode, TextContentPayload } from '@/lib/api/types'
 import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
 import {
@@ -74,6 +76,7 @@ import {
   FileText,
   GitPullRequestDraft,
   History,
+  ListTree,
   Loader2,
   MessageSquare,
   MessageSquarePlus,
@@ -82,9 +85,11 @@ import {
   Save,
   Share2,
   Shield,
+  Sparkles,
   Star,
   Tag,
   Users,
+  WifiOff,
   X,
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -132,6 +137,12 @@ export function DocumentView({
   const commentsEnabled = useSiteConfigStore((s) => s.config.features.commentsEnabled)
   const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
   const collabEnabled = useSiteConfigStore((s) => s.config.features.collabEnabled)
+  const mobileOfflineCacheEnabled = useSiteConfigStore((s) =>
+    Boolean(s.config.features.mobileOfflineCacheEnabled),
+  )
+  const editorAiEnabled = useSiteConfigStore(
+    (s) => Boolean(s.config.ai?.enabled && s.config.ai?.editorAssistEnabled),
+  )
   const rawNodeLock = useLocksStore(
     (s) => s.locksBySpace[space.spaceId]?.[node.nodeId] ?? null,
   )
@@ -153,6 +164,9 @@ export function DocumentView({
   const [changeNote, setChangeNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [servedOffline, setServedOffline] = useState(false)
+  const [mobileTocDrawerOpen, setMobileTocDrawerOpen] = useState(false)
+  const [aiAssisting, setAiAssisting] = useState(false)
 
   // Approval submission state (triggered manually or by spaces.approval_required)
   const [approvalModalOpen, setApprovalModalOpen] = useState(false)
@@ -315,12 +329,29 @@ export function DocumentView({
     async (signal?: AbortSignal) => {
       setLoading(true)
       setLoadError(null)
+      setServedOffline(false)
       try {
         const data = await nodesAPI.readNodeTextContent(space.spaceId, node.nodeId, { signal })
         if (signal?.aborted) return
         setDoc(data)
         setDraft(data.content)
         void recentAPI.recordMyRecent(space.spaceId, node.nodeId, 'view').catch(() => {})
+        void offlineCache.saveOfflineDocument(
+          {
+            spaceId: space.spaceId,
+            nodeId: node.nodeId,
+            name: node.name,
+            content: data.content,
+            mimeType: data.mimeType || 'text/markdown',
+            versionNo: data.versionNo,
+          },
+          {
+            mobileOfflineCacheEnabled,
+            watermarkEnabled: Boolean(data.watermarkEnabled || space.watermarkEnabled),
+            disableDownload: !data.canDownload,
+            canDownload: data.canDownload,
+          },
+        )
         const saved = await loadLocalDraft(space.spaceId, node.nodeId)
         if (!signal?.aborted) {
           if (saved && saved.content !== data.content) {
@@ -331,6 +362,26 @@ export function DocumentView({
         }
       } catch (err) {
         if (signal?.aborted) return
+        if (mobileOfflineCacheEnabled && !space.watermarkEnabled) {
+          const cached = await offlineCache.getOfflineDocument(space.spaceId, node.nodeId)
+          if (cached && !signal?.aborted) {
+            setDoc({
+              nodeId: node.nodeId,
+              name: cached.name,
+              versionNo: cached.versionNo ?? 1,
+              mimeType: cached.mimeType,
+              previewKind: 'text',
+              content: cached.content,
+              sizeBytes: cached.content.length,
+              canEdit: false,
+              canDownload: false,
+              watermarkEnabled: false,
+            })
+            setDraft(cached.content)
+            setServedOffline(true)
+            return
+          }
+        }
         setLoadError(mapApiError(err, t('common.unknownError')).message)
       } finally {
         if (!signal?.aborted) {
@@ -338,8 +389,34 @@ export function DocumentView({
         }
       }
     },
-    [space.spaceId, node.nodeId, t],
+    [space.spaceId, space.watermarkEnabled, node.nodeId, node.name, mobileOfflineCacheEnabled, t],
   )
+
+  const handleEditorAiAssist = async (action: aiAPI.AiAssistAction) => {
+    const content = collabProvider ? collabProvider.getText() : draft
+    if (!content.trim()) return
+    setAiAssisting(true)
+    try {
+      const res = await aiAPI.aiEditorAssist({ action, content })
+      if (action === 'suggest_tags' && res.tags && res.tags.length > 0) {
+        const merged = Array.from(new Set([...tags, ...res.tags]))
+        await persistTags(merged)
+        toast.success(t('ai.tagsAppliedToast', { count: res.tags.length }))
+      } else if (res.result) {
+        const nextText =
+          action === 'summarize'
+            ? `> **${t('ai.summaryHeading')}**\n> ${res.result.replace(/\n/g, '\n> ')}\n\n${content}`
+            : res.result
+        setDraft(nextText)
+        setEditorResetRev((r) => r + 1)
+        toast.success(t('ai.assistDoneToast'))
+      }
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setAiAssisting(false)
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -653,7 +730,7 @@ export function DocumentView({
 
   if (isEditing && canEdit) {
     return (
-      <div className="flex h-[calc(100vh-4rem)] flex-col">
+      <div className="flex h-[calc(100dvh-4rem)] flex-col">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate font-semibold">{node.name}</span>
@@ -693,13 +770,58 @@ export function DocumentView({
                 compact
               />
             )}
-            <Input
+              <Input
               value={changeNote}
               onChange={(e) => setChangeNote(e.target.value)}
               placeholder={t('viewer.changeNotePlaceholder')}
+              aria-label={t('viewer.changeNotePlaceholder')}
               className="h-8 w-52 text-xs sm:w-64"
               data-testid="editor-change-note"
             />
+            {editorAiEnabled && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={aiAssisting}
+                    className="gap-1.5"
+                    data-testid="editor-ai-assist-btn"
+                  >
+                    {aiAssisting ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="size-3.5 text-primary" />
+                    )}
+                    <span className="hidden sm:inline">{t('ai.editorAssistLabel')}</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    onClick={() => void handleEditorAiAssist('summarize')}
+                    data-testid="editor-ai-summarize"
+                  >
+                    {t('ai.assistSummarize')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    onClick={() => void handleEditorAiAssist('polish')}
+                    data-testid="editor-ai-polish"
+                  >
+                    {t('ai.assistPolish')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="cursor-pointer"
+                    onClick={() => void handleEditorAiAssist('suggest_tags')}
+                    data-testid="editor-ai-tags"
+                  >
+                    {t('ai.assistSuggestTags')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             {!collabMode && (
               <Button
                 size="sm"
@@ -742,7 +864,18 @@ export function DocumentView({
           </div>
         </div>
 
-        {locksEnabled && activeLock && (
+        {servedOffline && (
+        <div
+          role="status"
+          data-testid="doc-offline-readonly-banner"
+          className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+        >
+          <WifiOff className="size-3.5 shrink-0" />
+          <span>{t('pwa.offlineReadOnlyBanner')}</span>
+        </div>
+      )}
+
+      {locksEnabled && activeLock && (
           <div className="border-b px-4 py-1.5">
             <LockBadgeBar
               spaceId={space.spaceId}
@@ -990,6 +1123,7 @@ export function DocumentView({
             variant="ghost"
             onClick={() => void handleToggleStar()}
             title={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
+            aria-label={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
             data-testid="doc-star-btn"
           >
             <Star
@@ -1171,6 +1305,17 @@ export function DocumentView({
         </div>
       </div>
 
+      {servedOffline && (
+        <div
+          role="status"
+          data-testid="doc-offline-readonly-banner"
+          className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+        >
+          <WifiOff className="size-3.5 shrink-0" />
+          <span>{t('pwa.offlineReadOnlyBanner')}</span>
+        </div>
+      )}
+
       {locksEnabled && activeLock && (
         <LockBadgeBar
           spaceId={space.spaceId}
@@ -1255,6 +1400,55 @@ export function DocumentView({
         loading={backlinksQ.isLoading}
         onCreateMissingPage={canCreateSibling ? (title) => void handleCreateMissingPage(title) : undefined}
       />
+
+      {/* Mobile / Tablet (<1280px) floating TOC button & slide-over drawer */}
+      {isMd && tocEntries.length > 0 && (
+        <>
+          <Button
+            type="button"
+            size="icon"
+            variant="secondary"
+            onClick={() => setMobileTocDrawerOpen(true)}
+            aria-label={t('a11y.openToc')}
+            data-testid="doc-floating-toc-btn"
+            className="fixed bottom-6 right-6 z-40 h-11 w-11 rounded-full shadow-lg xl:hidden print:hidden"
+          >
+            <ListTree className="size-5" />
+          </Button>
+          {mobileTocDrawerOpen && (
+            <div
+              className="fixed inset-0 z-50 flex justify-end bg-black/40 xl:hidden"
+              onClick={() => setMobileTocDrawerOpen(false)}
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('a11y.openToc')}
+              data-testid="doc-mobile-toc-drawer"
+            >
+              <div
+                className="flex h-full w-72 max-w-[85vw] flex-col border-l bg-background shadow-xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between border-b px-4 py-3">
+                  <span className="text-sm font-semibold">{t('a11y.openToc')}</span>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-7 w-7"
+                    onClick={() => setMobileTocDrawerOpen(false)}
+                    aria-label={t('common.close')}
+                  >
+                    <X className="size-4" />
+                  </Button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                  <TocSidePanel sections={[headingsSection]} />
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   )
 }

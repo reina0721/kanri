@@ -1,5 +1,8 @@
 {
   "desktop.already_rolled_back": "本次同步更新已經撤回，無需重複操作。",
+  "desktop.auth_code_invalid": "桌面端授權碼無效或已被使用。",
+  "desktop.auth_disabled": "站點原則目前已停用桌面端瀏覽器一鍵登入。",
+  "desktop.auth_session_expired": "該桌面端授權請求已過期或已完成，請從桌面用戶端重新發起登入。",
   "desktop.blob_missing": "部分變更檔案尚未上傳完成，請先上傳缺失檔案後再完成同步。",
   "desktop.client_required": "站點原則要求提供已註冊的同步用戶端識別碼。",
   "desktop.client_revoked": "該桌面同步裝置已被解除綁定或撤銷，請重新登入授權。",
@@ -12,5 +15,6 @@
   "desktop.offline_disabled": "站點原則目前已停用行動端離線快取。",
   "desktop.plan_expired": "該同步計畫已過期或已提交，請重新掃描後再同步。",
   "desktop.rate_limited": "同步請求過於頻繁，請稍後再試。",
+  "desktop.sync_disabled": "管理員原則目前已停用桌面同步功能。",
   "desktop.unavailable": "桌面同步服務暫時無法使用。"
 }

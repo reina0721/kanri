@@ -12,6 +12,8 @@ import {
   Settings2,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
+  UserCog,
   Users,
   Webhook,
 } from 'lucide-react'
@@ -71,6 +73,14 @@ export function useKanriNavGroups(): NavGroup[] {
     {
       item: { title: t('nav.dlp'), url: '/dlp', icon: ShieldAlert },
       anyOf: ['admin.dlp.read', 'admin.dlp.write'],
+    },
+    {
+      item: { title: t('nav.identity'), url: '/identity', icon: UserCog },
+      anyOf: ['admin.identity.read', 'admin.identity.write'],
+    },
+    {
+      item: { title: t('nav.ai'), url: '/ai', icon: Sparkles },
+      anyOf: ['admin.ai.read', 'admin.ai.write'],
     },
     {
       item: { title: t('nav.webhooks'), url: '/webhooks', icon: Webhook },
@@ -144,6 +154,8 @@ export const sidebarData = {
       title: 'Security & Ops',
       items: [
         { title: 'DLP Policy Center', url: '/dlp' as const, icon: ShieldAlert },
+        { title: 'Identity & SSO', url: '/identity' as const, icon: UserCog },
+        { title: 'AI Knowledge Engine', url: '/ai' as const, icon: Sparkles },
         { title: 'Webhooks', url: '/webhooks' as const, icon: Webhook },
         { title: 'RBAC', url: '/rbac' as const, icon: KeyRound },
         { title: 'Audit Logs', url: '/audit-logs' as const, icon: FileText },

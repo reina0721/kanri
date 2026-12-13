@@ -44,7 +44,12 @@
       "passwordRequireLowercase": true,
       "passwordRequireDigit": false,
       "passwordRequireSymbol": false,
-      "requireMfaForAllUsers": true
+      "requireMfaForAllUsers": true,
+      "ssoEnabled": false,
+      "forceSsoLogin": false,
+      "ldapEnabled": false,
+      "ssoProviders": [],
+      "passkeysEnabled": false
     },
     "storage": {
       "globalMaxFileBytes": 46137344
@@ -81,6 +86,47 @@
     },
     "realtime": {
       "heartbeatSeconds": 39
+    },
+    "sync": {
+      "desktopSyncEnabled": true,
+      "allowBrowserAuth": true,
+      "defaultSyncMode": "manual",
+      "allowAutoSync": true,
+      "autoSyncDebounceMs": 3000,
+      "fullScanIntervalMinutes": 15,
+      "pollFallbackSeconds": 30,
+      "ignoredFilenamePatterns": [
+        ".DS_Store",
+        "Thumbs.db",
+        "desktop.ini",
+        "._*",
+        "~$*",
+        "*.tmp"
+      ],
+      "allowSelectiveSubtreePull": true,
+      "requireRegisteredClientId": false,
+      "multipartThresholdMb": 16,
+      "multipartChunkSizeMb": 8,
+      "maxConcurrentUploads": 4,
+      "maxConcurrentDownloads": 4,
+      "maxUploadRateKbps": 0,
+      "maxDownloadRateKbps": 0,
+      "maxOpsPerBatch": 2000,
+      "remoteWipePolicy": "prompt",
+      "desktopUpdateChannel": "stable",
+      "allowWindowsServiceMode": true,
+      "allowExplorerIntegration": true,
+      "allowOnDemandHydration": true,
+      "defaultHydrationMode": "full",
+      "allowMultiAccount": true,
+      "allowWindowsHelloUnlock": true,
+      "windowsHelloCacheMinutes": 15
+    },
+    "ai": {
+      "enabled": false,
+      "semanticSearchEnabled": false,
+      "ragEnabled": false,
+      "editorAssistEnabled": false
     },
     "features": {
       "fulltextSearchEnabled": true,

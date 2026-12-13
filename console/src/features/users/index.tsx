@@ -475,6 +475,15 @@ export function UsersPage() {
             {t('users.statusLocked')}
           </Badge>
         )}
+        {u.lifecycleState === 'memorialized' && (
+          <Badge
+            variant='secondary'
+            className='text-[11px] text-purple-700 dark:text-purple-300'
+            data-testid={`user-memorialized-${u.username}`}
+          >
+            {t('users.statusMemorialized')}
+          </Badge>
+        )}
       </div>
     )
   }

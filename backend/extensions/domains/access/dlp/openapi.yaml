@@ -260,3 +260,85 @@ paths:
           description: Sensitivity label deleted
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/dlp/scans:
+    get:
+      operationId: adminListDLPScanEvents
+      summary: List recent content DLP and antivirus upload scan audit events
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: scanner
+          in: query
+          schema:
+            type: string
+            enum: [content_dlp, antivirus]
+        - name: action
+          in: query
+          schema:
+            type: string
+            enum: [allow, alert, block, quarantine]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Recent DLP and antivirus scan events
+  /api/v1/admin/dlp/av/probe:
+    post:
+      operationId: adminProbeDLPAntivirus
+      summary: Test live connectivity and latency against the configured ClamAV or ICAP antivirus engine
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Antivirus probe connectivity result
+  /api/v1/admin/dlp/quarantine:
+    get:
+      operationId: adminListDLPQuarantine
+      summary: List blobs currently held in security quarantine pending administrator review
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Quarantined blobs
+  /api/v1/admin/dlp/quarantine/{sha256}/release:
+    post:
+      operationId: adminReleaseDLPQuarantine
+      summary: Release a quarantined blob back to ready state after administrator review
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: sha256
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Blob released to ready
+  /api/v1/admin/dlp/quarantine/{sha256}:
+    delete:
+      operationId: adminPurgeDLPQuarantine
+      summary: Permanently purge a quarantined blob from object storage and catalog
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: sha256
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Quarantined blob purged

@@ -48,7 +48,8 @@ export default function UserMenu() {
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="user-menu__dropdown-trigger flex items-center gap-2 rounded-full p-0.5 focus:outline-none"
+            className="user-menu__dropdown-trigger flex items-center gap-2 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={t('a11y.userMenu')}
             data-testid="user-menu-trigger"
           >
             <Avatar className="user-menu__avatar h-8 w-8">

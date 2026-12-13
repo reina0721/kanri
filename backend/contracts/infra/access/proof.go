@@ -11,9 +11,10 @@ import (
 type AuthMethod string
 
 const (
-	AuthCookie AuthMethod = "cookie"
-	AuthBearer AuthMethod = "bearer"
-	AuthPAT    AuthMethod = "pat"
+	AuthCookie         AuthMethod = "cookie"
+	AuthBearer         AuthMethod = "bearer"
+	AuthPAT            AuthMethod = "pat"
+	AuthServiceAccount AuthMethod = "service_account"
 )
 
 const (
@@ -52,9 +53,14 @@ func (p Principal) Scopes() []string {
 	return strings.Fields(p.ScopeList)
 }
 
+// IsScopedToken reports whether the principal authenticated with a scoped non-session token (PAT or OAuth2 Service Account).
+func (p Principal) IsScopedToken() bool {
+	return p.AuthMethod == AuthPAT || p.AuthMethod == AuthServiceAccount
+}
+
 // HasScope reports whether the principal holds scope (Cookie/Bearer session principals hold all user scopes).
 func (p Principal) HasScope(scope string) bool {
-	if scope == "" || p.AuthMethod != AuthPAT {
+	if scope == "" || !p.IsScopedToken() {
 		return true
 	}
 	for _, s := range strings.Fields(p.ScopeList) {
@@ -124,6 +130,10 @@ type DirectPermissionCheck func(ctx context.Context, principal Principal, permis
 
 // PATResolver verifies a personal access token (e.g. "kr_pat_...") and returns a scoped Principal.
 type PATResolver func(ctx context.Context, rawToken string) (Principal, bool, error)
+
+// ServiceTokenResolver verifies an OAuth 2.0 client-credentials / service-account token (e.g. "kr_sa_...")
+// and returns a non-human scoped Principal.
+type ServiceTokenResolver func(ctx context.Context, rawToken string) (Principal, bool, error)
 
 // CapabilityDecision describes a fine-grained single-capability restriction outcome
 // (for example restricting "danmaku", "profile_edit", "dm", "comment", or "recommend_demote").

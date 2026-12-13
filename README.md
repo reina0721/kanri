@@ -4,11 +4,11 @@ Kanri is a knowledge and document workspace built for teams and organizations. U
 
 ## Docker deployment
 
-[Kanri v0.1.0-rc.7](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.7) is a Linux preview for AMD64 and ARM64. Each service has a single install and upgrade command. The commands fetch prebuilt GitHub Release assets and verify their checksums.
+[Kanri v0.1.0-rc.8](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.8) is a Linux preview for AMD64 and ARM64. Each service has a single install and upgrade command. The commands fetch prebuilt GitHub Release assets and verify their checksums.
 
 [Backend](deploy/README.md#后端) · [Console](deploy/README.md#console) · [Web](deploy/README.md#web) · [Options and defaults](deploy/README.md#参数) · [HTTPS across hosts](deploy/README.md#跨服务器与直接-https)
 
-Run the same command to refresh the latest preview, select `--version stable` for a stable release, or use `--version v0.1.0-rc.7` to pin a version. Keep the backend data directory across upgrades. The Console setup wizard creates the first administrator.
+Run the same command to refresh the latest preview, select `--version stable` for a stable release, or use `--version v0.1.0-rc.8` to pin a version. Keep the backend data directory across upgrades. The Console setup wizard creates the first administrator.
 
 The [release workflow](.github/workflows/release.yml) builds and tests `main`. Tags on its history select the [release channel](deploy/README.md#发布渠道). A tag such as `v1.2.3` publishes a stable release. A tag such as `v1.2.3-rc.1` publishes a prerelease.
 
@@ -16,9 +16,10 @@ The [release workflow](.github/workflows/release.yml) builds and tests `main`. T
 
 ```mermaid
 flowchart LR
-    Web["web/\nUser Workspace"] --> Server["cmd/server\nREST API & Streaming Gates"]
-    Console["console/\nAdmin Console (/storage, /acl, /system)"] --> Server
-    Desktop["Desktop Sync Clients\n(kr_pat_ Scoped Tokens)"] --> Server
+    Web["web/\nUser Workspace + PWA"] --> Server["cmd/server\nREST API & Streaming Gates"]
+    Console["console/\nAdmin Console (/identity, /dlp, /ai, /storage)"] --> Server
+    Desktop["desktop-win/\nWails v3 Windows Sync Client + kanri-syncd"] --> Server
+    CLI["cli/\nkanri-cli Automation Client"] --> Server
     Server --> Reg["system/storage\nTopology Registry & Routers"]
     Reg --> ConfigDB["config role\nconfig.db (SQLite / PG / Mongo)"]
     Reg --> DataDB["data & jobs roles\ndata.db (SQLite / PG / Mongo)"]
@@ -34,13 +35,16 @@ flowchart LR
 - **Desktop Folder Sync**: Desktop clients scan local deltas, deduplicate by SHA-256, run pre-flight ACL and conflict checks (`plan`), and commit batches atomically into a single space revision with one-click rollback.
 - **Fine-Grained ACL Engine**: Permissions apply to Space, Folder, or Single File for users, hierarchical teams, or all authenticated members—supporting 12 atomic capabilities, 7 built-in customizable presets, explicit-deny-wins, inheritance breaking (`inheritParent: false`), implicit path traversal (`traverseOnly: true`), and an Explain diagnostic endpoint.
 - **Isolated Preview and Download Gates**: Preview streams (`GET /api/v1/storage/preview/{token}`) use short-lived HMAC tokens (`Cache-Control: no-store`, `Content-Disposition: inline`) cryptographically separated from download streams (`GET /api/v1/storage/download/{token}`) and desktop sync pulls.
+- **Enterprise Identity, Content DLP, and Optional AI**: Supports OIDC, SAML 2.0, LDAP/AD, SCIM 2.0 directory sync, WebAuthn Passkeys, controlled external guests, OAuth 2.0 service accounts, content-level DLP and ClamAV/ICAP upload quarantine gates, and optional ACL-isolated hybrid semantic search and RAG via pure-Go HNSW or Qdrant.
 
 ## Repository Layout
 
-- `deploy/`: [Standalone Docker installers, parameters and upgrade guidance](deploy/README.md).
-- `backend/`: Pure-Go (`CGO_ENABLED=0`) modular backend with four-quadrant extension leaves, 6 static catalog profiles, 5 executables, 53 architecture guard tests, and multi-store E2E tests.
-- `console/`: Web management console covering bootstrap & setup wizards, employee lifecycle (CSV bulk import & 5-step offboarding), drag-and-drop org tree, space governance, ACL tree & Explain graph, desktop sync fleet, RBAC templates, compliance & sensitivity labels, audit exports, capacity & GC telemetry, Office preview policy & diagnostics, cluster/probe monitoring, data maintenance, system updates, and visual multi-store topology (`/storage`).
-- `web/`: End-user knowledge workspace client featuring personal workbench, implicit-traversal directory tree, strictly read-only multi-format online viewers (Markdown, PDF canvas/secure raster, image lightbox, CSV/code, Office Suite Word/Excel/PowerPoint, email `.eml`/`.msg`, EPUB) with anti-download watermark shield, inline Markdown/code editor with 409 conflict merge, deduplicated resumable folder/file uploads, version semantic diff & restore, comments, checkout locks, activity stream, trash recovery, file/folder shares, employee-picker ACL drawer with Explain diagnostics, `Ctrl+K` command palette, self-service 2FA/PAT/sync-device settings, realtime WS/SSE updates, 5-locale i18n, and dynamic runtime configuration via `GET /api/v1/site/config`.
+- `deploy/`: [Standalone Docker installers, five-service Dockerfiles, Compose profiles, Helm chart, and reverse-proxy templates](deploy/README.md).
+- `cli/`: [Official cross-platform `kanri-cli`](cli/README.md) supporting PAT and OAuth 2.0 service-account auth, CAS-deduplicated CI publishing, KB imports, and maintenance commands.
+- `backend/`: Pure-Go (`CGO_ENABLED=0`) modular backend with four-quadrant extension leaves, 6 static catalog profiles, 5 executables, architecture guard tests, and multi-store E2E tests.
+- `console/`: Web management console covering bootstrap & setup wizards, employee lifecycle (CSV bulk import, memorialization & 5-step offboarding), enterprise identity federation (`/identity`), drag-and-drop org tree, space governance, ACL tree & Explain graph, desktop sync fleet, RBAC templates, compliance & sensitivity labels, content DLP/antivirus quarantine (`/dlp`), AI engine administration (`/ai`), audit exports, capacity & GC telemetry, Office preview policy & diagnostics, cluster/probe monitoring, data maintenance, system updates, and visual multi-store topology (`/storage`).
+- `web/`: End-user knowledge workspace client featuring personal workbench, implicit-traversal directory tree, strictly read-only multi-format online viewers (Markdown, PDF canvas/secure raster, image lightbox, CSV/code, Office Suite Word/Excel/PowerPoint, email `.eml`/`.msg`, EPUB) with anti-download watermark shield, inline Markdown/code editor with AI assist and 409 conflict merge, deduplicated resumable folder/file uploads, external KB import wizard, version semantic diff & restore, comments, checkout locks, activity stream, trash recovery, file/folder shares, employee-picker ACL drawer with Explain diagnostics, `Ctrl+K` command palette, optional AI knowledge assistant drawer, SSO/Passkey login and Step-Up 2FA, PWA install with policy-compliant offline read-only cache, mobile responsive TOC and a11y navigation, `/auth/desktop` PKCE approval, realtime WS/SSE updates, 5-locale i18n, and dynamic runtime configuration via `GET /api/v1/site/config`.
+- `desktop-win/`: [Windows desktop sync client and background daemon](desktop-win/README.md) built with Wails v3 (`CGO_ENABLED=0`), React 19 floating tray UI, SQLite WAL state, Windows Credential Manager, RFC 8252 browser PKCE login, NTFS FileIndex move detection, Files On-Demand cloud hydration, multi-account concurrent profiles, Windows Hello biometric unlock, resumable transfers, visual conflict resolution, Explorer context menu and Cloud Files badges, pure-Go `kanri-pack` NSIS/MSI/MSIX packaging, and dynamic `sync.clients` policy governance.
 - `backend/docs/`:
   - [Architecture Overview](backend/docs/architecture/overview.md)
   - [Multi-Store Topology and Datastore Spec](backend/docs/specs/storage-topology-and-datastore.md)
@@ -49,7 +53,8 @@ flowchart LR
   - [Backend Unimplemented Roadmap](backend/docs/plans/backend-features-unimplemented.md)
   - [Web User Client Implemented Features](backend/docs/plans/web-features-implemented.md)
   - [Web User Client Roadmap](backend/docs/plans/web-features-unimplemented.md)
-  - [Windows Desktop Client Checklist](backend/docs/plans/desktop-win-features-unimplemented.md)
+  - [Windows Desktop Client Implemented Features](backend/docs/plans/desktop-win-features-implemented.md)
+  - [Windows Desktop Client Roadmap](backend/docs/plans/desktop-win-features-unimplemented.md)
   - [Web Management Console Implemented Features](backend/docs/plans/console-features-implemented.md)
   - [Web Management Console Checklist](backend/docs/plans/console-features-unimplemented.md)
   - [Known Issues](backend/docs/plans/known-issues.md)

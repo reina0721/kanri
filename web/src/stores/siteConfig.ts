@@ -50,6 +50,8 @@ export const useSiteConfigStore = create<SiteConfigState>((set, get) => ({
       pats: { ...DEFAULT_PUBLIC_SITE_CONFIG.pats, ...(config.pats ?? {}) },
       preview: { ...DEFAULT_PUBLIC_SITE_CONFIG.preview, ...(config.preview ?? {}) },
       realtime: { ...DEFAULT_PUBLIC_SITE_CONFIG.realtime, ...(config.realtime ?? {}) },
+      sync: { ...DEFAULT_PUBLIC_SITE_CONFIG.sync, ...(config.sync ?? {}) },
+      ai: { ...DEFAULT_PUBLIC_SITE_CONFIG.ai, ...(config.ai ?? {}) },
       features: { ...DEFAULT_PUBLIC_SITE_CONFIG.features, ...(config.features ?? {}) },
     }
     applyBrandingToDocument(merged)

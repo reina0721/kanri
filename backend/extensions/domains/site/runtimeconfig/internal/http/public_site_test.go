@@ -236,7 +236,7 @@ func TestPublicSiteConfigContract(t *testing.T) {
 	if err := json.Unmarshal(render(), &res); err != nil {
 		t.Fatal(err)
 	}
-	if res.Data.Auth.AllowMagicLinkLogin || res.Data.Features != (siteFeaturesPolicyDTO{}) || res.Data.PATs.Enabled || res.Data.Preview.Enabled {
+	if res.Data.Auth.AllowMagicLinkLogin || res.Data.Features != (siteFeaturesPolicyDTO{}) || res.Data.PATs.Enabled || res.Data.Preview.Enabled || res.Data.Sync.DesktopSyncEnabled {
 		t.Fatalf("a missing extension was advertised: %+v", res.Data)
 	}
 

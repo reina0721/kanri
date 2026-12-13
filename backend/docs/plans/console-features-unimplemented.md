@@ -4,13 +4,4 @@
 
 ---
 
-## P1 — 企业级身份联邦配置台
-
-- [ ] **企业身份联邦与目录同步配置台**
-  - 新增 SSO / IdP 配置向导（OIDC、SAML 2.0、LDAP/AD、SCIM 2.0 令牌与同步日志）、属性与部门自动映射规则、外部访客账号与 OAuth 2.0 服务账号管理。
-  - 补齐后端已有的自助注册策略（`PUT /api/v1/admin/auth/registration-policy`）与员工账号归档策略管理界面。
-
-## P2 — 可选 AI 引擎管理台
-
-- [ ] **AI 知识引擎管理台**
-  - OCR 引擎探活与配置已交付于系统诊断中心（见 [console-features-implemented.md](console-features-implemented.md)）；后续补充可选向量索引与 LLM 端点配置、连通性测试、按空间启用白名单、调用配额与脱敏策略管理界面。
+所有既定 P0–P2 阶段控制台能力已全部实现并迁移至 [console-features-implemented.md](console-features-implemented.md)。

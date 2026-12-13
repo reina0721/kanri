@@ -28,10 +28,12 @@ import { Route as AuthenticatedStorageIndexRouteImport } from './routes/_authent
 import { Route as AuthenticatedSpacesIndexRouteImport } from './routes/_authenticated/spaces/index'
 import { Route as AuthenticatedSharesIndexRouteImport } from './routes/_authenticated/shares/index'
 import { Route as AuthenticatedRbacIndexRouteImport } from './routes/_authenticated/rbac/index'
+import { Route as AuthenticatedIdentityIndexRouteImport } from './routes/_authenticated/identity/index'
 import { Route as AuthenticatedGovernanceIndexRouteImport } from './routes/_authenticated/governance/index'
 import { Route as AuthenticatedDlpIndexRouteImport } from './routes/_authenticated/dlp/index'
 import { Route as AuthenticatedComplianceIndexRouteImport } from './routes/_authenticated/compliance/index'
 import { Route as AuthenticatedAuditLogsIndexRouteImport } from './routes/_authenticated/audit-logs/index'
+import { Route as AuthenticatedAiIndexRouteImport } from './routes/_authenticated/ai/index'
 import { Route as AuthenticatedAclIndexRouteImport } from './routes/_authenticated/acl/index'
 
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
@@ -134,6 +136,12 @@ const AuthenticatedRbacIndexRoute = AuthenticatedRbacIndexRouteImport.update({
   path: '/rbac/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedIdentityIndexRoute =
+  AuthenticatedIdentityIndexRouteImport.update({
+    id: '/identity/',
+    path: '/identity/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedGovernanceIndexRoute =
   AuthenticatedGovernanceIndexRouteImport.update({
     id: '/governance/',
@@ -157,6 +165,11 @@ const AuthenticatedAuditLogsIndexRoute =
     path: '/audit-logs/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAiIndexRoute = AuthenticatedAiIndexRouteImport.update({
+  id: '/ai/',
+  path: '/ai/',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedAclIndexRoute = AuthenticatedAclIndexRouteImport.update({
   id: '/acl/',
   path: '/acl/',
@@ -174,10 +187,12 @@ export interface FileRoutesByFullPath {
   '/500': typeof errors500Route
   '/503': typeof errors503Route
   '/acl/': typeof AuthenticatedAclIndexRoute
+  '/ai/': typeof AuthenticatedAiIndexRoute
   '/audit-logs/': typeof AuthenticatedAuditLogsIndexRoute
   '/compliance/': typeof AuthenticatedComplianceIndexRoute
   '/dlp/': typeof AuthenticatedDlpIndexRoute
   '/governance/': typeof AuthenticatedGovernanceIndexRoute
+  '/identity/': typeof AuthenticatedIdentityIndexRoute
   '/rbac/': typeof AuthenticatedRbacIndexRoute
   '/shares/': typeof AuthenticatedSharesIndexRoute
   '/spaces/': typeof AuthenticatedSpacesIndexRoute
@@ -199,10 +214,12 @@ export interface FileRoutesByTo {
   '/503': typeof errors503Route
   '/': typeof AuthenticatedIndexRoute
   '/acl': typeof AuthenticatedAclIndexRoute
+  '/ai': typeof AuthenticatedAiIndexRoute
   '/audit-logs': typeof AuthenticatedAuditLogsIndexRoute
   '/compliance': typeof AuthenticatedComplianceIndexRoute
   '/dlp': typeof AuthenticatedDlpIndexRoute
   '/governance': typeof AuthenticatedGovernanceIndexRoute
+  '/identity': typeof AuthenticatedIdentityIndexRoute
   '/rbac': typeof AuthenticatedRbacIndexRoute
   '/shares': typeof AuthenticatedSharesIndexRoute
   '/spaces': typeof AuthenticatedSpacesIndexRoute
@@ -226,10 +243,12 @@ export interface FileRoutesById {
   '/(errors)/503': typeof errors503Route
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/acl/': typeof AuthenticatedAclIndexRoute
+  '/_authenticated/ai/': typeof AuthenticatedAiIndexRoute
   '/_authenticated/audit-logs/': typeof AuthenticatedAuditLogsIndexRoute
   '/_authenticated/compliance/': typeof AuthenticatedComplianceIndexRoute
   '/_authenticated/dlp/': typeof AuthenticatedDlpIndexRoute
   '/_authenticated/governance/': typeof AuthenticatedGovernanceIndexRoute
+  '/_authenticated/identity/': typeof AuthenticatedIdentityIndexRoute
   '/_authenticated/rbac/': typeof AuthenticatedRbacIndexRoute
   '/_authenticated/shares/': typeof AuthenticatedSharesIndexRoute
   '/_authenticated/spaces/': typeof AuthenticatedSpacesIndexRoute
@@ -253,10 +272,12 @@ export interface FileRouteTypes {
     | '/500'
     | '/503'
     | '/acl/'
+    | '/ai/'
     | '/audit-logs/'
     | '/compliance/'
     | '/dlp/'
     | '/governance/'
+    | '/identity/'
     | '/rbac/'
     | '/shares/'
     | '/spaces/'
@@ -278,10 +299,12 @@ export interface FileRouteTypes {
     | '/503'
     | '/'
     | '/acl'
+    | '/ai'
     | '/audit-logs'
     | '/compliance'
     | '/dlp'
     | '/governance'
+    | '/identity'
     | '/rbac'
     | '/shares'
     | '/spaces'
@@ -304,10 +327,12 @@ export interface FileRouteTypes {
     | '/(errors)/503'
     | '/_authenticated/'
     | '/_authenticated/acl/'
+    | '/_authenticated/ai/'
     | '/_authenticated/audit-logs/'
     | '/_authenticated/compliance/'
     | '/_authenticated/dlp/'
     | '/_authenticated/governance/'
+    | '/_authenticated/identity/'
     | '/_authenticated/rbac/'
     | '/_authenticated/shares/'
     | '/_authenticated/spaces/'
@@ -466,6 +491,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRbacIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/identity/': {
+      id: '/_authenticated/identity/'
+      path: '/identity'
+      fullPath: '/identity/'
+      preLoaderRoute: typeof AuthenticatedIdentityIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/governance/': {
       id: '/_authenticated/governance/'
       path: '/governance'
@@ -494,6 +526,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAuditLogsIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/ai/': {
+      id: '/_authenticated/ai/'
+      path: '/ai'
+      fullPath: '/ai/'
+      preLoaderRoute: typeof AuthenticatedAiIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/acl/': {
       id: '/_authenticated/acl/'
       path: '/acl'
@@ -507,10 +546,12 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedAclIndexRoute: typeof AuthenticatedAclIndexRoute
+  AuthenticatedAiIndexRoute: typeof AuthenticatedAiIndexRoute
   AuthenticatedAuditLogsIndexRoute: typeof AuthenticatedAuditLogsIndexRoute
   AuthenticatedComplianceIndexRoute: typeof AuthenticatedComplianceIndexRoute
   AuthenticatedDlpIndexRoute: typeof AuthenticatedDlpIndexRoute
   AuthenticatedGovernanceIndexRoute: typeof AuthenticatedGovernanceIndexRoute
+  AuthenticatedIdentityIndexRoute: typeof AuthenticatedIdentityIndexRoute
   AuthenticatedRbacIndexRoute: typeof AuthenticatedRbacIndexRoute
   AuthenticatedSharesIndexRoute: typeof AuthenticatedSharesIndexRoute
   AuthenticatedSpacesIndexRoute: typeof AuthenticatedSpacesIndexRoute
@@ -525,10 +566,12 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedAclIndexRoute: AuthenticatedAclIndexRoute,
+  AuthenticatedAiIndexRoute: AuthenticatedAiIndexRoute,
   AuthenticatedAuditLogsIndexRoute: AuthenticatedAuditLogsIndexRoute,
   AuthenticatedComplianceIndexRoute: AuthenticatedComplianceIndexRoute,
   AuthenticatedDlpIndexRoute: AuthenticatedDlpIndexRoute,
   AuthenticatedGovernanceIndexRoute: AuthenticatedGovernanceIndexRoute,
+  AuthenticatedIdentityIndexRoute: AuthenticatedIdentityIndexRoute,
   AuthenticatedRbacIndexRoute: AuthenticatedRbacIndexRoute,
   AuthenticatedSharesIndexRoute: AuthenticatedSharesIndexRoute,
   AuthenticatedSpacesIndexRoute: AuthenticatedSpacesIndexRoute,

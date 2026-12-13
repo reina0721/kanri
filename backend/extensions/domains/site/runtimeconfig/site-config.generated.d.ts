@@ -67,6 +67,16 @@ export interface components {
                 passwordRequireDigit: boolean;
                 passwordRequireSymbol: boolean;
                 requireMfaForAllUsers: boolean;
+                ssoEnabled?: boolean;
+                forceSsoLogin?: boolean;
+                ldapEnabled?: boolean;
+                ssoProviders?: {
+                    providerId: string;
+                    kind: string;
+                    preset?: string;
+                    name: string;
+                }[];
+                passkeysEnabled?: boolean;
             };
             storage: {
                 /** Format: int64 */
@@ -108,6 +118,46 @@ export interface components {
             };
             realtime: {
                 heartbeatSeconds: number;
+            };
+            sync: {
+                desktopSyncEnabled: boolean;
+                allowBrowserAuth: boolean;
+                /** @enum {string} */
+                defaultSyncMode: "manual" | "auto";
+                allowAutoSync: boolean;
+                autoSyncDebounceMs: number;
+                fullScanIntervalMinutes: number;
+                pollFallbackSeconds: number;
+                ignoredFilenamePatterns: string[];
+                allowSelectiveSubtreePull: boolean;
+                requireRegisteredClientId: boolean;
+                multipartThresholdMb: number;
+                multipartChunkSizeMb: number;
+                maxConcurrentUploads: number;
+                maxConcurrentDownloads: number;
+                maxUploadRateKbps: number;
+                maxDownloadRateKbps: number;
+                maxOpsPerBatch: number;
+                /** @enum {string} */
+                remoteWipePolicy: "prompt" | "wipe_metadata_only" | "wipe_local_files";
+                desktopMinAppVersion?: string;
+                /** @enum {string} */
+                desktopUpdateChannel: "stable" | "preview" | "disabled";
+                desktopUpdateFeedUrl?: string;
+                allowWindowsServiceMode: boolean;
+                allowExplorerIntegration: boolean;
+                allowOnDemandHydration?: boolean;
+                /** @enum {string} */
+                defaultHydrationMode?: "full" | "on_demand";
+                allowMultiAccount?: boolean;
+                allowWindowsHelloUnlock?: boolean;
+                windowsHelloCacheMinutes?: number;
+            };
+            ai: {
+                enabled: boolean;
+                semanticSearchEnabled: boolean;
+                ragEnabled: boolean;
+                editorAssistEnabled: boolean;
             };
             features: {
                 fulltextSearchEnabled: boolean;

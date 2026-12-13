@@ -1,4 +1,57 @@
 paths:
+  /api/v1/sync/auth/sessions:
+    post:
+      operationId: syncCreateAuthSession
+      summary: Start an RFC 8252 PKCE browser authorization session for a desktop sync client
+      responses:
+        '201':
+          description: Created pending desktop authorization session
+  /api/v1/sync/auth/sessions/{sessionId}:
+    get:
+      operationId: syncGetAuthSession
+      summary: Read pending desktop authorization device metadata and requested scopes for browser approval
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Desktop authorization session details
+  /api/v1/sync/auth/sessions/{sessionId}/approve:
+    post:
+      operationId: syncApproveAuthSession
+      summary: Approve a desktop authorization session and generate a one-time PKCE exchange code
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Approved desktop authorization session with loopback redirect URL and manual code
+  /api/v1/sync/auth/sessions/{sessionId}/deny:
+    post:
+      operationId: syncDenyAuthSession
+      summary: Deny a pending desktop authorization session
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Denied desktop authorization session
+  /api/v1/sync/auth/exchange:
+    post:
+      operationId: syncExchangeAuthSession
+      summary: Atomically redeem a one-time authorization code with PKCE S256 verifier to mint a scoped PAT
+      responses:
+        '200':
+          description: Issued desktop Personal Access Token returned once
   /api/v1/sync/clients/register:
     post:
       operationId: syncRegisterClient

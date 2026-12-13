@@ -1,6 +1,6 @@
 # Kanri 后端功能清单（已实现）
 
-> 架构基线：纯 Go 1.27 (`CGO_ENABLED=0`) 四象限零跨叶耦合内核 + 异构多存储拓扑（默认 3 个纯 Go SQLite 物理隔离 `config.db` / `data.db` / `audit.db`，可混搭 SQLite / PostgreSQL / MongoDB、Memory / Redis、Local / S3 / R2 / MinIO、Memory / Redis / NATS）+ 5 语种（`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`）全量校验 + OpenAPI 3.1（452 个接口，29 个存储域描述符，43 个配置单元）。
+> 架构基线：纯 Go 1.27 (`CGO_ENABLED=0`) 四象限零跨叶耦合内核 + 异构多存储拓扑（默认 3 个纯 Go SQLite 物理隔离 `config.db` / `data.db` / `audit.db`，可混搭 SQLite / PostgreSQL / MongoDB、Memory / Redis、Local / S3 / R2 / MinIO、Memory / Redis / NATS）+ 5 语种（`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`）全量校验 + OpenAPI 3.1（515 个接口，32 个存储域描述符，43 个配置单元）。
 
 ---
 
@@ -15,6 +15,11 @@
 - [x] **控制台角色与路径权限 (`rbac`)**：内置受保护 `super_admin` (`*`) 通配角色与全量后台 `admin.*` 权限种子（含 `admin.jobs.*`、`admin.cluster.read`、`admin.maintenance.*`、`admin.secrets.write`、`admin.audit.write`、`admin.retention.read`、`admin.retention.write`），支持角色元信息修改 (`PATCH /api/v1/admin/rbac/roles/{roleId}`)、当前主体生效权限查询 (`GET /api/v1/me/permissions`)、`rbac.permissions@1` 被动注册与跨实例 `realtime.broker@1` 缓存失效广播。内置权限和超级管理员角色的说明支持五种语言，按当前语言搜索后再分页；自定义角色和权限沿用管理员填写的说明。
 - [x] **组织级活跃度、安全态势与全组织会话治理 (`accounts`, `profiles`, `site/cluster`)**：通过无热路径额外 RTT 的 30 秒合并刷新持久化 `user_daily_activity` 与 `security_daily_metrics`，提供 DAU/MAU 趋势（`GET /api/v1/admin/analytics/activity`）、全员与管理员 MFA 覆盖率及登录失败/锁定趋势（`GET /api/v1/admin/security/posture`）、全组织活跃会话分页检索与 Bearer-only 单条/批量强制下线（`GET /api/v1/admin/sessions`、`DELETE /api/v1/admin/sessions/{sessionId}`、`POST /api/v1/admin/sessions/revoke-bulk`，强制保护操作者自身会话）；员工管理列表补充 `authenticatorType`/`mfaEnabled` 状态与 `mfa_enabled`/`mfa_disabled` 筛选；首页仪表盘聚合 `publicSharesCount`、`mfaCoveragePercent`、`activeSessionsCount` 与 `lockedAccountsCount`。
 - [x] **员工目录、头像与偏好设置 (`profiles`)**：企业员工名片、模糊搜索员工目录 (`GET /api/v1/users/directory`)、批量账号反查名片 (`POST /api/v1/users/resolve`)、用户名保留与批量反查 (`profiles.username-lookup@1`)、个人头像上传与静态读取 (`POST /api/v1/me/avatar`, `GET /api/v1/avatars/{accountId}/{file}`)、界面语言/主题与编辑器偏好持久化。
+- [x] **企业单点登录、目录同步、受控外部访客与 OAuth 2.0 服务账号 (`domains/identity/federation`, `identity.federation`)**：
+  - 集成 OIDC (`coreos/go-oidc/v3` + `golang.org/x/oauth2`)、SAML 2.0 (`russellhaering/gosaml2`) 与 LDAP/AD (`go-ldap/ldap/v3`)，提供飞书、钉钉、企业微信、Okta、Entra ID、Keycloak 与 Google Workspace 一键预设模板，支持 JIT 自动建号、角色/部门声明映射、强制 SSO 登录策略与测试探测接口。
+  - 提供 SCIM 2.0 端点（`/api/v1/scim/v2/{ServiceProviderConfig,Schemas,Users*,Groups*}`）与 LDAP 目录同步，经 `accounts.provisioning@1`、`teams.directory-sync@1`、`pats.revoker@1` 与 `sync.offboard-wiper@1` 自动同步组织架构并在离职停用时即时封禁会话、吊销全部 PAT 及触发远程擦除同步终端。
+  - 支持带邮箱域名限制、到期时间与独立 MFA 约束的受控外部访客账号（`/api/v1/admin/identity/guests*`），以及通过 `sessionguard.service-token-resolver@1` 校验的 OAuth 2.0 `client_credentials` 非人服务账号（`POST /api/v1/oauth/token`、`/api/v1/admin/identity/service-accounts*`）。
+- [x] **WebAuthn / Passkeys 无密码与生物识别二次验证 (`domains/identity/passkeys`)**：基于 `go-webauthn/webauthn` 提供 Passkey 凭据登记、管理、删除、无密码登录与敏感操作 Passkey Step-Up 验证接口（`/api/v1/me/passkeys*`、`/api/v1/auth/passkey/*`、`/api/v1/security/step-up/passkey/*`），并接入 `dlp.evaluator@1` 颁发 Step-Up 凭证。
 
 ## 2. 组织架构与多级团队 (`domains/org/teams`)
 
@@ -43,6 +48,9 @@
   - 组织级文档密级标签字典（`/api/v1/admin/dlp/sensitivity-labels*`、`GET /api/v1/security/dlp/sensitivity-labels`、`dlp.sensitivity@1`），支持绑定空间默认密级与节点密级并在分享、预览、下载与 ZIP 归档路径自动联动强制水印、禁止公开/全部外链、强制下载二次验证与禁止下载。
   - 通过被动槽位 `compliance.report-contributors@1` 聚合安全态势、DLP 与密级、Legal Hold/WORM 留存、权限复审与外链/待复审文档，提供 `GET /api/v1/admin/compliance/posture` 与 Bearer-only 合规复审报告导出（`POST /api/v1/admin/compliance/reports/export`，支持 JSON/CSV 与 `X-Export-SHA256` 校验摘要）。
   - 敏感目录下载与 ACL 变更二次验证 (`GET /api/v1/security/dlp/status`, `POST /api/v1/security/step-up/email-code`, `POST /api/v1/security/step-up/verify`)，支持 TOTP 与邮箱验证码并颁发短时 Step-up 凭证；空间动态水印模板插值驱动服务端 PDF/图片水印与在线预览遮罩。
+- [x] **内容级 DLP 正文扫描与上传防病毒闸口 (`domains/access/dlp`, `domains/storage/blobs`, `blobs.ingestion-gates@1`, `blobs.quarantine@1`)**：
+  - `blobs` 提供零成环被动写入闸口插槽 `blobs.ingestion-gates@1`、隔离状态（`quarantined`）与隔离放行/清除端口 `blobs.quarantine@1`，隔离对象在预览与下载闸口严格 `fail-closed` 拒绝访问。
+  - `dlp` 扩展 14 项热配参数（`contentScan*` / `av*`），内置纯 Go 正文扫描引擎（文本、Markdown 与 Office XML 提取）检测中国身份证（含 GB 11643 校验位）、Luhn 银行卡、私钥、AWS/GitHub/JWT/Kanri PAT 密钥与自定义正则/关键词，并支持 ClamAV (`INSTREAM`) 与 ICAP (`RESPMOD`) 病毒扫描，按 `warn`/`block`/`quarantine` 动作记录扫描事件并提供管理端检视、防病毒探活、隔离放行与彻底清除接口（`/api/v1/admin/dlp/scan-events`、`/av/probe`、`/quarantine/*`）。
 - [x] **法定保留与文档 WORM 留存策略 (`domains/access/retention`, `retention.guard@1`, `security.retention`)**：独立管理 Legal Hold 案件（`/api/v1/admin/retention/legal-holds*`）与治理/不可逆合规两态 WORM 策略（`/api/v1/admin/retention/worm-policies*`），向 Web 提供空间保护状态查询（`GET /api/v1/spaces/{spaceId}/retention/status`）。在 `spaces` 删除/移动/编辑/回收站清空/定时清理路径拦截受保护对象，并经 `blobs.uses@1` 独立钉住受保护 Blob（`retention_pinned_blobs`）防止 GC 误删。
 
 ## 5. 资料空间、版本秩序、审批流与在线预览 (`domains/library/*`, `domains/preview/renderer`)
@@ -71,6 +79,9 @@
 - [x] **多驱动热切换全文检索 (`search.engine`)**：基于中立契约 `searchindex.client@1`，默认内置纯 Go Bleve v2（启用 CJK 分词与高亮片段），并支持在管理控制台热切换至外部 Meilisearch 或 OpenSearch 集群（经 SSRF 安全出网传输）。
 - [x] **领域事件增量同步、驱动切换前探活与全量重建 (`/api/v1/admin/search/status`, `POST /api/v1/admin/search/probe`, `POST /api/v1/admin/search/reindex`)**：监听节点变更及 `preview.ocr_completed` 事件异步抽取正文（含扫描件 PDF 与图片 OCR 文本）并更新索引；支持切换 Meilisearch / OpenSearch 前经 `outboundhttp.safe-client@1` 执行连通性与鉴权探活（空索引健康识别且跨端点切换不泄漏旧密钥），管理员可按空间或全库触发后台重建。
 - [x] **强制实时 ACL 批量过滤**：`GET /api/v1/search` 返回的所有全文命中均实时经 `acl.evaluator@1.EvaluateBatch` 复核 `browse` 权限（无权文档零泄漏），对无 `preview` 权限的条目自动剥离正文高亮片段。
+- [x] **权限隔离混合语义检索与知识库问答 (`domains/ai/assistant`, `ai.assistant`)**：
+  - 默认零依赖冷启动（`enabled: false`），内置纯 Go HNSW 向量索引（`fogfish/hnsw`）并可选对接外部 Qdrant 向量库，兼容 OpenAI API、本地 Ollama 与 vLLM（全量外部 HTTP 强制经 `outboundhttp.safe-client@1` 防 SSRF）。
+  - 检索召回与上下文装配强制实时通过 `acl.evaluator@1.EvaluateBatch` 过滤 `browse` 与 `preview` 权限，支持按空间白名单、发送前敏感信息脱敏与每日调用配额，提供混合语义搜索、带节点/版本引用的知识库问答、文档摘要、自动标签建议与管理端探活/重建索引接口（`/api/v1/ai/{status,search,ask,summarize,suggest-tags}`、`/api/v1/admin/ai/{status,probe,reindex}`）。
 
 ## 7. 文档签出锁、实时协同、评论与多通道通知 (`domains/library/locks`, `domains/collab/*`, `integrations/pushdelivery`)
 
@@ -106,4 +117,8 @@
 - [x] **跨库一致性协调备份与恢复校验 (`system/maintenance`, `domains/site/maintenanceadmin`, `system.backup`)**：协调 `config`/`data`/`audit`/`jobs` 快照（原生 `SnapshotCopier` 或 gzipped NDJSON）与可选 Blob 清单，提供 `POST /api/v1/admin/maintenance/backup`、`GET /backups`、`POST /restore/verify` SHA-256 完整性核验与保留份数自动修剪。
 - [x] **防篡改审计哈希链与实时 SIEM 转发 (`system/auditstore`, `domains/site/auditquery`, `audit.siem`)**：每条审计事实顺序串接 SHA-256 链式摘要（`chainSeq`/`prevHash`/`entryHash`）并持久化非 TTL 检查点锚（`audit-chain-heads`、`audit-chain-checkpoints`），提供 `POST /api/v1/admin/audit-logs/verify` 完整性核验与篡改/断号定位；支持 Syslog RFC 5424、CEF、SSRF 安全 HMAC Webhook 与 Gzip NDJSON S3 归档四类 SIEM 订阅目标（`/api/v1/admin/audit-siem/sinks*`）、连通性测试、游标追踪与死信队列重试（`/api/v1/admin/audit-siem/dlq*`）。
 - [x] **静态加密、多云 KMS 密钥驱动与信封密钥轮换 (`contracts/infra/secrets`, `system/config`, `integrations/secretreader`, `integrations/objectstorage`, `domains/site/secrets`)**：支持 AWS Secrets Manager、HashiCorp Vault (KV v1/v2)、Azure Key Vault、GCP Secret Manager 与 Kubernetes Secrets 读取驱动；支持 S3/R2 服务端加密（SSE-S3 / SSE-KMS）与本地对象存储 64 KiB 分块 AES-256-GCM 静态加密（保持 O(1) Range 随机读）；为数据库敏感配置、Webhook 签名密钥与 SIEM 凭据提供版本化 `enc:v1:` AES-256-GCM 信封加密，并在 `GET /api/v1/admin/secrets` 与 `POST /api/v1/admin/secrets/rotate-envelopes` 展示密钥环状态与一键信封轮换。
-- [x] **全量工程门禁**：10 个中立存储驱动、29 个领域存储描述符、6 套静态编译 Profile、域物理可移除性验证、`tests/arch` 架构守卫、`tools/surfacecheck` Schema v2 与纯 permissive SPDX 许可证检查。
+- [x] **全量工程门禁**：10 个中立存储驱动、32 个领域存储描述符、6 套静态编译 Profile、域物理可移除性验证、`tests/arch` 架构守卫、`tools/surfacecheck` Schema v2 与纯 permissive SPDX 许可证检查。
+- [x] **生产级云原生交付、五服务容器化与官方命令行工具 (`cli/`, `deploy/`, `.github/`, `backend/tools/deploygen`)**：
+  - 交付跨平台官方命令行工具 `kanri-cli`（`cli/`，基于 `spf13/cobra`，支持 PAT 与 OAuth 2.0 服务账号登录、CAS 去重 CI 文档发布、外部知识库归档导入、健康检查与 AI 重建索引触发）。
+  - `deploygen` 生成全部 5 个后端可执行程序（`server`、`realtime-gateway`、`async-worker`、`data-maintenance`、`system-updater`）与非 root Nginx（带 Docker `HEALTHCHECK`）Web/Console 容器镜像及发布器；提供生产 `deploy/compose/`（含 `postgres`/`redis`/`meilisearch`/`gotenberg`/`clamav`/`ollama`/`qdrant` 可选 Profile）、Kubernetes Helm Chart（`deploy/helm/kanri/`，滚动更新与持久化 PVC）以及 Nginx / Caddy / Traefik 反向代理模板（`deploy/proxy/`）。
+  - 发布流水线（`.github/workflows/release.yml`）集成 `localrelease -audit`（漏洞报告、CycloneDX SBOM、许可证清单）、`-publish-feed`（Ed25519 签名 `Update Feed v1`）以及多架构（`linux/amd64`, `linux/arm64`）GHCR OCI 镜像发布。

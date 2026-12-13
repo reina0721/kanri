@@ -1,0 +1,345 @@
+{
+  "format": 2,
+  "id": "domains.federation",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.federation.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.federation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.federation.permissions",
+      "register": "RegisterPermissions",
+      "contributes": [
+        {
+          "to": "in.Permissions",
+          "slot": "rbac.permissions",
+          "major": 1,
+          "ids": [
+            "admin.identity.read",
+            "admin.identity.write"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.federation.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "identity.federation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.federation.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out.Store",
+          "name": "federation.store",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.PublicInfo",
+          "name": "federation.public-info",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.federation.resolver",
+      "register": "RegisterResolver",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "federation.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.ServiceTokenResolvers",
+          "slot": "sessionguard.service-token-resolver",
+          "major": 1,
+          "ids": [
+            "service-token-resolver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.federation.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "federation.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Accounts",
+          "name": "accounts.provisioning",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Teams",
+          "name": "teams.directory-sync",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PATRevoker",
+          "name": "pats.revoker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.SyncWiper",
+          "name": "sync.offboard-wiper",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.SafeHTTP",
+          "name": "outboundhttp.safe-client",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cookies",
+          "name": "sessionguard.cookies",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.Random",
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/auth/sso/providers",
+            "GET /api/v1/auth/sso/{providerId}/start",
+            "GET /api/v1/auth/sso/{providerId}/callback",
+            "POST /api/v1/auth/sso/{providerId}/callback",
+            "GET /api/v1/auth/sso/{providerId}/metadata",
+            "POST /api/v1/auth/ldap/login",
+            "POST /api/v1/oauth/token",
+            "GET /api/v1/scim/v2/ServiceProviderConfig",
+            "GET /api/v1/scim/v2/Users",
+            "POST /api/v1/scim/v2/Users",
+            "GET /api/v1/scim/v2/Users/{id}",
+            "PUT /api/v1/scim/v2/Users/{id}",
+            "PATCH /api/v1/scim/v2/Users/{id}",
+            "DELETE /api/v1/scim/v2/Users/{id}",
+            "GET /api/v1/scim/v2/Groups",
+            "POST /api/v1/scim/v2/Groups",
+            "PUT /api/v1/scim/v2/Groups/{id}",
+            "PATCH /api/v1/scim/v2/Groups/{id}",
+            "DELETE /api/v1/scim/v2/Groups/{id}",
+            "GET /api/v1/admin/identity/presets",
+            "GET /api/v1/admin/identity/providers",
+            "POST /api/v1/admin/identity/providers",
+            "PUT /api/v1/admin/identity/providers/{providerId}",
+            "DELETE /api/v1/admin/identity/providers/{providerId}",
+            "POST /api/v1/admin/identity/providers/{providerId}/test",
+            "POST /api/v1/admin/identity/providers/{providerId}/sync",
+            "GET /api/v1/admin/identity/sync-logs",
+            "GET /api/v1/admin/identity/scim/tokens",
+            "POST /api/v1/admin/identity/scim/tokens",
+            "DELETE /api/v1/admin/identity/scim/tokens/{tokenId}",
+            "GET /api/v1/admin/identity/guests",
+            "POST /api/v1/admin/identity/guests",
+            "PATCH /api/v1/admin/identity/guests/{guestId}",
+            "DELETE /api/v1/admin/identity/guests/{guestId}",
+            "GET /api/v1/admin/identity/service-accounts",
+            "POST /api/v1/admin/identity/service-accounts",
+            "POST /api/v1/admin/identity/service-accounts/{saId}/rotate-secret",
+            "DELETE /api/v1/admin/identity/service-accounts/{saId}"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.federation.jobs",
+      "register": "RegisterJobs",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "federation.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Accounts",
+          "name": "accounts.provisioning",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Teams",
+          "name": "teams.directory-sync",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PATRevoker",
+          "name": "pats.revoker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.SyncWiper",
+          "name": "sync.offboard-wiper",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.handlers",
+          "major": 1,
+          "ids": [
+            "federation.guest-expiry",
+            "federation.ldap-sync"
+          ]
+        },
+        {
+          "to": "in.Schedules",
+          "slot": "jobs.schedules",
+          "major": 1,
+          "ids": [
+            "federation.guest-expiry-sweep",
+            "federation.ldap-directory-sync"
+          ]
+        }
+      ]
+    }
+  ]
+}

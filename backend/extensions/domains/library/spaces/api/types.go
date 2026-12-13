@@ -685,6 +685,9 @@ type SyncConflict = struct {
 	RemoteNodeID    string
 	RemoteVersionNo int64
 	RemoteBlobHash  string
+	RemoteSizeBytes int64
+	RemoteUpdatedAt int64
+	RemoteUpdatedBy string
 }
 
 type SyncDenied = struct {

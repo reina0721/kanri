@@ -8,16 +8,20 @@ import (
 )
 
 var (
-	ErrNotFound        = errors.New("sync client, plan, or batch not found")
-	ErrForbidden       = errors.New("sync operation forbidden")
-	ErrClientRevoked   = errors.New("desktop sync client has been revoked")
-	ErrPlanExpired     = errors.New("sync plan has expired or already been committed")
-	ErrInvalidInput    = errors.New("invalid sync request input")
-	ErrAlreadyRolled   = errors.New("sync batch has already been rolled back")
-	ErrIPDenied        = errors.New("client ip is not allowed for synchronization")
-	ErrOfflineDisabled = errors.New("mobile offline cache is disabled by site policy")
-	ErrLimitReached    = errors.New("offline cache session limit reached")
-	ErrClientRequired  = errors.New("registered sync client id is required")
+	ErrNotFound           = errors.New("sync client, plan, or batch not found")
+	ErrForbidden          = errors.New("sync operation forbidden")
+	ErrClientRevoked      = errors.New("desktop sync client has been revoked")
+	ErrPlanExpired        = errors.New("sync plan has expired or already been committed")
+	ErrInvalidInput       = errors.New("invalid sync request input")
+	ErrAlreadyRolled      = errors.New("sync batch has already been rolled back")
+	ErrIPDenied           = errors.New("client ip is not allowed for synchronization")
+	ErrOfflineDisabled    = errors.New("mobile offline cache is disabled by site policy")
+	ErrLimitReached       = errors.New("offline cache session limit reached")
+	ErrClientRequired     = errors.New("registered sync client id is required")
+	ErrSyncDisabled       = errors.New("desktop synchronization is disabled by site policy")
+	ErrAuthDisabled       = errors.New("desktop browser authorization is disabled by site policy")
+	ErrAuthSessionExpired = errors.New("desktop authorization session expired or already used")
+	ErrAuthCodeInvalid    = errors.New("invalid authorization code or pkce verifier")
 )
 
 const (
@@ -91,6 +95,9 @@ type SyncConflict = struct {
 	RemoteNodeID    string
 	RemoteVersionNo int64
 	RemoteBlobHash  string
+	RemoteSizeBytes int64
+	RemoteUpdatedAt int64
+	RemoteUpdatedBy string
 }
 
 type SyncDenied = struct {
@@ -316,6 +323,104 @@ type AdminClientFilter struct {
 // AdminClientSearcher optionally extends Store with server-side search and platform filtering.
 type AdminClientSearcher interface {
 	SearchAdminClients(ctx context.Context, filter AdminClientFilter) ([]SyncClient, int64, error)
+}
+
+// ClientStatus summarizes active/revoked/wipe status for a registered desktop client.
+type ClientStatus struct {
+	AccountID         string
+	Revoked           bool
+	RemoteWipePending bool
+}
+
+// ClientStatusChecker optionally extends Store so HTTP handlers can report remote wipe semantics
+// on 401 desktop.client_revoked and emit realtime revocation notifications to the owning user.
+type ClientStatusChecker interface {
+	InspectClientStatus(ctx context.Context, clientID string) (ClientStatus, error)
+}
+
+const (
+	AuthSessionPending  = "pending"
+	AuthSessionApproved = "approved"
+	AuthSessionDenied   = "denied"
+	AuthSessionConsumed = "consumed"
+)
+
+// AuthSession represents one RFC 8252 PKCE browser authorization handshake for desktop login.
+// Plaintext PAT tokens are NEVER persisted in AuthSession; the PAT is minted atomically only
+// when the one-time exchange code and PKCE S256 verifier succeed.
+type AuthSession struct {
+	SessionID           string
+	DeviceName          string
+	Platform            string
+	OSVersion           string
+	Arch                string
+	AppVersion          string
+	RedirectURI         string
+	State               string
+	CodeChallenge       string
+	CodeChallengeMethod string
+	Scopes              []string
+	Status              string
+	AccountID           string
+	UID                 int64
+	CodeHash            string
+	CreatedAt           int64
+	ApprovedAt          *int64
+	ConsumedAt          *int64
+	ExpiresAt           int64
+}
+
+// AuthSessionStore optionally extends Store with PKCE browser authorization handshake persistence.
+type AuthSessionStore interface {
+	CreateAuthSession(ctx context.Context, sess AuthSession) (AuthSession, error)
+	GetAuthSession(ctx context.Context, sessionID string, now int64) (AuthSession, error)
+	ApproveAuthSession(ctx context.Context, sessionID, accountID string, uid int64, codeHash string, now int64) (AuthSession, error)
+	DenyAuthSession(ctx context.Context, sessionID, accountID string, now int64) error
+	ConsumeAuthSession(ctx context.Context, sessionID, codeHash string, now int64) (AuthSession, error)
+}
+
+// --- Structural mirrors of pats.issuer@1 and profiles.cards@1 unnamed struct aliases ---
+
+type PATIssueInput = struct {
+	AccountID     string
+	UID           int64
+	Name          string
+	Scopes        []string
+	ExpiresInDays int
+	Now           int64
+}
+
+type PATIssued = struct {
+	TokenID     string
+	TokenPrefix string
+	RawToken    string
+	Scopes      []string
+	ExpiresAt   int64
+}
+
+type PATIssuer interface {
+	IssueForAccount(ctx context.Context, in PATIssueInput) (PATIssued, error)
+}
+
+type ProfileCard = struct {
+	AccountID  string
+	UID        int64
+	Username   string
+	Nickname   string
+	Avatar     string
+	JobTitle   string
+	Department string
+	Signature  string
+}
+
+type ProfileCards interface {
+	BatchByAccountIDs(ctx context.Context, accountIDs []string) (map[string]ProfileCard, error)
+}
+
+// OffboardWiper is exposed as sync.offboard-wiper@1 so identity/federation can revoke
+// and optionally remote-wipe all desktop clients for an offboarded employee atomically.
+type OffboardWiper interface {
+	WipeAllClientsForAccount(ctx context.Context, accountID string, remoteWipe bool, now int64) error
 }
 
 type Store interface {

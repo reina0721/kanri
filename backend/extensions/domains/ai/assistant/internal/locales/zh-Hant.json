@@ -1,0 +1,7 @@
+{
+  "assistant.disabled": "管理員尚未啟用 AI 知識庫助手",
+  "assistant.quota_exceeded": "今日 AI 權杖使用額度已達上限",
+  "assistant.invalid_input": "AI 檢索或輔助請求參數無效",
+  "assistant.llm_failed": "上游大模型介面呼叫失敗，請檢查模型端點與金鑰設定",
+  "assistant.internal_error": "AI 知識庫引擎內部錯誤"
+}

@@ -499,7 +499,7 @@ components:
           format: date-time
     SiteConfigView:
       type: object
-      required: [siteName, defaultLocale, announcementEnabled, portal, auth, storage, pats, preview, realtime, features]
+      required: [siteName, defaultLocale, announcementEnabled, portal, auth, storage, pats, preview, realtime, sync, ai, features]
       properties:
         siteName:
           type: string
@@ -588,6 +588,28 @@ components:
               type: boolean
             requireMfaForAllUsers:
               type: boolean
+            ssoEnabled:
+              type: boolean
+            forceSsoLogin:
+              type: boolean
+            ldapEnabled:
+              type: boolean
+            ssoProviders:
+              type: array
+              items:
+                type: object
+                required: [providerId, kind, name]
+                properties:
+                  providerId:
+                    type: string
+                  kind:
+                    type: string
+                  preset:
+                    type: string
+                  name:
+                    type: string
+            passkeysEnabled:
+              type: boolean
         storage:
           type: object
           required: [globalMaxFileBytes]
@@ -669,6 +691,84 @@ components:
           properties:
             heartbeatSeconds:
               type: integer
+        sync:
+          type: object
+          required: [desktopSyncEnabled, allowBrowserAuth, defaultSyncMode, allowAutoSync, autoSyncDebounceMs, fullScanIntervalMinutes, pollFallbackSeconds, ignoredFilenamePatterns, allowSelectiveSubtreePull, requireRegisteredClientId, multipartThresholdMb, multipartChunkSizeMb, maxConcurrentUploads, maxConcurrentDownloads, maxUploadRateKbps, maxDownloadRateKbps, maxOpsPerBatch, remoteWipePolicy, desktopUpdateChannel, allowWindowsServiceMode, allowExplorerIntegration]
+          properties:
+            desktopSyncEnabled:
+              type: boolean
+            allowBrowserAuth:
+              type: boolean
+            defaultSyncMode:
+              type: string
+              enum: [manual, auto]
+            allowAutoSync:
+              type: boolean
+            autoSyncDebounceMs:
+              type: integer
+            fullScanIntervalMinutes:
+              type: integer
+            pollFallbackSeconds:
+              type: integer
+            ignoredFilenamePatterns:
+              type: array
+              items:
+                type: string
+            allowSelectiveSubtreePull:
+              type: boolean
+            requireRegisteredClientId:
+              type: boolean
+            multipartThresholdMb:
+              type: integer
+            multipartChunkSizeMb:
+              type: integer
+            maxConcurrentUploads:
+              type: integer
+            maxConcurrentDownloads:
+              type: integer
+            maxUploadRateKbps:
+              type: integer
+            maxDownloadRateKbps:
+              type: integer
+            maxOpsPerBatch:
+              type: integer
+            remoteWipePolicy:
+              type: string
+              enum: [prompt, wipe_metadata_only, wipe_local_files]
+            desktopMinAppVersion:
+              type: string
+            desktopUpdateChannel:
+              type: string
+              enum: [stable, preview, disabled]
+            desktopUpdateFeedUrl:
+              type: string
+            allowWindowsServiceMode:
+              type: boolean
+            allowExplorerIntegration:
+              type: boolean
+            allowOnDemandHydration:
+              type: boolean
+            defaultHydrationMode:
+              type: string
+              enum: [full, on_demand]
+            allowMultiAccount:
+              type: boolean
+            allowWindowsHelloUnlock:
+              type: boolean
+            windowsHelloCacheMinutes:
+              type: integer
+        ai:
+          type: object
+          required: [enabled, semanticSearchEnabled, ragEnabled, editorAssistEnabled]
+          properties:
+            enabled:
+              type: boolean
+            semanticSearchEnabled:
+              type: boolean
+            ragEnabled:
+              type: boolean
+            editorAssistEnabled:
+              type: boolean
         features:
           type: object
           required: [fulltextSearchEnabled, commentsEnabled, approvalsEnabled, locksEnabled, collabEnabled, notificationsEnabled]
@@ -992,6 +1092,27 @@ paths:
       responses:
         "204":
           description: Preset deleted
+  /api/v1/admin/ai/probe:
+    post:
+      operationId: adminProbeAIProviders
+      summary: Test live connectivity against configured chat LLM, embedding model, and vector backend
+      responses:
+        '200':
+          description: Provider probe result
+  /api/v1/admin/ai/reindex:
+    post:
+      operationId: adminReindexAI
+      summary: Trigger full or single-space AI vector reindexing
+      responses:
+        '200':
+          description: Reindex job queued or completed
+  /api/v1/admin/ai/status:
+    get:
+      operationId: adminGetAIStatus
+      summary: Read AI knowledge engine configuration summary, vector chunk metrics, and daily token usage
+      responses:
+        '200':
+          description: AI engine status and telemetry
   /api/v1/admin/analytics/activity:
     get:
       operationId: adminGetActivityAnalytics
@@ -1546,6 +1667,17 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/dlp/av/probe:
+    post:
+      operationId: adminProbeDLPAntivirus
+      summary: Test live connectivity and latency against the configured ClamAV or ICAP antivirus engine
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Antivirus probe connectivity result
   /api/v1/admin/dlp/ip-test:
     post:
       operationId: adminTestDLPIP
@@ -1618,6 +1750,77 @@ paths:
           description: Paginated protected node security policies hydrated with space and node names
         "422":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/dlp/quarantine:
+    get:
+      operationId: adminListDLPQuarantine
+      summary: List blobs currently held in security quarantine pending administrator review
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Quarantined blobs
+  /api/v1/admin/dlp/quarantine/{sha256}:
+    delete:
+      operationId: adminPurgeDLPQuarantine
+      summary: Permanently purge a quarantined blob from object storage and catalog
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: sha256
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Quarantined blob purged
+  /api/v1/admin/dlp/quarantine/{sha256}/release:
+    post:
+      operationId: adminReleaseDLPQuarantine
+      summary: Release a quarantined blob back to ready state after administrator review
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: sha256
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Blob released to ready
+  /api/v1/admin/dlp/scans:
+    get:
+      operationId: adminListDLPScanEvents
+      summary: List recent content DLP and antivirus upload scan audit events
+      tags: [admin, dlp]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: scanner
+          in: query
+          schema:
+            type: string
+            enum: [content_dlp, antivirus]
+        - name: action
+          in: query
+          schema:
+            type: string
+            enum: [allow, alert, block, quarantine]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Recent DLP and antivirus scan events
   /api/v1/admin/dlp/sensitivity-labels:
     get:
       operationId: adminListDLPSensitivityLabels
@@ -1931,6 +2134,187 @@ paths:
           $ref: '#/components/responses/Error'
         "422":
           $ref: '#/components/responses/Error'
+  /api/v1/admin/identity/guests:
+    get:
+      operationId: adminListExternalGuests
+      summary: List controlled external guest accounts
+      responses:
+        '200':
+          description: External guest list
+    post:
+      operationId: adminCreateExternalGuest
+      summary: Invite a time-limited controlled external guest account
+      responses:
+        '201':
+          description: Created external guest
+  /api/v1/admin/identity/guests/{guestId}:
+    patch:
+      operationId: adminUpdateExternalGuest
+      summary: Extend expiry or update space bindings for an external guest
+      parameters:
+        - name: guestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated external guest
+    delete:
+      operationId: adminRevokeExternalGuest
+      summary: Immediately revoke and offboard an external guest account
+      parameters:
+        - name: guestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Guest revoked
+  /api/v1/admin/identity/presets:
+    get:
+      operationId: adminListIdentityPresets
+      summary: List built-in enterprise SSO vendor presets
+      responses:
+        '200':
+          description: Vendor preset list
+  /api/v1/admin/identity/providers:
+    get:
+      operationId: adminListIdentityProviders
+      summary: List configured OIDC, SAML 2.0, and LDAP identity providers
+      responses:
+        '200':
+          description: Configured identity providers
+    post:
+      operationId: adminCreateIdentityProvider
+      summary: Create an enterprise identity provider
+      responses:
+        '201':
+          description: Created identity provider
+  /api/v1/admin/identity/providers/{providerId}:
+    put:
+      operationId: adminUpdateIdentityProvider
+      summary: Update an enterprise identity provider
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated identity provider
+    delete:
+      operationId: adminDeleteIdentityProvider
+      summary: Delete an enterprise identity provider
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Identity provider deleted
+  /api/v1/admin/identity/providers/{providerId}/sync:
+    post:
+      operationId: adminSyncLDAPProvider
+      summary: Trigger immediate LDAP user and group directory synchronization
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Directory sync summary
+  /api/v1/admin/identity/providers/{providerId}/test:
+    post:
+      operationId: adminTestIdentityProvider
+      summary: Test OIDC discovery, SAML config, or LDAP bind/query connectivity
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Connectivity test result
+  /api/v1/admin/identity/scim/tokens:
+    get:
+      operationId: adminListSCIMTokens
+      summary: List SCIM 2.0 bearer tokens
+      responses:
+        '200':
+          description: SCIM token list
+    post:
+      operationId: adminCreateSCIMToken
+      summary: Issue a new SCIM 2.0 bearer token
+      responses:
+        '201':
+          description: Issued SCIM token (plaintext returned once)
+  /api/v1/admin/identity/scim/tokens/{tokenId}:
+    delete:
+      operationId: adminRevokeSCIMToken
+      summary: Revoke a SCIM 2.0 bearer token
+      parameters:
+        - name: tokenId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: SCIM token revoked
+  /api/v1/admin/identity/service-accounts:
+    get:
+      operationId: adminListServiceAccounts
+      summary: List OAuth 2.0 non-human service accounts
+      responses:
+        '200':
+          description: Service account list
+    post:
+      operationId: adminCreateServiceAccount
+      summary: Create an OAuth 2.0 service account with scoped permissions
+      responses:
+        '201':
+          description: Created service account (clientSecret returned once)
+  /api/v1/admin/identity/service-accounts/{saId}:
+    delete:
+      operationId: adminRevokeServiceAccount
+      summary: Revoke an OAuth 2.0 service account and all issued tokens
+      parameters:
+        - name: saId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Service account revoked
+  /api/v1/admin/identity/service-accounts/{saId}/rotate-secret:
+    post:
+      operationId: adminRotateServiceAccountSecret
+      summary: Rotate OAuth 2.0 service account secret and invalidate existing access tokens
+      parameters:
+        - name: saId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Rotated clientSecret
+  /api/v1/admin/identity/sync-logs:
+    get:
+      operationId: adminListIdentitySyncLogs
+      summary: List recent SCIM and LDAP directory synchronization audit logs
+      responses:
+        '200':
+          description: Directory sync logs
   /api/v1/admin/invitations:
     get:
       operationId: adminListInvitations
@@ -5571,6 +5955,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/ai/ask:
+    post:
+      operationId: aiAskRAG
+      summary: Ask a RAG question grounded strictly in ACL-authorized knowledge base documents with citations
+      responses:
+        '200':
+          description: Grounded answer with source citations and token usage
+  /api/v1/ai/assist:
+    post:
+      operationId: aiEditorAssist
+      summary: Summarize, polish, or suggest tags for Markdown editor content with optional PII redaction
+      responses:
+        '200':
+          description: AI writing assistance result
+  /api/v1/ai/search:
+    post:
+      operationId: aiHybridSearch
+      summary: Execute ACL-isolated hybrid semantic vector and keyword RRF knowledge base search
+      responses:
+        '200':
+          description: Authorized hybrid search results
+  /api/v1/ai/usage/me:
+    get:
+      operationId: aiGetMyUsage
+      summary: Read caller's daily AI token consumption and quota
+      responses:
+        '200':
+          description: Daily AI usage and quota
   /api/v1/auth/2fa/status:
     get:
       operationId: getTwoFactorStatusByEmail
@@ -5647,6 +6059,13 @@ paths:
       responses:
         "200":
           description: Quiz grading outcome and optional quiz pass token
+  /api/v1/auth/ldap/login:
+    post:
+      operationId: authLDAPLogin
+      summary: Authenticate against configured LDAP / Active Directory provider
+      responses:
+        '200':
+          description: Authenticated session established
   /api/v1/auth/login:
     post:
       operationId: loginAccount
@@ -5700,6 +6119,20 @@ paths:
       responses:
         "200":
           description: Authenticated session issued via magic link
+  /api/v1/auth/passkey/login/begin:
+    post:
+      operationId: passkeyLoginBegin
+      summary: Begin passwordless WebAuthn passkey sign-in challenge
+      responses:
+        '200':
+          description: WebAuthn CredentialAssertionOptions and challengeId
+  /api/v1/auth/passkey/login/finish:
+    post:
+      operationId: passkeyLoginFinish
+      summary: Verify WebAuthn assertion and establish interactive user session
+      responses:
+        '200':
+          description: Authenticated session established
   /api/v1/auth/password-reset:
     post:
       operationId: resetForgottenPassword
@@ -5736,6 +6169,66 @@ paths:
       responses:
         "200":
           description: Session state
+  /api/v1/auth/sso/providers:
+    get:
+      operationId: authListSSOProviders
+      summary: List enabled enterprise SSO providers and force-SSO policy
+      responses:
+        '200':
+          description: Public SSO providers
+  /api/v1/auth/sso/{providerId}/callback:
+    get:
+      operationId: authOIDCCallback
+      summary: Complete OIDC authorization code callback and issue session
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect after establishing session
+    post:
+      operationId: authSAMLCallback
+      summary: Complete SAML 2.0 ACS POST callback and issue session
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect after establishing session
+  /api/v1/auth/sso/{providerId}/metadata:
+    get:
+      operationId: authSAMLMetadata
+      summary: Download SAML 2.0 Service Provider metadata XML
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: SAML 2.0 SP metadata XML
+  /api/v1/auth/sso/{providerId}/start:
+    get:
+      operationId: authStartSSO
+      summary: Initiate OIDC or SAML 2.0 interactive login flow
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect to identity provider
+        '200':
+          description: Authorization URL in JSON mode
   /api/v1/avatars/{accountId}/{file}:
     get:
       operationId: getUserAvatar
@@ -6224,6 +6717,40 @@ paths:
       responses:
         "204":
           description: Marked as read
+  /api/v1/me/passkeys:
+    get:
+      operationId: passkeyListMine
+      summary: List registered passkeys for the current user
+      responses:
+        '200':
+          description: Registered passkeys list
+  /api/v1/me/passkeys/register/begin:
+    post:
+      operationId: passkeyRegisterBegin
+      summary: Begin FIDO2 / WebAuthn passkey registration for the authenticated account
+      responses:
+        '200':
+          description: WebAuthn CredentialCreationOptions and challengeId
+  /api/v1/me/passkeys/register/finish:
+    post:
+      operationId: passkeyRegisterFinish
+      summary: Verify attestation and save a new passkey credential
+      responses:
+        '201':
+          description: Saved passkey credential summary
+  /api/v1/me/passkeys/{credentialId}:
+    delete:
+      operationId: passkeyDeleteMine
+      summary: Remove a registered passkey credential
+      parameters:
+        - name: credentialId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Passkey deleted
   /api/v1/me/password:
     patch:
       operationId: updateMyPassword
@@ -6576,6 +7103,13 @@ paths:
       responses:
         "200":
           description: VAPID public key metadata
+  /api/v1/oauth/token:
+    post:
+      operationId: oauthIssueToken
+      summary: Issue OAuth 2.0 access token via client_credentials grant
+      responses:
+        '200':
+          description: OAuth 2.0 access token response
   /api/v1/pats/scopes:
     get:
       operationId: listPersonalAccessTokenScopes
@@ -6659,6 +7193,125 @@ paths:
           $ref: '#/components/responses/Error'
         "403":
           $ref: '#/components/responses/Error'
+  /api/v1/scim/v2/Groups:
+    get:
+      operationId: scimListGroups
+      summary: SCIM 2.0 query groups
+      responses:
+        '200':
+          description: SCIM group list
+    post:
+      operationId: scimCreateGroup
+      summary: SCIM 2.0 create or sync external team/department
+      responses:
+        '201':
+          description: Synced SCIM group
+  /api/v1/scim/v2/Groups/{id}:
+    put:
+      operationId: scimPutGroup
+      summary: SCIM 2.0 replace external group membership
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated SCIM group
+    patch:
+      operationId: scimPatchGroup
+      summary: SCIM 2.0 patch external group membership
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Patched SCIM group
+    delete:
+      operationId: scimDeleteGroup
+      summary: SCIM 2.0 clear external group membership
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Group cleared
+  /api/v1/scim/v2/ServiceProviderConfig:
+    get:
+      operationId: scimServiceProviderConfig
+      summary: SCIM 2.0 ServiceProviderConfig discovery document
+      responses:
+        '200':
+          description: SCIM ServiceProviderConfig
+  /api/v1/scim/v2/Users:
+    get:
+      operationId: scimListUsers
+      summary: SCIM 2.0 query users
+      responses:
+        '200':
+          description: SCIM ListResponse
+    post:
+      operationId: scimCreateUser
+      summary: SCIM 2.0 create or provision user
+      responses:
+        '201':
+          description: Provisioned SCIM user
+  /api/v1/scim/v2/Users/{id}:
+    get:
+      operationId: scimGetUser
+      summary: SCIM 2.0 fetch user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: SCIM user resource
+    put:
+      operationId: scimPutUser
+      summary: SCIM 2.0 update user active status
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated SCIM user
+    patch:
+      operationId: scimPatchUser
+      summary: SCIM 2.0 patch user active status and trigger offboarding on deactivation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Patched SCIM user
+    delete:
+      operationId: scimDeleteUser
+      summary: SCIM 2.0 delete and offboard user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: User offboarded
   /api/v1/search:
     get:
       operationId: searchLibraryNodes
@@ -6791,6 +7444,20 @@ paths:
           $ref: "#/components/responses/Error"
         "429":
           $ref: "#/components/responses/Error"
+  /api/v1/security/step-up/passkey/begin:
+    post:
+      operationId: passkeyStepUpBegin
+      summary: Begin biometric passkey Step-Up verification for sensitive DLP operations
+      responses:
+        '200':
+          description: WebAuthn Step-Up assertion challenge
+  /api/v1/security/step-up/passkey/finish:
+    post:
+      operationId: passkeyStepUpFinish
+      summary: Verify biometric passkey Step-Up assertion and issue DLP Step-Up grant
+      responses:
+        '200':
+          description: Step-Up verification granted
   /api/v1/security/step-up/verify:
     post:
       operationId: verifyStepUpChallenge
@@ -9450,6 +10117,59 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /api/v1/sync/auth/exchange:
+    post:
+      operationId: syncExchangeAuthSession
+      summary: Atomically redeem a one-time authorization code with PKCE S256 verifier to mint a scoped PAT
+      responses:
+        '200':
+          description: Issued desktop Personal Access Token returned once
+  /api/v1/sync/auth/sessions:
+    post:
+      operationId: syncCreateAuthSession
+      summary: Start an RFC 8252 PKCE browser authorization session for a desktop sync client
+      responses:
+        '201':
+          description: Created pending desktop authorization session
+  /api/v1/sync/auth/sessions/{sessionId}:
+    get:
+      operationId: syncGetAuthSession
+      summary: Read pending desktop authorization device metadata and requested scopes for browser approval
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Desktop authorization session details
+  /api/v1/sync/auth/sessions/{sessionId}/approve:
+    post:
+      operationId: syncApproveAuthSession
+      summary: Approve a desktop authorization session and generate a one-time PKCE exchange code
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Approved desktop authorization session with loopback redirect URL and manual code
+  /api/v1/sync/auth/sessions/{sessionId}/deny:
+    post:
+      operationId: syncDenyAuthSession
+      summary: Deny a pending desktop authorization session
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Denied desktop authorization session
   /api/v1/sync/clients:
     get:
       operationId: syncListMyClients

@@ -4,15 +4,19 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
+      - 'cli/**'
       - 'web/**'
       - 'console/**'
+      - 'desktop-win/**'
       - '.github/workflows/backend.yml'
   pull_request:
     branches: [main]
     paths:
       - 'backend/**'
+      - 'cli/**'
       - 'web/**'
       - 'console/**'
+      - 'desktop-win/**'
       - '.github/workflows/backend.yml'
 permissions:
   contents: read
@@ -98,3 +102,59 @@ jobs:
               jq -r "select(.Action == \"fail\") | [.Package, .Test] | @tsv" "$file" | tail -80
               jq -r "select(.Action == \"output\") | .Output" "$file" | grep -E "FAIL|panic:|\.go:[0-9]+:" | tail -120
             done' sh {} +
+
+  desktop-win:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3
+        with:
+          package_json_file: desktop-win/frontend/package.json
+      - name: Verify desktop-win React UI
+        shell: pwsh
+        working-directory: desktop-win/frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run test
+          pnpm run build
+      - name: Test and compile desktop-win Go binaries
+        shell: pwsh
+        working-directory: desktop-win
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go test -count=1 ./...
+          go build -trimpath -ldflags "-s -w -H=windowsgui" -o dist/kanri-desktop.exe ./cmd/kanri-desktop
+          go build -trimpath -ldflags "-s -w" -o dist/kanri-syncd.exe ./cmd/kanri-syncd
+
+  cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - name: Test and compile kanri-cli
+        working-directory: cli
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go test -count=1 ./...
+          go build -trimpath -ldflags "-s -w" -o /tmp/kanri-cli ./cmd/kanri-cli
+

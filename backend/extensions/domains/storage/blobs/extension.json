@@ -79,6 +79,17 @@
           "fallback": "empty"
         }
       ],
+      "accepts": [
+        {
+          "slot": "blobs.ingestion-gates",
+          "major": 1,
+          "factory": "NewIngestionGates",
+          "method": "AddIngestionGate",
+          "identity": "IngestionGateID",
+          "afterContributors": true,
+          "to": "in.Gates"
+        }
+      ],
       "provides": [
         {
           "from": "out.Store",
@@ -98,6 +109,11 @@
         {
           "from": "out.Inventory",
           "name": "blobs.inventory",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.Quarantine",
+          "name": "blobs.quarantine",
           "version": "1.0.0"
         }
       ]

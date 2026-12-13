@@ -21,6 +21,7 @@ const LoginForm = lazy(() => import('@/features/auth/LoginForm'))
 const RegisterPage = lazy(() => import('@/features/auth/RegisterPage'))
 const ForgotPasswordPage = lazy(() => import('@/features/auth/ForgotPasswordPage'))
 const MagicLinkVerifyPage = lazy(() => import('@/features/auth/MagicLinkVerifyPage'))
+const DesktopAuthorizePage = lazy(() => import('@/features/auth/DesktopAuthorizePage'))
 const ShareLandingPage = lazy(() => import('@/features/shares/ShareLandingPage'))
 const TrashPage = lazy(() =>
   import('@/features/trash/TrashPage').then((m) => ({ default: m.TrashPage })),
@@ -106,6 +107,16 @@ export default function App() {
           { path: '/register', element: <LazyRoute><RegisterPage /></LazyRoute> },
           { path: '/forgot-password', element: <LazyRoute><ForgotPasswordPage /></LazyRoute> },
           { path: '/auth/magic-link', element: <LazyRoute><MagicLinkVerifyPage /></LazyRoute> },
+          {
+            path: '/auth/desktop',
+            element: (
+              <RequireAuth>
+                <LazyRoute>
+                  <DesktopAuthorizePage />
+                </LazyRoute>
+              </RequireAuth>
+            ),
+          },
           { path: '/share/:token', element: <LazyRoute><ShareLandingPage /></LazyRoute> },
           {
             path: '/',

@@ -1,0 +1,17 @@
+{
+  "federation.disabled": "企业身份联邦功能未启用",
+  "federation.provider_not_found": "未找到对应的身份提供商",
+  "federation.provider_disabled": "该身份提供商已禁用",
+  "federation.invalid_input": "身份联邦请求参数无效",
+  "federation.state_invalid": "认证状态无效或已过期，请重新发起登录",
+  "federation.auth_failed": "联邦身份认证失败",
+  "federation.jit_disabled": "该身份提供商未开启自动开户（JIT）",
+  "federation.account_banned": "该账号已被停用，无法登录",
+  "federation.guest_disabled": "外部访客账号功能未启用",
+  "federation.guest_domain_denied": "该邮箱域名不在允许的外部访客白名单内",
+  "federation.guest_not_found": "未找到对应的外部访客账号",
+  "federation.sa_disabled": "OAuth 2.0 服务账号功能未启用",
+  "federation.sa_not_found": "未找到对应的服务账号",
+  "federation.ldap_failed": "LDAP 目录认证或查询失败",
+  "federation.internal_error": "身份联邦服务内部错误"
+}

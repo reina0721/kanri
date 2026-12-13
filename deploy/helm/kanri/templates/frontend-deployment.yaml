@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kanri.fullname" . }}-web
+  labels:
+    {{- include "kanri.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  replicas: {{ .Values.web.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: web
+  template:
+    metadata:
+      labels:
+        {{- include "kanri.labels" . | nindent 8 }}
+        app.kubernetes.io/component: web
+    spec:
+      containers:
+        - name: web
+          image: "{{ .Values.image.registry }}/kanri-web:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            allowPrivilegeEscalation: false
+          ports:
+            - name: http
+              containerPort: {{ .Values.web.port }}
+          env:
+            - name: LISTEN_HOST
+              value: "0.0.0.0"
+            - name: LISTEN_PORT
+              value: {{ .Values.web.port | quote }}
+            - name: TLS_MODE
+              value: proxy
+            - name: API_TARGET
+              value: "http://{{ include "kanri.fullname" . }}-backend:{{ .Values.backend.port }}"
+            - name: PUBLIC_URL
+              value: {{ .Values.global.webUrl | quote }}
+            - name: WEB_URL
+              value: {{ .Values.global.webUrl | quote }}
+            - name: CONSOLE_URL
+              value: {{ .Values.global.consoleUrl | quote }}
+          readinessProbe:
+            httpGet:
+              path: /index.html
+              port: http
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kanri.fullname" . }}-console
+  labels:
+    {{- include "kanri.labels" . | nindent 4 }}
+    app.kubernetes.io/component: console
+spec:
+  replicas: {{ .Values.console.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: console
+  template:
+    metadata:
+      labels:
+        {{- include "kanri.labels" . | nindent 8 }}
+        app.kubernetes.io/component: console
+    spec:
+      containers:
+        - name: console
+          image: "{{ .Values.image.registry }}/kanri-console:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            allowPrivilegeEscalation: false
+          ports:
+            - name: http
+              containerPort: {{ .Values.console.port }}
+          env:
+            - name: LISTEN_HOST
+              value: "0.0.0.0"
+            - name: LISTEN_PORT
+              value: {{ .Values.console.port | quote }}
+            - name: TLS_MODE
+              value: proxy
+            - name: API_TARGET
+              value: "http://{{ include "kanri.fullname" . }}-backend:{{ .Values.backend.port }}"
+            - name: PUBLIC_URL
+              value: {{ .Values.global.consoleUrl | quote }}
+            - name: WEB_URL
+              value: {{ .Values.global.webUrl | quote }}
+            - name: CONSOLE_URL
+              value: {{ .Values.global.consoleUrl | quote }}
+          readinessProbe:
+            httpGet:
+              path: /index.html
+              port: http
+          resources:
+            {{- toYaml .Values.console.resources | nindent 12 }}

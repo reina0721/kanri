@@ -1,0 +1,10 @@
+{
+  "passkeys.disabled": "通行金鑰（Passkeys）無密碼登入未啟用",
+  "passkeys.stepup_disabled": "未啟用通行金鑰二次生物驗證",
+  "passkeys.limit_reached": "已達到單帳號最大通行金鑰綁定數量上限",
+  "passkeys.not_found": "找不到對應的通行金鑰憑證",
+  "passkeys.challenge_invalid": "通行金鑰挑戰無效或已過期，請重試",
+  "passkeys.verify_failed": "通行金鑰簽章驗證失敗",
+  "passkeys.account_banned": "該帳號已被停用，無法登入",
+  "passkeys.internal_error": "通行金鑰服務內部錯誤"
+}

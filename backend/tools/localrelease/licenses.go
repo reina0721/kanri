@@ -29,6 +29,40 @@ var allowedProductionLicenses = map[string]bool{
 	"BlueOak-1.0.0": true,
 }
 
+// verifiedLicenseDocuments pins exact SHA-256 hashes of manually audited verbatim
+// permissive license texts that go-license-detector fails to classify (for example
+// because of a dual-copyright header without a title line). Any single-byte change
+// invalidates the hash and restores Review=true.
+var verifiedLicenseDocuments = map[string][]string{
+	// github.com/tinylib/msgp@v1.6.4 LICENSE: verbatim MIT license with Go Authors BSD-3-Clause notice.
+	"17df22e31ef6a84f70909eed5185f41443a03dd05b14e8dec319d5c2bd7d7b3b": {"MIT"},
+}
+
+func applyVerifiedLicenseDocuments(row *licenseEvidence) {
+	if row == nil || (!row.Review && len(row.Identified) > 0) {
+		return
+	}
+	var matched []string
+	for _, doc := range row.Documents {
+		if lics, ok := verifiedLicenseDocuments[doc.SHA256]; ok {
+			for _, lic := range lics {
+				matched = append(matched, lic)
+				row.Matches = append(row.Matches, licenseMatch{
+					File:       doc.Name,
+					License:    lic,
+					Confidence: 1.0,
+				})
+			}
+		}
+	}
+	if len(matched) == 0 {
+		return
+	}
+	slices.Sort(matched)
+	row.Identified = slices.Compact(matched)
+	row.Review = false
+}
+
 func validateLicenses(rows []licenseEvidence) error {
 	var violations []string
 	for _, row := range rows {
@@ -211,6 +245,7 @@ func licenses(dir string, manifests []manifest) error {
 		slices.Sort(rows[i].Identified)
 		rows[i].Identified = slices.Compact(rows[i].Identified)
 		rows[i].Review = d.Error != "" || len(rows[i].Identified) == 0
+		applyVerifiedLicenseDocuments(&rows[i])
 	}
 	if err := writeJSON(filepath.Join(dir, "licenses.json"), rows); err != nil {
 		return err

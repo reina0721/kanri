@@ -4784,3 +4784,527 @@ export const testAdminImChannel = (channelId: string, body?: { title?: string; b
     url: `/api/v1/admin/notifications/im-channels/${encodeURIComponent(channelId)}/test`,
     data: body ?? {},
   })
+
+// --- Enterprise Identity Federation, Guests, Service Accounts, Registration & Memorialize ---
+
+export interface IdentityVendorPreset {
+  preset: string
+  label: string
+  kind: 'oidc' | 'saml' | 'ldap' | string
+  defaultIssuer?: string
+  scopes?: string[]
+  emailClaim: string
+  nameClaim: string
+  groupsClaim: string
+}
+
+export interface IdentityProvider {
+  providerId: string
+  kind: 'oidc' | 'saml' | 'ldap'
+  preset?: string
+  name: string
+  enabled: boolean
+  issuerUrl?: string
+  clientId?: string
+  hasClientSecret?: boolean
+  scopes?: string[]
+  redirectUrl?: string
+  samlMetadataUrl?: string
+  hasSamlIdpCert?: boolean
+  samlSsoUrl?: string
+  samlEntityId?: string
+  ldapUrl?: string
+  ldapBindDn?: string
+  hasLdapPassword?: boolean
+  ldapBaseDn?: string
+  ldapUserFilter?: string
+  ldapGroupFilter?: string
+  ldapUseTls?: boolean
+  emailClaim?: string
+  nameClaim?: string
+  groupsClaim?: string
+  departmentClaim?: string
+  roleMapping?: Record<string, string[]>
+  autoProvision: boolean
+  allowedCidrs?: string[]
+  createdAt?: number
+  updatedAt?: number
+}
+
+export interface IdentityProviderPayload {
+  kind: 'oidc' | 'saml' | 'ldap'
+  preset?: string
+  name: string
+  enabled: boolean
+  issuerUrl?: string
+  clientId?: string
+  clientSecret?: string
+  scopes?: string[]
+  redirectUrl?: string
+  samlMetadataUrl?: string
+  samlIdpCertPem?: string
+  samlSsoUrl?: string
+  samlEntityId?: string
+  ldapUrl?: string
+  ldapBindDn?: string
+  ldapBindPassword?: string
+  ldapBaseDn?: string
+  ldapUserFilter?: string
+  ldapGroupFilter?: string
+  ldapUseTls?: boolean
+  emailClaim?: string
+  nameClaim?: string
+  groupsClaim?: string
+  departmentClaim?: string
+  roleMapping?: Record<string, string[]>
+  autoProvision: boolean
+  allowedCidrs?: string[]
+}
+
+export interface IdentityProviderTestResult {
+  ok: boolean
+  sampleEntries?: number
+  errorCode?: string
+}
+
+export interface LDAPSyncResult {
+  usersSynced: number
+  groupsSynced: number
+}
+
+export interface IdentitySyncLog {
+  logId: string
+  source: string
+  action: string
+  target: string
+  status: string
+  message: string
+  createdAt: number
+}
+
+export interface SCIMToken {
+  tokenId: string
+  name: string
+  tokenPrefix: string
+  enabled: boolean
+  lastUsedAt?: number
+  createdBy?: string
+  createdAt: number
+  revokedAt?: number
+}
+
+export interface CreatedSCIMToken {
+  tokenId: string
+  name: string
+  tokenPrefix: string
+  token: string
+  createdAt: number
+}
+
+export interface ExternalGuest {
+  guestId: string
+  accountId: string
+  uid: number
+  email: string
+  domain: string
+  nickname?: string
+  invitedBy?: string
+  spaceIds?: string[]
+  requireMfa: boolean
+  status: 'active' | 'expired' | 'revoked' | string
+  expiresAt: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ServiceAccount {
+  serviceAccountId: string
+  name: string
+  description?: string
+  clientId: string
+  secretPrefix: string
+  scopes: string[]
+  enabled: boolean
+  createdBy?: string
+  lastUsedAt?: number
+  createdAt: number
+  revokedAt?: number
+}
+
+export interface CreatedServiceAccount extends ServiceAccount {
+  clientSecret: string
+}
+
+export interface RotatedServiceAccountSecret {
+  serviceAccountId: string
+  secretPrefix: string
+  clientSecret: string
+}
+
+export interface RegistrationPolicyView {
+  mode: 'open' | 'invite_only' | 'quiz_pass' | 'closed' | string
+  updatedAt?: string
+}
+
+export interface EntranceQuizQuestion {
+  questionId: string
+  prompt: string
+  options: string[]
+  correctIndex?: number
+  active?: boolean
+}
+
+export interface MemorializeResult {
+  accountId: string
+  uid: number
+  lifecycleState: string
+  memorializedAt?: string
+  memorialReason?: string
+  memorialCommentPolicy?: string
+}
+
+export async function listIdentityPresets(): Promise<IdentityVendorPreset[]> {
+  const data = await apiRequest<{ items?: IdentityVendorPreset[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/identity/presets',
+  })
+  return unwrapList(data)
+}
+
+export async function listIdentityProviders(): Promise<IdentityProvider[]> {
+  const data = await apiRequest<{ items?: IdentityProvider[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/identity/providers',
+  })
+  return unwrapList(data)
+}
+
+export const createIdentityProvider = (body: IdentityProviderPayload) =>
+  apiRequest<IdentityProvider>({
+    method: 'POST',
+    url: '/api/v1/admin/identity/providers',
+    data: body,
+  })
+
+export const updateIdentityProvider = (providerId: string, body: IdentityProviderPayload) =>
+  apiRequest<IdentityProvider>({
+    method: 'PUT',
+    url: `/api/v1/admin/identity/providers/${encodeURIComponent(providerId)}`,
+    data: body,
+  })
+
+export const deleteIdentityProvider = (providerId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/identity/providers/${encodeURIComponent(providerId)}`,
+  })
+
+export const testIdentityProvider = (providerId: string) =>
+  apiRequest<IdentityProviderTestResult>({
+    method: 'POST',
+    url: `/api/v1/admin/identity/providers/${encodeURIComponent(providerId)}/test`,
+  })
+
+export const syncLDAPProvider = (providerId: string) =>
+  apiRequest<LDAPSyncResult>({
+    method: 'POST',
+    url: `/api/v1/admin/identity/providers/${encodeURIComponent(providerId)}/sync`,
+  })
+
+export async function listIdentitySyncLogs(limit = 50): Promise<IdentitySyncLog[]> {
+  const data = await apiRequest<{ items?: IdentitySyncLog[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/identity/sync-logs',
+    params: { limit },
+  })
+  return unwrapList(data)
+}
+
+export async function listSCIMTokens(): Promise<SCIMToken[]> {
+  const data = await apiRequest<{ items?: SCIMToken[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/identity/scim/tokens',
+  })
+  return unwrapList(data)
+}
+
+export const createSCIMToken = (name: string) =>
+  apiRequest<CreatedSCIMToken>({
+    method: 'POST',
+    url: '/api/v1/admin/identity/scim/tokens',
+    data: { name },
+  })
+
+export const revokeSCIMToken = (tokenId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/identity/scim/tokens/${encodeURIComponent(tokenId)}`,
+  })
+
+export async function listExternalGuests(): Promise<ExternalGuest[]> {
+  const data = await apiRequest<{ items?: ExternalGuest[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/identity/guests',
+  })
+  return unwrapList(data)
+}
+
+export const createExternalGuest = (body: {
+  email: string
+  nickname?: string
+  spaceIds?: string[]
+  expiryDays?: number
+  requireMfa?: boolean
+}) =>
+  apiRequest<ExternalGuest>({
+    method: 'POST',
+    url: '/api/v1/admin/identity/guests',
+    data: body,
+  })
+
+export const updateExternalGuest = (
+  guestId: string,
+  body: { spaceIds?: string[]; extendDays?: number; requireMfa?: boolean },
+) =>
+  apiRequest<ExternalGuest>({
+    method: 'PATCH',
+    url: `/api/v1/admin/identity/guests/${encodeURIComponent(guestId)}`,
+    data: body,
+  })
+
+export const revokeExternalGuest = (guestId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/identity/guests/${encodeURIComponent(guestId)}`,
+  })
+
+export async function listServiceAccounts(): Promise<ServiceAccount[]> {
+  const data = await apiRequest<{ items?: ServiceAccount[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/identity/service-accounts',
+  })
+  return unwrapList(data)
+}
+
+export const createServiceAccount = (body: {
+  name: string
+  description?: string
+  scopes: string[]
+}) =>
+  apiRequest<CreatedServiceAccount>({
+    method: 'POST',
+    url: '/api/v1/admin/identity/service-accounts',
+    data: body,
+  })
+
+export const rotateServiceAccountSecret = (saId: string) =>
+  apiRequest<RotatedServiceAccountSecret>({
+    method: 'POST',
+    url: `/api/v1/admin/identity/service-accounts/${encodeURIComponent(saId)}/rotate-secret`,
+  })
+
+export const revokeServiceAccount = (saId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/identity/service-accounts/${encodeURIComponent(saId)}`,
+  })
+
+export const getRegistrationPolicy = () =>
+  apiRequest<RegistrationPolicyView>({
+    method: 'GET',
+    url: '/api/v1/auth/registration-policy',
+  })
+
+export const updateRegistrationPolicy = (mode: 'open' | 'invite_only' | 'quiz_pass' | 'closed') =>
+  apiRequest<RegistrationPolicyView>({
+    method: 'PUT',
+    url: '/api/v1/admin/auth/registration-policy',
+    data: { mode },
+  })
+
+export async function getEntranceQuiz(): Promise<EntranceQuizQuestion[]> {
+  const data = await apiRequest<{ questions?: EntranceQuizQuestion[] }>({
+    method: 'GET',
+    url: '/api/v1/auth/entrance-quiz',
+  })
+  return data.questions ?? []
+}
+
+export const updateEntranceQuizBank = (
+  questions: Array<{
+    questionId: string
+    prompt: string
+    options: string[]
+    correctIndex: number
+    active: boolean
+  }>,
+) =>
+  apiRequest<{ questions?: EntranceQuizQuestion[] }>({
+    method: 'PUT',
+    url: '/api/v1/admin/auth/entrance-quiz',
+    data: { questions },
+  })
+
+export const memorializeUserAccount = (
+  uid: number,
+  body?: { reason?: string; commentPolicy?: string },
+) =>
+  apiRequest<MemorializeResult>({
+    method: 'POST',
+    url: `/api/v1/admin/users/${uid}/memorialize`,
+    data: body ?? {},
+  })
+
+export const unmemorializeUserAccount = (uid: number) =>
+  apiRequest<MemorializeResult>({
+    method: 'DELETE',
+    url: `/api/v1/admin/users/${uid}/memorialize`,
+  })
+
+// --- Content DLP Scanner, Antivirus Gate & Quarantine ---
+
+export interface DlpScanFinding {
+  rule: string
+  category: string
+  severity: string
+  snippet?: string
+}
+
+export interface DlpScanEvent {
+  eventId: string
+  scanner: string
+  sha256: string
+  filename?: string
+  mimeType?: string
+  sizeBytes: number
+  actorId?: string
+  action: 'allow' | 'alert' | 'block' | 'quarantine' | string
+  summary: string
+  findings?: DlpScanFinding[]
+  createdAt: number
+}
+
+export interface DlpAvProbeResult {
+  ok: boolean
+  provider: string
+  endpoint: string
+  version?: string
+  latencyMs: number
+  error?: string
+}
+
+export interface DlpQuarantinedBlob {
+  sha256: string
+  sizeBytes: number
+  mimeType?: string
+  reason?: string
+  createdBy?: string
+  createdAt: number
+  updatedAt: number
+}
+
+export async function listDlpScanEvents(params?: {
+  scanner?: string
+  action?: string
+  limit?: number
+}): Promise<DlpScanEvent[]> {
+  const data = await apiRequest<{ items?: DlpScanEvent[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/dlp/scans',
+    params,
+  })
+  return unwrapList(data)
+}
+
+export const probeDlpAntivirus = (body?: { provider?: string; endpoint?: string }) =>
+  apiRequest<DlpAvProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/dlp/av/probe',
+    data: body ?? {},
+  })
+
+export async function listDlpQuarantine(limit = 50): Promise<DlpQuarantinedBlob[]> {
+  const data = await apiRequest<{ items?: DlpQuarantinedBlob[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/dlp/quarantine',
+    params: { limit },
+  })
+  return unwrapList(data)
+}
+
+export const releaseDlpQuarantineBlob = (sha256: string) =>
+  apiRequest<{ sha256: string; status: string }>({
+    method: 'POST',
+    url: `/api/v1/admin/dlp/quarantine/${encodeURIComponent(sha256)}/release`,
+  })
+
+export const purgeDlpQuarantineBlob = (sha256: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/dlp/quarantine/${encodeURIComponent(sha256)}`,
+  })
+
+// --- AI Knowledge Engine (Hybrid Semantic Search & RAG) ---
+
+export interface AdminAIStats {
+  totalChunks: number
+  indexedDocuments: number
+  indexedSpaces: number
+}
+
+export interface AdminAIUsageRow {
+  accountId: string
+  day: string
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  requests: number
+}
+
+export interface AdminAIStatus {
+  enabled: boolean
+  chatProvider: string
+  chatModel: string
+  embeddingProvider: string
+  embeddingModel: string
+  vectorBackend: string
+  redactPiiBeforeLlm: boolean
+  dailyTokenQuotaPerUser: number
+  stats: AdminAIStats
+  todayUsage: AdminAIUsageRow[]
+}
+
+export interface AdminAIProbeResult {
+  chatOk: boolean
+  chatError?: string
+  embeddingOk: boolean
+  embeddingError?: string
+  vectorOk: boolean
+  vectorError?: string
+  latencyMs: number
+}
+
+export interface AdminAIReindexResult {
+  queued: boolean
+  jobId?: string
+  indexedDocuments?: number
+}
+
+export const getAdminAIStatus = () =>
+  apiRequest<AdminAIStatus>({
+    method: 'GET',
+    url: '/api/v1/admin/ai/status',
+  })
+
+export const probeAdminAIProviders = () =>
+  apiRequest<AdminAIProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/ai/probe',
+  })
+
+export const triggerAdminAIReindex = (spaceId?: string) =>
+  apiRequest<AdminAIReindexResult>({
+    method: 'POST',
+    url: '/api/v1/admin/ai/reindex',
+    data: spaceId ? { spaceId } : {},
+  })

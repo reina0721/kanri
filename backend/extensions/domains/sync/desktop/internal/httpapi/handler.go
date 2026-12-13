@@ -3,7 +3,9 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -15,6 +17,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/sync/desktop/api"
@@ -72,12 +75,16 @@ type Handlers struct {
 	Store         api.Store
 	Engine        api.SyncEngine
 	Blobs         api.BlobUploader
+	PATIssuer     api.PATIssuer
+	ProfileCards  api.ProfileCards
+	Realtime      realtime.Publisher
 	Guard         Guard
 	Responder     transport.Responder
 	PermCheck     PlatformPermCheck
 	Audit         audit.Recorder
 	Admission     admission.Policy
 	Clock         clock.Source
+	Random        io.Reader
 	DLP           DLPEvaluator
 	ACL           ACLEvaluator
 	PeerExtractor geoip.PeerExtractor
@@ -86,6 +93,11 @@ type Handlers struct {
 
 func (h Handlers) Register(routes transport.Routes) error {
 	for _, rt := range []transport.Route{
+		{Method: http.MethodPost, Path: "/api/v1/sync/auth/sessions", Handle: http.HandlerFunc(h.createAuthSession)},
+		{Method: http.MethodGet, Path: "/api/v1/sync/auth/sessions/{sessionId}", Handle: h.Guard.RequireSession(h.getAuthSession)},
+		{Method: http.MethodPost, Path: "/api/v1/sync/auth/sessions/{sessionId}/approve", Handle: h.Guard.RequireActiveSession(h.approveAuthSession)},
+		{Method: http.MethodPost, Path: "/api/v1/sync/auth/sessions/{sessionId}/deny", Handle: h.Guard.RequireActiveSession(h.denyAuthSession)},
+		{Method: http.MethodPost, Path: "/api/v1/sync/auth/exchange", Handle: http.HandlerFunc(h.exchangeAuthSession)},
 		{Method: http.MethodPost, Path: "/api/v1/sync/clients/register", Handle: h.Guard.RequireActiveSession(h.registerClient)},
 		{Method: http.MethodGet, Path: "/api/v1/sync/clients", Handle: h.Guard.RequireSession(h.listMyClients)},
 		{Method: http.MethodDelete, Path: "/api/v1/sync/clients/{clientId}", Handle: h.Guard.RequireActiveSession(h.revokeMyClient)},
@@ -146,7 +158,7 @@ func (h Handlers) mapStoreErr(w http.ResponseWriter, r *http.Request, err error)
 	case errors.Is(err, api.ErrForbidden):
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 	case errors.Is(err, api.ErrClientRevoked):
-		h.writeErr(w, r, http.StatusUnauthorized, "desktop.client_revoked", nil)
+		h.writeClientRevokedErr(w, r, strings.TrimSpace(r.Header.Get("X-Kanri-Client-ID")))
 	case errors.Is(err, api.ErrPlanExpired):
 		h.writeErr(w, r, http.StatusGone, "desktop.plan_expired", nil)
 	case errors.Is(err, api.ErrAlreadyRolled):
@@ -161,9 +173,59 @@ func (h Handlers) mapStoreErr(w http.ResponseWriter, r *http.Request, err error)
 		h.writeErr(w, r, http.StatusConflict, "desktop.limit_reached", nil)
 	case errors.Is(err, api.ErrClientRequired):
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "desktop.client_required", nil)
+	case errors.Is(err, api.ErrSyncDisabled):
+		h.writeErr(w, r, http.StatusForbidden, "desktop.sync_disabled", nil)
+	case errors.Is(err, api.ErrAuthDisabled):
+		h.writeErr(w, r, http.StatusForbidden, "desktop.auth_disabled", nil)
+	case errors.Is(err, api.ErrAuthSessionExpired):
+		h.writeErr(w, r, http.StatusGone, "desktop.auth_session_expired", nil)
+	case errors.Is(err, api.ErrAuthCodeInvalid):
+		h.writeErr(w, r, http.StatusUnauthorized, "desktop.auth_code_invalid", nil)
 	default:
 		h.mapEngineErr(w, r, err, nil)
 	}
+}
+
+func (h Handlers) writeClientRevokedErr(w http.ResponseWriter, r *http.Request, clientID string) {
+	cfg := cfgpkg.Load(r.Context(), h.RuntimeCfg)
+	remoteWipe := false
+	if clientID != "" {
+		if checker, ok := h.Store.(api.ClientStatusChecker); ok {
+			if st, err := checker.InspectClientStatus(r.Context(), clientID); err == nil {
+				remoteWipe = st.RemoteWipePending
+			}
+		}
+	}
+	h.writeErr(w, r, http.StatusUnauthorized, "desktop.client_revoked", map[string]any{
+		"remoteWipe": remoteWipe,
+		"wipePolicy": cfg.RemoteWipePolicy,
+	})
+}
+
+func (h Handlers) notifyClientRevoked(ctx context.Context, accountID, clientID string, remoteWipe bool) {
+	if h.Realtime == nil || strings.TrimSpace(accountID) == "" || strings.TrimSpace(clientID) == "" {
+		return
+	}
+	cfg := cfgpkg.Load(ctx, h.RuntimeCfg)
+	payload, err := json.Marshal(map[string]any{
+		"clientId":   clientID,
+		"remoteWipe": remoteWipe,
+		"wipePolicy": cfg.RemoteWipePolicy,
+		"revokedAt":  h.nowMs(),
+	})
+	if err != nil {
+		return
+	}
+	_ = realtime.PublishUser(ctx, h.Realtime, accountID, "sync.client_revoked", payload)
+}
+
+func (h Handlers) enforceDesktopSyncEnabled(w http.ResponseWriter, r *http.Request) (cfgpkg.Settings, bool) {
+	cfg := cfgpkg.Load(r.Context(), h.RuntimeCfg)
+	if !cfg.DesktopSyncEnabled {
+		h.writeErr(w, r, http.StatusForbidden, "desktop.sync_disabled", nil)
+		return cfg, false
+	}
+	return cfg, true
 }
 
 func (h Handlers) mapEngineErr(w http.ResponseWriter, r *http.Request, err error, params map[string]any) {
@@ -358,6 +420,9 @@ func (h Handlers) registerClient(w http.ResponseWriter, r *http.Request, p acces
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}
+	if _, ok := h.enforceDesktopSyncEnabled(w, r); !ok {
+		return
+	}
 	if !h.enforceSyncIP(w, r) {
 		return
 	}
@@ -424,6 +489,7 @@ func (h Handlers) revokeMyClient(w http.ResponseWriter, r *http.Request, p acces
 		Object:  audit.Ref("sync_client", clientID),
 		Outcome: audit.Succeeded,
 	})
+	h.notifyClientRevoked(r.Context(), p.AccountID, clientID, false)
 	h.Responder.OK(w, r, map[string]any{"revoked": true, "clientId": clientID})
 }
 
@@ -500,6 +566,12 @@ func (h Handlers) adminListClients(w http.ResponseWriter, r *http.Request, _ acc
 
 func (h Handlers) adminRevokeClient(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	clientID := strings.TrimSpace(r.PathValue("clientId"))
+	var ownerAccountID string
+	if checker, ok := h.Store.(api.ClientStatusChecker); ok {
+		if st, err := checker.InspectClientStatus(r.Context(), clientID); err == nil {
+			ownerAccountID = st.AccountID
+		}
+	}
 	if err := h.Store.RevokeClient(r.Context(), clientID, p.AccountID, true, h.nowMs()); err != nil {
 		h.mapStoreErr(w, r, err)
 		return
@@ -510,6 +582,7 @@ func (h Handlers) adminRevokeClient(w http.ResponseWriter, r *http.Request, p ac
 		Object:  audit.Ref("sync_client", clientID),
 		Outcome: audit.Succeeded,
 	})
+	h.notifyClientRevoked(r.Context(), ownerAccountID, clientID, false)
 	h.Responder.OK(w, r, map[string]any{"revoked": true, "clientId": clientID})
 }
 
@@ -531,6 +604,10 @@ func (h Handlers) getManifest(w http.ResponseWriter, r *http.Request, p access.P
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}
+	cfg, ok := h.enforceDesktopSyncEnabled(w, r)
+	if !ok {
+		return
+	}
 	if !h.enforceSyncIP(w, r) {
 		return
 	}
@@ -538,7 +615,6 @@ func (h Handlers) getManifest(w http.ResponseWriter, r *http.Request, p access.P
 		h.mapStoreErr(w, r, err)
 		return
 	}
-	cfg := cfgpkg.Load(r.Context(), h.RuntimeCfg)
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
 	cursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
 	prefix := normalizeSyncPath(r.URL.Query().Get("prefix"))
@@ -620,6 +696,9 @@ type changeItemDTO struct {
 func (h Handlers) getChanges(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	if !p.HasScope("sync:pull") {
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
+		return
+	}
+	if _, ok := h.enforceDesktopSyncEnabled(w, r); !ok {
 		return
 	}
 	if !h.enforceSyncIP(w, r) {
@@ -717,12 +796,16 @@ func toPushOps(in []pushOpDTO) []api.SyncPushOp {
 }
 
 type conflictDTO struct {
-	Op              string `json:"op"`
-	Path            string `json:"path"`
-	Reason          string `json:"reason"`
-	RemoteNodeID    string `json:"remoteNodeId,omitempty"`
-	RemoteVersionNo int64  `json:"remoteVersionNo,omitempty"`
-	RemoteBlobHash  string `json:"remoteBlobHash,omitempty"`
+	Op                  string `json:"op"`
+	Path                string `json:"path"`
+	Reason              string `json:"reason"`
+	RemoteNodeID        string `json:"remoteNodeId,omitempty"`
+	RemoteVersionNo     int64  `json:"remoteVersionNo,omitempty"`
+	RemoteBlobHash      string `json:"remoteBlobHash,omitempty"`
+	RemoteSizeBytes     int64  `json:"remoteSizeBytes,omitempty"`
+	RemoteUpdatedAt     int64  `json:"remoteUpdatedAt,omitempty"`
+	RemoteUpdatedBy     string `json:"remoteUpdatedBy,omitempty"`
+	RemoteUpdatedByName string `json:"remoteUpdatedByName,omitempty"`
 }
 
 type deniedDTO struct {
@@ -731,16 +814,44 @@ type deniedDTO struct {
 	Reason string `json:"reason"`
 }
 
-func toConflictDTOs(in []api.SyncConflict) []conflictDTO {
+func (h Handlers) toConflictDTOs(ctx context.Context, in []api.SyncConflict) []conflictDTO {
 	out := make([]conflictDTO, len(in))
+	names := map[string]string{}
+	if h.ProfileCards != nil && len(in) > 0 {
+		ids := make([]string, 0, len(in))
+		seen := make(map[string]struct{}, len(in))
+		for _, c := range in {
+			if c.RemoteUpdatedBy != "" {
+				if _, ok := seen[c.RemoteUpdatedBy]; !ok {
+					seen[c.RemoteUpdatedBy] = struct{}{}
+					ids = append(ids, c.RemoteUpdatedBy)
+				}
+			}
+		}
+		if len(ids) > 0 {
+			if cards, err := h.ProfileCards.BatchByAccountIDs(ctx, ids); err == nil {
+				for aid, card := range cards {
+					if n := strings.TrimSpace(card.Nickname); n != "" {
+						names[aid] = n
+					} else if n := strings.TrimSpace(card.Username); n != "" {
+						names[aid] = n
+					}
+				}
+			}
+		}
+	}
 	for i, c := range in {
 		out[i] = conflictDTO{
-			Op:              c.Op,
-			Path:            c.Path,
-			Reason:          c.Reason,
-			RemoteNodeID:    c.RemoteNodeID,
-			RemoteVersionNo: c.RemoteVersionNo,
-			RemoteBlobHash:  c.RemoteBlobHash,
+			Op:                  c.Op,
+			Path:                c.Path,
+			Reason:              c.Reason,
+			RemoteNodeID:        c.RemoteNodeID,
+			RemoteVersionNo:     c.RemoteVersionNo,
+			RemoteBlobHash:      c.RemoteBlobHash,
+			RemoteSizeBytes:     c.RemoteSizeBytes,
+			RemoteUpdatedAt:     c.RemoteUpdatedAt,
+			RemoteUpdatedBy:     c.RemoteUpdatedBy,
+			RemoteUpdatedByName: names[c.RemoteUpdatedBy],
 		}
 	}
 	return out
@@ -775,6 +886,10 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}
+	cfg, syncOK := h.enforceDesktopSyncEnabled(w, r)
+	if !syncOK {
+		return
+	}
 	if !h.enforceSyncIP(w, r) {
 		return
 	}
@@ -787,7 +902,7 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 	if !h.Responder.Decode(w, r, &req) {
 		return
 	}
-	if len(req.Operations) == 0 || len(req.Operations) > 2000 {
+	if len(req.Operations) == 0 || len(req.Operations) > cfg.MaxOpsPerBatch {
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "desktop.invalid_input", nil)
 		return
 	}
@@ -796,11 +911,14 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 		clientID = strings.TrimSpace(r.Header.Get("X-Kanri-Client-ID"))
 	}
 	if err := h.verifyOptionalClient(r.Context(), r, clientID, p.AccountID); err != nil {
+		if errors.Is(err, api.ErrClientRevoked) {
+			h.writeClientRevokedErr(w, r, clientID)
+			return
+		}
 		h.mapStoreErr(w, r, err)
 		return
 	}
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
-	cfg := cfgpkg.Load(r.Context(), h.RuntimeCfg)
 	ops := filterAndNormalizeOps(toPushOps(req.Operations), cfg.IgnoredFilenamePatterns)
 	if len(ops) == 0 {
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "desktop.invalid_input", nil)
@@ -825,6 +943,7 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 			opMetaByHash[op.BlobHash] = op
 		}
 	}
+	multipartThresholdBytes := int64(cfg.MultipartThresholdMB) << 20
 	grants := make([]uploadGrantDTO, 0, len(planRes.MissingHashes))
 	if h.Blobs != nil {
 		for _, hash := range planRes.MissingHashes {
@@ -832,7 +951,7 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 			if meta.SizeBytes <= 0 {
 				continue
 			}
-			multipart := meta.SizeBytes > 16<<20
+			multipart := meta.SizeBytes > multipartThresholdBytes
 			sess, uErr := h.Blobs.CreateUploadSession(r.Context(), api.CreateUploadInput{
 				AccountID:      p.AccountID,
 				ExpectedSHA256: hash,
@@ -869,7 +988,7 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 		Operations:   ops,
 		MissingCount: len(planRes.MissingHashes),
 		CreatedAt:    now,
-		ExpiresAt:    now + int64(time.Hour/time.Millisecond),
+		ExpiresAt:    now + int64(time.Duration(cfg.PlanTTLMinutes)*time.Minute/time.Millisecond),
 	})
 	if err != nil {
 		h.mapStoreErr(w, r, err)
@@ -884,7 +1003,7 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 		"acceptedCount": len(planRes.AcceptedOps),
 		"missingHashes": planRes.MissingHashes,
 		"uploadGrants":  grants,
-		"conflicts":     toConflictDTOs(planRes.Conflicts),
+		"conflicts":     h.toConflictDTOs(r.Context(), planRes.Conflicts),
 		"deniedOps":     toDeniedDTOs(planRes.DeniedOps),
 		"expiresAt":     saved.ExpiresAt,
 	})
@@ -901,6 +1020,10 @@ type commitPushReq struct {
 func (h Handlers) commitPush(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	if !p.HasScope("sync:push") {
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
+		return
+	}
+	cfg, syncOK := h.enforceDesktopSyncEnabled(w, r)
+	if !syncOK {
 		return
 	}
 	if !h.enforceSyncIP(w, r) {
@@ -935,15 +1058,18 @@ func (h Handlers) commitPush(w http.ResponseWriter, r *http.Request, p access.Pr
 			clientID = planRec.ClientID
 		}
 	}
-	cfg := cfgpkg.Load(r.Context(), h.RuntimeCfg)
 	if len(req.Operations) > 0 {
 		ops = filterAndNormalizeOps(toPushOps(req.Operations), cfg.IgnoredFilenamePatterns)
 	}
-	if len(ops) == 0 || len(ops) > 2000 {
+	if len(ops) == 0 || len(ops) > cfg.MaxOpsPerBatch {
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "desktop.invalid_input", nil)
 		return
 	}
 	if err := h.verifyOptionalClient(r.Context(), r, clientID, p.AccountID); err != nil {
+		if errors.Is(err, api.ErrClientRevoked) {
+			h.writeClientRevokedErr(w, r, clientID)
+			return
+		}
 		h.mapStoreErr(w, r, err)
 		return
 	}
@@ -970,7 +1096,7 @@ func (h Handlers) commitPush(w http.ResponseWriter, r *http.Request, p access.Pr
 	})
 	if err != nil {
 		params := map[string]any{
-			"conflicts": toConflictDTOs(res.Conflicts),
+			"conflicts": h.toConflictDTOs(r.Context(), res.Conflicts),
 			"deniedOps": toDeniedDTOs(res.DeniedOps),
 		}
 		h.mapEngineErr(w, r, err, params)
@@ -1029,7 +1155,7 @@ func (h Handlers) commitPush(w http.ResponseWriter, r *http.Request, p access.Pr
 		"deletedCount":  res.DeletedCount,
 		"skippedCount":  res.SkippedCount,
 		"renamedPaths":  renamed,
-		"conflicts":     toConflictDTOs(res.Conflicts),
+		"conflicts":     h.toConflictDTOs(r.Context(), res.Conflicts),
 		"deniedOps":     toDeniedDTOs(res.DeniedOps),
 	})
 }

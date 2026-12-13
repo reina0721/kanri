@@ -16,6 +16,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/dlp/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/dlp/internal/locales"
@@ -97,6 +98,8 @@ type SpacesMetadataReader interface {
 
 type Handlers struct {
 	Store         api.Store
+	Quarantine    api.BlobQuarantineManager
+	RuntimeCfg    runtimecfg.Reader
 	Guard         Guard
 	Responder     transport.Responder
 	PeerExtractor geoip.PeerExtractor
@@ -119,6 +122,11 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/admin/dlp/sensitivity-labels", Permission: permDLPWrite, Handle: h.Guard.RequirePermission(permDLPWrite, h.createSensitivityLabel)},
 		{Method: http.MethodPatch, Path: "/api/v1/admin/dlp/sensitivity-labels/{labelId}", Permission: permDLPWrite, Handle: h.Guard.RequirePermission(permDLPWrite, h.updateSensitivityLabel)},
 		{Method: http.MethodDelete, Path: "/api/v1/admin/dlp/sensitivity-labels/{labelId}", Permission: permDLPWrite, Handle: h.Guard.RequirePermission(permDLPWrite, h.deleteSensitivityLabel)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/dlp/scans", Permission: permDLPRead, Handle: h.Guard.RequirePermission(permDLPRead, h.listScanEvents)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/dlp/av/probe", Permission: permDLPWrite, Handle: h.Guard.RequirePermission(permDLPWrite, h.probeAntivirus)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/dlp/quarantine", Permission: permDLPRead, Handle: h.Guard.RequirePermission(permDLPRead, h.listQuarantine)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/dlp/quarantine/{sha256}/release", Permission: permDLPWrite, Handle: h.Guard.RequirePermission(permDLPWrite, h.releaseQuarantinedBlob)},
+		{Method: http.MethodDelete, Path: "/api/v1/admin/dlp/quarantine/{sha256}", Permission: permDLPWrite, Handle: h.Guard.RequirePermission(permDLPWrite, h.purgeQuarantinedBlob)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "dlp"

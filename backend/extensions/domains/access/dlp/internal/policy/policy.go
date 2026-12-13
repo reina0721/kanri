@@ -24,6 +24,22 @@ type Settings struct {
 	RequireStepUpOnACLChange         bool
 	RequireStepUpOnSensitiveDownload bool
 	SensitivityLabelsEnabled         bool
+	// Content-Level DLP Scanner (dynamic Console-configurable)
+	ContentScanEnabled        bool
+	ContentScanMode           string // "alert" | "block" | "quarantine"
+	ContentScanMaxBytes       int64
+	ContentScanBuiltinPII     bool
+	ContentScanBuiltinSecrets bool
+	ContentScanCustomRules    []api.CustomContentRule
+	ContentScanKeywords       []string
+	// Upload Antivirus Gate (ClamAV / ICAP, dynamic Console-configurable)
+	AVScanEnabled    bool
+	AVProvider       string // "clamav" | "icap"
+	AVEndpoint       string
+	AVTimeoutSeconds int
+	AVFailurePolicy  string // "fail_closed" | "fail_open"
+	AVInfectedAction string // "block" | "quarantine"
+	AVMaxBytes       int64
 }
 
 // flexibleCIDRList accepts either a JSON string array (runtimecfg.TypeStringList)
@@ -66,6 +82,20 @@ type rawSettings struct {
 	RequireStepUpOnACLChange         bool             `json:"requireStepUpOnAclChange"`
 	RequireStepUpOnSensitiveDownload bool             `json:"requireStepUpOnSensitiveDownload"`
 	SensitivityLabelsEnabled         bool             `json:"sensitivityLabelsEnabled"`
+	ContentScanEnabled               bool             `json:"contentScanEnabled"`
+	ContentScanMode                  string           `json:"contentScanMode"`
+	ContentScanMaxBytes              int64            `json:"contentScanMaxBytes"`
+	ContentScanBuiltinPII            bool             `json:"contentScanBuiltinPii"`
+	ContentScanBuiltinSecrets        bool             `json:"contentScanBuiltinSecrets"`
+	ContentScanCustomRules           string           `json:"contentScanCustomRules"`
+	ContentScanKeywords              string           `json:"contentScanKeywords"`
+	AVScanEnabled                    bool             `json:"avScanEnabled"`
+	AVProvider                       string           `json:"avProvider"`
+	AVEndpoint                       string           `json:"avEndpoint"`
+	AVTimeoutSeconds                 int              `json:"avTimeoutSeconds"`
+	AVFailurePolicy                  string           `json:"avFailurePolicy"`
+	AVInfectedAction                 string           `json:"avInfectedAction"`
+	AVMaxBytes                       int64            `json:"avMaxBytes"`
 }
 
 func Schema() runtimecfg.SchemaSpec {
@@ -82,6 +112,20 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "requireStepUpOnAclChange", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
 			{Key: "requireStepUpOnSensitiveDownload", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
 			{Key: "sensitivityLabelsEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "contentScanEnabled", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
+			{Key: "contentScanMode", Type: runtimecfg.TypeString, Default: "alert", Enum: []string{"alert", "block", "quarantine"}, HotReload: true},
+			{Key: "contentScanMaxBytes", Type: runtimecfg.TypeInt, Default: 20971520, Min: floatPtr(65536), Max: floatPtr(104857600), HotReload: true},
+			{Key: "contentScanBuiltinPii", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "contentScanBuiltinSecrets", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "contentScanCustomRules", Type: runtimecfg.TypeString, Default: "[]", HotReload: true},
+			{Key: "contentScanKeywords", Type: runtimecfg.TypeString, Default: "", HotReload: true},
+			{Key: "avScanEnabled", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
+			{Key: "avProvider", Type: runtimecfg.TypeString, Default: "clamav", Enum: []string{"clamav", "icap"}, HotReload: true},
+			{Key: "avEndpoint", Type: runtimecfg.TypeString, Default: "tcp://clamav:3310", HotReload: true},
+			{Key: "avTimeoutSeconds", Type: runtimecfg.TypeInt, Default: 30, Min: floatPtr(5), Max: floatPtr(120), HotReload: true},
+			{Key: "avFailurePolicy", Type: runtimecfg.TypeString, Default: "fail_closed", Enum: []string{"fail_closed", "fail_open"}, HotReload: true},
+			{Key: "avInfectedAction", Type: runtimecfg.TypeString, Default: "quarantine", Enum: []string{"block", "quarantine"}, HotReload: true},
+			{Key: "avMaxBytes", Type: runtimecfg.TypeInt, Default: 104857600, Min: floatPtr(1048576), Max: floatPtr(536870912), HotReload: true},
 		},
 	}
 }
@@ -99,11 +143,62 @@ func Read(ctx context.Context, cfg runtimecfg.Reader) (Settings, error) {
 		RequireStepUpOnACLChange:         false,
 		RequireStepUpOnSensitiveDownload: true,
 		SensitivityLabelsEnabled:         true,
+		ContentScanEnabled:               false,
+		ContentScanMode:                  "alert",
+		ContentScanMaxBytes:              20 * 1024 * 1024,
+		ContentScanBuiltinPII:            true,
+		ContentScanBuiltinSecrets:        true,
+		ContentScanCustomRules:           "[]",
+		AVScanEnabled:                    false,
+		AVProvider:                       "clamav",
+		AVEndpoint:                       "tcp://clamav:3310",
+		AVTimeoutSeconds:                 30,
+		AVFailurePolicy:                  "fail_closed",
+		AVInfectedAction:                 "quarantine",
+		AVMaxBytes:                       100 * 1024 * 1024,
 	}
 	loaded, _, err := runtimecfg.Load(ctx, cfg, Namespace, defaults)
 	ttl := loaded.StepUpTTLMinutes
 	if ttl < 1 || ttl > 120 {
 		ttl = 15
+	}
+	contentMode := strings.ToLower(strings.TrimSpace(loaded.ContentScanMode))
+	if contentMode != "alert" && contentMode != "block" && contentMode != "quarantine" {
+		contentMode = "alert"
+	}
+	contentMax := loaded.ContentScanMaxBytes
+	if contentMax < 65536 || contentMax > 104857600 {
+		contentMax = 20 * 1024 * 1024
+	}
+	avProvider := strings.ToLower(strings.TrimSpace(loaded.AVProvider))
+	if avProvider != "clamav" && avProvider != "icap" {
+		avProvider = "clamav"
+	}
+	avFail := strings.ToLower(strings.TrimSpace(loaded.AVFailurePolicy))
+	if avFail != "fail_closed" && avFail != "fail_open" {
+		avFail = "fail_closed"
+	}
+	avAction := strings.ToLower(strings.TrimSpace(loaded.AVInfectedAction))
+	if avAction != "block" && avAction != "quarantine" {
+		avAction = "quarantine"
+	}
+	avTimeout := loaded.AVTimeoutSeconds
+	if avTimeout < 5 || avTimeout > 120 {
+		avTimeout = 30
+	}
+	avMax := loaded.AVMaxBytes
+	if avMax < 1048576 || avMax > 536870912 {
+		avMax = 100 * 1024 * 1024
+	}
+	var customRules []api.CustomContentRule
+	if trimmed := strings.TrimSpace(loaded.ContentScanCustomRules); trimmed != "" && trimmed != "[]" {
+		_ = json.Unmarshal([]byte(trimmed), &customRules)
+	}
+	var keywords []string
+	for _, kw := range strings.Split(loaded.ContentScanKeywords, ",") {
+		if t := strings.TrimSpace(kw); t != "" {
+			keywords = append(keywords, t)
+		}
 	}
 	return Settings{
 		DownloadAllowedCIDRs:             []string(loaded.DownloadAllowedCIDRs),
@@ -115,6 +210,20 @@ func Read(ctx context.Context, cfg runtimecfg.Reader) (Settings, error) {
 		RequireStepUpOnACLChange:         loaded.RequireStepUpOnACLChange,
 		RequireStepUpOnSensitiveDownload: loaded.RequireStepUpOnSensitiveDownload,
 		SensitivityLabelsEnabled:         loaded.SensitivityLabelsEnabled,
+		ContentScanEnabled:               loaded.ContentScanEnabled,
+		ContentScanMode:                  contentMode,
+		ContentScanMaxBytes:              contentMax,
+		ContentScanBuiltinPII:            loaded.ContentScanBuiltinPII,
+		ContentScanBuiltinSecrets:        loaded.ContentScanBuiltinSecrets,
+		ContentScanCustomRules:           customRules,
+		ContentScanKeywords:              keywords,
+		AVScanEnabled:                    loaded.AVScanEnabled,
+		AVProvider:                       avProvider,
+		AVEndpoint:                       strings.TrimSpace(loaded.AVEndpoint),
+		AVTimeoutSeconds:                 avTimeout,
+		AVFailurePolicy:                  avFail,
+		AVInfectedAction:                 avAction,
+		AVMaxBytes:                       avMax,
 	}, err
 }
 

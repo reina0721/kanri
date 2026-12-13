@@ -37,7 +37,7 @@ func TestDLPExtensionWiringSensitivityAndComplianceContributor(t *testing.T) {
 	if err := dlp.RegisterSetup(dlp.SetupInputs{Descriptors: ds}); err != nil {
 		t.Fatalf("RegisterSetup: %v", err)
 	}
-	if len(ds.items) != 1 || len(ds.items[0].Collections) != 3 {
+	if len(ds.items) != 1 || len(ds.items[0].Collections) != 4 {
 		t.Fatalf("unexpected descriptor: %+v", ds.items)
 	}
 
@@ -61,8 +61,8 @@ func TestDLPExtensionWiringSensitivityAndComplianceContributor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BindStore: %v", err)
 	}
-	if out.Store == nil || out.Evaluator == nil || out.Sensitivity == nil {
-		t.Fatalf("expected Store, Evaluator, Sensitivity outputs, got %+v", out)
+	if out.Store == nil || out.Evaluator == nil || out.Sensitivity == nil || out.StepUpGrant == nil {
+		t.Fatalf("expected Store, Evaluator, Sensitivity, StepUpGrant outputs, got %+v", out)
 	}
 	if len(cs.items) != 1 || cs.items[0].ID != "dlp_and_labels" || cs.items[0].Section != "dlp_and_labels" {
 		t.Fatalf("unexpected compliance contributors: %+v", cs.items)

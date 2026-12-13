@@ -1,0 +1,71 @@
+{{- if .Values.distributed.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kanri.fullname" . }}-realtime-gateway
+  labels:
+    {{- include "kanri.labels" . | nindent 4 }}
+    app.kubernetes.io/component: realtime-gateway
+spec:
+  replicas: {{ .Values.distributed.realtimeGateway.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: realtime-gateway
+  template:
+    metadata:
+      labels:
+        {{- include "kanri.labels" . | nindent 8 }}
+        app.kubernetes.io/component: realtime-gateway
+    spec:
+      containers:
+        - name: realtime-gateway
+          image: "{{ .Values.image.registry }}/kanri-realtime-gateway:{{ .Values.image.tag }}"
+          ports:
+            - name: http
+              containerPort: {{ .Values.distributed.realtimeGateway.port }}
+          env:
+            - name: KANRI_DATA_DIR
+              value: /data
+            - name: SERVER_HOST
+              value: "0.0.0.0"
+            - name: SERVER_PORT
+              value: {{ .Values.distributed.realtimeGateway.port | quote }}
+            - name: SERVER_TLS_MODE
+              value: proxy
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kanri.fullname" . }}-async-worker
+  labels:
+    {{- include "kanri.labels" . | nindent 4 }}
+    app.kubernetes.io/component: async-worker
+spec:
+  replicas: {{ .Values.distributed.asyncWorker.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: async-worker
+  template:
+    metadata:
+      labels:
+        {{- include "kanri.labels" . | nindent 8 }}
+        app.kubernetes.io/component: async-worker
+    spec:
+      containers:
+        - name: async-worker
+          image: "{{ .Values.image.registry }}/kanri-async-worker:{{ .Values.image.tag }}"
+          ports:
+            - name: http
+              containerPort: {{ .Values.distributed.asyncWorker.port }}
+          env:
+            - name: KANRI_DATA_DIR
+              value: /data
+            - name: SERVER_HOST
+              value: "0.0.0.0"
+            - name: SERVER_PORT
+              value: {{ .Values.distributed.asyncWorker.port | quote }}
+            - name: SERVER_TLS_MODE
+              value: proxy
+{{- end }}

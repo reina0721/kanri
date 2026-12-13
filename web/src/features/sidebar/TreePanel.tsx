@@ -415,7 +415,8 @@ export function TreePanel() {
                 <button
                   type="button"
                   onClick={(e) => e.stopPropagation()}
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-muted-surface group-hover:opacity-100 data-[state=open]:opacity-100"
+                  aria-label={t('common.actions')}
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-muted-surface group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
                   data-testid={`tree-node-menu-${node.name}`}
                 >
                   <MoreHorizontal className="size-3.5" />

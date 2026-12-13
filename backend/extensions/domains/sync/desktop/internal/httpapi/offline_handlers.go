@@ -216,6 +216,12 @@ func (h Handlers) adminRemoteWipeClient(w http.ResponseWriter, r *http.Request, 
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "desktop.invalid_input", nil)
 		return
 	}
+	var ownerAccountID string
+	if checker, ok := h.Store.(api.ClientStatusChecker); ok {
+		if st, err := checker.InspectClientStatus(r.Context(), clientID); err == nil {
+			ownerAccountID = st.AccountID
+		}
+	}
 	if err := h.Store.RequestRemoteWipe(r.Context(), clientID, p.AccountID, true, h.nowMs()); err != nil {
 		h.mapStoreErr(w, r, err)
 		return
@@ -226,5 +232,6 @@ func (h Handlers) adminRemoteWipeClient(w http.ResponseWriter, r *http.Request, 
 		Object:  audit.Ref("sync_client", clientID),
 		Outcome: audit.Succeeded,
 	})
+	h.notifyClientRevoked(r.Context(), ownerAccountID, clientID, true)
 	h.Responder.OK(w, r, map[string]any{"remoteWipePending": true, "clientId": clientID})
 }

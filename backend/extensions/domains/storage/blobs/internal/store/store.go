@@ -13,6 +13,7 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/ingestion"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
@@ -38,8 +39,9 @@ type blobDoc struct {
 	ObjectKey  string `json:"objectKey"`
 	SizeBytes  int64  `json:"sizeBytes"`
 	MIMEType   string `json:"mimeType"`
-	Status     string `json:"status"` // ready | gc_pending
-	GCMarkedAt *int64 `json:"gcMarkedAt,omitempty"`
+	Status           string `json:"status"` // ready | gc_pending | gc_deleting | quarantined
+	QuarantineReason string `json:"quarantineReason,omitempty"`
+	GCMarkedAt       *int64 `json:"gcMarkedAt,omitempty"`
 	CreatedBy  string `json:"createdBy,omitempty"`
 	CreatedAt  int64  `json:"createdAt"`
 	UpdatedAt  int64  `json:"updatedAt"`
@@ -171,6 +173,7 @@ type Store struct {
 	clock        clock.Source
 	maxFileBytes int64
 	runtimeCfg   runtimecfg.Reader
+	gates        *IngestionGates
 }
 
 func New(handle datastore.Handle, blobRouter objectstore.Router, signer *blobs.TokenSigner, clk clock.Source, maxFileBytes int64) *Store {
@@ -189,6 +192,12 @@ func New(handle datastore.Handle, blobRouter objectstore.Router, signer *blobs.T
 func (s *Store) SetRuntimeCfg(cfg runtimecfg.Reader) {
 	if s != nil {
 		s.runtimeCfg = cfg
+	}
+}
+
+func (s *Store) SetIngestionGates(gates *IngestionGates) {
+	if s != nil {
+		s.gates = gates
 	}
 }
 
@@ -371,7 +380,7 @@ func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.
 	if primaryID != "" && len(docs) > 0 {
 		foundHashes := make([]string, 0, len(docs))
 		for _, d := range docs {
-			if d.Status != "gc_deleting" {
+			if d.Status != "gc_deleting" && d.Status != "quarantined" {
 				foundHashes = append(foundHashes, d.SHA256)
 			}
 		}
@@ -391,7 +400,7 @@ func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.
 		}
 	}
 	for _, d := range docs {
-		if d.Status == "gc_deleting" {
+		if d.Status == "gc_deleting" || d.Status == "quarantined" {
 			continue
 		}
 		if primaryID != "" && len(placementsByHash[d.SHA256]) > 0 && !placementsByHash[d.SHA256][primaryID] {
@@ -422,7 +431,7 @@ func (s *Store) GetBlob(ctx context.Context, hash string) (api.BlobInfo, bool, e
 	if err != nil {
 		return api.BlobInfo{}, false, err
 	}
-	if !found || d.Status == "gc_deleting" {
+	if !found || d.Status == "gc_deleting" || d.Status == "quarantined" {
 		return api.BlobInfo{}, false, nil
 	}
 	return toBlobInfo(d), true, nil
@@ -443,7 +452,7 @@ func (s *Store) resurrectExistingBlob(ctx context.Context, hash string, now int6
 	var updated blobDoc
 	found, err := st.Collection(BlobsCollection).FindOneAndUpdate(
 		ctx,
-		datastore.And(datastore.Eq("sha256", hash), datastore.Ne("status", "gc_deleting")),
+		datastore.And(datastore.Eq("sha256", hash), datastore.Ne("status", "gc_deleting"), datastore.Ne("status", "quarantined")),
 		upd,
 		&updated,
 		datastore.WithFAUUpsert(false),
@@ -530,6 +539,32 @@ func (s *Store) PutBytes(ctx context.Context, data []byte, mimeType, actorID str
 	}
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
+	}
+	if s.gates != nil && s.gates.HasGates() {
+		verdict, gErr := s.gates.Evaluate(ctx, ingestion.Input{
+			AccountID: actorID,
+			SHA256:    hash,
+			SizeBytes: int64(len(data)),
+			MIMEType:  mimeType,
+			Data:      data,
+			Open: func() (io.ReadCloser, error) {
+				return io.NopCloser(bytes.NewReader(data)), nil
+			},
+		})
+		if gErr != nil || verdict.Action == ingestion.ActionBlock {
+			return api.BlobInfo{}, api.ErrIngestionBlocked
+		}
+		if verdict.Action == ingestion.ActionQuarantine {
+			if _, pErr := objects.PutObject(ctx, objectstore.PutInput{
+				Key:         key,
+				Body:        bytes.NewReader(data),
+				Size:        int64(len(data)),
+				ContentType: mimeType,
+			}); pErr == nil {
+				_ = s.upsertQuarantinedBlob(ctx, hash, key, int64(len(data)), mimeType, actorID, verdict.Reason, now)
+			}
+			return api.BlobInfo{}, api.ErrQuarantined
+		}
 	}
 	if _, err := objects.PutObject(ctx, objectstore.PutInput{
 		Key:         key,
@@ -951,6 +986,34 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 		return api.BlobInfo{}, api.ErrHashMismatch
 	}
 
+	quarantineReason := ""
+	if s.gates != nil && s.gates.HasGates() {
+		verdict, gErr := s.gates.Evaluate(ctx, ingestion.Input{
+			AccountID: doc.AccountID,
+			SHA256:    actualHash,
+			SizeBytes: n,
+			MIMEType:  doc.MIMEType,
+			Open: func() (io.ReadCloser, error) {
+				o, oErr := objects.GetObject(ctx, objectstore.GetInput{Key: doc.StagingKey})
+				if oErr != nil {
+					return nil, oErr
+				}
+				return o.Body, nil
+			},
+		})
+		if gErr != nil || verdict.Action == ingestion.ActionBlock {
+			_ = objects.DeleteObject(ctx, doc.StagingKey)
+			_, _ = sessionsCol.UpdateOne(ctx, datastore.Eq("uploadId", uploadID), datastore.NewUpdate().Set("status", "aborted"))
+			return api.BlobInfo{}, api.ErrIngestionBlocked
+		}
+		if verdict.Action == ingestion.ActionQuarantine {
+			quarantineReason = verdict.Reason
+			if quarantineReason == "" {
+				quarantineReason = "quarantined by security scanner"
+			}
+		}
+	}
+
 	finalKey := blobs.ObjectKeyForHash(actualHash)
 	// Write immutable CAS object if not already present (prefer intra-store server-side CopyObject).
 	if _, headErr := objects.HeadObject(ctx, finalKey); headErr != nil {
@@ -978,6 +1041,14 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 		}
 	}
 	_ = objects.DeleteObject(ctx, doc.StagingKey)
+
+	if quarantineReason != "" {
+		if qErr := s.upsertQuarantinedBlob(ctx, actualHash, finalKey, n, doc.MIMEType, doc.AccountID, quarantineReason, now); qErr != nil {
+			return api.BlobInfo{}, qErr
+		}
+		_, _ = sessionsCol.UpdateOne(ctx, datastore.Eq("uploadId", uploadID), datastore.NewUpdate().Set("status", "completed"))
+		return api.BlobInfo{}, api.ErrQuarantined
+	}
 
 	info, err := s.upsertReadyBlobOnStore(ctx, actualHash, finalKey, n, doc.MIMEType, doc.AccountID, doc.StoreID, now)
 	if err != nil {
@@ -1034,6 +1105,9 @@ func (s *Store) RunGCSweep(ctx context.Context, referenced map[string]struct{}, 
 	var restoreHashes, markHashes []string
 	var deleteCandidates []blobDoc
 	for _, d := range docs {
+		if d.Status == "quarantined" {
+			continue
+		}
 		_, isRef := referenced[d.SHA256]
 		if isRef {
 			if d.Status == "gc_pending" {

@@ -15,11 +15,46 @@ const (
 )
 
 var (
-	ErrNotFound     = errors.New("pat not found")
-	ErrLimitReached = errors.New("personal access token limit reached")
-	ErrDuplicate    = errors.New("personal access token hash conflict")
-	ErrClosed       = errors.New("pat resolver already closed")
+	ErrNotFound      = errors.New("pat not found")
+	ErrLimitReached  = errors.New("personal access token limit reached")
+	ErrDuplicate     = errors.New("personal access token hash conflict")
+	ErrClosed        = errors.New("pat resolver already closed")
+	ErrDisabled      = errors.New("personal access tokens are disabled")
+	ErrInvalidScope  = errors.New("invalid personal access token scope")
+	ErrInvalidExpiry = errors.New("invalid personal access token expiry")
+	ErrInvalidInput  = errors.New("invalid personal access token input")
 )
+
+// IssueTokenInput structurally matches pats.issuer@1 input via unnamed struct alias.
+type IssueTokenInput = struct {
+	AccountID     string
+	UID           int64
+	Name          string
+	Scopes        []string
+	ExpiresInDays int
+	Now           int64
+}
+
+// IssuedToken structurally matches pats.issuer@1 output via unnamed struct alias.
+type IssuedToken = struct {
+	TokenID     string
+	TokenPrefix string
+	RawToken    string
+	Scopes      []string
+	ExpiresAt   int64
+}
+
+// Issuer mints scoped Personal Access Tokens on behalf of verified user authorization flows
+// (exposed as pats.issuer@1 without exposing store internals or cross-leaf Go imports).
+type Issuer interface {
+	IssueForAccount(ctx context.Context, in IssueTokenInput) (IssuedToken, error)
+}
+
+// Revoker revokes all Personal Access Tokens for an account (exposed as pats.revoker@1
+// for instant SCIM/LDAP/admin offboarding without cross-leaf Go imports).
+type Revoker interface {
+	RevokeAllForAccount(ctx context.Context, accountID string) error
+}
 
 // TokenRecord represents one persisted Personal Access Token.
 // TokenHash is strictly internal for lookup/invalidation and MUST NEVER be serialized

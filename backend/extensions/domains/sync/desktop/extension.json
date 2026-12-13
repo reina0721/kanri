@@ -51,12 +51,31 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.Realtime",
+          "name": "realtime.publisher",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "provides": [
         {
-          "from": "out",
+          "from": "out.Store",
           "name": "sync.store",
+          "version": "1.0.0"
+        },
+        {
+          "from": "out.Wiper",
+          "name": "sync.offboard-wiper",
           "version": "1.0.0"
         }
       ]
@@ -79,6 +98,34 @@
           "to": "in.Blobs",
           "name": "blobs.store",
           "range": "1.0"
+        },
+        {
+          "to": "in.PATIssuer",
+          "name": "pats.issuer",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ProfileCards",
+          "name": "profiles.cards",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Realtime",
+          "name": "realtime.publisher",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Random",
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         },
         {
           "to": "in.Guard",
@@ -153,6 +200,11 @@
           "slot": "transport.http.routes",
           "major": 1,
           "ids": [
+            "POST /api/v1/sync/auth/sessions",
+            "GET /api/v1/sync/auth/sessions/{sessionId}",
+            "POST /api/v1/sync/auth/sessions/{sessionId}/approve",
+            "POST /api/v1/sync/auth/sessions/{sessionId}/deny",
+            "POST /api/v1/sync/auth/exchange",
             "POST /api/v1/sync/clients/register",
             "GET /api/v1/sync/clients",
             "DELETE /api/v1/sync/clients/{clientId}",

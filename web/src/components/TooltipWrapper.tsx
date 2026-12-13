@@ -5,7 +5,7 @@ import {
 } from '@/components/ui/tooltip'
 import { useIsMobile } from '@/lib/useIsMobile'
 import clsx from 'clsx'
-import { ReactNode } from 'react'
+import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react'
 
 type Props = {
   label: string
@@ -14,6 +14,15 @@ type Props = {
   side?: 'left' | 'right' | 'top' | 'bottom'
   align?: 'start' | 'center' | 'end'
   asChild?: boolean
+}
+
+function withAccessibleLabel(children: ReactNode, label: string): ReactNode {
+  if (!label || !isValidElement(children)) return children
+  const props = children.props as Record<string, unknown>
+  if (props['aria-label'] || props['aria-labelledby']) return children
+  return cloneElement(children as ReactElement<Record<string, unknown>>, {
+    'aria-label': label,
+  })
 }
 
 export function TooltipWrapper({
@@ -27,12 +36,13 @@ export function TooltipWrapper({
   const tooltipSide = side || 'top'
   const tooltipAlign = align || 'start'
   const isMobile = useIsMobile()
+  const labeledChildren = withAccessibleLabel(children, label)
 
   if (isMobile) {
     return asChild ? (
-      <>{children}</>
+      <>{labeledChildren}</>
     ) : (
-      <div className={clsx('flex', parentClassName)}>{children}</div>
+      <div className={clsx('flex', parentClassName)}>{labeledChildren}</div>
     )
   }
 
@@ -40,9 +50,9 @@ export function TooltipWrapper({
     <Tooltip>
       <TooltipTrigger asChild>
         {asChild ? (
-          children
+          labeledChildren
         ) : (
-          <div className={clsx('flex', parentClassName)}>{children}</div>
+          <div className={clsx('flex', parentClassName)}>{labeledChildren}</div>
         )}
       </TooltipTrigger>
       <TooltipContent

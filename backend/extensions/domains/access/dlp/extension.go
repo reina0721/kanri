@@ -12,6 +12,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/compliance"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
+	"github.com/reina0721/kanri/backend/contracts/infra/ingestion"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
@@ -20,6 +21,7 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/access/dlp/internal/httpapi"
 	dmaint "github.com/reina0721/kanri/backend/extensions/domains/access/dlp/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/dlp/internal/policy"
+	"github.com/reina0721/kanri/backend/extensions/domains/access/dlp/internal/scanner"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/dlp/internal/store"
 )
 
@@ -59,6 +61,7 @@ type StoreOutputs struct {
 	Store       api.Store
 	Evaluator   api.Evaluator
 	Sensitivity api.SensitivityResolver
+	StepUpGrant api.StepUpGranter
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -75,12 +78,31 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 			return StoreOutputs{}, err
 		}
 	}
-	return StoreOutputs{Store: st, Evaluator: st, Sensitivity: st}, nil
+	return StoreOutputs{Store: st, Evaluator: st, Sensitivity: st, StepUpGrant: st}, nil
+}
+
+type IngestionGatesInputs struct {
+	Store      api.Store
+	RuntimeCfg runtimecfg.Reader
+	Clock      clock.Source
+	Gates      ingestion.GateSink
+}
+
+func RegisterIngestionGates(in IngestionGatesInputs) error {
+	if in.Gates == nil {
+		return nil
+	}
+	if err := in.Gates.AddIngestionGate(scanner.NewAntivirusGate(in.Store, in.RuntimeCfg, in.Clock)); err != nil {
+		return err
+	}
+	return in.Gates.AddIngestionGate(scanner.NewContentDLPGate(in.Store, in.RuntimeCfg, in.Clock))
 }
 
 type HTTPInputs struct {
 	Routes        transport.Routes
 	Store         api.Store
+	Quarantine    api.BlobQuarantineManager
+	RuntimeCfg    runtimecfg.Reader
 	Guard         httpapi.Guard
 	Responder     transport.Responder
 	PeerExtractor geoip.PeerExtractor
@@ -94,6 +116,8 @@ type HTTPInputs struct {
 func RegisterHTTP(in HTTPInputs) error {
 	return httpapi.Handlers{
 		Store:         in.Store,
+		Quarantine:    in.Quarantine,
+		RuntimeCfg:    in.RuntimeCfg,
 		Guard:         in.Guard,
 		Responder:     in.Responder,
 		PeerExtractor: in.PeerExtractor,

@@ -1,0 +1,101 @@
+import { create } from 'zustand'
+import { desktopBridge } from '../lib/bridge'
+import i18next, { mapLocaleTag } from '../lib/i18n'
+import type { ProfileSummary, ServiceStatus, StatusSnapshot, UpdateCheckResult } from '../types'
+
+export type DesktopTab = 'spaces' | 'changes' | 'history' | 'settings'
+
+interface DesktopStoreState {
+  snapshot: StatusSnapshot | null
+  profiles: ProfileSummary[]
+  loading: boolean
+  error: string | null
+  activeTab: DesktopTab
+  selectedSpaceId: string
+  serviceStatus: ServiceStatus | null
+  updateInfo: UpdateCheckResult | null
+
+  setActiveTab: (tab: DesktopTab) => void
+  setSelectedSpaceId: (spaceId: string) => void
+  setSnapshot: (snap: StatusSnapshot) => void
+  setProfiles: (profiles: ProfileSummary[]) => void
+  hydrate: () => Promise<void>
+  refreshProfiles: () => Promise<void>
+  refreshServiceStatus: () => Promise<void>
+  checkForUpdates: () => Promise<UpdateCheckResult | null>
+}
+
+export const useDesktopStore = create<DesktopStoreState>((set, get) => ({
+  snapshot: null,
+  profiles: [],
+  loading: true,
+  error: null,
+  activeTab: 'spaces',
+  selectedSpaceId: '',
+  serviceStatus: null,
+  updateInfo: null,
+
+  setActiveTab: (activeTab) => set({ activeTab }),
+  setSelectedSpaceId: (selectedSpaceId) => set({ selectedSpaceId }),
+  setProfiles: (profiles) => set({ profiles }),
+
+  setSnapshot: (snap) => {
+    const prevSelected = get().selectedSpaceId
+    const nextSelected =
+      prevSelected && snap.spaces.some((s) => s.spaceId === prevSelected)
+        ? prevSelected
+        : (snap.spaces[0]?.spaceId ?? '')
+    if (snap.prefs.language) {
+      const target = mapLocaleTag(snap.prefs.language)
+      if (i18next.language !== target) void i18next.changeLanguage(target)
+    }
+    set({ snapshot: snap, loading: false, error: null, selectedSpaceId: nextSelected })
+  },
+
+  hydrate: async () => {
+    set({ loading: true, error: null })
+    try {
+      const [snap, sysLoc, profs] = await Promise.all([
+        desktopBridge.getSnapshot(),
+        desktopBridge.getSystemLocale().catch(() => ({ locale: 'en' })),
+        desktopBridge.listProfiles().catch(() => [] as ProfileSummary[]),
+      ])
+      const targetLoc = mapLocaleTag(snap.prefs.language || sysLoc.locale)
+      if (i18next.language !== targetLoc) {
+        void i18next.changeLanguage(targetLoc)
+      }
+      set({ profiles: profs })
+      get().setSnapshot(snap)
+    } catch (err) {
+      set({ loading: false, error: err instanceof Error ? err.message : String(err) })
+    }
+  },
+
+  refreshProfiles: async () => {
+    try {
+      const profs = await desktopBridge.listProfiles()
+      set({ profiles: profs })
+    } catch {
+      // ignore if profile listing unavailable
+    }
+  },
+
+  refreshServiceStatus: async () => {
+    try {
+      const st = await desktopBridge.getServiceStatus()
+      set({ serviceStatus: st })
+    } catch {
+      // ignore if unsupported
+    }
+  },
+
+  checkForUpdates: async () => {
+    try {
+      const res = await desktopBridge.checkUpdate()
+      set({ updateInfo: res })
+      return res
+    } catch {
+      return null
+    }
+  },
+}))

@@ -43,6 +43,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
+import { AntivirusTab } from './antivirus-tab'
+import { ContentDlpTab } from './content-dlp-tab'
 
 interface DlpPolicyDraft {
   downloadAllowedCidrs: string[]
@@ -360,6 +362,12 @@ export function DlpCenterPage() {
             </TabsTrigger>
             <TabsTrigger value='ip-tester' data-testid='dlp-tab-ip-tester'>
               {t('dlp.tabs.ipTester')}
+            </TabsTrigger>
+            <TabsTrigger value='content-scan' data-testid='dlp-tab-content-scan'>
+              {t('dlp.tabs.contentScan')}
+            </TabsTrigger>
+            <TabsTrigger value='antivirus' data-testid='dlp-tab-antivirus'>
+              {t('dlp.tabs.antivirus')}
             </TabsTrigger>
           </TabsList>
 
@@ -877,6 +885,16 @@ export function DlpCenterPage() {
                 )}
               </CardContent>
             </Card>
+          </TabsContent>
+
+          {/* Tab 4: Content DLP Scanner & Audit */}
+          <TabsContent value='content-scan'>
+            <ContentDlpTab canWrite={canWrite} dlpConfig={dlpConfigQ.data} />
+          </TabsContent>
+
+          {/* Tab 5: Upload Antivirus Gate & Quarantine */}
+          <TabsContent value='antivirus'>
+            <AntivirusTab canWrite={canWrite} dlpConfig={dlpConfigQ.data} />
           </TabsContent>
         </Tabs>
       </Main>

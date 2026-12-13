@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
   Laptop,
   RefreshCw,
+  Settings2,
   ShieldAlert,
   Unlink,
 } from 'lucide-react'
@@ -14,9 +16,11 @@ import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchAdminUserOptions } from '@/lib/entity-pickers'
+import { usePublicSiteConfig } from '@/lib/site-config'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -36,6 +40,8 @@ import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 export function SyncClientsPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const siteConfig = usePublicSiteConfig()
+  const syncPolicy = siteConfig?.sync
 
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search.trim(), 300)
@@ -115,6 +121,74 @@ export function SyncClientsPage() {
             {t('common.refresh')}
           </Button>
         </div>
+
+        {syncPolicy && (
+          <Card data-testid='sync-policy-summary-card'>
+            <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-3 pb-3'>
+              <div>
+                <CardTitle className='text-base'>{t('syncClients.policyTitle')}</CardTitle>
+                <CardDescription>{t('syncClients.policyDesc')}</CardDescription>
+              </div>
+              <Button asChild variant='outline' size='sm'>
+                <Link to='/system' search={{ namespace: 'sync.clients' }}>
+                  <Settings2 className='mr-1.5 size-3.5' />
+                  {t('syncClients.policyEditBtn')}
+                </Link>
+              </Button>
+            </CardHeader>
+            <CardContent className='grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4'>
+              <div className='rounded-md border p-2.5'>
+                <div className='text-muted-foreground'>{t('syncClients.policyDesktopSync')}</div>
+                <div className='mt-1 flex flex-wrap items-center gap-1.5 font-medium'>
+                  <Badge variant={syncPolicy.desktopSyncEnabled ? 'default' : 'secondary'}>
+                    {syncPolicy.desktopSyncEnabled
+                      ? t('syncClients.policyEnabled')
+                      : t('syncClients.policyDisabled')}
+                  </Badge>
+                  <Badge variant='outline'>
+                    {t('syncClients.policyBrowserAuth')}:{' '}
+                    {syncPolicy.allowBrowserAuth
+                      ? t('syncClients.policyEnabled')
+                      : t('syncClients.policyDisabled')}
+                  </Badge>
+                </div>
+              </div>
+              <div className='rounded-md border p-2.5'>
+                <div className='text-muted-foreground'>{t('syncClients.policySyncMode')}</div>
+                <div className='mt-1 flex flex-wrap items-center gap-1.5 font-medium'>
+                  <Badge variant='outline'>
+                    {syncPolicy.defaultSyncMode === 'auto'
+                      ? t('syncClients.policyModeAuto')
+                      : t('syncClients.policyModeManual')}
+                  </Badge>
+                  {!syncPolicy.allowAutoSync && (
+                    <Badge variant='secondary'>{t('syncClients.policyAutoDisabled')}</Badge>
+                  )}
+                </div>
+              </div>
+              <div className='rounded-md border p-2.5'>
+                <div className='text-muted-foreground'>{t('syncClients.policyBandwidth')}</div>
+                <div className='mt-1 font-mono text-[11px] font-medium'>
+                  ↑{' '}
+                  {syncPolicy.maxUploadRateKbps > 0
+                    ? `${syncPolicy.maxUploadRateKbps} KB/s`
+                    : t('syncClients.policyUnlimited')}{' '}
+                  / ↓{' '}
+                  {syncPolicy.maxDownloadRateKbps > 0
+                    ? `${syncPolicy.maxDownloadRateKbps} KB/s`
+                    : t('syncClients.policyUnlimited')}
+                </div>
+              </div>
+              <div className='rounded-md border p-2.5'>
+                <div className='text-muted-foreground'>{t('syncClients.policyWipeAndUpdate')}</div>
+                <div className='mt-1 flex flex-wrap items-center gap-1.5 font-medium'>
+                  <Badge variant='outline'>{syncPolicy.remoteWipePolicy}</Badge>
+                  <Badge variant='secondary'>{syncPolicy.desktopUpdateChannel}</Badge>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <div className='flex flex-wrap items-center gap-3'>
           <Input

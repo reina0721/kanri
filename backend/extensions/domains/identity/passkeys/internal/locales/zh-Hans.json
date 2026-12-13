@@ -1,0 +1,10 @@
+{
+  "passkeys.disabled": "通行密钥（Passkeys）无密码登录未启用",
+  "passkeys.stepup_disabled": "未启用通行密钥二次生物验证",
+  "passkeys.limit_reached": "已达到单账号最大通行密钥绑定数量上限",
+  "passkeys.not_found": "未找到对应的通行密钥凭证",
+  "passkeys.challenge_invalid": "通行密钥挑战无效或已过期，请重试",
+  "passkeys.verify_failed": "通行密钥签名校验失败",
+  "passkeys.account_banned": "该账号已被停用，无法登录",
+  "passkeys.internal_error": "通行密钥服务内部错误"
+}

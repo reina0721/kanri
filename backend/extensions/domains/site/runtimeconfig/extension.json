@@ -144,6 +144,27 @@
           "optional": true,
           "fallback": "empty",
           "to": "in.RegistrationPolicy"
+        },
+        {
+          "name": "federation.public-info",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.FederationInfo"
+        },
+        {
+          "name": "passkeys.public-info",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.PasskeysInfo"
+        },
+        {
+          "name": "ai.public-info",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.AIInfo"
         }
       ],
       "accepts": [

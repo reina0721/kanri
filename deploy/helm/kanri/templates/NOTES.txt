@@ -1,0 +1,7 @@
+Kanri has been deployed.
+
+Web portal:     {{ .Values.global.webUrl }}
+Admin console:  {{ .Values.global.consoleUrl }}
+
+Initial setup token (first boot):
+  kubectl logs deployment/{{ include "kanri.fullname" . }}-backend | grep -i setup

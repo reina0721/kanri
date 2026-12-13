@@ -235,6 +235,10 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusNotFound, "blobs.not_found")
 	case errors.Is(err, api.ErrInvalidToken):
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
+	case errors.Is(err, api.ErrIngestionBlocked):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "blobs.ingestion_blocked")
+	case errors.Is(err, api.ErrQuarantined):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "blobs.quarantined")
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 	}

@@ -68,6 +68,9 @@ jobs:
             cp "deploy/$app/deploy.sh" "$RUNNER_TEMP/assets/deploy-$app.sh"
             cp "deploy/$app/Dockerfile" "$RUNNER_TEMP/assets/$app.Dockerfile"
           done
+          for svc in realtime-gateway async-worker data-maintenance system-updater; do
+            cp "deploy/$svc/Dockerfile" "$RUNNER_TEMP/assets/$svc.Dockerfile"
+          done
       - name: Build static sites
         run: |
           set -euo pipefail
@@ -88,6 +91,25 @@ jobs:
             mapfile -t bins < <(jq -r '.Binaries[].File' "$m")
             (cd dist && jq -r '.Binaries[] | "\(.SHA256)  \(.File)"' "release-linux-$arch.json" | sha256sum -c -)
             tar -C dist -czf "$RUNNER_TEMP/assets/bundle-linux-$arch.tar.gz" "${bins[@]}"
+          done
+          if [[ -d "dist/audit" ]]; then
+            tar -C dist --exclude='audit/vulndb-*.zip' -czf "$RUNNER_TEMP/assets/audit-sbom-licenses.tar.gz" audit
+          fi
+      - name: Build cross-platform kanri-cli binaries
+        working-directory: cli
+        run: |
+          set -euo pipefail
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            ext=""
+            if [[ "$os" == "windows" ]]; then ext=".exe"; fi
+            out="$RUNNER_TEMP/cli-stage/kanri-cli-${os}-${arch}${ext}"
+            mkdir -p "$RUNNER_TEMP/cli-stage"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X github.com/reina0721/kanri/cli/internal/cmd.Version=${APP_VERSION} -X github.com/reina0721/kanri/cli/internal/cmd.Commit=${GITHUB_SHA}" \
+              -o "$out" ./cmd/kanri-cli
+            tar -C "$RUNNER_TEMP/cli-stage" -czf "$RUNNER_TEMP/assets/kanri-cli-${os}-${arch}.tar.gz" "kanri-cli-${os}-${arch}${ext}"
           done
           cd "$RUNNER_TEMP/assets"
           sha256sum ./*.tar.gz ./*.Dockerfile ./*.sh | sed 's|  \./|  |' > SHA256SUMS
@@ -113,8 +135,47 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-  publish:
+  package-desktop-win:
     needs: package
+    if: "!github.event.deleted"
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3
+        with:
+          package_json_file: desktop-win/frontend/package.json
+      - name: Build and package Windows Desktop client
+        working-directory: desktop-win
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pnpm --dir frontend install --frozen-lockfile
+          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME.TrimStart("v") } else { (Get-Content ../web/package.json -Raw | ConvertFrom-Json).version }
+          $out = "$env:RUNNER_TEMP\desktop-win-assets"
+          go run ./cmd/kanri-pack -version $ver -channel "${{ needs.package.outputs.channel }}" -arch amd64 -out $out
+          Move-Item -Force "$out\SHA256SUMS" "$out\SHA256SUMS.desktop-win"
+          Remove-Item -Force "$out\kanri-desktop.exe", "$out\kanri-syncd.exe"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: kanri-desktop-win-${{ github.ref_name }}
+          path: ${{ runner.temp }}/desktop-win-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: [package, package-desktop-win]
     if: github.ref_type == 'tag' && !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -131,6 +192,10 @@ jobs:
         with:
           name: kanri-${{ env.APP_VERSION }}
           path: ${{ runner.temp }}/assets
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: kanri-desktop-win-${{ github.ref_name }}
+          path: ${{ runner.temp }}/desktop-win-assets
       - name: Publish verified release attachments
         env:
           GH_TOKEN: ${{ github.token }}
@@ -138,7 +203,8 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/assets"
           sha256sum -c SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" -eq 10
+          cp "$RUNNER_TEMP/desktop-win-assets"/* .
+          sha256sum -c SHA256SUMS.desktop-win
           repo="$GITHUB_REPOSITORY"
           test "$(gh api "repos/$repo/commits/$APP_VERSION" --jq .sha)" = "$GITHUB_SHA"
           case "$RELEASE_CHANNEL" in
@@ -146,7 +212,7 @@ jobs:
             stable) prerelease=false; latest=true ;;
             *) exit 1 ;;
           esac
-          notes="Kanri $APP_VERSION · $RELEASE_CHANNEL · Linux AMD64 / ARM64 · [三端一键部署、配置参数与升级](https://github.com/$repo/blob/$APP_VERSION/deploy/README.md)"
+          notes="Kanri $APP_VERSION · $RELEASE_CHANNEL · Linux AMD64 / ARM64 + CLI + Windows Desktop · [部署、Compose/Helm 与升级文档](https://github.com/$repo/blob/$APP_VERSION/deploy/README.md)"
           notes="$notes"$'\n\n'"<!-- kanri-$RELEASE_CHANNEL $GITHUB_SHA -->"
           if ! gh release view "$APP_VERSION" -R "$repo" >/dev/null 2>&1; then
             gh release create "$APP_VERSION" -R "$repo" --verify-tag --target "$GITHUB_SHA" --prerelease="$prerelease" --draft --title "$APP_VERSION" --notes "$notes"
@@ -168,16 +234,65 @@ jobs:
           if jq -e '.isDraft' <<<"$info" >/dev/null; then
             gh release edit "$APP_VERSION" -R "$repo" --draft=false --prerelease="$prerelease" --latest="$latest"
           fi
-      - name: Build signed Update Feed v1 (when signing key is configured)
-        working-directory: backend
+
+  publish-oci:
+    needs: [package, publish]
+    if: github.ref_type == 'tag' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [backend, realtime-gateway, async-worker, data-maintenance, system-updater, web, console]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve release SHA256 and build multi-arch OCI image
         env:
-          KANRI_RELEASE_SIGNING_KEY: ${{ secrets.KANRI_RELEASE_SIGNING_KEY }}
+          SVC: ${{ matrix.service }}
+          TAG: ${{ github.ref_name }}
+          RELEASE_CHANNEL: ${{ needs.package.outputs.channel }}
         run: |
           set -euo pipefail
-          if [[ -n "${KANRI_RELEASE_SIGNING_KEY:-}" ]]; then
-            ./tools/go run ./tools/localrelease -publish-feed -target all \
-              -version "${APP_VERSION#v}" -channel "$RELEASE_CHANNEL" \
-              -feed-dir "$RUNNER_TEMP/update-feed"
+          OWNER=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          CHANNEL_TAG=$(if [[ "$RELEASE_CHANNEL" == "stable" ]]; then echo "latest"; else echo "preview"; fi)
+          RELEASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          curl -fsSL "${RELEASE_URL}/SHA256SUMS" -o /tmp/SHA256SUMS
+          if [[ "$SVC" == "web" || "$SVC" == "console" ]]; then
+            SHA=$(awk -v f="kanri-${SVC}.tar.gz" '$2==f {print $1}' /tmp/SHA256SUMS)
+            docker buildx build --push \
+              --platform linux/amd64,linux/arm64 \
+              --file "deploy/${SVC}/Dockerfile" \
+              --build-arg "RELEASE_URL=${RELEASE_URL}" \
+              --build-arg "ASSET_SHA256=${SHA}" \
+              --tag "ghcr.io/${OWNER}/kanri-${SVC}:${TAG}" \
+              --tag "ghcr.io/${OWNER}/kanri-${SVC}:${CHANNEL_TAG}" \
+              "deploy/${SVC}"
           else
-            echo "KANRI_RELEASE_SIGNING_KEY not configured; skipping signed Update Feed v1 packaging."
+            for arch in amd64 arm64; do
+              SHA=$(awk -v f="bundle-linux-${arch}.tar.gz" '$2==f {print $1}' /tmp/SHA256SUMS)
+              docker buildx build --push \
+                --platform "linux/${arch}" \
+                --file "deploy/${SVC}/Dockerfile" \
+                --build-arg "RELEASE_URL=${RELEASE_URL}" \
+                --build-arg "ASSET_SHA256=${SHA}" \
+                --tag "ghcr.io/${OWNER}/kanri-${SVC}:${TAG}-${arch}" \
+                "deploy/${SVC}"
+            done
+            docker buildx imagetools create \
+              --tag "ghcr.io/${OWNER}/kanri-${SVC}:${TAG}" \
+              --tag "ghcr.io/${OWNER}/kanri-${SVC}:${CHANNEL_TAG}" \
+              "ghcr.io/${OWNER}/kanri-${SVC}:${TAG}-amd64" \
+              "ghcr.io/${OWNER}/kanri-${SVC}:${TAG}-arm64"
           fi

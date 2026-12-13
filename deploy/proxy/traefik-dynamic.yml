@@ -1,0 +1,56 @@
+# Kanri production Traefik v3 dynamic file provider configuration
+http:
+  middlewares:
+    kanri-security-headers:
+      headers:
+        stsSeconds: 63072000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        contentTypeNosniff: true
+        referrerPolicy: strict-origin-when-cross-origin
+
+  routers:
+    kanri-web-api:
+      rule: "Host(`kb.example.com`) && (PathPrefix(`/api`) || PathPrefix(`/events`) || Path(`/healthz`) || Path(`/readyz`))"
+      entryPoints: ["websecure"]
+      middlewares: ["kanri-security-headers"]
+      service: kanri-backend
+      tls:
+        certResolver: letsencrypt
+    kanri-web:
+      rule: "Host(`kb.example.com`)"
+      entryPoints: ["websecure"]
+      middlewares: ["kanri-security-headers"]
+      service: kanri-web
+      tls:
+        certResolver: letsencrypt
+    kanri-console-api:
+      rule: "Host(`console.example.com`) && (PathPrefix(`/api`) || PathPrefix(`/events`) || Path(`/healthz`) || Path(`/readyz`))"
+      entryPoints: ["websecure"]
+      middlewares: ["kanri-security-headers"]
+      service: kanri-backend
+      tls:
+        certResolver: letsencrypt
+    kanri-console:
+      rule: "Host(`console.example.com`)"
+      entryPoints: ["websecure"]
+      middlewares: ["kanri-security-headers"]
+      service: kanri-console
+      tls:
+        certResolver: letsencrypt
+
+  services:
+    kanri-backend:
+      loadBalancer:
+        responseForwarding:
+          flushInterval: 100ms
+        servers:
+          - url: "http://kanri-backend:30000"
+    kanri-web:
+      loadBalancer:
+        servers:
+          - url: "http://kanri-web:8080"
+    kanri-console:
+      loadBalancer:
+        servers:
+          - url: "http://kanri-console:8080"

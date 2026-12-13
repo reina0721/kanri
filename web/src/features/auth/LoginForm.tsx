@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import DesignToggle from '@/features/designtoggle/DesignToggle'
 import * as authAPI from '@/lib/api/auth'
 import { resolveApiUrl } from '@/lib/api/client'
+import * as passkeysAPI from '@/lib/api/passkeys'
 import { FactorEnrollment } from './FactorEnrollment'
 import { KanriApiError } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
@@ -16,7 +17,7 @@ import {
 } from '@/lib/sessionTransport'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
-import { BookOpenCheck, CheckCircle2, Loader2, Mail, ShieldAlert } from 'lucide-react'
+import { BookOpenCheck, Building2, CheckCircle2, Fingerprint, Loader2, Mail, ShieldAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
@@ -39,9 +40,14 @@ export default function LoginForm() {
   const siteConfig = useSiteConfigStore((s) => s.config)
 
   const [enrollmentToken, setEnrollmentToken] = useState('')
-  const [authTab, setAuthTab] = useState<'password' | 'magic'>('password')
+  const [authTab, setAuthTab] = useState<'password' | 'magic' | 'ldap'>('password')
+  const [showFallbackForm, setShowFallbackForm] = useState(false)
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
+  const [ldapUsername, setLdapUsername] = useState('')
+  const [ldapPassword, setLdapPassword] = useState('')
+  const [ldapLoading, setLdapLoading] = useState(false)
+  const [passkeyLoading, setPasskeyLoading] = useState(false)
   const [twoFactorMethod, setTwoFactorMethod] = useState<'none' | 'totp' | 'email'>('none')
   const [totpCode, setTotpCode] = useState('')
   const [deliveryEmail, setDeliveryEmail] = useState('')
@@ -77,6 +83,43 @@ export default function LoginForm() {
     siteConfig.auth.registrationMode && siteConfig.auth.registrationMode !== 'closed',
   )
   const allowPasswordReset = Boolean(siteConfig.auth.allowPasswordReset)
+  const ssoEnabled = Boolean(siteConfig.auth.ssoEnabled)
+  const forceSsoLogin = Boolean(ssoEnabled && siteConfig.auth.forceSsoLogin)
+  const ldapEnabled = Boolean(ssoEnabled && siteConfig.auth.ldapEnabled)
+  const ssoInteractiveProviders = (siteConfig.auth.ssoProviders ?? []).filter(
+    (p) => p.kind !== 'ldap',
+  )
+  const passkeysEnabled = Boolean(siteConfig.auth.passkeysEnabled)
+
+  const handlePasskeyLogin = async () => {
+    setPasskeyLoading(true)
+    try {
+      await passkeysAPI.loginWithPasskey(identifier.includes('@') ? identifier.trim() : undefined)
+      await refreshMe()
+      navigate(redirectTo, { replace: true })
+    } catch (err) {
+      toast.error(mapApiError(err, t('passkeys.loginFailed')).message)
+    } finally {
+      setPasskeyLoading(false)
+    }
+  }
+
+  const handleLdapSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLdapLoading(true)
+    try {
+      await passkeysAPI.loginWithLdap({
+        username: ldapUsername.trim(),
+        password: ldapPassword,
+      })
+      await refreshMe()
+      navigate(redirectTo, { replace: true })
+    } catch (err) {
+      toast.error(mapApiError(err, t('auth.loginFailed')).message)
+    } finally {
+      setLdapLoading(false)
+    }
+  }
 
   const checkEmail2FA = async (rawValue: string) => {
     const email = rawValue.trim()
@@ -231,19 +274,92 @@ export default function LoginForm() {
               onComplete={method => { setEnrollmentToken(''); setTwoFactorMethod(method); toast.success(t('factorRecovery.signInAgain')) }} />
             <Button type="button" variant="ghost" onClick={() => setEnrollmentToken('')}>{t('common.cancel')}</Button>
           </section>
-        ) : <Tabs
-          value={allowMagicLink ? authTab : 'password'}
-          onValueChange={(v) => {
-            setAuthTab(v as 'password' | 'magic')
-            setMagicSent(false)
-          }}
-        >
-          {allowMagicLink && (
-            <TabsList className="grid w-full grid-cols-2 mb-4">
-              <TabsTrigger value="password">{t('auth.passwordTab')}</TabsTrigger>
-              <TabsTrigger value="magic">{t('auth.magicLinkTab')}</TabsTrigger>
-            </TabsList>
-          )}
+        ) : (
+          <div className="space-y-4">
+            {/* Enterprise SSO & Passkey buttons */}
+            {(ssoInteractiveProviders.length > 0 || passkeysEnabled) && (
+              <div className="space-y-2" data-testid="login-federated-section">
+                {ssoInteractiveProviders.map((provider) => (
+                  <Button
+                    key={provider.providerId}
+                    type="button"
+                    variant="outline"
+                    className="w-full gap-2"
+                    asChild
+                    data-testid={`login-sso-${provider.providerId}`}
+                  >
+                    <a href={passkeysAPI.buildSsoStartUrl(provider.providerId, redirectTo)}>
+                      <Building2 className="size-4" />
+                      <span>{t('sso.signInWithProvider', { name: provider.name })}</span>
+                    </a>
+                  </Button>
+                ))}
+                {passkeysEnabled && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full gap-2"
+                    disabled={passkeyLoading}
+                    onClick={() => void handlePasskeyLogin()}
+                    data-testid="login-passkey-btn"
+                  >
+                    {passkeyLoading ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Fingerprint className="size-4" />
+                    )}
+                    <span>{t('passkeys.signInButton')}</span>
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {forceSsoLogin && !showFallbackForm ? (
+              <div
+                className="space-y-2 rounded-lg border bg-muted/30 p-3 text-center text-xs"
+                data-testid="login-force-sso-banner"
+              >
+                <p className="text-muted-foreground">{t('sso.forceSsoNotice')}</p>
+                <button
+                  type="button"
+                  onClick={() => setShowFallbackForm(true)}
+                  className="text-primary hover:underline"
+                  data-testid="login-show-fallback-btn"
+                >
+                  {t('sso.adminFallbackToggle')}
+                </button>
+              </div>
+            ) : (
+              <Tabs
+                value={
+                  authTab === 'magic' && !allowMagicLink
+                    ? 'password'
+                    : authTab === 'ldap' && !ldapEnabled
+                      ? 'password'
+                      : authTab
+                }
+                onValueChange={(v) => {
+                  setAuthTab(v as 'password' | 'magic' | 'ldap')
+                  setMagicSent(false)
+                }}
+              >
+                {(allowMagicLink || ldapEnabled) && (
+                  <TabsList
+                    className={`grid w-full mb-4 ${
+                      allowMagicLink && ldapEnabled ? 'grid-cols-3' : 'grid-cols-2'
+                    }`}
+                  >
+                    <TabsTrigger value="password">{t('auth.passwordTab')}</TabsTrigger>
+                    {allowMagicLink && (
+                      <TabsTrigger value="magic">{t('auth.magicLinkTab')}</TabsTrigger>
+                    )}
+                    {ldapEnabled && (
+                      <TabsTrigger value="ldap" data-testid="login-ldap-tab">
+                        {t('sso.ldapTab')}
+                      </TabsTrigger>
+                    )}
+                  </TabsList>
+                )}
 
           <TabsContent value="password">
             <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
@@ -375,7 +491,45 @@ export default function LoginForm() {
               )}
             </TabsContent>
           )}
-        </Tabs>}
+
+          {ldapEnabled && (
+            <TabsContent value="ldap">
+              <form onSubmit={(e) => void handleLdapSubmit(e)} className="space-y-4">
+                <div className="space-y-3">
+                  <Input
+                    type="text"
+                    placeholder={t('sso.ldapUsernamePlaceholder')}
+                    value={ldapUsername}
+                    onChange={(e) => setLdapUsername(e.target.value)}
+                    required
+                    autoComplete="username"
+                    data-testid="login-ldap-username"
+                  />
+                  <Input
+                    type="password"
+                    placeholder={t('auth.passwordPlaceholder')}
+                    value={ldapPassword}
+                    onChange={(e) => setLdapPassword(e.target.value)}
+                    required
+                    autoComplete="current-password"
+                    data-testid="login-ldap-password"
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={ldapLoading}
+                  data-testid="login-ldap-submit"
+                >
+                  {ldapLoading ? t('auth.loggingIn') : t('sso.ldapSignInBtn')}
+                </Button>
+              </form>
+            </TabsContent>
+          )}
+        </Tabs>
+            )}
+          </div>
+        )}
 
         {!enrollmentToken && (allowRegistration || allowPasswordReset) && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-xs">

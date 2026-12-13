@@ -247,6 +247,64 @@
       ]
     },
     {
+      "id": "domains.pats.issuer",
+      "register": "BindIssuer",
+      "requires": [
+        {
+          "name": "pats.store",
+          "range": "1.0",
+          "to": "in.Store"
+        },
+        {
+          "name": "pats.invalidator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Invalidator"
+        },
+        {
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.RuntimeCfg"
+        },
+        {
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Audit"
+        },
+        {
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local",
+          "to": "in.Clock"
+        },
+        {
+          "name": "random.bytes",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.Random"
+        }
+      ],
+      "provides": [
+        {
+          "name": "pats.issuer",
+          "version": "1.0.0",
+          "from": "out.Issuer"
+        },
+        {
+          "name": "pats.revoker",
+          "version": "1.0.0",
+          "from": "out.Revoker"
+        }
+      ]
+    },
+    {
       "id": "domains.pats.cleanup",
       "register": "RegisterCleanup",
       "requires": [

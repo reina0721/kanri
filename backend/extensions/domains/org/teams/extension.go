@@ -43,8 +43,9 @@ type StoreInputs struct {
 }
 
 type StoreOutputs struct {
-	Store      api.Store
-	Membership api.Membership
+	Store         api.Store
+	Membership    api.Membership
+	DirectorySync api.DirectorySync
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -62,7 +63,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 			return StoreOutputs{}, err
 		}
 	}
-	return StoreOutputs{Store: st, Membership: st}, nil
+	return StoreOutputs{Store: st, Membership: st, DirectorySync: st}, nil
 }
 
 type HTTPInputs struct {

@@ -1,4 +1,5 @@
 import { AclDrawer } from '@/features/acl/AclDrawer'
+import { AiAssistantDrawer } from '@/features/ai/AiAssistantDrawer'
 import { ApprovalsDrawer } from '@/features/approvals/ApprovalsDrawer'
 import { CommentsDrawer } from '@/features/comments/CommentsDrawer'
 import { HistoryDrawer } from '@/features/history/HistoryDrawer'
@@ -55,6 +56,9 @@ export function KanriDrawerHost() {
       )}
       {active.type === 'notifications' && (
         <NotificationsDrawer open onClose={close} />
+      )}
+      {active.type === 'ai' && (
+        <AiAssistantDrawer open spaceId={active.spaceId} onClose={close} />
       )}
     </>
   )

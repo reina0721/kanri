@@ -96,6 +96,11 @@
           "from": "out.Sensitivity",
           "name": "dlp.sensitivity",
           "version": "1.0.0"
+        },
+        {
+          "from": "out.StepUpGrant",
+          "name": "dlp.stepup-grant",
+          "version": "1.0.0"
         }
       ],
       "contributes": [
@@ -110,6 +115,42 @@
       ]
     },
     {
+      "id": "domains.dlp.ingestion-gates",
+      "register": "RegisterIngestionGates",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "dlp.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Gates",
+          "slot": "blobs.ingestion-gates",
+          "major": 1,
+          "ids": [
+            "dlp.antivirus-scanner",
+            "dlp.content-scanner"
+          ]
+        }
+      ]
+    },
+    {
       "id": "domains.dlp.http",
       "register": "RegisterHTTP",
       "requires": [
@@ -117,6 +158,20 @@
           "to": "in.Store",
           "name": "dlp.store",
           "range": "1.0"
+        },
+        {
+          "to": "in.Quarantine",
+          "name": "blobs.quarantine",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         },
         {
           "to": "in.Guard",
@@ -186,7 +241,12 @@
             "GET /api/v1/admin/dlp/sensitivity-labels",
             "POST /api/v1/admin/dlp/sensitivity-labels",
             "PATCH /api/v1/admin/dlp/sensitivity-labels/{labelId}",
-            "DELETE /api/v1/admin/dlp/sensitivity-labels/{labelId}"
+            "DELETE /api/v1/admin/dlp/sensitivity-labels/{labelId}",
+            "GET /api/v1/admin/dlp/scans",
+            "POST /api/v1/admin/dlp/av/probe",
+            "GET /api/v1/admin/dlp/quarantine",
+            "POST /api/v1/admin/dlp/quarantine/{sha256}/release",
+            "DELETE /api/v1/admin/dlp/quarantine/{sha256}"
           ]
         }
       ]

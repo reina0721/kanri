@@ -1,5 +1,8 @@
 {
   "desktop.already_rolled_back": "이 동기화 업데이트는 이미 되돌려졌습니다.",
+  "desktop.auth_code_invalid": "데스크톱 인증 코드가 유효하지 않거나 이미 사용되었습니다.",
+  "desktop.auth_disabled": "데스크톱 브라우저 로그인은 사이트 정책에 의해 비활성화되어 있습니다.",
+  "desktop.auth_session_expired": "이 데스크톱 인증 요청이 만료되었거나 이미 완료되었습니다. 데스크톱 클라이언트에서 다시 로그인해 주세요.",
   "desktop.blob_missing": "일부 변경된 파일의 업로드가 완료되지 않았습니다. 누락된 파일을 업로드한 뒤 동기화를 완료해 주세요.",
   "desktop.client_required": "사이트 정책에 따라 등록된 동기화 클라이언트 식별자가 필요합니다.",
   "desktop.client_revoked": "이 데스크톱 동기화 기기의 연결이 해제되었거나 취소되었습니다. 다시 로그인해 주세요.",
@@ -12,5 +15,6 @@
   "desktop.offline_disabled": "모바일 오프라인 캐시가 사이트 정책에 의해 비활성화되어 있습니다.",
   "desktop.plan_expired": "이 동기화 계획은 만료되었거나 이미 적용되었습니다. 다시 스캔한 후 시도해 주세요.",
   "desktop.rate_limited": "동기화 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  "desktop.sync_disabled": "데스크톱 폴더 동기화는 관리자 정책에 의해 현재 비활성화되어 있습니다.",
   "desktop.unavailable": "데스크톱 동기화 서비스를 일시적으로 사용할 수 없습니다."
 }

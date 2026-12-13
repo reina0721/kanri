@@ -1,0 +1,7 @@
+{
+  "assistant.disabled": "AIナレッジアシスタントは管理者により無効化されています",
+  "assistant.quota_exceeded": "1日のAIトークン使用上限に達しました",
+  "assistant.invalid_input": "無効なAI検索またはアシストリクエストです",
+  "assistant.llm_failed": "外部AIモデルプロバイダーへのリクエストに失敗しました",
+  "assistant.internal_error": "AIナレッジエンジンの内部エラーです"
+}

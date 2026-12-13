@@ -28,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { ImportWizardDialog } from '@/features/imports/ImportWizardDialog'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
@@ -173,6 +174,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
   const retention = useSpaceRetentionStatus(space.spaceId)
   const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
+  const importEnabled = useSiteConfigStore((s) => Boolean(s.config.features.importEnabled))
   const spaceLocks = useLocksStore((s) => s.locksBySpace[space.spaceId])
   const loadSpaceLocks = useLocksStore((s) => s.loadSpaceLocks)
   const usersById = useUserDirectoryStore((s) => s.usersById)
@@ -198,6 +200,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [batchMoveOpen, setBatchMoveOpen] = useState(false)
   const [batchCopyOpen, setBatchCopyOpen] = useState(false)
+  const [importWizardOpen, setImportWizardOpen] = useState(false)
   const [batchTagsOpen, setBatchTagsOpen] = useState(false)
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
   const [batchBusy, setBatchBusy] = useState(false)
@@ -919,6 +922,18 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                 <FolderUp className="size-4" />
                 <span>{t('upload.uploadFolder')}</span>
               </Button>
+              {importEnabled && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setImportWizardOpen(true)}
+                  className="gap-1.5"
+                  data-testid="folder-import-kb-btn"
+                >
+                  <FileArchive className="size-4" />
+                  <span>{t('imports.openWizardBtn')}</span>
+                </Button>
+              )}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1004,6 +1019,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
               size="icon"
               className="h-7 w-7"
               title={t('folder.listView')}
+              aria-label={t('folder.listView')}
               onClick={() => setDefaultViewMode('list')}
             >
               <List className="size-3.5" />
@@ -1014,6 +1030,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
               size="icon"
               className="h-7 w-7"
               title={t('folder.gridView')}
+              aria-label={t('folder.gridView')}
               onClick={() => setDefaultViewMode('grid')}
             >
               <LayoutGrid className="size-3.5" />
@@ -1375,7 +1392,17 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                     return (
                       <tr
                         key={item.nodeId}
+                        tabIndex={0}
                         draggable={canDrag}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            if ((e.target as HTMLElement)?.closest('button,input,a,[role="checkbox"]')) {
+                              return
+                            }
+                            e.preventDefault()
+                            navigate(`/s/${space.spaceId}/node/${item.nodeId}`)
+                          }
+                        }}
                         onDragStart={(e) => {
                           if (!canDrag) return
                           setDraggedNodeId(item.nodeId)
@@ -1409,7 +1436,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                           void handleInternalNodeDrop(srcId, item.nodeId)
                         }}
                         onClick={() => navigate(`/s/${space.spaceId}/node/${item.nodeId}`)}
-                        className={`cursor-pointer transition-colors hover:bg-muted-surface/50 ${
+                        className={`cursor-pointer transition-colors hover:bg-muted-surface/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
                           isSelected ? 'bg-primary/5' : ''
                         } ${isDropTarget ? 'ring-2 ring-inset ring-primary/60 bg-primary/10' : ''}`}
                         data-testid={`folder-row-${item.name}`}
@@ -1824,6 +1851,15 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
           open={templateManageOpen}
           onOpenChange={setTemplateManageOpen}
           spaceId={space.spaceId}
+        />
+      )}
+      {importEnabled && (
+        <ImportWizardDialog
+          open={importWizardOpen}
+          onOpenChange={setImportWizardOpen}
+          spaceId={space.spaceId}
+          parentId={folder?.nodeId}
+          onCompleted={() => void reloadAllLoaded(space.spaceId)}
         />
       )}
     </div>

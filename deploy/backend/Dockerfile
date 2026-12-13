@@ -19,7 +19,10 @@ test -x /out/kanri
 FETCH
 
 FROM alpine:3.23
-RUN apk add --no-cache su-exec ca-certificates
+LABEL org.opencontainers.image.source="https://github.com/reina0721/kanri" \
+      org.opencontainers.image.title="kanri-backend" \
+      org.opencontainers.image.licenses="Apache-2.0"
+RUN apk add --no-cache su-exec ca-certificates wget
 COPY --from=download /out/kanri /usr/local/bin/kanri
 COPY --chmod=755 <<'BOOT' /usr/local/bin/start-kanri
 #!/bin/sh
@@ -40,4 +43,6 @@ su-exec 65532:65532 test -w "$KANRI_DATA_DIR" || {
 }
 exec su-exec 65532:65532 /usr/local/bin/kanri
 BOOT
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- "http://127.0.0.1:${SERVER_PORT:-30000}/healthz" >/dev/null 2>&1 || exit 1
 ENTRYPOINT ["/usr/local/bin/start-kanri"]

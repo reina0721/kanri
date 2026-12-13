@@ -63,6 +63,45 @@ type RegistrationPolicyReader interface {
 	GetRegistrationMode(ctx context.Context) (string, error)
 }
 
+// PublicSSOProvider structurally matches federation.public-info@1.
+type PublicSSOProvider = struct {
+	ProviderID string
+	Kind       string
+	Preset     string
+	Name       string
+}
+
+type PublicIdentityInfo = struct {
+	SSOEnabled    bool
+	ForceSSOLogin bool
+	LDAPEnabled   bool
+	Providers     []PublicSSOProvider
+}
+
+type FederationInfoReader interface {
+	GetPublicIdentityInfo(ctx context.Context) (PublicIdentityInfo, error)
+}
+
+type PublicPasskeyInfo = struct {
+	Enabled          bool
+	UserVerification string
+}
+
+type PasskeysInfoReader interface {
+	GetPublicPasskeyInfo(ctx context.Context) (PublicPasskeyInfo, error)
+}
+
+type PublicAIInfo = struct {
+	Enabled               bool
+	SemanticSearchEnabled bool
+	RagEnabled            bool
+	EditorAssistEnabled   bool
+}
+
+type AIInfoReader interface {
+	GetPublicAIInfo(ctx context.Context) (PublicAIInfo, error)
+}
+
 // Handlers binds all HTTP routes owned by domains.runtimeconfig.
 type Handlers struct {
 	Store              api.Store
@@ -75,6 +114,9 @@ type Handlers struct {
 	Mail               MailSender
 	Roles              RoleLookup
 	RegistrationPolicy RegistrationPolicyReader
+	FederationInfo     FederationInfoReader
+	PasskeysInfo       PasskeysInfoReader
+	AIInfo             AIInfoReader
 }
 
 type namespaceViewDTO struct {
@@ -109,17 +151,36 @@ type sitePortalDTO struct {
 	SearchDebounceMs           int      `json:"searchDebounceMs"`
 }
 
+type siteSSOProviderDTO struct {
+	ProviderID string `json:"providerId"`
+	Kind       string `json:"kind"`
+	Preset     string `json:"preset,omitempty"`
+	Name       string `json:"name"`
+}
+
 type siteAuthPolicyDTO struct {
-	MailDeliveryEnabled      bool   `json:"mailDeliveryEnabled"`
-	AllowMagicLinkLogin      bool   `json:"allowMagicLinkLogin"`
-	AllowPasswordReset       bool   `json:"allowPasswordReset"`
-	RegistrationMode         string `json:"registrationMode"`
-	PasswordMinLength        int    `json:"passwordMinLength"`
-	PasswordRequireUppercase bool   `json:"passwordRequireUppercase"`
-	PasswordRequireLowercase bool   `json:"passwordRequireLowercase"`
-	PasswordRequireDigit     bool   `json:"passwordRequireDigit"`
-	PasswordRequireSymbol    bool   `json:"passwordRequireSymbol"`
-	RequireMfaForAllUsers    bool   `json:"requireMfaForAllUsers"`
+	MailDeliveryEnabled      bool                 `json:"mailDeliveryEnabled"`
+	AllowMagicLinkLogin      bool                 `json:"allowMagicLinkLogin"`
+	AllowPasswordReset       bool                 `json:"allowPasswordReset"`
+	RegistrationMode         string               `json:"registrationMode"`
+	PasswordMinLength        int                  `json:"passwordMinLength"`
+	PasswordRequireUppercase bool                 `json:"passwordRequireUppercase"`
+	PasswordRequireLowercase bool                 `json:"passwordRequireLowercase"`
+	PasswordRequireDigit     bool                 `json:"passwordRequireDigit"`
+	PasswordRequireSymbol    bool                 `json:"passwordRequireSymbol"`
+	RequireMfaForAllUsers    bool                 `json:"requireMfaForAllUsers"`
+	SSOEnabled               bool                 `json:"ssoEnabled"`
+	ForceSSOLogin            bool                 `json:"forceSsoLogin"`
+	LDAPEnabled              bool                 `json:"ldapEnabled"`
+	SSOProviders             []siteSSOProviderDTO `json:"ssoProviders"`
+	PasskeysEnabled          bool                 `json:"passkeysEnabled"`
+}
+
+type siteAIPolicyDTO struct {
+	Enabled               bool `json:"enabled"`
+	SemanticSearchEnabled bool `json:"semanticSearchEnabled"`
+	RagEnabled            bool `json:"ragEnabled"`
+	EditorAssistEnabled   bool `json:"editorAssistEnabled"`
 }
 
 type siteStoragePolicyDTO struct {
@@ -162,6 +223,37 @@ type siteRealtimePolicyDTO struct {
 	HeartbeatSeconds int `json:"heartbeatSeconds"`
 }
 
+type siteSyncPolicyDTO struct {
+	DesktopSyncEnabled        bool     `json:"desktopSyncEnabled"`
+	AllowBrowserAuth          bool     `json:"allowBrowserAuth"`
+	DefaultSyncMode           string   `json:"defaultSyncMode"`
+	AllowAutoSync             bool     `json:"allowAutoSync"`
+	AutoSyncDebounceMs        int      `json:"autoSyncDebounceMs"`
+	FullScanIntervalMinutes   int      `json:"fullScanIntervalMinutes"`
+	PollFallbackSeconds       int      `json:"pollFallbackSeconds"`
+	IgnoredFilenamePatterns   []string `json:"ignoredFilenamePatterns"`
+	AllowSelectiveSubtreePull bool     `json:"allowSelectiveSubtreePull"`
+	RequireRegisteredClientID bool     `json:"requireRegisteredClientId"`
+	MultipartThresholdMB      int      `json:"multipartThresholdMb"`
+	MultipartChunkSizeMB      int      `json:"multipartChunkSizeMb"`
+	MaxConcurrentUploads      int      `json:"maxConcurrentUploads"`
+	MaxConcurrentDownloads    int      `json:"maxConcurrentDownloads"`
+	MaxUploadRateKbps         int      `json:"maxUploadRateKbps"`
+	MaxDownloadRateKbps       int      `json:"maxDownloadRateKbps"`
+	MaxOpsPerBatch            int      `json:"maxOpsPerBatch"`
+	RemoteWipePolicy          string   `json:"remoteWipePolicy"`
+	DesktopMinAppVersion      string   `json:"desktopMinAppVersion,omitempty"`
+	DesktopUpdateChannel      string   `json:"desktopUpdateChannel"`
+	DesktopUpdateFeedURL      string   `json:"desktopUpdateFeedUrl,omitempty"`
+	AllowWindowsServiceMode   bool     `json:"allowWindowsServiceMode"`
+	AllowExplorerIntegration  bool     `json:"allowExplorerIntegration"`
+	AllowOnDemandHydration    bool     `json:"allowOnDemandHydration"`
+	DefaultHydrationMode      string   `json:"defaultHydrationMode"`
+	AllowMultiAccount         bool     `json:"allowMultiAccount"`
+	AllowWindowsHelloUnlock   bool     `json:"allowWindowsHelloUnlock"`
+	WindowsHelloCacheMinutes  int      `json:"windowsHelloCacheMinutes"`
+}
+
 type siteFeaturesPolicyDTO struct {
 	FulltextSearchEnabled     bool `json:"fulltextSearchEnabled"`
 	CommentsEnabled           bool `json:"commentsEnabled"`
@@ -192,6 +284,8 @@ type siteConfigDTO struct {
 	PATs                sitePATPolicyDTO      `json:"pats"`
 	Preview             sitePreviewPolicyDTO  `json:"preview"`
 	Realtime            siteRealtimePolicyDTO `json:"realtime"`
+	Sync                siteSyncPolicyDTO     `json:"sync"`
+	AI                  siteAIPolicyDTO       `json:"ai"`
 	Features            siteFeaturesPolicyDTO `json:"features"`
 }
 
@@ -723,6 +817,24 @@ func (p publicPolicy) formatList(key string) []string {
 	return out
 }
 
+func (p publicPolicy) csvList(key string, fallback []string) []string {
+	raw := strings.TrimSpace(p.str(key))
+	if raw == "" {
+		if fallback == nil {
+			return []string{}
+		}
+		return slices.Clone(fallback)
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if item := strings.TrimSpace(part); item != "" && !slices.Contains(out, item) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 func (p publicPolicy) integerDefault(key string, fallback int64) int64 {
 	if v := p.integer(key); v > 0 {
 		return v
@@ -834,6 +946,79 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 	}
 	_, hasSpaces := policies["library.spaces"]
 	_, hasDLP := policies["security.dlp"]
+	_, hasSync := policies["sync.clients"]
+	var syncDTO siteSyncPolicyDTO
+	if hasSync {
+		syncPol := policies["sync.clients"]
+		syncDTO = siteSyncPolicyDTO{
+			DesktopSyncEnabled:        syncPol.enabledDefault("desktopSyncEnabled", true),
+			AllowBrowserAuth:          syncPol.enabledDefault("allowBrowserAuth", true),
+			DefaultSyncMode:           syncPol.strDefault("defaultSyncMode", "manual"),
+			AllowAutoSync:             syncPol.enabledDefault("allowAutoSync", true),
+			AutoSyncDebounceMs:        int(syncPol.integerDefault("autoSyncDebounceMs", 3000)),
+			FullScanIntervalMinutes:   int(syncPol.integerDefault("fullScanIntervalMinutes", 15)),
+			PollFallbackSeconds:       int(syncPol.integerDefault("pollFallbackSeconds", 30)),
+			IgnoredFilenamePatterns:   syncPol.csvList("ignoredFilenamePatterns", []string{".DS_Store", "Thumbs.db", "desktop.ini", "._*", "~$*", "*.tmp"}),
+			AllowSelectiveSubtreePull: syncPol.enabledDefault("allowSelectiveSubtreePull", true),
+			RequireRegisteredClientID: syncPol.enabledDefault("requireRegisteredClientId", false),
+			MultipartThresholdMB:      int(syncPol.integerDefault("multipartThresholdMb", 16)),
+			MultipartChunkSizeMB:      int(syncPol.integerDefault("multipartChunkSizeMb", 8)),
+			MaxConcurrentUploads:      int(syncPol.integerDefault("maxConcurrentUploads", 4)),
+			MaxConcurrentDownloads:    int(syncPol.integerDefault("maxConcurrentDownloads", 4)),
+			MaxUploadRateKbps:         int(syncPol.integer("maxUploadRateKbps")),
+			MaxDownloadRateKbps:       int(syncPol.integer("maxDownloadRateKbps")),
+			MaxOpsPerBatch:            int(syncPol.integerDefault("maxOpsPerBatch", 2000)),
+			RemoteWipePolicy:          syncPol.strDefault("remoteWipePolicy", "prompt"),
+			DesktopMinAppVersion:      strings.TrimSpace(syncPol.str("desktopMinAppVersion")),
+			DesktopUpdateChannel:      syncPol.strDefault("desktopUpdateChannel", "stable"),
+			DesktopUpdateFeedURL:      strings.TrimSpace(syncPol.str("desktopUpdateFeedUrl")),
+			AllowWindowsServiceMode:   syncPol.enabledDefault("allowWindowsServiceMode", true),
+			AllowExplorerIntegration:  syncPol.enabledDefault("allowExplorerIntegration", true),
+			AllowOnDemandHydration:    syncPol.enabledDefault("allowOnDemandHydration", true),
+			DefaultHydrationMode:      syncPol.strDefault("defaultHydrationMode", "full"),
+			AllowMultiAccount:         syncPol.enabledDefault("allowMultiAccount", true),
+			AllowWindowsHelloUnlock:   syncPol.enabledDefault("allowWindowsHelloUnlock", true),
+			WindowsHelloCacheMinutes:  int(syncPol.integerDefault("windowsHelloCacheMinutes", 15)),
+		}
+	} else {
+		syncDTO.IgnoredFilenamePatterns = []string{}
+		syncDTO.DefaultHydrationMode = "full"
+		syncDTO.WindowsHelloCacheMinutes = 15
+	}
+	ssoProviders := []siteSSOProviderDTO{}
+	ssoEnabled, forceSSO, ldapEnabled := false, false, false
+	if h.FederationInfo != nil {
+		if fed, ferr := h.FederationInfo.GetPublicIdentityInfo(ctx); ferr == nil {
+			ssoEnabled = fed.SSOEnabled
+			forceSSO = fed.ForceSSOLogin
+			ldapEnabled = fed.LDAPEnabled
+			for _, p := range fed.Providers {
+				ssoProviders = append(ssoProviders, siteSSOProviderDTO{
+					ProviderID: p.ProviderID,
+					Kind:       p.Kind,
+					Preset:     p.Preset,
+					Name:       p.Name,
+				})
+			}
+		}
+	}
+	passkeysEnabled := false
+	if h.PasskeysInfo != nil {
+		if pk, pkErr := h.PasskeysInfo.GetPublicPasskeyInfo(ctx); pkErr == nil {
+			passkeysEnabled = pk.Enabled
+		}
+	}
+	var aiDTO siteAIPolicyDTO
+	if h.AIInfo != nil {
+		if aiInfo, aErr := h.AIInfo.GetPublicAIInfo(ctx); aErr == nil {
+			aiDTO = siteAIPolicyDTO{
+				Enabled:               aiInfo.Enabled,
+				SemanticSearchEnabled: aiInfo.SemanticSearchEnabled,
+				RagEnabled:            aiInfo.RagEnabled,
+				EditorAssistEnabled:   aiInfo.EditorAssistEnabled,
+			}
+		}
+	}
 	return siteConfigDTO{
 		SiteName:            cfg.SiteName,
 		SiteTagline:         cfg.SiteTagline,
@@ -875,6 +1060,11 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			PasswordRequireDigit:     policies["security.login"].enabled("passwordRequireDigit"),
 			PasswordRequireSymbol:    policies["security.login"].enabled("passwordRequireSymbol"),
 			RequireMfaForAllUsers:    policies["security.login"].enabled("requireMfaForAllUsers"),
+			SSOEnabled:               ssoEnabled,
+			ForceSSOLogin:            forceSSO,
+			LDAPEnabled:              ldapEnabled,
+			SSOProviders:             ssoProviders,
+			PasskeysEnabled:          passkeysEnabled,
 		},
 		Storage: siteStoragePolicyDTO{
 			GlobalMaxFileBytes: policies["storage.quotas"].integer("globalMaxFileBytes"),
@@ -912,6 +1102,8 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 		Realtime: siteRealtimePolicyDTO{
 			HeartbeatSeconds: int(policies["realtime.gateway"].integer("heartbeatSeconds")),
 		},
+		Sync: syncDTO,
+		AI:   aiDTO,
 		Features: siteFeaturesPolicyDTO{
 			FulltextSearchEnabled:     policies["search.engine"].enabled("enabled"),
 			CommentsEnabled:           policies["collab.comments"].enabled("enabled"),

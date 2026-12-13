@@ -1,0 +1,62 @@
+paths:
+  /api/v1/me/passkeys/register/begin:
+    post:
+      operationId: passkeyRegisterBegin
+      summary: Begin FIDO2 / WebAuthn passkey registration for the authenticated account
+      responses:
+        '200':
+          description: WebAuthn CredentialCreationOptions and challengeId
+  /api/v1/me/passkeys/register/finish:
+    post:
+      operationId: passkeyRegisterFinish
+      summary: Verify attestation and save a new passkey credential
+      responses:
+        '201':
+          description: Saved passkey credential summary
+  /api/v1/me/passkeys:
+    get:
+      operationId: passkeyListMine
+      summary: List registered passkeys for the current user
+      responses:
+        '200':
+          description: Registered passkeys list
+  /api/v1/me/passkeys/{credentialId}:
+    delete:
+      operationId: passkeyDeleteMine
+      summary: Remove a registered passkey credential
+      parameters:
+        - name: credentialId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Passkey deleted
+  /api/v1/auth/passkey/login/begin:
+    post:
+      operationId: passkeyLoginBegin
+      summary: Begin passwordless WebAuthn passkey sign-in challenge
+      responses:
+        '200':
+          description: WebAuthn CredentialAssertionOptions and challengeId
+  /api/v1/auth/passkey/login/finish:
+    post:
+      operationId: passkeyLoginFinish
+      summary: Verify WebAuthn assertion and establish interactive user session
+      responses:
+        '200':
+          description: Authenticated session established
+  /api/v1/security/step-up/passkey/begin:
+    post:
+      operationId: passkeyStepUpBegin
+      summary: Begin biometric passkey Step-Up verification for sensitive DLP operations
+      responses:
+        '200':
+          description: WebAuthn Step-Up assertion challenge
+  /api/v1/security/step-up/passkey/finish:
+    post:
+      operationId: passkeyStepUpFinish
+      summary: Verify biometric passkey Step-Up assertion and issue DLP Step-Up grant
+      responses:
+        '200':
+          description: Step-Up verification granted

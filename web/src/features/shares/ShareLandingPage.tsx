@@ -581,8 +581,15 @@ function ShareReader({ token }: { token: string }) {
 
   return (
     <SharedAttachmentContext.Provider value={attachments}>
-    <div className="min-h-screen bg-background p-6">
-      <div className="mx-auto max-w-5xl space-y-6">
+    <div className="min-h-screen bg-background p-4 sm:p-6">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-primary-foreground focus:shadow-md"
+        data-testid="share-skip-to-main-link"
+      >
+        {t('a11y.skipToMain')}
+      </a>
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl space-y-6 focus:outline-none">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
           <div className="flex items-center gap-2">
             {logoUrl ? <img src={resolveApiUrl(logoUrl)} alt="" className="size-6 object-contain" /> : <BookOpenCheck className="size-6 text-primary" />}
@@ -820,8 +827,15 @@ function ShareReader({ token }: { token: string }) {
                       {folderItems.map((item) => (
                         <tr
                           key={item.nodeId}
+                          tabIndex={0}
                           onClick={() => void openChildNode(item)}
-                          className="cursor-pointer hover:bg-muted/40 transition-colors"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              void openChildNode(item)
+                            }
+                          }}
+                          className="cursor-pointer hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                         >
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2.5">
@@ -919,7 +933,7 @@ function ShareReader({ token }: { token: string }) {
           </DialogContent>
         </Dialog>}
         <SiteFooter />
-      </div>
+      </main>
     </div>
     </SharedAttachmentContext.Provider>
   )

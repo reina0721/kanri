@@ -408,7 +408,17 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 				if existing.Kind == api.NodeKindFolder {
 					continue // idempotent already exists
 				}
-				res.Conflicts = append(res.Conflicts, api.SyncConflict{Op: op.Op, Path: op.Path, Reason: "path_occupied_by_file", RemoteNodeID: existing.NodeID})
+				res.Conflicts = append(res.Conflicts, api.SyncConflict{
+					Op:              op.Op,
+					Path:            op.Path,
+					Reason:          "path_occupied_by_file",
+					RemoteNodeID:    existing.NodeID,
+					RemoteVersionNo: existing.CurrentVersionNo,
+					RemoteBlobHash:  existing.BlobHash,
+					RemoteSizeBytes: existing.SizeBytes,
+					RemoteUpdatedAt: existing.UpdatedAt,
+					RemoteUpdatedBy: existing.UpdatedBy,
+				})
 				continue
 			}
 			pid, anc := s.nearestExistingParent(idx, segs)
@@ -432,7 +442,14 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 			var deltaBytes int64
 			if exists {
 				if existing.Kind != api.NodeKindFile {
-					res.Conflicts = append(res.Conflicts, api.SyncConflict{Op: op.Op, Path: op.Path, Reason: "path_occupied_by_folder", RemoteNodeID: existing.NodeID})
+					res.Conflicts = append(res.Conflicts, api.SyncConflict{
+						Op:              op.Op,
+						Path:            op.Path,
+						Reason:          "path_occupied_by_folder",
+						RemoteNodeID:    existing.NodeID,
+						RemoteUpdatedAt: existing.UpdatedAt,
+						RemoteUpdatedBy: existing.UpdatedBy,
+					})
 					continue
 				}
 				if existing.BlobHash == hash {
@@ -473,6 +490,9 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 						RemoteNodeID:    existing.NodeID,
 						RemoteVersionNo: existing.CurrentVersionNo,
 						RemoteBlobHash:  existing.BlobHash,
+						RemoteSizeBytes: existing.SizeBytes,
+						RemoteUpdatedAt: existing.UpdatedAt,
+						RemoteUpdatedBy: existing.UpdatedBy,
 					})
 					continue
 				}
@@ -484,6 +504,9 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 						RemoteNodeID:    existing.NodeID,
 						RemoteVersionNo: existing.CurrentVersionNo,
 						RemoteBlobHash:  existing.BlobHash,
+						RemoteSizeBytes: existing.SizeBytes,
+						RemoteUpdatedAt: existing.UpdatedAt,
+						RemoteUpdatedBy: existing.UpdatedBy,
 					})
 					continue
 				}
@@ -528,7 +551,17 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 				continue
 			}
 			if exists && existing.NodeID != src.NodeID {
-				res.Conflicts = append(res.Conflicts, api.SyncConflict{Op: op.Op, Path: op.Path, Reason: "destination_exists", RemoteNodeID: existing.NodeID})
+				res.Conflicts = append(res.Conflicts, api.SyncConflict{
+					Op:              op.Op,
+					Path:            op.Path,
+					Reason:          "destination_exists",
+					RemoteNodeID:    existing.NodeID,
+					RemoteVersionNo: existing.CurrentVersionNo,
+					RemoteBlobHash:  existing.BlobHash,
+					RemoteSizeBytes: existing.SizeBytes,
+					RemoteUpdatedAt: existing.UpdatedAt,
+					RemoteUpdatedBy: existing.UpdatedBy,
+				})
 				continue
 			}
 			srcDec, err := s.evalNode(ctx, in.SpaceID, src.NodeID, src.AncestorIDs, actor)
@@ -577,6 +610,9 @@ func (s *Store) PlanSyncPush(ctx context.Context, in api.SyncPlanInput) (api.Syn
 					RemoteNodeID:    existing.NodeID,
 					RemoteVersionNo: existing.CurrentVersionNo,
 					RemoteBlobHash:  existing.BlobHash,
+					RemoteSizeBytes: existing.SizeBytes,
+					RemoteUpdatedAt: existing.UpdatedAt,
+					RemoteUpdatedBy: existing.UpdatedBy,
 				})
 				continue
 			}

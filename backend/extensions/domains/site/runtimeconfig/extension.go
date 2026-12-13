@@ -30,6 +30,9 @@ type Guard = httpapi.Guard
 type MailSender = httpapi.MailSender
 type RoleLookup = httpapi.RoleLookup
 type RegistrationPolicyReader = httpapi.RegistrationPolicyReader
+type FederationInfoReader = httpapi.FederationInfoReader
+type PasskeysInfoReader = httpapi.PasskeysInfoReader
+type AIInfoReader = httpapi.AIInfoReader
 type Schemas = schemas.Schemas
 
 func NewSchemas() *Schemas {
@@ -105,6 +108,9 @@ type HTTPInputs struct {
 	Mail               MailSender
 	Roles              RoleLookup
 	RegistrationPolicy RegistrationPolicyReader
+	FederationInfo     FederationInfoReader
+	PasskeysInfo       PasskeysInfoReader
+	AIInfo             AIInfoReader
 }
 
 func RegisterHTTP(in HTTPInputs) (out api.SiteConfigProvider, err error) {
@@ -138,6 +144,9 @@ func RegisterHTTP(in HTTPInputs) (out api.SiteConfigProvider, err error) {
 		Mail:               in.Mail,
 		Roles:              in.Roles,
 		RegistrationPolicy: in.RegistrationPolicy,
+		FederationInfo:     in.FederationInfo,
+		PasskeysInfo:       in.PasskeysInfo,
+		AIInfo:             in.AIInfo,
 	}
 	if err := h.Register(in.Routes); err != nil {
 		return nil, err

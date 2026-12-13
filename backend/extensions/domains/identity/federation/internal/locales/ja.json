@@ -1,0 +1,17 @@
+{
+  "federation.disabled": "エンタープライズIDフェデレーション機能は無効です",
+  "federation.provider_not_found": "IDプロバイダーが見つかりません",
+  "federation.provider_disabled": "IDプロバイダーは無効化されています",
+  "federation.invalid_input": "IDフェデレーションリクエストが無効です",
+  "federation.state_invalid": "認証状態が無効または期限切れです",
+  "federation.auth_failed": "フェデレーション認証に失敗しました",
+  "federation.jit_disabled": "このプロバイダーの自動プロビジョニングは無効です",
+  "federation.account_banned": "このアカウントは停止されているためログインできません",
+  "federation.guest_disabled": "外部ゲストアカウント機能は無効です",
+  "federation.guest_domain_denied": "メールドメインは許可されたゲストドメインに含まれていません",
+  "federation.guest_not_found": "外部ゲストアカウントが見つかりません",
+  "federation.sa_disabled": "OAuth 2.0 サービスアカウントは無効です",
+  "federation.sa_not_found": "サービスアカウントが見つかりません",
+  "federation.ldap_failed": "LDAPディレクトリ認証またはクエリに失敗しました",
+  "federation.internal_error": "IDフェデレーション内部エラー"
+}

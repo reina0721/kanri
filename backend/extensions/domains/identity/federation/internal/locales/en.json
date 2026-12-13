@@ -1,0 +1,17 @@
+{
+  "federation.disabled": "Enterprise identity federation feature is disabled",
+  "federation.provider_not_found": "Identity provider not found",
+  "federation.provider_disabled": "Identity provider is disabled",
+  "federation.invalid_input": "Invalid identity federation request",
+  "federation.state_invalid": "Invalid or expired authentication state",
+  "federation.auth_failed": "Federated authentication failed",
+  "federation.jit_disabled": "Automatic account provisioning is disabled for this provider",
+  "federation.account_banned": "This account is suspended and cannot sign in",
+  "federation.guest_disabled": "External guest accounts are disabled",
+  "federation.guest_domain_denied": "Email domain is not in the allowed guest domain list",
+  "federation.guest_not_found": "External guest account not found",
+  "federation.sa_disabled": "OAuth 2.0 service accounts are disabled",
+  "federation.sa_not_found": "Service account not found",
+  "federation.ldap_failed": "LDAP directory authentication or query failed",
+  "federation.internal_error": "Internal identity federation error"
+}

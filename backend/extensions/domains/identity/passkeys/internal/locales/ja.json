@@ -1,0 +1,10 @@
+{
+  "passkeys.disabled": "パスキー認証は無効になっています",
+  "passkeys.stepup_disabled": "パスキーによるステップアップ認証は無効です",
+  "passkeys.limit_reached": "登録可能なパスキーの上限に達しました",
+  "passkeys.not_found": "パスキー認証情報が見つかりません",
+  "passkeys.challenge_invalid": "パスキーチャレンジが無効または期限切れです",
+  "passkeys.verify_failed": "パスキーの検証に失敗しました",
+  "passkeys.account_banned": "このアカウントは停止されているためログインできません",
+  "passkeys.internal_error": "パスキーサービスの内部エラーです"
+}

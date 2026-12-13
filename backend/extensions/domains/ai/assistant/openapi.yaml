@@ -1,0 +1,50 @@
+paths:
+  /api/v1/ai/search:
+    post:
+      operationId: aiHybridSearch
+      summary: Execute ACL-isolated hybrid semantic vector and keyword RRF knowledge base search
+      responses:
+        '200':
+          description: Authorized hybrid search results
+  /api/v1/ai/ask:
+    post:
+      operationId: aiAskRAG
+      summary: Ask a RAG question grounded strictly in ACL-authorized knowledge base documents with citations
+      responses:
+        '200':
+          description: Grounded answer with source citations and token usage
+  /api/v1/ai/assist:
+    post:
+      operationId: aiEditorAssist
+      summary: Summarize, polish, or suggest tags for Markdown editor content with optional PII redaction
+      responses:
+        '200':
+          description: AI writing assistance result
+  /api/v1/ai/usage/me:
+    get:
+      operationId: aiGetMyUsage
+      summary: Read caller's daily AI token consumption and quota
+      responses:
+        '200':
+          description: Daily AI usage and quota
+  /api/v1/admin/ai/status:
+    get:
+      operationId: adminGetAIStatus
+      summary: Read AI knowledge engine configuration summary, vector chunk metrics, and daily token usage
+      responses:
+        '200':
+          description: AI engine status and telemetry
+  /api/v1/admin/ai/probe:
+    post:
+      operationId: adminProbeAIProviders
+      summary: Test live connectivity against configured chat LLM, embedding model, and vector backend
+      responses:
+        '200':
+          description: Provider probe result
+  /api/v1/admin/ai/reindex:
+    post:
+      operationId: adminReindexAI
+      summary: Trigger full or single-space AI vector reindexing
+      responses:
+        '200':
+          description: Reindex job queued or completed

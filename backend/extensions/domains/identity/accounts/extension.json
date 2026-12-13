@@ -276,6 +276,11 @@
           "from": "result.RegistrationPolicy",
           "name": "accounts.registration-policy",
           "version": "1.0.0"
+        },
+        {
+          "from": "result.Provisioning",
+          "name": "accounts.provisioning",
+          "version": "1.0.0"
         }
       ]
     },

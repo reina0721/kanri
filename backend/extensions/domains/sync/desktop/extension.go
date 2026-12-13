@@ -3,7 +3,9 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
@@ -12,6 +14,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
@@ -45,27 +48,66 @@ func RegisterSchema(in SchemaInputs) error {
 }
 
 type StoreInputs struct {
-	Router datastore.Router
-	Clock  clock.Source
+	Router     datastore.Router
+	Clock      clock.Source
+	Realtime   realtime.Publisher
+	RuntimeCfg runtimecfg.Reader
 }
 
-func BindStore(in StoreInputs) (out api.Store, err error) {
-	if in.Router == nil {
-		return nil, errors.New("domains.sync.store requires datastore router")
+type StoreOutputs struct {
+	Store api.Store
+	Wiper api.OffboardWiper
+}
+
+type offboardWiper struct {
+	st         *store.Store
+	rt         realtime.Publisher
+	runtimeCfg runtimecfg.Reader
+}
+
+func (w offboardWiper) WipeAllClientsForAccount(ctx context.Context, accountID string, remoteWipe bool, now int64) error {
+	if err := w.st.WipeAllClientsForAccount(ctx, accountID, remoteWipe, now); err != nil {
+		return err
 	}
-	return store.New(in.Router.For(store.OwnerID)), nil
+	if w.rt != nil && accountID != "" {
+		cfg := cfgpkg.Load(ctx, w.runtimeCfg)
+		if payload, err := json.Marshal(map[string]any{
+			"clientId":   "",
+			"remoteWipe": remoteWipe,
+			"wipePolicy": cfg.RemoteWipePolicy,
+			"revokedAt":  now,
+		}); err == nil {
+			_ = realtime.PublishUser(ctx, w.rt, accountID, "sync.client_revoked", payload)
+		}
+	}
+	return nil
+}
+
+func BindStore(in StoreInputs) (out StoreOutputs, err error) {
+	if in.Router == nil {
+		return StoreOutputs{}, errors.New("domains.sync.store requires datastore router")
+	}
+	st := store.New(in.Router.For(store.OwnerID))
+	return StoreOutputs{
+		Store: st,
+		Wiper: offboardWiper{st: st, rt: in.Realtime, runtimeCfg: in.RuntimeCfg},
+	}, nil
 }
 
 type HTTPInputs struct {
 	Store         api.Store
 	Engine        api.SyncEngine
 	Blobs         api.BlobUploader
+	PATIssuer     api.PATIssuer
+	ProfileCards  api.ProfileCards
+	Realtime      realtime.Publisher
 	Guard         httpapi.Guard
 	Responder     transport.Responder
 	PermCheck     httpapi.PlatformPermCheck
 	Audit         audit.Recorder
 	Admission     admission.Policy
 	Clock         clock.Source
+	Random        io.Reader
 	DLP           httpapi.DLPEvaluator
 	ACL           httpapi.ACLEvaluator
 	PeerExtractor geoip.PeerExtractor
@@ -78,12 +120,16 @@ func RegisterHTTP(in HTTPInputs) error {
 		Store:         in.Store,
 		Engine:        in.Engine,
 		Blobs:         in.Blobs,
+		PATIssuer:     in.PATIssuer,
+		ProfileCards:  in.ProfileCards,
+		Realtime:      in.Realtime,
 		Guard:         in.Guard,
 		Responder:     in.Responder,
 		PermCheck:     in.PermCheck,
 		Audit:         in.Audit,
 		Admission:     in.Admission,
 		Clock:         in.Clock,
+		Random:        in.Random,
 		DLP:           in.DLP,
 		ACL:           in.ACL,
 		PeerExtractor: in.PeerExtractor,
