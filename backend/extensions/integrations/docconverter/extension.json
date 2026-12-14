@@ -17,6 +17,7 @@
       "config": [
         "DOCCONVERTER_EXTERNAL_URL",
         "DOCCONVERTER_EXTERNAL_TOKEN",
+        "DOCCONVERTER_ALLOWED_INTERNAL_CIDRS",
         "DOCCONVERTER_CJK_FONT_PATH"
       ],
       "requires": [

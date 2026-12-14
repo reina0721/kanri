@@ -216,6 +216,36 @@ export function OfficePreviewDiagnosticsExtras({
                 {t('system.officePolicy.rasterizerDriver')}:{' '}
                 {previewSt.rasterizerDriver || 'disabled'}
               </Badge>
+              <Badge variant='outline' className='font-mono text-[11px]'>
+                {t('system.officePolicy.watermarkDeliveryMode')}:{' '}
+                {previewSt.watermarkDeliveryMode || 'tiered'}
+              </Badge>
+              <Badge
+                variant={previewSt.cacheEnabled ? 'secondary' : 'outline'}
+                className='font-mono text-[11px]'
+              >
+                {t('system.diagnostics.preview.l1CacheBadge')}:{' '}
+                {previewSt.cacheEnabled
+                  ? t('webhooks.enabledBadge')
+                  : t('webhooks.disabledBadge')}
+              </Badge>
+              <Badge
+                variant={previewSt.linearizerAvailable ? 'secondary' : 'outline'}
+                className='font-mono text-[11px]'
+              >
+                {t('system.diagnostics.preview.linearizerBadge')}:{' '}
+                {previewSt.linearizerAvailable
+                  ? t('webhooks.enabledBadge')
+                  : t('webhooks.disabledBadge')}
+              </Badge>
+              <Badge variant='outline' className='font-mono text-[11px]'>
+                {t('system.diagnostics.preview.sheetSnapshotsBadge')}:{' '}
+                {previewSt.sheetSnapshotCount ?? 0}
+              </Badge>
+              <Badge variant='outline' className='font-mono text-[11px]'>
+                {t('system.diagnostics.preview.rasterPagesBadge')}:{' '}
+                {previewSt.rasterPageCount ?? 0}
+              </Badge>
               {byEngineEntries.map(([eng, cnt]) => (
                 <Badge key={eng} variant='secondary' className='font-mono text-[11px]'>
                   {eng}: {cnt}

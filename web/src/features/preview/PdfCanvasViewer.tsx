@@ -397,7 +397,7 @@ export function PdfCanvasViewer({
     }
   }, [initialSearchQuery])
 
-  const isPagedStream = Boolean(getPageUrl && totalPagesOverride && totalPagesOverride > 0)
+  const isPagedStream = Boolean(!src && getPageUrl && totalPagesOverride && totalPagesOverride > 0)
 
   const clearPagedCache = useCallback(() => {
     for (const doc of pagedCacheRef.current.values()) {
@@ -437,6 +437,9 @@ export function PdfCanvasViewer({
     const loadingTask = pdfjsLib.getDocument({
       url,
       withCredentials: true,
+      disableAutoFetch: true,
+      disableStream: false,
+      rangeChunkSize: 65536,
     })
 
     loadingTask.promise

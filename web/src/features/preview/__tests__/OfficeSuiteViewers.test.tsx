@@ -1,3 +1,4 @@
+import { WatermarkShield } from '@/components/WatermarkShield'
 import { EmailArchiveViewer } from '@/features/preview/EmailArchiveViewer'
 import { OfficeDocumentViewer } from '@/features/preview/OfficeDocumentViewer'
 import { PresentationSlideViewer } from '@/features/preview/PresentationSlideViewer'
@@ -380,5 +381,135 @@ describe('Office Suite Read-Only Viewers', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it('OfficeDocumentViewer uses Range document streaming when deliveryMode is pdf_range', async () => {
+    const fakePage = {
+      getViewport: () => ({ width: 600, height: 800 }),
+      render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+      getTextContent: () => Promise.resolve({ items: [] }),
+    }
+    const fakeDoc = {
+      numPages: 5,
+      getPage: vi.fn().mockResolvedValue(fakePage),
+      getOutline: vi.fn().mockResolvedValue([]),
+      cleanup: vi.fn(),
+      loadingTask: { destroy: vi.fn().mockResolvedValue(undefined) },
+    }
+    mockGetDocument.mockReturnValue({
+      promise: Promise.resolve(fakeDoc),
+      destroy: vi.fn().mockResolvedValue(undefined),
+    })
+
+    const readyRangeArtifact: PreviewArtifactStatus = {
+      sourceSha256: 'sha-docx-1',
+      pdfBlobHash: 'sha-pdf-1',
+      status: 'ready',
+      pageCount: 5,
+      converterEngine: 'gotenberg',
+      rasterEnforced: false,
+      deliveryMode: 'pdf_range',
+    }
+    const getPageUrl = vi.fn((p: number) => `/api/v1/preview/pages/${p}`)
+    const getDocumentUrl = vi.fn((k?: string) => `/api/v1/preview/document?v=${k ?? ''}`)
+
+    render(
+      <OfficeDocumentViewer
+        filename="Guide.docx"
+        mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        sizeBytes={4096}
+        canDownload={true}
+        watermarkEnabled={true}
+        watermarkText="Alice"
+        getStatus={vi.fn().mockResolvedValue(readyRangeArtifact)}
+        triggerRender={vi.fn().mockResolvedValue(readyRangeArtifact)}
+        getDocumentUrl={getDocumentUrl}
+        getPageUrl={getPageUrl}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(mockGetDocument).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: expect.stringContaining('/api/v1/preview/document?v=sha-pdf-1'),
+          withCredentials: true,
+          disableAutoFetch: true,
+          disableStream: false,
+          rangeChunkSize: 65536,
+        }),
+      )
+    })
+    expect(getPageUrl).not.toHaveBeenCalled()
+  })
+
+  it('PresentationSlideViewer zoom does not trigger duplicate page fetches', async () => {
+    const fakePage = {
+      getViewport: () => ({ width: 800, height: 450 }),
+      render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+    }
+    mockGetDocument.mockReturnValue({
+      promise: Promise.resolve({
+        numPages: 1,
+        getPage: vi.fn().mockResolvedValue(fakePage),
+        cleanup: vi.fn(),
+      }),
+      destroy: vi.fn().mockResolvedValue(undefined),
+    })
+    const fetchSpy = vi.fn().mockImplementation(async () =>
+      new Response(new Uint8Array([37, 80, 68, 70]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/pdf' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchSpy)
+
+    try {
+      render(
+        <PresentationSlideViewer
+          title="Deck.pptx"
+          totalPages={3}
+          getPageUrl={(p) => `/api/v1/preview/pages/${p}`}
+        />,
+      )
+
+      await waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledTimes(1)
+      })
+
+      fireEvent.click(screen.getByTestId('slide-zoom-in-btn'))
+      fireEvent.click(screen.getByTestId('slide-zoom-in-btn'))
+      fireEvent.click(screen.getByTestId('slide-zoom-out-btn'))
+
+      await waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledTimes(1)
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('WatermarkShield self-heals when overlay style is tampered with or removed', async () => {
+    render(
+      <WatermarkShield enabled={true} watermarkText="Alice (UID:7)">
+        <div>Sensitive Document</div>
+      </WatermarkShield>,
+    )
+
+    const overlay = screen.getByTestId('watermark-shield-overlay')
+    expect(overlay).toBeInTheDocument()
+
+    // Tamper by hiding via inline style
+    overlay.style.display = 'none'
+    await waitFor(() => {
+      const healed = screen.getByTestId('watermark-shield-overlay')
+      expect(healed.style.display).toBe('block')
+      expect(healed.style.visibility).toBe('visible')
+    })
+
+    // Tamper by removing the overlay node completely
+    screen.getByTestId('watermark-shield-overlay').remove()
+    await waitFor(() => {
+      expect(screen.getByTestId('watermark-shield-overlay')).toBeInTheDocument()
+    })
   })
 })

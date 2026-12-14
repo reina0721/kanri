@@ -4,7 +4,7 @@ import {
 } from '@/components/watermarkProtectionContext'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { ShieldAlert } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 interface WatermarkShieldProps {
@@ -51,6 +51,8 @@ export function WatermarkShield({
   const active = enabled && Boolean(watermarkText)
   const label = watermarkText ?? ''
 
+  const innerFrameRef = useRef<HTMLElement | null>(null)
+
   const bgImage = useMemo(
     () =>
       active
@@ -83,6 +85,90 @@ export function WatermarkShield({
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [disableDownload])
 
+  // Imperatively managed watermark overlay guarded by MutationObserver so casual DevTools
+  // removal or style tampering self-heals immediately without crashing React's reconciler.
+  useEffect(() => {
+    const container = innerFrameRef.current
+    if (!active || !bgImage || !container) return
+
+    const tag = compact ? 'span' : 'div'
+    const baseClass =
+      'pointer-events-none absolute inset-0 z-20 rounded-lg print:fixed print:inset-0 print:block'
+
+    const applyOverlayStyles = (el: HTMLElement) => {
+      el.setAttribute('aria-hidden', 'true')
+      el.setAttribute('data-testid', 'watermark-shield-overlay')
+      el.removeAttribute('hidden')
+      el.className = baseClass
+      el.style.position = 'absolute'
+      el.style.inset = '0'
+      el.style.display = 'block'
+      el.style.visibility = 'visible'
+      el.style.opacity = '1'
+      el.style.pointerEvents = 'none'
+      el.style.zIndex = '20'
+      el.style.backgroundImage = bgImage
+      el.style.backgroundRepeat = 'repeat'
+    }
+
+    const createOverlay = (): HTMLElement => {
+      const el = document.createElement(tag)
+      applyOverlayStyles(el)
+      return el
+    }
+
+    let overlay: HTMLElement = createOverlay()
+    container.appendChild(overlay)
+
+    let healing = false
+    const ensureOverlayIntact = () => {
+      if (healing) return
+      healing = true
+      try {
+        if (!container.contains(overlay)) {
+          overlay = createOverlay()
+          container.appendChild(overlay)
+          return
+        }
+        const st = overlay.style
+        if (
+          overlay.hasAttribute('hidden') ||
+          overlay.className !== baseClass ||
+          st.display !== 'block' ||
+          st.visibility !== 'visible' ||
+          st.opacity !== '1' ||
+          st.pointerEvents !== 'none' ||
+          !st.backgroundImage
+        ) {
+          applyOverlayStyles(overlay)
+        }
+      } finally {
+        healing = false
+      }
+    }
+
+    const observer =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => {
+            ensureOverlayIntact()
+          })
+        : null
+
+    observer?.observe(container, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'class', 'hidden'],
+    })
+
+    return () => {
+      observer?.disconnect()
+      if (overlay.parentNode) {
+        overlay.parentNode.removeChild(overlay)
+      }
+    }
+  }, [active, bgImage, compact])
+
   const ctxValue = useMemo<WatermarkProtectionState>(
     () => ({ active, disableDownload, watermarkText: label }),
     [active, disableDownload, label],
@@ -110,23 +196,18 @@ export function WatermarkShield({
         data-print-protected={disableDownload}
       >
         {active && !compact && (
-          <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+          <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 print:hidden">
             <ShieldAlert className="size-4 shrink-0" />
             <span>{t('viewer.watermarkNotice')}</span>
           </div>
         )}
-        <Frame className={frameClass}>
+        <Frame
+          ref={(el) => {
+            innerFrameRef.current = el
+          }}
+          className={frameClass}
+        >
           {children}
-          {active && (
-            <Frame
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-20 rounded-lg"
-              style={{
-                backgroundImage: bgImage,
-                backgroundRepeat: 'repeat',
-              }}
-            />
-          )}
         </Frame>
       </Frame>
     </WatermarkProtectionContext.Provider>

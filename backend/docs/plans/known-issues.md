@@ -48,6 +48,7 @@
 | [ISS-030](#iss-030-对象存储缺少位置归属头像脱离拓扑声明且实时网关缓存路由过早求值失效) | `P1` | `architecture` / `bug` | `backend` | `fixed` | `storage_blobs` 未记录物理 `storeId`，热切对象存储即导致旧文件 404 与假去重；`profiles` 头像未声明 `KindBlob` 脱离拓扑与 GC；`realtime/gateway` 装配期提前求值缓存路由恒获 `nil` |
 | [ISS-031](#iss-031-s3-对象存储强制浏览器跨域直传无同源中继导致-web-端无法上传任何文件) | `P0` | `architecture` / `bug` / `ux` | `backend`, `web`, `console` | `fixed` | 使用 S3 兼容对象存储（RustFS/MinIO/SeaweedFS/R2 等）时，新建在线文档正常，但 Web 端上传任何文件均触发跨域 CORS 预检拦截并报错 `Failed to fetch`；缺失同源流式中继通道、分片 `UploadPart` 代理、动态传输模式策略及 `publicBaseUrl` 接线 |
 | [ISS-032](#iss-032-大文件上传超时与上游策略报错失真图片预览无中文字体及多后缀预览缺失) | `P0` | `architecture` / `bug` / `ux` | `backend`, `web`, `deploy` | `fixed` | 大文件上传完成因 30s 写超时、S3 `http.Client.Timeout` 强杀流、本地二次全量扫描复制及上游 4xx/5xx 笼统报错导致失败并提示失真；无 CJK 字体或幽灵秒传与 `application/octet-stream` MIME 污染导致图片及多后缀文件预览失败 |
+| [ISS-033](#iss-033-wordoffice-预览返回-500-及每次访问实时重算导致服务器卡顿) | `P0` | `architecture` / `bug` / `perf` | `backend`, `web`, `console`, `deploy` | `fixed` | `DocxNativeViewer` 复用会触发服务端 PDF 转换的流链接、已归档 `go-pdf/fpdf` 在含非 BMP 字符或复杂图片时崩溃且恢复中间件未记录崩溃位置；每次翻页/缩放/搜索均实时拆页、烧水印、重解析整个表格与光栅化，导致高 CPU 与明显卡顿 |
 
 ---
 
@@ -58,6 +59,26 @@
 ---
 
 ## 已完成清单
+
+### ISS-033 Word/Office 预览返回 500 及每次访问实时重算导致服务器卡顿
+
+- **状态**：`fixed`（2026-12-14）
+- **级别**：`P0`（核心 Office 文档预览失败与服务端算力热点瓶颈）
+- **影响端**：`backend`、`web`、`console`、`deploy`
+- **发现日期**：2026-12-14
+- **复现现象**：
+  - 打开 8.8 MiB 含图文的 `.docx` 文件时，「原格式」与「PDF」视图均返回 HTTP 500；后端恢复日志缺少 panic 类型与代码位置。
+  - 已转换的 Office/PDF 文档在每次打开、翻页、缩放与表格检索时仍反复触发服务端拆页、3 次顺序全量 PDF 水印重写、重复解析整本 Excel 与实时光栅化，造成服务端 CPU 飙升与浏览卡顿。
+- **修复摘要**：
+  - **消除 HTTP 500 与升级纯 Go 转换引擎**：将 `webpolicy/internal/recover` 改为标准库 `recover()` 并输出 `method`/`panicType`/`panicSite`（零敏感信息泄漏）；以 MIT 协议 `signintech/gopdf` 替换已归档的 `go-pdf/fpdf`（支持 JPEG 直通、48 MiB 图片预算、WebP/GIF/BMP/TIFF 解码、`w:txbxContent`/`w:sdtContent` 嵌套文本框与非 BMP 字符安全替代），并为转换/水印/表格/光栅化入口增加 panic 隔离；为 `blobs` 与 `spaces` 新增独立 `rawStreamUrl` 原始流令牌，彻底切断「原格式」视图误触服务端 PDF 转换的路径；修复 `outboundhttp.DoWithPolicy` 对显式请求超时的 10s 硬截断。
+  - **多级缓存、Range 流式交付与分级水印架构**：在 `preview/renderer` 接入 `hotcache` L1 缓存与并发合并（`preview.sheets`/`preview.meta`/`preview.pages`/`preview.raster`/`preview.render`）及 CAS L2 持久化缓存（gzip 表格快照、幻灯片元数据、无水印基础光栅页），修复 `ErrDuplicateJob` 误退化同步渲染；新增 `GET .../preview/document` 线性化 PDF HTTP `206` Range + `ETag`/`304` 零 CPU 交付端点与 `watermarkDeliveryMode`（默认 `tiered`：可下载常规预览走 Range PDF + `MutationObserver` 自愈 `<WatermarkShield>`，仅预览/高密级/下载保持 fail-closed 服务端烧录）；将 PDF 水印合并为单次读-改-写并缓存 CJK 字体解析与水印图块；Gotenberg v8/v9 支持内嵌图降采样并在默认 Docker Compose / Helm 中预热启用。
+  - **前端与控制台联动**：`PdfCanvasViewer` 与 `PresentationSlideViewer` 支持 Range 整本共享文档并解耦缩放与网络请求（缩放零重复拉取、缩略图 `IntersectionObserver` 懒加载）；`DocxNativeViewer` 接入 `rawStreamUrl` 与结构化错误解析；Console 新增水印交付模式、Gotenberg 图像质量/DPI 配置及 L1 缓存/线性化/快照/光栅页诊断指标，5 语种齐平。
+- **验收标准**：
+  - [x] 含 Emoji/CJK/多图/文本框的 `.docx` 转换与 `rawStreamUrl` 原始流零 500 崩溃；recover 日志输出 `panicType`/`panicSite` 且不泄漏敏感参数。
+  - [x] `singleflight` 合并、重复任务去重、表格快照缓存、基础光栅页缓存及 `tiered` fail-closed 负向对照单测全绿。
+  - [x] Web `OfficeSuiteViewers`（Range 交付、缩放零重拉、`<WatermarkShield>` 篡改自愈）、Console、OpenAPI 契约锁与文档门禁全通过。
+
+---
 
 ### ISS-032 大文件上传超时与上游策略报错失真、图片预览无中文字体及多后缀预览缺失
 

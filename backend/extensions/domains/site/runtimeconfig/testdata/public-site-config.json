@@ -62,6 +62,7 @@
     "preview": {
       "enabled": true,
       "watermarkEnabled": true,
+      "watermarkDeliveryMode": "tiered",
       "watermarkOpacity": 0.25,
       "watermarkRotation": 0,
       "watermarkFontSize": 28,

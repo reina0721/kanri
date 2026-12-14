@@ -68,4 +68,10 @@ spec:
               value: {{ .Values.distributed.asyncWorker.port | quote }}
             - name: SERVER_TLS_MODE
               value: proxy
+            {{- if .Values.gotenberg.enabled }}
+            - name: DOCCONVERTER_EXTERNAL_URL
+              value: "http://{{ include "kanri.fullname" . }}-gotenberg:{{ .Values.gotenberg.port }}"
+            - name: DOCCONVERTER_ALLOWED_INTERNAL_CIDRS
+              value: {{ .Values.gotenberg.allowedInternalCidrs | quote }}
+            {{- end }}
 {{- end }}

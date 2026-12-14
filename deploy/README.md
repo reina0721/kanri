@@ -4,15 +4,15 @@
 
 每个服务只执行对应的一条命令。首次安装和升级使用相同入口。命令在 Linux 主机的 Bash 中执行，需要可访问本机 Docker Engine 的账户、BuildKit、curl、sha256sum 和常用 Unix 工具。查询发布渠道时使用 jq，主机没有 jq 时脚本通过 Docker 运行 jq。目标平台支持 Linux AMD64 和 ARM64。
 
-三端脚本均来自 `main` 主分支，部署版本由 `--version` 从 [GitHub Releases](https://github.com/reina0721/kanri/releases) 选择。当前发布的 [v0.1.0-rc.10](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.10) 属于预览版。需要固定脚本本身时，把命令 URL 中的 `/main/` 替换为对应的 `/v0.1.0-rc.10/`，并传入同一版本标签。
+三端脚本均来自 `main` 主分支，部署版本由 `--version` 从 [GitHub Releases](https://github.com/reina0721/kanri/releases) 选择。当前发布的 [v0.1.0-rc.11](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.11) 属于预览版。需要固定脚本本身时，把命令 URL 中的 `/main/` 替换为对应的 `/v0.1.0-rc.11/`，并传入同一版本标签。
 
 ## 发布渠道
 
 | 部署参数 | Git 标签格式 | GitHub Release |
 | --- | --- | --- |
-| `--version preview`（默认） | `vX.Y.Z-后缀`，如 `v0.1.0-rc.10` | 最新公开预览版，标记为 Pre-release |
+| `--version preview`（默认） | `vX.Y.Z-后缀`，如 `v0.1.0-rc.11` | 最新公开预览版，标记为 Pre-release |
 | `--version stable` | `vX.Y.Z`，如 `v0.1.0` | 最新公开正式版，发布时标记为 Latest |
-| `--version v0.1.0-rc.10` | 完整标签 | 固定下载该版本，不跟随渠道更新 |
+| `--version v0.1.0-rc.11` | 完整标签 | 固定下载该版本，不跟随渠道更新 |
 
 渠道按发布时间排序，同时核对版本标签和 GitHub 的预览标记，忽略草稿。所选渠道没有公开版本时，脚本在替换容器前停止。正式版和预览版互不回退。
 
@@ -201,8 +201,8 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 
 ## 云原生编排与反向代理模板
 
-- **Docker Compose 生产编排（`deploy/compose/`）**：提供 `docker-compose.yml` 与 `.env.example`，内置核心三端与持久化卷，并按 Docker Compose Profiles 按需启用 `postgres`、`redis`、`meilisearch`、`gotenberg`、`clamav`、`ollama`、`qdrant` 配套组件。
-- **Kubernetes Helm Chart（`deploy/helm/kanri/`）**：支持零停机滚动升级策略、配置持久化 PVC、服务发现、Ingress 路由与资源限额声明。
+- **Docker Compose 生产编排（`deploy/compose/`）**：提供 `docker-compose.yml` 与 `.env.example`，内置核心三端、预热 Gotenberg Office 转换服务（`--libreoffice-auto-start=true`）与持久化卷，并按 Docker Compose Profiles 按需启用 `postgres`、`redis`、`meilisearch`、`clamav`、`ollama`、`qdrant` 配套组件。
+- **Kubernetes Helm Chart（`deploy/helm/kanri/`）**：支持零停机滚动升级策略、默认预热 Gotenberg 服务、配置持久化 PVC、服务发现、Ingress 路由与资源限额声明。
 - **反向代理模板（`deploy/proxy/`）**：提供 `nginx.conf`、`Caddyfile` 与 `traefik.yml`，完整配置 WebSocket/SSE 透传、大文件上传超时、安全响应头与转发标头。
 - **多架构 OCI 镜像与签名发布**：[发布流程](../.github/workflows/release.yml) 在标签发布时执行 `localrelease -audit`（漏洞报告、CycloneDX SBOM、许可证清单）与 `-publish-feed`（Ed25519 签名 `Update Feed v1`），并向 GHCR 推送 `linux/amd64` 与 `linux/arm64` 多架构镜像。
 

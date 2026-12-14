@@ -60,6 +60,15 @@ function asNum(val: unknown, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
+function asNonNegNum(val: unknown, fallback: number): number {
+  if (typeof val === 'number' && Number.isFinite(val) && val >= 0) return val
+  if (typeof val === 'string' && val.trim() !== '') {
+    const parsed = Number(val)
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed
+  }
+  return fallback
+}
+
 export function OfficePreviewPolicyCard({
   values,
   onChange,
@@ -71,6 +80,7 @@ export function OfficePreviewPolicyCard({
 
   const strategy = asStr(values.conversionStrategy, 'external_preferred')
   const clientMode = asStr(values.officeClientViewerMode, 'download_allowed_only')
+  const watermarkDeliveryMode = asStr(values.watermarkDeliveryMode, 'tiered')
   const rasterDriver = asStr(values.rasterizerDriver, 'disabled')
   const secureRasterMode = asStr(values.secureRasterMode, 'off')
   const disabledFormats = parseFormatCsv(values.disabledFormats)
@@ -146,6 +156,36 @@ export function OfficePreviewPolicyCard({
                 value={asNum(values.maxConcurrentConversions, 4)}
                 onChange={(e) => onChange('maxConcurrentConversions', Number(e.target.value) || 4)}
                 className='font-mono text-xs'
+              />
+            </div>
+            <div className='space-y-1'>
+              <Label className='text-xs'>{t('system.officePolicy.gotenbergImageMaxDpi')}</Label>
+              <Input
+                type='number'
+                min={0}
+                max={600}
+                value={asNonNegNum(values.gotenbergImageMaxDpi, 150)}
+                onChange={(e) => {
+                  const n = Number(e.target.value)
+                  onChange('gotenbergImageMaxDpi', Number.isFinite(n) && n >= 0 ? n : 150)
+                }}
+                className='font-mono text-xs'
+                data-testid='office-policy-gotenberg-dpi'
+              />
+            </div>
+            <div className='space-y-1'>
+              <Label className='text-xs'>{t('system.officePolicy.gotenbergImageQuality')}</Label>
+              <Input
+                type='number'
+                min={0}
+                max={100}
+                value={asNonNegNum(values.gotenbergImageQuality, 85)}
+                onChange={(e) => {
+                  const n = Number(e.target.value)
+                  onChange('gotenbergImageQuality', Number.isFinite(n) && n >= 0 ? n : 85)
+                }}
+                className='font-mono text-xs'
+                data-testid='office-policy-gotenberg-quality'
               />
             </div>
             <div className='space-y-1 sm:col-span-2'>
@@ -230,6 +270,21 @@ export function OfficePreviewPolicyCard({
                 onChange={(e) => onChange('officeClientMaxFileMb', Number(e.target.value) || 20)}
                 className='font-mono text-xs'
               />
+            </div>
+            <div className='space-y-1 sm:col-span-2'>
+              <Label className='text-xs'>{t('system.officePolicy.watermarkDeliveryMode')}</Label>
+              <select
+                value={watermarkDeliveryMode}
+                onChange={(e) => onChange('watermarkDeliveryMode', e.target.value)}
+                className='flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm'
+                data-testid='office-policy-watermark-delivery'
+              >
+                <option value='tiered'>tiered</option>
+                <option value='server_always'>server_always</option>
+              </select>
+              <p className='text-[11px] text-muted-foreground'>
+                {t('system.officePolicy.watermarkDeliveryHint')}
+              </p>
             </div>
           </div>
 

@@ -48,9 +48,11 @@ type wireClaims struct {
 	ViewID            string   `json:"view,omitempty"`
 	NodeID            string   `json:"node,omitempty"`
 	VersionNo         int64    `json:"version,omitempty"`
-	RequireConversion bool     `json:"convert,omitempty"`
-	ExportPDF         bool     `json:"exportPdf,omitempty"`
-	ShareRevision     int64    `json:"rev,omitempty"`
+	RequireConversion    bool     `json:"convert,omitempty"`
+	ExportPDF            bool     `json:"exportPdf,omitempty"`
+	RawSource            bool     `json:"raw,omitempty"`
+	AllowClientWatermark bool     `json:"twm,omitempty"`
+	ShareRevision        int64    `json:"rev,omitempty"`
 }
 
 func (s *TokenSigner) Sign(action string, in api.StreamGrantInput, allowedCIDRs []string, now time.Time) (api.PresignedGrant, error) {
@@ -59,6 +61,14 @@ func (s *TokenSigner) Sign(action string, in api.StreamGrantInput, allowedCIDRs 
 
 func (s *TokenSigner) SignWithStoreHint(action string, in api.StreamGrantInput, storeID string, allowedCIDRs []string, now time.Time) (api.PresignedGrant, error) {
 	return s.sign(wireClaims{A: action, H: in.SHA256, F: in.Filename, M: in.MIMEType, U: in.AccountID, W: in.WatermarkText, S: strings.TrimSpace(storeID), C: allowedCIDRs}, "", in.TTL, now)
+}
+
+func (s *TokenSigner) SignRawPreviewWithStoreHint(in api.StreamGrantInput, storeID string, now time.Time) (api.PresignedGrant, error) {
+	return s.sign(wireClaims{A: api.StreamActionPreview, H: in.SHA256, F: in.Filename, M: in.MIMEType, U: in.AccountID, W: in.WatermarkText, S: strings.TrimSpace(storeID), RawSource: true, AllowClientWatermark: true}, "", in.TTL, now)
+}
+
+func (s *TokenSigner) SignTieredPreviewWithStoreHint(in api.StreamGrantInput, storeID string, now time.Time) (api.PresignedGrant, error) {
+	return s.sign(wireClaims{A: api.StreamActionPreview, H: in.SHA256, F: in.Filename, M: in.MIMEType, U: in.AccountID, W: in.WatermarkText, S: strings.TrimSpace(storeID), AllowClientWatermark: true}, "", in.TTL, now)
 }
 
 func (s *TokenSigner) SignPDFExportWithStoreHint(in api.StreamGrantInput, storeID string, allowedCIDRs []string, now time.Time) (api.PresignedGrant, error) {
@@ -240,18 +250,23 @@ func (s *TokenSigner) Verify(token string, expectedAction string, now time.Time)
 }
 
 func (s *TokenSigner) VerifyWithCIDRs(token string, expectedAction string, now time.Time) (api.StreamClaims, []string, error) {
-	c, cidrs, _, _, err := s.verify(token, "", expectedAction, now)
-	return c.StreamClaims, cidrs, err
+	c, meta, err := s.verify(token, "", expectedAction, now)
+	return c.StreamClaims, meta.AllowedCIDRs, err
 }
 
 func (s *TokenSigner) VerifyWithHint(token string, expectedAction string, now time.Time) (api.StreamClaims, []string, string, error) {
-	c, cidrs, storeID, _, err := s.verify(token, "", expectedAction, now)
-	return c.StreamClaims, cidrs, storeID, err
+	c, meta, err := s.verify(token, "", expectedAction, now)
+	return c.StreamClaims, meta.AllowedCIDRs, meta.StoreID, err
 }
 
 func (s *TokenSigner) VerifyWithExport(token string, expectedAction string, now time.Time) (api.StreamClaims, []string, string, bool, error) {
-	c, cidrs, storeID, exportPDF, err := s.verify(token, "", expectedAction, now)
-	return c.StreamClaims, cidrs, storeID, exportPDF, err
+	c, meta, err := s.verify(token, "", expectedAction, now)
+	return c.StreamClaims, meta.AllowedCIDRs, meta.StoreID, meta.ExportPDF, err
+}
+
+func (s *TokenSigner) VerifyMeta(token string, expectedAction string, now time.Time) (api.StreamClaims, api.StreamTokenMeta, error) {
+	c, meta, err := s.verify(token, "", expectedAction, now)
+	return c.StreamClaims, meta, err
 }
 
 func (s *TokenSigner) VerifyShare(token, expectedAction string, now time.Time) (api.ShareStreamClaims, error) {
@@ -260,43 +275,43 @@ func (s *TokenSigner) VerifyShare(token, expectedAction string, now time.Time) (
 }
 
 func (s *TokenSigner) VerifyShareWithHint(token, expectedAction string, now time.Time) (api.ShareStreamClaims, string, error) {
-	c, _, storeID, _, err := s.verify(token, ShareTokenPrefix, expectedAction, now)
+	c, meta, err := s.verify(token, ShareTokenPrefix, expectedAction, now)
 	if err != nil || c.ShareID == "" || c.ViewID == "" || c.NodeID == "" || c.VersionNo <= 0 || c.ShareRevision < 0 {
 		return api.ShareStreamClaims{}, "", api.ErrInvalidToken
 	}
-	return c, storeID, nil
+	return c, meta.StoreID, nil
 }
 
-func (s *TokenSigner) verify(token, prefix, expectedAction string, now time.Time) (api.ShareStreamClaims, []string, string, bool, error) {
+func (s *TokenSigner) verify(token, prefix, expectedAction string, now time.Time) (api.ShareStreamClaims, api.StreamTokenMeta, error) {
 	body, ok := strings.CutPrefix(token, prefix)
 	if !ok {
-		return api.ShareStreamClaims{}, nil, "", false, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, api.StreamTokenMeta{}, api.ErrInvalidToken
 	}
 	parts := strings.Split(body, ".")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return api.ShareStreamClaims{}, nil, "", false, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, api.StreamTokenMeta{}, api.ErrInvalidToken
 	}
 	mac := hmac.New(sha256.New, s.secret)
 	mac.Write([]byte(prefix + parts[0]))
 	wantSig := mac.Sum(nil)
 	gotSig, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil || !hmac.Equal(wantSig, gotSig) {
-		return api.ShareStreamClaims{}, nil, "", false, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, api.StreamTokenMeta{}, api.ErrInvalidToken
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return api.ShareStreamClaims{}, nil, "", false, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, api.StreamTokenMeta{}, api.ErrInvalidToken
 	}
 	var c wireClaims
 	if err := json.Unmarshal(raw, &c); err != nil {
-		return api.ShareStreamClaims{}, nil, "", false, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, api.StreamTokenMeta{}, api.ErrInvalidToken
 	}
 	if c.A != expectedAction || c.Ex <= now.UTC().UnixMilli() {
-		return api.ShareStreamClaims{}, nil, "", false, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, api.StreamTokenMeta{}, api.ErrInvalidToken
 	}
 	normHash, ok := NormalizeSHA256(c.H)
 	if !ok {
-		return api.ShareStreamClaims{}, nil, "", false, api.ErrInvalidToken
+		return api.ShareStreamClaims{}, api.StreamTokenMeta{}, api.ErrInvalidToken
 	}
 	claims := api.StreamClaims{
 		Action:        c.A,
@@ -307,9 +322,16 @@ func (s *TokenSigner) verify(token, prefix, expectedAction string, now time.Time
 		WatermarkText: c.W,
 		ExpiresAt:     c.Ex,
 	}
+	meta := api.StreamTokenMeta{
+		AllowedCIDRs:         c.C,
+		StoreID:              strings.TrimSpace(c.S),
+		ExportPDF:            c.ExportPDF,
+		RawSource:            c.RawSource,
+		AllowClientWatermark: c.AllowClientWatermark,
+	}
 	return api.ShareStreamClaims{
 		StreamClaims: claims,
 		ShareID:      c.ShareID, ViewID: c.ViewID, NodeID: c.NodeID,
 		VersionNo: c.VersionNo, RequireConversion: c.RequireConversion, ShareRevision: c.ShareRevision,
-	}, c.C, strings.TrimSpace(c.S), c.ExportPDF, nil
+	}, meta, nil
 }

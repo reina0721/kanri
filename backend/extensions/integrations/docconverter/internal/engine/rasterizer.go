@@ -66,7 +66,9 @@ func (e *Engine) RasterizerAvailable(ctx context.Context) bool {
 
 // RasterizePDFPage renders one 1-based PDF page into a raster PNG/WebP image
 // via the configured rasterizer backend (pdftoppm CLI, mutool CLI, or safe HTTP service).
-func (e *Engine) RasterizePDFPage(ctx context.Context, req docpreview.RasterPageRequest) (docpreview.RasterPageResult, error) {
+func (e *Engine) RasterizePDFPage(ctx context.Context, req docpreview.RasterPageRequest) (res docpreview.RasterPageResult, retErr error) {
+	defer recoverEnginePanic("RasterizePDFPage", &retErr)
+
 	if ctx == nil {
 		ctx = context.Background()
 	}

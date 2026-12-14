@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"io"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 )
@@ -15,7 +16,20 @@ type SharePreviewStatus struct {
 	EngineVersion   string
 	ErrorCode       string
 	ErrorDetail     string
+	DeliveryMode    string
 	UpdatedAt       int64
+}
+
+// SharePreviewDocumentStream holds a zero-buffering byte range stream of a cached PDF for shares.
+type SharePreviewDocumentStream = struct {
+	Body          io.ReadCloser
+	BlobSHA256    string
+	ContentType   string
+	TotalSize     int64
+	ContentRange  string
+	ContentLength int64
+	Partial       bool
+	CacheControl  string
 }
 
 // SharePreviewPageResult holds one rendered page (PDF or watermarked raster PNG) for a shared file.
@@ -36,4 +50,10 @@ type OfficePreviewStore interface {
 	GetShareSpreadsheetMeta(ctx context.Context, rawToken, password, nodeID string, actor Actor, now int64) (docpreview.SpreadsheetMeta, error)
 	GetShareSpreadsheetRows(ctx context.Context, rawToken, password, nodeID string, sheetIndex, offset, limit int, query string, filterCol int, actor Actor, now int64) (docpreview.SpreadsheetRowsPage, error)
 	GetShareSlidesMeta(ctx context.Context, rawToken, password, nodeID string, actor Actor, now int64) (docpreview.SlidesMeta, error)
+}
+
+// SharePreviewDocumentReader is an optional extension on OfficePreviewStore supporting
+// HTTP 206 Range PDF streaming when share policy permits unwatermarked Range delivery.
+type SharePreviewDocumentReader interface {
+	OpenSharePreviewDocumentRange(ctx context.Context, rawToken, password, nodeID string, rangeStart, rangeEnd *int64, actor Actor, now int64) (SharePreviewDocumentStream, error)
 }

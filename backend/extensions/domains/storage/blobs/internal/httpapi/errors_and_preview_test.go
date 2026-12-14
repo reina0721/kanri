@@ -287,3 +287,57 @@ func TestServePreviewRepairsOctetStreamMIMEAddsSVGCSPTranscodesTIFFAndReportsFon
 		t.Fatalf("font error mapping failed: status=%d body=%s", recFont.Code, recFont.Body.String())
 	}
 }
+
+func TestRawSourcePreviewBypassesPDFConversionAndStreamsRange(t *testing.T) {
+	pool := &fakeS3Pool{objects: map[string][]byte{}}
+	docxBytes := []byte("PK\x03\x04fake-docx-archive-payload")
+	docxHash := blobs.DigestBytes(docxBytes)
+	pool.objects[blobs.ObjectKeyForHash(docxHash)] = docxBytes
+	router := &multiPoolTestRouter{primary: "pool-a", stores: map[string]*fakeS3Pool{"pool-a": pool}}
+
+	converterCalled := false
+	h := Handlers{
+		BlobRouter: router,
+		Responder:  relayTestResponder{},
+		PreviewConverter: stubPreviewConverter{
+			renderFn: func(_ context.Context, _ docpreview.RenderInput) (docpreview.RenderOutput, error) {
+				converterCalled = true
+				return docpreview.RenderOutput{
+					Body:      io.NopCloser(bytes.NewReader([]byte("%PDF-1.7"))),
+					MIMEType:  "application/pdf",
+					SizeBytes: 8,
+				}, nil
+			},
+		},
+	}
+
+	claims := api.StreamClaims{
+		Action:    api.StreamActionPreview,
+		SHA256:    docxHash,
+		Filename:  "FB账户登录及比特设置.docx",
+		MIMEType:  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		ExpiresAt: time.Now().Add(time.Minute).UnixMilli(),
+	}
+
+	// 1. Raw-source preview token streams raw DOCX bytes directly with ETag + Accept-Ranges and never invokes PDF converter.
+	rec := httptest.NewRecorder()
+	h.servePreviewWithOptions(rec, httptest.NewRequest(http.MethodGet, "/api/v1/storage/preview/raw-tok", nil), claims, "pool-a", false, false, true, true)
+	if converterCalled {
+		t.Fatal("raw-source preview must NOT invoke PreviewConverter")
+	}
+	if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), docxBytes) {
+		t.Fatalf("expected raw docx bytes, got status=%d body=%q", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Accept-Ranges") != "bytes" || rec.Header().Get("ETag") != `"`+docxHash+`"` {
+		t.Fatalf("expected Accept-Ranges and ETag headers, got %+v", rec.Header())
+	}
+
+	// 2. Conditional If-None-Match returns 304 Not Modified with zero payload transfer.
+	req304 := httptest.NewRequest(http.MethodGet, "/api/v1/storage/preview/raw-tok", nil)
+	req304.Header.Set("If-None-Match", `"`+docxHash+`"`)
+	rec304 := httptest.NewRecorder()
+	h.servePreviewWithOptions(rec304, req304, claims, "pool-a", false, false, true, true)
+	if rec304.Code != http.StatusNotModified || rec304.Body.Len() != 0 {
+		t.Fatalf("expected 304 Not Modified, got status=%d len=%d", rec304.Code, rec304.Body.Len())
+	}
+}

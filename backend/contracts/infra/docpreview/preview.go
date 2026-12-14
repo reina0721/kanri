@@ -22,6 +22,7 @@ var (
 	ErrConversionTimeout    = errors.New("document conversion timed out")
 	ErrConverterUnavailable = errors.New("external document converter unavailable")
 	ErrFontUnavailable      = errors.New("required CJK font unavailable for rendering")
+	ErrConversionFailed     = errors.New("document conversion failed")
 )
 
 const (
@@ -59,6 +60,13 @@ const (
 	ClientViewerDisabled            = "disabled"
 	ClientViewerDownloadAllowedOnly = "download_allowed_only"
 	ClientViewerAlwaysWithOverlay   = "always_with_overlay"
+
+	WatermarkDeliveryTiered       = "tiered"
+	WatermarkDeliveryServerAlways = "server_always"
+
+	DeliveryModePDFRange    = "pdf_range"
+	DeliveryModePagedPDF    = "paged_pdf"
+	DeliveryModePagedRaster = "paged_raster"
 )
 
 // ClassifyErrorCode maps a conversion error to a stable machine-readable diagnostic code.
@@ -102,6 +110,10 @@ type RenderInput struct {
 	ExportPDF bool
 	// ForceRaster requests server-side watermarked raster rendering when applicable.
 	ForceRaster bool
+	// AllowClientWatermark permits returning an unwatermarked Range-streamable asset when
+	// watermarkDeliveryMode is "tiered" and the caller already has download permission and
+	// renders an anti-tamper client watermark overlay. Defaults to false (fail-closed).
+	AllowClientWatermark bool
 }
 
 // RenderOutput holds the rendered inline preview stream and its content metadata.
@@ -113,6 +125,9 @@ type RenderOutput struct {
 	Watermarked bool
 	// UseOriginalPDF permits serving the native PDF/media when its watermark policy requires no transformation.
 	UseOriginalPDF bool
+	// BlobSHA256 optionally points to an immutable CAS PDF/media blob that the caller can stream
+	// directly with HTTP 206 Range + ETag without buffering in Go heap.
+	BlobSHA256 string
 }
 
 // Converter transforms a document blob into an inline-viewable preview asset.
@@ -317,6 +332,153 @@ type SpreadsheetInspector interface {
 	ReadSpreadsheetRows(ctx context.Context, req SpreadsheetRowsRequest) (SpreadsheetRowsPage, error)
 }
 
+// SpreadsheetSheetSnapshot holds a pre-parsed worksheet suitable for L1/L2 cached pagination and search.
+type SpreadsheetSheetSnapshot struct {
+	Info SheetInfo        `json:"info"`
+	Rows []SpreadsheetRow `json:"rows"`
+}
+
+// SpreadsheetSnapshot holds a complete bounded workbook parse for fast in-memory pagination, filtering, and DLP projection.
+type SpreadsheetSnapshot struct {
+	Version          int                        `json:"version"`
+	Format           string                     `json:"format"`
+	TotalSheets      int                        `json:"totalSheets"`
+	HiddenSheetCount int                        `json:"hiddenSheetCount,omitempty"`
+	MaxRowsPerSheet  int                        `json:"maxRowsPerSheet"`
+	MaxCols          int                        `json:"maxCols"`
+	Sheets           []SpreadsheetSheetSnapshot `json:"sheets"`
+}
+
+// SpreadsheetSnapshotter is an optional capability on Engine that extracts a single reusable
+// workbook snapshot so callers can cache it in L1/L2 and serve paginated/filtered views without re-parsing.
+type SpreadsheetSnapshotter interface {
+	BuildSpreadsheetSnapshot(ctx context.Context, req SpreadsheetMetaRequest) (*SpreadsheetSnapshot, error)
+}
+
+// MetaFromSpreadsheetSnapshot projects SpreadsheetMeta from a cached workbook snapshot,
+// honoring hideHiddenSheets for preview-only DLP enforcement.
+func MetaFromSpreadsheetSnapshot(snap *SpreadsheetSnapshot, hideHidden bool) SpreadsheetMeta {
+	if snap == nil {
+		return SpreadsheetMeta{}
+	}
+	out := SpreadsheetMeta{
+		Format:           snap.Format,
+		TotalSheets:      snap.TotalSheets,
+		HiddenSheetCount: snap.HiddenSheetCount,
+		Sheets:           make([]SheetInfo, 0, len(snap.Sheets)),
+	}
+	visibleIdx := 0
+	for _, sh := range snap.Sheets {
+		if hideHidden && sh.Info.Hidden {
+			continue
+		}
+		info := sh.Info
+		info.Index = visibleIdx
+		out.Sheets = append(out.Sheets, info)
+		visibleIdx++
+	}
+	if hideHidden {
+		out.TotalSheets = len(out.Sheets)
+	}
+	return out
+}
+
+// QuerySpreadsheetSnapshot executes pagination, column filtering, substring search, and formula redaction
+// directly against an in-memory SpreadsheetSnapshot in O(rows) without touching object storage or re-parsing.
+func QuerySpreadsheetSnapshot(snap *SpreadsheetSnapshot, req SpreadsheetRowsRequest) (SpreadsheetRowsPage, error) {
+	if snap == nil {
+		return SpreadsheetRowsPage{}, ErrCorruptedArchive
+	}
+	if req.Offset < 0 {
+		req.Offset = 0
+	}
+	if req.Limit <= 0 {
+		req.Limit = 200
+	}
+	if req.Limit > 1000 {
+		req.Limit = 1000
+	}
+	var target *SpreadsheetSheetSnapshot
+	visibleIdx := 0
+	for i := range snap.Sheets {
+		sh := &snap.Sheets[i]
+		if req.HideHiddenSheets && sh.Info.Hidden {
+			continue
+		}
+		if visibleIdx == req.SheetIndex {
+			target = sh
+			break
+		}
+		visibleIdx++
+	}
+	if target == nil {
+		return SpreadsheetRowsPage{}, ErrUnsupportedFormat
+	}
+
+	needle := strings.ToLower(strings.TrimSpace(req.Query))
+	matched := make([]int, 0, len(target.Rows))
+	for i := range target.Rows {
+		row := &target.Rows[i]
+		if needle == "" {
+			matched = append(matched, i)
+			continue
+		}
+		if req.FilterCol >= 0 {
+			for _, cell := range row.Cells {
+				if cell.Col == req.FilterCol && strings.Contains(strings.ToLower(cell.Value), needle) {
+					matched = append(matched, i)
+					break
+				}
+			}
+			continue
+		}
+		for _, cell := range row.Cells {
+			if strings.Contains(strings.ToLower(cell.Value), needle) {
+				matched = append(matched, i)
+				break
+			}
+		}
+	}
+
+	matchedTotal := len(matched)
+	start := min(req.Offset, matchedTotal)
+	end := min(start+req.Limit, matchedTotal)
+	outRows := make([]SpreadsheetRow, 0, end-start)
+	for _, rIdx := range matched[start:end] {
+		src := target.Rows[rIdx]
+		if !req.HideFormulas {
+			outRows = append(outRows, src)
+			continue
+		}
+		cells := make([]SpreadsheetCell, 0, len(src.Cells))
+		for _, c := range src.Cells {
+			if c.Formula != "" {
+				c.Formula = ""
+			}
+			if c.Value == "" && !c.Bold && c.BgColor == "" {
+				continue
+			}
+			cells = append(cells, c)
+		}
+		outRows = append(outRows, SpreadsheetRow{
+			RowNumber: src.RowNumber,
+			Cells:     cells,
+		})
+	}
+	return SpreadsheetRowsPage{
+		SheetIndex:  req.SheetIndex,
+		SheetName:   target.Info.Name,
+		Offset:      start,
+		Limit:       req.Limit,
+		TotalRows:   target.Info.RowCount,
+		MatchedRows: matchedTotal,
+		ColCount:    target.Info.ColCount,
+		HasMore:     end < matchedTotal,
+		Truncated:   target.Info.Truncated,
+		Rows:        outRows,
+	}, nil
+}
+
 // SlidesMetaRequest requests presentation slide outline and speaker notes metadata.
 type SlidesMetaRequest struct {
 	Data     []byte
@@ -456,6 +618,8 @@ type RuntimeSettings struct {
 	GotenbergSinglePageSheets      bool
 	GotenbergNativeBookmarks       bool
 	GotenbergPDFA                  string
+	GotenbergImageMaxDPI           int
+	GotenbergImageQuality          int
 	RasterizerDriver               string
 	RasterizerBinPath              string
 	RasterizerEndpoint             string
@@ -489,6 +653,9 @@ func (r RuntimeSettings) RenderProfileHash() string {
 		strings.TrimSpace(r.GotenbergPDFA),
 		strings.TrimSpace(r.CJKFontPath),
 	)
+	if r.GotenbergImageMaxDPI > 0 || r.GotenbergImageQuality > 0 {
+		payload += fmt.Sprintf("|imgDpi=%d|imgQ=%d", r.GotenbergImageMaxDPI, r.GotenbergImageQuality)
+	}
 	sum := sha256.Sum256([]byte(payload))
 	return hex.EncodeToString(sum[:8])
 }

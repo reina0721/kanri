@@ -652,6 +652,9 @@ components:
             secureRasterMode:
               type: string
               enum: [off, sensitivity_driven, preview_only, always]
+            watermarkDeliveryMode:
+              type: string
+              enum: [tiered, server_always]
             officeClientViewerMode:
               type: string
               enum: [disabled, download_allowed_only, always_with_overlay]
@@ -7566,6 +7569,34 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/SharedNodeAccess"
+  /api/v1/shares/{token}/preview/document:
+    get:
+      operationId: getSharePreviewDocument
+      tags: [library, spaces]
+      summary: Stream cached linearized preview PDF with HTTP Range and ETag support for a downloadable share
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: v
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cached preview PDF stream
+        "206":
+          description: Partial byte-range slice of cached preview PDF
+        "304":
+          description: Preview PDF unmodified (ETag match)
   /api/v1/shares/{token}/preview/pages/{page}:
     get:
       operationId: getSharePreviewPage
@@ -8949,6 +8980,39 @@ paths:
       responses:
         "201":
           description: Controlled inline preview session
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/document:
+    get:
+      operationId: getNodePreviewDocument
+      summary: Stream cached linearized preview PDF with HTTP Range and ETag support (tiered delivery mode)
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: v
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cached preview PDF stream
+        "206":
+          description: Partial byte-range slice of cached preview PDF
+        "304":
+          description: Preview PDF unmodified (ETag match)
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/meta:
     get:
       operationId: getNodePreviewMeta

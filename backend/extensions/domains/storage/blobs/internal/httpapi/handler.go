@@ -722,11 +722,19 @@ func (h Handlers) streamPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	token := strings.TrimSpace(r.PathValue("token"))
 	var (
-		claims  api.StreamClaims
-		storeID string
-		err     error
+		claims        api.StreamClaims
+		storeID       string
+		rawSource     bool
+		allowClientWM bool
+		err           error
 	)
-	if hg, ok := h.Grants.(api.HintedGrants); ok {
+	if rg, ok := h.Grants.(api.RawPreviewGrants); ok {
+		var meta api.StreamTokenMeta
+		claims, meta, err = rg.VerifyStreamTokenMeta(token, api.StreamActionPreview, clock.Now(h.Clock))
+		storeID = meta.StoreID
+		rawSource = meta.RawSource
+		allowClientWM = meta.AllowClientWatermark
+	} else if hg, ok := h.Grants.(api.HintedGrants); ok {
 		claims, _, storeID, err = hg.VerifyStreamTokenHinted(token, api.StreamActionPreview, clock.Now(h.Clock))
 	} else {
 		claims, err = h.Grants.VerifyStreamToken(token, api.StreamActionPreview, clock.Now(h.Clock))
@@ -735,7 +743,7 @@ func (h Handlers) streamPreview(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
 		return
 	}
-	h.servePreview(w, r, claims, storeID, false, false)
+	h.servePreviewWithOptions(w, r, claims, storeID, false, false, rawSource, allowClientWM)
 }
 
 func isWatermarkableImage(mimeType, filename string) bool {
@@ -846,6 +854,10 @@ func inferPreviewMIMEType(filename string) string {
 }
 
 func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims api.StreamClaims, storeID string, shared, requireConversion bool) {
+	h.servePreviewWithOptions(w, r, claims, storeID, shared, requireConversion, false, false)
+}
+
+func (h Handlers) servePreviewWithOptions(w http.ResponseWriter, r *http.Request, claims api.StreamClaims, storeID string, shared, requireConversion, rawSource, allowClientWM bool) {
 	if isGenericMIME(claims.MIMEType) {
 		if inferred := inferPreviewMIMEType(claims.Filename); inferred != "" {
 			claims.MIMEType = inferred
@@ -854,6 +866,15 @@ func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims ap
 	disp := formatDisposition("inline", claims.Filename)
 	w.Header().Set("X-Kanri-Preview-Mode", "inline-only")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	// Raw-source preview grants (only minted when policy & ACL explicitly permit browser-native viewing
+	// such as .docx "原格式") bypass server-side PDF conversion and stream raw bytes with Range + ETag.
+	if rawSource && !shared && !requireConversion {
+		etag := `"` + claims.SHA256 + `"`
+		h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, etag, "private, max-age=300, must-revalidate")
+		return
+	}
+
 	nativePDF := strings.EqualFold(strings.TrimSpace(claims.MIMEType), "application/pdf") || strings.HasSuffix(strings.ToLower(claims.Filename), ".pdf")
 	nativeImage := isWatermarkableImage(claims.MIMEType, claims.Filename)
 	needsImageTranscode := isTranscodeRequiredImage(claims.MIMEType, claims.Filename)
@@ -869,10 +890,27 @@ func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims ap
 			MIMEType:               claims.MIMEType,
 			WatermarkText:          claims.WatermarkText,
 			EnforceWatermarkPolicy: shared,
+			AllowClientWatermark:   allowClientWM && !shared,
 		})
 		renderErr = rErr
 		if scopedMedia && !requireConversion && !needsImageTranscode && rErr == nil && out.UseOriginalPDF && out.Body == nil {
 			originalAllowed = true
+		}
+		// Zero-copy Range pass-through when converter points to a cached immutable CAS PDF blob
+		// and server-side watermark burning is not required (or delegated to tiered client shield).
+		if rErr == nil && out.BlobSHA256 != "" && out.Body == nil && (!scopedMedia || (allowClientWM && !shared)) {
+			ct := out.MIMEType
+			if ct == "" {
+				ct = "application/pdf"
+			}
+			cacheCtrl := "private, no-store"
+			etag := ""
+			if !shared && (!hasWatermark || allowClientWM) {
+				etag = `"` + out.BlobSHA256 + `"`
+				cacheCtrl = "private, max-age=300, must-revalidate"
+			}
+			h.serveObjectStreamHinted(w, r, "", blobs.ObjectKeyForHash(out.BlobSHA256), ct, disp, etag, cacheCtrl)
+			return
 		}
 		if out.Body != nil {
 			defer func() {
@@ -932,7 +970,13 @@ func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims ap
 	if strings.EqualFold(strings.TrimSpace(claims.MIMEType), "image/svg+xml") || strings.EqualFold(path.Ext(claims.Filename), ".svg") {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 	}
-	h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, "", "private, no-store")
+	etag := ""
+	cacheCtrl := "private, no-store"
+	if !shared && (!hasWatermark || allowClientWM) {
+		etag = `"` + claims.SHA256 + `"`
+		cacheCtrl = "private, max-age=300, must-revalidate"
+	}
+	h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, etag, cacheCtrl)
 }
 
 func pdfExportFilename(filename string) string {
@@ -1098,7 +1142,29 @@ func (h Handlers) streamDownload(w http.ResponseWriter, r *http.Request) {
 	h.serveDownloadWithOptions(w, r, claims, storeID, `"`+claims.SHA256+`"`, "private, max-age=60", exportPDF)
 }
 
+func ifNoneMatchMatches(header, etag string) bool {
+	if header == "" || etag == "" {
+		return false
+	}
+	cleanTarget := strings.TrimPrefix(strings.TrimSpace(etag), "W/")
+	for _, part := range strings.Split(header, ",") {
+		cand := strings.TrimPrefix(strings.TrimSpace(part), "W/")
+		if cand == "*" || cand == cleanTarget {
+			return true
+		}
+	}
+	return false
+}
+
 func (h Handlers) serveObjectStreamHinted(w http.ResponseWriter, r *http.Request, storeID, key, contentType, disposition, etag, cacheControl string) {
+	if etag != "" && r.Header.Get("Range") == "" && ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {
+		w.Header().Set("ETag", etag)
+		if cacheControl != "" {
+			w.Header().Set("Cache-Control", cacheControl)
+		}
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	storeID = strings.TrimSpace(storeID)
 	if storeID != "" && h.BlobRouter != nil {
 		if hinted, ok := h.BlobRouter.StoreByID(storeID); ok && hinted != nil {

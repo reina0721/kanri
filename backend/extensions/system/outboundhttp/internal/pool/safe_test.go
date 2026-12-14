@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 )
@@ -110,5 +111,20 @@ func TestSafeClientPolicyAllowsConfiguredInternalCIDRAndAlwaysBlocksMetadata(t *
 	}
 	if ok, internal := IsAllowedAddr(netip.MustParseAddr("10.20.30.40"), prefixes); !ok || !internal {
 		t.Fatalf("expected 10.20.30.40 allowed as internal, got ok=%v internal=%v", ok, internal)
+	}
+}
+
+func TestSafeClientDoWithPolicyHonorsRequestContextDeadline(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	sc := NewSafeClient(nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	if _, err := sc.DoWithPolicy(req, []string{"127.0.0.0/8"}, true); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected request context deadline exceeded, got %v", err)
 	}
 }

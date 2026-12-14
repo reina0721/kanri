@@ -4451,6 +4451,13 @@ export interface AdminPreviewStatus {
   rasterizerDriver?: string
   secureRasterMode?: string
   officeClientViewerMode?: string
+  watermarkDeliveryMode?: string
+  gotenbergImageMaxDpi?: number
+  gotenbergImageQuality?: number
+  cacheEnabled?: boolean
+  linearizerAvailable?: boolean
+  sheetSnapshotCount?: number
+  rasterPageCount?: number
   cjkFontConfigured: boolean
   watermarkEnabled: boolean
   watermarkTiled: boolean

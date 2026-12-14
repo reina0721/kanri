@@ -113,6 +113,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/shares/{token}/nodes/{nodeId}/access", Handle: h.Guard.Optional(h.accessShareNode)},
 		{Method: http.MethodGet, Path: "/api/v1/shares/{token}/preview/status", Handle: h.Guard.Optional(h.sharePreviewStatus)},
 		{Method: http.MethodPost, Path: "/api/v1/shares/{token}/preview/render", Handle: h.Guard.Optional(h.sharePreviewRender)},
+		{Method: http.MethodGet, Path: "/api/v1/shares/{token}/preview/document", Streaming: true, Handle: h.Guard.Optional(h.sharePreviewDocument)},
 		{Method: http.MethodGet, Path: "/api/v1/shares/{token}/preview/pages/{page}", Streaming: true, Handle: h.Guard.Optional(h.sharePreviewPage)},
 		{Method: http.MethodGet, Path: "/api/v1/shares/{token}/preview/spreadsheet/meta", Handle: h.Guard.Optional(h.shareSpreadsheetMeta)},
 		{Method: http.MethodGet, Path: "/api/v1/shares/{token}/preview/spreadsheet/sheets/{sheetIndex}/rows", Handle: h.Guard.Optional(h.shareSpreadsheetRows)},
@@ -760,7 +761,7 @@ func (h Handlers) createPreviewSession(w http.ResponseWriter, r *http.Request, p
 		h.mapErr(w, r, err)
 		return
 	}
-	h.Responder.Created(w, r, map[string]any{
+	resp := map[string]any{
 		"nodeId":           ps.NodeID,
 		"versionNo":        ps.VersionNo,
 		"filename":         ps.Filename,
@@ -772,7 +773,11 @@ func (h Handlers) createPreviewSession(w http.ResponseWriter, r *http.Request, p
 		"watermarkEnabled": ps.WatermarkEnabled,
 		"watermarkText":    ps.WatermarkText,
 		"canDownload":      ps.CanDownload,
-	})
+	}
+	if ps.RawStreamURL != "" {
+		resp["rawStreamUrl"] = ps.RawStreamURL
+	}
+	h.Responder.Created(w, r, resp)
 }
 
 func (h Handlers) readTextContent(w http.ResponseWriter, r *http.Request, p access.Principal) {

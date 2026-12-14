@@ -667,6 +667,12 @@ func (s *Store) ReadBounded(ctx context.Context, hash string, maxBytes int64) ([
 // OpenBlob opens a direct streaming reader over the blob's underlying object storage entry
 // with zero full-file memory buffering (implements api.BlobOpener).
 func (s *Store) OpenBlob(ctx context.Context, hash string) (io.ReadCloser, api.BlobInfo, error) {
+	return s.OpenBlobRange(ctx, hash, 0, 0)
+}
+
+// OpenBlobRange opens a direct streaming reader over a byte range [offset, offset+length)
+// of the blob's underlying object storage entry (length <= 0 reads to EOF; implements api.BlobRangeOpener).
+func (s *Store) OpenBlobRange(ctx context.Context, hash string, offset, length int64) (io.ReadCloser, api.BlobInfo, error) {
 	info, found, err := s.GetBlob(ctx, hash)
 	if err != nil {
 		return nil, api.BlobInfo{}, err
@@ -678,7 +684,16 @@ func (s *Store) OpenBlob(ctx context.Context, hash string) (io.ReadCloser, api.B
 	if err != nil {
 		return nil, api.BlobInfo{}, err
 	}
-	out, err := objects.GetObject(ctx, objectstore.GetInput{Key: info.ObjectKey})
+	in := objectstore.GetInput{Key: info.ObjectKey}
+	if offset > 0 || length > 0 {
+		sVal := offset
+		in.Start = &sVal
+		if length > 0 {
+			eVal := offset + length - 1
+			in.End = &eVal
+		}
+	}
+	out, err := objects.GetObject(ctx, in)
 	if err != nil {
 		if errors.Is(err, objectstore.ErrNotFound) {
 			return nil, api.BlobInfo{}, api.ErrNotFound
@@ -1488,4 +1503,26 @@ func (s *Store) IssuePDFExportGrantWithCIDRs(ctx context.Context, in api.StreamG
 
 func (s *Store) VerifyStreamTokenWithExport(token string, expectedAction string, now time.Time) (api.StreamClaims, []string, string, bool, error) {
 	return s.signer.VerifyWithExport(token, expectedAction, now)
+}
+
+func (s *Store) IssueRawPreviewGrant(_ context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {
+	norm, ok := blobs.NormalizeSHA256(in.SHA256)
+	if !ok {
+		return api.PresignedGrant{}, api.ErrInvalidHash
+	}
+	in.SHA256 = norm
+	return s.signer.SignRawPreviewWithStoreHint(in, s.primaryStoreID(), clock.Now(s.clock))
+}
+
+func (s *Store) IssueTieredPreviewGrant(_ context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {
+	norm, ok := blobs.NormalizeSHA256(in.SHA256)
+	if !ok {
+		return api.PresignedGrant{}, api.ErrInvalidHash
+	}
+	in.SHA256 = norm
+	return s.signer.SignTieredPreviewWithStoreHint(in, s.primaryStoreID(), clock.Now(s.clock))
+}
+
+func (s *Store) VerifyStreamTokenMeta(token string, expectedAction string, now time.Time) (api.StreamClaims, api.StreamTokenMeta, error) {
+	return s.signer.VerifyMeta(token, expectedAction, now)
 }

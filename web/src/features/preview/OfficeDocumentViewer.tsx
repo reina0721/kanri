@@ -61,6 +61,7 @@ export interface OfficeDocumentViewerProps {
   initialSearchQuery?: string
   getStatus: (signal?: AbortSignal) => Promise<PreviewArtifactStatus>
   triggerRender: (force?: boolean, signal?: AbortSignal) => Promise<PreviewArtifactStatus>
+  getDocumentUrl?: (cacheKey?: string) => string
   getPageUrl: (page: number) => string
   loadSpreadsheetMeta?: (signal?: AbortSignal) => Promise<SpreadsheetMeta>
   loadSpreadsheetRows?: (params: {
@@ -158,6 +159,7 @@ export function OfficeDocumentViewer({
   initialSearchQuery = '',
   getStatus,
   triggerRender,
+  getDocumentUrl,
   getPageUrl,
   loadSpreadsheetMeta,
   loadSpreadsheetRows,
@@ -608,11 +610,28 @@ export function OfficeDocumentViewer({
             <PresentationSlideViewer
               title={filename}
               totalPages={artifact.pageCount}
+              documentUrl={
+                getDocumentUrl &&
+                artifact.deliveryMode === 'pdf_range' &&
+                !artifact.rasterEnforced
+                  ? getDocumentUrl(artifact.pdfBlobHash || artifact.sourceSha256)
+                  : undefined
+              }
               getPageUrl={getPageUrl}
               loadSlidesMeta={loadSlidesMeta}
               watermarkEnabled={watermarkEnabled}
               watermarkText={watermarkText}
               disableDownload={!canDownload}
+            />
+          ) : getDocumentUrl &&
+            artifact.deliveryMode === 'pdf_range' &&
+            !artifact.rasterEnforced ? (
+            <PdfCanvasViewer
+              src={getDocumentUrl(artifact.pdfBlobHash || artifact.sourceSha256)}
+              title={filename}
+              disableTextSelection={!canDownload}
+              initialSearchQuery={initialSearchQuery}
+              externalOutline={artifact.docMeta?.outline}
             />
           ) : (
             <PdfCanvasViewer

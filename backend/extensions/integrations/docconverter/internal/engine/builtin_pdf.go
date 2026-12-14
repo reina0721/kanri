@@ -6,19 +6,248 @@ import (
 	"encoding/xml"
 	"fmt"
 	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"path"
 	"strings"
 
 	"github.com/disintegration/imaging"
-	"github.com/go-pdf/fpdf"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
+	"github.com/signintech/gopdf"
+	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/gofont/goregular"
 )
 
-// renderStructuredBuiltinPDF builds a structured, paginated pure-Go PDF using fpdf
-// preserving Word headings/tables/images, Spreadsheet multi-sheet landscape grids,
+const (
+	latinRegularFontAlias = "KanriLatin"
+	latinBoldFontAlias    = "KanriLatinBold"
+	maxDocxImageBudget    = 48 << 20 // 48 MiB total image budget per document
+	maxSingleDocxImage    = 12 << 20 // 12 MiB per individual embedded image
+	maxPDFImageDim        = 16384
+	maxPDFImagePixels     = 64_000_000
+)
+
+type pdfDoc struct {
+	pdf          *gopdf.GoPdf
+	pageW        float64
+	pageH        float64
+	marginL      float64
+	marginR      float64
+	marginT      float64
+	marginB      float64
+	curY         float64
+	maxPages     int
+	hasCJK       bool
+	curFontSize  float64
+	curBold      bool
+	imgBudgetRem int64
+}
+
+func substituteMissingGlyph(_ rune) rune {
+	return ' '
+}
+
+func newStyledGoPDF(landscape bool, maxPages int, cjkFontPath string) (*pdfDoc, error) {
+	if maxPages <= 0 {
+		maxPages = 200
+	}
+	pageSize := *gopdf.PageSizeA4
+	pageW, pageH := 210.0, 297.0
+	if landscape {
+		pageSize = *gopdf.PageSizeA4Landscape
+		pageW, pageH = 297.0, 210.0
+	}
+	gp := &gopdf.GoPdf{}
+	gp.Start(gopdf.Config{
+		PageSize: pageSize,
+		Unit:     gopdf.UnitMM,
+		Image: gopdf.ImageConfig{
+			MaxPngDecompressedSize: 64 << 20,
+		},
+	})
+	gp.SetCompressLevel(6)
+
+	opt := gopdf.TtfOption{
+		OnGlyphNotFoundSubstitute: substituteMissingGlyph,
+	}
+	if err := gp.AddTTFFontDataWithOption(latinRegularFontAlias, goregular.TTF, opt); err != nil {
+		return nil, fmt.Errorf("register builtin regular font: %w", err)
+	}
+	if err := gp.AddTTFFontDataWithOption(latinBoldFontAlias, gobold.TTF, opt); err != nil {
+		return nil, fmt.Errorf("register builtin bold font: %w", err)
+	}
+
+	hasCJK := false
+	if ttfBytes, _ := resolveCJKFont(cjkFontPath); len(ttfBytes) > 0 {
+		if err := safeAddTTFFont(gp, cjkFontAlias, ttfBytes, opt); err == nil {
+			hasCJK = true
+		}
+	}
+
+	d := &pdfDoc{
+		pdf:          gp,
+		pageW:        pageW,
+		pageH:        pageH,
+		marginL:      14,
+		marginR:      14,
+		marginT:      15,
+		marginB:      15,
+		curY:         15,
+		maxPages:     maxPages,
+		hasCJK:       hasCJK,
+		imgBudgetRem: maxDocxImageBudget,
+	}
+	return d, nil
+}
+
+func safeAddTTFFont(gp *gopdf.GoPdf, family string, data []byte, opt gopdf.TtfOption) (retErr error) {
+	defer func() {
+		if r := recover(); r != nil {
+			retErr = fmt.Errorf("ttf font parser panicked (%T)", r)
+		}
+	}()
+	return gp.AddTTFFontDataWithOption(family, data, opt)
+}
+
+func (d *pdfDoc) usableW() float64 {
+	return d.pageW - d.marginL - d.marginR
+}
+
+func (d *pdfDoc) pageCount() int {
+	return d.pdf.GetNumberOfPages()
+}
+
+func (d *pdfDoc) addPage() bool {
+	if d.maxPages > 0 && d.pageCount() >= d.maxPages {
+		return false
+	}
+	d.pdf.AddPage()
+	d.curY = d.marginT
+	if d.curFontSize > 0 {
+		d.setFont(d.curBold, d.curFontSize)
+	}
+	return true
+}
+
+func (d *pdfDoc) ensureSpace(needMM float64) bool {
+	if d.pageCount() == 0 {
+		return d.addPage()
+	}
+	if d.curY+needMM > d.pageH-d.marginB {
+		return d.addPage()
+	}
+	return true
+}
+
+func (d *pdfDoc) setFont(bold bool, sizePt float64) {
+	d.curBold = bold
+	d.curFontSize = sizePt
+	family := latinRegularFontAlias
+	if d.hasCJK {
+		family = cjkFontAlias
+	} else if bold {
+		family = latinBoldFontAlias
+	}
+	_ = d.pdf.SetFont(family, "", sizePt)
+}
+
+func (d *pdfDoc) cleanText(s string) string {
+	if d.hasCJK {
+		return sanitizeUTF8(s)
+	}
+	return sanitizeASCII(s)
+}
+
+func (d *pdfDoc) wrapText(text string, maxW float64) []string {
+	cleaned := d.cleanText(text)
+	if cleaned == "" {
+		return nil
+	}
+	if maxW <= 4 {
+		maxW = 4
+	}
+	paras := strings.Split(cleaned, "\n")
+	out := make([]string, 0, len(paras))
+	for _, para := range paras {
+		if para == "" {
+			out = append(out, "")
+			continue
+		}
+		lines, err := d.pdf.SplitTextWithWordWrap(para, maxW)
+		if err != nil || len(lines) == 0 {
+			lines, err = d.pdf.SplitText(para, maxW)
+		}
+		if err != nil || len(lines) == 0 {
+			out = append(out, chunkRunes(para, max(8, int(maxW/2.4)))...)
+			continue
+		}
+		out = append(out, lines...)
+	}
+	return out
+}
+
+func chunkRunes(s string, maxRunes int) []string {
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return []string{s}
+	}
+	var out []string
+	for len(runes) > 0 {
+		n := min(len(runes), maxRunes)
+		out = append(out, string(runes[:n]))
+		runes = runes[n:]
+	}
+	return out
+}
+
+func (d *pdfDoc) drawCell(x, y, w, h float64, text string, align int) {
+	d.pdf.SetXY(x, y)
+	_ = d.pdf.CellWithOption(&gopdf.Rect{W: w, H: h}, text, gopdf.CellOption{
+		Align: align,
+	})
+}
+
+func (d *pdfDoc) writeWrapped(x, maxW, lineH float64, text string) bool {
+	lines := d.wrapText(text, maxW)
+	for _, line := range lines {
+		if !d.ensureSpace(lineH) {
+			return false
+		}
+		if line != "" {
+			d.drawCell(x, d.curY, maxW, lineH, line, gopdf.Left|gopdf.Middle)
+		}
+		d.curY += lineH
+	}
+	return true
+}
+
+func (d *pdfDoc) drawBanner(title string, fillR, fillG, fillB, textR, textG, textB uint8, sizePt float64) {
+	h := 9.0
+	if !d.ensureSpace(h + 3) {
+		return
+	}
+	d.pdf.SetFillColor(fillR, fillG, fillB)
+	d.pdf.SetStrokeColor(203, 213, 225)
+	d.pdf.SetLineWidth(0.25)
+	d.pdf.RectFromUpperLeftWithStyle(d.marginL, d.curY, d.usableW(), h, "F")
+	d.pdf.Line(d.marginL, d.curY+h, d.marginL+d.usableW(), d.curY+h)
+	d.pdf.SetTextColor(textR, textG, textB)
+	d.setFont(true, sizePt)
+	d.drawCell(d.marginL+2, d.curY, d.usableW()-4, h, d.cleanText(truncatePDFCell(title, 96)), gopdf.Left|gopdf.Middle)
+	d.curY += h + 3
+}
+
+func (d *pdfDoc) output() ([]byte, error) {
+	return d.pdf.GetBytesPdfReturnErr()
+}
+
+// renderStructuredBuiltinPDF builds a structured, paginated pure-Go PDF using signintech/gopdf,
+// preserving Word headings/tables/images/textboxes, Spreadsheet multi-sheet landscape grids,
 // and Presentation 16:9 slide cards with speaker notes.
-func renderStructuredBuiltinPDF(data []byte, mimeType, filename, fallbackText string, maxPages int, cjkFontPath string) ([]byte, error) {
+func renderStructuredBuiltinPDF(data []byte, mimeType, filename, fallbackText string, maxPages int, cjkFontPath string) (pdfOut []byte, retErr error) {
+	defer recoverEnginePanic("renderStructuredBuiltinPDF", &retErr)
+
 	if maxPages <= 0 {
 		maxPages = 200
 	}
@@ -42,39 +271,6 @@ func renderStructuredBuiltinPDF(data []byte, mimeType, filename, fallbackText st
 	return renderTextToPDF(filename, fallbackText, maxPages, cjkFontPath)
 }
 
-func newStyledFPDF(orientation, size, cjkFontPath string) (*fpdf.Fpdf, func(string) string, bool) {
-	pdf := fpdf.New(orientation, "mm", size, "")
-	pdf.SetMargins(14, 15, 14)
-	pdf.SetAutoPageBreak(true, 15)
-	useUTF8 := false
-	if ttfBytes, _ := resolveCJKFont(cjkFontPath); len(ttfBytes) > 0 {
-		pdf.AddUTF8FontFromBytes(cjkFontAlias, "", ttfBytes)
-		if pdf.Ok() {
-			useUTF8 = true
-		} else {
-			pdf = fpdf.New(orientation, "mm", size, "")
-			pdf.SetMargins(14, 15, 14)
-			pdf.SetAutoPageBreak(true, 15)
-		}
-	}
-	if useUTF8 {
-		return pdf, sanitizeUTF8, true
-	}
-	return pdf, sanitizeASCII, false
-}
-
-func setDocFont(pdf *fpdf.Fpdf, useUTF8 bool, bold bool, size float64) {
-	if useUTF8 {
-		pdf.SetFont(cjkFontAlias, "", size)
-		return
-	}
-	style := ""
-	if bold {
-		style = "B"
-	}
-	pdf.SetFont("Helvetica", style, size)
-}
-
 type docxBlock struct {
 	kind         string // heading, para, table, image
 	headingLevel int
@@ -82,6 +278,20 @@ type docxBlock struct {
 	rows         [][]string
 	imgBytes     []byte
 	imgExt       string
+}
+
+type paraState struct {
+	heading int
+	buf     strings.Builder
+}
+
+func isSupportedDOCXImageExt(ext string) bool {
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff":
+		return true
+	default:
+		return false
+	}
 }
 
 func parseDOCXBlocks(data []byte) ([]docxBlock, error) {
@@ -108,18 +318,16 @@ func parseDOCXBlocks(data []byte) ([]docxBlock, error) {
 		_ = rc.Close()
 	}()
 
-	dec := xml.NewDecoder(io.LimitReader(rc, 32<<20))
+	dec := xml.NewDecoder(io.LimitReader(rc, 48<<20))
 	var blocks []docxBlock
-	inTable := false
+	tableDepth := 0
 	var curTable [][]string
 	var curRow []string
 	inCell := false
 	var cellBuf strings.Builder
-	inPara := false
-	paraHeading := 0
-	var paraBuf strings.Builder
+	var paraStack []*paraState
 	inText := false
-	imgCount := 0
+	var imgBytesTotal int64
 
 	for {
 		tok, err := dec.Token()
@@ -133,28 +341,29 @@ func parseDOCXBlocks(data []byte) ([]docxBlock, error) {
 		case xml.StartElement:
 			switch t.Name.Local {
 			case "tbl":
-				inTable = true
-				curTable = nil
+				tableDepth++
+				if tableDepth == 1 {
+					curTable = nil
+				}
 			case "tr":
-				if inTable {
+				if tableDepth == 1 {
 					curRow = nil
 				}
 			case "tc":
-				if inTable {
+				if tableDepth == 1 {
 					inCell = true
 					cellBuf.Reset()
 				}
 			case "p":
-				if !inTable {
-					inPara = true
-					paraHeading = 0
-					paraBuf.Reset()
+				if tableDepth == 0 {
+					paraStack = append(paraStack, &paraState{})
 				}
 			case "pStyle":
-				if inPara {
+				if tableDepth == 0 && len(paraStack) > 0 {
+					top := paraStack[len(paraStack)-1]
 					for _, a := range t.Attr {
 						if a.Name.Local == "val" {
-							paraHeading = parseHeadingStyleLevel(a.Value)
+							top.heading = parseHeadingStyleLevel(a.Value)
 						}
 					}
 				}
@@ -163,27 +372,29 @@ func parseDOCXBlocks(data []byte) ([]docxBlock, error) {
 			case "tab":
 				if inCell {
 					cellBuf.WriteString("  ")
-				} else if inPara {
-					paraBuf.WriteString("    ")
+				} else if len(paraStack) > 0 {
+					paraStack[len(paraStack)-1].buf.WriteString("    ")
 				}
 			case "br":
 				if inCell {
 					cellBuf.WriteByte(' ')
-				} else if inPara {
-					paraBuf.WriteByte('\n')
+				} else if len(paraStack) > 0 {
+					paraStack[len(paraStack)-1].buf.WriteByte('\n')
 				}
-			case "blip":
-				if imgCount < 24 {
+			case "blip", "imagedata":
+				if imgBytesTotal < maxDocxImageBudget {
 					for _, a := range t.Attr {
-						if a.Name.Local == "embed" {
+						if a.Name.Local == "embed" || a.Name.Local == "id" {
 							if target, ok := rels[a.Value]; ok {
 								if imgF, exists := fileMap[target]; exists {
-									if imgRaw := readBoundedZipFile(imgF, 4<<20); len(imgRaw) > 0 {
-										ext := strings.ToLower(path.Ext(target))
-										if ext == ".png" || ext == ".jpg" || ext == ".jpeg" {
-											blocks = append(blocks, docxBlock{kind: "image", imgBytes: imgRaw, imgExt: ext})
-											imgCount++
-										}
+									ext := strings.ToLower(path.Ext(target))
+									if !isSupportedDOCXImageExt(ext) {
+										continue
+									}
+									remaining := min(int64(maxSingleDocxImage), maxDocxImageBudget-imgBytesTotal)
+									if imgRaw := readBoundedZipFile(imgF, remaining); len(imgRaw) > 0 {
+										blocks = append(blocks, docxBlock{kind: "image", imgBytes: imgRaw, imgExt: ext})
+										imgBytesTotal += int64(len(imgRaw))
 									}
 								}
 							}
@@ -196,44 +407,46 @@ func parseDOCXBlocks(data []byte) ([]docxBlock, error) {
 			case "t":
 				inText = false
 			case "tc":
-				if inCell {
+				if tableDepth == 1 && inCell {
 					curRow = append(curRow, strings.TrimSpace(cellBuf.String()))
 					inCell = false
 				}
 			case "tr":
-				if inTable && len(curRow) > 0 {
+				if tableDepth == 1 && len(curRow) > 0 {
 					curTable = append(curTable, curRow)
 				}
 			case "tbl":
-				if inTable && len(curTable) > 0 {
+				if tableDepth == 1 && len(curTable) > 0 {
 					blocks = append(blocks, docxBlock{kind: "table", rows: curTable})
+					curTable = nil
 				}
-				inTable = false
-				curTable = nil
+				if tableDepth > 0 {
+					tableDepth--
+				}
 			case "p":
-				if inTable && inCell {
+				if tableDepth > 0 && inCell {
 					if cellBuf.Len() > 0 {
 						cellBuf.WriteByte(' ')
 					}
-				} else if inPara {
-					txt := strings.TrimSpace(paraBuf.String())
+				} else if len(paraStack) > 0 {
+					top := paraStack[len(paraStack)-1]
+					paraStack = paraStack[:len(paraStack)-1]
+					txt := strings.TrimSpace(top.buf.String())
 					if txt != "" {
 						kind := "para"
-						if paraHeading > 0 {
+						if top.heading > 0 {
 							kind = "heading"
 						}
-						blocks = append(blocks, docxBlock{kind: kind, headingLevel: paraHeading, text: txt})
+						blocks = append(blocks, docxBlock{kind: kind, headingLevel: top.heading, text: txt})
 					}
-					inPara = false
-					paraHeading = 0
 				}
 			}
 		case xml.CharData:
 			if inText {
 				if inCell {
 					cellBuf.Write(t)
-				} else if inPara {
-					paraBuf.Write(t)
+				} else if len(paraStack) > 0 {
+					paraStack[len(paraStack)-1].buf.Write(t)
 				}
 			}
 		}
@@ -246,59 +459,57 @@ func renderDOCXStructuredPDF(data []byte, filename string, maxPages int, cjkFont
 	if err != nil || len(blocks) == 0 {
 		return nil, err
 	}
-	pdf, clean, useUTF8 := newStyledFPDF("P", "A4", cjkFontPath)
-	pdf.AddPage()
+	doc, err := newStyledGoPDF(false, maxPages, cjkFontPath)
+	if err != nil {
+		return nil, err
+	}
+	doc.addPage()
+	doc.drawBanner(filename, 241, 245, 249, 15, 23, 42, 12)
 
-	// Document banner header
-	pdf.SetFillColor(241, 245, 249)
-	pdf.SetTextColor(15, 23, 42)
-	setDocFont(pdf, useUTF8, true, 12)
-	pdf.CellFormat(0, 9, clean(filename), "B", 1, "L", true, 0, "")
-	pdf.Ln(3)
-
-	pageW, _ := pdf.GetPageSize()
-	usableW := pageW - 28
-
-	imgSeq := 0
+	usableW := doc.usableW()
 	for _, b := range blocks {
-		if pdf.PageNo() > maxPages {
+		if doc.pageCount() > maxPages {
 			break
 		}
 		switch b.kind {
 		case "heading":
-			size := 13.5 - float64(min(b.headingLevel-1, 3))*1.2
-			pdf.Ln(2.5)
-			pdf.SetTextColor(15, 23, 42)
-			setDocFont(pdf, useUTF8, true, size)
-			pdf.MultiCell(0, 6.5, clean(b.text), "", "L", false)
-			if b.headingLevel <= 2 {
-				pdf.SetDrawColor(203, 213, 225)
-				y := pdf.GetY()
-				pdf.Line(14, y, pageW-14, y)
+			size := 13.5 - float64(min(max(b.headingLevel-1, 0), 3))*1.2
+			doc.curY += 2.5
+			if !doc.ensureSpace(10) {
+				break
 			}
-			pdf.Ln(1.5)
+			if b.headingLevel <= 2 {
+				doc.pdf.AddOutlineWithPosition(doc.cleanText(truncatePDFCell(b.text, 80)))
+			}
+			doc.pdf.SetTextColor(15, 23, 42)
+			doc.setFont(true, size)
+			if !doc.writeWrapped(doc.marginL, usableW, 6.5, b.text) {
+				break
+			}
+			if b.headingLevel <= 2 {
+				doc.pdf.SetStrokeColor(203, 213, 225)
+				doc.pdf.SetLineWidth(0.25)
+				doc.pdf.Line(doc.marginL, doc.curY, doc.pageW-doc.marginR, doc.curY)
+			}
+			doc.curY += 1.5
 		case "para":
-			pdf.SetTextColor(30, 41, 59)
-			setDocFont(pdf, useUTF8, false, 10)
-			pdf.MultiCell(0, 5.2, clean(b.text), "", "L", false)
-			pdf.Ln(1.2)
+			doc.pdf.SetTextColor(30, 41, 59)
+			doc.setFont(false, 10)
+			if !doc.writeWrapped(doc.marginL, usableW, 5.2, b.text) {
+				break
+			}
+			doc.curY += 1.2
 		case "table":
-			renderPDFTable(pdf, b.rows, usableW, maxPages, useUTF8, clean)
-			pdf.Ln(2.5)
+			renderPDFTable(doc, b.rows, usableW)
+			doc.curY += 2.5
 		case "image":
-			imgSeq++
-			renderPDFEmbeddedImage(pdf, b.imgBytes, b.imgExt, fmt.Sprintf("docx_img_%d", imgSeq), usableW, 85)
+			renderPDFEmbeddedImage(doc, b.imgBytes, usableW, 105)
 		}
 	}
-
-	var buf bytes.Buffer
-	if err := pdf.Output(&buf); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return doc.output()
 }
 
-func renderPDFTable(pdf *fpdf.Fpdf, rows [][]string, usableW float64, maxPages int, useUTF8 bool, clean func(string) string) {
+func renderPDFTable(doc *pdfDoc, rows [][]string, usableW float64) {
 	if len(rows) == 0 {
 		return
 	}
@@ -313,68 +524,115 @@ func renderPDFTable(pdf *fpdf.Fpdf, rows [][]string, usableW float64, maxPages i
 	}
 	displayCols := min(maxCols, 10)
 	colW := usableW / float64(displayCols)
-	pdf.SetDrawColor(203, 213, 225)
+	rowH := 6.2
+	doc.pdf.SetStrokeColor(203, 213, 225)
+	doc.pdf.SetLineWidth(0.2)
 
 	for rIdx, row := range rows {
-		if pdf.PageNo() > maxPages {
+		if !doc.ensureSpace(rowH) {
 			break
 		}
 		isHeader := rIdx == 0
 		if isHeader {
-			pdf.SetFillColor(226, 232, 240)
-			pdf.SetTextColor(15, 23, 42)
-			setDocFont(pdf, useUTF8, true, 8.5)
+			doc.pdf.SetFillColor(226, 232, 240)
+			doc.pdf.SetTextColor(15, 23, 42)
+			doc.setFont(true, 8.5)
 		} else {
 			if rIdx%2 == 0 {
-				pdf.SetFillColor(248, 250, 252)
+				doc.pdf.SetFillColor(248, 250, 252)
 			} else {
-				pdf.SetFillColor(255, 255, 255)
+				doc.pdf.SetFillColor(255, 255, 255)
 			}
-			pdf.SetTextColor(30, 41, 59)
-			setDocFont(pdf, useUTF8, false, 8.5)
+			doc.pdf.SetTextColor(30, 41, 59)
+			doc.setFont(false, 8.5)
 		}
 		for c := 0; c < displayCols; c++ {
+			cellX := doc.marginL + float64(c)*colW
+			doc.pdf.RectFromUpperLeftWithStyle(cellX, doc.curY, colW, rowH, "FD")
 			val := ""
 			if c < len(row) {
-				val = clean(row[c])
+				val = doc.cleanText(row[c])
 			}
-			val = truncatePDFCell(val, max(8, int(colW/2.2)))
-			pdf.CellFormat(colW, 6.2, val, "1", 0, "L", true, 0, "")
+			val = truncatePDFCell(val, max(6, int(colW/2.4)))
+			if val != "" {
+				doc.drawCell(cellX+1.2, doc.curY, colW-2.4, rowH, val, gopdf.Left|gopdf.Middle)
+			}
 		}
-		pdf.Ln(-1)
+		doc.curY += rowH
 	}
 }
 
-func renderPDFEmbeddedImage(pdf *fpdf.Fpdf, raw []byte, ext, name string, maxW, maxH float64) {
-	img, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
+func hasAlphaTransparency(img image.Image) bool {
+	if op, ok := img.(interface{ Opaque() bool }); ok {
+		return !op.Opaque()
+	}
+	return false
+}
+
+func renderPDFEmbeddedImage(doc *pdfDoc, raw []byte, maxW, maxH float64) {
+	if len(raw) == 0 || doc.imgBudgetRem <= 0 {
 		return
 	}
-	var pngBuf bytes.Buffer
-	if err := imaging.Encode(&pngBuf, imaging.Fit(img, 960, 720, imaging.Linear), imaging.PNG); err != nil {
-		return
-	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(pngBuf.Bytes()))
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return
 	}
-	opt := fpdf.ImageOptions{ImageType: "PNG", ReadDpi: true}
-	pdf.RegisterImageOptionsReader(name, opt, bytes.NewReader(pngBuf.Bytes()))
-	if !pdf.Ok() {
+	if cfg.Width > maxPDFImageDim || cfg.Height > maxPDFImageDim || int64(cfg.Width)*int64(cfg.Height) > maxPDFImagePixels {
 		return
 	}
+
+	var encoded []byte
+	outW, outH := cfg.Width, cfg.Height
+
+	// Direct JPEG pass-through avoids expensive decode + lossless PNG bloat for screenshots.
+	if format == "jpeg" && cfg.Width <= 1600 && cfg.Height <= 1600 && len(raw) <= 2<<20 {
+		encoded = raw
+	} else {
+		img, _, decErr := image.Decode(bytes.NewReader(raw))
+		if decErr != nil {
+			return
+		}
+		fitted := imaging.Fit(img, 1280, 960, imaging.Linear)
+		b := fitted.Bounds()
+		if b.Dx() <= 0 || b.Dy() <= 0 {
+			return
+		}
+		outW, outH = b.Dx(), b.Dy()
+		var buf bytes.Buffer
+		if format == "png" && hasAlphaTransparency(fitted) {
+			if err := png.Encode(&buf, fitted); err != nil {
+				return
+			}
+		} else {
+			if err := jpeg.Encode(&buf, fitted, &jpeg.Options{Quality: 82}); err != nil {
+				return
+			}
+		}
+		encoded = buf.Bytes()
+	}
+
+	if len(encoded) == 0 || int64(len(encoded)) > doc.imgBudgetRem {
+		return
+	}
+	holder, err := gopdf.ImageHolderByBytes(encoded)
+	if err != nil {
+		return
+	}
+
 	wMM := maxW
-	hMM := wMM * float64(cfg.Height) / float64(cfg.Width)
+	hMM := wMM * float64(outH) / float64(outW)
 	if hMM > maxH {
 		hMM = maxH
-		wMM = hMM * float64(cfg.Width) / float64(cfg.Height)
+		wMM = hMM * float64(outW) / float64(outH)
 	}
-	_, pageH := pdf.GetPageSize()
-	if pdf.GetY()+hMM > pageH-18 {
-		pdf.AddPage()
+	if !doc.ensureSpace(hMM + 3) {
+		return
 	}
-	pdf.ImageOptions(name, 14, pdf.GetY(), wMM, hMM, false, opt, 0, "")
-	pdf.Ln(hMM + 3)
+	if err := doc.pdf.ImageByHolder(holder, doc.marginL, doc.curY, &gopdf.Rect{W: wMM, H: hMM}); err != nil {
+		return
+	}
+	doc.imgBudgetRem -= int64(len(encoded))
+	doc.curY += hMM + 3
 }
 
 func renderSpreadsheetToPDF(data []byte, mimeType, filename string, maxPages int, cjkFontPath string) ([]byte, error) {
@@ -389,21 +647,19 @@ func renderSpreadsheetToPDF(data []byte, mimeType, filename string, maxPages int
 	if err != nil || len(meta.Sheets) == 0 {
 		return nil, err
 	}
-	pdf, clean, useUTF8 := newStyledFPDF("L", "A4", cjkFontPath)
-	pageW, _ := pdf.GetPageSize()
-	usableW := pageW - 28
+	doc, err := newStyledGoPDF(true, maxPages, cjkFontPath)
+	if err != nil {
+		return nil, err
+	}
+	usableW := doc.usableW()
 
 	for _, sheet := range meta.Sheets {
-		if pdf.PageNo() >= maxPages {
+		if !doc.addPage() {
 			break
 		}
-		pdf.AddPage()
-		pdf.SetFillColor(236, 253, 245)
-		pdf.SetTextColor(6, 95, 70)
-		setDocFont(pdf, useUTF8, true, 11)
+		doc.pdf.AddOutlineWithPosition(doc.cleanText(truncatePDFCell(sheet.Name, 64)))
 		header := fmt.Sprintf("%s  —  %s (%d x %d)", filename, sheet.Name, sheet.RowCount, sheet.ColCount)
-		pdf.CellFormat(0, 8.5, clean(header), "B", 1, "L", true, 0, "")
-		pdf.Ln(2)
+		doc.drawBanner(header, 236, 253, 245, 6, 95, 70, 11)
 
 		page, rErr := eng.ReadSpreadsheetRows(nil, docpreview.SpreadsheetRowsRequest{
 			Data:            data,
@@ -418,9 +674,9 @@ func renderSpreadsheetToPDF(data []byte, mimeType, filename string, maxPages int
 			MaxCols:         12,
 		})
 		if rErr != nil || len(page.Rows) == 0 {
-			setDocFont(pdf, useUTF8, false, 9.5)
-			pdf.SetTextColor(100, 116, 139)
-			pdf.CellFormat(0, 7, "(Empty worksheet)", "", 1, "L", false, 0, "")
+			doc.setFont(false, 9.5)
+			doc.pdf.SetTextColor(100, 116, 139)
+			doc.writeWrapped(doc.marginL, usableW, 6, "(Empty worksheet)")
 			continue
 		}
 		cols := min(max(page.ColCount, 1), 12)
@@ -434,20 +690,15 @@ func renderSpreadsheetToPDF(data []byte, mimeType, filename string, maxPages int
 			}
 			rows = append(rows, line)
 		}
-		renderPDFTable(pdf, rows, usableW, maxPages, useUTF8, clean)
+		renderPDFTable(doc, rows, usableW)
 		if page.HasMore || sheet.Truncated {
-			pdf.Ln(2)
-			setDocFont(pdf, useUTF8, false, 8.5)
-			pdf.SetTextColor(100, 116, 139)
-			pdf.CellFormat(0, 6, clean(fmt.Sprintf("Showing first %d of %d rows (use Spreadsheet Grid view for full workbook)", len(page.Rows), sheet.RowCount)), "", 1, "L", false, 0, "")
+			doc.curY += 2
+			doc.setFont(false, 8.5)
+			doc.pdf.SetTextColor(100, 116, 139)
+			doc.writeWrapped(doc.marginL, usableW, 5.5, fmt.Sprintf("Showing first %d of %d rows (use Spreadsheet Grid view for full workbook)", len(page.Rows), sheet.RowCount))
 		}
 	}
-
-	var buf bytes.Buffer
-	if err := pdf.Output(&buf); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return doc.output()
 }
 
 func renderPresentationToPDF(data []byte, mimeType, filename string, maxPages int, cjkFontPath string) ([]byte, error) {
@@ -455,79 +706,128 @@ func renderPresentationToPDF(data []byte, mimeType, filename string, maxPages in
 	if err != nil || len(slides) == 0 {
 		return nil, err
 	}
-	pdf, clean, useUTF8 := newStyledFPDF("L", "A4", cjkFontPath)
-	pdf.SetAutoPageBreak(false, 10)
-	pageW, pageH := pdf.GetPageSize()
+	doc, err := newStyledGoPDF(true, maxPages, cjkFontPath)
+	if err != nil {
+		return nil, err
+	}
 	cardX, cardY := 14.0, 14.0
-	cardW, cardH := pageW-28.0, pageH-28.0
+	cardW, cardH := doc.pageW-28.0, doc.pageH-28.0
 
 	for idx, sl := range slides {
-		if idx >= maxPages {
+		if !doc.addPage() {
 			break
 		}
-		pdf.AddPage()
 		// Slide outer card
-		pdf.SetFillColor(255, 255, 255)
-		pdf.SetDrawColor(203, 213, 225)
-		pdf.Rect(cardX, cardY, cardW, cardH, "FD")
+		doc.pdf.SetFillColor(255, 255, 255)
+		doc.pdf.SetStrokeColor(203, 213, 225)
+		doc.pdf.SetLineWidth(0.3)
+		doc.pdf.RectFromUpperLeftWithStyle(cardX, cardY, cardW, cardH, "FD")
 
 		// Accent header band
-		pdf.SetFillColor(239, 246, 255)
-		pdf.Rect(cardX, cardY, cardW, 20, "F")
-		pdf.SetXY(cardX+6, cardY+5)
-		pdf.SetTextColor(30, 58, 138)
-		setDocFont(pdf, useUTF8, true, 14)
+		doc.pdf.SetFillColor(239, 246, 255)
+		doc.pdf.RectFromUpperLeftWithStyle(cardX+0.2, cardY+0.2, cardW-0.4, 20, "F")
+
 		title := strings.TrimSpace(sl.title)
 		if title == "" {
 			title = fmt.Sprintf("%s — Slide %d", filename, idx+1)
 		}
-		pdf.CellFormat(cardW-36, 10, clean(truncatePDFCell(title, 80)), "", 0, "L", false, 0, "")
-		setDocFont(pdf, useUTF8, false, 9.5)
-		pdf.SetTextColor(100, 116, 139)
-		pdf.CellFormat(24, 10, fmt.Sprintf("%d / %d", idx+1, len(slides)), "", 1, "R", false, 0, "")
+		doc.pdf.AddOutlineWithPosition(doc.cleanText(truncatePDFCell(title, 80)))
+		doc.pdf.SetTextColor(30, 58, 138)
+		doc.setFont(true, 14)
+		doc.drawCell(cardX+6, cardY+5, cardW-36, 10, doc.cleanText(truncatePDFCell(title, 80)), gopdf.Left|gopdf.Middle)
 
-		// Body lines
+		doc.setFont(false, 9.5)
+		doc.pdf.SetTextColor(100, 116, 139)
+		doc.drawCell(cardX+cardW-30, cardY+5, 24, 10, fmt.Sprintf("%d / %d", idx+1, len(slides)), gopdf.Right|gopdf.Middle)
+
+		// Body lines (clamped within slide card; no automatic overflow page inside slide mode)
 		bodyMaxY := cardY + cardH - 12
 		if strings.TrimSpace(sl.notes) != "" {
 			bodyMaxY = cardY + cardH - 36
 		}
-		pdf.SetXY(cardX+8, cardY+26)
-		pdf.SetTextColor(30, 41, 59)
-		setDocFont(pdf, useUTF8, false, 10.5)
+		curY := cardY + 26
+		doc.pdf.SetTextColor(30, 41, 59)
+		doc.setFont(false, 10.5)
 		for _, line := range sl.lines {
-			if pdf.GetY() >= bodyMaxY-6 {
+			if curY >= bodyMaxY-6 {
 				break
 			}
 			trimmed := strings.TrimSpace(line)
 			if trimmed == "" || trimmed == title {
 				continue
 			}
-			pdf.SetX(cardX + 8)
-			pdf.MultiCell(cardW-16, 6.2, clean("• "+trimmed), "", "L", false)
-			pdf.Ln(1)
+			wrapped := doc.wrapText("• "+trimmed, cardW-16)
+			for _, wl := range wrapped {
+				if curY >= bodyMaxY-6 {
+					break
+				}
+				doc.drawCell(cardX+8, curY, cardW-16, 6.2, wl, gopdf.Left|gopdf.Middle)
+				curY += 6.2
+			}
+			curY += 1.0
 		}
 
 		// Speaker notes panel at bottom when present
 		if notes := strings.TrimSpace(sl.notes); notes != "" {
 			notesY := cardY + cardH - 30
-			pdf.SetFillColor(248, 250, 252)
-			pdf.SetDrawColor(226, 232, 240)
-			pdf.Rect(cardX+4, notesY, cardW-8, 26, "FD")
-			pdf.SetXY(cardX+7, notesY+2.5)
-			setDocFont(pdf, useUTF8, true, 8.5)
-			pdf.SetTextColor(71, 85, 105)
-			pdf.CellFormat(cardW-14, 4.5, "Speaker Notes:", "", 1, "L", false, 0, "")
-			pdf.SetX(cardX + 7)
-			setDocFont(pdf, useUTF8, false, 8.5)
-			pdf.MultiCell(cardW-14, 4.3, clean(truncatePDFCell(notes, 320)), "", "L", false)
+			doc.pdf.SetFillColor(248, 250, 252)
+			doc.pdf.SetStrokeColor(226, 232, 240)
+			doc.pdf.SetLineWidth(0.2)
+			doc.pdf.RectFromUpperLeftWithStyle(cardX+4, notesY, cardW-8, 26, "FD")
+			doc.setFont(true, 8.5)
+			doc.pdf.SetTextColor(71, 85, 105)
+			doc.drawCell(cardX+7, notesY+2, cardW-14, 4.5, "Speaker Notes:", gopdf.Left|gopdf.Middle)
+			doc.setFont(false, 8.5)
+			noteLines := doc.wrapText(truncatePDFCell(notes, 320), cardW-14)
+			ny := notesY + 7.2
+			for _, nl := range noteLines {
+				if ny+4.2 > notesY+25 {
+					break
+				}
+				doc.drawCell(cardX+7, ny, cardW-14, 4.2, nl, gopdf.Left|gopdf.Middle)
+				ny += 4.2
+			}
 		}
 	}
+	return doc.output()
+}
 
-	var buf bytes.Buffer
-	if err := pdf.Output(&buf); err != nil {
+func renderTextToPDF(filename, text string, maxPages int, cjkFontPath string) ([]byte, error) {
+	doc, err := newStyledGoPDF(false, maxPages, cjkFontPath)
+	if err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	doc.marginL, doc.marginR, doc.marginT, doc.marginB = 15, 15, 18, 18
+	doc.addPage()
+
+	title := strings.TrimSpace(filename)
+	if title == "" {
+		title = "Document Preview"
+	}
+	doc.pdf.SetTextColor(15, 23, 42)
+	doc.setFont(true, 13)
+	doc.writeWrapped(doc.marginL, doc.usableW(), 7, title)
+	doc.curY += 3
+
+	doc.pdf.SetTextColor(30, 41, 59)
+	doc.setFont(false, 10)
+	if strings.TrimSpace(text) == "" {
+		text = "(No extractable text preview available)"
+	}
+	lines := strings.Split(text, "\n")
+	for _, line := range lines {
+		if maxPages > 0 && doc.pageCount() > maxPages {
+			break
+		}
+		if line == "" {
+			doc.curY += 3.5
+			continue
+		}
+		if !doc.writeWrapped(doc.marginL, doc.usableW(), 5.2, line) {
+			break
+		}
+	}
+	return doc.output()
 }
 
 type slideCardData struct {

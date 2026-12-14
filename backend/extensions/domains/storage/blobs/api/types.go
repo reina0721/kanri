@@ -222,6 +222,24 @@ type PDFExportGrants interface {
 	VerifyStreamTokenWithExport(token string, expectedAction string, now time.Time) (StreamClaims, []string, string, bool, error)
 }
 
+// StreamTokenMeta carries optional verified grant flags alongside StreamClaims.
+type StreamTokenMeta = struct {
+	AllowedCIDRs         []string
+	StoreID              string
+	ExportPDF            bool
+	RawSource            bool
+	AllowClientWatermark bool
+}
+
+// RawPreviewGrants is an optional extension on Grants supporting raw-source client preview
+// tokens (e.g., browser-native .docx rendering when policy allows) and tiered client-overlay
+// preview tokens without altering structural blobs.grants@1 types.
+type RawPreviewGrants interface {
+	IssueRawPreviewGrant(ctx context.Context, in StreamGrantInput) (PresignedGrant, error)
+	IssueTieredPreviewGrant(ctx context.Context, in StreamGrantInput) (PresignedGrant, error)
+	VerifyStreamTokenMeta(token string, expectedAction string, now time.Time) (StreamClaims, StreamTokenMeta, error)
+}
+
 // RelayUploadClaims represents verified HMAC grant claims for driver-agnostic same-origin upload relay.
 type RelayUploadClaims = struct {
 	Action           string
@@ -247,6 +265,12 @@ type RelayUploadStore interface {
 // for streaming ZIP archive downloads without altering structural blobs.store@1 types.
 type BlobOpener interface {
 	OpenBlob(ctx context.Context, sha256 string) (io.ReadCloser, BlobInfo, error)
+}
+
+// BlobRangeOpener is an optional extension on Store providing zero-buffering HTTP Range
+// reads directly from object storage for cached linearized PDF preview streaming.
+type BlobRangeOpener interface {
+	OpenBlobRange(ctx context.Context, sha256 string, offset, length int64) (io.ReadCloser, BlobInfo, error)
 }
 
 // UploadTimeoutProvider is an optional extension on Store returning the active

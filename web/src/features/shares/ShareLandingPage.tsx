@@ -197,6 +197,11 @@ function SharedFileViewer({
       sharesAPI.triggerSharePreviewRender(shareToken, Boolean(force), { ...authBase, signal }),
     [shareToken, authBase],
   )
+  const getShareOfficeDocumentUrl = useCallback(
+    (cacheKey?: string) =>
+      sharesAPI.getSharePreviewDocumentUrl(shareToken, { ...authBase, cacheKey }),
+    [shareToken, authBase],
+  )
   const getShareOfficePageUrl = useCallback(
     (page: number) => sharesAPI.getSharePreviewPageUrl(shareToken, page, authBase),
     [shareToken, authBase],
@@ -270,9 +275,14 @@ function SharedFileViewer({
               canDownload={canDownload}
               watermarkEnabled={Boolean(data.watermarkEnabled)}
               watermarkText={data.watermarkText}
-              rawStreamUrl={previewUrl || undefined}
+              rawStreamUrl={
+                canDownload && data.downloadUrl && !data.watermarkEnabled
+                  ? resolveApiUrl(data.downloadUrl)
+                  : undefined
+              }
               getStatus={getShareOfficeStatus}
               triggerRender={triggerShareOfficeRender}
+              getDocumentUrl={getShareOfficeDocumentUrl}
               getPageUrl={getShareOfficePageUrl}
               loadSpreadsheetMeta={loadShareSpreadsheetMeta}
               loadSpreadsheetRows={loadShareSpreadsheetRows}

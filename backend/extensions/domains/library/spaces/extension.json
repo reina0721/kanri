@@ -460,6 +460,7 @@
             "POST /api/v1/shares/{token}/nodes/{nodeId}/access",
             "GET /api/v1/shares/{token}/preview/status",
             "POST /api/v1/shares/{token}/preview/render",
+            "GET /api/v1/shares/{token}/preview/document",
             "GET /api/v1/shares/{token}/preview/pages/{page}",
             "GET /api/v1/shares/{token}/preview/spreadsheet/meta",
             "GET /api/v1/shares/{token}/preview/spreadsheet/sheets/{sheetIndex}/rows",

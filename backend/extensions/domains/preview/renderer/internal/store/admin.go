@@ -38,6 +38,8 @@ func (s *Service) GetAdminStatus(ctx context.Context) (api.AdminPreviewStatus, e
 	var artifactCount int64
 	var artifactTotalBytes int64
 	var failedCount int64
+	var sheetSnapshotCount int64
+	var rasterPageCount int64
 	byEngine := make(map[string]int64)
 	byStatus := make(map[string]int64)
 
@@ -76,6 +78,12 @@ func (s *Service) GetAdminStatus(ctx context.Context) (api.AdminPreviewStatus, e
 				engKey = docpreview.EngineBuiltin
 			}
 			byEngine[engKey]++
+			if doc.SheetSnapshotBlobHash != "" {
+				sheetSnapshotCount++
+			}
+			if rMap := decodeRasterPagesMap(doc.RasterPagesJSON); len(rMap) > 0 {
+				rasterPageCount += int64(len(rMap))
+			}
 		}
 		if err := cur.Err(); err != nil {
 			return api.AdminPreviewStatus{}, err
@@ -85,6 +93,10 @@ func (s *Service) GetAdminStatus(ctx context.Context) (api.AdminPreviewStatus, e
 	var formatMatrix []docpreview.FormatSupportEntry
 	if reporter, ok := s.engine.(docpreview.FormatSupportReporter); ok {
 		formatMatrix = reporter.FormatSupportMatrix(ctx)
+	}
+	linearizerAvail := false
+	if lr, ok := s.engine.(linearizerReporter); ok {
+		linearizerAvail = lr.LinearizerAvailable()
 	}
 
 	return api.AdminPreviewStatus{
@@ -100,10 +112,17 @@ func (s *Service) GetAdminStatus(ctx context.Context) (api.AdminPreviewStatus, e
 		OfficeClientViewerMode: cfg.OfficeClientViewerMode,
 		CJKFontConfigured:      cfg.CJKFontPath != "",
 		WatermarkEnabled:       cfg.WatermarkEnabled,
+		WatermarkDeliveryMode:  cfg.WatermarkDeliveryMode,
 		WatermarkTiled:         cfg.WatermarkTiled,
 		WatermarkOpacity:       cfg.WatermarkOpacity,
 		WatermarkRotation:      cfg.WatermarkRotation,
 		WatermarkFontSize:      cfg.WatermarkFontSize,
+		GotenbergImageMaxDPI:   cfg.GotenbergImageMaxDPI,
+		GotenbergImageQuality:  cfg.GotenbergImageQuality,
+		CacheEnabled:           s.sheetCache != nil || s.pageCache != nil || s.metaCache != nil,
+		LinearizerAvailable:    linearizerAvail,
+		SheetSnapshotCount:     sheetSnapshotCount,
+		RasterPageCount:        rasterPageCount,
 		OCREnabled:             ocrCfg.Enabled && ocrCfg.Driver != "disabled",
 		OCRDriver:              ocrCfg.Driver,
 		ArtifactCount:          artifactCount,
@@ -197,6 +216,7 @@ func (s *Service) PurgeArtifacts(ctx context.Context, in api.PurgeArtifactsInput
 			}
 			deleted += n
 		}
+		s.purgeL1Caches()
 		return api.PurgeArtifactsResult{DeletedCount: deleted}, nil
 	default:
 		return api.PurgeArtifactsResult{}, api.ErrInvalidInput
@@ -206,6 +226,7 @@ func (s *Service) PurgeArtifacts(ctx context.Context, in api.PurgeArtifactsInput
 	if err != nil {
 		return api.PurgeArtifactsResult{}, err
 	}
+	s.purgeL1Caches()
 	return api.PurgeArtifactsResult{DeletedCount: deleted}, nil
 }
 

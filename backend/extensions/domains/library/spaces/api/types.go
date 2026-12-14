@@ -357,6 +357,7 @@ type PreviewSession struct {
 	PreviewKind      string
 	SizeBytes        int64
 	StreamURL        string
+	RawStreamURL     string
 	ExpiresAt        int64
 	WatermarkEnabled bool
 	WatermarkText    string

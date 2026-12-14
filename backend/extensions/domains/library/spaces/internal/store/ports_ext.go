@@ -186,6 +186,11 @@ type pdfExportGrants interface {
 	IssuePDFExportGrantWithCIDRs(ctx context.Context, in StreamGrantInput, allowedCIDRs []string) (PresignedGrant, error)
 }
 
+type rawPreviewGrants interface {
+	IssueRawPreviewGrant(ctx context.Context, in StreamGrantInput) (PresignedGrant, error)
+	IssueTieredPreviewGrant(ctx context.Context, in StreamGrantInput) (PresignedGrant, error)
+}
+
 type rasterSensitivityResolver interface {
 	RequiresRasterPreview(ctx context.Context, labelIDs []string) (bool, error)
 }
@@ -210,6 +215,21 @@ type SharePreviewService interface {
 	GetBlobSpreadsheetMeta(ctx context.Context, sha256, filename, mimeType string, hideHiddenSheets bool) (docpreview.SpreadsheetMeta, error)
 	GetBlobSpreadsheetRows(ctx context.Context, sha256, filename, mimeType string, sheetIndex, offset, limit int, query string, filterCol int, hideHiddenSheets, hideFormulas bool) (docpreview.SpreadsheetRowsPage, error)
 	GetBlobSlidesMeta(ctx context.Context, sha256, filename, mimeType string) (docpreview.SlidesMeta, error)
+}
+
+type PreviewDocumentStream = struct {
+	Body          io.ReadCloser
+	BlobSHA256    string
+	ContentType   string
+	TotalSize     int64
+	ContentRange  string
+	ContentLength int64
+	Partial       bool
+	CacheControl  string
+}
+
+type sharePreviewDocumentRangeOpener interface {
+	OpenBlobPreviewDocumentRange(ctx context.Context, sha256, filename, mimeType string, allowPublicCache bool, rangeStart, rangeEnd *int64) (PreviewDocumentStream, error)
 }
 
 type batchACLEpochs interface {

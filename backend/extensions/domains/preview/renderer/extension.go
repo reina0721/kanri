@@ -13,6 +13,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
@@ -103,6 +104,7 @@ type ServiceInputs struct {
 	Sensitivity store.SensitivityResolver
 	Enqueuer    jobs.Enqueuer
 	RuntimeCfg  runtimecfg.Reader
+	Cache       hotcache.Factory
 	Clock       clock.Source
 }
 
@@ -125,6 +127,7 @@ func BindService(in ServiceInputs) (out ServiceOutputs, err error) {
 		Sensitivity: in.Sensitivity,
 		Enqueuer:    in.Enqueuer,
 		RuntimeCfg:  in.RuntimeCfg,
+		Cache:       in.Cache,
 		Clock:       in.Clock,
 	})
 	return ServiceOutputs{

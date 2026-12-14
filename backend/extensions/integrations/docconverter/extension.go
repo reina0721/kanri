@@ -18,6 +18,7 @@ import (
 type Settings struct {
 	ExternalServiceURL   string
 	ExternalServiceToken string
+	AllowedInternalCIDRs []string
 	CJKFontPath          string
 }
 
@@ -28,6 +29,15 @@ func LoadSettings(_ context.Context, s configport.Section) (Settings, error) {
 	}
 	if v, ok := s.Lookup("DOCCONVERTER_EXTERNAL_TOKEN"); ok {
 		out.ExternalServiceToken = strings.TrimSpace(v)
+	}
+	if v, ok := s.Lookup("DOCCONVERTER_ALLOWED_INTERNAL_CIDRS"); ok {
+		for _, part := range strings.FieldsFunc(v, func(r rune) bool {
+			return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n'
+		}) {
+			if p := strings.TrimSpace(part); p != "" {
+				out.AllowedInternalCIDRs = append(out.AllowedInternalCIDRs, p)
+			}
+		}
 	}
 	if v, ok := s.Lookup("DOCCONVERTER_CJK_FONT_PATH"); ok {
 		out.CJKFontPath = strings.TrimSpace(v)
@@ -174,6 +184,7 @@ type EngineInputs struct {
 
 func BindEngine(in EngineInputs) (out docpreview.Engine, err error) {
 	eng := engine.New(in.HTTPClient, in.Settings.ExternalServiceURL, in.Settings.ExternalServiceToken, in.Providers.load)
+	eng.SetDefaultAllowedInternalCIDRs(in.Settings.AllowedInternalCIDRs)
 	eng.SetDefaultCJKFontPath(in.Settings.CJKFontPath)
 	eng.SetOCR(in.OCRSettings.load, in.OCR.snapshot())
 	return eng, nil

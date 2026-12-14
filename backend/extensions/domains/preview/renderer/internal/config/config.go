@@ -15,6 +15,7 @@ const Namespace = "preview.renderer"
 type Settings struct {
 	Enabled                        bool
 	WatermarkEnabled               bool
+	WatermarkDeliveryMode          string
 	ImageWatermarkEnabled          bool
 	WatermarkTiled                 bool
 	WatermarkOnDownloadDefault     bool
@@ -47,6 +48,8 @@ type Settings struct {
 	GotenbergSinglePageSheets      bool
 	GotenbergNativeBookmarks       bool
 	GotenbergPDFA                  string
+	GotenbergImageMaxDPI           int
+	GotenbergImageQuality          int
 	RasterizerDriver               string
 	RasterizerBinPath              string
 	RasterizerEndpoint             string
@@ -72,6 +75,7 @@ type Settings struct {
 type rawSettings struct {
 	Enabled                        bool    `json:"enabled"`
 	WatermarkEnabled               bool    `json:"watermarkEnabled"`
+	WatermarkDeliveryMode          string  `json:"watermarkDeliveryMode"`
 	ImageWatermarkEnabled          bool    `json:"imageWatermarkEnabled"`
 	WatermarkTiled                 bool    `json:"watermarkTiled"`
 	WatermarkOnDownloadDefault     bool    `json:"watermarkOnDownloadDefault"`
@@ -104,6 +108,8 @@ type rawSettings struct {
 	GotenbergSinglePageSheets      bool    `json:"gotenbergSinglePageSheets"`
 	GotenbergNativeBookmarks       bool    `json:"gotenbergNativeBookmarks"`
 	GotenbergPDFA                  string  `json:"gotenbergPdfa"`
+	GotenbergImageMaxDPI           int     `json:"gotenbergImageMaxDpi"`
+	GotenbergImageQuality          int     `json:"gotenbergImageQuality"`
 	RasterizerDriver               string  `json:"rasterizerDriver"`
 	RasterizerBinPath              string  `json:"rasterizerBinPath"`
 	RasterizerEndpoint             string  `json:"rasterizerEndpoint"`
@@ -130,6 +136,7 @@ func Defaults() Settings {
 	return Settings{
 		Enabled:                        true,
 		WatermarkEnabled:               true,
+		WatermarkDeliveryMode:          docpreview.WatermarkDeliveryTiered,
 		ImageWatermarkEnabled:          true,
 		WatermarkTiled:                 true,
 		WatermarkOnDownloadDefault:     false,
@@ -156,6 +163,8 @@ func Defaults() Settings {
 		GotenbergSinglePageSheets:      false,
 		GotenbergNativeBookmarks:       true,
 		GotenbergPDFA:                  "",
+		GotenbergImageMaxDPI:           150,
+		GotenbergImageQuality:          85,
 		RasterizerDriver:               docpreview.RasterDriverDisabled,
 		RasterizerDPI:                  144,
 		SecureRasterMode:               docpreview.SecureRasterOff,
@@ -224,6 +233,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	raw := rawSettings{
 		Enabled:                        d.Enabled,
 		WatermarkEnabled:               d.WatermarkEnabled,
+		WatermarkDeliveryMode:          d.WatermarkDeliveryMode,
 		ImageWatermarkEnabled:          d.ImageWatermarkEnabled,
 		WatermarkTiled:                 d.WatermarkTiled,
 		WatermarkOnDownloadDefault:     d.WatermarkOnDownloadDefault,
@@ -251,6 +261,8 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		GotenbergSinglePageSheets:      d.GotenbergSinglePageSheets,
 		GotenbergNativeBookmarks:       d.GotenbergNativeBookmarks,
 		GotenbergPDFA:                  d.GotenbergPDFA,
+		GotenbergImageMaxDPI:           d.GotenbergImageMaxDPI,
+		GotenbergImageQuality:          d.GotenbergImageQuality,
 		RasterizerDriver:               d.RasterizerDriver,
 		RasterizerBinPath:              d.RasterizerBinPath,
 		RasterizerEndpoint:             d.RasterizerEndpoint,
@@ -274,6 +286,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	out := Settings{
 		Enabled:                        loaded.Enabled,
 		WatermarkEnabled:               loaded.WatermarkEnabled,
+		WatermarkDeliveryMode:          strings.ToLower(strings.TrimSpace(loaded.WatermarkDeliveryMode)),
 		ImageWatermarkEnabled:          loaded.ImageWatermarkEnabled,
 		WatermarkTiled:                 loaded.WatermarkTiled,
 		WatermarkOnDownloadDefault:     loaded.WatermarkOnDownloadDefault,
@@ -306,6 +319,8 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		GotenbergSinglePageSheets:      loaded.GotenbergSinglePageSheets,
 		GotenbergNativeBookmarks:       loaded.GotenbergNativeBookmarks,
 		GotenbergPDFA:                  strings.TrimSpace(loaded.GotenbergPDFA),
+		GotenbergImageMaxDPI:           loaded.GotenbergImageMaxDPI,
+		GotenbergImageQuality:          loaded.GotenbergImageQuality,
 		RasterizerDriver:               strings.ToLower(strings.TrimSpace(loaded.RasterizerDriver)),
 		RasterizerBinPath:              strings.TrimSpace(loaded.RasterizerBinPath),
 		RasterizerEndpoint:             strings.TrimRight(strings.TrimSpace(loaded.RasterizerEndpoint), "/"),
@@ -329,6 +344,11 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	}
 	if out.WatermarkOpacity <= 0 || out.WatermarkOpacity > 1 {
 		out.WatermarkOpacity = d.WatermarkOpacity
+	}
+	switch out.WatermarkDeliveryMode {
+	case docpreview.WatermarkDeliveryTiered, docpreview.WatermarkDeliveryServerAlways:
+	default:
+		out.WatermarkDeliveryMode = d.WatermarkDeliveryMode
 	}
 	if out.WatermarkFontSize < 8 || out.WatermarkFontSize > 96 {
 		out.WatermarkFontSize = d.WatermarkFontSize
@@ -381,6 +401,12 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	case "", "PDF/A-1b", "PDF/A-2b", "PDF/A-3b":
 	default:
 		out.GotenbergPDFA = d.GotenbergPDFA
+	}
+	if out.GotenbergImageMaxDPI < 0 || out.GotenbergImageMaxDPI > 600 {
+		out.GotenbergImageMaxDPI = d.GotenbergImageMaxDPI
+	}
+	if out.GotenbergImageQuality < 0 || out.GotenbergImageQuality > 100 {
+		out.GotenbergImageQuality = d.GotenbergImageQuality
 	}
 	switch out.RasterizerDriver {
 	case docpreview.RasterDriverDisabled, docpreview.RasterDriverPDFToPPMCLI,
@@ -450,6 +476,8 @@ func ToConverterRuntimeSettings(s Settings) docpreview.RuntimeSettings {
 		GotenbergSinglePageSheets:      s.GotenbergSinglePageSheets,
 		GotenbergNativeBookmarks:       s.GotenbergNativeBookmarks,
 		GotenbergPDFA:                  s.GotenbergPDFA,
+		GotenbergImageMaxDPI:           s.GotenbergImageMaxDPI,
+		GotenbergImageQuality:          s.GotenbergImageQuality,
 		RasterizerDriver:               s.RasterizerDriver,
 		RasterizerBinPath:              s.RasterizerBinPath,
 		RasterizerEndpoint:             s.RasterizerEndpoint,
@@ -473,6 +501,14 @@ func Schema() runtimecfg.SchemaSpec {
 		Fields: []runtimecfg.FieldSpec{
 			{Key: "enabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
 			{Key: "watermarkEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{
+				Key:            "watermarkDeliveryMode",
+				Type:           runtimecfg.TypeString,
+				Default:        docpreview.WatermarkDeliveryTiered,
+				Enum:           []string{docpreview.WatermarkDeliveryTiered, docpreview.WatermarkDeliveryServerAlways},
+				HotReload:      true,
+				DescriptionKey: "renderer.cfg_watermark_delivery_mode",
+			},
 			{Key: "imageWatermarkEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
 			{Key: "watermarkTiled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
 			{Key: "watermarkOnDownloadDefault", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
@@ -526,6 +562,8 @@ func Schema() runtimecfg.SchemaSpec {
 				HotReload:      true,
 				DescriptionKey: "renderer.cfg_gotenberg_pdfa",
 			},
+			{Key: "gotenbergImageMaxDpi", Type: runtimecfg.TypeInt, Default: 150, Min: ptr(0), Max: ptr(600), HotReload: true, DescriptionKey: "renderer.cfg_gotenberg_image_max_dpi"},
+			{Key: "gotenbergImageQuality", Type: runtimecfg.TypeInt, Default: 85, Min: ptr(0), Max: ptr(100), HotReload: true, DescriptionKey: "renderer.cfg_gotenberg_image_quality"},
 			{
 				Key:            "rasterizerDriver",
 				Type:           runtimecfg.TypeString,

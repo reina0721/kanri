@@ -196,6 +196,7 @@ type sitePATPolicyDTO struct {
 type sitePreviewPolicyDTO struct {
 	Enabled                       bool     `json:"enabled"`
 	WatermarkEnabled              bool     `json:"watermarkEnabled"`
+	WatermarkDeliveryMode         string   `json:"watermarkDeliveryMode"`
 	WatermarkOpacity              float64  `json:"watermarkOpacity"`
 	WatermarkRotation             float64  `json:"watermarkRotation"`
 	WatermarkFontSize             int      `json:"watermarkFontSize"`
@@ -1077,6 +1078,7 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 		Preview: sitePreviewPolicyDTO{
 			Enabled:                       policies["preview.renderer"].enabled("enabled"),
 			WatermarkEnabled:              policies["preview.renderer"].enabled("watermarkEnabled"),
+			WatermarkDeliveryMode:         policies["preview.renderer"].strDefault("watermarkDeliveryMode", "tiered"),
 			WatermarkOpacity:              policies["preview.renderer"].number("watermarkOpacity"),
 			WatermarkRotation:             policies["preview.renderer"].number("watermarkRotation"),
 			WatermarkFontSize:             int(policies["preview.renderer"].integer("watermarkFontSize")),

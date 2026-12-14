@@ -105,8 +105,8 @@ func TestRegisterDeclaresAdminRoutesWithPermissions(t *testing.T) {
 	if err := h.Register(rc); err != nil {
 		t.Fatalf("Register err: %v", err)
 	}
-	if len(rc.routes) != 18 {
-		t.Fatalf("expected 18 routes, got %d", len(rc.routes))
+	if len(rc.routes) != 19 {
+		t.Fatalf("expected 19 routes, got %d", len(rc.routes))
 	}
 	wantPerms := map[string]string{
 		"GET /api/v1/admin/preview/status":             "admin.runtimeconfig.read",

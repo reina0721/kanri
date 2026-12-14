@@ -129,6 +129,11 @@ export function VersionPreviewModal({
       }),
     [spaceId, node.nodeId, versionNo],
   )
+  const getVersionOfficeDocumentUrl = useCallback(
+    (cacheKey?: string) =>
+      previewAPI.getNodePreviewDocumentUrl(spaceId, node.nodeId, { versionNo, cacheKey }),
+    [spaceId, node.nodeId, versionNo],
+  )
   const getVersionOfficePageUrl = useCallback(
     (page: number) => previewAPI.getNodePreviewPageUrl(spaceId, node.nodeId, page, { versionNo }),
     [spaceId, node.nodeId, versionNo],
@@ -228,9 +233,14 @@ export function VersionPreviewModal({
                     canDownload={previewSession.canDownload}
                     watermarkEnabled={previewSession.watermarkEnabled}
                     watermarkText={previewSession.watermarkText}
-                    rawStreamUrl={resolveApiUrl(previewSession.streamUrl)}
+                    rawStreamUrl={
+                      previewSession.rawStreamUrl
+                        ? resolveApiUrl(previewSession.rawStreamUrl)
+                        : undefined
+                    }
                     getStatus={getVersionOfficeStatus}
                     triggerRender={triggerVersionOfficeRender}
+                    getDocumentUrl={getVersionOfficeDocumentUrl}
                     getPageUrl={getVersionOfficePageUrl}
                     loadSpreadsheetMeta={loadVersionSpreadsheetMeta}
                     loadSpreadsheetRows={loadVersionSpreadsheetRows}

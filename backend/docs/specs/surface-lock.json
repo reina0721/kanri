@@ -897,6 +897,11 @@
       "unit": "domains.spaces.http"
     },
     {
+      "route": "GET /api/v1/shares/{token}/preview/document",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
       "route": "GET /api/v1/shares/{token}/preview/pages/{page}",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
@@ -1040,6 +1045,11 @@
       "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
       "leaf": "extensions/domains/library/locks",
       "unit": "domains.locks.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/document",
+      "leaf": "extensions/domains/preview/renderer",
+      "unit": "domains.preview.http"
     },
     {
       "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/meta",
@@ -2648,7 +2658,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "054581fea46297bb40841a34a24827a0874b8eeef587a0ec335c962c8e63c8c2"
+      "sha256": "36d06482b6bdbf479a36005130e0cbbd87664120302d61b07d50670307323248"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -2656,7 +2666,7 @@
     },
     {
       "leaf": "extensions/domains/preview/renderer",
-      "sha256": "57a3a85e7106a2c0d688fa29c17605ebd33c7ef9e2f3459b22fdfe476189899d"
+      "sha256": "4add70861b17eff6ea6164936e1562f53637757fd162ddd183fab4842478ef12"
     },
     {
       "leaf": "extensions/domains/realtime/gateway",
@@ -2688,7 +2698,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "170a528c3d3f50e594a532e0665b44d0ecd61d01ad71e450a693a096a76c0697"
+      "sha256": "b85b38ae3d15866c86ca3f019edd0f6f7aebfaf1360feca4f60940ee43ee4190"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -2820,6 +2830,7 @@
       "leaf": "extensions/integrations/docconverter",
       "unit": "integrations.docconverter.engine",
       "keys": [
+        "DOCCONVERTER_ALLOWED_INTERNAL_CIDRS",
         "DOCCONVERTER_CJK_FONT_PATH",
         "DOCCONVERTER_EXTERNAL_TOKEN",
         "DOCCONVERTER_EXTERNAL_URL"
@@ -5128,7 +5139,10 @@
         "ocrUpdatedAt",
         "pageCount",
         "pdfBlobHash",
+        "rasterPagesJson",
         "renderProfileHash",
+        "sheetSnapshotBlobHash",
+        "slidesMetaJson",
         "sourceFilename",
         "sourceMimeType",
         "sourceSha256",

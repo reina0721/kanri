@@ -22,6 +22,8 @@ services:
       REDIS_URI: ${REDIS_URI:-}
       JOBS_GENERAL_WORKER_ENABLED: ${JOBS_GENERAL_WORKER_ENABLED:-true}
       JOBS_HEAVY_ENABLED: ${JOBS_HEAVY_ENABLED:-true}
+      DOCCONVERTER_EXTERNAL_URL: ${DOCCONVERTER_EXTERNAL_URL:-http://gotenberg:3000}
+      DOCCONVERTER_ALLOWED_INTERNAL_CIDRS: ${DOCCONVERTER_ALLOWED_INTERNAL_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32,::1/128}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:
       - "${KANRI_BACKEND_PORT:-30000}:30000"
@@ -100,6 +102,8 @@ services:
       DATABASE_MODE: ${DATABASE_MODE:-postgres}
       DATABASE_URI: ${DATABASE_URI:-}
       REDIS_URI: ${REDIS_URI:-redis://redis:6379/0}
+      DOCCONVERTER_EXTERNAL_URL: ${DOCCONVERTER_EXTERNAL_URL:-http://gotenberg:3000}
+      DOCCONVERTER_ALLOWED_INTERNAL_CIDRS: ${DOCCONVERTER_ALLOWED_INTERNAL_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32,::1/128}
     volumes:
       - kanri-data:/data
 
@@ -156,14 +160,23 @@ services:
       retries: 5
 
   gotenberg:
-    profiles: ["gotenberg"]
     image: gotenberg/gotenberg:8
+    container_name: kanri-gotenberg
     restart: unless-stopped
+    command:
+      - "gotenberg"
+      - "--libreoffice-auto-start=true"
+      - "--libreoffice-max-queue-size=16"
+      - "--api-timeout=90s"
+    # Mount custom CJK/enterprise TTF/OTF fonts when higher typography fidelity is needed:
+    # volumes:
+    #   - ./fonts:/usr/local/share/fonts/custom:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 20s
 
   meilisearch:
     profiles: ["meilisearch"]

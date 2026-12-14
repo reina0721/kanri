@@ -105,6 +105,10 @@ function OfficeAttachmentCard({
       previewAPI.triggerNodePreviewRender(spaceId, nodeId, Boolean(force), signal),
     [spaceId, nodeId],
   )
+  const getDocumentUrl = useCallback(
+    (cacheKey?: string) => previewAPI.getNodePreviewDocumentUrl(spaceId, nodeId, { cacheKey }),
+    [spaceId, nodeId],
+  )
   const getPageUrl = useCallback(
     (page: number) => previewAPI.getNodePreviewPageUrl(spaceId, nodeId, page),
     [spaceId, nodeId],
@@ -211,9 +215,10 @@ function OfficeAttachmentCard({
                     canDownload={!disableDownload}
                     watermarkEnabled={watermarkEnabled}
                     watermarkText={watermarkText}
-                    rawStreamUrl={item.previewUrl ? resolveApiUrl(item.previewUrl) : undefined}
+                    rawStreamUrl={item.rawStreamUrl ? resolveApiUrl(item.rawStreamUrl) : undefined}
                     getStatus={getStatus}
                     triggerRender={triggerRender}
+                    getDocumentUrl={getDocumentUrl}
                     getPageUrl={getPageUrl}
                     loadSpreadsheetMeta={loadSpreadsheetMeta}
                     loadSpreadsheetRows={loadSpreadsheetRows}

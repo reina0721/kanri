@@ -4963,6 +4963,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shares/{token}/preview/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream cached linearized preview PDF with HTTP Range and ETag support for a downloadable share */
+        get: operations["getSharePreviewDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shares/{token}/preview/pages/{page}": {
         parameters: {
             query?: never;
@@ -5961,6 +5978,23 @@ export interface paths {
         put?: never;
         /** Issue an inline-only preview session (permitted even when download is denied) */
         post: operations["createNodePreviewSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream cached linearized preview PDF with HTTP Range and ETag support (tiered delivery mode) */
+        get: operations["getNodePreviewDocument"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7735,6 +7769,8 @@ export interface components {
                 csvPreviewMaxRows?: number;
                 /** @enum {string} */
                 secureRasterMode?: "off" | "sensitivity_driven" | "preview_only" | "always";
+                /** @enum {string} */
+                watermarkDeliveryMode?: "tiered" | "server_always";
                 /** @enum {string} */
                 officeClientViewerMode?: "disabled" | "download_allowed_only" | "always_with_overlay";
                 officeClientMaxFileMb?: number;
@@ -15977,6 +16013,43 @@ export interface operations {
             };
         };
     };
+    getSharePreviewDocument: {
+        parameters: {
+            query?: {
+                nodeId?: string;
+                v?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cached preview PDF stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Partial byte-range slice of cached preview PDF */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Preview PDF unmodified (ETag match) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getSharePreviewPage: {
         parameters: {
             query?: {
@@ -17536,6 +17609,44 @@ export interface operations {
         responses: {
             /** @description Controlled inline preview session */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getNodePreviewDocument: {
+        parameters: {
+            query?: {
+                versionNo?: number;
+                v?: string;
+            };
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cached preview PDF stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Partial byte-range slice of cached preview PDF */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Preview PDF unmodified (ETag match) */
+            304: {
                 headers: {
                     [name: string]: unknown;
                 };

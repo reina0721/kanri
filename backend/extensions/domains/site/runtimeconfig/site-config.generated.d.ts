@@ -100,6 +100,8 @@ export interface components {
                 /** @enum {string} */
                 secureRasterMode?: "off" | "sensitivity_driven" | "preview_only" | "always";
                 /** @enum {string} */
+                watermarkDeliveryMode?: "tiered" | "server_always";
+                /** @enum {string} */
                 officeClientViewerMode?: "disabled" | "download_allowed_only" | "always_with_overlay";
                 officeClientMaxFileMb?: number;
                 /** @enum {string} */

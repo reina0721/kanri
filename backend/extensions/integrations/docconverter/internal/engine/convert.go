@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-pdf/fpdf"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/sony/gobreaker/v2"
 	"github.com/xuri/excelize/v2"
@@ -32,6 +31,7 @@ var (
 	_ docpreview.ExternalProber            = (*Engine)(nil)
 	_ docpreview.LibreOfficeProber         = (*Engine)(nil)
 	_ docpreview.SpreadsheetInspector      = (*Engine)(nil)
+	_ docpreview.SpreadsheetSnapshotter    = (*Engine)(nil)
 	_ docpreview.SlideInspector            = (*Engine)(nil)
 	_ docpreview.PageRasterizer            = (*Engine)(nil)
 	_ docpreview.DocumentMetadataInspector = (*Engine)(nil)
@@ -40,10 +40,11 @@ var (
 )
 
 type Engine struct {
-	httpClient         SafeHTTPClient
-	fallbackURL        string
-	fallbackTok        string
-	defaultCJKFontPath string
+	httpClient                  SafeHTTPClient
+	fallbackURL                 string
+	fallbackTok                 string
+	defaultAllowedInternalCIDRs []string
+	defaultCJKFontPath          string
 	loadSettings       func(ctx context.Context) docpreview.RuntimeSettings
 	loadOCRSettings    func(ctx context.Context) docpreview.OCRRuntimeSettings
 	ocrProviders       []docpreview.OCRProvider
@@ -58,6 +59,7 @@ type Engine struct {
 
 	verMu                sync.RWMutex
 	detectedGotenbergVer map[string]string
+	tileCache            *watermarkTileCache
 }
 
 func New(httpClient SafeHTTPClient, fallbackURL, fallbackTok string, loadSettings func(ctx context.Context) docpreview.RuntimeSettings) *Engine {
@@ -67,6 +69,7 @@ func New(httpClient SafeHTTPClient, fallbackURL, fallbackTok string, loadSetting
 		fallbackTok:          strings.TrimSpace(fallbackTok),
 		loadSettings:         loadSettings,
 		detectedGotenbergVer: make(map[string]string),
+		tileCache:            newWatermarkTileCache(),
 	}
 }
 
@@ -77,6 +80,25 @@ func (e *Engine) SetOCR(loadSettings func(ctx context.Context) docpreview.OCRRun
 	}
 	e.loadOCRSettings = loadSettings
 	e.ocrProviders = providers
+}
+
+// SetDefaultAllowedInternalCIDRs configures an optional static fallback internal CIDR allowlist
+// when runtimecfg preview.renderer.allowedInternalCidrs is unset (e.g. Docker Compose gotenberg).
+func (e *Engine) SetDefaultAllowedInternalCIDRs(cidrs []string) {
+	if e == nil {
+		return
+	}
+	if len(cidrs) == 0 {
+		e.defaultAllowedInternalCIDRs = nil
+		return
+	}
+	out := make([]string, 0, len(cidrs))
+	for _, c := range cidrs {
+		if trimmed := strings.TrimSpace(c); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	e.defaultAllowedInternalCIDRs = out
 }
 
 // SetDefaultCJKFontPath configures an optional static fallback TTF font path when
@@ -137,7 +159,24 @@ func (e *Engine) acquireConversionSlot(ctx context.Context, limit int) (func(), 
 	}
 }
 
-func (e *Engine) ConvertToPDF(ctx context.Context, req docpreview.ConvertRequest) (docpreview.ConvertResult, error) {
+func recoverEnginePanic(op string, errp *error) {
+	if r := recover(); r != nil {
+		*errp = fmt.Errorf("%w: %s panicked (%T)", docpreview.ErrConversionFailed, op, r)
+	}
+}
+
+// LinearizerAvailable reports whether qpdf is installed for Fast Web View PDF linearization.
+func (e *Engine) LinearizerAvailable() bool {
+	return QPDFAvailable()
+}
+
+func (e *Engine) ConvertToPDF(ctx context.Context, req docpreview.ConvertRequest) (res docpreview.ConvertResult, retErr error) {
+	defer func() {
+		if r := recover(); r != nil {
+			retErr = fmt.Errorf("%w: ConvertToPDF panicked (%T)", docpreview.ErrConversionFailed, r)
+			res = docpreview.ConvertResult{ErrorCode: docpreview.ErrorCodeConversionFailed}
+		}
+	}()
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -255,6 +294,7 @@ func (e *Engine) ConvertToPDF(ctx context.Context, req docpreview.ConvertRequest
 	if err != nil {
 		return docpreview.ConvertResult{ErrorCode: docpreview.ClassifyErrorCode(err)}, err
 	}
+	pdfBytes = LinearizePDF(ctx, pdfBytes)
 	pages, pErr := PageCount(ctx, pdfBytes)
 	if pErr != nil {
 		pages = 1
@@ -265,7 +305,7 @@ func (e *Engine) ConvertToPDF(ctx context.Context, req docpreview.ConvertRequest
 		PageCount:         pages,
 		ExtractedText:     txt,
 		Engine:            docpreview.EngineBuiltin,
-		EngineVersion:     "builtin-v2",
+		EngineVersion:     "builtin-v3",
 		RenderProfileHash: profileHash,
 		Metadata:          meta,
 	}, nil
@@ -295,6 +335,7 @@ func (e *Engine) finalizeConvertedPDF(
 	engineName, engineVersion, profileHash string,
 	meta docpreview.DocumentMeta,
 ) docpreview.ConvertResult {
+	pdfBytes = LinearizePDF(ctx, pdfBytes)
 	pages, pErr := PageCount(ctx, pdfBytes)
 	if pErr != nil {
 		pages = 1
@@ -326,7 +367,7 @@ func (e *Engine) SupportsImageWatermark(mimeType, filename string) bool {
 
 func (e *Engine) WatermarkImage(ctx context.Context, req docpreview.ImageWatermarkRequest) (docpreview.ImageWatermarkResult, error) {
 	cfg := e.effectiveSettings(ctx)
-	return WatermarkImageWithFont(ctx, req, cfg.CJKFontPath)
+	return watermarkImageWithFont(ctx, req, cfg.CJKFontPath, e.tileCache)
 }
 
 func (e *Engine) GenerateThumbnail(ctx context.Context, req docpreview.ThumbnailRequest) (docpreview.ThumbnailResult, error) {
@@ -539,6 +580,7 @@ func (e *Engine) effectiveSettings(ctx context.Context) docpreview.RuntimeSettin
 		ExternalServiceURL:             e.fallbackURL,
 		ExternalServiceToken:           e.fallbackTok,
 		ExternalTimeoutSeconds:         60,
+		AllowedInternalCIDRs:           e.defaultAllowedInternalCIDRs,
 		EnableExternalFallback:         e.fallbackURL != "",
 		CJKFontPath:                    e.defaultCJKFontPath,
 		ConversionStrategy:             docpreview.StrategyExternalPreferred,
@@ -593,6 +635,12 @@ func (e *Engine) effectiveSettings(ctx context.Context) docpreview.RuntimeSettin
 		}
 		if strings.TrimSpace(loaded.GotenbergPDFA) != "" {
 			out.GotenbergPDFA = strings.TrimSpace(loaded.GotenbergPDFA)
+		}
+		if loaded.GotenbergImageMaxDPI > 0 {
+			out.GotenbergImageMaxDPI = loaded.GotenbergImageMaxDPI
+		}
+		if loaded.GotenbergImageQuality > 0 {
+			out.GotenbergImageQuality = loaded.GotenbergImageQuality
 		}
 		if strings.TrimSpace(loaded.RasterizerDriver) != "" {
 			out.RasterizerDriver = strings.TrimSpace(loaded.RasterizerDriver)
@@ -725,6 +773,42 @@ func (e *Engine) doGotenbergConvert(ctx context.Context, cfg docpreview.RuntimeS
 		}
 		if err := mw.WriteField("pdfa", pdfa); err != nil {
 			return nil, err
+		}
+	}
+	if cfg.GotenbergImageMaxDPI > 0 {
+		dpiStr := fmt.Sprintf("%d", cfg.GotenbergImageMaxDPI)
+		if apiVer == "v9" {
+			if err := mw.WriteField("nativeReduceImageResolution", "true"); err != nil {
+				return nil, err
+			}
+			if err := mw.WriteField("nativeMaxImageResolution", dpiStr); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := mw.WriteField("reduceImageResolution", "true"); err != nil {
+				return nil, err
+			}
+			if err := mw.WriteField("maxImageResolution", dpiStr); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if cfg.GotenbergImageQuality > 0 && cfg.GotenbergImageQuality <= 100 {
+		qStr := fmt.Sprintf("%d", cfg.GotenbergImageQuality)
+		if apiVer == "v9" {
+			if err := mw.WriteField("nativeLosslessImageCompression", "false"); err != nil {
+				return nil, err
+			}
+			if err := mw.WriteField("nativeQuality", qStr); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := mw.WriteField("losslessImageCompression", "false"); err != nil {
+				return nil, err
+			}
+			if err := mw.WriteField("quality", qStr); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err := mw.Close(); err != nil {
@@ -957,60 +1041,6 @@ func buildSamplePPTX() ([]byte, error) {
 		}
 	}
 	if err := zw.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func renderTextToPDF(filename, text string, maxPages int, cjkFontPath string) ([]byte, error) {
-	pdf := fpdf.New("P", "mm", "A4", "")
-	pdf.SetMargins(15, 18, 15)
-	pdf.SetAutoPageBreak(true, 18)
-
-	useUTF8 := false
-	if ttfBytes, _ := resolveCJKFont(cjkFontPath); len(ttfBytes) > 0 {
-		pdf.AddUTF8FontFromBytes(cjkFontAlias, "", ttfBytes)
-		if pdf.Ok() {
-			useUTF8 = true
-		} else {
-			// Reset PDF builder if the discovered font could not be parsed by fpdf.
-			pdf = fpdf.New("P", "mm", "A4", "")
-			pdf.SetMargins(15, 18, 15)
-			pdf.SetAutoPageBreak(true, 18)
-		}
-	}
-
-	pdf.AddPage()
-	clean := sanitizeASCII
-	if useUTF8 {
-		clean = sanitizeUTF8
-		pdf.SetFont(cjkFontAlias, "", 13)
-	} else {
-		pdf.SetFont("Helvetica", "B", 13)
-	}
-	title := clean(filename)
-	if title == "" {
-		title = "Document Preview"
-	}
-	pdf.MultiCell(0, 7, title, "", "L", false)
-	pdf.Ln(3)
-	if useUTF8 {
-		pdf.SetFont(cjkFontAlias, "", 10)
-	} else {
-		pdf.SetFont("Helvetica", "", 10)
-	}
-	if strings.TrimSpace(text) == "" {
-		text = "(No extractable text preview available)"
-	}
-	lines := strings.Split(text, "\n")
-	for _, line := range lines {
-		if maxPages > 0 && pdf.PageNo() > maxPages {
-			break
-		}
-		pdf.MultiCell(0, 5.2, clean(line), "", "L", false)
-	}
-	var buf bytes.Buffer
-	if err := pdf.Output(&buf); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

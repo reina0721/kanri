@@ -8,6 +8,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"mime"
@@ -587,4 +588,205 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(digits[i:])
+}
+
+func TestDOCXWithEmojisNonBMPCJKTextboxesAndMultiImagesNoPanic(t *testing.T) {
+	// Build synthetic JPEG and PNG screenshots to verify JPEG pass-through and non-BMP safety
+	// (the exact class of DOCX content that previously caused go-pdf/fpdf slice-bounds panics).
+	img := image.NewRGBA(image.Rect(0, 0, 120, 80))
+	for y := 0; y < 80; y++ {
+		for x := 0; x < 120; x++ {
+			img.Set(x, y, color.RGBA{R: 40, G: 110, B: 200, A: 255})
+		}
+	}
+	var jpgBuf bytes.Buffer
+	if err := jpeg.Encode(&jpgBuf, img, &jpeg.Options{Quality: 85}); err != nil {
+		t.Fatalf("jpeg.Encode: %v", err)
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	addRaw := func(name string, content []byte) {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatalf("zip.Create %s: %v", name, err)
+		}
+		if _, err := w.Write(content); err != nil {
+			t.Fatalf("zip.Write %s: %v", name, err)
+		}
+	}
+	addRaw("word/_rels/document.xml.rels", []byte(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+
+		`<Relationship Id="rIdImg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/shot1.jpg"/>`+
+		`<Relationship Id="rIdImg2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/shot2.png"/>`+
+		`</Relationships>`))
+	addRaw("word/media/shot1.jpg", jpgBuf.Bytes())
+	addRaw("word/media/shot2.png", pngBuf.Bytes())
+	addRaw("word/document.xml", []byte(`<?xml version="1.0" encoding="UTF-8"?>`+
+		`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`+
+		`<w:body>`+
+		`<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>FB账户登录及比特设置 ✅ 👉 🔥 😀</w:t></w:r></w:p>`+
+		`<w:p><w:r><w:t>步骤一：检查环境与扩展汉字 𠀀，然后粘贴验证码。</w:t></w:r>`+
+		`<w:drawing><a:blip r:embed="rIdImg1"/></w:drawing>`+
+		`<w:txbxContent><w:p><w:r><w:t>文本框提示：不要泄露 Token 🚀</w:t></w:r></w:p></w:txbxContent>`+
+		`<w:r><w:t>步骤二：确认截图生效。</w:t></w:r></w:p>`+
+		`<w:p><w:drawing><a:blip r:embed="rIdImg2"/></w:drawing></w:p>`+
+		`</w:body></w:document>`))
+	if err := zw.Close(); err != nil {
+		t.Fatalf("zip.Close: %v", err)
+	}
+
+	eng := New(nil, "", "", nil)
+	res, err := eng.ConvertToPDF(context.Background(), docpreview.ConvertRequest{
+		Data:     buf.Bytes(),
+		Filename: "FB账户登录及比特设置.docx",
+		MIMEType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	})
+	if err != nil {
+		t.Fatalf("ConvertToPDF emoji/CJK/image docx failed: %v", err)
+	}
+	if !bytes.HasPrefix(res.PDF, []byte("%PDF-")) || res.PageCount < 1 {
+		t.Fatalf("expected valid PDF output, got len=%d pages=%d", len(res.PDF), res.PageCount)
+	}
+	if res.Engine != docpreview.EngineBuiltin || res.EngineVersion != "builtin-v3" {
+		t.Fatalf("unexpected engine metadata: %q / %q", res.Engine, res.EngineVersion)
+	}
+	// Verify nested textbox and outer paragraph both survived block parsing.
+	blocks, err := parseDOCXBlocks(buf.Bytes())
+	if err != nil {
+		t.Fatalf("parseDOCXBlocks: %v", err)
+	}
+	var sawTextbox, sawOuter, sawImages int
+	for _, b := range blocks {
+		if strings.Contains(b.text, "文本框提示") {
+			sawTextbox++
+		}
+		if strings.Contains(b.text, "步骤二") {
+			sawOuter++
+		}
+		if b.kind == "image" {
+			sawImages++
+		}
+	}
+	if sawTextbox == 0 || sawOuter == 0 || sawImages != 2 {
+		t.Fatalf("expected textbox=%d outer=%d images=%d (want >0, >0, 2)", sawTextbox, sawOuter, sawImages)
+	}
+}
+
+func TestSpreadsheetSnapshotCachingAndDLPProjection(t *testing.T) {
+	f := excelize.NewFile()
+	defer func() { _ = f.Close() }()
+	_ = f.SetSheetName(f.GetSheetName(0), "Public")
+	_ = f.SetCellValue("Public", "A1", "Item")
+	_ = f.SetCellValue("Public", "B1", "Price")
+	_ = f.SetCellValue("Public", "A2", "Widget")
+	_ = f.SetCellFormula("Public", "B2", "10+5")
+	_ = f.SetCellValue("Public", "B2", "15")
+	_, _ = f.NewSheet("Secret")
+	_ = f.SetCellValue("Secret", "A1", "HiddenMargin")
+	_ = f.SetSheetVisible("Secret", false)
+
+	var wbBuf bytes.Buffer
+	if err := f.Write(&wbBuf); err != nil {
+		t.Fatalf("xlsx write: %v", err)
+	}
+
+	eng := New(nil, "", "", nil)
+	snap, err := eng.BuildSpreadsheetSnapshot(context.Background(), docpreview.SpreadsheetMetaRequest{
+		Data:     wbBuf.Bytes(),
+		Filename: "budget.xlsx",
+		MIMEType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	})
+	if err != nil {
+		t.Fatalf("BuildSpreadsheetSnapshot: %v", err)
+	}
+
+	fullMeta := docpreview.MetaFromSpreadsheetSnapshot(snap, false)
+	if fullMeta.TotalSheets != 2 || fullMeta.HiddenSheetCount != 1 {
+		t.Fatalf("unexpected full meta: %+v", fullMeta)
+	}
+	redactedMeta := docpreview.MetaFromSpreadsheetSnapshot(snap, true)
+	if redactedMeta.TotalSheets != 1 || len(redactedMeta.Sheets) != 1 || redactedMeta.Sheets[0].Name != "Public" {
+		t.Fatalf("expected hidden sheet redacted: %+v", redactedMeta)
+	}
+
+	pageHiddenFormulas, err := docpreview.QuerySpreadsheetSnapshot(snap, docpreview.SpreadsheetRowsRequest{
+		SheetIndex:       0,
+		Offset:           0,
+		Limit:            10,
+		Query:            "widget",
+		FilterCol:        0,
+		HideHiddenSheets: true,
+		HideFormulas:     true,
+	})
+	if err != nil || pageHiddenFormulas.MatchedRows != 1 || len(pageHiddenFormulas.Rows) != 1 {
+		t.Fatalf("QuerySpreadsheetSnapshot failed: err=%v page=%+v", err, pageHiddenFormulas)
+	}
+	for _, c := range pageHiddenFormulas.Rows[0].Cells {
+		if c.Formula != "" {
+			t.Fatalf("expected formula redacted on preview_only, got %q", c.Formula)
+		}
+	}
+}
+
+func TestGotenbergV9ImageDownscaleFields(t *testing.T) {
+	var seenFields map[string]string
+	client := mockSafeHTTPClient{handler: func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/forms/libreoffice/convert") {
+			_, params, err := mime.ParseMediaType(req.Header.Get("Content-Type"))
+			if err != nil {
+				t.Fatalf("ParseMediaType: %v", err)
+			}
+			mr := multipart.NewReader(req.Body, params["boundary"])
+			seenFields = map[string]string{}
+			for {
+				p, err := mr.NextPart()
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					t.Fatalf("NextPart: %v", err)
+				}
+				if p.FileName() == "" {
+					val, _ := io.ReadAll(p)
+					seenFields[p.FormName()] = string(val)
+				}
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader([]byte("%PDF-1.7\n%%EOF\n")))}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("9.2.0"))}, nil
+	}}
+
+	eng := New(client, "", "", func(context.Context) docpreview.RuntimeSettings {
+		return docpreview.RuntimeSettings{
+			ConversionStrategy:    docpreview.StrategyExternalRequired,
+			ExternalServiceURL:    "http://gotenberg.internal:3000",
+			GotenbergAPIVersion:   "v9",
+			GotenbergImageMaxDPI:  150,
+			GotenbergImageQuality: 85,
+		}
+	})
+	if _, err := eng.ConvertToPDF(context.Background(), docpreview.ConvertRequest{
+		Data:     []byte("hello"),
+		Filename: "slides.pptx",
+	}); err != nil {
+		t.Fatalf("ConvertToPDF via Gotenberg v9: %v", err)
+	}
+	if seenFields["nativeReduceImageResolution"] != "true" || seenFields["nativeMaxImageResolution"] != "150" || seenFields["nativeQuality"] != "85" || seenFields["nativeLosslessImageCompression"] != "false" {
+		t.Fatalf("unexpected Gotenberg v9 image compression fields: %+v", seenFields)
+	}
+}
+
+func TestEnginePanicIsolationNegativeControl(t *testing.T) {
+	fn := func() (err error) {
+		defer recoverEnginePanic("syntheticOp", &err)
+		panic("simulated third-party out-of-bounds")
+	}
+	err := fn()
+	if !errors.Is(err, docpreview.ErrConversionFailed) {
+		t.Fatalf("expected recovered panic to wrap ErrConversionFailed, got %v", err)
+	}
 }

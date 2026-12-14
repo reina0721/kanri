@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 )
@@ -42,6 +43,7 @@ type ArtifactStatus struct {
 	SourceMIMEType    string
 	DocMeta           *docpreview.DocumentMeta
 	RasterEnforced    bool
+	DeliveryMode      string // pdf_range | paged_pdf | paged_raster
 	OCRStatus         string
 	OCREngine         string
 	OCRUpdatedAt      int64
@@ -84,6 +86,26 @@ type PreviewPageResult struct {
 	Rasterized  bool
 }
 
+// PreviewDocumentStream holds a zero-buffering byte range stream of a cached PDF artifact
+// (unnamed struct alias for structural cross-leaf compatibility).
+type PreviewDocumentStream = struct {
+	Body          io.ReadCloser
+	BlobSHA256    string
+	ContentType   string
+	TotalSize     int64
+	ContentRange  string
+	ContentLength int64
+	Partial       bool
+	CacheControl  string
+}
+
+// DocumentRangeReader is an optional extension on Service for streaming cached linearized
+// PDF artifacts directly via HTTP 206 Partial Content Range requests without per-page CPU work.
+type DocumentRangeReader interface {
+	OpenNodePreviewDocumentRange(ctx context.Context, spaceID, nodeID, accountID string, superAdmin bool, versionNo int64, rangeStart, rangeEnd *int64) (PreviewDocumentStream, error)
+	OpenBlobPreviewDocumentRange(ctx context.Context, sha256, filename, mimeType string, allowPublicCache bool, rangeStart, rangeEnd *int64) (PreviewDocumentStream, error)
+}
+
 // AdminPreviewStatus reports runtime preview/OCR configuration summary, engine breakdowns,
 // format matrix, and cached artifact metrics.
 type AdminPreviewStatus struct {
@@ -99,10 +121,17 @@ type AdminPreviewStatus struct {
 	OfficeClientViewerMode string
 	CJKFontConfigured      bool
 	WatermarkEnabled       bool
+	WatermarkDeliveryMode  string
 	WatermarkTiled         bool
 	WatermarkOpacity       float64
 	WatermarkRotation      int
 	WatermarkFontSize      int
+	GotenbergImageMaxDPI   int
+	GotenbergImageQuality  int
+	CacheEnabled           bool
+	LinearizerAvailable    bool
+	SheetSnapshotCount     int64
+	RasterPageCount        int64
 	OCREnabled             bool
 	OCRDriver              string
 	ArtifactCount          int64

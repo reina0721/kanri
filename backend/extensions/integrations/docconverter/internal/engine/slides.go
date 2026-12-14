@@ -29,7 +29,9 @@ func (e *Engine) SupportsSlides(mimeType, filename string) bool {
 
 // InspectSlidesMeta extracts presentation aspect ratio, slide titles, and speaker notes
 // from PPTX/PPSX/PPTM/POTX or ODP archives without modifying or executing any macros.
-func (e *Engine) InspectSlidesMeta(_ context.Context, req docpreview.SlidesMetaRequest) (docpreview.SlidesMeta, error) {
+func (e *Engine) InspectSlidesMeta(_ context.Context, req docpreview.SlidesMetaRequest) (meta docpreview.SlidesMeta, retErr error) {
+	defer recoverEnginePanic("InspectSlidesMeta", &retErr)
+
 	if len(req.Data) == 0 {
 		return docpreview.SlidesMeta{}, docpreview.ErrCorruptedArchive
 	}

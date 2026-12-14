@@ -92,10 +92,10 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 对接后端分页结构化电子表格预览接口，基于 `@tanstack/react-virtual` 实现大表虚拟滚动只读浏览：支持底部多工作表标签切换、冻结首行、列宽还原、隐藏工作表脱敏提示、选中单元格只读内容与公式栏（遵循后台脱敏策略）、表内实时搜索与按列筛选、分页加载更多，并支持在「表格视图」与「PDF 视图」间一键切换（遵循 `defaultSpreadsheetView`）。
   - 全程挂载 `WatermarkShield` 保护层，`preview_only` 模式禁用复制并隐藏复制操作，零原始二进制下载泄露。
 - [x] **演示文稿只读放映阅读器（`PresentationSlideViewer`，`.pptx`/`.pptm`/`.ppsx`/`.potx`/`.ppt`/`.odp`/`.dps`）**
-  - 提供独立只读放映界面：左侧幻灯片胶片栏 + 自适应 16:9 / 4:3 主舞台 + 键盘翻页（`←`/`→`/`Space`/`Home`/`End`/`G`/`N`/`F`）+ 缩略图总览网格 + 可折叠演讲者备注面板（对接 `/preview/slides/meta`）+ 全屏演示模式（全屏根节点内部持续保留 `WatermarkShield` 水印与防下载保护），并支持「幻灯片视图 / PDF 视图」切换（遵循 `defaultPresentationView`）。
-- [x] **Word / 富文本只读阅读器增强与统一协调器（`OfficeDocumentViewer`、`DocxNativeViewer`、`PdfCanvasViewer`）**
-  - 在服务端 PDF / 高密栅格图片页流视图中支持后端 `DocumentMeta` 书签大纲侧栏、转换引擎来源徽标（`Gotenberg` / `LibreOffice` / `Built-in`）、高密栅格保护徽标、手动重绘与受控「导出为 PDF」（含 Step-Up 2FA 重试）；对 `password_protected`、`file_too_large`、`corrupted_archive`、`format_disabled`、`timeout`、`converter_unavailable` 与 `rasterizer_unavailable` 展示本地化诊断卡片。
-  - 当控制台 `officeClientViewerMode` 放行且非 `preview_only`/强制水印/高密栅格模式时，按需代码分割懒加载 `docx-preview`（Apache-2.0）与 `rtf.js`（MIT）提供保留页边距、表格、图片与自动标题大纲的浏览器原生只读排版视图；默认策略（`download_allowed_only`）下严格拒绝在受保护场景加载原始 Office 二进制。
+  - 提供独立只读放映界面：左侧幻灯片胶片栏 + 自适应 16:9 / 4:3 主舞台 + 键盘翻页（`←`/`→`/`Space`/`Home`/`End`/`G`/`N`/`F`）+ `IntersectionObserver` 懒加载缩略图总览网格 + 可折叠演讲者备注面板（对接 `/preview/slides/meta`）+ 全屏演示模式（全屏根节点内部持续保留 `WatermarkShield` 水印与防下载保护），支持 Range 整本共享文档与缩放/网络请求解耦（缩放 0 重复拉取），并支持「幻灯片视图 / PDF 视图」切换（遵循 `defaultPresentationView`）。
+- [x] **Word / 富文本只读阅读器增强与统一协调器（`OfficeDocumentViewer`、`DocxNativeViewer`、`PdfCanvasViewer`、`WatermarkShield`）**
+  - 在服务端 PDF / 高密栅格图片页流视图中，允许下载的常规预览默认以 HTTP `206` Range（`GET .../preview/document`，`disableAutoFetch: true`、`rangeChunkSize: 65536`）流式加载线性化 PDF，配合命令式 `MutationObserver` 自愈 `<WatermarkShield>` 水印层；高密与防下载场景继续自动切换逐页烧录/光栅页流；支持后端 `DocumentMeta` 书签大纲侧栏、转换引擎来源徽标（`Gotenberg` / `LibreOffice` / `Built-in`）、高密栅格保护徽标、手动重绘与受控「导出为 PDF」（含 Step-Up 2FA 重试）；对 `password_protected`、`file_too_large`、`corrupted_archive`、`format_disabled`、`timeout`、`converter_unavailable` 与 `rasterizer_unavailable` 展示本地化诊断卡片。
+  - 当控制台 `officeClientViewerMode` 放行且非 `preview_only`/强制水印/高密栅格模式时，通过独立原始流令牌 `rawStreamUrl` 绕过服务端 PDF 转换，按需代码分割懒加载 `docx-preview`（Apache-2.0）与 `rtf.js`（MIT）提供保留页边距、表格、图片与自动标题大纲的浏览器原生只读排版视图，并解析结构化错误响应；默认策略（`download_allowed_only`）下严格拒绝在受保护场景加载原始 Office 二进制。
 - [x] **Office 文件协作壳、文档属性与搜索命中定位（`FilePreviewView`、`CommandPalette`、`SearchPanel`）**
   - 为非纯文本与 Office 预览页补齐文档/版本评论抽屉入口（`CommentsDrawer`、实时未解决评论徽标与 `?commentId=` 通知深链）、签出锁状态栏（`LockBadgeBar`，支撑本地编辑签出锁定与同步回传防覆盖流程）及文档属性弹窗（标题、作者、主题、页/表/幻灯片数、转换引擎、MIME、大小、版本与 SHA-256）。
   - 全局命令面板（`CommandPalette`）与侧栏搜索面板（`SearchPanel`）点击文件命中结果时自动携带 `?q=` 查询词，在 PDF 与电子表格预览器中自动填充检索并定位匹配项。

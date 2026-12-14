@@ -173,6 +173,20 @@ export async function triggerSharePreviewRender(
   )
 }
 
+export function getSharePreviewDocumentUrl(
+  token: string,
+  auth?: { nodeId?: string; viewToken?: string; password?: string; cacheKey?: string },
+): string {
+  const base = resolveApiUrl(`/api/v1/shares/${encodeURIComponent(token)}/preview/document`)
+  const params = new URLSearchParams()
+  if (auth?.nodeId) params.set('nodeId', auth.nodeId)
+  if (auth?.viewToken) params.set('viewToken', auth.viewToken)
+  if (auth?.password) params.set('password', auth.password)
+  if (auth?.cacheKey) params.set('v', auth.cacheKey)
+  const qs = params.toString()
+  return qs ? `${base}?${qs}` : base
+}
+
 export function getSharePreviewPageUrl(
   token: string,
   page: number,

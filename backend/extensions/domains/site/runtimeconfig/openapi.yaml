@@ -861,6 +861,9 @@ components:
             secureRasterMode:
               type: string
               enum: [off, sensitivity_driven, preview_only, always]
+            watermarkDeliveryMode:
+              type: string
+              enum: [tiered, server_always]
             officeClientViewerMode:
               type: string
               enum: [disabled, download_allowed_only, always_with_overlay]

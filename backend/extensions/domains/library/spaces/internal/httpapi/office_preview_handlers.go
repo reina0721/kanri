@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -82,6 +83,9 @@ func toSharePreviewStatusDTO(st api.SharePreviewStatus) map[string]any {
 	if st.ErrorDetail != "" {
 		dto["errorDetail"] = st.ErrorDetail
 	}
+	if st.DeliveryMode != "" {
+		dto["deliveryMode"] = st.DeliveryMode
+	}
 	if st.UpdatedAt > 0 {
 		dto["updatedAt"] = time.UnixMilli(st.UpdatedAt).UTC().Format(time.RFC3339)
 	}
@@ -160,6 +164,76 @@ func (h Handlers) sharePreviewRender(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 	h.Responder.OK(w, r, toSharePreviewStatusDTO(st))
+}
+
+func parseShareByteRange(rng string) (*int64, *int64) {
+	var startPtr, endPtr *int64
+	if rng := strings.TrimSpace(rng); strings.HasPrefix(rng, "bytes=") {
+		spec := strings.TrimPrefix(rng, "bytes=")
+		if comma := strings.IndexByte(spec, ','); comma >= 0 {
+			spec = spec[:comma]
+		}
+		if idx := strings.IndexByte(spec, '-'); idx >= 0 {
+			left := strings.TrimSpace(spec[:idx])
+			right := strings.TrimSpace(spec[idx+1:])
+			if left != "" {
+				if v, err := strconv.ParseInt(left, 10, 64); err == nil && v >= 0 {
+					startPtr = &v
+				}
+			}
+			if right != "" {
+				if v, err := strconv.ParseInt(right, 10, 64); err == nil && v >= 0 {
+					endPtr = &v
+				}
+			}
+		}
+	}
+	return startPtr, endPtr
+}
+
+func (h Handlers) sharePreviewDocument(w http.ResponseWriter, r *http.Request, p *access.Principal) {
+	reader, ok := h.Store.(api.SharePreviewDocumentReader)
+	if !ok {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
+		return
+	}
+	viewToken, password, nodeID := extractShareCreds(r)
+	actor, err := h.viewer(w, r, p, viewToken, "", true, true)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	startPtr, endPtr := parseShareByteRange(r.Header.Get("Range"))
+	stream, err := reader.OpenSharePreviewDocumentRange(r.Context(), strings.TrimSpace(r.PathValue("token")), password, nodeID, startPtr, endPtr, actor, clock.Now(h.Clock).UnixMilli())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	defer func() {
+		if stream.Body != nil {
+			// Share preview PDF stream finished; closing releases underlying blob reader resources.
+			_ = stream.Body.Close()
+		}
+	}()
+	ct := stream.ContentType
+	if ct == "" {
+		ct = "application/pdf"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Kanri-Preview-Mode", "inline-only")
+	if stream.ContentLength >= 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(stream.ContentLength, 10))
+	}
+	if stream.Partial && stream.ContentRange != "" {
+		w.Header().Set("Content-Range", stream.ContentRange)
+		w.WriteHeader(http.StatusPartialContent)
+	} else {
+		w.WriteHeader(http.StatusOK)
+	}
+	_, _ = io.Copy(w, stream.Body)
 }
 
 func (h Handlers) sharePreviewPage(w http.ResponseWriter, r *http.Request, p *access.Principal) {

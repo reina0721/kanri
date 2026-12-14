@@ -149,6 +149,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.Cache",
+          "name": "hotcache.factory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Clock",
           "name": "time.clock",
           "range": "1.0",
@@ -251,6 +258,7 @@
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/status",
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/render",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/thumbnail",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/document",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/meta",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/spreadsheet/meta",

@@ -23,6 +23,8 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc
 export interface PresentationSlideViewerProps {
   title: string
   totalPages: number
+  /** Optional Range-streamable full PDF URL (deliveryMode === 'pdf_range'). Avoids per-slide HTTP fetches. */
+  documentUrl?: string
   getPageUrl: (page: number) => string
   loadSlidesMeta?: (signal?: AbortSignal) => Promise<SlidesMeta>
   watermarkEnabled?: boolean
@@ -31,30 +33,74 @@ export interface PresentationSlideViewerProps {
 }
 
 function SlidePageCanvas({
+  sharedDoc,
+  pageNumber,
   pageUrl,
   scale,
   alt,
   className = '',
+  lazy = false,
 }: {
+  sharedDoc?: pdfjsLib.PDFDocumentProxy | null
+  pageNumber: number
   pageUrl: string
   scale: number
   alt: string
   className?: string
+  lazy?: boolean
 }) {
+  const hostRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const renderTaskRef = useRef<pdfjsLib.RenderTask | null>(null)
+
+  const [visible, setVisible] = useState(!lazy)
+  const [loadedDoc, setLoadedDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null)
   const [imageUrl, setImageUrl] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
 
+  // Lazy-mount overview thumbnails via IntersectionObserver to eliminate N-way request storms.
   useEffect(() => {
+    if (!lazy || visible) return
+    const el = hostRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setVisible(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '160px' },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [lazy, visible])
+
+  // Step 1: Fetch page bytes ONCE per pageUrl (completely decoupled from zoom/scale).
+  // Skipped entirely when rendering from a shared Range-streamed PDFDocumentProxy.
+  useEffect(() => {
+    if (!visible) return
+    if (sharedDoc) {
+      setLoadedDoc(null)
+      setImageUrl(null)
+      setFailed(false)
+      return
+    }
     let cancelled = false
     let objectUrl: string | null = null
+    let ownedTask: pdfjsLib.PDFDocumentLoadingTask | null = null
+    let ownedDoc: pdfjsLib.PDFDocumentProxy | null = null
     const ctrl = new AbortController()
     setLoading(true)
     setFailed(false)
     setImageUrl(null)
+    setLoadedDoc(null)
 
-    async function load() {
+    async function fetchPage() {
       try {
         const res = await fetch(pageUrl, { credentials: 'include', signal: ctrl.signal })
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -69,34 +115,15 @@ function SlidePageCanvas({
         }
         const buf = await res.arrayBuffer()
         if (cancelled) return
-        const loadingTask = pdfjsLib.getDocument({ data: buf })
-        const doc = await loadingTask.promise
-        const page = await doc.getPage(1)
+        ownedTask = pdfjsLib.getDocument({ data: buf })
+        const doc = await ownedTask.promise
         if (cancelled) {
-          void loadingTask.destroy().catch(() => {})
+          void ownedTask.destroy().catch(() => {})
           void doc.cleanup?.()
           return
         }
-        const vp = page.getViewport({ scale })
-        const canvas = canvasRef.current
-        if (!canvas) {
-          void loadingTask.destroy().catch(() => {})
-          void doc.cleanup?.()
-          return
-        }
-        const dpr = Math.min(window.devicePixelRatio || 1, 2)
-        canvas.width = Math.max(1, Math.floor(vp.width * dpr))
-        canvas.height = Math.max(1, Math.floor(vp.height * dpr))
-        canvas.style.width = `${Math.floor(vp.width)}px`
-        canvas.style.height = `${Math.floor(vp.height)}px`
-        const ctx = canvas.getContext('2d')
-        if (ctx) {
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-          await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise
-        }
-        void loadingTask.destroy().catch(() => {})
-        void doc.cleanup?.()
-        if (!cancelled) setLoading(false)
+        ownedDoc = doc
+        setLoadedDoc(doc)
       } catch {
         if (!cancelled) {
           setFailed(true)
@@ -105,16 +132,66 @@ function SlidePageCanvas({
       }
     }
 
-    void load()
+    void fetchPage()
     return () => {
       cancelled = true
       ctrl.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
+      if (ownedTask) void ownedTask.destroy().catch(() => {})
+      if (ownedDoc) void ownedDoc.cleanup?.()
     }
-  }, [pageUrl, scale])
+  }, [pageUrl, sharedDoc, visible])
+
+  // Step 2: Render PDF page to canvas locally whenever activeDoc or scale changes (0 network fetches on zoom!).
+  const activeDoc = sharedDoc ?? loadedDoc
+  const targetPageNo = sharedDoc ? pageNumber : 1
+
+  useEffect(() => {
+    if (!visible || imageUrl || !activeDoc) return
+    let cancelled = false
+    setLoading(true)
+    setFailed(false)
+
+    async function renderCanvas() {
+      try {
+        renderTaskRef.current?.cancel()
+        renderTaskRef.current = null
+        const page = await activeDoc!.getPage(targetPageNo)
+        if (cancelled) return
+        const vp = page.getViewport({ scale })
+        const canvas = canvasRef.current
+        if (!canvas) return
+        const dpr = Math.min(window.devicePixelRatio || 1, 2)
+        canvas.width = Math.max(1, Math.floor(vp.width * dpr))
+        canvas.height = Math.max(1, Math.floor(vp.height * dpr))
+        canvas.style.width = `${Math.floor(vp.width)}px`
+        canvas.style.height = `${Math.floor(vp.height)}px`
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          const task = page.render({ canvas, canvasContext: ctx, viewport: vp })
+          renderTaskRef.current = task
+          await task.promise
+        }
+        if (!cancelled) setLoading(false)
+      } catch (err) {
+        if (!cancelled && (err as { name?: string })?.name !== 'RenderingCancelledException') {
+          setFailed(true)
+          setLoading(false)
+        }
+      }
+    }
+
+    void renderCanvas()
+    return () => {
+      cancelled = true
+      renderTaskRef.current?.cancel()
+      renderTaskRef.current = null
+    }
+  }, [activeDoc, targetPageNo, scale, imageUrl, visible])
 
   return (
-    <div className={`relative flex items-center justify-center ${className}`}>
+    <div ref={hostRef} className={`relative flex items-center justify-center ${className}`}>
       {loading && (
         <div className="absolute inset-0 flex items-center justify-center bg-muted/30">
           <Loader2 className="size-5 animate-spin text-muted-foreground" />
@@ -127,6 +204,7 @@ function SlidePageCanvas({
           src={imageUrl}
           alt={alt}
           draggable={false}
+          style={scale !== 1.25 && !lazy ? { transform: `scale(${(scale / 1.25).toFixed(3)})`, transformOrigin: 'center' } : undefined}
           className="max-h-full max-w-full rounded object-contain shadow-sm"
         />
       ) : (
@@ -139,6 +217,7 @@ function SlidePageCanvas({
 export function PresentationSlideViewer({
   title,
   totalPages,
+  documentUrl,
   getPageUrl,
   loadSlidesMeta,
   watermarkEnabled = false,
@@ -150,6 +229,7 @@ export function PresentationSlideViewer({
 
   const [currentSlide, setCurrentSlide] = useState(1)
   const [slidesMeta, setSlidesMeta] = useState<SlidesMeta | null>(null)
+  const [sharedDoc, setSharedDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null)
   const [showFilmstrip, setShowFilmstrip] = useState(true)
   const [showNotes, setShowNotes] = useState(false)
   const [overviewOpen, setOverviewOpen] = useState(false)
@@ -157,6 +237,41 @@ export function PresentationSlideViewer({
   const [zoom, setZoom] = useState(1.25)
 
   const safeTotal = Math.max(1, totalPages)
+
+  // Load ONE shared Range-streamed PDF document when deliveryMode === 'pdf_range'.
+  useEffect(() => {
+    if (!documentUrl) {
+      setSharedDoc(null)
+      return
+    }
+    let cancelled = false
+    const loadingTask = pdfjsLib.getDocument({
+      url: documentUrl,
+      withCredentials: true,
+      disableAutoFetch: true,
+      disableStream: false,
+      rangeChunkSize: 65536,
+    })
+    let openedDoc: pdfjsLib.PDFDocumentProxy | null = null
+    loadingTask.promise
+      .then((doc) => {
+        if (cancelled) {
+          void loadingTask.destroy().catch(() => {})
+          void doc.cleanup?.()
+          return
+        }
+        openedDoc = doc
+        setSharedDoc(doc)
+      })
+      .catch(() => {
+        if (!cancelled) setSharedDoc(null)
+      })
+    return () => {
+      cancelled = true
+      void loadingTask.destroy().catch(() => {})
+      if (openedDoc) void openedDoc.cleanup?.()
+    }
+  }, [documentUrl])
 
   useEffect(() => {
     setCurrentSlide((prev) => Math.min(Math.max(1, prev), safeTotal))
@@ -295,6 +410,7 @@ export function PresentationSlideViewer({
             size="sm"
             variant="ghost"
             onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2))))}
+            data-testid="slide-zoom-out-btn"
           >
             <ZoomOut className="size-4" />
           </Button>
@@ -304,6 +420,7 @@ export function PresentationSlideViewer({
             size="sm"
             variant="ghost"
             onClick={() => setZoom((z) => Math.min(2.25, Number((z + 0.25).toFixed(2))))}
+            data-testid="slide-zoom-in-btn"
           >
             <ZoomIn className="size-4" />
           </Button>
@@ -366,10 +483,13 @@ export function PresentationSlideViewer({
               >
                 <div className={`w-full overflow-hidden rounded bg-muted/40 ${aspectClass}`}>
                   <SlidePageCanvas
+                    sharedDoc={sharedDoc}
+                    pageNumber={num}
                     pageUrl={getPageUrl(num)}
                     scale={0.4}
                     alt={`${title} - ${num}`}
                     className="h-full w-full"
+                    lazy
                   />
                 </div>
                 <div className="flex items-center gap-1.5 text-[11px]">
@@ -426,6 +546,8 @@ export function PresentationSlideViewer({
               style={{ maxHeight: isFullscreen ? 'calc(100vh - 120px)' : '62vh' }}
             >
               <SlidePageCanvas
+                sharedDoc={sharedDoc}
+                pageNumber={currentSlide}
                 pageUrl={getPageUrl(currentSlide)}
                 scale={zoom}
                 alt={`${title} - ${currentSlide}`}

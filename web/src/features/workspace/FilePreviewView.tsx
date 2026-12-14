@@ -511,6 +511,10 @@ export function FilePreviewView({
       previewAPI.triggerNodePreviewRender(space.spaceId, node.nodeId, Boolean(force), signal),
     [space.spaceId, node.nodeId],
   )
+  const getOfficeDocumentUrl = useCallback(
+    (cacheKey?: string) => previewAPI.getNodePreviewDocumentUrl(space.spaceId, node.nodeId, { cacheKey }),
+    [space.spaceId, node.nodeId],
+  )
   const getOfficePageUrl = useCallback(
     (page: number) => previewAPI.getNodePreviewPageUrl(space.spaceId, node.nodeId, page),
     [space.spaceId, node.nodeId],
@@ -833,10 +837,11 @@ export function FilePreviewView({
                   canDownload={session.canDownload}
                   watermarkEnabled={session.watermarkEnabled}
                   watermarkText={session.watermarkText}
-                  rawStreamUrl={streamUrl}
+                  rawStreamUrl={session.rawStreamUrl ? resolveApiUrl(session.rawStreamUrl) : undefined}
                   initialSearchQuery={initialSearchQuery}
                   getStatus={getOfficeStatus}
                   triggerRender={triggerOfficeRender}
+                  getDocumentUrl={getOfficeDocumentUrl}
                   getPageUrl={getOfficePageUrl}
                   loadSpreadsheetMeta={loadOfficeSpreadsheetMeta}
                   loadSpreadsheetRows={loadOfficeSpreadsheetRows}

@@ -2,7 +2,10 @@ package store
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +20,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
@@ -42,6 +46,14 @@ type BlobInfo = struct {
 type BlobStore interface {
 	PutBytes(ctx context.Context, data []byte, mimeType, actorID string, now int64) (BlobInfo, error)
 	ReadBounded(ctx context.Context, sha256 string, maxBytes int64) ([]byte, BlobInfo, error)
+}
+
+type blobRangeOpener interface {
+	OpenBlobRange(ctx context.Context, sha256 string, offset, length int64) (io.ReadCloser, BlobInfo, error)
+}
+
+type linearizerReporter interface {
+	LinearizerAvailable() bool
 }
 
 type NodeDetail = struct {
@@ -135,26 +147,29 @@ type sensitivityLabelIDsReader interface {
 }
 
 type artifactDoc struct {
-	SourceSHA256      string `ds:"sourceSha256"`
-	Status            string `ds:"status"`
-	PDFBlobHash       string `ds:"pdfBlobHash,omitempty"`
-	ThumbBlobHash     string `ds:"thumbBlobHash,omitempty"`
-	PageCount         int    `ds:"pageCount"`
-	ArtifactSizeBytes int64  `ds:"artifactSizeBytes,omitempty"`
-	ConverterEngine   string `ds:"converterEngine,omitempty"`
-	EngineVersion     string `ds:"engineVersion,omitempty"`
-	RenderProfileHash string `ds:"renderProfileHash,omitempty"`
-	ErrorCode         string `ds:"errorCode,omitempty"`
-	ErrorDetail       string `ds:"errorDetail,omitempty"`
-	SourceFilename    string `ds:"sourceFilename,omitempty"`
-	SourceMIMEType    string `ds:"sourceMimeType,omitempty"`
-	DocMetaJSON       string `ds:"docMetaJson,omitempty"`
-	OCRText           string `ds:"ocrText,omitempty"`
-	OCRStatus         string `ds:"ocrStatus,omitempty"`
-	OCREngine         string `ds:"ocrEngine,omitempty"`
-	OCRUpdatedAt      int64  `ds:"ocrUpdatedAt,omitempty"`
-	LastAccessedAt    int64  `ds:"lastAccessedAt,omitempty"`
-	UpdatedAt         int64  `ds:"updatedAt"`
+	SourceSHA256          string `ds:"sourceSha256"`
+	Status                string `ds:"status"`
+	PDFBlobHash           string `ds:"pdfBlobHash,omitempty"`
+	ThumbBlobHash         string `ds:"thumbBlobHash,omitempty"`
+	SheetSnapshotBlobHash string `ds:"sheetSnapshotBlobHash,omitempty"`
+	SlidesMetaJSON        string `ds:"slidesMetaJson,omitempty"`
+	RasterPagesJSON       string `ds:"rasterPagesJson,omitempty"`
+	PageCount             int    `ds:"pageCount"`
+	ArtifactSizeBytes     int64  `ds:"artifactSizeBytes,omitempty"`
+	ConverterEngine       string `ds:"converterEngine,omitempty"`
+	EngineVersion         string `ds:"engineVersion,omitempty"`
+	RenderProfileHash     string `ds:"renderProfileHash,omitempty"`
+	ErrorCode             string `ds:"errorCode,omitempty"`
+	ErrorDetail           string `ds:"errorDetail,omitempty"`
+	SourceFilename        string `ds:"sourceFilename,omitempty"`
+	SourceMIMEType        string `ds:"sourceMimeType,omitempty"`
+	DocMetaJSON           string `ds:"docMetaJson,omitempty"`
+	OCRText               string `ds:"ocrText,omitempty"`
+	OCRStatus             string `ds:"ocrStatus,omitempty"`
+	OCREngine             string `ds:"ocrEngine,omitempty"`
+	OCRUpdatedAt          int64  `ds:"ocrUpdatedAt,omitempty"`
+	LastAccessedAt        int64  `ds:"lastAccessedAt,omitempty"`
+	UpdatedAt             int64  `ds:"updatedAt"`
 }
 
 func Descriptor() storage.DomainDescriptor {
@@ -202,6 +217,7 @@ type Deps struct {
 	Enqueuer    jobs.Enqueuer
 	Events      domainevents.Dispatcher
 	RuntimeCfg  runtimecfg.Reader
+	Cache       hotcache.Factory
 	Clock       clock.Source
 }
 
@@ -218,10 +234,16 @@ type Service struct {
 	events      domainevents.Dispatcher
 	runtimeCfg  runtimecfg.Reader
 	clock       clock.Source
+
+	sheetCache     hotcache.Namespace
+	metaCache      hotcache.Namespace
+	pageCache      hotcache.Namespace
+	rasterCache    hotcache.Namespace
+	renderCoalesce hotcache.Namespace
 }
 
 func New(d Deps) *Service {
-	return &Service{
+	s := &Service{
 		handle:      d.Handle,
 		engine:      d.Engine,
 		blobs:       d.Blobs,
@@ -233,6 +255,73 @@ func New(d Deps) *Service {
 		events:      d.Events,
 		runtimeCfg:  d.RuntimeCfg,
 		clock:       d.Clock,
+	}
+	if d.Cache != nil {
+		if ns, err := d.Cache.Namespace(hotcache.Spec{
+			Name:          "preview.sheets",
+			MaxEntries:    64,
+			MaxBytes:      64 << 20,
+			MaxEntryBytes: 16 << 20,
+			DefaultTTL:    10 * time.Minute,
+			LoadTimeout:   20 * time.Second,
+		}); err == nil {
+			s.sheetCache = ns
+		}
+		if ns, err := d.Cache.Namespace(hotcache.Spec{
+			Name:        "preview.meta",
+			MaxEntries:  512,
+			DefaultTTL:  5 * time.Minute,
+			LoadTimeout: 10 * time.Second,
+		}); err == nil {
+			s.metaCache = ns
+		}
+		if ns, err := d.Cache.Namespace(hotcache.Spec{
+			Name:          "preview.pages",
+			MaxEntries:    256,
+			MaxBytes:      48 << 20,
+			MaxEntryBytes: 4 << 20,
+			DefaultTTL:    5 * time.Minute,
+			LoadTimeout:   15 * time.Second,
+		}); err == nil {
+			s.pageCache = ns
+		}
+		if ns, err := d.Cache.Namespace(hotcache.Spec{
+			Name:          "preview.raster",
+			MaxEntries:    128,
+			MaxBytes:      32 << 20,
+			MaxEntryBytes: 4 << 20,
+			DefaultTTL:    5 * time.Minute,
+			LoadTimeout:   45 * time.Second,
+		}); err == nil {
+			s.rasterCache = ns
+		}
+		if ns, err := d.Cache.Namespace(hotcache.Spec{
+			Name:        "preview.render",
+			MaxEntries:  128,
+			DefaultTTL:  0,
+			LoadTimeout: 120 * time.Second,
+		}); err == nil {
+			s.renderCoalesce = ns
+		}
+	}
+	return s
+}
+
+func (s *Service) purgeL1Caches() {
+	if s == nil {
+		return
+	}
+	if s.sheetCache != nil {
+		s.sheetCache.Purge()
+	}
+	if s.metaCache != nil {
+		s.metaCache.Purge()
+	}
+	if s.pageCache != nil {
+		s.pageCache.Purge()
+	}
+	if s.rasterCache != nil {
+		s.rasterCache.Purge()
 	}
 }
 
@@ -335,13 +424,18 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 	nativeImage := isWatermarkableImage(in.MIMEType, in.Filename)
 	hasWatermarkText := strings.TrimSpace(in.WatermarkText) != ""
 	needsWatermark := hasWatermarkText && cfg.WatermarkEnabled
+	tieredClientOverlay := cfg.WatermarkDeliveryMode != docpreview.WatermarkDeliveryServerAlways &&
+		in.AllowClientWatermark && !in.ForDownload && !in.EnforceWatermarkPolicy
+	if tieredClientOverlay {
+		needsWatermark = false
+	}
 
 	// Raster image watermarking & non-browser format transcoding path (PNG/JPEG/WebP/GIF/BMP/TIFF).
 	if nativeImage {
 		needsImageWatermark := needsWatermark && cfg.ImageWatermarkEnabled
 		needsImageTranscode := isTranscodeRequiredImage(in.MIMEType, in.Filename)
 		if !needsImageWatermark && !needsImageTranscode {
-			if in.EnforceWatermarkPolicy {
+			if in.EnforceWatermarkPolicy || tieredClientOverlay {
 				return docpreview.RenderOutput{UseOriginalPDF: true}, nil
 			}
 			return docpreview.RenderOutput{}, docpreview.ErrUnsupportedFormat
@@ -398,7 +492,7 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 		}, nil
 	}
 
-	if in.EnforceWatermarkPolicy && nativePDF && !needsWatermark {
+	if (in.EnforceWatermarkPolicy || tieredClientOverlay) && nativePDF && !needsWatermark {
 		return docpreview.RenderOutput{UseOriginalPDF: true}, nil
 	}
 	if in.ForDownload && !nativePDF && !in.ExportPDF {
@@ -419,7 +513,7 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 	if nativePDF {
 		// If no dynamic watermark is needed for native PDF, let caller stream directly with Range support.
 		if !needsWatermark {
-			return docpreview.RenderOutput{}, docpreview.ErrUnsupportedFormat
+			return docpreview.RenderOutput{UseOriginalPDF: true}, nil
 		}
 		raw, _, err := s.blobs.ReadBounded(ctx, in.SHA256, cfg.MaxSourceBytes())
 		if err != nil {
@@ -436,6 +530,15 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 		}
 		if st.PDFBlobHash == "" {
 			return docpreview.RenderOutput{}, docpreview.ErrUnavailable
+		}
+		// Zero-copy CAS Range pass-through when server-side watermarking is not required
+		// (or delegated to hardened client WatermarkShield in tiered mode).
+		if !needsWatermark && !in.ForDownload {
+			return docpreview.RenderOutput{
+				BlobSHA256: st.PDFBlobHash,
+				MIMEType:   "application/pdf",
+				PageCount:  st.PageCount,
+			}, nil
 		}
 		raw, _, err := s.blobs.ReadBounded(ctx, st.PDFBlobHash, max(cfg.MaxSourceBytes(), 128<<20))
 		if err != nil {
@@ -607,6 +710,23 @@ func (s *Service) renderBlob(ctx context.Context, spaceID, nodeID, sha256, filen
 	if strings.TrimSpace(sha256) == "" {
 		return api.ArtifactStatus{}, api.ErrInvalidInput
 	}
+	if force {
+		s.purgeL1Caches()
+		return s.renderBlobDirect(ctx, spaceID, nodeID, sha256, filename, mimeType, true)
+	}
+	// Coalesce concurrent conversion requests for the same content-addressed blob via hotcache.
+	// Returning TTL < 0 bypasses L1 storage while coalescing concurrent in-flight callers.
+	return hotcache.Load(ctx, s.renderCoalesce, sha256, func(loadCtx context.Context) (api.ArtifactStatus, int64, time.Duration, error) {
+		cfg := cfgpkg.Load(loadCtx, s.runtimeCfg)
+		timeout := time.Duration(max(cfg.ExternalTimeoutSeconds*2, 120)) * time.Second
+		workCtx, cancel := context.WithTimeout(context.WithoutCancel(loadCtx), timeout)
+		defer cancel()
+		st, err := s.renderBlobDirect(workCtx, spaceID, nodeID, sha256, filename, mimeType, false)
+		return st, 0, -1, err
+	})
+}
+
+func (s *Service) renderBlobDirect(ctx context.Context, spaceID, nodeID, sha256, filename, mimeType string, force bool) (api.ArtifactStatus, error) {
 	if s.engine == nil || s.blobs == nil {
 		return api.ArtifactStatus{}, api.ErrUnavailable
 	}
@@ -672,11 +792,19 @@ func (s *Service) renderBlob(ctx context.Context, spaceID, nodeID, sha256, filen
 		_ = s.upsertArtifact(ctx, doc)
 		return toArtifactStatus(doc), api.ErrFileTooLarge
 	}
-	if !force && existingFound && existing.OCRStatus == "done" {
-		doc.OCRText = existing.OCRText
-		doc.OCRStatus = existing.OCRStatus
-		doc.OCREngine = existing.OCREngine
-		doc.OCRUpdatedAt = existing.OCRUpdatedAt
+	if !force && existingFound {
+		if existing.OCRStatus == "done" {
+			doc.OCRText = existing.OCRText
+			doc.OCRStatus = existing.OCRStatus
+			doc.OCREngine = existing.OCREngine
+			doc.OCRUpdatedAt = existing.OCRUpdatedAt
+		}
+		if existing.SheetSnapshotBlobHash != "" {
+			doc.SheetSnapshotBlobHash = existing.SheetSnapshotBlobHash
+		}
+		if existing.SlidesMetaJSON != "" {
+			doc.SlidesMetaJSON = existing.SlidesMetaJSON
+		}
 	}
 
 	var renderedPDF []byte
@@ -893,6 +1021,10 @@ func (s *Service) EnqueueRenderForNode(ctx context.Context, spaceID, nodeID, sha
 		DedupeKey:   "preview.render:" + sha256,
 		MaxAttempts: 3,
 	})
+	if errors.Is(err, jobs.ErrDuplicateJob) {
+		// Already queued/in-flight via prewarm or a concurrent viewer; treat as idempotent success.
+		return nil
+	}
 	return err
 }
 
@@ -932,6 +1064,14 @@ func (s *Service) ReferencedBlobHashes(ctx context.Context) (map[string]struct{}
 		}
 		if doc.ThumbBlobHash != "" {
 			out[doc.ThumbBlobHash] = struct{}{}
+		}
+		if doc.SheetSnapshotBlobHash != "" {
+			out[doc.SheetSnapshotBlobHash] = struct{}{}
+		}
+		for _, rHash := range decodeRasterPagesMap(doc.RasterPagesJSON) {
+			if rHash != "" {
+				out[rHash] = struct{}{}
+			}
 		}
 	}
 	return out, cur.Err()
@@ -1088,6 +1228,15 @@ func (s *Service) upsertArtifact(ctx context.Context, doc artifactDoc) error {
 			Set("ocrEngine", doc.OCREngine).
 			Set("ocrUpdatedAt", doc.OCRUpdatedAt)
 	}
+	if doc.SheetSnapshotBlobHash != "" {
+		upd = upd.Set("sheetSnapshotBlobHash", doc.SheetSnapshotBlobHash)
+	}
+	if doc.SlidesMetaJSON != "" {
+		upd = upd.Set("slidesMetaJson", doc.SlidesMetaJSON)
+	}
+	if doc.RasterPagesJSON != "" {
+		upd = upd.Set("rasterPagesJson", doc.RasterPagesJSON)
+	}
 	_, err = st.Collection(colArtifacts).UpdateOne(
 		ctx,
 		datastore.Eq("sourceSha256", doc.SourceSHA256),
@@ -1095,6 +1244,103 @@ func (s *Service) upsertArtifact(ctx context.Context, doc artifactDoc) error {
 		datastore.WithUpsert(true),
 	)
 	return err
+}
+
+// markArtifactPending records pending status without wiping existing PDF/thumbnail/snapshot hashes.
+func (s *Service) markArtifactPending(ctx context.Context, sha256, filename, mimeType string, now int64) error {
+	st, err := s.ds()
+	if err != nil {
+		return err
+	}
+	upd := datastore.NewUpdate().
+		Set("sourceSha256", sha256).
+		Set("status", api.StatusPending).
+		Set("sourceFilename", filename).
+		Set("sourceMimeType", mimeType).
+		Set("errorCode", "").
+		Set("errorDetail", "").
+		Set("lastAccessedAt", now).
+		Set("updatedAt", now)
+	_, err = st.Collection(colArtifacts).UpdateOne(
+		ctx,
+		datastore.Eq("sourceSha256", sha256),
+		upd,
+		datastore.WithUpsert(true),
+	)
+	return err
+}
+
+func decodeRasterPagesMap(raw string) map[string]string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var m map[string]string
+	if json.Unmarshal([]byte(raw), &m) != nil {
+		return nil
+	}
+	return m
+}
+
+func encodeRasterPagesMap(m map[string]string) string {
+	if len(m) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func gzipJSON(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	if err := json.NewEncoder(gz).Encode(v); err != nil {
+		// Encoding already failed and buf is discarded; closing releases writer buffers.
+		_ = gz.Close()
+		return nil, err
+	}
+	if err := gz.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func gunzipJSON(raw []byte, dst any) error {
+	gr, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		// In-memory gzip reader over raw slice; Decode already validated CRC/EOF.
+		_ = gr.Close()
+	}()
+	return json.NewDecoder(io.LimitReader(gr, 64<<20)).Decode(dst)
+}
+
+func shortHashString(s string) string {
+	if s == "" {
+		return "none"
+	}
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
+}
+
+func estimateSnapshotBytes(snap *docpreview.SpreadsheetSnapshot) int64 {
+	if snap == nil {
+		return 0
+	}
+	var total int64 = 1024
+	for _, sh := range snap.Sheets {
+		total += 256
+		for _, row := range sh.Rows {
+			total += 32
+			for _, cell := range row.Cells {
+				total += int64(len(cell.Value)+len(cell.Formula)) + 48
+			}
+		}
+	}
+	return total
 }
 
 func toArtifactStatus(doc artifactDoc) api.ArtifactStatus {

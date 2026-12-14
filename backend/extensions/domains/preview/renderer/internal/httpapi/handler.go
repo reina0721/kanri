@@ -61,6 +61,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/status", Handle: h.Guard.RequireSession(h.getStatus)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/render", Handle: h.Guard.RequireActiveSession(h.triggerRender)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/thumbnail", Streaming: true, Handle: h.Guard.RequireSession(h.getThumbnail)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/document", Streaming: true, Handle: h.Guard.RequireSession(h.getPreviewDocument)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/pages/{page}", Streaming: true, Handle: h.Guard.RequireSession(h.getPreviewPage)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/meta", Handle: h.Guard.RequireSession(h.getPreviewMeta)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/spreadsheet/meta", Handle: h.Guard.RequireSession(h.getSpreadsheetMeta)},
@@ -102,6 +103,7 @@ type artifactDTO struct {
 	SourceMIMEType    string                   `json:"sourceMimeType,omitempty"`
 	DocMeta           *docpreview.DocumentMeta `json:"docMeta,omitempty"`
 	RasterEnforced    bool                     `json:"rasterEnforced,omitempty"`
+	DeliveryMode      string                   `json:"deliveryMode,omitempty"`
 	OCRStatus         string                   `json:"ocrStatus,omitempty"`
 	OCREngine         string                   `json:"ocrEngine,omitempty"`
 	OCRUpdatedAt      string                   `json:"ocrUpdatedAt,omitempty"`
@@ -163,10 +165,17 @@ type adminPreviewStatusDTO struct {
 	OfficeClientViewerMode string                          `json:"officeClientViewerMode"`
 	CJKFontConfigured      bool                            `json:"cjkFontConfigured"`
 	WatermarkEnabled       bool                            `json:"watermarkEnabled"`
+	WatermarkDeliveryMode  string                          `json:"watermarkDeliveryMode,omitempty"`
 	WatermarkTiled         bool                            `json:"watermarkTiled"`
 	WatermarkOpacity       float64                         `json:"watermarkOpacity"`
 	WatermarkRotation      int                             `json:"watermarkRotation"`
 	WatermarkFontSize      int                             `json:"watermarkFontSize"`
+	GotenbergImageMaxDPI   int                             `json:"gotenbergImageMaxDpi,omitempty"`
+	GotenbergImageQuality  int                             `json:"gotenbergImageQuality,omitempty"`
+	CacheEnabled           bool                            `json:"cacheEnabled"`
+	LinearizerAvailable    bool                            `json:"linearizerAvailable"`
+	SheetSnapshotCount     int64                           `json:"sheetSnapshotCount"`
+	RasterPageCount        int64                           `json:"rasterPageCount"`
 	OCREnabled             bool                            `json:"ocrEnabled"`
 	OCRDriver              string                          `json:"ocrDriver"`
 	ArtifactCount          int64                           `json:"artifactCount"`
@@ -302,6 +311,7 @@ func toArtifactDTO(st api.ArtifactStatus) artifactDTO {
 		SourceMIMEType:    st.SourceMIMEType,
 		DocMeta:           st.DocMeta,
 		RasterEnforced:    st.RasterEnforced,
+		DeliveryMode:      st.DeliveryMode,
 		OCRStatus:         st.OCRStatus,
 		OCREngine:         st.OCREngine,
 	}
@@ -427,6 +437,107 @@ func (h Handlers) getThumbnail(w http.ResponseWriter, r *http.Request, p access.
 	w.WriteHeader(http.StatusOK)
 	// Ignore network write error on streaming response flush after headers sent.
 	_, _ = w.Write(data)
+}
+
+func parsePreviewByteRange(rng string) (*int64, *int64) {
+	var startPtr, endPtr *int64
+	if rng := strings.TrimSpace(rng); strings.HasPrefix(rng, "bytes=") {
+		spec := strings.TrimPrefix(rng, "bytes=")
+		if comma := strings.IndexByte(spec, ','); comma >= 0 {
+			spec = spec[:comma]
+		}
+		if idx := strings.IndexByte(spec, '-'); idx >= 0 {
+			left := strings.TrimSpace(spec[:idx])
+			right := strings.TrimSpace(spec[idx+1:])
+			if left != "" {
+				if v, err := strconv.ParseInt(left, 10, 64); err == nil && v >= 0 {
+					startPtr = &v
+				}
+			}
+			if right != "" {
+				if v, err := strconv.ParseInt(right, 10, 64); err == nil && v >= 0 {
+					endPtr = &v
+				}
+			}
+		}
+	}
+	return startPtr, endPtr
+}
+
+func previewETagMatches(header, etag string) bool {
+	if header == "" || etag == "" {
+		return false
+	}
+	cleanTarget := strings.TrimPrefix(strings.TrimSpace(etag), "W/")
+	for _, part := range strings.Split(header, ",") {
+		cand := strings.TrimPrefix(strings.TrimSpace(part), "W/")
+		if cand == "*" || cand == cleanTarget {
+			return true
+		}
+	}
+	return false
+}
+
+func (h Handlers) getPreviewDocument(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
+	verNo, vOK := parseVersionQuery(r)
+	if spaceID == "" || nodeID == "" || !vOK {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "renderer.invalid_input")
+		return
+	}
+	reader, ok := h.Service.(api.DocumentRangeReader)
+	if !ok {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "renderer.unavailable")
+		return
+	}
+	startPtr, endPtr := parsePreviewByteRange(r.Header.Get("Range"))
+	stream, err := reader.OpenNodePreviewDocumentRange(r.Context(), spaceID, nodeID, p.AccountID, h.isSuperAdmin(r.Context(), p), verNo, startPtr, endPtr)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	defer func() {
+		if stream.Body != nil {
+			// Response streaming finished; closing releases underlying blob reader resources.
+			_ = stream.Body.Close()
+		}
+	}()
+
+	etag := ""
+	if stream.BlobSHA256 != "" && stream.CacheControl != "private, no-store" {
+		etag = `"` + stream.BlobSHA256 + `"`
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Kanri-Preview-Mode", "inline-only")
+	w.Header().Set("Accept-Ranges", "bytes")
+	if stream.CacheControl != "" {
+		w.Header().Set("Cache-Control", stream.CacheControl)
+	} else {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
+	if etag != "" {
+		w.Header().Set("ETag", etag)
+		if !stream.Partial && previewETagMatches(r.Header.Get("If-None-Match"), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	ct := stream.ContentType
+	if ct == "" {
+		ct = "application/pdf"
+	}
+	w.Header().Set("Content-Type", ct)
+	if stream.ContentLength >= 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(stream.ContentLength, 10))
+	}
+	if stream.Partial && stream.ContentRange != "" {
+		w.Header().Set("Content-Range", stream.ContentRange)
+		w.WriteHeader(http.StatusPartialContent)
+	} else {
+		w.WriteHeader(http.StatusOK)
+	}
+	_, _ = io.Copy(w, stream.Body)
 }
 
 func (h Handlers) getPreviewPage(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -596,10 +707,17 @@ func (h Handlers) adminStatus(w http.ResponseWriter, r *http.Request, _ access.P
 		OfficeClientViewerMode: st.OfficeClientViewerMode,
 		CJKFontConfigured:      st.CJKFontConfigured,
 		WatermarkEnabled:       st.WatermarkEnabled,
+		WatermarkDeliveryMode:  st.WatermarkDeliveryMode,
 		WatermarkTiled:         st.WatermarkTiled,
 		WatermarkOpacity:       st.WatermarkOpacity,
 		WatermarkRotation:      st.WatermarkRotation,
 		WatermarkFontSize:      st.WatermarkFontSize,
+		GotenbergImageMaxDPI:   st.GotenbergImageMaxDPI,
+		GotenbergImageQuality:  st.GotenbergImageQuality,
+		CacheEnabled:           st.CacheEnabled,
+		LinearizerAvailable:    st.LinearizerAvailable,
+		SheetSnapshotCount:     st.SheetSnapshotCount,
+		RasterPageCount:        st.RasterPageCount,
 		OCREnabled:             st.OCREnabled,
 		OCRDriver:              st.OCRDriver,
 		ArtifactCount:          st.ArtifactCount,

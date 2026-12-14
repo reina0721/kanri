@@ -539,6 +539,19 @@ paths:
                 password: { type: string }
       responses:
         "200": { description: Share preview artifact status }
+  /api/v1/shares/{token}/preview/document:
+    get:
+      operationId: getSharePreviewDocument
+      tags: [library, spaces]
+      summary: Stream cached linearized preview PDF with HTTP Range and ETag support for a downloadable share
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: query, required: false, schema: { type: string } }
+        - { name: v, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: Cached preview PDF stream }
+        "206": { description: Partial byte-range slice of cached preview PDF }
+        "304": { description: Preview PDF unmodified (ETag match) }
   /api/v1/shares/{token}/preview/pages/{page}:
     get:
       operationId: getSharePreviewPage

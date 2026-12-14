@@ -351,7 +351,7 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 	s.trackNodeMetric(in.SpaceID, doc.NodeID, 0, 0, 1)
 	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source)
 	s.emitDomainEvent(ctx, "node.created", in.SpaceID, doc.NodeID, in.Actor.AccountID, map[string]any{
-		"name": doc.Name, "kind": doc.Kind, "blobHash": doc.BlobHash, "sizeBytes": doc.SizeBytes, "versionNo": doc.CurrentVersionNo, "source": source,
+		"name": doc.Name, "kind": doc.Kind, "mimeType": doc.MIMEType, "blobHash": doc.BlobHash, "sizeBytes": doc.SizeBytes, "versionNo": doc.CurrentVersionNo, "source": source,
 	})
 	dec, _ := s.evalNode(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, in.Actor)
 	return toNode(doc, dec), nil
@@ -529,7 +529,7 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 	s.trackNodeMetric(in.SpaceID, updated.NodeID, 0, 0, 1)
 	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source)
 	s.emitDomainEvent(ctx, "node.updated", in.SpaceID, updated.NodeID, in.Actor.AccountID, map[string]any{
-		"name": updated.Name, "kind": updated.Kind, "blobHash": updated.BlobHash, "sizeBytes": updated.SizeBytes, "versionNo": updated.CurrentVersionNo, "source": source,
+		"name": updated.Name, "kind": updated.Kind, "mimeType": updated.MIMEType, "blobHash": updated.BlobHash, "sizeBytes": updated.SizeBytes, "versionNo": updated.CurrentVersionNo, "source": source,
 	})
 	dec, _ := s.evalNode(ctx, in.SpaceID, updated.NodeID, updated.AncestorIDs, in.Actor)
 	return toNode(updated, dec), nil

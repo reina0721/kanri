@@ -1679,16 +1679,46 @@ func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string
 	}
 	wmEnabled := sp.WatermarkEnabled || sensPol.ForceWatermark
 	wm := s.watermarkText(sp, doc.Name, actor, sensPol.ForceWatermark)
-	grant, err := s.blobGrants.IssuePreviewGrant(ctx, StreamGrantInput{
+	canDownload := hasCap(dec, capDownload) && !sensPol.DisableDownload
+	forceRaster := false
+	if s.sensitivity != nil {
+		if rp, ok := s.sensitivity.(rasterSensitivityResolver); ok {
+			if labelIDs := s.collectNodeLabelIDs(ctx, sp, doc); len(labelIDs) > 0 {
+				if reqRaster, rErr := rp.RequiresRasterPreview(ctx, labelIDs); rErr == nil && reqRaster {
+					forceRaster = true
+				}
+			}
+		}
+	}
+	allowClientWM := canDownload && !sensPol.ForceWatermark && !forceRaster
+	grantIn := StreamGrantInput{
 		SHA256:        hash,
 		Filename:      doc.Name,
 		MIMEType:      mime,
 		AccountID:     actor.AccountID,
 		WatermarkText: wm,
 		TTL:           defaultStreamGrantTTL,
-	})
+	}
+	var grant PresignedGrant
+	if allowClientWM {
+		if rg, ok := s.blobGrants.(rawPreviewGrants); ok {
+			grant, err = rg.IssueTieredPreviewGrant(ctx, grantIn)
+		} else {
+			grant, err = s.blobGrants.IssuePreviewGrant(ctx, grantIn)
+		}
+	} else {
+		grant, err = s.blobGrants.IssuePreviewGrant(ctx, grantIn)
+	}
 	if err != nil {
 		return api.PreviewSession{}, err
+	}
+	rawStreamURL := ""
+	if doc.PreviewKind == "office" && allowClientWM {
+		if rg, ok := s.blobGrants.(rawPreviewGrants); ok {
+			if rawGrant, rErr := rg.IssueRawPreviewGrant(ctx, grantIn); rErr == nil {
+				rawStreamURL = rawGrant.URL
+			}
+		}
 	}
 	s.trackNodeMetric(spaceID, doc.NodeID, 1, 0, 0)
 	return api.PreviewSession{
@@ -1699,10 +1729,11 @@ func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string
 		PreviewKind:      doc.PreviewKind,
 		SizeBytes:        size,
 		StreamURL:        grant.URL,
+		RawStreamURL:     rawStreamURL,
 		ExpiresAt:        grant.ExpiresAt,
 		WatermarkEnabled: wmEnabled,
 		WatermarkText:    wm,
-		CanDownload:      hasCap(dec, capDownload) && !sensPol.DisableDownload,
+		CanDownload:      canDownload,
 	}, nil
 }
 

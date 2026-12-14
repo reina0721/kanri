@@ -65,6 +65,12 @@ spec:
                   name: {{ default (printf "%s-secrets" (include "kanri.fullname" .)) .Values.global.existingSecret }}
                   key: REDIS_URI
                   optional: true
+            {{- if .Values.gotenberg.enabled }}
+            - name: DOCCONVERTER_EXTERNAL_URL
+              value: "http://{{ include "kanri.fullname" . }}-gotenberg:{{ .Values.gotenberg.port }}"
+            - name: DOCCONVERTER_ALLOWED_INTERNAL_CIDRS
+              value: {{ .Values.gotenberg.allowedInternalCidrs | quote }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz

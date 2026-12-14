@@ -193,6 +193,13 @@ func (s *SafeClient) DoWithPolicy(req *http.Request, allowedCIDRs []string, allo
 		return s.client.Do(req)
 	}
 	c, ht := buildPolicyClient(s.baseTransport, s.observer, prefixes, allowHTTPForAllowed)
+	if req != nil {
+		if _, hasDeadline := req.Context().Deadline(); hasDeadline {
+			// Honor caller's explicit context deadline (e.g. Gotenberg/OCR 60s timeout)
+			// instead of truncating at the 10s fallback cap.
+			c.Timeout = 0
+		}
+	}
 	defer ht.CloseIdleConnections()
 	return c.Do(req)
 }

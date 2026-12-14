@@ -181,6 +181,7 @@ export interface PreviewSessionPayload {
   previewKind: string
   sizeBytes: number
   streamUrl: string
+  rawStreamUrl?: string
   expiresAt: string
   watermarkEnabled: boolean
   watermarkText?: string
@@ -221,6 +222,7 @@ export interface PreviewArtifactStatus {
   sourceMimeType?: string
   docMeta?: DocumentMeta
   rasterEnforced?: boolean
+  deliveryMode?: 'pdf_range' | 'paged_pdf' | 'paged_raster' | string
   updatedAt?: string
 }
 

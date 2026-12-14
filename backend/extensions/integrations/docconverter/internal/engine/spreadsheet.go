@@ -27,7 +27,9 @@ func (e *Engine) SupportsSpreadsheet(mimeType, filename string) bool {
 		mt == "application/vnd.oasis.opendocument.spreadsheet"
 }
 
-func (e *Engine) InspectSpreadsheetMeta(_ context.Context, req docpreview.SpreadsheetMetaRequest) (docpreview.SpreadsheetMeta, error) {
+func (e *Engine) InspectSpreadsheetMeta(_ context.Context, req docpreview.SpreadsheetMetaRequest) (meta docpreview.SpreadsheetMeta, retErr error) {
+	defer recoverEnginePanic("InspectSpreadsheetMeta", &retErr)
+
 	if len(req.Data) == 0 {
 		return docpreview.SpreadsheetMeta{}, docpreview.ErrCorruptedArchive
 	}
@@ -57,7 +59,9 @@ func (e *Engine) InspectSpreadsheetMeta(_ context.Context, req docpreview.Spread
 	}
 }
 
-func (e *Engine) ReadSpreadsheetRows(_ context.Context, req docpreview.SpreadsheetRowsRequest) (docpreview.SpreadsheetRowsPage, error) {
+func (e *Engine) ReadSpreadsheetRows(_ context.Context, req docpreview.SpreadsheetRowsRequest) (page docpreview.SpreadsheetRowsPage, retErr error) {
+	defer recoverEnginePanic("ReadSpreadsheetRows", &retErr)
+
 	if len(req.Data) == 0 {
 		return docpreview.SpreadsheetRowsPage{}, docpreview.ErrCorruptedArchive
 	}
@@ -681,4 +685,312 @@ func paginatePlainRows(req docpreview.SpreadsheetRowsRequest, sheetName string, 
 		Truncated:   truncated,
 		Rows:        rowsOut,
 	}
+}
+
+// BuildSpreadsheetSnapshot parses a workbook once into a reusable structured snapshot
+// (including hidden sheets and formulas; callers project via MetaFromSpreadsheetSnapshot
+// and QuerySpreadsheetSnapshot to enforce per-viewer DLP policies without re-parsing).
+func (e *Engine) BuildSpreadsheetSnapshot(_ context.Context, req docpreview.SpreadsheetMetaRequest) (snap *docpreview.SpreadsheetSnapshot, retErr error) {
+	defer recoverEnginePanic("BuildSpreadsheetSnapshot", &retErr)
+
+	if len(req.Data) == 0 {
+		return nil, docpreview.ErrCorruptedArchive
+	}
+	if detectPasswordProtected(req.Data, req.MIMEType, req.Filename) {
+		return nil, docpreview.ErrPasswordProtected
+	}
+	maxRows := req.MaxRowsPerSheet
+	if maxRows <= 0 {
+		maxRows = 10000
+	}
+	maxCols := req.MaxCols
+	if maxCols <= 0 {
+		maxCols = 200
+	}
+	ext := cleanExt(req.Filename)
+	mt := cleanMIME(req.MIMEType)
+	switch {
+	case ext == ".xlsx" || ext == ".xlsm" || ext == ".xltx" || strings.Contains(mt, "spreadsheetml"):
+		return buildXLSXSnapshot(req.Data, maxRows, maxCols)
+	case ext == ".xls" || mt == "application/vnd.ms-excel":
+		return buildXLSSnapshot(req.Data, maxRows, maxCols)
+	case ext == ".ods" || mt == "application/vnd.oasis.opendocument.spreadsheet":
+		return buildODSSnapshot(req.Data, maxRows, maxCols)
+	default:
+		return nil, docpreview.ErrUnsupportedFormat
+	}
+}
+
+func buildXLSXSnapshot(data []byte, maxRows, maxCols int) (*docpreview.SpreadsheetSnapshot, error) {
+	f, err := excelize.OpenReader(bytes.NewReader(data))
+	if err != nil {
+		lower := strings.ToLower(err.Error())
+		if strings.Contains(lower, "encrypt") || strings.Contains(lower, "password") {
+			return nil, docpreview.ErrPasswordProtected
+		}
+		return nil, fmt.Errorf("%w: %v", docpreview.ErrCorruptedArchive, err)
+	}
+	defer func() {
+		// In-memory excelize reader already parsed; close error cannot alter extracted snapshot.
+		_ = f.Close()
+	}()
+
+	allSheets := f.GetSheetList()
+	snap := &docpreview.SpreadsheetSnapshot{
+		Version:         1,
+		Format:          "xlsx",
+		TotalSheets:     len(allSheets),
+		MaxRowsPerSheet: maxRows,
+		MaxCols:         maxCols,
+		Sheets:          make([]docpreview.SpreadsheetSheetSnapshot, 0, len(allSheets)),
+	}
+	styleCache := make(map[int]cachedCellStyle)
+	resolveStyle := func(styleID int) cachedCellStyle {
+		if styleID <= 0 {
+			return cachedCellStyle{}
+		}
+		if st, ok := styleCache[styleID]; ok {
+			return st
+		}
+		var out cachedCellStyle
+		if s, err := f.GetStyle(styleID); err == nil && s != nil {
+			if s.Font != nil {
+				out.bold = s.Font.Bold
+				if color := normalizeExcelHexColor(s.Font.Color); color != "" {
+					out.fg = color
+				}
+			}
+			if s.Alignment != nil && s.Alignment.Horizontal != "" {
+				out.align = strings.ToLower(s.Alignment.Horizontal)
+			}
+			if s.Fill.Type == "pattern" && len(s.Fill.Color) > 0 {
+				if color := normalizeExcelHexColor(s.Fill.Color[0]); color != "" {
+					out.bg = color
+				}
+			}
+		}
+		styleCache[styleID] = out
+		return out
+	}
+
+	for idx, name := range allSheets {
+		vis, _ := f.GetSheetVisible(name)
+		hidden := !vis
+		if hidden {
+			snap.HiddenSheetCount++
+		}
+		rawRows, _ := f.GetRows(name)
+		truncated := len(rawRows) > maxRows
+		rowCount := min(len(rawRows), maxRows)
+		colCount := 0
+		for i := 0; i < rowCount; i++ {
+			if len(rawRows[i]) > colCount {
+				colCount = len(rawRows[i])
+			}
+		}
+		if colCount > maxCols {
+			colCount = maxCols
+			truncated = true
+		}
+		var frozen docpreview.FrozenPane
+		if panes, pErr := f.GetPanes(name); pErr == nil && panes.Freeze {
+			frozen.Rows = panes.YSplit
+			frozen.Cols = panes.XSplit
+		}
+		var merges []docpreview.MergedRange
+		if mcList, mErr := f.GetMergeCells(name); mErr == nil {
+			for _, mc := range mcList {
+				sc, sr, e1 := excelize.CellNameToCoordinates(mc.GetStartAxis())
+				ec, er, e2 := excelize.CellNameToCoordinates(mc.GetEndAxis())
+				if e1 == nil && e2 == nil && sr >= 1 && sc >= 1 && sr-1 < maxRows && sc-1 < maxCols {
+					merges = append(merges, docpreview.MergedRange{
+						StartRow: sr - 1,
+						StartCol: sc - 1,
+						EndRow:   min(er-1, maxRows-1),
+						EndCol:   min(ec-1, maxCols-1),
+					})
+				}
+			}
+		}
+		colWidths := make([]float64, 0, min(colCount, 60))
+		for c := 1; c <= min(colCount, 60); c++ {
+			colName, err := excelize.ColumnNumberToName(c)
+			if err != nil {
+				break
+			}
+			w, wErr := f.GetColWidth(name, colName)
+			if wErr != nil || w <= 0 {
+				w = 12
+			}
+			colWidths = append(colWidths, w)
+		}
+
+		rowsOut := make([]docpreview.SpreadsheetRow, 0, rowCount)
+		for rIdx := 0; rIdx < rowCount; rIdx++ {
+			row := rawRows[rIdx]
+			limitCols := min(len(row), maxCols)
+			cells := make([]docpreview.SpreadsheetCell, 0, limitCols)
+			for cIdx := 0; cIdx < limitCols; cIdx++ {
+				val := row[cIdx]
+				axis, aErr := excelize.CoordinatesToCellName(cIdx+1, rIdx+1)
+				var formula string
+				var st cachedCellStyle
+				if aErr == nil {
+					if fm, fErr := f.GetCellFormula(name, axis); fErr == nil && strings.TrimSpace(fm) != "" {
+						formula = "=" + strings.TrimPrefix(strings.TrimSpace(fm), "=")
+					}
+					if sid, sErr := f.GetCellStyle(name, axis); sErr == nil && sid > 0 {
+						st = resolveStyle(sid)
+					}
+				}
+				if val == "" && formula == "" && !st.bold && st.bg == "" {
+					continue
+				}
+				cellType := "string"
+				if _, nErr := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(val), ",", ""), 64); nErr == nil && strings.TrimSpace(val) != "" {
+					cellType = "number"
+				}
+				cells = append(cells, docpreview.SpreadsheetCell{
+					Col:     cIdx,
+					Value:   val,
+					Formula: formula,
+					Align:   st.align,
+					Bold:    st.bold,
+					BgColor: st.bg,
+					FgColor: st.fg,
+					Type:    cellType,
+				})
+			}
+			rowsOut = append(rowsOut, docpreview.SpreadsheetRow{
+				RowNumber: rIdx + 1,
+				Cells:     cells,
+			})
+		}
+
+		snap.Sheets = append(snap.Sheets, docpreview.SpreadsheetSheetSnapshot{
+			Info: docpreview.SheetInfo{
+				Index:        idx,
+				Name:         name,
+				Hidden:       hidden,
+				RowCount:     rowCount,
+				ColCount:     colCount,
+				Truncated:    truncated,
+				Frozen:       frozen,
+				MergedRanges: merges,
+				ColWidths:    colWidths,
+			},
+			Rows: rowsOut,
+		})
+	}
+	return snap, nil
+}
+
+func buildXLSSnapshot(data []byte, maxRows, maxCols int) (snap *docpreview.SpreadsheetSnapshot, retErr error) {
+	defer func() {
+		if r := recover(); r != nil {
+			retErr = fmt.Errorf("%w: legacy xls snapshot parser recovered", docpreview.ErrCorruptedArchive)
+		}
+	}()
+	wb, err := xls.OpenReader(bytes.NewReader(data), "utf-8")
+	if err != nil || wb == nil {
+		return nil, fmt.Errorf("%w: %v", docpreview.ErrCorruptedArchive, err)
+	}
+	snap = &docpreview.SpreadsheetSnapshot{
+		Version:         1,
+		Format:          "xls",
+		TotalSheets:     wb.NumSheets(),
+		MaxRowsPerSheet: maxRows,
+		MaxCols:         maxCols,
+		Sheets:          make([]docpreview.SpreadsheetSheetSnapshot, 0, wb.NumSheets()),
+	}
+	for i := 0; i < wb.NumSheets(); i++ {
+		sheet := wb.GetSheet(i)
+		if sheet == nil {
+			continue
+		}
+		rawRows := int(sheet.MaxRow) + 1
+		truncated := rawRows > maxRows
+		rowCount := min(rawRows, maxRows)
+		colCount := 0
+		rowsOut := make([]docpreview.SpreadsheetRow, 0, rowCount)
+		for r := 0; r < rowCount; r++ {
+			row := sheet.Row(r)
+			if row == nil {
+				rowsOut = append(rowsOut, docpreview.SpreadsheetRow{RowNumber: r + 1})
+				continue
+			}
+			lc := min(row.LastCol(), maxCols)
+			if row.LastCol() > maxCols {
+				truncated = true
+			}
+			if lc > colCount {
+				colCount = lc
+			}
+			cells := make([]docpreview.SpreadsheetCell, 0, lc)
+			for c := 0; c < lc; c++ {
+				v := strings.TrimSpace(row.Col(c))
+				if v == "" {
+					continue
+				}
+				cells = append(cells, docpreview.SpreadsheetCell{Col: c, Value: v})
+			}
+			rowsOut = append(rowsOut, docpreview.SpreadsheetRow{RowNumber: r + 1, Cells: cells})
+		}
+		snap.Sheets = append(snap.Sheets, docpreview.SpreadsheetSheetSnapshot{
+			Info: docpreview.SheetInfo{
+				Index:     len(snap.Sheets),
+				Name:      sheet.Name,
+				RowCount:  rowCount,
+				ColCount:  colCount,
+				Truncated: truncated,
+			},
+			Rows: rowsOut,
+		})
+	}
+	snap.TotalSheets = len(snap.Sheets)
+	return snap, nil
+}
+
+func buildODSSnapshot(data []byte, maxRows, maxCols int) (*docpreview.SpreadsheetSnapshot, error) {
+	sheets, truncated, err := parseODSSheets(data, maxRows, maxCols)
+	if err != nil {
+		return nil, err
+	}
+	snap := &docpreview.SpreadsheetSnapshot{
+		Version:         1,
+		Format:          "ods",
+		TotalSheets:     len(sheets),
+		MaxRowsPerSheet: maxRows,
+		MaxCols:         maxCols,
+		Sheets:          make([]docpreview.SpreadsheetSheetSnapshot, 0, len(sheets)),
+	}
+	for i, sh := range sheets {
+		colCount := 0
+		rowsOut := make([]docpreview.SpreadsheetRow, 0, len(sh.rows))
+		for rIdx, row := range sh.rows {
+			if len(row) > colCount {
+				colCount = len(row)
+			}
+			cells := make([]docpreview.SpreadsheetCell, 0, len(row))
+			for cIdx, v := range row {
+				if v == "" {
+					continue
+				}
+				cells = append(cells, docpreview.SpreadsheetCell{Col: cIdx, Value: v})
+			}
+			rowsOut = append(rowsOut, docpreview.SpreadsheetRow{RowNumber: rIdx + 1, Cells: cells})
+		}
+		snap.Sheets = append(snap.Sheets, docpreview.SpreadsheetSheetSnapshot{
+			Info: docpreview.SheetInfo{
+				Index:        i,
+				Name:         sh.name,
+				RowCount:     len(sh.rows),
+				ColCount:     colCount,
+				Truncated:    truncated,
+				MergedRanges: sh.merges,
+			},
+			Rows: rowsOut,
+		})
+	}
+	return snap, nil
 }

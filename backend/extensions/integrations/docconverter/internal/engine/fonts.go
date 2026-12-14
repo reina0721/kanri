@@ -15,6 +15,7 @@ import (
 
 	"github.com/pdfcpu/pdfcpu/pkg/font"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"golang.org/x/image/font/opentype"
 )
 
 const cjkFontAlias = "KanriCJK"
@@ -29,10 +30,15 @@ var (
 	fontCacheMu sync.Mutex
 	fontCache   cachedFont
 
+	parsedFontMu   sync.Mutex
+	parsedFontHash string
+	parsedFont     *opentype.Font
+
 	pdfcpuFontMu       sync.Mutex
 	pdfcpuFontHash     string
 	pdfcpuConfigRoot   string
 	pdfcpuFontBaseName string
+	pdfcpuBaseConf     *model.Configuration
 )
 
 // isTrueTypeSFNT checks whether data begins with a standalone TrueType (.ttf) sfnt header
@@ -248,8 +254,32 @@ func containsNonASCII(s string) bool {
 	return false
 }
 
+// resolveParsedCJKFont parses and caches the OpenType font singleton for fast image/raster watermarking.
+func resolveParsedCJKFont(configuredPath string) (*opentype.Font, string) {
+	ttfBytes, _ := resolveCJKFont(configuredPath)
+	if len(ttfBytes) == 0 {
+		return nil, ""
+	}
+	sum := sha256.Sum256(ttfBytes)
+	hashHex := hex.EncodeToString(sum[:8])
+
+	parsedFontMu.Lock()
+	defer parsedFontMu.Unlock()
+	if parsedFont != nil && parsedFontHash == hashHex {
+		return parsedFont, hashHex
+	}
+	parsed, err := opentype.Parse(ttfBytes)
+	if err != nil {
+		return nil, ""
+	}
+	parsedFont = parsed
+	parsedFontHash = hashHex
+	return parsed, hashHex
+}
+
 // preparePDFCPUConfigWithCJKFont configures an isolated pdfcpu user-font configuration with
 // the resolved CJK TrueType font installed so non-ASCII watermarks render real CJK glyphs.
+// The loaded configuration is cached in memory to avoid disk configuration reloads per call.
 func preparePDFCPUConfigWithCJKFont(ctx context.Context, configuredPath string) (*model.Configuration, string, bool) {
 	ttfBytes, _ := resolveCJKFont(configuredPath)
 	if len(ttfBytes) == 0 {
@@ -261,7 +291,7 @@ func preparePDFCPUConfigWithCJKFont(ctx context.Context, configuredPath string) 
 	pdfcpuFontMu.Lock()
 	defer pdfcpuFontMu.Unlock()
 
-	if pdfcpuConfigRoot == "" || pdfcpuFontHash != hashHex {
+	if pdfcpuConfigRoot == "" || pdfcpuFontHash != hashHex || pdfcpuBaseConf == nil {
 		root := filepath.Join(os.TempDir(), "kanri-pdfcpu-fonts-"+hashHex)
 		if err := os.MkdirAll(root, 0o700); err != nil {
 			return nil, "", false
@@ -296,22 +326,18 @@ func preparePDFCPUConfigWithCJKFont(ctx context.Context, configuredPath string) 
 		if installedName == "" {
 			return nil, "", false
 		}
+		conf.ValidationMode = model.ValidationRelaxed
+		repo := font.RepositoryForDir(fontDir)
+		if supported, sErr := repo.SupportedFont(ctx, installedName); sErr != nil || !supported {
+			return nil, "", false
+		}
 		pdfcpuConfigRoot = root
 		pdfcpuFontHash = hashHex
 		pdfcpuFontBaseName = installedName
+		pdfcpuBaseConf = conf
 	}
 
-	conf, err := model.LoadConfiguration(pdfcpuConfigRoot)
-	if err != nil {
-		return nil, "", false
-	}
-	conf.ValidationMode = model.ValidationRelaxed
-	// Validate the installed font repository can serve the font cleanly.
-	if fontDir, ok := conf.UserFontStore(); ok && fontDir != "" {
-		repo := font.RepositoryForDir(fontDir)
-		if supported, sErr := repo.SupportedFont(ctx, pdfcpuFontBaseName); sErr != nil || !supported {
-			return nil, "", false
-		}
-	}
-	return conf, pdfcpuFontBaseName, true
+	cloned := *pdfcpuBaseConf
+	cloned.ValidationMode = model.ValidationRelaxed
+	return &cloned, pdfcpuFontBaseName, true
 }

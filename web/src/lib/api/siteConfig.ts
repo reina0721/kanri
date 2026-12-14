@@ -54,6 +54,7 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
     zipPreviewMaxMb: 50,
     csvPreviewMaxRows: 500,
     secureRasterMode: 'off',
+    watermarkDeliveryMode: 'tiered',
     officeClientViewerMode: 'download_allowed_only',
     officeClientMaxFileMb: 20,
     defaultSpreadsheetView: 'grid',

@@ -9,6 +9,7 @@ export interface AttachmentAccess {
   previewKind?: string
   sizeBytes?: number
   previewUrl?: string
+  rawStreamUrl?: string
   downloadUrl?: string
   watermarkEnabled?: boolean
   watermarkText?: string
@@ -20,7 +21,12 @@ export async function workspaceAttachment({
   nodeId,
 }: NodeReference): Promise<AttachmentAccess> {
   const session = await createPreviewSession(spaceId, nodeId)
-  return { ...session, name: session.filename, previewUrl: session.streamUrl }
+  return {
+    ...session,
+    name: session.filename,
+    previewUrl: session.streamUrl,
+    rawStreamUrl: session.rawStreamUrl,
+  }
 }
 
 export const SharedAttachmentContext = createContext<{

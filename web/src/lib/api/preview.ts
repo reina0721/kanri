@@ -49,6 +49,21 @@ export function getNodeThumbnailUrl(spaceId: string, nodeId: string): string {
   )
 }
 
+export function getNodePreviewDocumentUrl(
+  spaceId: string,
+  nodeId: string,
+  options?: { versionNo?: number; cacheKey?: string },
+): string {
+  const base = resolveApiUrl(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/preview/document`,
+  )
+  const params = new URLSearchParams()
+  if (options?.versionNo) params.set('versionNo', String(options.versionNo))
+  if (options?.cacheKey) params.set('v', options.cacheKey)
+  const qs = params.toString()
+  return qs ? `${base}?${qs}` : base
+}
+
 export function getNodePreviewPageUrl(
   spaceId: string,
   nodeId: string,

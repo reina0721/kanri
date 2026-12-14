@@ -207,6 +207,16 @@ func (s *Store) collectNodeLabelIDs(ctx context.Context, sp spaceDoc, doc nodeDo
 	return ids
 }
 
+func shareDeliveryMode(t resolvedSharePreviewTarget) string {
+	if t.ForceRaster {
+		return docpreview.DeliveryModePagedRaster
+	}
+	if t.WatermarkText != "" || t.PreviewOnly {
+		return docpreview.DeliveryModePagedPDF
+	}
+	return docpreview.DeliveryModePDFRange
+}
+
 func (s *Store) GetSharePreviewStatus(ctx context.Context, rawToken, password, nodeID string, actor api.Actor, now int64) (api.SharePreviewStatus, error) {
 	t, err := s.resolveSharePreviewTarget(ctx, rawToken, password, nodeID, actor, now)
 	if err != nil {
@@ -224,6 +234,7 @@ func (s *Store) GetSharePreviewStatus(ctx context.Context, rawToken, password, n
 		EngineVersion:   st.EngineVersion,
 		ErrorCode:       st.ErrorCode,
 		ErrorDetail:     st.ErrorDetail,
+		DeliveryMode:    shareDeliveryMode(t),
 		UpdatedAt:       st.UpdatedAt,
 	}, nil
 }
@@ -245,8 +256,26 @@ func (s *Store) TriggerSharePreviewRender(ctx context.Context, rawToken, passwor
 		EngineVersion:   st.EngineVersion,
 		ErrorCode:       st.ErrorCode,
 		ErrorDetail:     st.ErrorDetail,
+		DeliveryMode:    shareDeliveryMode(t),
 		UpdatedAt:       st.UpdatedAt,
 	}, nil
+}
+
+func (s *Store) OpenSharePreviewDocumentRange(ctx context.Context, rawToken, password, nodeID string, rangeStart, rangeEnd *int64, actor api.Actor, now int64) (api.SharePreviewDocumentStream, error) {
+	t, err := s.resolveSharePreviewTarget(ctx, rawToken, password, nodeID, actor, now)
+	if err != nil {
+		return api.SharePreviewDocumentStream{}, err
+	}
+	// Fail-closed: share Range PDF streaming is only allowed when no server watermark,
+	// no raster enforcement, and no preview-only restriction applies.
+	if shareDeliveryMode(t) != docpreview.DeliveryModePDFRange {
+		return api.SharePreviewDocumentStream{}, api.ErrForbidden
+	}
+	opener, ok := s.previewSvc.(sharePreviewDocumentRangeOpener)
+	if !ok {
+		return api.SharePreviewDocumentStream{}, datastore.ErrUnavailable
+	}
+	return opener.OpenBlobPreviewDocumentRange(ctx, t.Node.BlobHash, t.Node.Name, t.Node.MIMEType, false, rangeStart, rangeEnd)
 }
 
 func (s *Store) GetSharePreviewPage(ctx context.Context, rawToken, password, nodeID string, page int, format string, actor api.Actor, now int64) (api.SharePreviewPageResult, error) {

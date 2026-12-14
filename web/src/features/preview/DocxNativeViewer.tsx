@@ -46,7 +46,20 @@ export function DocxNativeViewer({
     async function renderNative() {
       try {
         const res = await fetch(src, { credentials: 'include', signal: ctrl.signal })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        if (!res.ok) {
+          let detail = ''
+          try {
+            const payload = (await res.json()) as { error?: { message?: string } }
+            detail = payload?.error?.message?.trim() || ''
+          } catch {
+            // Non-JSON error body
+          }
+          throw new Error(detail || `${t('viewer.officeRenderFailed')} (HTTP ${res.status})`)
+        }
+        const ct = (res.headers.get('content-type') || '').toLowerCase()
+        if (ct.includes('application/pdf')) {
+          throw new Error(t('viewer.officeRenderFailed'))
+        }
         const buf = await res.arrayBuffer()
         if (cancelled) return
 

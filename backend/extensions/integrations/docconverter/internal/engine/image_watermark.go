@@ -14,6 +14,7 @@ import (
 	"math"
 	"path"
 	"strings"
+	"sync"
 
 	"github.com/disintegration/imaging"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
@@ -29,7 +30,60 @@ import (
 const (
 	maxImageWatermarkDim    = 16384
 	maxImageWatermarkPixels = 100_000_000
+	maxCachedWatermarkTiles = 128
 )
+
+type watermarkTileCache struct {
+	mu      sync.Mutex
+	entries map[string]*image.NRGBA
+	order   []string
+}
+
+func newWatermarkTileCache() *watermarkTileCache {
+	return &watermarkTileCache{
+		entries: make(map[string]*image.NRGBA),
+	}
+}
+
+func (c *watermarkTileCache) getOrRender(text, cjkFontPath string, size float64, angle int) (*image.NRGBA, error) {
+	parsed, fontHash := resolveParsedCJKFont(cjkFontPath)
+	roundedSize := int(math.Round(size))
+	cacheKey := fmt.Sprintf("%s|%s|%d|%d", fontHash, text, roundedSize, angle)
+
+	if c != nil {
+		c.mu.Lock()
+		if cached, ok := c.entries[cacheKey]; ok {
+			c.mu.Unlock()
+			return cached, nil
+		}
+		c.mu.Unlock()
+	}
+
+	face, closer, err := loadWatermarkFaceFromParsed(parsed, text, float64(roundedSize))
+	if err != nil {
+		return nil, err
+	}
+	if closer != nil {
+		defer closer()
+	}
+	tile := renderTextTile(text, face)
+	rotated := imaging.Rotate(tile, -float64(angle), color.NRGBA{0, 0, 0, 0})
+
+	if c != nil {
+		c.mu.Lock()
+		if _, exists := c.entries[cacheKey]; !exists {
+			if len(c.order) >= maxCachedWatermarkTiles {
+				evict := c.order[0]
+				c.order = c.order[1:]
+				delete(c.entries, evict)
+			}
+			c.entries[cacheKey] = rotated
+			c.order = append(c.order, cacheKey)
+		}
+		c.mu.Unlock()
+	}
+	return rotated, nil
+}
 
 // ErrCJKFontUnavailable is returned when non-ASCII watermark text cannot be rendered because
 // no TrueType CJK font is available on the host or configured via cjkFontPath.
@@ -68,7 +122,13 @@ func isTIFFImage(mimeType, filename string) bool {
 // WatermarkImageWithFont renders a diagonal single or tiled semi-transparent watermark onto a
 // PNG, JPEG, or WebP image using pure-Go opentype + disintegration/imaging.
 // Fails closed if text contains non-ASCII runes and no TrueType CJK font is available.
-func WatermarkImageWithFont(ctx context.Context, req docpreview.ImageWatermarkRequest, cjkFontPath string) (docpreview.ImageWatermarkResult, error) {
+func WatermarkImageWithFont(ctx context.Context, req docpreview.ImageWatermarkRequest, cjkFontPath string) (res docpreview.ImageWatermarkResult, retErr error) {
+	return watermarkImageWithFont(ctx, req, cjkFontPath, nil)
+}
+
+func watermarkImageWithFont(ctx context.Context, req docpreview.ImageWatermarkRequest, cjkFontPath string, tileCache *watermarkTileCache) (res docpreview.ImageWatermarkResult, retErr error) {
+	defer recoverEnginePanic("WatermarkImageWithFont", &retErr)
+
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -124,16 +184,10 @@ func WatermarkImageWithFont(ctx context.Context, req docpreview.ImageWatermarkRe
 		scaledSize = math.Max(12, scaledSize*(minSide/480.0))
 	}
 
-	face, closer, err := loadWatermarkFace(text, cjkFontPath, scaledSize)
+	rotated, err := tileCache.getOrRender(text, cjkFontPath, scaledSize, angle)
 	if err != nil {
 		return docpreview.ImageWatermarkResult{}, err
 	}
-	if closer != nil {
-		defer closer()
-	}
-
-	tile := renderTextTile(text, face)
-	rotated := imaging.Rotate(tile, -float64(angle), color.NRGBA{0, 0, 0, 0})
 
 	dst := imaging.Clone(src)
 	rb := rotated.Bounds()
@@ -181,22 +235,18 @@ func WatermarkImageWithFont(ctx context.Context, req docpreview.ImageWatermarkRe
 	}, nil
 }
 
-func loadWatermarkFace(text, cjkFontPath string, size float64) (font.Face, func(), error) {
-	ttfBytes, _ := resolveCJKFont(cjkFontPath)
-	if len(ttfBytes) > 0 {
-		parsed, err := opentype.Parse(ttfBytes)
-		if err == nil {
-			face, fErr := opentype.NewFace(parsed, &opentype.FaceOptions{
-				Size:    size,
-				DPI:     96,
-				Hinting: font.HintingFull,
-			})
-			if fErr == nil {
-				return face, func() {
-					// Release opentype face resources after tile rasterization.
-					_ = face.Close()
-				}, nil
-			}
+func loadWatermarkFaceFromParsed(parsed *opentype.Font, text string, size float64) (font.Face, func(), error) {
+	if parsed != nil {
+		face, fErr := opentype.NewFace(parsed, &opentype.FaceOptions{
+			Size:    size,
+			DPI:     96,
+			Hinting: font.HintingFull,
+		})
+		if fErr == nil {
+			return face, func() {
+				// Release opentype face resources after tile rasterization.
+				_ = face.Close()
+			}, nil
 		}
 	}
 	if containsNonASCII(text) {
