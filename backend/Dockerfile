@@ -21,7 +21,11 @@ RUN set -a && . ./tools/go.env \
     && GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -mod=readonly -trimpath -buildvcs=false \
     -ldflags='-w' -o /src/dist/kanri ./cmd/server
 
+FROM --platform=$BUILDPLATFORM alpine:3.23 AS fonts
+RUN apk add --no-cache font-droid-nonlatin
+
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+COPY --from=fonts /usr/share/fonts/droid /usr/share/fonts/droid
 COPY --from=build /src/dist/kanri /kanri
 EXPOSE 30000
 ENTRYPOINT ["/kanri"]

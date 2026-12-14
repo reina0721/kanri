@@ -47,6 +47,7 @@
 | [ISS-029](#iss-029-ci-缺少-pr-门禁与前端静态检查发布未产出签名更新源且容器指标仅回环监听) | `P2` | `ops` / `ci` | `backend`, `console`, `web`, `deploy` | `fixed` | GitHub Workflows 仅监听 `push` 到 `main`/标签，PR 无自动检查且未跑前端 Lint/Knip；发布流程未启用 `-audit` 与 `-publish-feed`；`/metrics` 硬限回环地址导致容器外 Prometheus 无法采集 |
 | [ISS-030](#iss-030-对象存储缺少位置归属头像脱离拓扑声明且实时网关缓存路由过早求值失效) | `P1` | `architecture` / `bug` | `backend` | `fixed` | `storage_blobs` 未记录物理 `storeId`，热切对象存储即导致旧文件 404 与假去重；`profiles` 头像未声明 `KindBlob` 脱离拓扑与 GC；`realtime/gateway` 装配期提前求值缓存路由恒获 `nil` |
 | [ISS-031](#iss-031-s3-对象存储强制浏览器跨域直传无同源中继导致-web-端无法上传任何文件) | `P0` | `architecture` / `bug` / `ux` | `backend`, `web`, `console` | `fixed` | 使用 S3 兼容对象存储（RustFS/MinIO/SeaweedFS/R2 等）时，新建在线文档正常，但 Web 端上传任何文件均触发跨域 CORS 预检拦截并报错 `Failed to fetch`；缺失同源流式中继通道、分片 `UploadPart` 代理、动态传输模式策略及 `publicBaseUrl` 接线 |
+| [ISS-032](#iss-032-大文件上传超时与上游策略报错失真图片预览无中文字体及多后缀预览缺失) | `P0` | `architecture` / `bug` / `ux` | `backend`, `web`, `deploy` | `fixed` | 大文件上传完成因 30s 写超时、S3 `http.Client.Timeout` 强杀流、本地二次全量扫描复制及上游 4xx/5xx 笼统报错导致失败并提示失真；无 CJK 字体或幽灵秒传与 `application/octet-stream` MIME 污染导致图片及多后缀文件预览失败 |
 
 ---
 
@@ -57,6 +58,27 @@
 ---
 
 ## 已完成清单
+
+### ISS-032 大文件上传超时与上游策略报错失真、图片预览无中文字体及多后缀预览缺失
+
+- **状态**：`fixed`（2026-12-14）
+- **级别**：`P0`（大文件上传与核心图片/多格式文件预览阻断）
+- **影响端**：`backend`、`web`、`deploy`
+- **发现日期**：2026-12-14
+- **复现现象**：
+  - 上传大文件（如 166 MiB `download.zip`）时，在分片中继或 `POST /api/v1/storage/uploads/{uploadId}/complete` 阶段失败，队列仅展示笼统的「文件存储服务暂时不可用」，无法区分超时、上游对象存储大小/权限/容量限制或分片策略错误，且后端缺少结构化排查日志。
+  - 上传 `image/png` 等图片后在线预览区域仅展示「预览内容加载失败」，无具体原因与下载兜底；分享页、历史版本预览页及其他常见后缀文件（TIFF、SVG、GIF/BMP、ZIP、专业格式 `.heic`/`.psd`/`.raw`、超大文本等）存在预览能力缺失或 MIME 被前端写死为 `application/octet-stream` 污染。
+- **修复摘要**：
+  - **大文件流式传输、超时与 O(1) 提交重构**：验证并锁定 `httpsnoop` 与中间件链对 `http.ResponseController` 的 `Unwrap()` 保留；在 `storage.quotas` 新增可热配的 `uploadTimeoutSeconds`（默认 600 秒，范围 30–3600），将 `POST /api/v1/storage/uploads/{uploadId}/complete` 标记为 `Streaming: true` 并在全部上传/流式路由动态应用超时截止时间；移除 `s3driver` 整包 `http.Client.Timeout` 改用 `ResponseHeaderTimeout: 180s`、修复 `GetObject` 并发闸门提前释放并规范化 `CompleteMultipart` ETag 引号；在 `contracts/infra/objectstore` 扩展 `Mover` 契约与 `ObjectInfo.SHA256`，`localdriver` 实现未加密对象 O(1) 原子重命名与已知摘要免二次全盘扫盘；`StatBlobs` 与 `CreateUploadSession` 补齐物理 `HeadObject` 核验以自愈幽灵秒传记录。
+  - **上游存储策略错误分类与端到端诊断**：在 `contracts/infra/objectstore` 新增 `StorageError` 及细粒度哨兵错误（`ErrEntityTooLarge`/`ErrEntityTooSmall`/`ErrAccessDenied`/`ErrStorageFull`/`ErrMultipartInvalid`/`ErrTimeout`/`ErrThrottled`），`observedBlobStore` 对 4xx 上游策略拒绝不计入熔断器故障；`s3driver`/`localdriver` 与 `blobs` 路由将其映射为精确 HTTP 状态码、5 语种人类可读提示及结构化 `slog` 日志（含驱动、操作、上游状态码、错误码与请求 ID）；Web 端 `uploadManager` / `UploadQueuePanel` 解析后端 JSON 与 S3 XML 错误体，多行完整展示真实失败原因并记录控制台诊断日志。
+  - **Alpine CJK 字体、MIME 污染修复与多后缀预览齐平**：后端全部容器镜像预装 Apache-2.0 `font-droid-nonlatin` 字体，纯 Go 字体引擎新增 `.ttc` Face-0 SFNT 抽取与递归目录扫描，并向下暴露 `docpreview.ErrFontUnavailable`；预览闸口对历史 `application/octet-stream` 记录按后缀动态修正内联 MIME、对内联 SVG 施加沙箱 CSP、支持 GIF/BMP/TIFF 解码及 TIFF→PNG 在线转码，并在工作区遵循管理员 `failClosedOnWatermarkError` 策略（分享端继续严格 fail-closed）；Web 端消除上传 `application/octet-stream` 污染，为 `ImageLightbox` 与音视频播放器补齐 HTTP/解码失败诊断与下载兜底，在 `ShareLandingPage` 与 `VersionPreviewModal` 接入 `ZipPreviewViewer`，为 `.heic`/`.psd`/`.raw` 与超 4 MiB 纯文本补齐友好引导与下载入口。
+- **验收标准**：
+  - [x] `http.ResponseController` 超时续期经中间件回归测试锁定；`uploadTimeoutSeconds` 可热配且 `complete` 路由支持长流式提交；`s3driver` 无整包超时误杀且 `localdriver` 支持 O(1) 原子提交。
+  - [x] 上游存储 413/403/507/400/504/429 策略与基础设施错误具备端到端清晰中文/五语文案、后端结构化 `slog` 日志及熔断器 4xx 隔离。
+  - [x] `StatBlobs` / `CreateUploadSession` 遇物理缺失自动自愈幽灵秒传记录；Alpine 容器内嵌 CJK 字体并支持 `.ttc` 抽取，水印图片预览恢复正常。
+  - [x] 修复 MIME 污染、补齐 TIFF/SVG/GIF/BMP/ZIP/音视频/大文本/专业格式预览与错误诊断，并通过 Go、Web、Console、契约锁与文档门禁。
+
+---
 
 ### ISS-031 S3 对象存储强制浏览器跨域直传、无同源中继导致 Web 端无法上传任何文件
 

@@ -166,6 +166,14 @@ func renderDocumentCard(ext string, w, h int) image.Image {
 		accent = color.RGBA{R: 124, G: 58, B: 237, A: 255}
 	case ".epub":
 		accent = color.RGBA{R: 13, G: 148, B: 136, A: 255}
+	case ".svg", ".avif", ".heic", ".heif", ".ico", ".psd":
+		accent = color.RGBA{R: 219, G: 39, B: 119, A: 255}
+	case ".zip", ".tar", ".gz", ".tgz", ".7z", ".rar":
+		accent = color.RGBA{R: 202, G: 138, B: 4, A: 255}
+	case ".mp4", ".webm", ".mov", ".mkv", ".m4v", ".ogv":
+		accent = color.RGBA{R: 79, G: 70, B: 229, A: 255}
+	case ".mp3", ".wav", ".ogg", ".opus", ".flac", ".m4a", ".aac":
+		accent = color.RGBA{R: 8, G: 145, B: 178, A: 255}
 	}
 	draw.Draw(canvas, canvas.Bounds(), &image.Uniform{C: bg}, image.Point{}, draw.Src)
 	barH := max(h/6, 12)

@@ -249,11 +249,21 @@
     "newNamePlaceholder": "輸入新的檔名",
     "foldersCreating": "正在建立資料夾結構...",
     "directCorsError": "瀏覽器直傳物件儲存遭到跨域（CORS）或網路策略攔截。請在管理台將上傳傳輸模式設為「proxy（伺服端中繼）」或「auto（自動回退）」，或為 S3 儲存桶設定允許 PUT 與 Content-Type 的 CORS 規則。",
-    "directMissingEtag": "物件儲存直傳未暴露 ETag 回應標頭（S3 CORS 缺少 ExposeHeaders: ETag），無法完成分片合併。請在管理台切換為「proxy / auto」模式，或在 S3 CORS 中放行 ETag 回應標頭。"
+    "directMissingEtag": "物件儲存直傳未暴露 ETag 回應標頭（S3 CORS 缺少 ExposeHeaders: ETag），無法完成分片合併。請在管理台切換為「proxy / auto」模式，或在 S3 CORS 中放行 ETag 回應標頭。",
+    "storagePolicySizeLimit": "檔案儲存伺服器原則拒絕了此次上傳：檔案或分片超出儲存端允許的最大大小（{{detail}}）。",
+    "storagePolicyMinSize": "上傳分片大小小於檔案儲存伺服器要求的最小分片限制（{{detail}}）。",
+    "storageAccessDenied": "檔案儲存伺服器拒絕存取（{{detail}}），請檢查儲存貯體原則、憑證金鑰或 CORS 設定。",
+    "storageFull": "檔案儲存伺服器磁碟空間不足或已達容量配額上限（{{detail}}）。",
+    "storageThrottled": "檔案儲存伺服器觸發限流，請稍後重試。",
+    "storageTimeout": "閘道器或檔案儲存伺服器寫入／合片逾時，請重試或在管理主控台調大 storage.quotas.uploadTimeoutSeconds。",
+    "proxyPayloadTooLarge": "上傳被反向代理或檔案伺服器以 HTTP 413（請求體過大）拒絕，請檢查代理請求大小限制與儲存原則。"
   },
   "viewer": {
     "streamDenied": "預覽連結已過期或無權存取。",
     "previewLoadFailed": "預覽內容載入失敗。",
+    "previewNotFound": "檔案儲存中找不到該檔案實體（HTTP 404），重新上傳該檔案即可自動補全修復。",
+    "unsupportedBrowserCodec": "檔案已成功讀取，但目前瀏覽器不支援解碼此格式（{{contentType}}），請下載原檔於本機檢視。",
+    "unrenderableImageHint": "瀏覽器不支援直接算繪此專業圖片格式（如 HEIC / PSD / RAW），請下載原檔使用本機軟體檢視。",
     "emptyFile": "此檔案為空。",
     "editDoc": "線上編輯",
     "saveDoc": "儲存並更新最新版",

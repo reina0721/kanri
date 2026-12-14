@@ -2,6 +2,7 @@ package s3driver
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -500,5 +502,139 @@ func TestS3DriverRelayUploadPartNonSeekableCopySourceAndPublicBaseURL(t *testing
 	_ = out.Body.Close()
 	if string(gotBytes) != "PART1-PART2" {
 		t.Fatalf("assembled relayed multipart = %q, want PART1-PART2", gotBytes)
+	}
+}
+
+type cancelingGate struct {
+	finished atomic.Bool
+}
+
+func (g *cancelingGate) Begin(parent context.Context) (context.Context, func(bool), error) {
+	ctx, cancel := context.WithCancel(parent)
+	return ctx, func(bool) {
+		g.finished.Store(true)
+		cancel()
+	}, nil
+}
+
+func TestS3DriverGatedGetObjectBodySurvivesUntilClose(t *testing.T) {
+	srv, _ := newMockS3(t, "gated-bucket")
+	gate := &cancelingGate{}
+	st := New(Options{
+		Endpoint:        srv.URL,
+		Bucket:          "gated-bucket",
+		Region:          "auto",
+		AccessKeyID:     "AKIAEXAMPLE",
+		SecretAccessKey: "SECRETEXAMPLE",
+		PathStyle:       true,
+		HTTPClient:      srv.Client(),
+		Gate:            gate,
+	})
+	payload := strings.Repeat("image-bytes-", 1024)
+	if _, err := st.PutObject(t.Context(), objectstore.PutInput{
+		Key:         "blobs/test.png",
+		Body:        strings.NewReader(payload),
+		Size:        int64(len(payload)),
+		ContentType: "image/png",
+	}); err != nil {
+		t.Fatalf("PutObject: %v", err)
+	}
+	gate.finished.Store(false)
+	out, err := st.GetObject(t.Context(), objectstore.GetInput{Key: "blobs/test.png"})
+	if err != nil {
+		t.Fatalf("GetObject: %v", err)
+	}
+	if gate.finished.Load() {
+		t.Fatal("dependency gate finished before GetObject body was closed (would cancel stream)")
+	}
+	got, err := io.ReadAll(out.Body)
+	if err != nil {
+		t.Fatalf("reading GetObject body failed: %v", err)
+	}
+	if string(got) != payload {
+		t.Fatalf("body length mismatch: got %d want %d", len(got), len(payload))
+	}
+	if err := out.Body.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if !gate.finished.Load() {
+		t.Fatal("dependency gate was not released on GetObject Body.Close()")
+	}
+}
+
+func TestS3DriverMapsPolicyErrorsAndQuotesMultipartETags(t *testing.T) {
+	var seenCompleteBody string
+	errorCases := map[string]struct {
+		status   int
+		xmlCode  string
+		xmlMsg   string
+		sentinel error
+	}{
+		"too-large": {http.StatusBadRequest, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed object size.", objectstore.ErrEntityTooLarge},
+		"too-small": {http.StatusBadRequest, "EntityTooSmall", "Your proposed upload is smaller than the minimum allowed object size.", objectstore.ErrEntityTooSmall},
+		"denied":    {http.StatusForbidden, "AccessDenied", "Bucket policy denied PutObject.", objectstore.ErrAccessDenied},
+		"full":      {http.StatusInsufficientStorage, "QuotaExceeded", "Bucket quota exceeded.", objectstore.ErrStorageFull},
+		"throttled": {http.StatusServiceUnavailable, "SlowDown", "Please reduce your request rate.", objectstore.ErrThrottled},
+		"bad-part":  {http.StatusBadRequest, "InvalidPart", "One or more of the specified parts could not be found.", objectstore.ErrMultipartInvalid},
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimPrefix(r.URL.Path, "/err-bucket/")
+		if r.Method == http.MethodPost && r.URL.Query().Get("uploadId") != "" {
+			raw, _ := io.ReadAll(r.Body)
+			seenCompleteBody = string(raw)
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUploadResult><ETag>"final-etag"</ETag></CompleteMultipartUploadResult>`)
+			return
+		}
+		if tc, ok := errorCases[key]; ok {
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(tc.status)
+			_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>%s</Code><Message>%s</Message></Error>`, tc.xmlCode, tc.xmlMsg)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	baseTransport := &http.Transport{ResponseHeaderTimeout: 10 * time.Second}
+	clientWithShortHeader := &http.Client{Transport: baseTransport, Timeout: 30 * time.Second}
+	st := New(Options{
+		Endpoint:        srv.URL,
+		Bucket:          "err-bucket",
+		Region:          "auto",
+		AccessKeyID:     "AKIA",
+		SecretAccessKey: "SECRET",
+		PathStyle:       true,
+		HTTPClient:      clientWithShortHeader,
+	})
+	if baseTransport.ResponseHeaderTimeout != 10*time.Second {
+		t.Fatal("s3driver mutated caller's shared http.Transport")
+	}
+
+	for key, tc := range errorCases {
+		_, err := st.PutObject(t.Context(), objectstore.PutInput{
+			Key:         key,
+			Body:        strings.NewReader("payload"),
+			Size:        7,
+			ContentType: "application/octet-stream",
+		})
+		if !errors.Is(err, tc.sentinel) {
+			t.Fatalf("%s: expected errors.Is(%v), got %v", key, tc.sentinel, err)
+		}
+		var se *objectstore.StorageError
+		if !errors.As(err, &se) || se.UpstreamCode != tc.xmlCode || se.UpstreamMessage != tc.xmlMsg {
+			t.Fatalf("%s: expected structured StorageError(%s, %s), got %+v", key, tc.xmlCode, tc.xmlMsg, se)
+		}
+	}
+
+	if _, err := st.CompleteMultipart(t.Context(), "multipart-obj", "up-1", []objectstore.CompletedPart{
+		{PartNumber: 1, ETag: "abc123"},
+	}); err != nil {
+		t.Fatalf("CompleteMultipart: %v", err)
+	}
+	if !strings.Contains(seenCompleteBody, `<ETag>"abc123"</ETag>`) && !strings.Contains(seenCompleteBody, `<ETag>&#34;abc123&#34;</ETag>`) {
+		t.Fatalf("expected quoted ETag in CompleteMultipart XML, got: %s", seenCompleteBody)
 	}
 }

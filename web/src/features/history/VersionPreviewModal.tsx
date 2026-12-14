@@ -23,7 +23,9 @@ import {
   isMarkdownFile,
   isOfficeFile,
   isPdfFile,
+  isUnrenderableImageFile,
   isVideoFile,
+  isZipFile,
 } from '@/lib/capabilities'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { Loader2 } from 'lucide-react'
@@ -42,6 +44,9 @@ const EmailArchiveViewer = lazy(() =>
 )
 const EpubBookViewer = lazy(() =>
   import('@/features/preview/EpubBookViewer').then((m) => ({ default: m.EpubBookViewer })),
+)
+const ZipPreviewViewer = lazy(() =>
+  import('@/features/preview/ZipPreviewViewer').then((m) => ({ default: m.ZipPreviewViewer })),
 )
 
 interface VersionPreviewModalProps {
@@ -261,10 +266,26 @@ export function VersionPreviewModal({
                     disableTextSelection={!previewSession.canDownload}
                   />
                 </Suspense>
+              ) : isZipFile(previewSession.mimeType, node.name) ? (
+                <Suspense
+                  fallback={
+                    <div className="flex justify-center py-14">
+                      <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                    </div>
+                  }
+                >
+                  <ZipPreviewViewer
+                    src={resolveApiUrl(previewSession.streamUrl)}
+                    filename={node.name}
+                    sizeBytes={previewSession.sizeBytes}
+                    canDownload={previewSession.canDownload}
+                  />
+                </Suspense>
               ) : isAudioFile(node.name, previewSession.mimeType, previewSession.previewKind) ? (
                 <div className="flex justify-center py-10">
                   <audio
                     controls
+                    crossOrigin="use-credentials"
                     controlsList={previewSession.canDownload ? undefined : 'nodownload'}
                     src={resolveApiUrl(previewSession.streamUrl)}
                     className="w-full max-w-lg"
@@ -274,6 +295,7 @@ export function VersionPreviewModal({
                 <div className="flex justify-center bg-black/90 p-2 rounded-lg">
                   <video
                     controls
+                    crossOrigin="use-credentials"
                     controlsList={previewSession.canDownload ? undefined : 'nodownload'}
                     src={resolveApiUrl(previewSession.streamUrl)}
                     className="max-h-[65vh] max-w-full rounded"
@@ -281,7 +303,9 @@ export function VersionPreviewModal({
                 </div>
               ) : (
                 <p className="py-12 text-center text-sm text-muted-foreground">
-                  {t('viewer.binaryPreviewHint')}
+                  {isUnrenderableImageFile(node.name, previewSession.mimeType)
+                    ? t('viewer.unrenderableImageHint')
+                    : t('viewer.binaryPreviewHint')}
                 </p>
               )}
             </WatermarkShield>

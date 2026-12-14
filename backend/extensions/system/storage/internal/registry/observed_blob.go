@@ -167,7 +167,12 @@ func (s *observedBlobStore) recordOutcome(started time.Time, err error) {
 		s.circuitOpenUntil.Store(0)
 		return
 	}
-	if errors.Is(err, objectstore.ErrNotFound) || errors.Is(err, objectstore.ErrInvalidKey) || errors.Is(err, context.Canceled) {
+	if errors.Is(err, objectstore.ErrNotFound) ||
+		errors.Is(err, objectstore.ErrInvalidKey) ||
+		errors.Is(err, objectstore.ErrEntityTooLarge) ||
+		errors.Is(err, objectstore.ErrEntityTooSmall) ||
+		errors.Is(err, objectstore.ErrMultipartInvalid) ||
+		errors.Is(err, context.Canceled) {
 		return
 	}
 	s.errOps.Add(1)

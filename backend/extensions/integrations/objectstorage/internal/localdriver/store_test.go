@@ -320,7 +320,31 @@ func TestLocalStoreImplementsPartUploader(t *testing.T) {
 	info, err := st.CompleteMultipart(t.Context(), initOut.Key, initOut.UploadID, []objectstore.CompletedPart{
 		{PartNumber: 1, ETag: etag},
 	})
-	if err != nil || info.Size != 10 {
+	if err != nil || info.Size != 10 || len(info.SHA256) != 64 {
 		t.Fatalf("CompleteMultipart = (%+v, %v)", info, err)
+	}
+
+	mover, ok := objectstore.AsMover(st)
+	if !ok {
+		t.Fatal("localdriver must implement objectstore.Mover")
+	}
+	moved, err := mover.MoveObject(t.Context(), initOut.Key, "blobs/final/local-pu", "text/plain")
+	if err != nil {
+		t.Fatalf("MoveObject: %v", err)
+	}
+	if moved.Size != 10 || moved.SHA256 != info.SHA256 {
+		t.Fatalf("unexpected moved info: %+v", moved)
+	}
+	if _, err := st.HeadObject(t.Context(), initOut.Key); !errors.Is(err, objectstore.ErrNotFound) {
+		t.Fatalf("expected source staging key removed after MoveObject, got %v", err)
+	}
+	out, err := st.GetObject(t.Context(), objectstore.GetInput{Key: "blobs/final/local-pu"})
+	if err != nil {
+		t.Fatalf("GetObject moved: %v", err)
+	}
+	got, _ := io.ReadAll(out.Body)
+	_ = out.Body.Close()
+	if string(got) != "chunk-data" {
+		t.Fatalf("moved bytes = %q, want chunk-data", got)
 	}
 }

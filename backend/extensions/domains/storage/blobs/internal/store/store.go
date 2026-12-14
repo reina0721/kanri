@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
@@ -174,6 +176,7 @@ type Store struct {
 	maxFileBytes int64
 	runtimeCfg   runtimecfg.Reader
 	gates        *IngestionGates
+	logger       *slog.Logger
 }
 
 func New(handle datastore.Handle, blobRouter objectstore.Router, signer *blobs.TokenSigner, clk clock.Source, maxFileBytes int64) *Store {
@@ -201,8 +204,28 @@ func (s *Store) SetIngestionGates(gates *IngestionGates) {
 	}
 }
 
+func (s *Store) SetLogger(log *slog.Logger) {
+	if s != nil {
+		s.logger = log
+	}
+}
+
+func (s *Store) logWarn(ctx context.Context, msg string, attrs ...any) {
+	if s != nil && s.logger != nil {
+		s.logger.WarnContext(ctx, msg, attrs...)
+	}
+}
+
 func (s *Store) effectiveMaxFileBytes(ctx context.Context) int64 {
 	return blobs.LoadQuotaSettings(ctx, s.runtimeCfg, s.maxFileBytes).GlobalMaxFileBytes
+}
+
+func (s *Store) EffectiveUploadTimeout(ctx context.Context) time.Duration {
+	secs := blobs.LoadQuotaSettings(ctx, s.runtimeCfg, s.maxFileBytes).UploadTimeoutSeconds
+	if secs < 30 {
+		secs = blobs.DefaultUploadTimeoutSeconds
+	}
+	return time.Duration(secs) * time.Second
 }
 
 func (s *Store) store() (datastore.Store, error) {
@@ -399,20 +422,47 @@ func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.
 			}
 		}
 	}
+	candidates := make([]blobDoc, 0, len(docs))
 	for _, d := range docs {
 		if d.Status == "gc_deleting" || d.Status == "quarantined" {
 			continue
 		}
-		if primaryID != "" && len(placementsByHash[d.SHA256]) > 0 && !placementsByHash[d.SHA256][primaryID] {
-			// Blob has explicit placements elsewhere but not on the active write pool yet:
-			// verify whether the active router (e.g., read_fallback group) can still serve it.
-			if objStore, oErr := s.objectStore(); oErr != nil {
-				continue
-			} else if _, hErr := objStore.HeadObject(ctx, d.ObjectKey); hErr != nil {
-				continue
+		candidates = append(candidates, d)
+	}
+	if len(candidates) == 0 {
+		return out, nil
+	}
+	objStore, oErr := s.objectStore()
+	if oErr != nil || objStore == nil {
+		// If object storage is currently unreachable, avoid claiming false instant-dedup hits.
+		return out, nil
+	}
+	// Verify physical object existence before advertising dedup hits so lost/migrated objects self-heal.
+	present := make([]bool, len(candidates))
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i, d := range candidates {
+		wg.Add(1)
+		go func(idx int, doc blobDoc) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if _, hErr := objStore.HeadObject(ctx, doc.ObjectKey); hErr == nil {
+				present[idx] = true
+			} else if errors.Is(hErr, objectstore.ErrNotFound) {
+				s.logWarn(ctx, "ghost blob detected during batch dedup check; forcing re-upload",
+					"sha256", doc.SHA256, "objectKey", doc.ObjectKey, "driver", objStore.DriverName(), "primaryStoreId", primaryID)
+			} else if primaryID != "" && len(placementsByHash[doc.SHA256]) > 0 && !placementsByHash[doc.SHA256][primaryID] {
+				s.logWarn(ctx, "dedup physical verification failed on alternate pool",
+					"sha256", doc.SHA256, "objectKey", doc.ObjectKey, "err", hErr)
 			}
+		}(i, d)
+	}
+	wg.Wait()
+	for i, d := range candidates {
+		if present[i] {
+			out[d.SHA256] = toBlobInfo(d)
 		}
-		out[d.SHA256] = toBlobInfo(d)
 	}
 	return out, nil
 }
@@ -653,12 +703,17 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 			return api.UploadSessionOut{}, api.ErrInvalidHash
 		}
 		expectedHash = norm
-		// Instant dedup check guarded against concurrent GC deletion.
+		// Instant dedup check guarded against concurrent GC deletion and missing physical objects.
 		if existing, found, err := s.resurrectExistingBlob(ctx, expectedHash, in.Now); err == nil && found && existing.SizeBytes == in.SizeBytes {
-			return api.UploadSessionOut{
-				AlreadyExists: true,
-				Blob:          &existing,
-			}, nil
+			if _, headErr := objects.HeadObject(ctx, existing.ObjectKey); headErr == nil {
+				return api.UploadSessionOut{
+					AlreadyExists: true,
+					Blob:          &existing,
+				}, nil
+			} else {
+				s.logWarn(ctx, "ghost blob detected during upload dedup; opening upload session to self-heal",
+					"sha256", existing.SHA256, "objectKey", existing.ObjectKey, "driver", objects.DriverName(), "err", headErr)
+			}
 		}
 	}
 	// Zero-byte file fast path: directly commit empty blob without upload roundtrip.
@@ -952,31 +1007,65 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 	if err != nil {
 		return api.BlobInfo{}, err
 	}
+	var (
+		assembledInfo objectstore.ObjectInfo
+		hasAssembled  bool
+	)
 	if doc.Mode == api.UploadModeMultipart {
 		osParts := make([]objectstore.CompletedPart, 0, len(parts))
 		for _, p := range parts {
 			osParts = append(osParts, objectstore.CompletedPart{PartNumber: p.PartNumber, ETag: p.ETag})
 		}
-		if _, err := objects.CompleteMultipart(ctx, doc.StagingKey, doc.ProviderUploadID, osParts); err != nil {
-			return api.BlobInfo{}, err
+		info, mpErr := objects.CompleteMultipart(ctx, doc.StagingKey, doc.ProviderUploadID, osParts)
+		if mpErr != nil {
+			s.logWarn(ctx, "multipart upload completion failed",
+				"uploadId", uploadID, "driver", objects.DriverName(), "storeId", doc.StoreID,
+				"parts", len(osParts), "expectedSize", doc.ExpectedSizeBytes, "err", mpErr)
+			return api.BlobInfo{}, mpErr
+		}
+		assembledInfo = info
+		hasAssembled = true
+	} else {
+		if hi, hErr := objects.HeadObject(ctx, doc.StagingKey); hErr == nil {
+			assembledInfo = hi
+			hasAssembled = true
 		}
 	}
 
-	// Stream the staging object to verify exact size & SHA-256 hash.
-	obj, err := objects.GetObject(ctx, objectstore.GetInput{Key: doc.StagingKey})
-	if err != nil {
-		if errors.Is(err, objectstore.ErrNotFound) {
-			return api.BlobInfo{}, api.ErrNotFound
+	var (
+		actualHash string
+		n          int64
+	)
+	// Fast path: when the driver already computed the full plaintext SHA-256 during write/assembly
+	// (e.g. localdriver) and no security ingestion gate needs to re-read bytes, avoid a redundant
+	// full-file disk pass before CAS promotion.
+	if hasAssembled && assembledInfo.SHA256 != "" && assembledInfo.Size >= 0 && (s.gates == nil || !s.gates.HasGates()) {
+		actualHash = assembledInfo.SHA256
+		n = assembledInfo.Size
+	} else {
+		// Stream the staging object to verify exact size & SHA-256 hash.
+		obj, err := objects.GetObject(ctx, objectstore.GetInput{Key: doc.StagingKey})
+		if err != nil {
+			if errors.Is(err, objectstore.ErrNotFound) {
+				return api.BlobInfo{}, api.ErrNotFound
+			}
+			s.logWarn(ctx, "failed to read staged upload for SHA-256 verification",
+				"uploadId", uploadID, "driver", objects.DriverName(), "storeId", doc.StoreID,
+				"stagingKey", doc.StagingKey, "err", err)
+			return api.BlobInfo{}, err
 		}
-		return api.BlobInfo{}, err
+		hasher := sha256.New()
+		var copyErr error
+		n, copyErr = io.Copy(hasher, obj.Body)
+		_ = obj.Body.Close() // best-effort release after read completes or aborts
+		if copyErr != nil {
+			s.logWarn(ctx, "failed while hashing staged upload stream",
+				"uploadId", uploadID, "driver", objects.DriverName(), "storeId", doc.StoreID,
+				"bytesRead", n, "expectedSize", doc.ExpectedSizeBytes, "err", copyErr)
+			return api.BlobInfo{}, copyErr
+		}
+		actualHash = hex.EncodeToString(hasher.Sum(nil))
 	}
-	hasher := sha256.New()
-	n, copyErr := io.Copy(hasher, obj.Body)
-	_ = obj.Body.Close() // best-effort release after read completes or aborts
-	if copyErr != nil {
-		return api.BlobInfo{}, copyErr
-	}
-	actualHash := hex.EncodeToString(hasher.Sum(nil))
 	if n > s.effectiveMaxFileBytes(ctx) {
 		_ = objects.DeleteObject(ctx, doc.StagingKey)
 		return api.BlobInfo{}, api.ErrSizeExceeded
@@ -1015,17 +1104,35 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 	}
 
 	finalKey := blobs.ObjectKeyForHash(actualHash)
-	// Write immutable CAS object if not already present (prefer intra-store server-side CopyObject).
+	movedStaging := false
+	// Promote staging object to immutable CAS key if not already present.
+	// Prefer O(1) atomic MoveObject (local unencrypted), then intra-store server-side CopyObject.
 	if _, headErr := objects.HeadObject(ctx, finalKey); headErr != nil {
-		copied := false
-		if cp, ok := objectstore.AsCopier(objects); ok {
-			if _, cpErr := cp.CopyObject(ctx, doc.StagingKey, finalKey, doc.MIMEType); cpErr == nil {
-				copied = true
+		promoted := false
+		if mv, ok := objectstore.AsMover(objects); ok {
+			if _, mvErr := mv.MoveObject(ctx, doc.StagingKey, finalKey, doc.MIMEType); mvErr == nil {
+				promoted = true
+				movedStaging = true
+			} else if !errors.Is(mvErr, objectstore.ErrMoveUnsupported) {
+				s.logWarn(ctx, "atomic MoveObject failed during upload promotion; falling back to copy",
+					"uploadId", uploadID, "driver", objects.DriverName(), "stagingKey", doc.StagingKey, "finalKey", finalKey, "err", mvErr)
 			}
 		}
-		if !copied {
+		if !promoted {
+			if cp, ok := objectstore.AsCopier(objects); ok {
+				if _, cpErr := cp.CopyObject(ctx, doc.StagingKey, finalKey, doc.MIMEType); cpErr == nil {
+					promoted = true
+				} else {
+					s.logWarn(ctx, "server-side CopyObject failed during upload promotion; falling back to stream put",
+						"uploadId", uploadID, "driver", objects.DriverName(), "stagingKey", doc.StagingKey, "finalKey", finalKey, "err", cpErr)
+				}
+			}
+		}
+		if !promoted {
 			stageRead, readErr := objects.GetObject(ctx, objectstore.GetInput{Key: doc.StagingKey})
 			if readErr != nil {
+				s.logWarn(ctx, "failed to open staging object for fallback CAS copy",
+					"uploadId", uploadID, "driver", objects.DriverName(), "stagingKey", doc.StagingKey, "err", readErr)
 				return api.BlobInfo{}, readErr
 			}
 			_, putErr := objects.PutObject(ctx, objectstore.PutInput{
@@ -1036,11 +1143,15 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 			})
 			_ = stageRead.Body.Close() // best-effort release after read completes or aborts
 			if putErr != nil {
+				s.logWarn(ctx, "failed to write final CAS object during upload completion",
+					"uploadId", uploadID, "driver", objects.DriverName(), "finalKey", finalKey, "sizeBytes", n, "err", putErr)
 				return api.BlobInfo{}, putErr
 			}
 		}
 	}
-	_ = objects.DeleteObject(ctx, doc.StagingKey)
+	if !movedStaging {
+		_ = objects.DeleteObject(ctx, doc.StagingKey)
+	}
 
 	if quarantineReason != "" {
 		if qErr := s.upsertQuarantinedBlob(ctx, actualHash, finalKey, n, doc.MIMEType, doc.AccountID, quarantineReason, now); qErr != nil {

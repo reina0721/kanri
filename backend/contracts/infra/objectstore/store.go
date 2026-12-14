@@ -14,7 +14,71 @@ var (
 	ErrInvalidKey        = errors.New("invalid object key")
 	ErrUnavailable       = errors.New("object storage unavailable")
 	ErrOwnershipMismatch = errors.New("object ownership mismatch")
+	ErrEntityTooLarge    = errors.New("object exceeds storage provider size limit")
+	ErrEntityTooSmall    = errors.New("object or part is smaller than storage provider minimum")
+	ErrAccessDenied      = errors.New("object storage access denied")
+	ErrStorageFull       = errors.New("object storage capacity exceeded")
+	ErrMultipartInvalid  = errors.New("invalid or expired multipart upload state")
+	ErrTimeout           = errors.New("object storage operation timed out")
+	ErrThrottled         = errors.New("object storage rate limited")
+	ErrMoveUnsupported   = errors.New("atomic object move unsupported")
 )
+
+// StorageError preserves structured upstream file-server/storage diagnostics while matching
+// semantic sentinel errors via errors.Is so callers can log full details and surface clear messages.
+type StorageError struct {
+	Sentinel        error
+	Driver          string
+	Operation       string
+	HTTPStatus      int
+	UpstreamCode    string
+	UpstreamMessage string
+	Cause           error
+}
+
+func (e *StorageError) Error() string {
+	if e == nil {
+		return ""
+	}
+	var b strings.Builder
+	if e.Driver != "" {
+		b.WriteString(e.Driver)
+		if e.Operation != "" {
+			b.WriteByte('.')
+			b.WriteString(e.Operation)
+		}
+		b.WriteString(": ")
+	}
+	if e.Sentinel != nil {
+		b.WriteString(e.Sentinel.Error())
+	} else {
+		b.WriteString("object storage error")
+	}
+	if e.UpstreamCode != "" {
+		b.WriteString(" (code=")
+		b.WriteString(e.UpstreamCode)
+		b.WriteByte(')')
+	}
+	if e.UpstreamMessage != "" {
+		b.WriteString(": ")
+		b.WriteString(e.UpstreamMessage)
+	}
+	return b.String()
+}
+
+func (e *StorageError) Unwrap() []error {
+	if e == nil {
+		return nil
+	}
+	var errs []error
+	if e.Sentinel != nil {
+		errs = append(errs, e.Sentinel)
+	}
+	if e.Cause != nil && e.Cause != e.Sentinel {
+		errs = append(errs, e.Cause)
+	}
+	return errs
+}
 
 // ValidObjectKey rejects traversal segments, leading slashes, backslashes, query/fragment delimiters, and control bytes.
 func ValidObjectKey(key string) bool {
@@ -45,6 +109,7 @@ type ObjectInfo struct {
 	Key          string
 	Size         int64
 	ETag         string
+	SHA256       string // Populated only when the driver cryptographically computed the full plaintext SHA-256.
 	ContentType  string
 	LastModified time.Time
 }
@@ -150,6 +215,12 @@ type Copier interface {
 	CopyObject(ctx context.Context, srcKey, dstKey, contentType string) (ObjectInfo, error)
 }
 
+// Mover is an optional capability for atomic intra-store object relocation (e.g., O(1) local rename)
+// without re-copying bytes. Drivers that cannot relocate an object safely return ErrMoveUnsupported.
+type Mover interface {
+	MoveObject(ctx context.Context, srcKey, dstKey, contentType string) (ObjectInfo, error)
+}
+
 // BatchDeleter is an optional capability for deleting multiple objects in one batch round-trip.
 type BatchDeleter interface {
 	DeleteObjects(ctx context.Context, keys []string) (int, error)
@@ -195,6 +266,21 @@ func AsCopier(s Store) (Copier, bool) {
 	for s != nil {
 		if c, ok := s.(Copier); ok {
 			return c, true
+		}
+		u, ok := s.(interface{ Unwrap() Store })
+		if !ok {
+			break
+		}
+		s = u.Unwrap()
+	}
+	return nil, false
+}
+
+// AsMover locates an optional Mover through wrapper layers implementing Unwrap().
+func AsMover(s Store) (Mover, bool) {
+	for s != nil {
+		if m, ok := s.(Mover); ok {
+			return m, true
 		}
 		u, ok := s.(interface{ Unwrap() Store })
 		if !ok {

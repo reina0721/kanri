@@ -112,18 +112,22 @@ func ClassifyPreviewKind(filename, mimeType string) string {
 	switch ext {
 	case ".md", ".markdown", ".mdx":
 		return "markdown"
-	case ".txt", ".log", ".csv", ".tsv", ".ini", ".env":
+	case ".txt", ".log", ".csv", ".tsv", ".ini", ".env", ".conf", ".cfg", ".properties", ".gitignore":
 		return "text"
-	case ".go", ".ts", ".tsx", ".js", ".jsx", ".py", ".rs", ".java", ".c", ".cpp", ".h", ".hpp",
-		".cs", ".json", ".yaml", ".yml", ".toml", ".xml", ".html", ".css", ".scss", ".sql", ".sh", ".ps1", ".dockerfile":
+	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".java", ".kt", ".swift", ".rb", ".php",
+		".c", ".cpp", ".cc", ".h", ".hpp", ".cs", ".vue", ".svelte", ".graphql", ".gql", ".proto", ".tf",
+		".json", ".jsonl", ".ndjson", ".yaml", ".yml", ".toml", ".xml", ".html", ".htm", ".css", ".scss", ".less",
+		".sql", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".diff", ".patch", ".dockerfile":
 		return "code"
 	case ".pdf":
 		return "pdf"
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp", ".ico":
+	case ".png", ".jpg", ".jpeg", ".jfif", ".gif", ".webp", ".svg", ".avif", ".bmp", ".ico", ".tif", ".tiff":
 		return "image"
-	case ".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac":
+	case ".heic", ".heif", ".psd", ".ai", ".raw", ".cr2", ".nef", ".dng", ".arw":
+		return "binary"
+	case ".mp3", ".wav", ".ogg", ".oga", ".opus", ".flac", ".m4a", ".aac", ".weba":
 		return "audio"
-	case ".mp4", ".webm", ".mov", ".mkv":
+	case ".mp4", ".m4v", ".webm", ".ogv", ".mov", ".mkv":
 		return "video"
 	case ".doc", ".docx", ".docm", ".dotx", ".xls", ".xlsx", ".xlsm", ".xltx", ".ppt", ".pptx", ".pptm", ".ppsx", ".potx", ".odt", ".ods", ".odp", ".rtf", ".wps", ".et", ".dps":
 		return "office"
@@ -140,6 +144,10 @@ func ClassifyPreviewKind(filename, mimeType string) string {
 	case mime == "application/pdf":
 		return "pdf"
 	case strings.HasPrefix(mime, "image/"):
+		switch mime {
+		case "image/heic", "image/heif", "image/vnd.adobe.photoshop", "image/x-adobe-dng", "image/x-canon-cr2", "image/x-nikon-nef":
+			return "binary"
+		}
 		return "image"
 	case strings.HasPrefix(mime, "audio/"):
 		return "audio"
@@ -166,26 +174,94 @@ func IsTextPreviewKind(kind string) bool {
 func DefaultMIMEForName(filename string) string {
 	ext := strings.ToLower(path.Ext(filename))
 	switch ext {
-	case ".md", ".markdown":
+	case ".md", ".markdown", ".mdx":
 		return "text/markdown; charset=utf-8"
-	case ".txt", ".log":
+	case ".txt", ".log", ".ini", ".env", ".conf", ".cfg", ".properties", ".gitignore":
 		return "text/plain; charset=utf-8"
-	case ".json":
+	case ".json", ".jsonl", ".ndjson":
 		return "application/json; charset=utf-8"
 	case ".yaml", ".yml":
 		return "application/yaml; charset=utf-8"
+	case ".toml":
+		return "application/toml; charset=utf-8"
 	case ".csv":
 		return "text/csv; charset=utf-8"
+	case ".tsv":
+		return "text/tab-separated-values; charset=utf-8"
+	case ".xml":
+		return "application/xml; charset=utf-8"
+	case ".html", ".htm":
+		return "text/html; charset=utf-8"
+	case ".css", ".scss", ".less":
+		return "text/css; charset=utf-8"
+	case ".js", ".jsx", ".mjs", ".cjs":
+		return "text/javascript; charset=utf-8"
+	case ".ts", ".tsx", ".go", ".py", ".rs", ".java", ".kt", ".swift", ".rb", ".php",
+		".c", ".cpp", ".cc", ".h", ".hpp", ".cs", ".vue", ".svelte", ".graphql", ".gql",
+		".proto", ".tf", ".sql", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".diff", ".patch", ".dockerfile":
+		return "text/plain; charset=utf-8"
 	case ".pdf":
 		return "application/pdf"
 	case ".png":
 		return "image/png"
-	case ".jpg", ".jpeg":
+	case ".jpg", ".jpeg", ".jfif":
 		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
 	case ".webp":
 		return "image/webp"
 	case ".svg":
 		return "image/svg+xml"
+	case ".bmp":
+		return "image/bmp"
+	case ".ico":
+		return "image/x-icon"
+	case ".avif":
+		return "image/avif"
+	case ".tif", ".tiff":
+		return "image/tiff"
+	case ".heic":
+		return "image/heic"
+	case ".heif":
+		return "image/heif"
+	case ".psd":
+		return "image/vnd.adobe.photoshop"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	case ".ogg", ".oga":
+		return "audio/ogg"
+	case ".opus":
+		return "audio/opus"
+	case ".flac":
+		return "audio/flac"
+	case ".m4a":
+		return "audio/mp4"
+	case ".aac":
+		return "audio/aac"
+	case ".weba":
+		return "audio/webm"
+	case ".mp4", ".m4v":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".ogv":
+		return "video/ogg"
+	case ".mov":
+		return "video/quicktime"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".zip":
+		return "application/zip"
+	case ".tar":
+		return "application/x-tar"
+	case ".gz", ".tgz":
+		return "application/gzip"
+	case ".7z":
+		return "application/x-7z-compressed"
+	case ".rar":
+		return "application/vnd.rar"
 	case ".doc":
 		return "application/msword"
 	case ".docx", ".docm", ".dotx":

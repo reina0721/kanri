@@ -1,7 +1,8 @@
 import { createSHA256 } from 'hash-wasm'
 import pLimit from 'p-limit'
 import i18next from '@/lib/i18n'
-import { apiRequest, resolveApiUrl } from './client'
+import { inferBrowserMimeType } from '@/lib/capabilities'
+import { apiRequest, KanriApiError, resolveApiUrl, type ApiErrorBody } from './client'
 
 export interface BlobMeta {
   sha256: string
@@ -237,6 +238,219 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError'
 }
 
+class StoragePolicyRejectionError extends Error {
+  readonly isPolicyRejection = true
+  readonly status: number
+  readonly upstreamCode?: string
+
+  constructor(message: string, status: number, upstreamCode?: string) {
+    super(message)
+    this.name = 'StoragePolicyRejectionError'
+    this.status = status
+    this.upstreamCode = upstreamCode
+  }
+}
+
+function isStoragePolicyRejection(err: unknown): boolean {
+  if (err instanceof StoragePolicyRejectionError) return true
+  if (err instanceof KanriApiError) {
+    return (
+      err.status === 413 ||
+      err.status === 507 ||
+      err.code === 'blobs.size_exceeded' ||
+      err.code === 'blobs.storage_policy_size_limit' ||
+      err.code === 'blobs.storage_policy_min_size' ||
+      err.code === 'blobs.storage_full' ||
+      err.code === 'blobs.storage_access_denied'
+    )
+  }
+  return false
+}
+
+function extractXmlTag(xml: string, tag: string): string {
+  const m = xml.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i'))
+  return m?.[1]?.trim() ?? ''
+}
+
+function mapS3XmlPolicyError(code: string, message: string, status: number): StoragePolicyRejectionError | null {
+  switch (code) {
+    case 'EntityTooLarge':
+    case 'MaxMessageLengthExceeded':
+      return new StoragePolicyRejectionError(
+        i18next.t('upload.storagePolicySizeLimit', {
+          ns: 'kanri',
+          detail: message ? `${code}: ${message}` : code,
+          defaultValue:
+            'The file storage server rejected this upload because it exceeds the storage provider maximum size policy ({{detail}}).',
+        }),
+        status,
+        code,
+      )
+    case 'EntityTooSmall':
+      return new StoragePolicyRejectionError(
+        i18next.t('upload.storagePolicyMinSize', {
+          ns: 'kanri',
+          detail: message ? `${code}: ${message}` : code,
+          defaultValue:
+            'An upload chunk is smaller than the minimum part size enforced by the file storage server ({{detail}}).',
+        }),
+        status,
+        code,
+      )
+    case 'AccessDenied':
+    case 'InvalidAccessKeyId':
+    case 'SignatureDoesNotMatch':
+    case 'AccountProblem':
+    case 'AllAccessDisabled':
+      return new StoragePolicyRejectionError(
+        i18next.t('upload.storageAccessDenied', {
+          ns: 'kanri',
+          detail: message ? `${code}: ${message}` : code,
+          defaultValue:
+            'The file storage server denied access ({{detail}}). Check bucket policy, credentials, or CORS settings.',
+        }),
+        status,
+        code,
+      )
+    case 'QuotaExceeded':
+    case 'InsufficientStorage':
+    case 'XMinioStorageFull':
+    case 'StorageQuotaExceeded':
+      return new StoragePolicyRejectionError(
+        i18next.t('upload.storageFull', {
+          ns: 'kanri',
+          detail: message ? `${code}: ${message}` : code,
+          defaultValue:
+            'The file storage server is out of disk space or reached its storage quota ({{detail}}).',
+        }),
+        status,
+        code,
+      )
+    case 'SlowDown':
+    case 'Throttling':
+    case 'RequestLimitExceeded':
+      return new StoragePolicyRejectionError(
+        i18next.t('upload.storageThrottled', {
+          ns: 'kanri',
+          defaultValue: 'The file storage server is throttling requests. Please retry shortly.',
+        }),
+        status,
+        code,
+      )
+    default:
+      return null
+  }
+}
+
+async function parseUploadFailure(
+  res: Response,
+  opts: { partNumber?: number; isExternal: boolean },
+): Promise<Error> {
+  const ct = (res.headers.get('content-type') ?? '').toLowerCase()
+  let rawText = ''
+  try {
+    rawText = (await res.text()).slice(0, 4096).trim()
+  } catch {
+    // Ignore body read failure on aborted/opaque responses
+  }
+
+  if (ct.includes('application/json') || rawText.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(rawText) as ApiErrorBody
+      const apiErr = parsed?.error
+      if (apiErr && (apiErr.code || apiErr.message)) {
+        const upstream =
+          typeof apiErr.params?.upstreamCode === 'string' ? apiErr.params.upstreamCode : ''
+        const detail = typeof apiErr.params?.detail === 'string' ? apiErr.params.detail : ''
+        const baseMsg = apiErr.message || `Upload failed (${res.status})`
+        const fullMsg =
+          upstream && !baseMsg.includes(upstream) ? `${baseMsg} (${upstream})` : baseMsg
+        console.error('[Kanri Upload]', {
+          status: res.status,
+          partNumber: opts.partNumber,
+          code: apiErr.code,
+          message: apiErr.message,
+          upstreamCode: upstream || undefined,
+          detail: detail || undefined,
+        })
+        return new KanriApiError(
+          res.status,
+          apiErr.code || `http.${res.status}`,
+          fullMsg,
+          apiErr.params,
+          apiErr.details,
+          apiErr.requestId,
+        )
+      }
+    } catch {
+      // Not valid JSON; continue to XML / status fallbacks
+    }
+  }
+
+  if (ct.includes('xml') || rawText.includes('<Error>')) {
+    const xmlCode = extractXmlTag(rawText, 'Code')
+    const xmlMsg = extractXmlTag(rawText, 'Message')
+    if (xmlCode || xmlMsg) {
+      console.error('[Kanri Upload S3 XML]', {
+        status: res.status,
+        partNumber: opts.partNumber,
+        code: xmlCode,
+        message: xmlMsg,
+      })
+      const mapped = mapS3XmlPolicyError(xmlCode, xmlMsg, res.status)
+      if (mapped) return mapped
+      return new Error(
+        xmlMsg ? `${xmlCode || `HTTP ${res.status}`}: ${xmlMsg}` : `Upload failed (${xmlCode || res.status})`,
+      )
+    }
+  }
+
+  console.error('[Kanri Upload HTTP Error]', {
+    status: res.status,
+    partNumber: opts.partNumber,
+    isExternal: opts.isExternal,
+    bodyPreview: rawText.slice(0, 300),
+  })
+
+  if (res.status === 413) {
+    return new StoragePolicyRejectionError(
+      i18next.t('upload.proxyPayloadTooLarge', {
+        ns: 'kanri',
+        defaultValue:
+          'Upload was rejected with HTTP 413 (Payload Too Large) by the reverse proxy or file storage server. Check Nginx/gateway body size limit and storage policies.',
+      }),
+      413,
+      'HTTP_413',
+    )
+  }
+  if (res.status === 507) {
+    return new StoragePolicyRejectionError(
+      i18next.t('upload.storageFull', {
+        ns: 'kanri',
+        detail: 'HTTP 507',
+        defaultValue:
+          'The file storage server is out of disk space or reached its storage quota (HTTP 507).',
+      }),
+      507,
+      'HTTP_507',
+    )
+  }
+  if (res.status === 504 || res.status === 408) {
+    return new Error(
+      i18next.t('upload.storageTimeout', {
+        ns: 'kanri',
+        defaultValue:
+          'Upload timed out on the gateway or file storage server. Retry or increase the upload timeout in Admin Console.',
+      }),
+    )
+  }
+
+  const label = opts.partNumber
+    ? `Part ${opts.partNumber} upload failed (${res.status})`
+    : `Blob upload failed (${res.status})`
+  return new Error(label)
+}
+
 async function executeGrantPut(
   grant: UploadGrant,
   fallbackGrant: UploadGrant | undefined,
@@ -260,10 +474,10 @@ async function executeGrantPut(
       signal: opts.signal,
     })
     if (!putRes.ok) {
-      const label = opts.partNumber
-        ? `Part ${opts.partNumber} upload failed (${putRes.status})`
-        : `Blob upload failed (${putRes.status})`
-      throw new Error(label)
+      throw await parseUploadFailure(putRes, {
+        partNumber: opts.partNumber,
+        isExternal: Boolean(externalOrigin),
+      })
     }
     if (!opts.requireEtag) {
       return { etag: '' }
@@ -288,7 +502,7 @@ async function executeGrantPut(
   try {
     return await runOnce(grant, false)
   } catch (err) {
-    if (isAbortError(err)) {
+    if (isAbortError(err) || isStoragePolicyRejection(err)) {
       throw err
     }
     if (externalOrigin && effectiveFallback?.url) {
@@ -340,7 +554,7 @@ export async function uploadBlobWithDedup(
     onUploadId,
   } = opts
 
-  const mimeType = file.type || 'application/octet-stream'
+  const mimeType = inferBrowserMimeType(file.name, file.type)
 
   let sha256 = opts.precomputedSha256
   if (!sha256) {

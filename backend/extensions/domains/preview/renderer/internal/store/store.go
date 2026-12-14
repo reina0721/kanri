@@ -286,14 +286,26 @@ func isWatermarkableImage(mimeType, filename string) bool {
 		mt = strings.TrimSpace(mt[:idx])
 	}
 	switch mt {
-	case "image/png", "image/jpeg", "image/jpg", "image/webp":
+	case "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "image/bmp", "image/x-ms-bmp", "image/tiff":
 		return true
 	}
 	switch strings.ToLower(path.Ext(strings.TrimSpace(filename))) {
-	case ".png", ".jpg", ".jpeg", ".webp":
+	case ".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".tif", ".tiff":
 		return true
 	}
 	return false
+}
+
+func isTranscodeRequiredImage(mimeType, filename string) bool {
+	mt := strings.ToLower(strings.TrimSpace(mimeType))
+	if idx := strings.IndexByte(mt, ';'); idx >= 0 {
+		mt = strings.TrimSpace(mt[:idx])
+	}
+	if mt == "image/tiff" {
+		return true
+	}
+	ext := strings.ToLower(path.Ext(strings.TrimSpace(filename)))
+	return ext == ".tif" || ext == ".tiff"
 }
 
 func isOCRImage(mimeType, filename string) bool {
@@ -324,10 +336,11 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 	hasWatermarkText := strings.TrimSpace(in.WatermarkText) != ""
 	needsWatermark := hasWatermarkText && cfg.WatermarkEnabled
 
-	// Raster image watermarking path (PNG/JPEG/WebP).
+	// Raster image watermarking & non-browser format transcoding path (PNG/JPEG/WebP/GIF/BMP/TIFF).
 	if nativeImage {
 		needsImageWatermark := needsWatermark && cfg.ImageWatermarkEnabled
-		if !needsImageWatermark {
+		needsImageTranscode := isTranscodeRequiredImage(in.MIMEType, in.Filename)
+		if !needsImageWatermark && !needsImageTranscode {
 			if in.EnforceWatermarkPolicy {
 				return docpreview.RenderOutput{UseOriginalPDF: true}, nil
 			}
@@ -344,18 +357,31 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 		if err != nil {
 			return docpreview.RenderOutput{}, err
 		}
+		wmText := ""
+		if needsImageWatermark {
+			wmText = in.WatermarkText
+		}
 		wmRes, err := imgEng.WatermarkImage(ctx, docpreview.ImageWatermarkRequest{
 			Data:     raw,
 			MIMEType: in.MIMEType,
 			Filename: in.Filename,
-			Text:     in.WatermarkText,
+			Text:     wmText,
 			Opacity:  cfg.WatermarkOpacity,
 			Rotation: cfg.WatermarkRotation,
 			FontSize: cfg.WatermarkFontSize,
 			Tiled:    cfg.WatermarkTiled,
 		})
 		if err != nil || len(wmRes.Data) == 0 {
+			if needsImageTranscode {
+				if errors.Is(err, docpreview.ErrFontUnavailable) {
+					return docpreview.RenderOutput{}, docpreview.ErrFontUnavailable
+				}
+				return docpreview.RenderOutput{}, docpreview.ErrUnavailable
+			}
 			if cfg.FailClosedOnWatermarkError || in.EnforceWatermarkPolicy {
+				if errors.Is(err, docpreview.ErrFontUnavailable) {
+					return docpreview.RenderOutput{}, docpreview.ErrFontUnavailable
+				}
 				return docpreview.RenderOutput{}, docpreview.ErrUnavailable
 			}
 			return docpreview.RenderOutput{UseOriginalPDF: true}, nil
@@ -368,7 +394,7 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 			Body:        io.NopCloser(bytes.NewReader(wmRes.Data)),
 			MIMEType:    outMIME,
 			SizeBytes:   int64(len(wmRes.Data)),
-			Watermarked: true,
+			Watermarked: needsImageWatermark,
 		}, nil
 	}
 
@@ -434,6 +460,9 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 			pdfBytes = wmBytes
 			watermarked = true
 		} else if cfg.FailClosedOnWatermarkError || in.EnforceWatermarkPolicy {
+			if errors.Is(err, docpreview.ErrFontUnavailable) {
+				return docpreview.RenderOutput{}, docpreview.ErrFontUnavailable
+			}
 			return docpreview.RenderOutput{}, docpreview.ErrUnavailable
 		} else {
 			useOriginalOnSkip = nativePDF

@@ -171,10 +171,18 @@ type resolvedBlob struct {
 	mimeType string
 }
 
+func isGenericMIMEType(raw string) bool {
+	mt := strings.ToLower(strings.TrimSpace(raw))
+	if idx := strings.IndexByte(mt, ';'); idx >= 0 {
+		mt = strings.TrimSpace(mt[:idx])
+	}
+	return mt == "" || mt == "application/octet-stream"
+}
+
 func (s *Store) resolveContentBlob(ctx context.Context, inlineText *string, blobHash, filename, mimeType, actorID string, now int64) (resolvedBlob, error) {
 	if inlineText != nil {
 		mt := strings.TrimSpace(mimeType)
-		if mt == "" {
+		if isGenericMIMEType(mt) {
 			mt = spaces.DefaultMIMEForName(filename)
 		}
 		info, err := s.blobs.PutBytes(ctx, []byte(*inlineText), mt, actorID, now)
@@ -188,10 +196,10 @@ func (s *Store) resolveContentBlob(ctx context.Context, inlineText *string, blob
 		return resolvedBlob{}, api.ErrBlobMissing
 	}
 	mt := strings.TrimSpace(mimeType)
-	if mt == "" {
-		mt = info.MIMEType
+	if isGenericMIMEType(mt) && !isGenericMIMEType(info.MIMEType) {
+		mt = strings.TrimSpace(info.MIMEType)
 	}
-	if mt == "" {
+	if isGenericMIMEType(mt) {
 		mt = spaces.DefaultMIMEForName(filename)
 	}
 	return resolvedBlob{info: info, mimeType: mt}, nil

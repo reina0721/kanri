@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -26,27 +28,29 @@ import (
 )
 
 const (
-	defaultRegion         = "us-east-1"
-	defaultPresignTTL     = 15 * time.Minute
-	maxListKeys           = 1000
-	maxPartNumber         = int32(10000)
-	maxInMemorySpoolBytes = 4 << 20 // 4 MiB RAM cap before spilling unseekable bodies to temp file
+	defaultRegion                = "us-east-1"
+	defaultPresignTTL            = 15 * time.Minute
+	defaultResponseHeaderTimeout = 180 * time.Second
+	maxListKeys                  = 1000
+	maxPartNumber                = int32(10000)
+	maxInMemorySpoolBytes        = 4 << 20 // 4 MiB RAM cap before spilling unseekable bodies to temp file
 )
 
 type Options struct {
-	Endpoint        string
-	PublicBaseURL   string
-	UploadMode      string // "" | "inherit" | "proxy" | "auto" | "direct"
-	SSEMode         string // "" | "none" | "sse-s3" | "sse-kms"
-	SSEKMSKeyID     string
-	Bucket          string
-	Region          string
-	AccessKeyID     string
-	SecretAccessKey string
-	PathStyle       bool
-	HTTPClient      *http.Client
-	Gate            dependency.Gate
-	Clock           clock.Source
+	Endpoint              string
+	PublicBaseURL         string
+	UploadMode            string // "" | "inherit" | "proxy" | "auto" | "direct"
+	SSEMode               string // "" | "none" | "sse-s3" | "sse-kms"
+	SSEKMSKeyID           string
+	Bucket                string
+	Region                string
+	AccessKeyID           string
+	SecretAccessKey       string
+	PathStyle             bool
+	ResponseHeaderTimeout time.Duration
+	HTTPClient            *http.Client
+	Gate                  dependency.Gate
+	Clock                 clock.Source
 }
 
 type Store struct {
@@ -110,10 +114,23 @@ func New(opts Options) *Store {
 		region = defaultRegion
 	}
 
-	// Borrow transport and timeout without replaying signed headers or cookies across redirects.
+	// Clone Transport with a generous ResponseHeaderTimeout so large CompleteMultipartUpload,
+	// CopyObject, and slow UploadPart calls are not aborted by the 10s shared outbound pool default.
+	// Leave httpClient.Timeout unset so per-request contexts govern streaming transfer budgets.
+	headerTimeout := opts.ResponseHeaderTimeout
+	if headerTimeout <= 0 {
+		headerTimeout = defaultResponseHeaderTimeout
+	}
+	rt := opts.HTTPClient.Transport
+	if baseTr, ok := rt.(*http.Transport); ok && baseTr != nil {
+		cloned := baseTr.Clone()
+		if cloned.ResponseHeaderTimeout == 0 || cloned.ResponseHeaderTimeout < headerTimeout {
+			cloned.ResponseHeaderTimeout = headerTimeout
+		}
+		rt = cloned
+	}
 	httpClient := &http.Client{
-		Transport: opts.HTTPClient.Transport,
-		Timeout:   opts.HTTPClient.Timeout,
+		Transport: rt,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -210,7 +227,7 @@ func (s *Store) PutObject(ctx context.Context, in objectstore.PutInput) (objects
 	err = s.runGated(ctx, func(callCtx context.Context) (bool, error) {
 		var callErr error
 		out, callErr = s.client.PutObject(callCtx, input)
-		mapped, failed := mapS3Error(callErr)
+		mapped, failed := mapS3Error("PutObject", callErr)
 		return failed, mapped
 	})
 	if err != nil {
@@ -249,15 +266,15 @@ func (s *Store) GetObject(ctx context.Context, in objectstore.GetInput) (objects
 		input.Range = aws.String(rng)
 	}
 
-	var out *s3.GetObjectOutput
-	err := s.runGated(ctx, func(callCtx context.Context) (bool, error) {
-		var callErr error
-		out, callErr = s.client.GetObject(callCtx, input)
-		mapped, failed := mapS3Error(callErr)
-		return failed, mapped
-	})
+	gatedCtx, finish, err := dependency.Begin(ctx, s.gate)
 	if err != nil {
 		return objectstore.GetOutput{}, err
+	}
+	out, callErr := s.client.GetObject(gatedCtx, input)
+	if callErr != nil {
+		mapped, failed := mapS3Error("GetObject", callErr)
+		finish(failed && ctx.Err() == nil && !errors.Is(mapped, context.Canceled))
+		return objectstore.GetOutput{}, mapped
 	}
 
 	contentLen := aws.ToInt64(out.ContentLength)
@@ -268,8 +285,14 @@ func (s *Store) GetObject(ctx context.Context, in objectstore.GetInput) (objects
 		ContentType:  aws.ToString(out.ContentType),
 		LastModified: aws.ToTime(out.LastModified).UTC(),
 	}
+	// Tie gate release and context cancellation to Body.Close so streaming reads are not canceled prematurely.
+	body := &gatedReadCloser{
+		rc:        out.Body,
+		parentCtx: ctx,
+		finish:    finish,
+	}
 	return objectstore.GetOutput{
-		Body:          out.Body,
+		Body:          body,
 		Info:          info,
 		ContentLength: contentLen,
 		ContentRange:  aws.ToString(out.ContentRange),
@@ -294,7 +317,7 @@ func (s *Store) HeadObject(ctx context.Context, key string) (objectstore.ObjectI
 			Bucket: aws.String(s.bucket),
 			Key:    aws.String(key),
 		})
-		mapped, failed := mapS3Error(callErr)
+		mapped, failed := mapS3Error("HeadObject", callErr)
 		return failed, mapped
 	})
 	if err != nil {
@@ -326,7 +349,7 @@ func (s *Store) DeleteObject(ctx context.Context, key string) error {
 			Bucket: aws.String(s.bucket),
 			Key:    aws.String(key),
 		})
-		mapped, failed := mapS3Error(callErr)
+		mapped, failed := mapS3Error("DeleteObject", callErr)
 		if errors.Is(mapped, objectstore.ErrNotFound) {
 			return false, nil
 		}
@@ -360,7 +383,7 @@ func (s *Store) ListPrefix(ctx context.Context, prefix string, maxKeys int, cont
 	err := s.runGated(ctx, func(callCtx context.Context) (bool, error) {
 		var callErr error
 		out, callErr = s.client.ListObjectsV2(callCtx, input)
-		mapped, failed := mapS3Error(callErr)
+		mapped, failed := mapS3Error("ListObjectsV2", callErr)
 		return failed, mapped
 	})
 	if err != nil {
@@ -473,7 +496,7 @@ func (s *Store) InitMultipart(ctx context.Context, key, contentType string) (obj
 	err := s.runGated(ctx, func(callCtx context.Context) (bool, error) {
 		var callErr error
 		out, callErr = s.client.CreateMultipartUpload(callCtx, input)
-		mapped, failed := mapS3Error(callErr)
+		mapped, failed := mapS3Error("InitMultipart", callErr)
 		return failed, mapped
 	})
 	if err != nil {
@@ -549,7 +572,7 @@ func (s *Store) CompleteMultipart(ctx context.Context, key, uploadID string, par
 		if i > 0 && ordered[i-1].PartNumber == part.PartNumber {
 			return objectstore.ObjectInfo{}, errors.New("duplicate multipart part number")
 		}
-		etag := strings.TrimSpace(part.ETag)
+		etag := quoteETag(part.ETag)
 		s3Parts = append(s3Parts, types.CompletedPart{
 			PartNumber: aws.Int32(part.PartNumber),
 			ETag:       aws.String(etag),
@@ -567,7 +590,7 @@ func (s *Store) CompleteMultipart(ctx context.Context, key, uploadID string, par
 				Parts: s3Parts,
 			},
 		})
-		mapped, failed := mapS3Error(callErr)
+		mapped, failed := mapS3Error("CompleteMultipart", callErr)
 		return failed, mapped
 	})
 	if err != nil {
@@ -601,8 +624,8 @@ func (s *Store) AbortMultipart(ctx context.Context, key, uploadID string) error 
 			Key:      aws.String(key),
 			UploadId: aws.String(uploadID),
 		})
-		mapped, failed := mapS3Error(callErr)
-		if errors.Is(mapped, objectstore.ErrNotFound) {
+		mapped, failed := mapS3Error("AbortMultipart", callErr)
+		if errors.Is(mapped, objectstore.ErrNotFound) || errors.Is(mapped, objectstore.ErrMultipartInvalid) {
 			return false, nil
 		}
 		return failed, mapped
@@ -618,6 +641,41 @@ func normalizeTTL(d time.Duration) time.Duration {
 
 func trimETag(etag string) string {
 	return strings.Trim(strings.TrimSpace(etag), `"`)
+}
+
+func quoteETag(etag string) string {
+	clean := trimETag(etag)
+	if clean == "" {
+		return ""
+	}
+	return `"` + clean + `"`
+}
+
+type gatedReadCloser struct {
+	rc        io.ReadCloser
+	parentCtx context.Context
+	finish    func(bool)
+	once      sync.Once
+	readErr   error
+}
+
+func (g *gatedReadCloser) Read(p []byte) (int, error) {
+	n, err := g.rc.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && g.readErr == nil {
+		g.readErr = err
+	}
+	return n, err
+}
+
+func (g *gatedReadCloser) Close() error {
+	err := g.rc.Close()
+	g.once.Do(func() {
+		if g.finish != nil {
+			failed := g.readErr != nil && g.parentCtx.Err() == nil && !errors.Is(g.readErr, context.Canceled)
+			g.finish(failed)
+		}
+	})
+	return err
 }
 
 // ensureSeekableBody guarantees an io.ReadSeeker with an exact byte length so AWS SDK v2
@@ -705,15 +763,12 @@ func formatRangeHeader(start, end *int64) (string, error) {
 	}
 }
 
-func mapS3Error(err error) (error, bool) {
+func mapS3Error(op string, err error) (error, bool) {
 	if err == nil {
 		return nil, false
 	}
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled, false
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return context.DeadlineExceeded, true
 	}
 
 	var noSuchKey *types.NoSuchKey
@@ -722,24 +777,75 @@ func mapS3Error(err error) (error, bool) {
 		return objectstore.ErrNotFound, false
 	}
 
+	var status int
 	var respErr *smithyhttp.ResponseError
 	if errors.As(err, &respErr) {
-		status := respErr.HTTPStatusCode()
-		if status == http.StatusNotFound {
-			return objectstore.ErrNotFound, false
-		}
-		if status >= 400 && status < 500 && status != http.StatusTooManyRequests && status != http.StatusRequestTimeout {
-			return fmt.Errorf("%w: http %d", objectstore.ErrUnavailable, status), false
-		}
-		return transport.HTTPFailure(err, objectstore.ErrUnavailable), true
+		status = respErr.HTTPStatusCode()
 	}
 
+	var code, msg string
 	var apiErr smithy.APIError
 	if errors.As(err, &apiErr) {
-		switch apiErr.ErrorCode() {
-		case "NoSuchKey", "NotFound", "NoSuchUpload":
-			return objectstore.ErrNotFound, false
-		}
+		code = strings.TrimSpace(apiErr.ErrorCode())
+		msg = strings.TrimSpace(apiErr.ErrorMessage())
 	}
-	return transport.HTTPFailure(err, objectstore.ErrUnavailable), true
+
+	wrap := func(sentinel error, failed bool) (error, bool) {
+		return &objectstore.StorageError{
+			Sentinel:        sentinel,
+			Driver:          "s3",
+			Operation:       op,
+			HTTPStatus:      status,
+			UpstreamCode:    code,
+			UpstreamMessage: msg,
+			Cause:           err,
+		}, failed
+	}
+
+	switch code {
+	case "NoSuchKey", "NotFound":
+		return objectstore.ErrNotFound, false
+	case "NoSuchUpload", "InvalidPart", "InvalidPartOrder", "BadDigest", "InvalidDigest", "MalformedXML":
+		return wrap(objectstore.ErrMultipartInvalid, false)
+	case "EntityTooLarge", "MaxMessageLengthExceeded":
+		return wrap(objectstore.ErrEntityTooLarge, false)
+	case "EntityTooSmall":
+		return wrap(objectstore.ErrEntityTooSmall, false)
+	case "AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch", "AccountProblem", "AllAccessDisabled", "ExpiredToken", "InvalidToken":
+		return wrap(objectstore.ErrAccessDenied, false)
+	case "QuotaExceeded", "InsufficientStorage", "XMinioStorageFull", "StorageQuotaExceeded":
+		return wrap(objectstore.ErrStorageFull, true)
+	case "SlowDown", "Throttling", "ThrottlingException", "RequestLimitExceeded":
+		return wrap(objectstore.ErrThrottled, true)
+	case "RequestTimeout":
+		return wrap(objectstore.ErrTimeout, true)
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) {
+		return wrap(objectstore.ErrTimeout, true)
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return wrap(objectstore.ErrTimeout, true)
+	}
+
+	switch status {
+	case http.StatusNotFound:
+		return objectstore.ErrNotFound, false
+	case http.StatusRequestEntityTooLarge:
+		return wrap(objectstore.ErrEntityTooLarge, false)
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return wrap(objectstore.ErrAccessDenied, false)
+	case http.StatusInsufficientStorage:
+		return wrap(objectstore.ErrStorageFull, true)
+	case http.StatusTooManyRequests:
+		return wrap(objectstore.ErrThrottled, true)
+	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
+		return wrap(objectstore.ErrTimeout, true)
+	}
+
+	if status >= 400 && status < 500 {
+		return wrap(objectstore.ErrUnavailable, false)
+	}
+	return wrap(transport.HTTPFailure(err, objectstore.ErrUnavailable), true)
 }

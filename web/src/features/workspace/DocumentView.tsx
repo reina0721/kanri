@@ -717,11 +717,19 @@ export function DocumentView({
 
   if (loadError || !doc) {
     return (
-      <div className="mx-auto max-w-2xl px-6 py-16 text-center">
+      <div className="mx-auto max-w-2xl space-y-4 px-6 py-16 text-center">
         <p className="text-sm text-destructive">{loadError || t('common.unknownError')}</p>
-        <Button variant="outline" size="sm" className="mt-4" onClick={() => void loadContent()}>
-          {t('common.refresh')}
-        </Button>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void loadContent()}>
+            {t('common.refresh')}
+          </Button>
+          {canDownload && (
+            <Button size="sm" onClick={() => void handleDownload()} className="gap-1.5">
+              <Download className="size-4" />
+              <span>{t('viewer.download')}</span>
+            </Button>
+          )}
+        </div>
       </div>
     )
   }

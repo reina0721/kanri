@@ -249,6 +249,12 @@ type BlobOpener interface {
 	OpenBlob(ctx context.Context, sha256 string) (io.ReadCloser, BlobInfo, error)
 }
 
+// UploadTimeoutProvider is an optional extension on Store returning the active
+// hot-reloaded streaming upload/completion/download deadline from storage.quotas.
+type UploadTimeoutProvider interface {
+	EffectiveUploadTimeout(ctx context.Context) time.Duration
+}
+
 // QuarantinedBlob is an unnamed struct alias exposed via blobs.quarantine@1.
 type QuarantinedBlob = struct {
 	SHA256    string

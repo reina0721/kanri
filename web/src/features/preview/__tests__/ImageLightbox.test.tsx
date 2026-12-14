@@ -21,3 +21,26 @@ it('shows loading, failure and a fresh image in inline and fullscreen views', as
   expect(dialog.queryByRole('alert')).not.toBeInTheDocument()
   expect(renew).toHaveBeenCalledTimes(2)
 })
+
+it('probes failed preview URL and displays backend diagnostic error reason', async () => {
+  const origFetch = globalThis.fetch
+  globalThis.fetch = vi.fn(async () =>
+    new Response(
+      JSON.stringify({
+        error: {
+          code: 'blobs.watermark_font_unavailable',
+          message: '服务端缺少中文字体，无法渲染水印预览。',
+        },
+      }),
+      { status: 503, headers: { 'Content-Type': 'application/json' } },
+    ),
+  ) as typeof fetch
+  try {
+    render(<ImageLightbox src="/api/v1/storage/preview/broken" alt="Shot" />)
+    fireEvent.error(screen.getByAltText('Shot'))
+    const detail = await screen.findByTestId('lightbox-error-detail')
+    expect(detail.textContent).toContain('服务端缺少中文字体')
+  } finally {
+    globalThis.fetch = origFetch
+  }
+})

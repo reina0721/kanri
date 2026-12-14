@@ -5,10 +5,19 @@
   "blobs.ingestion_blocked": "上傳檔案命中病毒查殺或內容防外洩（DLP）阻斷原則，已拒絕入庫。",
   "blobs.invalid_input": "儲存請求參數或雜湊格式無效。",
   "blobs.invalid_token": "上傳、線上預覽或下載連結無效或已過期。",
+  "blobs.multipart_invalid": "大檔案分片校驗失敗或儲存端分片工作階段已失效，請重新上傳。",
   "blobs.not_found": "找不到對應的檔案物件或上傳工作階段。",
+  "blobs.preview_render_failed": "線上預覽轉換或算繪失敗，請重試或下載原檔檢視。",
   "blobs.quarantined": "上傳檔案已被安全掃描移入隔離區，需管理員覆核放行後方可存取。",
   "blobs.rate_limited": "檔案儲存請求過於頻繁，請稍後再試。",
   "blobs.session_closed": "該上傳工作階段已關閉或過期。",
   "blobs.size_exceeded": "檔案大小超出系統允許的最大上限。",
-  "blobs.unavailable": "檔案儲存服務暫時無法使用。"
+  "blobs.storage_access_denied": "檔案儲存伺服器拒絕存取，請檢查儲存貯體原則、憑證金鑰或目錄寫入權限。",
+  "blobs.storage_full": "檔案儲存伺服器磁碟空間不足或已達容量配額上限。",
+  "blobs.storage_policy_min_size": "上傳分片大小小於檔案儲存伺服器要求的最小分片限制。",
+  "blobs.storage_policy_size_limit": "檔案儲存伺服器原則拒絕了此檔案：單檔或分片大小超出儲存端允許的上限。",
+  "blobs.storage_throttled": "檔案儲存伺服器觸發限流，請稍後重試。",
+  "blobs.storage_timeout": "檔案儲存伺服器寫入或合片逾時，請重試或在管理主控台調大上傳逾時時間。",
+  "blobs.unavailable": "檔案儲存服務暫時無法使用。",
+  "blobs.watermark_font_unavailable": "伺服器缺少中文字型，無法算繪浮水印預覽；請聯繫管理員安裝中文字型或設定 DOCCONVERTER_CJK_FONT_PATH。"
 }

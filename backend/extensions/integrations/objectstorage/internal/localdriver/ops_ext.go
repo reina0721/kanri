@@ -16,10 +16,80 @@ import (
 
 var (
 	_ objectstore.Copier          = (*Store)(nil)
+	_ objectstore.Mover           = (*Store)(nil)
 	_ objectstore.BatchDeleter    = (*Store)(nil)
 	_ objectstore.VolumeStatser   = (*Store)(nil)
 	_ objectstore.MultipartLister = (*Store)(nil)
 )
+
+// MoveObject atomically relocates an unencrypted local object via O(1) os.Root.Rename,
+// avoiding full-file re-copy + fsync when promoting staging objects to CAS.
+// Encrypted objects bind their chunk AAD to the object key, so they return ErrMoveUnsupported
+// to let callers fall back to re-encrypting CopyObject.
+func (s *Store) MoveObject(ctx context.Context, srcKey, dstKey, contentType string) (objectstore.ObjectInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return objectstore.ObjectInfo{}, err
+	}
+	if !objectstore.ValidObjectKey(srcKey) || !objectstore.ValidObjectKey(dstKey) {
+		return objectstore.ObjectInfo{}, objectstore.ErrInvalidKey
+	}
+	if srcKey == dstKey {
+		return s.HeadObject(ctx, dstKey)
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.root == nil {
+		return objectstore.ObjectInfo{}, objectstore.ErrUnavailable
+	}
+	srcObj := objectPath(srcKey)
+	st, err := s.root.Stat(srcObj)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return objectstore.ObjectInfo{}, objectstore.ErrNotFound
+		}
+		return objectstore.ObjectInfo{}, mapLocalError("MoveObject", err)
+	}
+	srcInfo, srcMeta := s.buildObjectInfoAndMetaLocked(srcKey, st)
+	if srcMeta.Encrypted || (s.encryptAtRest && s.cipher != nil && s.cipher.Enabled()) {
+		return objectstore.ObjectInfo{}, objectstore.ErrMoveUnsupported
+	}
+	dstObj := objectPath(dstKey)
+	if err := s.root.MkdirAll(path.Dir(dstObj), 0o750); err != nil {
+		return objectstore.ObjectInfo{}, mapLocalError("MoveObject", err)
+	}
+	if err := s.root.Rename(srcObj, dstObj); err != nil {
+		return objectstore.ObjectInfo{}, mapLocalError("MoveObject", err)
+	}
+	ct := strings.TrimSpace(contentType)
+	if ct == "" {
+		ct = srcInfo.ContentType
+	}
+	if ct == "" {
+		ct = defaultMediaType
+	}
+	now := clock.Now(s.clock).UTC()
+	dstMeta := objectMetadata{
+		ContentType:  ct,
+		CacheControl: srcMeta.CacheControl,
+		ETag:         srcInfo.ETag,
+		Size:         srcInfo.Size,
+		Metadata:     cloneStringMap(srcMeta.Metadata),
+		LastModified: now,
+	}
+	if err := s.writeMetadataLocked(dstKey, dstMeta); err != nil {
+		return objectstore.ObjectInfo{}, mapLocalError("MoveObject", err)
+	}
+	// Best-effort removal of superseded source metadata; destination object and metadata are already committed.
+	_ = s.root.Remove(metaPath(srcKey))
+	return objectstore.ObjectInfo{
+		Key:          dstKey,
+		Size:         srcInfo.Size,
+		ETag:         srcInfo.ETag,
+		SHA256:       srcInfo.SHA256,
+		ContentType:  ct,
+		LastModified: now,
+	}, nil
+}
 
 // CopyObject copies an object within the same local root without streaming bytes through callers.
 func (s *Store) CopyObject(ctx context.Context, srcKey, dstKey, contentType string) (objectstore.ObjectInfo, error) {

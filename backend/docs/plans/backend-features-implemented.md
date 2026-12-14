@@ -31,10 +31,10 @@
 ## 3. 内容寻址存储、配额硬限制与隔离流媒体闸口 (`domains/storage/blobs`)
 
 - [x] **SHA-256 内容寻址存储 (CAS)**：对象键 `blobs/<h[:2]>/<h[2:4]>/<h>`，跨空间、跨版本、跨桌面同步天然去重秒传。
-- [x] **批量去重预检 (`POST /api/v1/storage/blobs/check`) 与单文件/分片直传及断点续传 (`/api/v1/storage/uploads*`)**：强制校验真实字节 SHA-256 与动态 `storage.quotas` 全局单文件上限，支持上传会话状态查询 (`GET /api/v1/storage/uploads/{uploadId}`) 与分片完成确认 (`POST /api/v1/storage/uploads/{uploadId}/parts/{partNumber}/ack`)。
+- [x] **批量去重预检 (`POST /api/v1/storage/blobs/check`) 与单文件/分片直传及断点续传 (`/api/v1/storage/uploads*`)**：强制校验真实字节 SHA-256、物理对象 `HeadObject` 核验（自愈幽灵秒传）与动态 `storage.quotas` 全局单文件上限及热配 `uploadTimeoutSeconds`（默认 600s）；支持驱动无关同源流式中继（`relay1.`）、`objectstore.Mover` 本地 O(1) 原子提交、`objectstore.StorageError` 上游存储策略/容量/权限/超时精确错误映射与结构化 `slog` 诊断日志（4xx 策略拒收不触发熔断器），以及上传会话查询 (`GET /api/v1/storage/uploads/{uploadId}`) 与分片完成确认 (`POST /api/v1/storage/uploads/{uploadId}/parts/{partNumber}/ack`)。
 - [x] **物理隔离的在线预览闸口 (`GET /api/v1/storage/preview/{token}`) 与下载闸口 (`GET /api/v1/storage/download/{token}`)**:
   - 预览 Token 与下载 Token 携带独立 HMAC-SHA256 `action` 声明，跨路由重放直接返回 `403 Forbidden`。
-  - 预览流与受控下载流集成 `docpreview.converter@1`：支持纯 Go PNG/JPEG/WebP 与 PDF 平铺斜纹 CJK 动态水印（强制水印失败时严格 fail-closed，缺失 CJK 字体返回 `ErrCJKFontUnavailable`）；空间启用 `watermarkOnDownload` 时对 PDF/图片受控下载流动态烧录水印（`X-Kanri-Watermarked: true`）；Markdown/纯文本保留浏览器原生内联流并附带 `Cache-Control: private, no-store`。
+  - 预览流与受控下载流集成 `docpreview.converter@1`：支持纯 Go PNG/JPEG/WebP/GIF/BMP/TIFF（含 TIFF→PNG 浏览器转码与 `.ttc` Face-0 CJK 字体抽取，容器内置 Apache-2.0 `font-droid-nonlatin`）与 PDF 平铺斜纹 CJK 动态水印（缺失 CJK 字体返回 `docpreview.ErrFontUnavailable`，工作区遵循 `failClosedOnWatermarkError` 策略，分享端严格 fail-closed）；对历史 `application/octet-stream` 记录按文件名后缀动态修复内联 MIME，对内联 SVG 强制施加沙箱 CSP；空间启用 `watermarkOnDownload` 时对 PDF/图片受控下载流动态烧录水印（`X-Kanri-Watermarked: true`）；Markdown/纯文本保留浏览器原生内联流并附带 `Cache-Control: private, no-store`。
   - 下载流携带 CIDR 绑定校验并在流式输出前二次复核 `dlp.evaluator@1.CheckDownloadIP`，输出 `Content-Disposition: attachment` + 强 `ETag` + `Range` 断点续传；向 `spaces` 提供 `OpenBlob` 流式读取端口支撑零内存缓冲的权限感知 ZIP 打包归档。
 - [x] **存储配额硬限制与分部门容量统计 (`/api/v1/spaces/{spaceId}/usage`, `/api/v1/admin/storage/usage*`)**：在 `storage/blobs`、`library/spaces` 与 `org/teams` 维度分别统计逻辑容量、回收站容量、历史版本容量与去重后物理 CAS 占用；写入前强制执行空间/全局配额硬限制与预警阈值，配合定时校准任务 (`spaces.usage-reconcile`) 保障账目准确。
 - [x] **两阶段孤儿对象垃圾回收与监控 (`blobs.gc-sweep`, `GET /api/v1/admin/storage/gc-stats`)**：通过 `blobs.uses@1` 汇聚空间活跃节点、历史版本、审批待发布草稿与预览转换缓存引用，按可配置冷静期 (`storage.quotas.gcGraceHours`) 与动态扫描周期 (`gcSweepIntervalHours` / `trashPurgeIntervalHours` / `usageReconcileIntervalHours`) 安全回收孤儿对象并记录回收字节数。

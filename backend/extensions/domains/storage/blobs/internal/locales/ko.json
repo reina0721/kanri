@@ -5,10 +5,19 @@
   "blobs.ingestion_blocked": "보안 안티바이러스 또는 콘텐츠 DLP 정책에 의해 업로드가 차단되었습니다.",
   "blobs.invalid_input": "스토리지 요청 형식 또는 해시 값이 올바르지 않습니다.",
   "blobs.invalid_token": "업로드, 미리보기 또는 다운로드 링크가 유효하지 않거나 만료되었습니다.",
+  "blobs.multipart_invalid": "멀티파트 업로드 파트가 유효하지 않거나 만료되었습니다. 다시 업로드해 주세요.",
   "blobs.not_found": "요청한 파일 객체 또는 업로드 세션을 찾을 수 없습니다.",
+  "blobs.preview_render_failed": "온라인 미리보기 렌더링에 실패했습니다. 다시 시도하거나 원본 파일을 다운로드해 주세요.",
   "blobs.quarantined": "업로드된 파일이 보안 검토를 위해 격리되었습니다.",
   "blobs.rate_limited": "스토리지 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
   "blobs.session_closed": "이 업로드 세션은 이미 종료되었거나 만료되었습니다.",
   "blobs.size_exceeded": "파일 크기가 허용된 최대 한도를 초과했습니다.",
-  "blobs.unavailable": "스토리지 서비스를 일시적으로 사용할 수 없습니다."
+  "blobs.storage_access_denied": "파일 스토리지 서버에서 접근이 거부되었습니다. 버킷 정책, 자격 증명 또는 디렉터리 권한을 확인해 주세요.",
+  "blobs.storage_full": "파일 스토리지 서버의 디스크 공간이 부족하거나 용량 할당량에 도달했습니다.",
+  "blobs.storage_policy_min_size": "업로드 파트의 크기가 파일 스토리지 서버의 최소 파트 크기 제한보다 작습니다.",
+  "blobs.storage_policy_size_limit": "파일 스토리지 서버의 최대 크기 정책에 의해 파일 또는 파트가 거부되었습니다.",
+  "blobs.storage_throttled": "파일 스토리지 서버 요청이 제한되었습니다. 잠시 후 다시 시도해 주세요.",
+  "blobs.storage_timeout": "파일 스토리지 서버 쓰기 또는 병합 시간이 초과되었습니다. 다시 시도하거나 관리 콘솔에서 업로드 타임아웃을 늘려 주세요.",
+  "blobs.unavailable": "스토리지 서비스를 일시적으로 사용할 수 없습니다.",
+  "blobs.watermark_font_unavailable": "서버에 CJK 글꼴이 없어 워터마크 미리보기를 렌더링할 수 없습니다. 글꼴을 설치하거나 DOCCONVERTER_CJK_FONT_PATH를 설정해 주세요."
 }

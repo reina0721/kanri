@@ -1,5 +1,5 @@
 import i18next from '@/lib/i18n'
-import { KanriApiError } from './client'
+import { getActiveLocale, KanriApiError, type ApiErrorBody } from './client'
 
 export function mapApiError(
   err: unknown,
@@ -85,8 +85,15 @@ export function mapApiError(
         status: err.status,
       }
     }
+    const baseMessage = err.message || defaultMsg
+    const upstreamCode =
+      typeof err.params?.upstreamCode === 'string' ? err.params.upstreamCode.trim() : ''
+    const displayMessage =
+      upstreamCode && !baseMessage.includes(upstreamCode)
+        ? `${baseMessage} (${upstreamCode})`
+        : baseMessage
     return {
-      message: err.message || defaultMsg,
+      message: displayMessage,
       code: err.code,
       status: err.status,
     }
@@ -95,6 +102,84 @@ export function mapApiError(
     return { message: err.message || defaultMsg }
   }
   return { message: defaultMsg }
+}
+
+/**
+ * Probes a failed inline preview/media URL to surface the exact backend error reason
+ * (e.g., 404 missing blob, 503 missing CJK font, 403 expired token, 422 quarantined,
+ * or 200 unsupported browser media codec) instead of an opaque load error.
+ */
+export async function diagnoseStreamFailure(
+  url: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  if (!url || typeof fetch !== 'function') return null
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+      headers: {
+        Accept: 'application/json, */*;q=0.1',
+        'Accept-Language': getActiveLocale(),
+        Range: 'bytes=0-0',
+      },
+      signal,
+    })
+    if (res.ok || res.status === 206) {
+      try {
+        await res.body?.cancel()
+      } catch {
+        // Ignore stream cancellation error
+      }
+      const ct = (res.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
+      console.warn('[Kanri Preview Diagnostic] Stream returned OK but browser failed to decode', {
+        url,
+        status: res.status,
+        contentType: ct,
+      })
+      return i18next.t('viewer.unsupportedBrowserCodec', {
+        ns: 'kanri',
+        contentType: ct || 'unknown',
+        defaultValue:
+          'The file was fetched successfully, but your browser cannot decode this format ({{contentType}}). Download the original file to open it locally.',
+      })
+    }
+    const ct = (res.headers.get('content-type') ?? '').toLowerCase()
+    if (ct.includes('application/json')) {
+      const parsed = (await res.json()) as ApiErrorBody
+      const apiErr = parsed?.error
+      if (apiErr?.message) {
+        console.warn('[Kanri Preview Diagnostic]', {
+          url,
+          status: res.status,
+          code: apiErr.code,
+          message: apiErr.message,
+        })
+        return apiErr.message
+      }
+    }
+    console.warn('[Kanri Preview Diagnostic] Stream HTTP error', {
+      url,
+      status: res.status,
+    })
+    if (res.status === 404) {
+      return i18next.t('viewer.previewNotFound', {
+        ns: 'kanri',
+        defaultValue: 'File content was not found in storage (HTTP 404). Re-uploading the file can restore missing objects.',
+      })
+    }
+    if (res.status === 403) {
+      return i18next.t('viewer.streamDenied', {
+        ns: 'kanri',
+        defaultValue: 'The preview link expired or access was denied.',
+      })
+    }
+    return `HTTP ${res.status}`
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return null
+    console.warn('[Kanri Preview Diagnostic] Probe failed', { url, err })
+    return null
+  }
 }
 
 export function isConflictError(err: unknown): err is KanriApiError {

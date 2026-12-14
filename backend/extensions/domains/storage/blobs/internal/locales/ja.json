@@ -5,10 +5,19 @@
   "blobs.ingestion_blocked": "ウイルス対策またはコンテンツDLPポリシーによりアップロードが拒否されました。",
   "blobs.invalid_input": "ストレージリクエストまたはダイジェスト形式が無効です。",
   "blobs.invalid_token": "アップロード、プレビュー、またはダウンロードリンクが無効または期限切れです。",
+  "blobs.multipart_invalid": "マルチパートアップロードのパート検証に失敗したか期限切れです。再アップロードしてください。",
   "blobs.not_found": "指定されたファイルオブジェクトまたはアップロードセッションが見つかりません。",
+  "blobs.preview_render_failed": "オンラインプレビューのレンダリングに失敗しました。再試行するか元のファイルをダウンロードしてください。",
   "blobs.quarantined": "アップロードされたファイルはセキュリティ審査のため隔離されました。",
   "blobs.rate_limited": "ストレージリクエストが多すぎます。しばらくしてから再試行してください。",
   "blobs.session_closed": "このアップロードセッションはすでに終了または期限切れです。",
   "blobs.size_exceeded": "ファイルサイズが許可された上限を超えています。",
-  "blobs.unavailable": "ストレージサービスは一時的に利用できません。"
+  "blobs.storage_access_denied": "ファイルストレージサーバーへのアクセスが拒否されました。バケットポリシーや認証情報、権限を確認してください。",
+  "blobs.storage_full": "ファイルストレージサーバーのディスク空き容量不足または容量クォータ上限に達しました。",
+  "blobs.storage_policy_min_size": "アップロードパートのサイズがストレージサーバーの最小パートサイズを下回っています。",
+  "blobs.storage_policy_size_limit": "ファイルストレージサーバーのサイズポリシーにより、ファイルまたはパートが拒否されました。",
+  "blobs.storage_throttled": "ファイルストレージサーバーでレート制限が発生しました。しばらくしてから再試行してください。",
+  "blobs.storage_timeout": "ファイルストレージサーバーへの書き込みまたは結合がタイムアウトしました。再試行するか管理コンソールでタイムアウト時間を延長してください。",
+  "blobs.unavailable": "ストレージサービスは一時的に利用できません。",
+  "blobs.watermark_font_unavailable": "サーバーにCJKフォントがないため透かしプレビューを描画できません。フォントを導入するか DOCCONVERTER_CJK_FONT_PATH を設定してください。"
 }

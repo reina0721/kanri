@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -86,6 +87,7 @@ type StoreInputs struct {
 	Random     io.Reader
 	RuntimeCfg runtimecfg.Reader
 	Gates      *IngestionGates
+	Logger     *slog.Logger
 }
 
 type StoreOutputs struct {
@@ -110,6 +112,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	st := store.New(in.Router.For(store.OwnerID), in.BlobRouter, signer, in.Clock, in.Settings.MaxFileBytes)
 	st.SetRuntimeCfg(in.RuntimeCfg)
 	st.SetIngestionGates(in.Gates)
+	st.SetLogger(in.Logger)
 	return StoreOutputs{Store: st, Grants: st, ShareGrants: st, Inventory: st, Quarantine: st}, nil
 }
 
@@ -128,6 +131,7 @@ type HTTPInputs struct {
 	ShareGrants      api.ShareGrants
 	ShareAuthorizer  httpapi.ShareAuthorizer
 	PreviewConverter docpreview.Converter
+	Logger           *slog.Logger
 }
 
 func RegisterHTTP(in HTTPInputs) error {
@@ -146,6 +150,7 @@ func RegisterHTTP(in HTTPInputs) error {
 		ShareGrants:      in.ShareGrants,
 		ShareAuthorizer:  in.ShareAuthorizer,
 		PreviewConverter: in.PreviewConverter,
+		Logger:           in.Logger,
 	}.Register(in.Routes)
 }
 

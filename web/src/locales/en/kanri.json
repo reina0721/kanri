@@ -249,11 +249,21 @@
     "newNamePlaceholder": "Enter a new filename",
     "foldersCreating": "Preparing folder structure...",
     "directCorsError": "Direct upload to object storage was blocked by CORS or network policy. Switch upload transport mode to proxy/auto in Admin Console or configure S3 bucket CORS.",
-    "directMissingEtag": "Direct object storage upload did not expose the ETag header (CORS ExposeHeaders: ETag missing). Switch upload transport mode to proxy/auto in Admin Console or expose ETag in S3 CORS."
+    "directMissingEtag": "Direct object storage upload did not expose the ETag header (CORS ExposeHeaders: ETag missing). Switch upload transport mode to proxy/auto in Admin Console or expose ETag in S3 CORS.",
+    "storagePolicySizeLimit": "The file storage server rejected this upload because it exceeds its maximum size policy ({{detail}}).",
+    "storagePolicyMinSize": "An uploaded part is smaller than the minimum part size enforced by the file storage server ({{detail}}).",
+    "storageAccessDenied": "The file storage server denied access ({{detail}}). Check bucket policy, credentials, or CORS settings.",
+    "storageFull": "The file storage server is out of disk space or reached its storage quota ({{detail}}).",
+    "storageThrottled": "The file storage server is throttling requests. Please retry shortly.",
+    "storageTimeout": "Upload timed out on the gateway or file storage server. Retry or increase uploadTimeoutSeconds in Admin Console.",
+    "proxyPayloadTooLarge": "Upload was rejected with HTTP 413 (Payload Too Large) by the reverse proxy or file storage server. Check proxy body size limits and storage policies."
   },
   "viewer": {
     "streamDenied": "The preview link expired or access was denied.",
     "previewLoadFailed": "The preview could not be loaded.",
+    "previewNotFound": "File content was not found in storage (HTTP 404). Re-uploading the file can restore missing objects.",
+    "unsupportedBrowserCodec": "The file was fetched, but your browser cannot decode this format ({{contentType}}). Download the original file to view it locally.",
+    "unrenderableImageHint": "Browsers cannot natively render this image format (such as HEIC, PSD, or camera RAW). Download the original file to open it locally.",
     "emptyFile": "This file is empty.",
     "editDoc": "Edit Online",
     "saveDoc": "Save to Latest",

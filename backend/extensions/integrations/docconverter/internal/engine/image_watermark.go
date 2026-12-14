@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
+	_ "image/gif" // Register GIF decoder for image.Decode.
 	"image/jpeg"
 	"image/png"
 	"math"
@@ -15,10 +17,12 @@ import (
 
 	"github.com/disintegration/imaging"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
+	_ "golang.org/x/image/bmp" // Register BMP decoder for image.Decode.
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
+	_ "golang.org/x/image/tiff" // Register TIFF decoder for image.Decode.
 	_ "golang.org/x/image/webp" // Register WebP decoder for image.Decode.
 )
 
@@ -29,24 +33,36 @@ const (
 
 // ErrCJKFontUnavailable is returned when non-ASCII watermark text cannot be rendered because
 // no TrueType CJK font is available on the host or configured via cjkFontPath.
-var ErrCJKFontUnavailable = errors.New("cjk trueType font unavailable for non-ascii watermark")
+var ErrCJKFontUnavailable = fmt.Errorf("cjk trueType font unavailable for non-ascii watermark: %w", docpreview.ErrFontUnavailable)
 
 // SupportsImageWatermark reports whether mimeType/filename refers to a raster image format
-// supported for dynamic server-side watermarking (PNG, JPEG, WebP).
+// supported for dynamic server-side watermarking or browser transcoding (PNG, JPEG, WebP, GIF, BMP, TIFF).
 func SupportsImageWatermark(mimeType, filename string) bool {
 	mt := strings.ToLower(strings.TrimSpace(mimeType))
 	if idx := strings.IndexByte(mt, ';'); idx >= 0 {
 		mt = strings.TrimSpace(mt[:idx])
 	}
 	switch mt {
-	case "image/png", "image/jpeg", "image/jpg", "image/webp":
+	case "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "image/bmp", "image/x-ms-bmp", "image/tiff":
 		return true
 	}
 	switch strings.ToLower(path.Ext(strings.TrimSpace(filename))) {
-	case ".png", ".jpg", ".jpeg", ".webp":
+	case ".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".tif", ".tiff":
 		return true
 	}
 	return false
+}
+
+func isTIFFImage(mimeType, filename string) bool {
+	mt := strings.ToLower(strings.TrimSpace(mimeType))
+	if idx := strings.IndexByte(mt, ';'); idx >= 0 {
+		mt = strings.TrimSpace(mt[:idx])
+	}
+	if mt == "image/tiff" {
+		return true
+	}
+	ext := strings.ToLower(path.Ext(strings.TrimSpace(filename)))
+	return ext == ".tif" || ext == ".tiff"
 }
 
 // WatermarkImageWithFont renders a diagonal single or tiled semi-transparent watermark onto a
@@ -63,7 +79,8 @@ func WatermarkImageWithFont(ctx context.Context, req docpreview.ImageWatermarkRe
 		return docpreview.ImageWatermarkResult{}, errors.New("empty image input")
 	}
 	text := strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(req.Text))
-	if text == "" {
+	transcodeOnly := text == "" && isTIFFImage(req.MIMEType, req.Filename)
+	if text == "" && !transcodeOnly {
 		return docpreview.ImageWatermarkResult{Data: req.Data, MIMEType: normalizeImageMIME(req.MIMEType, req.Filename)}, nil
 	}
 
@@ -77,6 +94,13 @@ func WatermarkImageWithFont(ctx context.Context, req docpreview.ImageWatermarkRe
 	src, _, err := image.Decode(bytes.NewReader(req.Data))
 	if err != nil {
 		return docpreview.ImageWatermarkResult{}, err
+	}
+	if transcodeOnly {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, src); err != nil {
+			return docpreview.ImageWatermarkResult{}, err
+		}
+		return docpreview.ImageWatermarkResult{Data: buf.Bytes(), MIMEType: "image/png"}, nil
 	}
 
 	opacity := req.Opacity
@@ -233,10 +257,16 @@ func normalizeImageMIME(mimeType, filename string) string {
 		return mt
 	}
 	switch strings.ToLower(path.Ext(strings.TrimSpace(filename))) {
-	case ".jpg", ".jpeg":
+	case ".jpg", ".jpeg", ".jfif":
 		return "image/jpeg"
 	case ".webp":
 		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	case ".bmp":
+		return "image/bmp"
+	case ".tif", ".tiff":
+		return "image/tiff"
 	default:
 		return "image/png"
 	}

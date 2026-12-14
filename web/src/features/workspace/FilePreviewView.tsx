@@ -13,7 +13,7 @@ import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as commentsAPI from '@/lib/api/comments'
-import { isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
+import { diagnoseStreamFailure, isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import * as previewAPI from '@/lib/api/preview'
 import * as recentAPI from '@/lib/api/recent'
@@ -34,6 +34,7 @@ import {
   isImageFile,
   isOfficeFile,
   isPdfFile,
+  isUnrenderableImageFile,
   isVideoFile,
   isZipFile,
 } from '@/lib/capabilities'
@@ -95,6 +96,7 @@ interface MediaStreamPlayerProps {
   initialExpiresAt: string
   canDownload: boolean
   renewSession: () => Promise<PreviewSessionPayload>
+  onDownload?: () => void
 }
 
 function MediaStreamPlayer({
@@ -103,19 +105,30 @@ function MediaStreamPlayer({
   initialExpiresAt,
   canDownload,
   renewSession,
+  onDownload,
 }: MediaStreamPlayerProps) {
+  const { t } = useTranslation('kanri')
   const mediaRef = useRef<HTMLAudioElement | HTMLVideoElement | null>(null)
   const pendingResumeRef = useRef<{ time: number; shouldPlay: boolean } | null>(null)
   const renewingRef = useRef(false)
   const errorAttemptsRef = useRef(0)
+  const probeAbortRef = useRef<AbortController | null>(null)
 
   const [streamUrl, setStreamUrl] = useState(initialUrl)
   const [expiresAt, setExpiresAt] = useState(initialExpiresAt)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [errorDetail, setErrorDetail] = useState<string | null>(null)
 
   useEffect(() => {
+    probeAbortRef.current?.abort()
     setStreamUrl(initialUrl)
     setExpiresAt(initialExpiresAt)
+    setLoadFailed(false)
+    setErrorDetail(null)
     errorAttemptsRef.current = 0
+    return () => {
+      probeAbortRef.current?.abort()
+    }
   }, [initialUrl, initialExpiresAt])
 
   const performRenewal = useCallback(async () => {
@@ -130,10 +143,14 @@ function MediaStreamPlayer({
         }
       }
       const next = await renewSession()
+      setLoadFailed(false)
+      setErrorDetail(null)
       setStreamUrl(resolveApiUrl(next.streamUrl))
       setExpiresAt(next.expiresAt)
-    } catch {
+    } catch (err) {
       pendingResumeRef.current = null
+      setLoadFailed(true)
+      setErrorDetail(mapApiError(err).message)
     } finally {
       renewingRef.current = false
     }
@@ -153,6 +170,8 @@ function MediaStreamPlayer({
 
   const handleLoadedMetadata = () => {
     errorAttemptsRef.current = 0
+    setLoadFailed(false)
+    setErrorDetail(null)
     const pending = pendingResumeRef.current
     const el = mediaRef.current
     if (!pending || !el) return
@@ -170,9 +189,55 @@ function MediaStreamPlayer({
   }
 
   const handleMediaError = () => {
-    if (errorAttemptsRef.current >= 2) return
-    errorAttemptsRef.current += 1
+    if (errorAttemptsRef.current < 2) {
+      errorAttemptsRef.current += 1
+      void performRenewal()
+      return
+    }
+    setLoadFailed(true)
+    probeAbortRef.current?.abort()
+    const ctrl = new AbortController()
+    probeAbortRef.current = ctrl
+    void diagnoseStreamFailure(streamUrl, ctrl.signal).then((detail) => {
+      if (!ctrl.signal.aborted && detail) {
+        setErrorDetail(detail)
+      }
+    })
+  }
+
+  const handleManualRetry = () => {
+    errorAttemptsRef.current = 0
+    setLoadFailed(false)
+    setErrorDetail(null)
     void performRenewal()
+  }
+
+  if (loadFailed) {
+    return (
+      <div
+        role="alert"
+        className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center text-sm"
+        data-testid={`file-${kind}-error`}
+      >
+        <p className="font-medium">{t('viewer.previewLoadFailed')}</p>
+        {errorDetail && (
+          <p className="max-w-md text-xs leading-relaxed text-muted-foreground break-words">
+            {errorDetail}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button variant="outline" size="sm" onClick={handleManualRetry}>
+            {t('upload.retry')}
+          </Button>
+          {canDownload && onDownload && (
+            <Button variant="secondary" size="sm" onClick={onDownload} className="gap-1.5">
+              <Download className="size-3.5" />
+              <span>{t('viewer.download')}</span>
+            </Button>
+          )}
+        </div>
+      </div>
+    )
   }
 
   if (kind === 'audio') {
@@ -736,6 +801,7 @@ export function FilePreviewView({
                     (await nodesAPI.createPreviewSession(space.spaceId, node.nodeId)).streamUrl,
                   )
                 }
+                onDownload={session.canDownload ? () => void handleDownload() : undefined}
               />
             ) : isPdfFile(node.name, session.mimeType, session.previewKind) ? (
               <Suspense
@@ -848,6 +914,7 @@ export function FilePreviewView({
                 initialExpiresAt={session.expiresAt}
                 canDownload={session.canDownload}
                 renewSession={renewCurrentSession}
+                onDownload={session.canDownload ? () => void handleDownload() : undefined}
               />
             ) : isVideoFile(node.name, session.mimeType, session.previewKind) ? (
               <MediaStreamPlayer
@@ -856,11 +923,16 @@ export function FilePreviewView({
                 initialExpiresAt={session.expiresAt}
                 canDownload={session.canDownload}
                 renewSession={renewCurrentSession}
+                onDownload={session.canDownload ? () => void handleDownload() : undefined}
               />
             ) : (
-              <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+              <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
                 <FileIcon className="size-12 text-muted-foreground/50" />
-                <p className="text-sm font-medium">{t('viewer.binaryPreviewHint')}</p>
+                <p className="max-w-md text-sm font-medium">
+                  {isUnrenderableImageFile(node.name, session.mimeType)
+                    ? t('viewer.unrenderableImageHint')
+                    : t('viewer.binaryPreviewHint')}
+                </p>
                 {session.canDownload && (
                   <Button size="sm" onClick={() => void handleDownload()} className="gap-1.5">
                     <Download className="size-4" />

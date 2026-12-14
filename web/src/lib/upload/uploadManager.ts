@@ -6,6 +6,7 @@ import {
   computeFileSHA256,
   uploadBlobWithDedup,
 } from '@/lib/api/storage'
+import { inferBrowserMimeType } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
 import i18next from '@/lib/i18n'
 import { validateWindowsFilename } from '@/lib/windowsFilename'
@@ -303,9 +304,19 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
         })
         return
       }
+      const mapped = mapApiError(err)
+      console.error('[Kanri Upload Failed]', {
+        filename: task.filename,
+        sizeBytes: task.sizeBytes,
+        uploadId: task.uploadId,
+        code: mapped.code,
+        status: mapped.status,
+        message: mapped.message,
+        err,
+      })
       updateTask(id, {
         status: 'failed',
-        error: mapApiError(err).message,
+        error: mapped.message,
       })
     } finally {
       controllers.delete(id)
@@ -346,7 +357,7 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
           sizeBytes: entry.file.size,
           status: initialStatus,
           progress: 0,
-          mimeType: entry.file.type || 'application/octet-stream',
+          mimeType: inferBrowserMimeType(entry.file.name, entry.file.type),
           canOverwrite,
           error: errorMsg,
         })

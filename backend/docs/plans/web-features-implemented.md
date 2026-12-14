@@ -19,7 +19,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
     - Markdown 排版渲染（目录大纲、GFM 表格、数学公式、代码高亮、Mermaid 图表、GitHub 五类 Callout 提示块与 `kanri-node://` 稳定内嵌附件）。
     - 大体积源代码/日志/JSON/YAML/CSV 接入 `@tanstack/react-virtual` 虚拟滚动防卡顿；超动态阈值（默认 500 行）CSV 显示明确截断提示并提供列搜索与点击排序。
     - 基于 `pdfjs-dist` 的 PDF 与转换后 Office 文档阅读器：支持文本层选择复制（防下载模式自动禁用）、页内全文搜索与跳转、目录大纲书签侧栏、单页/连续滚动切换、`/preview/pages/{page}` 懒加载 LRU 缓存与下一页预取；Office 转换轮询接入 `AbortSignal` 与动态超时上限及重试入口。
-    - 基于 `react-zoom-pan-pinch` 的图片灯箱支持同目录/同文档画廊左右切换、键盘方向键导航与原图分辨率/体积元信息；音视频播放器支持令牌过期前自动续期与出错保进度续期；基于 `fflate` 提供受体积上限保护的 ZIP 压缩包目录树在线浏览与内部轻量文件预览。
+    - 基于 `react-zoom-pan-pinch` 的图片灯箱支持同目录/同文档画廊左右切换、键盘方向键导航、原图分辨率/体积元信息及 HTTP/权限/字体失败原因诊断与下载兜底；音视频播放器支持令牌过期前自动续期、出错保进度续期及编码/网络失败诊断卡片；基于 `fflate` 在工作区、分享落地页与历史版本弹窗统一提供受体积上限保护的 ZIP 压缩包目录树在线浏览与内部轻量文件预览；对 `.heic`/`.psd`/`.raw` 等非浏览器原生图像与超 4 MiB 纯文本提供清晰引导与下载入口。
     - 在具备下载权限时提供文档打印与一键导出（PDF、纯 Markdown、独立 HTML）；防下载安全模式（`WatermarkShield` + `WatermarkProtectionContext`）按动态参数平铺服务端水印，拦截右键另存、`Ctrl+S/P/C` 及打印导出。
 - [x] **Markdown 与多语言代码编辑器、斜杠命令与冲突合并**
   - 支持原地切换在线编辑（`DocumentView`、`MarkdownEditor`、`MarkdownCodeEditor`），工具栏覆盖标题、列表（无序/有序/任务清单）、引用块、分割线、公式块、Mermaid 图表模板、Callout 提示块、表格、代码块与真实 `kanri-node://` 附件上传，并支持 `/` 斜杠命令面板与 `[[...]]` 双链自动补全。
@@ -27,7 +27,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 保存时携带 `baseVersionNo` 与可选修改说明；遇到 `409 Conflict` 时自动打开左右对比合并弹窗（`ConflictMergeModal`）。
 - [x] **拖拽上传、文件夹上传与断点续传**
   - 支持多文件与本地整个文件夹拖拽（`webkitGetAsEntry()`）及目录选择器上传（`uploadManager` + `UploadQueuePanel`），自动递归创建缺失目录层级。
-  - 前端使用 `hash-wasm` 流式计算文件摘要并批量调用 `POST /api/v1/storage/blobs/check` 实现去重秒传；大文件依据 `site.portal` 动态配置的分片阈值、分片大小与并发数通过 `p-limit` 分片上传，并对接 `GET /api/v1/storage/uploads/{uploadId}` 与 `POST .../parts/{partNumber}/ack` 支持暂停、恢复、重试与断点续传。
+  - 前端使用 `hash-wasm` 流式计算文件摘要并批量调用 `POST /api/v1/storage/blobs/check` 实现去重秒传；按文件名后缀精确推断 MIME 避免 `application/octet-stream` 污染；大文件依据 `site.portal` 动态配置的分片阈值、分片大小与并发数通过 `p-limit` 分片上传，并对接 `GET /api/v1/storage/uploads/{uploadId}` 与 `POST .../parts/{partNumber}/ack` 支持暂停、恢复、重试与断点续传；上传队列完整解析后端 JSON、S3 XML 及 HTTP 413/504/507 策略拒收错误并多行呈现清晰文案与控制台诊断日志。
   - 遇到同名文件冲突时，有覆盖权限者可选择覆盖或重命名，仅可上传（`contributor_append`）用户收到明确提示并直接重命名上传。
 - [x] **目录整理与跨平台文件名校验**
   - 支持新建文件夹、在线新建文档、重命名、基于目录选择弹窗（`FolderPickerDialog`）或拖拽移动（含防成环检测与根目录放置区）及复制文件（`POST /folders`、`PATCH /nodes/{id}`、`POST /nodes/{id}/copy`）。

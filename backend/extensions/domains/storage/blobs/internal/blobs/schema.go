@@ -20,6 +20,7 @@ const (
 	DefaultGCSweepIntervalHours        = 6
 	DefaultTrashPurgeIntervalHours     = 6
 	DefaultUsageReconcileIntervalHours = 12
+	DefaultUploadTimeoutSeconds        = 600
 )
 
 type QuotaSettings struct {
@@ -32,6 +33,7 @@ type QuotaSettings struct {
 	TrashPurgeIntervalHours     int
 	UsageReconcileIntervalHours int
 	UploadTransportMode         string
+	UploadTimeoutSeconds        int
 }
 
 type rawQuotaSettings struct {
@@ -44,6 +46,7 @@ type rawQuotaSettings struct {
 	TrashPurgeIntervalHours     int    `json:"trashPurgeIntervalHours"`
 	UsageReconcileIntervalHours int    `json:"usageReconcileIntervalHours"`
 	UploadTransportMode         string `json:"uploadTransportMode"`
+	UploadTimeoutSeconds        int    `json:"uploadTimeoutSeconds"`
 }
 
 func NormalizeUploadTransportMode(raw string) string {
@@ -64,6 +67,8 @@ func StorageQuotasSchema() runtimecfg.SchemaSpec {
 	maxGrace := 720.0
 	minInterval := 1.0
 	maxInterval := 168.0
+	minUploadTimeout := 30.0
+	maxUploadTimeout := 3600.0
 	return runtimecfg.SchemaSpec{
 		Namespace: StorageQuotasNamespace,
 		Owner:     "domains.blobs",
@@ -77,6 +82,7 @@ func StorageQuotasSchema() runtimecfg.SchemaSpec {
 			{Key: "trashPurgeIntervalHours", Type: runtimecfg.TypeInt, Default: DefaultTrashPurgeIntervalHours, Min: &minInterval, Max: &maxInterval, HotReload: true},
 			{Key: "usageReconcileIntervalHours", Type: runtimecfg.TypeInt, Default: DefaultUsageReconcileIntervalHours, Min: &minInterval, Max: &maxInterval, HotReload: true},
 			{Key: "uploadTransportMode", Type: runtimecfg.TypeString, Default: UploadTransportProxy, Enum: []string{UploadTransportProxy, UploadTransportAuto, UploadTransportDirect}, HotReload: true},
+			{Key: "uploadTimeoutSeconds", Type: runtimecfg.TypeInt, Default: DefaultUploadTimeoutSeconds, Min: &minUploadTimeout, Max: &maxUploadTimeout, HotReload: true},
 		},
 	}
 }
@@ -94,6 +100,7 @@ func LoadQuotaSettings(ctx context.Context, cfg runtimecfg.Reader, fallbackMaxFi
 		TrashPurgeIntervalHours:     DefaultTrashPurgeIntervalHours,
 		UsageReconcileIntervalHours: DefaultUsageReconcileIntervalHours,
 		UploadTransportMode:         UploadTransportProxy,
+		UploadTimeoutSeconds:        DefaultUploadTimeoutSeconds,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, cfg, StorageQuotasNamespace, defaults)
 	out := QuotaSettings{
@@ -106,6 +113,10 @@ func LoadQuotaSettings(ctx context.Context, cfg runtimecfg.Reader, fallbackMaxFi
 		TrashPurgeIntervalHours:     loaded.TrashPurgeIntervalHours,
 		UsageReconcileIntervalHours: loaded.UsageReconcileIntervalHours,
 		UploadTransportMode:         NormalizeUploadTransportMode(loaded.UploadTransportMode),
+		UploadTimeoutSeconds:        loaded.UploadTimeoutSeconds,
+	}
+	if out.UploadTimeoutSeconds < 30 || out.UploadTimeoutSeconds > 3600 {
+		out.UploadTimeoutSeconds = DefaultUploadTimeoutSeconds
 	}
 	if out.GlobalWarningPercent < 1 || out.GlobalWarningPercent > 100 {
 		out.GlobalWarningPercent = 80

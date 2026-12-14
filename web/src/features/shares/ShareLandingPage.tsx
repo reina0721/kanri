@@ -22,7 +22,9 @@ import {
   isMarkdownFile,
   isOfficeFile,
   isPdfFile,
+  isUnrenderableImageFile,
   isVideoFile,
+  isZipFile,
 } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
 import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'
@@ -64,6 +66,9 @@ const EmailArchiveViewer = lazy(() =>
 )
 const EpubBookViewer = lazy(() =>
   import('@/features/preview/EpubBookViewer').then((m) => ({ default: m.EpubBookViewer })),
+)
+const ZipPreviewViewer = lazy(() =>
+  import('@/features/preview/ZipPreviewViewer').then((m) => ({ default: m.ZipPreviewViewer })),
 )
 
 type RenewShareStream = () => Promise<ShareAccessPayload>
@@ -238,11 +243,16 @@ function SharedFileViewer({
     >
       <div className="overflow-hidden rounded-xl border bg-card p-4">
         {previewUrl && isImageFile(data.name, data.mimeType, data.previewKind) ? (
-          <ImageLightbox src={previewUrl} alt={data.name} renewSource={renew && (async () => {
-            const fresh = await renew()
-            if (!fresh.previewUrl) throw new Error(t('viewer.streamDenied'))
-            return resolveApiUrl(fresh.previewUrl)
-          })} />
+          <ImageLightbox
+            src={previewUrl}
+            alt={data.name}
+            onDownload={canDownload ? handleDownloadShared : undefined}
+            renewSource={renew && (async () => {
+              const fresh = await renew()
+              if (!fresh.previewUrl) throw new Error(t('viewer.streamDenied'))
+              return resolveApiUrl(fresh.previewUrl)
+            })}
+          />
         ) : previewUrl && isPdf ? (
           <Suspense fallback={<div className="flex justify-center py-14"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
             <PdfCanvasViewer
@@ -287,6 +297,16 @@ function SharedFileViewer({
               disableTextSelection={data.mode === 'preview_only'}
             />
           </Suspense>
+        ) : previewUrl && isZipFile(data.mimeType, data.name) ? (
+          <Suspense fallback={<div className="flex justify-center py-14"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
+            <ZipPreviewViewer
+              src={previewUrl}
+              filename={data.name}
+              sizeBytes={data.sizeBytes}
+              canDownload={canDownload}
+              onDownload={canDownload ? handleDownloadShared : undefined}
+            />
+          </Suspense>
         ) : isText ? (
           previewUrl ? (
             <SharedTextPreview key={previewUrl} url={previewUrl} data={data} renew={renew} />
@@ -314,9 +334,13 @@ function SharedFileViewer({
             />
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
+          <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
             <FileIcon className="size-10 text-muted-foreground/50" />
-            <p className="text-sm text-muted-foreground">{t('viewer.binaryPreviewHint')}</p>
+            <p className="max-w-md text-sm text-muted-foreground">
+              {isUnrenderableImageFile(data.name, data.mimeType)
+                ? t('viewer.unrenderableImageHint')
+                : t('viewer.binaryPreviewHint')}
+            </p>
           </div>
         )}
       </div>

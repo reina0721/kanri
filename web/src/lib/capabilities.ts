@@ -44,11 +44,92 @@ export function isMarkdownFile(name: string, mimeType?: string): boolean {
   return mimeType === 'text/markdown' || mimeType === 'text/x-markdown'
 }
 
+const UNRENDERABLE_IMAGE_EXTS = new Set([
+  'heic', 'heif', 'psd', 'ai', 'raw', 'cr2', 'nef', 'dng', 'arw',
+])
+
+const UNRENDERABLE_IMAGE_MIMES = new Set([
+  'image/heic',
+  'image/heif',
+  'image/vnd.adobe.photoshop',
+  'image/x-adobe-dng',
+  'image/x-canon-cr2',
+  'image/x-nikon-nef',
+])
+
+export function isUnrenderableImageFile(name: string, mimeType?: string): boolean {
+  const cleanMime = (mimeType ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
+  if (cleanMime && UNRENDERABLE_IMAGE_MIMES.has(cleanMime)) return true
+  const ext = getFileExtension(name)
+  return Boolean(ext && UNRENDERABLE_IMAGE_EXTS.has(ext))
+}
+
+export function inferBrowserMimeType(name: string, rawType?: string): string {
+  const clean = (rawType ?? '').trim()
+  const base = clean.split(';')[0]?.trim().toLowerCase() ?? ''
+  if (clean && base !== 'application/octet-stream') {
+    return clean
+  }
+  const ext = getFileExtension(name)
+  const map: Record<string, string> = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    jfif: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    svg: 'image/svg+xml',
+    bmp: 'image/bmp',
+    ico: 'image/x-icon',
+    avif: 'image/avif',
+    tif: 'image/tiff',
+    tiff: 'image/tiff',
+    heic: 'image/heic',
+    heif: 'image/heif',
+    psd: 'image/vnd.adobe.photoshop',
+    pdf: 'application/pdf',
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    ogg: 'audio/ogg',
+    oga: 'audio/ogg',
+    opus: 'audio/opus',
+    flac: 'audio/flac',
+    m4a: 'audio/mp4',
+    aac: 'audio/aac',
+    weba: 'audio/webm',
+    mp4: 'video/mp4',
+    m4v: 'video/mp4',
+    webm: 'video/webm',
+    ogv: 'video/ogg',
+    mov: 'video/quicktime',
+    mkv: 'video/x-matroska',
+    zip: 'application/zip',
+    epub: 'application/epub+zip',
+    eml: 'message/rfc822',
+    msg: 'application/vnd.ms-outlook',
+    md: 'text/markdown',
+    markdown: 'text/markdown',
+    mdx: 'text/markdown',
+    txt: 'text/plain',
+    json: 'application/json',
+    yaml: 'application/yaml',
+    yml: 'application/yaml',
+    csv: 'text/csv',
+    tsv: 'text/tab-separated-values',
+    xml: 'application/xml',
+    html: 'text/html',
+    htm: 'text/html',
+    css: 'text/css',
+  }
+  return map[ext] ?? ''
+}
+
 export function isImageFile(name: string, mimeType?: string, previewKind?: string): boolean {
+  if (isUnrenderableImageFile(name, mimeType)) return false
   if (previewKind === 'image') return true
   if (mimeType?.startsWith('image/')) return true
   const ext = getFileExtension(name)
-  return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'ico', 'svg'].includes(ext)
+  return ['png', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'bmp', 'avif', 'ico', 'svg', 'tif', 'tiff'].includes(ext)
 }
 
 export function isCsvFile(name: string, mimeType?: string): boolean {
@@ -73,9 +154,10 @@ export function isEditableTextFile(name: string, mimeType?: string, previewKind?
   }
   const ext = getFileExtension(name)
   return [
-    'txt', 'json', 'yaml', 'yml', 'toml', 'xml', 'csv', 'tsv', 'ini', 'conf', 'env',
-    'js', 'jsx', 'ts', 'tsx', 'go', 'py', 'rs', 'java', 'c', 'cpp', 'h', 'cs', 'rb', 'php',
-    'sh', 'bash', 'zsh', 'ps1', 'sql', 'css', 'scss', 'html', 'htm', 'log', 'dockerfile',
+    'txt', 'json', 'jsonl', 'ndjson', 'yaml', 'yml', 'toml', 'xml', 'csv', 'tsv', 'ini', 'conf', 'cfg', 'properties', 'env', 'gitignore',
+    'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'go', 'py', 'rs', 'java', 'kt', 'swift', 'c', 'cpp', 'cc', 'h', 'hpp', 'cs', 'rb', 'php',
+    'vue', 'svelte', 'graphql', 'gql', 'proto', 'tf', 'sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd', 'sql', 'css', 'scss', 'less', 'html', 'htm',
+    'diff', 'patch', 'log', 'dockerfile',
   ].includes(ext)
 }
 
@@ -177,13 +259,13 @@ export function canUseClientNativeOfficeViewer(opts: {
 export function isAudioFile(name: string, mimeType?: string, previewKind?: string): boolean {
   if (previewKind === 'audio' || mimeType?.startsWith('audio/')) return true
   const ext = getFileExtension(name)
-  return ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(ext)
+  return ['mp3', 'wav', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'flac', 'weba'].includes(ext)
 }
 
 export function isVideoFile(name: string, mimeType?: string, previewKind?: string): boolean {
   if (previewKind === 'video' || mimeType?.startsWith('video/')) return true
   const ext = getFileExtension(name)
-  return ['mp4', 'webm', 'ogv', 'mov', 'm4v'].includes(ext)
+  return ['mp4', 'webm', 'ogv', 'mov', 'm4v', 'mkv'].includes(ext)
 }
 
 export function isZipFile(mimeType?: string, name?: string): boolean {

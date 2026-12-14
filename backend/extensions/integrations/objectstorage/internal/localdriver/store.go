@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
@@ -174,25 +176,25 @@ func (s *Store) putLocked(ctx context.Context, in objectstore.PutInput, maxBytes
 	if s.encryptAtRest && s.cipher != nil && s.cipher.Enabled() {
 		etag, written, wrappedDEK, keyID, err = writeEncryptedTempFile(ctx, s.root, tmpPath, in.Key, in.Body, maxBytes, s.cipher, s.random)
 		if err != nil {
-			return objectstore.ObjectInfo{}, err
+			return objectstore.ObjectInfo{}, mapLocalError("PutObject", err)
 		}
 		encrypted = true
 		chunkSize = defaultEncChunkSize
 	} else {
 		etag, written, err = writeTempFile(ctx, s.root, tmpPath, in.Body, maxBytes)
 		if err != nil {
-			return objectstore.ObjectInfo{}, err
+			return objectstore.ObjectInfo{}, mapLocalError("PutObject", err)
 		}
 	}
 
 	objPath := objectPath(in.Key)
 	if err := s.root.MkdirAll(path.Dir(objPath), 0o750); err != nil {
 		_ = s.root.Remove(tmpPath) // Temporary upload file is unreferenced after parent directory creation fails.
-		return objectstore.ObjectInfo{}, err
+		return objectstore.ObjectInfo{}, mapLocalError("PutObject", err)
 	}
 	if err := s.root.Rename(tmpPath, objPath); err != nil {
 		_ = s.root.Remove(tmpPath) // Temporary upload file holds uncommitted bytes after failed atomic rename.
-		return objectstore.ObjectInfo{}, err
+		return objectstore.ObjectInfo{}, mapLocalError("PutObject", err)
 	}
 
 	now := clock.Now(s.clock).UTC()
@@ -213,13 +215,14 @@ func (s *Store) putLocked(ctx context.Context, in objectstore.PutInput, maxBytes
 		ChunkSize:    chunkSize,
 	}
 	if err := s.writeMetadataLocked(in.Key, meta); err != nil {
-		return objectstore.ObjectInfo{}, err
+		return objectstore.ObjectInfo{}, mapLocalError("PutObject", err)
 	}
 
 	return objectstore.ObjectInfo{
 		Key:          in.Key,
 		Size:         written,
 		ETag:         etag,
+		SHA256:       etag,
 		ContentType:  ct,
 		LastModified: now,
 	}, nil
@@ -536,7 +539,7 @@ func (s *Store) VerifyAndWriteUpload(ctx context.Context, token string, r io.Rea
 		return "", 0, err
 	}
 	if claims.MaxBytes > 0 && size > claims.MaxBytes {
-		return "", 0, ErrSizeExceeded
+		return "", 0, mapLocalError("VerifyAndWriteUpload", ErrSizeExceeded)
 	}
 
 	s.mu.RLock()
@@ -620,6 +623,9 @@ func (s *Store) buildObjectInfoAndMetaLocked(key string, st fs.FileInfo) (object
 	}
 	if meta.ETag != "" {
 		info.ETag = meta.ETag
+		if isSHA256Hex(meta.ETag) {
+			info.SHA256 = meta.ETag
+		}
 	}
 	if meta.ContentType != "" {
 		info.ContentType = meta.ContentType
@@ -788,4 +794,67 @@ func cloneStringMap(in map[string]string) map[string]string {
 type limitedReadCloser struct {
 	io.Reader
 	io.Closer
+}
+
+func isSHA256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+func mapLocalError(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var existing *objectstore.StorageError
+	if errors.As(err, &existing) {
+		return err
+	}
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	if errors.Is(err, ErrInvalidToken) || errors.Is(err, ErrTokenExpired) || errors.Is(err, objectstore.ErrNotFound) || errors.Is(err, objectstore.ErrInvalidKey) {
+		return err
+	}
+	wrap := func(sentinel error, code string) error {
+		return &objectstore.StorageError{
+			Sentinel:        sentinel,
+			Driver:          "local",
+			Operation:       op,
+			UpstreamCode:    code,
+			UpstreamMessage: err.Error(),
+			Cause:           err,
+		}
+	}
+	if errors.Is(err, ErrSizeExceeded) {
+		return wrap(objectstore.ErrEntityTooLarge, "LocalSizeExceeded")
+	}
+	if errors.Is(err, ErrInvalidPart) || errors.Is(err, ErrInvalidUploadID) {
+		return wrap(objectstore.ErrMultipartInvalid, "LocalMultipartInvalid")
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return wrap(objectstore.ErrTimeout, "DeadlineExceeded")
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return wrap(objectstore.ErrTimeout, "IOTimeout")
+	}
+	if errors.Is(err, syscall.ENOSPC) {
+		return wrap(objectstore.ErrStorageFull, "ENOSPC")
+	}
+	lower := strings.ToLower(err.Error())
+	if strings.Contains(lower, "no space left") || strings.Contains(lower, "disk quota exceeded") || strings.Contains(lower, "not enough space") || strings.Contains(lower, "disk full") {
+		return wrap(objectstore.ErrStorageFull, "DiskFull")
+	}
+	if errors.Is(err, os.ErrPermission) || errors.Is(err, fs.ErrPermission) {
+		return wrap(objectstore.ErrAccessDenied, "PermissionDenied")
+	}
+	return wrap(objectstore.ErrUnavailable, "LocalIOError")
 }

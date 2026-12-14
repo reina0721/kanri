@@ -196,4 +196,95 @@ describe('S3 upload relay, header normalization, and auto fallback (ISS-031)', (
       uploadBlobWithDedup(file, { precomputedSha256: 'd'.repeat(64) }),
     ).rejects.toThrow(/CORS/i)
   })
+
+  it('surfaces readable S3 XML EntityTooLarge policy error without misclassifying as CORS fallback', async () => {
+    const calledUrls: string[] = []
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      calledUrls.push(url)
+      if (url.endsWith('/api/v1/storage/uploads') && init?.method === 'POST') {
+        return jsonResp(
+          {
+            alreadyExists: false,
+            uploadId: 'up-policy-1',
+            mode: 'single',
+            uploadGrant: {
+              url: 'https://s3-policy.example.test/bucket/staging/up-policy-1',
+              method: 'PUT',
+              expiresAt: '2026-12-12T00:00:00Z',
+            },
+            fallbackGrant: {
+              url: '/api/v1/storage/direct/relay1.policy.sig',
+              method: 'PUT',
+              expiresAt: '2026-12-12T00:00:00Z',
+            },
+          },
+          201,
+        )
+      }
+      if (url.startsWith('https://s3-policy.example.test/')) {
+        return new Response(
+          `<?xml version="1.0" encoding="UTF-8"?><Error><Code>EntityTooLarge</Code><Message>Object exceeds 100MB bucket rule</Message></Error>`,
+          { status: 400, headers: { 'Content-Type': 'application/xml' } },
+        )
+      }
+      if (url.includes('/api/v1/storage/uploads/up-policy-1') && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 })
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    }) as typeof fetch
+
+    const file = new File(['big-zip-data'], 'archive.zip', { type: '' })
+    await expect(
+      uploadBlobWithDedup(file, { precomputedSha256: 'e'.repeat(64) }),
+    ).rejects.toThrow(/EntityTooLarge|100MB/)
+    // Policy rejection must NOT needlessly fall back to relay grant.
+    expect(calledUrls.some((u) => u.includes('/api/v1/storage/direct/relay1.'))).toBe(false)
+  })
+
+  it('parses Kanri JSON policy error and repairs empty browser file.type from extension', async () => {
+    let sentMime = ''
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.endsWith('/api/v1/storage/uploads') && init?.method === 'POST') {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as { mimeType?: string }
+        sentMime = parsed.mimeType ?? ''
+        return jsonResp(
+          {
+            alreadyExists: false,
+            uploadId: 'up-relay-err',
+            mode: 'single',
+            uploadGrant: {
+              url: '/api/v1/storage/direct/relay1.err.sig',
+              method: 'PUT',
+              expiresAt: '2026-12-12T00:00:00Z',
+            },
+          },
+          201,
+        )
+      }
+      if (url.includes('/api/v1/storage/direct/relay1.err.sig')) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'blobs.storage_policy_size_limit',
+              message: '文件存储服务器策略拒绝了此文件：单文件或分片体积超出存储端允许的上限。',
+              params: { upstreamCode: 'EntityTooLarge' },
+            },
+          }),
+          { status: 413, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      if (url.includes('/api/v1/storage/uploads/up-relay-err') && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 })
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    }) as typeof fetch
+
+    const file = new File(['webp-bytes'], 'banner.webp', { type: '' })
+    await expect(
+      uploadBlobWithDedup(file, { precomputedSha256: 'f'.repeat(64) }),
+    ).rejects.toThrow(/EntityTooLarge/)
+    expect(sentMime).toBe('image/webp')
+  })
 })

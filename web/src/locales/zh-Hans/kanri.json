@@ -249,11 +249,21 @@
     "newNamePlaceholder": "输入新的文件名",
     "foldersCreating": "正在创建目录结构...",
     "directCorsError": "浏览器直传对象存储被跨域（CORS）或网络策略拦截。请在管理台将上传传输模式设为「proxy（服务端中继）」或「auto（自动回退）」，或为 S3 存储桶配置允许 PUT 与 Content-Type 的 CORS 规则。",
-    "directMissingEtag": "对象存储直传未暴露 ETag 响应头（S3 CORS 缺少 ExposeHeaders: ETag），无法完成分片合并。请在管理台切换为「proxy / auto」模式，或在 S3 CORS 中放行 ETag 响应头。"
+    "directMissingEtag": "对象存储直传未暴露 ETag 响应头（S3 CORS 缺少 ExposeHeaders: ETag），无法完成分片合并。请在管理台切换为「proxy / auto」模式，或在 S3 CORS 中放行 ETag 响应头。",
+    "storagePolicySizeLimit": "文件存储服务器策略拒绝了此次上传：文件或分片超出存储端允许的最大体积（{{detail}}）。",
+    "storagePolicyMinSize": "上传分片体积小于文件存储服务器要求的最小分片限制（{{detail}}）。",
+    "storageAccessDenied": "文件存储服务器拒绝访问（{{detail}}），请检查存储桶策略、密钥凭证或 CORS 配置。",
+    "storageFull": "文件存储服务器磁盘空间不足或已达到容量配额上限（{{detail}}）。",
+    "storageThrottled": "文件存储服务器触发限流，请稍后重试。",
+    "storageTimeout": "网关或文件存储服务器写入/合片超时，请重试或在管理控制台调大 storage.quotas.uploadTimeoutSeconds。",
+    "proxyPayloadTooLarge": "上传被反向代理或文件服务器以 HTTP 413（请求体过大）拒绝，请检查代理最大请求体限制与存储策略。"
   },
   "viewer": {
     "streamDenied": "预览链接已过期或无权访问。",
     "previewLoadFailed": "预览内容加载失败。",
+    "previewNotFound": "文件存储中未找到该文件实体（HTTP 404），重新上传该文件即可自动补全修复。",
+    "unsupportedBrowserCodec": "文件已成功读取，但当前浏览器不支持解码此格式（{{contentType}}），请下载原文件使用本地软件查看。",
+    "unrenderableImageHint": "浏览器不支持直接渲染此专业图片格式（如 HEIC / PSD / RAW），请下载原文件使用本地软件查看。",
     "emptyFile": "此文件为空。",
     "editDoc": "在线编辑",
     "saveDoc": "保存并更新最新版",

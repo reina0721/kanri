@@ -65,7 +65,7 @@ func (s *Store) UploadPart(ctx context.Context, key, uploadID string, partNumber
 			Body:          seekable,
 			ContentLength: aws.Int64(exactSize),
 		})
-		mapped, failed := mapS3Error(callErr)
+		mapped, failed := mapS3Error("UploadPart", callErr)
 		return failed, mapped
 	})
 	if err != nil {
@@ -101,7 +101,7 @@ func (s *Store) CopyObject(ctx context.Context, srcKey, dstKey, contentType stri
 	err := s.runGated(ctx, func(callCtx context.Context) (bool, error) {
 		var callErr error
 		out, callErr = s.client.CopyObject(callCtx, input)
-		mapped, failed := mapS3Error(callErr)
+		mapped, failed := mapS3Error("CopyObject", callErr)
 		return failed, mapped
 	})
 	if err != nil {
@@ -151,7 +151,7 @@ func (s *Store) DeleteObjects(ctx context.Context, keys []string) (int, error) {
 				Bucket: aws.String(s.bucket),
 				Delete: &types.Delete{Objects: chunk, Quiet: aws.Bool(false)},
 			})
-			mapped, failed := mapS3Error(callErr)
+			mapped, failed := mapS3Error("DeleteObjects", callErr)
 			return failed, mapped
 		})
 		if err != nil {
@@ -186,7 +186,7 @@ func (s *Store) ListIncompleteMultiparts(ctx context.Context, prefix string, max
 	err := s.runGated(ctx, func(callCtx context.Context) (bool, error) {
 		var callErr error
 		out, callErr = s.client.ListMultipartUploads(callCtx, input)
-		mapped, failed := mapS3Error(callErr)
+		mapped, failed := mapS3Error("ListIncompleteMultiparts", callErr)
 		return failed, mapped
 	})
 	if err != nil {

@@ -184,12 +184,21 @@ export function UploadQueuePanel() {
                       {task.status === 'completing' && <span>{t('upload.completing')}</span>}
                       {task.status === 'paused' && <span>{t('upload.paused')}</span>}
                       {task.status === 'failed' && (
-                        <span className="inline-flex items-center gap-0.5 text-destructive">
-                          <AlertTriangle className="size-3" />
-                          {task.error || t('upload.failed')}
+                        <span className="inline-flex items-center gap-0.5 font-medium text-destructive">
+                          <AlertTriangle className="size-3 shrink-0" />
+                          {t('upload.failed')}
                         </span>
                       )}
                     </div>
+                    {task.status === 'failed' && task.error && (
+                      <p
+                        className="mt-1 break-words whitespace-normal text-[11px] leading-relaxed text-destructive"
+                        title={task.error}
+                        data-testid="upload-task-error"
+                      >
+                        {task.error}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-0.5 shrink-0">

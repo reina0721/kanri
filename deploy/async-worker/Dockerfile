@@ -22,7 +22,7 @@ FROM alpine:3.23
 LABEL org.opencontainers.image.source="https://github.com/reina0721/kanri" \
       org.opencontainers.image.title="kanri-async-worker" \
       org.opencontainers.image.licenses="Apache-2.0"
-RUN apk add --no-cache su-exec ca-certificates wget
+RUN apk add --no-cache su-exec ca-certificates wget font-droid-nonlatin
 COPY --from=download /out/kanri /usr/local/bin/kanri
 COPY --chmod=755 <<'BOOT' /usr/local/bin/start-kanri
 #!/bin/sh

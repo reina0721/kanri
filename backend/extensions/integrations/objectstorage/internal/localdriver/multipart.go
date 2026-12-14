@@ -169,20 +169,20 @@ func (s *Store) putMultipartPartLocked(ctx context.Context, key, uploadID string
 	}
 	etag, written, err := writeTempFile(ctx, s.root, tmpPath, r, maxBytes)
 	if err != nil {
-		return "", 0, err
+		return "", 0, mapLocalError("PutMultipartPart", err)
 	}
 
 	partFile := multipartPartPath(uploadID, partNumber)
 	if err := s.root.Rename(tmpPath, partFile); err != nil {
 		_ = s.root.Remove(tmpPath) // Temporary part file holds uncommitted bytes after failed atomic rename.
-		return "", 0, err
+		return "", 0, mapLocalError("PutMultipartPart", err)
 	}
 	etagTmp, err := s.tempFilePath("etag")
 	if err != nil {
-		return "", 0, err
+		return "", 0, mapLocalError("PutMultipartPart", err)
 	}
 	if err := writeAtomicBytes(s.root, etagTmp, multipartETagPath(uploadID, partNumber), []byte(etag)); err != nil {
-		return "", 0, err
+		return "", 0, mapLocalError("PutMultipartPart", err)
 	}
 	return etag, written, nil
 }
@@ -235,17 +235,17 @@ func (s *Store) CompleteMultipart(ctx context.Context, key, uploadID string, par
 	for _, part := range ordered {
 		if _, err := s.root.Stat(multipartPartPath(uploadID, part.PartNumber)); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
-				return objectstore.ObjectInfo{}, ErrInvalidPart
+				return objectstore.ObjectInfo{}, mapLocalError("CompleteMultipart", ErrInvalidPart)
 			}
-			return objectstore.ObjectInfo{}, err
+			return objectstore.ObjectInfo{}, mapLocalError("CompleteMultipart", err)
 		}
 		if expected := strings.Trim(strings.TrimSpace(part.ETag), `"`); expected != "" {
 			recorded, err := s.root.ReadFile(multipartETagPath(uploadID, part.PartNumber))
 			if err != nil {
-				return objectstore.ObjectInfo{}, ErrInvalidPart
+				return objectstore.ObjectInfo{}, mapLocalError("CompleteMultipart", ErrInvalidPart)
 			}
 			if strings.TrimSpace(string(recorded)) != expected {
-				return objectstore.ObjectInfo{}, ErrInvalidPart
+				return objectstore.ObjectInfo{}, mapLocalError("CompleteMultipart", ErrInvalidPart)
 			}
 		}
 	}
@@ -307,30 +307,30 @@ func (s *Store) CompleteMultipart(ctx context.Context, key, uploadID string, par
 		totalSize += n
 		if copyErr != nil {
 			cleanup()
-			return objectstore.ObjectInfo{}, copyErr
+			return objectstore.ObjectInfo{}, mapLocalError("CompleteMultipart", copyErr)
 		}
 		if closeErr != nil {
 			cleanup()
-			return objectstore.ObjectInfo{}, closeErr
+			return objectstore.ObjectInfo{}, mapLocalError("CompleteMultipart", closeErr)
 		}
 	}
 	if err := outFile.Sync(); err != nil {
 		cleanup()
-		return objectstore.ObjectInfo{}, err
+		return objectstore.ObjectInfo{}, mapLocalError("CompleteMultipart", err)
 	}
 	if err := outFile.Close(); err != nil {
 		_ = s.root.Remove(tmpPath) // Uncommitted assembled temp file is discarded after close failure.
-		return objectstore.ObjectInfo{}, err
+		return objectstore.ObjectInfo{}, mapLocalError("CompleteMultipart", err)
 	}
 
 	objPath := objectPath(key)
 	if err := s.root.MkdirAll(path.Dir(objPath), 0o750); err != nil {
 		_ = s.root.Remove(tmpPath) // Uncommitted assembled temp file is discarded after directory creation failure.
-		return objectstore.ObjectInfo{}, err
+		return objectstore.ObjectInfo{}, mapLocalError("CompleteMultipart", err)
 	}
 	if err := s.root.Rename(tmpPath, objPath); err != nil {
 		_ = s.root.Remove(tmpPath) // Uncommitted assembled temp file is discarded after atomic rename failure.
-		return objectstore.ObjectInfo{}, err
+		return objectstore.ObjectInfo{}, mapLocalError("CompleteMultipart", err)
 	}
 
 	now := clock.Now(s.clock).UTC()
@@ -345,7 +345,7 @@ func (s *Store) CompleteMultipart(ctx context.Context, key, uploadID string, par
 		Size:         totalSize,
 		LastModified: now,
 	}); err != nil {
-		return objectstore.ObjectInfo{}, err
+		return objectstore.ObjectInfo{}, mapLocalError("CompleteMultipart", err)
 	}
 
 	_ = s.root.RemoveAll(multipartUploadDir(uploadID)) // Object is atomically committed so leftover staging parts hold no live state.
@@ -354,6 +354,7 @@ func (s *Store) CompleteMultipart(ctx context.Context, key, uploadID string, par
 		Key:          key,
 		Size:         totalSize,
 		ETag:         etag,
+		SHA256:       etag,
 		ContentType:  ct,
 		LastModified: now,
 	}, nil

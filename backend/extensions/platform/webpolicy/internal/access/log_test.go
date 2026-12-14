@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/contracts/transport"
@@ -93,5 +94,35 @@ func TestAccessLogPreservesResponseWriterCapabilities(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/path?secret=private", nil))
 	if !w.Flushed || strings.Contains(output.String(), "private") || !strings.Contains(output.String(), "status=200") {
 		t.Fatal(w.Flushed, output.String())
+	}
+}
+
+func TestObservePreservesResponseControllerDeadlines(t *testing.T) {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&output, nil))
+	obs := &testObserver{}
+	var readErr, writeErr error
+
+	h := Observe(logger, obs)(recovery.Recover(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rc := http.NewResponseController(w)
+		readErr = rc.SetReadDeadline(time.Now().Add(2 * time.Minute))
+		writeErr = rc.SetWriteDeadline(time.Now().Add(2 * time.Minute))
+		w.WriteHeader(http.StatusOK)
+	})))
+
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	resp, err := srv.Client().Get(srv.URL + "/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected status %d", resp.StatusCode)
+	}
+	if readErr != nil || writeErr != nil {
+		t.Fatalf("ResponseController deadlines broken by Observe/Recover middleware: readErr=%v writeErr=%v", readErr, writeErr)
 	}
 }

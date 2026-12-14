@@ -21,6 +21,7 @@ var (
 	ErrCorruptedArchive     = errors.New("document archive or structure is corrupted")
 	ErrConversionTimeout    = errors.New("document conversion timed out")
 	ErrConverterUnavailable = errors.New("external document converter unavailable")
+	ErrFontUnavailable      = errors.New("required CJK font unavailable for rendering")
 )
 
 const (
@@ -30,6 +31,7 @@ const (
 	ErrorCodeTimeout              = "timeout"
 	ErrorCodeConverterUnavailable = "converter_unavailable"
 	ErrorCodeUnsupportedFormat    = "unsupported_format"
+	ErrorCodeFontUnavailable      = "font_unavailable"
 	ErrorCodeConversionFailed     = "conversion_failed"
 
 	EngineBuiltin        = "builtin"
@@ -77,6 +79,8 @@ func ClassifyErrorCode(err error) string {
 		return ErrorCodeConverterUnavailable
 	case errors.Is(err, ErrUnsupportedFormat):
 		return ErrorCodeUnsupportedFormat
+	case errors.Is(err, ErrFontUnavailable):
+		return ErrorCodeFontUnavailable
 	default:
 		return ErrorCodeConversionFailed
 	}

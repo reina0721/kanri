@@ -78,3 +78,49 @@ func TestServerTimingPreservesFlusherAndSuppressesAuthRoutes(t *testing.T) {
 		t.Fatalf("expected Server-Timing suppressed on /api/v1/auth/*, got %q", got)
 	}
 }
+
+func TestRouterPreservesResponseControllerDeadlines(t *testing.T) {
+	var routes Routes
+	var readErr, writeErr error
+
+	if err := routes.AddRoute(transport.Route{
+		ID:             "PUT /api/v1/storage/direct/{token}",
+		Method:         http.MethodPut,
+		Path:           "/api/v1/storage/direct/{token}",
+		Streaming:      true,
+		OperationOwner: "blobs",
+		OperationName:  "direct-put",
+		Handle: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rc := http.NewResponseController(w)
+			readErr = rc.SetReadDeadline(time.Now().Add(2 * time.Minute))
+			writeErr = rc.SetWriteDeadline(time.Now().Add(2 * time.Minute))
+			w.WriteHeader(http.StatusOK)
+		}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mux, err := routes.Build(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	req, err := http.NewRequest(http.MethodPut, srv.URL+"/api/v1/storage/direct/tok", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected status %d", resp.StatusCode)
+	}
+	if readErr != nil || writeErr != nil {
+		t.Fatalf("ResponseController deadlines broken by router wrapper: readErr=%v writeErr=%v", readErr, writeErr)
+	}
+}

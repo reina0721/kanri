@@ -249,11 +249,21 @@
     "newNamePlaceholder": "새 파일 이름 입력",
     "foldersCreating": "폴더 구조 준비 중...",
     "directCorsError": "오브젝트 스토리지 직접 업로드가 CORS 또는 네트워크 정책에 의해 차단되었습니다. 관리 콘솔에서 업로드 전송 모드를 \"proxy\" 또는 \"auto\"로 전환하거나 S3 버킷 CORS를 구성하세요.",
-    "directMissingEtag": "오브젝트 스토리지 직접 업로드에서 ETag 응답 헤더가 노출되지 않아(CORS ExposeHeaders: ETag 누락) 멀티파트 완료에 실패했습니다. 관리 콘솔에서 \"proxy / auto\"로 전환하거나 S3 CORS에서 ETag를 노출하세요."
+    "directMissingEtag": "오브젝트 스토리지 직접 업로드에서 ETag 응답 헤더가 노출되지 않아(CORS ExposeHeaders: ETag 누락) 멀티파트 완료에 실패했습니다. 관리 콘솔에서 \"proxy / auto\"로 전환하거나 S3 CORS에서 ETag를 노출하세요.",
+    "storagePolicySizeLimit": "파일 스토리지 서버의 최대 크기 정책에 의해 업로드가 거부되었습니다({{detail}}).",
+    "storagePolicyMinSize": "업로드 파트가 파일 스토리지 서버의 최소 파트 크기 제한보다 작습니다({{detail}}).",
+    "storageAccessDenied": "파일 스토리지 서버에서 접근이 거부되었습니다({{detail}}). 버킷 정책, 자격 증명 또는 CORS 설정을 확인하세요.",
+    "storageFull": "파일 스토리지 서버의 디스크 공간이 부족하거나 용량 할당량에 도달했습니다({{detail}}).",
+    "storageThrottled": "파일 스토리지 서버에서 요청이 제한되었습니다. 잠시 후 다시 시도하세요.",
+    "storageTimeout": "게이트웨이 또는 파일 스토리지 서버에서 업로드 시간이 초과되었습니다. 다시 시도하거나 관리 콘솔에서 storage.quotas.uploadTimeoutSeconds를 늘려 주세요.",
+    "proxyPayloadTooLarge": "리버스 프록시 또는 파일 서버가 HTTP 413(요청 본문 크기 초과)으로 업로드를 거부했습니다. 프록시 크기 제한과 스토리지 정책을 확인하세요."
   },
   "viewer": {
     "streamDenied": "미리보기 링크가 만료되었거나 접근이 거부되었습니다.",
     "previewLoadFailed": "미리보기를 불러오지 못했습니다.",
+    "previewNotFound": "스토리지에서 파일 원본을 찾을 수 없습니다(HTTP 404). 파일을 다시 업로드하면 누락된 객체를 복구할 수 있습니다.",
+    "unsupportedBrowserCodec": "파일은 불러왔으나 현재 브라우저에서 이 형식({{contentType}})을 디코딩할 수 없습니다. 원본 파일을 다운로드하여 열어 보세요.",
+    "unrenderableImageHint": "브라우저에서 직접 렌더링할 수 없는 전문 이미지 형식(HEIC / PSD / RAW 등)입니다. 원본 파일을 다운로드하여 로컬 앱으로 확인해 주세요.",
     "emptyFile": "빈 파일입니다.",
     "editDoc": "온라인 편집",
     "saveDoc": "최신 버전으로 저장",

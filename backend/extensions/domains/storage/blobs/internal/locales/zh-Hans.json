@@ -5,10 +5,19 @@
   "blobs.ingestion_blocked": "上传文件命中病毒查杀或内容防泄密（DLP）阻断策略，已拒绝入库。",
   "blobs.invalid_input": "存储请求参数或哈希格式无效。",
   "blobs.invalid_token": "上传、在线预览或下载链接无效或已过期。",
+  "blobs.multipart_invalid": "大文件分片校验失败或存储端分片会话已失效，请重新上传。",
   "blobs.not_found": "未找到对应的文件对象或上传会话。",
+  "blobs.preview_render_failed": "在线预览转换或渲染失败，请重试或下载原文件查看。",
   "blobs.quarantined": "上传文件已被安全扫描移入隔离区，需管理员复核放行后方可访问。",
   "blobs.rate_limited": "文件存储请求过于频繁，请稍后再试。",
   "blobs.session_closed": "该上传会话已关闭或过期。",
   "blobs.size_exceeded": "文件体积超出系统允许的最大上限。",
-  "blobs.unavailable": "文件存储服务暂时不可用。"
+  "blobs.storage_access_denied": "文件存储服务器拒绝访问，请检查存储桶策略、密钥凭证或目录写入权限。",
+  "blobs.storage_full": "文件存储服务器磁盘空间不足或已达到容量配额上限。",
+  "blobs.storage_policy_min_size": "上传分片体积小于文件存储服务器要求的最小分片限制。",
+  "blobs.storage_policy_size_limit": "文件存储服务器策略拒绝了此文件：单文件或分片体积超出存储端允许的上限。",
+  "blobs.storage_throttled": "文件存储服务器触发限流，请稍后重试。",
+  "blobs.storage_timeout": "文件存储服务器写入或合片超时，请重试或在管理控制台调大上传超时时间。",
+  "blobs.unavailable": "文件存储服务暂时不可用。",
+  "blobs.watermark_font_unavailable": "服务端缺少中文字体，无法渲染水印预览；请联系管理员安装中文字体或配置 DOCCONVERTER_CJK_FONT_PATH。"
 }

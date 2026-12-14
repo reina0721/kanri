@@ -249,11 +249,21 @@
     "newNamePlaceholder": "新しいファイル名を入力",
     "foldersCreating": "フォルダー構造を作成中...",
     "directCorsError": "オブジェクトストレージへの直接アップロードが CORS またはネットワークポリシーによりブロックされました。管理コンソールでアップロード転送モードを「proxy」または「auto」に変更するか、S3 バケットの CORS を設定してください。",
-    "directMissingEtag": "オブジェクトストレージの直接アップロードで ETag ヘッダーが公開されていません（CORS ExposeHeaders: ETag 不足）。管理コンソールで「proxy / auto」に切り替えるか、S3 CORS で ETag を公開してください。"
+    "directMissingEtag": "オブジェクトストレージの直接アップロードで ETag ヘッダーが公開されていません（CORS ExposeHeaders: ETag 不足）。管理コンソールで「proxy / auto」に切り替えるか、S3 CORS で ETag を公開してください。",
+    "storagePolicySizeLimit": "ファイルストレージサーバーのサイズポリシーによりアップロードが拒否されました（{{detail}}）。",
+    "storagePolicyMinSize": "アップロードパートがストレージサーバーの最小パートサイズを下回っています（{{detail}}）。",
+    "storageAccessDenied": "ファイルストレージサーバーへのアクセスが拒否されました（{{detail}}）。バケットポリシーや認証情報、CORS を確認してください。",
+    "storageFull": "ファイルストレージサーバーのディスク空き容量不足または容量クォータ上限に達しました（{{detail}}）。",
+    "storageThrottled": "ファイルストレージサーバーでレート制限が発生しました。しばらくしてから再試行してください。",
+    "storageTimeout": "ゲートウェイまたはファイルストレージサーバーでタイムアウトしました。再試行するか管理コンソールで storage.quotas.uploadTimeoutSeconds を延長してください。",
+    "proxyPayloadTooLarge": "リバースプロキシまたはストレージサーバーにより HTTP 413（サイズ上限超過）で拒否されました。プロキシの最大ボディサイズとストレージポリシーを確認してください。"
   },
   "viewer": {
     "streamDenied": "プレビューリンクの期限が切れたか、アクセスが拒否されました。",
     "previewLoadFailed": "プレビューを読み込めませんでした。",
+    "previewNotFound": "ストレージにファイル本体が見つかりません（HTTP 404）。ファイルを再アップロードすると修復できます。",
+    "unsupportedBrowserCodec": "ファイルは取得できましたが、お使いのブラウザはこの形式（{{contentType}}）をデコードできません。元のファイルをダウンロードして開いてください。",
+    "unrenderableImageHint": "この画像形式（HEIC / PSD / RAW など）はブラウザで直接表示できません。元のファイルをダウンロードしてローカルアプリで開いてください。",
     "emptyFile": "このファイルは空です。",
     "editDoc": "オンライン編集",
     "saveDoc": "最新版として保存",

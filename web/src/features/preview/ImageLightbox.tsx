@@ -2,17 +2,19 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
 import { WatermarkShield } from '@/components/WatermarkShield'
+import { diagnoseStreamFailure } from '@/lib/api/errors'
 import { formatBytes } from '@/lib/config'
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
   Maximize2,
   RotateCcw,
   RotateCw,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
 
@@ -29,6 +31,7 @@ interface ImageLightboxProps {
   sizeBytes?: number
   allowFullscreen?: boolean
   renewSource?: () => Promise<string | null>
+  onDownload?: () => void
   gallery?: LightboxGalleryItem[]
   initialIndex?: number
   className?: string
@@ -41,6 +44,7 @@ function LightboxStage({
   allowFullscreen,
   onOpenFullscreen,
   renewSource,
+  onDownload,
   hasGallery,
   activeIndex,
   totalCount,
@@ -53,6 +57,7 @@ function LightboxStage({
   allowFullscreen?: boolean
   onOpenFullscreen?: () => void
   renewSource?: () => Promise<string | null>
+  onDownload?: () => void
   hasGallery: boolean
   activeIndex: number
   totalCount: number
@@ -62,8 +67,16 @@ function LightboxStage({
   const { t } = useTranslation('kanri')
   const [rotation, setRotation] = useState(0)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [errorDetail, setErrorDetail] = useState<string | null>(null)
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null)
   const [image, setImage] = useState({ src, attempt: 0 })
+  const probeAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      probeAbortRef.current?.abort()
+    }
+  }, [])
 
   // Lazily resolve source if gallery item was deferred with empty src + renewSource
   useEffect(() => {
@@ -88,6 +101,8 @@ function LightboxStage({
   }, [src, renewSource])
 
   const retry = async () => {
+    probeAbortRef.current?.abort()
+    setErrorDetail(null)
     setLoadState('loading')
     try {
       const next = renewSource ? await renewSource() : src
@@ -99,6 +114,22 @@ function LightboxStage({
     } catch {
       setLoadState('error')
     }
+  }
+
+  const handleImageError = () => {
+    setLoadState('error')
+    const failedSrc = image.src
+    if (!failedSrc || failedSrc.startsWith('data:') || failedSrc.startsWith('blob:')) {
+      return
+    }
+    probeAbortRef.current?.abort()
+    const ctrl = new AbortController()
+    probeAbortRef.current = ctrl
+    void diagnoseStreamFailure(failedSrc, ctrl.signal).then((detail) => {
+      if (!ctrl.signal.aborted && detail) {
+        setErrorDetail(detail)
+      }
+    })
   }
 
   return (
@@ -235,11 +266,27 @@ function LightboxStage({
               </p>
             )}
             {loadState === 'error' && (
-              <div role="alert" className="z-10 space-y-2 text-center text-sm">
-                <p>{t('viewer.previewLoadFailed')}</p>
-                <Button variant="outline" size="sm" onClick={() => void retry()}>
-                  {t('upload.retry')}
-                </Button>
+              <div role="alert" className="z-10 max-w-md space-y-2.5 text-center text-sm">
+                <p className="font-medium">{t('viewer.previewLoadFailed')}</p>
+                {errorDetail && (
+                  <p
+                    className="text-xs leading-relaxed text-muted-foreground break-words"
+                    data-testid="lightbox-error-detail"
+                  >
+                    {errorDetail}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button variant="outline" size="sm" onClick={() => void retry()}>
+                    {t('upload.retry')}
+                  </Button>
+                  {onDownload && (
+                    <Button variant="secondary" size="sm" onClick={onDownload} className="gap-1.5">
+                      <Download className="size-3.5" />
+                      <span>{t('viewer.download')}</span>
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
             <TransformComponent
@@ -260,9 +307,10 @@ function LightboxStage({
                     if (el.naturalWidth > 0 && el.naturalHeight > 0) {
                       setDimensions({ width: el.naturalWidth, height: el.naturalHeight })
                     }
+                    setErrorDetail(null)
                     setLoadState('ready')
                   }}
-                  onError={() => setLoadState('error')}
+                  onError={handleImageError}
                   alt={alt || ''}
                   draggable={false}
                   style={{ transform: `rotate(${rotation}deg)` }}
@@ -283,6 +331,7 @@ export function ImageLightbox({
   sizeBytes,
   allowFullscreen = true,
   renewSource,
+  onDownload,
   gallery,
   initialIndex = 0,
   className,
@@ -341,6 +390,7 @@ export function ImageLightbox({
         sizeBytes={currentItem.sizeBytes}
         allowFullscreen={allowFullscreen}
         renewSource={currentItem.renewSource}
+        onDownload={onDownload}
         hasGallery={hasGallery}
         activeIndex={activeIndex}
         totalCount={items.length}
@@ -366,6 +416,7 @@ export function ImageLightbox({
                 sizeBytes={currentItem.sizeBytes}
                 allowFullscreen={false}
                 renewSource={currentItem.renewSource}
+                onDownload={onDownload}
                 hasGallery={hasGallery}
                 activeIndex={activeIndex}
                 totalCount={items.length}
