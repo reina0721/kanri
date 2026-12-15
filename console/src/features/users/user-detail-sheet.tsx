@@ -2,19 +2,26 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Building2,
+  Flame,
   KeyRound,
+  Landmark,
   Laptop,
   Loader2,
   LogOut,
+  Plus,
+  RotateCcw,
   ShieldAlert,
   Trash2,
   Unlock,
   UserCheck,
+  X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { fetchAdminTeamOptions } from '@/lib/entity-pickers'
+import { formatTimestamp } from '@/lib/format-date'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -30,6 +37,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAuthStore } from '@/stores/auth-store'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 
 interface UserDetailSheetProps {
   user: adminAPI.UserProfile | null
@@ -38,22 +46,20 @@ interface UserDetailSheetProps {
   onUpdated: () => void
 }
 
-function formatDate(iso?: string | null): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
-}
-
 export function UserDetailSheet({
   user,
   open,
   onOpenChange,
   onUpdated,
 }: UserDetailSheetProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const qc = useQueryClient()
+  const formatDate = (iso?: string | null) => formatTimestamp(iso, i18n.language)
 
   const canResetFactor = useAuthStore(s => s.isSuperAdmin && s.profile?.uid !== user?.uid)
+  const isSelf = useAuthStore((s) => s.profile?.uid === user?.uid)
+  const canDeleteUsers = useAuthStore((s) => s.hasPermission('admin.users.delete'))
+  const canPurgeUsers = useAuthStore((s) => s.hasPermission('admin.users.purge'))
   const bearer = useAuthStore(s => s.bearerToken)
   const [tab, setTab] = useState('profile')
   const [username, setUsername] = useState(user?.username || '')
@@ -68,6 +74,11 @@ export function UserDetailSheet({
   const [memorialCommentPolicy, setMemorialCommentPolicy] = useState<'disabled' | 'readonly' | 'open'>(
     'readonly',
   )
+  const [addTeamId, setAddTeamId] = useState('')
+  const [addTeamLabel, setAddTeamLabel] = useState('')
+  const [addTeamRole, setAddTeamRole] = useState<'member' | 'manager' | 'owner'>('member')
+  const [deleteReason, setDeleteReason] = useState('')
+  const [purgeConfirmName, setPurgeConfirmName] = useState('')
   const [nowMs] = useState(() => Date.now())
 
   const [confirmAction, setConfirmAction] = useState<
@@ -76,6 +87,9 @@ export function UserDetailSheet({
     | { kind: 'logout-all' }
     | { kind: 'memorialize' }
     | { kind: 'unmemorialize' }
+    | { kind: 'soft-delete' }
+    | { kind: 'restore' }
+    | { kind: 'purge' }
     | { kind: 'revoke-all-pats' }
     | { kind: 'revoke-single-pat'; tokenId: string; tokenName: string }
     | { kind: 'remove-all-teams' }
@@ -237,6 +251,76 @@ export function UserDetailSheet({
       void qc.invalidateQueries({ queryKey: ['admin-teams'] })
       void qc.invalidateQueries({ queryKey: ['team-members'] })
       void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
+      onUpdated()
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const addTeamMut = useMutation({
+    mutationFn: () => adminAPI.upsertTeamMember(addTeamId, user!.accountId, addTeamRole),
+    onSuccess: () => {
+      toast.success(t('common.success'))
+      setAddTeamId('')
+      setAddTeamLabel('')
+      void qc.invalidateQueries({ queryKey: ['admin-user-teams', user?.accountId] })
+      void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+      void qc.invalidateQueries({ queryKey: ['team-members'] })
+      onUpdated()
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const removeSingleTeamMut = useMutation({
+    mutationFn: (teamId: string) => adminAPI.removeTeamMember(teamId, user!.accountId),
+    onSuccess: () => {
+      toast.success(t('common.success'))
+      void qc.invalidateQueries({ queryKey: ['admin-user-teams', user?.accountId] })
+      void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+      void qc.invalidateQueries({ queryKey: ['team-members'] })
+      onUpdated()
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const softDeleteMut = useMutation({
+    mutationFn: () => adminAPI.softDeleteUser(user!.uid, { reason: deleteReason.trim() || undefined }),
+    onSuccess: () => {
+      toast.success(t('users.softDelete.successToast'))
+      setConfirmAction(null)
+      setDeleteReason('')
+      onUpdated()
+      onOpenChange(false)
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const restoreMut = useMutation({
+    mutationFn: () => adminAPI.restoreUser(user!.uid),
+    onSuccess: () => {
+      toast.success(t('users.restore.successToast'))
+      setConfirmAction(null)
+      onUpdated()
+      onOpenChange(false)
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const purgeMut = useMutation({
+    mutationFn: () => {
+      const tok = bearer.trim()
+      if (!tok) return Promise.reject(new Error(t('elevated.unlockRequired')))
+      return adminAPI.purgeUser(user!.uid, tok, {
+        confirmUsername: purgeConfirmName.trim(),
+        reason: deleteReason.trim() || undefined,
+      })
+    },
+    onSuccess: () => {
+      toast.success(t('users.purge.successToast'))
+      setConfirmAction(null)
+      setPurgeConfirmName('')
+      setDeleteReason('')
+      onUpdated()
+      onOpenChange(false)
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -319,6 +403,34 @@ export function UserDetailSheet({
                       <span className='text-muted-foreground'>{t('users.detail.lockedUntil')}: </span>
                       <span>{isLocked ? formatDate(user.lockedUntil) : '—'}</span>
                     </div>
+                    <div data-testid='user-detail-created-at'>
+                      <span className='text-muted-foreground'>{t('users.registeredAtCol')}: </span>
+                      <span className='font-mono'>{formatDate(user.createdAt)}</span>
+                    </div>
+                    <div>
+                      <span className='text-muted-foreground'>{t('users.detail.lifecycleState')}: </span>
+                      <Badge variant='secondary' className='ml-1 text-[10px]'>
+                        {user.lifecycleState || 'active'}
+                      </Badge>
+                    </div>
+                    {user.deletedAt && (
+                      <>
+                        <div>
+                          <span className='text-muted-foreground'>{t('users.detail.deletedAt')}: </span>
+                          <span className='font-mono'>{formatDate(user.deletedAt)}</span>
+                        </div>
+                        <div>
+                          <span className='text-muted-foreground'>{t('users.detail.scheduledPurgeAt')}: </span>
+                          <span className='font-mono'>{formatDate(user.scheduledPurgeAt)}</span>
+                        </div>
+                      </>
+                    )}
+                    {user.deleteReason && (
+                      <div className='col-span-2'>
+                        <span className='text-muted-foreground'>{t('users.softDelete.reasonLabel')}: </span>
+                        <span>{user.deleteReason}</span>
+                      </div>
+                    )}
                     {user.restrictionReason && (
                       <div className='col-span-2'>
                         <span className='text-muted-foreground'>{t('users.restrictionReason')}: </span>
@@ -367,11 +479,24 @@ export function UserDetailSheet({
                 </TabsContent>
 
                 <TabsContent value='security' className='mt-0 space-y-5'>
-                  {canResetFactor && <div className="space-y-2 rounded-md border p-3">
-                    <p className="font-medium">{t('factorRecovery.reset')}</p>
+                  {!isSelf && (canResetFactor || canPurgeUsers) && (
                     <ElevatedBearerBar description={t('factorRecovery.resetHint')} />
-                    <Button variant="destructive" type="button" disabled={!bearer} onClick={() => setConfirmAction({ kind: 'reset-factor', requestId: crypto.randomUUID() })}>{t('factorRecovery.reset')}</Button>
-                  </div>}
+                  )}
+                  {canResetFactor && (
+                    <div className='space-y-2 rounded-md border p-3'>
+                      <p className='font-medium'>{t('factorRecovery.reset')}</p>
+                      <Button
+                        variant='destructive'
+                        type='button'
+                        disabled={!bearer}
+                        onClick={() =>
+                          setConfirmAction({ kind: 'reset-factor', requestId: crypto.randomUUID() })
+                        }
+                      >
+                        {t('factorRecovery.reset')}
+                      </Button>
+                    </div>
+                  )}
                   {isLocked && (
                     <div className='flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs'>
                       <div>
@@ -565,6 +690,97 @@ export function UserDetailSheet({
                       </div>
                     )}
                   </div>
+
+                  {/* Account Soft Delete / Restore / Hard Delete */}
+                  {(canDeleteUsers || canPurgeUsers) && !isSelf && (
+                    <div
+                      className='space-y-3 rounded-lg border border-destructive/30 p-4'
+                      data-testid='user-detail-deletion-card'
+                    >
+                      <div className='flex items-center justify-between gap-2'>
+                        <span className='text-sm font-semibold text-destructive'>
+                          {t('users.detail.deletionTitle')}
+                        </span>
+                        <Badge
+                          variant={user.lifecycleState === 'soft_deleted' ? 'destructive' : 'outline'}
+                          className='text-[10px]'
+                        >
+                          {user.lifecycleState || 'active'}
+                        </Badge>
+                      </div>
+                      <p className='text-xs text-muted-foreground'>
+                        {t('users.detail.deletionDesc')}
+                      </p>
+                      <div className='space-y-2'>
+                        <Input
+                          value={deleteReason}
+                          onChange={(e) => setDeleteReason(e.target.value)}
+                          placeholder={t('users.softDelete.reasonPlaceholder')}
+                          className='h-8 text-xs'
+                        />
+                        <div className='flex flex-wrap gap-2'>
+                          {user.lifecycleState === 'soft_deleted' ? (
+                            canDeleteUsers && (
+                              <Button
+                                type='button'
+                                size='sm'
+                                variant='outline'
+                                onClick={() => setConfirmAction({ kind: 'restore' })}
+                                data-testid='user-detail-restore-btn'
+                              >
+                                <RotateCcw className='mr-1.5 size-3.5' />
+                                {t('users.restore.btn')}
+                              </Button>
+                            )
+                          ) : (
+                            canDeleteUsers && (
+                              <Button
+                                type='button'
+                                size='sm'
+                                variant='destructive'
+                                onClick={() => setConfirmAction({ kind: 'soft-delete' })}
+                                data-testid='user-detail-soft-delete-btn'
+                              >
+                                <Trash2 className='mr-1.5 size-3.5' />
+                                {t('users.softDelete.btn')}
+                              </Button>
+                            )
+                          )}
+                        </div>
+                        {canPurgeUsers && (
+                          <div className='space-y-2 border-t pt-3'>
+                            <p className='text-[11px] text-muted-foreground'>
+                              {t('users.purge.elevatedDesc')}
+                            </p>
+                            <Input
+                              value={purgeConfirmName}
+                              onChange={(e) => setPurgeConfirmName(e.target.value)}
+                              placeholder={t('users.purge.confirmUsernameLabel', {
+                                username: user.username,
+                              })}
+                              className='h-8 text-xs'
+                              data-testid='user-detail-purge-confirm-input'
+                            />
+                            <Button
+                              type='button'
+                              size='sm'
+                              variant='destructive'
+                              disabled={
+                                !bearer.trim() ||
+                                purgeConfirmName.trim().toLowerCase() !==
+                                  user.username.toLowerCase()
+                              }
+                              onClick={() => setConfirmAction({ kind: 'purge' })}
+                              data-testid='user-detail-purge-btn'
+                            >
+                              <Flame className='mr-1.5 size-3.5' />
+                              {t('users.purge.confirmBtn')}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </TabsContent>
 
                 <TabsContent value='pats' className='mt-0 space-y-3'>
@@ -680,12 +896,64 @@ export function UserDetailSheet({
                       <div className='flex flex-wrap gap-1.5'>
                         {(teamsQ.data ?? []).map((tm) => (
                           <Badge key={tm.teamId} variant='secondary' className='gap-1 text-xs'>
+                            {tm.kind === 'organization' ? (
+                              <Landmark className='size-3 text-primary' />
+                            ) : (
+                              <Building2 className='size-3' />
+                            )}
                             <span>{tm.name}</span>
                             <span className='opacity-60'>({tm.kind})</span>
+                            <button
+                              type='button'
+                              onClick={() => removeSingleTeamMut.mutate(tm.teamId)}
+                              className='ml-0.5 rounded-full hover:text-destructive'
+                              aria-label={`Remove ${tm.name}`}
+                            >
+                              <X className='size-3' />
+                            </button>
                           </Badge>
                         ))}
                       </div>
                     )}
+                    <div className='flex flex-wrap items-center gap-2 border-t pt-2'>
+                      <div className='min-w-[180px] flex-1'>
+                        <RemoteEntityCombobox
+                          queryKeyPrefix={`user-detail-add-team-${user.accountId}`}
+                          fetchPage={fetchAdminTeamOptions}
+                          value={addTeamId}
+                          selectedLabel={addTeamLabel}
+                          placeholder={t('users.teamsPlaceholder')}
+                          searchPlaceholder={t('combobox.searchTeams')}
+                          testId='user-detail-add-team-select'
+                          onChange={(val, opt) => {
+                            setAddTeamId(val)
+                            setAddTeamLabel(opt?.label ?? '')
+                          }}
+                        />
+                      </div>
+                      <select
+                        value={addTeamRole}
+                        onChange={(e) =>
+                          setAddTeamRole(e.target.value as 'member' | 'manager' | 'owner')
+                        }
+                        className='flex h-9 rounded-md border border-input bg-background px-2 text-xs'
+                      >
+                        <option value='member'>{t('teams.memberRoles.member')}</option>
+                        <option value='manager'>{t('teams.memberRoles.manager')}</option>
+                        <option value='owner'>{t('teams.memberRoles.owner')}</option>
+                      </select>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        disabled={!addTeamId || addTeamMut.isPending}
+                        onClick={() => addTeamMut.mutate()}
+                        data-testid='user-detail-add-team-btn'
+                      >
+                        <Plus className='mr-1 size-3.5' />
+                        {t('common.add')}
+                      </Button>
+                    </div>
                   </div>
 
                   <div className='space-y-2 rounded-lg border p-4'>
@@ -758,72 +1026,6 @@ export function UserDetailSheet({
                       </div>
                     )}
                   </div>
-
-                  {/* Account Memorial Protection */}
-                  <div
-                    className='space-y-3 rounded-lg border p-4'
-                    data-testid='user-detail-memorial-card'
-                  >
-                    <div className='flex items-center justify-between gap-2'>
-                      <span className='text-sm font-semibold'>
-                        {t('users.detail.memorialTitle')}
-                      </span>
-                      <Badge
-                        variant={user.lifecycleState === 'memorialized' ? 'secondary' : 'outline'}
-                        className='text-[10px]'
-                      >
-                        {user.lifecycleState || 'active'}
-                      </Badge>
-                    </div>
-                    <p className='text-xs text-muted-foreground'>
-                      {t('users.detail.memorialDesc')}
-                    </p>
-                    {user.lifecycleState === 'memorialized' ? (
-                      <Button
-                        type='button'
-                        size='sm'
-                        variant='outline'
-                        onClick={() => setConfirmAction({ kind: 'unmemorialize' })}
-                        data-testid='user-detail-unmemorialize-btn'
-                      >
-                        {t('users.detail.unmemorializeBtn')}
-                      </Button>
-                    ) : (
-                      <div className='space-y-2'>
-                        <div className='grid gap-2 sm:grid-cols-2'>
-                          <Input
-                            value={memorialReason}
-                            onChange={(e) => setMemorialReason(e.target.value)}
-                            placeholder={t('users.detail.memorialReasonPlaceholder')}
-                            className='h-8 text-xs'
-                            data-testid='user-detail-memorial-reason'
-                          />
-                          <select
-                            value={memorialCommentPolicy}
-                            onChange={(e) =>
-                              setMemorialCommentPolicy(
-                                e.target.value as 'disabled' | 'readonly' | 'open',
-                              )
-                            }
-                            className='flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs'
-                          >
-                            <option value='readonly'>{t('users.detail.memorialPolicyReadonly')}</option>
-                            <option value='disabled'>{t('users.detail.memorialPolicyDisabled')}</option>
-                            <option value='open'>{t('users.detail.memorialPolicyOpen')}</option>
-                          </select>
-                        </div>
-                        <Button
-                          type='button'
-                          size='sm'
-                          variant='destructive'
-                          onClick={() => setConfirmAction({ kind: 'memorialize' })}
-                          data-testid='user-detail-memorialize-btn'
-                        >
-                          {t('users.detail.memorializeBtn')}
-                        </Button>
-                      </div>
-                    )}
-                  </div>
                 </TabsContent>
               </div>
             </Tabs>
@@ -844,15 +1046,21 @@ export function UserDetailSheet({
                 ? t('users.detail.memorializeBtn')
                 : confirmAction?.kind === 'unmemorialize'
                   ? t('users.detail.unmemorializeBtn')
-                  : confirmAction?.kind === 'revoke-all-pats'
-                    ? t('users.detail.revokeAllPats')
-                    : confirmAction?.kind === 'revoke-single-pat'
-                      ? t('users.detail.revokeSinglePatTitle')
-                      : confirmAction?.kind === 'remove-all-teams'
-                        ? t('users.detail.removeAllTeams')
-                        : confirmAction?.kind === 'delete-single-acl'
-                          ? t('acl.deleteRuleConfirmTitle')
-                          : t('acl.revokeAllDirect')
+                  : confirmAction?.kind === 'soft-delete'
+                    ? t('users.softDelete.confirmTitle')
+                    : confirmAction?.kind === 'restore'
+                      ? t('users.restore.confirmTitle')
+                      : confirmAction?.kind === 'purge'
+                        ? t('users.purge.confirmBtn')
+                        : confirmAction?.kind === 'revoke-all-pats'
+                          ? t('users.detail.revokeAllPats')
+                          : confirmAction?.kind === 'revoke-single-pat'
+                            ? t('users.detail.revokeSinglePatTitle')
+                            : confirmAction?.kind === 'remove-all-teams'
+                              ? t('users.detail.removeAllTeams')
+                              : confirmAction?.kind === 'delete-single-acl'
+                                ? t('acl.deleteRuleConfirmTitle')
+                                : t('acl.revokeAllDirect')
         }
         desc={
           confirmAction?.kind === 'revoke-single-pat'
@@ -868,6 +1076,9 @@ export function UserDetailSheet({
           logoutAllMut.isPending ||
           memorializeMut.isPending ||
           unmemorializeMut.isPending ||
+          softDeleteMut.isPending ||
+          restoreMut.isPending ||
+          purgeMut.isPending ||
           revokeTokenMut.isPending ||
           revokeAllTokensMut.isPending ||
           removeAllTeamsMut.isPending ||
@@ -880,6 +1091,9 @@ export function UserDetailSheet({
           else if (confirmAction.kind === 'logout-all') logoutAllMut.mutate()
           else if (confirmAction.kind === 'memorialize') memorializeMut.mutate()
           else if (confirmAction.kind === 'unmemorialize') unmemorializeMut.mutate()
+          else if (confirmAction.kind === 'soft-delete') softDeleteMut.mutate()
+          else if (confirmAction.kind === 'restore') restoreMut.mutate()
+          else if (confirmAction.kind === 'purge') purgeMut.mutate()
           else if (confirmAction.kind === 'revoke-all-pats') revokeAllTokensMut.mutate()
           else if (confirmAction.kind === 'revoke-single-pat')
             revokeTokenMut.mutate(confirmAction.tokenId)

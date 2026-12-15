@@ -36,7 +36,17 @@ import {
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTocPanelStore } from '@/stores/tocPanel'
-import { Bell, BookOpenCheck, CheckSquare, Megaphone, MenuIcon, Search, Sparkles, X } from 'lucide-react'
+import {
+  Bell,
+  BookOpenCheck,
+  CheckSquare,
+  Megaphone,
+  MenuIcon,
+  MessageSquarePlus,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -72,8 +82,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const openApprovals = useDrawersStore((s) => s.openApprovals)
   const openNotifications = useDrawersStore((s) => s.openNotifications)
   const openAi = useDrawersStore((s) => s.openAi)
+  const openFeedback = useDrawersStore((s) => s.openFeedback)
   const branding = useSiteConfigStore((s) => s.config)
   const aiEnabled = useSiteConfigStore((s) => Boolean(s.config.ai?.enabled))
+  const feedbackEnabled = useSiteConfigStore((s) =>
+    Boolean(s.config.features.feedbackEnabled ?? s.config.feedback?.enabled),
+  )
   const approvalsEnabled = useSiteConfigStore((s) => s.config.features.approvalsEnabled)
   const notificationsEnabled = useSiteConfigStore((s) => s.config.features.notificationsEnabled)
   const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
@@ -334,6 +348,21 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                     {pendingApprovalsCount > 99 ? '99+' : pendingApprovalsCount}
                   </span>
                 )}
+              </Button>
+            )}
+            {feedbackEnabled && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 px-2.5 text-xs"
+                onClick={() => openFeedback('submit')}
+                aria-label={t('feedback.drawerTitle')}
+                title={t('feedback.drawerTitle')}
+                data-testid="header-feedback-trigger"
+              >
+                <MessageSquarePlus className="size-3.5" />
+                <span className="hidden lg:inline">{t('feedback.navLabel')}</span>
               </Button>
             )}
             <LanguageSwitcher />

@@ -103,6 +103,7 @@ type OperationsInputs struct {
 	Router        datastore.Router
 	Accounts      store.AccountsDirectory
 	AccountStatus store.AccountStatusDirectory
+	Teams         store.TeamsMembership
 	Cards         api.CardInvalidator
 	Clock         clock.Source
 }
@@ -120,6 +121,7 @@ func BindOperations(in OperationsInputs) (out OperationsOutputs, err error) {
 		Handle:        in.Router.For(store.OwnerID),
 		Accounts:      in.Accounts,
 		AccountStatus: in.AccountStatus,
+		Teams:         in.Teams,
 		Invalidator:   in.Cards,
 		Clock:         in.Clock,
 	}
@@ -172,10 +174,11 @@ func RegisterIndexInspections(in IndexInspectionInputs) error {
 }
 
 type CleanupInputs struct {
-	Router datastore.Router
-	Cards  api.CardInvalidator
-	Clock  clock.Source
-	Out    content.CleanupSink
+	Router     datastore.Router
+	BlobRouter objectstore.Router
+	Cards      api.CardInvalidator
+	Clock      clock.Source
+	Out        content.CleanupSink
 }
 
 func RegisterCleanup(in CleanupInputs) error {
@@ -184,11 +187,13 @@ func RegisterCleanup(in CleanupInputs) error {
 	}
 	hook := store.CleanupHook{
 		Handle:      in.Router.For(store.OwnerID),
+		BlobRouter:  in.BlobRouter,
 		Invalidator: in.Cards,
 		Clock:       in.Clock,
 	}
 	return in.Out.AddCleanupHook(content.CleanupHook{
 		ID:               hook.HookID(),
 		AnonymizeAccount: hook.AnonymizeAccount,
+		PurgeAccount:     hook.PurgeAccount,
 	})
 }

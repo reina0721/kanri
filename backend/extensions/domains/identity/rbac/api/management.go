@@ -119,3 +119,18 @@ type Repository interface {
 type MyPermissionsProvider interface {
 	BuildMyPermissions(ctx context.Context, accountID string) (any, error)
 }
+
+// RoleAssigner is the narrow structural SPI (rbac.role-assigner@1) used by identity/accounts
+// during user provisioning to validate requested roles, enforce super_admin privilege boundaries,
+// and write initial rbac_role_assignments rows without cross-leaf Go imports.
+type RoleAssigner interface {
+	ValidateRoles(ctx context.Context, roleNames []string, allowSuperAdmin bool) (resolved []string, errCode string, err error)
+	AssignInitialRoles(ctx context.Context, accountID string, roleNames []string, now int64) error
+}
+
+// PermissionHolders is the narrow structural SPI (rbac.permission-holders@1) used by domain leaves
+// (such as collab/feedback) to resolve bounded notification recipient account IDs holding a given
+// permission or wildcard super_admin without cross-leaf Go imports.
+type PermissionHolders interface {
+	AccountIDsWithPermission(ctx context.Context, permission string, limit int) ([]string, error)
+}

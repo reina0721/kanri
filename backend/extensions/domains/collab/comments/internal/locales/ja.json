@@ -4,5 +4,8 @@
   "comments.forbidden": "このコメント操作を実行する権限がありません。",
   "comments.disabled": "ドキュメントコメント機能は現在無効です。",
   "comments.unavailable": "ドキュメントコメントサービスは一時的に利用できません。",
-  "comments.rate_limited": "コメントリクエストが多すぎます。しばらくしてから再試行してください。"
+  "comments.rate_limited": "コメントリクエストが多すぎます。しばらくしてから再試行してください。",
+  "comments.attachment_invalid": "コメントの添付ファイルが無効、非対応の形式、またはサイズ上限を超えています。",
+  "comments.attachment_quarantined": "このコメントの添付ファイルはセキュリティスキャンによってブロックされました。",
+  "comments.attachment_not_found": "コメントの添付ファイルが見つかりません。"
 }

@@ -10,6 +10,10 @@ const SuperAdminID = "00000000-0000-7000-8000-000000000001"
 const SuperAdminName = "super_admin"
 const SuperAdminDescription = "rbac.role_super_admin"
 
+const DefaultUserRoleID = "00000000-0000-7000-8000-000000000002"
+const DefaultUserRoleName = "user"
+const DefaultUserRoleDescription = "rbac.role_user"
+
 type Permission struct {
 	Code           string
 	Category       string
@@ -21,6 +25,8 @@ func Permissions() []Permission {
 		{"admin.users.read", "identity", "rbac.perm_users_read"},
 		{"admin.users.create", "identity", "rbac.perm_users_create"},
 		{"admin.users.write", "identity", "rbac.perm_users_write"},
+		{"admin.users.delete", "identity", "rbac.perm_users_delete"},
+		{"admin.users.purge", "identity", "rbac.perm_users_purge"},
 		{"admin.accounts.moderate", "identity", "rbac.perm_accounts_moderate"},
 		{"admin.invitations.read", "identity", "rbac.perm_invitations_read"},
 		{"admin.invitations.write", "identity", "rbac.perm_invitations_write"},

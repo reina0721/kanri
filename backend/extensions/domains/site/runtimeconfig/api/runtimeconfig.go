@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
@@ -273,6 +274,11 @@ type SitePortalPolicy struct {
 	RealtimeBaseURL            string
 	DefaultPageSize            int
 	SearchDebounceMs           int
+	EditorPasteUploadEnabled   bool
+	EditorDropUploadEnabled    bool
+	EditorMaxConcurrentUploads int
+	EditorMaxFilesPerBatch     int
+	EditorAttachmentSubfolder  string
 }
 
 type sitePortalJSON struct {
@@ -293,6 +299,11 @@ type sitePortalJSON struct {
 	RealtimeBaseURL            string   `json:"realtimeBaseUrl"`
 	DefaultPageSize            int      `json:"defaultPageSize"`
 	SearchDebounceMs           int      `json:"searchDebounceMs"`
+	EditorPasteUploadEnabled   bool     `json:"editorPasteUploadEnabled"`
+	EditorDropUploadEnabled    bool     `json:"editorDropUploadEnabled"`
+	EditorMaxConcurrentUploads int      `json:"editorMaxConcurrentUploads"`
+	EditorMaxFilesPerBatch     int      `json:"editorMaxFilesPerBatch"`
+	EditorAttachmentSubfolder  string   `json:"editorAttachmentSubfolder"`
 }
 
 // DefaultSitePortalPolicy returns clean defaults for namespace "site.portal".
@@ -315,7 +326,23 @@ func DefaultSitePortalPolicy() SitePortalPolicy {
 		RealtimeBaseURL:            "",
 		DefaultPageSize:            50,
 		SearchDebounceMs:           250,
+		EditorPasteUploadEnabled:   true,
+		EditorDropUploadEnabled:    true,
+		EditorMaxConcurrentUploads: 3,
+		EditorMaxFilesPerBatch:     20,
+		EditorAttachmentSubfolder:  "",
 	}
+}
+
+func sanitizeEditorSubfolder(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || len(s) > 64 || s == "." || s == ".." {
+		return ""
+	}
+	if strings.ContainsAny(s, `/\:*?"<>|`) || strings.Contains(s, "..") {
+		return ""
+	}
+	return s
 }
 
 // LoadSitePortal loads namespace "site.portal" overlaid onto defaults.
@@ -339,6 +366,11 @@ func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPo
 		RealtimeBaseURL:            def.RealtimeBaseURL,
 		DefaultPageSize:            def.DefaultPageSize,
 		SearchDebounceMs:           def.SearchDebounceMs,
+		EditorPasteUploadEnabled:   def.EditorPasteUploadEnabled,
+		EditorDropUploadEnabled:    def.EditorDropUploadEnabled,
+		EditorMaxConcurrentUploads: def.EditorMaxConcurrentUploads,
+		EditorMaxFilesPerBatch:     def.EditorMaxFilesPerBatch,
+		EditorAttachmentSubfolder:  def.EditorAttachmentSubfolder,
 	})
 	if err != nil {
 		return def, ver, err
@@ -346,6 +378,14 @@ func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPo
 	mimes := loaded.AvatarAllowedMIMETypes
 	if len(mimes) == 0 {
 		mimes = append([]string(nil), def.AvatarAllowedMIMETypes...)
+	}
+	maxConc := loaded.EditorMaxConcurrentUploads
+	if maxConc < 1 || maxConc > 10 {
+		maxConc = def.EditorMaxConcurrentUploads
+	}
+	maxBatch := loaded.EditorMaxFilesPerBatch
+	if maxBatch < 1 || maxBatch > 100 {
+		maxBatch = def.EditorMaxFilesPerBatch
 	}
 	return SitePortalPolicy{
 		ConsoleURL:                 loaded.ConsoleURL,
@@ -365,6 +405,11 @@ func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPo
 		RealtimeBaseURL:            loaded.RealtimeBaseURL,
 		DefaultPageSize:            loaded.DefaultPageSize,
 		SearchDebounceMs:           loaded.SearchDebounceMs,
+		EditorPasteUploadEnabled:   loaded.EditorPasteUploadEnabled,
+		EditorDropUploadEnabled:    loaded.EditorDropUploadEnabled,
+		EditorMaxConcurrentUploads: maxConc,
+		EditorMaxFilesPerBatch:     maxBatch,
+		EditorAttachmentSubfolder:  sanitizeEditorSubfolder(loaded.EditorAttachmentSubfolder),
 	}, ver, nil
 }
 

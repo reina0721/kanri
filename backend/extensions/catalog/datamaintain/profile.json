@@ -10,6 +10,7 @@
     "domains.blobs.index-inspections",
     "domains.comments.index-inspections",
     "domains.dlp.index-inspections",
+    "domains.feedback.index-inspections",
     "domains.invitations.index-inspections",
     "domains.locks.index-inspections",
     "domains.notifications.index-inspections",

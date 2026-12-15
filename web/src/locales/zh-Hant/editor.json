@@ -128,7 +128,12 @@
     "resizeAriaLabel": "調整編輯與預覽窗格大小",
     "fileTooLarge": "檔案過大，上限為 {{maxSize}}。",
     "uploadedToast": "已上傳 {{filename}}",
-    "uploadErrorFallback": "上傳 {{filename}} 失敗"
+    "uploadErrorFallback": "上傳 {{filename}} 失敗",
+    "dropOverlayHint": "放開檔案即可上傳並插入目前文件",
+    "uploadNoPermission": "您沒有在此位置上傳檔案的權限。",
+    "cancelUploadAria": "取消上傳",
+    "batchTruncated": "單次最多同時上傳 {{max}} 個檔案，已擷取前 {{max}} 個。",
+    "partialInlineImagesFailed": "有 {{count}} 張貼上的內嵌圖片上傳失敗，已保留其替代文字。"
   },
   "autoSave": {
     "savedToast": "已儲存",

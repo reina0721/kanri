@@ -4,5 +4,8 @@
   "comments.forbidden": "您沒有權限執行此評論操作。",
   "comments.disabled": "文件評論功能目前已停用。",
   "comments.unavailable": "文件評論服務暫時無法使用。",
-  "comments.rate_limited": "評論請求過於頻繁，請稍後重試。"
+  "comments.rate_limited": "評論請求過於頻繁，請稍後重試。",
+  "comments.attachment_invalid": "評論附件無效、檔案類型不受支援或超出大小限制。",
+  "comments.attachment_quarantined": "該評論附件已被安全掃描攔截。",
+  "comments.attachment_not_found": "找不到對應的評論附件。"
 }

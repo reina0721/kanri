@@ -72,6 +72,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodGet, Path: "/api/v1/users/{uid}", Handle: h.Guard.RequireSession(h.getUserProfile)},
 		{Method: http.MethodGet, Path: "/api/v1/users/availability", Handle: h.Guard.Optional(h.usernameAvailability)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/users", Permission: "admin.users.read", Handle: h.Guard.RequirePermission("admin.users.read", h.adminListUsers)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/users/{uid}", Permission: "admin.users.read", Handle: h.Guard.RequirePermission("admin.users.read", h.adminGetUser)},
 		{Method: http.MethodPatch, Path: "/api/v1/admin/users/{uid}/profile", Permission: "admin.users.write", Handle: h.Guard.RequirePermission("admin.users.write", h.adminPatchProfile)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
@@ -84,28 +85,40 @@ func (h Handlers) Register(routes transport.Routes) error {
 	return nil
 }
 
+type teamBadgeDTO struct {
+	TeamID string `json:"teamId"`
+	Slug   string `json:"slug"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+}
+
 type profileDTO struct {
-	AccountID         string   `json:"accountId"`
-	UID               int64    `json:"uid"`
-	Email             string   `json:"email,omitempty"`
-	Roles             []string `json:"roles,omitempty"`
-	Username          string   `json:"username"`
-	Nickname          string   `json:"nickname,omitempty"`
-	Avatar            string   `json:"avatar,omitempty"`
-	JobTitle          string   `json:"jobTitle,omitempty"`
-	Department        string   `json:"department,omitempty"`
-	Signature         string   `json:"signature,omitempty"`
-	RestrictionState  string   `json:"restrictionState,omitempty"`
-	MutedUntil        string   `json:"mutedUntil,omitempty"`
-	BannedUntil       string   `json:"bannedUntil,omitempty"`
-	RestrictionReason string   `json:"restrictionReason,omitempty"`
-	LockedUntil       string   `json:"lockedUntil,omitempty"`
-	FailedLoginCount  int      `json:"failedLoginCount,omitempty"`
-	LifecycleState    string   `json:"lifecycleState,omitempty"`
-	AuthenticatorType string   `json:"authenticatorType,omitempty"`
-	MFAEnabled        *bool    `json:"mfaEnabled,omitempty"`
-	CreatedAt         string   `json:"createdAt,omitempty"`
-	UpdatedAt         string   `json:"updatedAt,omitempty"`
+	AccountID         string         `json:"accountId"`
+	UID               int64          `json:"uid"`
+	Email             string         `json:"email,omitempty"`
+	Roles             []string       `json:"roles,omitempty"`
+	Username          string         `json:"username"`
+	Nickname          string         `json:"nickname,omitempty"`
+	Avatar            string         `json:"avatar,omitempty"`
+	JobTitle          string         `json:"jobTitle,omitempty"`
+	Department        string         `json:"department,omitempty"`
+	Signature         string         `json:"signature,omitempty"`
+	RestrictionState  string         `json:"restrictionState,omitempty"`
+	MutedUntil        string         `json:"mutedUntil,omitempty"`
+	BannedUntil       string         `json:"bannedUntil,omitempty"`
+	RestrictionReason string         `json:"restrictionReason,omitempty"`
+	LockedUntil       string         `json:"lockedUntil,omitempty"`
+	FailedLoginCount  int            `json:"failedLoginCount,omitempty"`
+	LifecycleState    string         `json:"lifecycleState,omitempty"`
+	DeletedAt         string         `json:"deletedAt,omitempty"`
+	DeletedBy         string         `json:"deletedBy,omitempty"`
+	DeleteReason      string         `json:"deleteReason,omitempty"`
+	ScheduledPurgeAt  string         `json:"scheduledPurgeAt,omitempty"`
+	AuthenticatorType string         `json:"authenticatorType,omitempty"`
+	MFAEnabled        *bool          `json:"mfaEnabled,omitempty"`
+	Teams             []teamBadgeDTO `json:"teams,omitempty"`
+	CreatedAt         string         `json:"createdAt,omitempty"`
+	UpdatedAt         string         `json:"updatedAt,omitempty"`
 }
 
 type settingsDTO struct {
@@ -179,10 +192,30 @@ func toProfileDTO(p api.Profile, includePrivate bool) profileDTO {
 		}
 		dto.FailedLoginCount = p.FailedLoginCount
 		dto.LifecycleState = p.LifecycleState
+		if p.DeletedAt != nil {
+			dto.DeletedAt = formatMillis(*p.DeletedAt)
+		}
+		dto.DeletedBy = p.DeletedBy
+		dto.DeleteReason = p.DeleteReason
+		if p.ScheduledPurgeAt != nil {
+			dto.ScheduledPurgeAt = formatMillis(*p.ScheduledPurgeAt)
+		}
 		if p.AuthenticatorType != "" {
 			dto.AuthenticatorType = p.AuthenticatorType
 			enabled := p.AuthenticatorType == "totp" || p.AuthenticatorType == "email"
 			dto.MFAEnabled = &enabled
+		}
+		if len(p.Teams) > 0 {
+			badges := make([]teamBadgeDTO, 0, len(p.Teams))
+			for _, tm := range p.Teams {
+				badges = append(badges, teamBadgeDTO{
+					TeamID: tm.TeamID,
+					Slug:   tm.Slug,
+					Name:   tm.Name,
+					Kind:   tm.Kind,
+				})
+			}
+			dto.Teams = badges
 		}
 	}
 	return dto
@@ -753,24 +786,53 @@ func (h Handlers) usernameAvailability(w http.ResponseWriter, r *http.Request, p
 	})
 }
 
+type adminUserReader interface {
+	AdminGetUser(ctx context.Context, uid int64) (api.Profile, error)
+}
+
+func (h Handlers) adminGetUser(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
+	if err != nil || uid <= 0 {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
+		return
+	}
+	reader, ok := h.Store.(adminUserReader)
+	if !ok {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+		return
+	}
+	prof, err := reader.AdminGetUser(r.Context(), uid)
+	if err != nil {
+		if errors.Is(err, api.ErrNotFound) {
+			h.writeErr(w, r, http.StatusNotFound, "profiles.not_found")
+			return
+		}
+		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
+		return
+	}
+	h.Responder.OK(w, r, toProfileDTO(prof, true))
+}
+
 func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, _ access.Principal) {
-	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 20, 100, []string{"uid"}, "uid", "asc")
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 20, 100, []string{"uid", "createdAt"}, "uid", "asc")
 	if len(fieldErrs) > 0 {
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "profiles.invalid_input", nil, fieldErrs...)
 		return
 	}
 	statusFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
 	switch statusFilter {
-	case "", "active", "banned", "muted", "locked", "mfa_enabled", "mfa_disabled":
+	case "", "all", "active", "banned", "muted", "locked", "mfa_enabled", "mfa_disabled", "memorialized", "deactivating", "soft_deleted", "anonymized":
 	default:
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
 		return
 	}
 	q := api.AdminUsersQuery{
-		Page:     pq.Page,
-		PageSize: pq.PageSize,
-		Query:    strings.TrimSpace(r.URL.Query().Get("q")),
-		Status:   statusFilter,
+		Page:      pq.Page,
+		PageSize:  pq.PageSize,
+		Query:     strings.TrimSpace(r.URL.Query().Get("q")),
+		Status:    statusFilter,
+		SortBy:    pq.SortBy,
+		SortOrder: pq.SortOrder,
 	}
 	if rawUID := strings.TrimSpace(r.URL.Query().Get("uid")); rawUID != "" {
 		parsed, err := strconv.ParseInt(rawUID, 10, 64)
@@ -779,6 +841,24 @@ func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, _ acces
 			return
 		}
 		q.UID = &parsed
+	}
+	if rawAfter := strings.TrimSpace(r.URL.Query().Get("createdAfter")); rawAfter != "" {
+		ts, err := time.Parse(time.RFC3339, rawAfter)
+		if err != nil {
+			h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
+			return
+		}
+		ms := ts.UTC().UnixMilli()
+		q.CreatedAfter = &ms
+	}
+	if rawBefore := strings.TrimSpace(r.URL.Query().Get("createdBefore")); rawBefore != "" {
+		ts, err := time.Parse(time.RFC3339, rawBefore)
+		if err != nil {
+			h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
+			return
+		}
+		ms := ts.UTC().UnixMilli()
+		q.CreatedBefore = &ms
 	}
 	items, total, err := h.Store.AdminListUsers(r.Context(), q)
 	if err != nil {

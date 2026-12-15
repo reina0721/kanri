@@ -1,0 +1,691 @@
+paths:
+  /api/v1/feedback:
+    post:
+      operationId: createFeedback
+      summary: Submit a new user feedback ticket with optional CAS attachments and diagnostic context
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFeedbackRequest'
+      responses:
+        "201":
+          description: Created feedback item
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackItem'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+        "429":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/feedback/mine:
+    get:
+      operationId: listMyFeedback
+      summary: List feedback tickets submitted by the authenticated user
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: category
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [createdAt, updatedAt, priority] }
+        - name: sortOrder
+          in: query
+          schema: { type: string, enum: [asc, desc] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        "200":
+          description: Paginated list of user-owned feedback tickets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackListPayload'
+        "401":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/feedback/mine/{feedbackId}:
+    get:
+      operationId: getMyFeedback
+      summary: Read one feedback ticket and its public conversation timeline owned by the caller
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Feedback ticket detail and public replies
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackDetail'
+        "401":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/feedback/mine/{feedbackId}/replies:
+    post:
+      operationId: addMyFeedbackReply
+      summary: Append a reporter follow-up reply with optional attachments to an open feedback ticket
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddFeedbackReplyRequest'
+      responses:
+        "201":
+          description: Created reporter reply
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackReply'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "409":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/feedback/mine/{feedbackId}/attachments/{blobHash}/preview-session:
+    post:
+      operationId: createMyFeedbackAttachmentPreviewSession
+      summary: Mint a short-lived preview grant for an attachment on the caller's feedback ticket
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: blobHash
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Short-lived inline preview grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackStreamGrant'
+        "401":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/feedback/mine/{feedbackId}/attachments/{blobHash}/download-session:
+    post:
+      operationId: createMyFeedbackAttachmentDownloadSession
+      summary: Mint a short-lived download grant for an attachment on the caller's feedback ticket
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: blobHash
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Short-lived download grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackStreamGrant'
+        "401":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/feedback:
+    get:
+      operationId: adminListFeedback
+      summary: List and filter all user feedback tickets with aggregate status counts
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: category
+          in: query
+          schema: { type: string }
+        - name: priority
+          in: query
+          schema: { type: string }
+        - name: reporterAccountId
+          in: query
+          schema: { type: string }
+        - name: assigneeAccountId
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [createdAt, updatedAt, priority] }
+        - name: sortOrder
+          in: query
+          schema: { type: string, enum: [asc, desc] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        "200":
+          description: Paginated admin feedback list and summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackListPayload'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/feedback/summary:
+    get:
+      operationId: adminGetFeedbackSummary
+      summary: Read aggregate feedback counts grouped by status
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Feedback status summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackSummary'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/feedback/{feedbackId}:
+    get:
+      operationId: adminGetFeedback
+      summary: Read one feedback ticket with full conversation including internal notes
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Full feedback ticket detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackDetail'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: adminUpdateFeedback
+      summary: Update status, priority, category, assignee, tags, or resolution note on a feedback ticket
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUpdateFeedbackRequest'
+      responses:
+        "200":
+          description: Updated feedback item
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackItem'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: adminDeleteFeedback
+      summary: Permanently delete a feedback ticket and its replies
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/feedback/{feedbackId}/replies:
+    post:
+      operationId: adminAddFeedbackReply
+      summary: Post an admin public reply or admin-only internal note with optional attachments
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddFeedbackReplyRequest'
+      responses:
+        "201":
+          description: Created admin reply
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackReply'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/feedback/bulk:
+    post:
+      operationId: adminBulkFeedback
+      summary: Bulk update status/priority/assignee or bulk delete feedback tickets
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminBulkFeedbackRequest'
+      responses:
+        "200":
+          description: Bulk mutation result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [affected]
+                    properties:
+                      affected:
+                        type: integer
+                        format: int64
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/feedback/{feedbackId}/attachments/{blobHash}/preview-session:
+    post:
+      operationId: adminCreateFeedbackAttachmentPreviewSession
+      summary: Mint a short-lived admin preview grant for a feedback attachment
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: blobHash
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Short-lived inline preview grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackStreamGrant'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/admin/feedback/{feedbackId}/attachments/{blobHash}/download-session:
+    post:
+      operationId: adminCreateFeedbackAttachmentDownloadSession
+      summary: Mint a short-lived admin download grant for a feedback attachment
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: blobHash
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Short-lived download grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackStreamGrant'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+
+components:
+  schemas:
+    FeedbackActorSummary:
+      type: object
+      required: [accountId]
+      properties:
+        accountId: { type: string }
+        uid: { type: integer, format: int64 }
+        username: { type: string }
+        nickname: { type: string }
+        avatar: { type: string }
+    FeedbackAttachmentInput:
+      type: object
+      required: [blobHash, filename]
+      properties:
+        blobHash: { type: string }
+        filename: { type: string }
+    FeedbackAttachment:
+      type: object
+      required: [blobHash, filename, mimeType, sizeBytes]
+      properties:
+        blobHash: { type: string }
+        filename: { type: string }
+        mimeType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+    FeedbackClientContext:
+      type: object
+      properties:
+        app: { type: string }
+        appVersion: { type: string }
+        pageUrl: { type: string }
+        spaceId: { type: string }
+        nodeId: { type: string }
+        locale: { type: string }
+        viewport: { type: string }
+        userAgent: { type: string }
+    CreateFeedbackRequest:
+      type: object
+      required: [title, description]
+      properties:
+        category: { type: string }
+        priority: { type: string, enum: [low, medium, high, urgent] }
+        title: { type: string }
+        description: { type: string }
+        attachments:
+          type: array
+          items: { $ref: '#/components/schemas/FeedbackAttachmentInput' }
+        clientContext:
+          $ref: '#/components/schemas/FeedbackClientContext'
+    AddFeedbackReplyRequest:
+      type: object
+      properties:
+        body: { type: string }
+        isInternal: { type: boolean }
+        attachments:
+          type: array
+          items: { $ref: '#/components/schemas/FeedbackAttachmentInput' }
+    AdminUpdateFeedbackRequest:
+      type: object
+      properties:
+        status: { type: string, enum: [open, triaging, in_progress, resolved, closed, wont_fix] }
+        priority: { type: string, enum: [low, medium, high, urgent] }
+        category: { type: string }
+        assigneeAccountId: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        resolutionNote: { type: string }
+    AdminBulkFeedbackRequest:
+      type: object
+      required: [feedbackIds, action]
+      properties:
+        feedbackIds:
+          type: array
+          items: { type: string }
+        action: { type: string, enum: [update, delete] }
+        status: { type: string, enum: [open, triaging, in_progress, resolved, closed, wont_fix] }
+        priority: { type: string, enum: [low, medium, high, urgent] }
+        assigneeAccountId: { type: string }
+    FeedbackItem:
+      type: object
+      required: [feedbackId, ticketNo, ticketCode, reporterAccountId, category, priority, status, title, description, attachments, tags, replyCount, createdAt, updatedAt]
+      properties:
+        feedbackId: { type: string }
+        ticketNo: { type: integer, format: int64 }
+        ticketCode: { type: string }
+        reporterAccountId: { type: string }
+        reporter: { $ref: '#/components/schemas/FeedbackActorSummary' }
+        category: { type: string }
+        priority: { type: string, enum: [low, medium, high, urgent] }
+        status: { type: string, enum: [open, triaging, in_progress, resolved, closed, wont_fix] }
+        title: { type: string }
+        description: { type: string }
+        attachments:
+          type: array
+          items: { $ref: '#/components/schemas/FeedbackAttachment' }
+        tags:
+          type: array
+          items: { type: string }
+        assigneeAccountId: { type: string }
+        assignee: { $ref: '#/components/schemas/FeedbackActorSummary' }
+        resolutionNote: { type: string }
+        clientContext: { $ref: '#/components/schemas/FeedbackClientContext' }
+        replyCount: { type: integer, format: int64 }
+        lastReplyAt: { type: string, format: date-time }
+        resolvedAt: { type: string, format: date-time }
+        closedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    FeedbackReply:
+      type: object
+      required: [replyId, feedbackId, authorAccountId, authorRole, isInternal, body, attachments, createdAt, updatedAt]
+      properties:
+        replyId: { type: string }
+        feedbackId: { type: string }
+        authorAccountId: { type: string }
+        author: { $ref: '#/components/schemas/FeedbackActorSummary' }
+        authorRole: { type: string, enum: [reporter, admin] }
+        isInternal: { type: boolean }
+        body: { type: string }
+        attachments:
+          type: array
+          items: { $ref: '#/components/schemas/FeedbackAttachment' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    FeedbackDetail:
+      type: object
+      required: [item, replies]
+      properties:
+        item: { $ref: '#/components/schemas/FeedbackItem' }
+        replies:
+          type: array
+          items: { $ref: '#/components/schemas/FeedbackReply' }
+    FeedbackSummary:
+      type: object
+      required: [total, open, triaging, inProgress, resolved, closed, wontFix]
+      properties:
+        total: { type: integer, format: int64 }
+        open: { type: integer, format: int64 }
+        triaging: { type: integer, format: int64 }
+        inProgress: { type: integer, format: int64 }
+        resolved: { type: integer, format: int64 }
+        closed: { type: integer, format: int64 }
+        wontFix: { type: integer, format: int64 }
+    FeedbackListPayload:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FeedbackItem' }
+        summary: { $ref: '#/components/schemas/FeedbackSummary' }
+    FeedbackStreamGrant:
+      type: object
+      required: [url, method, expiresAt]
+      properties:
+        url: { type: string }
+        method: { type: string }
+        headers:
+          type: object
+          additionalProperties: { type: string }
+        expiresAt: { type: string, format: date-time }

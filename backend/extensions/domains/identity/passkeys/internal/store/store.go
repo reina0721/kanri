@@ -89,6 +89,24 @@ func (s *Store) ds(ctx context.Context) (datastore.Store, error) {
 	return s.handle.Store()
 }
 
+// CleanupAccount deletes all FIDO2 credentials and transient challenges belonging to accountID.
+func (s *Store) CleanupAccount(ctx context.Context, accountID string) error {
+	if accountID == "" {
+		return nil
+	}
+	st, err := s.ds(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := st.Collection(ColCredentials).DeleteMany(ctx, datastore.Eq("accountId", accountID)); err != nil {
+		return err
+	}
+	if _, err := st.Collection(ColChallenges).DeleteMany(ctx, datastore.Eq("accountId", accountID)); err != nil {
+		return err
+	}
+	return nil
+}
+
 func docToCred(d credDoc) api.Credential {
 	rawID, _ := base64.RawURLEncoding.DecodeString(d.RawIDB64)
 	pubKey, _ := base64.StdEncoding.DecodeString(d.PublicKeyB64)

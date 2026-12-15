@@ -21,6 +21,7 @@ import {
   Loader2,
   LockKeyhole,
   MessageSquare,
+  MessageSquarePlus,
   RefreshCw,
   Shield,
 } from 'lucide-react'
@@ -48,6 +49,9 @@ function NotificationKindIcon({ kind }: { kind: string }) {
   if (lower.startsWith('lock.')) {
     return <LockKeyhole className="size-4 text-destructive" />
   }
+  if (lower.startsWith('feedback.')) {
+    return <MessageSquarePlus className="size-4 text-indigo-600 dark:text-indigo-400" />
+  }
   return <Bell className="size-4 text-muted-foreground" />
 }
 
@@ -60,6 +64,7 @@ export function NotificationsDrawer({ open, onClose }: NotificationsDrawerProps)
   const { t, i18n } = useTranslation('kanri')
   const navigate = useNavigate()
   const openApprovals = useDrawersStore((s) => s.openApprovals)
+  const openFeedback = useDrawersStore((s) => s.openFeedback)
 
   const items = useNotificationsStore((s) => s.items)
   const total = useNotificationsStore((s) => s.total)
@@ -92,6 +97,11 @@ export function NotificationsDrawer({ open, onClose }: NotificationsDrawerProps)
         return
       }
       openApprovals(item.spaceId || null, 'pending_my_review')
+      return
+    }
+
+    if (lower.startsWith('feedback.')) {
+      openFeedback('mine', item.resourceId || null)
       return
     }
 

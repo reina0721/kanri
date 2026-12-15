@@ -57,6 +57,7 @@ const (
 	AccountBanned
 	AccountMemorialized
 	AccountDeactivating
+	AccountDeleted
 	NotDeactivating
 	MagicLinkInvalid
 	MagicLinkUnavailable

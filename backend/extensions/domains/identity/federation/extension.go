@@ -11,6 +11,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
@@ -225,4 +226,28 @@ func RegisterJobs(in JobsInputs) error {
 		}
 	}
 	return nil
+}
+
+type CleanupInputs struct {
+	Router  datastore.Router
+	Clock   clock.Source
+	Cleanup content.CleanupSink
+}
+
+func RegisterCleanup(in CleanupInputs) error {
+	if in.Router == nil || in.Cleanup == nil {
+		return errors.New("domains.federation.cleanup requires datastore router and cleanup sink")
+	}
+	st := store.New(in.Router.For(store.OwnerID))
+	revoke := func(ctx context.Context, accountID string) error {
+		return st.RevokeAccountGuests(ctx, accountID, clock.Now(in.Clock).UnixMilli())
+	}
+	return in.Cleanup.AddCleanupHook(content.CleanupHook{
+		ID:               "federation",
+		OnSoftDelete:     revoke,
+		AnonymizeAccount: revoke,
+		PurgeAccount: func(ctx context.Context, accountID string) error {
+			return st.PurgeAccountGuests(ctx, accountID)
+		},
+	})
 }

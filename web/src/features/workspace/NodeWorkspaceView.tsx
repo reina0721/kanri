@@ -6,6 +6,7 @@ import type { BreadcrumbItem, Space, SpaceNode } from '@/lib/api/types'
 import { isEditableTextFile } from '@/lib/capabilities'
 import { useDrawersStore } from '@/stores/drawers'
 import { useRealtimeStore } from '@/stores/realtime'
+import { useSessionStore } from '@/stores/session'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTreeStore } from '@/stores/tree'
 import { FolderKanban, Loader2 } from 'lucide-react'
@@ -24,6 +25,7 @@ export function SpaceHomeView() {
   const spacesLoading = useSpacesStore((s) => s.loading)
   const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
   const upsertSpace = useSpacesStore((s) => s.upsertSpace)
+  const canCreateSpace = useSessionStore((s) => s.canCreateSpace())
 
   const [fetchedSpace, setFetchedSpace] = useState<Space | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -69,7 +71,9 @@ export function SpaceHomeView() {
       <div className="mx-auto flex max-w-md flex-col items-center justify-center gap-3 px-6 py-24 text-center">
         <FolderKanban className="size-12 text-muted-foreground/40" />
         <h2 className="text-lg font-semibold">{t('nav.noSpaces')}</h2>
-        <p className="text-sm text-muted-foreground">{t('nav.noSpacesDesc')}</p>
+        <p className="text-sm text-muted-foreground">
+          {canCreateSpace ? t('nav.noSpacesDesc') : t('nav.noSpacesDescNoCreate')}
+        </p>
       </div>
     )
   }

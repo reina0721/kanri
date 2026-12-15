@@ -1,38 +1,94 @@
 import { uploadAsset, type AttachmentDestination } from '@/lib/api/assets'
 import { mapApiError } from '@/lib/api/errors'
 import { formatBytes } from '@/lib/config'
-import { attachmentMarkdown } from './attachmentMarkdown'
+import {
+  extractClipboardFiles,
+  extractDroppedFiles,
+  hasExternalFiles,
+} from '@/lib/upload/fileDropPaste'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { EditorView } from '@codemirror/view'
-import { ClipboardEvent, DragEvent, RefObject, useCallback } from 'react'
+import pLimit from 'p-limit'
+import {
+  type ClipboardEvent,
+  type DragEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { attachmentMarkdown } from './attachmentMarkdown'
+import {
+  addUploadPlaceholder,
+  getUploadPlaceholderPos,
+  removeUploadPlaceholder,
+  updateUploadPlaceholder,
+} from './uploadPlaceholderExtension'
 
 type Options = {
   editorViewRef: RefObject<EditorView | null>
   destination: AttachmentDestination
   maxAssetUploadSizeBytes: number
-  // Called after an upload's markdown reference was inserted into the view.
+  disabled?: boolean
+  canUpload?: boolean
   onDocChange: (view: EditorView) => void
 }
 
-// useEditorFileUpload uploads files pasted or dropped onto the editor as page
-// assets and inserts a markdown reference to each.
 export function useEditorFileUpload({
   editorViewRef,
   destination,
   maxAssetUploadSizeBytes,
+  disabled = false,
+  canUpload = true,
   onDocChange,
 }: Options) {
   const { t } = useTranslation('editor')
-  // Uploads a single file and inserts its markdown reference into the editor.
-  // Shared by paste-of-files and the drag-and-drop handler below. `insertPos`
-  // pins the insertion to a specific document offset (the drop point); when
-  // omitted, the cursor position at the time the upload resolves is used
-  // instead, which is what paste wants.
-  const uploadFileToEditor = useCallback(
-    async (file: File, insertPos?: number) => {
+  const portal = useSiteConfigStore((s) => s.config.portal)
+  const pasteUploadEnabled = portal.editorPasteUploadEnabled ?? true
+  const dropUploadEnabled = portal.editorDropUploadEnabled ?? true
+  const maxConcurrent = Math.max(1, Math.min(portal.editorMaxConcurrentUploads ?? 3, 6))
+  const maxFilesPerBatch = Math.max(1, Math.min(portal.editorMaxFilesPerBatch ?? 10, 50))
+
+  const [dragActive, setDragActive] = useState(false)
+  const dragDepthRef = useRef(0)
+  const controllersRef = useRef<Map<string, AbortController>>(new Map())
+
+  const resetDrag = useCallback(() => {
+    dragDepthRef.current = 0
+    setDragActive(false)
+  }, [])
+
+  useEffect(() => {
+    const clear = () => resetDrag()
+    window.addEventListener('blur', clear)
+    window.addEventListener('dragend', clear)
+    return () => {
+      window.removeEventListener('blur', clear)
+      window.removeEventListener('dragend', clear)
+    }
+  }, [resetDrag])
+
+  useEffect(() => {
+    const ctrls = controllersRef.current
+    return () => {
+      for (const ctrl of ctrls.values()) {
+        ctrl.abort()
+      }
+      ctrls.clear()
+    }
+  }, [])
+
+  const uploadSingleFile = useCallback(
+    async (file: File, initialAnchorPos?: number) => {
       const view = editorViewRef.current
-      if (!view) return
+      if (!view || disabled) return
+      if (!canUpload) {
+        toast.error(t('markdownEditor.uploadNoPermission'))
+        return
+      }
       if (file.size > maxAssetUploadSizeBytes) {
         toast.error(
           t('markdownEditor.fileTooLarge', {
@@ -42,26 +98,76 @@ export function useEditorFileUpload({
         return
       }
 
+      const id = `ed_up_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+      const controller = new AbortController()
+      controllersRef.current.set(id, controller)
+
+      const startPos =
+        initialAnchorPos !== undefined
+          ? Math.max(0, Math.min(initialAnchorPos, view.state.doc.length))
+          : view.state.selection.main.from
+
+      const cancelUpload = () => {
+        controller.abort()
+        controllersRef.current.delete(id)
+        const currentView = editorViewRef.current
+        if (currentView && currentView === view) {
+          currentView.dispatch({
+            effects: removeUploadPlaceholder.of({ id }),
+          })
+        }
+      }
+
+      view.dispatch({
+        effects: addUploadPlaceholder.of({
+          id,
+          pos: startPos,
+          filename: file.name,
+          progress: 0,
+          cancelLabel: t('markdownEditor.cancelUploadAria'),
+          onCancel: cancelUpload,
+        }),
+      })
+
       try {
-        const res = await uploadAsset(destination, file)
+        const res = await uploadAsset(destination, file, {
+          signal: controller.signal,
+          onProgress: (pct) => {
+            const currentView = editorViewRef.current
+            if (!currentView || currentView !== view || controller.signal.aborted) return
+            currentView.dispatch({
+              effects: updateUploadPlaceholder.of({ id, progress: pct }),
+            })
+          },
+        })
+        if (controller.signal.aborted) return
         toast.success(t('markdownEditor.uploadedToast', { filename: res.name }))
         if (editorViewRef.current !== view) return
+
         const markdown = attachmentMarkdown(res.name, file.type, res.file)
-        // The document may have changed while the upload was in flight;
-        // clamp a caller-supplied drop position to the current doc length
-        // so it can't land out of range.
+        const mappedPos = getUploadPlaceholderPos(view.state, id)
         const from =
-          insertPos !== undefined
-            ? Math.min(insertPos, view.state.doc.length)
-            : view.state.selection.main.from
+          mappedPos !== null
+            ? Math.max(0, Math.min(mappedPos, view.state.doc.length))
+            : Math.min(startPos, view.state.doc.length)
+
         view.dispatch({
           changes: { from, insert: markdown },
           selection: { anchor: from + markdown.length },
+          effects: removeUploadPlaceholder.of({ id }),
         })
-
         onDocChange(view)
         editorViewRef.current?.focus()
       } catch (err) {
+        const currentView = editorViewRef.current
+        if (currentView && currentView === view) {
+          currentView.dispatch({
+            effects: removeUploadPlaceholder.of({ id }),
+          })
+        }
+        if ((err as { name?: string })?.name === 'AbortError' || controller.signal.aborted) {
+          return
+        }
         console.error('Upload failed', err)
         toast.error(
           mapApiError(
@@ -69,62 +175,89 @@ export function useEditorFileUpload({
             t('markdownEditor.uploadErrorFallback', { filename: file.name }),
           ).message,
         )
+      } finally {
+        controllersRef.current.delete(id)
       }
     },
-    [editorViewRef, maxAssetUploadSizeBytes, onDocChange, destination, t],
+    [editorViewRef, disabled, canUpload, maxAssetUploadSizeBytes, destination, onDocChange, t],
   )
 
-  // Handles paste requests.
-  // This allows to paste images from clipboard directly into the editor.
-  const handlePaste = useCallback(
-    async (event: ClipboardEvent<HTMLDivElement>) => {
-      const { clipboardData } = event
-      if (!clipboardData) return
-
-      const files: File[] = []
-
-      if (clipboardData.files && clipboardData.files.length > 0) {
-        files.push(...Array.from(clipboardData.files))
-      } else if (clipboardData.items && clipboardData.items.length > 0) {
-        Array.from(clipboardData.items).forEach((item) => {
-          if (item.kind === 'file') {
-            const file = item.getAsFile()
-            if (file) {
-              files.push(file)
-            }
-          }
-        })
-      }
-
-      if (files.length === 0) {
+  const uploadBatch = useCallback(
+    async (files: File[], dropPos?: number) => {
+      if (disabled || files.length === 0) return
+      if (!canUpload) {
+        toast.error(t('markdownEditor.uploadNoPermission'))
         return
       }
+      let batch = files
+      if (batch.length > maxFilesPerBatch) {
+        toast.warning(t('markdownEditor.batchTruncated', { max: maxFilesPerBatch }))
+        batch = batch.slice(0, maxFilesPerBatch)
+      }
+      const limit = pLimit(maxConcurrent)
+      const view = editorViewRef.current
+      const basePos =
+        dropPos !== undefined ? dropPos : view?.state.selection.main.from
+      await Promise.all(
+        batch.map((file) => limit(() => uploadSingleFile(file, basePos))),
+      )
+    },
+    [disabled, canUpload, maxFilesPerBatch, maxConcurrent, editorViewRef, uploadSingleFile, t],
+  )
 
-      // We take over the paste event to handle image files
+  const handlePaste = useCallback(
+    (event: ClipboardEvent<HTMLDivElement>) => {
+      if (disabled || !pasteUploadEnabled) return
+      const files = extractClipboardFiles(event.clipboardData)
+      if (files.length === 0) return
+
       event.preventDefault()
       event.stopPropagation()
-
-      for (const file of files) {
-        await uploadFileToEditor(file)
-      }
+      void uploadBatch(files)
     },
-    [uploadFileToEditor],
+    [disabled, pasteUploadEnabled, uploadBatch],
   )
 
-  // Dropping a file onto the editor is otherwise unhandled and falls through
-  // to the browser's native contenteditable behavior — which inlines images
-  // as bulky base64 data URIs and does nothing useful for a PDF or any other
-  // file type. Intercept every file drop and upload through the same path as
-  // paste, inserting at the drop point instead of wherever the text cursor
-  // happens to be. Only the first file anchors to the drop point; the rest
-  // chain off the cursor position paste itself just advanced to, the same
-  // way a multi-file paste stacks its insertions.
-  const handleDrop = useCallback(
-    async (event: DragEvent<HTMLDivElement>) => {
-      const files = Array.from(event.dataTransfer?.files ?? [])
-      if (files.length === 0) {
-        return
+  const handleDragEnter = useCallback(
+    (event: DragEvent<HTMLDivElement>) => {
+      if (disabled || !dropUploadEnabled || !hasExternalFiles(event.dataTransfer)) return
+      event.preventDefault()
+      event.stopPropagation()
+      dragDepthRef.current += 1
+      setDragActive(true)
+    },
+    [disabled, dropUploadEnabled],
+  )
+
+  const handleDragOver = useCallback(
+    (event: DragEvent<HTMLDivElement>) => {
+      if (disabled || !dropUploadEnabled || !hasExternalFiles(event.dataTransfer)) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = canUpload ? 'copy' : 'none'
       }
+    },
+    [disabled, dropUploadEnabled, canUpload],
+  )
+
+  const handleDragLeave = useCallback(
+    (event: DragEvent<HTMLDivElement>) => {
+      if (disabled || !dropUploadEnabled) return
+      event.preventDefault()
+      event.stopPropagation()
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+      if (dragDepthRef.current === 0) {
+        setDragActive(false)
+      }
+    },
+    [disabled, dropUploadEnabled],
+  )
+
+  const handleDrop = useCallback(
+    (event: DragEvent<HTMLDivElement>) => {
+      resetDrag()
+      if (disabled || !dropUploadEnabled || !hasExternalFiles(event.dataTransfer)) return
 
       event.preventDefault()
       event.stopPropagation()
@@ -134,12 +267,24 @@ export function useEditorFileUpload({
         view?.posAtCoords({ x: event.clientX, y: event.clientY }) ??
         view?.state.selection.main.from
 
-      for (let i = 0; i < files.length; i++) {
-        await uploadFileToEditor(files[i], i === 0 ? dropPos : undefined)
-      }
+      const dt = event.dataTransfer
+      void extractDroppedFiles(dt, maxFilesPerBatch).then(({ files, truncated }) => {
+        if (truncated) {
+          toast.warning(t('markdownEditor.batchTruncated', { max: maxFilesPerBatch }))
+        }
+        void uploadBatch(files, dropPos)
+      })
     },
-    [editorViewRef, uploadFileToEditor],
+    [disabled, dropUploadEnabled, editorViewRef, maxFilesPerBatch, resetDrag, uploadBatch, t],
   )
 
-  return { handlePaste, handleDrop, uploadFileToEditor }
+  return {
+    dragActive,
+    handlePaste,
+    handleDragEnter,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+    uploadFileToEditor: uploadSingleFile,
+  }
 }

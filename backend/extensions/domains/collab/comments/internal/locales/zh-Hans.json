@@ -4,5 +4,8 @@
   "comments.forbidden": "您没有权限执行此评论操作。",
   "comments.disabled": "文档评论功能当前已禁用。",
   "comments.unavailable": "文档评论服务暂时不可用。",
-  "comments.rate_limited": "评论请求过于频繁，请稍后重试。"
+  "comments.rate_limited": "评论请求过于频繁，请稍后重试。",
+  "comments.attachment_invalid": "评论附件无效、文件类型不受支持或超出大小限制。",
+  "comments.attachment_quarantined": "该评论附件已被安全扫描拦截。",
+  "comments.attachment_not_found": "未找到对应的评论附件。"
 }

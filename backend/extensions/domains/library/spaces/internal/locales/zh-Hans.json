@@ -4,6 +4,8 @@
   "spaces.blob_missing": "未找到对应的文件内容对象，请先完成文件上传。",
   "spaces.conflict": "该文件刚被他人更新，或同目录下已存在同名文件/文件夹，请刷新确认后重试。",
   "spaces.content_too_large": "文件体积超出当前操作允许的大小上限。",
+  "spaces.create": "在工作区中创建新的知识库仓库。",
+  "spaces.create_forbidden": "您没有创建资料空间的权限，请联系管理员开通。",
   "spaces.download_ip_denied": "当前网络 IP 不在允许下载的白名单网段内，已拒绝下载。",
   "spaces.forbidden": "您没有权限在此处执行该操作。",
   "spaces.import_disabled": "管理员已禁用外部知识库导入功能。",
@@ -27,6 +29,7 @@
   "spaces.slug_taken": "该资料空间唯一标识已被占用。",
   "spaces.step_up_required": "下载此敏感目录下的文件前，请先完成二次安全验证。",
   "spaces.unavailable": "资料空间服务暂时不可用。",
+  "spaces.user_quota_exceeded": "您创建的资料空间数量已达到管理员配置的个人上限。",
   "spaces.worm_protected": "该文档受 WORM 不可变留存策略保护，在保留期满前禁止修改或彻底清除。",
   "spaces.zip_limit_exceeded": "所选文件总数或总体积超出 ZIP 流式打包下载上限。"
 }

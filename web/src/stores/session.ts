@@ -24,6 +24,11 @@ interface SessionState {
   consoleUrlHint: string
   profile: UserProfile | null
   settings: UserSettings | null
+  roleNames: string[]
+  permissions: string[]
+  isSuperAdmin: boolean
+  hasPermission: (...codes: string[]) => boolean
+  canCreateSpace: () => boolean
   bootstrap: () => Promise<void>
   refreshMe: () => Promise<void>
   setProfile: (profile: UserProfile | null) => void
@@ -44,7 +49,35 @@ function classifyBootstrapError(err: unknown): SystemState {
   return 'unreachable'
 }
 
-export const useSessionStore = create<SessionState>((set) => ({
+const EMPTY_PERMS = {
+  roleNames: [] as string[],
+  permissions: [] as string[],
+  isSuperAdmin: false,
+}
+
+function normalizePermissions(
+  profile: UserProfile | null,
+  raw?: { roleNames?: string[]; permissions?: string[]; isSuperAdmin?: boolean } | null,
+) {
+  const permissions = raw?.permissions ?? []
+  const roleNames = raw?.roleNames ?? profile?.roles ?? []
+  const isSuperAdmin =
+    Boolean(raw?.isSuperAdmin) ||
+    permissions.includes('*') ||
+    roleNames.includes('super_admin') ||
+    (profile?.roles ?? []).includes('super_admin')
+  return { roleNames, permissions, isSuperAdmin }
+}
+
+async function fetchPermissionsSafe(profile: UserProfile | null) {
+  const raw =
+    typeof authAPI.getMyPermissions === 'function'
+      ? await authAPI.getMyPermissions().catch(() => null)
+      : null
+  return normalizePermissions(profile, raw)
+}
+
+export const useSessionStore = create<SessionState>((set, get) => ({
   initialized: false,
   isLoading: false,
   systemState: 'checking',
@@ -52,6 +85,24 @@ export const useSessionStore = create<SessionState>((set) => ({
   consoleUrlHint: DEFAULT_CONSOLE_URL,
   profile: null,
   settings: null,
+  ...EMPTY_PERMS,
+
+  hasPermission: (...codes: string[]) => {
+    const state = get()
+    if (state.isSuperAdmin || state.permissions.includes('*')) return true
+    if (codes.length === 0) return true
+    return codes.some((code) => state.permissions.includes(code))
+  },
+
+  canCreateSpace: () => {
+    const state = get()
+    return (
+      state.isSuperAdmin ||
+      state.permissions.includes('*') ||
+      state.permissions.includes('spaces.create') ||
+      state.permissions.includes('admin.spaces.write')
+    )
+  },
 
   bootstrap: async () => {
     if (pendingBootstrap) {
@@ -73,6 +124,7 @@ export const useSessionStore = create<SessionState>((set) => ({
               DEFAULT_CONSOLE_URL,
             profile: null,
             settings: null,
+            ...EMPTY_PERMS,
             initialized: true,
             isLoading: false,
           })
@@ -94,9 +146,14 @@ export const useSessionStore = create<SessionState>((set) => ({
         if (epoch !== authEpoch) return
         if (snap.session?.authenticated) {
           if (snap.me) {
+            const perms = snap.permissions
+              ? normalizePermissions(snap.me.profile, snap.permissions)
+              : await fetchPermissionsSafe(snap.me.profile)
+            if (epoch !== authEpoch) return
             set({
               profile: snap.me.profile,
               settings: snap.me.settings,
+              ...perms,
               initialized: true,
               isLoading: false,
             })
@@ -104,10 +161,12 @@ export const useSessionStore = create<SessionState>((set) => ({
           }
           try {
             const me = await authAPI.getMe()
+            const perms = await fetchPermissionsSafe(me.profile)
             if (epoch !== authEpoch) return
             set({
               profile: me.profile,
               settings: me.settings,
+              ...perms,
               initialized: true,
               isLoading: false,
             })
@@ -116,7 +175,7 @@ export const useSessionStore = create<SessionState>((set) => ({
             if (epoch !== authEpoch) return
           }
         }
-        set({ profile: null, settings: null, initialized: true, isLoading: false })
+        set({ profile: null, settings: null, ...EMPTY_PERMS, initialized: true, isLoading: false })
         return
       } catch (err) {
         if (epoch !== authEpoch) return
@@ -126,6 +185,7 @@ export const useSessionStore = create<SessionState>((set) => ({
             systemState: classifyBootstrapError(err),
             profile: null,
             settings: null,
+            ...EMPTY_PERMS,
             initialized: true,
             isLoading: false,
           })
@@ -179,20 +239,22 @@ export const useSessionStore = create<SessionState>((set) => ({
         const status = await authAPI.getSessionStatus()
         if (epoch !== authEpoch) return
         if (!status.authenticated) {
-          set({ profile: null, settings: null, initialized: true, isLoading: false })
+          set({ profile: null, settings: null, ...EMPTY_PERMS, initialized: true, isLoading: false })
           return
         }
         const me = await authAPI.getMe()
+        const perms = await fetchPermissionsSafe(me.profile)
         if (epoch !== authEpoch) return
         set({
           profile: me.profile,
           settings: me.settings,
+          ...perms,
           initialized: true,
           isLoading: false,
         })
       } catch {
         if (epoch !== authEpoch) return
-        set({ profile: null, settings: null, initialized: true, isLoading: false })
+        set({ profile: null, settings: null, ...EMPTY_PERMS, initialized: true, isLoading: false })
       }
     })().finally(() => {
       if (pendingBootstrap === run) {
@@ -206,9 +268,15 @@ export const useSessionStore = create<SessionState>((set) => ({
   refreshMe: async () => {
     try {
       const me = await authAPI.getMe()
-      set({ profile: me.profile, settings: me.settings, initialized: true })
+      const perms = await fetchPermissionsSafe(me.profile)
+      set({
+        profile: me.profile,
+        settings: me.settings,
+        ...perms,
+        initialized: true,
+      })
     } catch (err) {
-      set({ profile: null, settings: null, initialized: true })
+      set({ profile: null, settings: null, ...EMPTY_PERMS, initialized: true })
       throw err
     }
   },
@@ -233,7 +301,7 @@ export const useSessionStore = create<SessionState>((set) => ({
       useUploadQueueStore.getState().clearAll()
       void clearOfflineCache()
       queryClient.clear()
-      set({ profile: null, settings: null, initialized: true, isLoading: false })
+      set({ profile: null, settings: null, ...EMPTY_PERMS, initialized: true, isLoading: false })
     }
   },
 }))

@@ -86,13 +86,24 @@ func (e endpoints) adminCreateUser(w stdhttp.ResponseWriter, r *stdhttp.Request,
 	if !e.responder.Decode(w, r, &in) {
 		return
 	}
+	var actorIsSuperAdmin bool
+	if e.actions.PermCheck != nil {
+		if ok, err := e.actions.PermCheck.AllowedPermission(r.Context(), p, "*"); err == nil && ok {
+			actorIsSuperAdmin = true
+		}
+	}
 	res := prov.AdminCreateUser(r.Context(), api.AdminCreateUserInput{
-		Email:    in.Email,
-		Username: in.Username,
-		Password: in.Password,
-		Nickname: in.Nickname,
-		Roles:    in.Roles,
-		ActorID:  p.AccountID,
+		Email:             in.Email,
+		Username:          in.Username,
+		Password:          in.Password,
+		Nickname:          in.Nickname,
+		Roles:             in.Roles,
+		TeamIDs:           in.TeamIDs,
+		TeamRole:          in.TeamRole,
+		Department:        in.Department,
+		JobTitle:          in.JobTitle,
+		ActorID:           p.AccountID,
+		ActorIsSuperAdmin: actorIsSuperAdmin,
 	})
 	switch res.State {
 	case api.AccountRegistered:
@@ -103,10 +114,19 @@ func (e endpoints) adminCreateUser(w stdhttp.ResponseWriter, r *stdhttp.Request,
 			Email:     res.Email,
 			Username:  res.Username,
 			Roles:     res.Roles,
+			TeamIDs:   res.TeamIDs,
 			CreatedAt: formatRFC3339Millis(res.CreatedAt),
 		})
 	case api.RegistrationInvalid:
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+	case api.RegistrationTeamRequired:
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.team_required", nil)
+	case api.RegistrationInvalidTeam:
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_team", nil)
+	case api.RegistrationInvalidRole:
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_role", nil)
+	case api.RegistrationRoleEscalation:
+		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.role_escalation_forbidden", nil)
 	case api.RegistrationPasswordTooLong:
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_too_long", map[string]any{"maxBytes": credentials.MaxPasswordBytes})
 	case api.RegistrationPasswordPolicyFailed:

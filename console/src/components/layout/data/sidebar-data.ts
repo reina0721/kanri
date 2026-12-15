@@ -7,6 +7,7 @@ import {
   Laptop,
   LayoutDashboard,
   Link2,
+  MessageSquarePlus,
   Network,
   Scale,
   Settings2,
@@ -62,6 +63,10 @@ export function useKanriNavGroups(): NavGroup[] {
     {
       item: { title: t('nav.governance'), url: '/governance', icon: ClipboardCheck },
       anyOf: ['admin.spaces.read', 'admin.spaces.write'],
+    },
+    {
+      item: { title: t('nav.feedback'), url: '/feedback', icon: MessageSquarePlus },
+      anyOf: ['admin.feedback.read', 'admin.feedback.write'],
     },
     {
       item: { title: t('nav.syncClients'), url: '/sync-clients', icon: Laptop },
@@ -147,6 +152,7 @@ export const sidebarData = {
         { title: 'ACL Center', url: '/acl' as const, icon: ShieldCheck },
         { title: 'Share Links', url: '/shares' as const, icon: Link2 },
         { title: 'Approvals & Locks', url: '/governance' as const, icon: ClipboardCheck },
+        { title: 'User Feedback', url: '/feedback' as const, icon: MessageSquarePlus },
         { title: 'Sync Clients', url: '/sync-clients' as const, icon: Laptop },
       ],
     },

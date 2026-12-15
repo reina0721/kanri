@@ -135,6 +135,12 @@ func (h *Handler) createPermission(w http.ResponseWriter, r *http.Request, p acc
 	})
 	event := audit.Event{Action: audit.Define("rbac.permission.create"), Actor: audit.UUID(p.AccountID), Object: audit.Ref("permission", id), Outcome: audit.Succeeded}
 	if err != nil {
+		if errors.Is(err, api.ErrBuiltinProtected) {
+			event.Outcome = audit.Denied
+			audit.Emit(r.Context(), h.Audit, event)
+			h.writeErr(w, r, http.StatusForbidden, "rbac.builtin_protected")
+			return
+		}
 		if errors.Is(err, api.ErrDuplicate) {
 			event.Outcome = audit.Denied
 			audit.Emit(r.Context(), h.Audit, event)
@@ -193,7 +199,10 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, _ access.Pri
 	}
 	accepted := transport.AcceptedLocales(r.Context())
 	if descriptionMatches(accepted, q.Query, builtin.SuperAdminDescription) {
-		q.MatchingIDs = []string{builtin.SuperAdminID}
+		q.MatchingIDs = append(q.MatchingIDs, builtin.SuperAdminID)
+	}
+	if descriptionMatches(accepted, q.Query, builtin.DefaultUserRoleDescription) {
+		q.MatchingIDs = append(q.MatchingIDs, builtin.DefaultUserRoleID)
 	}
 	rows, total, err := h.Repo.ListRoles(r.Context(), q)
 	if err != nil {
@@ -240,6 +249,12 @@ func (h *Handler) createRole(w http.ResponseWriter, r *http.Request, p access.Pr
 	})
 	event := audit.Event{Action: audit.Define("rbac.role.create"), Actor: audit.UUID(p.AccountID), Object: audit.Ref("role", id), Outcome: audit.Succeeded}
 	if err != nil {
+		if errors.Is(err, api.ErrBuiltinProtected) {
+			event.Outcome = audit.Denied
+			audit.Emit(r.Context(), h.Audit, event)
+			h.writeErr(w, r, http.StatusForbidden, "rbac.builtin_protected")
+			return
+		}
 		if errors.Is(err, api.ErrDuplicate) {
 			event.Outcome = audit.Denied
 			audit.Emit(r.Context(), h.Audit, event)

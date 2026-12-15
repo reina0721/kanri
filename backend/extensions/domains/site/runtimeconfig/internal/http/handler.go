@@ -147,8 +147,17 @@ type sitePortalDTO struct {
 	RealtimeEnabled            bool     `json:"realtimeEnabled"`
 	RealtimeAutoRefresh        bool     `json:"realtimeAutoRefresh"`
 	RealtimeBaseURL            string   `json:"realtimeBaseUrl,omitempty"`
-	DefaultPageSize            int      `json:"defaultPageSize"`
-	SearchDebounceMs           int      `json:"searchDebounceMs"`
+	DefaultPageSize             int      `json:"defaultPageSize"`
+	SearchDebounceMs            int      `json:"searchDebounceMs"`
+	EditorPasteUploadEnabled    bool     `json:"editorPasteUploadEnabled"`
+	EditorDropUploadEnabled     bool     `json:"editorDropUploadEnabled"`
+	EditorMaxConcurrentUploads  int      `json:"editorMaxConcurrentUploads"`
+	EditorMaxFilesPerBatch      int      `json:"editorMaxFilesPerBatch"`
+	EditorAttachmentSubfolder   string   `json:"editorAttachmentSubfolder,omitempty"`
+	CommentsAllowAttachments    bool     `json:"commentsAllowAttachments"`
+	CommentsMaxAttachments      int      `json:"commentsMaxAttachments"`
+	CommentsMaxAttachmentSizeMB int      `json:"commentsMaxAttachmentSizeMb"`
+	CommentsAllowedMIMETypes    []string `json:"commentsAllowedMimeTypes"`
 }
 
 type siteSSOProviderDTO struct {
@@ -255,9 +264,24 @@ type siteSyncPolicyDTO struct {
 	WindowsHelloCacheMinutes  int      `json:"windowsHelloCacheMinutes"`
 }
 
+type siteFeedbackPolicyDTO struct {
+	Enabled                     bool     `json:"enabled"`
+	AllowAttachments            bool     `json:"allowAttachments"`
+	MaxAttachmentsPerSubmission int      `json:"maxAttachmentsPerSubmission"`
+	MaxAttachmentsPerReply      int      `json:"maxAttachmentsPerReply"`
+	MaxAttachmentSizeMB         int      `json:"maxAttachmentSizeMb"`
+	AllowedAttachmentMIMETypes  []string `json:"allowedAttachmentMimeTypes"`
+	MaxTitleLength              int      `json:"maxTitleLength"`
+	MaxDescriptionLength        int      `json:"maxDescriptionLength"`
+	AllowUserReplies            bool     `json:"allowUserReplies"`
+	AllowContextCapture         bool     `json:"allowContextCapture"`
+	Categories                  []string `json:"categories"`
+}
+
 type siteFeaturesPolicyDTO struct {
 	FulltextSearchEnabled     bool `json:"fulltextSearchEnabled"`
 	CommentsEnabled           bool `json:"commentsEnabled"`
+	FeedbackEnabled           bool `json:"feedbackEnabled"`
 	ApprovalsEnabled          bool `json:"approvalsEnabled"`
 	LocksEnabled              bool `json:"locksEnabled"`
 	CollabEnabled             bool `json:"collabEnabled"`
@@ -287,6 +311,7 @@ type siteConfigDTO struct {
 	Realtime            siteRealtimePolicyDTO `json:"realtime"`
 	Sync                siteSyncPolicyDTO     `json:"sync"`
 	AI                  siteAIPolicyDTO       `json:"ai"`
+	Feedback            siteFeedbackPolicyDTO `json:"feedback"`
 	Features            siteFeaturesPolicyDTO `json:"features"`
 }
 
@@ -836,6 +861,45 @@ func (p publicPolicy) csvList(key string, fallback []string) []string {
 	return out
 }
 
+func (p publicPolicy) strList(key string, fallback []string) []string {
+	if p == nil {
+		if fallback == nil {
+			return []string{}
+		}
+		return slices.Clone(fallback)
+	}
+	raw, exists := p[key]
+	if !exists || raw == nil {
+		if fallback == nil {
+			return []string{}
+		}
+		return slices.Clone(fallback)
+	}
+	out := []string{}
+	switch typed := raw.(type) {
+	case []string:
+		for _, item := range typed {
+			if trimmed := strings.TrimSpace(item); trimmed != "" && !slices.Contains(out, trimmed) {
+				out = append(out, trimmed)
+			}
+		}
+	case []any:
+		for _, entry := range typed {
+			if s, ok := entry.(string); ok {
+				if trimmed := strings.TrimSpace(s); trimmed != "" && !slices.Contains(out, trimmed) {
+					out = append(out, trimmed)
+				}
+			}
+		}
+	case string:
+		return p.csvList(key, fallback)
+	}
+	if len(out) == 0 && fallback != nil {
+		return slices.Clone(fallback)
+	}
+	return out
+}
+
 func (p publicPolicy) integerDefault(key string, fallback int64) int64 {
 	if v := p.integer(key); v > 0 {
 		return v
@@ -892,7 +956,7 @@ func (h Handlers) publicPolicies(ctx context.Context) (map[string]publicPolicy, 
 	namespaces := []string{"site.branding", "site.portal"}
 	for _, namespace := range []string{
 		"security.login", "storage.quotas", "pats", "preview.renderer", "realtime.gateway",
-		"search.engine", "collab.comments", "library.approvals", "library.collab",
+		"search.engine", "collab.comments", "collab.feedback", "library.approvals", "library.collab",
 		"library.spaces", "security.dlp", "notifications", "push.delivery", "sync.clients",
 	} {
 		schema, registered := h.Schemas.Lookup(namespace)
@@ -948,6 +1012,44 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 	_, hasSpaces := policies["library.spaces"]
 	_, hasDLP := policies["security.dlp"]
 	_, hasSync := policies["sync.clients"]
+	_, hasComments := policies["collab.comments"]
+	_, hasFeedback := policies["collab.feedback"]
+	defaultAttachmentMimes := []string{
+		"image/png", "image/jpeg", "image/webp", "image/gif",
+		"application/pdf", "text/plain", "text/markdown", "application/zip",
+	}
+	defaultFeedbackCategories := []string{"bug", "feature", "ux", "performance", "security", "other"}
+	commentsAllowAtt := false
+	commentsMaxAtt := 0
+	commentsMaxAttMB := 0
+	commentsAllowedMimes := []string{}
+	if hasComments {
+		cmPol := policies["collab.comments"]
+		commentsAllowAtt = cmPol.enabledDefault("allowAttachments", true)
+		commentsMaxAtt = int(cmPol.integerDefault("maxAttachmentsPerComment", 5))
+		commentsMaxAttMB = int(cmPol.integerDefault("maxAttachmentSizeMb", 10))
+		commentsAllowedMimes = cmPol.strList("allowedAttachmentMimeTypes", defaultAttachmentMimes)
+	}
+	feedbackDTO := siteFeedbackPolicyDTO{
+		AllowedAttachmentMIMETypes: []string{},
+		Categories:                 []string{},
+	}
+	if hasFeedback {
+		fbPol := policies["collab.feedback"]
+		feedbackDTO = siteFeedbackPolicyDTO{
+			Enabled:                     fbPol.enabledDefault("enabled", true),
+			AllowAttachments:            fbPol.enabledDefault("allowAttachments", true),
+			MaxAttachmentsPerSubmission: int(fbPol.integerDefault("maxAttachmentsPerSubmission", 5)),
+			MaxAttachmentsPerReply:      int(fbPol.integerDefault("maxAttachmentsPerReply", 5)),
+			MaxAttachmentSizeMB:         int(fbPol.integerDefault("maxAttachmentSizeMb", 10)),
+			AllowedAttachmentMIMETypes:  fbPol.strList("allowedAttachmentMimeTypes", defaultAttachmentMimes),
+			MaxTitleLength:              int(fbPol.integerDefault("maxTitleLength", 200)),
+			MaxDescriptionLength:        int(fbPol.integerDefault("maxDescriptionLength", 10000)),
+			AllowUserReplies:            fbPol.enabledDefault("allowUserReplies", true),
+			AllowContextCapture:         fbPol.enabledDefault("allowContextCapture", true),
+			Categories:                  fbPol.strList("categories", defaultFeedbackCategories),
+		}
+	}
 	var syncDTO siteSyncPolicyDTO
 	if hasSync {
 		syncPol := policies["sync.clients"]
@@ -1047,8 +1149,17 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			RealtimeEnabled:            portal.RealtimeEnabled,
 			RealtimeAutoRefresh:        portal.RealtimeAutoRefresh,
 			RealtimeBaseURL:            portal.RealtimeBaseURL,
-			DefaultPageSize:            portal.DefaultPageSize,
-			SearchDebounceMs:           portal.SearchDebounceMs,
+			DefaultPageSize:             portal.DefaultPageSize,
+			SearchDebounceMs:            portal.SearchDebounceMs,
+			EditorPasteUploadEnabled:    portal.EditorPasteUploadEnabled,
+			EditorDropUploadEnabled:     portal.EditorDropUploadEnabled,
+			EditorMaxConcurrentUploads:  portal.EditorMaxConcurrentUploads,
+			EditorMaxFilesPerBatch:      portal.EditorMaxFilesPerBatch,
+			EditorAttachmentSubfolder:   portal.EditorAttachmentSubfolder,
+			CommentsAllowAttachments:    commentsAllowAtt,
+			CommentsMaxAttachments:      commentsMaxAtt,
+			CommentsMaxAttachmentSizeMB: commentsMaxAttMB,
+			CommentsAllowedMIMETypes:    commentsAllowedMimes,
 		},
 		Auth: siteAuthPolicyDTO{
 			MailDeliveryEnabled:      mailReady,
@@ -1104,11 +1215,13 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 		Realtime: siteRealtimePolicyDTO{
 			HeartbeatSeconds: int(policies["realtime.gateway"].integer("heartbeatSeconds")),
 		},
-		Sync: syncDTO,
-		AI:   aiDTO,
+		Sync:     syncDTO,
+		AI:       aiDTO,
+		Feedback: feedbackDTO,
 		Features: siteFeaturesPolicyDTO{
 			FulltextSearchEnabled:     policies["search.engine"].enabled("enabled"),
 			CommentsEnabled:           policies["collab.comments"].enabled("enabled"),
+			FeedbackEnabled:           feedbackDTO.Enabled,
 			ApprovalsEnabled:          policies["library.approvals"].enabled("enabled"),
 			LocksEnabled:              policies["library.collab"].enabled("locksEnabled"),
 			CollabEnabled:             policies["library.collab"].enabled("collabEnabled"),

@@ -33,7 +33,9 @@
     "no": "No",
     "unknownError": "Something went wrong. Please try again.",
     "loadMore": "Load more",
-    "clear": "Clear"
+    "clear": "Clear",
+    "remove": "Remove",
+    "download": "Download"
   },
   "errors": {
     "nodeLocked": "This file is currently locked by another team member. Please try again later.",
@@ -46,7 +48,15 @@
     "batchLimitExceeded": "Too many items selected for a single batch operation. Please select fewer items and try again.",
     "zipLimitExceeded": "The selected files exceed the archive size or file count limit.",
     "selfApprovalDenied": "You cannot approve your own submission. Please ask another reviewer.",
-    "approvalAlreadyDecided": "This approval request has already been decided."
+    "approvalAlreadyDecided": "This approval request has already been decided.",
+    "spaceCreateForbidden": "You do not have permission to create knowledge spaces. Please contact an administrator.",
+    "spaceUserQuotaExceeded": "You have reached the maximum number of knowledge spaces allowed for your account.",
+    "accountDeleted": "This account has been deleted and can no longer sign in.",
+    "feedbackDisabled": "User feedback is currently disabled by your administrator.",
+    "feedbackRateLimited": "You have reached the hourly feedback submission limit. Please retry later.",
+    "attachmentQuarantined": "This attachment was blocked by security scanning.",
+    "attachmentInvalid": "Attachment is invalid, unsupported, or exceeds the size limit.",
+    "feedbackClosed": "This feedback ticket is closed and no longer accepts replies."
   },
   "auth": {
     "title": "Sign in to {{brand}}",
@@ -149,6 +159,7 @@
     "createSpace": "New Space",
     "noSpaces": "No spaces available yet",
     "noSpacesDesc": "Ask an administrator for access or create a new knowledge space.",
+    "noSpacesDescNoCreate": "Ask an administrator to grant you access to a knowledge space.",
     "selectSpace": "Switch space",
     "spaceSettings": "Space Settings",
     "spaceAcl": "Space Permissions",
@@ -256,7 +267,20 @@
     "storageFull": "The file storage server is out of disk space or reached its storage quota ({{detail}}).",
     "storageThrottled": "The file storage server is throttling requests. Please retry shortly.",
     "storageTimeout": "Upload timed out on the gateway or file storage server. Retry or increase uploadTimeoutSeconds in Admin Console.",
-    "proxyPayloadTooLarge": "Upload was rejected with HTTP 413 (Payload Too Large) by the reverse proxy or file storage server. Check proxy body size limits and storage policies."
+    "proxyPayloadTooLarge": "Upload was rejected with HTTP 413 (Payload Too Large) by the reverse proxy or file storage server. Check proxy body size limits and storage policies.",
+    "maxAttachmentsReached": "You can attach up to {{max}} files.",
+    "batchTruncated": "Only up to {{max}} files can be attached.",
+    "unsupportedType": "Unsupported file type: {{filename}}",
+    "fileTooLarge": "{{filename}} exceeds the maximum size limit ({{maxSize}}).",
+    "uploadFailed": "Failed to upload {{filename}}",
+    "dropHere": "Drop files here to attach",
+    "dropOrPasteCompact": "Drop or paste files (up to {{max}}, {{maxMb}} MB each)",
+    "dropOrPasteHint": "Drag & drop, paste screenshots (Ctrl+V), or browse (up to {{max}} files, {{maxMb}} MB each)",
+    "attachFileBtn": "Attach",
+    "importedTextFile": "Loaded content from {{filename}}",
+    "uploadedFile": "Uploaded {{filename}}",
+    "dropTemplateFileHint": "Tip: Drop a .md/.txt file here to fill content, or paste/drop an image to embed it.",
+    "dropZipHint": "Drag & drop a .zip archive here, or click above to browse."
   },
   "viewer": {
     "streamDenied": "The preview link expired or access was denied.",
@@ -668,6 +692,7 @@
     "securityTab": "Security",
     "tokensTab": "Personal access tokens",
     "devicesTab": "Desktop Sync Devices",
+    "registeredAt": "Registered",
     "avatarTitle": "Profile Photo",
     "avatarUpload": "Upload Photo",
     "avatarUploading": "Uploading...",
@@ -1151,6 +1176,11 @@
       },
       "lock": {
         "force_unlocked": "Lock Force-Unlocked"
+      },
+      "feedback": {
+        "submitted": "Feedback Submitted",
+        "replied": "Feedback Reply",
+        "status_changed": "Feedback Status Updated"
       }
     }
   },
@@ -1377,5 +1407,50 @@
     "summaryHeading": "AI Summary",
     "assistDoneToast": "AI editing suggestion applied",
     "tagsAppliedToast": "Applied {{count}} suggested tag(s)"
+  },
+  "feedback": {
+    "navLabel": "Feedback",
+    "drawerTitle": "Feedback & Suggestions",
+    "drawerSubtitle": "Report bugs, share ideas, and track replies from the team",
+    "tabSubmit": "Submit Feedback",
+    "tabMine": "My Feedback",
+    "statusFilterLabel": "Filter feedback by status",
+    "statusAll": "All statuses",
+    "categoryLabel": "Category",
+    "titleLabel": "Title",
+    "titlePlaceholder": "Summarize your issue or suggestion",
+    "descriptionLabel": "Details",
+    "descriptionPlaceholder": "Describe what happened, steps to reproduce, or what you would like to see... (You can paste screenshots directly)",
+    "attachmentsLabel": "Attachments & Screenshots",
+    "includeContextLabel": "Include anonymized page & browser diagnostics",
+    "contextPreview": "Page: {{page}} · Locale: {{locale}} · Viewport: {{viewport}} (query tokens are always stripped)",
+    "submitBtn": "Submit Feedback",
+    "submittedToast": "Feedback {{code}} submitted. Thank you!",
+    "emptyMine": "You have not submitted any feedback yet.",
+    "replyCount": "{{count}} replies",
+    "backToList": "Back to list",
+    "supportTeam": "Support Team",
+    "youLabel": "You",
+    "adminBadge": "Team",
+    "closedNoReplyHint": "This feedback ticket is closed. Submit a new ticket if you need further assistance.",
+    "replyPlaceholder": "Write a follow-up message or paste a screenshot...",
+    "sendReplyBtn": "Send Reply",
+    "replySentToast": "Reply sent",
+    "category": {
+      "bug": "Bug Report",
+      "feature": "Feature Request",
+      "ux": "UX / Design",
+      "performance": "Performance",
+      "security": "Security",
+      "other": "Other"
+    },
+    "status": {
+      "open": "Open",
+      "triaging": "Triaging",
+      "in_progress": "In Progress",
+      "resolved": "Resolved",
+      "closed": "Closed",
+      "wont_fix": "Won't Fix"
+    }
   }
 }

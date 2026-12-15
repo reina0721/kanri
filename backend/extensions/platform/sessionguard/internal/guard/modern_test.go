@@ -429,3 +429,43 @@ func TestGuardHonorsPlainHTTPCompatibilityCookiePolicy(t *testing.T) {
 		t.Fatalf("compat guard must reject kanri_session_http on HTTPS, got %d", wHTTPS.Code)
 	}
 }
+
+func TestGuardRejectsSoftDeletedAccount(t *testing.T) {
+	resolver := access.SessionResolver(func(_ context.Context, tok string) (access.Principal, bool, error) {
+		if tok == "deleted-tok" {
+			return access.Principal{
+				AccountID:      "acct-deleted",
+				UID:            99,
+				SessionID:      "sess-del",
+				LifecycleState: access.LifecycleSoftDeleted,
+			}, true, nil
+		}
+		return access.Principal{}, false, nil
+	})
+	perms := access.PermissionCheck(func(context.Context, access.Principal, string) (bool, error) { return true, nil })
+	auth := NewModernAuth(resolver, perms, nil, nil, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer deleted-tok")
+	w := httptest.NewRecorder()
+	auth.RequireSession(func(w http.ResponseWriter, _ *http.Request, _ access.Principal) {
+		w.WriteHeader(http.StatusOK)
+	}).ServeHTTP(w, req)
+
+	var env transport.ErrorEnvelope
+	if w.Code != http.StatusForbidden || json.Unmarshal(w.Body.Bytes(), &env) != nil || env.Error.Code != "auth.account_deleted" {
+		t.Fatalf("soft deleted RequireSession = %d %+v, want 403 auth.account_deleted", w.Code, env)
+	}
+
+	// Optional treats soft-deleted principal as unauthenticated (nil).
+	wOpt := httptest.NewRecorder()
+	auth.Optional(func(w http.ResponseWriter, _ *http.Request, p *access.Principal) {
+		if p != nil {
+			t.Errorf("expected nil principal for soft_deleted in Optional, got %+v", p)
+		}
+		w.WriteHeader(http.StatusOK)
+	}).ServeHTTP(wOpt, req)
+	if wOpt.Code != http.StatusOK {
+		t.Fatalf("Optional = %d, want 200", wOpt.Code)
+	}
+}

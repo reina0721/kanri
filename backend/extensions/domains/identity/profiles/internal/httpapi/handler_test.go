@@ -111,6 +111,12 @@ func (m *memStore) SearchDirectory(_ context.Context, _ api.DirectoryQuery) ([]a
 func (m *memStore) AdminListUsers(_ context.Context, _ api.AdminUsersQuery) ([]api.Profile, int64, error) {
 	return []api.Profile{m.prof}, 1, nil
 }
+func (m *memStore) AdminGetUser(_ context.Context, uid int64) (api.Profile, error) {
+	if uid != m.prof.UID {
+		return api.Profile{}, api.ErrNotFound
+	}
+	return m.prof, nil
+}
 func (m *memStore) CountUsers(_ context.Context) (int64, error) { return 1, nil }
 func (m *memStore) AdminUpdateProfile(_ context.Context, uid int64, patch api.ProfilePatch) (api.Profile, error) {
 	if uid != m.prof.UID {
@@ -171,6 +177,18 @@ func TestProfileHandlers(t *testing.T) {
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/users/availability?username=taken", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"available":false`) {
 		t.Fatalf("GET availability: %d %s", w.Code, w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/admin/users?sortBy=createdAt&sortOrder=desc&status=soft_deleted", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"username":"alice"`) {
+		t.Fatalf("GET /api/v1/admin/users: %d %s", w.Code, w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/admin/users/1001", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"uid":1001`) {
+		t.Fatalf("GET /api/v1/admin/users/1001: %d %s", w.Code, w.Body.String())
 	}
 }
 

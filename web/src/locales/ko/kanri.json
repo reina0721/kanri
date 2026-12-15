@@ -33,7 +33,9 @@
     "no": "아니요",
     "unknownError": "오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
     "loadMore": "더 보기",
-    "clear": "지우기"
+    "clear": "지우기",
+    "remove": "제거",
+    "download": "다운로드"
   },
   "errors": {
     "nodeLocked": "다른 구성원이 이 파일을 편집 잠금 중입니다. 잠시 후 다시 시도해 주세요.",
@@ -46,7 +48,15 @@
     "batchLimitExceeded": "한 번에 처리할 수 있는 일괄 작업 항목 수를 초과했습니다. 항목을 줄여 다시 시도하세요.",
     "zipLimitExceeded": "선택한 파일이 ZIP 아카이브 파일 수 또는 용량 제한을 초과합니다.",
     "selfApprovalDenied": "본인이 제출한 요청은 직접 승인할 수 없습니다. 다른 검토자에게 요청하세요.",
-    "approvalAlreadyDecided": "이미 처리된 승인 요청입니다."
+    "approvalAlreadyDecided": "이미 처리된 승인 요청입니다.",
+    "spaceCreateForbidden": "지식 스페이스를 생성할 권한이 없습니다. 관리자에게 문의하세요.",
+    "spaceUserQuotaExceeded": "계정당 허용된 최대 지식 스페이스 생성 한도에 도달했습니다.",
+    "accountDeleted": "이 계정은 삭제되어 로그인할 수 없습니다.",
+    "feedbackDisabled": "관리자가 현재 사용자 피드백 기능을 비활성화했습니다.",
+    "feedbackRateLimited": "시간당 피드백 제출 한도에 도달했습니다. 잠시 후 다시 시도하세요.",
+    "attachmentQuarantined": "이 첨부 파일은 보안 검사에 의해 차단되었습니다.",
+    "attachmentInvalid": "첨부 파일이 유효하지 않거나 지원되지 않는 형식이거나 크기 제한을 초과했습니다.",
+    "feedbackClosed": "이 피드백 티켓은 종료되어 더 이상 답글을 작성할 수 없습니다."
   },
   "auth": {
     "title": "{{brand}} 로그인",
@@ -149,6 +159,7 @@
     "createSpace": "새 스페이스",
     "noSpaces": "접근 가능한 스페이스가 없습니다",
     "noSpacesDesc": "관리자에게 접근 권한을 요청하거나 새 스페이스를 만들어 보세요.",
+    "noSpacesDescNoCreate": "관리자에게 지식 스페이스 접근 권한을 요청하세요.",
     "selectSpace": "스페이스 전환",
     "spaceSettings": "스페이스 설정",
     "spaceAcl": "스페이스 권한",
@@ -256,7 +267,20 @@
     "storageFull": "파일 스토리지 서버의 디스크 공간이 부족하거나 용량 할당량에 도달했습니다({{detail}}).",
     "storageThrottled": "파일 스토리지 서버에서 요청이 제한되었습니다. 잠시 후 다시 시도하세요.",
     "storageTimeout": "게이트웨이 또는 파일 스토리지 서버에서 업로드 시간이 초과되었습니다. 다시 시도하거나 관리 콘솔에서 storage.quotas.uploadTimeoutSeconds를 늘려 주세요.",
-    "proxyPayloadTooLarge": "리버스 프록시 또는 파일 서버가 HTTP 413(요청 본문 크기 초과)으로 업로드를 거부했습니다. 프록시 크기 제한과 스토리지 정책을 확인하세요."
+    "proxyPayloadTooLarge": "리버스 프록시 또는 파일 서버가 HTTP 413(요청 본문 크기 초과)으로 업로드를 거부했습니다. 프록시 크기 제한과 스토리지 정책을 확인하세요.",
+    "maxAttachmentsReached": "최대 {{max}}개의 파일까지 첨부할 수 있습니다.",
+    "batchTruncated": "최대 {{max}}개 파일까지만 첨부할 수 있어 앞의 파일만 추가했습니다.",
+    "unsupportedType": "지원되지 않는 파일 형식입니다: {{filename}}",
+    "fileTooLarge": "{{filename}}이(가) 최대 크기 제한({{maxSize}})을 초과합니다.",
+    "uploadFailed": "{{filename}} 업로드에 실패했습니다",
+    "dropHere": "여기에 놓아 첨부",
+    "dropOrPasteCompact": "파일 드롭 또는 붙여넣기 (최대 {{max}}개, 각 {{maxMb}} MB)",
+    "dropOrPasteHint": "파일 드래그 앤 드롭, 스크린샷 붙여넣기(Ctrl+V) 또는 찾아보기 (최대 {{max}}개, 각 {{maxMb}} MB)",
+    "attachFileBtn": "첨부",
+    "importedTextFile": "{{filename}}에서 내용을 불러왔습니다",
+    "uploadedFile": "{{filename}} 업로드 완료",
+    "dropTemplateFileHint": "팁: .md/.txt 파일을 끌어다 놓아 본문을 채우거나 이미지를 붙여넣기/드롭하여 삽입할 수 있습니다.",
+    "dropZipHint": ".zip 압축 파일을 여기로 끌어다 놓거나 위에서 선택하세요."
   },
   "viewer": {
     "streamDenied": "미리보기 링크가 만료되었거나 접근이 거부되었습니다.",
@@ -668,6 +692,7 @@
     "securityTab": "보안",
     "tokensTab": "개인 액세스 토큰",
     "devicesTab": "데스크톱 동기화 기기",
+    "registeredAt": "가입 일시",
     "avatarTitle": "프로필 사진",
     "avatarUpload": "사진 업로드",
     "avatarUploading": "업로드 중...",
@@ -1151,6 +1176,11 @@
       },
       "lock": {
         "force_unlocked": "잠금 강제 해제"
+      },
+      "feedback": {
+        "submitted": "새 피드백 등록",
+        "replied": "피드백 답글",
+        "status_changed": "피드백 상태 변경"
       }
     }
   },
@@ -1377,5 +1407,50 @@
     "summaryHeading": "AI 요약",
     "assistDoneToast": "AI 편집 제안이 적용되었습니다",
     "tagsAppliedToast": "추천 태그 {{count}}개를 적용했습니다"
+  },
+  "feedback": {
+    "navLabel": "피드백",
+    "drawerTitle": "의견 및 피드백",
+    "drawerSubtitle": "버그를 제보하거나 기능 제안을 남기고 담당자 답변을 확인하세요",
+    "tabSubmit": "피드백 보내기",
+    "tabMine": "내 피드백",
+    "statusFilterLabel": "상태별 피드백 필터",
+    "statusAll": "모든 상태",
+    "categoryLabel": "분류",
+    "titleLabel": "제목",
+    "titlePlaceholder": "문제나 제안을 한 줄로 요약해 주세요",
+    "descriptionLabel": "상세 내용",
+    "descriptionPlaceholder": "발생한 상황, 재현 단계 또는 원하시는 개선 사항을 적어 주세요… (스크린샷 직접 붙여넣기 가능)",
+    "attachmentsLabel": "첨부 파일 및 스크린샷",
+    "includeContextLabel": "익명화된 페이지 및 브라우저 진단 정보 포함",
+    "contextPreview": "페이지: {{page}} · 언어: {{locale}} · 화면: {{viewport}} (쿼리 매개변수는 자동 제거됩니다)",
+    "submitBtn": "피드백 제출",
+    "submittedToast": "피드백 {{code}}이(가) 접수되었습니다. 감사합니다!",
+    "emptyMine": "아직 제출한 피드백이 없습니다.",
+    "replyCount": "답글 {{count}}개",
+    "backToList": "목록으로 돌아가기",
+    "supportTeam": "지원 팀",
+    "youLabel": "나",
+    "adminBadge": "관리자",
+    "closedNoReplyHint": "종료된 피드백입니다. 추가 문의가 필요하면 새 피드백을 제출해 주세요.",
+    "replyPlaceholder": "추가 내용을 입력하거나 스크린샷을 붙여넣으세요…",
+    "sendReplyBtn": "답글 보내기",
+    "replySentToast": "답글이 전송되었습니다",
+    "category": {
+      "bug": "버그 제보",
+      "feature": "기능 제안",
+      "ux": "UX / 디자인",
+      "performance": "성능",
+      "security": "보안",
+      "other": "기타"
+    },
+    "status": {
+      "open": "접수됨",
+      "triaging": "검토 중",
+      "in_progress": "진행 중",
+      "resolved": "해결됨",
+      "closed": "종료됨",
+      "wont_fix": "수정 안 함"
+    }
   }
 }

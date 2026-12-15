@@ -70,6 +70,10 @@ type SecuritySummaryProvider interface {
 	DashboardSecuritySummary(ctx context.Context) (SecurityDashboardSummary, error)
 }
 
+type FeedbackSummaryProvider interface {
+	OpenFeedbackCount(ctx context.Context) (int64, error)
+}
+
 type ProbeResult = struct {
 	ID        string
 	Owner     string
@@ -95,6 +99,7 @@ type Handlers struct {
 	Spaces      SpaceSummaryProvider
 	SyncClients SyncClientCounter
 	Security    SecuritySummaryProvider
+	Feedback    FeedbackSummaryProvider
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -285,6 +290,7 @@ type dashboardSummaryResponse struct {
 	MFACoveragePercent  *float64                    `json:"mfaCoveragePercent,omitempty"`
 	ActiveSessionsCount *int64                      `json:"activeSessionsCount,omitempty"`
 	LockedAccountsCount *int64                      `json:"lockedAccountsCount,omitempty"`
+	OpenFeedbackCount   *int64                      `json:"openFeedbackCount,omitempty"`
 	Storage             *dashboardStorageSummaryDTO `json:"storage,omitempty"`
 	Cluster             *dashboardClusterSummaryDTO `json:"cluster,omitempty"`
 	Health              dashboardHealthSummaryDTO   `json:"health"`
@@ -305,6 +311,8 @@ var consoleSubAdminReadPerms = []string{
 	"admin.jobs.read",
 	"admin.accounts.moderate",
 	"admin.acl.presets.write",
+	"admin.feedback.read",
+	"admin.feedback.write",
 }
 
 func (h Handlers) canRead(ctx context.Context, p access.Principal, perm string) bool {
@@ -330,8 +338,9 @@ func (h Handlers) getDashboardSummary(w http.ResponseWriter, r *http.Request, p 
 	allowStorage := h.canRead(ctx, p, "admin.storage.read")
 	allowSync := h.canRead(ctx, p, "admin.sync.clients.read")
 	allowCluster := h.canRead(ctx, p, PermClusterRead)
+	allowFeedback := h.canRead(ctx, p, "admin.feedback.read")
 
-	hasAnyAdminAccess := allowUsers || allowTeams || allowSpaces || allowStorage || allowSync || allowCluster
+	hasAnyAdminAccess := allowUsers || allowTeams || allowSpaces || allowStorage || allowSync || allowCluster || allowFeedback
 	if !hasAnyAdminAccess {
 		for _, perm := range consoleSubAdminReadPerms {
 			if h.canRead(ctx, p, perm) {
@@ -423,6 +432,14 @@ func (h Handlers) getDashboardSummary(w http.ResponseWriter, r *http.Request, p 
 			if n, err := h.SyncClients.CountClients(ctx); err == nil {
 				v := n
 				resp.SyncClientsCount = &v
+			}
+		})
+	}
+	if allowFeedback && h.Feedback != nil {
+		wg.Go(func() {
+			if n, err := h.Feedback.OpenFeedbackCount(ctx); err == nil {
+				v := n
+				resp.OpenFeedbackCount = &v
 			}
 		})
 	}

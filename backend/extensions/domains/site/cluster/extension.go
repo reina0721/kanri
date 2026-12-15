@@ -33,6 +33,7 @@ type TeamCounter = httpapi.TeamCounter
 type SpaceSummaryProvider = httpapi.SpaceSummaryProvider
 type SyncClientCounter = httpapi.SyncClientCounter
 type SecuritySummaryProvider = httpapi.SecuritySummaryProvider
+type FeedbackSummaryProvider = httpapi.FeedbackSummaryProvider
 
 type SetupInputs struct {
 	Descriptors storage.DescriptorSink
@@ -91,6 +92,7 @@ type RouteInputs struct {
 	Spaces      SpaceSummaryProvider
 	SyncClients SyncClientCounter
 	Security    SecuritySummaryProvider
+	Feedback    FeedbackSummaryProvider
 }
 
 func RegisterRoutes(in RouteInputs) error {
@@ -111,6 +113,7 @@ func RegisterRoutes(in RouteInputs) error {
 		Spaces:      in.Spaces,
 		SyncClients: in.SyncClients,
 		Security:    in.Security,
+		Feedback:    in.Feedback,
 	}.Register(in.Routes)
 }
 

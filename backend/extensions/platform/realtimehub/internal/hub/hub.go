@@ -537,6 +537,58 @@ func (h *Hub) Drain(ctx context.Context, grace time.Duration) error {
 	}
 }
 
+// DisconnectAccount closes all active realtime sessions belonging to accountID with reason
+// and returns the number of connections signaled to close.
+func (h *Hub) DisconnectAccount(accountID, reason string) int {
+	if accountID == "" {
+		return 0
+	}
+	if reason == "" {
+		reason = api.CloseReasonSessionRevoked
+	}
+	h.connsMu.RLock()
+	acctConns := h.accounts[accountID]
+	targets := make([]*session, 0, len(acctConns))
+	for _, s := range acctConns {
+		targets = append(targets, s)
+	}
+	h.connsMu.RUnlock()
+	for _, s := range targets {
+		s.signalClose(reason)
+		h.detachSlowSession(s)
+	}
+	if len(targets) > 0 {
+		h.observe(context.Background(), "realtime.connections", "disconnect_account", reason)
+	}
+	return len(targets)
+}
+
+type sessionRevokedPayload struct {
+	AccountID          string `json:"accountId"`
+	DisconnectRealtime bool   `json:"disconnectRealtime"`
+}
+
+// SubscribeSessionRevocations subscribes to cross-node session revocation events so
+// soft-deleted, hard-deleted, banned, or logged-out accounts lose live WS/SSE streams immediately.
+func (h *Hub) SubscribeSessionRevocations(ctx context.Context) error {
+	if h.broker == nil || h.draining.Load() {
+		return nil
+	}
+	return h.syncBrokerSub(
+		realtime.ChannelSessionRevoked,
+		func() bool { return !h.draining.Load() },
+		func(_ context.Context, raw []byte) {
+			var msg sessionRevokedPayload
+			if err := json.Unmarshal(raw, &msg); err != nil {
+				return
+			}
+			if msg.DisconnectRealtime && msg.AccountID != "" {
+				h.DisconnectAccount(msg.AccountID, api.CloseReasonSessionRevoked)
+			}
+		},
+	)
+}
+
 // Close releases broker subscriptions and marks the hub draining during resource teardown.
 func (h *Hub) Close(ctx context.Context) error {
 	h.draining.Store(true)

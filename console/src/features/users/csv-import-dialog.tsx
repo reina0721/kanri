@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { useFileDropPaste } from '@/lib/file-drop-paste'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -32,15 +33,18 @@ interface ParsedUserRow {
   password: string
   nickname: string
   roles: string[]
+  teams: string[]
+  department: string
+  jobTitle: string
   validationError?: string
   status: 'pending' | 'success' | 'failed'
   resultError?: string
 }
 
 const SAMPLE_CSV = [
-  'email,username,password,nickname,roles',
-  'alice@example.com,alice,ChangeMe123!,Alice Zhang,',
-  'bob@example.com,bob,ChangeMe123!,Bob Li,security_auditor',
+  'email,username,password,nickname,roles,teams,department,jobTitle',
+  'alice@example.com,alice,ChangeMe123!,Alice Zhang,,engineering,Engineering,Engineer',
+  'bob@example.com,bob,ChangeMe123!,Bob Li,security_auditor,acme-corp;security,Security,Auditor',
 ].join('\n')
 
 function triggerTextDownload(filename: string, content: string) {
@@ -60,6 +64,18 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
   const [running, setRunning] = useState(false)
   const [processed, setProcessed] = useState(0)
   const cancelRef = useRef(false)
+
+  const { dragActive: csvDragActive, dropHandlers: csvDropHandlers } = useFileDropPaste({
+    disabled: running,
+    allowPaste: false,
+    accept: ['.csv', 'text/csv', 'text/plain'],
+    maxFiles: 1,
+    onFiles: (files) => {
+      const f = files[0]
+      if (!f) return
+      void f.text().then((text) => parseCsvText(text))
+    },
+  })
 
   const loginCfgQ = useQuery({
     queryKey: ['rc-namespace', 'security.login'],
@@ -101,6 +117,15 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
             .map((r) => r.trim())
             .filter(Boolean)
         : []
+      const teamsRaw = (rec.teams || rec.team || rec.organization || '').trim()
+      const teams = teamsRaw
+        ? teamsRaw
+            .split(/[;|]/)
+            .map((tm) => tm.trim())
+            .filter(Boolean)
+        : []
+      const department = (rec.department || '').trim()
+      const jobTitle = (rec.jobtitle || rec.job_title || '').trim()
 
       let validationError: string | undefined
       if (!email || !email.includes('@')) {
@@ -124,6 +149,9 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
         password,
         nickname,
         roles,
+        teams,
+        department,
+        jobTitle,
         validationError,
         status: 'pending',
       }
@@ -165,6 +193,19 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
     let succeeded = 0
     let failed = invalidRows.length
 
+    const teamLookup = new Map<string, string>()
+    if (updated.some((r) => !r.validationError && r.teams.length > 0)) {
+      try {
+        const allTeams = await adminAPI.listTeams({ page: 1, pageSize: 200 })
+        for (const tm of allTeams) {
+          teamLookup.set(tm.teamId, tm.teamId)
+          if (tm.slug) teamLookup.set(tm.slug.toLowerCase(), tm.teamId)
+        }
+      } catch {
+        // Fallback: pass raw IDs and let backend validate
+      }
+    }
+
     for (let i = 0; i < updated.length; i++) {
       if (cancelRef.current) break
       const row = updated[i]
@@ -173,12 +214,18 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
         continue
       }
       try {
+        const resolvedTeamIds = row.teams.map(
+          (tok) => teamLookup.get(tok) ?? teamLookup.get(tok.toLowerCase()) ?? tok,
+        )
         await adminAPI.adminCreateUser({
           email: row.email,
           username: row.username,
           password: row.password,
           nickname: row.nickname || undefined,
           roles: row.roles.length > 0 ? row.roles : undefined,
+          teamIds: resolvedTeamIds.length > 0 ? resolvedTeamIds : undefined,
+          department: row.department || undefined,
+          jobTitle: row.jobTitle || undefined,
         })
         updated[i] = { ...row, status: 'success', resultError: undefined }
         succeeded++
@@ -205,6 +252,9 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
         password: r.password,
         nickname: r.nickname,
         roles: r.roles.join(';'),
+        teams: r.teams.join(';'),
+        department: r.department,
+        jobTitle: r.jobTitle,
         error: r.resultError || r.validationError || '',
       })),
     )
@@ -253,7 +303,13 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
             </Badge>
           </div>
 
-          <div className='space-y-1.5'>
+          <div
+            className={`space-y-1.5 rounded-lg border border-dashed p-2.5 transition-colors ${
+              csvDragActive ? 'border-primary bg-primary/5' : 'border-transparent p-0'
+            }`}
+            data-testid='csv-drop-zone'
+            {...csvDropHandlers}
+          >
             <Label>{t('users.csv.pasteLabel')}</Label>
             <Textarea
               value={rawCsv}
@@ -264,6 +320,7 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
               disabled={running}
               data-testid='csv-import-textarea'
             />
+            <p className='text-[11px] text-muted-foreground'>{t('users.csv.dropHint')}</p>
           </div>
 
           {exceedsLimit && (

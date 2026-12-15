@@ -68,14 +68,14 @@ type Handlers struct {
 func (h Handlers) Register(routes transport.Routes) error {
 	for _, rt := range []transport.Route{
 		{Method: http.MethodGet, Path: "/api/v1/spaces", Handle: h.Guard.RequireSession(h.listSpaces)},
-		{Method: http.MethodPost, Path: "/api/v1/spaces", Handle: h.Guard.RequireActiveSession(h.createSpace)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces", Permission: "spaces.create", Handle: h.Guard.RequireActiveSession(h.createSpaceFromWorkspace)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireSession(h.getSpace)},
 		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.updateSpace)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.archiveSpace)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/unarchive", Handle: h.Guard.RequireActiveSession(h.unarchiveSpace)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/spaces/watermark-preview", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.previewWatermark)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminListSpaces)},
-		{Method: http.MethodPost, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.createSpace)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.createSpaceAdmin)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/usage", Handle: h.Guard.RequireSession(h.getSpaceUsage)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/storage/usage", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminGlobalStorageUsage)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/storage/usage/history", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminStorageUsageHistory)},
@@ -317,6 +317,8 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusForbidden, "spaces.sensitivity_download_disabled", nil)
 	case errors.Is(err, api.ErrImportDisabled):
 		h.writeErr(w, r, http.StatusForbidden, "spaces.import_disabled", nil)
+	case errors.Is(err, api.ErrUserSpaceQuotaExceeded):
+		h.writeErr(w, r, http.StatusForbidden, "spaces.user_quota_exceeded", nil)
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
 	}
@@ -555,7 +557,38 @@ type createSpaceRequest struct {
 	BlueprintID               string  `json:"blueprintId,omitempty"`
 }
 
-func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
+func (h Handlers) createSpaceFromWorkspace(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	allowed, bypassQuota, err := h.checkSpaceCreatePermission(r.Context(), p)
+	if err != nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
+		return
+	}
+	if !allowed {
+		_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditSpaceCreate, Actor: audit.UUID(p.AccountID), Outcome: audit.Denied})
+		h.writeErr(w, r, http.StatusForbidden, "spaces.create_forbidden", nil)
+		return
+	}
+	h.createSpaceWithMode(w, r, p, bypassQuota)
+}
+
+func (h Handlers) createSpaceAdmin(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	h.createSpaceWithMode(w, r, p, true)
+}
+
+func (h Handlers) checkSpaceCreatePermission(ctx context.Context, p access.Principal) (allowed bool, isAdminWriter bool, err error) {
+	if h.PermCheck == nil {
+		return false, false, nil
+	}
+	if ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.write"); err != nil {
+		return false, false, err
+	} else if ok {
+		return true, true, nil
+	}
+	ok, err := h.PermCheck.AllowedPermission(ctx, p, "spaces.create")
+	return ok, false, err
+}
+
+func (h Handlers) createSpaceWithMode(w http.ResponseWriter, r *http.Request, p access.Principal, bypassUserQuota bool) {
 	release, ok := h.admitWrite(w, r, p.AccountID)
 	if !ok {
 		return
@@ -586,6 +619,7 @@ func (h Handlers) createSpace(w http.ResponseWriter, r *http.Request, p access.P
 		QuotaBytes:                req.QuotaBytes,
 		QuotaWarningPercent:       req.QuotaWarningPercent,
 		BlueprintID:               req.BlueprintID,
+		BypassUserQuota:           bypassUserQuota,
 		Actor:                     h.actorForWatermarkReq(r.Context(), r, p),
 		Now:                       clock.Now(h.Clock).UnixMilli(),
 	})

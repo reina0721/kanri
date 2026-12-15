@@ -14,12 +14,50 @@ paths:
           required: true
           schema:
             type: string
+        - name: versionNo
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, resolved]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
       responses:
         "200":
           description: Paginated comment list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items, total]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/NodeComment'
+                      total:
+                        type: integer
+                        format: int64
     post:
       operationId: createNodeComment
-      summary: Create a document comment, reply, or anchored annotation with ACL-gated @mentions
+      summary: Create a document comment, reply, or anchored annotation with ACL-gated @mentions and optional CAS attachments
       parameters:
         - name: spaceId
           in: path
@@ -31,9 +69,23 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNodeCommentRequest'
       responses:
         "201":
           description: Created comment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NodeComment'
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}:
     patch:
       operationId: updateNodeComment
@@ -54,9 +106,27 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body:
+                  type: string
       responses:
         "200":
           description: Updated comment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NodeComment'
     delete:
       operationId: deleteNodeComment
       summary: Delete a document comment
@@ -102,6 +172,14 @@ paths:
       responses:
         "200":
           description: Resolved comment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NodeComment'
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/reopen:
     post:
       operationId: reopenNodeComment
@@ -125,3 +203,186 @@ paths:
       responses:
         "200":
           description: Reopened comment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NodeComment'
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/attachments/{blobHash}/preview-session:
+    post:
+      operationId: previewNodeCommentAttachmentSession
+      summary: Issue an ACL-gated short-lived preview stream session for a comment attachment
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: blobHash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Short-lived attachment preview grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CommentStreamGrant'
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/attachments/{blobHash}/download-session:
+    post:
+      operationId: downloadNodeCommentAttachmentSession
+      summary: Issue an ACL-gated short-lived download stream session for a comment attachment
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: blobHash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Short-lived attachment download grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CommentStreamGrant'
+
+components:
+  schemas:
+    CommentAttachmentRef:
+      type: object
+      required: [blobHash, filename, mimeType, sizeBytes]
+      properties:
+        blobHash:
+          type: string
+        filename:
+          type: string
+        mimeType:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+    CommentAttachmentInput:
+      type: object
+      required: [blobHash, filename]
+      properties:
+        blobHash:
+          type: string
+        filename:
+          type: string
+    CommentStreamGrant:
+      type: object
+      required: [url, method, expiresAt]
+      properties:
+        url:
+          type: string
+        method:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+    CreateNodeCommentRequest:
+      type: object
+      properties:
+        versionNo:
+          type: integer
+          format: int64
+        parentCommentId:
+          type: string
+        anchorType:
+          type: string
+        anchorRef:
+          type: string
+        body:
+          type: string
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommentAttachmentInput'
+    NodeComment:
+      type: object
+      required: [commentId, spaceId, nodeId, body, attachments, mentions, status, authorAccountId, createdAt, updatedAt]
+      properties:
+        commentId:
+          type: string
+        spaceId:
+          type: string
+        nodeId:
+          type: string
+        versionNo:
+          type: integer
+          format: int64
+        parentCommentId:
+          type: string
+        anchorType:
+          type: string
+        anchorRef:
+          type: string
+        body:
+          type: string
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommentAttachmentRef'
+        mentions:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [open, resolved]
+        authorAccountId:
+          type: string
+        resolvedBy:
+          type: string
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time

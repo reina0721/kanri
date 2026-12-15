@@ -48,6 +48,7 @@ import {
 } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
 import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'
+import { extractClipboardFiles } from '@/lib/upload/fileDropPaste'
 import {
   extractDroppedEntries,
   extractInputEntries,
@@ -396,6 +397,39 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
     },
     [enqueueFiles, space.spaceId, space.maxFileSizeBytes, folder?.nodeId, canOverwrite],
   )
+
+  // Reset drag overlay on window blur / dragend and support Ctrl+V paste upload in folder view
+  useEffect(() => {
+    const clearDrag = () => {
+      dragDepthRef.current = 0
+      setDragActive(false)
+    }
+    const handleGlobalPaste = (e: ClipboardEvent) => {
+      if (!canUpload) return
+      const active = document.activeElement as HTMLElement | null
+      if (
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.isContentEditable ||
+          active.closest('[role="dialog"], [role="alertdialog"]'))
+      ) {
+        return
+      }
+      const files = extractClipboardFiles(e.clipboardData)
+      if (files.length === 0) return
+      e.preventDefault()
+      void handleEnqueueUpload(files.map((file) => ({ file, relativeDir: '' })))
+    }
+    window.addEventListener('blur', clearDrag)
+    window.addEventListener('dragend', clearDrag)
+    document.addEventListener('paste', handleGlobalPaste)
+    return () => {
+      window.removeEventListener('blur', clearDrag)
+      window.removeEventListener('dragend', clearDrag)
+      document.removeEventListener('paste', handleGlobalPaste)
+    }
+  }, [canUpload, handleEnqueueUpload])
 
   const createCandidate =
     createKind === 'doc' && createName.trim() && !createName.trim().includes('.')

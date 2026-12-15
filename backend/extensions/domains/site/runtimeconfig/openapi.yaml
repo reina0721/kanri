@@ -772,6 +772,26 @@ components:
               type: integer
             searchDebounceMs:
               type: integer
+            editorPasteUploadEnabled:
+              type: boolean
+            editorDropUploadEnabled:
+              type: boolean
+            editorMaxConcurrentUploads:
+              type: integer
+            editorMaxFilesPerBatch:
+              type: integer
+            editorAttachmentSubfolder:
+              type: string
+            commentsAllowAttachments:
+              type: boolean
+            commentsMaxAttachments:
+              type: integer
+            commentsMaxAttachmentSizeMb:
+              type: integer
+            commentsAllowedMimeTypes:
+              type: array
+              items:
+                type: string
         auth:
           type: object
           required: [mailDeliveryEnabled, allowMagicLinkLogin, passwordMinLength, passwordRequireUppercase, passwordRequireLowercase, passwordRequireDigit, passwordRequireSymbol, requireMfaForAllUsers]
@@ -981,6 +1001,35 @@ components:
               type: boolean
             editorAssistEnabled:
               type: boolean
+        feedback:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            allowAttachments:
+              type: boolean
+            maxAttachmentsPerSubmission:
+              type: integer
+            maxAttachmentsPerReply:
+              type: integer
+            maxAttachmentSizeMb:
+              type: integer
+            allowedAttachmentMimeTypes:
+              type: array
+              items:
+                type: string
+            maxTitleLength:
+              type: integer
+            maxDescriptionLength:
+              type: integer
+            allowUserReplies:
+              type: boolean
+            allowContextCapture:
+              type: boolean
+            categories:
+              type: array
+              items:
+                type: string
         features:
           type: object
           required: [fulltextSearchEnabled, commentsEnabled, approvalsEnabled, locksEnabled, collabEnabled, notificationsEnabled]
@@ -988,6 +1037,8 @@ components:
             fulltextSearchEnabled:
               type: boolean
             commentsEnabled:
+              type: boolean
+            feedbackEnabled:
               type: boolean
             approvalsEnabled:
               type: boolean

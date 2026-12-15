@@ -9,7 +9,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 - [x] **登录、自助注册、企业 SSO、Passkeys 与个人工作台**
   - 登录页（`LoginForm`）动态读取站点品牌、标语与登录方式配置，支持账号密码、企业 OIDC/SAML 单点登录按钮、LDAP 企业目录登录、WebAuthn / Passkey 无密码登录（`@simplewebauthn/browser`）、强制 SSO 策略引导、TOTP 与邮箱双因素验证（2FA）、免密邮箱登录链接（`/auth/magic-link`），并按站点动态配置呈现自助注册（`/register`）与找回密码（`/forgot-password`）入口。
   - 敏感操作二次验证弹窗（`StepUpDialog`）与账号安全页（`SettingsPage`）支持 Passkey 生物识别/安全密钥登记、管理、删除与 Passkey Step-Up 验证。
-  - 根路径（`/`）渲染个人工作台（`WorkbenchHomeView`），展示当前员工可访问的资料空间（无权空间不展示）、“我的收藏”、“最近打开/编辑”、“我的分享 / 共享给我”、“标签汇总”快捷入口、空间容量摘要与全空间最近动态流（`/recent`、`/shares`、`/tags`）。
+  - 根路径（`/`）渲染个人工作台（`WorkbenchHomeView`），基于 `GET /api/v1/bootstrap` / `GET /api/v1/me/permissions` 实时感知当前生效权限（`canCreateSpace`、`hasPermission`）：普通用户默认无 `spaces.create` 权限时自动隐藏新建空间入口并展示无空间联系管理员提示，授予权限后即时开放创建；`UserMenu` 按实际后台权限动态呈现控制台入口，前端错误映射覆盖 `spaces.create_forbidden`、`spaces.user_quota_exceeded` 与 `auth.account_deleted`；展示当前员工可访问的资料空间（无权空间不展示）、“我的收藏”、“最近打开/编辑”、“我的分享 / 共享给我”、“标签汇总”快捷入口、空间容量摘要与全空间最近动态流（`/recent`、`/shares`、`/tags`）。
 - [x] **目录树、排序筛选、拖拽整理与缩略图网格**
   - 顶部面包屑导航（`BreadcrumbsBar`，支持拖拽节点直接移入上级路径）、左侧可折叠与可拖拽调宽目录树（`TreePanel`，根节点与子文件夹均支持“加载更多”分页与签出锁徽标）、右侧网格/列表双视图切换（`FolderView`）。
   - 支持列头排序（名称/大小/版本/更新时间，网格视图同步提供排序器）、目录内实时筛选、列表行与网格卡片拖拽移动（含防成环校验）、网格视图懒加载 `GET .../thumbnail` 图片/文档缩略图与失败回退，以及全站可点击 `#tag` 标签筛选跳转。
@@ -21,12 +21,13 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
     - 基于 `pdfjs-dist` 的 PDF 与转换后 Office 文档阅读器：支持文本层选择复制（防下载模式自动禁用）、页内全文搜索与跳转、目录大纲书签侧栏、单页/连续滚动切换、`/preview/pages/{page}` 懒加载 LRU 缓存与下一页预取；Office 转换轮询接入 `AbortSignal` 与动态超时上限及重试入口。
     - 基于 `react-zoom-pan-pinch` 的图片灯箱支持同目录/同文档画廊左右切换、键盘方向键导航、原图分辨率/体积元信息及 HTTP/权限/字体失败原因诊断与下载兜底；音视频播放器支持令牌过期前自动续期、出错保进度续期及编码/网络失败诊断卡片；基于 `fflate` 在工作区、分享落地页与历史版本弹窗统一提供受体积上限保护的 ZIP 压缩包目录树在线浏览与内部轻量文件预览；对 `.heic`/`.psd`/`.raw` 等非浏览器原生图像与超 4 MiB 纯文本提供清晰引导与下载入口。
     - 在具备下载权限时提供文档打印与一键导出（PDF、纯 Markdown、独立 HTML）；防下载安全模式（`WatermarkShield` + `WatermarkProtectionContext`）按动态参数平铺服务端水印，拦截右键另存、`Ctrl+S/P/C` 及打印导出。
-- [x] **Markdown 与多语言代码编辑器、斜杠命令与冲突合并**
+- [x] **Markdown 与多语言代码编辑器、全链路拖拽/粘贴上传、斜杠命令与冲突合并**
   - 支持原地切换在线编辑（`DocumentView`、`MarkdownEditor`、`MarkdownCodeEditor`），工具栏覆盖标题、列表（无序/有序/任务清单）、引用块、分割线、公式块、Mermaid 图表模板、Callout 提示块、表格、代码块与真实 `kanri-node://` 附件上传，并支持 `/` 斜杠命令面板与 `[[...]]` 双链自动补全。
+  - 基于统一 `fileDropPaste.ts` 引擎修复并重构编辑器拖拽上传与剪贴板粘贴上传：区分外部文件与文本拖拽、`onDragOver` 正确放行并呈现半透明放置遮罩（`window.blur`/`dragend` 自动复位）、通用剪贴板截图自动语义化命名（`screenshot-YYYYMMDD-HHMMSS.ext`）、`p-limit` 并发上传（含富文本粘贴内嵌 Data URI 图片并发转存）、上传前校验父目录/空间 `create` 权限、纯代码模式（`mode="code"`）自动阻断 Markdown 注入、支持按后台 `site.portal.editorAttachmentSubfolder` 懒创建附件子目录，并通过 CodeMirror 6 `StateField` + `Decoration.widget` + `ChangeDesc.mapPos` 渲染行内进度与取消胶囊（零 Yjs CRDT 写入与零 Undo 历史污染）。
   - CodeMirror 6 扩展支持 TS/JS、Go、Python、SQL、HTML、CSS、XML、Rust、Java、Shell、Dockerfile、TOML、JSON、YAML、Markdown 语法高亮，开启行号槽、当前行高亮、括号匹配与代码折叠，并遵循个人默认编辑器布局偏好。
   - 保存时携带 `baseVersionNo` 与可选修改说明；遇到 `409 Conflict` 时自动打开左右对比合并弹窗（`ConflictMergeModal`）。
-- [x] **拖拽上传、文件夹上传与断点续传**
-  - 支持多文件与本地整个文件夹拖拽（`webkitGetAsEntry()`）及目录选择器上传（`uploadManager` + `UploadQueuePanel`），自动递归创建缺失目录层级。
+- [x] **拖拽上传、剪贴板粘贴上传、文件夹上传与断点续传**
+  - 目录视图（`FolderView`）支持多文件与本地整个文件夹拖拽（`webkitGetAsEntry()`）、全局 `Ctrl+V` 粘贴截图/文件直传当前目录（自动跳过输入框与弹窗聚焦）及目录选择器上传（`uploadManager` + `UploadQueuePanel`），自动递归创建缺失目录层级并在 `window.blur`/`dragend` 复位拖拽遮罩；模板管理弹窗（`ManageTemplatesDialog`）支持拖入 `.md`/`.txt` 自动填充及粘贴/拖入图片自动上传嵌入；外部知识库导入向导（`ImportWizardDialog`）支持 `.zip` 拖拽上传；个人设置页（`SettingsPage`）支持头像区域拖拽或粘贴图片直接更换头像。
   - 前端使用 `hash-wasm` 流式计算文件摘要并批量调用 `POST /api/v1/storage/blobs/check` 实现去重秒传；按文件名后缀精确推断 MIME 避免 `application/octet-stream` 污染；大文件依据 `site.portal` 动态配置的分片阈值、分片大小与并发数通过 `p-limit` 分片上传，并对接 `GET /api/v1/storage/uploads/{uploadId}` 与 `POST .../parts/{partNumber}/ack` 支持暂停、恢复、重试与断点续传；上传队列完整解析后端 JSON、S3 XML 及 HTTP 413/504/507 策略拒收错误并多行呈现清晰文案与控制台诊断日志。
   - 遇到同名文件冲突时，有覆盖权限者可选择覆盖或重命名，仅可上传（`contributor_append`）用户收到明确提示并直接重命名上传。
 - [x] **目录整理与跨平台文件名校验**
@@ -62,11 +63,15 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 接入全量后端 OpenAPI 3.1 → TypeScript 契约类型生成（`pnpm run api:generate` / `api:check`）、TanStack Query（`QueryClientProvider`）、路由与重型查看器/编辑器（`MarkdownEditor`、`PdfCanvasViewer`）`React.lazy` 代码分割与动态五语种按需加载，清理未使用依赖。
   - 实现基于 IndexedDB（含 `localStorage` 回退）的本地草稿自动保存与恢复横幅；修复树索引 `flatPages` 双链自动补全、标题快捷切换重复叠加 `#`、单片续传会话 ID、超百条目录分页查找、登出清空上传队列、未登录主题切换误发远端 PATCH、`<1280px` 移动端 TOC 下拉入口、可下载水印文档打印恢复（`data-print-protected`）以及分享文本预览跨源凭据（`credentials: 'include'`）。
 - [x] **个人中心、通知偏好、Web Push 与账号自助能力**
-  - 个人设置页（`SettingsPage`）支持头像上传与实时预览、昵称/个人邮箱修改（双验证码校验）、所属部门/项目组列表查看、5 语种切换、三态主题、时区、强调色、减少动效与默认编辑器布局偏好实时生效，以及按动态密码策略修改密码。
+  - 个人设置页（`SettingsPage`）支持头像上传与实时预览、账号注册时间本地化展示（`profile.createdAt`）、昵称/个人邮箱修改（双验证码校验）、所属部门/项目组列表查看、5 语种切换、三态主题、时区、强调色、减少动效与默认编辑器布局偏好实时生效，以及按动态密码策略修改密码。
   - 账号安全页支持验证器/邮箱两步验证登记与关闭、个人 DLP 与当前 IP 状态查看、活跃会话受信任设备标记与单条/全设备一键登出（可选保留当前会话）。 [登记组件](../../../web/src/features/auth/FactorEnrollment.tsx)
   - 个人访问令牌（`kr_pat_`）按界面语言展示作用域说明并受后台白名单与有效期上限约束；同步设备页支持桌面/移动同步终端解绑与移动端离线加密缓存租约管理（受 `mobileOfflineCacheEnabled` 控制）；通知偏好页（受 `notificationsEnabled` 控制）支持站内/邮件/推送开关、静音类型、免打扰时段、汇总频率与浏览器 Web Push（`/sw-push.js`）订阅、测试推送及设备管理。
-- [x] **文档评论、版本批注与 `@提及`（`features/comments`）**
-  - 受 `commentsEnabled` 动态控制；右侧评论抽屉支持按文档或指定历史版本发表批注、正文划词选区锚定、嵌套回复串、行内编辑/删除（Radix `AlertDialog`）、解决/重开状态筛选、`@` 联动员工目录自动补全及 `?commentId=` 通知深链高亮定位。
+- [x] **文档评论、版本批注、CAS 附件与 `@提及`（`features/comments`）**
+  - 受 `commentsEnabled` 动态控制；右侧评论抽屉支持按文档或指定历史版本发表批注、正文划词选区锚定、嵌套回复串、行内编辑/删除（Radix `AlertDialog`）、解决/重开状态筛选、`@` 联动员工目录自动补全（含中文/日文/韩文 IME `isComposing` 保护）及 `?commentId=` 通知深链高亮定位。
+  - 评论主输入框与回复框均集成统一 `AttachmentDropComposer`，支持拖拽文件或 `Ctrl+V` 粘贴截图作为 CAS 附件（遵循后台 `portal.comments*` 策略），评论卡片通过 `SecureAttachmentGallery` 展示缩略图（点击打开全局 `ImagePreviewDialog` 灯箱）与权限感知下载按钮。
+- [x] **意见与反馈抽屉及通知深链（`features/feedback`）**
+  - 受 `GET /api/v1/site/config` 中 `features.feedbackEnabled` 动态启停，在顶栏、用户菜单（`UserMenu`）与命令面板（`CommandPalette`）提供统一入口；支持「提交反馈」与「我的反馈」双标签页。
+  - 提交表单遵循后台热配分类、长度与附件上限，内置拖拽/粘贴截图上传（`AttachmentDropComposer`）与透明可取消勾选的脱敏页面/浏览器诊断信息卡片；「我的反馈」支持按状态筛选、查看时间轴详情、附件灯箱预览/下载与双向补充回复，站内通知中心（`NotificationsDrawer`）支持点击 `feedback.*` 通知直达对应反馈详情。
 - [x] **文档签出锁与 Yjs 实时多人协同编辑（`features/collab`）**
   - 在目录树、文件列表与文档顶栏展示排他锁/提醒锁状态、持锁人与到期倒计时，支持签出、续期、释放与管理员强制解锁（受 `locksEnabled` 控制）。
   - 基于 `yjs` + `y-codemirror.next` + `y-protocols` 对接 `/collab/session`、`/collab/ws` 与 `/collab/archive`，支持多人实时协同编辑、在线协作者头像与选区光标感知、指数退避自动换票重连状态与一键归档正式版本（受 `collabEnabled` 控制）。

@@ -9,6 +9,7 @@
   "auth.account_muted": "该账号处于禁言状态，无法执行此操作。",
   "auth.account_muted_until": "该账号处于禁言状态，解禁时间：{until}。",
   "auth.account_deactivating": "该账号当前处于注销冷静期冻结状态，请通过撤销注销流程恢复使用。",
+  "auth.account_deleted": "该账号已被管理员删除，无法继续访问。",
   "auth.account_memorialized": "该账号处于逝者纪念保护状态，已永久锁定登录与变更操作。",
   "auth.age_restricted": "访问该分级内容需要完成成年人实名核验。",
   "auth.youth_curfew": "当前处于青少年模式夜间宵禁时段，暂不可访问。",

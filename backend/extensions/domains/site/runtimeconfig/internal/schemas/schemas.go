@@ -310,6 +310,8 @@ func DefaultSitePortalSchema() runtimecfg.SchemaSpec {
 	minView, maxView := 1.0, 1440.0
 	minPage, maxPage := 20.0, 100.0
 	minDebounce, maxDebounce := 100.0, 1000.0
+	minEdConc, maxEdConc := 1.0, 10.0
+	minEdBatch, maxEdBatch := 1.0, 100.0
 	return runtimecfg.SchemaSpec{
 		Namespace: "site.portal",
 		Owner:     "domains.runtimeconfig",
@@ -331,6 +333,11 @@ func DefaultSitePortalSchema() runtimecfg.SchemaSpec {
 			{Key: "realtimeBaseUrl", Type: runtimecfg.TypeString, Default: def.RealtimeBaseURL, HotReload: true, DescriptionKey: "site.portal.realtime_base_url"},
 			{Key: "defaultPageSize", Type: runtimecfg.TypeInt, Default: def.DefaultPageSize, Min: &minPage, Max: &maxPage, HotReload: true, DescriptionKey: "site.portal.default_page_size"},
 			{Key: "searchDebounceMs", Type: runtimecfg.TypeInt, Default: def.SearchDebounceMs, Min: &minDebounce, Max: &maxDebounce, HotReload: true, DescriptionKey: "site.portal.search_debounce_ms"},
+			{Key: "editorPasteUploadEnabled", Type: runtimecfg.TypeBool, Default: def.EditorPasteUploadEnabled, HotReload: true, DescriptionKey: "site.portal.editor_paste_upload_enabled"},
+			{Key: "editorDropUploadEnabled", Type: runtimecfg.TypeBool, Default: def.EditorDropUploadEnabled, HotReload: true, DescriptionKey: "site.portal.editor_drop_upload_enabled"},
+			{Key: "editorMaxConcurrentUploads", Type: runtimecfg.TypeInt, Default: def.EditorMaxConcurrentUploads, Min: &minEdConc, Max: &maxEdConc, HotReload: true, DescriptionKey: "site.portal.editor_max_concurrent_uploads"},
+			{Key: "editorMaxFilesPerBatch", Type: runtimecfg.TypeInt, Default: def.EditorMaxFilesPerBatch, Min: &minEdBatch, Max: &maxEdBatch, HotReload: true, DescriptionKey: "site.portal.editor_max_files_per_batch"},
+			{Key: "editorAttachmentSubfolder", Type: runtimecfg.TypeString, Default: def.EditorAttachmentSubfolder, HotReload: true, DescriptionKey: "site.portal.editor_attachment_subfolder"},
 		},
 	}
 }

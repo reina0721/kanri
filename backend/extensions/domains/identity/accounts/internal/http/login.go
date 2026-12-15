@@ -55,10 +55,15 @@ type Changes interface {
 	RecoverPassword(context.Context, security.PasswordRecovery) security.Change
 }
 
+type PermChecker interface {
+	AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error)
+}
+
 type Actions struct {
 	RegistrationAction
 	Sessions
 	Changes
+	PermCheck     PermChecker
 	PeerExtractor geoip.PeerExtractor
 	GeoIP         geoip.Lookup
 }
@@ -180,6 +185,8 @@ func (e endpoints) writeSignInResult(w stdhttp.ResponseWriter, r *stdhttp.Reques
 		}
 	case signin.AccountMemorialized:
 		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.account_memorialized", nil)
+	case signin.AccountDeleted:
+		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.account_deleted", nil)
 	case signin.AccountDeactivating:
 		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.account_deactivating", nil)
 	case signin.NotDeactivating:

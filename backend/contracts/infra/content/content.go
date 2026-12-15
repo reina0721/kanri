@@ -119,10 +119,16 @@ type ExportSink interface {
 }
 
 // CleanupHook is contributed by domain leaves to slot "accounts.cleanup@1"
-// for cooling-off account anonymization and private-data removal.
+// for account soft-deletion isolation, cooling-off anonymization, and irreversible purge.
 type CleanupHook struct {
 	ID               string
 	AnonymizeAccount func(ctx context.Context, accountID string) error
+	// OnSoftDelete runs reversible-safe isolation when an administrator soft-deletes an account
+	// (for example revoking PATs/sync tokens and releasing exclusive document locks). Optional.
+	OnSoftDelete func(ctx context.Context, accountID string) error
+	// PurgeAccount permanently deletes domain-owned private account records during hard delete.
+	// When nil, the lifecycle executor falls back to AnonymizeAccount.
+	PurgeAccount func(ctx context.Context, accountID string) error
 }
 
 type CleanupSink interface {

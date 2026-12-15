@@ -30,6 +30,7 @@ import { Route as AuthenticatedSharesIndexRouteImport } from './routes/_authenti
 import { Route as AuthenticatedRbacIndexRouteImport } from './routes/_authenticated/rbac/index'
 import { Route as AuthenticatedIdentityIndexRouteImport } from './routes/_authenticated/identity/index'
 import { Route as AuthenticatedGovernanceIndexRouteImport } from './routes/_authenticated/governance/index'
+import { Route as AuthenticatedFeedbackIndexRouteImport } from './routes/_authenticated/feedback/index'
 import { Route as AuthenticatedDlpIndexRouteImport } from './routes/_authenticated/dlp/index'
 import { Route as AuthenticatedComplianceIndexRouteImport } from './routes/_authenticated/compliance/index'
 import { Route as AuthenticatedAuditLogsIndexRouteImport } from './routes/_authenticated/audit-logs/index'
@@ -148,6 +149,12 @@ const AuthenticatedGovernanceIndexRoute =
     path: '/governance/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedFeedbackIndexRoute =
+  AuthenticatedFeedbackIndexRouteImport.update({
+    id: '/feedback/',
+    path: '/feedback/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedDlpIndexRoute = AuthenticatedDlpIndexRouteImport.update({
   id: '/dlp/',
   path: '/dlp/',
@@ -191,6 +198,7 @@ export interface FileRoutesByFullPath {
   '/audit-logs/': typeof AuthenticatedAuditLogsIndexRoute
   '/compliance/': typeof AuthenticatedComplianceIndexRoute
   '/dlp/': typeof AuthenticatedDlpIndexRoute
+  '/feedback/': typeof AuthenticatedFeedbackIndexRoute
   '/governance/': typeof AuthenticatedGovernanceIndexRoute
   '/identity/': typeof AuthenticatedIdentityIndexRoute
   '/rbac/': typeof AuthenticatedRbacIndexRoute
@@ -218,6 +226,7 @@ export interface FileRoutesByTo {
   '/audit-logs': typeof AuthenticatedAuditLogsIndexRoute
   '/compliance': typeof AuthenticatedComplianceIndexRoute
   '/dlp': typeof AuthenticatedDlpIndexRoute
+  '/feedback': typeof AuthenticatedFeedbackIndexRoute
   '/governance': typeof AuthenticatedGovernanceIndexRoute
   '/identity': typeof AuthenticatedIdentityIndexRoute
   '/rbac': typeof AuthenticatedRbacIndexRoute
@@ -247,6 +256,7 @@ export interface FileRoutesById {
   '/_authenticated/audit-logs/': typeof AuthenticatedAuditLogsIndexRoute
   '/_authenticated/compliance/': typeof AuthenticatedComplianceIndexRoute
   '/_authenticated/dlp/': typeof AuthenticatedDlpIndexRoute
+  '/_authenticated/feedback/': typeof AuthenticatedFeedbackIndexRoute
   '/_authenticated/governance/': typeof AuthenticatedGovernanceIndexRoute
   '/_authenticated/identity/': typeof AuthenticatedIdentityIndexRoute
   '/_authenticated/rbac/': typeof AuthenticatedRbacIndexRoute
@@ -276,6 +286,7 @@ export interface FileRouteTypes {
     | '/audit-logs/'
     | '/compliance/'
     | '/dlp/'
+    | '/feedback/'
     | '/governance/'
     | '/identity/'
     | '/rbac/'
@@ -303,6 +314,7 @@ export interface FileRouteTypes {
     | '/audit-logs'
     | '/compliance'
     | '/dlp'
+    | '/feedback'
     | '/governance'
     | '/identity'
     | '/rbac'
@@ -331,6 +343,7 @@ export interface FileRouteTypes {
     | '/_authenticated/audit-logs/'
     | '/_authenticated/compliance/'
     | '/_authenticated/dlp/'
+    | '/_authenticated/feedback/'
     | '/_authenticated/governance/'
     | '/_authenticated/identity/'
     | '/_authenticated/rbac/'
@@ -505,6 +518,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedGovernanceIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/feedback/': {
+      id: '/_authenticated/feedback/'
+      path: '/feedback'
+      fullPath: '/feedback/'
+      preLoaderRoute: typeof AuthenticatedFeedbackIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/dlp/': {
       id: '/_authenticated/dlp/'
       path: '/dlp'
@@ -550,6 +570,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAuditLogsIndexRoute: typeof AuthenticatedAuditLogsIndexRoute
   AuthenticatedComplianceIndexRoute: typeof AuthenticatedComplianceIndexRoute
   AuthenticatedDlpIndexRoute: typeof AuthenticatedDlpIndexRoute
+  AuthenticatedFeedbackIndexRoute: typeof AuthenticatedFeedbackIndexRoute
   AuthenticatedGovernanceIndexRoute: typeof AuthenticatedGovernanceIndexRoute
   AuthenticatedIdentityIndexRoute: typeof AuthenticatedIdentityIndexRoute
   AuthenticatedRbacIndexRoute: typeof AuthenticatedRbacIndexRoute
@@ -570,6 +591,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAuditLogsIndexRoute: AuthenticatedAuditLogsIndexRoute,
   AuthenticatedComplianceIndexRoute: AuthenticatedComplianceIndexRoute,
   AuthenticatedDlpIndexRoute: AuthenticatedDlpIndexRoute,
+  AuthenticatedFeedbackIndexRoute: AuthenticatedFeedbackIndexRoute,
   AuthenticatedGovernanceIndexRoute: AuthenticatedGovernanceIndexRoute,
   AuthenticatedIdentityIndexRoute: AuthenticatedIdentityIndexRoute,
   AuthenticatedRbacIndexRoute: AuthenticatedRbacIndexRoute,

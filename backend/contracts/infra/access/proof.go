@@ -20,6 +20,7 @@ const (
 const (
 	LifecycleActive       = "active"
 	LifecycleDeactivating = "deactivating"
+	LifecycleSoftDeleted  = "soft_deleted"
 	LifecycleAnonymized   = "anonymized"
 	LifecycleMemorialized = "memorialized"
 
@@ -37,7 +38,7 @@ type Principal struct {
 	AuthMethod     AuthMethod
 	MutedUntil     *int64 // UnixMilli; nil = not muted, <=0 = permanent mute, >0 = expires at timestamp
 	BannedUntil    *int64 // UnixMilli; nil = not banned, <=0 = permanent ban, >0 = expires at timestamp
-	LifecycleState string // "", "active", "deactivating", "anonymized", "memorialized"
+	LifecycleState string // "", "active", "deactivating", "soft_deleted", "anonymized", "memorialized"
 	AgeVerified    bool
 	IsMinor        bool
 	YouthMode      bool
@@ -76,6 +77,11 @@ func (p Principal) IsDeactivating() bool {
 	return p.LifecycleState == LifecycleDeactivating
 }
 
+// IsSoftDeleted reports whether the account has been soft-deleted by an administrator.
+func (p Principal) IsSoftDeleted() bool {
+	return p.LifecycleState == LifecycleSoftDeleted
+}
+
 // IsMemorialized reports whether the account is permanently protected as a memorial account.
 func (p Principal) IsMemorialized() bool {
 	return p.LifecycleState == LifecycleMemorialized
@@ -83,7 +89,10 @@ func (p Principal) IsMemorialized() bool {
 
 // IsFrozen reports whether normal authenticated actions must be blocked due to lifecycle state.
 func (p Principal) IsFrozen() bool {
-	return p.LifecycleState == LifecycleDeactivating || p.LifecycleState == LifecycleAnonymized || p.LifecycleState == LifecycleMemorialized
+	return p.LifecycleState == LifecycleDeactivating ||
+		p.LifecycleState == LifecycleSoftDeleted ||
+		p.LifecycleState == LifecycleAnonymized ||
+		p.LifecycleState == LifecycleMemorialized
 }
 
 // ComplianceDecision describes the server-side outcome of age-rating and youth-mode access evaluation.

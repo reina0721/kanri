@@ -14,6 +14,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/compliance"
+	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
@@ -462,4 +463,51 @@ func RegisterIndexInspections(in IndexInspectionInputs) error {
 		return errors.New("domains.spaces.index-inspections requires datastore router and inspection sink")
 	}
 	return in.Out.AddInspection(smaint.Inspection(in.Router.For(store.OwnerID)))
+}
+
+type PermissionSpec = struct {
+	Code        string
+	Category    string
+	Description string
+}
+
+type PermissionSink interface {
+	AddPermission(PermissionSpec) error
+}
+
+type PermissionInputs struct {
+	Permissions PermissionSink
+}
+
+// RegisterPermissions contributes workspace-level space creation permission to RBAC passively.
+func RegisterPermissions(in PermissionInputs) error {
+	if in.Permissions == nil {
+		return errors.New("domains.spaces.permissions requires rbac permission sink")
+	}
+	return in.Permissions.AddPermission(PermissionSpec{
+		Code:        "spaces.create",
+		Category:    "workspace",
+		Description: "Create new knowledge spaces from the workspace",
+	})
+}
+
+type CleanupInputs struct {
+	Router datastore.Router
+	Out    content.CleanupSink
+}
+
+// RegisterCleanup removes user-private bookmarks, recent records, and share receipts on account anonymization or purge.
+func RegisterCleanup(in CleanupInputs) error {
+	if in.Router == nil || in.Out == nil {
+		return errors.New("domains.spaces.cleanup requires datastore router and cleanup sink")
+	}
+	handle := in.Router.For(store.OwnerID)
+	cleanup := func(ctx context.Context, accountID string) error {
+		return store.CleanupAccountPersonalData(ctx, handle, accountID)
+	}
+	return in.Out.AddCleanupHook(content.CleanupHook{
+		ID:               "spaces",
+		AnonymizeAccount: cleanup,
+		PurgeAccount:     cleanup,
+	})
 }

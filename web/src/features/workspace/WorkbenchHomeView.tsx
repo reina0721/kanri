@@ -7,6 +7,7 @@ import type { RecentActivityItem } from '@/lib/api/types'
 import { formatBytes } from '@/lib/config'
 import { formatRelativeTime } from '@/lib/dateLocale'
 import { useFavoritesStore } from '@/stores/favorites'
+import { useSessionStore } from '@/stores/session'
 import { useSpacesStore } from '@/stores/spaces'
 import { useUserDirectoryStore } from '@/stores/userDirectory'
 import {
@@ -34,6 +35,7 @@ export function WorkbenchHomeView() {
   const spaces = useSpacesStore((s) => s.spaces)
   const loadingSpaces = useSpacesStore((s) => s.loading)
   const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
+  const canCreateSpace = useSessionStore((s) => s.canCreateSpace())
   const favorites = useFavoritesStore((s) => s.items)
   const resolveIds = useUserDirectoryStore((s) => s.resolveIds)
   const usersById = useUserDirectoryStore((s) => s.usersById)
@@ -157,7 +159,9 @@ export function WorkbenchHomeView() {
         ) : spaces.length === 0 ? (
           <div className="rounded-xl border border-dashed bg-card/50 p-10 text-center space-y-2">
             <p className="text-base font-medium">{t('nav.noSpaces')}</p>
-            <p className="text-sm text-muted-foreground">{t('nav.noSpacesDesc')}</p>
+            <p className="text-sm text-muted-foreground">
+              {canCreateSpace ? t('nav.noSpacesDesc') : t('nav.noSpacesDescNoCreate')}
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

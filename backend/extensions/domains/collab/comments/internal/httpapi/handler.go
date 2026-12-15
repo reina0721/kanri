@@ -48,6 +48,8 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}", Handle: h.Guard.RequireActiveSession(h.delete)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/resolve", Handle: h.Guard.RequireActiveSession(h.resolve)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/reopen", Handle: h.Guard.RequireActiveSession(h.reopen)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/attachments/{blobHash}/preview-session", Handle: h.Guard.RequireSession(h.previewAttachmentSession)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/attachments/{blobHash}/download-session", Handle: h.Guard.RequireSession(h.downloadAttachmentSession)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "comments"
@@ -84,22 +86,58 @@ func fmtOptTime(ms *int64) *string {
 	return &s
 }
 
+type attachmentDTO struct {
+	BlobHash  string `json:"blobHash"`
+	Filename  string `json:"filename"`
+	MIMEType  string `json:"mimeType"`
+	SizeBytes int64  `json:"sizeBytes"`
+}
+
+type attachmentInputDTO struct {
+	BlobHash string `json:"blobHash"`
+	Filename string `json:"filename"`
+}
+
+type streamGrantDTO struct {
+	URL       string            `json:"url"`
+	Method    string            `json:"method"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	ExpiresAt string            `json:"expiresAt"`
+}
+
 type commentDTO struct {
-	CommentID       string   `json:"commentId"`
-	SpaceID         string   `json:"spaceId"`
-	NodeID          string   `json:"nodeId"`
-	VersionNo       int64    `json:"versionNo,omitempty"`
-	ParentCommentID string   `json:"parentCommentId,omitempty"`
-	AnchorType      string   `json:"anchorType,omitempty"`
-	AnchorRef       string   `json:"anchorRef,omitempty"`
-	Body            string   `json:"body"`
-	Mentions        []string `json:"mentions"`
-	Status          string   `json:"status"`
-	AuthorAccountID string   `json:"authorAccountId"`
-	ResolvedBy      string   `json:"resolvedBy,omitempty"`
-	ResolvedAt      *string  `json:"resolvedAt,omitempty"`
-	CreatedAt       string   `json:"createdAt"`
-	UpdatedAt       string   `json:"updatedAt"`
+	CommentID       string          `json:"commentId"`
+	SpaceID         string          `json:"spaceId"`
+	NodeID          string          `json:"nodeId"`
+	VersionNo       int64           `json:"versionNo,omitempty"`
+	ParentCommentID string          `json:"parentCommentId,omitempty"`
+	AnchorType      string          `json:"anchorType,omitempty"`
+	AnchorRef       string          `json:"anchorRef,omitempty"`
+	Body            string          `json:"body"`
+	Attachments     []attachmentDTO `json:"attachments"`
+	Mentions        []string        `json:"mentions"`
+	Status          string          `json:"status"`
+	AuthorAccountID string          `json:"authorAccountId"`
+	ResolvedBy      string          `json:"resolvedBy,omitempty"`
+	ResolvedAt      *string         `json:"resolvedAt,omitempty"`
+	CreatedAt       string          `json:"createdAt"`
+	UpdatedAt       string          `json:"updatedAt"`
+}
+
+func toAttachmentDTOs(items []api.AttachmentRef) []attachmentDTO {
+	if len(items) == 0 {
+		return []attachmentDTO{}
+	}
+	out := make([]attachmentDTO, 0, len(items))
+	for _, a := range items {
+		out = append(out, attachmentDTO{
+			BlobHash:  a.BlobHash,
+			Filename:  a.Filename,
+			MIMEType:  a.MIMEType,
+			SizeBytes: a.SizeBytes,
+		})
+	}
+	return out
 }
 
 func toDTO(c api.Comment) commentDTO {
@@ -112,6 +150,7 @@ func toDTO(c api.Comment) commentDTO {
 		AnchorType:      c.AnchorType,
 		AnchorRef:       c.AnchorRef,
 		Body:            c.Body,
+		Attachments:     toAttachmentDTOs(c.Attachments),
 		Mentions:        c.Mentions,
 		Status:          c.Status,
 		AuthorAccountID: c.AuthorAccountID,
@@ -123,11 +162,12 @@ func toDTO(c api.Comment) commentDTO {
 }
 
 type createRequest struct {
-	VersionNo       int64  `json:"versionNo,omitempty"`
-	ParentCommentID string `json:"parentCommentId,omitempty"`
-	AnchorType      string `json:"anchorType,omitempty"`
-	AnchorRef       string `json:"anchorRef,omitempty"`
-	Body            string `json:"body"`
+	VersionNo       int64                `json:"versionNo,omitempty"`
+	ParentCommentID string               `json:"parentCommentId,omitempty"`
+	AnchorType      string               `json:"anchorType,omitempty"`
+	AnchorRef       string               `json:"anchorRef,omitempty"`
+	Body            string               `json:"body"`
+	Attachments     []attachmentInputDTO `json:"attachments,omitempty"`
 }
 
 type updateRequest struct {
@@ -143,6 +183,12 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, api.ErrInvalidInput):
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "comments.invalid_input")
+	case errors.Is(err, api.ErrAttachmentInvalid):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "comments.attachment_invalid")
+	case errors.Is(err, api.ErrAttachmentQuarantined):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "comments.attachment_quarantined")
+	case errors.Is(err, api.ErrAttachmentNotFound):
+		h.writeErr(w, r, http.StatusNotFound, "comments.attachment_not_found")
 	case errors.Is(err, api.ErrNotFound):
 		h.writeErr(w, r, http.StatusNotFound, "comments.not_found")
 	case errors.Is(err, api.ErrForbidden):
@@ -202,6 +248,10 @@ func (h Handlers) create(w http.ResponseWriter, r *http.Request, p access.Princi
 	if !h.Responder.Decode(w, r, &req) {
 		return
 	}
+	atts := make([]api.AttachmentInput, 0, len(req.Attachments))
+	for _, a := range req.Attachments {
+		atts = append(atts, api.AttachmentInput{BlobHash: a.BlobHash, Filename: a.Filename})
+	}
 	created, err := h.Store.Create(r.Context(), api.CreateInput{
 		SpaceID:         spaceID,
 		NodeID:          nodeID,
@@ -210,6 +260,7 @@ func (h Handlers) create(w http.ResponseWriter, r *http.Request, p access.Princi
 		AnchorType:      req.AnchorType,
 		AnchorRef:       req.AnchorRef,
 		Body:            req.Body,
+		Attachments:     atts,
 		Actor:           h.actorFor(r.Context(), p),
 	})
 	if err != nil {
@@ -286,4 +337,31 @@ func (h Handlers) reopen(w http.ResponseWriter, r *http.Request, p access.Princi
 		return
 	}
 	h.Responder.OK(w, r, toDTO(updated))
+}
+
+func (h Handlers) previewAttachmentSession(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	h.issueAttachmentSession(w, r, p, "preview")
+}
+
+func (h Handlers) downloadAttachmentSession(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	h.issueAttachmentSession(w, r, p, "download")
+}
+
+func (h Handlers) issueAttachmentSession(w http.ResponseWriter, r *http.Request, p access.Principal, action string) {
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
+	commentID := strings.TrimSpace(r.PathValue("commentId"))
+	blobHash := strings.TrimSpace(r.PathValue("blobHash"))
+	grant, err := h.Store.IssueAttachmentGrant(r.Context(), spaceID, nodeID, commentID, blobHash, action, h.actorFor(r.Context(), p))
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	h.Responder.OK(w, r, streamGrantDTO{
+		URL:       grant.URL,
+		Method:    grant.Method,
+		Headers:   grant.Headers,
+		ExpiresAt: fmtTime(grant.ExpiresAt),
+	})
 }

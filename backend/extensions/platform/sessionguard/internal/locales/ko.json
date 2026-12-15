@@ -9,6 +9,7 @@
   "auth.account_muted": "이 계정은 현재 활동 제한 상태이므로 이 작업을 수행할 수 없습니다.",
   "auth.account_muted_until": "이 계정은 {until}까지 활동이 제한되어 이 작업을 수행할 수 없습니다.",
   "auth.account_deactivating": "이 계정은 삭제 예정으로 현재 동결되어 있습니다. 접근을 복원하려면 재활성화 옵션으로 로그인해 주세요.",
+  "auth.account_deleted": "이 계정은 관리자에 의해 삭제되었습니다.",
   "auth.account_memorialized": "이 계정은 추모 보호 상태이며 로그인하거나 수정할 수 없습니다.",
   "auth.age_restricted": "이 콘텐츠에 접근하려면 성인 실명 인증이 필요합니다.",
   "auth.youth_curfew": "청소년 보호 모드 야간 이용 제한 시간에는 접근할 수 없습니다.",

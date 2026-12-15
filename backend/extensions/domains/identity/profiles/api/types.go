@@ -74,6 +74,13 @@ type IPRegion struct {
 	UpdatedAt   int64
 }
 
+type TeamBadge struct {
+	TeamID string
+	Slug   string
+	Name   string
+	Kind   string
+}
+
 type Profile struct {
 	AccountID         string
 	UID               int64
@@ -93,7 +100,12 @@ type Profile struct {
 	LockedUntil       *int64
 	FailedLoginCount  int
 	LifecycleState    string
+	DeletedAt         *int64
+	DeletedBy         string
+	DeleteReason      string
+	ScheduledPurgeAt  *int64
 	AuthenticatorType string
+	Teams             []TeamBadge
 	CreatedAt         int64
 	UpdatedAt         int64
 }
@@ -120,11 +132,15 @@ type ProfilePatch struct {
 }
 
 type AdminUsersQuery struct {
-	Page     int
-	PageSize int
-	UID      *int64
-	Query    string
-	Status   string
+	Page          int
+	PageSize      int
+	UID           *int64
+	Query         string
+	Status        string
+	SortBy        string
+	SortOrder     string
+	CreatedAfter  *int64
+	CreatedBefore *int64
 }
 
 type DirectoryQuery struct {

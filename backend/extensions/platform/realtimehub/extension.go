@@ -59,8 +59,11 @@ func BindHub(in HubInputs) (result HubOutputs, err error) {
 	if in.Units != nil {
 		if err := in.Units.Add(host.Unit{
 			ID: "platform.realtimehub.hub",
-			Init: func(_ context.Context, resources host.ResourceScope, _ host.TaskScope) error {
-				return resources.Defer("realtimehub", h.Close)
+			Init: func(ctx context.Context, resources host.ResourceScope, _ host.TaskScope) error {
+				if err := resources.Defer("realtimehub", h.Close); err != nil {
+					return err
+				}
+				return h.SubscribeSessionRevocations(ctx)
 			},
 			Quiesce: func(ctx context.Context) error {
 				return h.Drain(ctx, defaultDrainGrace)

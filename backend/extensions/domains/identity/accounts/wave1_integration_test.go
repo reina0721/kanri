@@ -406,8 +406,8 @@ func TestWave1AccountsFullFlow(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(routes) != 41 {
-		t.Fatalf("expected 24 + 17 = 41 accounts routes, got %d", len(routes))
+	if len(routes) != 45 {
+		t.Fatalf("expected 24 + 21 = 45 accounts routes, got %d", len(routes))
 	}
 
 	doReq := func(routeKey, method, path, body string, cookie *http.Cookie, headers map[string]string) (*httptest.ResponseRecorder, map[string]any) {
@@ -688,7 +688,7 @@ func TestWave1AccountsFullFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobSinks := &captureJobSinks{}
-	if err := accounts.RegisterLifecycleWorker(accounts.LifecycleWorkerInputs{
+	if _, err := accounts.RegisterLifecycleWorker(accounts.LifecycleWorkerInputs{
 		Credentials:  storeOut.Credentials,
 		Audit:        aud,
 		Clock:        clk,

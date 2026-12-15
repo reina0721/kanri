@@ -4,6 +4,7 @@ import type {
   EntranceQuizQuestion,
   EntranceQuizSubmitResult,
   MeResponse,
+  MyEffectivePermissions,
   MyTeamMembership,
   RegistrationPolicy,
   SessionStatus,
@@ -87,6 +88,10 @@ export const sendBoundEmailCode = sendMy2FAEmailCode
 
 export async function getMe(): Promise<MeResponse> {
   return apiRequest<MeResponse>('/api/v1/me')
+}
+
+export async function getMyPermissions(): Promise<MyEffectivePermissions> {
+  return apiRequest<MyEffectivePermissions>('/api/v1/me/permissions')
 }
 
 export async function patchMyProfile(

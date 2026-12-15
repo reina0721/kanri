@@ -121,3 +121,49 @@ type LifecycleManagerStore interface {
 	SetMemorialized(ctx context.Context, uid int64, reason, commentPolicy, actorID string, now int64) (MemorialRecord, error)
 	ClearMemorialized(ctx context.Context, uid int64, actorID string, now int64) (MemorialRecord, error)
 }
+
+// SoftDeleteRecord captures the state of an admin soft-deleted or restored account.
+type SoftDeleteRecord struct {
+	AccountID        string
+	UID              int64
+	LifecycleState   string
+	DeletedAt        *int64
+	DeletedBy        string
+	DeleteReason     string
+	ScheduledPurgeAt *int64
+}
+
+// HardDeleteResult reports completion of an irreversible physical account purge.
+type HardDeleteResult struct {
+	AccountID string
+	UID       int64
+	Purged    bool
+}
+
+// AccountDeletionMeta is an unnamed struct alias returned by optional BatchDeletionMetaByAccountIDs
+// so profiles can hydrate deletion metadata without altering accounts.status-directory@1.
+type AccountDeletionMeta = struct {
+	DeletedAt        *int64
+	DeletedBy        string
+	DeleteReason     string
+	ScheduledPurgeAt *int64
+}
+
+// LifecycleAdminStore optionally extends CredentialStore with admin soft-delete, restore,
+// physical hard-delete, super_admin counting, and retry-safe cleanup tracking.
+type LifecycleAdminStore interface {
+	SoftDeleteAccount(ctx context.Context, uid int64, reason, actorID string, now int64, scheduledPurgeAt *int64) (SoftDeleteRecord, error)
+	RestoreSoftDeletedAccount(ctx context.Context, uid int64, actorID string, now int64) (SoftDeleteRecord, error)
+	HardDeleteAccount(ctx context.Context, accountID string, uid int64) error
+	ListDueSoftDeletePurges(ctx context.Context, now int64, limit int) ([]Credentials, error)
+	MarkCleanupCompleted(ctx context.Context, accountID string, now int64) error
+	ListPendingAnonymizationCleanup(ctx context.Context, limit int) ([]string, error)
+	CountActiveSuperAdmins(ctx context.Context) (int64, error)
+}
+
+// LifecycleExecutor exposes the sealed accounts.cleanup@1 runner from domains.accounts.lifecycle-worker
+// to domains.accounts.security-http for synchronous admin soft-delete and hard-delete orchestration.
+type LifecycleExecutor interface {
+	RunSoftDeleteHooks(ctx context.Context, accountID string) error
+	RunHardDeleteHooks(ctx context.Context, accountID string) error
+}

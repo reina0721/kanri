@@ -1,6 +1,6 @@
 # Kanri Web 管理控制台功能清单（已实现）
 
-管理控制台（`console/`）基于 React 19、TypeScript、TanStack Router/Query、Zustand、Recharts、`@dnd-kit/core` 与 PapaParse 构建，支持 5 种界面语言（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`，源码静态用键和五语词库对齐校验）与基于 `GET /api/v1/me/permissions` 的侧边栏分权裁切。
+管理控制台（`console/`）基于 React 19、TypeScript、TanStack Router/Query、Zustand、Recharts、`@dnd-kit/core`、`hash-wasm`、`p-limit` 与 PapaParse 构建，支持 5 种界面语言（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`，源码静态用键和五语词库对齐校验）与基于 `GET /api/v1/me/permissions` 的侧边栏分权裁切。
 
 ---
 
@@ -13,23 +13,27 @@
 
 ## 2. 员工账号、组织架构与资料空间治理
 
-- [x] **员工账号全生命周期管理与批量运维（`/users`）**
-  - 支持按状态（全部 / 正常 / 禁言 / 封禁 / 锁定 / 已启用 MFA / 未启用 MFA）与防抖关键词检索与分页，展示账号状态、归档纪念保护徽标（Memorialized）、MFA 方式（TOTP / 邮箱 / 未启用）、锁定状态、限制原因与角色标签。
-  - 员工详情抽屉支持员工账号归档纪念保护与解除（`POST /api/v1/admin/users/{uid}/memorialize`、`DELETE /api/v1/admin/users/{uid}/memorialize`），完整保留历史贡献元数据同时冻结登录与凭据。
-  - 支持多选复选框与浮动批量运维栏：批量分配/替换/移除角色、批量封禁/解封/禁言/解锁（带理由二次确认）、Sudo 提权批量强制下线、所选行快速导出及 Sudo 提权服务端 CSV 导出（展示 `X-Export-Count` 与 `X-Export-SHA256` 校验摘要）。
-  - 支持单个创建与 RFC-4180 CSV 批量导入（`papaparse` 解析、下载模板、校验预览、受 `security.login.adminBatchImportMaxRows` 动态行数限制、执行进度与失败行 CSV 导出）。
-  - 员工详情抽屉涵盖资料编辑、管理员重置密码（默认下线策略读取 `security.login.adminPasswordResetRevokeSessions`）、解除登录锁定、活跃会话列表与强制全部下线、个人访问令牌（PAT）查看与带二次确认的单条/全部吊销、团队归属与带二次确认的直授 ACL 规则查看。
+- [x] **员工账号全生命周期管理、注册时间、软/硬删除回收站与组织分配（`/users`）**
+  - 支持按状态（默认在册 / 全部含已删除 / 正常 / 禁言 / 封禁 / 锁定 / 回收站软删除 / 纪念保护 / 已启用 MFA / 未启用 MFA）与防抖关键词检索与分页，支持 `UID` 与本地化「注册时间」（`date-fns`）可排序列，展示账号状态、所属组织/部门徽标、归档纪念保护徽标（Memorialized）、MFA 方式（TOTP / 邮箱 / 未启用）、锁定状态、限制原因与角色标签。
+  - 支持员工软删除进回收站（`DELETE /api/v1/admin/users/{uid}`）、回收站一键恢复（`POST /api/v1/admin/users/{uid}/restore`）、Sudo 提权 + 精确用户名二次确认的物理硬删除（`DELETE /api/v1/admin/users/{uid}/purge`，受 Legal Hold 拦截保护）及批量软删除（`POST /api/v1/admin/users/bulk-soft-delete`）。
+  - 员工详情抽屉支持员工账号归档纪念保护与解除（`POST/DELETE /api/v1/admin/users/{uid}/memorialize`）、注册时间与软删除/计划清除元信息展示、安全页单共享 `ElevatedBearerBar` 下的软删除/恢复/硬删除与两步验证重置，以及访问页直接添加/移出组织或部门。
+  - 支持多选复选框与浮动批量运维栏：批量分配/替换/移除角色、批量封禁/解封/禁言/解锁/软删除（带理由二次确认）、Sudo 提权批量强制下线、含注册时间与组织归属的所选行快速导出及 Sudo 提权服务端 CSV 导出（展示 `X-Export-Count` 与 `X-Export-SHA256` 校验摘要）。
+  - 支持单个创建（可选多选组织/部门/项目组 `teamIds`、团队角色 `teamRole` 及 `department`/`jobTitle`，自动遵循 `security.login.requireTeamOnAdminCreate`）与 RFC-4180 CSV 批量导入（`papaparse` 解析，支持 `.csv` 文件拖拽导入、可选 `teams` 名称/Slug/ID 解析与 `department`/`jobTitle` 列、下载模板、校验预览、受 `security.login.adminBatchImportMaxRows` 动态行数限制、执行进度与失败行 CSV 导出）。
+  - 员工详情抽屉涵盖资料编辑、管理员重置密码（默认下线策略读取 `security.login.adminPasswordResetRevokeSessions`）、解除登录锁定、活跃会话列表与强制全部下线、个人访问令牌（PAT）查看与带二次确认的单条/全部吊销、团队归属维护与带二次确认的直授 ACL 规则查看。
   - 超级管理员核验员工身份后，可在安全页提权并确认重置其两步验证。请求携带幂等标识，服务端撤销会话并记录审计。 [员工详情](../../../console/src/features/users/user-detail-sheet.tsx)
   - 5 步离职安全回收向导（无 `window.confirm`，完整翻页拉取全部同步终端）：封禁账号并吊销全量会话 → 移出全部部门/项目组 → 吊销桌面同步设备（可选远程擦除）→ 吊销全部 PAT → 清空跨空间直授 ACL 规则。
 - [x] **组织架构树与团队治理（`/teams`）**
-  - 基于 `@dnd-kit/core` 的多级部门（`department`）与项目组（`group`）拖拽调级树，支持拖入顶部区域提升为根节点，前后端均校验防成环。
+  - 基于 `@dnd-kit/core` 的多级组织（`organization`）、部门（`department`）与项目组（`group`）拖拽调级树，支持拖入顶部区域提升为根节点，前后端均校验防成环。
   - 支持编辑团队名称/Slug/类型/描述/上级、确认删除、内联切换成员角色（`member`/`manager`/`owner`）以及批量添加与批量移除成员（`POST /api/v1/admin/teams/{teamId}/members/batch`）。
 - [x] **资料空间、蓝图、全局模板与结构化属性治理（`/spaces`）**
-  - 拆分为“空间列表 / 空间蓝图 / 全局文档模板”多标签页；空间列表展示归属部门、创建者、修订号、文件/目录计数、容量配额进度条与安全策略标签。
+  - 拆分为“空间列表 / 空间蓝图 / 全局文档模板”多标签页；空间列表展示归属部门、创建者、修订号、文件/目录计数、容量配额进度条与安全策略标签，管理端建库直连 `POST /api/v1/admin/spaces`。
   - 新建与编辑空间支持选择空间蓝图与默认文档密级标签（`defaultSensitivityLabelId`）、配置下载流强制水印（`watermarkOnDownload`）、回收站保留天数、单文件上限、配额与预警阈值、防泄密水印模板预览以及归档/取消归档；空间列表采用远程搜索分页，行内提供结构化属性模式编辑抽屉。
-  - 集中维护企业级空间蓝图（预设初始目录、种子文档、属性字段与默认策略）与组织级标准文档模板。
+  - 集中维护企业级空间蓝图（预设初始目录、种子文档、属性字段与默认策略，支持拖入 `.md`/`.txt` 填充种子文档正文）与组织级标准文档模板（支持拖入 `.md`/`.txt` 自动加载模板内容）。
+- [x] **用户意见反馈工单处理工作台（`/feedback`）**
+  - 受 `admin.feedback.read` / `admin.feedback.write` 权限管控，提供待处理/处理中/已解决/总数 KPI 摘要栏、多维筛选（状态、分类、优先级、关键词、排序）、多选批量改状态与带 `ConfirmDialog` 二次确认的批量/单条删除。
+  - 滑出式工单详情抽屉（`FeedbackDetailSheet`）展示提交人信息、状态/优先级/标签治理、可折叠的脱敏环境诊断 JSON（带一键复制）、安全短时令牌附件画廊（图片灯箱预览与受控下载）以及完整沟通时间轴；回复框支持在「公开回复」与「仅管理员可见内部备注」间切换，并基于 `hash-wasm` + `p-limit`（兼容局域网纯 HTTP）提供拖拽与 `Ctrl+V` 截图附件上传。
 - [x] **组织级运营洞察、安全态势与全组织会话治理仪表盘（`/`）**
-  - 汇总呈现公开外链数、全员与管理员 MFA 覆盖率、活跃会话数、锁定账号数以及跨空间待审/超时升级审批概况。
+  - 汇总呈现待处理意见反馈数（`openFeedbackCount`，具备 `admin.feedback.read` 权限时直达 `/feedback?status=open`）、公开外链数、全员与管理员 MFA 覆盖率、活跃会话数、锁定账号数以及跨空间待审/超时升级审批概况。
   - 提供 `7d`/`30d`/`90d` Recharts 交互图表（每日存储容量增长面积图、组织 DAU/MAU 活跃折线图、登录失败与锁定趋势柱状图）与热门空间/文档排行表。
   - 集成受 Sudo 提权保护的全组织活跃会话治理抽屉（`ActiveSessionsSheet`），支持按账号/国家/受信任状态筛选、单条吊销与批量强制下线（自动保护当前管理员会话）。
 
@@ -44,9 +48,9 @@
 - [x] **桌面同步终端管控台（`/sync-clients`）**
   - 支持按员工、平台与是否包含已吊销设备筛选，展示所属员工、设备形态/OS/架构/客户端版本、挂载空间与每空间同步游标进度（`Rev #cursor / #head` 及落后计数）、最近 IP 与远程擦除待执行标记。
   - 支持经二次确认执行远程吊销（`DELETE /api/v1/admin/sync/clients/{clientId}`）与远程擦除（`POST /api/v1/admin/sync/clients/{clientId}/remote-wipe`）。
-- [x] **控制台 RBAC 分权管理（`/rbac`）**
-  - 覆盖全部后端 `admin.*` 权限码（含任务、集群与数据维护权限组）的 5 语种说明与分组绑定；内置 `super_admin` 角色前后端双重保护。
-  - 提供一键套用二级管理员角色模板（组织与员工、空间与 ACL、安全审计、存储与运维）以及角色元信息编辑（`PATCH /api/v1/admin/rbac/roles/{roleId}`）。
+- [x] **统一后台与工作区 RBAC 分权管理（`/rbac`）**
+  - 覆盖全部后端 `admin.*`（含 `admin.feedback.{read,write}`、`admin.users.delete`、`admin.users.purge`、任务、集群与数据维护权限组）与工作区能力组（`workspace`，含 `spaces.create`）的 5 语种说明与分组绑定（新增 `collaboration` 分组）；内置 `super_admin` 角色前后端双重保护不可编辑删除，内置 `user` 角色防删除/防改名但开放权限与说明编辑以便动态授予或回收普通员工建库权。
+  - 提供一键套用二级管理员与工作区角色模板（组织与员工、空间与 ACL、空间创建者 `space_creator`、安全审计、存储与运维）以及角色元信息编辑（`PATCH /api/v1/admin/rbac/roles/{roleId}`）。
 - [x] **合规审计日志、哈希链核验与 SIEM 转发中心（`/audit-logs`）**
   - 受 Sudo 提权会话（`ElevatedBearerBar`）保护；拆分为“审计检索”与“SIEM 实时转发”双标签页。
   - 审计检索支持输入任意主体 ID、扩展安全动作建议、最高 10 万条 `csv`/`json`/`ndjson` 合规导出（校验 `X-Export-Count` 与 `X-Export-SHA256`）、行详情抽屉（完整元数据与 `chainStream`/`chainSeq`/`prevHash`/`entryHash` 链式摘要）以及按时间窗口执行防篡改哈希链完整性核验弹窗。
@@ -83,7 +87,7 @@
   - 展示全局 CAS 物理去重占用、逻辑/回收站/历史版本容量、去重比、待回收孤儿 Blob 指标（`GET /api/v1/admin/storage/gc-stats`）、部门容量对比柱状图与 `7d`/`30d`/`90d` 每日存储容量增长曲线。
   - 物理存储池表单补齐 S3 服务端加密（`none` / `sse-s3` / `sse-kms` 与 `sseKmsKeyId`）及本地对象存储静态加密（`encryptAtRest`）配置；支持手动触发容量校准、定时清理任务管理与结构化摘要查阅。
 - [x] **运行时配置、搜索/预览/OCR/推送诊断中心与邀请码中心（`/system`）**
-  - 按结构化分组（`site`、`security`、`identity`、`storage`、`mail`、`search`、`preview`、`notifications`、`push`、`sync`、`system`）渲染 Schema 表单、带二次确认的版本历史回滚与分页历史；特性开关列表支持远程搜索分页、带原因二次确认的急停开关，以及按用户白名单/黑名单（`allowUids`/`denyUids`）与角色白名单/黑名单（`allowRoles`/`denyRoles`）精准定向。
+  - 按结构化分组（`site`、`security`、`identity`、`library`、`collab`、`storage`、`mail`、`search`、`preview`、`notifications`、`push`、`sync`、`system`）渲染 Schema 表单（涵盖 `collab.feedback`、`collab.comments`、`site.portal` 编辑器上传配置、`security.login` 账号软/硬删除保留、自动清除、默认角色/组织与建号必填组织策略以及 `library.spaces.maxSpacesPerUser`，`StringListEditor` 补齐 IME `isComposing` 保护）、带二次确认的版本历史回滚与分页历史；特性开关列表支持远程搜索分页、带原因二次确认的急停开关，以及按用户白名单/黑名单（`allowUids`/`denyUids`）与角色白名单/黑名单（`allowRoles`/`denyRoles`）精准定向。
   - 新增「诊断中心」页签：展示结构化全文检索状态、按空间或全库重建索引与切换 Meilisearch/OpenSearch 前连通性探活；提供 Gotenberg 外部转换探活、OCR 引擎探活与服务端真实 PNG 水印样式实时预览器；提供 VAPID 密钥对一键生成、推送实测及飞书/钉钉/企业微信/Slack/Microsoft Teams 企业 IM 机器人通道管理与实发测试。
   - 邀请码管理页签支持按状态筛选、防抖搜索、分页、受 `identity.invitations.adminBatchMaxCount` 约束的批量生成与一键复制、详情检视及作废。
 - [x] **大规模远程搜索分页、防抖检索与全量高危操作确认**

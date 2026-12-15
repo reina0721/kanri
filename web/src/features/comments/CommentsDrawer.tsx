@@ -1,4 +1,10 @@
 import {
+  AttachmentDropComposer,
+  type AttachmentDropComposerRef,
+  type UploadedAttachmentItem,
+} from '@/components/AttachmentDropComposer'
+import { SecureAttachmentGallery } from '@/components/SecureAttachmentGallery'
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -27,6 +33,7 @@ import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'
 import { subscribeRealtimeEventType } from '@/lib/realtime/realtimeClient'
 import { cn } from '@/lib/utils'
 import { useSessionStore } from '@/stores/session'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useUserDirectoryStore } from '@/stores/userDirectory'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -83,8 +90,27 @@ export function CommentsDrawer({
   const { t, i18n } = useTranslation('kanri')
   const queryClient = useQueryClient()
   const currentAccountId = useSessionStore((s) => s.profile?.accountId || '')
+  const portalConfig = useSiteConfigStore((s) => s.config.portal)
   const usersById = useUserDirectoryStore((s) => s.usersById)
   const resolveIds = useUserDirectoryStore((s) => s.resolveIds)
+
+  const allowAttachments = portalConfig.commentsAllowAttachments ?? true
+  const maxAttachments = portalConfig.commentsMaxAttachments ?? 5
+  const maxAttachmentSizeMb = portalConfig.commentsMaxAttachmentSizeMb ?? 10
+  const allowedAttachmentMimeTypes = useMemo(
+    () =>
+      portalConfig.commentsAllowedMimeTypes ?? [
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'image/gif',
+        'application/pdf',
+        'text/plain',
+        'text/markdown',
+        'application/zip',
+      ],
+    [portalConfig.commentsAllowedMimeTypes],
+  )
 
   const [statusFilter, setStatusFilter] = useState<'all' | CommentStatus>('all')
   const [versionFilter, setVersionFilter] = useState<string>('all')
@@ -94,16 +120,22 @@ export function CommentsDrawer({
 
   // Composer state
   const [newBody, setNewBody] = useState('')
+  const [newAttachments, setNewAttachments] = useState<UploadedAttachmentItem[]>([])
+  const [newUploading, setNewUploading] = useState(false)
   const [quoteAnchor, setQuoteAnchor] = useState<string>(initialQuote?.trim() || '')
   const [attachVersion, setAttachVersion] = useState<boolean>(
     Boolean(initialQuote || initialVersionNo),
   )
   const [submitting, setSubmitting] = useState(false)
+  const rootAttachmentsRef = useRef<AttachmentDropComposerRef | null>(null)
 
   // Inline reply / edit / delete state
   const [replyingToId, setReplyingToId] = useState<string | null>(null)
   const [replyBody, setReplyBody] = useState('')
+  const [replyAttachments, setReplyAttachments] = useState<UploadedAttachmentItem[]>([])
+  const [replyUploading, setReplyUploading] = useState(false)
   const [replySubmitting, setReplySubmitting] = useState(false)
+  const replyAttachmentsRef = useRef<AttachmentDropComposerRef | null>(null)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editBody, setEditBody] = useState('')
@@ -116,6 +148,7 @@ export function CommentsDrawer({
   const commentRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
   const canComment = hasCapability(node.effectiveCapabilities, 'preview')
+  const canDownload = hasCapability(node.effectiveCapabilities, 'download')
   const canManageAcl = hasCapability(node.effectiveCapabilities, 'manage_acl')
   const targetVersionNo = initialVersionNo || node.currentVersionNo || undefined
 
@@ -212,16 +245,21 @@ export function CommentsDrawer({
 
   const handleCreateRoot = async () => {
     const body = newBody.trim()
-    if (!body || submitting) return
+    if ((!body && newAttachments.length === 0) || submitting || newUploading) return
     setSubmitting(true)
     try {
       const created = await commentsAPI.createNodeComment(spaceId, node.nodeId, {
         body,
+        attachments:
+          newAttachments.length > 0
+            ? newAttachments.map((a) => ({ blobHash: a.blobHash, filename: a.filename }))
+            : undefined,
         versionNo: attachVersion && targetVersionNo ? targetVersionNo : undefined,
         anchorType: quoteAnchor ? 'quote' : undefined,
         anchorRef: quoteAnchor || undefined,
       })
       setNewBody('')
+      setNewAttachments([])
       setQuoteAnchor('')
       setComments((prev) => [...prev, created])
       if (created.authorAccountId) void resolveIds([created.authorAccountId])
@@ -236,15 +274,20 @@ export function CommentsDrawer({
 
   const handleCreateReply = async (parent: NodeComment) => {
     const body = replyBody.trim()
-    if (!body || replySubmitting) return
+    if ((!body && replyAttachments.length === 0) || replySubmitting || replyUploading) return
     setReplySubmitting(true)
     try {
       const created = await commentsAPI.createNodeComment(spaceId, node.nodeId, {
         body,
+        attachments:
+          replyAttachments.length > 0
+            ? replyAttachments.map((a) => ({ blobHash: a.blobHash, filename: a.filename }))
+            : undefined,
         parentCommentId: parent.commentId,
         versionNo: parent.versionNo || undefined,
       })
       setReplyBody('')
+      setReplyAttachments([])
       setReplyingToId(null)
       setComments((prev) => [...prev, created])
       if (created.authorAccountId) void resolveIds([created.authorAccountId])
@@ -500,9 +543,35 @@ export function CommentsDrawer({
             </div>
           </div>
         ) : (
-          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
-            {renderCommentBody(comment.body)}
-          </p>
+          <>
+            {comment.body && (
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
+                {renderCommentBody(comment.body)}
+              </p>
+            )}
+            {comment.attachments && comment.attachments.length > 0 && (
+              <SecureAttachmentGallery
+                attachments={comment.attachments}
+                canDownload={canDownload}
+                onRequestPreviewUrl={(blobHash) =>
+                  commentsAPI.createCommentAttachmentPreviewSession(
+                    spaceId,
+                    node.nodeId,
+                    comment.commentId,
+                    blobHash,
+                  )
+                }
+                onRequestDownloadUrl={(blobHash) =>
+                  commentsAPI.createCommentAttachmentDownloadSession(
+                    spaceId,
+                    node.nodeId,
+                    comment.commentId,
+                    blobHash,
+                  )
+                }
+              />
+            )}
+          </>
         )}
       </div>
     )
@@ -608,8 +677,27 @@ export function CommentsDrawer({
                         disabled={replySubmitting}
                         placeholder={t('comments.replyPlaceholder')}
                         onSubmitShortcut={() => void handleCreateReply(root)}
+                        onPasteFiles={
+                          allowAttachments
+                            ? (files) => replyAttachmentsRef.current?.addFiles(files)
+                            : undefined
+                        }
                         data-testid={`comment-reply-input-${root.commentId}`}
                       />
+                      {allowAttachments && maxAttachments > 0 && (
+                        <AttachmentDropComposer
+                          ref={replyAttachmentsRef}
+                          value={replyAttachments}
+                          onChange={setReplyAttachments}
+                          maxFiles={maxAttachments}
+                          maxFileSizeMb={maxAttachmentSizeMb}
+                          allowedMimeTypes={allowedAttachmentMimeTypes}
+                          disabled={replySubmitting}
+                          compact
+                          onUploadingChange={setReplyUploading}
+                          data-testid={`comment-reply-attachments-${root.commentId}`}
+                        />
+                      )}
                       <div className="flex justify-end gap-1.5">
                         <Button
                           type="button"
@@ -619,6 +707,7 @@ export function CommentsDrawer({
                           onClick={() => {
                             setReplyingToId(null)
                             setReplyBody('')
+                            setReplyAttachments([])
                           }}
                         >
                           {t('common.cancel')}
@@ -627,7 +716,11 @@ export function CommentsDrawer({
                           type="button"
                           size="sm"
                           className="h-7 gap-1 text-xs"
-                          disabled={replySubmitting || !replyBody.trim()}
+                          disabled={
+                            replySubmitting ||
+                            replyUploading ||
+                            (!replyBody.trim() && replyAttachments.length === 0)
+                          }
                           onClick={() => void handleCreateReply(root)}
                           data-testid={`comment-reply-submit-${root.commentId}`}
                         >
@@ -674,8 +767,28 @@ export function CommentsDrawer({
                 disabled={submitting}
                 placeholder={t('comments.composerPlaceholder')}
                 onSubmitShortcut={() => void handleCreateRoot()}
+                onPasteFiles={
+                  allowAttachments
+                    ? (files) => rootAttachmentsRef.current?.addFiles(files)
+                    : undefined
+                }
                 data-testid="comment-composer-input"
               />
+
+              {allowAttachments && maxAttachments > 0 && (
+                <AttachmentDropComposer
+                  ref={rootAttachmentsRef}
+                  value={newAttachments}
+                  onChange={setNewAttachments}
+                  maxFiles={maxAttachments}
+                  maxFileSizeMb={maxAttachmentSizeMb}
+                  allowedMimeTypes={allowedAttachmentMimeTypes}
+                  disabled={submitting}
+                  compact
+                  onUploadingChange={setNewUploading}
+                  data-testid="comment-composer-attachments"
+                />
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {targetVersionNo ? (
@@ -699,7 +812,11 @@ export function CommentsDrawer({
                   type="button"
                   size="sm"
                   className="gap-1.5"
-                  disabled={submitting || !newBody.trim()}
+                  disabled={
+                    submitting ||
+                    newUploading ||
+                    (!newBody.trim() && newAttachments.length === 0)
+                  }
                   onClick={() => void handleCreateRoot()}
                   data-testid="comment-composer-submit"
                 >

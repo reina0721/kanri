@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Ban,
+  Building2,
   CheckCircle,
   CheckCircle2,
   ChevronLeft,
@@ -10,10 +14,14 @@ import {
   Download,
   Eye,
   FileSpreadsheet,
+  Flame,
+  Landmark,
   Loader2,
   LogOut,
   Plus,
+  RotateCcw,
   Shield,
+  Trash2,
   Unlock,
   UserMinus,
   X,
@@ -23,7 +31,8 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
-import { fetchAdminRoleOptions } from '@/lib/entity-pickers'
+import { fetchAdminRoleOptions, fetchAdminTeamOptions } from '@/lib/entity-pickers'
+import { formatRelativeTime, formatTimestamp } from '@/lib/format-date'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
@@ -55,14 +64,7 @@ import { CsvImportDialog } from './csv-import-dialog'
 import { OffboardDialog } from './offboard-dialog'
 import { UserDetailSheet } from './user-detail-sheet'
 
-type StatusFilter =
-  | ''
-  | 'active'
-  | 'muted'
-  | 'banned'
-  | 'locked'
-  | 'mfa_enabled'
-  | 'mfa_disabled'
+type StatusFilter = adminAPI.AdminUserStatusFilter
 
 const DURATION_OPTIONS = [
   { value: '0', labelKey: 'users.durationPermanent' },
@@ -82,13 +84,18 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 }
 
 export function UsersPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const bearerToken = useAuthStore((s) => s.bearerToken)
+  const currentUserUid = useAuthStore((s) => s.profile?.uid)
+  const canDeleteUsers = useAuthStore((s) => s.hasPermission('admin.users.delete'))
+  const canPurgeUsers = useAuthStore((s) => s.hasPermission('admin.users.purge'))
 
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search.trim(), 300)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('')
+  const [sortBy, setSortBy] = useState<'uid' | 'createdAt'>('uid')
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc')
   const [page, setPage] = useState(1)
   const pageSize = 20
 
@@ -99,6 +106,11 @@ export function UsersPage() {
   const [nickname, setNickname] = useState('')
   const [password, setPassword] = useState('')
   const [selectedRoles, setSelectedRoles] = useState<string[]>([])
+  const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([])
+  const [selectedTeamLabels, setSelectedTeamLabels] = useState<Record<string, string>>({})
+  const [teamRole, setTeamRole] = useState<'member' | 'manager' | 'owner'>('member')
+  const [createDepartment, setCreateDepartment] = useState('')
+  const [createJobTitle, setCreateJobTitle] = useState('')
 
   const [rolesModalUser, setRolesModalUser] = useState<adminAPI.UserProfile | null>(null)
   const [editRoleNames, setEditRoleNames] = useState<string[]>([])
@@ -111,6 +123,12 @@ export function UsersPage() {
   // Single-row high-risk confirmations
   const [unrestrictTarget, setUnrestrictTarget] = useState<adminAPI.UserProfile | null>(null)
   const [unlockTarget, setUnlockTarget] = useState<adminAPI.UserProfile | null>(null)
+  const [softDeleteTarget, setSoftDeleteTarget] = useState<adminAPI.UserProfile | null>(null)
+  const [softDeleteReason, setSoftDeleteReason] = useState('')
+  const [restoreTarget, setRestoreTarget] = useState<adminAPI.UserProfile | null>(null)
+  const [purgeTarget, setPurgeTarget] = useState<adminAPI.UserProfile | null>(null)
+  const [purgeConfirmUsername, setPurgeConfirmUsername] = useState('')
+  const [purgeReason, setPurgeReason] = useState('')
   const [singleActionBusy, setSingleActionBusy] = useState(false)
 
   // Multi-select bulk operations
@@ -118,9 +136,9 @@ export function UsersPage() {
   const [bulkRolesOpen, setBulkRolesOpen] = useState(false)
   const [bulkRolesMode, setBulkRolesMode] = useState<'add' | 'replace' | 'remove'>('add')
   const [bulkRoleValues, setBulkRoleValues] = useState<string[]>([])
-  const [bulkActionConfirm, setBulkActionConfirm] = useState<'ban' | 'unban' | 'unlock' | null>(
-    null,
-  )
+  const [bulkActionConfirm, setBulkActionConfirm] = useState<
+    'ban' | 'unban' | 'unlock' | 'soft_delete' | null
+  >(null)
   const [bulkReason, setBulkReason] = useState('')
   const [bulkLogoutOpen, setBulkLogoutOpen] = useState(false)
 
@@ -138,15 +156,25 @@ export function UsersPage() {
   const [nowMs] = useState(() => Date.now())
 
   const usersQ = useQuery({
-    queryKey: ['admin-users', debouncedSearch, statusFilter, page, pageSize],
+    queryKey: ['admin-users', debouncedSearch, statusFilter, sortBy, sortOrder, page, pageSize],
     queryFn: () =>
       adminAPI.listAdminUsers({
         q: debouncedSearch || undefined,
         status: statusFilter || undefined,
+        sortBy,
+        sortOrder,
         page,
         pageSize,
       }),
   })
+
+  const loginCfgQ = useQuery({
+    queryKey: ['rc-namespace', 'security.login'],
+    queryFn: () => adminAPI.getRuntimeConfigNamespace('security.login'),
+    enabled: createOpen || purgeTarget !== null,
+    retry: false,
+  })
+  const requireTeamOnAdminCreate = Boolean(loginCfgQ.data?.values?.requireTeamOnAdminCreate)
 
   const rbacRolesQ = useQuery({
     queryKey: ['rbac-roles'],
@@ -163,7 +191,63 @@ export function UsersPage() {
       setNickname('')
       setPassword('')
       setSelectedRoles([])
+      setSelectedTeamIds([])
+      setSelectedTeamLabels({})
+      setTeamRole('member')
+      setCreateDepartment('')
+      setCreateJobTitle('')
       void qc.invalidateQueries({ queryKey: ['admin-users'] })
+      void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const softDeleteMut = useMutation({
+    mutationFn: ({ uid, reason }: { uid: number; reason?: string }) =>
+      adminAPI.softDeleteUser(uid, { reason }),
+    onSuccess: () => {
+      toast.success(t('users.softDelete.successToast'))
+      setSoftDeleteTarget(null)
+      setSoftDeleteReason('')
+      void qc.invalidateQueries({ queryKey: ['admin-users'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const restoreMut = useMutation({
+    mutationFn: (uid: number) => adminAPI.restoreUser(uid),
+    onSuccess: () => {
+      toast.success(t('users.restore.successToast'))
+      setRestoreTarget(null)
+      void qc.invalidateQueries({ queryKey: ['admin-users'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const purgeMut = useMutation({
+    mutationFn: ({
+      uid,
+      confirmUsername,
+      reason,
+    }: {
+      uid: number
+      confirmUsername: string
+      reason?: string
+    }) => {
+      const tok = bearerToken.trim()
+      if (!tok) return Promise.reject(new Error(t('elevated.unlockRequired')))
+      return adminAPI.purgeUser(uid, tok, { confirmUsername, reason })
+    },
+    onSuccess: () => {
+      toast.success(t('users.purge.successToast'))
+      setPurgeTarget(null)
+      setPurgeConfirmUsername('')
+      setPurgeReason('')
+      void qc.invalidateQueries({ queryKey: ['admin-users'] })
+      void qc.invalidateQueries({ queryKey: ['admin-teams'] })
       void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
@@ -212,10 +296,16 @@ export function UsersPage() {
   })
 
   const bulkModerationMut = useMutation({
-    mutationFn: async (kind: 'ban' | 'unban' | 'unlock') => {
+    mutationFn: async (kind: 'ban' | 'unban' | 'unlock' | 'soft_delete') => {
       const uids = Object.values(selectedUsersMap).map((u) => u.uid)
       if (kind === 'unlock') {
         return adminAPI.bulkUnlockUsers(uids)
+      }
+      if (kind === 'soft_delete') {
+        return adminAPI.bulkSoftDeleteUsers({
+          uids,
+          reason: bulkReason.trim() || undefined,
+        })
       }
       return adminAPI.bulkRestrictUsers({
         uids,
@@ -229,6 +319,7 @@ export function UsersPage() {
       setBulkReason('')
       setSelectedUsersMap({})
       void qc.invalidateQueries({ queryKey: ['admin-users'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -319,11 +410,15 @@ export function UsersPage() {
         username: u.username,
         nickname: u.nickname || '',
         email: u.email || '',
+        teams: (u.teams ?? []).map((tm) => tm.name).join(';'),
         department: u.department || '',
         jobTitle: u.jobTitle || '',
         status: u.restrictionState || 'active',
+        lifecycleState: u.lifecycleState || 'active',
         mfaEnabled: Boolean(u.mfaEnabled),
         roles: (u.roles ?? []).join(';'),
+        createdAt: u.createdAt || '',
+        deletedAt: u.deletedAt || '',
       })),
     )
     triggerBlobDownload(
@@ -404,7 +499,25 @@ export function UsersPage() {
     { value: 'locked', label: t('users.statusLocked') },
     { value: 'mfa_enabled', label: t('users.statusMfaEnabled') },
     { value: 'mfa_disabled', label: t('users.statusMfaDisabled') },
+    { value: 'memorialized', label: t('users.statusMemorialized') },
+    { value: 'soft_deleted', label: t('users.statusSoftDeleted') },
+    { value: 'all', label: t('users.filterIncludeDeleted') },
   ]
+
+  const toggleSort = (col: 'uid' | 'createdAt') => {
+    if (sortBy === col) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortBy(col)
+      setSortOrder(col === 'createdAt' ? 'desc' : 'asc')
+    }
+    setPage(1)
+  }
+
+  const renderSortIcon = (col: 'uid' | 'createdAt') => {
+    if (sortBy !== col) return <ArrowUpDown className='size-3 opacity-50' />
+    return sortOrder === 'asc' ? <ArrowUp className='size-3' /> : <ArrowDown className='size-3' />
+  }
 
   const renderMfaBadge = (u: adminAPI.UserProfile) => {
     const kind = (u.authenticatorType || '').toLowerCase()
@@ -455,9 +568,22 @@ export function UsersPage() {
   const renderStatusBadges = (u: adminAPI.UserProfile) => {
     const isLocked = Boolean(u.lockedUntil && Date.parse(u.lockedUntil) > nowMs)
     const state = u.restrictionState || 'none'
+    const lifecycle = u.lifecycleState || 'active'
     return (
       <div className='flex flex-wrap items-center gap-1'>
-        {state === 'banned' ? (
+        {lifecycle === 'soft_deleted' ? (
+          <Badge
+            variant='destructive'
+            className='text-[11px]'
+            data-testid={`user-soft-deleted-${u.username}`}
+          >
+            {t('users.statusSoftDeleted')}
+          </Badge>
+        ) : lifecycle === 'anonymized' ? (
+          <Badge variant='outline' className='text-[11px] text-muted-foreground'>
+            {t('users.statusAnonymized')}
+          </Badge>
+        ) : state === 'banned' ? (
           <Badge variant='destructive' className='text-[11px]'>
             {t('users.statusBanned')}
           </Badge>
@@ -475,7 +601,12 @@ export function UsersPage() {
             {t('users.statusLocked')}
           </Badge>
         )}
-        {u.lifecycleState === 'memorialized' && (
+        {lifecycle === 'deactivating' && (
+          <Badge variant='secondary' className='text-[11px] text-amber-700 dark:text-amber-300'>
+            {t('users.statusDeactivating')}
+          </Badge>
+        )}
+        {lifecycle === 'memorialized' && (
           <Badge
             variant='secondary'
             className='text-[11px] text-purple-700 dark:text-purple-300'
@@ -566,7 +697,7 @@ export function UsersPage() {
           <div className='flex flex-wrap items-center gap-1.5' data-testid='users-status-filters'>
             {filterOptions.map((opt) => (
               <Button
-                key={opt.value || 'all'}
+                key={opt.value || 'default'}
                 size='sm'
                 variant={statusFilter === opt.value ? 'default' : 'outline'}
                 onClick={() => {
@@ -674,6 +805,22 @@ export function UsersPage() {
                 <LogOut className='size-3.5' />
                 <span>{t('users.bulk.forceLogoutBtn')}</span>
               </Button>
+              {canDeleteUsers && (
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='destructive'
+                  className='h-7 gap-1 text-xs'
+                  onClick={() => {
+                    setBulkReason('')
+                    setBulkActionConfirm('soft_delete')
+                  }}
+                  data-testid='users-bulk-soft-delete-btn'
+                >
+                  <Trash2 className='size-3.5' />
+                  <span>{t('users.bulk.softDeleteBtn')}</span>
+                </Button>
+              )}
               <Button
                 type='button'
                 size='sm'
@@ -702,19 +849,40 @@ export function UsersPage() {
                     data-testid='users-select-all'
                   />
                 </TableHead>
-                <TableHead className='w-20'>{t('users.uidCol')}</TableHead>
+                <TableHead className='w-20'>
+                  <button
+                    type='button'
+                    onClick={() => toggleSort('uid')}
+                    className='inline-flex items-center gap-1 hover:text-foreground'
+                    data-testid='users-sort-uid'
+                  >
+                    <span>{t('users.uidCol')}</span>
+                    {renderSortIcon('uid')}
+                  </button>
+                </TableHead>
                 <TableHead>{t('users.accountCol')}</TableHead>
                 <TableHead>{t('common.status')}</TableHead>
                 <TableHead>{t('users.mfaCol')}</TableHead>
                 <TableHead>{t('users.deptCol')}</TableHead>
                 <TableHead>{t('users.rolesCol')}</TableHead>
+                <TableHead>
+                  <button
+                    type='button'
+                    onClick={() => toggleSort('createdAt')}
+                    className='inline-flex items-center gap-1 hover:text-foreground'
+                    data-testid='users-sort-created-at'
+                  >
+                    <span>{t('users.registeredAtCol')}</span>
+                    {renderSortIcon('createdAt')}
+                  </button>
+                </TableHead>
                 <TableHead className='text-right'>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {users.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className='py-8 text-center text-muted-foreground'>
+                  <TableCell colSpan={9} className='py-8 text-center text-muted-foreground'>
                     {usersQ.isLoading ? t('common.loading') : t('common.empty')}
                   </TableCell>
                 </TableRow>
@@ -723,6 +891,8 @@ export function UsersPage() {
                   const isLocked = Boolean(u.lockedUntil && Date.parse(u.lockedUntil) > nowMs)
                   const isRestricted =
                     u.restrictionState === 'banned' || u.restrictionState === 'muted'
+                  const isSoftDeleted = u.lifecycleState === 'soft_deleted'
+                  const isSelf = currentUserUid === u.uid
                   return (
                     <TableRow key={u.accountId} data-testid={`user-row-${u.username}`}>
                       <TableCell>
@@ -751,7 +921,12 @@ export function UsersPage() {
                       </TableCell>
                       <TableCell>
                         {renderStatusBadges(u)}
-                        {u.restrictionReason && (
+                        {u.deleteReason && isSoftDeleted && (
+                          <p className='mt-0.5 max-w-[180px] truncate text-[11px] text-destructive/80'>
+                            {u.deleteReason}
+                          </p>
+                        )}
+                        {u.restrictionReason && !isSoftDeleted && (
                           <p className='mt-0.5 max-w-[180px] truncate text-[11px] text-muted-foreground'>
                             {u.restrictionReason}
                           </p>
@@ -759,13 +934,32 @@ export function UsersPage() {
                       </TableCell>
                       <TableCell>{renderMfaBadge(u)}</TableCell>
                       <TableCell className='text-xs text-muted-foreground'>
-                        {[u.department, u.jobTitle].filter(Boolean).join(' / ') || '—'}
+                        {(u.teams ?? []).length > 0 ? (
+                          <div className='flex flex-wrap gap-1'>
+                            {(u.teams ?? []).map((tm) => (
+                              <Badge
+                                key={tm.teamId}
+                                variant='outline'
+                                className='gap-1 text-[10px]'
+                              >
+                                {tm.kind === 'organization' ? (
+                                  <Landmark className='size-2.5 text-primary' />
+                                ) : (
+                                  <Building2 className='size-2.5' />
+                                )}
+                                <span>{tm.name}</span>
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span>{[u.department, u.jobTitle].filter(Boolean).join(' / ') || '—'}</span>
+                        )}
                       </TableCell>
                       <TableCell>
                         <div className='flex flex-wrap gap-1'>
                           {(u.roles ?? []).length === 0 ? (
                             <Badge variant='outline' className='text-xs'>
-                              employee
+                              user
                             </Badge>
                           ) : (
                             (u.roles ?? []).map((r) => (
@@ -775,6 +969,20 @@ export function UsersPage() {
                             ))
                           )}
                         </div>
+                      </TableCell>
+                      <TableCell
+                        className='whitespace-nowrap text-xs text-muted-foreground'
+                        title={u.createdAt || undefined}
+                        data-testid={`user-created-at-${u.username}`}
+                      >
+                        <div className='font-mono text-[11px] text-foreground'>
+                          {formatTimestamp(u.createdAt, i18n.language)}
+                        </div>
+                        {u.createdAt && (
+                          <div className='text-[10px] text-muted-foreground'>
+                            {formatRelativeTime(u.createdAt, i18n.language)}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className='text-right'>
                         <div className='flex flex-wrap justify-end gap-1'>
@@ -788,58 +996,108 @@ export function UsersPage() {
                           >
                             <Eye className='size-3.5' />
                           </Button>
-                          <Button
-                            size='sm'
-                            variant='outline'
-                            className='h-7 gap-1 text-xs'
-                            onClick={() => void handleOpenRoles(u)}
-                          >
-                            <Shield className='size-3.5' />
-                            <span>{t('users.editRoles')}</span>
-                          </Button>
-                          {isLocked && (
-                            <Button
-                              size='sm'
-                              variant='outline'
-                              className='h-7 text-xs'
-                              onClick={() => setUnlockTarget(u)}
-                              title={t('users.unlock')}
-                              data-testid={`user-unlock-btn-${u.username}`}
-                            >
-                              <Unlock className='size-3.5' />
-                            </Button>
+                          {isSoftDeleted ? (
+                            <>
+                              {canDeleteUsers && (
+                                <Button
+                                  size='sm'
+                                  variant='outline'
+                                  className='h-7 gap-1 text-xs text-emerald-700 dark:text-emerald-300'
+                                  onClick={() => setRestoreTarget(u)}
+                                  data-testid={`user-restore-btn-${u.username}`}
+                                >
+                                  <RotateCcw className='size-3.5' />
+                                  <span>{t('users.restore.btn')}</span>
+                                </Button>
+                              )}
+                              {canPurgeUsers && !isSelf && (
+                                <Button
+                                  size='sm'
+                                  variant='destructive'
+                                  className='h-7 gap-1 text-xs'
+                                  onClick={() => {
+                                    setPurgeTarget(u)
+                                    setPurgeConfirmUsername('')
+                                    setPurgeReason('')
+                                  }}
+                                  data-testid={`user-purge-btn-${u.username}`}
+                                >
+                                  <Flame className='size-3.5' />
+                                  <span>{t('users.purge.btn')}</span>
+                                </Button>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <Button
+                                size='sm'
+                                variant='outline'
+                                className='h-7 gap-1 text-xs'
+                                onClick={() => void handleOpenRoles(u)}
+                              >
+                                <Shield className='size-3.5' />
+                                <span>{t('users.editRoles')}</span>
+                              </Button>
+                              {isLocked && (
+                                <Button
+                                  size='sm'
+                                  variant='outline'
+                                  className='h-7 text-xs'
+                                  onClick={() => setUnlockTarget(u)}
+                                  title={t('users.unlock')}
+                                  data-testid={`user-unlock-btn-${u.username}`}
+                                >
+                                  <Unlock className='size-3.5' />
+                                </Button>
+                              )}
+                              <Button
+                                size='sm'
+                                variant='ghost'
+                                className='h-7 text-xs'
+                                onClick={() => handleOpenRestrict(u)}
+                                title={t('users.restrict')}
+                              >
+                                <Ban className='size-3.5' />
+                              </Button>
+                              {isRestricted && (
+                                <Button
+                                  size='sm'
+                                  variant='ghost'
+                                  className='h-7 text-xs text-emerald-600'
+                                  onClick={() => setUnrestrictTarget(u)}
+                                  title={t('users.unrestrict')}
+                                  data-testid={`user-unrestrict-btn-${u.username}`}
+                                >
+                                  <CheckCircle className='size-3.5' />
+                                </Button>
+                              )}
+                              <Button
+                                size='sm'
+                                variant='outline'
+                                className='h-7 gap-1 text-xs'
+                                onClick={() => setOffboardUser(u)}
+                                data-testid={`user-offboard-btn-${u.username}`}
+                              >
+                                <UserMinus className='size-3.5' />
+                                <span>{t('users.offboard')}</span>
+                              </Button>
+                              {canDeleteUsers && !isSelf && (
+                                <Button
+                                  size='sm'
+                                  variant='ghost'
+                                  className='h-7 text-xs text-destructive'
+                                  onClick={() => {
+                                    setSoftDeleteTarget(u)
+                                    setSoftDeleteReason('')
+                                  }}
+                                  title={t('users.softDelete.btn')}
+                                  data-testid={`user-soft-delete-btn-${u.username}`}
+                                >
+                                  <Trash2 className='size-3.5' />
+                                </Button>
+                              )}
+                            </>
                           )}
-                          <Button
-                            size='sm'
-                            variant='ghost'
-                            className='h-7 text-xs'
-                            onClick={() => handleOpenRestrict(u)}
-                            title={t('users.restrict')}
-                          >
-                            <Ban className='size-3.5' />
-                          </Button>
-                          {isRestricted && (
-                            <Button
-                              size='sm'
-                              variant='ghost'
-                              className='h-7 text-xs text-emerald-600'
-                              onClick={() => setUnrestrictTarget(u)}
-                              title={t('users.unrestrict')}
-                              data-testid={`user-unrestrict-btn-${u.username}`}
-                            >
-                              <CheckCircle className='size-3.5' />
-                            </Button>
-                          )}
-                          <Button
-                            size='sm'
-                            variant='destructive'
-                            className='h-7 gap-1 text-xs'
-                            onClick={() => setOffboardUser(u)}
-                            data-testid={`user-offboard-btn-${u.username}`}
-                          >
-                            <UserMinus className='size-3.5' />
-                            <span>{t('users.offboard')}</span>
-                          </Button>
                         </div>
                       </TableCell>
                     </TableRow>
@@ -999,31 +1257,37 @@ export function UsersPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Bulk Ban / Unban / Unlock ConfirmDialog */}
+        {/* Bulk Ban / Unban / Unlock / Soft Delete ConfirmDialog */}
         <ConfirmDialog
           open={bulkActionConfirm !== null}
           onOpenChange={(o) => !o && setBulkActionConfirm(null)}
-          destructive={bulkActionConfirm === 'ban'}
+          destructive={bulkActionConfirm === 'ban' || bulkActionConfirm === 'soft_delete'}
           title={
             bulkActionConfirm === 'ban'
               ? t('users.bulk.banConfirmTitle')
               : bulkActionConfirm === 'unban'
                 ? t('users.bulk.unbanConfirmTitle')
-                : t('users.bulk.unlockConfirmTitle')
+                : bulkActionConfirm === 'soft_delete'
+                  ? t('users.bulk.softDeleteConfirmTitle')
+                  : t('users.bulk.unlockConfirmTitle')
           }
           desc={
             bulkActionConfirm === 'ban'
               ? t('users.bulk.banConfirmDesc', { count: selectedUsers.length })
               : bulkActionConfirm === 'unban'
                 ? t('users.bulk.unbanConfirmDesc', { count: selectedUsers.length })
-                : t('users.bulk.unlockConfirmDesc', { count: selectedUsers.length })
+                : bulkActionConfirm === 'soft_delete'
+                  ? t('users.bulk.softDeleteConfirmDesc', { count: selectedUsers.length })
+                  : t('users.bulk.unlockConfirmDesc', { count: selectedUsers.length })
           }
           confirmText={t('common.confirm')}
           cancelBtnText={t('common.cancel')}
           isLoading={bulkModerationMut.isPending}
           handleConfirm={() => bulkActionConfirm && bulkModerationMut.mutate(bulkActionConfirm)}
         >
-          {(bulkActionConfirm === 'ban' || bulkActionConfirm === 'unban') && (
+          {(bulkActionConfirm === 'ban' ||
+            bulkActionConfirm === 'unban' ||
+            bulkActionConfirm === 'soft_delete') && (
             <div className='space-y-1.5'>
               <Label className='text-xs'>{t('users.restrictionReason')}</Label>
               <Input
@@ -1035,6 +1299,116 @@ export function UsersPage() {
             </div>
           )}
         </ConfirmDialog>
+
+        {/* Single-row Soft Delete / Restore / Hard Delete Dialogs */}
+        <ConfirmDialog
+          open={softDeleteTarget !== null}
+          onOpenChange={(o) => !o && setSoftDeleteTarget(null)}
+          destructive
+          title={t('users.softDelete.confirmTitle')}
+          desc={t('users.softDelete.confirmDesc', {
+            name: softDeleteTarget?.nickname || softDeleteTarget?.username || '',
+          })}
+          confirmText={t('users.softDelete.btn')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={softDeleteMut.isPending}
+          handleConfirm={() =>
+            softDeleteTarget &&
+            softDeleteMut.mutate({
+              uid: softDeleteTarget.uid,
+              reason: softDeleteReason.trim() || undefined,
+            })
+          }
+        >
+          <div className='space-y-1.5'>
+            <Label className='text-xs'>{t('users.softDelete.reasonLabel')}</Label>
+            <Input
+              value={softDeleteReason}
+              onChange={(e) => setSoftDeleteReason(e.target.value)}
+              placeholder={t('users.softDelete.reasonPlaceholder')}
+              data-testid='users-soft-delete-reason'
+            />
+          </div>
+        </ConfirmDialog>
+
+        <ConfirmDialog
+          open={restoreTarget !== null}
+          onOpenChange={(o) => !o && setRestoreTarget(null)}
+          title={t('users.restore.confirmTitle')}
+          desc={t('users.restore.confirmDesc', {
+            name: restoreTarget?.nickname || restoreTarget?.username || '',
+          })}
+          confirmText={t('users.restore.btn')}
+          cancelBtnText={t('common.cancel')}
+          isLoading={restoreMut.isPending}
+          handleConfirm={() => restoreTarget && restoreMut.mutate(restoreTarget.uid)}
+        />
+
+        <Dialog open={purgeTarget !== null} onOpenChange={(o) => !o && setPurgeTarget(null)}>
+          <DialogContent className='sm:max-w-lg' data-testid='users-purge-dialog'>
+            <DialogHeader>
+              <DialogTitle className='text-destructive'>
+                {t('users.purge.dialogTitle', {
+                  name: purgeTarget?.nickname || purgeTarget?.username || '',
+                })}
+              </DialogTitle>
+              <DialogDescription>{t('users.purge.dialogDesc')}</DialogDescription>
+            </DialogHeader>
+            <div className='space-y-3'>
+              <ElevatedBearerBar description={t('users.purge.elevatedDesc')} />
+              <div className='space-y-1'>
+                <Label className='text-xs'>
+                  {t('users.purge.confirmUsernameLabel', {
+                    username: purgeTarget?.username || '',
+                  })}
+                </Label>
+                <Input
+                  value={purgeConfirmUsername}
+                  onChange={(e) => setPurgeConfirmUsername(e.target.value)}
+                  placeholder={purgeTarget?.username || ''}
+                  data-testid='users-purge-confirm-username'
+                />
+              </div>
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('users.softDelete.reasonLabel')}</Label>
+                <Input
+                  value={purgeReason}
+                  onChange={(e) => setPurgeReason(e.target.value)}
+                  placeholder={t('users.purge.reasonPlaceholder')}
+                  data-testid='users-purge-reason'
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type='button' variant='outline' onClick={() => setPurgeTarget(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type='button'
+                variant='destructive'
+                disabled={
+                  !purgeTarget ||
+                  !bearerToken.trim() ||
+                  purgeConfirmUsername.trim().toLowerCase() !==
+                    purgeTarget.username.toLowerCase() ||
+                  purgeMut.isPending
+                }
+                onClick={() =>
+                  purgeTarget &&
+                  purgeMut.mutate({
+                    uid: purgeTarget.uid,
+                    confirmUsername: purgeConfirmUsername.trim(),
+                    reason: purgeReason.trim() || undefined,
+                  })
+                }
+                data-testid='users-purge-confirm-btn'
+              >
+                {purgeMut.isPending && <Loader2 className='mr-1.5 size-4 animate-spin' />}
+                {t('users.purge.confirmBtn')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* Single-row Unrestrict & Unlock ConfirmDialogs */}
         <ConfirmDialog
@@ -1064,64 +1438,141 @@ export function UsersPage() {
         />
 
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-          <DialogContent className='sm:max-w-md'>
+          <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-lg'>
             <DialogHeader>
               <DialogTitle>{t('users.createTitle')}</DialogTitle>
             </DialogHeader>
             <form
               onSubmit={(e) => {
                 e.preventDefault()
+                if (requireTeamOnAdminCreate && selectedTeamIds.length === 0) {
+                  toast.error(t('users.teamRequiredError'))
+                  return
+                }
                 createMut.mutate({
                   email: email.trim(),
                   username: username.trim(),
                   nickname: nickname.trim() || undefined,
                   password,
                   roles: selectedRoles.length > 0 ? selectedRoles : undefined,
+                  teamIds: selectedTeamIds.length > 0 ? selectedTeamIds : undefined,
+                  teamRole: selectedTeamIds.length > 0 ? teamRole : undefined,
+                  department: createDepartment.trim() || undefined,
+                  jobTitle: createJobTitle.trim() || undefined,
                 })
               }}
               className='space-y-3'
             >
-              <div className='space-y-1'>
-                <Label>{t('users.email')}</Label>
-                <Input
-                  type='email'
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  data-testid='create-user-email'
-                />
+              <div className='grid gap-3 sm:grid-cols-2'>
+                <div className='space-y-1'>
+                  <Label>{t('users.email')}</Label>
+                  <Input
+                    type='email'
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    data-testid='create-user-email'
+                  />
+                </div>
+                <div className='space-y-1'>
+                  <Label>{t('users.username')}</Label>
+                  <Input
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                    data-testid='create-user-username'
+                  />
+                </div>
+                <div className='space-y-1'>
+                  <Label>{t('users.nickname')}</Label>
+                  <Input
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    data-testid='create-user-nickname'
+                  />
+                </div>
+                <div className='space-y-1'>
+                  <Label>{t('users.password')}</Label>
+                  <Input
+                    type='password'
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    minLength={8}
+                    data-testid='create-user-password'
+                  />
+                </div>
               </div>
-              <div className='space-y-1'>
-                <Label>{t('users.username')}</Label>
-                <Input
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                  data-testid='create-user-username'
+              <div className='space-y-1.5'>
+                <Label>
+                  {t('users.teamsLabel')}{' '}
+                  <span className='text-xs font-normal text-muted-foreground'>
+                    {requireTeamOnAdminCreate ? `(${t('common.required')})` : `(${t('common.optional')})`}
+                  </span>
+                </Label>
+                <RemoteMultiSelect
+                  queryKeyPrefix='create-user-teams'
+                  fetchPage={fetchAdminTeamOptions}
+                  values={selectedTeamIds}
+                  selectedLabels={selectedTeamLabels}
+                  placeholder={t('users.teamsPlaceholder')}
+                  searchPlaceholder={t('combobox.searchTeams')}
+                  testId='create-user-teams'
+                  onChange={(vals, opts) => {
+                    setSelectedTeamIds(vals)
+                    if (opts.length > 0) {
+                      setSelectedTeamLabels((prev) => {
+                        const next = { ...prev }
+                        for (const o of opts) next[o.value] = o.label
+                        return next
+                      })
+                    }
+                  }}
                 />
+                {selectedTeamIds.length > 0 && (
+                  <div className='flex items-center gap-2 pt-1'>
+                    <Label className='shrink-0 text-xs'>{t('teams.memberRole')}</Label>
+                    <select
+                      value={teamRole}
+                      onChange={(e) => setTeamRole(e.target.value as 'member' | 'manager' | 'owner')}
+                      className='flex h-8 rounded-md border border-input bg-background px-2 text-xs'
+                      data-testid='create-user-team-role'
+                    >
+                      <option value='member'>{t('teams.memberRoles.member')}</option>
+                      <option value='manager'>{t('teams.memberRoles.manager')}</option>
+                      <option value='owner'>{t('teams.memberRoles.owner')}</option>
+                    </select>
+                  </div>
+                )}
               </div>
-              <div className='space-y-1'>
-                <Label>{t('users.nickname')}</Label>
-                <Input
-                  value={nickname}
-                  onChange={(e) => setNickname(e.target.value)}
-                  data-testid='create-user-nickname'
-                />
-              </div>
-              <div className='space-y-1'>
-                <Label>{t('users.password')}</Label>
-                <Input
-                  type='password'
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  minLength={8}
-                  data-testid='create-user-password'
-                />
+              <div className='grid gap-3 sm:grid-cols-2'>
+                <div className='space-y-1'>
+                  <Label>
+                    {t('users.detail.department')}{' '}
+                    <span className='text-xs font-normal text-muted-foreground'>({t('common.optional')})</span>
+                  </Label>
+                  <Input
+                    value={createDepartment}
+                    onChange={(e) => setCreateDepartment(e.target.value)}
+                    data-testid='create-user-department'
+                  />
+                </div>
+                <div className='space-y-1'>
+                  <Label>
+                    {t('users.detail.jobTitle')}{' '}
+                    <span className='text-xs font-normal text-muted-foreground'>({t('common.optional')})</span>
+                  </Label>
+                  <Input
+                    value={createJobTitle}
+                    onChange={(e) => setCreateJobTitle(e.target.value)}
+                    data-testid='create-user-job-title'
+                  />
+                </div>
               </div>
               {allRoles.length > 0 && (
                 <div className='space-y-1.5'>
                   <Label>{t('users.roles')}</Label>
+                  <p className='text-[11px] text-muted-foreground'>{t('users.defaultRoleHint')}</p>
                   <div className='flex flex-wrap gap-2'>
                     {allRoles.map((r) => (
                       <label key={r.roleId} className='flex cursor-pointer items-center gap-1.5 text-xs'>

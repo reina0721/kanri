@@ -671,6 +671,41 @@
           ]
         }
       ]
+    },
+    {
+      "id": "domains.spaces.permissions",
+      "register": "RegisterPermissions",
+      "contributes": [
+        {
+          "to": "in.Permissions",
+          "slot": "rbac.permissions",
+          "major": 1,
+          "ids": [
+            "spaces.create"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.spaces.cleanup",
+      "register": "RegisterCleanup",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "accounts.cleanup",
+          "major": 1,
+          "ids": [
+            "spaces"
+          ]
+        }
+      ]
     }
   ]
 }

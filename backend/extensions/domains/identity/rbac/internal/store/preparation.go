@@ -13,7 +13,10 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/builtin"
 )
 
-const SuperAdminRoleName = builtin.SuperAdminName
+const (
+	SuperAdminRoleName  = builtin.SuperAdminName
+	DefaultUserRoleName = builtin.DefaultUserRoleName
+)
 
 // PermissionSpec is an unnamed struct alias accepted via passive slot "rbac.permissions@1"
 // so domain leaves can register admin permission codes idempotently without cross-leaf imports.
@@ -125,7 +128,7 @@ func ensureBootstrapPermissions(ctx context.Context, ds datastore.Store, registr
 
 func ensureBootstrapRoles(ctx context.Context, ds datastore.Store) error {
 	now := time.Now().UTC().UnixMilli()
-	doc := roleDoc{
+	superAdminDoc := roleDoc{
 		RoleID:      builtin.SuperAdminID,
 		Name:        SuperAdminRoleName,
 		Category:    "system",
@@ -134,7 +137,17 @@ func ensureBootstrapRoles(ctx context.Context, ds datastore.Store) error {
 		Created:     now,
 		Edited:      now,
 	}
+	userDoc := roleDoc{
+		RoleID:      builtin.DefaultUserRoleID,
+		Name:        DefaultUserRoleName,
+		Category:    "system",
+		Color:       "#64748b",
+		Permissions: []string{},
+		Created:     now,
+		Edited:      now,
+	}
 	return datastore.EnsureSeeds(ctx, ds, rbacRoles, []datastore.SeedRecord{
-		{Filter: datastore.Eq("roleName", SuperAdminRoleName), Document: doc},
+		{Filter: datastore.Eq("roleName", SuperAdminRoleName), Document: superAdminDoc},
+		{Filter: datastore.Eq("roleName", DefaultUserRoleName), Document: userDoc},
 	})
 }

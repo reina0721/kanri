@@ -447,12 +447,16 @@ func (s *Store) RevokeAllSessions(ctx context.Context, accountID, exceptSessionI
 		return err
 	}
 	datastore.AfterCommit(ctx, func() {
-		s.evictAndBroadcastSessions(accountID, hashes, purgeAll)
+		s.evictAndBroadcastSessionsWithDisconnect(accountID, hashes, purgeAll, exceptSessionID == "")
 	})
 	return nil
 }
 
 func (s *Store) evictAndBroadcastSessions(accountID string, hashes []string, purgeAll bool) {
+	s.evictAndBroadcastSessionsWithDisconnect(accountID, hashes, purgeAll, false)
+}
+
+func (s *Store) evictAndBroadcastSessionsWithDisconnect(accountID string, hashes []string, purgeAll, disconnectRealtime bool) {
 	revAt := s.nowMillis()
 	if accountID != "" {
 		s.markAccountRevoked(accountID, revAt)
@@ -467,10 +471,11 @@ func (s *Store) evictAndBroadcastSessions(accountID string, hashes []string, pur
 		}
 	}
 	s.broadcastSessionInvalidation(sessionInvalidationMsg{
-		TokenHashes: hashes,
-		AccountID:   accountID,
-		RevokedAt:   revAt,
-		PurgeAll:    purgeAll,
+		TokenHashes:        hashes,
+		AccountID:          accountID,
+		RevokedAt:          revAt,
+		PurgeAll:           purgeAll,
+		DisconnectRealtime: disconnectRealtime,
 	})
 }
 

@@ -657,6 +657,24 @@ func (s *Store) WipeAllClientsForAccount(ctx context.Context, accountID string, 
 	return err
 }
 
+// PurgeAccountClients physically deletes desktop sync client and offline session records for accountID.
+func (s *Store) PurgeAccountClients(ctx context.Context, accountID string) error {
+	if accountID == "" {
+		return nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	if _, err := st.Collection(OfflineSessionsCollection).DeleteMany(ctx, datastore.Eq("accountId", accountID)); err != nil {
+		return err
+	}
+	if _, err := st.Collection(ClientsCollection).DeleteMany(ctx, datastore.Eq("accountId", accountID)); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (s *Store) SavePlan(ctx context.Context, plan api.SyncPlanRecord) (api.SyncPlanRecord, error) {
 	if plan.PlanID == "" {
 		plan.PlanID = "pln_" + newID(plan.CreatedAt)

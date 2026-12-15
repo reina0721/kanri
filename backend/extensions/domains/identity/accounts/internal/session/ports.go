@@ -83,6 +83,34 @@ type ProfileCards interface {
 	BatchByAccountIDs(ctx context.Context, accountIDs []string) (map[string]ProfileCard, error)
 }
 
+// RetentionCheckInput is the consumer-owned structural alias for retention.guard@1.
+type RetentionCheckInput = struct {
+	SpaceID        string
+	NodeID         string
+	AncestorIDs    []string
+	OwnerAccountID string
+	NodeCreatedAt  int64
+	Operation      string
+	NewTrashDays   int
+	ActorIsAdmin   bool
+}
+
+// RetentionCheckResult is the consumer-owned structural alias for retention.guard@1.
+type RetentionCheckResult = struct {
+	Allowed       bool
+	BlockedBy     string
+	HoldID        string
+	PolicyID      string
+	CaseNumber    string
+	RetainUntilAt int64
+	Reason        string
+}
+
+// RetentionGuard checks ScopeAccount legal holds before destructive account lifecycle operations.
+type RetentionGuard interface {
+	CheckAllowed(ctx context.Context, in RetentionCheckInput) (RetentionCheckResult, error)
+}
+
 type Accounts struct {
 	Clock          clock.Source
 	Random         entropy.Generator
@@ -98,4 +126,6 @@ type Accounts struct {
 	ActiveRegion   ActiveRegionToucher
 	Enqueuer       jobs.Enqueuer
 	RuntimeCfg     runtimecfg.Reader
+	Retention      RetentionGuard
+	LifecycleExec  api.LifecycleExecutor
 }

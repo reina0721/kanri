@@ -92,12 +92,13 @@ func (s *Accounts) EnsureFederatedAccount(ctx context.Context, in api.FederatedP
 	}
 	strongPwd := "Aa1!" + base64.RawURLEncoding.EncodeToString(rawPwd)
 	res := s.AdminCreateUser(ctx, api.AdminCreateUserInput{
-		Email:    email,
-		Username: username,
-		Password: strongPwd,
-		Nickname: nick,
-		Roles:    in.Roles,
-		ActorID:  in.ActorID,
+		Email:             email,
+		Username:          username,
+		Password:          strongPwd,
+		Nickname:          nick,
+		Roles:             in.Roles,
+		ActorID:           in.ActorID,
+		ActorIsSuperAdmin: true,
 	})
 	if res.State != api.AccountRegistered {
 		if res.Cause != nil {
@@ -122,6 +123,15 @@ func (s *Accounts) IssueInteractiveSession(ctx context.Context, accountID, userA
 	now := clock.Now(s.Clock).UnixMilli()
 	if c.IsBanned(now) {
 		return api.FederatedSession{}, errors.New("account is banned")
+	}
+	if c.IsSoftDeleted() || c.IsAnonymized() {
+		return api.FederatedSession{}, errors.New("account is deleted")
+	}
+	if c.IsDeactivating() {
+		return api.FederatedSession{}, errors.New("account is deactivating")
+	}
+	if c.IsMemorialized() {
+		return api.FederatedSession{}, errors.New("account is memorialized")
 	}
 	rawToken, err := credentials.NewOpaqueToken()
 	if err != nil {

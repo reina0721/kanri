@@ -344,6 +344,10 @@ func (a *Auth) checkLifecycleState(w http.ResponseWriter, r *http.Request, princ
 		a.recordRejection(r.Context(), sessionDecision, audit.Denied)
 		a.writeModernError(w, r, http.StatusForbidden, "auth.account_deactivating", nil)
 		return false
+	case access.LifecycleSoftDeleted:
+		a.recordRejection(r.Context(), sessionDecision, audit.Denied)
+		a.writeModernError(w, r, http.StatusForbidden, "auth.account_deleted", nil)
+		return false
 	case access.LifecycleAnonymized:
 		a.recordRejection(r.Context(), sessionDecision, audit.Denied)
 		a.writeModernError(w, r, http.StatusUnauthorized, "auth.unauthenticated", nil)

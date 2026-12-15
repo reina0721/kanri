@@ -1,0 +1,15 @@
+{
+  "feedback.not_found": "Feedback item not found.",
+  "feedback.disabled": "User feedback submission is currently disabled.",
+  "feedback.forbidden": "You do not have permission to perform this feedback action.",
+  "feedback.invalid_input": "Invalid feedback request parameters.",
+  "feedback.rate_limited": "You have submitted too many feedback items recently. Please try again later.",
+  "feedback.attachment_invalid": "Attachment is invalid, exceeds the configured size limit, or has a disallowed file type.",
+  "feedback.attachment_quarantined": "Attachment was quarantined by security policy and cannot be attached.",
+  "feedback.attachment_not_found": "Requested attachment was not found on this feedback item.",
+  "feedback.closed": "This feedback item is closed and no longer accepts user replies.",
+  "feedback.service_unavailable": "Feedback service is temporarily unavailable.",
+  "feedback.submitted": "New user feedback submitted.",
+  "feedback.replied": "New reply on feedback item.",
+  "feedback.status_changed": "Feedback status updated."
+}

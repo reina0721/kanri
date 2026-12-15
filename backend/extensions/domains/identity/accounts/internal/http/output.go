@@ -40,6 +40,7 @@ type AdminCreatedUserData struct {
 	Email     string   `json:"email"`
 	Username  string   `json:"username"`
 	Roles     []string `json:"roles"`
+	TeamIDs   []string `json:"teamIds,omitempty"`
 	CreatedAt string   `json:"createdAt"`
 }
 
@@ -111,6 +112,22 @@ type MemorialData struct {
 	MemorializedAt        *string `json:"memorializedAt,omitempty"`
 	MemorialReason        string  `json:"memorialReason,omitempty"`
 	MemorialCommentPolicy string  `json:"memorialCommentPolicy,omitempty"`
+}
+
+type SoftDeleteData struct {
+	AccountID        string  `json:"accountId"`
+	UID              int64   `json:"uid"`
+	LifecycleState   string  `json:"lifecycleState"`
+	DeletedAt        *string `json:"deletedAt,omitempty"`
+	DeletedBy        string  `json:"deletedBy,omitempty"`
+	DeleteReason     string  `json:"deleteReason,omitempty"`
+	ScheduledPurgeAt *string `json:"scheduledPurgeAt,omitempty"`
+}
+
+type HardDeleteData struct {
+	AccountID string `json:"accountId"`
+	UID       int64  `json:"uid"`
+	Purged    bool   `json:"purged"`
 }
 
 type RestrictionData struct {

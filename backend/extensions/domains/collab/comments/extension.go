@@ -3,6 +3,7 @@
 package comments
 
 import (
+	"context"
 	"errors"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
@@ -11,6 +12,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
+	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
@@ -50,6 +52,8 @@ type StoreInputs struct {
 	Metadata      store.MetadataReader
 	Usernames     store.UsernameLookup
 	Notifications store.NotificationDispatcher
+	Blobs         store.BlobStore
+	BlobGrants    store.BlobGrants
 	Realtime      realtime.Publisher
 	Events        domainevents.Dispatcher
 	RuntimeCfg    runtimecfg.Reader
@@ -66,6 +70,8 @@ func BindStore(in StoreInputs) (out api.Store, err error) {
 		Metadata:      in.Metadata,
 		Usernames:     in.Usernames,
 		Notifications: in.Notifications,
+		Blobs:         in.Blobs,
+		BlobGrants:    in.BlobGrants,
 		Realtime:      in.Realtime,
 		Events:        in.Events,
 		RuntimeCfg:    in.RuntimeCfg,
@@ -92,6 +98,23 @@ func RegisterHTTP(in HTTPInputs) error {
 		Audit:     in.Audit,
 		Admission: in.Admission,
 	}.Register(in.Routes)
+}
+
+type BlobUsesInputs struct {
+	Store    api.Store
+	BlobUses objectstore.BlobUsageSink
+}
+
+func RegisterBlobUses(in BlobUsesInputs) error {
+	if in.Store == nil || in.BlobUses == nil {
+		return errors.New("domains.comments.blob-uses requires store and blob usage sink")
+	}
+	return in.BlobUses.AddBlobUsageScanner(objectstore.BlobUsageScanner{
+		ID: "comments",
+		ReferencedHashes: func(ctx context.Context) (map[string]struct{}, error) {
+			return in.Store.ReferencedBlobHashes(ctx)
+		},
+	})
 }
 
 type IndexInspectionInputs struct {

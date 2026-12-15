@@ -32,7 +32,7 @@ func ValidDescription(desc string) bool {
 }
 
 func ValidKind(kind string) bool {
-	return kind == api.KindDepartment || kind == api.KindGroup
+	return kind == api.KindOrganization || kind == api.KindDepartment || kind == api.KindGroup
 }
 
 func ValidRole(role string) bool {

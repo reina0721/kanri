@@ -3,11 +3,13 @@
 package passkeys
 
 import (
+	"context"
 	"errors"
 	"io"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
@@ -89,4 +91,24 @@ func RegisterHTTP(in HTTPInputs) error {
 		Random:      in.Random,
 		RuntimeCfg:  in.RuntimeCfg,
 	}.Register(in.Routes)
+}
+
+type CleanupInputs struct {
+	Router  datastore.Router
+	Cleanup content.CleanupSink
+}
+
+func RegisterCleanup(in CleanupInputs) error {
+	if in.Router == nil || in.Cleanup == nil {
+		return errors.New("domains.passkeys.cleanup requires datastore router and cleanup sink")
+	}
+	st := store.New(in.Router.For(store.OwnerID))
+	clean := func(ctx context.Context, accountID string) error {
+		return st.CleanupAccount(ctx, accountID)
+	}
+	return in.Cleanup.AddCleanupHook(content.CleanupHook{
+		ID:               "passkeys",
+		AnonymizeAccount: clean,
+		PurgeAccount:     clean,
+	})
 }

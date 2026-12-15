@@ -1,0 +1,15 @@
+{
+  "feedback.not_found": "找不到對應的意見回饋紀錄。",
+  "feedback.disabled": "站點目前未開啟意見回饋功能。",
+  "feedback.forbidden": "您沒有權限執行此意見回饋操作。",
+  "feedback.invalid_input": "意見回饋參數無效或超出允許範圍。",
+  "feedback.rate_limited": "提交過於頻繁，已達每小時回饋上限，請稍後再試。",
+  "feedback.attachment_invalid": "附件無效、超出大小限制或檔案類型不在允許範圍內。",
+  "feedback.attachment_quarantined": "該附件已被安全策略隔離，無法附加或存取。",
+  "feedback.attachment_not_found": "在此回饋工單中找不到指定附件。",
+  "feedback.closed": "該回饋工單已關閉，暫不支援繼續回覆。",
+  "feedback.service_unavailable": "意見回饋服務暫時無法使用。",
+  "feedback.submitted": "收到新的使用者意見回饋。",
+  "feedback.replied": "意見回饋收到新回覆。",
+  "feedback.status_changed": "意見回饋處理狀態已更新。"
+}

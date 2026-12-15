@@ -1,5 +1,10 @@
 import { apiRequest } from './client'
-import type { CommentStatus, NodeComment } from './types'
+import type {
+  CommentAttachmentInput,
+  CommentStatus,
+  CommentStreamGrant,
+  NodeComment,
+} from './types'
 
 export async function listNodeComments(
   spaceId: string,
@@ -35,6 +40,7 @@ export async function createNodeComment(
   nodeId: string,
   payload: {
     body: string
+    attachments?: CommentAttachmentInput[]
     versionNo?: number
     parentCommentId?: string
     anchorType?: string
@@ -98,6 +104,34 @@ export async function reopenNodeComment(
 ): Promise<NodeComment> {
   return apiRequest<NodeComment>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/comments/${encodeURIComponent(commentId)}/reopen`,
+    {
+      method: 'POST',
+    },
+  )
+}
+
+export async function createCommentAttachmentPreviewSession(
+  spaceId: string,
+  nodeId: string,
+  commentId: string,
+  blobHash: string,
+): Promise<CommentStreamGrant> {
+  return apiRequest<CommentStreamGrant>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/comments/${encodeURIComponent(commentId)}/attachments/${encodeURIComponent(blobHash)}/preview-session`,
+    {
+      method: 'POST',
+    },
+  )
+}
+
+export async function createCommentAttachmentDownloadSession(
+  spaceId: string,
+  nodeId: string,
+  commentId: string,
+  blobHash: string,
+): Promise<CommentStreamGrant> {
+  return apiRequest<CommentStreamGrant>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/comments/${encodeURIComponent(commentId)}/attachments/${encodeURIComponent(blobHash)}/download-session`,
     {
       method: 'POST',
     },

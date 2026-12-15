@@ -1,0 +1,15 @@
+{
+  "feedback.not_found": "未找到对应的意见反馈记录。",
+  "feedback.disabled": "站点当前未开启意见反馈功能。",
+  "feedback.forbidden": "您没有权限执行此意见反馈操作。",
+  "feedback.invalid_input": "意见反馈参数无效或超出允许范围。",
+  "feedback.rate_limited": "提交过于频繁，已达到每小时反馈上限，请稍后再试。",
+  "feedback.attachment_invalid": "附件无效、超出大小限制或文件类型不在允许范围内。",
+  "feedback.attachment_quarantined": "该附件已被安全策略隔离，无法附加或访问。",
+  "feedback.attachment_not_found": "未在该反馈工单中找到指定附件。",
+  "feedback.closed": "该反馈工单已关闭，暂不支持继续回复。",
+  "feedback.service_unavailable": "意见反馈服务暂时不可用。",
+  "feedback.submitted": "收到新的用户意见反馈。",
+  "feedback.replied": "意见反馈收到新回复。",
+  "feedback.status_changed": "意见反馈处理状态已更新。"
+}

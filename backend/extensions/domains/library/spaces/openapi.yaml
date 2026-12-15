@@ -11,10 +11,12 @@ paths:
       operationId: createSpace
       tags: [library, spaces]
       summary: Create a new knowledge space and grant initial manager permissions to its creator
-      description: Enabling watermarking without supplying watermarkTemplate selects the default template. An explicit empty template renders the viewer name.
+      description: Requires the spaces.create workspace permission or admin.spaces.write. Enabling watermarking without supplying watermarkTemplate selects the default template. An explicit empty template renders the viewer name.
+      x-permission: spaces.create
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       responses:
         "201": { description: Space created }
+        "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/v1/spaces/{spaceId}:
     get:

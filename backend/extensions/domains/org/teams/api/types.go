@@ -18,8 +18,9 @@ var (
 )
 
 const (
-	KindDepartment = "department"
-	KindGroup      = "group"
+	KindOrganization = "organization"
+	KindDepartment   = "department"
+	KindGroup        = "group"
 
 	RoleOwner   = "owner"
 	RoleManager = "manager"
@@ -43,6 +44,19 @@ type Membership interface {
 	ResolveAccountTeams(ctx context.Context, accountID string) (direct []string, effective []string, err error)
 	BatchTeamSummaries(ctx context.Context, teamIDs []string) (map[string]TeamSummary, error)
 	MembershipEpoch(ctx context.Context) (int64, error)
+}
+
+// AccountTeamsBatchReader optionally extends Membership for bulk account-to-team
+// hydration (for example in admin user listings) without N+1 queries.
+type AccountTeamsBatchReader interface {
+	BatchAccountTeams(ctx context.Context, accountIDs []string) (map[string][]TeamSummary, error)
+}
+
+// MemberAssigner is the narrow structural write SPI (teams.member-assigner@1) used by
+// identity/accounts to validate and assign optional organizations/departments during user creation.
+type MemberAssigner interface {
+	ValidateTeamsExist(ctx context.Context, teamIDs []string) ([]string, error)
+	AssignAccountTeams(ctx context.Context, accountID string, teamIDs []string, role, actorID string, now int64) error
 }
 
 type Team struct {

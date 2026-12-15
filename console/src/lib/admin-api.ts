@@ -29,6 +29,15 @@ export const ALL_CAPABILITIES: Capability[] = [
   'manage_acl',
 ]
 
+export type TeamKind = 'organization' | 'department' | 'group'
+
+export interface UserTeamBadge {
+  teamId: string
+  slug: string
+  name: string
+  kind: TeamKind | string
+}
+
 export interface UserProfile {
   accountId: string
   uid: number
@@ -47,8 +56,13 @@ export interface UserProfile {
   lockedUntil?: string | null
   failedLoginCount?: number
   lifecycleState?: string
+  deletedAt?: string | null
+  deletedBy?: string
+  deleteReason?: string
+  scheduledPurgeAt?: string | null
   authenticatorType?: 'none' | 'totp' | 'email' | string
   mfaEnabled?: boolean
+  teams?: UserTeamBadge[]
   createdAt?: string
   updatedAt?: string
 }
@@ -89,7 +103,7 @@ export interface Team {
   slug: string
   name: string
   description?: string
-  kind: 'department' | 'group'
+  kind: TeamKind
   parentTeamId?: string
   ancestorTeamIds: string[]
   memberCount: number
@@ -885,9 +899,27 @@ export const checkReadyz = () =>
   apiRequest<Record<string, unknown>>({ method: 'GET', url: '/readyz' })
 
 // --- Employees ---
+export type AdminUserStatusFilter =
+  | ''
+  | 'all'
+  | 'active'
+  | 'banned'
+  | 'muted'
+  | 'locked'
+  | 'mfa_enabled'
+  | 'mfa_disabled'
+  | 'memorialized'
+  | 'deactivating'
+  | 'soft_deleted'
+  | 'anonymized'
+
 export async function listAdminUsers(params?: {
   q?: string
-  status?: 'active' | 'banned' | 'muted' | 'locked' | 'mfa_enabled' | 'mfa_disabled' | ''
+  status?: AdminUserStatusFilter
+  sortBy?: 'uid' | 'createdAt'
+  sortOrder?: 'asc' | 'desc'
+  createdAfter?: string
+  createdBefore?: string
   page?: number
   pageSize?: number
 }): Promise<{ items: UserProfile[]; page?: PageMeta }> {
@@ -897,12 +929,22 @@ export async function listAdminUsers(params?: {
     params: {
       q: params?.q || undefined,
       status: params?.status || undefined,
+      sortBy: params?.sortBy || undefined,
+      sortOrder: params?.sortOrder || undefined,
+      createdAfter: params?.createdAfter || undefined,
+      createdBefore: params?.createdBefore || undefined,
       page: params?.page ?? 1,
       pageSize: params?.pageSize ?? 50,
     },
   })
   return { items: unwrapList(res.data), page: res.page }
 }
+
+export const getAdminUser = (uid: number) =>
+  apiRequest<UserProfile>({
+    method: 'GET',
+    url: `/api/v1/admin/users/${uid}`,
+  })
 
 export const adminUnlockUser = (uid: number) =>
   apiRequest<unknown>({
@@ -999,10 +1041,72 @@ export const adminCreateUser = (body: {
   username: string
   nickname?: string
   roles?: string[]
+  teamIds?: string[]
+  teamRole?: 'member' | 'manager' | 'owner'
+  department?: string
+  jobTitle?: string
 }) =>
-  apiRequest<{ accountId: string; uid: number; email: string; username: string; roles: string[] }>({
+  apiRequest<{
+    accountId: string
+    uid: number
+    email: string
+    username: string
+    roles: string[]
+    teamIds?: string[]
+    createdAt?: string
+  }>({
     method: 'POST',
     url: '/api/v1/admin/users',
+    data: body,
+  })
+
+interface SoftDeleteRecord {
+  accountId: string
+  uid: number
+  lifecycleState: string
+  deletedAt?: string | null
+  deletedBy?: string
+  deleteReason?: string
+  scheduledPurgeAt?: string | null
+}
+
+interface HardDeleteResult {
+  accountId: string
+  uid: number
+  purged: boolean
+}
+
+export const softDeleteUser = (uid: number, body?: { reason?: string }) =>
+  apiRequest<SoftDeleteRecord>({
+    method: 'DELETE',
+    url: `/api/v1/admin/users/${uid}`,
+    data: body ?? {},
+  })
+
+export const restoreUser = (uid: number) =>
+  apiRequest<SoftDeleteRecord>({
+    method: 'POST',
+    url: `/api/v1/admin/users/${uid}/restore`,
+  })
+
+export const purgeUser = (
+  uid: number,
+  bearerToken: string,
+  body: { confirmUsername: string; reason?: string },
+) =>
+  apiRequest<HardDeleteResult>({
+    method: 'DELETE',
+    url: `/api/v1/admin/users/${uid}/purge`,
+    data: body,
+    headers: {
+      Authorization: `Bearer ${bearerToken}`,
+    },
+  })
+
+export const bulkSoftDeleteUsers = (body: { uids: number[]; reason?: string }) =>
+  apiRequest<BulkUserOpResult>({
+    method: 'POST',
+    url: '/api/v1/admin/users/bulk-soft-delete',
     data: body,
   })
 
@@ -1127,7 +1231,7 @@ export async function listTeams(params?: { page?: number; pageSize?: number }): 
 
 export async function listTeamsPaged(params?: {
   q?: string
-  kind?: 'department' | 'group'
+  kind?: TeamKind
   parentTeamId?: string
   page?: number
   pageSize?: number
@@ -1150,7 +1254,7 @@ export const createTeam = (body: {
   slug: string
   name: string
   description?: string
-  kind: 'department' | 'group'
+  kind: TeamKind
   parentTeamId?: string
 }) =>
   apiRequest<Team>({
@@ -1161,7 +1265,7 @@ export const createTeam = (body: {
 
 export const updateTeam = (
   teamId: string,
-  body: { slug?: string; name?: string; description?: string; kind?: 'department' | 'group'; parentTeamId?: string },
+  body: { slug?: string; name?: string; description?: string; kind?: TeamKind; parentTeamId?: string },
 ) =>
   apiRequest<Team>({
     method: 'PATCH',
@@ -1289,7 +1393,7 @@ export const createSpace = (body: {
 }) =>
   apiRequest<Space>({
     method: 'POST',
-    url: '/api/v1/spaces',
+    url: '/api/v1/admin/spaces',
     data: body,
   })
 
@@ -2497,6 +2601,7 @@ export interface DashboardSummary {
   mfaCoveragePercent?: number
   activeSessionsCount?: number
   lockedAccountsCount?: number
+  openFeedbackCount?: number
   storage?: {
     totalSpaces: number
     uniquePhysicalBytes: number
@@ -5314,4 +5419,204 @@ export const triggerAdminAIReindex = (spaceId?: string) =>
     method: 'POST',
     url: '/api/v1/admin/ai/reindex',
     data: spaceId ? { spaceId } : {},
+  })
+
+// --- User Feedback Triage ---
+
+export type FeedbackStatus = 'open' | 'triaging' | 'in_progress' | 'resolved' | 'closed' | 'wont_fix'
+export type FeedbackPriority = 'low' | 'medium' | 'high' | 'urgent'
+
+export interface FeedbackAttachment {
+  blobHash: string
+  filename: string
+  mimeType: string
+  sizeBytes: number
+}
+
+export interface FeedbackClientContext {
+  app?: string
+  appVersion?: string
+  pageUrl?: string
+  spaceId?: string
+  nodeId?: string
+  locale?: string
+  viewport?: string
+  userAgent?: string
+}
+
+export interface FeedbackActorSummary {
+  accountId: string
+  username?: string
+  nickname?: string
+  avatar?: string
+}
+
+export interface AdminFeedbackItem {
+  feedbackId: string
+  ticketCode: string
+  reporterAccountId: string
+  reporter?: FeedbackActorSummary
+  category: string
+  priority: FeedbackPriority | string
+  status: FeedbackStatus | string
+  title: string
+  description: string
+  attachments: FeedbackAttachment[]
+  clientContext?: FeedbackClientContext
+  assigneeAccountId?: string
+  assignee?: FeedbackActorSummary
+  tags: string[]
+  replyCount: number
+  lastRepliedAt?: string
+  resolvedAt?: string
+  closedAt?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdminFeedbackReply {
+  replyId: string
+  feedbackId: string
+  authorAccountId: string
+  author?: FeedbackActorSummary
+  authorRole: 'user' | 'admin'
+  isInternal: boolean
+  body: string
+  attachments: FeedbackAttachment[]
+  createdAt: string
+}
+
+export interface AdminFeedbackDetail {
+  item: AdminFeedbackItem
+  replies: AdminFeedbackReply[]
+}
+
+export interface AdminFeedbackSummary {
+  total: number
+  openCount: number
+  triagingCount: number
+  inProgressCount: number
+  resolvedCount: number
+  closedCount: number
+  wontFixCount: number
+  unassignedCount: number
+}
+
+export interface FeedbackStreamGrant {
+  url: string
+  method: string
+  headers?: Record<string, string>
+  expiresAt: string
+}
+
+export const listAdminFeedback = async (params?: {
+  status?: string
+  category?: string
+  priority?: string
+  assigneeId?: string
+  unassigned?: boolean
+  q?: string
+  sortBy?: 'createdAt' | 'updatedAt' | 'priority'
+  sortOrder?: 'asc' | 'desc'
+  page?: number
+  pageSize?: number
+}): Promise<{ items: AdminFeedbackItem[]; total: number; page?: PageMeta }> => {
+  const res = await apiRequestWithMeta<{ items?: AdminFeedbackItem[]; total?: number }>({
+    method: 'GET',
+    url: '/api/v1/admin/feedback',
+    params: {
+      status: params?.status || undefined,
+      category: params?.category || undefined,
+      priority: params?.priority || undefined,
+      assigneeId: params?.assigneeId || undefined,
+      unassigned: params?.unassigned ? 'true' : undefined,
+      q: params?.q || undefined,
+      sortBy: params?.sortBy || undefined,
+      sortOrder: params?.sortOrder || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    },
+  })
+  const items = Array.isArray(res.data?.items) ? res.data.items : []
+  const total = typeof res.data?.total === 'number' ? res.data.total : items.length
+  return { items, total, page: res.page }
+}
+
+export const getAdminFeedbackSummary = () =>
+  apiRequest<AdminFeedbackSummary>({
+    method: 'GET',
+    url: '/api/v1/admin/feedback/summary',
+  })
+
+export const getAdminFeedback = (feedbackId: string) =>
+  apiRequest<AdminFeedbackDetail>({
+    method: 'GET',
+    url: `/api/v1/admin/feedback/${encodeURIComponent(feedbackId)}`,
+  })
+
+export const updateAdminFeedback = (
+  feedbackId: string,
+  payload: {
+    status?: string
+    priority?: string
+    category?: string
+    assigneeAccountId?: string
+    tags?: string[]
+  },
+) =>
+  apiRequest<AdminFeedbackItem>({
+    method: 'PATCH',
+    url: `/api/v1/admin/feedback/${encodeURIComponent(feedbackId)}`,
+    data: payload,
+  })
+
+export const replyAdminFeedback = (
+  feedbackId: string,
+  payload: {
+    body?: string
+    isInternal?: boolean
+    attachments?: Array<{ blobHash: string; filename: string }>
+  },
+) =>
+  apiRequest<AdminFeedbackReply>({
+    method: 'POST',
+    url: `/api/v1/admin/feedback/${encodeURIComponent(feedbackId)}/replies`,
+    data: payload,
+  })
+
+export const bulkUpdateAdminFeedback = (payload: {
+  feedbackIds: string[]
+  action: 'update' | 'delete'
+  status?: string
+  priority?: string
+  assigneeAccountId?: string
+}) =>
+  apiRequest<{ affected: number }>({
+    method: 'POST',
+    url: '/api/v1/admin/feedback/bulk',
+    data: payload,
+  })
+
+export const deleteAdminFeedback = (feedbackId: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/feedback/${encodeURIComponent(feedbackId)}`,
+  })
+
+export const createAdminFeedbackAttachmentPreviewSession = (
+  feedbackId: string,
+  blobHash: string,
+) =>
+  apiRequest<FeedbackStreamGrant>({
+    method: 'POST',
+    url: `/api/v1/admin/feedback/${encodeURIComponent(feedbackId)}/attachments/${encodeURIComponent(blobHash)}/preview-session`,
+  })
+
+export const createAdminFeedbackAttachmentDownloadSession = (
+  feedbackId: string,
+  blobHash: string,
+) =>
+  apiRequest<FeedbackStreamGrant>({
+    method: 'POST',
+    url: `/api/v1/admin/feedback/${encodeURIComponent(feedbackId)}/attachments/${encodeURIComponent(blobHash)}/download-session`,
   })

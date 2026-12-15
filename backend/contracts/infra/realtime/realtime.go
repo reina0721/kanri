@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// ChannelSessionRevoked is the cross-node pub/sub channel broadcasting session revocations
+// so session caches, token hydrators, and realtime hubs stay coherent without cross-layer imports.
+const ChannelSessionRevoked = "accounts:session-revoked"
+
 // Envelope carries one realtime event frame routed to a room or user channel.
 type Envelope struct {
 	Channel   string `json:"channel"`

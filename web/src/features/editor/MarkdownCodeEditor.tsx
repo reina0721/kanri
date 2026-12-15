@@ -37,6 +37,8 @@ import {
 } from './languageRegistry'
 import { createSlashCommandCompletionSource } from './slashCommandCompletion'
 import { spellcheck as spellcheckExtension } from './spellcheck'
+import { uploadPlaceholderExtension } from './uploadPlaceholderExtension'
+import { hasExternalFiles } from '@/lib/upload/fileDropPaste'
 
 // Extensions toggled via lineWrapCompartment
 const noWrapExtensions = EditorView.theme({
@@ -71,6 +73,7 @@ type MarkdownCodeEditorProps = {
   onPasteRich?: () => void | Promise<void>
   collabExtension?: Extension | null
   onTriggerAttachment?: () => void
+  allowFileDrop?: boolean
 }
 
 function isDarkMode(mode: 'light' | 'dark' | 'system'): boolean {
@@ -112,6 +115,7 @@ export default function MarkdownCodeEditor({
   onPasteRich,
   collabExtension = null,
   onTriggerAttachment,
+  allowFileDrop = true,
 }: MarkdownCodeEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -119,6 +123,7 @@ export default function MarkdownCodeEditor({
   const onPasteRichRef = useRef(onPasteRich)
   const onHistoryChangeRef = useRef(onHistoryChange)
   const onTriggerAttachmentRef = useRef(onTriggerAttachment)
+  const allowFileDropRef = useRef(allowFileDrop)
   const valueRef = useRef(initialValue)
   // Always tracks the latest initialValue so the setup effect can read it
   // without having it in the dependency array (which would reinitialize on every keystroke).
@@ -148,6 +153,10 @@ export default function MarkdownCodeEditor({
   useEffect(() => {
     onTriggerAttachmentRef.current = onTriggerAttachment
   }, [onTriggerAttachment])
+
+  useEffect(() => {
+    allowFileDropRef.current = allowFileDrop
+  }, [allowFileDrop])
 
   // Initial editor setup (re-mounts when resetKey, language, or collabExtension changes)
   useEffect(() => {
@@ -317,10 +326,21 @@ export default function MarkdownCodeEditor({
               event.preventDefault()
             }
           },
+          dragover(event) {
+            if (allowFileDropRef.current && hasExternalFiles(event.dataTransfer)) {
+              event.preventDefault()
+              return false
+            }
+            return false
+          },
           drop(event) {
-            return (event.dataTransfer?.files.length ?? 0) > 0
+            if (allowFileDropRef.current && hasExternalFiles(event.dataTransfer)) {
+              return true
+            }
+            return false
           },
         }),
+        uploadPlaceholderExtension,
         updateListener,
         EditorView.theme({
           '&': {

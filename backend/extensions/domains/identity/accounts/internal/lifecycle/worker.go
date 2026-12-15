@@ -14,8 +14,38 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
 )
+
+// RetentionCheckInput is an unnamed struct alias matching retention.guard@1 without cross-leaf imports.
+type RetentionCheckInput = struct {
+	SpaceID        string
+	NodeID         string
+	AncestorIDs    []string
+	OwnerAccountID string
+	NodeCreatedAt  int64
+	Operation      string
+	NewTrashDays   int
+	ActorIsAdmin   bool
+}
+
+// RetentionCheckResult is an unnamed struct alias matching retention.guard@1 without cross-leaf imports.
+type RetentionCheckResult = struct {
+	Allowed       bool
+	BlockedBy     string
+	HoldID        string
+	PolicyID      string
+	CaseNumber    string
+	RetainUntilAt int64
+	Reason        string
+}
+
+// RetentionGuard checks ScopeAccount legal holds before account anonymization or physical purge.
+type RetentionGuard interface {
+	CheckAllowed(ctx context.Context, in RetentionCheckInput) (RetentionCheckResult, error)
+}
 
 const (
 	HandlerIDFinalizeDeactivation = "accounts.finalize-deactivation"
@@ -82,18 +112,94 @@ type jobPayload struct {
 	Sweep     bool   `json:"sweep,omitempty"`
 }
 
-// Finalizer executes cooling-off account anonymization and invokes all registered cleanup hooks.
+// Finalizer executes cooling-off account anonymization, soft-delete isolation, and hard-delete purge hooks.
 type Finalizer struct {
-	Store api.LifecycleManagerStore
-	Hooks []content.CleanupHook
-	Audit audit.Recorder
-	Clock clock.Source
+	Store      api.LifecycleManagerStore
+	AdminStore api.LifecycleAdminStore
+	Retention  RetentionGuard
+	RuntimeCfg runtimecfg.Reader
+	Hooks      []content.CleanupHook
+	Audit      audit.Recorder
+	Clock      clock.Source
+}
+
+// RunSoftDeleteHooks executes every hook's optional reversible-safe OnSoftDelete isolation callback.
+func (f *Finalizer) RunSoftDeleteHooks(ctx context.Context, accountID string) error {
+	if strings.TrimSpace(accountID) == "" {
+		return nil
+	}
+	var errs []error
+	for _, h := range f.Hooks {
+		if h.OnSoftDelete == nil {
+			continue
+		}
+		if err := h.OnSoftDelete(ctx, accountID); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// RunHardDeleteHooks executes every hook's PurgeAccount callback (falling back to AnonymizeAccount).
+func (f *Finalizer) RunHardDeleteHooks(ctx context.Context, accountID string) error {
+	if strings.TrimSpace(accountID) == "" {
+		return nil
+	}
+	var errs []error
+	for _, h := range f.Hooks {
+		fn := h.PurgeAccount
+		if fn == nil {
+			fn = h.AnonymizeAccount
+		}
+		if fn == nil {
+			continue
+		}
+		if err := fn(ctx, accountID); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (f *Finalizer) runAnonymizeHooks(ctx context.Context, accountID string) error {
+	var errs []error
+	for _, h := range f.Hooks {
+		if h.AnonymizeAccount == nil {
+			continue
+		}
+		if err := h.AnonymizeAccount(ctx, accountID); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (f *Finalizer) checkLegalHold(ctx context.Context, accountID string) (bool, error) {
+	if f.Retention == nil {
+		return true, nil
+	}
+	res, err := f.Retention.CheckAllowed(ctx, RetentionCheckInput{
+		OwnerAccountID: accountID,
+		Operation:      "purge",
+		ActorIsAdmin:   false,
+	})
+	if err != nil {
+		return false, err
+	}
+	return res.Allowed, nil
 }
 
 // FinalizeAccount atomically transitions one due deactivating account to anonymized,
 // executes every registered accounts.cleanup@1 hook, and writes an immutable audit event.
 func (f *Finalizer) FinalizeAccount(ctx context.Context, accountID string) (bool, error) {
 	if f.Store == nil || strings.TrimSpace(accountID) == "" {
+		return false, nil
+	}
+	allowed, holdErr := f.checkLegalHold(ctx, accountID)
+	if holdErr != nil {
+		return false, holdErr
+	}
+	if !allowed {
 		return false, nil
 	}
 	now := clock.Now(f.Clock).UnixMilli()
@@ -104,16 +210,11 @@ func (f *Finalizer) FinalizeAccount(ctx context.Context, accountID string) (bool
 	if !finalized {
 		return false, nil
 	}
-	var hookErrs []error
-	for _, h := range f.Hooks {
-		if h.AnonymizeAccount == nil {
-			continue
-		}
-		if err := h.AnonymizeAccount(ctx, accountID); err != nil {
-			hookErrs = append(hookErrs, err)
-		}
+	joined := f.runAnonymizeHooks(ctx, accountID)
+	if joined == nil && f.AdminStore != nil {
+		// Best-effort completion marker so sweep retries only accounts whose hooks failed.
+		_ = f.AdminStore.MarkCleanupCompleted(ctx, accountID, now)
 	}
-	joined := errors.Join(hookErrs...)
 	outcome := audit.Succeeded
 	if joined != nil {
 		outcome = audit.Failed
@@ -126,7 +227,7 @@ func (f *Finalizer) FinalizeAccount(ctx context.Context, accountID string) (bool
 	return true, joined
 }
 
-// SweepDue finds all deactivating accounts whose scheduledDeletionAt has elapsed and finalizes each one.
+// SweepDue finds all due deactivations, pending failed cleanups, and (when enabled) overdue soft-deletes.
 func (f *Finalizer) SweepDue(ctx context.Context) (int, error) {
 	if f.Store == nil {
 		return 0, nil
@@ -145,6 +246,57 @@ func (f *Finalizer) SweepDue(ctx context.Context) (int, error) {
 		}
 		if finErr != nil {
 			errs = append(errs, finErr)
+		}
+	}
+	if f.AdminStore != nil {
+		if pending, pErr := f.AdminStore.ListPendingAnonymizationCleanup(ctx, 100); pErr == nil {
+			for _, accountID := range pending {
+				if retryErr := f.runAnonymizeHooks(ctx, accountID); retryErr != nil {
+					errs = append(errs, retryErr)
+					continue
+				}
+				_ = f.AdminStore.MarkCleanupCompleted(ctx, accountID, now)
+				processed++
+			}
+		} else {
+			errs = append(errs, pErr)
+		}
+
+		policy := credentials.LoadLoginSecurityPolicy(ctx, f.RuntimeCfg)
+		if policy.SoftDeleteAutoPurgeEnabled && policy.AllowAdminHardDelete {
+			duePurges, purgeErr := f.AdminStore.ListDueSoftDeletePurges(ctx, now, 50)
+			if purgeErr != nil {
+				errs = append(errs, purgeErr)
+			} else {
+				for _, cred := range duePurges {
+					allowed, holdErr := f.checkLegalHold(ctx, cred.UUID)
+					if holdErr != nil {
+						errs = append(errs, holdErr)
+						continue
+					}
+					if !allowed {
+						continue
+					}
+					if hookErr := f.RunHardDeleteHooks(ctx, cred.UUID); hookErr != nil {
+						errs = append(errs, hookErr)
+						continue
+					}
+					var uid int64
+					if cred.UID != nil {
+						uid = *cred.UID
+					}
+					if delErr := f.AdminStore.HardDeleteAccount(ctx, cred.UUID, uid); delErr != nil {
+						errs = append(errs, delErr)
+						continue
+					}
+					audit.Emit(ctx, f.Audit, audit.Event{
+						Action:  audit.Define("accounts.admin_hard_delete"),
+						Object:  audit.Ref("account", cred.UUID),
+						Outcome: audit.Succeeded,
+					})
+					processed++
+				}
+			}
 		}
 	}
 	return processed, errors.Join(errs...)

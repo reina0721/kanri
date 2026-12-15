@@ -236,6 +236,46 @@ func NewChecker(handle datastore.Handle, clk clock.Source) *CheckerStore {
 	return &CheckerStore{handle: handle, clock: clk}
 }
 
+type spaceInvalidator interface {
+	InvalidateSpace(spaceID string)
+}
+
+// ReleaseAccountLocks releases all checkout locks currently held by accountID and invalidates affected spaces.
+func ReleaseAccountLocks(ctx context.Context, handle datastore.Handle, checker api.Checker, accountID string) error {
+	if accountID == "" || handle == nil {
+		return nil
+	}
+	st, err := handle.Store()
+	if err != nil {
+		return err
+	}
+	col := st.Collection(colLocks)
+	docs, err := datastore.FindAll[lockDoc](ctx, col, datastore.Eq("holderId", accountID))
+	if err != nil {
+		return err
+	}
+	if len(docs) == 0 {
+		return nil
+	}
+	if _, err := col.DeleteMany(ctx, datastore.Eq("holderId", accountID)); err != nil {
+		return err
+	}
+	if inv, ok := checker.(spaceInvalidator); ok {
+		seen := make(map[string]struct{}, len(docs))
+		for _, d := range docs {
+			if d.SpaceID == "" {
+				continue
+			}
+			if _, exists := seen[d.SpaceID]; exists {
+				continue
+			}
+			seen[d.SpaceID] = struct{}{}
+			inv.InvalidateSpace(d.SpaceID)
+		}
+	}
+	return nil
+}
+
 func (c *CheckerStore) ConfigureCoherentCache(factory hotcache.Factory, broker realtime.Broker) error {
 	if c == nil || factory == nil || broker == nil {
 		return nil

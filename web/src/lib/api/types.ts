@@ -57,6 +57,13 @@ export interface MeResponse {
   settings: UserSettings
 }
 
+export interface MyEffectivePermissions {
+  accountId: string
+  roleNames: string[]
+  permissions: string[]
+  isSuperAdmin: boolean
+}
+
 export interface SessionStatus {
   authenticated: boolean
   accountId?: string
@@ -903,6 +910,25 @@ export interface SpaceRetentionStatus {
 
 export type CommentStatus = 'open' | 'resolved'
 
+export interface CommentAttachmentRef {
+  blobHash: string
+  filename: string
+  mimeType: string
+  sizeBytes: number
+}
+
+export interface CommentAttachmentInput {
+  blobHash: string
+  filename: string
+}
+
+export interface CommentStreamGrant {
+  url: string
+  method: string
+  headers?: Record<string, string>
+  expiresAt: string
+}
+
 export interface NodeComment {
   commentId: string
   spaceId: string
@@ -912,6 +938,7 @@ export interface NodeComment {
   anchorType?: string
   anchorRef?: string
   body: string
+  attachments?: CommentAttachmentRef[]
   mentions: string[]
   status: CommentStatus | string
   authorAccountId: string

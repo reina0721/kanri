@@ -737,6 +737,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List and filter all user feedback tickets with aggregate status counts */
+        get: operations["adminListFeedback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/feedback/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk update status/priority/assignee or bulk delete feedback tickets */
+        post: operations["adminBulkFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/feedback/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read aggregate feedback counts grouped by status */
+        get: operations["adminGetFeedbackSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/feedback/{feedbackId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one feedback ticket with full conversation including internal notes */
+        get: operations["adminGetFeedback"];
+        put?: never;
+        post?: never;
+        /** Permanently delete a feedback ticket and its replies */
+        delete: operations["adminDeleteFeedback"];
+        options?: never;
+        head?: never;
+        /** Update status, priority, category, assignee, tags, or resolution note on a feedback ticket */
+        patch: operations["adminUpdateFeedback"];
+        trace?: never;
+    };
+    "/api/v1/admin/feedback/{feedbackId}/attachments/{blobHash}/download-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mint a short-lived admin download grant for a feedback attachment */
+        post: operations["adminCreateFeedbackAttachmentDownloadSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/feedback/{feedbackId}/attachments/{blobHash}/preview-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mint a short-lived admin preview grant for a feedback attachment */
+        post: operations["adminCreateFeedbackAttachmentPreviewSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/feedback/{feedbackId}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post an admin public reply or admin-only internal note with optional attachments */
+        post: operations["adminAddFeedbackReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/identity/guests": {
         parameters: {
             query?: never;
@@ -2828,7 +2949,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a department or project team */
+        /** Create an organization, department, or project team */
         post: operations["adminCreateTeam"];
         delete?: never;
         options?: never;
@@ -2896,10 +3017,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Paginated employee directory listing for administrators */
+        /** Paginated employee directory listing for administrators with lifecycle filtering, sorting, and organization badges */
         get: operations["adminListUsers"];
         put?: never;
-        /** Directly provision a company employee account as an administrator */
+        /** Directly provision a company employee account as an administrator with optional organizations or departments */
         post: operations["adminCreateUserAccount"];
         delete?: never;
         options?: never;
@@ -2918,6 +3039,23 @@ export interface paths {
         put?: never;
         /** Bulk ban, unban, mute, or unmute employee accounts (bounded by adminBatchOpMaxUsers; protects caller and super_admin accounts) */
         post: operations["adminBulkRestrictUsers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/bulk-soft-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk soft-delete employee accounts into the recoverable recycle bin */
+        post: operations["adminBulkSoftDeleteUsers"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3029,6 +3167,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a single employee's full administrative profile including lifecycle, deletion metadata, and team badges */
+        get: operations["adminGetUser"];
+        put?: never;
+        post?: never;
+        /** Soft-delete an employee account (immediately revokes sessions and moves to recycle bin) */
+        delete: operations["adminSoftDeleteUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{uid}/2fa/reset": {
         parameters: {
             query?: never;
@@ -3113,6 +3269,40 @@ export interface paths {
         head?: never;
         /** Update an employee's display name, title, or department as an administrator */
         patch: operations["adminUpdateUserProfile"];
+        trace?: never;
+    };
+    "/api/v1/admin/users/{uid}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Permanently hard-delete an employee account and purge private records (Bearer-only elevated session required) */
+        delete: operations["adminHardDeleteUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{uid}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a soft-deleted employee account back to active state */
+        post: operations["adminRestoreUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/users/{uid}/restriction": {
@@ -3794,6 +3984,108 @@ export interface paths {
         get: operations["evaluateFeatureFlags"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit a new user feedback ticket with optional CAS attachments and diagnostic context */
+        post: operations["createFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List feedback tickets submitted by the authenticated user */
+        get: operations["listMyFeedback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/mine/{feedbackId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one feedback ticket and its public conversation timeline owned by the caller */
+        get: operations["getMyFeedback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/mine/{feedbackId}/attachments/{blobHash}/download-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mint a short-lived download grant for an attachment on the caller's feedback ticket */
+        post: operations["createMyFeedbackAttachmentDownloadSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/mine/{feedbackId}/attachments/{blobHash}/preview-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mint a short-lived preview grant for an attachment on the caller's feedback ticket */
+        post: operations["createMyFeedbackAttachmentPreviewSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/feedback/mine/{feedbackId}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Append a reporter follow-up reply with optional attachments to an open feedback ticket */
+        post: operations["addMyFeedbackReply"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5145,7 +5437,7 @@ export interface paths {
         put?: never;
         /**
          * Create a new knowledge space and grant initial manager permissions to its creator
-         * @description Enabling watermarking without supplying watermarkTemplate selects the default template. An explicit empty template renders the viewer name.
+         * @description Requires the spaces.create workspace permission or admin.spaces.write. Enabling watermarking without supplying watermarkTemplate selects the default template. An explicit empty template renders the viewer name.
          */
         post: operations["createSpace"];
         delete?: never;
@@ -5801,7 +6093,7 @@ export interface paths {
         /** List threaded comments and annotations on a document node */
         get: operations["listNodeComments"];
         put?: never;
-        /** Create a document comment, reply, or anchored annotation with ACL-gated @mentions */
+        /** Create a document comment, reply, or anchored annotation with ACL-gated @mentions and optional CAS attachments */
         post: operations["createNodeComment"];
         delete?: never;
         options?: never;
@@ -5825,6 +6117,40 @@ export interface paths {
         head?: never;
         /** Edit an existing comment body */
         patch: operations["updateNodeComment"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/attachments/{blobHash}/download-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue an ACL-gated short-lived download stream session for a comment attachment */
+        post: operations["downloadNodeCommentAttachmentSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/attachments/{blobHash}/preview-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue an ACL-gated short-lived preview stream session for a comment attachment */
+        post: operations["previewNodeCommentAttachmentSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/reopen": {
@@ -7240,7 +7566,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List company departments and project teams */
+        /** List organizations, departments, and project teams */
         get: operations["listTeams"];
         put?: never;
         post?: never;
@@ -7461,6 +7787,31 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AddFeedbackReplyRequest: {
+            body?: string;
+            isInternal?: boolean;
+            attachments?: components["schemas"]["FeedbackAttachmentInput"][];
+        };
+        AdminBulkFeedbackRequest: {
+            feedbackIds: string[];
+            /** @enum {string} */
+            action: "update" | "delete";
+            /** @enum {string} */
+            status?: "open" | "triaging" | "in_progress" | "resolved" | "closed" | "wont_fix";
+            /** @enum {string} */
+            priority?: "low" | "medium" | "high" | "urgent";
+            assigneeAccountId?: string;
+        };
+        AdminUpdateFeedbackRequest: {
+            /** @enum {string} */
+            status?: "open" | "triaging" | "in_progress" | "resolved" | "closed" | "wont_fix";
+            /** @enum {string} */
+            priority?: "low" | "medium" | "high" | "urgent";
+            category?: string;
+            assigneeAccountId?: string;
+            tags?: string[];
+            resolutionNote?: string;
+        };
         AuditFactRecord: {
             id: string;
             correlationId: string;
@@ -7504,6 +7855,26 @@ export interface components {
             total: number;
             hasMore: boolean;
         };
+        CommentAttachmentInput: {
+            blobHash: string;
+            filename: string;
+        };
+        CommentAttachmentRef: {
+            blobHash: string;
+            filename: string;
+            mimeType: string;
+            /** Format: int64 */
+            sizeBytes: number;
+        };
+        CommentStreamGrant: {
+            url: string;
+            method: string;
+            headers?: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            expiresAt: string;
+        };
         CreateFeatureFlagRequest: {
             key: string;
             description?: string;
@@ -7516,6 +7887,24 @@ export interface components {
             denyUids?: number[];
             variant?: string;
             reason?: string;
+        };
+        CreateFeedbackRequest: {
+            category?: string;
+            /** @enum {string} */
+            priority?: "low" | "medium" | "high" | "urgent";
+            title: string;
+            description: string;
+            attachments?: components["schemas"]["FeedbackAttachmentInput"][];
+            clientContext?: components["schemas"]["FeedbackClientContext"];
+        };
+        CreateNodeCommentRequest: {
+            /** Format: int64 */
+            versionNo?: number;
+            parentCommentId?: string;
+            anchorType?: string;
+            anchorRef?: string;
+            body?: string;
+            attachments?: components["schemas"]["CommentAttachmentInput"][];
         };
         ErrorBody: {
             code: string;
@@ -7564,6 +7953,116 @@ export interface components {
             active: boolean;
             reason?: string;
         };
+        FeedbackActorSummary: {
+            accountId: string;
+            /** Format: int64 */
+            uid?: number;
+            username?: string;
+            nickname?: string;
+            avatar?: string;
+        };
+        FeedbackAttachment: {
+            blobHash: string;
+            filename: string;
+            mimeType: string;
+            /** Format: int64 */
+            sizeBytes: number;
+        };
+        FeedbackAttachmentInput: {
+            blobHash: string;
+            filename: string;
+        };
+        FeedbackClientContext: {
+            app?: string;
+            appVersion?: string;
+            pageUrl?: string;
+            spaceId?: string;
+            nodeId?: string;
+            locale?: string;
+            viewport?: string;
+            userAgent?: string;
+        };
+        FeedbackDetail: {
+            item: components["schemas"]["FeedbackItem"];
+            replies: components["schemas"]["FeedbackReply"][];
+        };
+        FeedbackItem: {
+            feedbackId: string;
+            /** Format: int64 */
+            ticketNo: number;
+            ticketCode: string;
+            reporterAccountId: string;
+            reporter?: components["schemas"]["FeedbackActorSummary"];
+            category: string;
+            /** @enum {string} */
+            priority: "low" | "medium" | "high" | "urgent";
+            /** @enum {string} */
+            status: "open" | "triaging" | "in_progress" | "resolved" | "closed" | "wont_fix";
+            title: string;
+            description: string;
+            attachments: components["schemas"]["FeedbackAttachment"][];
+            tags: string[];
+            assigneeAccountId?: string;
+            assignee?: components["schemas"]["FeedbackActorSummary"];
+            resolutionNote?: string;
+            clientContext?: components["schemas"]["FeedbackClientContext"];
+            /** Format: int64 */
+            replyCount: number;
+            /** Format: date-time */
+            lastReplyAt?: string;
+            /** Format: date-time */
+            resolvedAt?: string;
+            /** Format: date-time */
+            closedAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        FeedbackListPayload: {
+            items: components["schemas"]["FeedbackItem"][];
+            summary?: components["schemas"]["FeedbackSummary"];
+        };
+        FeedbackReply: {
+            replyId: string;
+            feedbackId: string;
+            authorAccountId: string;
+            author?: components["schemas"]["FeedbackActorSummary"];
+            /** @enum {string} */
+            authorRole: "reporter" | "admin";
+            isInternal: boolean;
+            body: string;
+            attachments: components["schemas"]["FeedbackAttachment"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        FeedbackStreamGrant: {
+            url: string;
+            method: string;
+            headers?: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        FeedbackSummary: {
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            open: number;
+            /** Format: int64 */
+            triaging: number;
+            /** Format: int64 */
+            inProgress: number;
+            /** Format: int64 */
+            resolved: number;
+            /** Format: int64 */
+            closed: number;
+            /** Format: int64 */
+            wontFix: number;
+        };
         FieldError: {
             field: string;
             code: string;
@@ -7580,6 +8079,29 @@ export interface components {
             accepted: boolean;
             stage: string;
             recipient: string;
+        };
+        NodeComment: {
+            commentId: string;
+            spaceId: string;
+            nodeId: string;
+            /** Format: int64 */
+            versionNo?: number;
+            parentCommentId?: string;
+            anchorType?: string;
+            anchorRef?: string;
+            body: string;
+            attachments: components["schemas"]["CommentAttachmentRef"][];
+            mentions: string[];
+            /** @enum {string} */
+            status: "open" | "resolved";
+            authorAccountId: string;
+            resolvedBy?: string;
+            /** Format: date-time */
+            resolvedAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         PageMeta: {
             page: number;
@@ -7724,6 +8246,15 @@ export interface components {
                 realtimeBaseUrl?: string;
                 defaultPageSize: number;
                 searchDebounceMs: number;
+                editorPasteUploadEnabled?: boolean;
+                editorDropUploadEnabled?: boolean;
+                editorMaxConcurrentUploads?: number;
+                editorMaxFilesPerBatch?: number;
+                editorAttachmentSubfolder?: string;
+                commentsAllowAttachments?: boolean;
+                commentsMaxAttachments?: number;
+                commentsMaxAttachmentSizeMb?: number;
+                commentsAllowedMimeTypes?: string[];
             };
             auth: {
                 mailDeliveryEnabled: boolean;
@@ -7831,9 +8362,23 @@ export interface components {
                 ragEnabled: boolean;
                 editorAssistEnabled: boolean;
             };
+            feedback?: {
+                enabled?: boolean;
+                allowAttachments?: boolean;
+                maxAttachmentsPerSubmission?: number;
+                maxAttachmentsPerReply?: number;
+                maxAttachmentSizeMb?: number;
+                allowedAttachmentMimeTypes?: string[];
+                maxTitleLength?: number;
+                maxDescriptionLength?: number;
+                allowUserReplies?: boolean;
+                allowContextCapture?: boolean;
+                categories?: string[];
+            };
             features: {
                 fulltextSearchEnabled: boolean;
                 commentsEnabled: boolean;
+                feedbackEnabled?: boolean;
                 approvalsEnabled: boolean;
                 locksEnabled: boolean;
                 collabEnabled: boolean;
@@ -9095,6 +9640,267 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: components["schemas"]["FeatureFlag"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adminListFeedback: {
+        parameters: {
+            query?: {
+                status?: string;
+                category?: string;
+                priority?: string;
+                reporterAccountId?: string;
+                assigneeAccountId?: string;
+                q?: string;
+                sortBy?: "createdAt" | "updatedAt" | "priority";
+                sortOrder?: "asc" | "desc";
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated admin feedback list and summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackListPayload"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    adminBulkFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminBulkFeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Bulk mutation result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: int64 */
+                            affected: number;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adminGetFeedbackSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Feedback status summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackSummary"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    adminGetFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedbackId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Full feedback ticket detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackDetail"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    adminDeleteFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedbackId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    adminUpdateFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedbackId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUpdateFeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated feedback item */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackItem"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adminCreateFeedbackAttachmentDownloadSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedbackId: string;
+                blobHash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Short-lived download grant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackStreamGrant"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    adminCreateFeedbackAttachmentPreviewSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedbackId: string;
+                blobHash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Short-lived inline preview grant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackStreamGrant"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    adminAddFeedbackReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedbackId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddFeedbackReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Created admin reply */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackReply"];
                     };
                 };
             };
@@ -12917,7 +13723,17 @@ export interface operations {
     };
     adminListUsers: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                pageSize?: number;
+                uid?: number;
+                q?: string;
+                status?: "all" | "active" | "banned" | "muted" | "locked" | "mfa_enabled" | "mfa_disabled" | "memorialized" | "deactivating" | "soft_deleted" | "anonymized";
+                sortBy?: "uid" | "createdAt";
+                sortOrder?: "asc" | "desc";
+                createdAfter?: string;
+                createdBefore?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12933,6 +13749,7 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     adminCreateUserAccount: {
@@ -12942,14 +13759,49 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    /** Format: password */
+                    password: string;
+                    username: string;
+                    nickname?: string;
+                    roles?: string[];
+                    /** @description Optional list of organization, department, or group IDs to assign the new user to */
+                    teamIds?: string[];
+                    /**
+                     * @default member
+                     * @enum {string}
+                     */
+                    teamRole?: "member" | "manager" | "owner";
+                    department?: string;
+                    jobTitle?: string;
+                };
+            };
+        };
         responses: {
             /** @description Employee account created */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data?: {
+                            accountId?: string;
+                            /** Format: int64 */
+                            uid?: number;
+                            email?: string;
+                            username?: string;
+                            roles?: string[];
+                            teamIds?: string[];
+                            /** Format: date-time */
+                            createdAt?: string;
+                        };
+                    };
+                };
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
@@ -12978,6 +13830,34 @@ export interface operations {
         };
         responses: {
             /** @description Per-UID bulk restriction summary (succeededUids and failed) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adminBulkSoftDeleteUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    uids: number[];
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Per-UID bulk soft-delete summary (succeededUids and failed) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13184,6 +14064,60 @@ export interface operations {
             };
         };
     };
+    adminGetUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Administrative employee profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adminSoftDeleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Employee account soft-deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     resetEmployeeTwoFactor: {
         parameters: {
             query?: never;
@@ -13324,6 +14258,63 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    adminHardDeleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                    confirmUsername?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Employee account permanently purged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            423: components["responses"]["Error"];
+        };
+    };
+    adminRestoreUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Employee account restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     setUserRestriction: {
@@ -14335,6 +15326,180 @@ export interface operations {
             };
             422: components["responses"]["Error"];
             429: components["responses"]["Error"];
+        };
+    };
+    createFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Created feedback item */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackItem"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+        };
+    };
+    listMyFeedback: {
+        parameters: {
+            query?: {
+                status?: string;
+                category?: string;
+                q?: string;
+                sortBy?: "createdAt" | "updatedAt" | "priority";
+                sortOrder?: "asc" | "desc";
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated list of user-owned feedback tickets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackListPayload"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    getMyFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedbackId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Feedback ticket detail and public replies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackDetail"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createMyFeedbackAttachmentDownloadSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedbackId: string;
+                blobHash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Short-lived download grant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackStreamGrant"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createMyFeedbackAttachmentPreviewSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedbackId: string;
+                blobHash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Short-lived inline preview grant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackStreamGrant"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    addMyFeedbackReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedbackId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddFeedbackReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Created reporter reply */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FeedbackReply"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     checkInvitationAvailability: {
@@ -16300,6 +17465,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            403: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };
@@ -17252,7 +18418,12 @@ export interface operations {
     };
     listNodeComments: {
         parameters: {
-            query?: never;
+            query?: {
+                versionNo?: number;
+                status?: "open" | "resolved";
+                page?: number;
+                pageSize?: number;
+            };
             header?: never;
             path: {
                 spaceId: string;
@@ -17267,7 +18438,15 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["NodeComment"][];
+                            /** Format: int64 */
+                            total: number;
+                        };
+                    };
+                };
             };
         };
     };
@@ -17281,14 +18460,22 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateNodeCommentRequest"];
+            };
+        };
         responses: {
             /** @description Created comment */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["NodeComment"];
+                    };
+                };
             };
         };
     };
@@ -17325,14 +18512,78 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    body: string;
+                };
+            };
+        };
         responses: {
             /** @description Updated comment */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["NodeComment"];
+                    };
+                };
+            };
+        };
+    };
+    downloadNodeCommentAttachmentSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+                commentId: string;
+                blobHash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Short-lived attachment download grant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["CommentStreamGrant"];
+                    };
+                };
+            };
+        };
+    };
+    previewNodeCommentAttachmentSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+                commentId: string;
+                blobHash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Short-lived attachment preview grant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["CommentStreamGrant"];
+                    };
+                };
             };
         };
     };
@@ -17354,7 +18605,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["NodeComment"];
+                    };
+                };
             };
         };
     };
@@ -17376,7 +18631,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["NodeComment"];
+                    };
+                };
             };
         };
     };
@@ -19684,7 +20943,7 @@ export interface operations {
             query?: {
                 /** @description Optional case-insensitive substring search against team name, slug, or description */
                 q?: string;
-                kind?: "department" | "group";
+                kind?: "organization" | "department" | "group";
                 parentTeamId?: string;
                 page?: number;
                 pageSize?: number;

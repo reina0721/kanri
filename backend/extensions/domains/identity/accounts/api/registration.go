@@ -26,7 +26,12 @@ type AdminCreateUserInput struct {
 	Email, Username, Password string   `json:"-"`
 	Nickname                  *string  `json:"-"`
 	Roles                     []string `json:"-"`
+	TeamIDs                   []string `json:"-"`
+	TeamRole                  string   `json:"-"`
+	Department                *string  `json:"-"`
+	JobTitle                  *string  `json:"-"`
 	ActorID                   string   `json:"-"`
+	ActorIsSuperAdmin         bool     `json:"-"`
 }
 
 // RegistrationState identifies the decision reached by the registration owner.
@@ -53,6 +58,10 @@ const (
 	RegistrationPersistFailed
 	RegistrationAlreadyBootstrapped
 	RegistrationClosed
+	RegistrationTeamRequired
+	RegistrationInvalidTeam
+	RegistrationInvalidRole
+	RegistrationRoleEscalation
 )
 
 type RegistrationResult struct {
@@ -76,6 +85,7 @@ type AdminCreateUserResult struct {
 	Email       string
 	Username    string
 	Roles       []string
+	TeamIDs     []string
 	CreatedAt   int64
 }
 

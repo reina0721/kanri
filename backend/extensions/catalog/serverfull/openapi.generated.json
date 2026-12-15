@@ -25,6 +25,55 @@ components:
       name: kanri_session
       description: Single opaque HttpOnly Secure SameSite=Lax session cookie. Mutating requests enforce Origin/CSRF checks.
   schemas:
+    AddFeedbackReplyRequest:
+      type: object
+      properties:
+        body:
+          type: string
+        isInternal:
+          type: boolean
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeedbackAttachmentInput'
+    AdminBulkFeedbackRequest:
+      type: object
+      required: [feedbackIds, action]
+      properties:
+        feedbackIds:
+          type: array
+          items:
+            type: string
+        action:
+          type: string
+          enum: [update, delete]
+        status:
+          type: string
+          enum: [open, triaging, in_progress, resolved, closed, wont_fix]
+        priority:
+          type: string
+          enum: [low, medium, high, urgent]
+        assigneeAccountId:
+          type: string
+    AdminUpdateFeedbackRequest:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [open, triaging, in_progress, resolved, closed, wont_fix]
+        priority:
+          type: string
+          enum: [low, medium, high, urgent]
+        category:
+          type: string
+        assigneeAccountId:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        resolutionNote:
+          type: string
     AuditFactRecord:
       type: object
       required: [id, correlationId, action, actor, object, outcome, occurredAt]
@@ -113,6 +162,42 @@ components:
           format: int64
         hasMore:
           type: boolean
+    CommentAttachmentInput:
+      type: object
+      required: [blobHash, filename]
+      properties:
+        blobHash:
+          type: string
+        filename:
+          type: string
+    CommentAttachmentRef:
+      type: object
+      required: [blobHash, filename, mimeType, sizeBytes]
+      properties:
+        blobHash:
+          type: string
+        filename:
+          type: string
+        mimeType:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+    CommentStreamGrant:
+      type: object
+      required: [url, method, expiresAt]
+      properties:
+        url:
+          type: string
+        method:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
     CreateFeatureFlagRequest:
       type: object
       required: [key]
@@ -151,6 +236,43 @@ components:
           type: string
         reason:
           type: string
+    CreateFeedbackRequest:
+      type: object
+      required: [title, description]
+      properties:
+        category:
+          type: string
+        priority:
+          type: string
+          enum: [low, medium, high, urgent]
+        title:
+          type: string
+        description:
+          type: string
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeedbackAttachmentInput'
+        clientContext:
+          $ref: '#/components/schemas/FeedbackClientContext'
+    CreateNodeCommentRequest:
+      type: object
+      properties:
+        versionNo:
+          type: integer
+          format: int64
+        parentCommentId:
+          type: string
+        anchorType:
+          type: string
+        anchorRef:
+          type: string
+        body:
+          type: string
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommentAttachmentInput'
     ErrorBody:
       type: object
       required: [code, message]
@@ -251,6 +373,211 @@ components:
           type: boolean
         reason:
           type: string
+    FeedbackActorSummary:
+      type: object
+      required: [accountId]
+      properties:
+        accountId:
+          type: string
+        uid:
+          type: integer
+          format: int64
+        username:
+          type: string
+        nickname:
+          type: string
+        avatar:
+          type: string
+    FeedbackAttachment:
+      type: object
+      required: [blobHash, filename, mimeType, sizeBytes]
+      properties:
+        blobHash:
+          type: string
+        filename:
+          type: string
+        mimeType:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+    FeedbackAttachmentInput:
+      type: object
+      required: [blobHash, filename]
+      properties:
+        blobHash:
+          type: string
+        filename:
+          type: string
+    FeedbackClientContext:
+      type: object
+      properties:
+        app:
+          type: string
+        appVersion:
+          type: string
+        pageUrl:
+          type: string
+        spaceId:
+          type: string
+        nodeId:
+          type: string
+        locale:
+          type: string
+        viewport:
+          type: string
+        userAgent:
+          type: string
+    FeedbackDetail:
+      type: object
+      required: [item, replies]
+      properties:
+        item:
+          $ref: '#/components/schemas/FeedbackItem'
+        replies:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeedbackReply'
+    FeedbackItem:
+      type: object
+      required: [feedbackId, ticketNo, ticketCode, reporterAccountId, category, priority, status, title, description, attachments, tags, replyCount, createdAt, updatedAt]
+      properties:
+        feedbackId:
+          type: string
+        ticketNo:
+          type: integer
+          format: int64
+        ticketCode:
+          type: string
+        reporterAccountId:
+          type: string
+        reporter:
+          $ref: '#/components/schemas/FeedbackActorSummary'
+        category:
+          type: string
+        priority:
+          type: string
+          enum: [low, medium, high, urgent]
+        status:
+          type: string
+          enum: [open, triaging, in_progress, resolved, closed, wont_fix]
+        title:
+          type: string
+        description:
+          type: string
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeedbackAttachment'
+        tags:
+          type: array
+          items:
+            type: string
+        assigneeAccountId:
+          type: string
+        assignee:
+          $ref: '#/components/schemas/FeedbackActorSummary'
+        resolutionNote:
+          type: string
+        clientContext:
+          $ref: '#/components/schemas/FeedbackClientContext'
+        replyCount:
+          type: integer
+          format: int64
+        lastReplyAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+        closedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    FeedbackListPayload:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeedbackItem'
+        summary:
+          $ref: '#/components/schemas/FeedbackSummary'
+    FeedbackReply:
+      type: object
+      required: [replyId, feedbackId, authorAccountId, authorRole, isInternal, body, attachments, createdAt, updatedAt]
+      properties:
+        replyId:
+          type: string
+        feedbackId:
+          type: string
+        authorAccountId:
+          type: string
+        author:
+          $ref: '#/components/schemas/FeedbackActorSummary'
+        authorRole:
+          type: string
+          enum: [reporter, admin]
+        isInternal:
+          type: boolean
+        body:
+          type: string
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeedbackAttachment'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    FeedbackStreamGrant:
+      type: object
+      required: [url, method, expiresAt]
+      properties:
+        url:
+          type: string
+        method:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+    FeedbackSummary:
+      type: object
+      required: [total, open, triaging, inProgress, resolved, closed, wontFix]
+      properties:
+        total:
+          type: integer
+          format: int64
+        open:
+          type: integer
+          format: int64
+        triaging:
+          type: integer
+          format: int64
+        inProgress:
+          type: integer
+          format: int64
+        resolved:
+          type: integer
+          format: int64
+        closed:
+          type: integer
+          format: int64
+        wontFix:
+          type: integer
+          format: int64
     FieldError:
       type: object
       required: [field, code, message]
@@ -281,6 +608,52 @@ components:
           type: string
         recipient:
           type: string
+    NodeComment:
+      type: object
+      required: [commentId, spaceId, nodeId, body, attachments, mentions, status, authorAccountId, createdAt, updatedAt]
+      properties:
+        commentId:
+          type: string
+        spaceId:
+          type: string
+        nodeId:
+          type: string
+        versionNo:
+          type: integer
+          format: int64
+        parentCommentId:
+          type: string
+        anchorType:
+          type: string
+        anchorRef:
+          type: string
+        body:
+          type: string
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommentAttachmentRef'
+        mentions:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [open, resolved]
+        authorAccountId:
+          type: string
+        resolvedBy:
+          type: string
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
     PageMeta:
       type: object
       required: [page, pageSize, total, totalPages, hasNext]
@@ -563,6 +936,26 @@ components:
               type: integer
             searchDebounceMs:
               type: integer
+            editorPasteUploadEnabled:
+              type: boolean
+            editorDropUploadEnabled:
+              type: boolean
+            editorMaxConcurrentUploads:
+              type: integer
+            editorMaxFilesPerBatch:
+              type: integer
+            editorAttachmentSubfolder:
+              type: string
+            commentsAllowAttachments:
+              type: boolean
+            commentsMaxAttachments:
+              type: integer
+            commentsMaxAttachmentSizeMb:
+              type: integer
+            commentsAllowedMimeTypes:
+              type: array
+              items:
+                type: string
         auth:
           type: object
           required: [mailDeliveryEnabled, allowMagicLinkLogin, passwordMinLength, passwordRequireUppercase, passwordRequireLowercase, passwordRequireDigit, passwordRequireSymbol, requireMfaForAllUsers]
@@ -772,6 +1165,35 @@ components:
               type: boolean
             editorAssistEnabled:
               type: boolean
+        feedback:
+          type: object
+          properties:
+            enabled:
+              type: boolean
+            allowAttachments:
+              type: boolean
+            maxAttachmentsPerSubmission:
+              type: integer
+            maxAttachmentsPerReply:
+              type: integer
+            maxAttachmentSizeMb:
+              type: integer
+            allowedAttachmentMimeTypes:
+              type: array
+              items:
+                type: string
+            maxTitleLength:
+              type: integer
+            maxDescriptionLength:
+              type: integer
+            allowUserReplies:
+              type: boolean
+            allowContextCapture:
+              type: boolean
+            categories:
+              type: array
+              items:
+                type: string
         features:
           type: object
           required: [fulltextSearchEnabled, commentsEnabled, approvalsEnabled, locksEnabled, collabEnabled, notificationsEnabled]
@@ -779,6 +1201,8 @@ components:
             fulltextSearchEnabled:
               type: boolean
             commentsEnabled:
+              type: boolean
+            feedbackEnabled:
               type: boolean
             approvalsEnabled:
               type: boolean
@@ -2129,6 +2553,336 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/FeatureFlag'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+  /api/v1/admin/feedback:
+    get:
+      operationId: adminListFeedback
+      summary: List and filter all user feedback tickets with aggregate status counts
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: priority
+          in: query
+          schema:
+            type: string
+        - name: reporterAccountId
+          in: query
+          schema:
+            type: string
+        - name: assigneeAccountId
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [createdAt, updatedAt, priority]
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Paginated admin feedback list and summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackListPayload'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+  /api/v1/admin/feedback/bulk:
+    post:
+      operationId: adminBulkFeedback
+      summary: Bulk update status/priority/assignee or bulk delete feedback tickets
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminBulkFeedbackRequest'
+      responses:
+        "200":
+          description: Bulk mutation result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [affected]
+                    properties:
+                      affected:
+                        type: integer
+                        format: int64
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+  /api/v1/admin/feedback/summary:
+    get:
+      operationId: adminGetFeedbackSummary
+      summary: Read aggregate feedback counts grouped by status
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Feedback status summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackSummary'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+  /api/v1/admin/feedback/{feedbackId}:
+    get:
+      operationId: adminGetFeedback
+      summary: Read one feedback ticket with full conversation including internal notes
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Full feedback ticket detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackDetail'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: adminUpdateFeedback
+      summary: Update status, priority, category, assignee, tags, or resolution note on a feedback ticket
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUpdateFeedbackRequest'
+      responses:
+        "200":
+          description: Updated feedback item
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackItem'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: adminDeleteFeedback
+      summary: Permanently delete a feedback ticket and its replies
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+  /api/v1/admin/feedback/{feedbackId}/attachments/{blobHash}/download-session:
+    post:
+      operationId: adminCreateFeedbackAttachmentDownloadSession
+      summary: Mint a short-lived admin download grant for a feedback attachment
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: blobHash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Short-lived download grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackStreamGrant'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+  /api/v1/admin/feedback/{feedbackId}/attachments/{blobHash}/preview-session:
+    post:
+      operationId: adminCreateFeedbackAttachmentPreviewSession
+      summary: Mint a short-lived admin preview grant for a feedback attachment
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: blobHash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Short-lived inline preview grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackStreamGrant'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+  /api/v1/admin/feedback/{feedbackId}/replies:
+    post:
+      operationId: adminAddFeedbackReply
+      summary: Post an admin public reply or admin-only internal note with optional attachments
+      tags: [admin, feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddFeedbackReplyRequest'
+      responses:
+        "201":
+          description: Created admin reply
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackReply'
         "401":
           $ref: '#/components/responses/Error'
         "403":
@@ -5179,7 +5933,7 @@ paths:
     post:
       operationId: adminCreateTeam
       tags: [org, admin]
-      summary: Create a department or project team
+      summary: Create an organization, department, or project team
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -5289,10 +6043,53 @@ paths:
     get:
       operationId: adminListUsers
       tags: [identity, admin]
-      summary: Paginated employee directory listing for administrators
+      summary: Paginated employee directory listing for administrators with lifecycle filtering, sorting, and organization badges
       security:
         - sessionCookie: []
         - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+        - name: uid
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, active, banned, muted, locked, mfa_enabled, mfa_disabled, memorialized, deactivating, soft_deleted, anonymized]
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [uid, createdAt]
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: createdAfter
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: createdBefore
+          in: query
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
           description: Paginated employee directory
@@ -5300,16 +6097,82 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
     post:
       operationId: adminCreateUserAccount
-      summary: Directly provision a company employee account as an administrator
+      summary: Directly provision a company employee account as an administrator with optional organizations or departments
       tags: [identity, admin]
+      x-permission: admin.users.create
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, username]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+                username:
+                  type: string
+                nickname:
+                  type: string
+                roles:
+                  type: array
+                  items:
+                    type: string
+                teamIds:
+                  type: array
+                  items:
+                    type: string
+                  description: Optional list of organization, department, or group IDs to assign the new user to
+                teamRole:
+                  type: string
+                  enum: [member, manager, owner]
+                  default: member
+                department:
+                  type: string
+                jobTitle:
+                  type: string
       responses:
         "201":
           description: Employee account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      accountId:
+                        type: string
+                      uid:
+                        type: integer
+                        format: int64
+                      email:
+                        type: string
+                      username:
+                        type: string
+                      roles:
+                        type: array
+                        items:
+                          type: string
+                      teamIds:
+                        type: array
+                        items:
+                          type: string
+                      createdAt:
+                        type: string
+                        format: date-time
         "401":
           $ref: "#/components/responses/Error"
         "403":
@@ -5350,6 +6213,39 @@ paths:
       responses:
         "200":
           description: Per-UID bulk restriction summary (succeededUids and failed)
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/bulk-soft-delete:
+    post:
+      operationId: adminBulkSoftDeleteUsers
+      summary: Bulk soft-delete employee accounts into the recoverable recycle bin
+      tags: [identity, admin]
+      x-permission: admin.users.delete
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uids]
+              properties:
+                uids:
+                  type: array
+                  items:
+                    type: integer
+                    format: int64
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Per-UID bulk soft-delete summary (succeededUids and failed)
         "401":
           $ref: "#/components/responses/Error"
         "403":
@@ -5533,6 +6429,67 @@ paths:
       responses:
         "204":
           description: Personal Access Token revoked
+  /api/v1/admin/users/{uid}:
+    get:
+      operationId: adminGetUser
+      tags: [identity, admin]
+      summary: Get a single employee's full administrative profile including lifecycle, deletion metadata, and team badges
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Administrative employee profile
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: adminSoftDeleteUser
+      summary: Soft-delete an employee account (immediately revokes sessions and moves to recycle bin)
+      tags: [identity, admin]
+      x-permission: admin.users.delete
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Employee account soft-deleted
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/users/{uid}/2fa/reset:
     post:
       operationId: resetEmployeeTwoFactor
@@ -5662,6 +6619,74 @@ paths:
         "409":
           $ref: "#/components/responses/Error"
         "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/{uid}/purge:
+    delete:
+      operationId: adminHardDeleteUser
+      summary: Permanently hard-delete an employee account and purge private records (Bearer-only elevated session required)
+      tags: [identity, admin]
+      x-permission: admin.users.purge
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                confirmUsername:
+                  type: string
+      responses:
+        "200":
+          description: Employee account permanently purged
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "423":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/{uid}/restore:
+    post:
+      operationId: adminRestoreUser
+      summary: Restore a soft-deleted employee account back to active state
+      tags: [identity, admin]
+      x-permission: admin.users.delete
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Employee account restored
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
   /api/v1/admin/users/{uid}/restriction:
     put:
@@ -6333,6 +7358,232 @@ paths:
         "422":
           $ref: '#/components/responses/Error'
         "429":
+          $ref: '#/components/responses/Error'
+  /api/v1/feedback:
+    post:
+      operationId: createFeedback
+      summary: Submit a new user feedback ticket with optional CAS attachments and diagnostic context
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFeedbackRequest'
+      responses:
+        "201":
+          description: Created feedback item
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackItem'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+        "429":
+          $ref: '#/components/responses/Error'
+  /api/v1/feedback/mine:
+    get:
+      operationId: listMyFeedback
+      summary: List feedback tickets submitted by the authenticated user
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [createdAt, updatedAt, priority]
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Paginated list of user-owned feedback tickets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackListPayload'
+        "401":
+          $ref: '#/components/responses/Error'
+  /api/v1/feedback/mine/{feedbackId}:
+    get:
+      operationId: getMyFeedback
+      summary: Read one feedback ticket and its public conversation timeline owned by the caller
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Feedback ticket detail and public replies
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackDetail'
+        "401":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+  /api/v1/feedback/mine/{feedbackId}/attachments/{blobHash}/download-session:
+    post:
+      operationId: createMyFeedbackAttachmentDownloadSession
+      summary: Mint a short-lived download grant for an attachment on the caller's feedback ticket
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: blobHash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Short-lived download grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackStreamGrant'
+        "401":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+  /api/v1/feedback/mine/{feedbackId}/attachments/{blobHash}/preview-session:
+    post:
+      operationId: createMyFeedbackAttachmentPreviewSession
+      summary: Mint a short-lived preview grant for an attachment on the caller's feedback ticket
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: blobHash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Short-lived inline preview grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackStreamGrant'
+        "401":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+  /api/v1/feedback/mine/{feedbackId}/replies:
+    post:
+      operationId: addMyFeedbackReply
+      summary: Append a reporter follow-up reply with optional attachments to an open feedback ticket
+      tags: [feedback]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: feedbackId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddFeedbackReplyRequest'
+      responses:
+        "201":
+          description: Created reporter reply
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/FeedbackReply'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "409":
+          $ref: '#/components/responses/Error'
+        "422":
           $ref: '#/components/responses/Error'
   /api/v1/invitations/{code}/availability:
     get:
@@ -7827,11 +9078,14 @@ paths:
       operationId: createSpace
       tags: [library, spaces]
       summary: Create a new knowledge space and grant initial manager permissions to its creator
-      description: Enabling watermarking without supplying watermarkTemplate selects the default template. An explicit empty template renders the viewer name.
+      description: Requires the spaces.create workspace permission or admin.spaces.write. Enabling watermarking without supplying watermarkTemplate selects the default template. An explicit empty template renders the viewer name.
+      x-permission: spaces.create
       security: [{sessionCookie: []}, {bearerAuth: []}]
       responses:
         "201":
           description: Space created
+        "403":
+          $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}:
@@ -8649,12 +9903,50 @@ paths:
           required: true
           schema:
             type: string
+        - name: versionNo
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, resolved]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
       responses:
         "200":
           description: Paginated comment list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items, total]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/NodeComment'
+                      total:
+                        type: integer
+                        format: int64
     post:
       operationId: createNodeComment
-      summary: Create a document comment, reply, or anchored annotation with ACL-gated @mentions
+      summary: Create a document comment, reply, or anchored annotation with ACL-gated @mentions and optional CAS attachments
       parameters:
         - name: spaceId
           in: path
@@ -8666,9 +9958,23 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNodeCommentRequest'
       responses:
         "201":
           description: Created comment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NodeComment'
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}:
     patch:
       operationId: updateNodeComment
@@ -8689,9 +9995,27 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body:
+                  type: string
       responses:
         "200":
           description: Updated comment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NodeComment'
     delete:
       operationId: deleteNodeComment
       summary: Delete a document comment
@@ -8714,6 +10038,78 @@ paths:
       responses:
         "204":
           description: Comment deleted
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/attachments/{blobHash}/download-session:
+    post:
+      operationId: downloadNodeCommentAttachmentSession
+      summary: Issue an ACL-gated short-lived download stream session for a comment attachment
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: blobHash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Short-lived attachment download grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CommentStreamGrant'
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/attachments/{blobHash}/preview-session:
+    post:
+      operationId: previewNodeCommentAttachmentSession
+      summary: Issue an ACL-gated short-lived preview stream session for a comment attachment
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: blobHash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Short-lived attachment preview grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CommentStreamGrant'
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/reopen:
     post:
       operationId: reopenNodeComment
@@ -8737,6 +10133,14 @@ paths:
       responses:
         "200":
           description: Reopened comment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NodeComment'
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/resolve:
     post:
       operationId: resolveNodeComment
@@ -8760,6 +10164,14 @@ paths:
       responses:
         "200":
           description: Resolved comment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NodeComment'
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/content:
     get:
       operationId: readNodeTextContent
@@ -10725,7 +12137,7 @@ paths:
     get:
       operationId: listTeams
       tags: [org, teams]
-      summary: List company departments and project teams
+      summary: List organizations, departments, and project teams
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -10739,7 +12151,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [department, group]
+            enum: [organization, department, group]
         - name: parentTeamId
           in: query
           schema:

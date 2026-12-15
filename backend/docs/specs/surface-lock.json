@@ -27,6 +27,11 @@
       "unit": "domains.runtimeconfig.http"
     },
     {
+      "route": "DELETE /api/v1/admin/feedback/{feedbackId}",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
+    },
+    {
       "route": "DELETE /api/v1/admin/identity/guests/{guestId}",
       "leaf": "extensions/domains/identity/federation",
       "unit": "domains.federation.http"
@@ -137,7 +142,17 @@
       "unit": "domains.pats.http"
     },
     {
+      "route": "DELETE /api/v1/admin/users/{uid}",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
       "route": "DELETE /api/v1/admin/users/{uid}/memorialize",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "DELETE /api/v1/admin/users/{uid}/purge",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.security-http"
     },
@@ -365,6 +380,21 @@
       "route": "GET /api/v1/admin/feature-flags",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "GET /api/v1/admin/feedback",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
+    },
+    {
+      "route": "GET /api/v1/admin/feedback/summary",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
+    },
+    {
+      "route": "GET /api/v1/admin/feedback/{feedbackId}",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
     },
     {
       "route": "GET /api/v1/admin/identity/guests",
@@ -642,6 +672,11 @@
       "unit": "domains.pats.http"
     },
     {
+      "route": "GET /api/v1/admin/users/{uid}",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
       "route": "GET /api/v1/admin/users/{uid}/roles",
       "leaf": "extensions/domains/identity/rbac",
       "unit": "domains.rbac.http"
@@ -725,6 +760,16 @@
       "route": "GET /api/v1/feature-flags/evaluate",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "GET /api/v1/feedback/mine",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
+    },
+    {
+      "route": "GET /api/v1/feedback/mine/{feedbackId}",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
     },
     {
       "route": "GET /api/v1/invitations/{code}/availability",
@@ -1287,6 +1332,11 @@
       "unit": "domains.runtimeconfig.http"
     },
     {
+      "route": "PATCH /api/v1/admin/feedback/{feedbackId}",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
+    },
+    {
       "route": "PATCH /api/v1/admin/identity/guests/{guestId}",
       "leaf": "extensions/domains/identity/federation",
       "unit": "domains.federation.http"
@@ -1480,6 +1530,26 @@
       "route": "POST /api/v1/admin/feature-flags/{key}/kill-switch",
       "leaf": "extensions/domains/site/runtimeconfig",
       "unit": "domains.runtimeconfig.http"
+    },
+    {
+      "route": "POST /api/v1/admin/feedback/bulk",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
+    },
+    {
+      "route": "POST /api/v1/admin/feedback/{feedbackId}/attachments/{blobHash}/download-session",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
+    },
+    {
+      "route": "POST /api/v1/admin/feedback/{feedbackId}/attachments/{blobHash}/preview-session",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
+    },
+    {
+      "route": "POST /api/v1/admin/feedback/{feedbackId}/replies",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
     },
     {
       "route": "POST /api/v1/admin/identity/guests",
@@ -1837,6 +1907,11 @@
       "unit": "domains.accounts.http"
     },
     {
+      "route": "POST /api/v1/admin/users/bulk-soft-delete",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
       "route": "POST /api/v1/admin/users/bulk-unlock",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.http"
@@ -1860,6 +1935,11 @@
       "route": "POST /api/v1/admin/users/{uid}/password-reset",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/admin/users/{uid}/restore",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
     },
     {
       "route": "POST /api/v1/admin/users/{uid}/unlock",
@@ -1975,6 +2055,26 @@
       "route": "POST /api/v1/auth/sso/{providerId}/callback",
       "leaf": "extensions/domains/identity/federation",
       "unit": "domains.federation.http"
+    },
+    {
+      "route": "POST /api/v1/feedback",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
+    },
+    {
+      "route": "POST /api/v1/feedback/mine/{feedbackId}/attachments/{blobHash}/download-session",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
+    },
+    {
+      "route": "POST /api/v1/feedback/mine/{feedbackId}/attachments/{blobHash}/preview-session",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
+    },
+    {
+      "route": "POST /api/v1/feedback/mine/{feedbackId}/replies",
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.http"
     },
     {
       "route": "POST /api/v1/me/2fa/email",
@@ -2238,6 +2338,16 @@
     },
     {
       "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments",
+      "leaf": "extensions/domains/collab/comments",
+      "unit": "domains.comments.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/attachments/{blobHash}/download-session",
+      "leaf": "extensions/domains/collab/comments",
+      "unit": "domains.comments.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/comments/{commentId}/attachments/{blobHash}/preview-session",
       "leaf": "extensions/domains/collab/comments",
       "unit": "domains.comments.http"
     },
@@ -2606,7 +2716,11 @@
     },
     {
       "leaf": "extensions/domains/collab/comments",
-      "sha256": "8e615b9522eb8b5fec6a3d0b4cdc6b2ea961df20df8fc6805fa1eaccb96fc3da"
+      "sha256": "4675c4b75b9498a5a36e4aef3d6da166ea7f0d185adc21bda067e8bd7b4f6275"
+    },
+    {
+      "leaf": "extensions/domains/collab/feedback",
+      "sha256": "5944514ffe1588ad60f8f7249594c58d040c04e42a02f3867394b6f494674643"
     },
     {
       "leaf": "extensions/domains/collab/notifications",
@@ -2614,7 +2728,7 @@
     },
     {
       "leaf": "extensions/domains/identity/accounts",
-      "sha256": "17b7a444155e17f23e3ba804d740bae3082b9835e98cb144c8b02b66f595c044"
+      "sha256": "e68494d818844d16f08e5787a4fd9c0e40f70647b68caa7858633d1869075823"
     },
     {
       "leaf": "extensions/domains/identity/federation",
@@ -2634,7 +2748,7 @@
     },
     {
       "leaf": "extensions/domains/identity/profiles",
-      "sha256": "ba74330f7e65fd4cf03ad8f0e1f3eef07a06374bacd883597464bedbc97959dc"
+      "sha256": "1f3f407a3aa637f956054cb4b7aef3f181fcafdd31ae2a41f39b2c32ab4ed13f"
     },
     {
       "leaf": "extensions/domains/identity/rbac",
@@ -2658,11 +2772,11 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "36d06482b6bdbf479a36005130e0cbbd87664120302d61b07d50670307323248"
+      "sha256": "0ed6b28c23f770e366b8ec022046f391981229e97f6708b07bb61ca7f87c59c8"
     },
     {
       "leaf": "extensions/domains/org/teams",
-      "sha256": "c3389124368fde69290b4825b8c9525567ec9f7463a562cea551ed9fa4aea3d1"
+      "sha256": "023f87e4abfe61a4033d1c0e9f6ebe3292afdcc156a53305e563183b197ce88f"
     },
     {
       "leaf": "extensions/domains/preview/renderer",
@@ -2698,7 +2812,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "b85b38ae3d15866c86ca3f019edd0f6f7aebfaf1360feca4f60940ee43ee4190"
+      "sha256": "5843ca9ff63b694d4a22217a889c652200016a9ed522937d3109ff4cf9e13389"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -3206,6 +3320,13 @@
       "unit": "domains.comments.setup",
       "ids": [
         "domains.comments"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/feedback",
+      "unit": "domains.feedback.setup",
+      "ids": [
+        "domains.feedback"
       ]
     },
     {
@@ -3723,10 +3844,22 @@
     {
       "leaf": "extensions/domains/collab/comments",
       "pkg": "extensions/domains/collab/comments/internal/store",
+      "struct": "attachmentDoc",
+      "fields": [
+        "blobHash",
+        "filename",
+        "mimeType",
+        "sizeBytes"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/comments",
+      "pkg": "extensions/domains/collab/comments/internal/store",
       "struct": "commentDoc",
       "fields": [
         "anchorRef",
         "anchorType",
+        "attachments",
         "authorAccountId",
         "body",
         "commentId",
@@ -3740,6 +3873,84 @@
         "status",
         "updatedAt",
         "versionNo"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/feedback",
+      "pkg": "extensions/domains/collab/feedback/internal/store",
+      "struct": "attachmentDoc",
+      "fields": [
+        "blobHash",
+        "filename",
+        "mimeType",
+        "sizeBytes"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/feedback",
+      "pkg": "extensions/domains/collab/feedback/internal/store",
+      "struct": "clientContextDoc",
+      "fields": [
+        "app",
+        "appVersion",
+        "locale",
+        "nodeId",
+        "pageUrl",
+        "spaceId",
+        "userAgent",
+        "viewport"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/feedback",
+      "pkg": "extensions/domains/collab/feedback/internal/store",
+      "struct": "counterDoc",
+      "fields": [
+        "key",
+        "seq"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/feedback",
+      "pkg": "extensions/domains/collab/feedback/internal/store",
+      "struct": "feedbackDoc",
+      "fields": [
+        "assigneeAccountId",
+        "attachments",
+        "category",
+        "clientContext",
+        "closedAt",
+        "createdAt",
+        "description",
+        "feedbackId",
+        "lastReplyAt",
+        "priority",
+        "priorityRank",
+        "replyCount",
+        "reporterAccountId",
+        "resolutionNote",
+        "resolvedAt",
+        "status",
+        "tags",
+        "ticketNo",
+        "title",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/collab/feedback",
+      "pkg": "extensions/domains/collab/feedback/internal/store",
+      "struct": "replyDoc",
+      "fields": [
+        "attachments",
+        "authorAccountId",
+        "authorRole",
+        "body",
+        "createdAt",
+        "feedbackId",
+        "isInternal",
+        "replyId",
+        "updatedAt"
       ]
     },
     {
@@ -3906,8 +4117,12 @@
         "__v",
         "authenticatorType",
         "bannedUntil",
+        "cleanupCompletedAt",
         "coolingOffDays",
         "deactivationRequestedAt",
+        "deleteReason",
+        "deletedAt",
+        "deletedBy",
         "editDateTime",
         "email",
         "emailLowerCase",
@@ -3932,6 +4147,7 @@
         "restrictionState",
         "roles",
         "scheduledDeletionAt",
+        "scheduledPurgeAt",
         "token",
         "uid",
         "userCreateDateTime",
@@ -4042,6 +4258,7 @@
       "struct": "sessionInvalidationMsg",
       "fields": [
         "accountId",
+        "disconnectRealtime",
         "purgeAll",
         "revokedAt",
         "tokenHashes"

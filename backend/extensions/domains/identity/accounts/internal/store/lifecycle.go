@@ -76,7 +76,7 @@ func (l lifecycleView) BatchLifecycle(ctx context.Context, accountIDs []string) 
 // RequestDeactivation atomically transitions an active account to deactivating, revokes all active
 // sessions, and invalidates the L1 session cache.
 func (s *Store) RequestDeactivation(ctx context.Context, accountID string, coolingOffDays int, now, scheduledDeletionAt int64) (api.DeactivationRecord, error) {
-	if accountID == "" || coolingOffDays < 7 || coolingOffDays > 30 || scheduledDeletionAt <= now {
+	if accountID == "" || coolingOffDays < 1 || coolingOffDays > 365 || scheduledDeletionAt <= now {
 		return api.DeactivationRecord{}, errors.New("invalid deactivation request")
 	}
 	col, err := s.col(ColUserAuths)
@@ -264,7 +264,7 @@ func (s *Store) SetMemorialized(ctx context.Context, uid int64, reason, commentP
 			datastore.Eq("uid", uid),
 			datastore.Or(
 				datastore.Eq("lifecycleState", nil),
-				datastore.Ne("lifecycleState", access.LifecycleAnonymized),
+				datastore.Nin("lifecycleState", access.LifecycleAnonymized, access.LifecycleSoftDeleted),
 			),
 		),
 		datastore.NewUpdate().
@@ -305,10 +305,7 @@ func (s *Store) ClearMemorialized(ctx context.Context, uid int64, _ string, now 
 	found, err := col.FindOneAndUpdate(ctx,
 		datastore.And(
 			datastore.Eq("uid", uid),
-			datastore.Or(
-				datastore.Eq("lifecycleState", nil),
-				datastore.Ne("lifecycleState", access.LifecycleAnonymized),
-			),
+			datastore.Eq("lifecycleState", access.LifecycleMemorialized),
 		),
 		datastore.NewUpdate().
 			Set("lifecycleState", access.LifecycleActive).
@@ -346,4 +343,230 @@ func toMemorialRecord(d document) api.MemorialRecord {
 		MemorialReason:        d.MemorialReason,
 		MemorialCommentPolicy: d.MemorialCommentPolicy,
 	}
+}
+
+func toSoftDeleteRecord(d document) api.SoftDeleteRecord {
+	var uid int64
+	if d.UID != nil {
+		uid = *d.UID
+	}
+	state := d.LifecycleState
+	if state == "" {
+		state = access.LifecycleActive
+	}
+	return api.SoftDeleteRecord{
+		AccountID:        d.UUID,
+		UID:              uid,
+		LifecycleState:   state,
+		DeletedAt:        d.DeletedAt,
+		DeletedBy:        d.DeletedBy,
+		DeleteReason:     d.DeleteReason,
+		ScheduledPurgeAt: d.ScheduledPurgeAt,
+	}
+}
+
+// SoftDeleteAccount transitions a non-memorialized, non-anonymized, non-soft-deleted account
+// into lifecycleState="soft_deleted", revokes all active sessions, and broadcasts disconnect.
+func (s *Store) SoftDeleteAccount(ctx context.Context, uid int64, reason, actorID string, now int64, scheduledPurgeAt *int64) (api.SoftDeleteRecord, error) {
+	if uid <= 0 {
+		return api.SoftDeleteRecord{}, errors.New("invalid uid")
+	}
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return api.SoftDeleteRecord{}, err
+	}
+	upd := datastore.NewUpdate().
+		Set("lifecycleState", access.LifecycleSoftDeleted).
+		Set("deletedAt", now).
+		Set("deletedBy", strings.TrimSpace(actorID)).
+		Set("deleteReason", strings.TrimSpace(reason)).
+		Set("editDateTime", now).
+		Unset("deactivationRequestedAt").
+		Unset("coolingOffDays").
+		Unset("scheduledDeletionAt")
+	if scheduledPurgeAt != nil && *scheduledPurgeAt > 0 {
+		upd = upd.Set("scheduledPurgeAt", *scheduledPurgeAt)
+	} else {
+		upd = upd.Unset("scheduledPurgeAt")
+	}
+	var updated document
+	found, err := col.FindOneAndUpdate(ctx,
+		datastore.And(
+			datastore.Eq("uid", uid),
+			datastore.Or(
+				datastore.Eq("lifecycleState", nil),
+				datastore.Nin("lifecycleState", access.LifecycleSoftDeleted, access.LifecycleAnonymized, access.LifecycleMemorialized),
+			),
+		),
+		upd,
+		&updated,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
+		return api.SoftDeleteRecord{}, err
+	}
+	if !found {
+		return api.SoftDeleteRecord{}, absentAccount{datastore.ErrNotFound}
+	}
+	datastore.AfterCommit(ctx, func() {
+		s.invalidateDirectoryEntry(updated.UUID, uid)
+	})
+	if err := s.RevokeAllSessions(ctx, updated.UUID, "", now); err != nil {
+		s.invalidateAccountSessions(ctx, updated.UUID)
+		return api.SoftDeleteRecord{}, err
+	}
+	return toSoftDeleteRecord(updated), nil
+}
+
+// RestoreSoftDeletedAccount restores a soft-deleted account back to active state and evicts caches.
+func (s *Store) RestoreSoftDeletedAccount(ctx context.Context, uid int64, _ string, now int64) (api.SoftDeleteRecord, error) {
+	if uid <= 0 {
+		return api.SoftDeleteRecord{}, errors.New("invalid uid")
+	}
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return api.SoftDeleteRecord{}, err
+	}
+	var updated document
+	found, err := col.FindOneAndUpdate(ctx,
+		datastore.And(
+			datastore.Eq("uid", uid),
+			datastore.Eq("lifecycleState", access.LifecycleSoftDeleted),
+		),
+		datastore.NewUpdate().
+			Set("lifecycleState", access.LifecycleActive).
+			Set("editDateTime", now).
+			Unset("deletedAt").
+			Unset("deletedBy").
+			Unset("deleteReason").
+			Unset("scheduledPurgeAt"),
+		&updated,
+		datastore.WithReturnAfter(true),
+	)
+	if err != nil {
+		return api.SoftDeleteRecord{}, err
+	}
+	if !found {
+		return api.SoftDeleteRecord{}, absentAccount{datastore.ErrNotFound}
+	}
+	datastore.AfterCommit(ctx, func() {
+		s.invalidateDirectoryEntry(updated.UUID, uid)
+	})
+	s.invalidateAccountSessions(ctx, updated.UUID)
+	return toSoftDeleteRecord(updated), nil
+}
+
+// HardDeleteAccount physically removes user-auths and all account-owned authentication/activity
+// records after cross-domain cleanup hooks have completed.
+func (s *Store) HardDeleteAccount(ctx context.Context, accountID string, uid int64) error {
+	if strings.TrimSpace(accountID) == "" {
+		return errors.New("invalid account id")
+	}
+	return s.DeleteAccountByUUID(ctx, accountID)
+}
+
+// ListDueSoftDeletePurges returns soft-deleted accounts whose scheduledPurgeAt has elapsed.
+func (s *Store) ListDueSoftDeletePurges(ctx context.Context, now int64, limit int) ([]api.Credentials, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[document](ctx, col,
+		datastore.And(
+			datastore.Eq("lifecycleState", access.LifecycleSoftDeleted),
+			datastore.Gt("scheduledPurgeAt", int64(0)),
+			datastore.Lte("scheduledPurgeAt", now),
+		),
+		datastore.WithSort(datastore.Asc("scheduledPurgeAt")),
+		datastore.WithLimit(int64(limit)),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.Credentials, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, api.Credentials(r))
+	}
+	return out, nil
+}
+
+// MarkCleanupCompleted records that all accounts.cleanup@1 hooks succeeded for an anonymized account.
+func (s *Store) MarkCleanupCompleted(ctx context.Context, accountID string, now int64) error {
+	if strings.TrimSpace(accountID) == "" {
+		return nil
+	}
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return err
+	}
+	_, err = col.UpdateOne(ctx, datastore.Eq("UUID", accountID), datastore.NewUpdate().Set("cleanupCompletedAt", now))
+	return err
+}
+
+// ListPendingAnonymizationCleanup returns anonymized accounts whose cleanup hooks failed on a prior attempt.
+func (s *Store) ListPendingAnonymizationCleanup(ctx context.Context, limit int) ([]string, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[struct {
+		UUID string `json:"UUID"`
+	}](ctx, col,
+		datastore.And(
+			datastore.Eq("lifecycleState", access.LifecycleAnonymized),
+			datastore.Or(
+				datastore.Eq("cleanupCompletedAt", nil),
+				datastore.Lte("cleanupCompletedAt", int64(0)),
+			),
+		),
+		datastore.WithLimit(int64(limit)),
+		datastore.WithProjection("UUID"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if r.UUID != "" {
+			out = append(out, r.UUID)
+		}
+	}
+	return out, nil
+}
+
+// CountActiveSuperAdmins returns the number of non-deleted, non-anonymized accounts holding super_admin.
+func (s *Store) CountActiveSuperAdmins(ctx context.Context) (int64, error) {
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return 0, err
+	}
+	docs, err := datastore.FindAll[struct {
+		Roles          []string `json:"roles"`
+		LifecycleState string   `json:"lifecycleState"`
+	}](ctx, col,
+		datastore.Nin("lifecycleState", access.LifecycleSoftDeleted, access.LifecycleAnonymized),
+		datastore.WithProjection("roles", "lifecycleState"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return 0, err
+	}
+	var count int64
+	for _, d := range docs {
+		for _, rn := range d.Roles {
+			if rn == "super_admin" {
+				count++
+				break
+			}
+		}
+	}
+	return count, nil
 }

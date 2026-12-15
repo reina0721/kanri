@@ -44,6 +44,17 @@ func Schemas() []datastore.SchemaSpec {
 					},
 				},
 				{
+					Name: "account_lifecycle_scheduled_purge",
+					Keys: []datastore.IndexKey{
+						{Field: "lifecycleState"},
+						{Field: "scheduledPurgeAt", KeyType: datastore.ValueNumber},
+					},
+				},
+				{
+					Name: "idx_user_auths_created_at",
+					Keys: []datastore.IndexKey{{Field: "userCreateDateTime", Desc: true, KeyType: datastore.ValueNumber}},
+				},
+				{
 					Name: "idx_user_auths_factor",
 					Keys: []datastore.IndexKey{{Field: "authenticatorType"}},
 				},

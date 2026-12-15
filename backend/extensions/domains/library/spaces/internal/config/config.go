@@ -24,6 +24,7 @@ type Settings struct {
 	ImportMaxFiles                int
 	ImportMaxDepth                int
 	RecentMaxPerUser              int
+	MaxSpacesPerUser              int
 }
 
 type rawSettings struct {
@@ -42,6 +43,7 @@ type rawSettings struct {
 	ImportMaxFiles                int   `json:"importMaxFiles"`
 	ImportMaxDepth                int   `json:"importMaxDepth"`
 	RecentMaxPerUser              int   `json:"recentMaxPerUser"`
+	MaxSpacesPerUser              int   `json:"maxSpacesPerUser"`
 }
 
 func Defaults() Settings {
@@ -61,6 +63,7 @@ func Defaults() Settings {
 		ImportMaxFiles:                5000,
 		ImportMaxDepth:                20,
 		RecentMaxPerUser:              100,
+		MaxSpacesPerUser:              0,
 	}
 }
 
@@ -82,6 +85,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		ImportMaxFiles:                d.ImportMaxFiles,
 		ImportMaxDepth:                d.ImportMaxDepth,
 		RecentMaxPerUser:              d.RecentMaxPerUser,
+		MaxSpacesPerUser:              d.MaxSpacesPerUser,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, rawDef)
 	out := Settings{
@@ -100,6 +104,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		ImportMaxFiles:                loaded.ImportMaxFiles,
 		ImportMaxDepth:                loaded.ImportMaxDepth,
 		RecentMaxPerUser:              loaded.RecentMaxPerUser,
+		MaxSpacesPerUser:              loaded.MaxSpacesPerUser,
 	}
 	if out.BatchMaxItems < 1 || out.BatchMaxItems > 2000 {
 		out.BatchMaxItems = d.BatchMaxItems
@@ -137,6 +142,9 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	if out.RecentMaxPerUser < 10 || out.RecentMaxPerUser > 500 {
 		out.RecentMaxPerUser = d.RecentMaxPerUser
 	}
+	if out.MaxSpacesPerUser < 0 || out.MaxSpacesPerUser > 10000 {
+		out.MaxSpacesPerUser = d.MaxSpacesPerUser
+	}
 	return out
 }
 
@@ -152,6 +160,7 @@ func Schema() runtimecfg.SchemaSpec {
 	minImportFiles, maxImportFiles := 10.0, 50000.0
 	minImportDepth, maxImportDepth := 1.0, 64.0
 	minRecent, maxRecent := 10.0, 500.0
+	minMaxSpaces, maxMaxSpaces := 0.0, 10000.0
 	return runtimecfg.SchemaSpec{
 		Namespace: Namespace,
 		Owner:     "domains.spaces",
@@ -171,6 +180,7 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "importMaxFiles", Type: runtimecfg.TypeInt, Default: 5000, Min: &minImportFiles, Max: &maxImportFiles, HotReload: true},
 			{Key: "importMaxDepth", Type: runtimecfg.TypeInt, Default: 20, Min: &minImportDepth, Max: &maxImportDepth, HotReload: true},
 			{Key: "recentMaxPerUser", Type: runtimecfg.TypeInt, Default: 100, Min: &minRecent, Max: &maxRecent, HotReload: true},
+			{Key: "maxSpacesPerUser", Type: runtimecfg.TypeInt, Default: 0, Min: &minMaxSpaces, Max: &maxMaxSpaces, HotReload: true, DescriptionKey: "library.spaces.maxSpacesPerUser"},
 		},
 	}
 }

@@ -77,6 +77,7 @@ func (w offboardWiper) WipeAllClientsForAccount(ctx context.Context, accountID s
 			"wipePolicy": cfg.RemoteWipePolicy,
 			"revokedAt":  now,
 		}); err == nil {
+			// Best-effort realtime notification; desktop clients also fail-closed on next API/heartbeat request.
 			_ = realtime.PublishUser(ctx, w.rt, accountID, "sync.client_revoked", payload)
 		}
 	}
@@ -138,9 +139,16 @@ func RegisterHTTP(in HTTPInputs) error {
 }
 
 type CleanupInputs struct {
-	Router  datastore.Router
-	Clock   clock.Source
-	Cleanup content.CleanupSink
+	Router     datastore.Router
+	Clock      clock.Source
+	Realtime   realtime.Publisher
+	RuntimeCfg runtimecfg.Reader
+	Cleanup    content.CleanupSink
+}
+
+type softDeleteSyncPolicy struct {
+	RevokeSyncClients     bool `json:"softDeleteRevokeSyncClients"`
+	RemoteWipeSyncClients bool `json:"softDeleteRemoteWipeSyncClients"`
 }
 
 func RegisterCleanup(in CleanupInputs) error {
@@ -148,10 +156,28 @@ func RegisterCleanup(in CleanupInputs) error {
 		return errors.New("domains.sync.cleanup requires datastore router")
 	}
 	st := store.New(in.Router.For(store.OwnerID))
+	wiper := offboardWiper{st: st, rt: in.Realtime, runtimeCfg: in.RuntimeCfg}
 	return in.Cleanup.AddCleanupHook(content.CleanupHook{
 		ID: "sync",
+		OnSoftDelete: func(ctx context.Context, accountID string) error {
+			def := softDeleteSyncPolicy{RevokeSyncClients: true, RemoteWipeSyncClients: false}
+			pol, _, err := runtimecfg.Load(ctx, in.RuntimeCfg, "security.login", def)
+			if err != nil {
+				pol = def
+			}
+			if !pol.RevokeSyncClients {
+				return nil
+			}
+			return wiper.WipeAllClientsForAccount(ctx, accountID, pol.RemoteWipeSyncClients, clock.Now(in.Clock).UnixMilli())
+		},
 		AnonymizeAccount: func(ctx context.Context, accountID string) error {
-			return st.RevokeAllClientsForAccount(ctx, accountID, clock.Now(in.Clock).UnixMilli())
+			return wiper.WipeAllClientsForAccount(ctx, accountID, false, clock.Now(in.Clock).UnixMilli())
+		},
+		PurgeAccount: func(ctx context.Context, accountID string) error {
+			if err := wiper.WipeAllClientsForAccount(ctx, accountID, true, clock.Now(in.Clock).UnixMilli()); err != nil {
+				return err
+			}
+			return st.PurgeAccountClients(ctx, accountID)
 		},
 	})
 }

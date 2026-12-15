@@ -19,10 +19,13 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { uploadAsset } from '@/lib/api/assets'
 import { mapApiError } from '@/lib/api/errors'
 import * as templatesAPI from '@/lib/api/templates'
 import type { DocTemplate, LifecycleStatus } from '@/lib/api/types'
-import { FileCode2, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useFileDropPaste } from '@/lib/upload/fileDropPaste'
+import { attachmentMarkdown } from '@/features/editor/attachmentMarkdown'
+import { FileCode2, Loader2, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -55,6 +58,55 @@ export function ManageTemplatesDialog({
   const [defaultTags, setDefaultTags] = useState('')
   const [defaultLifecycle, setDefaultLifecycle] = useState<'' | LifecycleStatus>('')
   const [content, setContent] = useState('')
+  const [uploadingAsset, setUploadingAsset] = useState(false)
+
+  const handleTemplateFiles = useCallback(
+    async (files: File[]) => {
+      for (const file of files) {
+        const lower = file.name.toLowerCase()
+        if (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt') || file.type === 'text/markdown' || file.type === 'text/plain') {
+          try {
+            const text = await file.text()
+            setContent(text)
+            if (!name.trim()) {
+              setName(file.name.replace(/\.(md|markdown|txt)$/i, ''))
+            }
+            if (!defaultFilename.trim()) {
+              setDefaultFilename(file.name)
+            }
+            toast.success(t('upload.importedTextFile', { filename: file.name }))
+          } catch {
+            toast.error(t('upload.uploadFailed', { filename: file.name }))
+          }
+        } else if (file.type.startsWith('image/') && spaceId) {
+          setUploadingAsset(true)
+          try {
+            const res = await uploadAsset({ spaceId }, file)
+            const md = attachmentMarkdown(res.name, file.type, res.file)
+            setContent((prev) => (prev ? `${prev}\n${md}\n` : `${md}\n`))
+            toast.success(t('upload.uploadedFile', { filename: res.name }))
+          } catch (err) {
+            toast.error(mapApiError(err, t('upload.uploadFailed', { filename: file.name })).message)
+          } finally {
+            setUploadingAsset(false)
+          }
+        } else {
+          toast.error(t('upload.unsupportedType', { filename: file.name }))
+        }
+      }
+    },
+    [spaceId, name, defaultFilename, t],
+  )
+
+  const {
+    dragActive: contentDragActive,
+    dropHandlers: contentDropHandlers,
+    pasteHandler: contentPasteHandler,
+  } = useFileDropPaste({
+    disabled: saving || uploadingAsset,
+    maxFiles: 3,
+    onFiles: (files) => void handleTemplateFiles(files),
+  })
 
   const resetForm = () => {
     setEditing(null)
@@ -353,13 +405,30 @@ export function ManageTemplatesDialog({
                     ))}
                   </div>
                 </div>
-                <Textarea
-                  id="manage-tpl-content"
-                  value={content}
-                  onChange={(e) => setContent(e.target.value)}
-                  rows={8}
-                  className="font-mono text-xs"
-                />
+                <div
+                  className={`relative rounded-md transition-colors ${
+                    contentDragActive ? 'ring-2 ring-primary' : ''
+                  }`}
+                  {...contentDropHandlers}
+                  onPaste={contentPasteHandler}
+                >
+                  <Textarea
+                    id="manage-tpl-content"
+                    value={content}
+                    onChange={(e) => setContent(e.target.value)}
+                    rows={8}
+                    className="font-mono text-xs"
+                  />
+                  {contentDragActive && (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-md border-2 border-dashed border-primary bg-primary/10 text-xs font-medium text-primary">
+                      <Upload className="mr-1.5 size-3.5" />
+                      {t('upload.dropTemplateFileHint')}
+                    </div>
+                  )}
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {t('upload.dropTemplateFileHint')}
+                </p>
               </div>
 
               <div className="flex justify-end gap-2">

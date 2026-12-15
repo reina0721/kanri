@@ -2,6 +2,7 @@ import { AclDrawer } from '@/features/acl/AclDrawer'
 import { AiAssistantDrawer } from '@/features/ai/AiAssistantDrawer'
 import { ApprovalsDrawer } from '@/features/approvals/ApprovalsDrawer'
 import { CommentsDrawer } from '@/features/comments/CommentsDrawer'
+import { FeedbackDrawer } from '@/features/feedback/FeedbackDrawer'
 import { HistoryDrawer } from '@/features/history/HistoryDrawer'
 import { NotificationsDrawer } from '@/features/notifications/NotificationsDrawer'
 import { ShareModal } from '@/features/shares/ShareModal'
@@ -59,6 +60,14 @@ export function KanriDrawerHost() {
       )}
       {active.type === 'ai' && (
         <AiAssistantDrawer open spaceId={active.spaceId} onClose={close} />
+      )}
+      {active.type === 'feedback' && (
+        <FeedbackDrawer
+          open
+          initialTab={active.initialTab}
+          initialFeedbackId={active.feedbackId}
+          onClose={close}
+        />
       )}
     </>
   )

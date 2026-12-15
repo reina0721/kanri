@@ -17,6 +17,8 @@
   "rbac.perm_users_read": "查看员工账号和审计记录",
   "rbac.perm_users_create": "直接开通员工账号",
   "rbac.perm_users_write": "创建、限制、解锁和管理员工账号",
+  "rbac.perm_users_delete": "后台软删除与恢复员工账号",
+  "rbac.perm_users_purge": "不可逆物理硬删除员工账号（需提权会话）",
   "rbac.perm_accounts_moderate": "对员工账号禁言、封禁、恢复、解锁或强制登出",
   "rbac.perm_invitations_read": "查询注册邀请码状态",
   "rbac.perm_invitations_write": "签发与禁用邀请码",
@@ -33,6 +35,7 @@
   "rbac.perm_spaces_read": "查看空间与跨空间访问控制审计记录",
   "rbac.perm_spaces_write": "管理空间并撤销员工的访问控制规则",
   "rbac.perm_spaces_override_acl": "允许平台管理员在交互式会话中跳过访问控制规则",
+  "rbac.perm_spaces_create": "在工作台创建新的资料空间（仓库）",
   "rbac.perm_acl_presets_write": "创建、修改和删除访问控制权限模板",
   "rbac.perm_dlp_read": "查看数据泄露防护状态与策略",
   "rbac.perm_dlp_write": "管理数据泄露防护策略",
@@ -61,5 +64,6 @@
   "rbac.perm_cluster_read": "查看集群节点和子系统健康检查",
   "rbac.perm_maintenance_read": "运行只读数据维护检查并查看诊断报告",
   "rbac.perm_maintenance_write": "执行数据修复和保留期清理",
-  "rbac.role_super_admin": "拥有全部控制台管理权限的内置平台管理员角色。"
+  "rbac.role_super_admin": "拥有全部控制台管理权限的内置平台管理员角色。",
+  "rbac.role_user": "内置普通用户默认角色，默认不包含空间创建权限，可在控制台按需动态调整。"
 }

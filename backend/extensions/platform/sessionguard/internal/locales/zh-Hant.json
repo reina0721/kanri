@@ -9,6 +9,7 @@
   "auth.account_muted": "此帳號目前處於禁言狀態，無法執行此操作。",
   "auth.account_muted_until": "此帳號已被禁言至 {until}，無法執行此操作。",
   "auth.account_deactivating": "此帳號目前處於註銷冷靜期凍結狀態，請透過重新啟用流程恢復存取。",
+  "auth.account_deleted": "此帳號已被管理員刪除，無法繼續存取。",
   "auth.account_memorialized": "此帳號處於紀念保護狀態，已永久鎖定登入與修改操作。",
   "auth.age_restricted": "存取此分級內容需要完成成年人實名核驗。",
   "auth.youth_curfew": "目前處於青少年模式夜間宵禁時段，暫時無法存取。",

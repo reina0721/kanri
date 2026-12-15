@@ -3,6 +3,7 @@ import { useDesignModeStore } from '@/features/designtoggle/designmode'
 import { SearchSnippet } from '@/features/search/SearchSnippet'
 import * as bookmarksAPI from '@/lib/api/bookmarks'
 import { useDebounce } from '@/lib/useDebounce'
+import { useDrawersStore } from '@/stores/drawers'
 import { useFavoritesStore } from '@/stores/favorites'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
@@ -15,6 +16,7 @@ import {
   FolderKanban,
   Home,
   Loader2,
+  MessageSquarePlus,
   Moon,
   Search,
   Settings,
@@ -38,6 +40,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
   const favorites = useFavoritesStore((s) => s.items)
   const debounceMs = useSiteConfigStore((s) => s.config.portal.searchDebounceMs || 250)
+  const feedbackEnabled = useSiteConfigStore((s) =>
+    Boolean(s.config.features.feedbackEnabled ?? s.config.feedback?.enabled),
+  )
+  const openFeedback = useDrawersStore((s) => s.openFeedback)
   const designMode = useDesignModeStore((s) => s.mode)
   const setDesignMode = useDesignModeStore((s) => s.setMode)
 
@@ -320,6 +326,16 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 <Settings className="size-4 text-muted-foreground" />
                 <span>{t('commandPalette.goSettings')}</span>
               </Command.Item>
+              {feedbackEnabled && (
+                <Command.Item
+                  value="action-feedback"
+                  onSelect={() => runAndClose(() => openFeedback('submit'))}
+                  className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm aria-selected:bg-accent"
+                >
+                  <MessageSquarePlus className="size-4 text-muted-foreground" />
+                  <span>{t('feedback.drawerTitle')}</span>
+                </Command.Item>
+              )}
               <Command.Item
                 value="action-theme"
                 onSelect={() =>

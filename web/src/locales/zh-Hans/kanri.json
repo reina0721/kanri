@@ -33,7 +33,9 @@
     "no": "否",
     "unknownError": "操作失败，请稍后重试",
     "loadMore": "加载更多",
-    "clear": "清空"
+    "clear": "清空",
+    "remove": "移除",
+    "download": "下载"
   },
   "errors": {
     "nodeLocked": "该文件当前正被其他同事锁定编辑，请稍后再试。",
@@ -46,7 +48,15 @@
     "batchLimitExceeded": "单次批量选择的项目数量超出上限，请减少数量后重试。",
     "zipLimitExceeded": "所选文件超出压缩包文件数或总大小限制。",
     "selfApprovalDenied": "不能审批自己提交的请求，请邀请其他审核人处理。",
-    "approvalAlreadyDecided": "该审批请求已完成处理。"
+    "approvalAlreadyDecided": "该审批请求已完成处理。",
+    "spaceCreateForbidden": "您当前没有创建知识库仓库的权限，请联系管理员授予权限。",
+    "spaceUserQuotaExceeded": "您创建的知识库仓库数量已达到管理员设置的个人配额上限。",
+    "accountDeleted": "该账号已被删除，无法登录。",
+    "feedbackDisabled": "管理员当前已关闭意见反馈功能。",
+    "feedbackRateLimited": "您已达到每小时反馈提交上限，请稍后再试。",
+    "attachmentQuarantined": "该附件已被安全扫描拦截。",
+    "attachmentInvalid": "附件无效、格式不受支持或超出大小限制。",
+    "feedbackClosed": "该反馈工单已关闭，无法继续回复。"
   },
   "auth": {
     "title": "登录 {{brand}}",
@@ -149,6 +159,7 @@
     "createSpace": "新建资料空间",
     "noSpaces": "当前暂无可访问的资料空间",
     "noSpacesDesc": "请联系管理员为您分配资料空间权限，或创建一个新的资料空间。",
+    "noSpacesDescNoCreate": "请联系管理员为您分配知识库仓库访问权限。",
     "selectSpace": "切换资料空间",
     "spaceSettings": "空间设置",
     "spaceAcl": "空间权限",
@@ -256,7 +267,20 @@
     "storageFull": "文件存储服务器磁盘空间不足或已达到容量配额上限（{{detail}}）。",
     "storageThrottled": "文件存储服务器触发限流，请稍后重试。",
     "storageTimeout": "网关或文件存储服务器写入/合片超时，请重试或在管理控制台调大 storage.quotas.uploadTimeoutSeconds。",
-    "proxyPayloadTooLarge": "上传被反向代理或文件服务器以 HTTP 413（请求体过大）拒绝，请检查代理最大请求体限制与存储策略。"
+    "proxyPayloadTooLarge": "上传被反向代理或文件服务器以 HTTP 413（请求体过大）拒绝，请检查代理最大请求体限制与存储策略。",
+    "maxAttachmentsReached": "最多可添加 {{max}} 个附件。",
+    "batchTruncated": "超出附件数量上限，仅保留前 {{max}} 个文件。",
+    "unsupportedType": "不支持的文件类型：{{filename}}",
+    "fileTooLarge": "{{filename}} 超出最大体积限制（{{maxSize}}）。",
+    "uploadFailed": "{{filename}} 上传失败",
+    "dropHere": "释放文件以添加为附件",
+    "dropOrPasteCompact": "拖拽或粘贴附件（最多 {{max}} 个，单个 ≤ {{maxMb}} MB）",
+    "dropOrPasteHint": "支持拖拽文件、直接粘贴截图（Ctrl+V）或点击选取（最多 {{max}} 个，单个 ≤ {{maxMb}} MB）",
+    "attachFileBtn": "添加附件",
+    "importedTextFile": "已从 {{filename}} 导入内容",
+    "uploadedFile": "已上传 {{filename}}",
+    "dropTemplateFileHint": "提示：可拖入 .md/.txt 文件自动填充模板内容，或直接粘贴/拖入图片自动上传插入。",
+    "dropZipHint": "可将 .zip 压缩包直接拖拽到此处，或点击上方选择文件。"
   },
   "viewer": {
     "streamDenied": "预览链接已过期或无权访问。",
@@ -668,6 +692,7 @@
     "securityTab": "账号安全",
     "tokensTab": "个人访问令牌",
     "devicesTab": "已关联桌面客户端",
+    "registeredAt": "注册时间",
     "avatarTitle": "个人头像",
     "avatarUpload": "上传新头像",
     "avatarUploading": "上传中...",
@@ -1151,6 +1176,11 @@
       },
       "lock": {
         "force_unlocked": "文档锁被强制解除"
+      },
+      "feedback": {
+        "submitted": "收到新意见反馈",
+        "replied": "意见反馈新回复",
+        "status_changed": "意见反馈状态变更"
       }
     }
   },
@@ -1377,5 +1407,50 @@
     "summaryHeading": "AI 摘要",
     "assistDoneToast": "AI 辅助内容已应用",
     "tagsAppliedToast": "已应用 {{count}} 个推荐标签"
+  },
+  "feedback": {
+    "navLabel": "意见反馈",
+    "drawerTitle": "意见与反馈",
+    "drawerSubtitle": "提交问题报告、功能建议，并追踪管理员回复进度",
+    "tabSubmit": "提交反馈",
+    "tabMine": "我的反馈",
+    "statusFilterLabel": "按状态筛选反馈",
+    "statusAll": "全部状态",
+    "categoryLabel": "反馈分类",
+    "titleLabel": "标题",
+    "titlePlaceholder": "简要概括您遇到的问题或建议",
+    "descriptionLabel": "详细描述",
+    "descriptionPlaceholder": "请描述具体现象、复现步骤或期望效果…（支持直接 Ctrl+V 粘贴截图）",
+    "attachmentsLabel": "附件与截图",
+    "includeContextLabel": "附带脱敏的页面路径与浏览器环境信息",
+    "contextPreview": "页面：{{page}} · 语言：{{locale}} · 视口：{{viewport}}（已自动剔除 URL 查询参数与凭据）",
+    "submitBtn": "提交反馈",
+    "submittedToast": "反馈 {{code}} 已提交，感谢您的宝贵意见！",
+    "emptyMine": "您还没有提交过意见反馈。",
+    "replyCount": "{{count}} 条回复",
+    "backToList": "返回列表",
+    "supportTeam": "管理员团队",
+    "youLabel": "我",
+    "adminBadge": "官方",
+    "closedNoReplyHint": "该反馈已关闭，如需继续沟通请提交新的反馈。",
+    "replyPlaceholder": "输入补充说明，或直接粘贴截图…",
+    "sendReplyBtn": "发送回复",
+    "replySentToast": "回复已发送",
+    "category": {
+      "bug": "问题缺陷",
+      "feature": "功能建议",
+      "ux": "体验优化",
+      "performance": "性能问题",
+      "security": "安全问题",
+      "other": "其他"
+    },
+    "status": {
+      "open": "待处理",
+      "triaging": "评估中",
+      "in_progress": "处理中",
+      "resolved": "已解决",
+      "closed": "已关闭",
+      "wont_fix": "不予处理"
+    }
   }
 }

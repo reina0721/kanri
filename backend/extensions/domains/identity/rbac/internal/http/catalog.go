@@ -8,14 +8,23 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/locales"
 )
 
+func localizedPermissionKey(code string) (string, bool) {
+	for _, p := range builtin.Permissions() {
+		if p.Code == code {
+			return p.DescriptionKey, true
+		}
+	}
+	if code == "spaces.create" {
+		return "rbac.perm_spaces_create", true
+	}
+	return "", false
+}
+
 func toPermissionData(accepted []string, r api.PermissionRecord) PermissionData {
 	// A user-created permission may reuse a built-in code after its seed row was removed.
 	if r.PermissionID == builtin.PermissionID(r.Code) {
-		for _, p := range builtin.Permissions() {
-			if p.Code == r.Code {
-				_, r.Description = locales.Catalog().Render(accepted, p.DescriptionKey, nil)
-				break
-			}
+		if key, ok := localizedPermissionKey(r.Code); ok {
+			_, r.Description = locales.Catalog().Render(accepted, key, nil)
 		}
 	}
 	return PermissionData{
@@ -33,6 +42,8 @@ func toPermissionData(accepted []string, r api.PermissionRecord) PermissionData 
 func toRoleData(accepted []string, r api.RoleRecord) RoleData {
 	if r.RoleID == builtin.SuperAdminID && r.Name == builtin.SuperAdminName {
 		_, r.Description = locales.Catalog().Render(accepted, builtin.SuperAdminDescription, nil)
+	} else if r.RoleID == builtin.DefaultUserRoleID && r.Name == builtin.DefaultUserRoleName && strings.TrimSpace(r.Description) == "" {
+		_, r.Description = locales.Catalog().Render(accepted, builtin.DefaultUserRoleDescription, nil)
 	}
 	perms := r.Permissions
 	if perms == nil {
@@ -59,6 +70,9 @@ func matchingPermissionIDs(accepted []string, query string) []string {
 		if descriptionMatches(accepted, query, p.DescriptionKey) {
 			ids = append(ids, builtin.PermissionID(p.Code))
 		}
+	}
+	if descriptionMatches(accepted, query, "rbac.perm_spaces_create") {
+		ids = append(ids, builtin.PermissionID("spaces.create"))
 	}
 	return ids
 }

@@ -30,6 +30,13 @@ type SecurityOperations interface {
 	Unmemorialize(context.Context, access.Principal, int64) (api.MemorialRecord, error)
 }
 
+type AdminLifecycleOperations interface {
+	AdminSoftDelete(context.Context, access.Principal, int64, string) (api.SoftDeleteRecord, error)
+	AdminRestore(context.Context, access.Principal, int64) (api.SoftDeleteRecord, error)
+	AdminHardDelete(context.Context, access.Principal, int64, string, string) (api.HardDeleteResult, error)
+	BulkSoftDelete(context.Context, access.Principal, []int64, string) (api.BulkUserOpResult, error)
+}
+
 type AnalyticsGovernanceOperations interface {
 	GetActivityAnalytics(context.Context, int) (api.ActivityAnalytics, error)
 	GetSecurityPosture(context.Context, int) (api.SecurityPosture, error)
@@ -90,6 +97,10 @@ func RegisterSecurity(routes transport.Routes, acts SecurityActions, guard Guard
 		{"POST", "/api/v1/auth/deactivation/cancel", "", e.cancelDeactivation()},
 		{"POST", "/api/v1/admin/users/{uid}/memorialize", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.memorialize)},
 		{"DELETE", "/api/v1/admin/users/{uid}/memorialize", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.unmemorialize)},
+		{"DELETE", "/api/v1/admin/users/{uid}", "admin.users.delete", guard.RequirePermission("admin.users.delete", e.softDeleteUser)},
+		{"POST", "/api/v1/admin/users/{uid}/restore", "admin.users.delete", guard.RequirePermission("admin.users.delete", e.restoreUser)},
+		{"DELETE", "/api/v1/admin/users/{uid}/purge", "admin.users.purge", requireBearerOrPerm("admin.users.purge", e.hardDeleteUser)},
+		{"POST", "/api/v1/admin/users/bulk-soft-delete", "admin.users.delete", guard.RequirePermission("admin.users.delete", e.bulkSoftDeleteUsers)},
 		{"GET", "/api/v1/admin/analytics/activity", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminActivityAnalytics)},
 		{"GET", "/api/v1/admin/security/posture", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminSecurityPosture)},
 		{"GET", "/api/v1/admin/sessions", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminListOrgSessions)},
@@ -308,6 +319,8 @@ func (e securityEndpoints) requestDeactivation(w stdhttp.ResponseWriter, r *stdh
 		e.writeError(w, r, stdhttp.StatusConflict, "accounts.already_deactivating", nil)
 	case session.DeactivationMemorialized:
 		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.account_memorialized", nil)
+	case session.DeactivationLegalHold:
+		e.writeError(w, r, stdhttp.StatusLocked, "accounts.legal_hold_active", nil)
 	default:
 		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
 	}
@@ -589,4 +602,165 @@ func (e securityEndpoints) adminBulkRevokeOrgSessions(w stdhttp.ResponseWriter, 
 		return
 	}
 	e.responder.OK(w, r, map[string]any{"revokedCount": res.RevokedCount})
+}
+
+func toSoftDeleteData(r api.SoftDeleteRecord) SoftDeleteData {
+	return SoftDeleteData{
+		AccountID:        r.AccountID,
+		UID:              r.UID,
+		LifecycleState:   r.LifecycleState,
+		DeletedAt:        formatOptionalMillis(r.DeletedAt),
+		DeletedBy:        r.DeletedBy,
+		DeleteReason:     r.DeleteReason,
+		ScheduledPurgeAt: formatOptionalMillis(r.ScheduledPurgeAt),
+	}
+}
+
+func (e securityEndpoints) softDeleteUser(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ops, ok := e.ops.(AdminLifecycleOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
+	if err != nil || uid <= 0 {
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		return
+	}
+	var in SoftDeleteUserRequest
+	if r.ContentLength != 0 && r.Body != nil {
+		if !e.responder.Decode(w, r, &in) {
+			return
+		}
+	}
+	res, err := ops.AdminSoftDelete(r.Context(), actor, uid, in.Reason)
+	if err != nil {
+		switch {
+		case errors.Is(err, session.ErrInvalidPolicyInput):
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		case errors.Is(err, session.ErrCannotDeleteSelf):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.cannot_delete_self", nil)
+		case errors.Is(err, session.ErrLastSuperAdmin):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.last_super_admin", nil)
+		case errors.Is(err, session.ErrAccountMemorialized):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.account_memorialized", nil)
+		case errors.Is(err, session.ErrAlreadySoftDeleted):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.already_soft_deleted", nil)
+		case api.IsMissing(err):
+			e.writeError(w, r, stdhttp.StatusNotFound, "accounts.account_not_found", nil)
+		default:
+			e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		}
+		return
+	}
+	e.responder.OK(w, r, toSoftDeleteData(res))
+}
+
+func (e securityEndpoints) restoreUser(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ops, ok := e.ops.(AdminLifecycleOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
+	if err != nil || uid <= 0 {
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		return
+	}
+	res, err := ops.AdminRestore(r.Context(), actor, uid)
+	if err != nil {
+		switch {
+		case errors.Is(err, session.ErrInvalidPolicyInput):
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		case errors.Is(err, session.ErrNotSoftDeleted):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.not_soft_deleted", nil)
+		case api.IsMissing(err):
+			e.writeError(w, r, stdhttp.StatusNotFound, "accounts.account_not_found", nil)
+		default:
+			e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		}
+		return
+	}
+	e.responder.OK(w, r, toSoftDeleteData(res))
+}
+
+func (e securityEndpoints) hardDeleteUser(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ops, ok := e.ops.(AdminLifecycleOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
+	if err != nil || uid <= 0 {
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		return
+	}
+	var in HardDeleteUserRequest
+	if r.ContentLength != 0 && r.Body != nil {
+		if !e.responder.Decode(w, r, &in) {
+			return
+		}
+	}
+	res, err := ops.AdminHardDelete(r.Context(), actor, uid, in.Reason, in.ConfirmUsername)
+	if err != nil {
+		switch {
+		case errors.Is(err, session.ErrInvalidPolicyInput):
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		case errors.Is(err, session.ErrConfirmUsernameMismatch):
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.confirm_username_mismatch", nil)
+		case errors.Is(err, session.ErrHardDeleteDisabled):
+			e.writeError(w, r, stdhttp.StatusForbidden, "accounts.hard_delete_disabled", nil)
+		case errors.Is(err, session.ErrCannotDeleteSelf):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.cannot_delete_self", nil)
+		case errors.Is(err, session.ErrLastSuperAdmin):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.last_super_admin", nil)
+		case errors.Is(err, session.ErrAccountMemorialized):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.account_memorialized", nil)
+		case errors.Is(err, session.ErrSoftDeleteRequired):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.soft_delete_required", nil)
+		case errors.Is(err, session.ErrLegalHoldActive):
+			e.writeError(w, r, stdhttp.StatusLocked, "accounts.legal_hold_active", nil)
+		case api.IsMissing(err):
+			e.writeError(w, r, stdhttp.StatusNotFound, "accounts.account_not_found", nil)
+		default:
+			e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		}
+		return
+	}
+	e.responder.OK(w, r, HardDeleteData{
+		AccountID: res.AccountID,
+		UID:       res.UID,
+		Purged:    res.Purged,
+	})
+}
+
+func (e securityEndpoints) bulkSoftDeleteUsers(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ops, ok := e.ops.(AdminLifecycleOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	var in BulkSoftDeleteRequest
+	if !e.responder.Decode(w, r, &in) {
+		return
+	}
+	res, err := ops.BulkSoftDelete(r.Context(), actor, in.UIDs, in.Reason)
+	if err != nil {
+		var limitErr session.BatchLimitError
+		if errors.As(err, &limitErr) {
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.batch_limit_exceeded", map[string]any{"max": limitErr.Max})
+			return
+		}
+		if errors.Is(err, session.ErrInvalidBulkInput) {
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+			return
+		}
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	e.responder.OK(w, r, toBulkUserOpData(res))
 }

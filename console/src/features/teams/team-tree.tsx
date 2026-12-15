@@ -11,7 +11,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
-import { Building2, GripVertical, Pencil, Trash2, Users } from 'lucide-react'
+import { Building2, GripVertical, Landmark, Pencil, Trash2, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type * as adminAPI from '@/lib/admin-api'
 import { cn } from '@/lib/utils'
@@ -100,14 +100,20 @@ function DraggableTeamRow({
         >
           <GripVertical className='size-3.5' />
         </button>
-        {team.kind === 'department' ? (
+        {team.kind === 'organization' ? (
+          <Landmark className='size-4 shrink-0 text-primary' />
+        ) : team.kind === 'department' ? (
           <Building2 className='size-4 shrink-0' />
         ) : (
           <Users className='size-4 shrink-0' />
         )}
         <span className='truncate'>{team.name}</span>
         <Badge variant='outline' className='text-[10px]'>
-          {team.kind === 'department' ? t('teams.department') : t('teams.group')}
+          {team.kind === 'organization'
+            ? t('teams.organization')
+            : team.kind === 'department'
+              ? t('teams.department')
+              : t('teams.group')}
         </Badge>
       </div>
       <div className='flex shrink-0 items-center gap-0.5'>
@@ -223,7 +229,9 @@ export function TeamTree({
       <DragOverlay>
         {activeTeam ? (
           <div className='flex items-center gap-2 rounded-md border bg-popover px-3 py-1.5 text-sm font-medium shadow-md'>
-            {activeTeam.kind === 'department' ? (
+            {activeTeam.kind === 'organization' ? (
+              <Landmark className='size-4 text-primary' />
+            ) : activeTeam.kind === 'department' ? (
               <Building2 className='size-4 text-primary' />
             ) : (
               <Users className='size-4 text-primary' />

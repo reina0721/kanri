@@ -57,7 +57,8 @@
     "dlp": "DLP 安全策略中心",
     "webhooks": "事件 Webhook",
     "identity": "企業身分與 SSO",
-    "ai": "AI 知識引擎"
+    "ai": "AI 知識引擎",
+    "feedback": "使用者意見回饋"
   },
   "common": {
     "create": "建立",
@@ -77,7 +78,12 @@
     "prevPage": "上一頁",
     "nextPage": "下一頁",
     "paginationSummary": "第 {{page}} 頁 · 共 {{total}} 筆記錄",
-    "clear": "清除"
+    "clear": "清除",
+    "add": "新增",
+    "optional": "可選",
+    "required": "必填",
+    "copied": "已複製",
+    "selectAll": "全選"
   },
   "auth": {
     "signInTitle": "管理員登入",
@@ -196,7 +202,8 @@
       "revokeInactiveTitle": "批次清理不活躍工作階段",
       "revokeInactiveDesc": "強制終止超過指定小時數未活躍的所有工作階段（保留目前工作階段）。",
       "inactiveHoursLabel": "不活躍時長門檻（小時）"
-    }
+    },
+    "openFeedbackCard": "待處理回饋"
   },
   "users": {
     "title": "員工與帳號治理",
@@ -282,7 +289,12 @@
       "memorializeBtn": "設為紀念保護",
       "unmemorializeBtn": "恢復活躍狀態",
       "memorializeDone": "帳號已進入紀念保護狀態",
-      "unmemorializeDone": "帳號已恢復為活躍狀態"
+      "unmemorializeDone": "帳號已恢復為活躍狀態",
+      "lifecycleState": "生命週期",
+      "deletedAt": "軟刪除時間",
+      "scheduledPurgeAt": "排程清理時間",
+      "deletionTitle": "帳號軟刪除與徹底清除",
+      "deletionDesc": "軟刪除會將帳號移入資源回收筒並立即中斷線上工作階段，後續可還原；永久硬刪除需高權限驗證，將不可逆地物理清除帳號憑證與個人資料。"
     },
     "csv": {
       "title": "批次匯入員工 (CSV)",
@@ -303,7 +315,8 @@
       "errUsername": "使用者名稱過短",
       "errPassword": "密碼少於 8 字元",
       "errDuplicateEmail": "CSV 內信箱重複",
-      "errDuplicateUsername": "CSV 內使用者名稱重複"
+      "errDuplicateUsername": "CSV 內使用者名稱重複",
+      "dropHint": "也可以將 .csv 檔案直接拖曳至此輸入框匯入。"
     },
     "offboardWizard": {
       "title": "員工離職安全回收 · {{name}}",
@@ -368,7 +381,10 @@
       "logoutElevatedDesc": "批次強制登出需要解鎖高權限 Sudo Bearer 權杖。",
       "resultToast": "批次作業完成：成功 {{succeeded}} 項，失敗 {{failed}} 項",
       "logoutDoneToast": "已強制登出 {{count}} 個帳號的活躍工作階段",
-      "exportSelectedDone": "已匯出 {{count}} 個已選帳號為 CSV"
+      "exportSelectedDone": "已匯出 {{count}} 個已選帳號為 CSV",
+      "softDeleteBtn": "批次軟刪除",
+      "softDeleteConfirmTitle": "批次軟刪除已選帳號",
+      "softDeleteConfirmDesc": "確定將已選的 {{count}} 個帳號移入資源回收筒嗎？其線上工作階段與權杖將立即失效，後續仍可還原。"
     },
     "export": {
       "dialogTitle": "匯出驗證使用者 CSV",
@@ -378,7 +394,40 @@
       "successToast": "已匯出 {{count}} 位使用者（SHA-256：{{sha256}}...）",
       "bannerTitle": "已匯出 {{file}}（共 {{count}} 筆紀錄）"
     },
-    "statusMemorialized": "紀念保護"
+    "statusMemorialized": "紀念保護",
+    "statusDeactivating": "註銷冷靜期",
+    "statusSoftDeleted": "已刪除（回收筒）",
+    "statusAnonymized": "已匿名註銷",
+    "filterIncludeDeleted": "全部（含已刪除）",
+    "registeredAtCol": "註冊時間",
+    "teamsLabel": "所屬組織 / 部門",
+    "teamsPlaceholder": "搜尋並選擇組織或部門...",
+    "teamRequiredError": "依據目前安全原則，建立使用者時必須至少選擇一個組織或部門。",
+    "defaultRoleHint": "留空將自動授予安全原則中設定的預設角色（預設：user，一般使用者預設無倉庫建立權限）。",
+    "softDelete": {
+      "btn": "軟刪除",
+      "confirmTitle": "移入帳號資源回收筒（軟刪除）",
+      "confirmDesc": "確定軟刪除 {{name}} 嗎？系統將立即登出工作階段、撤銷權杖並釋放文件鎖，後續仍可在徹底清理前還原。",
+      "reasonLabel": "刪除原因",
+      "reasonPlaceholder": "可選：填寫離職或清理原因...",
+      "successToast": "帳號已移入資源回收筒"
+    },
+    "restore": {
+      "btn": "還原",
+      "confirmTitle": "還原已軟刪除的帳號",
+      "confirmDesc": "確定將 {{name}} 還原為活躍狀態嗎？還原後使用者可重新登入，原有組織、部門與角色維持不變。",
+      "successToast": "帳號已還原為活躍狀態"
+    },
+    "purge": {
+      "btn": "徹底硬刪除",
+      "dialogTitle": "永久物理清除帳號 · {{name}}",
+      "dialogDesc": "此操作不可逆！系統將物理刪除該帳號的憑證、資料、MFA/通行金鑰、工作階段、PAT 與成員歸屬（保留歷史文件與稽核歸因）。",
+      "elevatedDesc": "執行永久硬刪除前，必須先通過高權限 Sudo Bearer 身分驗證。",
+      "confirmUsernameLabel": "請輸入目標使用者名稱「{{username}}」以確認永久清除",
+      "reasonPlaceholder": "填寫合規或離職徹底清理原因...",
+      "confirmBtn": "永久物理清除帳號",
+      "successToast": "帳號已徹底物理刪除"
+    }
   },
   "teams": {
     "title": "組織架構與部門團隊",
@@ -387,6 +436,7 @@
     "name": "名稱",
     "slug": "唯一識別碼 (Slug)",
     "kind": "類型",
+    "kindOrganization": "組織 (organization)",
     "kindDepartment": "行政部門 (department)",
     "kindGroup": "專案群組 (group)",
     "parentTeam": "上層部門",
@@ -396,6 +446,7 @@
     "selectUser": "選擇員工",
     "removeMember": "移除",
     "selectTeamHint": "請在左側選擇部門或團隊以管理成員",
+    "organization": "組織",
     "department": "部門",
     "group": "群組",
     "treeCardDesc": "支援拖曳部門或專案組至其他節點，快速調整組織樹層級。",
@@ -517,7 +568,8 @@
       "defaultTagsLabel": "預設標籤（逗號分隔）",
       "bodyLabel": "Markdown 本文內容",
       "variablesHint": "支援變數預留位置：{{title}}、{{date}}、{{author}}。",
-      "deleteConfirm": "確認刪除全域文件範本 \"{{name}}\"？"
+      "deleteConfirm": "確認刪除全域文件範本 \"{{name}}\"？",
+      "dropFileHint": "可將 .md / .txt 檔案直接拖入內文框載入內容。"
     },
     "defaultSensitivityLabel": "預設機密標籤",
     "noSensitivityLabel": "無（不設定預設標籤）"
@@ -703,12 +755,14 @@
     "configurePermsTitle": "為角色「{{role}}」設定後台權限",
     "configurePermsDesc": "依模組勾選該角色允許存取的控制台 API 權限，儲存後立即生效。",
     "builtinProtected": "內建超級管理員",
+    "builtinDefaultUser": "內建預設一般使用者",
     "superAdminAllPerms": "內建超級管理員自動擁有全平台所有後台權限",
     "noPermsBound": "尚未綁定任何權限（請點擊「設定權限」分配）",
     "permsSaved": "角色權限已儲存並立即生效",
     "selectGroup": "全選本組",
     "unselectGroup": "取消本組",
     "groups": {
+      "workspace": "工作區基礎能力",
       "users": "員工帳號與邀請碼",
       "teams": "組織與部門團隊",
       "spaces": "資料空間與權限範本",
@@ -718,12 +772,16 @@
       "storage": "儲存拓撲管理",
       "system": "系統設定、更新與金鑰",
       "other": "其他自訂權限",
-      "ops": "任務、叢集與資料維護"
+      "ops": "任務、叢集與資料維護",
+      "collaboration": "協作與意見回饋"
     },
     "permLabels": {
       "admin_users_read": "檢視員工清單與詳情",
       "admin_users_create": "直接開通員工帳號",
       "admin_users_write": "編輯員工資料與狀態",
+      "admin_users_delete": "軟刪除與還原員工帳號",
+      "admin_users_purge": "永久硬刪除（徹底清除）員工帳號",
+      "spaces_create": "在工作區建立新知識庫倉庫",
       "admin_accounts_moderate": "封禁/解封與帳號治理",
       "admin_invitations_read": "查詢邀請碼狀態",
       "admin_invitations_write": "簽發與停用邀請碼",
@@ -767,7 +825,9 @@
       "admin_audit_write": "驗證稽核雜湊鏈與管理 SIEM 轉發目標",
       "admin_retention_read": "檢視訴訟保留與 WORM 策略",
       "admin_retention_write": "管理訴訟保留與 WORM 不可變策略",
-      "admin_secrets_write": "輪換靜態加密金鑰信封"
+      "admin_secrets_write": "輪換靜態加密金鑰信封",
+      "admin_feedback_read": "檢視使用者意見回饋工單、對話與附件",
+      "admin_feedback_write": "處理、回覆、指派與刪除使用者意見回饋工單"
     },
     "templatesTitle": "二級管理員角色範本（一鍵套用）",
     "templatesDesc": "一鍵建立或同步常用最小權限分權角色，無需逐條勾選權限碼。",
@@ -790,6 +850,10 @@
       "ops_admin": {
         "title": "儲存與系統維運管理員",
         "desc": "負責儲存拓撲、執行設定、特性開關、排程任務、叢集監控、資料維護與系統升級。"
+      },
+      "space_creator": {
+        "title": "工作區倉庫建立者",
+        "desc": "允許一般成員在工作區建立新知識庫倉庫，但不授予後台控制台管理權限。"
       }
     },
     "deleteRoleConfirm": "確認刪除角色「{{name}}」嗎？已綁定該角色的員工將立即失去對應控制台權限。",
@@ -941,6 +1005,7 @@
         "site": "站點與品牌",
         "security": "安全與權杖",
         "identity": "身分與註冊",
+        "library": "知識庫與倉庫原則",
         "storage": "儲存與配額",
         "mail": "郵件通知",
         "search": "搜尋引擎",
@@ -949,7 +1014,8 @@
         "other": "其他模組",
         "preview": "文件預覽與 OCR",
         "notifications": "訊息通知",
-        "push": "Web Push 與行動推播"
+        "push": "Web Push 與行動推播",
+        "collab": "協作、評論與意見回饋"
       },
       "addListItemPlaceholder": "輸入項目後按 Enter 新增...",
       "mailTestTitle": "郵件發送通道測試",
@@ -2582,5 +2648,79 @@
     "colPromptTokens": "輸入 Tokens",
     "colCompletionTokens": "輸出 Tokens",
     "colTotalTokens": "總 Tokens"
+  },
+  "feedback": {
+    "title": "使用者意見回饋工單",
+    "subtitle": "集中處理使用者回報的問題、功能建議、截圖附件與雙向回覆。",
+    "kpiOpen": "待處理",
+    "kpiInProgress": "評估 / 處理中",
+    "kpiResolved": "已解決",
+    "kpiTotal": "工單總數",
+    "searchPlaceholder": "搜尋工單編號、標題或描述…",
+    "allStatuses": "全部狀態",
+    "allCategories": "全部分類",
+    "allPriorities": "全部優先級",
+    "sortCreated": "依建立時間排序",
+    "sortUpdated": "依更新時間排序",
+    "sortPriority": "依優先級排序",
+    "selectedCount": "已選擇 {{count}} 項",
+    "colTicket": "工單號",
+    "colTitle": "標題",
+    "colCategory": "分類",
+    "colPriority": "優先級",
+    "colStatus": "狀態",
+    "colReporter": "提交人",
+    "colCreated": "提交時間",
+    "emptyList": "目前篩選條件下尚無意見回饋。",
+    "repliesAndAttachments": "{{replies}} 則回覆 · {{attachments}} 個附件",
+    "totalCount": "共 {{total}} 筆回饋",
+    "reportedBy": "提交人：{{reporter}}",
+    "tagsLabel": "標籤",
+    "diagnosticContext": "去識別化環境診斷資訊",
+    "copyContext": "複製 JSON",
+    "timelineHeading": "溝通紀錄與內部備註（{{count}}）",
+    "noRepliesYet": "尚無回覆或內部備註。",
+    "internalNoteBadge": "內部備註",
+    "adminReplyBadge": "官方回覆",
+    "internalNoteToggle": "內部備註（僅管理員可見）",
+    "attachBtn": "新增附件",
+    "publicReplyPlaceholder": "輸入使用者可見的公開回覆（支援拖曳或貼上截圖）…",
+    "internalNotePlaceholder": "輸入僅管理員團隊可見的排查備註…",
+    "dropAttachmentsHint": "放開檔案以附加至此則回覆",
+    "saveInternalNoteBtn": "儲存內部備註",
+    "sendPublicReplyBtn": "傳送公開回覆",
+    "updatedToast": "回饋狀態已更新",
+    "replySentToast": "公開回覆已傳送給使用者",
+    "internalNoteSavedToast": "內部備註已儲存",
+    "deletedToast": "回饋工單已刪除",
+    "bulkUpdatedToast": "已批次處理 {{count}} 筆回饋",
+    "maxAttachmentsReached": "單則回覆最多可附加 5 個檔案。",
+    "downloadAttachment": "下載附件",
+    "deleteConfirmTitle": "刪除回饋工單",
+    "deleteConfirmDesc": "確定要永久刪除回饋 {{code}} 及其全部回覆嗎？",
+    "bulkDeleteTitle": "批次刪除回饋工單",
+    "bulkDeleteDesc": "確定要永久刪除已選取的 {{count}} 筆回饋工單嗎？",
+    "categories": {
+      "bug": "問題錯誤",
+      "feature": "功能建議",
+      "ux": "體驗最佳化",
+      "performance": "效能問題",
+      "security": "安全問題",
+      "other": "其他"
+    },
+    "statuses": {
+      "open": "待處理",
+      "triaging": "評估中",
+      "in_progress": "處理中",
+      "resolved": "已解決",
+      "closed": "已關閉",
+      "wont_fix": "不予處理"
+    },
+    "priorities": {
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "urgent": "緊急"
+    }
   }
 }

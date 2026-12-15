@@ -13,6 +13,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/profiles/api"
@@ -62,6 +63,37 @@ type AccountStatusDirectory interface {
 
 type accountMFAStatusDirectory interface {
 	BatchMFAByAccountIDs(ctx context.Context, accountIDs []string) (map[string]string, error)
+}
+
+type AccountDeletionMeta = struct {
+	DeletedAt        *int64
+	DeletedBy        string
+	DeleteReason     string
+	ScheduledPurgeAt *int64
+}
+
+type accountDeletionMetaDirectory interface {
+	BatchDeletionMetaByAccountIDs(ctx context.Context, accountIDs []string) (map[string]AccountDeletionMeta, error)
+}
+
+type TeamSummary = struct {
+	TeamID          string
+	Slug            string
+	Name            string
+	Kind            string
+	ParentTeamID    string
+	AncestorTeamIDs []string
+	MemberCount     int64
+}
+
+type TeamsMembership interface {
+	ResolveAccountTeams(ctx context.Context, accountID string) (direct []string, effective []string, err error)
+	BatchTeamSummaries(ctx context.Context, teamIDs []string) (map[string]TeamSummary, error)
+	MembershipEpoch(ctx context.Context) (int64, error)
+}
+
+type accountTeamsBatchReader interface {
+	BatchAccountTeams(ctx context.Context, accountIDs []string) (map[string][]TeamSummary, error)
 }
 
 type infoDoc struct {
@@ -122,6 +154,9 @@ func toProfile(doc infoDoc, acct *AccountSummary) api.Profile {
 	if acct != nil {
 		p.Email = acct.Email
 		p.Roles = slices.Clone(acct.Roles)
+		if p.CreatedAt <= 0 && acct.CreatedAt > 0 {
+			p.CreatedAt = acct.CreatedAt
+		}
 	}
 	if p.Roles == nil {
 		p.Roles = []string{}
@@ -193,6 +228,10 @@ func Schemas() []datastore.SchemaSpec {
 					Name: "editDateTime_UUID_desc",
 					Keys: []datastore.IndexKey{{Field: "editDateTime", Desc: true, KeyType: datastore.ValueNumber}, {Field: "UUID", Desc: true}},
 				},
+				{
+					Name: "createDateTime_uid_desc",
+					Keys: []datastore.IndexKey{{Field: "createDateTime", Desc: true, KeyType: datastore.ValueNumber}, {Field: "uid", KeyType: datastore.ValueNumber}},
+				},
 			},
 		},
 		{
@@ -233,6 +272,11 @@ func (Registration) NormalizeUsername(name string) string { return profile.Norma
 // When called inside a co-located transaction, WithinTx joins the active transaction;
 // when split across stores, it executes idempotently for the same account UUID.
 func (s Registration) Seed(ctx context.Context, uuid string, uid int64, username string, nickname *string, created int64) error {
+	return s.SeedWithMeta(ctx, uuid, uid, username, nickname, nil, nil, created)
+}
+
+// SeedWithMeta initializes user-infos (including optional department/jobTitle) and user-settings atomically.
+func (s Registration) SeedWithMeta(ctx context.Context, uuid string, uid int64, username string, nickname, department, jobTitle *string, created int64) error {
 	st, err := resolveStore(s.Handle)
 	if err != nil {
 		return err
@@ -248,6 +292,12 @@ func (s Registration) Seed(ctx context.Context, uuid string, uid int64, username
 	}
 	if nickname != nil {
 		info.Nickname = *nickname
+	}
+	if department != nil {
+		info.Department = strings.TrimSpace(*department)
+	}
+	if jobTitle != nil {
+		info.JobTitle = strings.TrimSpace(*jobTitle)
 	}
 	settings := settingsDoc{
 		UUID:            uuid,
@@ -580,6 +630,7 @@ type OperationsStore struct {
 	Handle        datastore.Handle
 	Accounts      AccountsDirectory
 	AccountStatus AccountStatusDirectory
+	Teams         TeamsMembership
 	Invalidator   api.CardInvalidator
 	Clock         clock.Source
 }
@@ -588,6 +639,16 @@ func (s *OperationsStore) CountUsers(ctx context.Context) (int64, error) {
 	st, err := resolveStore(s.Handle)
 	if err != nil {
 		return 0, err
+	}
+	if s.AccountStatus != nil {
+		ids, matchErr := s.AccountStatus.MatchAccountIDs(ctx, "", "non_deleted", clock.Now(s.Clock).UnixMilli())
+		if matchErr != nil {
+			return 0, matchErr
+		}
+		if len(ids) == 0 {
+			return 0, nil
+		}
+		return st.Collection(colUserInfos).Count(ctx, datastore.In("UUID", ids...))
 	}
 	return st.Collection(colUserInfos).Count(ctx, datastore.All())
 }
@@ -820,6 +881,26 @@ func (s *OperationsStore) SearchDirectory(ctx context.Context, q api.DirectoryQu
 	return items, total, nil
 }
 
+func (s *OperationsStore) AdminGetUser(ctx context.Context, uid int64) (api.Profile, error) {
+	st, err := resolveStore(s.Handle)
+	if err != nil {
+		return api.Profile{}, err
+	}
+	var doc infoDoc
+	found, err := st.Collection(colUserInfos).FindOne(ctx, datastore.Eq("uid", uid), &doc, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return api.Profile{}, err
+	}
+	if !found {
+		return api.Profile{}, api.ErrNotFound
+	}
+	items, err := s.hydrateAdminProfiles(ctx, st, []infoDoc{doc})
+	if err != nil {
+		return api.Profile{}, err
+	}
+	return items[0], nil
+}
+
 func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQuery) ([]api.Profile, int64, error) {
 	st, err := resolveStore(s.Handle)
 	if err != nil {
@@ -830,9 +911,19 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 	if q.UID != nil && *q.UID > 0 {
 		clauses = append(clauses, datastore.Eq("uid", *q.UID))
 	}
+	if q.CreatedAfter != nil {
+		clauses = append(clauses, datastore.Gte("createDateTime", *q.CreatedAfter))
+	}
+	if q.CreatedBefore != nil {
+		clauses = append(clauses, datastore.Lte("createDateTime", *q.CreatedBefore))
+	}
 	statusFilter := strings.ToLower(strings.TrimSpace(q.Status))
-	if statusFilter != "" && s.AccountStatus != nil {
-		matchedStatusIDs, matchErr := s.AccountStatus.MatchAccountIDs(ctx, "", statusFilter, nowMs)
+	if s.AccountStatus != nil && statusFilter != "all" {
+		effectiveStatus := statusFilter
+		if effectiveStatus == "" {
+			effectiveStatus = "non_deleted"
+		}
+		matchedStatusIDs, matchErr := s.AccountStatus.MatchAccountIDs(ctx, "", effectiveStatus, nowMs)
 		if matchErr != nil {
 			return nil, 0, matchErr
 		}
@@ -857,12 +948,26 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 	}
 	filter := datastore.And(clauses...)
 	skip := int64((q.Page - 1) * q.PageSize)
+	sortFields := []datastore.SortKey{datastore.Asc("uid")}
+	desc := strings.EqualFold(strings.TrimSpace(q.SortOrder), "desc")
+	switch strings.TrimSpace(q.SortBy) {
+	case "createdAt":
+		if desc {
+			sortFields = []datastore.SortKey{datastore.Desc("createDateTime"), datastore.Desc("uid")}
+		} else {
+			sortFields = []datastore.SortKey{datastore.Asc("createDateTime"), datastore.Asc("uid")}
+		}
+	default:
+		if desc {
+			sortFields = []datastore.SortKey{datastore.Desc("uid")}
+		}
+	}
 	var total int64
 	var docs []infoDoc
 	if err := datastore.ExecuteReadBatch(ctx, st, []datastore.ReadOp{
 		datastore.CountOp(colUserInfos, filter, &total),
 		datastore.FindAllOp(colUserInfos, filter, &docs,
-			datastore.WithSort(datastore.Asc("uid")),
+			datastore.WithSort(sortFields...),
 			datastore.WithSkip(skip),
 			datastore.WithLimit(int64(q.PageSize)),
 			datastore.WithPrimaryRead(),
@@ -870,6 +975,14 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 	}); err != nil {
 		return nil, 0, err
 	}
+	items, err := s.hydrateAdminProfiles(ctx, st, docs)
+	if err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+func (s *OperationsStore) hydrateAdminProfiles(ctx context.Context, st datastore.Store, docs []infoDoc) ([]api.Profile, error) {
 	ids := make([]string, 0, len(docs))
 	for _, doc := range docs {
 		ids = append(ids, doc.UUID)
@@ -877,6 +990,8 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 	var acctMap map[string]AccountSummary
 	var statusMap map[string]AccountAdminStatus
 	var mfaMap map[string]string
+	var deletionMap map[string]AccountDeletionMeta
+	var teamsMap map[string][]TeamSummary
 	var acctErr, statusErr error
 	if len(ids) > 0 {
 		var wg sync.WaitGroup
@@ -899,13 +1014,27 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 					mfaMap, _ = mfaDir.BatchMFAByAccountIDs(ctx, ids)
 				})
 			}
+			if delDir, ok := s.AccountStatus.(accountDeletionMetaDirectory); ok {
+				startRead(func() {
+					// Best-effort deletion metadata hydration for recycle bin and user detail sheet.
+					deletionMap, _ = delDir.BatchDeletionMetaByAccountIDs(ctx, ids)
+				})
+			}
+		}
+		if s.Teams != nil {
+			if batchTeams, ok := s.Teams.(accountTeamsBatchReader); ok {
+				startRead(func() {
+					// Best-effort team/org badge hydration for admin users table.
+					teamsMap, _ = batchTeams.BatchAccountTeams(ctx, ids)
+				})
+			}
 		}
 		wg.Wait()
 		if acctErr != nil {
-			return nil, 0, acctErr
+			return nil, acctErr
 		}
 		if statusErr != nil {
-			return nil, 0, statusErr
+			return nil, statusErr
 		}
 	}
 	items := make([]api.Profile, 0, len(docs))
@@ -925,12 +1054,30 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 			prof.FailedLoginCount = stRow.FailedLoginCount
 			prof.LifecycleState = stRow.LifecycleState
 		}
+		if delRow, ok := deletionMap[doc.UUID]; ok {
+			prof.DeletedAt = delRow.DeletedAt
+			prof.DeletedBy = delRow.DeletedBy
+			prof.DeleteReason = delRow.DeleteReason
+			prof.ScheduledPurgeAt = delRow.ScheduledPurgeAt
+		}
 		if factor, ok := mfaMap[doc.UUID]; ok {
 			prof.AuthenticatorType = factor
 		}
+		if tms := teamsMap[doc.UUID]; len(tms) > 0 {
+			badges := make([]api.TeamBadge, 0, len(tms))
+			for _, tm := range tms {
+				badges = append(badges, api.TeamBadge{
+					TeamID: tm.TeamID,
+					Slug:   tm.Slug,
+					Name:   tm.Name,
+					Kind:   tm.Kind,
+				})
+			}
+			prof.Teams = badges
+		}
 		items = append(items, prof)
 	}
-	return items, total, nil
+	return items, nil
 }
 
 func (s *OperationsStore) TouchActiveRegion(ctx context.Context, accountID, countryCode, regionName string, nowMillis int64) error {
@@ -955,11 +1102,38 @@ func (s *OperationsStore) TouchActiveRegion(ctx context.Context, accountID, coun
 
 type CleanupHook struct {
 	Handle      datastore.Handle
+	BlobRouter  objectstore.Router
 	Invalidator api.CardInvalidator
 	Clock       clock.Source
 }
 
 func (h CleanupHook) HookID() string { return "profiles" }
+
+func (h CleanupHook) deleteAvatarBlobs(ctx context.Context, accountID string) {
+	if h.BlobRouter == nil || accountID == "" {
+		return
+	}
+	objStore, err := h.BlobRouter.For(OwnerID)
+	if err != nil || objStore == nil {
+		return
+	}
+	prefix := "avatars/" + accountID + "/"
+	cursor := ""
+	for page := 0; page < 10; page++ {
+		out, listErr := objStore.ListPrefix(ctx, prefix, 100, cursor)
+		if listErr != nil || len(out.Objects) == 0 {
+			return
+		}
+		for _, item := range out.Objects {
+			// Best-effort avatar object removal; profile PII is already cleared or deleted.
+			_ = objStore.DeleteObject(ctx, item.Key)
+		}
+		if !out.Truncated || out.NextContinuationToken == "" {
+			return
+		}
+		cursor = out.NextContinuationToken
+	}
+}
 
 func (h CleanupHook) AnonymizeAccount(ctx context.Context, accountID string) error {
 	st, err := resolveStore(h.Handle)
@@ -968,8 +1142,13 @@ func (h CleanupHook) AnonymizeAccount(ctx context.Context, accountID string) err
 	}
 	now := clock.Now(h.Clock).UnixMilli()
 	var doc infoDoc
+	// Best-effort UID lookup solely for dual-key card cache eviction.
 	_, _ = st.Collection(colUserInfos).FindOne(ctx, datastore.Eq("UUID", accountID), &doc)
-	anonName := fmt.Sprintf("deleted_%s", accountID[:min(8, len(accountID))])
+	cleanID := strings.ReplaceAll(strings.TrimSpace(accountID), "-", "")
+	if cleanID == "" {
+		cleanID = fmt.Sprintf("%d", now)
+	}
+	anonName := "deleted_" + cleanID
 	_, err = st.Collection(colUserInfos).UpdateOne(
 		ctx,
 		datastore.Eq("UUID", accountID),
@@ -981,12 +1160,36 @@ func (h CleanupHook) AnonymizeAccount(ctx context.Context, accountID string) err
 			Set("jobTitle", "").
 			Set("department", "").
 			Set("signature", "").
+			Unset("ipRegion").
 			Set("editDateTime", now),
 	)
 	if err != nil {
 		return err
 	}
+	// Best-effort removal of user settings during anonymization; row may already be absent.
 	_, _ = st.Collection(colUserSettings).DeleteOne(ctx, datastore.Eq("UUID", accountID))
+	h.deleteAvatarBlobs(ctx, accountID)
+	if h.Invalidator != nil {
+		h.Invalidator.InvalidateCard(accountID, doc.UID)
+	}
+	return nil
+}
+
+func (h CleanupHook) PurgeAccount(ctx context.Context, accountID string) error {
+	st, err := resolveStore(h.Handle)
+	if err != nil {
+		return err
+	}
+	var doc infoDoc
+	// Best-effort UID lookup solely for dual-key card cache eviction before deletion.
+	_, _ = st.Collection(colUserInfos).FindOne(ctx, datastore.Eq("UUID", accountID), &doc)
+	if _, err := st.Collection(colUserInfos).DeleteOne(ctx, datastore.Eq("UUID", accountID)); err != nil {
+		return err
+	}
+	if _, err := st.Collection(colUserSettings).DeleteOne(ctx, datastore.Eq("UUID", accountID)); err != nil {
+		return err
+	}
+	h.deleteAvatarBlobs(ctx, accountID)
 	if h.Invalidator != nil {
 		h.Invalidator.InvalidateCard(accountID, doc.UID)
 	}

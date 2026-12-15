@@ -77,6 +77,11 @@ type Credentials struct {
 	MemorializedAt                   *int64   `json:"-"`
 	MemorialReason                   string   `json:"-"`
 	MemorialCommentPolicy            string   `json:"-"`
+	DeletedAt                        *int64   `json:"-"`
+	DeletedBy                        string   `json:"-"`
+	DeleteReason                     string   `json:"-"`
+	ScheduledPurgeAt                 *int64   `json:"-"`
+	CleanupCompletedAt               *int64   `json:"-"`
 	FailedLoginCount                 int      `json:"-"`
 	LockedUntil                      *int64   `json:"-"`
 }
@@ -106,6 +111,10 @@ func (c Credentials) EffectiveLifecycleState() string {
 
 func (c Credentials) IsDeactivating() bool {
 	return c.LifecycleState == access.LifecycleDeactivating
+}
+
+func (c Credentials) IsSoftDeleted() bool {
+	return c.LifecycleState == access.LifecycleSoftDeleted
 }
 
 func (c Credentials) IsMemorialized() bool {

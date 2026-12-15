@@ -32,7 +32,24 @@
       "realtimeAutoRefresh": false,
       "realtimeBaseUrl": "/events",
       "defaultPageSize": 50,
-      "searchDebounceMs": 250
+      "searchDebounceMs": 250,
+      "editorPasteUploadEnabled": true,
+      "editorDropUploadEnabled": true,
+      "editorMaxConcurrentUploads": 3,
+      "editorMaxFilesPerBatch": 20,
+      "commentsAllowAttachments": true,
+      "commentsMaxAttachments": 5,
+      "commentsMaxAttachmentSizeMb": 10,
+      "commentsAllowedMimeTypes": [
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/gif",
+        "application/pdf",
+        "text/plain",
+        "text/markdown",
+        "application/zip"
+      ]
     },
     "auth": {
       "mailDeliveryEnabled": true,
@@ -129,9 +146,23 @@
       "ragEnabled": false,
       "editorAssistEnabled": false
     },
+    "feedback": {
+      "enabled": false,
+      "allowAttachments": false,
+      "maxAttachmentsPerSubmission": 0,
+      "maxAttachmentsPerReply": 0,
+      "maxAttachmentSizeMb": 0,
+      "allowedAttachmentMimeTypes": [],
+      "maxTitleLength": 0,
+      "maxDescriptionLength": 0,
+      "allowUserReplies": false,
+      "allowContextCapture": false,
+      "categories": []
+    },
     "features": {
       "fulltextSearchEnabled": true,
       "commentsEnabled": true,
+      "feedbackEnabled": false,
       "approvalsEnabled": true,
       "locksEnabled": false,
       "collabEnabled": true,

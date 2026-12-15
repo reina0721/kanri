@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { mapApiError } from '@/lib/api/errors'
 import * as importsAPI from '@/lib/api/imports'
+import { useFileDropPaste } from '@/lib/upload/fileDropPaste'
 import type {
   ImportConflictPolicy,
   ImportSourceFormat,
@@ -59,6 +60,21 @@ export function ImportWizardDialog({
   const [history, setHistory] = useState<SpaceImportJob[]>([])
   const [loadingHistory, setLoadingHistory] = useState(false)
   const [canceling, setCanceling] = useState(false)
+
+  const { dragActive: archiveDragActive, dropHandlers: archiveDropHandlers } = useFileDropPaste({
+    disabled: uploading,
+    allowPaste: false,
+    accept: ['.zip', 'application/zip', 'application/x-zip-compressed'],
+    maxFiles: 1,
+    onFiles: (files) => {
+      if (files[0]) setFile(files[0])
+    },
+    onReject: (reason, detail) => {
+      if (reason === 'mime_not_allowed' && detail.file) {
+        toast.error(t('upload.unsupportedType', { filename: detail.file.name }))
+      }
+    },
+  })
 
   const loadHistory = useCallback(async () => {
     setLoadingHistory(true)
@@ -200,15 +216,28 @@ export function ImportWizardDialog({
             <Label htmlFor="import-archive-file" className="text-xs">
               {t('imports.archiveLabel')}
             </Label>
-            <input
-              ref={fileInputRef}
-              id="import-archive-file"
-              type="file"
-              accept=".zip,application/zip"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="block w-full rounded-md border border-input bg-background px-3 py-2 text-xs file:mr-3 file:rounded file:border-0 file:bg-primary/10 file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-primary"
-              data-testid="import-file-input"
-            />
+            <div
+              className={`rounded-lg border-2 border-dashed p-3 transition-colors ${
+                archiveDragActive
+                  ? 'border-primary bg-primary/10'
+                  : 'border-input bg-muted/20 hover:border-primary/50'
+              }`}
+              data-testid="import-archive-dropzone"
+              {...archiveDropHandlers}
+            >
+              <input
+                ref={fileInputRef}
+                id="import-archive-file"
+                type="file"
+                accept=".zip,application/zip"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                className="block w-full rounded-md bg-transparent text-xs file:mr-3 file:rounded file:border-0 file:bg-primary/10 file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-primary"
+                data-testid="import-file-input"
+              />
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                {file ? file.name : t('upload.dropZipHint')}
+              </p>
+            </div>
           </div>
 
           {uploading && (

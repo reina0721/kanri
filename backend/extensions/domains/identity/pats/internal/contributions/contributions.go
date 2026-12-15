@@ -49,22 +49,25 @@ func NewExportSource(st api.Store) content.ExportSource {
 
 // NewCleanupHook builds the accounts.cleanup@1 contributor for ID "pats".
 func NewCleanupHook(st api.Store, invalidator api.CacheInvalidator) content.CleanupHook {
-	return content.CleanupHook{
-		ID: "pats",
-		AnonymizeAccount: func(ctx context.Context, accountID string) error {
-			if st == nil {
-				return nil
-			}
-			hashes, err := st.CleanupAccountData(ctx, accountID)
-			if err != nil {
-				return err
-			}
-			if invalidator != nil {
-				for _, h := range hashes {
-					invalidator.InvalidateHash(h)
-				}
-			}
+	revokeAll := func(ctx context.Context, accountID string) error {
+		if st == nil {
 			return nil
-		},
+		}
+		hashes, err := st.CleanupAccountData(ctx, accountID)
+		if err != nil {
+			return err
+		}
+		if invalidator != nil {
+			for _, h := range hashes {
+				invalidator.InvalidateHash(h)
+			}
+		}
+		return nil
+	}
+	return content.CleanupHook{
+		ID:               "pats",
+		OnSoftDelete:     revokeAll,
+		AnonymizeAccount: revokeAll,
+		PurgeAccount:     revokeAll,
 	}
 }

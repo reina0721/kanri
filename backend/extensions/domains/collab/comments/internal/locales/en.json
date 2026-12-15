@@ -4,5 +4,8 @@
   "comments.forbidden": "You do not have permission to perform this comment action.",
   "comments.disabled": "Document comments are currently disabled.",
   "comments.unavailable": "Document comments service is temporarily unavailable.",
-  "comments.rate_limited": "Too many comment requests; please retry shortly."
+  "comments.rate_limited": "Too many comment requests; please retry shortly.",
+  "comments.attachment_invalid": "Invalid comment attachment, unsupported file type, or size limit exceeded.",
+  "comments.attachment_quarantined": "This comment attachment was blocked by security scanning.",
+  "comments.attachment_not_found": "Comment attachment was not found."
 }

@@ -43,7 +43,7 @@ export function TeamsPage() {
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
-  const [kind, setKind] = useState<'department' | 'group'>('department')
+  const [kind, setKind] = useState<adminAPI.TeamKind>('department')
   const [parentTeamId, setParentTeamId] = useState('')
   const [parentTeamLabel, setParentTeamLabel] = useState('')
 
@@ -610,10 +610,11 @@ export function TeamsPage() {
                 <Label>{t('teams.kind')}</Label>
                 <select
                   value={kind}
-                  onChange={(e) => setKind(e.target.value as 'department' | 'group')}
+                  onChange={(e) => setKind(e.target.value as adminAPI.TeamKind)}
                   className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
                   data-testid='create-team-kind'
                 >
+                  <option value='organization'>{t('teams.kindOrganization')}</option>
                   <option value='department'>{t('teams.kindDepartment')}</option>
                   <option value='group'>{t('teams.kindGroup')}</option>
                 </select>

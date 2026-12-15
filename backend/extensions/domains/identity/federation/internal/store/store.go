@@ -215,6 +215,36 @@ func (s *Store) ds(ctx context.Context) (datastore.Store, error) {
 	return s.handle.Store()
 }
 
+// RevokeAccountGuests marks all external guest bindings for accountID as revoked.
+func (s *Store) RevokeAccountGuests(ctx context.Context, accountID string, now int64) error {
+	if accountID == "" {
+		return nil
+	}
+	st, err := s.ds(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = st.Collection(ColGuests).UpdateMany(
+		ctx,
+		datastore.Eq("accountId", accountID),
+		datastore.NewUpdate().Set("status", "revoked").Set("updatedAt", now),
+	)
+	return err
+}
+
+// PurgeAccountGuests physically removes all external guest records bound to accountID.
+func (s *Store) PurgeAccountGuests(ctx context.Context, accountID string) error {
+	if accountID == "" {
+		return nil
+	}
+	st, err := s.ds(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = st.Collection(ColGuests).DeleteMany(ctx, datastore.Eq("accountId", accountID))
+	return err
+}
+
 func (s *Store) UpsertProvider(ctx context.Context, p api.Provider) (api.Provider, error) {
 	st, err := s.ds(ctx)
 	if err != nil {

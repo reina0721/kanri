@@ -5,9 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
@@ -21,8 +23,9 @@ import (
 )
 
 const (
-	OwnerID     = "domains.comments"
-	colComments = "kb_comments"
+	OwnerID        = "domains.comments"
+	colComments    = "kb_comments"
+	streamGrantTTL = 15 * time.Minute
 )
 
 var mentionPattern = regexp.MustCompile(`(?:^|[\s(（\[【,;，；])@([A-Za-z0-9._-]{2,32})`)
@@ -92,22 +95,64 @@ type NotificationDispatcher interface {
 	Dispatch(ctx context.Context, in NotifyInput) error
 }
 
+type BlobInfo = struct {
+	SHA256    string
+	ObjectKey string
+	SizeBytes int64
+	MIMEType  string
+	CreatedAt int64
+}
+
+type BlobStore interface {
+	GetBlob(ctx context.Context, sha256 string) (BlobInfo, bool, error)
+}
+
+type StreamGrantInput = struct {
+	SHA256        string
+	Filename      string
+	MIMEType      string
+	AccountID     string
+	WatermarkText string
+	TTL           time.Duration
+}
+
+type PresignedGrant = struct {
+	URL       string
+	Method    string
+	Headers   map[string]string
+	Token     string
+	ExpiresAt int64
+}
+
+type BlobGrants interface {
+	IssuePreviewGrant(ctx context.Context, in StreamGrantInput) (PresignedGrant, error)
+	IssueDownloadGrant(ctx context.Context, in StreamGrantInput) (PresignedGrant, error)
+}
+
+type attachmentDoc struct {
+	BlobHash  string `ds:"blobHash"`
+	Filename  string `ds:"filename"`
+	MIMEType  string `ds:"mimeType"`
+	SizeBytes int64  `ds:"sizeBytes"`
+}
+
 type commentDoc struct {
-	CommentID       string   `ds:"commentId"`
-	SpaceID         string   `ds:"spaceId"`
-	NodeID          string   `ds:"nodeId"`
-	VersionNo       int64    `ds:"versionNo,omitempty"`
-	ParentCommentID string   `ds:"parentCommentId,omitempty"`
-	AnchorType      string   `ds:"anchorType,omitempty"`
-	AnchorRef       string   `ds:"anchorRef,omitempty"`
-	Body            string   `ds:"body"`
-	Mentions        []string `ds:"mentions,omitempty"`
-	Status          string   `ds:"status"`
-	AuthorAccountID string   `ds:"authorAccountId"`
-	ResolvedBy      string   `ds:"resolvedBy,omitempty"`
-	ResolvedAt      *int64   `ds:"resolvedAt,omitempty"`
-	CreatedAt       int64    `ds:"createdAt"`
-	UpdatedAt       int64    `ds:"updatedAt"`
+	CommentID       string          `ds:"commentId"`
+	SpaceID         string          `ds:"spaceId"`
+	NodeID          string          `ds:"nodeId"`
+	VersionNo       int64           `ds:"versionNo,omitempty"`
+	ParentCommentID string          `ds:"parentCommentId,omitempty"`
+	AnchorType      string          `ds:"anchorType,omitempty"`
+	AnchorRef       string          `ds:"anchorRef,omitempty"`
+	Body            string          `ds:"body"`
+	Attachments     []attachmentDoc `ds:"attachments,omitempty"`
+	Mentions        []string        `ds:"mentions,omitempty"`
+	Status          string          `ds:"status"`
+	AuthorAccountID string          `ds:"authorAccountId"`
+	ResolvedBy      string          `ds:"resolvedBy,omitempty"`
+	ResolvedAt      *int64          `ds:"resolvedAt,omitempty"`
+	CreatedAt       int64           `ds:"createdAt"`
+	UpdatedAt       int64           `ds:"updatedAt"`
 }
 
 func Descriptor() storage.DomainDescriptor {
@@ -139,6 +184,8 @@ type Deps struct {
 	Metadata      MetadataReader
 	Usernames     UsernameLookup
 	Notifications NotificationDispatcher
+	Blobs         BlobStore
+	BlobGrants    BlobGrants
 	Realtime      realtime.Publisher
 	Events        domainevents.Dispatcher
 	RuntimeCfg    runtimecfg.Reader
@@ -151,6 +198,8 @@ type Store struct {
 	metadata      MetadataReader
 	usernames     UsernameLookup
 	notifications NotificationDispatcher
+	blobs         BlobStore
+	blobGrants    BlobGrants
 	realtime      realtime.Publisher
 	events        domainevents.Dispatcher
 	runtimeCfg    runtimecfg.Reader
@@ -164,6 +213,8 @@ func New(d Deps) *Store {
 		metadata:      d.Metadata,
 		usernames:     d.Usernames,
 		notifications: d.Notifications,
+		blobs:         d.Blobs,
+		blobGrants:    d.BlobGrants,
 		realtime:      d.Realtime,
 		events:        d.Events,
 		runtimeCfg:    d.RuntimeCfg,
@@ -347,8 +398,12 @@ func (s *Store) Create(ctx context.Context, in api.CreateInput) (api.Comment, er
 		return api.Comment{}, err
 	}
 	body := strings.TrimSpace(in.Body)
-	if body == "" || utf8.RuneCountInString(body) > cfg.MaxBodyLength {
+	if (body == "" && len(in.Attachments) == 0) || utf8.RuneCountInString(body) > cfg.MaxBodyLength {
 		return api.Comment{}, api.ErrInvalidInput
+	}
+	attachments, err := s.validateAttachments(ctx, in.Attachments, cfg)
+	if err != nil {
+		return api.Comment{}, err
 	}
 	versionNo := in.VersionNo
 	if !cfg.AllowVersionAnchors {
@@ -388,6 +443,7 @@ func (s *Store) Create(ctx context.Context, in api.CreateInput) (api.Comment, er
 		AnchorType:      strings.TrimSpace(in.AnchorType),
 		AnchorRef:       strings.TrimSpace(in.AnchorRef),
 		Body:            body,
+		Attachments:     attachments,
 		Mentions:        authorizedMentions,
 		Status:          api.StatusOpen,
 		AuthorAccountID: in.Actor.AccountID,
@@ -396,6 +452,11 @@ func (s *Store) Create(ctx context.Context, in api.CreateInput) (api.Comment, er
 	}
 	if err := st.Collection(colComments).Insert(ctx, doc); err != nil {
 		return api.Comment{}, err
+	}
+
+	notifySnippet := truncate(body, 200)
+	if notifySnippet == "" && len(attachments) > 0 {
+		notifySnippet = "[" + attachments[0].Filename + "]"
 	}
 
 	// Emit notifications for authorized @mentions and parent comment author (if enabled & authorized).
@@ -411,7 +472,7 @@ func (s *Store) Create(ctx context.Context, in api.CreateInput) (api.Comment, er
 				RecipientAccountID: targetAcc,
 				Kind:               "comment.mention",
 				Title:              "Mentioned in " + docTitle,
-				Body:               truncate(body, 200),
+				Body:               notifySnippet,
 				SpaceID:            in.SpaceID,
 				NodeID:             in.NodeID,
 				ResourceID:         doc.CommentID,
@@ -433,7 +494,7 @@ func (s *Store) Create(ctx context.Context, in api.CreateInput) (api.Comment, er
 							RecipientAccountID: parentAuthor,
 							Kind:               "comment.reply",
 							Title:              "New reply on " + docTitle,
-							Body:               truncate(body, 200),
+							Body:               notifySnippet,
 							SpaceID:            in.SpaceID,
 							NodeID:             in.NodeID,
 							ResourceID:         doc.CommentID,
@@ -586,6 +647,215 @@ func (s *Store) emitEvent(ctx context.Context, evtType string, doc commentDoc, a
 	}
 }
 
+func (s *Store) IssueAttachmentGrant(ctx context.Context, spaceID, nodeID, commentID, blobHash, action string, actor api.Actor) (api.StreamGrant, error) {
+	reqCap := "preview"
+	if action == "download" {
+		reqCap = "download"
+	}
+	if _, err := s.requireNodeCap(ctx, spaceID, nodeID, actor, reqCap); err != nil {
+		return api.StreamGrant{}, err
+	}
+	if s.blobGrants == nil {
+		return api.StreamGrant{}, api.ErrUnavailable
+	}
+	hash := strings.ToLower(strings.TrimSpace(blobHash))
+	if !isValidSHA256(hash) {
+		return api.StreamGrant{}, api.ErrAttachmentNotFound
+	}
+	st, err := s.ds()
+	if err != nil {
+		return api.StreamGrant{}, err
+	}
+	var doc commentDoc
+	found, err := st.Collection(colComments).FindOne(
+		ctx,
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("nodeId", nodeID),
+			datastore.Eq("commentId", commentID),
+		),
+		&doc,
+	)
+	if err != nil {
+		return api.StreamGrant{}, err
+	}
+	if !found {
+		return api.StreamGrant{}, api.ErrNotFound
+	}
+	var matched *attachmentDoc
+	for i := range doc.Attachments {
+		if doc.Attachments[i].BlobHash == hash {
+			matched = &doc.Attachments[i]
+			break
+		}
+	}
+	if matched == nil {
+		return api.StreamGrant{}, api.ErrAttachmentNotFound
+	}
+	in := StreamGrantInput{
+		SHA256:    matched.BlobHash,
+		Filename:  matched.Filename,
+		MIMEType:  matched.MIMEType,
+		AccountID: actor.AccountID,
+		TTL:       streamGrantTTL,
+	}
+	var grant PresignedGrant
+	if action == "download" {
+		grant, err = s.blobGrants.IssueDownloadGrant(ctx, in)
+	} else {
+		grant, err = s.blobGrants.IssuePreviewGrant(ctx, in)
+	}
+	if err != nil {
+		return api.StreamGrant{}, err
+	}
+	return api.StreamGrant{
+		URL:       grant.URL,
+		Method:    grant.Method,
+		Headers:   grant.Headers,
+		ExpiresAt: grant.ExpiresAt,
+	}, nil
+}
+
+// ReferencedBlobHashes implements blobs.uses@1 so orphan GC never deletes live comment attachments.
+func (s *Store) ReferencedBlobHashes(ctx context.Context) (map[string]struct{}, error) {
+	st, err := s.ds()
+	if err != nil {
+		return nil, err
+	}
+	refs := make(map[string]struct{})
+	docs, err := datastore.FindAll[commentDoc](ctx, st.Collection(colComments), datastore.All())
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range docs {
+		for _, a := range d.Attachments {
+			if a.BlobHash != "" {
+				refs[a.BlobHash] = struct{}{}
+			}
+		}
+	}
+	return refs, nil
+}
+
+func (s *Store) validateAttachments(ctx context.Context, inputs []api.AttachmentInput, cfg cfgpkg.Settings) ([]attachmentDoc, error) {
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	if !cfg.AllowAttachments || cfg.MaxAttachmentsPerComment <= 0 || len(inputs) > cfg.MaxAttachmentsPerComment {
+		return nil, api.ErrAttachmentInvalid
+	}
+	if s.blobs == nil {
+		return nil, api.ErrUnavailable
+	}
+	maxBytes := int64(cfg.MaxAttachmentSizeMB) * 1024 * 1024
+	seen := make(map[string]struct{}, len(inputs))
+	out := make([]attachmentDoc, 0, len(inputs))
+	for _, item := range inputs {
+		hash := strings.ToLower(strings.TrimSpace(item.BlobHash))
+		if !isValidSHA256(hash) {
+			return nil, api.ErrAttachmentInvalid
+		}
+		if _, dup := seen[hash]; dup {
+			continue
+		}
+		seen[hash] = struct{}{}
+		// rtt-guard:bounded attachment count is capped by MaxAttachmentsPerComment <= 10
+		info, found, err := s.blobs.GetBlob(ctx, hash)
+		if err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "quarantin") {
+				return nil, api.ErrAttachmentQuarantined
+			}
+			return nil, api.ErrUnavailable
+		}
+		if !found {
+			return nil, api.ErrAttachmentInvalid
+		}
+		if maxBytes > 0 && info.SizeBytes > maxBytes {
+			return nil, api.ErrAttachmentInvalid
+		}
+		if !mimeAllowed(info.MIMEType, cfg.AllowedAttachmentMIMETypes) {
+			return nil, api.ErrAttachmentInvalid
+		}
+		out = append(out, attachmentDoc{
+			BlobHash:  hash,
+			Filename:  sanitizeFilename(item.Filename),
+			MIMEType:  info.MIMEType,
+			SizeBytes: info.SizeBytes,
+		})
+	}
+	return out, nil
+}
+
+func isValidSHA256(h string) bool {
+	if len(h) != 64 {
+		return false
+	}
+	for i := 0; i < len(h); i++ {
+		c := h[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+func mimeAllowed(actual string, allowlist []string) bool {
+	if len(allowlist) == 0 {
+		return true
+	}
+	norm := strings.ToLower(strings.TrimSpace(strings.Split(actual, ";")[0]))
+	if norm == "" {
+		return false
+	}
+	for _, pat := range allowlist {
+		p := strings.ToLower(strings.TrimSpace(pat))
+		if p == "*" || p == "*/*" || p == norm {
+			return true
+		}
+		if strings.HasSuffix(p, "/*") && strings.HasPrefix(norm, strings.TrimSuffix(p, "*")) {
+			return true
+		}
+	}
+	return false
+}
+
+func sanitizeFilename(raw string) string {
+	name := strings.TrimSpace(raw)
+	name = strings.ReplaceAll(name, "\\", "/")
+	name = filepath.Base(name)
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, name)
+	name = strings.TrimSpace(name)
+	if name == "" || name == "." || name == ".." {
+		return "attachment"
+	}
+	if utf8.RuneCountInString(name) > 160 {
+		runes := []rune(name)
+		name = string(runes[:160])
+	}
+	return name
+}
+
+func toAttachmentRefs(docs []attachmentDoc) []api.AttachmentRef {
+	if len(docs) == 0 {
+		return []api.AttachmentRef{}
+	}
+	out := make([]api.AttachmentRef, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, api.AttachmentRef{
+			BlobHash:  d.BlobHash,
+			Filename:  d.Filename,
+			MIMEType:  d.MIMEType,
+			SizeBytes: d.SizeBytes,
+		})
+	}
+	return out
+}
+
 func toComment(d commentDoc) api.Comment {
 	m := d.Mentions
 	if m == nil {
@@ -600,6 +870,7 @@ func toComment(d commentDoc) api.Comment {
 		AnchorType:      d.AnchorType,
 		AnchorRef:       d.AnchorRef,
 		Body:            d.Body,
+		Attachments:     toAttachmentRefs(d.Attachments),
 		Mentions:        m,
 		Status:          d.Status,
 		AuthorAccountID: d.AuthorAccountID,

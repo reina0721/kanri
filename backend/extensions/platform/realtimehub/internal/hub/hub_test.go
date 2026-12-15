@@ -383,3 +383,53 @@ func TestCrossNodeBrokerFanoutWithOwnNodeDeduplication(t *testing.T) {
 		t.Fatalf("remaining broker subscriptions = %d, want 0", got)
 	}
 }
+
+func TestSessionRevocationBroadcastDisconnectsRealtimeConnections(t *testing.T) {
+	broker := newMemoryBroker()
+	h := hub.New(hub.Options{NodeID: "node-rev", Broker: broker})
+	defer func() {
+		_ = h.Close(context.Background())
+	}()
+
+	if err := h.SubscribeSessionRevocations(t.Context()); err != nil {
+		t.Fatalf("SubscribeSessionRevocations failed: %v", err)
+	}
+	sess1, err := h.Register("acct-victim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess1.Close()
+	sess2, err := h.Register("acct-other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess2.Close()
+
+	// Non-disconnect invalidation (e.g. restore/unlock) must not kick connections.
+	if err := broker.Publish(t.Context(), realtime.ChannelSessionRevoked, []byte(`{"accountId":"acct-victim","disconnectRealtime":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-sess1.Done:
+		t.Fatal("connection closed on non-disconnect invalidation")
+	default:
+	}
+
+	// Disconnect broadcast must immediately close only the target account's connections.
+	if err := broker.Publish(t.Context(), realtime.ChannelSessionRevoked, []byte(`{"accountId":"acct-victim","disconnectRealtime":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-sess1.Done:
+		if got := sess1.CloseReason(); got != api.CloseReasonSessionRevoked {
+			t.Fatalf("CloseReason = %q, want %q", got, api.CloseReasonSessionRevoked)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("target connection was not closed on session revocation broadcast")
+	}
+	select {
+	case <-sess2.Done:
+		t.Fatal("unrelated account connection was unexpectedly closed")
+	default:
+	}
+}

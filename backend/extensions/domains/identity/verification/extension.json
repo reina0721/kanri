@@ -500,6 +500,27 @@
           ]
         }
       ]
+    },
+    {
+      "id": "domains.verification.cleanup",
+      "register": "RegisterCleanup",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Cleanup",
+          "slot": "accounts.cleanup",
+          "major": 1,
+          "ids": [
+            "verification"
+          ]
+        }
+      ]
     }
   ]
 }

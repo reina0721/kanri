@@ -155,6 +155,9 @@ func (s *Accounts) BootstrapAdmin(ctx context.Context, in api.BootstrapInput) ap
 		event.Outcome = writeFailureOutcome(err)
 		return fail(api.RegistrationPersistFailed, err)
 	}
+	if s.RoleAssigner != nil {
+		_ = s.RoleAssigner.AssignInitialRoles(ctx, record.UUID, record.Roles, now)
+	}
 	event.Outcome = audit.Succeeded
 	audit.Emit(ctx, s.Audit, event)
 	return api.RegistrationResult{
@@ -193,7 +196,8 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 	if len(in.Password) > credentials.MaxPasswordBytes {
 		return fail(api.RegistrationPasswordTooLong, nil)
 	}
-	if s.RuntimeCfg != nil && !credentials.ValidatePasswordPolicy(in.Password, credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)) {
+	loginPolicy := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	if s.RuntimeCfg != nil && !credentials.ValidatePasswordPolicy(in.Password, loginPolicy) {
 		return fail(api.RegistrationPasswordPolicyFailed, nil)
 	}
 	exists, err := s.Store.EmailExists(ctx, email)
@@ -211,7 +215,61 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 		}
 	}
 	if len(roles) == 0 {
+		roles = append([]string(nil), loginPolicy.DefaultUserRoles...)
+	}
+	if len(roles) == 0 {
 		roles = []string{"user"}
+	}
+	if s.RoleAssigner != nil {
+		resolvedRoles, errCode, roleErr := s.RoleAssigner.ValidateRoles(ctx, roles, in.ActorIsSuperAdmin)
+		if roleErr != nil {
+			switch errCode {
+			case "privilege_escalation":
+				return fail(api.RegistrationRoleEscalation, nil)
+			case "role_not_found":
+				return fail(api.RegistrationInvalidRole, nil)
+			default:
+				return fail(api.RegistrationPersistFailed, roleErr)
+			}
+		}
+		roles = resolvedRoles
+	} else if !in.ActorIsSuperAdmin && slices.Contains(roles, "super_admin") {
+		return fail(api.RegistrationRoleEscalation, nil)
+	}
+	teamIDs := make([]string, 0, len(in.TeamIDs))
+	for _, rawTID := range in.TeamIDs {
+		tid := strings.TrimSpace(rawTID)
+		if tid != "" && !slices.Contains(teamIDs, tid) {
+			teamIDs = append(teamIDs, tid)
+		}
+	}
+	if len(teamIDs) == 0 && len(loginPolicy.DefaultTeamIDs) > 0 {
+		teamIDs = append(teamIDs, loginPolicy.DefaultTeamIDs...)
+	}
+	if len(teamIDs) == 0 && loginPolicy.RequireTeamOnAdminCreate {
+		return fail(api.RegistrationTeamRequired, nil)
+	}
+	teamRole := strings.ToLower(strings.TrimSpace(in.TeamRole))
+	if teamRole == "" {
+		teamRole = "member"
+	}
+	switch teamRole {
+	case "member", "manager", "owner":
+	default:
+		return fail(api.RegistrationInvalid, nil)
+	}
+	if len(teamIDs) > 0 {
+		if s.TeamAssigner == nil {
+			return fail(api.RegistrationInvalidTeam, nil)
+		}
+		validatedIDs, teamErr := s.TeamAssigner.ValidateTeamsExist(ctx, teamIDs)
+		if teamErr != nil {
+			if fault.Classify(teamErr) == fault.Rejected || strings.Contains(strings.ToLower(teamErr.Error()), "not found") {
+				return fail(api.RegistrationInvalidTeam, nil)
+			}
+			return fail(api.RegistrationPersistFailed, teamErr)
+		}
+		teamIDs = validatedIDs
 	}
 	passwords, releaseHash, err := s.Passwords.ReserveHash(ctx)
 	if err != nil {
@@ -255,6 +313,12 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 		record.UID = &uid
 		return s.Store.InsertAccount(tx, record)
 	}
+	seedProfile := func(tx context.Context) error {
+		if metaSeeder, ok := s.Profiles.(ProfileMetaSeeder); ok && (in.Department != nil || in.JobTitle != nil) {
+			return metaSeeder.SeedWithMeta(tx, record.UUID, uid, name, in.Nickname, in.Department, in.JobTitle, record.Created)
+		}
+		return s.Profiles.Seed(tx, record.UUID, uid, name, in.Nickname, record.Created)
+	}
 
 	split := true
 	if s.Router != nil {
@@ -262,7 +326,7 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 			if err := writeAccount(tx); err != nil {
 				return err
 			}
-			return s.Profiles.Seed(tx, record.UUID, uid, name, in.Nickname, record.Created)
+			return seedProfile(tx)
 		})
 		if err == nil || !errors.Is(err, datastore.ErrCrossStoreTx) {
 			split = false
@@ -271,7 +335,7 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 	if split {
 		err = s.withinAccountsTx(ctx, writeAccount)
 		if err == nil {
-			if seedErr := s.Profiles.Seed(ctx, record.UUID, uid, name, in.Nickname, record.Created); seedErr != nil {
+			if seedErr := seedProfile(ctx); seedErr != nil {
 				s.compensateAccount(ctx, record.UUID)
 				err = seedErr
 			}
@@ -282,6 +346,20 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 		event.Outcome = writeFailureOutcome(err)
 		return fail(api.RegistrationPersistFailed, err)
 	}
+	if s.RoleAssigner != nil {
+		if roleErr := s.RoleAssigner.AssignInitialRoles(ctx, record.UUID, roles, now); roleErr != nil {
+			s.compensateAccount(ctx, record.UUID)
+			event.Outcome = writeFailureOutcome(roleErr)
+			return fail(api.RegistrationPersistFailed, roleErr)
+		}
+	}
+	if len(teamIDs) > 0 && s.TeamAssigner != nil {
+		if teamErr := s.TeamAssigner.AssignAccountTeams(ctx, record.UUID, teamIDs, teamRole, in.ActorID, now); teamErr != nil {
+			s.compensateAccount(ctx, record.UUID)
+			event.Outcome = writeFailureOutcome(teamErr)
+			return fail(api.RegistrationPersistFailed, teamErr)
+		}
+	}
 	event.Outcome = audit.Succeeded
 	audit.Emit(ctx, s.Audit, event)
 	return api.AdminCreateUserResult{
@@ -291,6 +369,7 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 		Email:     email,
 		Username:  name,
 		Roles:     roles,
+		TeamIDs:   teamIDs,
 		CreatedAt: now,
 	}
 }

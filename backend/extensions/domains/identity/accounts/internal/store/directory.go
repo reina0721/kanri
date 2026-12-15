@@ -247,17 +247,27 @@ func (d statusDirectoryView) MatchAccountIDs(ctx context.Context, emailQuery, st
 	activeLock := datastore.Gt("lockedUntil", nowMillis)
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "banned":
-		clauses = append(clauses, activeBan)
+		clauses = append(clauses, activeBan, datastore.Nin("lifecycleState", "anonymized", "soft_deleted"))
 	case "muted":
-		clauses = append(clauses, activeMute)
+		clauses = append(clauses, activeMute, datastore.Nin("lifecycleState", "anonymized", "soft_deleted"))
 	case "locked":
-		clauses = append(clauses, activeLock)
+		clauses = append(clauses, activeLock, datastore.Nin("lifecycleState", "anonymized", "soft_deleted"))
 	case "active":
-		clauses = append(clauses, datastore.Nin("lifecycleState", "anonymized", "memorialized"))
+		clauses = append(clauses, datastore.Nin("lifecycleState", "anonymized", "memorialized", "deactivating", "soft_deleted"))
+	case "non_deleted":
+		clauses = append(clauses, datastore.Nin("lifecycleState", "anonymized", "soft_deleted"))
+	case "soft_deleted":
+		clauses = append(clauses, datastore.Eq("lifecycleState", "soft_deleted"))
+	case "deactivating":
+		clauses = append(clauses, datastore.Eq("lifecycleState", "deactivating"))
+	case "memorialized":
+		clauses = append(clauses, datastore.Eq("lifecycleState", "memorialized"))
+	case "anonymized":
+		clauses = append(clauses, datastore.Eq("lifecycleState", "anonymized"))
 	case "mfa_enabled":
-		clauses = append(clauses, datastore.In("authenticatorType", "totp", "email"))
+		clauses = append(clauses, datastore.In("authenticatorType", "totp", "email"), datastore.Nin("lifecycleState", "anonymized", "soft_deleted"))
 	case "mfa_disabled":
-		clauses = append(clauses, datastore.Nin("authenticatorType", "totp", "email"))
+		clauses = append(clauses, datastore.Nin("authenticatorType", "totp", "email"), datastore.Nin("lifecycleState", "anonymized", "soft_deleted"))
 	}
 	filter := datastore.And(clauses...)
 	rows, err := datastore.FindAll[document](ctx, col, filter,
@@ -270,11 +280,39 @@ func (d statusDirectoryView) MatchAccountIDs(ctx context.Context, emailQuery, st
 	for _, row := range rows {
 		if wantActive {
 			cred := api.Credentials(row)
-			if cred.IsBanned(nowMillis) || cred.IsMuted(nowMillis) || cred.IsLocked(nowMillis) || cred.IsAnonymized() || cred.IsMemorialized() {
+			if cred.IsBanned(nowMillis) || cred.IsMuted(nowMillis) || cred.IsLocked(nowMillis) || cred.IsAnonymized() || cred.IsMemorialized() || cred.IsDeactivating() || cred.IsSoftDeleted() {
 				continue
 			}
 		}
 		out = append(out, row.UUID)
+	}
+	return out, nil
+}
+
+// BatchDeletionMetaByAccountIDs hydrates soft-delete timestamps, actor, reason, and scheduled purge
+// time for admin user listings without changing the accounts.status-directory@1 core signature.
+func (d statusDirectoryView) BatchDeletionMetaByAccountIDs(ctx context.Context, accountIDs []string) (map[string]api.AccountDeletionMeta, error) {
+	out := make(map[string]api.AccountDeletionMeta, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	col, err := d.store.col(ColUserAuths)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[document](ctx, col, datastore.In("UUID", accountIDs...),
+		datastore.WithPrimaryRead(),
+		datastore.WithProjection("UUID", "deletedAt", "deletedBy", "deleteReason", "scheduledPurgeAt"))
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.UUID] = api.AccountDeletionMeta{
+			DeletedAt:        row.DeletedAt,
+			DeletedBy:        row.DeletedBy,
+			DeleteReason:     row.DeleteReason,
+			ScheduledPurgeAt: row.ScheduledPurgeAt,
+		}
 	}
 	return out, nil
 }

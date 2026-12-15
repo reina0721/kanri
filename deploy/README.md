@@ -4,15 +4,15 @@
 
 每个服务只执行对应的一条命令。首次安装和升级使用相同入口。命令在 Linux 主机的 Bash 中执行，需要可访问本机 Docker Engine 的账户、BuildKit、curl、sha256sum 和常用 Unix 工具。查询发布渠道时使用 jq，主机没有 jq 时脚本通过 Docker 运行 jq。目标平台支持 Linux AMD64 和 ARM64。
 
-三端脚本均来自 `main` 主分支，部署版本由 `--version` 从 [GitHub Releases](https://github.com/reina0721/kanri/releases) 选择。当前发布的 [v0.1.0-rc.11](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.11) 属于预览版。需要固定脚本本身时，把命令 URL 中的 `/main/` 替换为对应的 `/v0.1.0-rc.11/`，并传入同一版本标签。
+三端脚本均来自 `main` 主分支，部署版本由 `--version` 从 [GitHub Releases](https://github.com/reina0721/kanri/releases) 选择。当前发布的 [v0.1.0-rc.12](https://github.com/reina0721/kanri/releases/tag/v0.1.0-rc.12) 属于预览版。需要固定脚本本身时，把命令 URL 中的 `/main/` 替换为对应的 `/v0.1.0-rc.12/`，并传入同一版本标签。
 
 ## 发布渠道
 
 | 部署参数 | Git 标签格式 | GitHub Release |
 | --- | --- | --- |
-| `--version preview`（默认） | `vX.Y.Z-后缀`，如 `v0.1.0-rc.11` | 最新公开预览版，标记为 Pre-release |
+| `--version preview`（默认） | `vX.Y.Z-后缀`，如 `v0.1.0-rc.12` | 最新公开预览版，标记为 Pre-release |
 | `--version stable` | `vX.Y.Z`，如 `v0.1.0` | 最新公开正式版，发布时标记为 Latest |
-| `--version v0.1.0-rc.11` | 完整标签 | 固定下载该版本，不跟随渠道更新 |
+| `--version v0.1.0-rc.12` | 完整标签 | 固定下载该版本，不跟随渠道更新 |
 
 渠道按发布时间排序，同时核对版本标签和 GitHub 的预览标记，忽略草稿。所选渠道没有公开版本时，脚本在替换容器前停止。正式版和预览版互不回退。
 

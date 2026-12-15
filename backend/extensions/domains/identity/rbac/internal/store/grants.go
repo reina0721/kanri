@@ -4,13 +4,44 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
 )
 
-const implicitBaseRoleName = "user"
+const implicitBaseRoleName = DefaultUserRoleName
+
+func lockAndFetchRolesAllowingImplicitBase(ctx context.Context, col datastore.Collection, roleNames []string) ([]roleDoc, error) {
+	if len(roleNames) == 0 {
+		return nil, nil
+	}
+	unique := dedupeStrings(roleNames)
+	filter := datastore.In("roleName", unique...)
+	if err := col.LockForUpdate(ctx, filter); err != nil {
+		return nil, err
+	}
+	docs, err := datastore.FindAll[roleDoc](ctx, col, filter, datastore.WithPrimaryRead())
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[string]struct{}, len(docs))
+	for _, d := range docs {
+		found[d.Name] = struct{}{}
+	}
+	for _, name := range unique {
+		if _, ok := found[name]; ok {
+			continue
+		}
+		// Tolerate unseeded "user" in minimal unit-test stores while still rejecting any unknown role.
+		if name == implicitBaseRoleName {
+			continue
+		}
+		return nil, api.ErrRBACReference
+	}
+	return docs, nil
+}
 
 func lockPermissionCodes(ctx context.Context, col datastore.Collection, codes []string) error {
 	if len(codes) == 0 {
@@ -109,23 +140,13 @@ func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now 
 		return api.ErrAbsent
 	}
 	uniqueRoles := dedupeStrings(roles)
-	managedRoles := make([]string, 0, len(uniqueRoles))
-	hasBaseRole := false
-	for _, rn := range uniqueRoles {
-		if rn == implicitBaseRoleName {
-			hasBaseRole = true
-			continue
-		}
-		managedRoles = append(managedRoles, rn)
+	if len(uniqueRoles) == 0 {
+		uniqueRoles = []string{implicitBaseRoleName}
 	}
-	accountRoles := make([]string, 0, len(managedRoles)+1)
-	if hasBaseRole || len(managedRoles) == 0 {
-		accountRoles = append(accountRoles, implicitBaseRoleName)
-	}
-	accountRoles = append(accountRoles, managedRoles...)
+	accountRoles := append([]string(nil), uniqueRoles...)
 
 	applyLocal := func(tx context.Context) ([]roleAssignmentDoc, error) {
-		roleDocs, err := lockAndFetchRoles(tx, st.Collection(rbacRoles), managedRoles)
+		roleDocs, err := lockAndFetchRolesAllowingImplicitBase(tx, st.Collection(rbacRoles), uniqueRoles)
 		if err != nil {
 			return nil, err
 		}
@@ -307,4 +328,149 @@ func assignedRoleNames(ctx context.Context, st datastore.Store, accountID string
 		}
 	}
 	return names, nil
+}
+
+// ValidateRoles verifies every requested role name exists in rbac-roles and prevents non-super_admin
+// callers from assigning super_admin. Returns normalized role names and a stable error code
+// ("privilege_escalation" | "role_not_found") for zero-import cross-leaf SPI consumption.
+func (r *RBAC) ValidateRoles(ctx context.Context, roleNames []string, allowSuperAdmin bool) ([]string, string, error) {
+	cleaned := make([]string, 0, len(roleNames))
+	for _, raw := range roleNames {
+		if rn := strings.TrimSpace(raw); rn != "" {
+			cleaned = append(cleaned, rn)
+		}
+	}
+	unique := dedupeStrings(cleaned)
+	if len(unique) == 0 {
+		unique = []string{implicitBaseRoleName}
+	}
+	if !allowSuperAdmin && slices.Contains(unique, SuperAdminRoleName) {
+		return nil, "privilege_escalation", api.ErrBuiltinProtected
+	}
+	st, err := r.store()
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := lockAndFetchRolesAllowingImplicitBase(ctx, st.Collection(rbacRoles), unique); err != nil {
+		if errors.Is(err, api.ErrRBACReference) {
+			return nil, "role_not_found", err
+		}
+		return nil, "", err
+	}
+	return unique, "", nil
+}
+
+// AssignInitialRoles writes initial rbac_role_assignments rows for a newly provisioned account
+// and invalidates any cached permissions for that account.
+func (r *RBAC) AssignInitialRoles(ctx context.Context, accountID string, roleNames []string, now int64) error {
+	if accountID == "" {
+		return nil
+	}
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	unique := dedupeStrings(roleNames)
+	if len(unique) == 0 {
+		unique = []string{implicitBaseRoleName}
+	}
+	err = st.WithinTx(ctx, func(tx context.Context) error {
+		roleDocs, err := lockAndFetchRolesAllowingImplicitBase(tx, st.Collection(rbacRoles), unique)
+		if err != nil {
+			return err
+		}
+		_, err = replaceRoleAssignments(tx, st, accountID, roleDocs, now)
+		return err
+	})
+	if err == nil && r.Cache != nil {
+		r.Cache.InvalidateAccount(accountID)
+	}
+	return err
+}
+
+// CleanupAccount deletes all RBAC role assignments for an anonymized or purged account
+// and invalidates its cached permission set locally and across replicas.
+func (r *RBAC) CleanupAccount(ctx context.Context, accountID string) error {
+	if accountID == "" {
+		return nil
+	}
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	if _, err := st.Collection(rbacAssignments).DeleteMany(ctx, datastore.Eq("accountId", accountID)); err != nil {
+		return err
+	}
+	if r.Cache != nil {
+		r.Cache.InvalidateAccount(accountID)
+	}
+	return nil
+}
+
+// AccountIDsWithPermission returns up to limit deduplicated, sorted account IDs assigned a role
+// that grants the given permission code (or wildcard "*" / super_admin).
+func (r *RBAC) AccountIDsWithPermission(ctx context.Context, permission string, limit int) ([]string, error) {
+	perm := strings.TrimSpace(permission)
+	if perm == "" {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	st, err := r.store()
+	if err != nil {
+		return nil, err
+	}
+	roles, err := datastore.FindAll[roleDoc](ctx, st.Collection(rbacRoles), datastore.All())
+	if err != nil {
+		return nil, err
+	}
+	roleNames := make([]string, 0, len(roles))
+	hasSuperAdmin := false
+	for _, role := range roles {
+		if role.Name == SuperAdminRoleName {
+			hasSuperAdmin = true
+			roleNames = append(roleNames, role.Name)
+			continue
+		}
+		if slices.Contains(role.Permissions, "*") || slices.Contains(role.Permissions, perm) {
+			roleNames = append(roleNames, role.Name)
+		}
+	}
+	if !hasSuperAdmin {
+		roleNames = append(roleNames, SuperAdminRoleName)
+	}
+	roleNames = dedupeStrings(roleNames)
+	if len(roleNames) == 0 {
+		return nil, nil
+	}
+	assignments, err := datastore.FindAll[roleAssignmentDoc](
+		ctx,
+		st.Collection(rbacAssignments),
+		datastore.In("roleName", roleNames...),
+	)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, min(len(assignments), limit))
+	out := make([]string, 0, min(len(assignments), limit))
+	for _, a := range assignments {
+		id := strings.TrimSpace(a.AccountID)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }

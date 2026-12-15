@@ -3,7 +3,7 @@ import { useIsMobile } from '@/lib/useIsMobile'
 import { historyField, redo, undo } from '@codemirror/commands'
 import type { Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { Code2, Eye } from 'lucide-react'
+import { Code2, Eye, Upload } from 'lucide-react'
 import {
   forwardRef,
   JSX,
@@ -70,6 +70,7 @@ type Props = {
   language?: EditorLanguageId | string
   mimeType?: string
   collabExtension?: Extension | null
+  canUpload?: boolean
 }
 
 const MarkdownEditor = (
@@ -85,6 +86,7 @@ const MarkdownEditor = (
     language = 'markdown',
     mimeType,
     collabExtension = null,
+    canUpload = true,
   }: Props,
   ref: React.ForwardedRef<MarkdownEditorRef>,
 ) => {
@@ -158,10 +160,20 @@ const MarkdownEditor = (
     [onChange],
   )
 
-  const { handlePaste, handleDrop, uploadFileToEditor } = useEditorFileUpload({
+  const {
+    dragActive,
+    handlePaste,
+    handleDragEnter,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+    uploadFileToEditor,
+  } = useEditorFileUpload({
     editorViewRef,
     destination,
     maxAssetUploadSizeBytes,
+    disabled: isCodeMode,
+    canUpload,
     onDocChange: syncFromView,
   })
 
@@ -220,7 +232,18 @@ const MarkdownEditor = (
       }
     }
     if (!md) return
-    md = await uploadInlineDataUriImages(md, destination, maxAssetUploadSizeBytes)
+    if (canUpload) {
+      md = await uploadInlineDataUriImages(
+        md,
+        destination,
+        maxAssetUploadSizeBytes,
+        ({ failed }) => {
+          if (failed > 0) {
+            toast.warning(t('markdownEditor.partialInlineImagesFailed', { count: failed }))
+          }
+        },
+      )
+    }
     // Re-read after awaits: the editor may have been destroyed, or replaced
     // by a different page's editor (navigation during the async clipboard
     // read), while this was pending — only proceed if it's still the same
@@ -234,7 +257,7 @@ const MarkdownEditor = (
     })
     syncFromView(view)
     view.focus()
-  }, [maxAssetUploadSizeBytes, destination, syncFromView, t])
+  }, [canUpload, maxAssetUploadSizeBytes, destination, syncFromView, t])
 
   const pastePlain = useCallback(async () => {
     const startView = editorViewRef.current
@@ -431,6 +454,7 @@ const MarkdownEditor = (
             onPasteRich={isCodeMode ? undefined : pasteRich}
             collabExtension={collabExtension}
             onTriggerAttachment={isCodeMode ? undefined : triggerAttachment}
+            allowFileDrop={!isCodeMode}
           />
         </>
       )
@@ -471,7 +495,29 @@ const MarkdownEditor = (
   }, [debouncedPreview, setPreviewRef, path])
 
   return (
-    <div className="markdown-editor" onPaste={handlePaste} onDrop={handleDrop}>
+    <div
+      className="markdown-editor relative"
+      onPaste={handlePaste}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {dragActive && !isCodeMode && (
+        <div
+          className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-md border-2 border-dashed border-primary bg-primary/10 backdrop-blur-[1px]"
+          data-testid="markdown-editor-drop-overlay"
+        >
+          <div className="flex items-center gap-2 rounded-lg border bg-background/95 px-4 py-2.5 text-sm font-medium text-primary shadow-md">
+            <Upload className="size-4" />
+            <span>
+              {canUpload
+                ? t('markdownEditor.dropOverlayHint')
+                : t('markdownEditor.uploadNoPermission')}
+            </span>
+          </div>
+        </div>
+      )}
       {/* Mobile */}
       {isMobile && (
         <div className="markdown-editor__mobile">

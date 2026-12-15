@@ -25,6 +25,7 @@ import { mapApiError } from '@/lib/api/errors'
 import type { SpaceBlueprint } from '@/lib/api/types'
 import { hasCapability } from '@/lib/capabilities'
 import { useDrawersStore } from '@/stores/drawers'
+import { useSessionStore } from '@/stores/session'
 import { useSpacesStore } from '@/stores/spaces'
 import {
   Archive,
@@ -52,6 +53,7 @@ export function SpaceSwitcher() {
   const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
   const upsertSpace = useSpacesStore((s) => s.upsertSpace)
   const openAcl = useDrawersStore((s) => s.openAcl)
+  const canCreateSpace = useSessionStore((s) => s.canCreateSpace())
   const navigate = useNavigate()
 
   const activeSpace = spaces.find((s) => s.spaceId === activeSpaceId) ?? spaces[0] ?? null
@@ -184,14 +186,16 @@ export function SpaceSwitcher() {
               </span>
               {showArchived && <Check className="size-3.5 text-primary" />}
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => setCreateOpen(true)}
-              className="cursor-pointer gap-2 text-primary"
-              data-testid="create-space-trigger"
-            >
-              <Plus className="size-4" />
-              <span>{t('nav.createSpace')}</span>
-            </DropdownMenuItem>
+            {canCreateSpace && (
+              <DropdownMenuItem
+                onClick={() => setCreateOpen(true)}
+                className="cursor-pointer gap-2 text-primary"
+                data-testid="create-space-trigger"
+              >
+                <Plus className="size-4" />
+                <span>{t('nav.createSpace')}</span>
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
 
@@ -233,6 +237,7 @@ export function SpaceSwitcher() {
         </div>
       )}
 
+      {canCreateSpace && (
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -345,6 +350,7 @@ export function SpaceSwitcher() {
           </form>
         </DialogContent>
       </Dialog>
+      )}
     </div>
   )
 }

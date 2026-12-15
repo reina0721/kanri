@@ -42,6 +42,8 @@ const NS_GROUP_ORDER = [
   'site',
   'security',
   'identity',
+  'library',
+  'collab',
   'storage',
   'mail',
   'search',
@@ -86,6 +88,7 @@ function StringListEditor({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
             if (e.key === 'Enter') {
               e.preventDefault()
               addItem()

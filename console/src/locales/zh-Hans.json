@@ -57,7 +57,8 @@
     "dlp": "DLP 安全策略中心",
     "webhooks": "事件 Webhook",
     "identity": "企业身份与 SSO",
-    "ai": "AI 知识引擎"
+    "ai": "AI 知识引擎",
+    "feedback": "用户意见反馈"
   },
   "common": {
     "create": "新建",
@@ -77,7 +78,12 @@
     "prevPage": "上一页",
     "nextPage": "下一页",
     "paginationSummary": "第 {{page}} 页 · 共 {{total}} 条记录",
-    "clear": "清除"
+    "clear": "清除",
+    "add": "添加",
+    "optional": "可选",
+    "required": "必填",
+    "copied": "已复制",
+    "selectAll": "全选"
   },
   "auth": {
     "signInTitle": "管理员登录",
@@ -196,7 +202,8 @@
       "revokeInactiveTitle": "批量清理不活跃会话",
       "revokeInactiveDesc": "强制终止超过指定小时数未活跃的所有会话（保留当前会话）。",
       "inactiveHoursLabel": "不活跃时长阈值（小时）"
-    }
+    },
+    "openFeedbackCard": "待处理反馈"
   },
   "users": {
     "title": "员工与账号治理",
@@ -282,7 +289,12 @@
       "memorializeBtn": "设为纪念保护",
       "unmemorializeBtn": "恢复活跃状态",
       "memorializeDone": "账号已进入纪念保护状态",
-      "unmemorializeDone": "账号已恢复为活跃状态"
+      "unmemorializeDone": "账号已恢复为活跃状态",
+      "lifecycleState": "生命周期",
+      "deletedAt": "软删除时间",
+      "scheduledPurgeAt": "计划清理时间",
+      "deletionTitle": "账号软删除与彻底清除",
+      "deletionDesc": "软删除会将账号移入回收站并立即断开其在线会话，后续可恢复；永久硬删除需二次高权限验证，将不可逆地物理清除账号凭据与个人数据。"
     },
     "csv": {
       "title": "批量导入员工 (CSV)",
@@ -303,7 +315,8 @@
       "errUsername": "用户名过短",
       "errPassword": "密码少于 8 位",
       "errDuplicateEmail": "CSV 内邮箱重复",
-      "errDuplicateUsername": "CSV 内用户名重复"
+      "errDuplicateUsername": "CSV 内用户名重复",
+      "dropHint": "也可以将 .csv 文件直接拖拽到此输入框中导入。"
     },
     "offboardWizard": {
       "title": "员工离职安全回收 · {{name}}",
@@ -368,7 +381,10 @@
       "logoutElevatedDesc": "批量强制下线需要解锁高权限 Sudo Bearer 令牌。",
       "resultToast": "批量操作完成：成功 {{succeeded}} 项，失败 {{failed}} 项",
       "logoutDoneToast": "已强制下线 {{count}} 个账号的活跃会话",
-      "exportSelectedDone": "已导出 {{count}} 个已选账号为 CSV"
+      "exportSelectedDone": "已导出 {{count}} 个已选账号为 CSV",
+      "softDeleteBtn": "批量软删除",
+      "softDeleteConfirmTitle": "批量软删除已选账号",
+      "softDeleteConfirmDesc": "确定将已选的 {{count}} 个账号移入回收站吗？其在线会话与令牌将立即失效，但后续仍可从回收站恢复。"
     },
     "export": {
       "dialogTitle": "导出可信校验用户 CSV",
@@ -378,7 +394,40 @@
       "successToast": "已导出 {{count}} 名用户（SHA-256：{{sha256}}...）",
       "bannerTitle": "已导出 {{file}}（共 {{count}} 条记录）"
     },
-    "statusMemorialized": "纪念保护"
+    "statusMemorialized": "纪念保护",
+    "statusDeactivating": "注销冷静期",
+    "statusSoftDeleted": "已删除（回收站）",
+    "statusAnonymized": "已匿名注销",
+    "filterIncludeDeleted": "全部（含已删除）",
+    "registeredAtCol": "注册时间",
+    "teamsLabel": "所属组织 / 部门",
+    "teamsPlaceholder": "搜索并选择组织或部门...",
+    "teamRequiredError": "根据当前安全策略，创建用户时必须至少选择一个组织或部门。",
+    "defaultRoleHint": "留空将自动授予安全策略中配置的默认角色（默认：user，普通用户默认无仓库创建权限）。",
+    "softDelete": {
+      "btn": "软删除",
+      "confirmTitle": "移入账号回收站（软删除）",
+      "confirmDesc": "确定软删除 {{name}} 吗？系统将立即注销会话、吊销令牌并释放文档锁，后续仍可在彻底清理前恢复。",
+      "reasonLabel": "删除原因",
+      "reasonPlaceholder": "可选：填写离职或清理原因...",
+      "successToast": "账号已移入回收站"
+    },
+    "restore": {
+      "btn": "恢复",
+      "confirmTitle": "恢复已软删除的账号",
+      "confirmDesc": "确定将 {{name}} 恢复为活跃状态吗？恢复后用户可重新登录，原有组织、部门与角色保持不变。",
+      "successToast": "账号已恢复为活跃状态"
+    },
+    "purge": {
+      "btn": "彻底硬删除",
+      "dialogTitle": "永久物理清除账号 · {{name}}",
+      "dialogDesc": "此操作不可逆！系统将物理删除该账号的凭据、资料、MFA/通行密钥、会话、PAT 与成员归属（保留历史文档与审计归因）。",
+      "elevatedDesc": "执行永久硬删除前，必须先通过高权限 Sudo Bearer 身份验证。",
+      "confirmUsernameLabel": "请输入目标用户名「{{username}}」以确认永久清除",
+      "reasonPlaceholder": "填写合规或离职彻底清理原因...",
+      "confirmBtn": "永久物理清除账号",
+      "successToast": "账号已彻底物理删除"
+    }
   },
   "teams": {
     "title": "组织架构与部门团队",
@@ -387,6 +436,7 @@
     "name": "名称",
     "slug": "唯一标识 (Slug)",
     "kind": "类型",
+    "kindOrganization": "组织 (organization)",
     "kindDepartment": "行政部门 (department)",
     "kindGroup": "项目群组 (group)",
     "parentTeam": "上级部门",
@@ -396,6 +446,7 @@
     "selectUser": "选择员工",
     "removeMember": "移出",
     "selectTeamHint": "请在左侧选择一个部门或团队查看并管理成员",
+    "organization": "组织",
     "department": "部门",
     "group": "群组",
     "treeCardDesc": "支持拖拽部门或项目组至其他节点，快速调整组织树层级。",
@@ -517,7 +568,8 @@
       "defaultTagsLabel": "默认标签（逗号分隔）",
       "bodyLabel": "Markdown 正文内容",
       "variablesHint": "支持变量占位符：{{title}}、{{date}}、{{author}}。",
-      "deleteConfirm": "确认删除全局文档模板 \"{{name}}\"？"
+      "deleteConfirm": "确认删除全局文档模板 \"{{name}}\"？",
+      "dropFileHint": "可将 .md / .txt 文件直接拖入正文框加载内容。"
     },
     "defaultSensitivityLabel": "默认密级标签",
     "noSensitivityLabel": "无（不设置默认标签）"
@@ -703,12 +755,14 @@
     "configurePermsTitle": "为角色「{{role}}」配置后台权限",
     "configurePermsDesc": "按模块勾选该角色允许访问的控制台接口权限。保存后立即对拥有该角色的管理员生效。",
     "builtinProtected": "内置超级管理员",
+    "builtinDefaultUser": "内置默认普通用户",
     "superAdminAllPerms": "内置超级管理员自动拥有全平台所有后台权限",
     "noPermsBound": "尚未绑定任何权限（点击右上角「配置权限」分配）",
     "permsSaved": "角色权限已保存并立即生效",
     "selectGroup": "全选本组",
     "unselectGroup": "取消本组",
     "groups": {
+      "workspace": "工作区基础能力",
       "users": "员工账号与邀请码",
       "teams": "组织与部门团队",
       "spaces": "资料空间与权限模板",
@@ -718,12 +772,16 @@
       "storage": "存储拓扑管理",
       "system": "系统配置、更新与密钥",
       "other": "其他自定义权限",
-      "ops": "任务、集群与数据维护"
+      "ops": "任务、集群与数据维护",
+      "collaboration": "协作与意见反馈"
     },
     "permLabels": {
       "admin_users_read": "查看员工列表与详情",
       "admin_users_create": "直接开通员工账号",
       "admin_users_write": "编辑员工资料与状态",
+      "admin_users_delete": "软删除与恢复员工账号",
+      "admin_users_purge": "永久硬删除（彻底清除）员工账号",
+      "spaces_create": "在工作区创建新知识库仓库",
       "admin_accounts_moderate": "封禁/解封与账号合规治理",
       "admin_invitations_read": "查询注册邀请码状态",
       "admin_invitations_write": "签发与禁用邀请码",
@@ -767,7 +825,9 @@
       "admin_audit_write": "校验审计哈希链与管理 SIEM 转发目标",
       "admin_retention_read": "查看诉讼保留与 WORM 策略",
       "admin_retention_write": "管理诉讼保留与 WORM 不可变策略",
-      "admin_secrets_write": "轮换静态加密密钥信封"
+      "admin_secrets_write": "轮换静态加密密钥信封",
+      "admin_feedback_read": "查看用户意见反馈工单、对话与附件",
+      "admin_feedback_write": "处理、回复、指派与删除用户意见反馈工单"
     },
     "templatesTitle": "二级管理员角色模板（一键套用）",
     "templatesDesc": "一键创建或同步常用最小权限分权角色，无需逐条勾选权限码。",
@@ -790,6 +850,10 @@
       "ops_admin": {
         "title": "存储与系统运维管理员",
         "desc": "负责存储拓扑、运行配置、特性开关、定时任务、集群监控、数据维护与系统升级。"
+      },
+      "space_creator": {
+        "title": "工作区仓库创建者",
+        "desc": "允许普通成员在工作区创建新知识库仓库，但不授予后台控制台管理权限。"
       }
     },
     "deleteRoleConfirm": "确认删除角色「{{name}}」吗？已绑定该角色的员工将立即失去对应控制台权限。",
@@ -941,6 +1005,7 @@
         "site": "站点与品牌",
         "security": "安全与令牌",
         "identity": "身份与注册",
+        "library": "知识库与仓库策略",
         "storage": "存储与配额",
         "mail": "邮件通知",
         "search": "搜索引擎",
@@ -949,7 +1014,8 @@
         "other": "其他模块",
         "preview": "文档预览与 OCR",
         "notifications": "消息通知",
-        "push": "Web Push 与移动推送"
+        "push": "Web Push 与移动推送",
+        "collab": "协作、评论与意见反馈"
       },
       "addListItemPlaceholder": "输入条目后按回车添加...",
       "mailTestTitle": "邮件发送通道测试",
@@ -2582,5 +2648,79 @@
     "colPromptTokens": "输入 Tokens",
     "colCompletionTokens": "输出 Tokens",
     "colTotalTokens": "总 Tokens"
+  },
+  "feedback": {
+    "title": "用户意见反馈工单",
+    "subtitle": "集中处理用户提交的问题报告、功能建议、截图附件与双向回复。",
+    "kpiOpen": "待处理",
+    "kpiInProgress": "评估 / 处理中",
+    "kpiResolved": "已解决",
+    "kpiTotal": "工单总数",
+    "searchPlaceholder": "搜索工单编号、标题或描述…",
+    "allStatuses": "全部状态",
+    "allCategories": "全部分类",
+    "allPriorities": "全部优先级",
+    "sortCreated": "按创建时间排序",
+    "sortUpdated": "按更新时间排序",
+    "sortPriority": "按优先级排序",
+    "selectedCount": "已选择 {{count}} 项",
+    "colTicket": "工单号",
+    "colTitle": "标题",
+    "colCategory": "分类",
+    "colPriority": "优先级",
+    "colStatus": "状态",
+    "colReporter": "提交人",
+    "colCreated": "提交时间",
+    "emptyList": "当前筛选条件下暂无意见反馈。",
+    "repliesAndAttachments": "{{replies}} 条回复 · {{attachments}} 个附件",
+    "totalCount": "共 {{total}} 条反馈",
+    "reportedBy": "提交人：{{reporter}}",
+    "tagsLabel": "标签",
+    "diagnosticContext": "脱敏环境诊断信息",
+    "copyContext": "复制 JSON",
+    "timelineHeading": "沟通记录与内部备注（{{count}}）",
+    "noRepliesYet": "暂无回复或内部备注。",
+    "internalNoteBadge": "内部备注",
+    "adminReplyBadge": "官方回复",
+    "internalNoteToggle": "内部备注（仅管理员可见）",
+    "attachBtn": "添加附件",
+    "publicReplyPlaceholder": "输入用户可见的公开回复（支持拖拽或粘贴截图）…",
+    "internalNotePlaceholder": "输入仅管理员团队可见的排查备注…",
+    "dropAttachmentsHint": "释放文件以附加到此条回复",
+    "saveInternalNoteBtn": "保存内部备注",
+    "sendPublicReplyBtn": "发送公开回复",
+    "updatedToast": "反馈状态已更新",
+    "replySentToast": "公开回复已发送给用户",
+    "internalNoteSavedToast": "内部备注已保存",
+    "deletedToast": "反馈工单已删除",
+    "bulkUpdatedToast": "已批量处理 {{count}} 条反馈",
+    "maxAttachmentsReached": "单条回复最多可添加 5 个附件。",
+    "downloadAttachment": "下载附件",
+    "deleteConfirmTitle": "删除反馈工单",
+    "deleteConfirmDesc": "确定要永久删除反馈 {{code}} 及其全部回复吗？",
+    "bulkDeleteTitle": "批量删除反馈工单",
+    "bulkDeleteDesc": "确定要永久删除已选中的 {{count}} 条反馈工单吗？",
+    "categories": {
+      "bug": "问题缺陷",
+      "feature": "功能建议",
+      "ux": "体验优化",
+      "performance": "性能问题",
+      "security": "安全问题",
+      "other": "其他"
+    },
+    "statuses": {
+      "open": "待处理",
+      "triaging": "评估中",
+      "in_progress": "处理中",
+      "resolved": "已解决",
+      "closed": "已关闭",
+      "wont_fix": "不予处理"
+    },
+    "priorities": {
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "urgent": "紧急"
+    }
   }
 }

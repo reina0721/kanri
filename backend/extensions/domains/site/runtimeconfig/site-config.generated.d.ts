@@ -54,6 +54,15 @@ export interface components {
                 realtimeBaseUrl?: string;
                 defaultPageSize: number;
                 searchDebounceMs: number;
+                editorPasteUploadEnabled?: boolean;
+                editorDropUploadEnabled?: boolean;
+                editorMaxConcurrentUploads?: number;
+                editorMaxFilesPerBatch?: number;
+                editorAttachmentSubfolder?: string;
+                commentsAllowAttachments?: boolean;
+                commentsMaxAttachments?: number;
+                commentsMaxAttachmentSizeMb?: number;
+                commentsAllowedMimeTypes?: string[];
             };
             auth: {
                 mailDeliveryEnabled: boolean;
@@ -161,9 +170,23 @@ export interface components {
                 ragEnabled: boolean;
                 editorAssistEnabled: boolean;
             };
+            feedback?: {
+                enabled?: boolean;
+                allowAttachments?: boolean;
+                maxAttachmentsPerSubmission?: number;
+                maxAttachmentsPerReply?: number;
+                maxAttachmentSizeMb?: number;
+                allowedAttachmentMimeTypes?: string[];
+                maxTitleLength?: number;
+                maxDescriptionLength?: number;
+                allowUserReplies?: boolean;
+                allowContextCapture?: boolean;
+                categories?: string[];
+            };
             features: {
                 fulltextSearchEnabled: boolean;
                 commentsEnabled: boolean;
+                feedbackEnabled?: boolean;
                 approvalsEnabled: boolean;
                 locksEnabled: boolean;
                 collabEnabled: boolean;

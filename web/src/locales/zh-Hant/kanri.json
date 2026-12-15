@@ -33,7 +33,9 @@
     "no": "否",
     "unknownError": "操作失敗，請稍後再試",
     "loadMore": "載入更多",
-    "clear": "清除"
+    "clear": "清除",
+    "remove": "移除",
+    "download": "下載"
   },
   "errors": {
     "nodeLocked": "此檔案目前正被其他同事鎖定編輯，請稍後再試。",
@@ -46,7 +48,15 @@
     "batchLimitExceeded": "單次批次選取的項目數量超出上限，請減少數量後再試。",
     "zipLimitExceeded": "所選檔案超出壓縮檔的數量或大小上限。",
     "selfApprovalDenied": "無法核准自己提交的申請，請由其他審核人員處理。",
-    "approvalAlreadyDecided": "此簽核申請已完成處理。"
+    "approvalAlreadyDecided": "此簽核申請已完成處理。",
+    "spaceCreateForbidden": "您目前沒有建立知識庫倉庫的權限，請聯絡管理員授予權限。",
+    "spaceUserQuotaExceeded": "您建立的知識庫倉庫數量已達到管理員設定的個人配額上限。",
+    "accountDeleted": "此帳號已被刪除，無法登入。",
+    "feedbackDisabled": "管理員目前已停用意見回饋功能。",
+    "feedbackRateLimited": "您已達到每小時回饋提交上限，請稍後再試。",
+    "attachmentQuarantined": "該附件已被安全掃描攔截。",
+    "attachmentInvalid": "附件無效、格式不受支援或超出大小限制。",
+    "feedbackClosed": "該回饋工單已關閉，無法繼續回覆。"
   },
   "auth": {
     "title": "登入 {{brand}}",
@@ -149,6 +159,7 @@
     "createSpace": "新增資料空間",
     "noSpaces": "目前尚無可存取的資料空間",
     "noSpacesDesc": "請聯絡管理員指派權限，或建立新的資料空間。",
+    "noSpacesDescNoCreate": "請聯絡管理員為您指派知識庫倉庫的存取權限。",
     "selectSpace": "切換資料空間",
     "spaceSettings": "空間設定",
     "spaceAcl": "空間權限",
@@ -256,7 +267,20 @@
     "storageFull": "檔案儲存伺服器磁碟空間不足或已達容量配額上限（{{detail}}）。",
     "storageThrottled": "檔案儲存伺服器觸發限流，請稍後重試。",
     "storageTimeout": "閘道器或檔案儲存伺服器寫入／合片逾時，請重試或在管理主控台調大 storage.quotas.uploadTimeoutSeconds。",
-    "proxyPayloadTooLarge": "上傳被反向代理或檔案伺服器以 HTTP 413（請求體過大）拒絕，請檢查代理請求大小限制與儲存原則。"
+    "proxyPayloadTooLarge": "上傳被反向代理或檔案伺服器以 HTTP 413（請求體過大）拒絕，請檢查代理請求大小限制與儲存原則。",
+    "maxAttachmentsReached": "最多可附加 {{max}} 個檔案。",
+    "batchTruncated": "超出附件數量上限，僅保留前 {{max}} 個檔案。",
+    "unsupportedType": "不支援的檔案類型：{{filename}}",
+    "fileTooLarge": "{{filename}} 超出最大容量限制（{{maxSize}}）。",
+    "uploadFailed": "{{filename}} 上傳失敗",
+    "dropHere": "放開檔案以新增為附件",
+    "dropOrPasteCompact": "拖曳或貼上附件（最多 {{max}} 個，單檔 ≤ {{maxMb}} MB）",
+    "dropOrPasteHint": "支援拖曳檔案、直接貼上截圖（Ctrl+V）或點擊選取（最多 {{max}} 個，單檔 ≤ {{maxMb}} MB）",
+    "attachFileBtn": "新增附件",
+    "importedTextFile": "已從 {{filename}} 匯入內容",
+    "uploadedFile": "已上傳 {{filename}}",
+    "dropTemplateFileHint": "提示：可拖入 .md/.txt 檔案自動填入範本內容，或貼上/拖入圖片自動上傳插入。",
+    "dropZipHint": "可將 .zip 壓縮檔直接拖曳至此處，或點擊上方選擇檔案。"
   },
   "viewer": {
     "streamDenied": "預覽連結已過期或無權存取。",
@@ -668,6 +692,7 @@
     "securityTab": "帳號安全",
     "tokensTab": "個人存取權杖",
     "devicesTab": "已連結桌面用戶端",
+    "registeredAt": "註冊時間",
     "avatarTitle": "個人頭像",
     "avatarUpload": "上傳新頭像",
     "avatarUploading": "上傳中...",
@@ -1151,6 +1176,11 @@
       },
       "lock": {
         "force_unlocked": "文件鎖已被強制解除"
+      },
+      "feedback": {
+        "submitted": "收到新意見回饋",
+        "replied": "意見回饋新回覆",
+        "status_changed": "意見回饋狀態變更"
       }
     }
   },
@@ -1377,5 +1407,50 @@
     "summaryHeading": "AI 摘要",
     "assistDoneToast": "已套用 AI 輔助建議",
     "tagsAppliedToast": "已套用 {{count}} 個建議標籤"
+  },
+  "feedback": {
+    "navLabel": "意見回饋",
+    "drawerTitle": "意見與回饋",
+    "drawerSubtitle": "回報問題、分享建議，並追蹤管理員回覆進度",
+    "tabSubmit": "提交回饋",
+    "tabMine": "我的回饋",
+    "statusFilterLabel": "依狀態篩選回饋",
+    "statusAll": "全部狀態",
+    "categoryLabel": "回饋分類",
+    "titleLabel": "標題",
+    "titlePlaceholder": "簡要概述您遇到的問題或建議",
+    "descriptionLabel": "詳細說明",
+    "descriptionPlaceholder": "請描述具體現象、重現步驟或期望效果…（支援直接 Ctrl+V 貼上截圖）",
+    "attachmentsLabel": "附件與截圖",
+    "includeContextLabel": "附帶去識別化的頁面路徑與瀏覽器環境資訊",
+    "contextPreview": "頁面：{{page}} · 語言：{{locale}} · 視窗：{{viewport}}（已自動移除 URL 查詢參數）",
+    "submitBtn": "提交回饋",
+    "submittedToast": "回饋 {{code}} 已提交，感謝您的寶貴意見！",
+    "emptyMine": "您尚未提交過任何意見回饋。",
+    "replyCount": "{{count}} 則回覆",
+    "backToList": "返回清單",
+    "supportTeam": "管理員團隊",
+    "youLabel": "我",
+    "adminBadge": "官方",
+    "closedNoReplyHint": "此回饋已關閉，如需進一步協助請提交新回饋。",
+    "replyPlaceholder": "輸入補充說明，或直接貼上截圖…",
+    "sendReplyBtn": "傳送回覆",
+    "replySentToast": "回覆已傳送",
+    "category": {
+      "bug": "問題錯誤",
+      "feature": "功能建議",
+      "ux": "體驗最佳化",
+      "performance": "效能問題",
+      "security": "安全問題",
+      "other": "其他"
+    },
+    "status": {
+      "open": "待處理",
+      "triaging": "評估中",
+      "in_progress": "處理中",
+      "resolved": "已解決",
+      "closed": "已關閉",
+      "wont_fix": "不予處理"
+    }
   }
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/cache"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
@@ -200,4 +201,26 @@ func RegisterIndexInspections(in IndexInspectionInputs) error {
 		return errors.New("domains.locks.index-inspections requires datastore router and inspection sink")
 	}
 	return in.Out.AddInspection(lmaint.Inspection(in.Router.For(store.OwnerID)))
+}
+
+type CleanupInputs struct {
+	Router  datastore.Router
+	Checker api.Checker
+	Cleanup content.CleanupSink
+}
+
+func RegisterCleanup(in CleanupInputs) error {
+	if in.Router == nil || in.Cleanup == nil {
+		return errors.New("domains.locks.cleanup requires datastore router and cleanup sink")
+	}
+	handle := in.Router.For(store.OwnerID)
+	release := func(ctx context.Context, accountID string) error {
+		return store.ReleaseAccountLocks(ctx, handle, in.Checker, accountID)
+	}
+	return in.Cleanup.AddCleanupHook(content.CleanupHook{
+		ID:               "locks",
+		OnSoftDelete:     release,
+		AnonymizeAccount: release,
+		PurgeAccount:     release,
+	})
 }

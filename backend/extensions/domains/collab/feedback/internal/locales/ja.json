@@ -1,0 +1,15 @@
+{
+  "feedback.not_found": "フィードバック項目が見つかりません。",
+  "feedback.disabled": "ユーザーフィードバック機能は現在無効になっています。",
+  "feedback.forbidden": "このフィードバック操作を実行する権限がありません。",
+  "feedback.invalid_input": "フィードバックの入力内容が無効です。",
+  "feedback.rate_limited": "短時間に送信回数が上限に達しました。しばらくしてから再試行してください。",
+  "feedback.attachment_invalid": "添付ファイルが無効か、サイズ上限または許可された形式を超えています。",
+  "feedback.attachment_quarantined": "添付ファイルはセキュリティポリシーにより隔離されています。",
+  "feedback.attachment_not_found": "指定された添付ファイルはこのフィードバックに見つかりません。",
+  "feedback.closed": "このフィードバックはクローズされているため返信できません。",
+  "feedback.service_unavailable": "フィードバックサービスは一時的に利用できません。",
+  "feedback.submitted": "新しいユーザーフィードバックが送信されました。",
+  "feedback.replied": "フィードバックに新しい返信があります。",
+  "feedback.status_changed": "フィードバックのステータスが更新されました。"
+}

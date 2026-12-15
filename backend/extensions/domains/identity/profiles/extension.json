@@ -135,6 +135,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.Teams",
+          "name": "teams.membership",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Cards",
           "name": "profiles.card-invalidation",
           "range": "1.0",
@@ -246,6 +253,7 @@
             "GET /api/v1/users/{uid}",
             "GET /api/v1/users/availability",
             "GET /api/v1/admin/users",
+            "GET /api/v1/admin/users/{uid}",
             "PATCH /api/v1/admin/users/{uid}/profile"
           ]
         }
@@ -287,6 +295,13 @@
           "to": "in.Router",
           "name": "datastore.router",
           "range": "1.0"
+        },
+        {
+          "to": "in.BlobRouter",
+          "name": "objectstore.router",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         },
         {
           "to": "in.Cards",

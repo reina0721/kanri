@@ -23,9 +23,10 @@ const (
 
 // Close reason codes reported by SessionHandle.CloseReason after Done closes.
 const (
-	CloseReasonNormal       = "closed"
-	CloseReasonGoingAway    = "going_away"
-	CloseReasonSlowConsumer = "slow_consumer"
+	CloseReasonNormal         = "closed"
+	CloseReasonGoingAway      = "going_away"
+	CloseReasonSlowConsumer   = "slow_consumer"
+	CloseReasonSessionRevoked = "session_revoked"
 )
 
 var (

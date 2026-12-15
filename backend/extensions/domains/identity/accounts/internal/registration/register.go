@@ -28,21 +28,34 @@ type Profiles interface {
 	NormalizeUsername(string) string
 	Seed(context.Context, string, int64, string, *string, int64) error
 }
+type ProfileMetaSeeder interface {
+	SeedWithMeta(ctx context.Context, uuid string, uid int64, username string, nickname, department, jobTitle *string, created int64) error
+}
+type TeamAssigner interface {
+	ValidateTeamsExist(ctx context.Context, teamIDs []string) ([]string, error)
+	AssignAccountTeams(ctx context.Context, accountID string, teamIDs []string, role, actorID string, now int64) error
+}
+type RoleAssigner interface {
+	ValidateRoles(ctx context.Context, roleNames []string, allowSuperAdmin bool) (resolved []string, errCode string, err error)
+	AssignInitialRoles(ctx context.Context, accountID string, roleNames []string, now int64) error
+}
 type Proof interface {
 	VerifyEmail(context.Context, string, string, string) error
 }
 type Accounts struct {
-	Clock       clock.Source
-	Random      entropy.Generator
-	Admission   admission.Policy
-	Passwords   *credentials.Passwords
-	Audit       audit.Recorder
-	Store       api.CredentialStore
-	Invitations Invitations
-	Profiles    Profiles
-	Proofs      Proof
-	Router      datastore.Router
-	RuntimeCfg  runtimecfg.Reader
+	Clock        clock.Source
+	Random       entropy.Generator
+	Admission    admission.Policy
+	Passwords    *credentials.Passwords
+	Audit        audit.Recorder
+	Store        api.CredentialStore
+	Invitations  Invitations
+	Profiles     Profiles
+	Proofs       Proof
+	Router       datastore.Router
+	RuntimeCfg   runtimecfg.Reader
+	TeamAssigner TeamAssigner
+	RoleAssigner RoleAssigner
 }
 
 func writeFailureOutcome(err error) audit.Outcome {
@@ -171,7 +184,12 @@ func (s *Accounts) Register(ctx context.Context, in api.RegistrationInput) api.R
 	if err != nil {
 		return fail(api.SessionCredentialsFailed, err)
 	}
-	expiresAt := now + defaultSessionTTL.Milliseconds()
+	loginPolicy := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	defaultRoles := loginPolicy.DefaultUserRoles
+	if len(defaultRoles) == 0 {
+		defaultRoles = []string{"user"}
+	}
+	expiresAt := now + loginPolicy.SessionTTL().Milliseconds()
 	record := api.Credentials{
 		UUID:            accountID,
 		Email:           in.Email,
@@ -179,7 +197,7 @@ func (s *Accounts) Register(ctx context.Context, in api.RegistrationInput) api.R
 		Password:        hash,
 		PasswordHint:    in.PasswordHint,
 		Token:           rawToken,
-		Roles:           []string{"user"},
+		Roles:           append([]string(nil), defaultRoles...),
 		Factor:          "none",
 		Created:         now,
 		Edited:          now,
@@ -200,6 +218,14 @@ func (s *Accounts) Register(ctx context.Context, in api.RegistrationInput) api.R
 	if err != nil {
 		event.Outcome = writeFailureOutcome(err)
 		return fail(api.RegistrationPersistFailed, err)
+	}
+	if s.RoleAssigner != nil {
+		// Best-effort initial RBAC assignment sync; fallback reads user-auths.roles if absent.
+		_ = s.RoleAssigner.AssignInitialRoles(ctx, record.UUID, record.Roles, now)
+	}
+	if len(loginPolicy.DefaultTeamIDs) > 0 && s.TeamAssigner != nil {
+		// Best-effort default organization/department assignment configured via security.login.defaultTeamIds.
+		_ = s.TeamAssigner.AssignAccountTeams(ctx, record.UUID, loginPolicy.DefaultTeamIDs, "member", record.UUID, now)
 	}
 	event.Outcome = audit.Succeeded
 	audit.Emit(ctx, s.Audit, event)

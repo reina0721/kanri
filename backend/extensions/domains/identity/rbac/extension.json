@@ -130,8 +130,18 @@
       ],
       "provides": [
         {
-          "from": "result",
+          "from": "result.Repository",
           "name": "rbac.repository",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.RoleAssigner",
+          "name": "rbac.role-assigner",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.PermissionHolders",
+          "name": "rbac.permission-holders",
           "version": "1.0.0"
         }
       ]
@@ -246,6 +256,34 @@
             "direct-permission-check"
           ],
           "to": "in.DirectPermissionChecks"
+        }
+      ]
+    },
+    {
+      "id": "domains.rbac.cleanup",
+      "register": "RegisterCleanup",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cache",
+          "name": "rbac.effective-paths",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "accounts.cleanup",
+          "major": 1,
+          "ids": [
+            "rbac"
+          ]
         }
       ]
     }

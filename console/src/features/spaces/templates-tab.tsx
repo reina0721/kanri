@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { useFileDropPaste } from '@/lib/file-drop-paste'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -112,6 +113,22 @@ export function GlobalTemplatesTab() {
   })
 
   const templates = templatesQ.data ?? []
+
+  const { dragActive: tplDragActive, dropHandlers: tplDropHandlers } = useFileDropPaste({
+    disabled: saveMut.isPending,
+    allowPaste: false,
+    accept: ['.md', '.markdown', '.txt', 'text/markdown', 'text/plain'],
+    maxFiles: 1,
+    onFiles: (files) => {
+      const f = files[0]
+      if (!f) return
+      void f.text().then((text) => {
+        setContent(text)
+        if (!name.trim()) setName(f.name.replace(/\.(md|markdown|txt)$/i, ''))
+        if (!defaultFilename.trim()) setDefaultFilename(f.name)
+      })
+    },
+  })
 
   return (
     <div className='space-y-4' data-testid='spaces-templates-tab'>
@@ -281,16 +298,21 @@ export function GlobalTemplatesTab() {
                   ))}
                 </div>
               </div>
-              <Textarea
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                rows={8}
-                required
-                className='font-mono text-xs'
-                data-testid='template-form-content'
-              />
+              <div
+                className={`rounded-md transition-colors ${tplDragActive ? 'ring-2 ring-primary' : ''}`}
+                {...tplDropHandlers}
+              >
+                <Textarea
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  rows={8}
+                  required
+                  className='font-mono text-xs'
+                  data-testid='template-form-content'
+                />
+              </div>
               <p className='text-[11px] text-muted-foreground'>
-                {t('spaces.templates.variablesHint')}
+                {t('spaces.templates.variablesHint')} · {t('spaces.templates.dropFileHint')}
               </p>
             </div>
 

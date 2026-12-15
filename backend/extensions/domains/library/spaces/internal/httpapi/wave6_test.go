@@ -203,6 +203,7 @@ func TestWave6HTTPHandlersGovernanceViewsSensitivityAndImports(t *testing.T) {
 	mux := http.NewServeMux()
 	h := Handlers{
 		Store:        st,
+		PermCheck:    stubPermCheck{allowed: map[string]bool{"spaces.create": true}},
 		Guard:        g,
 		Responder:    stubResponder{},
 		Audit:        aud,
@@ -353,5 +354,58 @@ func TestWave6HTTPHandlersGovernanceViewsSensitivityAndImports(t *testing.T) {
 		if !actions[want] {
 			t.Fatalf("expected audit action %q emitted, got %+v", want, actions)
 		}
+	}
+}
+
+type stubPermCheck struct {
+	allowed map[string]bool
+}
+
+func (s stubPermCheck) AllowedPermission(_ context.Context, _ access.Principal, permission string) (bool, error) {
+	return s.allowed[permission], nil
+}
+
+func TestCreateSpaceRBACGating(t *testing.T) {
+	p := access.Principal{AccountID: "acc-regular", UID: 42}
+	newMux := func(perms map[string]bool) (*http.ServeMux, *wave6HTTPStore) {
+		st := &wave6HTTPStore{}
+		g := &permCheckingGuard{p: &p, deniedPerms: map[string]bool{}}
+		mux := http.NewServeMux()
+		h := Handlers{
+			Store:        st,
+			PermCheck:    stubPermCheck{allowed: perms},
+			Guard:        g,
+			Responder:    stubResponder{},
+			Audit:        &recordingAudit{},
+			ProfileCards: stubCards{},
+		}
+		if err := h.Register(stubRouteMux{mux: mux}); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+		return mux, st
+	}
+
+	// 1. Regular user without spaces.create or admin.spaces.write is rejected with 403 spaces.create_forbidden.
+	muxDenied, _ := newMux(map[string]bool{})
+	w := httptest.NewRecorder()
+	muxDenied.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/spaces", bytes.NewBufferString(`{"name":"Team","slug":"team"}`)))
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "spaces.create_forbidden") {
+		t.Fatalf("expected 403 spaces.create_forbidden for regular user, got %d %s", w.Code, w.Body.String())
+	}
+
+	// 2. User with spaces.create succeeds without bypassing per-user quota.
+	muxCreator, stCreator := newMux(map[string]bool{"spaces.create": true})
+	w = httptest.NewRecorder()
+	muxCreator.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/spaces", bytes.NewBufferString(`{"name":"Team","slug":"team"}`)))
+	if w.Code != http.StatusCreated || stCreator.lastSpaceInput.BypassUserQuota {
+		t.Fatalf("expected 201 with BypassUserQuota=false, got %d bypass=%v body=%s", w.Code, stCreator.lastSpaceInput.BypassUserQuota, w.Body.String())
+	}
+
+	// 3. Admin with admin.spaces.write succeeds and bypasses per-user quota.
+	muxAdmin, stAdmin := newMux(map[string]bool{"admin.spaces.write": true})
+	w = httptest.NewRecorder()
+	muxAdmin.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/spaces", bytes.NewBufferString(`{"name":"AdminSp","slug":"admin-sp"}`)))
+	if w.Code != http.StatusCreated || !stAdmin.lastSpaceInput.BypassUserQuota {
+		t.Fatalf("expected 201 with BypassUserQuota=true for admin.spaces.write, got %d bypass=%v", w.Code, stAdmin.lastSpaceInput.BypassUserQuota)
 	}
 }

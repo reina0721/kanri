@@ -209,7 +209,13 @@ export function DocumentView({
   const canHistory = hasCapability(node.effectiveCapabilities, 'history_view')
   const canShare = hasCapability(node.effectiveCapabilities, 'share')
   const canManageAcl = hasCapability(node.effectiveCapabilities, 'manage_acl')
-  const canCreateSibling = hasCapability(space.effectiveCapabilities, 'create')
+  const parentFolderCaps = useTreeStore((s) =>
+    node.parentId ? s.nodesById[node.parentId]?.effectiveCapabilities : undefined,
+  )
+  const canCreateSibling = hasCapability(
+    parentFolderCaps ?? space.effectiveCapabilities,
+    'create',
+  )
 
   const backlinksQ = useQuery({
     queryKey: ['node-backlinks', space.spaceId, node.nodeId],
@@ -966,6 +972,7 @@ export function DocumentView({
                 language={editorLanguage}
                 mimeType={doc.mimeType}
                 collabExtension={collabExtension}
+                canUpload={canCreateSibling}
               />
             </Suspense>
           )}

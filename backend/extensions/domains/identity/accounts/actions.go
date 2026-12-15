@@ -51,18 +51,23 @@ type RegistrationOutputs struct {
 	Provisioning       api.ProvisioningPort
 }
 
+type TeamAssigner = registration.TeamAssigner
+type RoleAssigner = registration.RoleAssigner
+
 type RegistrationInputs struct {
-	Credentials api.CredentialStore
-	Router      datastore.Router
-	Proofs      Proofs
-	Invitations Invitations
-	Profiles    Profiles
-	Audit       audit.Recorder
-	Passwords   *Passwords
-	Admission   admission.Policy
-	Clock       clock.Source
-	Random      entropy.Generator
-	RuntimeCfg  runtimecfg.Reader
+	Credentials  api.CredentialStore
+	Router       datastore.Router
+	Proofs       Proofs
+	Invitations  Invitations
+	Profiles     Profiles
+	Audit        audit.Recorder
+	Passwords    *Passwords
+	Admission    admission.Policy
+	Clock        clock.Source
+	Random       entropy.Generator
+	RuntimeCfg   runtimecfg.Reader
+	TeamAssigner TeamAssigner
+	RoleAssigner RoleAssigner
 }
 
 func BindRegistrationSources(in RegistrationInputs) (result RegistrationOutputs, err error) {
@@ -70,7 +75,7 @@ func BindRegistrationSources(in RegistrationInputs) (result RegistrationOutputs,
 		Clock: in.Clock, Random: in.Random, Passwords: in.Passwords.accountWork(),
 		Admission: in.Admission, Audit: in.Audit, Store: in.Credentials,
 		Router: in.Router, Proofs: in.Proofs, Invitations: in.Invitations, Profiles: in.Profiles,
-		RuntimeCfg: in.RuntimeCfg,
+		RuntimeCfg: in.RuntimeCfg, TeamAssigner: in.TeamAssigner, RoleAssigner: in.RoleAssigner,
 	}
 	return RegistrationOutputs{
 		Registration:       reg,
@@ -111,6 +116,7 @@ type HTTPInputs struct {
 	Guard          Guard
 	Cookies        Cookies
 	Responder      transport.Responder
+	PermCheck      endpoint.PermChecker
 	Audit          audit.Recorder
 	Passwords      *Passwords
 	Admission      admission.Policy
@@ -142,6 +148,7 @@ func BindHTTPSources(in HTTPInputs) error {
 		RegistrationAction: in.Registration,
 		Sessions:           sessions,
 		Changes:            changes,
+		PermCheck:          in.PermCheck,
 		PeerExtractor:      in.PeerExtractor,
 		GeoIP:              in.GeoIP,
 	}, in.Guard, in.Cookies, in.Responder)
@@ -164,18 +171,22 @@ type SecurityHTTPInputs struct {
 	MagicLink      MagicLinkVerifier
 	SecurityAlert  SecurityAlerter
 	UsernameLookup UsernameLookup
+	ProfileCards   ProfileCards
 	ActiveRegion   ActiveRegionToucher
 	Enqueuer       jobs.Enqueuer
 	RuntimeCfg     runtimecfg.Reader
+	Retention      RetentionGuard
+	LifecycleExec  api.LifecycleExecutor
 }
 
 func BindSecurityHTTP(in SecurityHTTPInputs) error {
 	sessions := &session.Accounts{
 		Clock: in.Clock, Random: in.Random, Passwords: in.Passwords.accountWork(),
 		Admission: in.Admission, Audit: in.Audit, Store: in.Credentials,
-		UsernameLookup: in.UsernameLookup, MagicLink: in.MagicLink,
+		UsernameLookup: in.UsernameLookup, ProfileCards: in.ProfileCards, MagicLink: in.MagicLink,
 		SecurityAlert: in.SecurityAlert, ActiveRegion: in.ActiveRegion,
 		Enqueuer: in.Enqueuer, RuntimeCfg: in.RuntimeCfg,
+		Retention: in.Retention, LifecycleExec: in.LifecycleExec,
 	}
 	if in.Compliance != nil {
 		if err := in.Compliance.AddSectionContributor(compliance.SectionContributor{

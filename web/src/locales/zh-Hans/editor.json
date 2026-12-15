@@ -128,7 +128,12 @@
     "resizeAriaLabel": "调整编辑与预览面板大小",
     "fileTooLarge": "文件过大，最大允许 {{maxSize}}。",
     "uploadedToast": "已上传 {{filename}}",
-    "uploadErrorFallback": "上传 {{filename}} 失败"
+    "uploadErrorFallback": "上传 {{filename}} 失败",
+    "dropOverlayHint": "释放文件即可上传并插入当前文档",
+    "uploadNoPermission": "您没有在此位置上传文件的权限。",
+    "cancelUploadAria": "取消上传",
+    "batchTruncated": "单次最多同时上传 {{max}} 个文件，已截取前 {{max}} 个。",
+    "partialInlineImagesFailed": "有 {{count}} 张粘贴的内嵌图片上传失败，已保留其替代文本。"
   },
   "autoSave": {
     "savedToast": "已保存",

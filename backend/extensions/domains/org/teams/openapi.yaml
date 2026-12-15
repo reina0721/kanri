@@ -3,7 +3,7 @@ paths:
     get:
       operationId: listTeams
       tags: [org, teams]
-      summary: List company departments and project teams
+      summary: List organizations, departments, and project teams
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -14,7 +14,7 @@ paths:
           schema: { type: string }
         - name: kind
           in: query
-          schema: { type: string, enum: [department, group] }
+          schema: { type: string, enum: [organization, department, group] }
         - name: parentTeamId
           in: query
           schema: { type: string }
@@ -131,7 +131,7 @@ paths:
     post:
       operationId: adminCreateTeam
       tags: [org, admin]
-      summary: Create a department or project team
+      summary: Create an organization, department, or project team
       security:
         - sessionCookie: []
         - bearerAuth: []

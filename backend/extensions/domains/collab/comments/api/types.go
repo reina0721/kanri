@@ -8,11 +8,14 @@ import (
 )
 
 var (
-	ErrNotFound     = errors.New("comment or target document not found")
-	ErrForbidden    = errors.New("permission denied")
-	ErrInvalidInput = errors.New("invalid comment input")
-	ErrDisabled     = errors.New("document comments are disabled")
-	ErrUnavailable  = errors.New("comments service unavailable")
+	ErrNotFound              = errors.New("comment or target document not found")
+	ErrForbidden             = errors.New("permission denied")
+	ErrInvalidInput          = errors.New("invalid comment input")
+	ErrDisabled              = errors.New("document comments are disabled")
+	ErrUnavailable           = errors.New("comments service unavailable")
+	ErrAttachmentInvalid     = errors.New("invalid comment attachment")
+	ErrAttachmentQuarantined = errors.New("comment attachment quarantined")
+	ErrAttachmentNotFound    = errors.New("comment attachment not found")
 )
 
 const (
@@ -25,22 +28,42 @@ type Actor struct {
 	SuperAdmin bool
 }
 
+type AttachmentRef struct {
+	BlobHash  string
+	Filename  string
+	MIMEType  string
+	SizeBytes int64
+}
+
+type AttachmentInput struct {
+	BlobHash string
+	Filename string
+}
+
+type StreamGrant struct {
+	URL       string
+	Method    string
+	Headers   map[string]string
+	ExpiresAt int64
+}
+
 type Comment struct {
-	CommentID        string
-	SpaceID          string
-	NodeID           string
-	VersionNo        int64
-	ParentCommentID  string
-	AnchorType       string
-	AnchorRef        string
-	Body             string
-	Mentions         []string
-	Status           string
-	AuthorAccountID  string
-	ResolvedBy       string
-	ResolvedAt       *int64
-	CreatedAt        int64
-	UpdatedAt        int64
+	CommentID       string
+	SpaceID         string
+	NodeID          string
+	VersionNo       int64
+	ParentCommentID string
+	AnchorType      string
+	AnchorRef       string
+	Body            string
+	Attachments     []AttachmentRef
+	Mentions        []string
+	Status          string
+	AuthorAccountID string
+	ResolvedBy      string
+	ResolvedAt      *int64
+	CreatedAt       int64
+	UpdatedAt       int64
 }
 
 type CreateInput struct {
@@ -51,6 +74,7 @@ type CreateInput struct {
 	AnchorType      string
 	AnchorRef       string
 	Body            string
+	Attachments     []AttachmentInput
 	Actor           Actor
 }
 
@@ -68,4 +92,11 @@ type Store interface {
 	Delete(ctx context.Context, spaceID, nodeID, commentID string, actor Actor) error
 	Resolve(ctx context.Context, spaceID, nodeID, commentID string, actor Actor) (Comment, error)
 	Reopen(ctx context.Context, spaceID, nodeID, commentID string, actor Actor) (Comment, error)
+	AttachmentStore
+}
+
+// AttachmentStore is implemented by Store to mint ACL-gated comment attachment grants and scan CAS refs.
+type AttachmentStore interface {
+	IssueAttachmentGrant(ctx context.Context, spaceID, nodeID, commentID, blobHash, action string, actor Actor) (StreamGrant, error)
+	ReferencedBlobHashes(ctx context.Context) (map[string]struct{}, error)
 }

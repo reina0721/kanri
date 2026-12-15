@@ -128,7 +128,12 @@
     "resizeAriaLabel": "Resize editor and preview panes",
     "fileTooLarge": "File too large. Max {{maxSize}} allowed.",
     "uploadedToast": "Uploaded {{filename}}",
-    "uploadErrorFallback": "Failed to upload {{filename}}"
+    "uploadErrorFallback": "Failed to upload {{filename}}",
+    "dropOverlayHint": "Drop files here to upload and insert into the document",
+    "uploadNoPermission": "You do not have permission to upload files in this location.",
+    "cancelUploadAria": "Cancel upload",
+    "batchTruncated": "Only the first {{max}} files were queued in this batch.",
+    "partialInlineImagesFailed": "{{count}} pasted inline image(s) could not be uploaded and were kept as alt text."
   },
   "autoSave": {
     "savedToast": "Saved",

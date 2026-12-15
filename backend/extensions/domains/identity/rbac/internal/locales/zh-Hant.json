@@ -17,6 +17,8 @@
   "rbac.perm_users_read": "檢視員工帳號與稽核記錄",
   "rbac.perm_users_create": "直接開通員工帳號",
   "rbac.perm_users_write": "建立、限制、解除鎖定及管理員工帳號",
+  "rbac.perm_users_delete": "後台軟刪除與還原員工帳號",
+  "rbac.perm_users_purge": "不可逆實體硬刪除員工帳號（需提權工作階段）",
   "rbac.perm_accounts_moderate": "對員工帳號禁言、停用、還原、解除鎖定或強制登出",
   "rbac.perm_invitations_read": "查詢邀請碼狀態",
   "rbac.perm_invitations_write": "簽發與停用邀請碼",
@@ -33,6 +35,7 @@
   "rbac.perm_spaces_read": "檢視空間與跨空間存取控制稽核記錄",
   "rbac.perm_spaces_write": "管理空間並撤銷員工的存取控制規則",
   "rbac.perm_spaces_override_acl": "允許平台管理員在互動式工作階段中略過存取控制規則",
+  "rbac.perm_spaces_create": "在工作台建立新的資料空間",
   "rbac.perm_acl_presets_write": "建立、修改與刪除存取控制權限範本",
   "rbac.perm_dlp_read": "檢視資料外洩防護狀態與原則",
   "rbac.perm_dlp_write": "管理資料外洩防護原則",
@@ -61,5 +64,6 @@
   "rbac.perm_cluster_read": "檢視叢集節點與子系統健康檢查",
   "rbac.perm_maintenance_read": "執行唯讀資料維護檢查並檢視診斷報告",
   "rbac.perm_maintenance_write": "執行資料修復與保留期清理",
-  "rbac.role_super_admin": "具有所有控制台管理權限的內建平台管理員角色。"
+  "rbac.role_super_admin": "具有所有控制台管理權限的內建平台管理員角色。",
+  "rbac.role_user": "內建普通使用者預設角色，預設不含空間建立權限，可於控制台動態調整。"
 }

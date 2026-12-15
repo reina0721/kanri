@@ -43,9 +43,10 @@ type StoreInputs struct {
 }
 
 type StoreOutputs struct {
-	Store         api.Store
-	Membership    api.Membership
-	DirectorySync api.DirectorySync
+	Store          api.Store
+	Membership     api.Membership
+	DirectorySync  api.DirectorySync
+	MemberAssigner api.MemberAssigner
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -63,7 +64,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 			return StoreOutputs{}, err
 		}
 	}
-	return StoreOutputs{Store: st, Membership: st, DirectorySync: st}, nil
+	return StoreOutputs{Store: st, Membership: st, DirectorySync: st, MemberAssigner: st}, nil
 }
 
 type HTTPInputs struct {
@@ -105,10 +106,12 @@ type CleanupInputs struct {
 }
 
 func RegisterCleanup(in CleanupInputs) error {
+	cleanup := func(ctx context.Context, accountID string) error {
+		return in.Store.CleanupAccount(ctx, accountID, clock.Now(nil).UnixMilli())
+	}
 	return in.Out.AddCleanupHook(content.CleanupHook{
-		ID: "teams",
-		AnonymizeAccount: func(ctx context.Context, accountID string) error {
-			return in.Store.CleanupAccount(ctx, accountID, clock.Now(nil).UnixMilli())
-		},
+		ID:               "teams",
+		AnonymizeAccount: cleanup,
+		PurgeAccount:     cleanup,
 	})
 }

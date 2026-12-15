@@ -178,7 +178,7 @@ func (s *Store) GetActivityAnalytics(ctx context.Context, days int, now int64) (
 		todayDAU = last.DAU
 		mau30 = last.MAURolling30d
 	}
-	totalAccounts, _ := authCol.Count(ctx, datastore.Nin("lifecycleState", "anonymized"))
+	totalAccounts, _ := authCol.Count(ctx, datastore.Nin("lifecycleState", "anonymized", "soft_deleted"))
 	activeSessions, _ := sessCol.Count(ctx, activeSession(datastore.All(), now))
 
 	return api.ActivityAnalytics{
@@ -212,7 +212,7 @@ func (s *Store) GetSecurityPosture(ctx context.Context, days int, now int64) (ap
 		return api.SecurityPosture{}, err
 	}
 
-	activeAcctFilter := datastore.Nin("lifecycleState", "anonymized")
+	activeAcctFilter := datastore.Nin("lifecycleState", "anonymized", "soft_deleted")
 	totalAccounts, err := authCol.Count(ctx, activeAcctFilter)
 	if err != nil {
 		return api.SecurityPosture{}, err
@@ -271,7 +271,7 @@ func (s *Store) DashboardSecuritySummary(ctx context.Context) (api.SecurityDashb
 	if err != nil {
 		return api.SecurityDashboardSummary{}, err
 	}
-	activeAcctFilter := datastore.Nin("lifecycleState", "anonymized")
+	activeAcctFilter := datastore.Nin("lifecycleState", "anonymized", "soft_deleted")
 	total, _ := authCol.Count(ctx, activeAcctFilter)
 	mfa, _ := authCol.Count(ctx, datastore.And(activeAcctFilter, datastore.In("authenticatorType", "totp", "email")))
 	locked, _ := authCol.Count(ctx, datastore.Gt("lockedUntil", now))

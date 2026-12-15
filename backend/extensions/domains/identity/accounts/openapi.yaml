@@ -14,14 +14,55 @@ paths:
   /api/v1/admin/users:
     post:
       operationId: adminCreateUserAccount
-      summary: Directly provision a company employee account as an administrator
+      summary: Directly provision a company employee account as an administrator with optional organizations or departments
       tags: [identity, admin]
+      x-permission: admin.users.create
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, username]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+                username: { type: string }
+                nickname: { type: string }
+                roles:
+                  type: array
+                  items: { type: string }
+                teamIds:
+                  type: array
+                  items: { type: string }
+                  description: Optional list of organization, department, or group IDs to assign the new user to
+                teamRole:
+                  type: string
+                  enum: [member, manager, owner]
+                  default: member
+                department: { type: string }
+                jobTitle: { type: string }
       responses:
         "201":
           description: Employee account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      accountId: { type: string }
+                      uid: { type: integer, format: int64 }
+                      email: { type: string }
+                      username: { type: string }
+                      roles: { type: array, items: { type: string } }
+                      teamIds: { type: array, items: { type: string } }
+                      createdAt: { type: string, format: date-time }
         "401":
           $ref: "#/components/responses/Error"
         "403":
@@ -29,6 +70,131 @@ paths:
         "409":
           $ref: "#/components/responses/Error"
         "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/bulk-soft-delete:
+    post:
+      operationId: adminBulkSoftDeleteUsers
+      summary: Bulk soft-delete employee accounts into the recoverable recycle bin
+      tags: [identity, admin]
+      x-permission: admin.users.delete
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uids]
+              properties:
+                uids:
+                  type: array
+                  items: { type: integer, format: int64 }
+                reason: { type: string }
+      responses:
+        "200":
+          description: Per-UID bulk soft-delete summary (succeededUids and failed)
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/{uid}:
+    delete:
+      operationId: adminSoftDeleteUser
+      summary: Soft-delete an employee account (immediately revokes sessions and moves to recycle bin)
+      tags: [identity, admin]
+      x-permission: admin.users.delete
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        "200":
+          description: Employee account soft-deleted
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/{uid}/restore:
+    post:
+      operationId: adminRestoreUser
+      summary: Restore a soft-deleted employee account back to active state
+      tags: [identity, admin]
+      x-permission: admin.users.delete
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Employee account restored
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/{uid}/purge:
+    delete:
+      operationId: adminHardDeleteUser
+      summary: Permanently hard-delete an employee account and purge private records (Bearer-only elevated session required)
+      tags: [identity, admin]
+      x-permission: admin.users.purge
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+                confirmUsername: { type: string }
+      responses:
+        "200":
+          description: Employee account permanently purged
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "423":
           $ref: "#/components/responses/Error"
   /api/v1/admin/users/bulk-restriction:
     post:

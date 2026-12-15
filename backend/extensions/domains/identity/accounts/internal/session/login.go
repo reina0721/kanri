@@ -304,6 +304,9 @@ func (s *Accounts) Login(ctx context.Context, in signin.Input) signin.Result {
 	if record.FactorResetPending {
 		return signin.Result{Decision: signin.AccountReadFailed}
 	}
+	if record.IsSoftDeleted() {
+		return signin.Result{Decision: signin.AccountDeleted, Email: record.Email}
+	}
 	if record.IsMemorialized() {
 		return signin.Result{Decision: signin.AccountMemorialized, Email: record.Email}
 	}
@@ -452,6 +455,9 @@ func (s *Accounts) LoginWithMagicLink(ctx context.Context, in signin.MagicLinkIn
 	if record.FactorResetPending {
 		return signin.Result{Decision: signin.AccountReadFailed}
 	}
+	if record.IsSoftDeleted() {
+		return signin.Result{Decision: signin.AccountDeleted, Email: record.Email}
+	}
 	if record.IsMemorialized() {
 		return signin.Result{Decision: signin.AccountMemorialized, Email: record.Email}
 	}
@@ -542,13 +548,31 @@ func (s *Accounts) CancelDeactivation(ctx context.Context, in signin.CancelDeact
 	if record.UUID == "" || record.UID == nil {
 		return signin.Result{Decision: signin.CredentialsIncomplete}
 	}
+	now := clock.Now(s.Clock).UnixMilli()
+	loginPolicy := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	if record.IsLocked(now) {
+		return signin.Result{Decision: signin.AccountLocked, LockedUntil: record.LockedUntil, Email: record.Email}
+	}
 	if err := s.Passwords.Compare(ctx, record.Password, in.Password); err != nil {
 		if fault.Is(err, credentials.ErrPasswordMismatch) {
+			if lockStore, ok := s.Store.(api.AccountLockStore); ok && loginPolicy.MaxFailedLoginAttempts > 0 {
+				if _, until, lockErr := lockStore.RecordFailedLogin(ctx, record.UUID, loginPolicy.MaxFailedLoginAttempts, loginPolicy.LockoutDuration().Milliseconds(), now); lockErr == nil && until != nil && *until > now {
+					return signin.Result{Decision: signin.AccountLocked, LockedUntil: until, Email: record.Email}
+				}
+			}
 			return signin.Result{Decision: signin.PasswordMismatch, Email: record.Email}
 		}
 		return signin.Result{Decision: signin.PasswordCheckFailed, Cause: err}
 	}
-	now := clock.Now(s.Clock).UnixMilli()
+	if record.Factor == "totp" {
+		return signin.Result{Decision: signin.TOTPRequired, Factor: "totp"}
+	}
+	if record.Factor == "email" {
+		return signin.Result{Decision: signin.EmailCodeRequired, Factor: "email"}
+	}
+	if record.IsSoftDeleted() {
+		return signin.Result{Decision: signin.AccountDeleted, Email: record.Email}
+	}
 	if record.IsMemorialized() {
 		return signin.Result{Decision: signin.AccountMemorialized, Email: record.Email}
 	}
@@ -558,6 +582,9 @@ func (s *Accounts) CancelDeactivation(ctx context.Context, in signin.CancelDeact
 	if !record.IsDeactivating() || record.ScheduledDeletionAt == nil || *record.ScheduledDeletionAt <= now {
 		return signin.Result{Decision: signin.NotDeactivating, Email: record.Email}
 	}
+	if loginPolicy.RequireMFAForAllUsers || (loginPolicy.RequireMFAForAdmins && hasAdminRole(record.Roles)) {
+		return signin.Result{Decision: signin.MFAEnrollmentRequired}
+	}
 	canceled, cancelErr := s.cancelDeactivationOnLogin(ctx, record.UUID, now)
 	if cancelErr != nil {
 		return signin.Result{Decision: signin.SessionCreateFailed, Cause: cancelErr}
@@ -566,7 +593,7 @@ func (s *Accounts) CancelDeactivation(ctx context.Context, in signin.CancelDeact
 		return signin.Result{Decision: signin.NotDeactivating, Email: record.Email}
 	}
 	meta := normalizeSessionMeta(in.SessionMeta, in.UserAgent, in.DeviceFingerprint)
-	sessionTTL := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg).SessionTTL()
+	sessionTTL := loginPolicy.SessionTTL()
 	sessionID, rawToken, expiresAt, err := s.issueSessionAndAlerts(ctx, record, meta, in.Locale, now, sessionTTL)
 	if err != nil {
 		return signin.Result{Decision: signin.SessionCreateFailed, Cause: err}

@@ -128,7 +128,12 @@
     "resizeAriaLabel": "エディターとプレビューの幅を調整",
     "fileTooLarge": "ファイルが大きすぎます（上限 {{maxSize}}）。",
     "uploadedToast": "{{filename}} をアップロードしました",
-    "uploadErrorFallback": "{{filename}} のアップロードに失敗しました"
+    "uploadErrorFallback": "{{filename}} のアップロードに失敗しました",
+    "dropOverlayHint": "ファイルをドロップしてアップロードし、ドキュメントに挿入します",
+    "uploadNoPermission": "この場所にファイルをアップロードする権限がありません。",
+    "cancelUploadAria": "アップロードをキャンセル",
+    "batchTruncated": "1回でアップロードできる上限は {{max}} 件です。先頭 {{max}} 件のみ処理します。",
+    "partialInlineImagesFailed": "貼り付けた埋め込み画像 {{count}} 件のアップロードに失敗し、代替テキストのみ保持しました。"
   },
   "autoSave": {
     "savedToast": "保存しました",

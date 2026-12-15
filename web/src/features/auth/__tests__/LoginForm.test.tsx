@@ -26,6 +26,7 @@ vi.mock('@/lib/sessionTransport', async (importOriginal) => {
 vi.mock('@/lib/api/auth', () => ({
   login: vi.fn(),
   getMe: vi.fn(),
+  getMyPermissions: vi.fn().mockResolvedValue({ roleNames: ['user'], permissions: [], isSuperAdmin: false }),
   get2FAStatusByEmail: vi.fn().mockResolvedValue({ enabled: false }),
   sendEmailVerificationCode: vi.fn(),
   requestMagicLink: vi.fn(),

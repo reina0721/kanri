@@ -17,6 +17,8 @@
   "rbac.perm_users_read": "社員アカウントと監査記録を表示",
   "rbac.perm_users_create": "社員アカウントの新規発行",
   "rbac.perm_users_write": "社員アカウントを作成、制限、ロック解除、管理",
+  "rbac.perm_users_delete": "社員アカウントの論理削除および復元",
+  "rbac.perm_users_purge": "社員アカウントの完全物理削除（特権セッション必須）",
   "rbac.perm_accounts_moderate": "社員アカウントのミュート、利用停止、復旧、ロック解除、強制ログアウト",
   "rbac.perm_invitations_read": "招待コード照会",
   "rbac.perm_invitations_write": "招待コード管理・無効化",
@@ -33,6 +35,7 @@
   "rbac.perm_spaces_read": "スペースとスペース横断のアクセス制御監査情報を表示",
   "rbac.perm_spaces_write": "スペースを管理し、社員のアクセス制御ルールを取り消す",
   "rbac.perm_spaces_override_acl": "対話型セッションでプラットフォーム管理者にアクセス制御ルールの適用を免除",
+  "rbac.perm_spaces_create": "ワークスペースから新しいナレッジスペースを作成",
   "rbac.perm_acl_presets_write": "アクセス制御の権限プリセットを作成、変更、削除",
   "rbac.perm_dlp_read": "データ損失防止の状態とポリシーを表示",
   "rbac.perm_dlp_write": "データ損失防止ポリシーを管理",
@@ -61,5 +64,6 @@
   "rbac.perm_cluster_read": "クラスターノードとサブシステムの健全性チェックを表示",
   "rbac.perm_maintenance_read": "読み取り専用のデータメンテナンス検査を実行し、診断レポートを表示",
   "rbac.perm_maintenance_write": "データを修復し、保持期間を過ぎたデータを削除",
-  "rbac.role_super_admin": "すべてのコンソール管理権限を持つ組み込みのプラットフォーム管理者ロール。"
+  "rbac.role_super_admin": "すべてのコンソール管理権限を持つ組み込みのプラットフォーム管理者ロール。",
+  "rbac.role_user": "一般ユーザー向けの組み込み基本ロール。既定ではスペース作成権限を含まず、コンソールから動的に編集できます。"
 }

@@ -9,18 +9,25 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { resolveApiUrl } from '@/lib/api/client'
+import { useDrawersStore } from '@/stores/drawers'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
-import { Home, LogOut, Settings, ShieldCheck } from 'lucide-react'
+import { Home, LogOut, MessageSquarePlus, Settings, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
 export default function UserMenu() {
   const { t } = useTranslation('kanri')
   const profile = useSessionStore((s) => s.profile)
+  const permissions = useSessionStore((s) => s.permissions)
+  const isSuperAdmin = useSessionStore((s) => s.isSuperAdmin)
   const logout = useSessionStore((s) => s.logout)
   const consoleUrlHint = useSessionStore((s) => s.consoleUrlHint)
   const getConsoleUrl = useSiteConfigStore((s) => s.getConsoleUrl)
+  const feedbackEnabled = useSiteConfigStore((s) =>
+    Boolean(s.config.features.feedbackEnabled ?? s.config.feedback?.enabled),
+  )
+  const openFeedback = useDrawersStore((s) => s.openFeedback)
   const navigate = useNavigate()
 
   if (!profile) {
@@ -34,7 +41,9 @@ export default function UserMenu() {
   const displayName = profile.nickname || profile.username
   const initial = (displayName[0] || 'K').toUpperCase()
   const isAdmin =
-    profile.roles?.some((r) => r === 'super_admin' || r === 'admin') ?? false
+    isSuperAdmin ||
+    permissions.some((p) => p === '*' || p.startsWith('admin.')) ||
+    (profile.roles?.some((r) => r === 'super_admin' || r === 'admin') ?? false)
   const consoleUrl = getConsoleUrl('', consoleUrlHint)
 
   const handleLogout = async () => {
@@ -87,6 +96,16 @@ export default function UserMenu() {
             <Settings className="size-4" />
             <span>{t('settings.title')}</span>
           </DropdownMenuItem>
+          {feedbackEnabled && (
+            <DropdownMenuItem
+              className="cursor-pointer gap-2"
+              onClick={() => openFeedback('submit')}
+              data-testid="user-menu-feedback"
+            >
+              <MessageSquarePlus className="size-4" />
+              <span>{t('feedback.drawerTitle')}</span>
+            </DropdownMenuItem>
+          )}
           {isAdmin && (
             <DropdownMenuItem asChild className="cursor-pointer gap-2">
               <a href={consoleUrl} target="_blank" rel="noopener noreferrer">

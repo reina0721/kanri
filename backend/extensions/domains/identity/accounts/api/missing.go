@@ -8,6 +8,14 @@ type AccountMissing interface {
 	AccountAbsent() bool
 }
 
+type accountMissingErr struct{}
+
+func (accountMissingErr) Error() string       { return "account not found" }
+func (accountMissingErr) AccountAbsent() bool { return true }
+
+// MissingError returns a canonical AccountMissing sentinel error.
+func MissingError() error { return accountMissingErr{} }
+
 func IsMissing(err error) (missing bool) {
 	defer func() {
 		if recover() != nil {

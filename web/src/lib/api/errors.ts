@@ -85,6 +85,62 @@ export function mapApiError(
         status: err.status,
       }
     }
+    if (err.code === 'spaces.create_forbidden') {
+      return {
+        message: i18next.t('errors.spaceCreateForbidden', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'spaces.user_quota_exceeded') {
+      return {
+        message: i18next.t('errors.spaceUserQuotaExceeded', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'auth.account_deleted' || err.code === 'accounts.account_deleted') {
+      return {
+        message: i18next.t('errors.accountDeleted', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'feedback.disabled') {
+      return {
+        message: i18next.t('errors.feedbackDisabled', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'feedback.rate_limited') {
+      return {
+        message: i18next.t('errors.feedbackRateLimited', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'feedback.attachment_quarantined' || err.code === 'comments.attachment_quarantined') {
+      return {
+        message: i18next.t('errors.attachmentQuarantined', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'feedback.attachment_invalid' || err.code === 'comments.attachment_invalid') {
+      return {
+        message: i18next.t('errors.attachmentInvalid', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'feedback.closed') {
+      return {
+        message: i18next.t('errors.feedbackClosed', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
     const baseMessage = err.message || defaultMsg
     const upstreamCode =
       typeof err.params?.upstreamCode === 'string' ? err.params.upstreamCode.trim() : ''

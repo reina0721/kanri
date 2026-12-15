@@ -43,6 +43,7 @@ import type {
 } from '@/lib/api/types'
 import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'
 import { SUPPORTED_LOCALES } from '@/lib/i18n'
+import { useFileDropPaste } from '@/lib/upload/fileDropPaste'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
@@ -256,6 +257,18 @@ export function SettingsPage() {
       if (avatarInputRef.current) avatarInputRef.current.value = ''
     }
   }
+
+  const {
+    dragActive: avatarDragActive,
+    dropHandlers: avatarDropHandlers,
+    pasteHandler: avatarPasteHandler,
+  } = useFileDropPaste({
+    disabled: uploadingAvatar,
+    maxFiles: 1,
+    onFiles: (files) => {
+      if (files[0]) void handleAvatarSelected(files[0])
+    },
+  })
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -496,6 +509,12 @@ export function SettingsPage() {
           <p className="mt-1 text-xs text-muted-foreground">
             {displayName}
             {profile.email ? ` · ${profile.email}` : ''}
+            {profile.createdAt && (
+              <span data-testid="settings-registered-at">
+                {' · '}
+                {t('settings.registeredAt')}: {formatDateTime(profile.createdAt, i18n.language)}
+              </span>
+            )}
           </p>
         )}
       </div>
@@ -536,8 +555,18 @@ export function SettingsPage() {
 
         {/* PROFILE TAB */}
         <TabsContent value="profile" className="space-y-6 rounded-xl border bg-card p-6">
-          {/* Avatar upload */}
-          <div className="flex flex-wrap items-center gap-4 border-b pb-5">
+          {/* Avatar upload (click, drag-drop, or paste) */}
+          <div
+            tabIndex={0}
+            className={`flex flex-wrap items-center gap-4 rounded-lg border-b pb-5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              avatarDragActive
+                ? 'border-2 border-dashed border-primary bg-primary/5 p-3'
+                : ''
+            }`}
+            data-testid="avatar-drop-zone"
+            {...avatarDropHandlers}
+            onPaste={avatarPasteHandler}
+          >
             <Avatar className="h-16 w-16 border">
               {profile?.avatar && (
                 <AvatarImage src={resolveApiUrl(profile.avatar)} alt={displayName} />

@@ -22,16 +22,17 @@ const (
 	ValidationModeCoherent      = "coherent"
 	ValidationModeStrictPrimary = "strict_primary"
 
-	sessionRevokedChannel   = "accounts:session-revoked"
+	sessionRevokedChannel   = realtime.ChannelSessionRevoked
 	directoryInvalidChannel = "accounts:directory-invalidated"
 	directoryCacheTTL       = 120 * time.Second
 )
 
 type sessionInvalidationMsg struct {
-	TokenHashes []string `json:"tokenHashes,omitempty"`
-	AccountID   string   `json:"accountId,omitempty"`
-	RevokedAt   int64    `json:"revokedAt,omitempty"`
-	PurgeAll    bool     `json:"purgeAll,omitempty"`
+	TokenHashes        []string `json:"tokenHashes,omitempty"`
+	AccountID          string   `json:"accountId,omitempty"`
+	RevokedAt          int64    `json:"revokedAt,omitempty"`
+	PurgeAll           bool     `json:"purgeAll,omitempty"`
+	DisconnectRealtime bool     `json:"disconnectRealtime,omitempty"`
 }
 
 type directoryInvalidationMsg struct {
@@ -74,6 +75,11 @@ type document struct {
 	MemorializedAt          *int64   `ds:"memorializedAt,omitempty"`
 	MemorialReason          string   `ds:"memorialReason,omitempty"`
 	MemorialCommentPolicy   string   `ds:"memorialCommentPolicy,omitempty"`
+	DeletedAt               *int64   `ds:"deletedAt,omitempty"`
+	DeletedBy               string   `ds:"deletedBy,omitempty"`
+	DeleteReason            string   `ds:"deleteReason,omitempty"`
+	ScheduledPurgeAt        *int64   `ds:"scheduledPurgeAt,omitempty"`
+	CleanupCompletedAt      *int64   `ds:"cleanupCompletedAt,omitempty"`
 	FailedLoginCount        int      `ds:"failedLoginCount,omitempty"`
 	LockedUntil             *int64   `ds:"lockedUntil,omitempty"`
 }
@@ -657,12 +663,15 @@ func (s *Store) DeleteAccountByUUID(ctx context.Context, accountID string) error
 		if _, err := st.Collection(ColFactorResetReceipts).DeleteMany(txCtx, datastore.Eq("accountId", accountID)); err != nil {
 			return err
 		}
+		if _, err := st.Collection(ColUserDailyActivity).DeleteMany(txCtx, datastore.Eq("accountId", accountID)); err != nil {
+			return err
+		}
 		if _, err := st.Collection(ColUserAuths).DeleteOne(txCtx, datastore.Eq("UUID", accountID)); err != nil {
 			return err
 		}
 		datastore.AfterCommit(txCtx, func() {
 			s.invalidateDirectoryEntryOpts(accountID, oldUID, true)
-			s.evictAndBroadcastSessions(accountID, hashes, purgeAll)
+			s.evictAndBroadcastSessionsWithDisconnect(accountID, hashes, purgeAll, true)
 		})
 		return nil
 	}); err != nil {

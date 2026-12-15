@@ -181,16 +181,87 @@ paths:
     get:
       operationId: adminListUsers
       tags: [identity, admin]
-      summary: Paginated employee directory listing for administrators
+      summary: Paginated employee directory listing for administrators with lifecycle filtering, sorting, and organization badges
       security:
         - sessionCookie: []
         - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+        - name: uid
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, active, banned, muted, locked, mfa_enabled, mfa_disabled, memorialized, deactivating, soft_deleted, anonymized]
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [uid, createdAt]
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: createdAfter
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: createdBefore
+          in: query
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
           description: Paginated employee directory
         "401":
           $ref: "#/components/responses/Error"
         "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/{uid}:
+    get:
+      operationId: adminGetUser
+      tags: [identity, admin]
+      summary: Get a single employee's full administrative profile including lifecycle, deletion metadata, and team badges
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Administrative employee profile
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
           $ref: "#/components/responses/Error"
   /api/v1/admin/users/{uid}/profile:
     patch:

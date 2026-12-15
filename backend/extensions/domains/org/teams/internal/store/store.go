@@ -912,6 +912,214 @@ func (s *Store) BatchTeamSummaries(ctx context.Context, teamIDs []string) (map[s
 	return out, nil
 }
 
+// BatchAccountTeams resolves direct organization/department/group summaries for a batch of accounts
+// using two bounded IN queries (zero N+1 lookups).
+func (s *Store) BatchAccountTeams(ctx context.Context, accountIDs []string) (map[string][]api.TeamSummary, error) {
+	out := make(map[string][]api.TeamSummary, len(accountIDs))
+	uniqAccounts := make([]string, 0, len(accountIDs))
+	for _, id := range accountIDs {
+		id = strings.TrimSpace(id)
+		if id != "" && !slices.Contains(uniqAccounts, id) {
+			uniqAccounts = append(uniqAccounts, id)
+		}
+	}
+	if len(uniqAccounts) == 0 {
+		return out, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[struct {
+		TeamID    string `json:"teamId"`
+		AccountID string `json:"accountId"`
+	}](
+		ctx,
+		st.Collection(colTeamMembers),
+		datastore.In("accountId", uniqAccounts...),
+		datastore.WithProjection("teamId", "accountId"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return out, nil
+	}
+	teamIDs := make([]string, 0, len(rows))
+	byAccount := make(map[string][]string, len(uniqAccounts))
+	for _, r := range rows {
+		if r.TeamID == "" || r.AccountID == "" {
+			continue
+		}
+		if !slices.Contains(teamIDs, r.TeamID) {
+			teamIDs = append(teamIDs, r.TeamID)
+		}
+		if !slices.Contains(byAccount[r.AccountID], r.TeamID) {
+			byAccount[r.AccountID] = append(byAccount[r.AccountID], r.TeamID)
+		}
+	}
+	summaries, err := s.BatchTeamSummaries(ctx, teamIDs)
+	if err != nil {
+		return nil, err
+	}
+	for aid, tids := range byAccount {
+		list := make([]api.TeamSummary, 0, len(tids))
+		for _, tid := range tids {
+			if sum, ok := summaries[tid]; ok {
+				list = append(list, sum)
+			}
+		}
+		slices.SortFunc(list, func(a, b api.TeamSummary) int {
+			if c := strings.Compare(a.Name, b.Name); c != 0 {
+				return c
+			}
+			return strings.Compare(a.TeamID, b.TeamID)
+		})
+		out[aid] = list
+	}
+	return out, nil
+}
+
+// ValidateTeamsExist normalizes teamIDs and verifies every requested organization/department/group exists.
+func (s *Store) ValidateTeamsExist(ctx context.Context, teamIDs []string) ([]string, error) {
+	uniq := make([]string, 0, len(teamIDs))
+	for _, raw := range teamIDs {
+		id := strings.TrimSpace(raw)
+		if id != "" && !slices.Contains(uniq, id) {
+			uniq = append(uniq, id)
+		}
+	}
+	if len(uniq) == 0 {
+		return nil, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[struct {
+		TeamID string `json:"teamId"`
+	}](
+		ctx,
+		st.Collection(colTeams),
+		datastore.In("teamId", uniq...),
+		datastore.WithProjection("teamId"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != len(uniq) {
+		return nil, api.ErrNotFound
+	}
+	return uniq, nil
+}
+
+// AssignAccountTeams idempotently assigns accountID to all specified teams in a single transaction,
+// updating member counts and bumping the global membership epoch without loop queries.
+func (s *Store) AssignAccountTeams(ctx context.Context, accountID string, teamIDs []string, role, actorID string, now int64) error {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" {
+		return api.ErrInvalidInput
+	}
+	if role == "" {
+		role = api.RoleMember
+	}
+	if !teams.ValidRole(role) {
+		return api.ErrInvalidInput
+	}
+	uniq := make([]string, 0, len(teamIDs))
+	for _, raw := range teamIDs {
+		id := strings.TrimSpace(raw)
+		if id != "" && !slices.Contains(uniq, id) {
+			uniq = append(uniq, id)
+		}
+	}
+	if len(uniq) == 0 {
+		return nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		teamsCol := st.Collection(colTeams)
+		membersCol := st.Collection(colTeamMembers)
+		foundTeams, err := datastore.FindAll[struct {
+			TeamID string `json:"teamId"`
+		}](
+			txCtx,
+			teamsCol,
+			datastore.In("teamId", uniq...),
+			datastore.WithProjection("teamId"),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return err
+		}
+		if len(foundTeams) != len(uniq) {
+			return api.ErrNotFound
+		}
+		existingRows, err := datastore.FindAll[memberDoc](
+			txCtx,
+			membersCol,
+			datastore.And(datastore.Eq("accountId", accountID), datastore.In("teamId", uniq...)),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return err
+		}
+		existingSet := make(map[string]struct{}, len(existingRows))
+		for _, row := range existingRows {
+			existingSet[row.TeamID] = struct{}{}
+		}
+		addedIDs := make([]string, 0, len(uniq))
+		existingIDs := make([]string, 0, len(existingRows))
+		toInsert := make([]any, 0, len(uniq))
+		for _, tid := range uniq {
+			if _, ok := existingSet[tid]; ok {
+				existingIDs = append(existingIDs, tid)
+				continue
+			}
+			addedIDs = append(addedIDs, tid)
+			toInsert = append(toInsert, memberDoc{
+				TeamID:    tid,
+				AccountID: accountID,
+				Role:      role,
+				AddedBy:   actorID,
+				AddedAt:   now,
+			})
+		}
+		if len(existingIDs) > 0 {
+			if _, err := membersCol.UpdateMany(
+				txCtx,
+				datastore.And(datastore.Eq("accountId", accountID), datastore.In("teamId", existingIDs...)),
+				datastore.NewUpdate().Set("role", role).Set("addedBy", actorID).Set("addedAt", now),
+			); err != nil {
+				return err
+			}
+		}
+		if len(toInsert) > 0 {
+			if err := datastore.InsertBatch(txCtx, st, colTeamMembers, toInsert); err != nil {
+				return err
+			}
+			if _, err := teamsCol.UpdateMany(
+				txCtx,
+				datastore.In("teamId", addedIDs...),
+				datastore.NewUpdate().Inc("memberCount", int64(1)).Set("updatedAt", now),
+			); err != nil {
+				return err
+			}
+		}
+		return s.bumpEpoch(txCtx, st)
+	})
+	if err != nil {
+		return err
+	}
+	s.invalidateCache(accountID)
+	return nil
+}
+
 func (s *Store) CleanupAccount(ctx context.Context, accountID string, now int64) error {
 	st, err := s.store()
 	if err != nil {

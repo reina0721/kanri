@@ -57,7 +57,8 @@
     "dlp": "DLP ポリシーセンター",
     "webhooks": "イベント Webhook",
     "identity": "エンタープライズ認証・SSO",
-    "ai": "AI ナレッジエンジン"
+    "ai": "AI ナレッジエンジン",
+    "feedback": "ユーザーフィードバック"
   },
   "common": {
     "create": "作成",
@@ -77,7 +78,12 @@
     "prevPage": "前へ",
     "nextPage": "次へ",
     "paginationSummary": "{{page}} ページ目 · 全 {{total}} 件",
-    "clear": "クリア"
+    "clear": "クリア",
+    "add": "追加",
+    "optional": "任意",
+    "required": "必須",
+    "copied": "コピーしました",
+    "selectAll": "すべて選択"
   },
   "auth": {
     "signInTitle": "管理者ログイン",
@@ -196,7 +202,8 @@
       "revokeInactiveTitle": "非アクティブセッションの一括失効",
       "revokeInactiveDesc": "指定した時間以上操作のないセッションを一括で強制終了します。",
       "inactiveHoursLabel": "非アクティブ経過時間 (時間)"
-    }
+    },
+    "openFeedbackCard": "未対応フィードバック"
   },
   "users": {
     "title": "社員とアカウント管理",
@@ -282,7 +289,12 @@
       "memorializeBtn": "追悼保護に設定",
       "unmemorializeBtn": "通常状態に戻す",
       "memorializeDone": "アカウントを追悼保護状態にしました",
-      "unmemorializeDone": "アカウントを通常状態に復元しました"
+      "unmemorializeDone": "アカウントを通常状態に復元しました",
+      "lifecycleState": "ライフサイクル",
+      "deletedAt": "論理削除日時",
+      "scheduledPurgeAt": "完全削除予定",
+      "deletionTitle": "アカウントの論理削除・物理削除",
+      "deletionDesc": "論理削除はアカウントをゴミ箱へ移動しセッションを即時切断します（後で復元可能）。物理削除は Sudo 認証が必要で、資格情報と個人データを不可逆的に消去します。"
     },
     "csv": {
       "title": "従業員 CSV 一括インポート",
@@ -303,7 +315,8 @@
       "errUsername": "ユーザー名が短すぎます",
       "errPassword": "パスワードが8文字未満",
       "errDuplicateEmail": "CSV 内でメール重複",
-      "errDuplicateUsername": "CSV 内でユーザー名重複"
+      "errDuplicateUsername": "CSV 内でユーザー名重複",
+      "dropHint": ".csv ファイルをこの入力欄に直接ドラッグ＆ドロップすることもできます。"
     },
     "offboardWizard": {
       "title": "退職者オフボーディング · {{name}}",
@@ -368,7 +381,10 @@
       "logoutElevatedDesc": "一括強制ログアウトには高権限 Sudo Bearer トークンのロック解除が必要です。",
       "resultToast": "一括処理完了：成功 {{succeeded}} 件、失敗 {{failed}} 件",
       "logoutDoneToast": "{{count}} 件のアカウントのセッションを失効しました",
-      "exportSelectedDone": "選択した {{count}} 件のアカウントを CSV に出力しました"
+      "exportSelectedDone": "選択した {{count}} 件のアカウントを CSV に出力しました",
+      "softDeleteBtn": "一括論理削除",
+      "softDeleteConfirmTitle": "選択アカウントを一括論理削除",
+      "softDeleteConfirmDesc": "選択した {{count}} 件のアカウントをゴミ箱へ移動しますか？セッションとトークンは即時失効しますが、後で復元できます。"
     },
     "export": {
       "dialogTitle": "検証済みユーザー CSV エクスポート",
@@ -378,7 +394,40 @@
       "successToast": "{{count}} 件のユーザーを出力しました（SHA-256: {{sha256}}...）",
       "bannerTitle": "{{file}} をエクスポートしました（{{count}} 件）"
     },
-    "statusMemorialized": "追悼保護"
+    "statusMemorialized": "追悼保護",
+    "statusDeactivating": "退会猶予中",
+    "statusSoftDeleted": "削除済み（ゴミ箱）",
+    "statusAnonymized": "匿名化済み",
+    "filterIncludeDeleted": "すべて（削除済み含む）",
+    "registeredAtCol": "登録日時",
+    "teamsLabel": "所属組織 / 部門",
+    "teamsPlaceholder": "組織または部門を選択...",
+    "teamRequiredError": "現在のセキュリティポリシーにより、組織または部門を1つ以上選択する必要があります。",
+    "defaultRoleHint": "未選択の場合、セキュリティポリシーで設定された既定ロール（既定: user）が自動付与されます。",
+    "softDelete": {
+      "btn": "論理削除",
+      "confirmTitle": "アカウントをゴミ箱へ移動（論理削除）",
+      "confirmDesc": "{{name}} を論理削除しますか？セッション・PAT・ロックは即時失効しますが、完全削除前であれば復元できます。",
+      "reasonLabel": "理由",
+      "reasonPlaceholder": "任意：退職または削除理由...",
+      "successToast": "アカウントをゴミ箱へ移動しました"
+    },
+    "restore": {
+      "btn": "復元",
+      "confirmTitle": "論理削除されたアカウントを復元",
+      "confirmDesc": "{{name}} を通常状態へ復元しますか？元の組織・部門およびロールはそのまま維持されます。",
+      "successToast": "アカウントを通常状態へ復元しました"
+    },
+    "purge": {
+      "btn": "完全削除",
+      "dialogTitle": "アカウントを永久物理削除 · {{name}}",
+      "dialogDesc": "この操作は取り消せません。資格情報・プロフィール・MFA/パスキー・セッション・PAT・所属情報が物理消去されます（履歴文書の作成者記録は保持）。",
+      "elevatedDesc": "永久物理削除には高権限 Sudo Bearer トークンが必要です。",
+      "confirmUsernameLabel": "確認のため対象ユーザー名「{{username}}」を入力してください",
+      "reasonPlaceholder": "コンプライアンスまたは退職処理の理由...",
+      "confirmBtn": "アカウントを永久物理削除",
+      "successToast": "アカウントを完全に物理削除しました"
+    }
   },
   "teams": {
     "title": "部署・チーム管理",
@@ -387,6 +436,7 @@
     "name": "名前",
     "slug": "スラッグ",
     "kind": "種別",
+    "kindOrganization": "組織 (organization)",
     "kindDepartment": "部署 (department)",
     "kindGroup": "グループ (group)",
     "parentTeam": "親部署",
@@ -396,6 +446,7 @@
     "selectUser": "社員を選択",
     "removeMember": "削除",
     "selectTeamHint": "左側から部署またはチームを選択してください",
+    "organization": "組織",
     "department": "部署",
     "group": "グループ",
     "treeCardDesc": "部署やグループをドラッグ＆ドロップして組織階層を再編成できます。",
@@ -517,7 +568,8 @@
       "defaultTagsLabel": "既定タグ（カンマ区切り）",
       "bodyLabel": "Markdown 本文",
       "variablesHint": "利用可能な変数: {{title}}, {{date}}, {{author}}",
-      "deleteConfirm": "グローバルテンプレート「{{name}}」を削除しますか？"
+      "deleteConfirm": "グローバルテンプレート「{{name}}」を削除しますか？",
+      "dropFileHint": ".md / .txt ファイルをここにドロップして本文を読み込めます。"
     },
     "defaultSensitivityLabel": "既定の秘密度ラベル",
     "noSensitivityLabel": "なし（既定ラベルなし）"
@@ -703,12 +755,14 @@
     "configurePermsTitle": "ロール「{{role}}」の管理権限設定",
     "configurePermsDesc": "このロールに付与する管理 API 権限をモジュール別に選択します。保存後すぐに反映されます。",
     "builtinProtected": "組み込み特権管理者",
+    "builtinDefaultUser": "組み込み標準ユーザー",
     "superAdminAllPerms": "super_admin はすべての管理権限を自動的に保持します",
     "noPermsBound": "権限が未設定です（「権限設定」から割り当ててください）",
     "permsSaved": "ロール権限を保存しました",
     "selectGroup": "グループ全選択",
     "unselectGroup": "選択解除",
     "groups": {
+      "workspace": "ワークスペース機能",
       "users": "社員アカウント・招待",
       "teams": "部署・チーム",
       "spaces": "資料空間・ACL テンプレート",
@@ -718,12 +772,16 @@
       "storage": "ストレージトポロジ",
       "system": "システム設定・更新・シークレット",
       "other": "その他カスタム権限",
-      "ops": "ジョブ・クラスタ・保守"
+      "ops": "ジョブ・クラスタ・保守",
+      "collaboration": "コラボレーション・フィードバック"
     },
     "permLabels": {
       "admin_users_read": "社員一覧・詳細の閲覧",
       "admin_users_create": "社員アカウントの新規発行",
       "admin_users_write": "社員情報の編集",
+      "admin_users_delete": "アカウントの論理削除・復元",
+      "admin_users_purge": "アカウントの永久物理削除",
+      "spaces_create": "ワークスペースでの新規スペース作成",
       "admin_accounts_moderate": "アカウント凍結・制限管理",
       "admin_invitations_read": "招待コード照会",
       "admin_invitations_write": "招待コード管理・無効化",
@@ -767,7 +825,9 @@
       "admin_audit_write": "監査ハッシュチェーン検証・SIEM 転送管理",
       "admin_retention_read": "リーガルホールド・WORM ポリシー閲覧",
       "admin_retention_write": "リーガルホールド・WORM ポリシー管理",
-      "admin_secrets_write": "暗号化キーエンベロープのローテーション"
+      "admin_secrets_write": "暗号化キーエンベロープのローテーション",
+      "admin_feedback_read": "ユーザーフィードバック・返信・添付ファイルを閲覧",
+      "admin_feedback_write": "ユーザーフィードバックのトリアージ・返信・更新・削除"
     },
     "templatesTitle": "サブ管理者ロールテンプレート（ワンクリック）",
     "templatesDesc": "最小権限の管理者ロールをワンクリックで作成または同期できます。",
@@ -790,6 +850,10 @@
       "ops_admin": {
         "title": "ストレージ・運用管理者",
         "desc": "ストレージ構成、ランタイム設定、ジョブ、保守、アップデートを管理します。"
+      },
+      "space_creator": {
+        "title": "スペース作成権限ロール",
+        "desc": "管理コンソール権限を付与せずに、一般ユーザーへ新規スペース作成のみを許可します。"
       }
     },
     "deleteRoleConfirm": "ロール「{{name}}」を削除しますか？割り当て済みの従業員は権限を失います。",
@@ -941,6 +1005,7 @@
         "site": "サイト・ブランディング",
         "security": "セキュリティ・トークン",
         "identity": "ID・オンボーディング",
+        "library": "ナレッジベース・スペース",
         "storage": "ストレージ・クォータ",
         "mail": "メール配信",
         "search": "検索エンジン",
@@ -949,7 +1014,8 @@
         "other": "その他モジュール",
         "preview": "プレビュー・OCR",
         "notifications": "通知設定",
-        "push": "Web Push・モバイル配信"
+        "push": "Web Push・モバイル配信",
+        "collab": "コラボレーション・コメント・フィードバック"
       },
       "addListItemPlaceholder": "項目を入力して Enter...",
       "mailTestTitle": "SMTP 接続・テストメール送信",
@@ -2582,5 +2648,79 @@
     "colPromptTokens": "入力トークン",
     "colCompletionTokens": "出力トークン",
     "colTotalTokens": "合計トークン"
+  },
+  "feedback": {
+    "title": "ユーザーフィードバック管理",
+    "subtitle": "ユーザーからの不具合報告・機能要望・スクリーンショットを確認し、返信できます。",
+    "kpiOpen": "未対応",
+    "kpiInProgress": "確認中 / 対応中",
+    "kpiResolved": "解決済み",
+    "kpiTotal": "合計チケット",
+    "searchPlaceholder": "チケット番号・件名・本文で検索…",
+    "allStatuses": "すべてのステータス",
+    "allCategories": "すべてのカテゴリ",
+    "allPriorities": "すべての優先度",
+    "sortCreated": "作成日時順",
+    "sortUpdated": "更新日時順",
+    "sortPriority": "優先度順",
+    "selectedCount": "{{count}} 件選択中",
+    "colTicket": "チケット",
+    "colTitle": "件名",
+    "colCategory": "カテゴリ",
+    "colPriority": "優先度",
+    "colStatus": "ステータス",
+    "colReporter": "報告者",
+    "colCreated": "作成日",
+    "emptyList": "条件に一致するフィードバックはありません。",
+    "repliesAndAttachments": "返信 {{replies}} 件 ・添付 {{attachments}} 件",
+    "totalCount": "全 {{total}} 件",
+    "reportedBy": "報告者: {{reporter}}",
+    "tagsLabel": "タグ",
+    "diagnosticContext": "匿名化診断コンテキスト",
+    "copyContext": "JSONをコピー",
+    "timelineHeading": "やり取り・内部メモ（{{count}}）",
+    "noRepliesYet": "返信や内部メモはまだありません。",
+    "internalNoteBadge": "内部メモ",
+    "adminReplyBadge": "管理者返信",
+    "internalNoteToggle": "内部メモ（管理者のみ閲覧可）",
+    "attachBtn": "添付",
+    "publicReplyPlaceholder": "ユーザーに公開される返信を入力（画像のドロップ・貼り付け対応）…",
+    "internalNotePlaceholder": "管理者のみに共有される内部メモを入力…",
+    "dropAttachmentsHint": "ここにドロップして返信に添付",
+    "saveInternalNoteBtn": "内部メモを保存",
+    "sendPublicReplyBtn": "公開返信を送信",
+    "updatedToast": "フィードバックを更新しました",
+    "replySentToast": "ユーザーに返信を送信しました",
+    "internalNoteSavedToast": "内部メモを保存しました",
+    "deletedToast": "フィードバックを削除しました",
+    "bulkUpdatedToast": "{{count}} 件のフィードバックを一括更新しました",
+    "maxAttachmentsReached": "1回の返信につき最大5件まで添付できます。",
+    "downloadAttachment": "添付ファイルをダウンロード",
+    "deleteConfirmTitle": "フィードバックを削除",
+    "deleteConfirmDesc": "チケット {{code}} とすべての返信を完全に削除しますか？",
+    "bulkDeleteTitle": "選択したフィードバックを削除",
+    "bulkDeleteDesc": "選択した {{count}} 件のフィードバックを完全に削除しますか？",
+    "categories": {
+      "bug": "不具合報告",
+      "feature": "機能要望",
+      "ux": "UX・デザイン",
+      "performance": "パフォーマンス",
+      "security": "セキュリティ",
+      "other": "その他"
+    },
+    "statuses": {
+      "open": "未対応",
+      "triaging": "確認中",
+      "in_progress": "対応中",
+      "resolved": "解決済み",
+      "closed": "クローズ",
+      "wont_fix": "対応見送り"
+    },
+    "priorities": {
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "urgent": "緊急"
+    }
   }
 }

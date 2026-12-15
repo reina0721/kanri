@@ -3,6 +3,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as directoryAPI from '@/lib/api/directory'
 import type { DirectoryUserCard } from '@/lib/api/types'
+import { extractClipboardFiles } from '@/lib/upload/fileDropPaste'
 import { cn } from '@/lib/utils'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { Loader2 } from 'lucide-react'
@@ -19,6 +20,7 @@ interface MentionTextareaProps {
   className?: string
   autoFocus?: boolean
   onSubmitShortcut?: () => void
+  onPasteFiles?: (files: File[]) => void
   'data-testid'?: string
   'aria-label'?: string
 }
@@ -32,6 +34,7 @@ export function MentionTextarea({
   className,
   autoFocus,
   onSubmitShortcut,
+  onPasteFiles,
   'data-testid': testId,
   'aria-label': ariaLabel,
 }: MentionTextareaProps) {
@@ -147,6 +150,9 @@ export function MentionTextarea({
           syncMentionAtCaret(e.currentTarget.value, e.currentTarget.selectionStart)
         }}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) {
+            return
+          }
           if (popoverOpen && candidates.length > 0) {
             if (e.key === 'ArrowDown') {
               e.preventDefault()
@@ -175,6 +181,14 @@ export function MentionTextarea({
             e.preventDefault()
             onSubmitShortcut()
           }
+        }}
+        onPaste={(e) => {
+          if (!onPasteFiles || disabled) return
+          const files = extractClipboardFiles(e.clipboardData)
+          if (files.length === 0) return
+          e.preventDefault()
+          e.stopPropagation()
+          onPasteFiles(files)
         }}
         onBlur={() => {
           window.setTimeout(() => {

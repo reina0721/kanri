@@ -17,6 +17,8 @@
   "rbac.perm_users_read": "View employee accounts and audit records",
   "rbac.perm_users_create": "Provision new employee accounts",
   "rbac.perm_users_write": "Create, restrict, unlock, and manage employee accounts",
+  "rbac.perm_users_delete": "Soft-delete and restore employee accounts",
+  "rbac.perm_users_purge": "Permanently hard-delete employee accounts (requires elevated session)",
   "rbac.perm_accounts_moderate": "Mute, ban, restore, unlock, and sign out employee sessions",
   "rbac.perm_invitations_read": "List and inspect invitation codes",
   "rbac.perm_invitations_write": "Create and revoke invitation codes",
@@ -33,6 +35,7 @@
   "rbac.perm_spaces_read": "Inspect spaces and cross-space ACL audit views",
   "rbac.perm_spaces_write": "Manage spaces and revoke employee ACL rules",
   "rbac.perm_spaces_override_acl": "Platform administrator ACL bypass for interactive sessions",
+  "rbac.perm_spaces_create": "Create new knowledge spaces from the workspace",
   "rbac.perm_acl_presets_write": "Create, update, and delete ACL permission presets",
   "rbac.perm_dlp_read": "View data loss prevention status and policies",
   "rbac.perm_dlp_write": "Manage data loss prevention policies",
@@ -61,5 +64,6 @@
   "rbac.perm_cluster_read": "Inspect cluster nodes and subsystem health checks",
   "rbac.perm_maintenance_read": "Run read-only data maintenance inspections and view diagnostic reports",
   "rbac.perm_maintenance_write": "Execute data maintenance repairs and retention purges",
-  "rbac.role_super_admin": "Built-in platform administrator role with full console management permissions."
+  "rbac.role_super_admin": "Built-in platform administrator role with full console management permissions.",
+  "rbac.role_user": "Built-in default role for regular employees. Permissions can be configured dynamically in the console."
 }

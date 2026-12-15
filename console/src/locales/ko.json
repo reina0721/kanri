@@ -57,7 +57,8 @@
     "dlp": "DLP 보안 정책 센터",
     "webhooks": "이벤트 웹훅",
     "identity": "엔터프라이즈 인증 및 SSO",
-    "ai": "AI 지식 엔진"
+    "ai": "AI 지식 엔진",
+    "feedback": "사용자 피드백"
   },
   "common": {
     "create": "생성",
@@ -77,7 +78,12 @@
     "prevPage": "이전",
     "nextPage": "다음",
     "paginationSummary": "{{page}}페이지 · 총 {{total}}건",
-    "clear": "지우기"
+    "clear": "지우기",
+    "add": "추가",
+    "optional": "선택",
+    "required": "필수",
+    "copied": "복사됨",
+    "selectAll": "전체 선택"
   },
   "auth": {
     "signInTitle": "관리자 로그인",
@@ -196,7 +202,8 @@
       "revokeInactiveTitle": "비활성 세션 일괄 정리",
       "revokeInactiveDesc": "지정한 시간 이상 활동이 없는 모든 세션을 강제 종료합니다.",
       "inactiveHoursLabel": "비활성 기준 시간 (시간)"
-    }
+    },
+    "openFeedbackCard": "미처리 피드백"
   },
   "users": {
     "title": "직원 및 계정 관리",
@@ -282,7 +289,12 @@
       "memorializeBtn": "기념 보호로 전환",
       "unmemorializeBtn": "활성 계정으로 복원",
       "memorializeDone": "계정이 기념 보호 상태로 전환되었습니다",
-      "unmemorializeDone": "계정이 활성 상태로 복원되었습니다"
+      "unmemorializeDone": "계정이 활성 상태로 복원되었습니다",
+      "lifecycleState": "수명 주기",
+      "deletedAt": "소프트 삭제 일시",
+      "scheduledPurgeAt": "영구 삭제 예정",
+      "deletionTitle": "계정 소프트 삭제 및 영구 삭제",
+      "deletionDesc": "소프트 삭제는 계정을 휴지통으로 이동하고 활성 세션을 즉시 종료합니다(복원 가능). 영구 삭제는 Sudo 인증이 필요하며 자격 증명과 개인 데이터를 되돌릴 수 없게 물리 삭제합니다."
     },
     "csv": {
       "title": "직원 일괄 가져오기 (CSV)",
@@ -303,7 +315,8 @@
       "errUsername": "사용자 이름이 너무 짧음",
       "errPassword": "비밀번호 8자 미만",
       "errDuplicateEmail": "CSV 내 중복 이메일",
-      "errDuplicateUsername": "CSV 내 중복 사용자 이름"
+      "errDuplicateUsername": "CSV 내 중복 사용자 이름",
+      "dropHint": ".csv 파일을 이 입력 영역에 직접 끌어다 놓을 수도 있습니다."
     },
     "offboardWizard": {
       "title": "직원 퇴사 보안 회수 · {{name}}",
@@ -368,7 +381,10 @@
       "logoutElevatedDesc": "일괄 강제 로그아웃에는 상승된 Sudo Bearer 토큰 잠금 해제가 필요합니다.",
       "resultToast": "일괄 작업 완료: 성공 {{succeeded}}건, 실패 {{failed}}건",
       "logoutDoneToast": "{{count}}개 계정의 활성 세션을 종료했습니다",
-      "exportSelectedDone": "선택한 {{count}}개 계정을 CSV로 내보냈습니다"
+      "exportSelectedDone": "선택한 {{count}}개 계정을 CSV로 내보냈습니다",
+      "softDeleteBtn": "일괄 소프트 삭제",
+      "softDeleteConfirmTitle": "선택 계정 일괄 소프트 삭제",
+      "softDeleteConfirmDesc": "선택한 {{count}}개 계정을 휴지통으로 이동하시겠습니까? 세션과 토큰은 즉시 해지되지만 추후 복원할 수 있습니다."
     },
     "export": {
       "dialogTitle": "검증된 사용자 CSV 내보내기",
@@ -378,7 +394,40 @@
       "successToast": "{{count}}명의 사용자를 내보냈습니다 (SHA-256: {{sha256}}...)",
       "bannerTitle": "{{file}} 내보내기 완료 ({{count}}건)"
     },
-    "statusMemorialized": "기념 보호"
+    "statusMemorialized": "기념 보호",
+    "statusDeactivating": "탈퇴 유예",
+    "statusSoftDeleted": "삭제됨(휴지통)",
+    "statusAnonymized": "익명화됨",
+    "filterIncludeDeleted": "전체(삭제 포함)",
+    "registeredAtCol": "가입 일시",
+    "teamsLabel": "소속 조직 / 부서",
+    "teamsPlaceholder": "조직 또는 부서 선택...",
+    "teamRequiredError": "현재 보안 정책에 따라 최소 하나의 조직 또는 부서를 선택해야 합니다.",
+    "defaultRoleHint": "선택하지 않으면 보안 정책에 설정된 기본 역할(기본값: user)이 자동 부여됩니다.",
+    "softDelete": {
+      "btn": "소프트 삭제",
+      "confirmTitle": "계정을 휴지통으로 이동(소프트 삭제)",
+      "confirmDesc": "{{name}} 계정을 소프트 삭제하시겠습니까? 활성 세션, PAT 및 잠금이 즉시 해제되며 영구 삭제 전까지 복원할 수 있습니다.",
+      "reasonLabel": "사유",
+      "reasonPlaceholder": "선택 사항: 퇴사 또는 삭제 사유...",
+      "successToast": "계정이 휴지통으로 이동되었습니다"
+    },
+    "restore": {
+      "btn": "복원",
+      "confirmTitle": "소프트 삭제된 계정 복원",
+      "confirmDesc": "{{name}} 계정을 활성 상태로 복원하시겠습니까? 기존 조직, 부서 및 역할이 그대로 유지됩니다.",
+      "successToast": "계정이 활성 상태로 복원되었습니다"
+    },
+    "purge": {
+      "btn": "영구 삭제",
+      "dialogTitle": "계정 영구 물리 삭제 · {{name}}",
+      "dialogDesc": "이 작업은 되돌릴 수 없습니다. 자격 증명, 프로필, MFA/패스키, 세션, PAT 및 팀 소속이 물리적으로 삭제됩니다(문서 이력 작성자 정보는 유지).",
+      "elevatedDesc": "영구 물리 삭제를 수행하려면 고권한 Sudo Bearer 토큰이 필요합니다.",
+      "confirmUsernameLabel": "영구 삭제를 확인하려면 사용자 이름 \"{{username}}\"을(를) 입력하세요",
+      "reasonPlaceholder": "규정 준수 또는 퇴사 정리 사유...",
+      "confirmBtn": "계정 영구 물리 삭제",
+      "successToast": "계정이 영구적으로 물리 삭제되었습니다"
+    }
   },
   "teams": {
     "title": "부서 및 팀 관리",
@@ -387,6 +436,7 @@
     "name": "이름",
     "slug": "식별자 (Slug)",
     "kind": "유형",
+    "kindOrganization": "조직 (organization)",
     "kindDepartment": "부서 (department)",
     "kindGroup": "그룹 (group)",
     "parentTeam": "상위 부서",
@@ -396,6 +446,7 @@
     "selectUser": "직원 선택",
     "removeMember": "제거",
     "selectTeamHint": "왼쪽에서 부서나 팀을 선택하여 멤버를 관리하세요",
+    "organization": "조직",
     "department": "부서",
     "group": "그룹",
     "treeCardDesc": "부서나 그룹을 드래그 앤 드롭하여 조직 계층 구조를 재구성할 수 있습니다.",
@@ -517,7 +568,8 @@
       "defaultTagsLabel": "기본 태그 (쉼표로 구분)",
       "bodyLabel": "Markdown 본문",
       "variablesHint": "지원 변수: {{title}}, {{date}}, {{author}}.",
-      "deleteConfirm": "전역 템플릿 \"{{name}}\"을(를) 삭제하시겠습니까?"
+      "deleteConfirm": "전역 템플릿 \"{{name}}\"을(를) 삭제하시겠습니까?",
+      "dropFileHint": ".md 또는 .txt 파일을 여기에 끌어다 놓아 본문을 불러올 수 있습니다."
     },
     "defaultSensitivityLabel": "기본 민감도 레이블",
     "noSensitivityLabel": "없음 (기본 레이블 없음)"
@@ -703,12 +755,14 @@
     "configurePermsTitle": "역할 \"{{role}}\" 콘솔 권한 설정",
     "configurePermsDesc": "모듈별로 이 역할에 부여할 관리자 API 권한을 선택하세요. 저장 즉시 반영됩니다.",
     "builtinProtected": "기본 슈퍼 관리자",
+    "builtinDefaultUser": "기본 일반 사용자",
     "superAdminAllPerms": "기본 super_admin은 모든 플랫폼 관리 권한을 자동 보유합니다",
     "noPermsBound": "할당된 권한이 없습니다 (\"권한 설정\"을 눌러 지정)",
     "permsSaved": "역할 권한이 저장되었습니다",
     "selectGroup": "그룹 전체 선택",
     "unselectGroup": "선택 해제",
     "groups": {
+      "workspace": "워크스페이스 기능",
       "users": "직원 계정 및 초대 코드",
       "teams": "조직 및 부서 팀",
       "spaces": "자료 공간 및 ACL 템플릿",
@@ -718,12 +772,16 @@
       "storage": "스토리지 토폴로지",
       "system": "시스템 설정, 업데이트 및 시크릿",
       "other": "기타 사용자 지정 권한",
-      "ops": "작업·클러스터·유지보수"
+      "ops": "작업·클러스터·유지보수",
+      "collaboration": "협업 및 피드백"
     },
     "permLabels": {
       "admin_users_read": "직원 목록 및 상세 조회",
       "admin_users_create": "직원 계정 직접 생성",
       "admin_users_write": "직원 정보 및 상태 수정",
+      "admin_users_delete": "직원 계정 소프트 삭제 및 복원",
+      "admin_users_purge": "직원 계정 영구 물리 삭제",
+      "spaces_create": "워크스페이스 지식 스페이스 생성",
       "admin_accounts_moderate": "계정 제한 및 제재 관리",
       "admin_invitations_read": "초대 코드 조회",
       "admin_invitations_write": "초대 코드 관리 및 비활성화",
@@ -767,7 +825,9 @@
       "admin_audit_write": "감사 해시 체인 검증 및 SIEM 싱크 관리",
       "admin_retention_read": "법적 보존 및 WORM 정책 조회",
       "admin_retention_write": "법적 보존 및 WORM 정책 관리",
-      "admin_secrets_write": "암호화 키 엔벨로프 순환"
+      "admin_secrets_write": "암호화 키 엔벨로프 순환",
+      "admin_feedback_read": "사용자 피드백 티켓, 답글 및 첨부 파일 조회",
+      "admin_feedback_write": "사용자 피드백 분류, 답변, 수정 및 삭제"
     },
     "templatesTitle": "하위 관리자 역할 템플릿 (원클릭)",
     "templatesDesc": "권한을 하나씩 선택하지 않고 최소 권한 관리자 역할을 원클릭으로 생성하거나 동기화합니다.",
@@ -790,6 +850,10 @@
       "ops_admin": {
         "title": "스토리지 및 운영 관리자",
         "desc": "스토리지 토폴로지, 런타임 설정, 작업, 유지보수 및 시스템 업데이트를 관리합니다."
+      },
+      "space_creator": {
+        "title": "워크스페이스 스페이스 생성자",
+        "desc": "관리자 콘솔 권한 없이 일반 사용자가 새 지식 스페이스를 생성할 수 있도록 허용합니다."
       }
     },
     "deleteRoleConfirm": "역할 \"{{name}}\"을(를) 삭제하시겠습니까? 이 역할이 할당된 직원은 해당 콘솔 권한을 잃게 됩니다.",
@@ -941,6 +1005,7 @@
         "site": "사이트 및 브랜딩",
         "security": "보안 및 토큰",
         "identity": "계정 및 온보딩",
+        "library": "지식 베이스 및 스페이스",
         "storage": "스토리지 및 할당량",
         "mail": "메일 전송",
         "search": "검색 엔진",
@@ -949,7 +1014,8 @@
         "other": "기타 모듈",
         "preview": "미리보기 및 OCR",
         "notifications": "알림 설정",
-        "push": "웹 푸시 및 모바일"
+        "push": "웹 푸시 및 모바일",
+        "collab": "협업, 댓글 및 피드백"
       },
       "addListItemPlaceholder": "항목 입력 후 Enter...",
       "mailTestTitle": "SMTP 연결 및 테스트 메일 발송",
@@ -2582,5 +2648,79 @@
     "colPromptTokens": "입력 토큰",
     "colCompletionTokens": "출력 토큰",
     "colTotalTokens": "총 토큰"
+  },
+  "feedback": {
+    "title": "사용자 피드백 관리",
+    "subtitle": "사용자가 제출한 버그 제보, 기능 제안, 스크린샷을 검토하고 답변하세요.",
+    "kpiOpen": "접수됨",
+    "kpiInProgress": "검토 / 진행 중",
+    "kpiResolved": "해결됨",
+    "kpiTotal": "전체 티켓",
+    "searchPlaceholder": "티켓 번호, 제목 또는 내용 검색…",
+    "allStatuses": "모든 상태",
+    "allCategories": "모든 분류",
+    "allPriorities": "모든 우선순위",
+    "sortCreated": "생성일순",
+    "sortUpdated": "수정일순",
+    "sortPriority": "우선순위순",
+    "selectedCount": "{{count}}개 선택됨",
+    "colTicket": "티켓",
+    "colTitle": "제목",
+    "colCategory": "분류",
+    "colPriority": "우선순위",
+    "colStatus": "상태",
+    "colReporter": "제출자",
+    "colCreated": "생성일",
+    "emptyList": "현재 필터 조건에 맞는 피드백이 없습니다.",
+    "repliesAndAttachments": "답글 {{replies}}개 · 첨부 {{attachments}}개",
+    "totalCount": "총 {{total}}개 티켓",
+    "reportedBy": "제출자: {{reporter}}",
+    "tagsLabel": "태그",
+    "diagnosticContext": "익명화 진단 컨텍스트",
+    "copyContext": "JSON 복사",
+    "timelineHeading": "대화 및 내부 메모 ({{count}})",
+    "noRepliesYet": "아직 답글이나 내부 메모가 없습니다.",
+    "internalNoteBadge": "내부 메모",
+    "adminReplyBadge": "관리자 답변",
+    "internalNoteToggle": "내부 메모 (관리자 전용)",
+    "attachBtn": "첨부",
+    "publicReplyPlaceholder": "사용자에게 표시되는 공개 답변을 입력하세요 (스크린샷 드롭/붙여넣기 가능)…",
+    "internalNotePlaceholder": "관리자만 볼 수 있는 내부 메모를 입력하세요…",
+    "dropAttachmentsHint": "여기에 놓아 답글에 첨부",
+    "saveInternalNoteBtn": "내부 메모 저장",
+    "sendPublicReplyBtn": "공개 답변 전송",
+    "updatedToast": "피드백이 업데이트되었습니다",
+    "replySentToast": "사용자에게 답변을 전송했습니다",
+    "internalNoteSavedToast": "내부 메모가 저장되었습니다",
+    "deletedToast": "피드백이 삭제되었습니다",
+    "bulkUpdatedToast": "{{count}}개 피드백을 일괄 처리했습니다",
+    "maxAttachmentsReached": "답글당 최대 5개까지 첨부할 수 있습니다.",
+    "downloadAttachment": "첨부 파일 다운로드",
+    "deleteConfirmTitle": "피드백 티켓 삭제",
+    "deleteConfirmDesc": "티켓 {{code}} 및 모든 답글을 영구적으로 삭제하시겠습니까?",
+    "bulkDeleteTitle": "선택한 피드백 삭제",
+    "bulkDeleteDesc": "선택한 {{count}}개 피드백 티켓을 영구적으로 삭제하시겠습니까?",
+    "categories": {
+      "bug": "버그 제보",
+      "feature": "기능 제안",
+      "ux": "UX / 디자인",
+      "performance": "성능",
+      "security": "보안",
+      "other": "기타"
+    },
+    "statuses": {
+      "open": "접수됨",
+      "triaging": "검토 중",
+      "in_progress": "진행 중",
+      "resolved": "해결됨",
+      "closed": "종료됨",
+      "wont_fix": "수정 안 함"
+    },
+    "priorities": {
+      "low": "낮음",
+      "medium": "보통",
+      "high": "높음",
+      "urgent": "긴급"
+    }
   }
 }

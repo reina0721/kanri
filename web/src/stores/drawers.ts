@@ -26,6 +26,7 @@ export type DrawerState =
     }
   | { type: 'notifications' }
   | { type: 'ai'; spaceId?: string | null }
+  | { type: 'feedback'; initialTab?: 'submit' | 'mine'; feedbackId?: string | null }
 
 interface DrawersStore {
   active: DrawerState
@@ -51,6 +52,7 @@ interface DrawersStore {
   ) => void
   openNotifications: () => void
   openAi: (spaceId?: string | null) => void
+  openFeedback: (initialTab?: 'submit' | 'mine', feedbackId?: string | null) => void
   close: () => void
 }
 
@@ -75,5 +77,7 @@ export const useDrawersStore = create<DrawersStore>((set) => ({
     }),
   openNotifications: () => set({ active: { type: 'notifications' } }),
   openAi: (spaceId = null) => set({ active: { type: 'ai', spaceId } }),
+  openFeedback: (initialTab = 'submit', feedbackId = null) =>
+    set({ active: { type: 'feedback', initialTab, feedbackId } }),
   close: () => set({ active: { type: null } }),
 }))

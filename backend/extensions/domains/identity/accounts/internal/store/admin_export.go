@@ -17,6 +17,8 @@ func effectiveAccountStatus(cred api.Credentials, now int64) string {
 	switch {
 	case cred.IsAnonymized():
 		return "anonymized"
+	case cred.IsSoftDeleted():
+		return "soft_deleted"
 	case cred.IsMemorialized():
 		return "memorialized"
 	case cred.IsDeactivating():
@@ -78,6 +80,8 @@ func (s *Store) ExportAccounts(ctx context.Context, status string, limit int, no
 		clauses = append(clauses, datastore.In("authenticatorType", "totp", "email"))
 	case "mfa_disabled":
 		clauses = append(clauses, datastore.Nin("authenticatorType", "totp", "email"))
+	case "soft_deleted":
+		clauses = append(clauses, datastore.Eq("lifecycleState", "soft_deleted"))
 	case "deactivating":
 		clauses = append(clauses, datastore.Eq("lifecycleState", "deactivating"))
 	case "memorialized":
@@ -85,7 +89,7 @@ func (s *Store) ExportAccounts(ctx context.Context, status string, limit int, no
 	case "anonymized":
 		clauses = append(clauses, datastore.Eq("lifecycleState", "anonymized"))
 	case "active":
-		clauses = append(clauses, datastore.Nin("lifecycleState", "anonymized", "memorialized", "deactivating"))
+		clauses = append(clauses, datastore.Nin("lifecycleState", "anonymized", "soft_deleted", "memorialized", "deactivating"))
 	}
 
 	filter := datastore.All()

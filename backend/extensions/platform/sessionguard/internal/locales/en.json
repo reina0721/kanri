@@ -9,6 +9,7 @@
   "auth.account_muted": "This account is currently muted and cannot perform this action.",
   "auth.account_muted_until": "This account is muted until {until} and cannot perform this action.",
   "auth.account_deactivating": "This account is currently frozen pending scheduled deletion. Sign in with reactivation enabled to restore access.",
+  "auth.account_deleted": "This account has been deleted by an administrator.",
   "auth.account_memorialized": "This account is in memorial protection mode and cannot sign in or be modified.",
   "auth.age_restricted": "Verified adult status is required to access this content.",
   "auth.youth_curfew": "Youth Mode restricts access during overnight curfew hours.",

@@ -33,7 +33,9 @@
     "no": "いいえ",
     "unknownError": "操作に失敗しました。しばらくしてから再試行してください。",
     "loadMore": "さらに読み込む",
-    "clear": "クリア"
+    "clear": "クリア",
+    "remove": "削除",
+    "download": "ダウンロード"
   },
   "errors": {
     "nodeLocked": "このファイルは別のメンバーが編集中のためロックされています。",
@@ -46,7 +48,15 @@
     "batchLimitExceeded": "一括操作の件数上限を超えています。選択数を減らして再度お試しください。",
     "zipLimitExceeded": "選択したファイルが ZIP アーカイブの件数または容量上限を超えています。",
     "selfApprovalDenied": "自身の申請を承認することはできません。別の承認者に依頼してください。",
-    "approvalAlreadyDecided": "この承認申請はすでに処理済みです。"
+    "approvalAlreadyDecided": "この承認申請はすでに処理済みです。",
+    "spaceCreateForbidden": "ナレッジスペースを作成する権限がありません。管理者にお問い合わせください。",
+    "spaceUserQuotaExceeded": "作成可能なナレッジスペース数の上限に達しました。",
+    "accountDeleted": "このアカウントは削除されているためログインできません。",
+    "feedbackDisabled": "ユーザーフィードバック機能は現在管理者によって無効化されています。",
+    "feedbackRateLimited": "1時間あたりのフィードバック送信上限に達しました。しばらくしてからお試しください。",
+    "attachmentQuarantined": "この添付ファイルはセキュリティスキャンによりブロックされました。",
+    "attachmentInvalid": "添付ファイルが無効、非対応の形式、またはサイズ上限を超えています。",
+    "feedbackClosed": "このフィードバックはクローズされているため返信できません。"
   },
   "auth": {
     "title": "{{brand}} にサインイン",
@@ -149,6 +159,7 @@
     "createSpace": "新規スペース",
     "noSpaces": "アクセス可能なスペースがありません",
     "noSpacesDesc": "管理者にアクセス権を依頼するか、新しいスペースを作成してください。",
+    "noSpacesDescNoCreate": "管理者にナレッジスペースへのアクセス権を依頼してください。",
     "selectSpace": "スペースを切り替え",
     "spaceSettings": "スペース設定",
     "spaceAcl": "スペース権限",
@@ -256,7 +267,20 @@
     "storageFull": "ファイルストレージサーバーのディスク空き容量不足または容量クォータ上限に達しました（{{detail}}）。",
     "storageThrottled": "ファイルストレージサーバーでレート制限が発生しました。しばらくしてから再試行してください。",
     "storageTimeout": "ゲートウェイまたはファイルストレージサーバーでタイムアウトしました。再試行するか管理コンソールで storage.quotas.uploadTimeoutSeconds を延長してください。",
-    "proxyPayloadTooLarge": "リバースプロキシまたはストレージサーバーにより HTTP 413（サイズ上限超過）で拒否されました。プロキシの最大ボディサイズとストレージポリシーを確認してください。"
+    "proxyPayloadTooLarge": "リバースプロキシまたはストレージサーバーにより HTTP 413（サイズ上限超過）で拒否されました。プロキシの最大ボディサイズとストレージポリシーを確認してください。",
+    "maxAttachmentsReached": "添付できるファイルは最大 {{max}} 件です。",
+    "batchTruncated": "添付上限を超えたため、先頭 {{max}} 件のみ追加しました。",
+    "unsupportedType": "非対応のファイル形式です: {{filename}}",
+    "fileTooLarge": "{{filename}} は最大サイズ上限（{{maxSize}}）を超えています。",
+    "uploadFailed": "{{filename}} のアップロードに失敗しました",
+    "dropHere": "ここにドロップして添付",
+    "dropOrPasteCompact": "ドロップまたは貼り付け（最大 {{max}} 件・各 {{maxMb}} MB）",
+    "dropOrPasteHint": "ファイルをドロップ、スクリーンショットを貼り付け（Ctrl+V）、または選択（最大 {{max}} 件・各 {{maxMb}} MB）",
+    "attachFileBtn": "添付",
+    "importedTextFile": "{{filename}} の内容を読み込みました",
+    "uploadedFile": "{{filename}} をアップロードしました",
+    "dropTemplateFileHint": "ヒント: .md/.txt をドロップして本文を読み込んだり、画像を貼り付け/ドロップして挿入できます。",
+    "dropZipHint": ".zip アーカイブをここにドラッグ＆ドロップするか、上からファイルを選択してください。"
   },
   "viewer": {
     "streamDenied": "プレビューリンクの期限が切れたか、アクセスが拒否されました。",
@@ -668,6 +692,7 @@
     "securityTab": "セキュリティ",
     "tokensTab": "個人用アクセストークン",
     "devicesTab": "デスクトップ同期端末",
+    "registeredAt": "登録日時",
     "avatarTitle": "プロフィール画像",
     "avatarUpload": "画像をアップロード",
     "avatarUploading": "アップロード中...",
@@ -1151,6 +1176,11 @@
       },
       "lock": {
         "force_unlocked": "ロックの強制解除"
+      },
+      "feedback": {
+        "submitted": "新規フィードバック",
+        "replied": "フィードバックへの返信",
+        "status_changed": "フィードバック状態の更新"
       }
     }
   },
@@ -1377,5 +1407,50 @@
     "summaryHeading": "AI 要約",
     "assistDoneToast": "AI 支援結果を適用しました",
     "tagsAppliedToast": "{{count}} 件の提案タグを適用しました"
+  },
+  "feedback": {
+    "navLabel": "フィードバック",
+    "drawerTitle": "ご意見・フィードバック",
+    "drawerSubtitle": "不具合の報告や機能要望を送信し、担当者からの返信を確認できます",
+    "tabSubmit": "新規送信",
+    "tabMine": "送信履歴",
+    "statusFilterLabel": "ステータスで絞り込む",
+    "statusAll": "すべてのステータス",
+    "categoryLabel": "カテゴリ",
+    "titleLabel": "件名",
+    "titlePlaceholder": "問題や提案の要点を入力してください",
+    "descriptionLabel": "詳細",
+    "descriptionPlaceholder": "発生した現象や再現手順、ご要望をご記入ください…（スクリーンショットを直接貼り付け可能）",
+    "attachmentsLabel": "添付ファイル・スクリーンショット",
+    "includeContextLabel": "匿名化されたページ・ブラウザ診断情報を含める",
+    "contextPreview": "ページ: {{page}} ・言語: {{locale}} ・画面: {{viewport}}（クエリパラメータは自動除去されます）",
+    "submitBtn": "送信する",
+    "submittedToast": "フィードバック {{code}} を送信しました。ご協力ありがとうございます！",
+    "emptyMine": "送信したフィードバックはまだありません。",
+    "replyCount": "{{count}} 件の返信",
+    "backToList": "一覧へ戻る",
+    "supportTeam": "サポートチーム",
+    "youLabel": "あなた",
+    "adminBadge": "運営",
+    "closedNoReplyHint": "このフィードバックはクローズ済みです。追加のご相談は新規作成してください。",
+    "replyPlaceholder": "追記メッセージを入力するか、スクリーンショットを貼り付け…",
+    "sendReplyBtn": "返信を送信",
+    "replySentToast": "返信を送信しました",
+    "category": {
+      "bug": "不具合報告",
+      "feature": "機能要望",
+      "ux": "UX・デザイン",
+      "performance": "パフォーマンス",
+      "security": "セキュリティ",
+      "other": "その他"
+    },
+    "status": {
+      "open": "未対応",
+      "triaging": "確認中",
+      "in_progress": "対応中",
+      "resolved": "解決済み",
+      "closed": "クローズ",
+      "wont_fix": "対応見送り"
+    }
   }
 }

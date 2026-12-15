@@ -37,6 +37,7 @@ var (
 	ErrSensitivityPublicShareForbidden = errors.New("public sharing is forbidden by document sensitivity label")
 	ErrSensitivityDownloadDisabled     = errors.New("downloading is disabled by document sensitivity label")
 	ErrImportDisabled                  = errors.New("knowledge base import is disabled")
+	ErrUserSpaceQuotaExceeded          = errors.New("user has reached the maximum number of spaces allowed")
 )
 
 const (
@@ -505,6 +506,7 @@ type CreateSpaceInput struct {
 	QuotaBytes          int64
 	QuotaWarningPercent int
 	BlueprintID         string
+	BypassUserQuota     bool
 	Actor               Actor
 	Now                 int64
 }

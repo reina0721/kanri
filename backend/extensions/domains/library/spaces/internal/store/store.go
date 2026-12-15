@@ -20,6 +20,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
+	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
 	"github.com/reina0721/kanri/backend/kernel/host"
 )
@@ -1129,6 +1130,25 @@ func (s *Store) AdminListSpacesFiltered(ctx context.Context, query string, inclu
 func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.Space, error) {
 	if !in.Actor.ScopeAllowed("files:write") {
 		return api.Space{}, api.ErrForbidden
+	}
+	if !in.Actor.SuperAdmin && !in.BypassUserQuota && in.Actor.AccountID != "" {
+		cfg := cfgpkg.Load(ctx, s.runtimeCfg)
+		if cfg.MaxSpacesPerUser > 0 {
+			st, err := s.store()
+			if err != nil {
+				return api.Space{}, err
+			}
+			owned, err := st.Collection(colSpaces).Count(ctx, datastore.And(
+				datastore.Eq("ownerAccountId", in.Actor.AccountID),
+				datastore.Eq("archivedAt", nil),
+			))
+			if err != nil {
+				return api.Space{}, err
+			}
+			if owned >= int64(cfg.MaxSpacesPerUser) {
+				return api.Space{}, api.ErrUserSpaceQuotaExceeded
+			}
+		}
 	}
 	slug := spaces.NormalizeSlug(in.Slug)
 	name := strings.TrimSpace(in.Name)
@@ -2441,4 +2461,31 @@ func (m *maintenanceOps) RecordCapacitySnapshot(ctx context.Context, now int64) 
 		}
 	}
 	return recordCapacitySnapshotRaw(ctx, m.handle, m.runtimeCfg, usage, now)
+}
+
+// CleanupAccountPersonalData removes user-private bookmarks, recent-node history, and share
+// receipts when an account is anonymized or hard-deleted, while preserving shared enterprise
+// spaces, documents, versions, and comments intact.
+func CleanupAccountPersonalData(ctx context.Context, handle datastore.Handle, accountID string) error {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" || handle == nil {
+		return nil
+	}
+	st, err := handle.Store()
+	if err != nil {
+		return err
+	}
+	filter := datastore.Eq("accountId", accountID)
+	return st.WithinTx(ctx, func(txCtx context.Context) error {
+		if _, err := st.Collection(colBookmarks).DeleteMany(txCtx, filter); err != nil {
+			return err
+		}
+		if _, err := st.Collection(colUserRecent).DeleteMany(txCtx, filter); err != nil {
+			return err
+		}
+		if _, err := st.Collection(colShareReceipts).DeleteMany(txCtx, filter); err != nil {
+			return err
+		}
+		return nil
+	})
 }

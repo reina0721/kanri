@@ -17,6 +17,9 @@ func (r *RBAC) CreateRole(ctx context.Context, rec api.RoleRecord) (api.RoleReco
 	if err != nil {
 		return api.RoleRecord{}, err
 	}
+	if rec.Name == SuperAdminRoleName || rec.Name == DefaultUserRoleName {
+		return api.RoleRecord{}, api.ErrBuiltinProtected
+	}
 	perms := rec.Permissions
 	if perms == nil {
 		perms = []string{}
@@ -72,6 +75,12 @@ func (r *RBAC) UpdateRole(ctx context.Context, in api.UpdateRoleInput) (api.Role
 		if in.Name != nil {
 			newName = strings.TrimSpace(*in.Name)
 			if newName == "" || newName == SuperAdminRoleName {
+				return api.ErrBuiltinProtected
+			}
+			if existing.Name == DefaultUserRoleName && newName != DefaultUserRoleName {
+				return api.ErrBuiltinProtected
+			}
+			if existing.Name != DefaultUserRoleName && newName == DefaultUserRoleName {
 				return api.ErrBuiltinProtected
 			}
 			upd = upd.Set("roleName", newName)
@@ -134,7 +143,7 @@ func (r *RBAC) DeleteRole(ctx context.Context, roleID string) error {
 		if !found {
 			return api.ErrAbsent
 		}
-		if existing.Name == SuperAdminRoleName {
+		if existing.Name == SuperAdminRoleName || existing.Name == DefaultUserRoleName {
 			return api.ErrBuiltinProtected
 		}
 		deletedRoleName = existing.Name

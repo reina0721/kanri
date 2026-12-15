@@ -69,6 +69,11 @@
           "from": "out.DirectorySync",
           "name": "teams.directory-sync",
           "version": "1.0.0"
+        },
+        {
+          "from": "out.MemberAssigner",
+          "name": "teams.member-assigner",
+          "version": "1.0.0"
         }
       ]
     },

@@ -13,6 +13,7 @@ import {
   Link2,
   Loader2,
   Lock,
+  MessageSquarePlus,
   MonitorSmartphone,
   Network,
   RefreshCw,
@@ -138,6 +139,9 @@ export function Dashboard() {
   const canReadSpaces = useAuthStore((s) => s.hasPermission('admin.spaces.read'))
   const canReadRetention = useAuthStore((s) =>
     s.hasPermission('admin.retention.read', 'admin.retention.write'),
+  )
+  const canReadFeedback = useAuthStore((s) =>
+    s.hasPermission('admin.feedback.read', 'admin.feedback.write'),
   )
 
   const [days, setDays] = useState<7 | 30 | 90>(30)
@@ -384,7 +388,31 @@ export function Dashboard() {
         </div>
 
         {/* Enriched Security & Governance KPI Row */}
-        <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-5'>
+        <div
+          className={`grid gap-4 sm:grid-cols-2 ${canReadFeedback ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}
+        >
+          {canReadFeedback && (
+            <Link to='/feedback' search={{ status: 'open' }}>
+              <Card className='h-full transition-colors hover:border-primary/40'>
+                <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
+                  <CardTitle className='text-xs font-medium text-muted-foreground'>
+                    {t('dashboard.openFeedbackCard')}
+                  </CardTitle>
+                  <MessageSquarePlus className='size-4 text-primary' />
+                </CardHeader>
+                <CardContent>
+                  <div
+                    className={`text-2xl font-bold ${
+                      (summary?.openFeedbackCount ?? 0) > 0 ? 'text-primary' : ''
+                    }`}
+                    data-testid='kpi-open-feedback'
+                  >
+                    {summary?.openFeedbackCount ?? '—'}
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+          )}
           <Link to='/shares'>
             <Card className='h-full transition-colors hover:border-primary/40'>
               <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>

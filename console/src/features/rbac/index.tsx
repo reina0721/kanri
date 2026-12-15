@@ -50,6 +50,7 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       'admin.users.read',
       'admin.users.create',
       'admin.users.write',
+      'admin.users.delete',
       'admin.accounts.moderate',
       'admin.invitations.read',
       'admin.invitations.write',
@@ -105,6 +106,12 @@ const ROLE_TEMPLATES: RoleTemplate[] = [
       'admin.maintenance.write',
       'admin.secrets.read',
     ],
+  },
+  {
+    key: 'space_creator',
+    name: 'space_creator',
+    category: 'workspace',
+    permissions: ['spaces.create'],
   },
 ]
 
@@ -422,6 +429,7 @@ export function RbacPage() {
             <div className='grid gap-3 md:grid-cols-2'>
               {roles.map((r) => {
                 const isSuperAdmin = r.name === 'super_admin'
+                const isBuiltinUser = r.name === 'user'
                 return (
                   <Card key={r.roleId}>
                     <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
@@ -431,6 +439,11 @@ export function RbacPage() {
                         {isSuperAdmin && (
                           <Badge variant='secondary' className='text-[10px]'>
                             {t('rbac.builtinProtected')}
+                          </Badge>
+                        )}
+                        {isBuiltinUser && (
+                          <Badge variant='outline' className='text-[10px]'>
+                            {t('rbac.builtinDefaultUser')}
                           </Badge>
                         )}
                       </div>
@@ -458,15 +471,17 @@ export function RbacPage() {
                             >
                               <Pencil className='size-3.5' />
                             </Button>
-                            <Button
-                              size='icon'
-                              variant='ghost'
-                              className='h-7 w-7 text-destructive'
-                              onClick={() => setDeleteRoleTarget(r)}
-                              title={t('common.delete')}
-                            >
-                              <Trash2 className='size-3.5' />
-                            </Button>
+                            {!isBuiltinUser && (
+                              <Button
+                                size='icon'
+                                variant='ghost'
+                                className='h-7 w-7 text-destructive'
+                                onClick={() => setDeleteRoleTarget(r)}
+                                title={t('common.delete')}
+                              >
+                                <Trash2 className='size-3.5' />
+                              </Button>
+                            )}
                           </>
                         )}
                       </div>
@@ -759,7 +774,12 @@ export function RbacPage() {
             >
               <div className='space-y-1'>
                 <Label>{t('rbac.roleName')}</Label>
-                <Input value={metaName} onChange={(e) => setMetaName(e.target.value)} required />
+                <Input
+                  value={metaName}
+                  onChange={(e) => setMetaName(e.target.value)}
+                  disabled={metaRole?.name === 'user'}
+                  required
+                />
               </div>
               <div className='space-y-1'>
                 <Label>{t('rbac.category')}</Label>

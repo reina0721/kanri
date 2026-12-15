@@ -424,6 +424,41 @@ export function BlueprintsTab() {
                         ),
                       )
                     }
+                    onDragOver={(e) => {
+                      if (e.dataTransfer.types.includes('Files')) {
+                        e.preventDefault()
+                        e.dataTransfer.dropEffect = 'copy'
+                      }
+                    }}
+                    onDrop={(e) => {
+                      const f = e.dataTransfer.files?.[0]
+                      if (!f) return
+                      const lower = f.name.toLowerCase()
+                      if (
+                        !lower.endsWith('.md') &&
+                        !lower.endsWith('.markdown') &&
+                        !lower.endsWith('.txt') &&
+                        f.type !== 'text/markdown' &&
+                        f.type !== 'text/plain'
+                      ) {
+                        return
+                      }
+                      e.preventDefault()
+                      void f.text().then((text) => {
+                        setSeedDocs((prev) =>
+                          prev.map((item, i) =>
+                            i === idx
+                              ? {
+                                  ...item,
+                                  path: item.path || f.name,
+                                  title: item.title || f.name.replace(/\.(md|markdown|txt)$/i, ''),
+                                  content: text,
+                                }
+                              : item,
+                          ),
+                        )
+                      })
+                    }}
                     rows={2}
                     className='font-mono text-xs'
                   />

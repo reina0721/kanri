@@ -1,9 +1,11 @@
 import type { TFunction } from 'i18next'
 
 const KNOWN_GROUPS: Array<{ groupKey: string; prefixes: string[] }> = [
+  { groupKey: 'workspace', prefixes: ['spaces.'] },
   { groupKey: 'users', prefixes: ['admin.users.', 'admin.accounts.', 'admin.invitations.'] },
   { groupKey: 'teams', prefixes: ['admin.teams.'] },
   { groupKey: 'spaces', prefixes: ['admin.spaces.', 'admin.acl.', 'admin.dlp.'] },
+  { groupKey: 'collaboration', prefixes: ['admin.feedback.'] },
   { groupKey: 'sync', prefixes: ['admin.sync.'] },
   { groupKey: 'rbac', prefixes: ['admin.rbac.'] },
   { groupKey: 'audit', prefixes: ['admin.audit.', 'admin.retention.'] },

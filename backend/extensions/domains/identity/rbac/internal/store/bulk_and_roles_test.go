@@ -248,3 +248,47 @@ func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)
 	return b
 }
+
+func TestAccountIDsWithPermission(t *testing.T) {
+	ctx := t.Context()
+	st := memstore.New("data")
+	router := memstore.NewRouter(st, nil)
+	for _, role := range []roleDoc{
+		{RoleID: "r-sa", Name: SuperAdminRoleName, Permissions: []string{"*"}},
+		{RoleID: "r-fb", Name: "feedback_triage", Permissions: []string{"admin.feedback.read", "admin.feedback.write"}},
+		{RoleID: "r-ro", Name: "feedback_viewer", Permissions: []string{"admin.feedback.read"}},
+		{RoleID: "r-user", Name: DefaultUserRoleName, Permissions: []string{}},
+	} {
+		if err := st.Collection(rbacRoles).Insert(ctx, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, assign := range []roleAssignmentDoc{
+		{AccountID: "acc-sa", RoleUUID: "r-sa", RoleName: SuperAdminRoleName, UpdatedAt: 1},
+		{AccountID: "acc-triage", RoleUUID: "r-fb", RoleName: "feedback_triage", UpdatedAt: 1},
+		{AccountID: "acc-triage", RoleUUID: "r-ro", RoleName: "feedback_viewer", UpdatedAt: 1},
+		{AccountID: "acc-viewer", RoleUUID: "r-ro", RoleName: "feedback_viewer", UpdatedAt: 1},
+		{AccountID: "acc-regular", RoleUUID: "r-user", RoleName: DefaultUserRoleName, UpdatedAt: 1},
+	} {
+		if err := st.Collection(rbacAssignments).Insert(ctx, assign); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rb := &RBAC{Router: router, Handle: router.For(OwnerID)}
+
+	writers, err := rb.AccountIDsWithPermission(ctx, "admin.feedback.write", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(writers, []string{"acc-sa", "acc-triage"}) {
+		t.Fatalf("expected [acc-sa acc-triage], got %v", writers)
+	}
+
+	readers, err := rb.AccountIDsWithPermission(ctx, "admin.feedback.read", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(readers) != 2 || readers[0] != "acc-sa" || readers[1] != "acc-triage" {
+		t.Fatalf("expected bounded sorted readers [acc-sa acc-triage], got %v", readers)
+	}
+}

@@ -21,11 +21,15 @@ type BootstrapRequest struct {
 }
 
 type AdminCreateUserRequest struct {
-	Email    string   `json:"email"`
-	Password string   `json:"password"`
-	Username string   `json:"username"`
-	Nickname *string  `json:"nickname,omitempty"`
-	Roles    []string `json:"roles,omitempty"`
+	Email      string   `json:"email"`
+	Password   string   `json:"password"`
+	Username   string   `json:"username"`
+	Nickname   *string  `json:"nickname,omitempty"`
+	Roles      []string `json:"roles,omitempty"`
+	TeamIDs    []string `json:"teamIds,omitempty"`
+	TeamRole   string   `json:"teamRole,omitempty"`
+	Department *string  `json:"department,omitempty"`
+	JobTitle   *string  `json:"jobTitle,omitempty"`
 }
 
 type LoginRequest struct {
@@ -127,4 +131,18 @@ type BulkRestrictionRequest struct {
 
 type BulkUnlockRequest struct {
 	UIDs []int64 `json:"uids"`
+}
+
+type SoftDeleteUserRequest struct {
+	Reason string `json:"reason,omitempty"`
+}
+
+type HardDeleteUserRequest struct {
+	Reason          string `json:"reason,omitempty"`
+	ConfirmUsername string `json:"confirmUsername,omitempty"`
+}
+
+type BulkSoftDeleteRequest struct {
+	UIDs   []int64 `json:"uids"`
+	Reason string  `json:"reason,omitempty"`
 }
