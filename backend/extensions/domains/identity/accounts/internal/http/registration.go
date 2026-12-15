@@ -133,6 +133,8 @@ func (e endpoints) adminCreateUser(w stdhttp.ResponseWriter, r *stdhttp.Request,
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_policy_failed", nil)
 	case api.RegistrationEmailTaken:
 		e.writeError(w, r, stdhttp.StatusConflict, "accounts.email_taken", nil)
+	case api.RegistrationUsernameTaken:
+		e.writeError(w, r, stdhttp.StatusConflict, "accounts.username_taken", nil)
 	default:
 		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
 	}

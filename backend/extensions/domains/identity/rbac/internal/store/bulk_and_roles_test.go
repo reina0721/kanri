@@ -292,3 +292,50 @@ func TestAccountIDsWithPermission(t *testing.T) {
 		t.Fatalf("expected bounded sorted readers [acc-sa acc-triage], got %v", readers)
 	}
 }
+
+func TestValidateRolesAndAssignInitialRolesWithoutOuterTx(t *testing.T) {
+	ctx := t.Context()
+	st := memstore.New("data")
+	router := memstore.NewRouter(st, nil)
+	for _, role := range []roleDoc{
+		{RoleID: "r-sa", Name: SuperAdminRoleName, Permissions: []string{"*"}},
+		{RoleID: "r-auditor", Name: "security_auditor", Permissions: []string{"admin.audit.read"}},
+		{RoleID: "r-user", Name: DefaultUserRoleName, Permissions: []string{}},
+	} {
+		if err := st.Collection(rbacRoles).Insert(ctx, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rb := &RBAC{Router: router, Handle: router.For(OwnerID)}
+
+	// Calling ValidateRoles outside a datastore transaction must succeed (regression for LockForUpdate ErrTxRequired).
+	resolved, errCode, err := rb.ValidateRoles(ctx, nil, false)
+	if err != nil || errCode != "" || !slices.Equal(resolved, []string{DefaultUserRoleName}) {
+		t.Fatalf("expected default user role without tx, got resolved=%v errCode=%q err=%v", resolved, errCode, err)
+	}
+
+	resolved, errCode, err = rb.ValidateRoles(ctx, []string{"security_auditor", "user"}, false)
+	if err != nil || errCode != "" || !slices.Equal(resolved, []string{"security_auditor", "user"}) {
+		t.Fatalf("expected valid roles without tx, got resolved=%v errCode=%q err=%v", resolved, errCode, err)
+	}
+
+	if _, errCode, err := rb.ValidateRoles(ctx, []string{"nonexistent_role"}, true); err == nil || errCode != "role_not_found" {
+		t.Fatalf("expected role_not_found, got errCode=%q err=%v", errCode, err)
+	}
+
+	if _, errCode, err := rb.ValidateRoles(ctx, []string{SuperAdminRoleName}, false); err == nil || errCode != "privilege_escalation" {
+		t.Fatalf("expected privilege_escalation, got errCode=%q err=%v", errCode, err)
+	}
+
+	if err := rb.AssignInitialRoles(ctx, "acc-new-1", resolved, 123456); err != nil {
+		t.Fatalf("AssignInitialRoles failed: %v", err)
+	}
+	assigned, err := assignedRoleNames(ctx, st, "acc-new-1")
+	if err != nil {
+		t.Fatalf("assignedRoleNames failed: %v", err)
+	}
+	slices.Sort(assigned)
+	if !slices.Equal(assigned, []string{"security_auditor", "user"}) {
+		t.Fatalf("expected persisted initial roles [security_auditor user], got %v", assigned)
+	}
+}

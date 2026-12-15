@@ -298,7 +298,7 @@
     },
     "csv": {
       "title": "Bulk Import Employees (CSV)",
-      "desc": "Upload or paste an RFC-4180 CSV with columns: email, username, password, nickname, roles (semicolon-separated). Max {{max}} rows per batch.",
+      "desc": "Upload or paste an RFC-4180 CSV with columns: email, username, password, nickname, roles, teams, department, jobTitle (separate multiple roles/teams with semicolons). Max {{max}} rows per batch.",
       "uploadFile": "Choose CSV File",
       "downloadTemplate": "Download Template",
       "limitBadge": "{{count}} / {{max}} rows",

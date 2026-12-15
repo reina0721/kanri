@@ -298,7 +298,7 @@
     },
     "csv": {
       "title": "批次匯入員工 (CSV)",
-      "desc": "上傳或貼上標準 CSV（欄位：email, username, password, nickname, roles，多角色用分號分隔）。單批上限 {{max}} 列。",
+      "desc": "上傳或貼上標準 CSV（必填：email, username, password；選填：nickname, roles, teams, department, jobTitle，多角色或多組織用分號分隔）。單批上限 {{max}} 列。",
       "uploadFile": "選擇 CSV 檔案",
       "downloadTemplate": "下載匯入範本",
       "limitBadge": "{{count}} / {{max}} 列",

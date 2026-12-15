@@ -63,5 +63,6 @@
   "accounts.team_required": "このアカウントを作成するには、組織または部門を少なくとも1つ選択する必要があります。",
   "accounts.totp_invalid": "TOTP認証コードが無効です。",
   "accounts.totp_required": "ログインを完了するにはTOTP認証コードが必要です。",
+  "accounts.username_taken": "このユーザー名はすでに使用されています。",
   "accounts.verification_failed": "認証コードが無効か、有効期限が切れています。"
 }

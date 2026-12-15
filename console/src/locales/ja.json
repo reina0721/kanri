@@ -298,7 +298,7 @@
     },
     "csv": {
       "title": "従業員 CSV 一括インポート",
-      "desc": "email, username, password, nickname, roles（セミコロン区切り）を含む CSV をアップロードまたは貼り付けます。上限 {{max}} 行。",
+      "desc": "email, username, password, nickname, roles, teams, department, jobTitle（複数の roles/teams はセミコロン区切り）を含む CSV をアップロードまたは貼り付けます。上限 {{max}} 行。",
       "uploadFile": "CSV ファイルを選択",
       "downloadTemplate": "テンプレートをダウンロード",
       "limitBadge": "{{count}} / {{max}} 行",

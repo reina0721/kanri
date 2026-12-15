@@ -13,15 +13,12 @@ import (
 
 const implicitBaseRoleName = DefaultUserRoleName
 
-func lockAndFetchRolesAllowingImplicitBase(ctx context.Context, col datastore.Collection, roleNames []string) ([]roleDoc, error) {
+func fetchRolesAllowingImplicitBase(ctx context.Context, col datastore.Collection, roleNames []string) ([]roleDoc, error) {
 	if len(roleNames) == 0 {
 		return nil, nil
 	}
 	unique := dedupeStrings(roleNames)
 	filter := datastore.In("roleName", unique...)
-	if err := col.LockForUpdate(ctx, filter); err != nil {
-		return nil, err
-	}
 	docs, err := datastore.FindAll[roleDoc](ctx, col, filter, datastore.WithPrimaryRead())
 	if err != nil {
 		return nil, err
@@ -41,6 +38,18 @@ func lockAndFetchRolesAllowingImplicitBase(ctx context.Context, col datastore.Co
 		return nil, api.ErrRBACReference
 	}
 	return docs, nil
+}
+
+func lockAndFetchRolesAllowingImplicitBase(ctx context.Context, col datastore.Collection, roleNames []string) ([]roleDoc, error) {
+	if len(roleNames) == 0 {
+		return nil, nil
+	}
+	unique := dedupeStrings(roleNames)
+	filter := datastore.In("roleName", unique...)
+	if err := col.LockForUpdate(ctx, filter); err != nil {
+		return nil, err
+	}
+	return fetchRolesAllowingImplicitBase(ctx, col, unique)
 }
 
 func lockPermissionCodes(ctx context.Context, col datastore.Collection, codes []string) error {
@@ -351,7 +360,7 @@ func (r *RBAC) ValidateRoles(ctx context.Context, roleNames []string, allowSuper
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err := lockAndFetchRolesAllowingImplicitBase(ctx, st.Collection(rbacRoles), unique); err != nil {
+	if _, err := fetchRolesAllowingImplicitBase(ctx, st.Collection(rbacRoles), unique); err != nil {
 		if errors.Is(err, api.ErrRBACReference) {
 			return nil, "role_not_found", err
 		}

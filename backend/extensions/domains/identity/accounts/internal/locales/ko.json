@@ -63,5 +63,6 @@
   "accounts.team_required": "이 계정을 생성하려면 조직 또는 부서를 하나 이상 선택해야 합니다.",
   "accounts.totp_invalid": "TOTP 인증 코드가 올바르지 않습니다.",
   "accounts.totp_required": "로그인을 완료하려면 TOTP 인증 코드가 필요합니다.",
+  "accounts.username_taken": "이미 사용 중인 사용자 이름입니다.",
   "accounts.verification_failed": "인증 코드가 유효하지 않거나 만료되었습니다."
 }

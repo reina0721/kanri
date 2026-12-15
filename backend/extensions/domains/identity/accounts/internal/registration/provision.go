@@ -303,21 +303,33 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 	}
 	event.Object = audit.Ref("account", record.UUID)
 	var uid int64
+	var errStage string
 
 	writeAccount := func(tx context.Context) error {
 		next, uidErr := s.Store.NextUID(tx)
 		if uidErr != nil {
+			errStage = "account"
 			return uidErr
 		}
 		uid = next
 		record.UID = &uid
-		return s.Store.InsertAccount(tx, record)
+		if insErr := s.Store.InsertAccount(tx, record); insErr != nil {
+			errStage = "account"
+			return insErr
+		}
+		return nil
 	}
 	seedProfile := func(tx context.Context) error {
+		var seedErr error
 		if metaSeeder, ok := s.Profiles.(ProfileMetaSeeder); ok && (in.Department != nil || in.JobTitle != nil) {
-			return metaSeeder.SeedWithMeta(tx, record.UUID, uid, name, in.Nickname, in.Department, in.JobTitle, record.Created)
+			seedErr = metaSeeder.SeedWithMeta(tx, record.UUID, uid, name, in.Nickname, in.Department, in.JobTitle, record.Created)
+		} else {
+			seedErr = s.Profiles.Seed(tx, record.UUID, uid, name, in.Nickname, record.Created)
 		}
-		return s.Profiles.Seed(tx, record.UUID, uid, name, in.Nickname, record.Created)
+		if seedErr != nil {
+			errStage = "profile"
+		}
+		return seedErr
 	}
 
 	split := true
@@ -333,6 +345,7 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 		}
 	}
 	if split {
+		errStage = ""
 		err = s.withinAccountsTx(ctx, writeAccount)
 		if err == nil {
 			if seedErr := seedProfile(ctx); seedErr != nil {
@@ -343,6 +356,12 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 	}
 
 	if err != nil {
+		if errors.Is(err, datastore.ErrDuplicateKey) {
+			if errStage == "profile" {
+				return fail(api.RegistrationUsernameTaken, nil)
+			}
+			return fail(api.RegistrationEmailTaken, nil)
+		}
 		event.Outcome = writeFailureOutcome(err)
 		return fail(api.RegistrationPersistFailed, err)
 	}

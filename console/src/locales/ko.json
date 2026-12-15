@@ -298,7 +298,7 @@
     },
     "csv": {
       "title": "직원 일괄 가져오기 (CSV)",
-      "desc": "email, username, password, nickname, roles(세미콜론 구분) 열이 있는 CSV를 업로드하거나 붙여넣으세요. 배치당 최대 {{max}}행.",
+      "desc": "email, username, password, nickname, roles, teams, department, jobTitle(복수 roles/teams는 세미콜론 구분) 열이 있는 CSV를 업로드하거나 붙여넣으세요. 배치당 최대 {{max}}행.",
       "uploadFile": "CSV 파일 선택",
       "downloadTemplate": "템플릿 다운로드",
       "limitBadge": "{{count}} / {{max}}행",

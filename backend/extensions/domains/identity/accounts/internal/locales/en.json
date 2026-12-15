@@ -63,5 +63,6 @@
   "accounts.team_required": "At least one organization or department must be selected when creating this account.",
   "accounts.totp_invalid": "The TOTP verification code is invalid.",
   "accounts.totp_required": "A TOTP verification code is required to complete sign-in.",
+  "accounts.username_taken": "This username is already taken.",
   "accounts.verification_failed": "The verification code is invalid or has expired."
 }

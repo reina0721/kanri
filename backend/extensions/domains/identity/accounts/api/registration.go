@@ -62,6 +62,7 @@ const (
 	RegistrationInvalidTeam
 	RegistrationInvalidRole
 	RegistrationRoleEscalation
+	RegistrationUsernameTaken
 )
 
 type RegistrationResult struct {

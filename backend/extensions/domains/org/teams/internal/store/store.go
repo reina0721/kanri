@@ -998,7 +998,7 @@ func (s *Store) ValidateTeamsExist(ctx context.Context, teamIDs []string) ([]str
 		return nil, err
 	}
 	rows, err := datastore.FindAll[struct {
-		TeamID string `json:"teamId"`
+		TeamID string `ds:"teamId"`
 	}](
 		ctx,
 		st.Collection(colTeams),
@@ -1046,7 +1046,7 @@ func (s *Store) AssignAccountTeams(ctx context.Context, accountID string, teamID
 		teamsCol := st.Collection(colTeams)
 		membersCol := st.Collection(colTeamMembers)
 		foundTeams, err := datastore.FindAll[struct {
-			TeamID string `json:"teamId"`
+			TeamID string `ds:"teamId"`
 		}](
 			txCtx,
 			teamsCol,
@@ -1128,7 +1128,7 @@ func (s *Store) CleanupAccount(ctx context.Context, accountID string, now int64)
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		membersCol := st.Collection(colTeamMembers)
 		rows, err := datastore.FindAll[struct {
-			TeamID string `json:"teamId"`
+			TeamID string `ds:"teamId"`
 		}](
 			txCtx,
 			membersCol,
@@ -1177,7 +1177,7 @@ func (s *Store) RemoveAllMembershipsForAccount(ctx context.Context, accountID st
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		membersCol := st.Collection(colTeamMembers)
 		rows, err := datastore.FindAll[struct {
-			TeamID string `json:"teamId"`
+			TeamID string `ds:"teamId"`
 		}](
 			txCtx,
 			membersCol,

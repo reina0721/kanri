@@ -8,6 +8,7 @@ import { UsersPage } from './index'
 
 const mockListAdminUsers = vi.fn()
 const mockListRbacRoles = vi.fn()
+const mockListTeamsPaged = vi.fn()
 const mockGetRuntimeConfigNamespace = vi.fn()
 const mockAdminCreateUser = vi.fn()
 const mockSetUserRestriction = vi.fn()
@@ -29,6 +30,7 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
     ...actual,
     listAdminUsers: (...args: unknown[]) => mockListAdminUsers(...args),
     listRbacRoles: () => mockListRbacRoles(),
+    listTeamsPaged: (...args: unknown[]) => mockListTeamsPaged(...args),
     getRuntimeConfigNamespace: (...args: unknown[]) => mockGetRuntimeConfigNamespace(...args),
     adminCreateUser: (...args: unknown[]) => mockAdminCreateUser(...args),
     setUserRestriction: (...args: unknown[]) => mockSetUserRestriction(...args),
@@ -70,6 +72,12 @@ describe('UsersPage P0-2 Governance', () => {
       page: { page: 1, pageSize: 20, total: 1, hasMore: false },
     })
     mockListRbacRoles.mockResolvedValue([])
+    mockListTeamsPaged.mockResolvedValue({
+      items: [
+        { teamId: 'team-bus1', slug: 'bus1', name: '1部', kind: 'department' },
+      ],
+      page: { page: 1, pageSize: 100, total: 1, hasMore: false },
+    })
     mockGetRuntimeConfigNamespace.mockResolvedValue({
       namespace: 'security.login',
       version: 1,
@@ -112,9 +120,9 @@ describe('UsersPage P0-2 Governance', () => {
     await userEvent.fill(
       textarea,
       [
-        'email,username,password,nickname,roles',
-        'bob@kanri.local,bob,StrongPass123!,Bob Li,security_auditor',
-        'bad-email,x,short,Bad,',
+        'email,username,password,nickname,roles,teams,department,jobTitle',
+        'bob@kanri.local,bob,StrongPass123!,Bob Li,security_auditor,bus1,一部,部长',
+        'bad-email,x,short,Bad,,,,',
       ].join('\n'),
     )
     await expect.element(screen.getByTestId('csv-import-start-btn')).toBeEnabled()
@@ -127,6 +135,9 @@ describe('UsersPage P0-2 Governance', () => {
       password: 'StrongPass123!',
       nickname: 'Bob Li',
       roles: ['security_auditor'],
+      teamIds: ['team-bus1'],
+      department: '一部',
+      jobTitle: '部长',
     })
   })
 

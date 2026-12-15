@@ -298,7 +298,7 @@
     },
     "csv": {
       "title": "批量导入员工 (CSV)",
-      "desc": "上传或粘贴标准 CSV（列：email, username, password, nickname, roles，多角色用分号分隔）。单批上限 {{max}} 行（可在运行配置调整）。",
+      "desc": "上传或粘贴标准 CSV（必填：email, username, password；可选：nickname, roles, teams, department, jobTitle，多角色或多组织用分号分隔）。单批上限 {{max}} 行（可在运行配置调整）。",
       "uploadFile": "选择 CSV 文件",
       "downloadTemplate": "下载导入模板",
       "limitBadge": "{{count}} / {{max}} 行",

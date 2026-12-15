@@ -63,5 +63,6 @@
   "accounts.team_required": "创建该账号时必须至少选择一个组织或部门。",
   "accounts.totp_invalid": "TOTP 验证码无效。",
   "accounts.totp_required": "需要提供 TOTP 验证码以完成登录。",
+  "accounts.username_taken": "该用户名已被占用。",
   "accounts.verification_failed": "验证码无效或已过期。"
 }

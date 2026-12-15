@@ -196,10 +196,25 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
     const teamLookup = new Map<string, string>()
     if (updated.some((r) => !r.validationError && r.teams.length > 0)) {
       try {
-        const allTeams = await adminAPI.listTeams({ page: 1, pageSize: 200 })
-        for (const tm of allTeams) {
-          teamLookup.set(tm.teamId, tm.teamId)
-          if (tm.slug) teamLookup.set(tm.slug.toLowerCase(), tm.teamId)
+        for (let page = 1; page <= 20; page++) {
+          const res = await adminAPI.listTeamsPaged({ page, pageSize: 100 })
+          for (const tm of res.items) {
+            teamLookup.set(tm.teamId, tm.teamId)
+            if (tm.slug) {
+              const slugKey = tm.slug.trim().replace(/^\/+/, '').toLowerCase()
+              if (slugKey) {
+                teamLookup.set(slugKey, tm.teamId)
+                teamLookup.set(`/${slugKey}`, tm.teamId)
+              }
+            }
+            if (tm.name) {
+              const nameKey = tm.name.trim().toLowerCase()
+              if (nameKey && !teamLookup.has(nameKey)) {
+                teamLookup.set(nameKey, tm.teamId)
+              }
+            }
+          }
+          if (!res.page?.hasMore || res.items.length < 100) break
         }
       } catch {
         // Fallback: pass raw IDs and let backend validate
@@ -214,9 +229,11 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
         continue
       }
       try {
-        const resolvedTeamIds = row.teams.map(
-          (tok) => teamLookup.get(tok) ?? teamLookup.get(tok.toLowerCase()) ?? tok,
-        )
+        const resolvedTeamIds = row.teams.map((tok) => {
+          const lower = tok.toLowerCase()
+          const stripped = lower.replace(/^\/+/, '')
+          return teamLookup.get(tok) ?? teamLookup.get(lower) ?? teamLookup.get(stripped) ?? tok
+        })
         await adminAPI.adminCreateUser({
           email: row.email,
           username: row.username,
