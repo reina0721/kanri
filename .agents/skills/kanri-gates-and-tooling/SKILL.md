@@ -29,9 +29,10 @@ git status --short --branch
 | 跨插槽 / 提供者叶（`class-2` / `class-3`） | `backend/`: `make gate-auto`；触碰 MongoDB 查询/索引/事务且配好副本集时加跑 `./tools/go --fast run ./tools/testgate -tier=auto -with-mongo` |
 | 路由、OpenAPI、配置键、存储槽位或 `ds:` 字段 | 在上述基础上必跑 `make surface-check` |
 | 共享底座或主干收官（`base-l3`） | `backend/`: `make vet` + `make test-l1`；合流前在测试库下跑 `make verify`、`make race` 与 `make doccheck` |
+| **`dev-scaffold/`** 变更 | `dev-scaffold`: `docker compose --profile full config --quiet`；变更镜像或监控规则后实跑 `docker compose up --watch` 验活 |
 | **`web/`** 变更 | `pnpm run api:check`、`pnpm run site-config:check`、`pnpm run lint`、`pnpm run test`、`pnpm run build` |
 | **`console/`** 变更 | `pnpm run api:check`、`pnpm run lint`、`pnpm run knip`、`pnpm run test`、`pnpm run build` |
-| **`desktop-win/`** 变更 | `desktop-win/frontend`: `pnpm run lint && pnpm run test && pnpm run build`；`desktop-win`: `CGO_ENABLED=0 go test -count=1 ./...` |
+| **`desktop-win/`** 变更 | `desktop-win/frontend`: `pnpm run lint && pnpm run test && pnpm run build`；`desktop-win`（Win32/Wails 需 Windows）: `CGO_ENABLED=0 go test -count=1 ./...` |
 | **`cli/`** 变更 | `cli`: `CGO_ENABLED=0 go test -count=1 ./...` |
 
 ### 执行与复验纪律

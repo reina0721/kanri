@@ -21,75 +21,115 @@ function manualChunks(id: string): string | undefined {
   return undefined
 }
 
-export default defineConfig(({ mode }) => ({
-  define: {
-    __APP_VERSION__: JSON.stringify(
-      process.env.APP_VERSION?.trim() || 'v0.1.0',
-    ),
-  },
-  plugins: [
-    react(),
-    VitePWA({
-      strategies: 'injectManifest',
-      srcDir: 'src',
-      filename: 'sw.ts',
-      registerType: 'autoUpdate',
-      injectRegister: 'auto',
-      manifest: {
-        name: 'Kanri Knowledge Workspace',
-        short_name: 'Kanri',
-        description: 'Enterprise document management and collaborative knowledge workspace',
-        theme_color: '#18181b',
-        background_color: '#ffffff',
-        display: 'standalone',
-        start_url: '/',
-        icons: [
-          {
-            src: '/favicon.svg',
-            sizes: 'any',
-            type: 'image/svg+xml',
-            purpose: 'any maskable',
-          },
-        ],
-      },
-      injectManifest: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-      },
-      devOptions: {
-        enabled: false,
-      },
-    }),
-  ],
-  server: {
-    host: 'localhost',
-    port: 5173,
-    strictPort: true,
-    proxy: {
-      '^/(?:api|healthz|readyz)(?:[/?]|$)': {
-        target:
-          loadEnv(mode, import.meta.dirname, 'KANRI_API_TARGET')
-            .KANRI_API_TARGET || 'http://127.0.0.1:30000',
-        changeOrigin: false,
-        secure: false,
-        ws: true,
+function parsePositivePort(raw: string | undefined): number | undefined {
+  if (!raw?.trim()) return undefined
+  const port = Number(raw.trim())
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : undefined
+}
+
+function parseAllowedHosts(raw: string | undefined): string[] | true | undefined {
+  const value = raw?.trim()
+  if (!value) return undefined
+  if (value === 'all' || value === 'true') return true
+  const hosts = value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+  return hosts.length > 0 ? hosts : undefined
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, import.meta.dirname, 'KANRI_')
+  const apiTarget =
+    process.env.KANRI_API_TARGET?.trim() ||
+    env.KANRI_API_TARGET?.trim() ||
+    'http://127.0.0.1:30000'
+  const devHost =
+    process.env.KANRI_DEV_HOST?.trim() ||
+    env.KANRI_DEV_HOST?.trim() ||
+    'localhost'
+  const devPort =
+    parsePositivePort(process.env.KANRI_DEV_PORT ?? env.KANRI_DEV_PORT) ?? 5173
+  const hmrPort = parsePositivePort(
+    process.env.KANRI_HMR_PORT ?? env.KANRI_HMR_PORT,
+  )
+  const allowedHosts = parseAllowedHosts(
+    process.env.KANRI_DEV_ALLOWED_HOSTS ?? env.KANRI_DEV_ALLOWED_HOSTS,
+  )
+  const usePolling =
+    (process.env.KANRI_VITE_POLL ?? env.KANRI_VITE_POLL)?.trim() === '1'
+
+  return {
+    define: {
+      __APP_VERSION__: JSON.stringify(
+        process.env.APP_VERSION?.trim() || 'v0.1.0',
+      ),
+    },
+    plugins: [
+      react(),
+      VitePWA({
+        strategies: 'injectManifest',
+        srcDir: 'src',
+        filename: 'sw.ts',
+        registerType: 'autoUpdate',
+        injectRegister: 'auto',
+        manifest: {
+          name: 'Kanri Knowledge Workspace',
+          short_name: 'Kanri',
+          description: 'Enterprise document management and collaborative knowledge workspace',
+          theme_color: '#18181b',
+          background_color: '#ffffff',
+          display: 'standalone',
+          start_url: '/',
+          icons: [
+            {
+              src: '/favicon.svg',
+              sizes: 'any',
+              type: 'image/svg+xml',
+              purpose: 'any maskable',
+            },
+          ],
+        },
+        injectManifest: {
+          globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        },
+        devOptions: {
+          enabled: false,
+        },
+      }),
+    ],
+    server: {
+      host: devHost,
+      port: devPort,
+      strictPort: true,
+      ...(hmrPort ? { hmr: { clientPort: hmrPort } } : {}),
+      ...(allowedHosts !== undefined ? { allowedHosts } : {}),
+      ...(usePolling ? { watch: { usePolling: true } } : {}),
+      proxy: {
+        '^/(?:api|healthz|readyz)(?:[/?]|$)': {
+          target: apiTarget,
+          changeOrigin: false,
+          secure: false,
+          ws: true,
+        },
       },
     },
-  },
-  optimizeDeps: {
-    include: ['mermaid'],
-  },
-  build: {
-    assetsDir: 'static',
-    rollupOptions: {
-      output: {
-        manualChunks,
+    optimizeDeps: {
+      include: ['mermaid'],
+    },
+    build: {
+      assetsDir: 'static',
+      rollupOptions: {
+        output: {
+          manualChunks,
+        },
       },
     },
-  },
-  resolve: {
-    alias: {
-      '@': path.resolve(import.meta.dirname, './src'),
+    resolve: {
+      alias: {
+        '@': path.resolve(import.meta.dirname, './src'),
+      },
     },
-  },
-}))
+  }
+})

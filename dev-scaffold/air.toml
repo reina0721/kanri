@@ -1,0 +1,22 @@
+root = "."
+tmp_dir = "/tmp/kanri-dev"
+
+[build]
+  cmd = "./tools/go --fast build -ldflags=\"-w\" -o /tmp/kanri-dev/app ./cmd/${KANRI_CMD:-server}"
+  bin = "/tmp/kanri-dev/app"
+  include_ext = ["go", "json", "yaml", "yml", "toml", "html", "txt", "tmpl"]
+  exclude_dir = [".cache", ".data", "dist", "data", "docs", "tests", "tools"]
+  exclude_regex = ["_test\\.go$"]
+  exclude_unchanged = true
+  delay = 300
+  stop_on_error = false
+  send_interrupt = true
+  kill_delay = "5s"
+  rerun = false
+
+[log]
+  time = true
+  main_only = false
+
+[misc]
+  clean_on_exit = true

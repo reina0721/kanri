@@ -1,0 +1,352 @@
+name: ${KANRI_DEV_PROJECT:-kanri-dev}
+
+x-backend-volumes: &backend-volumes
+  - ./air.toml:/etc/kanri/air.toml:ro
+  - backend_data:/data
+  - backend_go_modcache:/workspace/backend/.cache/modules
+  - backend_go_buildcache:/workspace/backend/.cache/build
+
+x-backend-watch: &backend-watch
+  - action: sync
+    path: ../backend
+    target: /workspace/backend
+    initial_sync: true
+    ignore:
+      - .cache/
+      - .data/
+      - dist/
+      - data/
+      - docs/
+      - tests/
+      - "**/*.md"
+      - "**/*_test.go"
+  - action: restart
+    path: ./air.toml
+  - action: rebuild
+    path: ../backend/go.mod
+  - action: rebuild
+    path: ../backend/go.sum
+  - action: rebuild
+    path: ../backend/kernel/go.mod
+  - action: rebuild
+    path: ../backend/contracts/go.mod
+
+services:
+  backend:
+    build:
+      context: ../backend
+      dockerfile: ../dev-scaffold/backend.Dockerfile
+    ports:
+      - "${KANRI_BIND_ADDR:-127.0.0.1}:${BACKEND_PORT:-30000}:${BACKEND_INTERNAL_PORT:-30000}"
+    environment:
+      KANRI_CMD: server
+      SERVER_ENV: dev
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: ${BACKEND_INTERNAL_PORT:-30000}
+      SERVER_TLS_MODE: ${BACKEND_TLS_MODE:-proxy}
+      KANRI_DATA_DIR: /data
+      KANRI_WEB_URL: ${WEB_PUBLIC_ORIGIN:-http://localhost:5173}
+      KANRI_CONSOLE_URL: ${CONSOLE_PUBLIC_ORIGIN:-http://localhost:5174}/setup
+      CORS_ALLOWED_ORIGINS: ${ALLOWED_BROWSER_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174}
+      ADMISSION_ALLOWED_ORIGINS: ${ALLOWED_BROWSER_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174}
+      REALTIME_ALLOWED_ORIGINS: ${ALLOWED_BROWSER_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174}
+      ADMISSION_ENFORCE_ORIGIN: ${ADMISSION_ENFORCE_ORIGIN:-login,register,credentials,guarded,interaction}
+      ADMISSION_TRUSTED_PROXIES: ${TRUSTED_PROXY_CIDRS:-127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      AUTH_SESSION_COOKIE_SECURE: ${AUTH_SESSION_COOKIE_SECURE:-false}
+      DATABASE_MODE: ${DATABASE_MODE:-}
+      DATABASE_URI: ${DATABASE_URI:-}
+      DATABASE_NAME: ${DATABASE_NAME:-}
+      JOBS_GENERAL_WORKER_ENABLED: ${BACKEND_JOBS_GENERAL_ENABLED:-true}
+      JOBS_HEAVY_ENABLED: ${BACKEND_JOBS_HEAVY_ENABLED:-true}
+      DOCCONVERTER_EXTERNAL_URL: ${DOCCONVERTER_EXTERNAL_URL:-}
+      DOCCONVERTER_ALLOWED_INTERNAL_CIDRS: ${DOCCONVERTER_ALLOWED_INTERNAL_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32,::1/128}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes: *backend-volumes
+    networks:
+      - kanri_dev_net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -kfsS ${BACKEND_INTERNAL_SCHEME:-http}://127.0.0.1:${BACKEND_INTERNAL_PORT:-30000}/healthz >/dev/null || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 10s
+    develop:
+      watch: *backend-watch
+
+  web:
+    build:
+      context: ../web
+      dockerfile: ../dev-scaffold/web.Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${KANRI_BIND_ADDR:-127.0.0.1}:${WEB_PORT:-5173}:${WEB_INTERNAL_PORT:-5173}"
+    environment:
+      KANRI_DEV_HOST: 0.0.0.0
+      KANRI_DEV_PORT: ${WEB_INTERNAL_PORT:-5173}
+      KANRI_HMR_PORT: ${WEB_PORT:-5173}
+      KANRI_DEV_ALLOWED_HOSTS: ${KANRI_DEV_ALLOWED_HOSTS:-}
+      KANRI_VITE_POLL: ${KANRI_VITE_POLL:-0}
+      KANRI_API_TARGET: ${BACKEND_INTERNAL_SCHEME:-http}://backend:${BACKEND_INTERNAL_PORT:-30000}
+      VITE_CONSOLE_URL: ${CONSOLE_PUBLIC_ORIGIN:-http://localhost:5174}
+    networks:
+      - kanri_dev_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${WEB_INTERNAL_PORT:-5173}/ >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    develop:
+      watch:
+        - action: sync
+          path: ../web
+          target: /workspace/web
+          initial_sync: true
+          ignore:
+            - "**/node_modules/"
+            - dist/
+            - .env
+            - .env.*
+            - "*.tsbuildinfo"
+            - vite.config.ts
+            - postcss.config.js
+        - action: sync+restart
+          path: ../web/vite.config.ts
+          target: /workspace/web/vite.config.ts
+        - action: sync+restart
+          path: ../web/postcss.config.js
+          target: /workspace/web/postcss.config.js
+        - action: rebuild
+          path: ../web/package.json
+        - action: rebuild
+          path: ../web/pnpm-lock.yaml
+
+  console:
+    build:
+      context: ../console
+      dockerfile: ../dev-scaffold/console.Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${KANRI_BIND_ADDR:-127.0.0.1}:${CONSOLE_PORT:-5174}:${CONSOLE_INTERNAL_PORT:-5174}"
+    environment:
+      KANRI_DEV_HOST: 0.0.0.0
+      KANRI_DEV_PORT: ${CONSOLE_INTERNAL_PORT:-5174}
+      KANRI_HMR_PORT: ${CONSOLE_PORT:-5174}
+      KANRI_DEV_ALLOWED_HOSTS: ${KANRI_DEV_ALLOWED_HOSTS:-}
+      KANRI_VITE_POLL: ${KANRI_VITE_POLL:-0}
+      KANRI_API_TARGET: ${BACKEND_INTERNAL_SCHEME:-http}://backend:${BACKEND_INTERNAL_PORT:-30000}
+      VITE_WEB_URL: ${WEB_PUBLIC_ORIGIN:-http://localhost:5173}
+    networks:
+      - kanri_dev_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${CONSOLE_INTERNAL_PORT:-5174}/ >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    develop:
+      watch:
+        - action: sync
+          path: ../console
+          target: /workspace/console
+          initial_sync: true
+          ignore:
+            - "**/node_modules/"
+            - dist/
+            - .vitest-attachments/
+            - "**/__screenshots__/"
+            - .env
+            - .env.*
+            - "*.tsbuildinfo"
+            - vite.config.ts
+        - action: sync+restart
+          path: ../console/vite.config.ts
+          target: /workspace/console/vite.config.ts
+        - action: rebuild
+          path: ../console/package.json
+        - action: rebuild
+          path: ../console/pnpm-lock.yaml
+
+  gotenberg:
+    profiles: ["office", "full"]
+    image: gotenberg/gotenberg:8
+    command:
+      - "gotenberg"
+      - "--libreoffice-auto-start=true"
+      - "--libreoffice-max-queue-size=16"
+      - "--api-timeout=90s"
+    ports:
+      - "${KANRI_BIND_ADDR:-127.0.0.1}:${GOTENBERG_PORT:-3000}:3000"
+    networks:
+      - kanri_dev_net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  realtime-gateway:
+    profiles: ["realtime", "full"]
+    build:
+      context: ../backend
+      dockerfile: ../dev-scaffold/backend.Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${KANRI_BIND_ADDR:-127.0.0.1}:${REALTIME_PORT:-30001}:${REALTIME_INTERNAL_PORT:-30001}"
+    environment:
+      KANRI_CMD: realtime-gateway
+      SERVER_ENV: dev
+      KANRI_DATA_DIR: /data
+      REALTIME_LISTEN_HOST: 0.0.0.0
+      REALTIME_LISTEN_PORT: ${REALTIME_INTERNAL_PORT:-30001}
+      REALTIME_TLS_MODE: ${REALTIME_TLS_MODE:-proxy}
+      REALTIME_ALLOWED_ORIGINS: ${ALLOWED_BROWSER_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174}
+      ADMISSION_ALLOWED_ORIGINS: ${ALLOWED_BROWSER_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174}
+      ADMISSION_TRUSTED_PROXIES: ${TRUSTED_PROXY_CIDRS:-127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      DATABASE_MODE: ${DATABASE_MODE:-}
+      DATABASE_URI: ${DATABASE_URI:-}
+      DATABASE_NAME: ${DATABASE_NAME:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes: *backend-volumes
+    networks:
+      - kanri_dev_net
+    develop:
+      watch: *backend-watch
+
+  async-worker:
+    profiles: ["workers", "full"]
+    build:
+      context: ../backend
+      dockerfile: ../dev-scaffold/backend.Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      KANRI_CMD: async-worker
+      SERVER_ENV: dev
+      KANRI_DATA_DIR: /data
+      DATABASE_MODE: ${DATABASE_MODE:-}
+      DATABASE_URI: ${DATABASE_URI:-}
+      DATABASE_NAME: ${DATABASE_NAME:-}
+      DOCCONVERTER_EXTERNAL_URL: ${DOCCONVERTER_EXTERNAL_URL:-}
+      DOCCONVERTER_ALLOWED_INTERNAL_CIDRS: ${DOCCONVERTER_ALLOWED_INTERNAL_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32,::1/128}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes: *backend-volumes
+    networks:
+      - kanri_dev_net
+    develop:
+      watch: *backend-watch
+
+  postgres:
+    profiles: ["postgres", "full"]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kanri}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kanri}
+      POSTGRES_DB: ${POSTGRES_DB:-kanri_dev}
+    ports:
+      - "${KANRI_BIND_ADDR:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - kanri_dev_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kanri} -d ${POSTGRES_DB:-kanri_dev}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 3s
+
+  mongodb:
+    profiles: ["mongodb", "full"]
+    image: mongo:8.0.38@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4
+    command: ["--bind_ip_all", "--replSet", "kanri-dev"]
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      MONGO_ADVERTISED_HOST: ${MONGO_ADVERTISED_HOST:-mongodb}
+      MONGO_ADVERTISED_PORT: ${MONGO_ADVERTISED_PORT:-27017}
+    ports:
+      - "${KANRI_BIND_ADDR:-127.0.0.1}:${MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - kanri_dev_net
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - |
+          const adv = (process.env.MONGO_ADVERTISED_HOST || "mongodb") + ":" + (process.env.MONGO_ADVERTISED_PORT || "27017");
+          try {
+            const st = rs.status();
+            if (!st.ok) {
+              rs.initiate({_id: "kanri-dev", members: [{_id: 0, host: adv}]});
+            } else {
+              const cfg = rs.conf();
+              if (cfg && cfg.members && cfg.members[0] && cfg.members[0].host !== adv) {
+                cfg.members[0].host = adv;
+                rs.reconfig(cfg, {force: true});
+              }
+            }
+          } catch (e) {
+            rs.initiate({_id: "kanri-dev", members: [{_id: 0, host: adv}]});
+          }
+          quit(db.hello().isWritablePrimary ? 0 : 1);
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 3s
+
+  redis:
+    profiles: ["redis", "full"]
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${KANRI_BIND_ADDR:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - kanri_dev_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  meilisearch:
+    profiles: ["meilisearch", "full"]
+    image: getmeili/meilisearch:v1.13
+    environment:
+      MEILI_ENV: development
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-kanri-dev-meili-key}
+    ports:
+      - "${KANRI_BIND_ADDR:-127.0.0.1}:${MEILI_PORT:-7700}:7700"
+    volumes:
+      - meili_data:/meili_data
+    networks:
+      - kanri_dev_net
+
+networks:
+  kanri_dev_net:
+    driver: bridge
+
+volumes:
+  backend_data:
+  backend_go_modcache:
+  backend_go_buildcache:
+  postgres_data:
+  mongo_data:
+  redis_data:
+  meili_data:

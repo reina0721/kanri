@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const colocatedDocRe = /^(?:README\.md|AGENTS\.md|(?:web|console|deploy|desktop-win|cli)\/README\.md|backend\/README\.md|backend\/(?:cmd|extensions)\/README\.md|backend\/(?:tools|tests)\/(?:[^/]+\/)*README\.md)$/;
+const colocatedDocRe = /^(?:README\.md|AGENTS\.md|(?:web|console|deploy|desktop-win|cli|dev-scaffold)\/README\.md|backend\/README\.md|backend\/(?:cmd|extensions)\/README\.md|backend\/(?:tools|tests)\/(?:[^/]+\/)*README\.md)$/;
 const backendDocRe = /^backend\/docs\/(?:README\.md|(?:architecture|specs|guides|plans|changelog)\/[a-z0-9][a-z0-9-]*\.md|changelog\/(?:adr|upgrades|postmortem)\/[a-z0-9][a-z0-9-]*\.md)$/;
 const agentAssetRe = /^\.agents\/(?:templates\/AGENTS\.md|skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(?:SKILL\.md|(?:references|templates)\/[a-z0-9][a-z0-9-]*\.md))$/;
 
-const entryFacadeRe = /^(?:README\.md|(?:backend|web|console|desktop-win|cli)\/README\.md)$/;
+const entryFacadeRe = /^(?:README\.md|(?:backend|web|console|desktop-win|cli|dev-scaffold)\/README\.md)$/;
 const datedPlanRe = /^backend\/docs\/plans\/\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$/;
 const datedAdrRe = /^backend\/docs\/changelog\/adr\/\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$/;
 const upgradeDocRe = /^backend\/docs\/changelog\/upgrades\/[a-z0-9][a-z0-9-]*\.md$/;

@@ -40,6 +40,11 @@ test('governance validates controlled locations, SKILL.md frontmatter, ADR/Plan 
     checkGov(root, 'deploy/private.md', '# Stray\n').map(i => i.reason),
     ['ungoverned-doc-location']
   );
+  assert.deepEqual(checkGov(root, 'dev-scaffold/README.md', '# Kanri Dev Scaffold\n'), []);
+  assert.deepEqual(
+    checkGov(root, 'dev-scaffold/private.md', '# Stray\n').map(i => i.reason),
+    ['ungoverned-doc-location']
+  );
 
   // 2. SKILL.md positive & negative controls (including folded multiline YAML and invalid YAML).
   const validSkill = [
