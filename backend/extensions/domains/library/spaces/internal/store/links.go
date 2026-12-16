@@ -607,7 +607,7 @@ func (s *Store) SuggestLinkTargets(ctx context.Context, query, currentSpaceID st
 	}
 	var allowedSpaces []string
 	if !actor.SuperAdmin {
-		ids, aErr := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+		ids, aErr := s.accessibleSpaceIDs(ctx, actor.AccountID)
 		if aErr != nil {
 			return nil, aErr
 		}

@@ -395,7 +395,12 @@
       "softDeleteLabel": "完了後にアカウントをゴミ箱へ移動（ソフト削除）",
       "softDeleteDesc": "アカウントは保持期間に入り、期限前であれば復元できます。",
       "softDeleteDone": "アカウントをゴミ箱に移動しました",
-      "retryFailed": "失敗したステップを再試行"
+      "retryFailed": "失敗したステップを再試行",
+      "transferScopeLabel": "スペース引継ぎ範囲",
+      "transferScopeIndependent": "独立スペースのみ引継ぐ（部門スペースは部門が継続管理・推奨）",
+      "transferScopeAll": "所有する全スペースを引継ぐ（部門スペース含む）",
+      "unmanagedSpacesWarning": "直接 ACL を剥奪後、{{count}} 件のスペースで有効な管理者が不在になる可能性があります。スペース管理画面で担当者または管轄部門を設定してください。",
+      "openNeedsAttentionSpaces": "要対応スペースを確認"
     },
     "mfaCol": "MFA 状態",
     "statusMfaEnabled": "MFA 有効",
@@ -547,7 +552,10 @@
       "memorialized": "追悼保護中のアカウントは解除後に完全削除してください。",
       "handoverRecommended": "スペースまたはドキュメントを所有しています。削除前に所有権を移管してください。",
       "directReports": "直属の部下",
-      "leadTeams": "責任者チーム"
+      "leadTeams": "責任者チーム",
+      "ownedIndependentSpaces": "独立スペース",
+      "ownedDepartmentSpaces": "部門スペース",
+      "soleOwnerTeams": "単独責任部門"
     },
     "pagination": {
       "page": "ページ"
@@ -584,7 +592,8 @@
       "includeNodesHint": "ドキュメントの所有者メタデータを更新し孤立資産を防ぎます。",
       "confirm": "所有権を移管",
       "success": "{{spaces}} 件のスペースと {{nodes}} 件のドキュメントを移管しました。"
-    }
+    },
+    "banned": "利用停止"
   },
   "teams": {
     "title": "部署・チーム管理",
@@ -674,7 +683,13 @@
     "deleteImpactRbac": "RBAC バインディング",
     "deleteImpactAcl": "ACL ルール",
     "deleteBlockedHasChildren": "削除する前に配下のすべての子部署を移動または削除してください。",
-    "scpQuickPresets": "クイック上限"
+    "scpQuickPresets": "クイック上限",
+    "ownedSpacesTitle": "管轄・共同管理スペース ({{count}})",
+    "ownedSpacePrimaryBadge": "主管部門",
+    "ownedSpaceCoGovernedBadge": "共同管理",
+    "deleteImpactSpaces": "管轄 / 共同管理スペース",
+    "deleteSpacesEscalationHint": "部門削除時、管轄スペースは library.spaces.onOwnerTeamDeleted ポリシーに従い処理されます（既定：上位部門へ引き上げ）。",
+    "deleteBlockedHasSpaces": "現在のポリシーではスペースを管轄する部門の削除がブロックされています。先にスペースを移管または解除してください。"
   },
   "spaces": {
     "title": "資料空間ガバナンス",
@@ -795,8 +810,88 @@
       "currentRulesTitle": "有効なスペースアクセスルール ({{count}})",
       "defaultDenyHint": "既定拒否: 権限がないユーザーには非表示",
       "emptyRules": "スペースのアクセスルールはまだありません。",
-      "quickExplainTitle": "クイック権限シミュレーション（任意社員の実効権限を確認）"
-    }
+      "quickExplainTitle": "クイック権限シミュレーション（任意社員の実効権限を確認）",
+      "coGovernedHint": "部門横断共同管理スペース（{{teams}}）· 各共同管理部門と上位部門の責任者が管理権を持ち、メンバー・全社アクセスは下のルールで制御されます。",
+      "coOwnerTeamsList": "共同管理部門：{{teams}}",
+      "quickPublicTitle": "全社公開クイック設定",
+      "quickPublicDesc": "管轄部門とは独立して、ルートの「全ログイン社員」ACL ルールを直接同期します。"
+    },
+    "deletedAccountFallback": "元作成者（退職済み）",
+    "coGoverningShort": "共同管理",
+    "ownershipFilterLabel": "管轄区分",
+    "ownershipFilters": {
+      "all": "すべて",
+      "department": "部門専属",
+      "co_governed": "部門横断共同管理",
+      "independent": "独立スペース"
+    },
+    "healthFilterLabel": "ガバナンス状態",
+    "healthFilters": {
+      "all": "すべての状態",
+      "needs_attention": "要対応（管理者不在/警告）",
+      "orphan": "管理者不在スペース",
+      "warning": "ガバナンス警告"
+    },
+    "health": {
+      "orphanBadge": "管理者不在",
+      "warningBadge": "要確認",
+      "summaryAlert": "管理者不在スペース {{orphan}} 件、ガバナンス警告 {{warning}} 件があります（全 {{total}} 件）。",
+      "filterNeedsAttentionBtn": "要対応のみ表示",
+      "showAllBtn": "すべて表示",
+      "orphanBannerTitle": "ガバナンス異常：有効な管理者が不在です",
+      "warningBannerTitle": "ガバナンス警告",
+      "issues": {
+        "owner_account_deleted": "作成者アカウントが削除済み",
+        "owner_account_banned": "作成者アカウントが停止中",
+        "owner_account_suspended": "作成者アカウントが一時停止中",
+        "owner_account_deactivating": "作成者アカウントが無効化待機中",
+        "owner_account_anonymized": "作成者アカウントが匿名化済み",
+        "dangling_owner_team": "紐付け先の管轄部門が存在しません",
+        "owner_team_no_owner": "管轄部門に在籍中の責任者がいません",
+        "department_space_no_team_acl": "管轄部門のチーム ACL ルールが未設定です",
+        "no_active_manager": "有効な管理者が存在しません"
+      }
+    },
+    "publicAccess": {
+      "none": "全社公開しない（許可されたメンバー・部門のみ）",
+      "viewer": "全社員にオンライン閲覧のみ許可（推奨）",
+      "reader": "全社員に閲覧・ダウンロードを許可",
+      "editor": "全社員に編集を許可"
+    },
+    "publicAccessShort": {
+      "viewer": "全社閲覧",
+      "reader": "全社DL可",
+      "editor": "全社編集"
+    },
+    "publicAccessLabel": "全社公開範囲（任意）",
+    "ownershipSectionTitle": "1. 管轄と管理責任（誰が運営するか）",
+    "ownershipSectionDesc": "どの部門（または複数部門）が長期的にガバナンスを担うかを設定します。全社公開とは独立しています。",
+    "ownershipModes": {
+      "department": "部門専属",
+      "co_governed": "部門横断共同管理",
+      "independent": "独立スペース"
+    },
+    "selectOwnerTeamPlaceholder": "主管部門を検索して選択...",
+    "coOwnerTeamsLabel": "共同管理部門（複数選択）",
+    "selectCoOwnerTeamsPlaceholder": "共同管理部門を検索して追加...",
+    "coOwnerTeamsHint": "すべての共同管理部門および上位部門の責任者が自動的に管理権を継承するため、担当者が退職しても無主スペースになりません。",
+    "independentRiskHint": "独立スペースは部門に紐付きません。作成者が退職した際に他の有効な管理者がいないと管理者不在状態になります。",
+    "syncAclOnEditLabel": "管轄部門変更時の ACL 同期",
+    "syncAclModes": {
+      "add_new": "追加部門のルールを追記（既存維持・推奨）",
+      "replace_old": "旧管轄部門のルールを置換",
+      "none": "メタデータのみ更新（ACL は変更しない）"
+    },
+    "audienceSectionTitle": "2. 初期公開・アクセス範囲（誰が閲覧・編集するか）",
+    "audienceSectionDesc": "権限はスペース ACL ルールとして保存され、作成後も「メンバーと権限」から随時変更できます。",
+    "extraCollaboratorTeamsLabel": "追加の協力部門（任意）",
+    "transferOwnerBtn": "責任者を移管",
+    "transferDialogTitle": "スペース責任者の移管 · {{name}}",
+    "transferDialogDesc": "スペースの主責任者を別の在籍メンバーへ移管し、管理権限を付与します。",
+    "transferTargetLabel": "新しい責任者（在籍アカウントのみ）",
+    "transferKeepPreviousLabel": "前責任者に残す権限",
+    "transferKeepNone": "直接権限を残さない（完全移管）",
+    "transferSuccess": "スペース責任者を移管しました"
   },
   "acl": {
     "title": "詳細権限センター",
@@ -960,7 +1055,9 @@
       "any": "全メンバー（オーナー / 管理者 / メンバー）",
       "manager_and_above": "管理職以上（オーナー / 管理者）",
       "owner_only": "部門オーナーのみ（Owner）"
-    }
+    },
+    "spaceLevel": "スペース単位",
+    "nodeLevel": "フォルダ / ファイル単位"
   },
   "syncClients": {
     "title": "デスクトップ同期端末フリート",
@@ -1084,7 +1181,11 @@
       "admin_retention_write": "リーガルホールド・WORM ポリシー管理",
       "admin_secrets_write": "暗号化キーエンベロープのローテーション",
       "admin_feedback_read": "ユーザーフィードバック・返信・添付ファイルを閲覧",
-      "admin_feedback_write": "ユーザーフィードバックのトリアージ・返信・更新・削除"
+      "admin_feedback_write": "ユーザーフィードバックのトリアージ・返信・更新・削除",
+      "admin_ai_read": "AI ナレッジエンジンの設定とジョブ状態を表示",
+      "admin_ai_write": "AI プロバイダーとインデックスポリシーを設定",
+      "admin_identity_read": "エンタープライズ ID（OIDC / SAML / SCIM）設定を表示",
+      "admin_identity_write": "エンタープライズ ID プロバイダーと SCIM 同期を管理"
     },
     "templatesTitle": "サブ管理者ロールテンプレート（ワンクリック）",
     "templatesDesc": "最小権限の管理者ロールをワンクリックで作成または同期できます。",
@@ -1311,8 +1412,8 @@
     "runtime": {
       "namespacesTitle": "設定名前空間",
       "namespacesDesc": "モジュールを選択してスキーマ検証済みのランタイム設定を編集します",
-      "selectNamespace": "名前空間を選択してください",
-      "selectNamespaceHint": "左側の名前空間を選択するとフォームと変更履歴が表示されます",
+      "selectNamespace": "設定名前空間を選択",
+      "selectNamespaceHint": "設定名前空間を選択してフォームと改訂履歴を表示します",
       "currentVersion": "現在のリビジョン：v{{version}}",
       "formView": "フォーム表示",
       "jsonView": "JSON 表示",
@@ -1359,7 +1460,103 @@
       "diagnosticsBannerDesc": "{{namespace}} の接続疎通確認、透かしサンプル生成、テスト配信を実行します。",
       "diagnosticsBannerBtn": "診断タブを開く",
       "rollbackConfirmTitle": "ランタイム設定をロールバックしますか？",
-      "rollbackConfirmDesc": "名前空間「{{namespace}}」をリビジョン v{{version}} にロールバックしますか？新しい有効リビジョンが即座に公開されます。"
+      "rollbackConfirmDesc": "名前空間「{{namespace}}」をリビジョン v{{version}} にロールバックしますか？新しい有効リビジョンが即座に公開されます。",
+      "fieldLabels": {
+        "access_acl": {
+          "enableRolePrincipals": "RBAC ロール単位の ACL 付与を許可",
+          "enableOrgCeilingsOnACL": "組織セキュリティ上限 (Org SCP) を適用",
+          "enforceDelegationSuperset": "権限委譲の上位集合チェックを強制",
+          "protectLastSpaceManager": "最後のスペース管理者を保護",
+          "enforceHierarchyGuard": "組織階層ガードを強制",
+          "ownerTeamManagerImplicitManage": "管轄部門責任者の暗黙ガバナンス権限",
+          "ownerTeamImplicitRoleScope": "暗黙ガバナンスの対象役職範囲",
+          "ownerTeamImplicitCapabilitiesMode": "暗黙ガバナンスの権限レベル",
+          "autoSyncDepartmentRulesOnOwnerTeamChange": "管轄部門変更時の自動 ACL 同期",
+          "teamRuleDefaultIncludeSubteams": "部門ルールで既定で下位部門を含める",
+          "subteamRoleInheritanceMode": "下位部門の役職継承モード",
+          "autoProvisionDepartmentSpaceRules": "部門スペース作成時の自動 ACL 初期化",
+          "defaultDepartmentMemberPreset": "管轄部門メンバーの既定プリセット",
+          "maxTemporaryRuleDays": "一時ルールの最大有効日数",
+          "expiredRuleCleanupEnabled": "期限切れ ACL の自動削除を有効化",
+          "expiredRuleCleanupIntervalMinutes": "期限切れ ACL クリーンアップ間隔（分）"
+        },
+        "library_spaces": {
+          "maxSpacesPerUser": "ユーザーあたりの最大アクティブスペース数",
+          "allowTeamOwnersCreateSpaces": "部門責任者のワークスペース作成を許可",
+          "allowCrossDepartmentSpaces": "部門横断共同管理スペースの作成を許可",
+          "onOwnerTeamDeleted": "管轄部門削除時のスペース処理ポリシー",
+          "defaultPublicAccessPreset": "新規スペースの既定全社公開プリセット"
+        },
+        "org_teams": {
+          "maxHierarchyDepth": "組織ツリーの最大階層深さ",
+          "maxReportingDepth": "レポートラインの最大深さ",
+          "maxBatchMembers": "一括メンバー操作の最大件数",
+          "allowTeamManagerSelfService": "部門責任者によるセルフサービス管理を許可",
+          "inheritManagementToSubteams": "上位部門責任者による下位部門管理を継承",
+          "ancestorManagerCanManageSubteams": "上位管理者の下位部門メンバー管理を許可",
+          "protectLastTeamOwner": "最後の部門責任者を保護",
+          "defaultMemberRole": "新規メンバーの既定役職",
+          "clearLeadAndPromoteReportsOnRemoveAll": "退職時に承認長を解除し直属部下を昇格"
+        }
+      },
+      "fieldDescs": {
+        "access_acl": {
+          "ownerTeamImplicitRoleScope": "管轄/共同管理部門で暗黙ガバナンス権を付与する範囲（責任者のみ / 管理者以上）を指定します。",
+          "ownerTeamImplicitCapabilitiesMode": "full_manager は全管理権（引継ぎ時の編集・DL 再委譲が可能）、governance_only は閲覧・履歴・権限管理のみ付与します。",
+          "autoSyncDepartmentRulesOnOwnerTeamChange": "スペース編集で管轄・共同管理部門を変更した際の既定 ACL 同期動作です。",
+          "defaultDepartmentMemberPreset": "部門スペース作成時に部門メンバーへ自動付与するプリセット（none は責任者ルールのみ生成）。"
+        },
+        "library_spaces": {
+          "allowCrossDepartmentSpaces": "非スーパー管理者が管轄する複数部門を共同管理に設定できるようにします。",
+          "onOwnerTeamDeleted": "スペースを管轄する部門の削除時、上位部門への引き上げ・独立化・削除ブロックを選択します。",
+          "defaultPublicAccessPreset": "全社公開範囲を未指定で作成した際の既定プリセットです。"
+        },
+        "org_teams": {
+          "clearLeadAndPromoteReportsOnRemoveAll": "退職時に承認長設定をクリアし、直属の部下を上位管理者へ自動引き継ぎします。"
+        }
+      },
+      "enumOptions": {
+        "ownerTeamImplicitRoleScope": {
+          "owner_only": "部門責任者のみ (owner_only)",
+          "manager_and_above": "部門管理者以上 (manager_and_above)"
+        },
+        "ownerTeamImplicitCapabilitiesMode": {
+          "full_manager": "完全な管理者権限 (full_manager)",
+          "governance_only": "ガバナンス権限のみ (governance_only)"
+        },
+        "autoSyncDepartmentRulesOnOwnerTeamChange": {
+          "add_new": "新部門ルールを追加 (add_new)",
+          "replace_old": "旧部門ルールを置換 (replace_old)",
+          "none": "同期しない (none)"
+        },
+        "subteamRoleInheritanceMode": {
+          "preserve_member_role": "下位部門の役職を維持 (preserve_member_role)",
+          "flatten_to_member": "一般メンバーに平坦化 (flatten_to_member)"
+        },
+        "defaultDepartmentMemberPreset": {
+          "editor": "オンライン編集 (editor)",
+          "sync_editor": "デスクトップ同期編集 (sync_editor)",
+          "contributor_append": "アップロードのみ (contributor_append)",
+          "reader": "閲覧・ダウンロード (reader)",
+          "viewer": "オンライン閲覧のみ (viewer)",
+          "none": "自動付与しない (none)"
+        },
+        "onOwnerTeamDeleted": {
+          "detach_to_parent": "上位部門へ引き上げ (detach_to_parent)",
+          "detach": "独立スペースへ解除 (detach)",
+          "block": "部門削除をブロック (block)"
+        },
+        "defaultPublicAccessPreset": {
+          "none": "非公開 (none)",
+          "viewer": "全社員オンライン閲覧 (viewer)",
+          "reader": "全社員閲覧・DL (reader)"
+        },
+        "defaultMemberRole": {
+          "member": "一般メンバー (member)",
+          "manager": "部門管理者 (manager)",
+          "owner": "部門責任者 (owner)"
+        }
+      }
     },
     "flags": {
       "descPlaceholder": "説明（任意）",

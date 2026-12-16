@@ -368,7 +368,7 @@ export function SystemOpsPage() {
           onValueChange={setActiveTab}
           className='space-y-4'
         >
-          <TabsList className='flex-wrap'>
+          <TabsList className='h-auto w-full flex-wrap justify-start gap-1 p-1'>
             <TabsTrigger value='runtime' data-testid='system-tab-runtime'>
               {t('system.runtimeTab')}
             </TabsTrigger>

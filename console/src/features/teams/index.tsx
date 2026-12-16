@@ -19,6 +19,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
+import { capabilityLabel, effectLabel } from '@/lib/acl-i18n'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchAdminTeamOptions, fetchAdminUserOptions } from '@/lib/entity-pickers'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
@@ -168,6 +169,18 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
   const aclSummaryQ = useQuery({
     queryKey: ['team-acl-summary', selectedTeamId],
     queryFn: () => adminAPI.getTeamACLSummary(selectedTeamId!),
+    enabled: Boolean(selectedTeamId) && activeTab === 'acl',
+  })
+
+  const teamOwnedSpacesQ = useQuery({
+    queryKey: ['team-owned-spaces', selectedTeamId],
+    queryFn: () =>
+      adminAPI.adminListSpacesPaged({
+        ownerTeamId: selectedTeamId!,
+        status: 'all',
+        page: 1,
+        pageSize: 50,
+      }),
     enabled: Boolean(selectedTeamId) && activeTab === 'acl',
   })
 
@@ -930,6 +943,50 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                       </Button>
                     </div>
 
+                    {/* Owned & Co-Governed Spaces */}
+                    {(teamOwnedSpacesQ.data?.items?.length ?? 0) > 0 && (
+                      <div className='space-y-2' data-testid='team-owned-spaces-section'>
+                        <h4 className='text-xs font-semibold text-muted-foreground'>
+                          {t('teams.ownedSpacesTitle', {
+                            count: teamOwnedSpacesQ.data?.items.length ?? 0,
+                          })}
+                        </h4>
+                        <div className='space-y-1.5'>
+                          {(teamOwnedSpacesQ.data?.items ?? []).map((sp) => (
+                            <div
+                              key={sp.spaceId}
+                              className='flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/20 px-3 py-2 text-xs'
+                            >
+                              <div className='flex flex-wrap items-center gap-1.5'>
+                                <span className='font-medium'>{sp.name}</span>
+                                <span className='font-mono text-[11px] text-muted-foreground'>
+                                  /{sp.slug}
+                                </span>
+                                <Badge variant='secondary' className='text-[10px]'>
+                                  {sp.ownerTeamId === selectedTeamId
+                                    ? t('teams.ownedSpacePrimaryBadge')
+                                    : t('teams.ownedSpaceCoGovernedBadge')}
+                                </Badge>
+                                {sp.publicAccessLevel && sp.publicAccessLevel !== 'none' && (
+                                  <Badge variant='outline' className='text-[10px]'>
+                                    {t(`spaces.publicAccess.${sp.publicAccessLevel}`, {
+                                      defaultValue: sp.publicAccessLevel,
+                                    })}
+                                  </Badge>
+                                )}
+                              </div>
+                              <Button asChild size='sm' variant='ghost' className='h-6 gap-1 px-2 text-[11px]'>
+                                <a href={`/acl?spaceId=${encodeURIComponent(sp.spaceId)}`}>
+                                  <span>{t('spaces.access.openBtn')}</span>
+                                  <ExternalLink className='size-3' />
+                                </a>
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {aclSummaryQ.isLoading ? (
                       <p className='py-6 text-center text-xs text-muted-foreground'>
                         {t('common.loading')}
@@ -958,17 +1015,24 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                                   variant={r.effect === 'deny' ? 'destructive' : 'default'}
                                   className='text-[10px]'
                                 >
-                                  {r.effect.toUpperCase()}
+                                  {effectLabel(t, r.effect)}
                                 </Badge>
-                                <span className='font-mono'>{r.spaceId}</span>
-                                <span className='text-muted-foreground'>
-                                  ({r.targetKind}:{r.targetId})
-                                </span>
+                                <a
+                                  href={`/acl?spaceId=${encodeURIComponent(r.spaceId)}`}
+                                  className='font-medium text-foreground underline-offset-2 hover:underline'
+                                >
+                                  {r.spaceName || r.spaceId}
+                                </a>
+                                <Badge variant='outline' className='text-[10px]'>
+                                  {r.targetKind === 'space'
+                                    ? t('acl.spaceLevel')
+                                    : t('acl.nodeLevel')}
+                                </Badge>
                               </div>
                               <div className='flex flex-wrap gap-1'>
                                 {(r.capabilities ?? []).map((cap) => (
                                   <Badge key={cap} variant='secondary' className='text-[10px]'>
-                                    {cap}
+                                    {capabilityLabel(t, cap)}
                                   </Badge>
                                 ))}
                               </div>
@@ -993,9 +1057,14 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                                     variant={r.effect === 'deny' ? 'destructive' : 'outline'}
                                     className='text-[10px]'
                                   >
-                                    {r.effect.toUpperCase()}
+                                    {effectLabel(t, r.effect)}
                                   </Badge>
-                                  <span className='font-mono'>{r.spaceId}</span>
+                                  <a
+                                    href={`/acl?spaceId=${encodeURIComponent(r.spaceId)}`}
+                                    className='font-medium text-foreground underline-offset-2 hover:underline'
+                                  >
+                                    {r.spaceName || r.spaceId}
+                                  </a>
                                   <Badge variant='outline' className='text-[10px]'>
                                     {t('teams.fromTeam', {
                                       team:
@@ -1008,7 +1077,7 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                                 <div className='flex flex-wrap gap-1'>
                                   {(r.capabilities ?? []).map((cap) => (
                                     <Badge key={cap} variant='secondary' className='text-[10px]'>
-                                      {cap}
+                                      {capabilityLabel(t, cap)}
                                     </Badge>
                                   ))}
                                 </div>
@@ -1235,15 +1304,39 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                       <div className='text-[11px] text-muted-foreground'>
                         {t('teams.deleteImpactAcl')}
                       </div>
-                      <div className='font-mono text-sm font-semibold'>
+                      <div className='font-mono text-sm font-semibold tabular-nums'>
                         {deleteImpactQ.data.aclRuleCount}
                       </div>
                     </div>
+                    <div className='rounded border bg-muted/30 p-2'>
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('teams.deleteImpactSpaces')}
+                      </div>
+                      <div className='font-mono text-sm font-semibold tabular-nums'>
+                        {(deleteImpactQ.data.ownedSpacesCount ?? 0) +
+                          (deleteImpactQ.data.coOwnedSpacesCount ?? 0)}
+                      </div>
+                    </div>
                   </div>
+                  {(deleteImpactQ.data.ownedSpacesCount ?? 0) +
+                    (deleteImpactQ.data.coOwnedSpacesCount ?? 0) >
+                    0 &&
+                    deleteImpactQ.data.canDelete && (
+                      <div className='rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 dark:text-amber-200'>
+                        {t('teams.deleteSpacesEscalationHint', {
+                          owned: deleteImpactQ.data.ownedSpacesCount ?? 0,
+                          coOwned: deleteImpactQ.data.coOwnedSpacesCount ?? 0,
+                        })}
+                      </div>
+                    )}
                   {!deleteImpactQ.data.canDelete && (
                     <div className='flex items-center gap-2 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive'>
                       <AlertTriangle className='size-4 shrink-0' />
-                      <span>{t('teams.deleteBlockedHasChildren')}</span>
+                      <span>
+                        {deleteImpactQ.data.blocks.includes('spaces.owner_team_has_spaces')
+                          ? t('teams.deleteBlockedHasSpaces')
+                          : t('teams.deleteBlockedHasChildren')}
+                      </span>
                     </div>
                   )}
                 </>

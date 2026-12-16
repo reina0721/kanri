@@ -395,7 +395,12 @@
       "softDeleteLabel": "完成后将账号移入回收站（软删除）",
       "softDeleteDesc": "账号将进入回收站保留期，到期前仍可一键恢复。",
       "softDeleteDone": "账号已移入回收站",
-      "retryFailed": "仅重试失败步骤"
+      "retryFailed": "仅重试失败步骤",
+      "transferScopeLabel": "空间移交范围",
+      "transferScopeIndependent": "仅移交独立空间（部门空间由部门持续承接，推荐）",
+      "transferScopeAll": "移交名下全部空间（含部门空间）",
+      "unmanagedSpacesWarning": "检测到 {{count}} 个空间在吊销直授规则后可能缺少活跃管理员，建议立即前往空间治理页指派新负责人或关联归属部门。",
+      "openNeedsAttentionSpaces": "前往处理待关注空间"
     },
     "mfaCol": "MFA 状态",
     "statusMfaEnabled": "已启用 MFA",
@@ -547,7 +552,10 @@
       "memorialized": "处于纪念保护状态的账号需先解除保护后才可彻底删除。",
       "handoverRecommended": "该用户名下仍有仓库或文档，建议删除前先完成资产交接。",
       "directReports": "直属下级",
-      "leadTeams": "负责部门"
+      "leadTeams": "负责部门",
+      "ownedIndependentSpaces": "名下独立空间",
+      "ownedDepartmentSpaces": "名下部门空间",
+      "soleOwnerTeams": "唯一负责部门"
     },
     "pagination": {
       "page": "页"
@@ -584,7 +592,8 @@
       "includeNodesHint": "更新节点所有者元数据，避免离职删除后产生孤儿资产。",
       "confirm": "确认交接",
       "success": "资产交接完成：共转移 {{spaces}} 个仓库与 {{nodes}} 个文档/文件。"
-    }
+    },
+    "banned": "已封禁"
   },
   "teams": {
     "title": "组织架构与部门团队",
@@ -674,7 +683,13 @@
     "deleteImpactRbac": "RBAC 绑定",
     "deleteImpactAcl": "ACL 规则",
     "deleteBlockedHasChildren": "请先迁移或删除所有下级子部门后再删除当前节点。",
-    "scpQuickPresets": "常用红线"
+    "scpQuickPresets": "常用红线",
+    "ownedSpacesTitle": "归属与联合共治的资料空间 ({{count}})",
+    "ownedSpacePrimaryBadge": "主归属",
+    "ownedSpaceCoGovernedBadge": "联合共治",
+    "deleteImpactSpaces": "归属 / 共治空间",
+    "deleteSpacesEscalationHint": "删除部门后，其归属空间将按运行配置 library.spaces.onOwnerTeamDeleted 策略自动处置（默认上移至上级部门）。",
+    "deleteBlockedHasSpaces": "当前策略已阻止删除仍有关联空间的部门，请先迁移或解绑关联空间。"
   },
   "spaces": {
     "title": "资料空间治理",
@@ -795,8 +810,88 @@
       "currentRulesTitle": "当前已生效的空间访问规则 ({{count}})",
       "defaultDenyHint": "默认拒绝：未授权人员不可见",
       "emptyRules": "暂无空间访问规则，请从上方添加管理员或只读成员。",
-      "quickExplainTitle": "5 秒权限测算（验证任意员工最终权限）"
-    }
+      "quickExplainTitle": "5 秒权限测算（验证任意员工最终权限）",
+      "coGovernedHint": "跨部门联合共治空间（共治部门：{{teams}}）· 各共治部门及上级部门所有者均拥有兜底治理权，成员与全员访问权限由下方规则统一控制。",
+      "coOwnerTeamsList": "共治部门：{{teams}}",
+      "quickPublicTitle": "全员开放快捷开关",
+      "quickPublicDesc": "与归属部门相互独立，直接同步为空间根目录的「所有已登录员工」ACL 规则。"
+    },
+    "deletedAccountFallback": "历史创建人（已离职）",
+    "coGoverningShort": "共治",
+    "ownershipFilterLabel": "归属类型",
+    "ownershipFilters": {
+      "all": "全部归属",
+      "department": "部门专属",
+      "co_governed": "跨部门共治",
+      "independent": "独立空间"
+    },
+    "healthFilterLabel": "治理健康度",
+    "healthFilters": {
+      "all": "全部状态",
+      "needs_attention": "待关注（无主/风险）",
+      "orphan": "无主空间",
+      "warning": "治理风险"
+    },
+    "health": {
+      "orphanBadge": "无主待接管",
+      "warningBadge": "治理预警",
+      "summaryAlert": "当前有 {{orphan}} 个无主空间、{{warning}} 个治理预警空间需要关注（共 {{total}} 个空间）。",
+      "filterNeedsAttentionBtn": "仅看待关注空间",
+      "showAllBtn": "查看全部",
+      "orphanBannerTitle": "空间治理异常：无活跃管理者",
+      "warningBannerTitle": "空间治理提醒",
+      "issues": {
+        "owner_account_deleted": "创建人账号已删除",
+        "owner_account_banned": "创建人账号已封禁",
+        "owner_account_suspended": "创建人账号已停用",
+        "owner_account_deactivating": "创建人账号注销冷静期中",
+        "owner_account_anonymized": "创建人账号已匿名注销",
+        "dangling_owner_team": "关联归属部门已不存在",
+        "owner_team_no_owner": "归属部门当前无在职所有者",
+        "department_space_no_team_acl": "归属部门尚未配置团队 ACL 访问规则",
+        "no_active_manager": "当前无任何活跃管理员可管理该空间"
+      }
+    },
+    "publicAccess": {
+      "none": "不对外全员开放（仅授权成员/部门）",
+      "viewer": "全员仅在线查看（推荐 · 防下载）",
+      "reader": "全员浏览与下载",
+      "editor": "全员可协作编辑"
+    },
+    "publicAccessShort": {
+      "viewer": "全员仅查看",
+      "reader": "全员可下载",
+      "editor": "全员可编辑"
+    },
+    "publicAccessLabel": "全员访问范围（可选）",
+    "ownershipSectionTitle": "1. 归属与管理权（谁来负责空间）",
+    "ownershipSectionDesc": "决定由哪个部门或多个部门长期承接该空间的治理兜底权，与全员是否可见相互独立。",
+    "ownershipModes": {
+      "department": "部门专属",
+      "co_governed": "跨部门共治",
+      "independent": "独立空间"
+    },
+    "selectOwnerTeamPlaceholder": "搜索并选择主归属部门...",
+    "coOwnerTeamsLabel": "联合共治部门（多选）",
+    "selectCoOwnerTeamsPlaceholder": "搜索并添加联合共治部门...",
+    "coOwnerTeamsHint": "所有联合共治部门及其上级部门所有者均自动获得该空间的兜底治理权，不会因单一管理员离职变成无主空间。",
+    "independentRiskHint": "独立空间未绑定任何部门。若创建人离职且未指定其他活跃管理员，空间将进入无主预警状态，请确保至少授权其他管理员。",
+    "syncAclOnEditLabel": "归属部门变更时同步 ACL 规则",
+    "syncAclModes": {
+      "add_new": "为新增部门追加规则（保留原有规则，推荐）",
+      "replace_old": "移除旧归属部门规则并为新部门生成规则",
+      "none": "仅更新归属元数据，不改动现有 ACL"
+    },
+    "audienceSectionTitle": "2. 初始开放与可见范围（谁来看/协作）",
+    "audienceSectionDesc": "权限统一落地至空间 ACL 规则，创建后可随时在「成员与权限」中精细调整。",
+    "extraCollaboratorTeamsLabel": "额外协作部门（可选，授予查看/协作权限）",
+    "transferOwnerBtn": "移交负责人",
+    "transferDialogTitle": "移交空间负责人 · {{name}}",
+    "transferDialogDesc": "将空间创建人/主负责人移交给另一名在职员工，同时自动赋予其空间管理权限。",
+    "transferTargetLabel": "新负责人（仅限在职账号）",
+    "transferKeepPreviousLabel": "原负责人保留权限",
+    "transferKeepNone": "不保留直授权限（完全移交）",
+    "transferSuccess": "空间负责人已成功移交"
   },
   "acl": {
     "title": "精细权限治理中心",
@@ -960,7 +1055,9 @@
       "any": "全部成员（所有者 / 管理员 / 成员）",
       "manager_and_above": "部门管理员及以上（所有者 / 管理员）",
       "owner_only": "仅部门所有者（Owner）"
-    }
+    },
+    "spaceLevel": "空间级",
+    "nodeLevel": "目录 / 文件级"
   },
   "syncClients": {
     "title": "桌面同步客户端监控",
@@ -1084,7 +1181,11 @@
       "admin_retention_write": "管理诉讼保留与 WORM 不可变策略",
       "admin_secrets_write": "轮换静态加密密钥信封",
       "admin_feedback_read": "查看用户意见反馈工单、对话与附件",
-      "admin_feedback_write": "处理、回复、指派与删除用户意见反馈工单"
+      "admin_feedback_write": "处理、回复、指派与删除用户意见反馈工单",
+      "admin_ai_read": "查看 AI 知识引擎配置与任务状态",
+      "admin_ai_write": "配置 AI 模型提供商与知识库索引策略",
+      "admin_identity_read": "查看企业身份源（OIDC / SAML / SCIM）配置",
+      "admin_identity_write": "管理企业身份源与 SCIM 自动同步配置"
     },
     "templatesTitle": "二级管理员角色模板（一键套用）",
     "templatesDesc": "一键创建或同步常用最小权限分权角色，无需逐条勾选权限码。",
@@ -1311,8 +1412,8 @@
     "runtime": {
       "namespacesTitle": "配置命名空间",
       "namespacesDesc": "选择一个模块查看其受 Schema 校验的运行时热配置",
-      "selectNamespace": "请选择左侧命名空间",
-      "selectNamespaceHint": "点击左侧任意配置命名空间以加载结构化表单与历史修订记录",
+      "selectNamespace": "请选择配置命名空间",
+      "selectNamespaceHint": "选择一个配置命名空间以加载结构化表单与历史修订记录",
       "currentVersion": "当前生效版本：v{{version}}",
       "formView": "可视化表单",
       "jsonView": "JSON 高级视图",
@@ -1359,7 +1460,103 @@
       "diagnosticsBannerDesc": "针对 {{namespace}} 执行连通性探测、水印渲染预览或推送测试。",
       "diagnosticsBannerBtn": "前往诊断面板",
       "rollbackConfirmTitle": "回滚运行时配置？",
-      "rollbackConfirmDesc": "确定将命名空间“{{namespace}}”回滚到版本 v{{version}} 吗？此操作将立即发布新的生效版本。"
+      "rollbackConfirmDesc": "确定将命名空间“{{namespace}}”回滚到版本 v{{version}} 吗？此操作将立即发布新的生效版本。",
+      "fieldLabels": {
+        "access_acl": {
+          "enableRolePrincipals": "允许按 RBAC 角色授予 ACL",
+          "enableOrgCeilingsOnACL": "启用组织安全天花板 (Org SCP)",
+          "enforceDelegationSuperset": "强制不可超授校验",
+          "protectLastSpaceManager": "反自锁保护（最后一名管理员）",
+          "enforceHierarchyGuard": "上下级层级保护",
+          "ownerTeamManagerImplicitManage": "归属部门负责人隐式兜底治理",
+          "ownerTeamImplicitRoleScope": "隐式兜底治理职务范围",
+          "ownerTeamImplicitCapabilitiesMode": "隐式兜底治理能力档位",
+          "autoSyncDepartmentRulesOnOwnerTeamChange": "变更归属部门时自动同步 ACL",
+          "teamRuleDefaultIncludeSubteams": "部门规则默认包含子部门",
+          "subteamRoleInheritanceMode": "子部门职级继承模式",
+          "autoProvisionDepartmentSpaceRules": "建库自动生成部门初始 ACL",
+          "defaultDepartmentMemberPreset": "归属部门成员默认权限模板",
+          "maxTemporaryRuleDays": "临时权限最大有效天数",
+          "expiredRuleCleanupEnabled": "启用过期 ACL 自动清理",
+          "expiredRuleCleanupIntervalMinutes": "过期 ACL 清理周期（分钟）"
+        },
+        "library_spaces": {
+          "maxSpacesPerUser": "个人最多可建未归档空间数",
+          "allowTeamOwnersCreateSpaces": "允许部门所有者工作区建库",
+          "allowCrossDepartmentSpaces": "允许创建跨部门联合共治空间",
+          "onOwnerTeamDeleted": "删除归属部门时的空间处置策略",
+          "defaultPublicAccessPreset": "新建空间默认全员访问档位"
+        },
+        "org_teams": {
+          "maxHierarchyDepth": "组织树最大嵌套层级",
+          "maxReportingDepth": "汇报链最大深度",
+          "maxBatchMembers": "单次批量调整成员上限",
+          "allowTeamManagerSelfService": "允许部门负责人自管成员",
+          "inheritManagementToSubteams": "上级负责人自动管理子部门",
+          "ancestorManagerCanManageSubteams": "上级管理员可管理子部门普通成员",
+          "protectLastTeamOwner": "保护部门最后一名所有者",
+          "defaultMemberRole": "新成员默认部门职级",
+          "clearLeadAndPromoteReportsOnRemoveAll": "离职清空负责部门主管并提级汇报线"
+        }
+      },
+      "fieldDescs": {
+        "access_acl": {
+          "ownerTeamImplicitRoleScope": "决定归属/共治部门及上级中，是仅部门所有者（owner）还是部门管理员及以上（manager_and_above）获得隐式兜底治理权。",
+          "ownerTeamImplicitCapabilitiesMode": "full_manager 赋予完整空间管理权（离职接管可直接再授权编辑与下载）；governance_only 仅授予浏览/预览/历史/管理权限。",
+          "autoSyncDepartmentRulesOnOwnerTeamChange": "编辑空间调整归属或共治部门时的默认 ACL 同步行为。",
+          "defaultDepartmentMemberPreset": "创建部门空间时自动为该部门成员生成的默认访问预设（none 表示仅保留部门所有者管理规则）。"
+        },
+        "library_spaces": {
+          "allowCrossDepartmentSpaces": "允许非超管在建库或编辑时指定多个管辖部门联合共治；平台超管始终可指定任意部门。",
+          "onOwnerTeamDeleted": "删除仍有归属/共治空间的部门时，自动上移至上级部门、解绑为独立空间或阻止删除。",
+          "defaultPublicAccessPreset": "新建空间未显式指定全员访问时的默认档位。"
+        },
+        "org_teams": {
+          "clearLeadAndPromoteReportsOnRemoveAll": "执行离职移出全部部门时，同步清除其审批主管挂名并将直属下级汇报线自动上提至其原上级。"
+        }
+      },
+      "enumOptions": {
+        "ownerTeamImplicitRoleScope": {
+          "owner_only": "仅部门所有者 (owner_only)",
+          "manager_and_above": "部门管理员及以上 (manager_and_above)"
+        },
+        "ownerTeamImplicitCapabilitiesMode": {
+          "full_manager": "完整空间管理员权限 (full_manager)",
+          "governance_only": "仅治理视图与权限管理 (governance_only)"
+        },
+        "autoSyncDepartmentRulesOnOwnerTeamChange": {
+          "add_new": "追加新部门规则 (add_new)",
+          "replace_old": "替换旧部门规则 (replace_old)",
+          "none": "不同步 (none)"
+        },
+        "subteamRoleInheritanceMode": {
+          "preserve_member_role": "保留子部门真实职级 (preserve_member_role)",
+          "flatten_to_member": "统一降级为普通成员 (flatten_to_member)"
+        },
+        "defaultDepartmentMemberPreset": {
+          "editor": "在线协作编辑 (editor)",
+          "sync_editor": "桌面同步编辑 (sync_editor)",
+          "contributor_append": "仅可上传新资料 (contributor_append)",
+          "reader": "浏览与下载 (reader)",
+          "viewer": "仅在线查看 (viewer)",
+          "none": "不自动授予普通成员 (none)"
+        },
+        "onOwnerTeamDeleted": {
+          "detach_to_parent": "上移归属至上级部门 (detach_to_parent)",
+          "detach": "解绑为独立空间 (detach)",
+          "block": "阻止删除部门 (block)"
+        },
+        "defaultPublicAccessPreset": {
+          "none": "不对外全员开放 (none)",
+          "viewer": "全员仅在线查看 (viewer)",
+          "reader": "全员浏览与下载 (reader)"
+        },
+        "defaultMemberRole": {
+          "member": "普通成员 (member)",
+          "manager": "部门管理员 (manager)",
+          "owner": "部门所有者 (owner)"
+        }
+      }
     },
     "flags": {
       "descPlaceholder": "开关用途说明（选填）",

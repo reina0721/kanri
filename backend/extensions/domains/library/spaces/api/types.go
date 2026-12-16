@@ -38,6 +38,8 @@ var (
 	ErrSensitivityDownloadDisabled     = errors.New("downloading is disabled by document sensitivity label")
 	ErrImportDisabled                  = errors.New("knowledge base import is disabled")
 	ErrUserSpaceQuotaExceeded          = errors.New("user has reached the maximum number of spaces allowed")
+	ErrInvalidTeam                     = errors.New("referenced team does not exist")
+	ErrTargetAccountInactive           = errors.New("target account is not active")
 )
 
 const (
@@ -224,35 +226,70 @@ type DepartmentStorageUsage struct {
 	SubtreeUniquePhysicalBytes int64
 }
 
+type SpaceGovernanceHealth struct {
+	Status string
+	Issues []string
+}
+
+type SpaceGovernanceSummaryStats struct {
+	TotalActive      int64
+	DepartmentOwned  int64
+	CoGoverned       int64
+	Independent      int64
+	PublicOpen       int64
+	OrphanCount      int64
+	WarningCount     int64
+	NeedsAttention   int64
+}
+
+type AdminSpaceFilter struct {
+	Query       string
+	Status      string // "all" | "active" | "archived"
+	Ownership   string // "all" | "department" | "co_governed" | "independent"
+	Health      string // "all" | "healthy" | "needs_attention" | "orphan" | "warning"
+	OwnerTeamID string
+}
+
+type InitialTeamGrant = struct {
+	TeamID          string
+	PresetKey       string
+	TeamRoleScope   string
+	IncludeSubteams *bool
+}
+
 type Space struct {
-	SpaceID             string
-	Slug                string
-	Name                string
-	Description         string
-	Icon                string
-	HeadRevision        int64
-	ACLEpoch            int64
-	TrashRetentionDays  int
-	MaxFileSizeBytes    int64
+	SpaceID                   string
+	Slug                      string
+	Name                      string
+	Description               string
+	Icon                      string
+	HeadRevision              int64
+	ACLEpoch                  int64
+	TrashRetentionDays        int
+	MaxFileSizeBytes          int64
 	WatermarkEnabled          bool
 	WatermarkOnDownload       bool
 	WatermarkTemplate         string
 	DefaultSensitivityLabelID string
 	OwnerAccountID            string
-	OwnerTeamID         string
-	QuotaBytes          int64
-	QuotaWarningPercent int
-	LogicalUsedBytes    int64
-	TrashUsedBytes      int64
-	HistoryUsedBytes    int64
-	UniquePhysicalBytes int64
-	UsageReconciledAt   int64
-	FileCount           int64
-	FolderCount         int64
-	ArchivedAt          *int64
-	CreatedAt           int64
-	UpdatedAt           int64
-	EffectiveCaps       []string
+	OwnerAccountStatus        string
+	OwnerTeamID               string
+	CoOwnerTeamIDs            []string
+	PublicAccessLevel         string
+	GovernanceHealth          *SpaceGovernanceHealth
+	QuotaBytes                int64
+	QuotaWarningPercent       int
+	LogicalUsedBytes          int64
+	TrashUsedBytes            int64
+	HistoryUsedBytes          int64
+	UniquePhysicalBytes       int64
+	UsageReconciledAt         int64
+	FileCount                 int64
+	FolderCount               int64
+	ArchivedAt                *int64
+	CreatedAt                 int64
+	UpdatedAt                 int64
+	EffectiveCaps             []string
 }
 
 type Node struct {
@@ -520,31 +557,38 @@ type CreateSpaceInput struct {
 	WatermarkTemplate         string
 	DefaultSensitivityLabelID string
 	OwnerTeamID               string
+	CoOwnerTeamIDs            []string
 	OwnerTeamMemberPreset     string
+	PublicAccessPreset        string
+	SharedTeamGrants          []InitialTeamGrant
 	QuotaBytes                int64
-	QuotaWarningPercent int
-	BlueprintID         string
-	BypassUserQuota     bool
-	Actor               Actor
-	Now                 int64
+	QuotaWarningPercent       int
+	BlueprintID               string
+	BypassUserQuota           bool
+	Actor                     Actor
+	Now                       int64
 }
 
 type UpdateSpaceInput struct {
-	SpaceID             string
-	Name                *string
-	Description         *string
-	Icon                *string
-	TrashRetentionDays  *int
-	MaxFileSizeBytes    *int64
+	SpaceID                   string
+	Name                      *string
+	Description               *string
+	Icon                      *string
+	TrashRetentionDays        *int
+	MaxFileSizeBytes          *int64
 	WatermarkEnabled          *bool
 	WatermarkOnDownload       *bool
 	WatermarkTemplate         *string
 	DefaultSensitivityLabelID *string
 	OwnerTeamID               *string
-	QuotaBytes          *int64
-	QuotaWarningPercent *int
-	Actor               Actor
-	Now                 int64
+	CoOwnerTeamIDs            []string
+	HasCoOwnerTeamIDs         bool
+	SyncDepartmentACL         string
+	OwnerTeamMemberPreset     string
+	QuotaBytes                *int64
+	QuotaWarningPercent       *int
+	Actor                     Actor
+	Now                       int64
 }
 
 type CreateFolderInput struct {

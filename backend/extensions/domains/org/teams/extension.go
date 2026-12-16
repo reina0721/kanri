@@ -157,13 +157,20 @@ func RegisterCleanup(in CleanupInputs) error {
 			}
 			reports, _ := counter.CountDirectReports(ctx, accountID)
 			leads, _ := counter.CountLeadTeams(ctx, accountID)
+			counts := map[string]int64{
+				"teamCount":          cnt,
+				"directReportsCount": reports,
+				"leadTeamsCount":     leads,
+			}
+			if soleCounter, okSole := in.Store.(interface {
+				CountSoleOwnerTeams(ctx context.Context, accountID string) (int64, error)
+			}); okSole {
+				sole, _ := soleCounter.CountSoleOwnerTeams(ctx, accountID)
+				counts["soleOwnerTeamsCount"] = sole
+			}
 			return content.AccountImpact{
 				Domain: "teams",
-				Counts: map[string]int64{
-					"teamCount":          cnt,
-					"directReportsCount": reports,
-					"leadTeamsCount":     leads,
-				},
+				Counts: counts,
 			}, nil
 		}
 	}

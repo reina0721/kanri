@@ -92,6 +92,10 @@ type teamsOwnerResolver interface {
 	ResolveTeamOwners(ctx context.Context, teamID string, includeAncestors bool) ([]TeamOwnerRef, error)
 }
 
+type teamsStewardResolver interface {
+	ResolveTeamStewards(ctx context.Context, teamID string, includeAncestors, includeManagers bool) ([]TeamOwnerRef, error)
+}
+
 // RBACUserRoles structurally matches rbac.user-roles@1.
 type RBACUserRoles interface {
 	RoleNamesByAccount(ctx context.Context, accountID string) ([]string, error)
@@ -114,6 +118,10 @@ type SpaceMeta = struct {
 
 type SpaceMetaLookup interface {
 	LookupSpaceMeta(ctx context.Context, spaceID string) (SpaceMeta, error)
+}
+
+type SpaceStewardLookup interface {
+	LookupSpaceStewardTeamIDs(ctx context.Context, spaceID string) ([]string, error)
 }
 
 type ruleDoc struct {

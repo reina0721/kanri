@@ -22,6 +22,24 @@ export async function listACLPresets(): Promise<ACLPreset[]> {
   return unwrapList(data)
 }
 
+export interface AclRoleOption {
+  roleId: string
+  name: string
+  description?: string
+}
+
+export async function listRbacRolesForAcl(): Promise<AclRoleOption[]> {
+  try {
+    const data = await apiRequest<AclRoleOption[] | { items?: AclRoleOption[] }>(
+      '/api/v1/admin/rbac/roles',
+      { query: { page: 1, pageSize: 100 } },
+    )
+    return unwrapList(data)
+  } catch {
+    return []
+  }
+}
+
 export async function getSpaceACL(spaceId: string): Promise<SpaceACLResponse> {
   return apiRequest<SpaceACLResponse>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/acl`)
 }

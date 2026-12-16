@@ -395,7 +395,12 @@
       "softDeleteLabel": "Move account to Recycle Bin (Soft Delete)",
       "softDeleteDesc": "Account enters soft-deleted retention window and can be restored before expiry.",
       "softDeleteDone": "Moved account to Recycle Bin",
-      "retryFailed": "Retry Failed Steps"
+      "retryFailed": "Retry Failed Steps",
+      "transferScopeLabel": "Space Transfer Scope",
+      "transferScopeIndependent": "Independent spaces only (department spaces stay governed by their teams, recommended)",
+      "transferScopeAll": "Transfer all owned spaces (including department spaces)",
+      "unmanagedSpacesWarning": "{{count}} space(s) may have no active manager left after revoking direct ACL rules. Assign a new steward or link an owning team.",
+      "openNeedsAttentionSpaces": "Review Needs-Attention Spaces"
     },
     "mfaCol": "MFA",
     "statusMfaEnabled": "MFA Enabled",
@@ -547,7 +552,10 @@
       "memorialized": "Memorialized accounts must be unmemorialized before purging.",
       "handoverRecommended": "This user still owns spaces or documents. Transfer ownership before deleting.",
       "directReports": "Direct Reports",
-      "leadTeams": "Lead Teams"
+      "leadTeams": "Lead Teams",
+      "ownedIndependentSpaces": "Independent Spaces",
+      "ownedDepartmentSpaces": "Department Spaces",
+      "soleOwnerTeams": "Sole-Owner Teams"
     },
     "pagination": {
       "page": "page"
@@ -584,7 +592,8 @@
       "includeNodesHint": "Updates node ownership metadata so nothing is left orphaned.",
       "confirm": "Transfer Ownership",
       "success": "Transferred {{spaces}} space(s) and {{nodes}} node(s)."
-    }
+    },
+    "banned": "Banned"
   },
   "teams": {
     "title": "Departments & Teams",
@@ -674,7 +683,13 @@
     "deleteImpactRbac": "RBAC Bindings",
     "deleteImpactAcl": "ACL Rules",
     "deleteBlockedHasChildren": "Move or delete all child departments before deleting this team.",
-    "scpQuickPresets": "Quick presets"
+    "scpQuickPresets": "Quick presets",
+    "ownedSpacesTitle": "Owned & Co-governed Spaces ({{count}})",
+    "ownedSpacePrimaryBadge": "Primary Owner",
+    "ownedSpaceCoGovernedBadge": "Co-governed",
+    "deleteImpactSpaces": "Owned / Co-governed Spaces",
+    "deleteSpacesEscalationHint": "Spaces linked to this team will follow runtime policy library.spaces.onOwnerTeamDeleted (default: escalate ownership to parent team).",
+    "deleteBlockedHasSpaces": "Current policy blocks deleting a team that still owns or co-governs spaces. Reassign or detach those spaces first."
   },
   "spaces": {
     "title": "Knowledge Spaces Governance",
@@ -795,8 +810,88 @@
       "currentRulesTitle": "Active Space Access Rules ({{count}})",
       "defaultDenyHint": "Default deny: unlisted users cannot see this space",
       "emptyRules": "No space access rules yet. Grant access above.",
-      "quickExplainTitle": "Quick Access Check (Verify any employee's effective permissions)"
-    }
+      "quickExplainTitle": "Quick Access Check (Verify any employee's effective permissions)",
+      "coGovernedHint": "Cross-department co-governed space ({{teams}}) · Owners of all co-governing teams and their ancestor teams hold fallback stewardship; member and company-wide access is controlled below.",
+      "coOwnerTeamsList": "Co-governing teams: {{teams}}",
+      "quickPublicTitle": "Company-wide Access Shortcut",
+      "quickPublicDesc": "Orthogonal to owning departments — directly syncs the root \"All Authenticated Employees\" ACL rule."
+    },
+    "deletedAccountFallback": "Former Creator (Offboarded)",
+    "coGoverningShort": "Co-gov",
+    "ownershipFilterLabel": "Ownership",
+    "ownershipFilters": {
+      "all": "All Ownerships",
+      "department": "Department-owned",
+      "co_governed": "Cross-dept Co-governed",
+      "independent": "Independent"
+    },
+    "healthFilterLabel": "Governance Health",
+    "healthFilters": {
+      "all": "All Health States",
+      "needs_attention": "Needs Attention (Orphan / Warning)",
+      "orphan": "Orphan Spaces",
+      "warning": "Governance Warnings"
+    },
+    "health": {
+      "orphanBadge": "Orphan",
+      "warningBadge": "Warning",
+      "summaryAlert": "{{orphan}} orphan space(s) and {{warning}} warning space(s) need governance attention ({{total}} total).",
+      "filterNeedsAttentionBtn": "Show Needs Attention",
+      "showAllBtn": "Show All",
+      "orphanBannerTitle": "Governance Issue: No Active Manager",
+      "warningBannerTitle": "Governance Warning",
+      "issues": {
+        "owner_account_deleted": "Creator account deleted",
+        "owner_account_banned": "Creator account banned",
+        "owner_account_suspended": "Creator account suspended",
+        "owner_account_deactivating": "Creator account deactivating",
+        "owner_account_anonymized": "Creator account anonymized",
+        "dangling_owner_team": "Linked owning team no longer exists",
+        "owner_team_no_owner": "Owning team has no active owner",
+        "department_space_no_team_acl": "Owning team has no team ACL rule configured",
+        "no_active_manager": "No active manager can administer this space"
+      }
+    },
+    "publicAccess": {
+      "none": "Private (authorized members & teams only)",
+      "viewer": "All Employees · View Online Only (Recommended)",
+      "reader": "All Employees · Browse & Download",
+      "editor": "All Employees · Collaborate & Edit"
+    },
+    "publicAccessShort": {
+      "viewer": "Public View",
+      "reader": "Public Read",
+      "editor": "Public Edit"
+    },
+    "publicAccessLabel": "Company-wide Access (Optional)",
+    "ownershipSectionTitle": "1. Stewardship & Ownership (Who Governs)",
+    "ownershipSectionDesc": "Choose which department(s) provide long-term governance stewardship, independent of who can view the space.",
+    "ownershipModes": {
+      "department": "Department-owned",
+      "co_governed": "Cross-dept Co-governed",
+      "independent": "Independent"
+    },
+    "selectOwnerTeamPlaceholder": "Search and select primary owning team...",
+    "coOwnerTeamsLabel": "Co-governing Teams (Multi-select)",
+    "selectCoOwnerTeamsPlaceholder": "Search and add co-governing teams...",
+    "coOwnerTeamsHint": "Owners of all co-governing teams (and their ancestor teams) inherit stewardship so the space never becomes orphaned when one manager leaves.",
+    "independentRiskHint": "Independent spaces are not bound to any team. If the creator leaves without another active manager, the space becomes orphaned.",
+    "syncAclOnEditLabel": "Sync ACL Rules on Team Change",
+    "syncAclModes": {
+      "add_new": "Add rules for new teams (keep existing rules, recommended)",
+      "replace_old": "Replace removed owning teams with new team rules",
+      "none": "Update ownership metadata only (keep ACL unchanged)"
+    },
+    "audienceSectionTitle": "2. Initial Audience & Visibility (Who Accesses)",
+    "audienceSectionDesc": "Stored directly as Space ACL rules and editable anytime under Access & Members.",
+    "extraCollaboratorTeamsLabel": "Additional Collaborator Teams (Optional)",
+    "transferOwnerBtn": "Transfer Owner",
+    "transferDialogTitle": "Transfer Space Owner · {{name}}",
+    "transferDialogDesc": "Hand over primary space ownership to another active employee and grant them manager access.",
+    "transferTargetLabel": "New Owner (Active Accounts Only)",
+    "transferKeepPreviousLabel": "Keep Previous Owner Access",
+    "transferKeepNone": "No direct access retained (full handover)",
+    "transferSuccess": "Space owner transferred successfully"
   },
   "acl": {
     "title": "Fine-Grained ACL Center",
@@ -960,7 +1055,9 @@
       "any": "All members (owner / manager / member)",
       "manager_and_above": "Team Managers & above (owner / manager)",
       "owner_only": "Team Owners only (owner)"
-    }
+    },
+    "spaceLevel": "Space-level",
+    "nodeLevel": "Folder / File-level"
   },
   "syncClients": {
     "title": "Desktop Sync Client Fleet",
@@ -1084,7 +1181,11 @@
       "admin_retention_write": "Manage Legal Holds & WORM Policies",
       "admin_secrets_write": "Rotate Encryption Key Envelopes",
       "admin_feedback_read": "Read user feedback tickets, replies, and attachments",
-      "admin_feedback_write": "Triage, reply to, update, and delete user feedback tickets"
+      "admin_feedback_write": "Triage, reply to, update, and delete user feedback tickets",
+      "admin_ai_read": "View AI knowledge engine settings and job status",
+      "admin_ai_write": "Configure AI providers and indexing policies",
+      "admin_identity_read": "View enterprise identity (OIDC / SAML / SCIM) configuration",
+      "admin_identity_write": "Manage enterprise identity providers and SCIM sync"
     },
     "templatesTitle": "Sub-Admin Role Templates (1-Click)",
     "templatesDesc": "Quickly bootstrap or resync least-privilege administrative roles without checking permissions one by one.",
@@ -1311,8 +1412,8 @@
     "runtime": {
       "namespacesTitle": "Configuration Namespaces",
       "namespacesDesc": "Select a module to inspect and edit its schema-validated runtime settings",
-      "selectNamespace": "Select a namespace",
-      "selectNamespaceHint": "Choose a namespace on the left to load its structured form and revision history",
+      "selectNamespace": "Select a Configuration Namespace",
+      "selectNamespaceHint": "Choose a configuration namespace to load its schema-validated form and revision history",
       "currentVersion": "Active revision: v{{version}}",
       "formView": "Form View",
       "jsonView": "JSON View",
@@ -1359,7 +1460,103 @@
       "diagnosticsBannerDesc": "Probe live connectivity, test rendering or delivery, and inspect status for {{namespace}}.",
       "diagnosticsBannerBtn": "Open Diagnostics",
       "rollbackConfirmTitle": "Rollback Runtime Config?",
-      "rollbackConfirmDesc": "Roll back namespace \"{{namespace}}\" to revision v{{version}}? This immediately publishes a new active revision."
+      "rollbackConfirmDesc": "Roll back namespace \"{{namespace}}\" to revision v{{version}}? This immediately publishes a new active revision.",
+      "fieldLabels": {
+        "access_acl": {
+          "enableRolePrincipals": "Allow RBAC Role Principals in ACL",
+          "enableOrgCeilingsOnACL": "Enforce Org Safety Ceilings (Org SCP)",
+          "enforceDelegationSuperset": "Enforce Delegation Superset Check",
+          "protectLastSpaceManager": "Protect Last Space Manager (Anti-lockout)",
+          "enforceHierarchyGuard": "Enforce Hierarchy Guard",
+          "ownerTeamManagerImplicitManage": "Owning Team Fallback Stewardship",
+          "ownerTeamImplicitRoleScope": "Fallback Stewardship Role Scope",
+          "ownerTeamImplicitCapabilitiesMode": "Fallback Stewardship Capabilities Mode",
+          "autoSyncDepartmentRulesOnOwnerTeamChange": "Auto-sync ACL on Owning Team Change",
+          "teamRuleDefaultIncludeSubteams": "Include Subteams by Default on Team Rules",
+          "subteamRoleInheritanceMode": "Subteam Role Inheritance Mode",
+          "autoProvisionDepartmentSpaceRules": "Auto-provision Department Space ACL",
+          "defaultDepartmentMemberPreset": "Default Owning Team Member Preset",
+          "maxTemporaryRuleDays": "Max Temporary Rule Duration (Days)",
+          "expiredRuleCleanupEnabled": "Enable Expired ACL Rule Cleanup",
+          "expiredRuleCleanupIntervalMinutes": "Expired Rule Cleanup Interval (Min)"
+        },
+        "library_spaces": {
+          "maxSpacesPerUser": "Max Active Spaces per User",
+          "allowTeamOwnersCreateSpaces": "Allow Team Owners to Create Spaces",
+          "allowCrossDepartmentSpaces": "Allow Cross-department Co-governed Spaces",
+          "onOwnerTeamDeleted": "Space Policy on Owning Team Deletion",
+          "defaultPublicAccessPreset": "Default Company-wide Access Preset"
+        },
+        "org_teams": {
+          "maxHierarchyDepth": "Max Org Tree Depth",
+          "maxReportingDepth": "Max Reporting Line Depth",
+          "maxBatchMembers": "Max Batch Member Operation Size",
+          "allowTeamManagerSelfService": "Allow Team Manager Self-service",
+          "inheritManagementToSubteams": "Inherit Management to Subteams",
+          "ancestorManagerCanManageSubteams": "Ancestor Managers Can Manage Subteam Members",
+          "protectLastTeamOwner": "Protect Last Team Owner",
+          "defaultMemberRole": "Default Team Member Role",
+          "clearLeadAndPromoteReportsOnRemoveAll": "Clear Lead & Promote Reports on Offboard"
+        }
+      },
+      "fieldDescs": {
+        "access_acl": {
+          "ownerTeamImplicitRoleScope": "Controls whether only team owners (owner_only) or managers and above (manager_and_above) receive implicit stewardship on owned/co-governed spaces.",
+          "ownerTeamImplicitCapabilitiesMode": "full_manager grants full space management (allowing re-delegating edit/download on takeover); governance_only limits to browse/preview/history/manage_acl.",
+          "autoSyncDepartmentRulesOnOwnerTeamChange": "Default ACL synchronization mode when editing a space owning or co-governing teams.",
+          "defaultDepartmentMemberPreset": "Default access preset granted to owning department members on creation (none keeps only owner stewardship rule)."
+        },
+        "library_spaces": {
+          "allowCrossDepartmentSpaces": "Allows non-super-admins to bind multiple teams they own as co-governing teams; platform admins can always pick any teams.",
+          "onOwnerTeamDeleted": "Determines whether spaces escalate to parent team, detach to independent, or block deletion when their owning team is deleted.",
+          "defaultPublicAccessPreset": "Default all-users access preset when creating a space without specifying one."
+        },
+        "org_teams": {
+          "clearLeadAndPromoteReportsOnRemoveAll": "Clears approval lead references and promotes direct reports to the departing manager's own manager during offboarding."
+        }
+      },
+      "enumOptions": {
+        "ownerTeamImplicitRoleScope": {
+          "owner_only": "Team Owners Only (owner_only)",
+          "manager_and_above": "Managers & Owners (manager_and_above)"
+        },
+        "ownerTeamImplicitCapabilitiesMode": {
+          "full_manager": "Full Manager Capabilities (full_manager)",
+          "governance_only": "Governance-only (governance_only)"
+        },
+        "autoSyncDepartmentRulesOnOwnerTeamChange": {
+          "add_new": "Add New Team Rules (add_new)",
+          "replace_old": "Replace Old Team Rules (replace_old)",
+          "none": "No Sync (none)"
+        },
+        "subteamRoleInheritanceMode": {
+          "preserve_member_role": "Preserve Member Role (preserve_member_role)",
+          "flatten_to_member": "Flatten to Member (flatten_to_member)"
+        },
+        "defaultDepartmentMemberPreset": {
+          "editor": "Online Editor (editor)",
+          "sync_editor": "Sync Editor (sync_editor)",
+          "contributor_append": "Upload Only (contributor_append)",
+          "reader": "Browse & Download (reader)",
+          "viewer": "View Online Only (viewer)",
+          "none": "No Auto Member Rule (none)"
+        },
+        "onOwnerTeamDeleted": {
+          "detach_to_parent": "Escalate to Parent Team (detach_to_parent)",
+          "detach": "Detach as Independent (detach)",
+          "block": "Block Team Deletion (block)"
+        },
+        "defaultPublicAccessPreset": {
+          "none": "Private (none)",
+          "viewer": "All Users View Online (viewer)",
+          "reader": "All Users Browse & Download (reader)"
+        },
+        "defaultMemberRole": {
+          "member": "Member (member)",
+          "manager": "Manager (manager)",
+          "owner": "Owner (owner)"
+        }
+      }
     },
     "flags": {
       "descPlaceholder": "Description (optional)",

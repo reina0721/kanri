@@ -39,6 +39,7 @@ import type {
 } from '@/lib/api/types'
 import { ALL_CAPABILITIES } from '@/lib/capabilities'
 import { formatDateTime } from '@/lib/dateLocale'
+import { useSpacesStore } from '@/stores/spaces'
 import { useUserDirectoryStore } from '@/stores/userDirectory'
 import {
   CheckCircle2,
@@ -92,6 +93,7 @@ interface AclDrawerProps {
 
 export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
   const { t, i18n } = useTranslation('kanri')
+  const space = useSpacesStore((s) => s.spaces.find((sp) => sp.spaceId === spaceId) ?? null)
   const resolveIds = useUserDirectoryStore((s) => s.resolveIds)
   const usersById = useUserDirectoryStore((s) => s.usersById)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
@@ -102,6 +104,7 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
   const [rules, setRules] = useState<ACLRule[]>([])
   const [presets, setPresets] = useState<ACLPreset[]>([])
   const [teams, setTeams] = useState<Team[]>([])
+  const [roles, setRoles] = useState<aclAPI.AclRoleOption[]>([])
 
   // Node security policy
   const [policyOpen, setPolicyOpen] = useState(false)
@@ -113,9 +116,10 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
   const [savingPolicy, setSavingPolicy] = useState(false)
 
   // Rule builder
-  const [principalKind, setPrincipalKind] = useState<'user' | 'team' | 'all_users'>('user')
+  const [principalKind, setPrincipalKind] = useState<'user' | 'team' | 'role' | 'all_users'>('user')
   const [selectedUser, setSelectedUser] = useState<DirectoryUserCard | null>(null)
   const [selectedTeamId, setSelectedTeamId] = useState('')
+  const [selectedRoleId, setSelectedRoleId] = useState('')
   const [teamRoleScope, setTeamRoleScope] = useState<'any' | 'manager_and_above' | 'owner_only'>('any')
   const [teamIncludeSubteams, setTeamIncludeSubteams] = useState(true)
   const [ruleMode, setRuleMode] = useState<'preset' | 'custom'>('preset')
@@ -146,6 +150,21 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
     return map
   }, [teams])
 
+  const rolesById = useMemo(() => {
+    const map: Record<string, aclAPI.AclRoleOption> = {}
+    for (const r of roles) map[r.roleId] = r
+    return map
+  }, [roles])
+
+  const selectedPreset = useMemo(
+    () => presets.find((p) => p.key === presetKey),
+    [presets, presetKey],
+  )
+  const hasBroadDenyRisk =
+    (principalKind === 'all_users' || principalKind === 'team') &&
+    ((ruleMode === 'preset' && (selectedPreset?.denyCapabilities?.length ?? 0) > 0) ||
+      (ruleMode === 'custom' && effect === 'deny'))
+
   const runWithStepUpRetry = useCallback(
     async <T,>(fn: () => Promise<T>): Promise<T> => {
       try {
@@ -167,13 +186,15 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
     if (!open || !spaceId) return
     setLoading(true)
     try {
-      const [presetList, teamList, aclRes, policyRes] = await Promise.all([
+      const [presetList, teamList, roleList, aclRes, policyRes] = await Promise.all([
         aclAPI.listACLPresets(),
         listTeams().catch(() => []),
+        aclAPI.listRbacRolesForAcl().catch(() => []),
         node ? aclAPI.getNodeACL(spaceId, node.nodeId) : aclAPI.getSpaceACL(spaceId),
         node ? aclAPI.getNodeACLPolicy(spaceId, node.nodeId).catch(() => null) : Promise.resolve(null),
       ])
       setPresets(presetList)
+      setRoles(roleList)
       if (!presetInitializedRef.current && presetList.length > 0) {
         presetInitializedRef.current = true
         if (!presetList.some((p) => p.key === 'viewer')) {
@@ -268,13 +289,17 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
         ? selectedUser?.accountId || ''
         : principalKind === 'team'
           ? selectedTeamId
-          : ''
+          : principalKind === 'role'
+            ? selectedRoleId
+            : ''
 
     if (principalKind !== 'all_users' && !targetPrincipalId) {
       toast.error(
         principalKind === 'team'
           ? t('acl.selectTeamPlaceholder')
-          : t('acl.searchEmployeePlaceholder'),
+          : principalKind === 'role'
+            ? t('acl.selectRolePlaceholder')
+            : t('acl.searchEmployeePlaceholder'),
       )
       return
     }
@@ -392,10 +417,11 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
       )
     }
     if (pKind === 'role') {
+      const role = pId ? rolesById[pId] : undefined
       return (
         <span className="inline-flex items-center gap-1.5 font-medium">
           <Shield className="size-3.5 text-indigo-600 dark:text-indigo-400" />
-          {hydratedName || pId || t('acl.principalRole', { defaultValue: 'RBAC Role' })}
+          {hydratedName || role?.name || pId || t('acl.principalRole', { defaultValue: 'RBAC Role' })}
         </span>
       )
     }
@@ -485,6 +511,39 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
               {node ? t('acl.targetNode', { name: node.name }) : t('acl.targetSpace')}
             </p>
           </DialogHeader>
+
+          {!node && space && (
+            <div
+              className="rounded-xl border bg-muted-surface/40 p-3 text-xs space-y-1.5"
+              data-testid="acl-space-stewardship-banner"
+            >
+              <p className="text-muted-foreground">
+                {(() => {
+                  const stewardNames = [
+                    space.ownerTeamName,
+                    ...(space.coOwnerTeamNames ?? []),
+                  ].filter((v): v is string => Boolean(v))
+                  if (stewardNames.length > 1) {
+                    return t('acl.coGovernedSpaceBanner', { teams: stewardNames.join(' / ') })
+                  }
+                  if (stewardNames.length === 1) {
+                    return t('acl.deptOwnedSpaceBanner', { team: stewardNames[0] })
+                  }
+                  return t('acl.independentSpaceBanner')
+                })()}
+              </p>
+              {space.governanceHealth && space.governanceHealth.status !== 'healthy' && (
+                <div className="flex items-center gap-1.5 text-destructive font-medium">
+                  <ShieldAlert className="size-3.5 shrink-0" />
+                  <span>
+                    {space.governanceHealth.status === 'orphan'
+                      ? t('space.health.orphanTitle')
+                      : t('space.health.warningTitle')}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           {node && (
             <div className="flex items-start justify-between gap-4 rounded-xl border bg-muted-surface/40 p-3.5">
@@ -715,15 +774,21 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                         <select
                           value={principalKind}
                           onChange={(e) => {
-                            setPrincipalKind(e.target.value as 'user' | 'team' | 'all_users')
+                            setPrincipalKind(
+                              e.target.value as 'user' | 'team' | 'role' | 'all_users',
+                            )
                             setSelectedUser(null)
                             setSelectedTeamId('')
+                            setSelectedRoleId('')
                           }}
                           className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
                           data-testid="acl-principal-kind"
                         >
                           <option value="user">{t('acl.principalUser')}</option>
                           <option value="team">{t('acl.principalTeam')}</option>
+                          {roles.length > 0 && (
+                            <option value="role">{t('acl.principalRole')}</option>
+                          )}
                           <option value="all_users">{t('acl.principalAuthenticated')}</option>
                         </select>
                       </div>
@@ -736,6 +801,25 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                             onChange={setSelectedUser}
                             testId="acl-principal-employee"
                           />
+                        </div>
+                      )}
+
+                      {principalKind === 'role' && (
+                        <div className="space-y-1">
+                          <Label className="text-xs">{t('acl.principalRole')}</Label>
+                          <select
+                            value={selectedRoleId}
+                            onChange={(e) => setSelectedRoleId(e.target.value)}
+                            className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                            data-testid="acl-principal-role"
+                          >
+                            <option value="">{t('acl.selectRolePlaceholder')}</option>
+                            {roles.map((r) => (
+                              <option key={r.roleId} value={r.roleId}>
+                                {r.name}
+                              </option>
+                            ))}
+                          </select>
                         </div>
                       )}
 
@@ -800,6 +884,16 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                         </>
                       )}
                     </div>
+
+                    {hasBroadDenyRisk && (
+                      <div
+                        className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200"
+                        data-testid="acl-broad-deny-warning"
+                      >
+                        <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+                        <span>{t('acl.broadDenyConflictWarning')}</span>
+                      </div>
+                    )}
 
                     <div className="flex items-center gap-2 pt-1 text-xs">
                       <button

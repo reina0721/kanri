@@ -95,6 +95,11 @@ export interface TwoFactorStatus {
 
 export type PublicSiteConfig = PublicSiteComponents['schemas']['SiteConfigView']
 
+export interface SpaceGovernanceHealth {
+  status: 'healthy' | 'warning' | 'orphan'
+  issues: string[]
+}
+
 export interface Space {
   spaceId: string
   slug: string
@@ -112,8 +117,13 @@ export interface Space {
   ownerAccountId: string
   ownerAccountName?: string
   ownerAccountUsername?: string
+  ownerAccountStatus?: string
   ownerTeamId?: string
   ownerTeamName?: string
+  coOwnerTeamIds?: string[]
+  coOwnerTeamNames?: string[]
+  publicAccessLevel?: 'none' | 'viewer' | 'reader' | 'editor' | string
+  governanceHealth?: SpaceGovernanceHealth
   quotaBytes?: number
   quotaWarningPercent?: number
   logicalUsedBytes?: number

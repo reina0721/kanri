@@ -13,9 +13,10 @@ type TeamImpact struct {
 // TeamCleanupHook is contributed by domain leaves to slot "teams.cleanup@1"
 // for read-only pre-delete impact inspection and cascade orphan cleanup when a team is deleted.
 type TeamCleanupHook struct {
-	ID            string
-	InspectImpact func(ctx context.Context, teamID string) (TeamImpact, error)
-	PurgeTeam     func(ctx context.Context, teamID string, now int64) error
+	ID                  string
+	InspectImpact       func(ctx context.Context, teamID string) (TeamImpact, error)
+	PurgeTeam           func(ctx context.Context, teamID string, now int64) error
+	PurgeTeamWithParent func(ctx context.Context, teamID, parentTeamID string, now int64) error
 }
 
 // TeamCleanupSink collects passive team cleanup hooks during assembly.

@@ -205,7 +205,47 @@
     "ownerTeamIndependent": "独立 / 跨部门空间（不归属任何部门）",
     "ownerTeamMemberPresetLabel": "自动为本部门成员配置的初始权限",
     "ownerTeamPresetDefault": "跟随系统默认（在线协作编辑）",
-    "ownerTeamPresetNone": "不自动生成成员规则"
+    "ownerTeamPresetNone": "不自动生成成员规则",
+    "deletedAccountFallback": "历史创建人（已离职）",
+    "coGovernedShort": "共治",
+    "ownershipSectionTitle": "归属与治理权（谁负责空间）",
+    "ownershipModes": {
+      "department": "部门专属",
+      "co_governed": "跨部门共治",
+      "independent": "独立空间"
+    },
+    "selectOwnerTeamPlaceholder": "选择主归属部门...",
+    "coOwnerTeamsLabel": "联合共治部门（多选）",
+    "coOwnerTeamsHint": "所有联合共治部门及其上级部门所有者均自动获得该空间的兜底治理权。",
+    "independentRiskHint": "独立空间未绑定部门。若创建人离职且未指定其他活跃管理员，空间将进入无主预警状态。",
+    "publicAccessLabel": "初始全员开放范围（可选）",
+    "publicAccessHint": "与归属部门相互独立，直接同步为空间根目录的“所有已登录员工”ACL 规则。",
+    "publicAccess": {
+      "none": "不对外全员开放（仅授权成员/部门）",
+      "viewer": "全员仅在线查看（推荐 · 防下载）",
+      "reader": "全员浏览与下载",
+      "editor": "全员可协作编辑"
+    },
+    "publicAccessShort": {
+      "viewer": "全员仅查看",
+      "reader": "全员可下载",
+      "editor": "全员可编辑"
+    },
+    "health": {
+      "orphanTitle": "空间治理异常：无活跃管理者",
+      "warningTitle": "空间治理提醒",
+      "issues": {
+        "owner_account_deleted": "创建人账号已删除",
+        "owner_account_banned": "创建人账号已封禁",
+        "owner_account_suspended": "创建人账号已停用",
+        "owner_account_deactivating": "创建人账号注销冷静期中",
+        "owner_account_anonymized": "创建人账号已匿名注销",
+        "dangling_owner_team": "关联归属部门已不存在",
+        "owner_team_no_owner": "归属部门当前无在职所有者",
+        "department_space_no_team_acl": "归属部门尚未配置团队 ACL 访问规则",
+        "no_active_manager": "当前无任何活跃管理员可管理该空间"
+      }
+    }
   },
   "tree": {
     "newFolder": "新建文件夹",
@@ -608,7 +648,7 @@
       "sync_editor": "拥有在线编辑全部权限，并支持电脑桌面客户端双向同步",
       "manager": "完整管理权限，含对外分享、版本恢复及空间/目录精细授权"
     },
-    "broadDenyConflictWarning": "注意：当前选择包含「显式拒绝 (Deny)」能力，套用于「所有已登录员工」或宽范围部门时会同时拦掉管理员对应能力（例如下载）。如需普通员工仅在线看而不影响管理员，请改选「仅在线查看（推荐）」。",
+    "broadDenyConflictWarning": "注意：当前选择包含显式拒绝 (Deny) 能力。按“显式拒绝优先”规则，套用于全员或大部门时会同时拦截管理员的对应能力；若需全员仅在线查看且不影响管理员，请改选“仅在线查看（推荐）”。",
     "principalRole": "RBAC 角色",
     "teamRoleScopeLabel": "部门内职级范围",
     "includeSubteamsLabel": "包含下级子部门",
@@ -618,7 +658,11 @@
       "any": "全部成员",
       "manager_and_above": "部门管理员及以上（所有者 / 管理员）",
       "owner_only": "仅部门所有者"
-    }
+    },
+    "selectRolePlaceholder": "选择 RBAC 角色...",
+    "deptOwnedSpaceBanner": "部门归属空间（归属：{{team}}）· 该部门及上级部门所有者自动拥有兜底治理权，成员与全员访问权限由下方规则控制。",
+    "coGovernedSpaceBanner": "跨部门联合共治空间（共治部门：{{teams}}）· 各共治部门及上级部门所有者均拥有兜底治理权，不会因单一管理员离职变成无主空间。",
+    "independentSpaceBanner": "独立空间 · 未绑定归属部门，谁来管理与谁可访问完全由下方成员与权限规则决定。"
   },
   "share": {
     "visitEnded": "本次访问已结束。重新打开将计为一次新的访问。",
@@ -1286,7 +1330,17 @@
     "webhookRotateConfirmTitle": "确定轮换 Webhook 密钥吗？",
     "webhookRotateConfirmDesc": "密钥轮换后，旧密钥将立即失效，请同步更新接收端配置。",
     "webhookDeleteConfirmTitle": "确定删除 Webhook「{{name}}」吗？",
-    "webhookDeleteConfirmDesc": "此 Webhook 及其事件订阅将被永久删除。"
+    "webhookDeleteConfirmDesc": "此 Webhook 及其事件订阅将被永久删除。",
+    "stewardshipTitle": "归属部门与治理健康",
+    "stewardshipDesc": "管理空间的归属部门与跨部门联合共治配置，与全员开放范围相互独立。",
+    "creatorLabel": "创建人",
+    "publicAccessStatusLabel": "全员开放状态",
+    "syncAclLabel": "部门变更时同步 ACL",
+    "syncAclModes": {
+      "add_new": "为新增部门追加规则（保留原有规则）",
+      "replace_old": "替换旧归属部门规则",
+      "none": "仅更新归属，不改 ACL"
+    }
   },
   "myShares": {
     "lastAccessed": "最近打开于 {{time}}",

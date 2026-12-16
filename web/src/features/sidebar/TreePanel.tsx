@@ -86,6 +86,7 @@ export function TreePanel() {
   const nodesById = useTreeStore((s) => s.nodesById)
   const expandedIds = useTreeStore((s) => s.expandedIds)
   const loadingParents = useTreeStore((s) => s.loadingParents)
+  const treeError = useTreeStore((s) => s.error)
   const setSpace = useTreeStore((s) => s.setSpace)
   const loadChildren = useTreeStore((s) => s.loadChildren)
   const loadMoreChildren = useTreeStore((s) => s.loadMoreChildren)
@@ -649,6 +650,19 @@ export function TreePanel() {
       {isRootLoading && rootItems.length === 0 ? (
         <div className="flex items-center justify-center py-8 text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
+        </div>
+      ) : treeError && rootItems.length === 0 ? (
+        <div className="space-y-2 px-3 py-6 text-center text-xs text-muted-foreground">
+          <p className="text-destructive/90">{treeError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={() => void loadChildren(activeSpaceId, undefined, { force: true })}
+          >
+            {t('common.refresh')}
+          </Button>
         </div>
       ) : rootItems.length === 0 ? (
         <div className="px-2 py-6 text-center text-xs text-muted-foreground">

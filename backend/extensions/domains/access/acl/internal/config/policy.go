@@ -12,56 +12,104 @@ const (
 
 	SubteamRolePreserveMemberRole = "preserve_member_role"
 	SubteamRoleFlattenToMember    = "flatten_to_member"
+
+	ImplicitRoleOwnerOnly       = "owner_only"
+	ImplicitRoleManagerAndAbove = "manager_and_above"
+
+	ImplicitCapsFullManager    = "full_manager"
+	ImplicitCapsGovernanceOnly = "governance_only"
+
+	OwnerChangeSyncAddNew     = "add_new"
+	OwnerChangeSyncReplaceOld = "replace_old"
+	OwnerChangeSyncNone       = "none"
 )
 
 // Policy holds runtime-tunable fine-grained ACL governance controls.
 type Policy struct {
-	EnableRolePrincipals              bool
-	EnableOrgCeilingsOnACL            bool
-	EnforceDelegationSuperset         bool
-	ProtectLastSpaceManager           bool
-	EnforceHierarchyGuard             bool
-	OwnerTeamManagerImplicitManage    bool
-	TeamRuleDefaultIncludeSubteams    bool
-	SubteamRoleInheritanceMode        string
-	AutoProvisionDepartmentSpaceRules bool
-	DefaultDepartmentMemberPreset     string
-	MaxTemporaryRuleDays              int
-	ExpiredRuleCleanupEnabled         bool
-	ExpiredRuleCleanupIntervalMinutes int
+	EnableRolePrincipals                     bool
+	EnableOrgCeilingsOnACL                   bool
+	EnforceDelegationSuperset                bool
+	ProtectLastSpaceManager                  bool
+	EnforceHierarchyGuard                    bool
+	OwnerTeamManagerImplicitManage           bool
+	OwnerTeamImplicitRoleScope               string
+	OwnerTeamImplicitCapabilitiesMode        string
+	AutoSyncDepartmentRulesOnOwnerTeamChange string
+	TeamRuleDefaultIncludeSubteams           bool
+	SubteamRoleInheritanceMode               string
+	AutoProvisionDepartmentSpaceRules        bool
+	DefaultDepartmentMemberPreset            string
+	MaxTemporaryRuleDays                     int
+	ExpiredRuleCleanupEnabled                bool
+	ExpiredRuleCleanupIntervalMinutes        int
 }
 
 type policyJSON struct {
-	EnableRolePrincipals              bool   `json:"enableRolePrincipals"`
-	EnableOrgCeilingsOnACL            bool   `json:"enableOrgCeilingsOnACL"`
-	EnforceDelegationSuperset         bool   `json:"enforceDelegationSuperset"`
-	ProtectLastSpaceManager           bool   `json:"protectLastSpaceManager"`
-	EnforceHierarchyGuard             bool   `json:"enforceHierarchyGuard"`
-	OwnerTeamManagerImplicitManage    bool   `json:"ownerTeamManagerImplicitManage"`
-	TeamRuleDefaultIncludeSubteams    bool   `json:"teamRuleDefaultIncludeSubteams"`
-	SubteamRoleInheritanceMode        string `json:"subteamRoleInheritanceMode"`
-	AutoProvisionDepartmentSpaceRules bool   `json:"autoProvisionDepartmentSpaceRules"`
-	DefaultDepartmentMemberPreset     string `json:"defaultDepartmentMemberPreset"`
-	MaxTemporaryRuleDays              int    `json:"maxTemporaryRuleDays"`
-	ExpiredRuleCleanupEnabled         bool   `json:"expiredRuleCleanupEnabled"`
-	ExpiredRuleCleanupIntervalMinutes int    `json:"expiredRuleCleanupIntervalMinutes"`
+	EnableRolePrincipals                     bool   `json:"enableRolePrincipals"`
+	EnableOrgCeilingsOnACL                   bool   `json:"enableOrgCeilingsOnACL"`
+	EnforceDelegationSuperset                bool   `json:"enforceDelegationSuperset"`
+	ProtectLastSpaceManager                  bool   `json:"protectLastSpaceManager"`
+	EnforceHierarchyGuard                    bool   `json:"enforceHierarchyGuard"`
+	OwnerTeamManagerImplicitManage           bool   `json:"ownerTeamManagerImplicitManage"`
+	OwnerTeamImplicitRoleScope               string `json:"ownerTeamImplicitRoleScope"`
+	OwnerTeamImplicitCapabilitiesMode        string `json:"ownerTeamImplicitCapabilitiesMode"`
+	AutoSyncDepartmentRulesOnOwnerTeamChange string `json:"autoSyncDepartmentRulesOnOwnerTeamChange"`
+	TeamRuleDefaultIncludeSubteams           bool   `json:"teamRuleDefaultIncludeSubteams"`
+	SubteamRoleInheritanceMode               string `json:"subteamRoleInheritanceMode"`
+	AutoProvisionDepartmentSpaceRules        bool   `json:"autoProvisionDepartmentSpaceRules"`
+	DefaultDepartmentMemberPreset            string `json:"defaultDepartmentMemberPreset"`
+	MaxTemporaryRuleDays                     int    `json:"maxTemporaryRuleDays"`
+	ExpiredRuleCleanupEnabled                bool   `json:"expiredRuleCleanupEnabled"`
+	ExpiredRuleCleanupIntervalMinutes        int    `json:"expiredRuleCleanupIntervalMinutes"`
 }
 
 func DefaultPolicy() Policy {
 	return Policy{
-		EnableRolePrincipals:              true,
-		EnableOrgCeilingsOnACL:            true,
-		EnforceDelegationSuperset:         true,
-		ProtectLastSpaceManager:           true,
-		EnforceHierarchyGuard:             true,
-		OwnerTeamManagerImplicitManage:    true,
-		TeamRuleDefaultIncludeSubteams:    true,
-		SubteamRoleInheritanceMode:        SubteamRolePreserveMemberRole,
-		AutoProvisionDepartmentSpaceRules: true,
-		DefaultDepartmentMemberPreset:     "editor",
-		MaxTemporaryRuleDays:              90,
-		ExpiredRuleCleanupEnabled:         true,
-		ExpiredRuleCleanupIntervalMinutes: 60,
+		EnableRolePrincipals:                     true,
+		EnableOrgCeilingsOnACL:                   true,
+		EnforceDelegationSuperset:                true,
+		ProtectLastSpaceManager:                  true,
+		EnforceHierarchyGuard:                    true,
+		OwnerTeamManagerImplicitManage:           true,
+		OwnerTeamImplicitRoleScope:               ImplicitRoleOwnerOnly,
+		OwnerTeamImplicitCapabilitiesMode:        ImplicitCapsFullManager,
+		AutoSyncDepartmentRulesOnOwnerTeamChange: OwnerChangeSyncAddNew,
+		TeamRuleDefaultIncludeSubteams:           true,
+		SubteamRoleInheritanceMode:               SubteamRolePreserveMemberRole,
+		AutoProvisionDepartmentSpaceRules:        true,
+		DefaultDepartmentMemberPreset:            "editor",
+		MaxTemporaryRuleDays:                     90,
+		ExpiredRuleCleanupEnabled:                true,
+		ExpiredRuleCleanupIntervalMinutes:        60,
+	}
+}
+
+func normalizeImplicitRoleScope(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case ImplicitRoleManagerAndAbove:
+		return ImplicitRoleManagerAndAbove
+	default:
+		return ImplicitRoleOwnerOnly
+	}
+}
+
+func normalizeImplicitCapsMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case ImplicitCapsGovernanceOnly:
+		return ImplicitCapsGovernanceOnly
+	default:
+		return ImplicitCapsFullManager
+	}
+}
+
+func normalizeOwnerChangeSyncMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case OwnerChangeSyncReplaceOld:
+		return OwnerChangeSyncReplaceOld
+	case OwnerChangeSyncNone:
+		return OwnerChangeSyncNone
+	default:
+		return OwnerChangeSyncAddNew
 	}
 }
 
@@ -97,6 +145,30 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "protectLastSpaceManager", Type: runtimecfg.TypeBool, Default: def.ProtectLastSpaceManager, HotReload: true, DescriptionKey: "acl.cfg_protect_last_space_manager"},
 			{Key: "enforceHierarchyGuard", Type: runtimecfg.TypeBool, Default: def.EnforceHierarchyGuard, HotReload: true, DescriptionKey: "acl.cfg_enforce_hierarchy_guard"},
 			{Key: "ownerTeamManagerImplicitManage", Type: runtimecfg.TypeBool, Default: def.OwnerTeamManagerImplicitManage, HotReload: true, DescriptionKey: "acl.cfg_owner_team_manager_implicit_manage"},
+			{
+				Key:            "ownerTeamImplicitRoleScope",
+				Type:           runtimecfg.TypeString,
+				Default:        def.OwnerTeamImplicitRoleScope,
+				Enum:           []string{ImplicitRoleOwnerOnly, ImplicitRoleManagerAndAbove},
+				HotReload:      true,
+				DescriptionKey: "acl.cfg_owner_team_implicit_role_scope",
+			},
+			{
+				Key:            "ownerTeamImplicitCapabilitiesMode",
+				Type:           runtimecfg.TypeString,
+				Default:        def.OwnerTeamImplicitCapabilitiesMode,
+				Enum:           []string{ImplicitCapsFullManager, ImplicitCapsGovernanceOnly},
+				HotReload:      true,
+				DescriptionKey: "acl.cfg_owner_team_implicit_capabilities_mode",
+			},
+			{
+				Key:            "autoSyncDepartmentRulesOnOwnerTeamChange",
+				Type:           runtimecfg.TypeString,
+				Default:        def.AutoSyncDepartmentRulesOnOwnerTeamChange,
+				Enum:           []string{OwnerChangeSyncAddNew, OwnerChangeSyncReplaceOld, OwnerChangeSyncNone},
+				HotReload:      true,
+				DescriptionKey: "acl.cfg_auto_sync_department_rules_on_owner_team_change",
+			},
 			{Key: "teamRuleDefaultIncludeSubteams", Type: runtimecfg.TypeBool, Default: def.TeamRuleDefaultIncludeSubteams, HotReload: true, DescriptionKey: "acl.cfg_team_rule_default_include_subteams"},
 			{
 				Key:            "subteamRoleInheritanceMode",
@@ -139,26 +211,32 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Policy {
 		EnforceDelegationSuperset:         def.EnforceDelegationSuperset,
 		ProtectLastSpaceManager:           def.ProtectLastSpaceManager,
 		EnforceHierarchyGuard:             def.EnforceHierarchyGuard,
-		OwnerTeamManagerImplicitManage:    def.OwnerTeamManagerImplicitManage,
-		TeamRuleDefaultIncludeSubteams:    def.TeamRuleDefaultIncludeSubteams,
-		SubteamRoleInheritanceMode:        def.SubteamRoleInheritanceMode,
-		AutoProvisionDepartmentSpaceRules: def.AutoProvisionDepartmentSpaceRules,
-		DefaultDepartmentMemberPreset:     def.DefaultDepartmentMemberPreset,
-		MaxTemporaryRuleDays:              def.MaxTemporaryRuleDays,
-		ExpiredRuleCleanupEnabled:         def.ExpiredRuleCleanupEnabled,
-		ExpiredRuleCleanupIntervalMinutes: def.ExpiredRuleCleanupIntervalMinutes,
+		OwnerTeamManagerImplicitManage:           def.OwnerTeamManagerImplicitManage,
+		OwnerTeamImplicitRoleScope:               def.OwnerTeamImplicitRoleScope,
+		OwnerTeamImplicitCapabilitiesMode:        def.OwnerTeamImplicitCapabilitiesMode,
+		AutoSyncDepartmentRulesOnOwnerTeamChange: def.AutoSyncDepartmentRulesOnOwnerTeamChange,
+		TeamRuleDefaultIncludeSubteams:           def.TeamRuleDefaultIncludeSubteams,
+		SubteamRoleInheritanceMode:               def.SubteamRoleInheritanceMode,
+		AutoProvisionDepartmentSpaceRules:        def.AutoProvisionDepartmentSpaceRules,
+		DefaultDepartmentMemberPreset:            def.DefaultDepartmentMemberPreset,
+		MaxTemporaryRuleDays:                     def.MaxTemporaryRuleDays,
+		ExpiredRuleCleanupEnabled:                def.ExpiredRuleCleanupEnabled,
+		ExpiredRuleCleanupIntervalMinutes:        def.ExpiredRuleCleanupIntervalMinutes,
 	})
 	if err != nil {
 		return def
 	}
 	out := Policy{
-		EnableRolePrincipals:              loaded.EnableRolePrincipals,
-		EnableOrgCeilingsOnACL:            loaded.EnableOrgCeilingsOnACL,
-		EnforceDelegationSuperset:         loaded.EnforceDelegationSuperset,
-		ProtectLastSpaceManager:           loaded.ProtectLastSpaceManager,
-		EnforceHierarchyGuard:             loaded.EnforceHierarchyGuard,
-		OwnerTeamManagerImplicitManage:    loaded.OwnerTeamManagerImplicitManage,
-		TeamRuleDefaultIncludeSubteams:    loaded.TeamRuleDefaultIncludeSubteams,
+		EnableRolePrincipals:                     loaded.EnableRolePrincipals,
+		EnableOrgCeilingsOnACL:                   loaded.EnableOrgCeilingsOnACL,
+		EnforceDelegationSuperset:                loaded.EnforceDelegationSuperset,
+		ProtectLastSpaceManager:                  loaded.ProtectLastSpaceManager,
+		EnforceHierarchyGuard:                    loaded.EnforceHierarchyGuard,
+		OwnerTeamManagerImplicitManage:           loaded.OwnerTeamManagerImplicitManage,
+		OwnerTeamImplicitRoleScope:               normalizeImplicitRoleScope(loaded.OwnerTeamImplicitRoleScope),
+		OwnerTeamImplicitCapabilitiesMode:        normalizeImplicitCapsMode(loaded.OwnerTeamImplicitCapabilitiesMode),
+		AutoSyncDepartmentRulesOnOwnerTeamChange: normalizeOwnerChangeSyncMode(loaded.AutoSyncDepartmentRulesOnOwnerTeamChange),
+		TeamRuleDefaultIncludeSubteams:           loaded.TeamRuleDefaultIncludeSubteams,
 		SubteamRoleInheritanceMode:        normalizeSubteamRoleMode(loaded.SubteamRoleInheritanceMode),
 		AutoProvisionDepartmentSpaceRules: loaded.AutoProvisionDepartmentSpaceRules,
 		DefaultDepartmentMemberPreset:     normalizeDefaultMemberPreset(loaded.DefaultDepartmentMemberPreset),

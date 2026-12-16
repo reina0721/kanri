@@ -2383,11 +2383,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List all spaces across the organization for administrators */
+        /** List all spaces across the organization for administrators with server-side status, ownership, team, and governance health filters */
         get: operations["adminListSpaces"];
         put?: never;
         /** Create a new knowledge space from the admin console, optionally scaffolded from a blueprint */
         post: operations["adminCreateSpace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/spaces/governance-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Summarize organization-wide space ownership distribution, public-open count, and orphan/warning governance health */
+        get: operations["adminSpaceGovernanceSummary"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12995,6 +13012,10 @@ export interface operations {
                 /** @description Optional case-insensitive substring filter matching space name */
                 q?: string;
                 includeArchived?: boolean;
+                status?: "all" | "active" | "archived";
+                ownership?: "all" | "department" | "co_governed" | "independent";
+                health?: "all" | "healthy" | "needs_attention" | "orphan" | "warning";
+                ownerTeamId?: string;
                 page?: number;
                 pageSize?: number;
             };
@@ -13004,7 +13025,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Organization-wide space inventory */
+            /** @description Organization-wide space inventory with hydrated owner/co-owner teams */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13030,6 +13051,38 @@ export interface operations {
                 content?: never;
             };
             409: components["responses"]["Error"];
+        };
+    };
+    adminSpaceGovernanceSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Space governance health summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            totalActive: number;
+                            departmentOwned: number;
+                            coGoverned: number;
+                            independent: number;
+                            publicOpen: number;
+                            orphanCount: number;
+                            warningCount: number;
+                            needsAttention: number;
+                        };
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
         };
     };
     previewSpaceWatermark: {

@@ -65,16 +65,30 @@ export function SpaceSwitcher() {
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
+  const [ownershipMode, setOwnershipMode] = useState<'department' | 'co_governed' | 'independent'>(
+    'independent',
+  )
   const [ownerTeamId, setOwnerTeamId] = useState('')
+  const [coOwnerTeamIds, setCoOwnerTeamIds] = useState<string[]>([])
   const [ownerTeamMemberPreset, setOwnerTeamMemberPreset] = useState('')
+  const [publicAccessPreset, setPublicAccessPreset] = useState('none')
   const [watermarkEnabled, setWatermarkEnabled] = useState(false)
   const [blueprints, setBlueprints] = useState<SpaceBlueprint[]>([])
   const [blueprintId, setBlueprintId] = useState('')
   const [creating, setCreating] = useState(false)
   const managedTeams = createPolicy?.managedTeams ?? []
+  const canCoGovern =
+    managedTeams.length > 1 &&
+    (Boolean(createPolicy?.isAdminWriter) || createPolicy?.allowCrossDepartmentSpaces !== false)
 
   useEffect(() => {
     if (!createOpen) return
+    setPublicAccessPreset(createPolicy?.defaultPublicAccessPreset || 'none')
+    if (managedTeams.length === 0) {
+      setOwnershipMode('independent')
+    } else if (ownershipMode === 'independent' && !ownerTeamId && coOwnerTeamIds.length === 0) {
+      setOwnershipMode('department')
+    }
     const ctrl = new AbortController()
     templatesAPI
       .listSpaceBlueprints(ctrl.signal)
@@ -85,7 +99,8 @@ export function SpaceSwitcher() {
         if (!ctrl.signal.aborted) setBlueprints([])
       })
     return () => ctrl.abort()
-  }, [createOpen])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createOpen, createPolicy?.defaultPublicAccessPreset, managedTeams.length])
 
   const handleSelectSpace = (spaceId: string) => {
     setActiveSpaceId(spaceId)
@@ -97,13 +112,29 @@ export function SpaceSwitcher() {
     if (!name.trim() || !slug.trim()) return
     setCreating(true)
     try {
+      const effectiveOwnerTeamId =
+        ownershipMode === 'department' || ownershipMode === 'co_governed'
+          ? ownerTeamId || undefined
+          : undefined
+      const effectiveCoOwnerIds =
+        ownershipMode === 'co_governed'
+          ? coOwnerTeamIds.filter((id) => id && id !== effectiveOwnerTeamId)
+          : undefined
+      const hasSteward =
+        Boolean(effectiveOwnerTeamId) || (effectiveCoOwnerIds?.length ?? 0) > 0
+
       const created = await spacesAPI.createSpace({
         name: name.trim(),
         slug: slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-'),
         description: description.trim() || undefined,
-        ownerTeamId: ownerTeamId || undefined,
+        ownerTeamId: effectiveOwnerTeamId,
+        coOwnerTeamIds:
+          effectiveCoOwnerIds && effectiveCoOwnerIds.length > 0 ? effectiveCoOwnerIds : undefined,
         ownerTeamMemberPreset:
-          ownerTeamId && ownerTeamMemberPreset ? ownerTeamMemberPreset : undefined,
+          hasSteward && ownerTeamMemberPreset ? ownerTeamMemberPreset : undefined,
+        publicAccessPreset: publicAccessPreset && publicAccessPreset !== 'none'
+          ? publicAccessPreset
+          : undefined,
         watermarkEnabled,
         blueprintId: blueprintId || undefined,
       })
@@ -114,7 +145,9 @@ export function SpaceSwitcher() {
       setSlug('')
       setDescription('')
       setOwnerTeamId('')
+      setCoOwnerTeamIds([])
       setOwnerTeamMemberPreset('')
+      setPublicAccessPreset(createPolicy?.defaultPublicAccessPreset || 'none')
       setWatermarkEnabled(false)
       setBlueprintId('')
       toast.success(t('space.created'))
@@ -127,13 +160,13 @@ export function SpaceSwitcher() {
   }
 
   return (
-    <div className="border-b px-3 py-2.5">
-      <div className="flex items-center gap-1.5">
+    <div className="border-b px-2.5 py-2.5">
+      <div className="flex items-center gap-1">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               variant="outline"
-              className="h-9 flex-1 justify-between px-2.5 text-left font-medium"
+              className="h-9 min-w-0 flex-1 justify-between px-2 text-left font-medium"
               data-testid="space-switcher-trigger"
             >
               <span className="flex min-w-0 items-center gap-2">
@@ -165,15 +198,38 @@ export function SpaceSwitcher() {
                 className="cursor-pointer justify-between gap-2"
                 data-testid={`space-item-${space.slug}`}
               >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate">{space.name}</span>
-                  {space.archivedAt && (
-                    <span className="rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
-                      {t('spaceSettings.archivedBadge')}
-                    </span>
-                  )}
-                  {space.watermarkEnabled && (
-                    <ShieldCheck className="size-3.5 shrink-0 text-amber-600" />
+                <div className="flex min-w-0 flex-col">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate">{space.name}</span>
+                    {space.archivedAt && (
+                      <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+                        {t('spaceSettings.archivedBadge')}
+                      </span>
+                    )}
+                    {space.watermarkEnabled && (
+                      <ShieldCheck className="size-3.5 shrink-0 text-amber-600" />
+                    )}
+                  </div>
+                  {(space.ownerTeamName ||
+                    (space.coOwnerTeamNames?.length ?? 0) > 0 ||
+                    (space.publicAccessLevel && space.publicAccessLevel !== 'none')) && (
+                    <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                      {space.ownerTeamName && (
+                        <span className="truncate max-w-[120px]">{space.ownerTeamName}</span>
+                      )}
+                      {(space.coOwnerTeamNames?.length ?? 0) > 0 && (
+                        <span className="rounded bg-primary/10 px-1 text-primary">
+                          +{space.coOwnerTeamNames!.length} {t('space.coGovernedShort')}
+                        </span>
+                      )}
+                      {space.publicAccessLevel && space.publicAccessLevel !== 'none' && (
+                        <span className="rounded bg-emerald-500/15 px-1 text-emerald-700 dark:text-emerald-300">
+                          {t(`space.publicAccessShort.${space.publicAccessLevel}`, {
+                            defaultValue: t('space.publicAccessShort.viewer'),
+                          })}
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
                 {activeSpace?.spaceId === space.spaceId && (
@@ -214,7 +270,7 @@ export function SpaceSwitcher() {
             <Button
               variant="ghost"
               size="icon"
-              className="h-9 w-9 shrink-0"
+              className="h-8 w-8 shrink-0"
               title={t('nav.spaceSettings')}
               onClick={() => navigate(`/s/${activeSpace.spaceId}/settings`)}
               data-testid="space-settings-button"
@@ -224,7 +280,7 @@ export function SpaceSwitcher() {
             <Button
               variant="ghost"
               size="icon"
-              className="h-9 w-9 shrink-0"
+              className="h-8 w-8 shrink-0"
               title={t('nav.spaceAcl')}
               onClick={() => openAcl(activeSpace.spaceId, null)}
               data-testid="space-acl-button"
@@ -249,7 +305,7 @@ export function SpaceSwitcher() {
 
       {canCreateSpace && (
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{t('space.createTitle')}</DialogTitle>
           </DialogHeader>
@@ -294,27 +350,111 @@ export function SpaceSwitcher() {
               />
             </div>
             {managedTeams.length > 0 && (
-              <div className="space-y-2.5 rounded-lg border bg-muted/20 p-3">
-                <div className="space-y-1">
-                  <Label htmlFor="space-owner-team" className="text-xs">
-                    {t('space.ownerTeamLabel')}
-                  </Label>
-                  <select
-                    id="space-owner-team"
-                    value={ownerTeamId}
-                    onChange={(e) => setOwnerTeamId(e.target.value)}
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                    data-testid="space-owner-team-select"
-                  >
-                    <option value="">{t('space.ownerTeamIndependent')}</option>
-                    {managedTeams.map((tm) => (
-                      <option key={tm.teamId} value={tm.teamId}>
-                        {tm.name}
-                      </option>
-                    ))}
-                  </select>
+              <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">{t('space.ownershipSectionTitle')}</Label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'department', label: t('space.ownershipModes.department'), show: true },
+                        {
+                          id: 'co_governed',
+                          label: t('space.ownershipModes.co_governed'),
+                          show: canCoGovern,
+                        },
+                        { id: 'independent', label: t('space.ownershipModes.independent'), show: true },
+                      ] as const
+                    )
+                      .filter((m) => m.show)
+                      .map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setOwnershipMode(m.id)}
+                          data-testid={`space-ownership-mode-${m.id}`}
+                          className={`rounded-md border px-2 py-1.5 text-xs font-medium transition-colors ${
+                            ownershipMode === m.id
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-input bg-background text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                  </div>
                 </div>
-                {ownerTeamId && (
+
+                {(ownershipMode === 'department' || ownershipMode === 'co_governed') && (
+                  <div className="space-y-1">
+                    <Label htmlFor="space-owner-team" className="text-xs">
+                      {t('space.ownerTeamLabel')}
+                    </Label>
+                    <select
+                      id="space-owner-team"
+                      value={ownerTeamId}
+                      onChange={(e) => setOwnerTeamId(e.target.value)}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                      data-testid="space-owner-team-select"
+                    >
+                      <option value="">{t('space.selectOwnerTeamPlaceholder')}</option>
+                      {managedTeams.map((tm) => (
+                        <option key={tm.teamId} value={tm.teamId}>
+                          {tm.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {ownershipMode === 'co_governed' && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">{t('space.coOwnerTeamsLabel')}</Label>
+                    <div
+                      className="max-h-32 space-y-1 overflow-y-auto rounded-md border bg-background p-2"
+                      data-testid="space-co-owner-teams-list"
+                    >
+                      {managedTeams
+                        .filter((tm) => tm.teamId !== ownerTeamId)
+                        .map((tm) => {
+                          const checked = coOwnerTeamIds.includes(tm.teamId)
+                          return (
+                            <label
+                              key={tm.teamId}
+                              className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-muted/50"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setCoOwnerTeamIds((prev) =>
+                                    checked
+                                      ? prev.filter((id) => id !== tm.teamId)
+                                      : [...prev, tm.teamId],
+                                  )
+                                }
+                                data-testid={`space-co-owner-team-${tm.teamId}`}
+                                className="h-3.5 w-3.5 rounded border-input accent-primary"
+                              />
+                              <span className="truncate">{tm.name}</span>
+                            </label>
+                          )
+                        })}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      {t('space.coOwnerTeamsHint')}
+                    </p>
+                  </div>
+                )}
+
+                {ownershipMode === 'independent' && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                    {t('space.independentRiskHint')}
+                  </p>
+                )}
+
+                {((ownershipMode === 'department' && ownerTeamId) ||
+                  (ownershipMode === 'co_governed' &&
+                    (ownerTeamId || coOwnerTeamIds.length > 0))) && (
                   <div className="space-y-1">
                     <Label htmlFor="space-owner-preset" className="text-xs">
                       {t('space.ownerTeamMemberPresetLabel')}
@@ -338,6 +478,24 @@ export function SpaceSwitcher() {
                 )}
               </div>
             )}
+
+            <div className="space-y-1.5 rounded-lg border bg-muted/10 p-3">
+              <Label htmlFor="space-public-access" className="text-xs font-medium">
+                {t('space.publicAccessLabel')}
+              </Label>
+              <select
+                id="space-public-access"
+                value={publicAccessPreset}
+                onChange={(e) => setPublicAccessPreset(e.target.value)}
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                data-testid="space-public-access-select"
+              >
+                <option value="none">{t('space.publicAccess.none')}</option>
+                <option value="viewer">{t('space.publicAccess.viewer')}</option>
+                <option value="reader">{t('space.publicAccess.reader')}</option>
+              </select>
+              <p className="text-[11px] text-muted-foreground">{t('space.publicAccessHint')}</p>
+            </div>
             {blueprints.length > 0 && (
               <div className="space-y-1.5">
                 <Label htmlFor="space-blueprint" className="flex items-center gap-1.5">

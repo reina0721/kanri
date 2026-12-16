@@ -395,7 +395,12 @@
       "softDeleteLabel": "完成後將帳號移入回收站（軟刪除）",
       "softDeleteDesc": "帳號將進入回收站保留期，到期前仍可一鍵還原。",
       "softDeleteDone": "帳號已移入回收站",
-      "retryFailed": "僅重試失敗步驟"
+      "retryFailed": "僅重試失敗步驟",
+      "transferScopeLabel": "空間移交範圍",
+      "transferScopeIndependent": "僅移交獨立空間（部門空間由部門持續承接，建議）",
+      "transferScopeAll": "移交名下全部空間（含部門空間）",
+      "unmanagedSpacesWarning": "偵測到 {{count}} 個空間在撤銷直授規則後可能缺少活躍管理員，建議立即前往空間治理頁指派新負責人或關聯歸屬部門。",
+      "openNeedsAttentionSpaces": "前往處理待關注空間"
     },
     "mfaCol": "MFA 狀態",
     "statusMfaEnabled": "已啟用 MFA",
@@ -547,7 +552,10 @@
       "memorialized": "處於紀念保護狀態的帳號需先解除保護後才可永久刪除。",
       "handoverRecommended": "該使用者名下仍有空間或文件，建議刪除前先完成資產交接。",
       "directReports": "直屬下屬",
-      "leadTeams": "負責部門"
+      "leadTeams": "負責部門",
+      "ownedIndependentSpaces": "名下獨立空間",
+      "ownedDepartmentSpaces": "名下部門空間",
+      "soleOwnerTeams": "唯一負責部門"
     },
     "pagination": {
       "page": "頁"
@@ -584,7 +592,8 @@
       "includeNodesHint": "更新節點所有者中繼資料，避免離職刪除後產生孤兒資產。",
       "confirm": "確認交接",
       "success": "資產交接完成：共轉移 {{spaces}} 個空間與 {{nodes}} 個文件/檔案。"
-    }
+    },
+    "banned": "已封鎖"
   },
   "teams": {
     "title": "組織架構與部門團隊",
@@ -674,7 +683,13 @@
     "deleteImpactRbac": "RBAC 綁定",
     "deleteImpactAcl": "ACL 規則",
     "deleteBlockedHasChildren": "請先遷移或刪除所有下級子部門後再刪除此節點。",
-    "scpQuickPresets": "常用紅線"
+    "scpQuickPresets": "常用紅線",
+    "ownedSpacesTitle": "歸屬與聯合共治的資料空間 ({{count}})",
+    "ownedSpacePrimaryBadge": "主歸屬",
+    "ownedSpaceCoGovernedBadge": "聯合共治",
+    "deleteImpactSpaces": "歸屬 / 共治空間",
+    "deleteSpacesEscalationHint": "刪除部門後，其歸屬空間將依執行設定 library.spaces.onOwnerTeamDeleted 策略自動處置（預設上移至上級部門）。",
+    "deleteBlockedHasSpaces": "目前策略已阻止刪除仍有相關聯空間的部門，請先遷移或解綁空間。"
   },
   "spaces": {
     "title": "資料空間治理",
@@ -795,8 +810,88 @@
       "currentRulesTitle": "目前已生效的空間存取規則 ({{count}})",
       "defaultDenyHint": "預設拒絕：未授權人員不可見",
       "emptyRules": "尚無空間存取規則，請從上方新增管理員或唯讀成員。",
-      "quickExplainTitle": "5 秒權限測算（驗證任意員工最終權限）"
-    }
+      "quickExplainTitle": "5 秒權限測算（驗證任意員工最終權限）",
+      "coGovernedHint": "跨部門聯合共治空間（共治部門：{{teams}}）· 各共治部門及上級部門擁有者皆擁有兜底治理權，成員與全員存取權限由下方規則統一控制。",
+      "coOwnerTeamsList": "共治部門：{{teams}}",
+      "quickPublicTitle": "全員開放快捷開關",
+      "quickPublicDesc": "與歸屬部門相互獨立，直接同步為空間根目錄的「所有已登入員工」ACL 規則。"
+    },
+    "deletedAccountFallback": "歷史建立者（已離職）",
+    "coGoverningShort": "共治",
+    "ownershipFilterLabel": "歸屬類型",
+    "ownershipFilters": {
+      "all": "全部歸屬",
+      "department": "部門專屬",
+      "co_governed": "跨部門共治",
+      "independent": "獨立空間"
+    },
+    "healthFilterLabel": "治理健康度",
+    "healthFilters": {
+      "all": "全部狀態",
+      "needs_attention": "待關注（無主/風險）",
+      "orphan": "無主空間",
+      "warning": "治理風險"
+    },
+    "health": {
+      "orphanBadge": "無主待接管",
+      "warningBadge": "治理預警",
+      "summaryAlert": "目前有 {{orphan}} 個無主空間、{{warning}} 個治理預警空間需要關注（共 {{total}} 個空間）。",
+      "filterNeedsAttentionBtn": "僅看待關注空間",
+      "showAllBtn": "檢視全部",
+      "orphanBannerTitle": "空間治理異常：無活躍管理者",
+      "warningBannerTitle": "空間治理提醒",
+      "issues": {
+        "owner_account_deleted": "建立者帳號已刪除",
+        "owner_account_banned": "建立者帳號已封鎖",
+        "owner_account_suspended": "建立者帳號已停用",
+        "owner_account_deactivating": "建立者帳號註銷冷靜期中",
+        "owner_account_anonymized": "建立者帳號已匿名註銷",
+        "dangling_owner_team": "關聯歸屬部門已不存在",
+        "owner_team_no_owner": "歸屬部門目前無在職擁有者",
+        "department_space_no_team_acl": "歸屬部門尚未設定團隊 ACL 存取規則",
+        "no_active_manager": "目前無任何活躍管理員可管理此空間"
+      }
+    },
+    "publicAccess": {
+      "none": "不對外全員開放（僅授權成員/部門）",
+      "viewer": "全員僅線上檢視（建議 · 防下載）",
+      "reader": "全員瀏覽與下載",
+      "editor": "全員可協作編輯"
+    },
+    "publicAccessShort": {
+      "viewer": "全員僅檢視",
+      "reader": "全員可下載",
+      "editor": "全員可編輯"
+    },
+    "publicAccessLabel": "全員存取範圍（選填）",
+    "ownershipSectionTitle": "1. 歸屬與管理權（誰來負責空間）",
+    "ownershipSectionDesc": "決定由哪個部門或多個部門長期承接此空間的治理兜底權，與全員是否可見相互獨立。",
+    "ownershipModes": {
+      "department": "部門專屬",
+      "co_governed": "跨部門共治",
+      "independent": "獨立空間"
+    },
+    "selectOwnerTeamPlaceholder": "搜尋並選擇主歸屬部門...",
+    "coOwnerTeamsLabel": "聯合共治部門（多選）",
+    "selectCoOwnerTeamsPlaceholder": "搜尋並新增聯合共治部門...",
+    "coOwnerTeamsHint": "所有聯合共治部門及其上級部門擁有者皆自動獲得此空間的兜底治理權，不會因單一管理員離職變成無主空間。",
+    "independentRiskHint": "獨立空間未綁定任何部門。若建立者離職且未指定其他活躍管理員，空間將進入無主預警狀態，請確保至少授權其他管理員。",
+    "syncAclOnEditLabel": "歸屬部門變更時同步 ACL 規則",
+    "syncAclModes": {
+      "add_new": "為新增部門追加規則（保留原有規則，建議）",
+      "replace_old": "移除舊歸屬部門規則並為新部門產生規則",
+      "none": "僅更新歸屬中繼資料，不更動現有 ACL"
+    },
+    "audienceSectionTitle": "2. 初始開放與可見範圍（誰來看/協作）",
+    "audienceSectionDesc": "權限統一落地至空間 ACL 規則，建立後可隨時於「成員與權限」中精細調整。",
+    "extraCollaboratorTeamsLabel": "額外協作部門（選填，授予檢視/協作權限）",
+    "transferOwnerBtn": "移交負責人",
+    "transferDialogTitle": "移交空間負責人 · {{name}}",
+    "transferDialogDesc": "將空間建立者/主負責人移交給另一名在職員工，同時自動賦予其空間管理權限。",
+    "transferTargetLabel": "新負責人（僅限在職帳號）",
+    "transferKeepPreviousLabel": "原負責人保留權限",
+    "transferKeepNone": "不保留直授權限（完全移交）",
+    "transferSuccess": "空間負責人已成功移交"
   },
   "acl": {
     "title": "精細權限治理中心",
@@ -960,7 +1055,9 @@
       "any": "全部成員（擁有者 / 管理員 / 成員）",
       "manager_and_above": "部門管理員及以上（擁有者 / 管理員）",
       "owner_only": "僅部門擁有者（Owner）"
-    }
+    },
+    "spaceLevel": "空間級",
+    "nodeLevel": "目錄 / 檔案級"
   },
   "syncClients": {
     "title": "桌面同步用戶端監控",
@@ -1084,7 +1181,11 @@
       "admin_retention_write": "管理訴訟保留與 WORM 不可變策略",
       "admin_secrets_write": "輪換靜態加密金鑰信封",
       "admin_feedback_read": "檢視使用者意見回饋工單、對話與附件",
-      "admin_feedback_write": "處理、回覆、指派與刪除使用者意見回饋工單"
+      "admin_feedback_write": "處理、回覆、指派與刪除使用者意見回饋工單",
+      "admin_ai_read": "檢視 AI 知識引擎設定與任務狀態",
+      "admin_ai_write": "設定 AI 模型供應商與知識庫索引策略",
+      "admin_identity_read": "檢視企業身分來源（OIDC / SAML / SCIM）設定",
+      "admin_identity_write": "管理企業身分來源與 SCIM 自動同步設定"
     },
     "templatesTitle": "二級管理員角色範本（一鍵套用）",
     "templatesDesc": "一鍵建立或同步常用最小權限分權角色，無需逐條勾選權限碼。",
@@ -1311,8 +1412,8 @@
     "runtime": {
       "namespacesTitle": "設定命名空間",
       "namespacesDesc": "選擇模組以檢視其受 Schema 驗證的運行時熱設定",
-      "selectNamespace": "請選擇左側命名空間",
-      "selectNamespaceHint": "點擊左側任意命名空間以載入表單與歷史修訂記錄",
+      "selectNamespace": "請選擇設定命名空間",
+      "selectNamespaceHint": "選擇一個設定命名空間以載入結構化表單與歷史修訂記錄",
       "currentVersion": "目前生效版本：v{{version}}",
       "formView": "視覺化表單",
       "jsonView": "JSON 進階檢視",
@@ -1359,7 +1460,103 @@
       "diagnosticsBannerDesc": "針對 {{namespace}} 執行連線探測、浮水印預覽或推播測試。",
       "diagnosticsBannerBtn": "前往診斷面板",
       "rollbackConfirmTitle": "回滾執行期設定？",
-      "rollbackConfirmDesc": "確定將命名空間「{{namespace}}」回滾至版本 v{{version}} 嗎？此操作將立即發布新的生效版本。"
+      "rollbackConfirmDesc": "確定將命名空間「{{namespace}}」回滾至版本 v{{version}} 嗎？此操作將立即發布新的生效版本。",
+      "fieldLabels": {
+        "access_acl": {
+          "enableRolePrincipals": "允許依 RBAC 角色授予 ACL",
+          "enableOrgCeilingsOnACL": "啟用組織安全天花板 (Org SCP)",
+          "enforceDelegationSuperset": "強制不可超授驗證",
+          "protectLastSpaceManager": "反自鎖保護（最後一名管理員）",
+          "enforceHierarchyGuard": "上下級層級保護",
+          "ownerTeamManagerImplicitManage": "歸屬部門負責人隱式兜底治理",
+          "ownerTeamImplicitRoleScope": "隱式兜底治理職務範圍",
+          "ownerTeamImplicitCapabilitiesMode": "隱式兜底治理能力檔位",
+          "autoSyncDepartmentRulesOnOwnerTeamChange": "變更歸屬部門時自動同步 ACL",
+          "teamRuleDefaultIncludeSubteams": "部門規則預設包含子部門",
+          "subteamRoleInheritanceMode": "子部門職級繼承模式",
+          "autoProvisionDepartmentSpaceRules": "建庫自動產生部門初始 ACL",
+          "defaultDepartmentMemberPreset": "歸屬部門成員預設權限範本",
+          "maxTemporaryRuleDays": "臨時權限最大有效天數",
+          "expiredRuleCleanupEnabled": "啟用過期 ACL 自動清理",
+          "expiredRuleCleanupIntervalMinutes": "過期 ACL 清理週期（分鐘）"
+        },
+        "library_spaces": {
+          "maxSpacesPerUser": "個人最多可建未封存空間數",
+          "allowTeamOwnersCreateSpaces": "允許部門擁有者工作區建庫",
+          "allowCrossDepartmentSpaces": "允許建立跨部門聯合共治空間",
+          "onOwnerTeamDeleted": "刪除歸屬部門時的空間處置策略",
+          "defaultPublicAccessPreset": "新建空間預設全員存取檔位"
+        },
+        "org_teams": {
+          "maxHierarchyDepth": "組織樹最大巢狀層級",
+          "maxReportingDepth": "彙報鏈最大深度",
+          "maxBatchMembers": "單次批次調整成員上限",
+          "allowTeamManagerSelfService": "允許部門負責人自管成員",
+          "inheritManagementToSubteams": "上級負責人自動管理子部門",
+          "ancestorManagerCanManageSubteams": "上級管理員可管理子部門普通成員",
+          "protectLastTeamOwner": "保護部門最後一名擁有者",
+          "defaultMemberRole": "新成員預設部門職級",
+          "clearLeadAndPromoteReportsOnRemoveAll": "離職清空負責部門主管並提級彙報線"
+        }
+      },
+      "fieldDescs": {
+        "access_acl": {
+          "ownerTeamImplicitRoleScope": "決定歸屬/共治部門及上級中，是僅部門擁有者（owner）或部門管理員及以上（manager_and_above）獲得隱式兜底治理權。",
+          "ownerTeamImplicitCapabilitiesMode": "full_manager 賦予完整空間管理權（離職接管可直接再授權編輯與下載）；governance_only 僅授予瀏覽/預覽/歷史/管理權限。",
+          "autoSyncDepartmentRulesOnOwnerTeamChange": "編輯空間調整歸屬或共治部門時的預設 ACL 同步行為。",
+          "defaultDepartmentMemberPreset": "建立部門空間時自動為該部門成員產生的預設存取範本（none 表示僅保留部門擁有者管理規則）。"
+        },
+        "library_spaces": {
+          "allowCrossDepartmentSpaces": "允許非超管在建庫或編輯時指定多個管轄部門聯合共治；平台超管始終可指定任意部門。",
+          "onOwnerTeamDeleted": "刪除仍有歸屬/共治空間的部門時，自動上移至上級部門、解綁為獨立空間或阻止刪除。",
+          "defaultPublicAccessPreset": "新建空間未明確指定全員存取時的預設檔位。"
+        },
+        "org_teams": {
+          "clearLeadAndPromoteReportsOnRemoveAll": "執行離職移出全部部門時，同步清除其審批主管掛名並將直屬下級彙報線自動上提至其原上級。"
+        }
+      },
+      "enumOptions": {
+        "ownerTeamImplicitRoleScope": {
+          "owner_only": "僅部門擁有者 (owner_only)",
+          "manager_and_above": "部門管理員及以上 (manager_and_above)"
+        },
+        "ownerTeamImplicitCapabilitiesMode": {
+          "full_manager": "完整空間管理員權限 (full_manager)",
+          "governance_only": "僅治理檢視與權限管理 (governance_only)"
+        },
+        "autoSyncDepartmentRulesOnOwnerTeamChange": {
+          "add_new": "追加新部門規則 (add_new)",
+          "replace_old": "替換舊部門規則 (replace_old)",
+          "none": "不同步 (none)"
+        },
+        "subteamRoleInheritanceMode": {
+          "preserve_member_role": "保留子部門真實職級 (preserve_member_role)",
+          "flatten_to_member": "統一降級為普通成員 (flatten_to_member)"
+        },
+        "defaultDepartmentMemberPreset": {
+          "editor": "線上協作編輯 (editor)",
+          "sync_editor": "桌面同步編輯 (sync_editor)",
+          "contributor_append": "僅可上傳新資料 (contributor_append)",
+          "reader": "瀏覽與下載 (reader)",
+          "viewer": "僅線上檢視 (viewer)",
+          "none": "不自動授予普通成員 (none)"
+        },
+        "onOwnerTeamDeleted": {
+          "detach_to_parent": "上移歸屬至上級部門 (detach_to_parent)",
+          "detach": "解綁為獨立空間 (detach)",
+          "block": "阻止刪除部門 (block)"
+        },
+        "defaultPublicAccessPreset": {
+          "none": "不對外全員開放 (none)",
+          "viewer": "全員僅線上檢視 (viewer)",
+          "reader": "全員瀏覽與下載 (reader)"
+        },
+        "defaultMemberRole": {
+          "member": "普通成員 (member)",
+          "manager": "部門管理員 (manager)",
+          "owner": "部門擁有者 (owner)"
+        }
+      }
     },
     "flags": {
       "descPlaceholder": "開關用途說明（選填）",

@@ -66,6 +66,8 @@ export function OffboardDialog({
   const [remoteWipe, setRemoteWipe] = useState(false)
   const [transferTargetId, setTransferTargetId] = useState('')
   const [transferTargetLabel, setTransferTargetLabel] = useState('')
+  const [transferScope, setTransferScope] = useState<'independent_only' | 'all'>('independent_only')
+  const [unmanagedSpaceIds, setUnmanagedSpaceIds] = useState<string[]>([])
   const [alsoSoftDelete, setAlsoSoftDelete] = useState(false)
   const [running, setRunning] = useState(false)
   const [finished, setFinished] = useState(false)
@@ -81,6 +83,8 @@ export function OffboardDialog({
       setRemoteWipe(false)
       setTransferTargetId('')
       setTransferTargetLabel('')
+      setTransferScope('independent_only')
+      setUnmanagedSpaceIds([])
       setAlsoSoftDelete(false)
       setFinished(false)
       setSteps(buildSteps(false, false))
@@ -155,6 +159,7 @@ export function OffboardDialog({
           targetAccountId: transferTargetId,
           keepPreviousAs: 'none',
           includeNodes: true,
+          scope: transferScope,
         })
         updateStep(
           'transfer',
@@ -240,6 +245,7 @@ export function OffboardDialog({
       try {
         const res = await adminAPI.revokeAllUserDirectACL(user.accountId)
         revokedRules = res.revokedCount
+        setUnmanagedSpaceIds(res.unmanagedSpaceIds ?? [])
         updateStep('acl', 'done', t('users.offboardWizard.aclDone', { count: res.revokedCount }))
       } catch (err) {
         hasError = true
@@ -297,20 +303,40 @@ export function OffboardDialog({
                   />
                 </div>
                 {canWriteSpaces && (
-                  <div className='space-y-1'>
-                    <Label>{t('users.offboardWizard.transferLabel')}</Label>
-                    <RemoteEntityCombobox
-                      queryKeyPrefix={`offboard-transfer-${user?.accountId ?? 'none'}`}
-                      fetchPage={fetchTargetUsers}
-                      value={transferTargetId}
-                      selectedLabel={transferTargetLabel}
-                      onChange={(val, opt) => {
-                        setTransferTargetId(val)
-                        setTransferTargetLabel(opt?.label ?? '')
-                      }}
-                      placeholder={t('users.offboardWizard.transferPlaceholder')}
-                      testId='offboard-transfer-target'
-                    />
+                  <div className='space-y-2'>
+                    <div className='space-y-1'>
+                      <Label>{t('users.offboardWizard.transferLabel')}</Label>
+                      <RemoteEntityCombobox
+                        queryKeyPrefix={`offboard-transfer-${user?.accountId ?? 'none'}`}
+                        fetchPage={fetchTargetUsers}
+                        value={transferTargetId}
+                        selectedLabel={transferTargetLabel}
+                        onChange={(val, opt) => {
+                          setTransferTargetId(val)
+                          setTransferTargetLabel(opt?.label ?? '')
+                        }}
+                        placeholder={t('users.offboardWizard.transferPlaceholder')}
+                        testId='offboard-transfer-target'
+                      />
+                    </div>
+                    {transferTargetId && (
+                      <div className='space-y-1'>
+                        <Label className='text-xs'>{t('users.offboardWizard.transferScopeLabel')}</Label>
+                        <select
+                          value={transferScope}
+                          onChange={(e) =>
+                            setTransferScope(e.target.value as 'independent_only' | 'all')
+                          }
+                          className='flex h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs'
+                          data-testid='offboard-transfer-scope'
+                        >
+                          <option value='independent_only'>
+                            {t('users.offboardWizard.transferScopeIndependent')}
+                          </option>
+                          <option value='all'>{t('users.offboardWizard.transferScopeAll')}</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
                 )}
                 <div className='flex items-center justify-between gap-3 rounded-md border border-destructive/20 bg-destructive/5 p-2.5'>
@@ -388,6 +414,24 @@ export function OffboardDialog({
               </li>
             ))}
           </ol>
+
+          {finished && unmanagedSpaceIds.length > 0 && (
+            <div
+              className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200'
+              data-testid='offboard-unmanaged-spaces-alert'
+            >
+              <span>
+                {t('users.offboardWizard.unmanagedSpacesWarning', {
+                  count: unmanagedSpaceIds.length,
+                })}
+              </span>
+              <Button asChild size='sm' variant='outline' className='h-7 text-xs'>
+                <a href='/spaces?health=needs_attention'>
+                  {t('users.offboardWizard.openNeedsAttentionSpaces')}
+                </a>
+              </Button>
+            </div>
+          )}
         </div>
 
         <DialogFooter>

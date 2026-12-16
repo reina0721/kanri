@@ -1154,10 +1154,25 @@ func (h Handlers) adminAuditUserACL(w http.ResponseWriter, r *http.Request, _ ac
 
 func (h Handlers) adminRevokeUserACL(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	accountID := strings.TrimSpace(r.PathValue("accountId"))
-	deleted, err := h.Store.RevokeDirectRulesForAccount(r.Context(), accountID, clock.Now(h.Clock).UnixMilli())
+	now := clock.Now(h.Clock).UnixMilli()
+	var (
+		deleted   int64
+		unmanaged []string
+		err       error
+	)
+	if rep, ok := h.Store.(interface {
+		RevokeDirectRulesForAccountWithReport(ctx context.Context, accountID string, now int64) (int64, []string, error)
+	}); ok {
+		deleted, unmanaged, err = rep.RevokeDirectRulesForAccountWithReport(r.Context(), accountID, now)
+	} else {
+		deleted, err = h.Store.RevokeDirectRulesForAccount(r.Context(), accountID, now)
+	}
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
+	}
+	if unmanaged == nil {
+		unmanaged = []string{}
 	}
 	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
 		Action:  auditUserRevokeAll,
@@ -1166,8 +1181,9 @@ func (h Handlers) adminRevokeUserACL(w http.ResponseWriter, r *http.Request, p a
 		Outcome: audit.Succeeded,
 	})
 	h.Responder.OK(w, r, map[string]any{
-		"accountId":    accountID,
-		"revokedCount": deleted,
+		"accountId":         accountID,
+		"revokedCount":      deleted,
+		"unmanagedSpaceIds": unmanaged,
 	})
 }
 

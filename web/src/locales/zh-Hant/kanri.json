@@ -205,7 +205,47 @@
     "ownerTeamIndependent": "獨立 / 跨部門空間（不歸屬任何部門）",
     "ownerTeamMemberPresetLabel": "自動為本部門成員設定的初始權限",
     "ownerTeamPresetDefault": "跟隨系統預設（線上協作編輯）",
-    "ownerTeamPresetNone": "不自動產生成員規則"
+    "ownerTeamPresetNone": "不自動產生成員規則",
+    "deletedAccountFallback": "歷史建立者（已離職）",
+    "coGovernedShort": "共治",
+    "ownershipSectionTitle": "歸屬與治理權（誰負責空間）",
+    "ownershipModes": {
+      "department": "部門專屬",
+      "co_governed": "跨部門共治",
+      "independent": "獨立空間"
+    },
+    "selectOwnerTeamPlaceholder": "選擇主歸屬部門...",
+    "coOwnerTeamsLabel": "聯合共治部門（多選）",
+    "coOwnerTeamsHint": "所有聯合共治部門及其上級部門擁有者皆自動獲得此空間的兜底治理權。",
+    "independentRiskHint": "獨立空間未綁定部門。若建立者離職且未指定其他活躍管理員，空間將進入無主預警狀態。",
+    "publicAccessLabel": "初始全員開放範圍（選填）",
+    "publicAccessHint": "與歸屬部門相互獨立，直接同步為空間根目錄的「所有已登入員工」ACL 規則。",
+    "publicAccess": {
+      "none": "不對外全員開放（僅授權成員/部門）",
+      "viewer": "全員僅線上檢視（建議 · 防下載）",
+      "reader": "全員瀏覽與下載",
+      "editor": "全員可協作編輯"
+    },
+    "publicAccessShort": {
+      "viewer": "全員僅檢視",
+      "reader": "全員可下載",
+      "editor": "全員可編輯"
+    },
+    "health": {
+      "orphanTitle": "空間治理異常：無活躍管理者",
+      "warningTitle": "空間治理提醒",
+      "issues": {
+        "owner_account_deleted": "建立者帳號已刪除",
+        "owner_account_banned": "建立者帳號已封鎖",
+        "owner_account_suspended": "建立者帳號已停用",
+        "owner_account_deactivating": "建立者帳號註銷冷靜期中",
+        "owner_account_anonymized": "建立者帳號已匿名註銷",
+        "dangling_owner_team": "關聯歸屬部門已不存在",
+        "owner_team_no_owner": "歸屬部門目前無在職擁有者",
+        "department_space_no_team_acl": "歸屬部門尚未設定團隊 ACL 存取規則",
+        "no_active_manager": "目前無任何活躍管理員可管理此空間"
+      }
+    }
   },
   "tree": {
     "newFolder": "新增資料夾",
@@ -608,7 +648,7 @@
       "sync_editor": "擁有線上編輯全部權限，並支援桌面用戶端雙向同步",
       "manager": "完整管理權限，含對外分享、版本還原及空間/目錄精細權限設定"
     },
-    "broadDenyConflictWarning": "注意：目前選擇包含「明確拒絕 (Deny)」能力，套用於「所有已登入員工」或寬範圍部門時會同時攔掉管理員對應能力（例如下載）。如需一般員工僅線上檢視而不影響管理員，請改選「僅線上檢視（推薦）」。",
+    "broadDenyConflictWarning": "注意：目前選擇包含顯式拒絕 (Deny) 能力。依「顯式拒絕優先」規則，套用於全員或大部門時會同時攔截管理員的對應能力；若需全員僅線上檢視且不影響管理員，請改選「僅線上檢視（建議）」。",
     "principalRole": "RBAC 角色",
     "teamRoleScopeLabel": "部門內職級範圍",
     "includeSubteamsLabel": "包含下級子部門",
@@ -618,7 +658,11 @@
       "any": "全部成員",
       "manager_and_above": "部門管理員及以上（擁有者 / 管理員）",
       "owner_only": "僅部門擁有者"
-    }
+    },
+    "selectRolePlaceholder": "選擇 RBAC 角色...",
+    "deptOwnedSpaceBanner": "部門歸屬空間（歸屬：{{team}}）· 該部門及上級部門擁有者自動擁有兜底治理權，成員與全員存取權限由下方規則控制。",
+    "coGovernedSpaceBanner": "跨部門聯合共治空間（共治部門：{{teams}}）· 各共治部門及上級部門擁有者皆擁有兜底治理權，不會因單一管理員離職變成無主空間。",
+    "independentSpaceBanner": "獨立空間 · 未綁定歸屬部門，誰來管理與誰可存取完全由下方成員與權限規則決定。"
   },
   "share": {
     "visitEnded": "本次瀏覽已結束。重新開啟將計為一次新的瀏覽。",
@@ -1286,7 +1330,17 @@
     "webhookRotateConfirmTitle": "確定要輪換 Webhook 金鑰嗎？",
     "webhookRotateConfirmDesc": "金鑰輪換後，舊金鑰將立即失效，請同步更新接收端設定。",
     "webhookDeleteConfirmTitle": "確定要刪除 Webhook「{{name}}」嗎？",
-    "webhookDeleteConfirmDesc": "此 Webhook 及其事件訂閱將被永久刪除。"
+    "webhookDeleteConfirmDesc": "此 Webhook 及其事件訂閱將被永久刪除。",
+    "stewardshipTitle": "歸屬部門與治理健康",
+    "stewardshipDesc": "管理空間的歸屬部門與跨部門聯合共治設定，與全員開放範圍相互獨立。",
+    "creatorLabel": "建立者",
+    "publicAccessStatusLabel": "全員開放狀態",
+    "syncAclLabel": "部門變更時同步 ACL",
+    "syncAclModes": {
+      "add_new": "為新增部門追加規則（保留原有規則）",
+      "replace_old": "替換舊歸屬部門規則",
+      "none": "僅更新歸屬，不改 ACL"
+    }
   },
   "myShares": {
     "lastAccessed": "最近開啟於 {{time}}",

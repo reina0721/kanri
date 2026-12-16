@@ -319,12 +319,87 @@ func TestSubteamRoleInheritanceViewerPresetAndDeptAutoProvision(t *testing.T) {
 		t.Fatalf("expected Allen member of t-tech to get editor without manage_acl, got %v", decAllenTech.Capabilities)
 	}
 
-	// Explicit "none" skips auto-provisioning.
+	// Explicit "none" skips only the regular member rule while preserving department-owner governance.
 	if err := st.InitDepartmentSpaceRules(ctx, "sp-skip", "t-tech", "none", "u-sa", 2000); err != nil {
 		t.Fatalf("InitDepartmentSpaceRules none: %v", err)
 	}
 	skipRules, _, err := st.ListTargetRules(ctx, "sp-skip", api.TargetSpace, "sp-skip")
-	if err != nil || len(skipRules) != 0 {
-		t.Fatalf("expected 0 rules when override=none, got %d err=%v", len(skipRules), err)
+	if err != nil || len(skipRules) != 1 || skipRules[0].TeamRoleScope != api.TeamRoleScopeOwnerOnly {
+		t.Fatalf("expected only 1 owner_only rule when member preset=none, got %+v err=%v", skipRules, err)
+	}
+}
+
+func TestSpaceGovernanceInitSyncSummaryAndOrphanReport(t *testing.T) {
+	ctx := t.Context()
+	ds := memstore.New("data")
+	router := memstore.NewRouter(ds, nil)
+	if err := store.Descriptor().Prepare(ctx, ds); err != nil {
+		t.Fatal(err)
+	}
+	rcfg := &stubRuntimeCfg{raw: map[string]json.RawMessage{}}
+	st, err := store.NewFull(router.For(store.OwnerID), nil, nil, rcfg, nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Atomic cross-department co-governed space + public viewer + extra shared team grant.
+	if err := st.InitSpaceGovernanceRules(ctx, store.SpaceGovernanceInitInput{
+		SpaceID:            "sp-joint",
+		StewardTeamIDs:     []string{"t-audit", "t-plan"},
+		MemberPreset:       "editor",
+		PublicAccessPreset: "viewer",
+		SharedTeamGrants: []store.InitialTeamGrant{
+			{TeamID: "t-biz", PresetKey: "reader"},
+		},
+		ActorAccountID: "u-sa",
+		Now:            1000,
+	}); err != nil {
+		t.Fatalf("InitSpaceGovernanceRules: %v", err)
+	}
+	sums, err := st.BatchSpaceGovernanceSummary(ctx, []string{"sp-joint"})
+	if err != nil {
+		t.Fatalf("BatchSpaceGovernanceSummary: %v", err)
+	}
+	sum := sums["sp-joint"]
+	if sum.AllUsersPreset != "viewer" || !slices.Contains(sum.AllUsersCapabilities, api.CapBrowse) {
+		t.Fatalf("expected all_users viewer summary, got %+v", sum)
+	}
+	if len(sum.ManagerTeamIDs) != 2 || !slices.Contains(sum.ManagerTeamIDs, "t-audit") || !slices.Contains(sum.ManagerTeamIDs, "t-plan") {
+		t.Fatalf("expected both steward teams as managers, got %+v", sum.ManagerTeamIDs)
+	}
+	if !slices.Contains(sum.TeamRuleTeamIDs, "t-biz") {
+		t.Fatalf("expected collaborator t-biz in TeamRuleTeamIDs, got %+v", sum.TeamRuleTeamIDs)
+	}
+
+	// 2. SyncSpaceStewardRules replace_old removes t-plan and seeds t-mkt.
+	if err := st.SyncSpaceStewardRules(ctx, "sp-joint", []string{"t-audit", "t-plan"}, []string{"t-audit", "t-mkt"}, "editor", "replace_old", "u-sa", 2000); err != nil {
+		t.Fatalf("SyncSpaceStewardRules: %v", err)
+	}
+	sums2, err := st.BatchSpaceGovernanceSummary(ctx, []string{"sp-joint"})
+	if err != nil {
+		t.Fatalf("BatchSpaceGovernanceSummary after sync: %v", err)
+	}
+	if slices.Contains(sums2["sp-joint"].ManagerTeamIDs, "t-plan") || !slices.Contains(sums2["sp-joint"].ManagerTeamIDs, "t-mkt") {
+		t.Fatalf("expected t-plan replaced by t-mkt, got %+v", sums2["sp-joint"].ManagerTeamIDs)
+	}
+
+	// 3. RevokeDirectRulesForAccountWithReport detects newly unmanaged space when sole direct manager leaves.
+	if err := st.InitSpaceOwner(ctx, "sp-solo", "u-rin", 3000); err != nil {
+		t.Fatalf("InitSpaceOwner: %v", err)
+	}
+	if err := st.InitSpaceGovernanceRules(ctx, store.SpaceGovernanceInitInput{
+		SpaceID:            "sp-solo",
+		PublicAccessPreset: "viewer",
+		ActorAccountID:     "u-rin",
+		Now:                3001,
+	}); err != nil {
+		t.Fatalf("InitSpaceGovernanceRules solo public: %v", err)
+	}
+	revoked, unmanaged, err := st.RevokeDirectRulesForAccountWithReport(ctx, "u-rin", 4000)
+	if err != nil {
+		t.Fatalf("RevokeDirectRulesForAccountWithReport: %v", err)
+	}
+	if revoked != 1 || !slices.Equal(unmanaged, []string{"sp-solo"}) {
+		t.Fatalf("expected revoked=1 unmanaged=[sp-solo], got revoked=%d unmanaged=%v", revoked, unmanaged)
 	}
 }

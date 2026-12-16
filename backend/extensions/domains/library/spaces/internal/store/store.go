@@ -161,9 +161,10 @@ type spaceDoc struct {
 	WatermarkOnDownload       bool   `ds:"watermarkOnDownload,omitempty"`
 	WatermarkTemplate         string `ds:"watermarkTemplate,omitempty"`
 	DefaultSensitivityLabelID string `ds:"defaultSensitivityLabelId,omitempty"`
-	OwnerAccountID            string `ds:"ownerAccountId"`
-	OwnerTeamID         string `ds:"ownerTeamId,omitempty"`
-	QuotaBytes          int64  `ds:"quotaBytes,omitempty"`
+	OwnerAccountID            string   `ds:"ownerAccountId"`
+	OwnerTeamID               string   `ds:"ownerTeamId,omitempty"`
+	CoOwnerTeamIDs            []string `ds:"coOwnerTeamIds,omitempty"`
+	QuotaBytes                int64    `ds:"quotaBytes,omitempty"`
 	QuotaWarningPercent int    `ds:"quotaWarningPercent,omitempty"`
 	LogicalUsedBytes    int64  `ds:"logicalUsedBytes,omitempty"`
 	TrashUsedBytes      int64  `ds:"trashUsedBytes,omitempty"`
@@ -290,6 +291,8 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "spaceId_unique", Keys: []datastore.IndexKey{{Field: "spaceId"}}, Unique: true},
 				{Name: "slug_unique", Keys: []datastore.IndexKey{{Field: "slug"}}, Unique: true},
 				{Name: "idx_spaces_owner", Keys: []datastore.IndexKey{{Field: "ownerAccountId"}, {Field: "archivedAt"}}},
+				{Name: "idx_spaces_owner_team", Keys: []datastore.IndexKey{{Field: "ownerTeamId"}, {Field: "archivedAt"}}},
+				{Name: "idx_spaces_co_owner_teams", Keys: []datastore.IndexKey{{Field: "coOwnerTeamIds"}}, Multikey: true},
 			},
 		},
 		{
@@ -831,8 +834,9 @@ func toSpace(d spaceDoc, epoch int64, caps []string) api.Space {
 		WatermarkTemplate:         spaces.NormalizeWatermarkTemplate(d.WatermarkTemplate),
 		DefaultSensitivityLabelID: d.DefaultSensitivityLabelID,
 		OwnerAccountID:            d.OwnerAccountID,
-		OwnerTeamID:         d.OwnerTeamID,
-		QuotaBytes:          d.QuotaBytes,
+		OwnerTeamID:               d.OwnerTeamID,
+		CoOwnerTeamIDs:            slices.Clone(d.CoOwnerTeamIDs),
+		QuotaBytes:                d.QuotaBytes,
 		QuotaWarningPercent: warnPct,
 		LogicalUsedBytes:    max(d.LogicalUsedBytes, 0),
 		TrashUsedBytes:      max(d.TrashUsedBytes, 0),
@@ -1113,31 +1117,14 @@ func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived
 		filters = append(filters, datastore.Exists("archivedAt", false))
 	}
 	if !actor.SuperAdmin {
-		ids, err := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+		ids, err := s.accessibleSpaceIDs(ctx, actor.AccountID)
 		if err != nil {
 			return nil, 0, err
 		}
-		var ownedTeamIDs []string
-		if s.teams != nil && s.ownerTeamImplicitManageEnabled(ctx) {
-			if orgReader, ok := s.teams.(teamsOrgContextReader); ok {
-				if orgCtx, oErr := orgReader.ResolveAccountOrgContext(ctx, actor.AccountID); oErr == nil && len(orgCtx.ManagedTeamIDs) > 0 {
-					ownedTeamIDs = orgCtx.ManagedTeamIDs
-				}
-			}
-		}
-		switch {
-		case len(ids) == 0 && len(ownedTeamIDs) == 0:
+		if len(ids) == 0 {
 			return []api.Space{}, 0, nil
-		case len(ids) > 0 && len(ownedTeamIDs) > 0:
-			filters = append(filters, datastore.Or(
-				datastore.In("spaceId", ids...),
-				datastore.In("ownerTeamId", ownedTeamIDs...),
-			))
-		case len(ids) > 0:
-			filters = append(filters, datastore.In("spaceId", ids...))
-		default:
-			filters = append(filters, datastore.In("ownerTeamId", ownedTeamIDs...))
 		}
+		filters = append(filters, datastore.In("spaceId", ids...))
 	}
 	st, err := s.store()
 	if err != nil {
@@ -1178,6 +1165,7 @@ func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived
 		}
 		out = append(out, sp)
 	}
+	s.enrichSpacesGovernance(ctx, out)
 	return out, total, nil
 }
 
@@ -1186,58 +1174,14 @@ func (s *Store) AdminListSpaces(ctx context.Context, includeArchived bool, page,
 }
 
 func (s *Store) AdminListSpacesFiltered(ctx context.Context, query string, includeArchived bool, page, pageSize int) ([]api.Space, int64, error) {
-	st, err := s.store()
-	if err != nil {
-		return nil, 0, err
+	status := "active"
+	if includeArchived {
+		status = "all"
 	}
-	if page < 1 {
-		page = 1
-	}
-	if pageSize < 1 || pageSize > 100 {
-		pageSize = 50
-	}
-	var conds []datastore.Filter
-	if !includeArchived {
-		conds = append(conds, datastore.Exists("archivedAt", false))
-	}
-	if kw := strings.TrimSpace(query); kw != "" {
-		conds = append(conds, datastore.Or(
-			datastore.ContainsFold("name", kw),
-			datastore.ContainsFold("slug", kw),
-			datastore.ContainsFold("description", kw),
-		))
-	}
-	filter := datastore.And(conds...)
-	skip := int64((page - 1) * pageSize)
-	var total int64
-	var docs []spaceDoc
-	if err := datastore.ExecuteReadBatch(ctx, st, []datastore.ReadOp{
-		datastore.CountOp(colSpaces, filter, &total),
-		datastore.FindAllOp(colSpaces, filter, &docs,
-			datastore.WithSort(datastore.Desc("createdAt"), datastore.Desc("spaceId")),
-			datastore.WithSkip(skip),
-			datastore.WithLimit(int64(pageSize)),
-			datastore.WithPrimaryRead(),
-		),
-	}); err != nil {
-		return nil, 0, err
-	}
-	spaceIDs := make([]string, 0, len(docs))
-	for _, d := range docs {
-		spaceIDs = append(spaceIDs, d.SpaceID)
-	}
-	counts := s.spaceNodeCounts(ctx, st, spaceIDs)
-	epochs := s.batchACLEpochs(ctx, spaceIDs)
-	out := make([]api.Space, 0, len(docs))
-	for _, d := range docs {
-		sp := toSpace(d, epochs[d.SpaceID], nil)
-		if c, ok := counts[d.SpaceID]; ok {
-			sp.FileCount = c[0]
-			sp.FolderCount = c[1]
-		}
-		out = append(out, sp)
-	}
-	return out, total, nil
+	return s.AdminListSpacesByFilter(ctx, api.AdminSpaceFilter{
+		Query:  query,
+		Status: status,
+	}, page, pageSize)
 }
 
 func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.Space, error) {
@@ -1317,29 +1261,52 @@ func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.S
 	if warnPct < 1 || warnPct > 100 {
 		return api.Space{}, api.ErrInvalidInput
 	}
+	ownerTeamID := strings.TrimSpace(in.OwnerTeamID)
+	coOwnerTeamIDs := make([]string, 0, len(in.CoOwnerTeamIDs))
+	for _, raw := range in.CoOwnerTeamIDs {
+		tid := strings.TrimSpace(raw)
+		if tid != "" && tid != ownerTeamID && !slices.Contains(coOwnerTeamIDs, tid) {
+			coOwnerTeamIDs = append(coOwnerTeamIDs, tid)
+		}
+	}
+	allRefTeams := combineStewardTeamIDs(ownerTeamID, coOwnerTeamIDs)
+	for _, g := range in.SharedTeamGrants {
+		if tid := strings.TrimSpace(g.TeamID); tid != "" && !slices.Contains(allRefTeams, tid) {
+			allRefTeams = append(allRefTeams, tid)
+		}
+	}
+	if err := s.validateReferencedTeams(ctx, allRefTeams); err != nil {
+		return api.Space{}, err
+	}
 	spaceID, err := spaces.NewID(time.UnixMilli(in.Now))
 	if err != nil {
 		return api.Space{}, err
 	}
 	doc := spaceDoc{
-		SpaceID:             spaceID,
-		Slug:                slug,
-		Name:                name,
-		Description:         strings.TrimSpace(in.Description),
-		Icon:                strings.TrimSpace(in.Icon),
-		HeadRevision:        0,
-		TrashRetentionDays:  retention,
-		MaxFileSizeBytes:    in.MaxFileSizeBytes,
+		SpaceID:                   spaceID,
+		Slug:                      slug,
+		Name:                      name,
+		Description:               strings.TrimSpace(in.Description),
+		Icon:                      strings.TrimSpace(in.Icon),
+		HeadRevision:              0,
+		TrashRetentionDays:        retention,
+		MaxFileSizeBytes:          in.MaxFileSizeBytes,
 		WatermarkEnabled:          in.WatermarkEnabled,
 		WatermarkOnDownload:       in.WatermarkOnDownload,
 		WatermarkTemplate:         spaces.NormalizeWatermarkTemplate(in.WatermarkTemplate),
 		DefaultSensitivityLabelID: strings.TrimSpace(in.DefaultSensitivityLabelID),
 		OwnerAccountID:            in.Actor.AccountID,
-		OwnerTeamID:         strings.TrimSpace(in.OwnerTeamID),
-		QuotaBytes:          in.QuotaBytes,
-		QuotaWarningPercent: warnPct,
-		CreatedAt:           in.Now,
-		UpdatedAt:           in.Now,
+		OwnerTeamID:               ownerTeamID,
+		CoOwnerTeamIDs:            coOwnerTeamIDs,
+		QuotaBytes:                in.QuotaBytes,
+		QuotaWarningPercent:       warnPct,
+		CreatedAt:                 in.Now,
+		UpdatedAt:                 in.Now,
+	}
+	stewardTeamIDs := combineStewardTeamIDs(doc.OwnerTeamID, doc.CoOwnerTeamIDs)
+	pubPreset := strings.TrimSpace(in.PublicAccessPreset)
+	if pubPreset == "" {
+		pubPreset = cfgpkg.Load(ctx, s.runtimeCfg).DefaultPublicAccessPreset
 	}
 	err = s.withACLLifecycle(
 		ctx,
@@ -1355,6 +1322,26 @@ func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.S
 		func(hookCtx context.Context) error {
 			if err := s.aclLifecycle.InitSpaceOwner(hookCtx, spaceID, in.Actor.AccountID, in.Now); err != nil {
 				return err
+			}
+			if govInit, ok := s.aclLifecycle.(aclSpaceGovernanceInitializer); ok {
+				grants := make([]InitialTeamGrant, 0, len(in.SharedTeamGrants))
+				for _, g := range in.SharedTeamGrants {
+					grants = append(grants, InitialTeamGrant{
+						TeamID:          g.TeamID,
+						PresetKey:       g.PresetKey,
+						TeamRoleScope:   g.TeamRoleScope,
+						IncludeSubteams: g.IncludeSubteams,
+					})
+				}
+				return govInit.InitSpaceGovernanceRules(hookCtx, SpaceGovernanceInitInput{
+					SpaceID:            spaceID,
+					StewardTeamIDs:     stewardTeamIDs,
+					MemberPreset:       in.OwnerTeamMemberPreset,
+					PublicAccessPreset: pubPreset,
+					SharedTeamGrants:   grants,
+					ActorAccountID:     in.Actor.AccountID,
+					Now:                in.Now,
+				})
 			}
 			if doc.OwnerTeamID != "" {
 				if deptInit, ok := s.aclLifecycle.(aclDepartmentSpaceInitializer); ok {
@@ -1393,7 +1380,7 @@ func (s *Store) GetSpace(ctx context.Context, spaceID string, actor api.Actor) (
 		return api.Space{}, err
 	}
 	if !hasCap(dec, capBrowse) {
-		ids, accErr := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+		ids, accErr := s.accessibleSpaceIDs(ctx, actor.AccountID)
 		if accErr != nil || !slices.Contains(ids, spaceID) {
 			return api.Space{}, api.ErrNotFound
 		}
@@ -1406,7 +1393,9 @@ func (s *Store) GetSpace(ctx context.Context, spaceID string, actor api.Actor) (
 			sp.FolderCount = c[1]
 		}
 	}
-	return sp, nil
+	single := []api.Space{sp}
+	s.enrichSpacesGovernance(ctx, single)
+	return single[0], nil
 }
 
 func (s *Store) UpdateSpace(ctx context.Context, in api.UpdateSpaceInput) (api.Space, error) {
@@ -1465,8 +1454,53 @@ func (s *Store) UpdateSpace(ctx context.Context, in api.UpdateSpaceInput) (api.S
 			upd = upd.Set("defaultSensitivityLabelId", lbl)
 		}
 	}
+	oldStewards := combineStewardTeamIDs(curSpace.OwnerTeamID, curSpace.CoOwnerTeamIDs)
+	nextOwnerTeamID := curSpace.OwnerTeamID
+	nextCoOwnerTeamIDs := slices.Clone(curSpace.CoOwnerTeamIDs)
+	stewardsChanged := false
 	if in.OwnerTeamID != nil {
-		upd = upd.Set("ownerTeamId", strings.TrimSpace(*in.OwnerTeamID))
+		nextOwnerTeamID = strings.TrimSpace(*in.OwnerTeamID)
+		upd = upd.Set("ownerTeamId", nextOwnerTeamID)
+		if nextOwnerTeamID != curSpace.OwnerTeamID {
+			stewardsChanged = true
+		}
+	}
+	if in.HasCoOwnerTeamIDs {
+		cleaned := make([]string, 0, len(in.CoOwnerTeamIDs))
+		for _, raw := range in.CoOwnerTeamIDs {
+			tid := strings.TrimSpace(raw)
+			if tid != "" && tid != nextOwnerTeamID && !slices.Contains(cleaned, tid) {
+				cleaned = append(cleaned, tid)
+			}
+		}
+		nextCoOwnerTeamIDs = cleaned
+		if len(cleaned) == 0 {
+			upd = upd.Unset("coOwnerTeamIds")
+		} else {
+			upd = upd.Set("coOwnerTeamIds", cleaned)
+		}
+		if !slices.Equal(cleaned, curSpace.CoOwnerTeamIDs) {
+			stewardsChanged = true
+		}
+	} else if in.OwnerTeamID != nil && nextOwnerTeamID != "" && slices.Contains(nextCoOwnerTeamIDs, nextOwnerTeamID) {
+		cleaned := make([]string, 0, len(nextCoOwnerTeamIDs))
+		for _, id := range nextCoOwnerTeamIDs {
+			if id != nextOwnerTeamID {
+				cleaned = append(cleaned, id)
+			}
+		}
+		nextCoOwnerTeamIDs = cleaned
+		if len(cleaned) == 0 {
+			upd = upd.Unset("coOwnerTeamIds")
+		} else {
+			upd = upd.Set("coOwnerTeamIds", cleaned)
+		}
+	}
+	newStewards := combineStewardTeamIDs(nextOwnerTeamID, nextCoOwnerTeamIDs)
+	if stewardsChanged {
+		if err := s.validateReferencedTeams(ctx, newStewards); err != nil {
+			return api.Space{}, err
+		}
 	}
 	if in.QuotaBytes != nil {
 		if *in.QuotaBytes < 0 {
@@ -1480,28 +1514,45 @@ func (s *Store) UpdateSpace(ctx context.Context, in api.UpdateSpaceInput) (api.S
 		}
 		upd = upd.Set("quotaWarningPercent", *in.QuotaWarningPercent)
 	}
-	st, err := s.store()
-	if err != nil {
-		return api.Space{}, err
-	}
 	var updated spaceDoc
-	found, err := st.Collection(colSpaces).FindOneAndUpdate(
+	var aclHook func(context.Context) error
+	if stewardsChanged {
+		if govSync, ok := s.aclLifecycle.(aclSpaceGovernanceInitializer); ok {
+			aclHook = func(hookCtx context.Context) error {
+				return govSync.SyncSpaceStewardRules(hookCtx, in.SpaceID, oldStewards, newStewards, in.OwnerTeamMemberPreset, in.SyncDepartmentACL, in.Actor.AccountID, in.Now)
+			}
+		}
+	}
+	err = s.withACLLifecycle(
 		ctx,
-		datastore.Eq("spaceId", in.SpaceID),
-		upd,
-		&updated,
-		datastore.WithReturnAfter(true),
+		func(txCtx context.Context, st datastore.Store) error {
+			found, uErr := st.Collection(colSpaces).FindOneAndUpdate(
+				txCtx,
+				datastore.Eq("spaceId", in.SpaceID),
+				upd,
+				&updated,
+				datastore.WithReturnAfter(true),
+			)
+			if uErr != nil {
+				return uErr
+			}
+			if !found {
+				return api.ErrNotFound
+			}
+			return nil
+		},
+		aclHook,
+		nil,
 	)
 	if err != nil {
 		return api.Space{}, err
 	}
-	if !found {
-		return api.Space{}, api.ErrNotFound
-	}
 	s.invalidateSpaceMeta(in.SpaceID)
 	ep, _ := s.acl.SpaceACLEpoch(ctx, in.SpaceID)
 	dec, _ := s.evalNode(ctx, in.SpaceID, "", nil, in.Actor)
-	return toSpace(updated, ep, dec.Capabilities), nil
+	single := []api.Space{toSpace(updated, ep, dec.Capabilities)}
+	s.enrichSpacesGovernance(ctx, single)
+	return single[0], nil
 }
 
 func (s *Store) ArchiveSpace(ctx context.Context, spaceID string, actor api.Actor, now int64) error {
@@ -1645,7 +1696,7 @@ func (s *Store) ListTree(ctx context.Context, spaceID, parentID, relPath string,
 			return nil, 0, api.ErrNotFound
 		}
 	} else if !actor.SuperAdmin {
-		ids, err := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+		ids, err := s.accessibleSpaceIDs(ctx, actor.AccountID)
 		if err != nil || !slices.Contains(ids, spaceID) {
 			return nil, 0, api.ErrNotFound
 		}
@@ -2032,7 +2083,7 @@ func (s *Store) SearchNodesFiltered(ctx context.Context, spaceID, query, kind st
 	if spaceID != "" {
 		allowedSpaces = []string{spaceID}
 	} else if !actor.SuperAdmin {
-		ids, err := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+		ids, err := s.accessibleSpaceIDs(ctx, actor.AccountID)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -2332,7 +2383,7 @@ func (s *Store) ListRecentActivity(ctx context.Context, actor api.Actor, limit i
 	}
 	filters := []datastore.Filter{datastore.Exists("archivedAt", false)}
 	if !actor.SuperAdmin {
-		ids, err := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+		ids, err := s.accessibleSpaceIDs(ctx, actor.AccountID)
 		if err != nil {
 			return nil, err
 		}
@@ -2667,7 +2718,9 @@ type aclOwnerTransferrer interface {
 	TransferSpaceOwner(ctx context.Context, spaceID, fromAccountID, toAccountID, keepPreviousAs, actorID string, now int64) error
 }
 
-// TransferSpaceOwnership reassigns a single space's ownerAccountId and updates space-level ACL ownership.
+// TransferSpaceOwnership reassigns a single space's ownerAccountId and updates space-level ACL
+// ownership atomically (co-located tx when shared datastore, compensating fallback when split)
+// and invalidates cached space metadata immediately.
 func (s *Store) TransferSpaceOwnership(ctx context.Context, spaceID, targetAccountID, keepPreviousAs, actorID string, now int64) (api.Space, string, error) {
 	spaceID = strings.TrimSpace(spaceID)
 	targetAccountID = strings.TrimSpace(targetAccountID)
@@ -2679,98 +2732,68 @@ func (s *Store) TransferSpaceOwnership(ctx context.Context, spaceID, targetAccou
 	default:
 		return api.Space{}, "", api.ErrInvalidInput
 	}
-	st, err := s.store()
-	if err != nil {
-		return api.Space{}, "", err
+	if s.shareAccounts != nil {
+		statuses, sErr := s.shareAccounts.BatchStatusByAccountIDs(ctx, []string{targetAccountID})
+		if sErr == nil {
+			st, found := statuses[targetAccountID]
+			if !found || !accountStatusIsActive(classifyAccountStatus(st, found)) {
+				return api.Space{}, "", api.ErrTargetAccountInactive
+			}
+		}
 	}
 	var prevOwner string
 	var updated spaceDoc
-	err = st.WithinTx(ctx, func(txCtx context.Context) error {
-		col := st.Collection(colSpaces)
-		var existing spaceDoc
-		found, err := col.FindOne(txCtx, datastore.Eq("spaceId", spaceID), &existing, datastore.WithOnePrimaryRead())
-		if err != nil {
+	err := s.withACLLifecycle(
+		ctx,
+		func(txCtx context.Context, st datastore.Store) error {
+			col := st.Collection(colSpaces)
+			var existing spaceDoc
+			found, err := col.FindOne(txCtx, datastore.Eq("spaceId", spaceID), &existing, datastore.WithOnePrimaryRead())
+			if err != nil {
+				return err
+			}
+			if !found {
+				return api.ErrNotFound
+			}
+			prevOwner = existing.OwnerAccountID
+			found, err = col.FindOneAndUpdate(
+				txCtx,
+				datastore.Eq("spaceId", spaceID),
+				datastore.NewUpdate().Set("ownerAccountId", targetAccountID).Set("updatedAt", now),
+				&updated,
+				datastore.WithReturnAfter(true),
+			)
+			if err != nil {
+				return err
+			}
+			if !found {
+				return api.ErrNotFound
+			}
+			return nil
+		},
+		func(hookCtx context.Context) error {
+			if tr, ok := s.aclLifecycle.(aclOwnerTransferrer); ok {
+				return tr.TransferSpaceOwner(hookCtx, spaceID, prevOwner, targetAccountID, keepPreviousAs, actorID, now)
+			}
+			return s.aclLifecycle.InitSpaceOwner(hookCtx, spaceID, targetAccountID, now)
+		},
+		func(compCtx context.Context, st datastore.Store) error {
+			_, err := st.Collection(colSpaces).UpdateOne(
+				compCtx,
+				datastore.Eq("spaceId", spaceID),
+				datastore.NewUpdate().Set("ownerAccountId", prevOwner),
+			)
 			return err
-		}
-		if !found {
-			return api.ErrNotFound
-		}
-		prevOwner = existing.OwnerAccountID
-		found, err = col.FindOneAndUpdate(
-			txCtx,
-			datastore.Eq("spaceId", spaceID),
-			datastore.NewUpdate().Set("ownerAccountId", targetAccountID).Set("updatedAt", now),
-			&updated,
-			datastore.WithReturnAfter(true),
-		)
-		if err != nil {
-			return err
-		}
-		if !found {
-			return api.ErrNotFound
-		}
-		return nil
-	})
+		},
+	)
 	if err != nil {
-		return api.Space{}, "", err
+		return api.Space{}, prevOwner, err
 	}
-	if s.aclLifecycle != nil {
-		if tr, ok := s.aclLifecycle.(aclOwnerTransferrer); ok {
-			if err := tr.TransferSpaceOwner(ctx, spaceID, prevOwner, targetAccountID, keepPreviousAs, actorID, now); err != nil {
-				return api.Space{}, prevOwner, err
-			}
-		} else {
-			if err := s.aclLifecycle.InitSpaceOwner(ctx, spaceID, targetAccountID, now); err != nil {
-				return api.Space{}, prevOwner, err
-			}
-		}
-	}
+	s.invalidateSpaceMeta(spaceID)
 	return toSpace(updated, 0, nil), prevOwner, nil
 }
 
 // TransferAccountOwnedAssets transfers all spaces (and optionally active nodes) owned by fromAccountID to targetAccountID.
 func (s *Store) TransferAccountOwnedAssets(ctx context.Context, fromAccountID, targetAccountID, keepPreviousAs string, includeNodes bool, actorID string, now int64) (transferredSpaces, transferredNodes int64, spaceIDs []string, err error) {
-	fromAccountID = strings.TrimSpace(fromAccountID)
-	targetAccountID = strings.TrimSpace(targetAccountID)
-	if fromAccountID == "" || targetAccountID == "" || fromAccountID == targetAccountID {
-		return 0, 0, nil, api.ErrInvalidInput
-	}
-	switch strings.ToLower(strings.TrimSpace(keepPreviousAs)) {
-	case "", "editor", "viewer", "none":
-	default:
-		return 0, 0, nil, api.ErrInvalidInput
-	}
-	st, err := s.store()
-	if err != nil {
-		return 0, 0, nil, err
-	}
-	owned, err := datastore.FindAll[struct {
-		SpaceID string `ds:"spaceId"`
-	}](ctx, st.Collection(colSpaces), datastore.Eq("ownerAccountId", fromAccountID), datastore.WithProjection("spaceId"), datastore.WithPrimaryRead())
-	if err != nil {
-		return 0, 0, nil, err
-	}
-	spaceIDs = make([]string, 0, len(owned))
-	for _, row := range owned {
-		if row.SpaceID == "" {
-			continue
-		}
-		if _, _, err := s.TransferSpaceOwnership(ctx, row.SpaceID, targetAccountID, keepPreviousAs, actorID, now); err != nil {
-			return transferredSpaces, transferredNodes, spaceIDs, err
-		}
-		transferredSpaces++
-		spaceIDs = append(spaceIDs, row.SpaceID)
-	}
-	if includeNodes {
-		n, nErr := st.Collection(colNodes).UpdateMany(
-			ctx,
-			datastore.And(datastore.Eq("ownerAccountId", fromAccountID), datastore.Eq("active", true)),
-			datastore.NewUpdate().Set("ownerAccountId", targetAccountID).Set("updatedAt", now),
-		)
-		if nErr != nil {
-			return transferredSpaces, transferredNodes, spaceIDs, nErr
-		}
-		transferredNodes = n
-	}
-	return transferredSpaces, transferredNodes, spaceIDs, nil
+	return s.TransferAccountOwnedAssetsWithScope(ctx, fromAccountID, targetAccountID, keepPreviousAs, "all", includeNodes, actorID, now)
 }

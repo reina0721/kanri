@@ -438,6 +438,7 @@
             "DELETE /api/v1/spaces/{spaceId}",
             "POST /api/v1/spaces/{spaceId}/unarchive",
             "GET /api/v1/admin/spaces",
+            "GET /api/v1/admin/spaces/governance-summary",
             "POST /api/v1/admin/spaces",
             "POST /api/v1/admin/spaces/{spaceId}/transfer-owner",
             "POST /api/v1/admin/users/{accountId}/transfer-assets",
@@ -724,6 +725,34 @@
         {
           "to": "in.Out",
           "slot": "accounts.cleanup",
+          "major": 1,
+          "ids": [
+            "spaces"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.spaces.team-cleanup",
+      "register": "RegisterTeamCleanup",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "teams.cleanup",
           "major": 1,
           "ids": [
             "spaces"

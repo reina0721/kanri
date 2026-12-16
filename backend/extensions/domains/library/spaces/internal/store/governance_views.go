@@ -565,7 +565,7 @@ func (s *Store) ListTags(ctx context.Context, spaceID, query string, actor api.A
 				return nil, err
 			}
 			if !hasCap(dec, capBrowse) {
-				ids, accErr := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+				ids, accErr := s.accessibleSpaceIDs(ctx, actor.AccountID)
 				if accErr != nil || !slices.Contains(ids, spaceID) {
 					return nil, api.ErrNotFound
 				}
@@ -575,7 +575,7 @@ func (s *Store) ListTags(ctx context.Context, spaceID, query string, actor api.A
 	} else {
 		spConds := []datastore.Filter{datastore.Exists("archivedAt", false)}
 		if !actor.SuperAdmin {
-			ids, err := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+			ids, err := s.accessibleSpaceIDs(ctx, actor.AccountID)
 			if err != nil {
 				return nil, err
 			}

@@ -395,7 +395,12 @@
       "softDeleteLabel": "완료 후 계정을 휴지통으로 이동 (소프트 삭제)",
       "softDeleteDesc": "계정이 휴지통 보관 기간으로 들어가며 만료 전 복구할 수 있습니다.",
       "softDeleteDone": "계정을 휴지통으로 이동했습니다",
-      "retryFailed": "실패한 단계만 다시 시도"
+      "retryFailed": "실패한 단계만 다시 시도",
+      "transferScopeLabel": "스페이스 이관 범위",
+      "transferScopeIndependent": "독립 스페이스만 이관 (부서 스페이스는 부서가 계속 관리, 권장)",
+      "transferScopeAll": "소유한 모든 스페이스 이관 (부서 스페이스 포함)",
+      "unmanagedSpacesWarning": "직접 ACL 회수 후 {{count}}개 스페이스에 활성 관리자가 남지 않을 수 있습니다. 스페이스 관리 페이지에서 새 책임자 또는 관할 부서를 지정하세요.",
+      "openNeedsAttentionSpaces": "주의 필요 스페이스 보기"
     },
     "mfaCol": "MFA 상태",
     "statusMfaEnabled": "MFA 활성",
@@ -547,7 +552,10 @@
       "memorialized": "기념 보호 계정은 보호 해제 후 영구 삭제해야 합니다.",
       "handoverRecommended": "이 사용자가 소유한 스페이스나 문서가 있습니다. 삭제 전에 소유권을 이관하세요.",
       "directReports": "직속 부하",
-      "leadTeams": "책임 부서"
+      "leadTeams": "책임 부서",
+      "ownedIndependentSpaces": "소유 독립 스페이스",
+      "ownedDepartmentSpaces": "소유 부서 스페이스",
+      "soleOwnerTeams": "단독 책임 부서"
     },
     "pagination": {
       "page": "페이지"
@@ -584,7 +592,8 @@
       "includeNodesHint": "노드 소유자 메타데이터를 갱신하여 고아 자산을 방지합니다.",
       "confirm": "소유권 이관",
       "success": "스페이스 {{spaces}}개 및 문서 {{nodes}}개를 이관했습니다."
-    }
+    },
+    "banned": "차단됨"
   },
   "teams": {
     "title": "부서 및 팀 관리",
@@ -674,7 +683,13 @@
     "deleteImpactRbac": "RBAC 바인딩",
     "deleteImpactAcl": "ACL 규칙",
     "deleteBlockedHasChildren": "이 팀을 삭제하기 전에 모든 하위 부서를 이동하거나 삭제하세요.",
-    "scpQuickPresets": "빠른 상한 프리셋"
+    "scpQuickPresets": "빠른 상한 프리셋",
+    "ownedSpacesTitle": "관할 및 공동 관리 스페이스 ({{count}})",
+    "ownedSpacePrimaryBadge": "주 관할",
+    "ownedSpaceCoGovernedBadge": "공동 관리",
+    "deleteImpactSpaces": "관할 / 공동 관리 스페이스",
+    "deleteSpacesEscalationHint": "부서 삭제 시 관할 스페이스는 library.spaces.onOwnerTeamDeleted 정책에 따라 처리됩니다(기본: 상위 부서로 승격).",
+    "deleteBlockedHasSpaces": "현재 정책상 스페이스를 관할하는 부서는 삭제할 수 없습니다. 먼저 스페이스를 이관하거나 연결 해제하세요."
   },
   "spaces": {
     "title": "자료 공간 거버넌스",
@@ -795,8 +810,88 @@
       "currentRulesTitle": "현재 적용된 공간 접근 규칙 ({{count}})",
       "defaultDenyHint": "기본 거부: 권한 없는 사용자에게 비공개",
       "emptyRules": "설정된 공간 접근 규칙이 없습니다.",
-      "quickExplainTitle": "빠른 권한 시뮬레이션 (임의 직원의 최종 권한 확인)"
-    }
+      "quickExplainTitle": "빠른 권한 시뮬레이션 (임의 직원의 최종 권한 확인)",
+      "coGovernedHint": "부서 간 공동 관리 스페이스({{teams}}) · 모든 공동 관리 부서 및 상위 부서 책임자가 거버넌스 권한을 가지며, 구성원 및 전사 접근은 아래 규칙으로 제어됩니다.",
+      "coOwnerTeamsList": "공동 관리 부서: {{teams}}",
+      "quickPublicTitle": "전사 공개 빠른 설정",
+      "quickPublicDesc": "관할 부서와 독립적으로 루트 「모든 로그인 직원」 ACL 규칙을 직접 동기화합니다."
+    },
+    "deletedAccountFallback": "이전 생성자(퇴사)",
+    "coGoverningShort": "공동관리",
+    "ownershipFilterLabel": "소유 유형",
+    "ownershipFilters": {
+      "all": "전체 소유 유형",
+      "department": "부서 전용",
+      "co_governed": "부서 간 공동 관리",
+      "independent": "독립 스페이스"
+    },
+    "healthFilterLabel": "거버넌스 상태",
+    "healthFilters": {
+      "all": "전체 상태",
+      "needs_attention": "주의 필요(관리자 부재/경고)",
+      "orphan": "관리자 부재 스페이스",
+      "warning": "거버넌스 경고"
+    },
+    "health": {
+      "orphanBadge": "관리자 부재",
+      "warningBadge": "거버넌스 경고",
+      "summaryAlert": "관리자 부재 스페이스 {{orphan}}개, 거버넌스 경고 스페이스 {{warning}}개가 확인이 필요합니다(전체 {{total}}개).",
+      "filterNeedsAttentionBtn": "주의 필요만 보기",
+      "showAllBtn": "전체 보기",
+      "orphanBannerTitle": "거버넌스 이상: 활성 관리자 없음",
+      "warningBannerTitle": "거버넌스 알림",
+      "issues": {
+        "owner_account_deleted": "생성자 계정이 삭제됨",
+        "owner_account_banned": "생성자 계정이 차단됨",
+        "owner_account_suspended": "생성자 계정이 일시 중지됨",
+        "owner_account_deactivating": "생성자 계정 비활성화 유예 중",
+        "owner_account_anonymized": "생성자 계정이 익명화됨",
+        "dangling_owner_team": "연결된 관할 부서가 존재하지 않음",
+        "owner_team_no_owner": "관할 부서에 재직 중인 책임자가 없음",
+        "department_space_no_team_acl": "관할 부서에 팀 ACL 규칙이 설정되지 않음",
+        "no_active_manager": "이 스페이스를 관리할 활성 관리자가 없음"
+      }
+    },
+    "publicAccess": {
+      "none": "전사 공개 안 함 (권한 부여된 구성원/부서만)",
+      "viewer": "전 직원 온라인 보기 전용 (권장 · 다운로드 방지)",
+      "reader": "전 직원 조회 및 다운로드",
+      "editor": "전 직원 협업 편집"
+    },
+    "publicAccessShort": {
+      "viewer": "전사 보기",
+      "reader": "전사 다운로드",
+      "editor": "전사 편집"
+    },
+    "publicAccessLabel": "전사 접근 범위(선택)",
+    "ownershipSectionTitle": "1. 소속 및 관리 책임(누가 관리할지)",
+    "ownershipSectionDesc": "장기적인 거버넌스를 담당할 부서(또는 여러 부서)를 선택합니다. 전사 공개 여부와는 독립적입니다.",
+    "ownershipModes": {
+      "department": "부서 전용",
+      "co_governed": "부서 간 공동 관리",
+      "independent": "독립 스페이스"
+    },
+    "selectOwnerTeamPlaceholder": "주 관할 부서 검색 및 선택...",
+    "coOwnerTeamsLabel": "공동 관리 부서(다중 선택)",
+    "selectCoOwnerTeamsPlaceholder": "공동 관리 부서 검색 및 추가...",
+    "coOwnerTeamsHint": "모든 공동 관리 부서 및 상위 부서 책임자가 자동으로 관리 권한을 승계하므로 담당자가 퇴사해도 고아 스페이스가 되지 않습니다.",
+    "independentRiskHint": "독립 스페이스는 부서에 연결되지 않습니다. 생성자가 퇴사할 때 다른 활성 관리자가 없으면 관리자 부재 상태가 됩니다.",
+    "syncAclOnEditLabel": "관할 부서 변경 시 ACL 동기화",
+    "syncAclModes": {
+      "add_new": "새 부서 규칙 추가(기존 유지, 권장)",
+      "replace_old": "이전 관할 부서 규칙을 새 부서 규칙으로 교체",
+      "none": "소유 메타데이터만 업데이트(ACL 유지)"
+    },
+    "audienceSectionTitle": "2. 초기 공개 및 접근 범위(누가 열람/협업할지)",
+    "audienceSectionDesc": "권한은 스페이스 ACL 규칙으로 저장되며 생성 후 언제든지 「구성원 및 권한」에서 조정할 수 있습니다.",
+    "extraCollaboratorTeamsLabel": "추가 협업 부서(선택)",
+    "transferOwnerBtn": "책임자 이관",
+    "transferDialogTitle": "스페이스 책임자 이관 · {{name}}",
+    "transferDialogDesc": "스페이스 주 책임자를 다른 재직 구성원에게 이관하고 관리 권한을 부여합니다.",
+    "transferTargetLabel": "새 책임자(재직 계정만)",
+    "transferKeepPreviousLabel": "이전 책임자 유지 권한",
+    "transferKeepNone": "직접 권한 유지 안 함(완전 이관)",
+    "transferSuccess": "스페이스 책임자가 이관되었습니다"
   },
   "acl": {
     "title": "세부 권한 센터",
@@ -960,7 +1055,9 @@
       "any": "전체 멤버 (소유자 / 관리자 / 멤버)",
       "manager_and_above": "관리자 이상 (소유자 / 관리자)",
       "owner_only": "부서 소유자만 (Owner)"
-    }
+    },
+    "spaceLevel": "스페이스 수준",
+    "nodeLevel": "폴더 / 파일 수준"
   },
   "syncClients": {
     "title": "데스크톱 동기화 기기 현황",
@@ -1084,7 +1181,11 @@
       "admin_retention_write": "법적 보존 및 WORM 정책 관리",
       "admin_secrets_write": "암호화 키 엔벨로프 순환",
       "admin_feedback_read": "사용자 피드백 티켓, 답글 및 첨부 파일 조회",
-      "admin_feedback_write": "사용자 피드백 분류, 답변, 수정 및 삭제"
+      "admin_feedback_write": "사용자 피드백 분류, 답변, 수정 및 삭제",
+      "admin_ai_read": "AI 지식 엔진 설정 및 작업 상태 조회",
+      "admin_ai_write": "AI 제공자 및 인덱싱 정책 구성",
+      "admin_identity_read": "기업 ID(OIDC / SAML / SCIM) 구성 조회",
+      "admin_identity_write": "기업 ID 공급자 및 SCIM 자동 동기화 관리"
     },
     "templatesTitle": "하위 관리자 역할 템플릿 (원클릭)",
     "templatesDesc": "권한을 하나씩 선택하지 않고 최소 권한 관리자 역할을 원클릭으로 생성하거나 동기화합니다.",
@@ -1311,8 +1412,8 @@
     "runtime": {
       "namespacesTitle": "설정 네임스페이스",
       "namespacesDesc": "모듈을 선택해 스키마 검증된 런타임 설정을 편집합니다",
-      "selectNamespace": "네임스페이스를 선택하세요",
-      "selectNamespaceHint": "왼쪽에서 네임스페이스를 선택하면 폼과 변경 이력이 표시됩니다",
+      "selectNamespace": "구성 네임스페이스 선택",
+      "selectNamespaceHint": "구성 네임스페이스를 선택하여 스키마 검증 폼과 개정 이력을 불러오세요",
       "currentVersion": "현재 적용 리비전: v{{version}}",
       "formView": "폼 보기",
       "jsonView": "JSON 보기",
@@ -1359,7 +1460,103 @@
       "diagnosticsBannerDesc": "{{namespace}}의 연결 상태 프로브, 워터마크 샘플 렌더링, 테스트 발송을 수행합니다.",
       "diagnosticsBannerBtn": "진단 탭 열기",
       "rollbackConfirmTitle": "런타임 설정을 롤백하시겠습니까?",
-      "rollbackConfirmDesc": "네임스페이스 \"{{namespace}}\"을(를) 리비전 v{{version}}(으)로 롤백하시겠습니까? 새 활성 리비전이 즉시 게시됩니다."
+      "rollbackConfirmDesc": "네임스페이스 \"{{namespace}}\"을(를) 리비전 v{{version}}(으)로 롤백하시겠습니까? 새 활성 리비전이 즉시 게시됩니다.",
+      "fieldLabels": {
+        "access_acl": {
+          "enableRolePrincipals": "RBAC 역할 주체 ACL 허용",
+          "enableOrgCeilingsOnACL": "조직 보안 상한(Org SCP) 적용",
+          "enforceDelegationSuperset": "권한 위임 상위 집합 검사 강제",
+          "protectLastSpaceManager": "마지막 스페이스 관리자 보호",
+          "enforceHierarchyGuard": "조직 계층 보호 강제",
+          "ownerTeamManagerImplicitManage": "관할 부서 책임자 암묵적 거버넌스",
+          "ownerTeamImplicitRoleScope": "암묵적 거버넌스 직급 범위",
+          "ownerTeamImplicitCapabilitiesMode": "암묵적 거버넌스 권한 수준",
+          "autoSyncDepartmentRulesOnOwnerTeamChange": "관할 부서 변경 시 ACL 자동 동기화",
+          "teamRuleDefaultIncludeSubteams": "부서 규칙 기본 하위 부서 포함",
+          "subteamRoleInheritanceMode": "하위 부서 직급 상속 모드",
+          "autoProvisionDepartmentSpaceRules": "부서 스페이스 생성 시 ACL 자동 초기화",
+          "defaultDepartmentMemberPreset": "관할 부서 구성원 기본 프리셋",
+          "maxTemporaryRuleDays": "임시 규칙 최대 유효 일수",
+          "expiredRuleCleanupEnabled": "만료된 ACL 자동 정리 활성화",
+          "expiredRuleCleanupIntervalMinutes": "만료 ACL 정리 주기(분)"
+        },
+        "library_spaces": {
+          "maxSpacesPerUser": "사용자당 최대 활성 스페이스 수",
+          "allowTeamOwnersCreateSpaces": "부서 책임자 워크스페이스 생성 허용",
+          "allowCrossDepartmentSpaces": "부서 간 공동 관리 스페이스 생성 허용",
+          "onOwnerTeamDeleted": "관할 부서 삭제 시 스페이스 처리 정책",
+          "defaultPublicAccessPreset": "신규 스페이스 기본 전사 접근 프리셋"
+        },
+        "org_teams": {
+          "maxHierarchyDepth": "조직 트리 최대 중첩 깊이",
+          "maxReportingDepth": "보고 라인 최대 깊이",
+          "maxBatchMembers": "일괄 구성원 작업 최대 인원",
+          "allowTeamManagerSelfService": "부서 책임자 셀프 서비스 관리 허용",
+          "inheritManagementToSubteams": "상위 부서 책임자의 하위 부서 관리 상속",
+          "ancestorManagerCanManageSubteams": "상위 관리자의 하위 부서 일반 구성원 관리 허용",
+          "protectLastTeamOwner": "마지막 부서 책임자 보호",
+          "defaultMemberRole": "신규 구성원 기본 직급",
+          "clearLeadAndPromoteReportsOnRemoveAll": "퇴사 시 결재 책임자 해제 및 보고 라인 승격"
+        }
+      },
+      "fieldDescs": {
+        "access_acl": {
+          "ownerTeamImplicitRoleScope": "관할/공동 관리 부서에서 암묵적 거버넌스를 부여할 직급 범위(책임자만 / 관리자 이상)를 결정합니다.",
+          "ownerTeamImplicitCapabilitiesMode": "full_manager는 전체 관리 권한을 부여하고 governance_only는 조회/이력/권한 관리만 부여합니다.",
+          "autoSyncDepartmentRulesOnOwnerTeamChange": "스페이스 편집 시 관할/공동 관리 부서 변경에 따른 기본 ACL 동기화 방식입니다.",
+          "defaultDepartmentMemberPreset": "부서 스페이스 생성 시 구성원에게 자동 부여할 기본 프리셋입니다(none은 책임자 규칙만 유지)."
+        },
+        "library_spaces": {
+          "allowCrossDepartmentSpaces": "일반 관리자가 관할하는 여러 부서를 공동 관리 부서로 지정할 수 있도록 허용합니다.",
+          "onOwnerTeamDeleted": "스페이스를 관할하는 부서 삭제 시 상위 부서 승격, 독립화, 삭제 차단 중 선택합니다.",
+          "defaultPublicAccessPreset": "전사 접근 범위를 미지정한 경우의 기본 프리셋입니다."
+        },
+        "org_teams": {
+          "clearLeadAndPromoteReportsOnRemoveAll": "퇴사 처리 시 결재 책임자 필드를 비우고 직속 부하의 보고 라인을 상위 관리자로 자동 승격합니다."
+        }
+      },
+      "enumOptions": {
+        "ownerTeamImplicitRoleScope": {
+          "owner_only": "부서 책임자만 (owner_only)",
+          "manager_and_above": "부서 관리자 이상 (manager_and_above)"
+        },
+        "ownerTeamImplicitCapabilitiesMode": {
+          "full_manager": "전체 관리자 권한 (full_manager)",
+          "governance_only": "거버넌스 전용 (governance_only)"
+        },
+        "autoSyncDepartmentRulesOnOwnerTeamChange": {
+          "add_new": "새 부서 규칙 추가 (add_new)",
+          "replace_old": "이전 부서 규칙 교체 (replace_old)",
+          "none": "동기화 안 함 (none)"
+        },
+        "subteamRoleInheritanceMode": {
+          "preserve_member_role": "하위 부서 실제 직급 유지 (preserve_member_role)",
+          "flatten_to_member": "일반 구성원으로 평탄화 (flatten_to_member)"
+        },
+        "defaultDepartmentMemberPreset": {
+          "editor": "온라인 협업 편집 (editor)",
+          "sync_editor": "데스크톱 동기화 편집 (sync_editor)",
+          "contributor_append": "업로드 전용 (contributor_append)",
+          "reader": "조회 및 다운로드 (reader)",
+          "viewer": "온라인 보기 전용 (viewer)",
+          "none": "자동 부여 안 함 (none)"
+        },
+        "onOwnerTeamDeleted": {
+          "detach_to_parent": "상위 부서로 승격 (detach_to_parent)",
+          "detach": "독립 스페이스로 해제 (detach)",
+          "block": "부서 삭제 차단 (block)"
+        },
+        "defaultPublicAccessPreset": {
+          "none": "비공개 (none)",
+          "viewer": "전 직원 온라인 보기 (viewer)",
+          "reader": "전 직원 조회 및 다운로드 (reader)"
+        },
+        "defaultMemberRole": {
+          "member": "일반 구성원 (member)",
+          "manager": "부서 관리자 (manager)",
+          "owner": "부서 책임자 (owner)"
+        }
+      }
     },
     "flags": {
       "descPlaceholder": "설명 (선택 사항)",

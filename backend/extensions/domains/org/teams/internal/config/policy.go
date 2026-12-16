@@ -17,31 +17,34 @@ type Policy struct {
 	AllowTeamManagerSelfService      bool
 	InheritManagementToSubteams      bool
 	AncestorManagerCanManageSubteams bool
-	ProtectLastTeamOwner             bool
-	DefaultMemberRole                string
+	ProtectLastTeamOwner                  bool
+	DefaultMemberRole                     string
+	ClearLeadAndPromoteReportsOnRemoveAll bool
 }
 
 type policyJSON struct {
-	MaxHierarchyDepth                int    `json:"maxHierarchyDepth"`
-	MaxReportingDepth                int    `json:"maxReportingDepth"`
-	MaxBatchMembers                  int    `json:"maxBatchMembers"`
-	AllowTeamManagerSelfService      bool   `json:"allowTeamManagerSelfService"`
-	InheritManagementToSubteams      bool   `json:"inheritManagementToSubteams"`
-	AncestorManagerCanManageSubteams bool   `json:"ancestorManagerCanManageSubteams"`
-	ProtectLastTeamOwner             bool   `json:"protectLastTeamOwner"`
-	DefaultMemberRole                string `json:"defaultMemberRole"`
+	MaxHierarchyDepth                     int    `json:"maxHierarchyDepth"`
+	MaxReportingDepth                     int    `json:"maxReportingDepth"`
+	MaxBatchMembers                       int    `json:"maxBatchMembers"`
+	AllowTeamManagerSelfService           bool   `json:"allowTeamManagerSelfService"`
+	InheritManagementToSubteams           bool   `json:"inheritManagementToSubteams"`
+	AncestorManagerCanManageSubteams      bool   `json:"ancestorManagerCanManageSubteams"`
+	ProtectLastTeamOwner                  bool   `json:"protectLastTeamOwner"`
+	DefaultMemberRole                     string `json:"defaultMemberRole"`
+	ClearLeadAndPromoteReportsOnRemoveAll bool   `json:"clearLeadAndPromoteReportsOnRemoveAll"`
 }
 
 func DefaultPolicy() Policy {
 	return Policy{
-		MaxHierarchyDepth:                10,
-		MaxReportingDepth:                12,
-		MaxBatchMembers:                  200,
-		AllowTeamManagerSelfService:      true,
-		InheritManagementToSubteams:      true,
-		AncestorManagerCanManageSubteams: false,
-		ProtectLastTeamOwner:             true,
-		DefaultMemberRole:                "member",
+		MaxHierarchyDepth:                     10,
+		MaxReportingDepth:                     12,
+		MaxBatchMembers:                       200,
+		AllowTeamManagerSelfService:           true,
+		InheritManagementToSubteams:           true,
+		AncestorManagerCanManageSubteams:      false,
+		ProtectLastTeamOwner:                  true,
+		DefaultMemberRole:                     "member",
+		ClearLeadAndPromoteReportsOnRemoveAll: true,
 	}
 }
 
@@ -57,21 +60,23 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Policy {
 		AllowTeamManagerSelfService:      def.AllowTeamManagerSelfService,
 		InheritManagementToSubteams:      def.InheritManagementToSubteams,
 		AncestorManagerCanManageSubteams: def.AncestorManagerCanManageSubteams,
-		ProtectLastTeamOwner:             def.ProtectLastTeamOwner,
-		DefaultMemberRole:                def.DefaultMemberRole,
+		ProtectLastTeamOwner:                  def.ProtectLastTeamOwner,
+		DefaultMemberRole:                     def.DefaultMemberRole,
+		ClearLeadAndPromoteReportsOnRemoveAll: def.ClearLeadAndPromoteReportsOnRemoveAll,
 	})
 	if err != nil {
 		return def
 	}
 	out := Policy{
-		MaxHierarchyDepth:                loaded.MaxHierarchyDepth,
-		MaxReportingDepth:                loaded.MaxReportingDepth,
-		MaxBatchMembers:                  loaded.MaxBatchMembers,
-		AllowTeamManagerSelfService:      loaded.AllowTeamManagerSelfService,
-		InheritManagementToSubteams:      loaded.InheritManagementToSubteams,
-		AncestorManagerCanManageSubteams: loaded.AncestorManagerCanManageSubteams,
-		ProtectLastTeamOwner:             loaded.ProtectLastTeamOwner,
-		DefaultMemberRole:                strings.ToLower(strings.TrimSpace(loaded.DefaultMemberRole)),
+		MaxHierarchyDepth:                     loaded.MaxHierarchyDepth,
+		MaxReportingDepth:                     loaded.MaxReportingDepth,
+		MaxBatchMembers:                       loaded.MaxBatchMembers,
+		AllowTeamManagerSelfService:           loaded.AllowTeamManagerSelfService,
+		InheritManagementToSubteams:           loaded.InheritManagementToSubteams,
+		AncestorManagerCanManageSubteams:      loaded.AncestorManagerCanManageSubteams,
+		ProtectLastTeamOwner:                  loaded.ProtectLastTeamOwner,
+		DefaultMemberRole:                     strings.ToLower(strings.TrimSpace(loaded.DefaultMemberRole)),
+		ClearLeadAndPromoteReportsOnRemoveAll: loaded.ClearLeadAndPromoteReportsOnRemoveAll,
 	}
 	if out.MaxHierarchyDepth < 2 || out.MaxHierarchyDepth > 32 {
 		out.MaxHierarchyDepth = def.MaxHierarchyDepth
@@ -106,6 +111,7 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "ancestorManagerCanManageSubteams", Type: runtimecfg.TypeBool, Default: def.AncestorManagerCanManageSubteams, HotReload: true, DescriptionKey: "teams.cfg_ancestor_manager_can_manage_subteams"},
 			{Key: "protectLastTeamOwner", Type: runtimecfg.TypeBool, Default: def.ProtectLastTeamOwner, HotReload: true, DescriptionKey: "teams.cfg_protect_last_team_owner"},
 			{Key: "defaultMemberRole", Type: runtimecfg.TypeString, Default: def.DefaultMemberRole, Enum: []string{"member", "manager", "owner"}, HotReload: true, DescriptionKey: "teams.cfg_default_member_role"},
+			{Key: "clearLeadAndPromoteReportsOnRemoveAll", Type: runtimecfg.TypeBool, Default: def.ClearLeadAndPromoteReportsOnRemoveAll, HotReload: true, DescriptionKey: "teams.cfg_clear_lead_and_promote_reports_on_remove_all"},
 		},
 	}
 }

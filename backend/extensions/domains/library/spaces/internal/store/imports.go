@@ -263,7 +263,7 @@ func (s *Store) ListImportJobs(ctx context.Context, spaceID string, actor api.Ac
 			return nil, 0, err
 		}
 		if !hasCap(dec, capBrowse) {
-			ids, accErr := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+			ids, accErr := s.accessibleSpaceIDs(ctx, actor.AccountID)
 			if accErr != nil || !slices.Contains(ids, spaceID) {
 				return nil, 0, api.ErrNotFound
 			}
@@ -307,7 +307,7 @@ func (s *Store) GetImportJob(ctx context.Context, spaceID, importID string, acto
 			return api.ImportJob{}, err
 		}
 		if !hasCap(dec, capBrowse) {
-			ids, accErr := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+			ids, accErr := s.accessibleSpaceIDs(ctx, actor.AccountID)
 			if accErr != nil || !slices.Contains(ids, spaceID) {
 				return api.ImportJob{}, api.ErrNotFound
 			}

@@ -607,6 +607,11 @@
       "unit": "domains.spaces.http"
     },
     {
+      "route": "GET /api/v1/admin/spaces/governance-summary",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
       "route": "GET /api/v1/admin/storage/blob-groups",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
@@ -2912,7 +2917,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "c5606b1b190bfa276346f9de31afe57086d902ea02e3beb2f175f32bb60f9c14"
+      "sha256": "46c1b883af89e3f712012fbd16d62b01317678016dc3366bda4ff239e74f7300"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -5391,6 +5396,7 @@
       "struct": "spaceDoc",
       "fields": [
         "archivedAt",
+        "coOwnerTeamIds",
         "createdAt",
         "defaultSensitivityLabelId",
         "description",

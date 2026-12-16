@@ -372,7 +372,13 @@ func (h Handlers) offboardAccountAtomic(ctx context.Context, accountID, reason, 
 		_ = h.SyncWiper.WipeAllClientsForAccount(ctx, accountID, cfg.SCIMOffboardRemoteWipe, now)
 	}
 	if h.Teams != nil {
-		_ = h.Teams.RemoveAccountFromSource(ctx, accountID, "scim", now)
+		if allRemover, ok := h.Teams.(interface {
+			RemoveAllMembershipsForAccount(ctx context.Context, accountID string, now int64) (int64, error)
+		}); ok {
+			_, _ = allRemover.RemoveAllMembershipsForAccount(ctx, accountID, now)
+		} else {
+			_ = h.Teams.RemoveAccountFromSource(ctx, accountID, "scim", now)
+		}
 	}
 	_ = h.Store.AppendSyncLog(ctx, api.SyncLog{
 		Source:    "scim",

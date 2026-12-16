@@ -122,6 +122,52 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
 
   const presets = useMemo(() => presetsQ.data ?? [], [presetsQ.data])
   const rules = useMemo(() => aclQ.data?.rules ?? [], [aclQ.data?.rules])
+  const allUsersAllowRules = useMemo(
+    () =>
+      rules.filter(
+        (r) =>
+          (r.principalKind === 'all_users' || r.principalKind === 'authenticated') &&
+          r.effect === 'allow',
+      ),
+    [rules],
+  )
+  const currentPublicPreset = useMemo(() => {
+    if (allUsersAllowRules.length === 0) return 'none'
+    const pk = allUsersAllowRules[0].presetKey
+    if (pk && ['viewer', 'reader', 'editor'].includes(pk)) return pk
+    const caps = allUsersAllowRules.flatMap((r) => r.capabilities ?? [])
+    if (caps.includes('edit') || caps.includes('create')) return 'editor'
+    if (caps.includes('download')) return 'reader'
+    if (caps.includes('browse')) return 'viewer'
+    return 'custom'
+  }, [allUsersAllowRules])
+
+  const quickPublicMut = useMutation({
+    mutationFn: async (nextPreset: 'none' | 'viewer' | 'reader' | 'editor') => {
+      if (!spaceId) return
+      const existingAllUsers = rules.filter(
+        (r) => r.principalKind === 'all_users' || r.principalKind === 'authenticated',
+      )
+      for (const r of existingAllUsers) {
+        await adminAPI.deleteACLRule(spaceId, r.ruleId)
+      }
+      if (nextPreset !== 'none') {
+        await adminAPI.createACLRule(spaceId, null, {
+          principalKind: 'all_users',
+          presetKey: nextPreset,
+          inheritToChildren: true,
+          note: 'Company-wide public space access',
+        })
+      }
+    },
+    onSuccess: () => {
+      toast.success(t('common.success'))
+      void qc.invalidateQueries({ queryKey: ['target-acl', spaceId, ''] })
+      void qc.invalidateQueries({ queryKey: ['admin-spaces'] })
+      void qc.invalidateQueries({ queryKey: ['admin-space-governance-summary'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
 
   const effectivePresetKey = useMemo(() => {
     if (presets.length === 0) return presetKey
@@ -241,22 +287,106 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
           <div className='space-y-5 p-6'>
             {/* Governance ownership banner */}
             {space && (
-              <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-3.5 py-2.5 text-xs'>
-                <div className='flex items-center gap-2'>
-                  <Building2 className='size-4 shrink-0 text-primary' />
-                  {space.ownerTeamId ? (
-                    <span>
-                      {t('spaces.access.deptOwnedHint', {
-                        team: space.ownerTeamName || space.ownerTeamId,
-                      })}
-                    </span>
-                  ) : (
-                    <span>{t('spaces.access.sharedCoGovernedHint')}</span>
-                  )}
+              <div className='space-y-2.5'>
+                <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-3.5 py-2.5 text-xs'>
+                  <div className='flex items-start gap-2'>
+                    <Building2 className='mt-0.5 size-4 shrink-0 text-primary' />
+                    <div className='space-y-1'>
+                      {space.ownerTeamId || (space.coOwnerTeamIds?.length ?? 0) > 0 ? (
+                        <>
+                          <div>
+                            {space.ownerTeamId
+                              ? t('spaces.access.deptOwnedHint', {
+                                  team: space.ownerTeamName || space.ownerTeamId,
+                                })
+                              : t('spaces.access.coGovernedHint', {
+                                  teams: (
+                                    space.coOwnerTeamNames ??
+                                    space.coOwnerTeamIds ??
+                                    []
+                                  ).join('、'),
+                                })}
+                          </div>
+                          {space.ownerTeamId && (space.coOwnerTeamIds?.length ?? 0) > 0 && (
+                            <div className='text-[11px] text-muted-foreground'>
+                              {t('spaces.access.coOwnerTeamsList', {
+                                teams: (
+                                  space.coOwnerTeamNames ??
+                                  space.coOwnerTeamIds ??
+                                  []
+                                ).join('、'),
+                              })}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <span>{t('spaces.access.sharedCoGovernedHint')}</span>
+                      )}
+                    </div>
+                  </div>
+                  <Badge variant='outline' className='font-mono text-[10px]'>
+                    /{space.slug}
+                  </Badge>
                 </div>
-                <Badge variant='outline' className='font-mono text-[10px]'>
-                  /{space.slug}
-                </Badge>
+
+                {space.governanceHealth && space.governanceHealth.status !== 'healthy' && (
+                  <div
+                    className={`flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${
+                      space.governanceHealth.status === 'orphan'
+                        ? 'border-destructive/40 bg-destructive/10 text-destructive'
+                        : 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+                    }`}
+                    data-testid='space-access-health-alert'
+                  >
+                    <AlertTriangle className='mt-0.5 size-4 shrink-0' />
+                    <div className='space-y-1'>
+                      <div className='font-medium'>
+                        {space.governanceHealth.status === 'orphan'
+                          ? t('spaces.health.orphanBannerTitle')
+                          : t('spaces.health.warningBannerTitle')}
+                      </div>
+                      <div className='flex flex-wrap gap-1'>
+                        {space.governanceHealth.issues.map((issue) => (
+                          <Badge key={issue} variant='outline' className='text-[10px]'>
+                            {t(`spaces.health.issues.${issue}`, { defaultValue: issue })}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Quick company-wide public access toggle (projects directly to all_users ACL) */}
+                <div
+                  className='flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3.5 py-2.5 text-xs'
+                  data-testid='space-access-public-bar'
+                >
+                  <div className='flex items-center gap-2'>
+                    <Globe className='size-4 shrink-0 text-primary' />
+                    <div>
+                      <div className='font-medium'>{t('spaces.access.quickPublicTitle')}</div>
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('spaces.access.quickPublicDesc')}
+                      </div>
+                    </div>
+                  </div>
+                  <select
+                    value={currentPublicPreset === 'custom' ? 'viewer' : currentPublicPreset}
+                    disabled={quickPublicMut.isPending || aclQ.isLoading}
+                    onChange={(e) =>
+                      quickPublicMut.mutate(
+                        e.target.value as 'none' | 'viewer' | 'reader' | 'editor',
+                      )
+                    }
+                    className='h-8 rounded-md border border-input bg-background px-2.5 text-xs'
+                    data-testid='space-access-quick-public-select'
+                  >
+                    <option value='none'>{t('spaces.publicAccess.none')}</option>
+                    <option value='viewer'>{t('spaces.publicAccess.viewer')}</option>
+                    <option value='reader'>{t('spaces.publicAccess.reader')}</option>
+                    <option value='editor'>{t('spaces.publicAccess.editor')}</option>
+                  </select>
+                </div>
               </div>
             )}
 

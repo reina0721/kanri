@@ -205,7 +205,47 @@
     "ownerTeamIndependent": "Independent / Cross-department space (no owning department)",
     "ownerTeamMemberPresetLabel": "Initial access for owning department members",
     "ownerTeamPresetDefault": "Follow runtime policy default (Online Editor)",
-    "ownerTeamPresetNone": "Do not auto-seed member rules"
+    "ownerTeamPresetNone": "Do not auto-seed member rules",
+    "deletedAccountFallback": "Former Creator (Offboarded)",
+    "coGovernedShort": "Co-gov",
+    "ownershipSectionTitle": "Stewardship & Ownership (Who Governs)",
+    "ownershipModes": {
+      "department": "Department",
+      "co_governed": "Cross-dept",
+      "independent": "Independent"
+    },
+    "selectOwnerTeamPlaceholder": "Select primary owning team...",
+    "coOwnerTeamsLabel": "Co-governing Teams (Multi-select)",
+    "coOwnerTeamsHint": "Owners of all co-governing teams and their ancestor teams inherit stewardship.",
+    "independentRiskHint": "Independent spaces have no owning department. Assign another active manager so offboarding does not orphan the space.",
+    "publicAccessLabel": "Initial Company-wide Access (Optional)",
+    "publicAccessHint": "Independent of owning departments — synced directly as the root \"All Authenticated Employees\" ACL rule.",
+    "publicAccess": {
+      "none": "Private (authorized members & teams only)",
+      "viewer": "All Employees · View Online Only (Recommended)",
+      "reader": "All Employees · Browse & Download",
+      "editor": "All Employees · Collaborate & Edit"
+    },
+    "publicAccessShort": {
+      "viewer": "Public View",
+      "reader": "Public Read",
+      "editor": "Public Edit"
+    },
+    "health": {
+      "orphanTitle": "Governance Issue: No Active Manager",
+      "warningTitle": "Governance Warning",
+      "issues": {
+        "owner_account_deleted": "Creator account deleted",
+        "owner_account_banned": "Creator account banned",
+        "owner_account_suspended": "Creator account suspended",
+        "owner_account_deactivating": "Creator account deactivating",
+        "owner_account_anonymized": "Creator account anonymized",
+        "dangling_owner_team": "Linked owning team no longer exists",
+        "owner_team_no_owner": "Owning team has no active owner",
+        "department_space_no_team_acl": "Owning team has no team ACL rule configured",
+        "no_active_manager": "No active manager can administer this space"
+      }
+    }
   },
   "tree": {
     "newFolder": "New Folder",
@@ -608,7 +648,7 @@
       "sync_editor": "All editor capabilities plus two-way desktop folder sync",
       "manager": "Full space/folder control including sharing, version restore, and permission management"
     },
-    "broadDenyConflictWarning": "Heads up: This includes an Explicit Deny capability. Applying it to All Employees or a broad department will also block that capability (e.g. download) for managers. Prefer \"Online Viewer (Recommended)\" for read-only org baselines.",
+    "broadDenyConflictWarning": "Warning: This selection includes explicit Deny capabilities. Under Deny-overrides, applying it to All Users or a broad team will also block managers. Choose \"View Online Only (Recommended)\" to keep managers unaffected.",
     "principalRole": "RBAC Role",
     "teamRoleScopeLabel": "Department rank scope",
     "includeSubteamsLabel": "Include sub-departments",
@@ -618,7 +658,11 @@
       "any": "All members",
       "manager_and_above": "Team Managers & above",
       "owner_only": "Team Owners only"
-    }
+    },
+    "selectRolePlaceholder": "Select RBAC role...",
+    "deptOwnedSpaceBanner": "Department-owned space ({{team}}) · Owners of this team and its ancestor teams automatically hold fallback stewardship; member and public access is controlled below.",
+    "coGovernedSpaceBanner": "Cross-department co-governed space ({{teams}}) · Owners of all co-governing teams and their ancestors hold fallback stewardship so no single offboarding orphans this space.",
+    "independentSpaceBanner": "Independent space · Not bound to any department; who manages and who accesses is controlled solely by the rules below."
   },
   "share": {
     "visitEnded": "This visit has ended. Reopening the share counts as a new visit.",
@@ -1286,7 +1330,17 @@
     "webhookRotateConfirmTitle": "Rotate webhook signing secret?",
     "webhookRotateConfirmDesc": "The previous signing secret will stop working immediately after rotation.",
     "webhookDeleteConfirmTitle": "Delete webhook \"{{name}}\"?",
-    "webhookDeleteConfirmDesc": "This webhook and its delivery subscriptions will be permanently removed."
+    "webhookDeleteConfirmDesc": "This webhook and its delivery subscriptions will be permanently removed.",
+    "stewardshipTitle": "Stewardship & Governance Health",
+    "stewardshipDesc": "Manage owning and cross-department co-governing teams independently of company-wide visibility.",
+    "creatorLabel": "Creator",
+    "publicAccessStatusLabel": "Company-wide Access",
+    "syncAclLabel": "Sync ACL on Team Change",
+    "syncAclModes": {
+      "add_new": "Add new team rules (keep existing)",
+      "replace_old": "Replace removed owning team rules",
+      "none": "Metadata only (keep ACL unchanged)"
+    }
   },
   "myShares": {
     "lastAccessed": "Last opened {{time}}",

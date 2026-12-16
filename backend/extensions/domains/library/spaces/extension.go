@@ -533,16 +533,18 @@ func RegisterCleanup(in CleanupInputs) error {
 		return store.CleanupAccountPersonalData(ctx, handle, accountID)
 	}
 	inspect := func(ctx context.Context, accountID string) (content.AccountImpact, error) {
-		sp, nd, sh, err := store.InspectAccountSpacesImpact(ctx, handle, accountID, clock.Now(nil).UnixMilli())
+		sp, indepSp, deptSp, nd, sh, err := store.InspectAccountSpacesImpactDetailed(ctx, handle, accountID, clock.Now(nil).UnixMilli())
 		if err != nil {
 			return content.AccountImpact{}, err
 		}
 		return content.AccountImpact{
 			Domain: "spaces",
 			Counts: map[string]int64{
-				"ownedSpaces":  sp,
-				"ownedNodes":   nd,
-				"activeShares": sh,
+				"ownedSpaces":            sp,
+				"ownedIndependentSpaces": indepSp,
+				"ownedDepartmentSpaces":  deptSp,
+				"ownedNodes":             nd,
+				"activeShares":           sh,
 			},
 		}, nil
 	}
@@ -552,5 +554,46 @@ func RegisterCleanup(in CleanupInputs) error {
 		AnonymizeAccount: cleanup,
 		PurgeAccount:     purge,
 		InspectImpact:    inspect,
+	})
+}
+
+type TeamCleanupInputs struct {
+	Router     datastore.Router
+	RuntimeCfg runtimecfg.Reader
+	Out        content.TeamCleanupSink
+}
+
+// RegisterTeamCleanup hooks into teams.cleanup@1 so team delete-impact surfaces owned & co-owned
+// spaces and deleting a department escalates or detaches space ownership without leaving dangling UUIDs.
+func RegisterTeamCleanup(in TeamCleanupInputs) error {
+	if in.Router == nil || in.Out == nil {
+		return errors.New("domains.spaces.team-cleanup requires datastore router and team cleanup sink")
+	}
+	handle := in.Router.For(store.OwnerID)
+	return in.Out.AddTeamCleanupHook(content.TeamCleanupHook{
+		ID: "spaces",
+		InspectImpact: func(ctx context.Context, teamID string) (content.TeamImpact, error) {
+			owned, coOwned, blocked, err := store.InspectTeamSpacesImpact(ctx, handle, in.RuntimeCfg, teamID)
+			if err != nil {
+				return content.TeamImpact{}, err
+			}
+			imp := content.TeamImpact{
+				Domain: "spaces",
+				Counts: map[string]int64{
+					"ownedSpaces":   owned,
+					"coOwnedSpaces": coOwned,
+				},
+			}
+			if blocked {
+				imp.Blocks = []string{"spaces.owner_team_has_spaces"}
+			}
+			return imp, nil
+		},
+		PurgeTeam: func(ctx context.Context, teamID string, now int64) error {
+			return store.HandleTeamDeleted(ctx, handle, in.RuntimeCfg, teamID, "", now)
+		},
+		PurgeTeamWithParent: func(ctx context.Context, teamID, parentTeamID string, now int64) error {
+			return store.HandleTeamDeleted(ctx, handle, in.RuntimeCfg, teamID, parentTeamID, now)
+		},
 	})
 }

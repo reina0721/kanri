@@ -96,6 +96,15 @@ type teamsOrgContextReader interface {
 	ResolveAccountOrgContext(ctx context.Context, accountID string) (AccountOrgContext, error)
 }
 
+type teamsAllSummariesReader interface {
+	ListAllTeamSummaries(ctx context.Context) ([]TeamSummary, error)
+}
+
+type adminGovernanceStore interface {
+	AdminListSpacesByFilter(ctx context.Context, filter api.AdminSpaceFilter, page, pageSize int) ([]api.Space, int64, error)
+	AdminSpaceGovernanceSummary(ctx context.Context) (api.SpaceGovernanceSummaryStats, error)
+}
+
 type Handlers struct {
 	Store           api.Store
 	PermCheck       PlatformPermCheck
@@ -122,6 +131,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.archiveSpace)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/unarchive", Handle: h.Guard.RequireActiveSession(h.unarchiveSpace)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/spaces/watermark-preview", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.previewWatermark)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/spaces/governance-summary", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminSpaceGovernanceSummary)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminListSpaces)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.createSpaceAdmin)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/spaces/{spaceId}/transfer-owner", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.adminTransferSpaceOwner)},
@@ -369,6 +379,10 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusForbidden, "spaces.import_disabled", nil)
 	case errors.Is(err, api.ErrUserSpaceQuotaExceeded):
 		h.writeErr(w, r, http.StatusForbidden, "spaces.user_quota_exceeded", nil)
+	case errors.Is(err, api.ErrInvalidTeam):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_team", nil)
+	case errors.Is(err, api.ErrTargetAccountInactive):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.target_account_inactive", nil)
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
 	}
@@ -385,37 +399,47 @@ func (h Handlers) admitWrite(w http.ResponseWriter, r *http.Request, accountID s
 
 // --- DTOs ---
 
+type spaceGovernanceHealthDTO struct {
+	Status string   `json:"status"`
+	Issues []string `json:"issues"`
+}
+
 type spaceDTO struct {
-	SpaceID             string   `json:"spaceId"`
-	Slug                string   `json:"slug"`
-	Name                string   `json:"name"`
-	Description         string   `json:"description,omitempty"`
-	Icon                string   `json:"icon,omitempty"`
-	HeadRevision        int64    `json:"headRevision"`
-	ACLEpoch            int64    `json:"aclEpoch"`
-	TrashRetentionDays  int      `json:"trashRetentionDays"`
-	MaxFileSizeBytes    int64    `json:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled          bool     `json:"watermarkEnabled"`
-	WatermarkOnDownload       bool     `json:"watermarkOnDownload"`
-	WatermarkTemplate         string   `json:"watermarkTemplate,omitempty"`
-	DefaultSensitivityLabelID string   `json:"defaultSensitivityLabelId,omitempty"`
-	OwnerAccountID            string   `json:"ownerAccountId"`
-	OwnerAccountName          string   `json:"ownerAccountName,omitempty"`
-	OwnerAccountUsername      string   `json:"ownerAccountUsername,omitempty"`
-	OwnerTeamID               string   `json:"ownerTeamId,omitempty"`
-	OwnerTeamName             string   `json:"ownerTeamName,omitempty"`
-	QuotaBytes                int64    `json:"quotaBytes,omitempty"`
-	QuotaWarningPercent int      `json:"quotaWarningPercent,omitempty"`
-	LogicalUsedBytes    int64    `json:"logicalUsedBytes"`
-	TrashUsedBytes      int64    `json:"trashUsedBytes"`
-	HistoryUsedBytes    int64    `json:"historyUsedBytes"`
-	UniquePhysicalBytes int64    `json:"uniquePhysicalBytes"`
-	FileCount           int64    `json:"fileCount"`
-	FolderCount         int64    `json:"folderCount"`
-	ArchivedAt          *string  `json:"archivedAt,omitempty"`
-	CreatedAt           string   `json:"createdAt"`
-	UpdatedAt           string   `json:"updatedAt"`
-	EffectiveCaps       []string `json:"effectiveCapabilities"`
+	SpaceID                   string                    `json:"spaceId"`
+	Slug                      string                    `json:"slug"`
+	Name                      string                    `json:"name"`
+	Description               string                    `json:"description,omitempty"`
+	Icon                      string                    `json:"icon,omitempty"`
+	HeadRevision              int64                     `json:"headRevision"`
+	ACLEpoch                  int64                     `json:"aclEpoch"`
+	TrashRetentionDays        int                       `json:"trashRetentionDays"`
+	MaxFileSizeBytes          int64                     `json:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled          bool                      `json:"watermarkEnabled"`
+	WatermarkOnDownload       bool                      `json:"watermarkOnDownload"`
+	WatermarkTemplate         string                    `json:"watermarkTemplate,omitempty"`
+	DefaultSensitivityLabelID string                    `json:"defaultSensitivityLabelId,omitempty"`
+	OwnerAccountID            string                    `json:"ownerAccountId"`
+	OwnerAccountName          string                    `json:"ownerAccountName,omitempty"`
+	OwnerAccountUsername      string                    `json:"ownerAccountUsername,omitempty"`
+	OwnerAccountStatus        string                    `json:"ownerAccountStatus,omitempty"`
+	OwnerTeamID               string                    `json:"ownerTeamId,omitempty"`
+	OwnerTeamName             string                    `json:"ownerTeamName,omitempty"`
+	CoOwnerTeamIDs            []string                  `json:"coOwnerTeamIds,omitempty"`
+	CoOwnerTeamNames          []string                  `json:"coOwnerTeamNames,omitempty"`
+	PublicAccessLevel         string                    `json:"publicAccessLevel,omitempty"`
+	GovernanceHealth          *spaceGovernanceHealthDTO `json:"governanceHealth,omitempty"`
+	QuotaBytes                int64                     `json:"quotaBytes,omitempty"`
+	QuotaWarningPercent       int                       `json:"quotaWarningPercent,omitempty"`
+	LogicalUsedBytes          int64                     `json:"logicalUsedBytes"`
+	TrashUsedBytes            int64                     `json:"trashUsedBytes"`
+	HistoryUsedBytes          int64                     `json:"historyUsedBytes"`
+	UniquePhysicalBytes       int64                     `json:"uniquePhysicalBytes"`
+	FileCount                 int64                     `json:"fileCount"`
+	FolderCount               int64                     `json:"folderCount"`
+	ArchivedAt                *string                   `json:"archivedAt,omitempty"`
+	CreatedAt                 string                    `json:"createdAt"`
+	UpdatedAt                 string                    `json:"updatedAt"`
+	EffectiveCaps             []string                  `json:"effectiveCapabilities"`
 }
 
 type nodeDTO struct {
@@ -459,34 +483,49 @@ func toSpaceDTO(s api.Space) spaceDTO {
 	if caps == nil {
 		caps = []string{}
 	}
+	var gh *spaceGovernanceHealthDTO
+	if s.GovernanceHealth != nil {
+		issues := s.GovernanceHealth.Issues
+		if issues == nil {
+			issues = []string{}
+		}
+		gh = &spaceGovernanceHealthDTO{
+			Status: s.GovernanceHealth.Status,
+			Issues: issues,
+		}
+	}
 	return spaceDTO{
-		SpaceID:             s.SpaceID,
-		Slug:                s.Slug,
-		Name:                s.Name,
-		Description:         s.Description,
-		Icon:                s.Icon,
-		HeadRevision:        s.HeadRevision,
-		ACLEpoch:            s.ACLEpoch,
-		TrashRetentionDays:  s.TrashRetentionDays,
-		MaxFileSizeBytes:    s.MaxFileSizeBytes,
+		SpaceID:                   s.SpaceID,
+		Slug:                      s.Slug,
+		Name:                      s.Name,
+		Description:               s.Description,
+		Icon:                      s.Icon,
+		HeadRevision:              s.HeadRevision,
+		ACLEpoch:                  s.ACLEpoch,
+		TrashRetentionDays:        s.TrashRetentionDays,
+		MaxFileSizeBytes:          s.MaxFileSizeBytes,
 		WatermarkEnabled:          s.WatermarkEnabled,
 		WatermarkOnDownload:       s.WatermarkOnDownload,
 		WatermarkTemplate:         s.WatermarkTemplate,
 		DefaultSensitivityLabelID: s.DefaultSensitivityLabelID,
 		OwnerAccountID:            s.OwnerAccountID,
-		OwnerTeamID:         s.OwnerTeamID,
-		QuotaBytes:          s.QuotaBytes,
-		QuotaWarningPercent: s.QuotaWarningPercent,
-		LogicalUsedBytes:    s.LogicalUsedBytes,
-		TrashUsedBytes:      s.TrashUsedBytes,
-		HistoryUsedBytes:    s.HistoryUsedBytes,
-		UniquePhysicalBytes: s.UniquePhysicalBytes,
-		FileCount:           s.FileCount,
-		FolderCount:         s.FolderCount,
-		ArchivedAt:          fmtOptTime(s.ArchivedAt),
-		CreatedAt:           fmtTime(s.CreatedAt),
-		UpdatedAt:           fmtTime(s.UpdatedAt),
-		EffectiveCaps:       caps,
+		OwnerAccountStatus:        s.OwnerAccountStatus,
+		OwnerTeamID:               s.OwnerTeamID,
+		CoOwnerTeamIDs:            slices.Clone(s.CoOwnerTeamIDs),
+		PublicAccessLevel:         s.PublicAccessLevel,
+		GovernanceHealth:          gh,
+		QuotaBytes:                s.QuotaBytes,
+		QuotaWarningPercent:       s.QuotaWarningPercent,
+		LogicalUsedBytes:          s.LogicalUsedBytes,
+		TrashUsedBytes:            s.TrashUsedBytes,
+		HistoryUsedBytes:          s.HistoryUsedBytes,
+		UniquePhysicalBytes:       s.UniquePhysicalBytes,
+		FileCount:                 s.FileCount,
+		FolderCount:               s.FolderCount,
+		ArchivedAt:                fmtOptTime(s.ArchivedAt),
+		CreatedAt:                 fmtTime(s.CreatedAt),
+		UpdatedAt:                 fmtTime(s.UpdatedAt),
+		EffectiveCaps:             caps,
 	}
 }
 
@@ -561,6 +600,38 @@ func (h Handlers) listSpaces(w http.ResponseWriter, r *http.Request, p access.Pr
 	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
 }
 
+func (h Handlers) adminSpaceGovernanceSummary(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	gs, ok := h.Store.(adminGovernanceStore)
+	if !ok {
+		h.Responder.OK(w, r, map[string]any{
+			"totalActive":     0,
+			"departmentOwned": 0,
+			"coGoverned":      0,
+			"independent":     0,
+			"publicOpen":      0,
+			"orphanCount":     0,
+			"warningCount":    0,
+			"needsAttention":  0,
+		})
+		return
+	}
+	stats, err := gs.AdminSpaceGovernanceSummary(r.Context())
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"totalActive":     stats.TotalActive,
+		"departmentOwned": stats.DepartmentOwned,
+		"coGoverned":      stats.CoGoverned,
+		"independent":     stats.Independent,
+		"publicOpen":      stats.PublicOpen,
+		"orphanCount":     stats.OrphanCount,
+		"warningCount":    stats.WarningCount,
+		"needsAttention":  stats.NeedsAttention,
+	})
+}
+
 func (h Handlers) adminListSpaces(w http.ResponseWriter, r *http.Request, _ access.Principal) {
 	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 50, 100, []string{"createdAt"}, "createdAt", "desc")
 	if len(fieldErrs) > 0 {
@@ -568,16 +639,35 @@ func (h Handlers) adminListSpaces(w http.ResponseWriter, r *http.Request, _ acce
 		return
 	}
 	incArch := r.URL.Query().Get("includeArchived") == "true"
+	status := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
+	if status == "" {
+		if incArch {
+			status = "all"
+		} else {
+			status = "active"
+		}
+	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	ownership := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("ownership")))
+	health := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("health")))
+	ownerTeamID := strings.TrimSpace(r.URL.Query().Get("ownerTeamId"))
 	var (
 		items []api.Space
 		total int64
 		err   error
 	)
-	if adv, ok := h.adv(); ok {
-		items, total, err = adv.AdminListSpacesFiltered(r.Context(), q, incArch, pq.Page, pq.PageSize)
+	if gs, ok := h.Store.(adminGovernanceStore); ok {
+		items, total, err = gs.AdminListSpacesByFilter(r.Context(), api.AdminSpaceFilter{
+			Query:       q,
+			Status:      status,
+			Ownership:   ownership,
+			Health:      health,
+			OwnerTeamID: ownerTeamID,
+		}, pq.Page, pq.PageSize)
+	} else if adv, ok := h.adv(); ok {
+		items, total, err = adv.AdminListSpacesFiltered(r.Context(), q, status != "active", pq.Page, pq.PageSize)
 	} else {
-		items, total, err = h.Store.AdminListSpaces(r.Context(), incArch, pq.Page, pq.PageSize)
+		items, total, err = h.Store.AdminListSpaces(r.Context(), status != "active", pq.Page, pq.PageSize)
 	}
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -608,6 +698,14 @@ func (h Handlers) hydrateSpaceDTOs(ctx context.Context, items []api.Space) []spa
 			if _, ok := seenTeam[it.OwnerTeamID]; !ok {
 				seenTeam[it.OwnerTeamID] = struct{}{}
 				teamIDs = append(teamIDs, it.OwnerTeamID)
+			}
+		}
+		for _, coID := range it.CoOwnerTeamIDs {
+			if coID != "" {
+				if _, ok := seenTeam[coID]; !ok {
+					seenTeam[coID] = struct{}{}
+					teamIDs = append(teamIDs, coID)
+				}
 			}
 		}
 	}
@@ -641,6 +739,17 @@ func (h Handlers) hydrateSpaceDTOs(ctx context.Context, items []api.Space) []spa
 				out[i].OwnerTeamName = tm.Name
 			}
 		}
+		if len(out[i].CoOwnerTeamIDs) > 0 {
+			names := make([]string, 0, len(out[i].CoOwnerTeamIDs))
+			for _, coID := range out[i].CoOwnerTeamIDs {
+				if tm, ok := teamMap[coID]; ok && tm.Name != "" {
+					names = append(names, tm.Name)
+				} else {
+					names = append(names, coID)
+				}
+			}
+			out[i].CoOwnerTeamNames = names
+		}
 		if out[i].OwnerAccountID != "" {
 			card, hasCard := cards[out[i].OwnerAccountID]
 			acc, hasAcc := accs[out[i].OwnerAccountID]
@@ -669,17 +778,20 @@ func (h Handlers) hydrateSingleSpaceDTO(ctx context.Context, item api.Space) spa
 }
 
 type managedTeamOptionDTO struct {
-	TeamID string `json:"teamId"`
-	Name   string `json:"name"`
-	Kind   string `json:"kind"`
+	TeamID       string `json:"teamId"`
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`
+	ParentTeamID string `json:"parentTeamId,omitempty"`
 }
 
 type spaceCreatePolicyDTO struct {
 	CanCreateSpace                    bool                   `json:"canCreateSpace"`
 	IsAdminWriter                     bool                   `json:"isAdminWriter"`
 	AllowTeamOwnersCreateSpaces       bool                   `json:"allowTeamOwnersCreateSpaces"`
+	AllowCrossDepartmentSpaces        bool                   `json:"allowCrossDepartmentSpaces"`
 	AutoProvisionDepartmentSpaceRules bool                   `json:"autoProvisionDepartmentSpaceRules"`
 	DefaultDepartmentMemberPreset     string                 `json:"defaultDepartmentMemberPreset"`
+	DefaultPublicAccessPreset         string                 `json:"defaultPublicAccessPreset"`
 	ManagedTeams                      []managedTeamOptionDTO `json:"managedTeams"`
 }
 
@@ -705,12 +817,35 @@ func (h Handlers) getCreatePolicy(w http.ResponseWriter, r *http.Request, p acce
 	}
 	managed := []managedTeamOptionDTO{}
 	if h.Teams != nil && p.AccountID != "" {
-		if orgReader, ok := h.Teams.(teamsOrgContextReader); ok {
-			if orgCtx, oErr := orgReader.ResolveAccountOrgContext(ctx, p.AccountID); oErr == nil && len(orgCtx.ManagedTeamIDs) > 0 {
-				if sums, sErr := h.Teams.BatchTeamSummaries(ctx, orgCtx.ManagedTeamIDs); sErr == nil {
-					for _, tid := range orgCtx.ManagedTeamIDs {
-						if sm, ok := sums[tid]; ok && sm.Name != "" {
-							managed = append(managed, managedTeamOptionDTO{TeamID: sm.TeamID, Name: sm.Name, Kind: sm.Kind})
+		if isAdminWriter {
+			if allReader, ok := h.Teams.(teamsAllSummariesReader); ok {
+				if sums, sErr := allReader.ListAllTeamSummaries(ctx); sErr == nil {
+					for _, sm := range sums {
+						if sm.TeamID != "" && sm.Name != "" {
+							managed = append(managed, managedTeamOptionDTO{
+								TeamID:       sm.TeamID,
+								Name:         sm.Name,
+								Kind:         sm.Kind,
+								ParentTeamID: sm.ParentTeamID,
+							})
+						}
+					}
+				}
+			}
+		}
+		if len(managed) == 0 {
+			if orgReader, ok := h.Teams.(teamsOrgContextReader); ok {
+				if orgCtx, oErr := orgReader.ResolveAccountOrgContext(ctx, p.AccountID); oErr == nil && len(orgCtx.ManagedTeamIDs) > 0 {
+					if sums, sErr := h.Teams.BatchTeamSummaries(ctx, orgCtx.ManagedTeamIDs); sErr == nil {
+						for _, tid := range orgCtx.ManagedTeamIDs {
+							if sm, ok := sums[tid]; ok && sm.Name != "" {
+								managed = append(managed, managedTeamOptionDTO{
+									TeamID:       sm.TeamID,
+									Name:         sm.Name,
+									Kind:         sm.Kind,
+									ParentTeamID: sm.ParentTeamID,
+								})
+							}
 						}
 					}
 				}
@@ -721,28 +856,40 @@ func (h Handlers) getCreatePolicy(w http.ResponseWriter, r *http.Request, p acce
 		CanCreateSpace:                    allowed,
 		IsAdminWriter:                     isAdminWriter,
 		AllowTeamOwnersCreateSpaces:       spaceCfg.AllowTeamOwnersCreateSpaces,
+		AllowCrossDepartmentSpaces:        spaceCfg.AllowCrossDepartmentSpaces,
 		AutoProvisionDepartmentSpaceRules: aclCfg.AutoProvisionDepartmentSpaceRules,
 		DefaultDepartmentMemberPreset:     aclCfg.DefaultDepartmentMemberPreset,
+		DefaultPublicAccessPreset:         spaceCfg.DefaultPublicAccessPreset,
 		ManagedTeams:                      managed,
 	})
 }
 
+type initialTeamGrantRequest struct {
+	TeamID          string `json:"teamId"`
+	PresetKey       string `json:"presetKey"`
+	TeamRoleScope   string `json:"teamRoleScope,omitempty"`
+	IncludeSubteams *bool  `json:"includeSubteams,omitempty"`
+}
+
 type createSpaceRequest struct {
-	Slug                      string  `json:"slug"`
-	Name                      string  `json:"name"`
-	Description               string  `json:"description,omitempty"`
-	Icon                      string  `json:"icon,omitempty"`
-	TrashRetentionDays        int     `json:"trashRetentionDays,omitempty"`
-	MaxFileSizeBytes          int64   `json:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled          bool    `json:"watermarkEnabled,omitempty"`
-	WatermarkOnDownload       bool    `json:"watermarkOnDownload,omitempty"`
-	WatermarkTemplate         *string `json:"watermarkTemplate,omitempty"`
-	DefaultSensitivityLabelID string  `json:"defaultSensitivityLabelId,omitempty"`
-	OwnerTeamID               string  `json:"ownerTeamId,omitempty"`
-	OwnerTeamMemberPreset     string  `json:"ownerTeamMemberPreset,omitempty"`
-	QuotaBytes                int64   `json:"quotaBytes,omitempty"`
-	QuotaWarningPercent       int     `json:"quotaWarningPercent,omitempty"`
-	BlueprintID               string  `json:"blueprintId,omitempty"`
+	Slug                      string                    `json:"slug"`
+	Name                      string                    `json:"name"`
+	Description               string                    `json:"description,omitempty"`
+	Icon                      string                    `json:"icon,omitempty"`
+	TrashRetentionDays        int                       `json:"trashRetentionDays,omitempty"`
+	MaxFileSizeBytes          int64                     `json:"maxFileSizeBytes,omitempty"`
+	WatermarkEnabled          bool                      `json:"watermarkEnabled,omitempty"`
+	WatermarkOnDownload       bool                      `json:"watermarkOnDownload,omitempty"`
+	WatermarkTemplate         *string                   `json:"watermarkTemplate,omitempty"`
+	DefaultSensitivityLabelID string                    `json:"defaultSensitivityLabelId,omitempty"`
+	OwnerTeamID               string                    `json:"ownerTeamId,omitempty"`
+	CoOwnerTeamIDs            []string                  `json:"coOwnerTeamIds,omitempty"`
+	OwnerTeamMemberPreset     string                    `json:"ownerTeamMemberPreset,omitempty"`
+	PublicAccessPreset        string                    `json:"publicAccessPreset,omitempty"`
+	SharedTeamGrants          []initialTeamGrantRequest `json:"sharedTeamGrants,omitempty"`
+	QuotaBytes                int64                     `json:"quotaBytes,omitempty"`
+	QuotaWarningPercent       int                       `json:"quotaWarningPercent,omitempty"`
+	BlueprintID               string                    `json:"blueprintId,omitempty"`
 }
 
 func (h Handlers) createSpaceFromWorkspace(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -841,11 +988,36 @@ func (h Handlers) createSpaceWithMode(w http.ResponseWriter, r *http.Request, p 
 		h.writeErr(w, r, http.StatusForbidden, "spaces.owner_team_forbidden", nil)
 		return
 	}
+	if len(req.CoOwnerTeamIDs) > 0 {
+		if !isAdminWriter && !cfgpkg.Load(r.Context(), h.RuntimeCfg).AllowCrossDepartmentSpaces {
+			_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditSpaceCreate, Actor: audit.UUID(p.AccountID), Outcome: audit.Denied})
+			h.writeErr(w, r, http.StatusForbidden, "spaces.owner_team_forbidden", nil)
+			return
+		}
+		for _, coID := range req.CoOwnerTeamIDs {
+			if !h.canAssignOwnerTeam(r.Context(), p, isAdminWriter, coID) {
+				_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditSpaceCreate, Actor: audit.UUID(p.AccountID), Outcome: audit.Denied})
+				h.writeErr(w, r, http.StatusForbidden, "spaces.owner_team_forbidden", nil)
+				return
+			}
+		}
+	}
 	template := ""
 	if req.WatermarkTemplate != nil {
 		template = *req.WatermarkTemplate
 	} else if req.WatermarkEnabled {
 		template = spaces.DefaultWatermarkTemplate
+	}
+	sharedGrants := make([]api.InitialTeamGrant, 0, len(req.SharedTeamGrants))
+	for _, g := range req.SharedTeamGrants {
+		if strings.TrimSpace(g.TeamID) != "" {
+			sharedGrants = append(sharedGrants, api.InitialTeamGrant{
+				TeamID:          g.TeamID,
+				PresetKey:       g.PresetKey,
+				TeamRoleScope:   g.TeamRoleScope,
+				IncludeSubteams: g.IncludeSubteams,
+			})
+		}
 	}
 	created, err := h.Store.CreateSpace(r.Context(), api.CreateSpaceInput{
 		Slug:                      req.Slug,
@@ -859,7 +1031,10 @@ func (h Handlers) createSpaceWithMode(w http.ResponseWriter, r *http.Request, p 
 		WatermarkTemplate:         template,
 		DefaultSensitivityLabelID: req.DefaultSensitivityLabelID,
 		OwnerTeamID:               req.OwnerTeamID,
+		CoOwnerTeamIDs:            req.CoOwnerTeamIDs,
 		OwnerTeamMemberPreset:     req.OwnerTeamMemberPreset,
+		PublicAccessPreset:        req.PublicAccessPreset,
+		SharedTeamGrants:          sharedGrants,
 		QuotaBytes:                req.QuotaBytes,
 		QuotaWarningPercent:       req.QuotaWarningPercent,
 		BlueprintID:               req.BlueprintID,
@@ -895,6 +1070,9 @@ type updateSpaceRequest struct {
 	WatermarkTemplate         *string                    `json:"watermarkTemplate,omitempty"`
 	DefaultSensitivityLabelID transport.Optional[string] `json:"defaultSensitivityLabelId,omitempty"`
 	OwnerTeamID               *string                    `json:"ownerTeamId,omitempty"`
+	CoOwnerTeamIDs            *[]string                  `json:"coOwnerTeamIds,omitempty"`
+	SyncDepartmentACL         string                     `json:"syncDepartmentAcl,omitempty"`
+	OwnerTeamMemberPreset     string                     `json:"ownerTeamMemberPreset,omitempty"`
 	QuotaBytes                *int64                     `json:"quotaBytes,omitempty"`
 	QuotaWarningPercent       *int                       `json:"quotaWarningPercent,omitempty"`
 }
@@ -917,20 +1095,63 @@ func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.P
 		}
 		defSens = &val
 	}
-	if req.OwnerTeamID != nil && strings.TrimSpace(*req.OwnerTeamID) != "" {
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	actor := h.actorForReq(r.Context(), r, p)
+	if req.OwnerTeamID != nil || req.CoOwnerTeamIDs != nil {
 		isAdminWriter := false
 		if h.PermCheck != nil {
 			if ok, permErr := h.PermCheck.AllowedPermission(r.Context(), p, "admin.spaces.write"); permErr == nil && ok {
 				isAdminWriter = true
 			}
 		}
-		if !h.canAssignOwnerTeam(r.Context(), p, isAdminWriter, *req.OwnerTeamID) {
-			h.writeErr(w, r, http.StatusForbidden, "spaces.owner_team_forbidden", nil)
-			return
+		if !isAdminWriter {
+			// Verify authority over BOTH newly assigned teams AND existing teams being detached/removed.
+			curSpace, gErr := h.Store.GetSpace(r.Context(), spaceID, actor)
+			if gErr != nil {
+				h.mapErr(w, r, gErr)
+				return
+			}
+			if req.OwnerTeamID != nil {
+				nextOwner := strings.TrimSpace(*req.OwnerTeamID)
+				if nextOwner != curSpace.OwnerTeamID {
+					if curSpace.OwnerTeamID != "" && !h.canAssignOwnerTeam(r.Context(), p, false, curSpace.OwnerTeamID) {
+						h.writeErr(w, r, http.StatusForbidden, "spaces.owner_team_forbidden", nil)
+						return
+					}
+					if nextOwner != "" && !h.canAssignOwnerTeam(r.Context(), p, false, nextOwner) {
+						h.writeErr(w, r, http.StatusForbidden, "spaces.owner_team_forbidden", nil)
+						return
+					}
+				}
+			}
+			if req.CoOwnerTeamIDs != nil {
+				nextCo := *req.CoOwnerTeamIDs
+				if len(nextCo) > 0 && !cfgpkg.Load(r.Context(), h.RuntimeCfg).AllowCrossDepartmentSpaces {
+					h.writeErr(w, r, http.StatusForbidden, "spaces.owner_team_forbidden", nil)
+					return
+				}
+				for _, tid := range curSpace.CoOwnerTeamIDs {
+					if !slices.Contains(nextCo, tid) && !h.canAssignOwnerTeam(r.Context(), p, false, tid) {
+						h.writeErr(w, r, http.StatusForbidden, "spaces.owner_team_forbidden", nil)
+						return
+					}
+				}
+				for _, tid := range nextCo {
+					if !slices.Contains(curSpace.CoOwnerTeamIDs, tid) && !h.canAssignOwnerTeam(r.Context(), p, false, tid) {
+						h.writeErr(w, r, http.StatusForbidden, "spaces.owner_team_forbidden", nil)
+						return
+					}
+				}
+			}
 		}
 	}
+	var coIDs []string
+	hasCo := req.CoOwnerTeamIDs != nil
+	if hasCo {
+		coIDs = *req.CoOwnerTeamIDs
+	}
 	updated, err := h.Store.UpdateSpace(r.Context(), api.UpdateSpaceInput{
-		SpaceID:                   strings.TrimSpace(r.PathValue("spaceId")),
+		SpaceID:                   spaceID,
 		Name:                      req.Name,
 		Description:               req.Description,
 		Icon:                      req.Icon,
@@ -941,9 +1162,13 @@ func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.P
 		WatermarkTemplate:         req.WatermarkTemplate,
 		DefaultSensitivityLabelID: defSens,
 		OwnerTeamID:               req.OwnerTeamID,
+		CoOwnerTeamIDs:            coIDs,
+		HasCoOwnerTeamIDs:         hasCo,
+		SyncDepartmentACL:         req.SyncDepartmentACL,
+		OwnerTeamMemberPreset:     req.OwnerTeamMemberPreset,
 		QuotaBytes:                req.QuotaBytes,
 		QuotaWarningPercent:       req.QuotaWarningPercent,
-		Actor:                     h.actorForReq(r.Context(), r, p),
+		Actor:                     actor,
 		Now:                       clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {

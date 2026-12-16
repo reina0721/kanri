@@ -76,11 +76,12 @@ export default function Sidebar() {
           </ScrollableContainer>
         </div>
 
-        <div className="grid grid-cols-3 gap-1 border-t px-2 py-1.5">
+        <div className="grid grid-cols-3 gap-0.5 border-t px-1.5 py-1.5">
           <button
             type="button"
             onClick={() => navigate('/recent')}
-            className="flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted-surface hover:text-foreground"
+            className="flex min-w-0 items-center justify-center gap-1 rounded-md px-1 py-1.5 text-xs text-muted-foreground hover:bg-muted-surface hover:text-foreground"
+            title={t('nav.recent')}
             data-testid="sidebar-recent-btn"
           >
             <Clock className="size-3.5 shrink-0" />
@@ -89,7 +90,8 @@ export default function Sidebar() {
           <button
             type="button"
             onClick={() => navigate('/tags')}
-            className="flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted-surface hover:text-foreground"
+            className="flex min-w-0 items-center justify-center gap-1 rounded-md px-1 py-1.5 text-xs text-muted-foreground hover:bg-muted-surface hover:text-foreground"
+            title={t('nav.tags')}
             data-testid="sidebar-tags-btn"
           >
             <Tag className="size-3.5 shrink-0" />
@@ -98,7 +100,8 @@ export default function Sidebar() {
           <button
             type="button"
             onClick={() => navigate('/shares')}
-            className="flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted-surface hover:text-foreground"
+            className="flex min-w-0 items-center justify-center gap-1 rounded-md px-1 py-1.5 text-xs text-muted-foreground hover:bg-muted-surface hover:text-foreground"
+            title={t('nav.shares')}
             data-testid="sidebar-shares-btn"
           >
             <Share2 className="size-3.5 shrink-0" />

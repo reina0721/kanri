@@ -52,6 +52,7 @@
 | [ISS-034](#iss-034-sso-登录清空团队成员部门职级越权rbac-更新字段错位及组织删除遗留孤儿权限) | `P0` | `security` / `bug` / `ux` | `backend`, `console` | `fixed` | SSO/LDAP 每次登录误调全量覆盖清空同组其他成员；团队 `manager` 可自提为 `owner` 或移除 `owner`；`rbac.UpdateRole` `ds` 字段名错位导致元数据更新静默丢失且改名未同步镜像；删部门遗留孤儿 ACL/RBAC 规则；Console `/teams` 误标组织类型且裸露账号 UUID |
 | [ISS-035](#iss-035-acl-全员授权契约错位422超管诊断失真权限提权自锁及三平面治理断层) | `P0` | `security` / `bug` / `contract` / `ux` | `backend`, `console`, `web` | `fixed` | Console 与 Web 选择「全员」授权时发送 `authenticated` 触发后端 422；ACL Explain 诊断其他超管恒判 `SuperAdmin=false`；`manage_acl` 缺不可超授、反自锁与上下级保护；Org SCP 天花板未拦截 ACL；规则列表裸露 UUID 且缺角色主语、团队职级/子部门开关与动态配置 |
 | [ISS-036](#iss-036-空间列表裸露创建人-uuid子部门职级继承失真rbac-计数失实显式拒绝陷阱及后台布局遮挡) | `P1` | `architecture` / `bug` / `security` / `ux` | `backend`, `console`, `web` | `fixed` | 空间列表裸露创建人 UUID 且缺部门归属自治建库与隐式可见；ACL 祖先团队递归把子部门 `owner` 抹平为 `member` 导致共治失效；`online_viewer` 含显式拒绝误杀共治管理层；RBAC 角色用户计数漏算基线角色；控制台顶栏穿透、三平面导览第 3 卡截断及缺少 OpenCloud 风格空间权限抽屉 |
+| [ISS-037](#iss-037-部门跨部门空间归属与开放范围耦合导致无主空间超管建库缺部门选择目录树-404-分裂及离职交接失配) | `P1` | `architecture` / `bug` / `security` / `ux` | `backend`, `console`, `web` | `fixed` | 部门空间开放给全员或跨部门共治时缺乏多归属部门底座，管理员离职易致无主空间且离职清理遗漏主管字段、汇报线与 SCIM 退组；超管因不属任何部门无法在工作区选择归属部门建库；`ListSpaces` 与 `ListTree`/搜索等 7 处端点可见集合分裂致点击 404；控制台团队 ACL 页裸露 UUID、系统配置缺中文说明、RBAC 4 项权限未汉化及 Web 侧栏图标裁切 |
 
 ---
 
@@ -62,6 +63,28 @@
 ---
 
 ## 已完成清单
+
+### ISS-037 部门/跨部门空间归属与开放范围耦合导致无主空间、超管建库缺部门选择、目录树 404 分裂及离职交接失配
+
+- **状态**：`fixed`（2026-12-16）
+- **级别**：`P1`（空间归属治理与全员开放正交解耦缺失、跨部门共治与离职兜底接管断层、可见性契约 404 分裂及多端一致性缺陷）
+- **影响端**：`backend`、`console`、`web`
+- **发现日期**：2026-12-16
+- **复现现象**：
+  - 部门希望把资料空间开放给全员查阅，或需要为独立/跨部门团队（如监督部、策划部）共建空间时，原模型仅支持单 `ownerTeamId` 且无法在建库时正交配置全员访问（`all_users`）；平台超级管理员因不属于任何部门，`GET /api/v1/spaces/create-policy` 返回空 `managedTeams`，导致 Web 建库弹窗直接隐藏归属部门选择器，超管只能建出独立无部门空间，对应部门成员登录后完全看不到。
+  - 部门负责人或创建人离职时：`org/teams` 移出成员未清空 `org_teams.leadAccountId` 且批量移出未提级直属下级汇报线，SCIM 离职未调用移出全部团队；`access/acl` 归属部门隐式兜底仅授予 4 项治理能力，上级接管后受不可超授校验拦截无法向新负责人转授 `edit`/`download`；离职批量资产交接误将部门空间一并转给个人，删部门也未处理名下归属/共治空间；系统缺少无主空间（`orphan`）与治理预警（`warning`）实时健康巡检。
+  - `library/spaces` 仅在 `ListSpaces` 中合并了 `ManagedTeamIDs`（含 `manager` 职级），而 `ListTree`、搜索、标签、动态、链接补全、用量与导入 7 处下游接口仅按 `acl.AccessibleSpaceIDs` 过滤，导致部门负责人/管理员看得到空间却点击报 `404`。
+  - Console `/teams` 的「ACL 空间授权」页签忽略后端水合的 `spaceName` 直接渲染裸 `spaceId` UUID 与英文原子能力；`/spaces` 渲染已离职创建人裸 UUID、操作列窄屏裁切且缺单空间移交入口；`/system` 运行时配置仅显示原始英文键且页签裁切；`/rbac` 缺少 `admin.ai.*` 与 `admin.identity.*` 4 项权限本地化标签；Web 左侧栏 `空间权限` 盾牌图标与底部「最近访问」截断、`SpaceSettingsPage` 缺归属部门编辑、`AclDrawer` 缺 RBAC 角色主语。
+- **修复摘要**：
+  - **后端底座与动态策略升级**：在 `contracts/infra/content/team_cleanup.go` 扩展 `PurgeTeamWithParent`；在 `org/teams` 新增 `clearLeadAndPromoteReportsOnRemoveAll`（默认 `true`）、移出成员清空 `leadAccountId`、批量离职同步清理主管并提级汇报线、过滤失效 `leadAccountId`、拆分 `ResolveAccountOwnedTeamIDs`（仅 `owner`+子孙）与 `ResolveTeamStewards`，并在 `federation` SCIM 离职联动移除全部团队成员。
+  - **ACL 与空间双轴正交治理**：在 `access/acl` 新增 `ownerTeamImplicitRoleScope`（默认 `owner_only`）、`ownerTeamImplicitCapabilitiesMode`（默认 `full_manager` 保障离职接管完整再授权）与 `autoSyncDepartmentRulesOnOwnerTeamChange`（默认 `add_new`），支持多共治部门兜底、`InitSpaceGovernanceRules`（原子播种主归属+共治部门+全员 `all_users`+协作部门规则并修复 `memberPreset="none"` 误跳过 `owner_only` 规则）、`SyncSpaceStewardRules`、零 N+1 `BatchSpaceGovernanceSummary` 与 `RevokeDirectRulesForAccountWithReport`（返回 `unmanagedSpaceIds`）。在 `library/spaces` 新增 `coOwnerTeamIds` 持久化与双索引、3 项热配（`allowCrossDepartmentSpaces`、`onOwnerTeamDeleted` 默认 `detach_to_parent`、`defaultPublicAccessPreset`）、`domains.spaces.team-cleanup` 删部门处置钩子、`GET /api/v1/admin/spaces/governance-summary` 与服务端 `ownership`/`health`/`status` 筛选、全量统一 10 处 `accessibleSpaceIDs` 消除 404 分裂、超管 `create-policy` 返回全量部门、单空间移交活跃账号校验及按 `scope=independent_only|all` 分级离职移交。
+  - **Console 与 Web 全量齐平**：升级 Console `/spaces`（健康预警横幅、归属/健康筛选、3 模式正交建库/编辑、单空间移交、防裁切操作列、`SpaceAccessDrawer` 共治横幅与全员快捷开关）、`/teams`（渲染 `spaceName` 与本地化能力、展示归属与共治空间、删部门影响面含关联空间）、`/users`（区分独立/部门空间与唯一负责部门、默认仅移交独立空间、无主预警横幅）、`/system`（运行时配置本地化标题/说明/枚举与页签换行）及 `/rbac`（补齐 `admin.ai.*`/`admin.identity.*` 5 语种标签与分组）；升级 Web `SpaceSwitcher`（超管可选单/跨部门共治 + 全员访问档位、修复盾牌图标裁切）、`SpaceSettingsPage`（归属部门与治理健康管理）、`AclDrawer`（归属横幅、`role` 角色主语与广域拒绝预警）、`Sidebar`（修复底部截断）与 `TreePanel`（错误重试提示）。
+- **验收标准**：
+  - [x] `org/teams`、`access/acl`、`library/spaces`、`identity/federation` 全量 Go 单测与新增跨部门共治/健康态/删部门上移/离职提级测试全绿。
+  - [x] `extcatalog generate/check/openapi`、`arch-static`、`surface-check`（568 路由 / 43 配置单元 / 151 模型）、`vet`、`doccheck` 全绿。
+  - [x] Console `api:check`、`lint`、`test:i18n`（2,595 键×5 语种 100%）、32 套件 93 项 Playwright 浏览器单测与 `build` 全绿；Web `api:check`、`site-config:check`、`lint`、`test:i18n`（1,450 键×5 语种 100%）、43 套件 175 项 Vitest 单测与 `build` 全绿。
+
+---
 
 ### ISS-036 空间列表裸露创建人 UUID、子部门职级继承失真、RBAC 计数失实、显式拒绝陷阱及后台布局遮挡
 

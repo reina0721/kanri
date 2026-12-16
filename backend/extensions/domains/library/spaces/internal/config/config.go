@@ -6,7 +6,13 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 )
 
-const Namespace = "library.spaces"
+const (
+	Namespace = "library.spaces"
+
+	OnOwnerTeamDeletedDetachToParent = "detach_to_parent"
+	OnOwnerTeamDeletedDetach         = "detach"
+	OnOwnerTeamDeletedBlock          = "block"
+)
 
 type Settings struct {
 	BatchMaxItems                 int
@@ -26,26 +32,32 @@ type Settings struct {
 	RecentMaxPerUser              int
 	MaxSpacesPerUser              int
 	AllowTeamOwnersCreateSpaces   bool
+	AllowCrossDepartmentSpaces    bool
+	OnOwnerTeamDeleted            string
+	DefaultPublicAccessPreset     string
 }
 
 type rawSettings struct {
-	BatchMaxItems                 int   `json:"batchMaxItems"`
-	ZipMaxFiles                   int   `json:"zipMaxFiles"`
-	ZipMaxBytes                   int64 `json:"zipMaxBytes"`
-	LinksEnabled                  bool  `json:"linksEnabled"`
-	LinksAutoRewriteOnRename      bool  `json:"linksAutoRewriteOnRename"`
-	LinksMaxSuggest               int   `json:"linksMaxSuggest"`
-	ReviewReminderLeadDays        int   `json:"reviewReminderLeadDays"`
-	ReviewReminderIntervalHours   int   `json:"reviewReminderIntervalHours"`
-	CapacitySnapshotRetentionDays int   `json:"capacitySnapshotRetentionDays"`
-	AnalyticsRetentionDays        int   `json:"analyticsRetentionDays"`
-	ImportEnabled                 bool  `json:"importEnabled"`
-	ImportMaxArchiveMB            int   `json:"importMaxArchiveMb"`
-	ImportMaxFiles                int   `json:"importMaxFiles"`
-	ImportMaxDepth                int   `json:"importMaxDepth"`
-	RecentMaxPerUser              int   `json:"recentMaxPerUser"`
-	MaxSpacesPerUser              int   `json:"maxSpacesPerUser"`
-	AllowTeamOwnersCreateSpaces   bool  `json:"allowTeamOwnersCreateSpaces"`
+	BatchMaxItems                 int    `json:"batchMaxItems"`
+	ZipMaxFiles                   int    `json:"zipMaxFiles"`
+	ZipMaxBytes                   int64  `json:"zipMaxBytes"`
+	LinksEnabled                  bool   `json:"linksEnabled"`
+	LinksAutoRewriteOnRename      bool   `json:"linksAutoRewriteOnRename"`
+	LinksMaxSuggest               int    `json:"linksMaxSuggest"`
+	ReviewReminderLeadDays        int    `json:"reviewReminderLeadDays"`
+	ReviewReminderIntervalHours   int    `json:"reviewReminderIntervalHours"`
+	CapacitySnapshotRetentionDays int    `json:"capacitySnapshotRetentionDays"`
+	AnalyticsRetentionDays        int    `json:"analyticsRetentionDays"`
+	ImportEnabled                 bool   `json:"importEnabled"`
+	ImportMaxArchiveMB            int    `json:"importMaxArchiveMb"`
+	ImportMaxFiles                int    `json:"importMaxFiles"`
+	ImportMaxDepth                int    `json:"importMaxDepth"`
+	RecentMaxPerUser              int    `json:"recentMaxPerUser"`
+	MaxSpacesPerUser              int    `json:"maxSpacesPerUser"`
+	AllowTeamOwnersCreateSpaces   bool   `json:"allowTeamOwnersCreateSpaces"`
+	AllowCrossDepartmentSpaces    bool   `json:"allowCrossDepartmentSpaces"`
+	OnOwnerTeamDeleted            string `json:"onOwnerTeamDeleted"`
+	DefaultPublicAccessPreset     string `json:"defaultPublicAccessPreset"`
 }
 
 func Defaults() Settings {
@@ -67,6 +79,9 @@ func Defaults() Settings {
 		RecentMaxPerUser:              100,
 		MaxSpacesPerUser:              0,
 		AllowTeamOwnersCreateSpaces:   true,
+		AllowCrossDepartmentSpaces:    true,
+		OnOwnerTeamDeleted:            OnOwnerTeamDeletedDetachToParent,
+		DefaultPublicAccessPreset:     "none",
 	}
 }
 
@@ -90,6 +105,9 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		RecentMaxPerUser:              d.RecentMaxPerUser,
 		MaxSpacesPerUser:              d.MaxSpacesPerUser,
 		AllowTeamOwnersCreateSpaces:   d.AllowTeamOwnersCreateSpaces,
+		AllowCrossDepartmentSpaces:    d.AllowCrossDepartmentSpaces,
+		OnOwnerTeamDeleted:            d.OnOwnerTeamDeleted,
+		DefaultPublicAccessPreset:     d.DefaultPublicAccessPreset,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, rawDef)
 	out := Settings{
@@ -110,6 +128,9 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		RecentMaxPerUser:              loaded.RecentMaxPerUser,
 		MaxSpacesPerUser:              loaded.MaxSpacesPerUser,
 		AllowTeamOwnersCreateSpaces:   loaded.AllowTeamOwnersCreateSpaces,
+		AllowCrossDepartmentSpaces:    loaded.AllowCrossDepartmentSpaces,
+		OnOwnerTeamDeleted:            loaded.OnOwnerTeamDeleted,
+		DefaultPublicAccessPreset:     loaded.DefaultPublicAccessPreset,
 	}
 	if out.BatchMaxItems < 1 || out.BatchMaxItems > 2000 {
 		out.BatchMaxItems = d.BatchMaxItems
@@ -150,6 +171,16 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	if out.MaxSpacesPerUser < 0 || out.MaxSpacesPerUser > 10000 {
 		out.MaxSpacesPerUser = d.MaxSpacesPerUser
 	}
+	switch out.OnOwnerTeamDeleted {
+	case OnOwnerTeamDeletedDetachToParent, OnOwnerTeamDeletedDetach, OnOwnerTeamDeletedBlock:
+	default:
+		out.OnOwnerTeamDeleted = d.OnOwnerTeamDeleted
+	}
+	switch out.DefaultPublicAccessPreset {
+	case "none", "viewer", "reader":
+	default:
+		out.DefaultPublicAccessPreset = d.DefaultPublicAccessPreset
+	}
 	return out
 }
 
@@ -185,8 +216,11 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "importMaxFiles", Type: runtimecfg.TypeInt, Default: 5000, Min: &minImportFiles, Max: &maxImportFiles, HotReload: true},
 			{Key: "importMaxDepth", Type: runtimecfg.TypeInt, Default: 20, Min: &minImportDepth, Max: &maxImportDepth, HotReload: true},
 			{Key: "recentMaxPerUser", Type: runtimecfg.TypeInt, Default: 100, Min: &minRecent, Max: &maxRecent, HotReload: true},
-			{Key: "maxSpacesPerUser", Type: runtimecfg.TypeInt, Default: 0, Min: &minMaxSpaces, Max: &maxMaxSpaces, HotReload: true, DescriptionKey: "library.spaces.maxSpacesPerUser"},
-			{Key: "allowTeamOwnersCreateSpaces", Type: runtimecfg.TypeBool, Default: true, HotReload: true, DescriptionKey: "library.spaces.allowTeamOwnersCreateSpaces"},
+			{Key: "maxSpacesPerUser", Type: runtimecfg.TypeInt, Default: 0, Min: &minMaxSpaces, Max: &maxMaxSpaces, HotReload: true, DescriptionKey: "spaces.cfg_max_spaces_per_user"},
+			{Key: "allowTeamOwnersCreateSpaces", Type: runtimecfg.TypeBool, Default: true, HotReload: true, DescriptionKey: "spaces.cfg_allow_team_owners_create_spaces"},
+			{Key: "allowCrossDepartmentSpaces", Type: runtimecfg.TypeBool, Default: true, HotReload: true, DescriptionKey: "spaces.cfg_allow_cross_department_spaces"},
+			{Key: "onOwnerTeamDeleted", Type: runtimecfg.TypeString, Default: OnOwnerTeamDeletedDetachToParent, Enum: []string{OnOwnerTeamDeletedDetachToParent, OnOwnerTeamDeletedDetach, OnOwnerTeamDeletedBlock}, HotReload: true, DescriptionKey: "spaces.cfg_on_owner_team_deleted"},
+			{Key: "defaultPublicAccessPreset", Type: runtimecfg.TypeString, Default: "none", Enum: []string{"none", "viewer", "reader"}, HotReload: true, DescriptionKey: "spaces.cfg_default_public_access_preset"},
 		},
 	}
 }

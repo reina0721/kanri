@@ -788,6 +788,12 @@ func (s *Store) RemoveMember(ctx context.Context, teamID, accountID string, now 
 		if err := s.decrementMemberCount(txCtx, st, teamID, now); err != nil {
 			return err
 		}
+		// Keep org_teams.leadAccountId consistent when the department lead is removed from membership.
+		_, _ = st.Collection(colTeams).UpdateOne(
+			txCtx,
+			datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("leadAccountId", accountID)),
+			datastore.NewUpdate().Set("leadAccountId", "").Set("updatedAt", now),
+		)
 		return s.bumpEpoch(txCtx, st)
 	})
 	if err != nil {
@@ -1567,8 +1573,15 @@ func (s *Store) BulkMutateUsersTeams(ctx context.Context, in api.BulkUsersTeamsI
 	return res, nil
 }
 
-// RemoveAllMembershipsForAccount removes an employee from all teams atomically and returns how many memberships were removed.
+// RemoveAllMembershipsForAccount removes an employee from all teams atomically, clears their
+// stale department leadAccountId references, promotes direct reports, and returns how many memberships were removed.
 func (s *Store) RemoveAllMembershipsForAccount(ctx context.Context, accountID string, now int64) (int64, error) {
+	return s.RemoveAllMembershipsForAccountWithPolicy(ctx, accountID, true, now)
+}
+
+// RemoveAllMembershipsForAccountWithPolicy removes all team memberships for accountID and optionally
+// clears department leadAccountId and re-parents direct reports in the same transaction.
+func (s *Store) RemoveAllMembershipsForAccountWithPolicy(ctx context.Context, accountID string, clearLeadAndReports bool, now int64) (int64, error) {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {
 		return 0, api.ErrInvalidInput
@@ -1578,6 +1591,7 @@ func (s *Store) RemoveAllMembershipsForAccount(ctx context.Context, accountID st
 		return 0, err
 	}
 	var removed int64
+	changed := false
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		membersCol := st.Collection(colTeamMembers)
 		rows, err := datastore.FindAll[struct {
@@ -1598,24 +1612,159 @@ func (s *Store) RemoveAllMembershipsForAccount(ctx context.Context, accountID st
 				teamIDs = append(teamIDs, row.TeamID)
 			}
 		}
-		if len(teamIDs) == 0 {
-			return nil
+		if len(teamIDs) > 0 {
+			delCount, err := membersCol.DeleteMany(txCtx, datastore.Eq("accountId", accountID))
+			if err != nil {
+				return err
+			}
+			removed = delCount
+			for _, tid := range teamIDs {
+				_ = s.decrementMemberCount(txCtx, st, tid, now)
+			}
+			changed = true
 		}
-		delCount, err := membersCol.DeleteMany(txCtx, datastore.Eq("accountId", accountID))
-		if err != nil {
-			return err
+		if clearLeadAndReports {
+			if matched, lErr := st.Collection(colTeams).UpdateMany(
+				txCtx,
+				datastore.Eq("leadAccountId", accountID),
+				datastore.NewUpdate().Set("leadAccountId", "").Set("updatedAt", now),
+			); lErr == nil && matched > 0 {
+				changed = true
+			}
+			rlChanged, rlErr := s.cleanupAccountReportingLineTx(txCtx, st, accountID, now)
+			if rlErr != nil {
+				return rlErr
+			}
+			if rlChanged {
+				changed = true
+			}
 		}
-		removed = delCount
-		for _, tid := range teamIDs {
-			_ = s.decrementMemberCount(txCtx, st, tid, now)
+		if changed {
+			return s.bumpEpoch(txCtx, st)
 		}
-		return s.bumpEpoch(txCtx, st)
+		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	s.invalidateCache(accountID)
+	if changed {
+		s.invalidateCache("")
+	}
 	return removed, nil
+}
+
+// ListAllTeamSummaries returns summaries for all active teams sorted by name (capped at 1000)
+// for super-admin space creation pickers and governance views.
+func (s *Store) ListAllTeamSummaries(ctx context.Context) ([]api.TeamSummary, error) {
+	st, err := s.store()
+	if err != nil {
+		return nil, err
+	}
+	docs, err := datastore.FindAll[teamDoc](
+		ctx,
+		st.Collection(colTeams),
+		datastore.All(),
+		datastore.WithSort(datastore.Asc("name"), datastore.Asc("teamId")),
+		datastore.WithLimit(1000),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.TeamSummary, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, api.TeamSummary{
+			TeamID:          d.TeamID,
+			Slug:            d.Slug,
+			Name:            d.Name,
+			Kind:            d.Kind,
+			ParentTeamID:    d.ParentTeamID,
+			AncestorTeamIDs: slices.Clone(d.AncestorTeamIDs),
+			MemberCount:     d.MemberCount,
+		})
+	}
+	return out, nil
+}
+
+// BatchTeamOwnerCounts returns the number of active owner-role members per teamID in one query.
+func (s *Store) BatchTeamOwnerCounts(ctx context.Context, teamIDs []string) (map[string]int64, error) {
+	out := make(map[string]int64, len(teamIDs))
+	uniq := make([]string, 0, len(teamIDs))
+	for _, raw := range teamIDs {
+		id := strings.TrimSpace(raw)
+		if id != "" && !slices.Contains(uniq, id) {
+			uniq = append(uniq, id)
+		}
+	}
+	if len(uniq) == 0 {
+		return out, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[struct {
+		TeamID string `ds:"teamId"`
+	}](
+		ctx,
+		st.Collection(colTeamMembers),
+		datastore.And(datastore.In("teamId", uniq...), datastore.Eq("role", api.RoleOwner)),
+		datastore.WithProjection("teamId"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if r.TeamID != "" {
+			out[r.TeamID]++
+		}
+	}
+	return out, nil
+}
+
+// CountSoleOwnerTeams counts how many teams have accountID as their sole owner-role member.
+func (s *Store) CountSoleOwnerTeams(ctx context.Context, accountID string) (int64, error) {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" {
+		return 0, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return 0, err
+	}
+	rows, err := datastore.FindAll[struct {
+		TeamID string `ds:"teamId"`
+	}](
+		ctx,
+		st.Collection(colTeamMembers),
+		datastore.And(datastore.Eq("accountId", accountID), datastore.Eq("role", api.RoleOwner)),
+		datastore.WithProjection("teamId"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return 0, err
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	tids := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if r.TeamID != "" && !slices.Contains(tids, r.TeamID) {
+			tids = append(tids, r.TeamID)
+		}
+	}
+	counts, err := s.BatchTeamOwnerCounts(ctx, tids)
+	if err != nil {
+		return 0, err
+	}
+	var sole int64
+	for _, tid := range tids {
+		if counts[tid] <= 1 {
+			sole++
+		}
+	}
+	return sole, nil
 }
 
 // BatchMutateMembers adds/updates and removes multiple members of a team in one transaction.

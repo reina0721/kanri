@@ -216,9 +216,10 @@ type Principals struct {
 	EffectiveTeamRoles      map[string]string   // direct + ancestor teamId -> effective matching role
 	EffectiveRoles          map[string]struct{} // effective RBAC role names (direct + team-inherited + role-DAG)
 	OrgCeilings             []OrgCeiling        // active org SCP ceilings along the account's org chain
-	EnableRolePrincipals    bool
-	EnableOrgCeilings       bool
-	OwnerTeamImplicitManage bool // true when account is owner of space's owning team (or ancestor)
+	EnableRolePrincipals         bool
+	EnableOrgCeilings            bool
+	OwnerTeamImplicitManage      bool // true when account is steward of space's owning/co-owning team (or ancestor)
+	OwnerTeamImplicitFullManager bool // true when implicit steward continuity grants full manager capabilities
 }
 
 func NewPrincipals(accountID string, teamIDs []string) Principals {
@@ -474,11 +475,15 @@ func EvaluateNode(snap SpaceSnapshot, p Principals, nodeID string, ancestorIDs [
 		}
 	}
 
-	// Owning department owner (and ancestor department owners) receive implicit
-	// governance visibility & manage_acl on department-owned spaces when enabled.
+	// Owning/co-owning department steward (and ancestor department stewards) receive implicit
+	// governance continuity on department/co-governed spaces when enabled.
 	if p.OwnerTeamImplicitManage {
 		res.OwnerTeamImplicitManage = true
-		for _, c := range []string{api.CapBrowse, api.CapPreview, api.CapHistoryView, api.CapManageACL} {
+		caps := []string{api.CapBrowse, api.CapPreview, api.CapHistoryView, api.CapManageACL}
+		if p.OwnerTeamImplicitFullManager {
+			caps = api.AllCapabilities()
+		}
+		for _, c := range caps {
 			allowSet[c] = struct{}{}
 		}
 	}

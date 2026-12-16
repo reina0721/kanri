@@ -607,9 +607,47 @@ func (s *Store) ResolveAccountOrgContext(ctx context.Context, accountID string) 
 	return out, nil
 }
 
+// ResolveAccountOwnedTeamIDs returns teams (plus descendants) where accountID is a direct
+// owner-role member or active department lead (excluding manager-only memberships).
+func (s *Store) ResolveAccountOwnedTeamIDs(ctx context.Context, accountID string) ([]string, error) {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" {
+		return []string{}, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return nil, err
+	}
+	memberRows, err := datastore.FindAll[memberDoc](
+		ctx,
+		st.Collection(colTeamMembers),
+		datastore.And(datastore.Eq("accountId", accountID), datastore.Eq("role", api.RoleOwner)),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	ownedRoots := make([]string, 0, len(memberRows))
+	for _, m := range memberRows {
+		if m.TeamID != "" && !slices.Contains(ownedRoots, m.TeamID) {
+			ownedRoots = append(ownedRoots, m.TeamID)
+		}
+	}
+	if len(ownedRoots) == 0 {
+		return []string{}, nil
+	}
+	return s.ResolveDescendantTeamIDs(ctx, ownedRoots)
+}
+
 // ResolveTeamOwners resolves the primary lead and owner account IDs for teamID (and optionally
 // ordered ancestor teams from nearest parent to root) for org-aware approval routing & escalation.
 func (s *Store) ResolveTeamOwners(ctx context.Context, teamID string, includeAncestors bool) ([]api.TeamOwnerRef, error) {
+	return s.ResolveTeamStewards(ctx, teamID, includeAncestors, false)
+}
+
+// ResolveTeamStewards resolves active owner (and optionally manager) account IDs for teamID
+// and ordered ancestor teams from nearest parent to root.
+func (s *Store) ResolveTeamStewards(ctx context.Context, teamID string, includeAncestors, includeManagers bool) ([]api.TeamOwnerRef, error) {
 	teamID = strings.TrimSpace(teamID)
 	if teamID == "" {
 		return nil, nil
@@ -639,20 +677,32 @@ func (s *Store) ResolveTeamOwners(ctx context.Context, teamID string, includeAnc
 	for _, d := range tDocs {
 		byID[d.TeamID] = d
 	}
+	roleFilter := datastore.Eq("role", api.RoleOwner)
+	if includeManagers {
+		roleFilter = datastore.In("role", api.RoleOwner, api.RoleManager)
+	}
 	ownerRows, err := datastore.FindAll[memberDoc](
 		ctx,
 		st.Collection(colTeamMembers),
-		datastore.And(datastore.In("teamId", orderedIDs...), datastore.Eq("role", api.RoleOwner)),
+		datastore.And(datastore.In("teamId", orderedIDs...), roleFilter),
 		datastore.WithPrimaryRead(),
 	)
 	if err != nil {
 		return nil, err
 	}
 	ownersByTeam := make(map[string][]string, len(orderedIDs))
+	memberInTeam := make(map[string]map[string]struct{}, len(orderedIDs))
 	for _, m := range ownerRows {
-		if m.AccountID != "" && !slices.Contains(ownersByTeam[m.TeamID], m.AccountID) {
+		if m.AccountID == "" {
+			continue
+		}
+		if !slices.Contains(ownersByTeam[m.TeamID], m.AccountID) {
 			ownersByTeam[m.TeamID] = append(ownersByTeam[m.TeamID], m.AccountID)
 		}
+		if memberInTeam[m.TeamID] == nil {
+			memberInTeam[m.TeamID] = make(map[string]struct{})
+		}
+		memberInTeam[m.TeamID][m.AccountID] = struct{}{}
 	}
 	out := make([]api.TeamOwnerRef, 0, len(orderedIDs))
 	for _, id := range orderedIDs {
@@ -661,8 +711,14 @@ func (s *Store) ResolveTeamOwners(ctx context.Context, teamID string, includeAnc
 			continue
 		}
 		owners := ownersByTeam[id]
-		if d.LeadAccountID != "" && !slices.Contains(owners, d.LeadAccountID) {
-			owners = append([]string{d.LeadAccountID}, owners...)
+		effectiveLead := ""
+		if d.LeadAccountID != "" {
+			if _, okMember := memberInTeam[id][d.LeadAccountID]; okMember {
+				effectiveLead = d.LeadAccountID
+				if !slices.Contains(owners, effectiveLead) {
+					owners = append([]string{effectiveLead}, owners...)
+				}
+			}
 		}
 		if owners == nil {
 			owners = []string{}
@@ -670,7 +726,7 @@ func (s *Store) ResolveTeamOwners(ctx context.Context, teamID string, includeAnc
 		out = append(out, api.TeamOwnerRef{
 			TeamID:          d.TeamID,
 			TeamName:        d.Name,
-			LeadAccountID:   d.LeadAccountID,
+			LeadAccountID:   effectiveLead,
 			OwnerAccountIDs: owners,
 		})
 	}

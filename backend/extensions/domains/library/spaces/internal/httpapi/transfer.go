@@ -16,6 +16,10 @@ type ownershipTransferStore interface {
 	TransferAccountOwnedAssets(ctx context.Context, fromAccountID, targetAccountID, keepPreviousAs string, includeNodes bool, actorID string, now int64) (transferredSpaces, transferredNodes int64, spaceIDs []string, err error)
 }
 
+type scopedOwnershipTransferStore interface {
+	TransferAccountOwnedAssetsWithScope(ctx context.Context, fromAccountID, targetAccountID, keepPreviousAs, scope string, includeNodes bool, actorID string, now int64) (transferredSpaces, transferredNodes int64, spaceIDs []string, err error)
+}
+
 func (h Handlers) adminTransferSpaceOwner(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
 	if spaceID == "" {
@@ -79,6 +83,7 @@ func (h Handlers) adminTransferUserAssets(w http.ResponseWriter, r *http.Request
 		TargetAccountID string `json:"targetAccountId"`
 		KeepPreviousAs  string `json:"keepPreviousAs,omitempty"`
 		IncludeNodes    *bool  `json:"includeNodes,omitempty"`
+		Scope           string `json:"scope,omitempty"`
 	}
 	if !h.Responder.Decode(w, r, &req) {
 		return
@@ -107,7 +112,17 @@ func (h Handlers) adminTransferUserAssets(w http.ResponseWriter, r *http.Request
 	if req.IncludeNodes != nil {
 		includeNodes = *req.IncludeNodes
 	}
-	spCount, ndCount, spIDs, err := ts.TransferAccountOwnedAssets(r.Context(), fromID, targetID, keepAs, includeNodes, p.AccountID, clock.Now(h.Clock).UnixMilli())
+	var (
+		spCount, ndCount int64
+		spIDs            []string
+		err              error
+	)
+	now := clock.Now(h.Clock).UnixMilli()
+	if scoped, okScoped := h.Store.(scopedOwnershipTransferStore); okScoped {
+		spCount, ndCount, spIDs, err = scoped.TransferAccountOwnedAssetsWithScope(r.Context(), fromID, targetID, keepAs, req.Scope, includeNodes, p.AccountID, now)
+	} else {
+		spCount, ndCount, spIDs, err = ts.TransferAccountOwnedAssets(r.Context(), fromID, targetID, keepAs, includeNodes, p.AccountID, now)
+	}
 	if err != nil {
 		h.mapErr(w, r, err)
 		return

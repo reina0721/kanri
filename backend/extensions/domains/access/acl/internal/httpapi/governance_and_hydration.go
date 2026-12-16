@@ -105,6 +105,10 @@ type spaceMetaLookup interface {
 	BatchSpaceNames(ctx context.Context, spaceIDs []string) (map[string]string, error)
 }
 
+type spaceStewardLookup interface {
+	LookupSpaceStewardTeamIDs(ctx context.Context, spaceID string) ([]string, error)
+}
+
 type accountPermChecker interface {
 	AllowedAccountPermission(ctx context.Context, accountID, permission string) (bool, error)
 }
@@ -129,12 +133,23 @@ func (h Handlers) isAccountPlatformAdmin(ctx context.Context, accountID string) 
 func (h Handlers) loadHierarchyProtectionContext(ctx context.Context, actorID, spaceID string) (spaceOwnerID string, ancestorMgrs map[string]struct{}, ownerTeamOwners map[string]struct{}) {
 	ancestorMgrs = make(map[string]struct{})
 	ownerTeamOwners = make(map[string]struct{})
-	var ownerTeamID string
+	var stewardTeamIDs []string
 	if h.NodeLookup != nil && spaceID != "" {
 		if ml, ok := h.NodeLookup.(spaceMetaLookup); ok {
 			if meta, err := ml.LookupSpaceMeta(ctx, spaceID); err == nil && meta.Exists {
 				spaceOwnerID = meta.OwnerAccountID
-				ownerTeamID = meta.OwnerTeamID
+				if meta.OwnerTeamID != "" {
+					stewardTeamIDs = append(stewardTeamIDs, meta.OwnerTeamID)
+				}
+			}
+		}
+		if sl, ok := h.NodeLookup.(spaceStewardLookup); ok {
+			if ids, err := sl.LookupSpaceStewardTeamIDs(ctx, spaceID); err == nil {
+				for _, tid := range ids {
+					if tid != "" && !slices.Contains(stewardTeamIDs, tid) {
+						stewardTeamIDs = append(stewardTeamIDs, tid)
+					}
+				}
 			}
 		}
 	}
@@ -152,8 +167,8 @@ func (h Handlers) loadHierarchyProtectionContext(ctx context.Context, actorID, s
 					}
 				}
 			}
-			if ownerTeamID != "" {
-				if refs, err := orgR.ResolveTeamOwners(ctx, ownerTeamID, true); err == nil {
+			for _, tid := range stewardTeamIDs {
+				if refs, err := orgR.ResolveTeamOwners(ctx, tid, true); err == nil {
 					for _, ref := range refs {
 						if ref.LeadAccountID != "" {
 							ownerTeamOwners[ref.LeadAccountID] = struct{}{}

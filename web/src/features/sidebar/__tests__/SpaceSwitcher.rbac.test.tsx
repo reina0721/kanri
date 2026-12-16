@@ -6,7 +6,15 @@ import { useSpacesStore } from '@/stores/spaces'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { SpaceSwitcher } from '@/features/sidebar/SpaceSwitcher'
 import { WorkbenchHomeView } from '@/features/workspace/WorkbenchHomeView'
+import * as spacesAPI from '@/lib/api/spaces'
+import { fireEvent } from '@testing-library/react'
+
+vi.mock('@/lib/api/templates', () => ({
+  listSpaceBlueprints: vi.fn().mockResolvedValue([]),
+}))
 
 vi.mock('@/lib/api/activity', () => ({
   listMyActivity: vi.fn().mockResolvedValue([]),
@@ -92,5 +100,87 @@ describe('workspace RBAC space creation gating and error mapping', () => {
 
     const deleted = mapApiError(new KanriApiError(403, 'auth.account_deleted', 'raw'))
     expect(deleted.code).toBe('auth.account_deleted')
+  })
+
+  it('lets super admin create cross-department co-governed space with orthogonal public access', async () => {
+    const createSpy = vi.spyOn(spacesAPI, 'createSpace').mockResolvedValue({
+      spaceId: 'sp-cross',
+      slug: 'joint-ops',
+      name: 'Joint Operations',
+      headRevision: 1,
+      aclEpoch: 1,
+      trashRetentionDays: 30,
+      watermarkEnabled: false,
+      ownerAccountId: 'user-1',
+      ownerTeamId: 'team-sup',
+      ownerTeamName: 'Supervision Dept',
+      coOwnerTeamIds: ['team-plan'],
+      coOwnerTeamNames: ['Planning Dept'],
+      publicAccessLevel: 'viewer',
+      createdAt: '2026-12-16T00:00:00Z',
+      updatedAt: '2026-12-16T00:00:00Z',
+      effectiveCapabilities: ['browse', 'preview', 'manage_acl'],
+    })
+
+    useSessionStore.setState({ isSuperAdmin: true, permissions: [] })
+    useSpacesStore.setState({
+      ...initialSpaces,
+      spaces: [],
+      loading: false,
+      createPolicy: {
+        canCreateSpace: true,
+        isAdminWriter: true,
+        allowTeamOwnersCreateSpaces: true,
+        allowCrossDepartmentSpaces: true,
+        autoProvisionDepartmentSpaceRules: true,
+        defaultDepartmentMemberPreset: 'editor',
+        defaultPublicAccessPreset: 'none',
+        managedTeams: [
+          { teamId: 'team-sup', name: 'Supervision Dept', kind: 'department' },
+          { teamId: 'team-plan', name: 'Planning Dept', kind: 'department' },
+        ],
+      },
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <SpaceSwitcher />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.pointerDown(screen.getByTestId('space-switcher-trigger'))
+    fireEvent.click(await screen.findByTestId('create-space-trigger'))
+
+    fireEvent.change(screen.getByLabelText(/Space Name|空间名称/i), {
+      target: { value: 'Joint Operations' },
+    })
+    fireEvent.change(screen.getByLabelText(/Slug|标识/i), {
+      target: { value: 'joint-ops' },
+    })
+    fireEvent.click(screen.getByTestId('space-ownership-mode-co_governed'))
+    fireEvent.change(screen.getByTestId('space-owner-team-select'), {
+      target: { value: 'team-sup' },
+    })
+    fireEvent.click(screen.getByTestId('space-co-owner-team-team-plan'))
+    fireEvent.change(screen.getByTestId('space-public-access-select'), {
+      target: { value: 'viewer' },
+    })
+
+    fireEvent.submit(screen.getByTestId('space-public-access-select').closest('form')!)
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          slug: 'joint-ops',
+          ownerTeamId: 'team-sup',
+          coOwnerTeamIds: ['team-plan'],
+          publicAccessPreset: 'viewer',
+        }),
+      )
+    })
+    createSpy.mockRestore()
   })
 })

@@ -252,7 +252,7 @@ func (s *Store) GetSpaceUsage(ctx context.Context, spaceID string, actor api.Act
 			return api.SpaceUsage{}, err
 		}
 		if !hasCap(dec, capBrowse) {
-			ids, accErr := s.acl.AccessibleSpaceIDs(ctx, actor.AccountID)
+			ids, accErr := s.accessibleSpaceIDs(ctx, actor.AccountID)
 			if accErr != nil || !slices.Contains(ids, spaceID) {
 				return api.SpaceUsage{}, api.ErrNotFound
 			}

@@ -254,15 +254,17 @@ type reportingLineDTO struct {
 }
 
 type teamDeleteImpactDTO struct {
-	TeamID            string           `json:"teamId"`
-	TeamName          string           `json:"teamName"`
-	ChildTeamCount    int64            `json:"childTeamCount"`
-	MemberCount       int64            `json:"memberCount"`
-	RBACBindingsCount int64            `json:"rbacBindingsCount"`
-	ACLRuleCount      int64            `json:"aclRuleCount"`
-	DomainCounts      map[string]int64 `json:"domainCounts,omitempty"`
-	CanDelete         bool             `json:"canDelete"`
-	Blocks            []string         `json:"blocks"`
+	TeamID             string           `json:"teamId"`
+	TeamName           string           `json:"teamName"`
+	ChildTeamCount     int64            `json:"childTeamCount"`
+	MemberCount        int64            `json:"memberCount"`
+	RBACBindingsCount  int64            `json:"rbacBindingsCount"`
+	ACLRuleCount       int64            `json:"aclRuleCount"`
+	OwnedSpacesCount   int64            `json:"ownedSpacesCount"`
+	CoOwnedSpacesCount int64            `json:"coOwnedSpacesCount"`
+	DomainCounts       map[string]int64 `json:"domainCounts,omitempty"`
+	CanDelete          bool             `json:"canDelete"`
+	Blocks             []string         `json:"blocks"`
 }
 
 type createTeamRequest struct {
@@ -1116,6 +1118,10 @@ func (h Handlers) adminGetTeamDeleteImpact(w http.ResponseWriter, r *http.Reques
 				impact.RBACBindingsCount += v
 			case res.Domain == "acl" && k == "rules":
 				impact.ACLRuleCount += v
+			case res.Domain == "spaces" && k == "ownedSpaces":
+				impact.OwnedSpacesCount += v
+			case res.Domain == "spaces" && k == "coOwnedSpaces":
+				impact.CoOwnedSpacesCount += v
 			}
 		}
 		for _, b := range res.Blocks {
@@ -1145,14 +1151,36 @@ func (h Handlers) adminDeleteTeam(w http.ResponseWriter, r *http.Request, p acce
 	}) {
 		return
 	}
+	existingTeam, err := h.Store.GetTeam(r.Context(), teamID)
+	if err != nil {
+		h.mapStoreErr(w, r, err)
+		return
+	}
+	for _, hook := range h.CleanupHooks.Hooks() {
+		if hook.InspectImpact == nil {
+			continue
+		}
+		res, iErr := hook.InspectImpact(r.Context(), teamID)
+		if iErr != nil {
+			continue
+		}
+		if len(res.Blocks) > 0 {
+			transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusConflict, "teams.delete_blocked", map[string]any{
+				"blocks": res.Blocks,
+			})
+			return
+		}
+	}
 	now := clock.Now(h.Clock).UnixMilli()
 	if err := h.Store.DeleteTeam(r.Context(), teamID, now); err != nil {
 		h.mapStoreErr(w, r, err)
 		return
 	}
-	// Cascade cleanup across passive domain contributors (orphan RBAC bindings, ACL rules).
+	// Cascade cleanup across passive domain contributors (spaces ownership escalation, orphan RBAC bindings, ACL rules).
 	for _, hook := range h.CleanupHooks.Hooks() {
-		if hook.PurgeTeam != nil {
+		if hook.PurgeTeamWithParent != nil {
+			_ = hook.PurgeTeamWithParent(r.Context(), teamID, existingTeam.ParentTeamID, now)
+		} else if hook.PurgeTeam != nil {
 			_ = hook.PurgeTeam(r.Context(), teamID, now)
 		}
 	}
@@ -1391,7 +1419,18 @@ func (h Handlers) adminRemoveUserFromAllTeams(w http.ResponseWriter, r *http.Req
 		h.writeErr(w, r, http.StatusServiceUnavailable, "teams.unavailable")
 		return
 	}
-	removed, err := bs.RemoveAllMembershipsForAccount(r.Context(), accountID, clock.Now(h.Clock).UnixMilli())
+	var (
+		removed int64
+		err     error
+	)
+	now := clock.Now(h.Clock).UnixMilli()
+	if polStore, ok2 := h.Store.(interface {
+		RemoveAllMembershipsForAccountWithPolicy(ctx context.Context, accountID string, clearLeadAndReports bool, now int64) (int64, error)
+	}); ok2 {
+		removed, err = polStore.RemoveAllMembershipsForAccountWithPolicy(r.Context(), accountID, h.policy(r.Context()).ClearLeadAndPromoteReportsOnRemoveAll, now)
+	} else {
+		removed, err = bs.RemoveAllMembershipsForAccount(r.Context(), accountID, now)
+	}
 	if err != nil {
 		h.mapStoreErr(w, r, err)
 		return

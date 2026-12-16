@@ -110,6 +110,16 @@ export function SpaceSettingsPage() {
   const navigate = useNavigate()
   const upsertSpace = useSpacesStore((s) => s.upsertSpace)
   const loadSpaces = useSpacesStore((s) => s.loadSpaces)
+  const createPolicyFromStore = useSpacesStore((s) => s.createPolicy)
+  const [localCreatePolicy, setLocalCreatePolicy] = useState<spacesAPI.SpaceCreatePolicy | null>(
+    null,
+  )
+  const createPolicy = createPolicyFromStore ?? localCreatePolicy
+  const managedTeams = createPolicy?.managedTeams ?? []
+  const canEditStewardship = managedTeams.length > 0
+  const canEditCoOwners =
+    managedTeams.length > 1 &&
+    (Boolean(createPolicy?.isAdminWriter) || createPolicy?.allowCrossDepartmentSpaces !== false)
   const sensitivityLabelsEnabled = useSiteConfigStore(
     (s) => s.config.features.sensitivityLabelsEnabled,
   )
@@ -128,6 +138,11 @@ export function SpaceSettingsPage() {
   const [watermarkOnDownload, setWatermarkOnDownload] = useState(false)
   const [watermarkTemplate, setWatermarkTemplate] = useState('')
   const [defaultSensitivityLabelId, setDefaultSensitivityLabelId] = useState('')
+  const [ownerTeamId, setOwnerTeamId] = useState('')
+  const [coOwnerTeamIds, setCoOwnerTeamIds] = useState<string[]>([])
+  const [syncDepartmentAcl, setSyncDepartmentAcl] = useState<'add_new' | 'replace_old' | 'none'>(
+    'add_new',
+  )
   const [sensitivityLabels, setSensitivityLabels] = useState<SensitivityLabel[]>([])
   const [savingGeneral, setSavingGeneral] = useState(false)
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false)
@@ -181,6 +196,8 @@ export function SpaceSettingsPage() {
     setWatermarkOnDownload(Boolean(sp.watermarkOnDownload))
     setWatermarkTemplate(sp.watermarkTemplate || '')
     setDefaultSensitivityLabelId(sp.defaultSensitivityLabelId || '')
+    setOwnerTeamId(sp.ownerTeamId || '')
+    setCoOwnerTeamIds(sp.coOwnerTeamIds ?? [])
   }, [])
 
   const fetchSpace = useCallback(async () => {
@@ -201,6 +218,20 @@ export function SpaceSettingsPage() {
   useEffect(() => {
     void fetchSpace()
   }, [fetchSpace])
+
+  useEffect(() => {
+    if (createPolicyFromStore) return
+    const ctrl = new AbortController()
+    spacesAPI
+      .getSpaceCreatePolicy(ctrl.signal)
+      .then((pol) => {
+        if (!ctrl.signal.aborted) setLocalCreatePolicy(pol)
+      })
+      .catch(() => {
+        // non-fatal
+      })
+    return () => ctrl.abort()
+  }, [createPolicyFromStore])
 
   useEffect(() => {
     if (!sensitivityLabelsEnabled) return
@@ -273,6 +304,13 @@ export function SpaceSettingsPage() {
     try {
       const retention = Number.parseInt(trashRetentionDays, 10)
       const maxMb = Number.parseFloat(maxFileSizeMb)
+      const cleanCoOwnerIds = coOwnerTeamIds.filter((id) => id && id !== ownerTeamId)
+      const prevOwnerTeam = space.ownerTeamId || ''
+      const prevCoOwners = (space.coOwnerTeamIds ?? []).join(',')
+      const stewardshipChanged =
+        canEditStewardship &&
+        (ownerTeamId !== prevOwnerTeam || cleanCoOwnerIds.join(',') !== prevCoOwners)
+
       const updated = await spacesAPI.updateSpace(space.spaceId, {
         name: name.trim(),
         description: description.trim(),
@@ -285,6 +323,13 @@ export function SpaceSettingsPage() {
         watermarkTemplate: watermarkTemplate.trim(),
         ...(sensitivityLabelsEnabled
           ? { defaultSensitivityLabelId: defaultSensitivityLabelId || null }
+          : {}),
+        ...(stewardshipChanged
+          ? {
+              ownerTeamId,
+              coOwnerTeamIds: cleanCoOwnerIds,
+              syncDepartmentAcl,
+            }
           : {}),
       })
       setSpace(updated)
@@ -716,6 +761,159 @@ export function SpaceSettingsPage() {
                       </option>
                     ))}
                   </select>
+                </div>
+              )}
+            </div>
+
+            {/* Ownership & Stewardship */}
+            <div className="space-y-3 border-t pt-4" data-testid="space-settings-stewardship">
+              <div className="space-y-0.5">
+                <h3 className="text-sm font-semibold">{t('spaceSettings.stewardshipTitle')}</h3>
+                <p className="text-xs text-muted-foreground">{t('spaceSettings.stewardshipDesc')}</p>
+              </div>
+
+              {space.governanceHealth && space.governanceHealth.status !== 'healthy' && (
+                <div
+                  className={`rounded-lg border p-3 text-xs space-y-1 ${
+                    space.governanceHealth.status === 'orphan'
+                      ? 'border-destructive/40 bg-destructive/10 text-destructive'
+                      : 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+                  }`}
+                  data-testid="space-settings-health-banner"
+                >
+                  <p className="font-semibold">
+                    {space.governanceHealth.status === 'orphan'
+                      ? t('space.health.orphanTitle')
+                      : t('space.health.warningTitle')}
+                  </p>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {space.governanceHealth.issues.map((issue) => (
+                      <li key={issue}>
+                        {t(`space.health.issues.${issue}`, { defaultValue: issue })}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="grid gap-3 rounded-lg border bg-muted/20 p-3 text-xs sm:grid-cols-2">
+                <div>
+                  <span className="text-muted-foreground">{t('spaceSettings.creatorLabel')}: </span>
+                  <span className="font-medium">
+                    {space.ownerAccountStatus && space.ownerAccountStatus !== 'active'
+                      ? t('space.deletedAccountFallback')
+                      : space.ownerAccountName ||
+                        space.ownerAccountUsername ||
+                        t('space.deletedAccountFallback')}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">
+                    {t('spaceSettings.publicAccessStatusLabel')}:{' '}
+                  </span>
+                  <span className="font-medium">
+                    {t(`space.publicAccess.${space.publicAccessLevel || 'none'}`, {
+                      defaultValue: space.publicAccessLevel || 'none',
+                    })}
+                  </span>
+                </div>
+                {!canEditStewardship && (
+                  <div className="sm:col-span-2">
+                    <span className="text-muted-foreground">
+                      {t('space.ownerTeamLabel')}:{' '}
+                    </span>
+                    <span className="font-medium">
+                      {[space.ownerTeamName, ...(space.coOwnerTeamNames ?? [])]
+                        .filter(Boolean)
+                        .join(' / ') || t('space.ownershipModes.independent')}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {canEditStewardship && (
+                <div className="space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="ss-owner-team" className="text-xs">
+                        {t('space.ownerTeamLabel')}
+                      </Label>
+                      <select
+                        id="ss-owner-team"
+                        value={ownerTeamId}
+                        onChange={(e) => {
+                          const next = e.target.value
+                          setOwnerTeamId(next)
+                          setCoOwnerTeamIds((prev) => prev.filter((id) => id !== next))
+                        }}
+                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                        data-testid="space-settings-owner-team-select"
+                      >
+                        <option value="">{t('space.ownerTeamIndependent')}</option>
+                        {managedTeams.map((tm) => (
+                          <option key={tm.teamId} value={tm.teamId}>
+                            {tm.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="ss-sync-acl" className="text-xs">
+                        {t('spaceSettings.syncAclLabel')}
+                      </Label>
+                      <select
+                        id="ss-sync-acl"
+                        value={syncDepartmentAcl}
+                        onChange={(e) =>
+                          setSyncDepartmentAcl(e.target.value as 'add_new' | 'replace_old' | 'none')
+                        }
+                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                        data-testid="space-settings-sync-acl-select"
+                      >
+                        <option value="add_new">{t('spaceSettings.syncAclModes.add_new')}</option>
+                        <option value="replace_old">
+                          {t('spaceSettings.syncAclModes.replace_old')}
+                        </option>
+                        <option value="none">{t('spaceSettings.syncAclModes.none')}</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {canEditCoOwners && (
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">{t('space.coOwnerTeamsLabel')}</Label>
+                      <div className="grid max-h-32 grid-cols-1 gap-1 overflow-y-auto rounded-md border bg-background p-2 sm:grid-cols-2">
+                        {managedTeams
+                          .filter((tm) => tm.teamId !== ownerTeamId)
+                          .map((tm) => {
+                            const checked = coOwnerTeamIds.includes(tm.teamId)
+                            return (
+                              <label
+                                key={tm.teamId}
+                                className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-muted/50"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setCoOwnerTeamIds((prev) =>
+                                      checked
+                                        ? prev.filter((id) => id !== tm.teamId)
+                                        : [...prev, tm.teamId],
+                                    )
+                                  }
+                                  className="h-3.5 w-3.5 rounded border-input accent-primary"
+                                />
+                                <span className="truncate">{tm.name}</span>
+                              </label>
+                            )
+                          })}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        {t('space.coOwnerTeamsHint')}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

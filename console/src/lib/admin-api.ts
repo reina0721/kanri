@@ -143,6 +143,8 @@ export interface TeamDeleteImpact {
   memberCount: number
   rbacBindingsCount: number
   aclRuleCount: number
+  ownedSpacesCount?: number
+  coOwnedSpacesCount?: number
   domainCounts?: Record<string, number>
   canDelete: boolean
   blocks: string[]
@@ -176,6 +178,29 @@ export interface SubordinateItem {
   department?: string
 }
 
+export interface SpaceGovernanceHealth {
+  status: 'healthy' | 'warning' | 'orphan'
+  issues: string[]
+}
+
+export interface SpaceGovernanceSummaryStats {
+  totalActive: number
+  departmentOwned: number
+  coGoverned: number
+  independent: number
+  publicOpen: number
+  orphanCount: number
+  warningCount: number
+  needsAttention: number
+}
+
+export interface InitialTeamGrantInput {
+  teamId: string
+  presetKey: string
+  teamRoleScope?: ACLTeamRoleScope
+  includeSubteams?: boolean
+}
+
 export interface Space {
   spaceId: string
   slug: string
@@ -193,8 +218,13 @@ export interface Space {
   ownerAccountId: string
   ownerAccountName?: string
   ownerAccountUsername?: string
+  ownerAccountStatus?: 'active' | 'banned' | 'deleted' | 'missing'
   ownerTeamId?: string
   ownerTeamName?: string
+  coOwnerTeamIds?: string[]
+  coOwnerTeamNames?: string[]
+  publicAccessLevel?: 'none' | 'viewer' | 'reader' | 'editor' | 'custom'
+  governanceHealth?: SpaceGovernanceHealth
   quotaBytes?: number
   quotaWarningPercent?: number
   logicalUsedBytes?: number
@@ -1544,7 +1574,12 @@ export const transferSpaceOwner = (
 
 export const transferUserSpaceAssets = (
   accountId: string,
-  body: { targetAccountId: string; keepPreviousAs?: 'editor' | 'viewer' | 'none'; includeNodes?: boolean },
+  body: {
+    targetAccountId: string
+    keepPreviousAs?: 'editor' | 'viewer' | 'none'
+    includeNodes?: boolean
+    scope?: 'all' | 'independent_only'
+  },
 ) =>
   apiRequest<{
     fromAccountId: string
@@ -1890,18 +1925,33 @@ export async function adminListSpaces(includeArchived = true): Promise<Space[]> 
   return unwrapList(data)
 }
 
+export const getSpaceGovernanceSummary = () =>
+  apiRequest<SpaceGovernanceSummaryStats>({
+    method: 'GET',
+    url: '/api/v1/admin/spaces/governance-summary',
+  })
+
 export async function adminListSpacesPaged(params?: {
   q?: string
   page?: number
   pageSize?: number
   includeArchived?: boolean
+  status?: 'all' | 'active' | 'archived'
+  ownership?: 'all' | 'department' | 'co_governed' | 'independent'
+  health?: 'all' | 'healthy' | 'needs_attention' | 'orphan' | 'warning'
+  ownerTeamId?: string
 }): Promise<{ items: Space[]; page?: PageMeta }> {
   const res = await apiRequestWithMeta<Space[] | { items?: Space[] }>({
     method: 'GET',
     url: '/api/v1/admin/spaces',
     params: {
       q: params?.q || undefined,
-      includeArchived: params?.includeArchived === false ? undefined : 'true',
+      status: params?.status || undefined,
+      includeArchived:
+        params?.status ? undefined : params?.includeArchived === false ? undefined : 'true',
+      ownership: params?.ownership && params.ownership !== 'all' ? params.ownership : undefined,
+      health: params?.health && params.health !== 'all' ? params.health : undefined,
+      ownerTeamId: params?.ownerTeamId || undefined,
       page: params?.page ?? 1,
       pageSize: params?.pageSize ?? 20,
     },
@@ -1920,7 +1970,10 @@ export const createSpace = (body: {
   watermarkTemplate?: string
   defaultSensitivityLabelId?: string
   ownerTeamId?: string
+  coOwnerTeamIds?: string[]
   ownerTeamMemberPreset?: string
+  publicAccessPreset?: string
+  sharedTeamGrants?: InitialTeamGrantInput[]
   quotaBytes?: number
   quotaWarningPercent?: number
   blueprintId?: string
@@ -1943,6 +1996,9 @@ export const updateSpace = (
     watermarkTemplate?: string
     defaultSensitivityLabelId?: string | null
     ownerTeamId?: string
+    coOwnerTeamIds?: string[]
+    syncDepartmentAcl?: 'add_new' | 'replace_old' | 'none'
+    ownerTeamMemberPreset?: string
     quotaBytes?: number
     quotaWarningPercent?: number
   },
@@ -2315,7 +2371,7 @@ export const auditUserACL = (accountId: string) =>
   })
 
 export const revokeAllUserDirectACL = (accountId: string) =>
-  apiRequest<{ accountId: string; revokedCount: number }>({
+  apiRequest<{ accountId: string; revokedCount: number; unmanagedSpaceIds?: string[] }>({
     method: 'DELETE',
     url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/acl-audit`,
   })

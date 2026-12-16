@@ -103,8 +103,71 @@ type teamsOrgContextReader interface {
 	ResolveAccountOrgContext(ctx context.Context, accountID string) (AccountOrgContext, error)
 }
 
+type teamsOwnedIDsReader interface {
+	ResolveAccountOwnedTeamIDs(ctx context.Context, accountID string) ([]string, error)
+}
+
+type teamsOwnerCountReader interface {
+	BatchTeamOwnerCounts(ctx context.Context, teamIDs []string) (map[string]int64, error)
+}
+
+type teamsAllSummariesReader interface {
+	ListAllTeamSummaries(ctx context.Context) ([]TeamSummary, error)
+}
+
+type teamsValidator interface {
+	ValidateTeamsExist(ctx context.Context, teamIDs []string) ([]string, error)
+}
+
+type TeamOwnerRef = struct {
+	TeamID          string
+	TeamName        string
+	LeadAccountID   string
+	OwnerAccountIDs []string
+}
+
+type teamsOwnerResolver interface {
+	ResolveTeamOwners(ctx context.Context, teamID string, includeAncestors bool) ([]TeamOwnerRef, error)
+}
+
+type InitialTeamGrant = struct {
+	TeamID          string
+	PresetKey       string
+	TeamRoleScope   string
+	IncludeSubteams *bool
+}
+
+type SpaceGovernanceInitInput = struct {
+	SpaceID            string
+	StewardTeamIDs     []string
+	MemberPreset       string
+	PublicAccessPreset string
+	SharedTeamGrants   []InitialTeamGrant
+	ActorAccountID     string
+	Now                int64
+}
+
+type SpaceGovernanceSummary = struct {
+	DirectManagerUserIDs []string
+	ManagerTeamIDs       []string
+	ManagerRoleNames     []string
+	TeamRuleTeamIDs      []string
+	AllUsersPreset       string
+	AllUsersCapabilities []string
+	RuleCount            int
+}
+
 type aclDepartmentSpaceInitializer interface {
 	InitDepartmentSpaceRules(ctx context.Context, spaceID, ownerTeamID, memberPresetOverride, actorAccountID string, now int64) error
+}
+
+type aclSpaceGovernanceInitializer interface {
+	InitSpaceGovernanceRules(ctx context.Context, in SpaceGovernanceInitInput) error
+	SyncSpaceStewardRules(ctx context.Context, spaceID string, oldStewardTeamIDs, newStewardTeamIDs []string, memberPreset, syncMode, actorAccountID string, now int64) error
+}
+
+type aclSpaceGovernanceSummaryReader interface {
+	BatchSpaceGovernanceSummary(ctx context.Context, spaceIDs []string) (map[string]SpaceGovernanceSummary, error)
 }
 
 type LockCheckResult = struct {

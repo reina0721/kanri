@@ -14,6 +14,9 @@ vi.mock('@/lib/api/acl', () => ({
   getNodeACLPolicy: vi.fn(),
   updateNodeACLPolicy: vi.fn(),
   listACLPresets: vi.fn(),
+  listRbacRolesForAcl: vi.fn(),
+  createSpaceACLRule: vi.fn(),
+  createNodeACLRule: vi.fn(),
   createACLRule: vi.fn(),
   updateACLRule: vi.fn(),
   deleteACLRule: vi.fn(),
@@ -68,6 +71,9 @@ describe('AclDrawer', () => {
         createdAt: '2026-12-08T00:00:00Z',
         updatedAt: '2026-12-08T00:00:00Z',
       },
+    ])
+    vi.mocked(aclAPI.listRbacRolesForAcl).mockResolvedValue([
+      { roleId: 'role-auditor', name: 'security_auditor' },
     ])
     vi.mocked(syncClientsAPI.listTeams).mockResolvedValue([])
     vi.mocked(aclAPI.getNodeACL).mockResolvedValue({
@@ -140,5 +146,23 @@ describe('AclDrawer', () => {
     await waitFor(() => {
       expect(aclAPI.setNodeACLInheritance).toHaveBeenCalledWith('spc-1', 'nd-folder-1', false)
     })
+  })
+
+  it('supports RBAC role principal selection when roles are available', async () => {
+    vi.mocked(aclAPI.getSpaceACL).mockResolvedValue({
+      spaceId: 'spc-1',
+      aclEpoch: 1,
+      rules: [],
+    })
+
+    render(<AclDrawer open={true} spaceId="spc-1" node={null} onClose={() => {}} />)
+
+    const kindSelect = await screen.findByTestId('acl-principal-kind')
+    await waitFor(() => {
+      expect(kindSelect.querySelector('option[value="role"]')).not.toBeNull()
+    })
+    fireEvent.change(kindSelect, { target: { value: 'role' } })
+    const roleSelect = await screen.findByTestId('acl-principal-role')
+    expect(roleSelect).toHaveTextContent('security_auditor')
   })
 })

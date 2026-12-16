@@ -26,11 +26,18 @@ export function DeleteImpactCard({ loading, single, bulk, onTransferAssets }: De
   if (!single && !bulk) return null
 
   const ownedSpaces = single ? (single.domainCounts?.spaces?.ownedSpaces ?? 0) : (bulk?.ownedSpaces ?? 0)
+  const ownedIndependentSpaces = single
+    ? (single.domainCounts?.spaces?.ownedIndependentSpaces ?? 0)
+    : 0
+  const ownedDepartmentSpaces = single
+    ? (single.domainCounts?.spaces?.ownedDepartmentSpaces ?? 0)
+    : 0
   const ownedNodes = single ? (single.domainCounts?.spaces?.ownedNodes ?? 0) : (bulk?.ownedNodes ?? 0)
   const activeShares = single ? (single.domainCounts?.spaces?.activeShares ?? 0) : (bulk?.activeShares ?? 0)
   const teams = single ? (single.domainCounts?.teams?.teamCount ?? 0) : (bulk?.teamMemberships ?? 0)
   const directReports = single ? (single.domainCounts?.teams?.directReportsCount ?? 0) : 0
   const leadTeams = single ? (single.domainCounts?.teams?.leadTeamsCount ?? 0) : 0
+  const soleOwnerTeams = single ? (single.domainCounts?.teams?.soleOwnerTeamsCount ?? 0) : 0
   const sessions = single ? single.activeSessions : (bulk?.activeSessions ?? 0)
   const pats = single ? (single.domainCounts?.pats?.activePats ?? 0) : (bulk?.activePats ?? 0)
   const syncClients = single ? (single.domainCounts?.sync?.syncClients ?? 0) : (bulk?.syncClients ?? 0)
@@ -43,7 +50,22 @@ export function DeleteImpactCard({ loading, single, bulk, onTransferAssets }: De
     : (bulk?.memorializedCount ?? 0) > 0
 
   const metrics = [
-    { key: 'spaces', label: t('users.impact.ownedSpaces'), value: ownedSpaces, warn: ownedSpaces > 0 },
+    ...(single
+      ? [
+          {
+            key: 'independentSpaces',
+            label: t('users.impact.ownedIndependentSpaces'),
+            value: ownedIndependentSpaces,
+            warn: ownedIndependentSpaces > 0,
+          },
+          {
+            key: 'departmentSpaces',
+            label: t('users.impact.ownedDepartmentSpaces'),
+            value: ownedDepartmentSpaces,
+            warn: false,
+          },
+        ]
+      : [{ key: 'spaces', label: t('users.impact.ownedSpaces'), value: ownedSpaces, warn: ownedSpaces > 0 }]),
     { key: 'nodes', label: t('users.impact.ownedNodes'), value: ownedNodes, warn: ownedNodes > 0 },
     { key: 'shares', label: t('users.impact.activeShares'), value: activeShares, warn: activeShares > 0 },
     { key: 'teams', label: t('users.impact.teams'), value: teams, warn: false },
@@ -60,6 +82,12 @@ export function DeleteImpactCard({ loading, single, bulk, onTransferAssets }: De
             label: t('users.impact.leadTeams'),
             value: leadTeams,
             warn: leadTeams > 0,
+          },
+          {
+            key: 'soleOwnerTeams',
+            label: t('users.impact.soleOwnerTeams'),
+            value: soleOwnerTeams,
+            warn: soleOwnerTeams > 0,
           },
         ]
       : []),

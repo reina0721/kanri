@@ -312,14 +312,28 @@ export function RuntimeConfigPanel({
   const renderFieldControl = (field: adminAPI.RuntimeConfigFieldSchema) => {
     const val = effectiveValues[field.key]
     const fieldType = field.type.toLowerCase()
-    const label = field.descriptionKey ? t(field.descriptionKey, { defaultValue: field.key }) : field.key
+    const nsKey = selectedNs.replace(/[.-]/g, '_')
+    const fieldTitle = t(`system.runtime.fieldLabels.${nsKey}.${field.key}`, {
+      defaultValue: '',
+    })
+    const descFromKey = field.descriptionKey ? t(field.descriptionKey, { defaultValue: '' }) : ''
+    const label = fieldTitle || descFromKey || field.key
+    const fieldDesc =
+      t(`system.runtime.fieldDescs.${nsKey}.${field.key}`, { defaultValue: '' }) ||
+      (fieldTitle ? descFromKey : '')
 
     if (fieldType === 'bool' || fieldType === 'boolean') {
       return (
-        <div className='flex items-center justify-between rounded-lg border px-3 py-2.5'>
+        <div className='flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5'>
           <div className='space-y-0.5'>
-            <p className='font-mono text-sm font-medium'>{label}</p>
-            <p className='text-xs text-muted-foreground'>
+            <div className='flex flex-wrap items-center gap-2'>
+              <p className='text-sm font-medium'>{label}</p>
+              {fieldTitle && (
+                <span className='font-mono text-[11px] text-muted-foreground'>{field.key}</span>
+              )}
+            </div>
+            {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
+            <p className='text-[11px] text-muted-foreground'>
               {field.hotReload ? t('system.runtime.hotReloadYes') : t('system.runtime.hotReloadNo')}
             </p>
           </div>
@@ -417,14 +431,18 @@ export function RuntimeConfigPanel({
     if (field.enum && field.enum.length > 0) {
       return (
         <div className='space-y-1.5'>
-          <Label className='flex items-center gap-2 text-xs'>
-            <span className='font-mono'>{label}</span>
+          <Label className='flex flex-wrap items-center gap-2 text-xs'>
+            <span className={fieldTitle ? 'font-medium' : 'font-mono'}>{label}</span>
+            {fieldTitle && (
+              <span className='font-mono text-[11px] text-muted-foreground'>{field.key}</span>
+            )}
             {field.hotReload && (
               <Badge variant='outline' className='text-[10px]'>
                 {t('system.runtime.hotReloadBadge')}
               </Badge>
             )}
           </Label>
+          {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
           <select
             value={String(val ?? '')}
             onChange={(e) => updateFieldValue(field.key, e.target.value)}
@@ -432,7 +450,9 @@ export function RuntimeConfigPanel({
           >
             {field.enum.map((opt) => (
               <option key={opt} value={opt}>
-                {opt || t('system.runtime.emptyOption')}
+                {opt
+                  ? t(`system.runtime.enumOptions.${field.key}.${opt}`, { defaultValue: opt })
+                  : t('system.runtime.emptyOption')}
               </option>
             ))}
           </select>
@@ -448,8 +468,11 @@ export function RuntimeConfigPanel({
     ) {
       return (
         <div className='space-y-1.5'>
-          <Label className='flex items-center gap-2 text-xs'>
-            <span className='font-mono'>{label}</span>
+          <Label className='flex flex-wrap items-center gap-2 text-xs'>
+            <span className={fieldTitle ? 'font-medium' : 'font-mono'}>{label}</span>
+            {fieldTitle && (
+              <span className='font-mono text-[11px] text-muted-foreground'>{field.key}</span>
+            )}
             {field.hotReload && (
               <Badge variant='outline' className='text-[10px]'>
                 {t('system.runtime.hotReloadBadge')}
@@ -461,6 +484,7 @@ export function RuntimeConfigPanel({
               </span>
             )}
           </Label>
+          {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
           <Input
             type='number'
             min={field.min}

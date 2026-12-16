@@ -205,7 +205,47 @@
     "ownerTeamIndependent": "独立 / 部門横断スペース（所属部門なし）",
     "ownerTeamMemberPresetLabel": "所属部門メンバーへの初期権限",
     "ownerTeamPresetDefault": "システム既定に従う（オンライン編集者）",
-    "ownerTeamPresetNone": "メンバー用ルールを自動作成しない"
+    "ownerTeamPresetNone": "メンバー用ルールを自動作成しない",
+    "deletedAccountFallback": "元作成者（退職済み）",
+    "coGovernedShort": "共同管理",
+    "ownershipSectionTitle": "管轄と管理責任（誰が運営するか）",
+    "ownershipModes": {
+      "department": "部門専属",
+      "co_governed": "部門横断",
+      "independent": "独立スペース"
+    },
+    "selectOwnerTeamPlaceholder": "主管部門を選択...",
+    "coOwnerTeamsLabel": "共同管理部門（複数選択）",
+    "coOwnerTeamsHint": "すべての共同管理部門および上位部門の責任者が自動的に管理権を継承します。",
+    "independentRiskHint": "独立スペースは部門に紐付きません。作成者退職時に無主にならないよう他の管理者を指定してください。",
+    "publicAccessLabel": "初期全社公開範囲（任意）",
+    "publicAccessHint": "管轄部門とは独立して、ルートの「全ログイン社員」ACL ルールとして保存されます。",
+    "publicAccess": {
+      "none": "全社公開しない（許可されたメンバー・部門のみ）",
+      "viewer": "全社員にオンライン閲覧のみ許可（推奨）",
+      "reader": "全社員に閲覧・ダウンロードを許可",
+      "editor": "全社員に編集を許可"
+    },
+    "publicAccessShort": {
+      "viewer": "全社閲覧",
+      "reader": "全社DL可",
+      "editor": "全社編集"
+    },
+    "health": {
+      "orphanTitle": "ガバナンス異常：有効な管理者が不在です",
+      "warningTitle": "ガバナンス警告",
+      "issues": {
+        "owner_account_deleted": "作成者アカウントが削除済み",
+        "owner_account_banned": "作成者アカウントが停止中",
+        "owner_account_suspended": "作成者アカウントが一時停止中",
+        "owner_account_deactivating": "作成者アカウントが無効化待機中",
+        "owner_account_anonymized": "作成者アカウントが匿名化済み",
+        "dangling_owner_team": "紐付け先の管轄部門が存在しません",
+        "owner_team_no_owner": "管轄部門に在籍中の責任者がいません",
+        "department_space_no_team_acl": "管轄部門のチーム ACL ルールが未設定です",
+        "no_active_manager": "有効な管理者が存在しません"
+      }
+    }
   },
   "tree": {
     "newFolder": "新規フォルダー",
@@ -608,7 +648,7 @@
       "sync_editor": "編集権限に加え、デスクトップアプリでの双方向同期を行えます",
       "manager": "共有リンク作成、復元、アクセス権限管理を含む全権限を持ちます"
     },
-    "broadDenyConflictWarning": "注意: この選択には「明示的拒否 (Deny)」が含まれます。全社員や上位部門へ適用すると管理者の該当権限（ダウンロード等）も同時に遮断されます。全社閲覧用には「オンライン閲覧のみ（推奨）」をご使用ください。",
+    "broadDenyConflictWarning": "注意：明示的拒否 (Deny) を含みます。全社員や広い部門へ適用すると管理者の権限も同時に遮断されます。管理者に影響させない場合は「オンライン閲覧のみ（推奨）」を選択してください。",
     "principalRole": "RBAC ロール",
     "teamRoleScopeLabel": "部門内の対象役職",
     "includeSubteamsLabel": "配下サブ部門を含める",
@@ -618,7 +658,11 @@
       "any": "全メンバー",
       "manager_and_above": "管理職以上",
       "owner_only": "部門オーナーのみ"
-    }
+    },
+    "selectRolePlaceholder": "RBAC ロールを選択...",
+    "deptOwnedSpaceBanner": "部門専属スペース（管轄：{{team}}）· 管轄部門および上位部門の責任者が自動的にガバナンス権を保持します。",
+    "coGovernedSpaceBanner": "部門横断共同管理スペース（共同管理：{{teams}}）· 各共同管理部門と上位部門の責任者が管理権を継承するため無主になりません。",
+    "independentSpaceBanner": "独立スペース · 部門に紐付いていません。下のルールのみで管理・アクセス権が制御されます。"
   },
   "share": {
     "visitEnded": "今回の閲覧は終了しました。共有を開き直すと、新しい閲覧として数えられます。",
@@ -1286,7 +1330,17 @@
     "webhookRotateConfirmTitle": "Webhook シークレットを更新しますか？",
     "webhookRotateConfirmDesc": "シークレットを更新すると以前のキーは直ちに無効になります。受信側の設定も更新してください。",
     "webhookDeleteConfirmTitle": "Webhook「{{name}}」を削除しますか？",
-    "webhookDeleteConfirmDesc": "この Webhook とイベント購読は完全に削除されます。"
+    "webhookDeleteConfirmDesc": "この Webhook とイベント購読は完全に削除されます。",
+    "stewardshipTitle": "管轄部門とガバナンス状態",
+    "stewardshipDesc": "全社公開設定とは独立して、主管・共同管理部門を管理します。",
+    "creatorLabel": "作成者",
+    "publicAccessStatusLabel": "全社公開状態",
+    "syncAclLabel": "部門変更時の ACL 同期",
+    "syncAclModes": {
+      "add_new": "新部門ルールを追加（既存維持）",
+      "replace_old": "旧管轄部門ルールを置換",
+      "none": "メタデータのみ更新"
+    }
   },
   "myShares": {
     "lastAccessed": "最終閲覧: {{time}}",

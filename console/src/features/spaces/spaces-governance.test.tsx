@@ -7,7 +7,9 @@ import i18n from '@/lib/i18n'
 import { SpacesPage } from './index'
 
 const mockAdminListSpacesPaged = vi.fn()
+const mockGetSpaceGovernanceSummary = vi.fn()
 const mockCreateSpace = vi.fn()
+const mockTransferSpaceOwnership = vi.fn()
 const mockListSpaceBlueprints = vi.fn()
 const mockCreateSpaceBlueprint = vi.fn()
 const mockListGlobalDocTemplates = vi.fn()
@@ -26,15 +28,31 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
   return {
     ...actual,
     adminListSpacesPaged: (...args: unknown[]) => mockAdminListSpacesPaged(...args),
-    listTeamsPaged: async () => ({ items: [], page: { page: 1, pageSize: 20, total: 0, hasMore: false } }),
+    getSpaceGovernanceSummary: (...args: unknown[]) => mockGetSpaceGovernanceSummary(...args),
+    listTeamsPaged: async () => ({
+      items: [
+        { teamId: 'team-biz', name: 'Sales Dept', slug: 'sales', kind: 'department' },
+        { teamId: 'team-sup', name: 'Supervision Dept', slug: 'supervision', kind: 'department' },
+        { teamId: 'team-plan', name: 'Planning Dept', slug: 'planning', kind: 'department' },
+      ],
+      page: { page: 1, pageSize: 20, total: 3, hasMore: false },
+    }),
     listAdminSensitivityLabels: async () => ({ enabled: true, items: [] }),
     listAdminUsers: async () => ({ items: [] }),
+    listAdminUsersPaged: async () => ({
+      items: [
+        { uid: 1, accountId: 'acc-1', username: 'xiaolin', nickname: 'Xiaolin', email: 'xiaolin@example.com', status: 'active' },
+        { uid: 2, accountId: 'acc-2', username: 'alice', nickname: 'Alice', email: 'alice@example.com', status: 'active' },
+      ],
+      page: { page: 1, pageSize: 20, total: 2, hasMore: false },
+    }),
     previewSpaceWatermark: async () => ({
       defaultTemplate: '{userName}',
       variables: ['{userName}'],
       text: 'Admin',
     }),
     createSpace: (...args: unknown[]) => mockCreateSpace(...args),
+    transferSpaceOwnership: (...args: unknown[]) => mockTransferSpaceOwnership(...args),
     listSpaceBlueprints: () => mockListSpaceBlueprints(),
     createSpaceBlueprint: (...args: unknown[]) => mockCreateSpaceBlueprint(...args),
     listGlobalDocTemplates: () => mockListGlobalDocTemplates(),
@@ -61,6 +79,17 @@ describe('SpacesPage Blueprints, Global Templates & Property Schema', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     await i18n.changeLanguage('en')
+    mockGetSpaceGovernanceSummary.mockResolvedValue({
+      totalActive: 1,
+      departmentOwned: 1,
+      coGoverned: 0,
+      independent: 0,
+      publicOpen: 0,
+      orphanCount: 0,
+      warningCount: 0,
+      needsAttention: 0,
+    } satisfies AdminAPI.SpaceGovernanceSummaryStats)
+    mockTransferSpaceOwnership.mockResolvedValue({ spaceId: 'sp-1', ownerAccountId: 'acc-2' })
     mockAdminListSpacesPaged.mockResolvedValue({
       items: [
         {
@@ -281,5 +310,56 @@ describe('SpacesPage Blueprints, Global Templates & Property Schema', () => {
     await userEvent.click(screen.getByTestId('space-access-explain-toggle'))
     await userEvent.click(screen.getByTestId('space-access-explain-run'))
     await expect.element(screen.getByTestId('space-access-explain-result')).toBeVisible()
+  })
+
+  it('displays orphan governance health alert strip and filters needs_attention spaces', async () => {
+    mockGetSpaceGovernanceSummary.mockResolvedValue({
+      totalActive: 2,
+      departmentOwned: 1,
+      coGoverned: 0,
+      independent: 1,
+      publicOpen: 1,
+      orphanCount: 1,
+      warningCount: 0,
+      needsAttention: 1,
+    } satisfies AdminAPI.SpaceGovernanceSummaryStats)
+    mockAdminListSpacesPaged.mockResolvedValue({
+      items: [
+        {
+          spaceId: 'sp-orphan',
+          slug: 'legacy-public',
+          name: 'Legacy Public Hub',
+          headRevision: 1,
+          aclEpoch: 1,
+          trashRetentionDays: 30,
+          watermarkEnabled: false,
+          watermarkOnDownload: false,
+          ownerAccountId: 'acc-gone',
+          ownerAccountStatus: 'deleted',
+          publicAccessLevel: 'viewer',
+          governanceHealth: {
+            status: 'orphan',
+            issues: ['owner_account_deleted', 'no_active_manager'],
+          },
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+          effectiveCapabilities: [],
+        } satisfies AdminAPI.Space,
+      ],
+      page: { page: 1, pageSize: 20, total: 1, hasMore: false },
+    })
+
+    const screen = await renderSpaces()
+    await expect.element(screen.getByTestId('spaces-governance-alert-bar')).toBeVisible()
+    const row = screen.getByTestId('space-row-legacy-public')
+    await expect.element(row).toHaveTextContent('Orphan')
+    await expect.element(row).toHaveTextContent('Public View')
+    await expect.element(row).toHaveTextContent('Former Creator (Offboarded)')
+    expect(row.element().textContent).not.toContain('acc-gone')
+
+    await userEvent.click(screen.getByTestId('spaces-filter-needs-attention-btn'))
+    expect(mockAdminListSpacesPaged).toHaveBeenCalledWith(
+      expect.objectContaining({ health: 'needs_attention' }),
+    )
   })
 })

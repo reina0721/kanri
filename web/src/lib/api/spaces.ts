@@ -20,9 +20,18 @@ export interface SpaceCreatePolicy {
   canCreateSpace: boolean
   isAdminWriter: boolean
   allowTeamOwnersCreateSpaces: boolean
+  allowCrossDepartmentSpaces?: boolean
   autoProvisionDepartmentSpaceRules: boolean
   defaultDepartmentMemberPreset: string
-  managedTeams: Array<{ teamId: string; name: string; kind: string }>
+  defaultPublicAccessPreset?: string
+  managedTeams: Array<{ teamId: string; name: string; kind: string; parentTeamId?: string }>
+}
+
+export interface InitialTeamGrantInput {
+  teamId: string
+  presetKey: string
+  teamRoleScope?: 'any' | 'manager_and_above' | 'owner_only'
+  includeSubteams?: boolean
 }
 
 export async function getSpaceCreatePolicy(signal?: AbortSignal): Promise<SpaceCreatePolicy> {
@@ -45,7 +54,10 @@ export async function createSpace(payload: {
   watermarkTemplate?: string
   defaultSensitivityLabelId?: string
   ownerTeamId?: string
+  coOwnerTeamIds?: string[]
   ownerTeamMemberPreset?: string
+  publicAccessPreset?: string
+  sharedTeamGrants?: InitialTeamGrantInput[]
   blueprintId?: string
 }): Promise<Space> {
   return apiRequest<Space>('/api/v1/spaces', {
@@ -66,6 +78,10 @@ export async function updateSpace(
     watermarkOnDownload?: boolean
     watermarkTemplate?: string
     defaultSensitivityLabelId?: string | null
+    ownerTeamId?: string
+    coOwnerTeamIds?: string[]
+    syncDepartmentAcl?: 'add_new' | 'replace_old' | 'none'
+    ownerTeamMemberPreset?: string
   },
 ): Promise<Space> {
   return apiRequest<Space>(`/api/v1/spaces/${encodeURIComponent(spaceId)}`, {

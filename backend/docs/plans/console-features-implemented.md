@@ -23,10 +23,11 @@
   - 控制台登录页（`SignInPage`）完整承接 `403 accounts.password_change_required` 强制改密内联表单。
 - [x] **组织架构树、汇报线与团队权限治理（`/teams`）**
   - URL 查询参数持久化（`teamId`、`tab`），基于 `@dnd-kit/core` 的可搜索、可折叠/展开多级组织（`organization`）、部门（`department`）与项目组（`group`）拖拽调级树，支持展示部门负责人王冠与 Org SCP 天花板徽标，修复详情头部组织类型徽标误标。
-  - 右侧升级为四标签页治理面板：**成员列表**（水合员工姓名/用户名/邮箱/UID、按姓名邮箱搜索、「包含子部门成员」切换、Radix `Select`/`Checkbox` 批量与行内角色管理）、**RBAC 角色绑定**（直绑与上级继承角色列表、防提权保护警示横幅、新增/解除团队绑定与 Org SCP 显式拒绝模式编辑器）、**汇报线与负责人**（指定/清除部门负责人）及 **ACL 空间授权**（只读汇总直接/继承规则并直达 `/acl`）；删除确认弹窗前置拉取 `delete-impact` 展示子部门/成员/RBAC 绑定/ACL 规则影响面并阻断含子部门误删。
-- [x] **资料空间、OpenCloud 风格成员与权限抽屉、蓝图、全局模板与结构化属性治理（`/spaces`）**
-  - 拆分为“空间列表 / 空间蓝图 / 全局文档模板”多标签页；空间列表展示后端水合的归属部门名称与创建人真实姓名（`@username`，彻底告别裸 UUID）、修订号、文件/目录计数、容量配额进度条与安全策略标签，表格外包 `overflow-x-auto` 消除窄屏裁切，管理端建库直连 `POST /api/v1/admin/spaces` 并在选定归属部门时支持配置本部门成员初始默认权限预设（`ownerTeamMemberPreset`）。
-  - 每行新增一键「成员与权限」操作打开 OpenCloud 风格滑出抽屉（`SpaceAccessDrawer`）：集中展示空间归属与部门管理层兜底横幅、默认安全纯 Allow「仅在线查看（推荐）」（`viewer`）快速授权表单、实时人类可读团队作用域生效预览、广域显式拒绝冲突高风险预警条、折叠高级选项（自定义能力/有效期/备注）、现有规则列表与内嵌 5 秒「检查某位员工权限」实时诊断器，并可一键跳转 `/acl?spaceId=...` 进行目录级深层配置。
+  - 右侧升级为四标签页治理面板：**成员列表**（水合员工姓名/用户名/邮箱/UID、按姓名邮箱搜索、「包含子部门成员」切换、Radix `Select`/`Checkbox` 批量与行内角色管理）、**RBAC 角色绑定**（直绑与上级继承角色列表、防提权保护警示横幅、新增/解除团队绑定与 Org SCP 显式拒绝模式编辑器）、**汇报线与负责人**（指定/清除部门负责人）及 **ACL 空间授权**（展示归属/联合共治空间清单、水合 `spaceName` 与本地化 12 项原子能力并直达 `/acl?spaceId=...`）；删除确认弹窗前置拉取 `delete-impact` 展示子部门/成员/RBAC 绑定/ACL 规则及归属/共治空间影响面，按策略提示上移或阻断删除。
+- [x] **资料空间、无主健康巡检、跨部门共治建库、OpenCloud 风格成员与权限抽屉、蓝图、全局模板与结构化属性治理（`/spaces`）**
+  - 拆分为“空间列表 / 空间蓝图 / 全局文档模板”多标签页；顶部集成无主/治理预警提示条（对接 `GET /api/v1/admin/spaces/governance-summary` 并支持一键筛选待关注空间）及 URL 双向同步的状态/归属类型/健康度筛选器；空间列表展示水合的主归属与跨部门共治部门徽标、创建人真实姓名（离职账号友好脱敏，彻底告别裸 UUID）、全员开放徽标、无主/预警健康态徽标、容量配额进度条与防裁切操作列（成员与权限 + 编辑 + 属性 + 移交负责人/归档下拉菜单）。
+  - 建库与编辑采用正交两区表单：**1. 归属与管理权**（部门专属 / 跨部门共治多选 / 独立空间风险提示，编辑支持选择 `syncDepartmentAcl` 策略）与 **2. 初始开放与可见范围**（全员开放 `none`/`viewer`/`reader` 及额外协作部门授权），并支持单空间「移交负责人」弹窗（仅限在职账号）。
+  - 每行「成员与权限」滑出抽屉（`SpaceAccessDrawer`）集中展示主归属与跨部门共治横幅、治理健康异常告警、全员开放快捷开关（直写 `all_users` 根规则）、默认纯 Allow「仅在线查看（推荐）」快速授权表单、实时团队作用域预览、广域显式拒绝冲突预警条、折叠高级选项、现有规则列表与内嵌 5 秒权限诊断器。
   - 新建与编辑空间支持选择空间蓝图与默认文档密级标签（`defaultSensitivityLabelId`）、配置下载流强制水印（`watermarkOnDownload`）、回收站保留天数、单文件上限、配额与预警阈值、防泄密水印模板预览以及归档/取消归档；空间列表采用远程搜索分页，行内提供结构化属性模式编辑抽屉。
   - 集中维护企业级空间蓝图（预设初始目录、种子文档、属性字段与默认策略，支持拖入 `.md`/`.txt` 填充种子文档正文）与组织级标准文档模板（支持拖入 `.md`/`.txt` 自动加载模板内容）。
 - [x] **用户意见反馈工单处理工作台（`/feedback`）**
@@ -80,13 +81,13 @@
   - 后台任务控制面板支持取消运行中/待执行任务（`POST /api/v1/admin/jobs/{jobId}/cancel`）与失败/死信任务重试（`POST /api/v1/admin/jobs/{jobId}/retry`）。
 - [x] **全量 OpenAPI 契约类型生成、安全修复与协调备份（`/acl`, `/sync-clients`, `/rbac`, `/system`）**
   - 接入全量后端 OpenAPI 3.1 → TypeScript 类型生成与漂移门禁（`pnpm run api:check`）；修复提权 Bearer 401 误触整站登出、Sudo 锁定清空密钥明文、空权限侧栏兜底放行、员工详情页 PAT/团队/会话/重置密码 DTO 契约漂移、规则到期本地时区偏移，并补齐 `/acl` Step-Up 2FA 弹窗与继承生效策略（`effective`）展示。
-  - 基础设施工单重配补齐 PostgreSQL 选项；同步设备筛选补齐 `iOS` / `Android`；RBAC 字典与 5 语种补全 `admin.dlp.*`、`admin.search.*`、`admin.webhooks.*`、`admin.teams.read` 等权限标签。
+  - 基础设施工单重配补齐 PostgreSQL 选项；同步设备筛选补齐 `iOS` / `Android`；RBAC 字典与 5 语种补全 `admin.dlp.*`、`admin.search.*`、`admin.webhooks.*`、`admin.teams.read`、`admin.ai.*` 与 `admin.identity.*` 权限标签与分组；员工离职向导与删除影响卡区分名下独立空间、部门空间与唯一负责部门，默认仅移交独立空间并在清权后展示可能无主空间一键直达链接。
   - 数据维护面板新增「跨库一致性协调备份」卡片，支持按 `system.backup` 策略创建备份、查看工件明细与执行恢复完整性校验（SHA-256）。
 - [x] **对象存储容量增长、静态加密与垃圾回收监控（`/storage`）**
   - 展示全局 CAS 物理去重占用、逻辑/回收站/历史版本容量、去重比、待回收孤儿 Blob 指标（`GET /api/v1/admin/storage/gc-stats`）、部门容量对比柱状图与 `7d`/`30d`/`90d` 每日存储容量增长曲线。
   - 物理存储池表单补齐 S3 服务端加密（`none` / `sse-s3` / `sse-kms` 与 `sseKmsKeyId`）及本地对象存储静态加密（`encryptAtRest`）配置；支持手动触发容量校准、定时清理任务管理与结构化摘要查阅。
 - [x] **运行时配置、搜索/预览/OCR/推送诊断中心与邀请码中心（`/system`）**
-  - 按结构化分组（`site`、`security`、`identity`、`library`、`collab`、`storage`、`mail`、`search`、`preview`、`notifications`、`push`、`sync`、`system`）渲染 Schema 表单（涵盖 `collab.feedback`、`collab.comments`、`site.portal` 编辑器上传配置、`security.login` 账号软/硬删除保留、自动清除、默认角色/组织与建号必填组织策略以及 `library.spaces.maxSpacesPerUser`，`StringListEditor` 补齐 IME `isComposing` 保护）、带二次确认的版本历史回滚与分页历史；特性开关列表支持远程搜索分页、带原因二次确认的急停开关，以及按用户白名单/黑名单（`allowUids`/`denyUids`）与角色白名单/黑名单（`allowRoles`/`denyRoles`）精准定向。
+  - 按结构化分组（`site`、`security`、`identity`、`library`、`collab`、`storage`、`mail`、`search`、`preview`、`notifications`、`push`、`sync`、`system`）渲染带人类可读五语种字段标题/说明/枚举选项的 Schema 表单（涵盖 `access.acl`、`library.spaces`、`org.teams`、`collab.feedback`、`collab.comments`、`site.portal`、`security.login` 等，`StringListEditor` 补齐 IME `isComposing` 保护，顶部标签页自动换行防裁切）、带二次确认的版本历史回滚与分页历史；特性开关列表支持远程搜索分页、带原因二次确认的急停开关，以及按用户白名单/黑名单（`allowUids`/`denyUids`）与角色白名单/黑名单（`allowRoles`/`denyRoles`）精准定向。
   - 新增「诊断中心」页签：展示结构化全文检索状态、按空间或全库重建索引与切换 Meilisearch/OpenSearch 前连通性探活；提供 Gotenberg 外部转换探活、OCR 引擎探活与服务端真实 PNG 水印样式实时预览器；提供 VAPID 密钥对一键生成、推送实测及飞书/钉钉/企业微信/Slack/Microsoft Teams 企业 IM 机器人通道管理与实发测试。
   - 邀请码管理页签支持按状态筛选、防抖搜索、分页、受 `identity.invitations.adminBatchMaxCount` 约束的批量生成与一键复制、详情检视及作废。
 - [x] **大规模远程搜索分页、防抖检索与全量高危操作确认**
