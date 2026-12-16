@@ -1858,6 +1858,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/rbac/roles/{roleId}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect pre-delete impact of an RBAC role across users, team bindings, child roles, and resource ACL rules */
+        get: operations["getRbacRoleImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/rbac/roles/{roleId}/permissions": {
         parameters: {
             query?: never;
@@ -1868,6 +1885,23 @@ export interface paths {
         get?: never;
         /** Replace logical permission codes assigned to an RBAC role */
         put: operations["setRbacRolePermissions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/rbac/roles/{roleName}/acl-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect space and node ACL rules referencing an RBAC role principal */
+        get: operations["getRoleAclSummary"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -11862,6 +11896,43 @@ export interface operations {
             };
         };
     };
+    getRbacRoleImpact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Role impact summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: {
+                            roleId?: string;
+                            roleName?: string;
+                            assignedUsers?: number;
+                            teamBindings?: number;
+                            childRoles?: string[];
+                            domainImpacts?: {
+                                domain?: string;
+                                counts?: {
+                                    [key: string]: number;
+                                };
+                                blocks?: string[];
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
     setRbacRolePermissions: {
         parameters: {
             query?: never;
@@ -11880,6 +11951,26 @@ export interface operations {
         };
         responses: {
             /** @description Role permissions updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getRoleAclSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roleName: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hydrated ACL rules and affected spaceIds referencing the RBAC role */
             200: {
                 headers: {
                     [name: string]: unknown;

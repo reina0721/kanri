@@ -13,8 +13,10 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/internal/engine"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/internal/locales"
 )
 
@@ -77,6 +79,10 @@ type Handlers struct {
 	Clock      clock.Source
 	DLP        DLPEvaluator
 	Events     domainevents.Dispatcher
+	Teams      TeamsDirectory
+	Profiles   ProfileCards
+	Accounts   AccountsDirectory
+	RuntimeCfg runtimecfg.Reader
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -100,6 +106,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodGet, Path: "/api/v1/admin/users/{accountId}/acl-audit", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminAuditUserACL)},
 		{Method: http.MethodDelete, Path: "/api/v1/admin/users/{accountId}/acl-audit", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.adminRevokeUserACL)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/teams/{teamId}/acl-summary", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminTeamACLSummary)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/rbac/roles/{roleName}/acl-summary", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminRoleACLSummary)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "acl"
@@ -114,10 +121,16 @@ func (h Handlers) Register(routes transport.Routes) error {
 type ruleDTO struct {
 	RuleID            string   `json:"ruleId"`
 	SpaceID           string   `json:"spaceId"`
+	SpaceName         string   `json:"spaceName,omitempty"`
 	TargetKind        string   `json:"targetKind"`
 	TargetID          string   `json:"targetId"`
 	PrincipalKind     string   `json:"principalKind"`
 	PrincipalID       string   `json:"principalId,omitempty"`
+	PrincipalName     string   `json:"principalName,omitempty"`
+	PrincipalSubtitle string   `json:"principalSubtitle,omitempty"`
+	PrincipalAvatar   string   `json:"principalAvatar,omitempty"`
+	IncludeSubteams   bool     `json:"includeSubteams"`
+	TeamRoleScope     string   `json:"teamRoleScope,omitempty"`
 	Effect            string   `json:"effect"`
 	Capabilities      []string `json:"capabilities"`
 	PresetKey         string   `json:"presetKey,omitempty"`
@@ -144,6 +157,8 @@ type presetDTO struct {
 type createRuleRequest struct {
 	PrincipalKind     string   `json:"principalKind"`
 	PrincipalID       string   `json:"principalId,omitempty"`
+	IncludeSubteams   *bool    `json:"includeSubteams,omitempty"`
+	TeamRoleScope     string   `json:"teamRoleScope,omitempty"`
 	PresetKey         string   `json:"presetKey,omitempty"`
 	Effect            string   `json:"effect,omitempty"`
 	Capabilities      []string `json:"capabilities,omitempty"`
@@ -153,6 +168,8 @@ type createRuleRequest struct {
 }
 
 type updateRuleRequest struct {
+	IncludeSubteams   *bool                      `json:"includeSubteams,omitempty"`
+	TeamRoleScope     *string                    `json:"teamRoleScope,omitempty"`
 	Effect            *string                    `json:"effect,omitempty"`
 	Capabilities      []string                   `json:"capabilities,omitempty"`
 	InheritToChildren *bool                      `json:"inheritToChildren,omitempty"`
@@ -212,8 +229,10 @@ func toRuleDTO(r api.Rule) ruleDTO {
 		SpaceID:           r.SpaceID,
 		TargetKind:        r.TargetKind,
 		TargetID:          r.TargetID,
-		PrincipalKind:     r.PrincipalKind,
+		PrincipalKind:     engine.NormalizePrincipalKind(r.PrincipalKind),
 		PrincipalID:       r.PrincipalID,
+		IncludeSubteams:   r.IncludeSubteams,
+		TeamRoleScope:     r.TeamRoleScope,
 		Effect:            r.Effect,
 		Capabilities:      r.Capabilities,
 		PresetKey:         r.PresetKey,
@@ -256,6 +275,16 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusConflict, "acl.builtin_protected")
 	case errors.Is(err, api.ErrForbidden):
 		h.writeErr(w, r, http.StatusForbidden, "acl.forbidden")
+	case errors.Is(err, api.ErrDelegationExceedsActor):
+		h.writeErr(w, r, http.StatusForbidden, "acl.delegation_exceeds_actor")
+	case errors.Is(err, api.ErrLastManagerProtected):
+		h.writeErr(w, r, http.StatusConflict, "acl.last_manager_protected")
+	case errors.Is(err, api.ErrHierarchyProtected):
+		h.writeErr(w, r, http.StatusForbidden, "acl.hierarchy_protected")
+	case errors.Is(err, api.ErrTempRuleExceedsMaxDays):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "acl.temp_rule_exceeds_max_days")
+	case errors.Is(err, api.ErrRolePrincipalsDisabled):
+		h.writeErr(w, r, http.StatusForbidden, "acl.role_principals_disabled")
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "acl.unavailable")
 	}
@@ -511,10 +540,7 @@ func (h Handlers) getSpaceACL(w http.ResponseWriter, r *http.Request, p access.P
 		return
 	}
 	epoch, _ := h.Evaluator.SpaceACLEpoch(r.Context(), spaceID)
-	out := make([]ruleDTO, 0, len(rules))
-	for _, ru := range rules {
-		out = append(out, toRuleDTO(ru))
-	}
+	out := h.hydrateRuleDTOs(r.Context(), rules)
 	h.Responder.OK(w, r, map[string]any{
 		"spaceId":  spaceID,
 		"aclEpoch": epoch,
@@ -533,10 +559,7 @@ func (h Handlers) getNodeACL(w http.ResponseWriter, r *http.Request, p access.Pr
 		h.mapErr(w, r, err)
 		return
 	}
-	out := make([]ruleDTO, 0, len(rules))
-	for _, ru := range rules {
-		out = append(out, toRuleDTO(ru))
-	}
+	out := h.hydrateRuleDTOs(r.Context(), rules)
 	h.Responder.OK(w, r, map[string]any{
 		"spaceId":       spaceID,
 		"nodeId":        nodeID,
@@ -559,6 +582,7 @@ func (h Handlers) buildRuleInputs(ctx context.Context, spaceID, targetKind, targ
 		expPtr = &ms
 	}
 	now := clock.Now(h.Clock).UnixMilli()
+	normKind := engine.NormalizePrincipalKind(req.PrincipalKind)
 	if pk := strings.TrimSpace(req.PresetKey); pk != "" {
 		preset, err := h.Store.GetPresetByKey(ctx, pk)
 		if err != nil {
@@ -571,8 +595,10 @@ func (h Handlers) buildRuleInputs(ctx context.Context, spaceID, targetKind, targ
 				TargetKind:        targetKind,
 				TargetID:          targetID,
 				TargetAncestorIDs: ancestors,
-				PrincipalKind:     req.PrincipalKind,
+				PrincipalKind:     normKind,
 				PrincipalID:       req.PrincipalID,
+				IncludeSubteams:   req.IncludeSubteams,
+				TeamRoleScope:     req.TeamRoleScope,
 				Effect:            api.EffectAllow,
 				Capabilities:      preset.AllowCapabilities,
 				PresetKey:         preset.Key,
@@ -589,8 +615,10 @@ func (h Handlers) buildRuleInputs(ctx context.Context, spaceID, targetKind, targ
 				TargetKind:        targetKind,
 				TargetID:          targetID,
 				TargetAncestorIDs: ancestors,
-				PrincipalKind:     req.PrincipalKind,
+				PrincipalKind:     normKind,
 				PrincipalID:       req.PrincipalID,
+				IncludeSubteams:   req.IncludeSubteams,
+				TeamRoleScope:     req.TeamRoleScope,
 				Effect:            api.EffectDeny,
 				Capabilities:      preset.DenyCapabilities,
 				PresetKey:         preset.Key,
@@ -612,8 +640,10 @@ func (h Handlers) buildRuleInputs(ctx context.Context, spaceID, targetKind, targ
 		TargetKind:        targetKind,
 		TargetID:          targetID,
 		TargetAncestorIDs: ancestors,
-		PrincipalKind:     req.PrincipalKind,
+		PrincipalKind:     normKind,
 		PrincipalID:       req.PrincipalID,
+		IncludeSubteams:   req.IncludeSubteams,
+		TeamRoleScope:     req.TeamRoleScope,
 		Effect:            eff,
 		Capabilities:      req.Capabilities,
 		InheritToChildren: inherit,
@@ -646,6 +676,10 @@ func (h Handlers) createSpaceRule(w http.ResponseWriter, r *http.Request, p acce
 		h.mapErr(w, r, err)
 		return
 	}
+	if err := h.validateCreateRuleGovernance(r.Context(), p, spaceID, "", nil, inputs); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
 	created, err := h.Store.CreateRules(r.Context(), inputs)
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -658,10 +692,7 @@ func (h Handlers) createSpaceRule(w http.ResponseWriter, r *http.Request, p acce
 		Outcome: audit.Succeeded,
 	})
 	h.emitACLChanged(r.Context(), spaceID, "", p.AccountID, "rule.create")
-	out := make([]ruleDTO, 0, len(created))
-	for _, ru := range created {
-		out = append(out, toRuleDTO(ru))
-	}
+	out := h.hydrateRuleDTOs(r.Context(), created)
 	h.Responder.Created(w, r, map[string]any{"rules": out})
 }
 
@@ -689,6 +720,10 @@ func (h Handlers) createNodeRule(w http.ResponseWriter, r *http.Request, p acces
 		h.mapErr(w, r, err)
 		return
 	}
+	if err := h.validateCreateRuleGovernance(r.Context(), p, spaceID, nodeID, ancestors, inputs); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
 	created, err := h.Store.CreateRules(r.Context(), inputs)
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -701,10 +736,7 @@ func (h Handlers) createNodeRule(w http.ResponseWriter, r *http.Request, p acces
 		Outcome: audit.Succeeded,
 	})
 	h.emitACLChanged(r.Context(), spaceID, nodeID, p.AccountID, "rule.create")
-	out := make([]ruleDTO, 0, len(created))
-	for _, ru := range created {
-		out = append(out, toRuleDTO(ru))
-	}
+	out := h.hydrateRuleDTOs(r.Context(), created)
 	h.Responder.Created(w, r, map[string]any{"rules": out})
 }
 
@@ -725,7 +757,8 @@ func (h Handlers) updateRule(w http.ResponseWriter, r *http.Request, p access.Pr
 	if existing.TargetKind == api.TargetNode {
 		targetNode = existing.TargetID
 	}
-	if _, ok := h.requireManageACL(w, r, p, spaceID, targetNode); !ok {
+	ancestors, ok := h.requireManageACL(w, r, p, spaceID, targetNode)
+	if !ok {
 		return
 	}
 	stepTarget := spaceID
@@ -742,6 +775,8 @@ func (h Handlers) updateRule(w http.ResponseWriter, r *http.Request, p access.Pr
 	in := api.UpdateRuleInput{
 		SpaceID:           spaceID,
 		RuleID:            ruleID,
+		IncludeSubteams:   req.IncludeSubteams,
+		TeamRoleScope:     req.TeamRoleScope,
 		Effect:            req.Effect,
 		Capabilities:      req.Capabilities,
 		HasCapabilities:   req.Capabilities != nil,
@@ -761,6 +796,10 @@ func (h Handlers) updateRule(w http.ResponseWriter, r *http.Request, p access.Pr
 			in.ExpiresAt = &ms
 		}
 	}
+	if err := h.validateUpdateRuleGovernance(r.Context(), p, existing, in, ancestors); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
 	updated, err := h.Store.UpdateRule(r.Context(), in)
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -773,7 +812,8 @@ func (h Handlers) updateRule(w http.ResponseWriter, r *http.Request, p access.Pr
 		Outcome: audit.Succeeded,
 	})
 	h.emitACLChanged(r.Context(), spaceID, targetNode, p.AccountID, "rule.update")
-	h.Responder.OK(w, r, toRuleDTO(updated))
+	hydrated := h.hydrateRuleDTOs(r.Context(), []api.Rule{updated})
+	h.Responder.OK(w, r, hydrated[0])
 }
 
 func (h Handlers) deleteRule(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -803,7 +843,12 @@ func (h Handlers) deleteRule(w http.ResponseWriter, r *http.Request, p access.Pr
 	if !h.requireStepUp(w, r, p, stepTarget) {
 		return
 	}
-	if err := h.Store.DeleteRule(r.Context(), spaceID, ruleID, clock.Now(h.Clock).UnixMilli()); err != nil {
+	now := clock.Now(h.Clock).UnixMilli()
+	if err := h.validateDeleteRuleGovernance(r.Context(), p, existing, now); err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	if err := h.Store.DeleteRule(r.Context(), spaceID, ruleID, now); err != nil {
 		h.mapErr(w, r, err)
 		return
 	}
@@ -976,12 +1021,16 @@ func (h Handlers) explainTarget(w http.ResponseWriter, r *http.Request, p access
 			ancestors = meta.AncestorIDs
 		}
 	}
+	subjectIsSuper := h.isPlatformAdmin(r.Context(), p)
+	if subjectID != p.AccountID {
+		subjectIsSuper = h.isAccountPlatformAdmin(r.Context(), subjectID)
+	}
 	res, err := h.Evaluator.Explain(r.Context(), api.EvaluateInput{
 		SpaceID:     spaceID,
 		NodeID:      nodeID,
 		AncestorIDs: ancestors,
 		AccountID:   subjectID,
-		SuperAdmin:  subjectID == p.AccountID && h.isPlatformAdmin(r.Context(), p),
+		SuperAdmin:  subjectIsSuper,
 	})
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -995,18 +1044,42 @@ func (h Handlers) explainTarget(w http.ResponseWriter, r *http.Request, p access
 	if effective == nil {
 		effective = []string{}
 	}
+	allowDTOs, denyDTOs, blockedDTOs := h.hydrateRuleMatchGroups(r.Context(), res.MatchedAllowRules, res.MatchedDenyRules, res.BlockedAncestorRules)
+	ceilDTOs := make([]orgCeilingHitDTO, 0, len(res.BlockedByOrgCeilings))
+	for _, ch := range res.BlockedByOrgCeilings {
+		caps := ch.Capabilities
+		if caps == nil {
+			caps = []string{}
+		}
+		ceilDTOs = append(ceilDTOs, orgCeilingHitDTO{
+			TeamID:       ch.TeamID,
+			TeamName:     ch.TeamName,
+			Pattern:      ch.Pattern,
+			Capabilities: caps,
+		})
+	}
 	h.Responder.OK(w, r, map[string]any{
-		"spaceId":              res.SpaceID,
-		"nodeId":               res.NodeID,
-		"accountId":            res.AccountID,
-		"effective":            effective,
-		"traverseOnly":         res.TraverseOnly,
-		"inheritParent":        res.InheritParent,
-		"inheritanceBrokenAt":  res.InheritanceBrokenAt,
-		"matchedAllowRules":    toRuleMatchDTOs(res.MatchedAllowRules),
-		"matchedDenyRules":     toRuleMatchDTOs(res.MatchedDenyRules),
-		"blockedAncestorRules": toRuleMatchDTOs(res.BlockedAncestorRules),
+		"spaceId":                 res.SpaceID,
+		"nodeId":                  res.NodeID,
+		"accountId":               res.AccountID,
+		"effective":               effective,
+		"traverseOnly":            res.TraverseOnly,
+		"inheritParent":           res.InheritParent,
+		"inheritanceBrokenAt":     res.InheritanceBrokenAt,
+		"superAdminOverride":      res.SuperAdminOverride,
+		"ownerTeamImplicitManage": res.OwnerTeamImplicitManage,
+		"matchedAllowRules":       allowDTOs,
+		"matchedDenyRules":        denyDTOs,
+		"blockedAncestorRules":    blockedDTOs,
+		"blockedByOrgCeilings":    ceilDTOs,
 	})
+}
+
+type orgCeilingHitDTO struct {
+	TeamID       string   `json:"teamId"`
+	TeamName     string   `json:"teamName"`
+	Pattern      string   `json:"pattern"`
+	Capabilities []string `json:"capabilities"`
 }
 
 type ruleMatchDTO struct {
@@ -1015,6 +1088,10 @@ type ruleMatchDTO struct {
 	TargetID          string   `json:"targetId"`
 	PrincipalKind     string   `json:"principalKind"`
 	PrincipalID       string   `json:"principalId,omitempty"`
+	PrincipalName     string   `json:"principalName,omitempty"`
+	PrincipalSubtitle string   `json:"principalSubtitle,omitempty"`
+	IncludeSubteams   bool     `json:"includeSubteams"`
+	TeamRoleScope     string   `json:"teamRoleScope,omitempty"`
 	Effect            string   `json:"effect"`
 	Capabilities      []string `json:"capabilities"`
 	PresetKey         string   `json:"presetKey,omitempty"`
@@ -1033,8 +1110,10 @@ func toRuleMatchDTOs(matches []api.RuleMatch) []ruleMatchDTO {
 			RuleID:            m.RuleID,
 			TargetKind:        m.TargetKind,
 			TargetID:          m.TargetID,
-			PrincipalKind:     m.PrincipalKind,
+			PrincipalKind:     engine.NormalizePrincipalKind(m.PrincipalKind),
 			PrincipalID:       m.PrincipalID,
+			IncludeSubteams:   m.IncludeSubteams,
+			TeamRoleScope:     m.TeamRoleScope,
 			Effect:            m.Effect,
 			Capabilities:      caps,
 			PresetKey:         m.PresetKey,
@@ -1065,10 +1144,7 @@ func (h Handlers) adminAuditUserACL(w http.ResponseWriter, r *http.Request, _ ac
 		h.mapErr(w, r, err)
 		return
 	}
-	out := make([]ruleDTO, 0, len(rules))
-	for _, ru := range rules {
-		out = append(out, toRuleDTO(ru))
-	}
+	out := h.hydrateRuleDTOs(r.Context(), rules)
 	h.Responder.OK(w, r, map[string]any{
 		"accountId":          accountID,
 		"accessibleSpaceIds": spaces,
@@ -1117,20 +1193,18 @@ func (h Handlers) adminTeamACLSummary(w http.ResponseWriter, r *http.Request, _ 
 		return
 	}
 	spaceSet := make(map[string]struct{})
-	directDTOs := make([]ruleDTO, 0, len(direct))
 	for _, ru := range direct {
-		directDTOs = append(directDTOs, toRuleDTO(ru))
 		if ru.SpaceID != "" {
 			spaceSet[ru.SpaceID] = struct{}{}
 		}
 	}
-	inheritedDTOs := make([]ruleDTO, 0, len(inherited))
 	for _, ru := range inherited {
-		inheritedDTOs = append(inheritedDTOs, toRuleDTO(ru))
 		if ru.SpaceID != "" {
 			spaceSet[ru.SpaceID] = struct{}{}
 		}
 	}
+	directDTOs := h.hydrateRuleDTOs(r.Context(), direct)
+	inheritedDTOs := h.hydrateRuleDTOs(r.Context(), inherited)
 	spaceIDs := make([]string, 0, len(spaceSet))
 	for id := range spaceSet {
 		spaceIDs = append(spaceIDs, id)
@@ -1141,5 +1215,43 @@ func (h Handlers) adminTeamACLSummary(w http.ResponseWriter, r *http.Request, _ 
 		"directRules":    directDTOs,
 		"inheritedRules": inheritedDTOs,
 		"spaceIds":       spaceIDs,
+	})
+}
+
+func (h Handlers) adminRoleACLSummary(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	roleName := strings.TrimSpace(r.PathValue("roleName"))
+	if roleName == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "acl.invalid_input")
+		return
+	}
+	rs, ok := h.Store.(api.RoleRuleStore)
+	if !ok {
+		h.Responder.OK(w, r, map[string]any{
+			"roleName": roleName,
+			"rules":    []ruleDTO{},
+			"spaceIds": []string{},
+		})
+		return
+	}
+	rules, err := rs.ListRulesForRole(r.Context(), roleName)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	spaceSet := make(map[string]struct{})
+	for _, ru := range rules {
+		if ru.SpaceID != "" {
+			spaceSet[ru.SpaceID] = struct{}{}
+		}
+	}
+	spaceIDs := make([]string, 0, len(spaceSet))
+	for id := range spaceSet {
+		spaceIDs = append(spaceIDs, id)
+	}
+	slices.Sort(spaceIDs)
+	h.Responder.OK(w, r, map[string]any{
+		"roleName": roleName,
+		"rules":    h.hydrateRuleDTOs(r.Context(), rules),
+		"spaceIds": spaceIDs,
 	})
 }

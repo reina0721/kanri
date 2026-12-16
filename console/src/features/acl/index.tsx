@@ -12,6 +12,7 @@ import {
   presetLabel,
   resolvePrincipalDisplay,
   resolveSpaceDisplay,
+  teamRoleScopeLabel,
 } from '@/lib/acl-i18n'
 import { parseAdminError } from '@/lib/api-client'
 import {
@@ -33,6 +34,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { AccessModelBanner } from '@/components/access-model-banner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
@@ -48,9 +50,23 @@ function toLocalDateTimeInput(iso?: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-export function AclCenterPage() {
+interface AclCenterPageProps {
+  initialTab?: 'matrix' | 'presets' | 'audit'
+  initialSpaceId?: string
+  initialNodeId?: string
+  initialAccountId?: string
+}
+
+export function AclCenterPage({
+  initialTab,
+  initialSpaceId,
+  initialNodeId,
+  initialAccountId,
+}: AclCenterPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+
+  const [activeTab, setActiveTab] = useState<'matrix' | 'presets' | 'audit'>(initialTab || 'matrix')
 
   // Preset create / edit dialog
   const [presetOpen, setPresetOpen] = useState(false)
@@ -63,16 +79,19 @@ export function AclCenterPage() {
   const [deletePresetTarget, setDeletePresetTarget] = useState<adminAPI.ACLPreset | null>(null)
 
   // Matrix target
-  const [spaceId, setSpaceId] = useState('')
+  const [spaceId, setSpaceId] = useState(initialSpaceId || '')
   const [selectedSpaceLabel, setSelectedSpaceLabel] = useState('')
-  const [nodeId, setNodeId] = useState('')
-  const [principalKind, setPrincipalKind] = useState<'user' | 'team' | 'authenticated'>('user')
+  const [nodeId, setNodeId] = useState(initialNodeId || '')
+  const [principalKind, setPrincipalKind] = useState<adminAPI.ACLPrincipalKind>('user')
   const [principalId, setPrincipalId] = useState('')
   const [principalLabel, setPrincipalLabel] = useState('')
+  const [teamIncludeSubteams, setTeamIncludeSubteams] = useState(true)
+  const [teamRoleScope, setTeamRoleScope] = useState<adminAPI.ACLTeamRoleScope>('any')
   const [ruleMode, setRuleMode] = useState<'preset' | 'custom'>('preset')
   const [rulePresetKey, setRulePresetKey] = useState('online_viewer')
   const [ruleEffect, setRuleEffect] = useState<'allow' | 'deny'>('allow')
   const [ruleCaps, setRuleCaps] = useState<adminAPI.Capability[]>(['browse', 'preview'])
+  const [ruleExpiresAt, setRuleExpiresAt] = useState('')
   const [ruleNote, setRuleNote] = useState('')
 
   // Known labels captured from RemoteEntityCombobox selections for rich display
@@ -98,16 +117,19 @@ export function AclCenterPage() {
   const [editRuleEffect, setEditRuleEffect] = useState<'allow' | 'deny'>('allow')
   const [editRuleCaps, setEditRuleCaps] = useState<adminAPI.Capability[]>([])
   const [editRuleInherit, setEditRuleInherit] = useState(true)
+  const [editRuleIncludeSubteams, setEditRuleIncludeSubteams] = useState(true)
+  const [editRuleTeamRoleScope, setEditRuleTeamRoleScope] =
+    useState<adminAPI.ACLTeamRoleScope>('any')
   const [editRuleExpiresAt, setEditRuleExpiresAt] = useState('')
   const [editRuleNote, setEditRuleNote] = useState('')
 
   // Explain
-  const [explainUserId, setExplainUserId] = useState('')
+  const [explainUserId, setExplainUserId] = useState(initialAccountId || '')
   const [explainUserLabel, setExplainUserLabel] = useState('')
   const [explainRes, setExplainRes] = useState<adminAPI.ACLExplainResponse | null>(null)
 
   // Employee Audit
-  const [auditAccountId, setAuditAccountId] = useState('')
+  const [auditAccountId, setAuditAccountId] = useState(initialAccountId || '')
   const [auditAccountLabel, setAuditAccountLabel] = useState('')
   const [auditRes, setAuditRes] = useState<adminAPI.UserACLAudit | null>(null)
   const [confirmRevokeAllAudit, setConfirmRevokeAllAudit] = useState(false)
@@ -130,6 +152,12 @@ export function AclCenterPage() {
   const presetsQ = useQuery({
     queryKey: ['acl-presets'],
     queryFn: () => adminAPI.listACLPresets(),
+  })
+  const rbacRolesQ = useQuery({
+    queryKey: ['rbac-roles-for-acl-picker'],
+    queryFn: () => adminAPI.listRbacRoles(),
+    enabled: principalKind === 'role',
+    retry: false,
   })
   const initialSpacesQ = useQuery({
     queryKey: ['admin-spaces-paged', 'acl-initial'],
@@ -231,8 +259,12 @@ export function AclCenterPage() {
     mutationFn: () =>
       adminAPI.createACLRule(activeSpaceId, nodeId || null, {
         principalKind,
-        principalId: principalKind === 'authenticated' ? undefined : principalId,
+        principalId: principalKind === 'all_users' ? undefined : principalId,
+        ...(principalKind === 'team'
+          ? { includeSubteams: teamIncludeSubteams, teamRoleScope }
+          : {}),
         inheritToChildren: true,
+        expiresAt: ruleExpiresAt ? new Date(ruleExpiresAt).toISOString() : undefined,
         note: ruleNote.trim() || undefined,
         ...(ruleMode === 'preset'
           ? { presetKey: rulePresetKey }
@@ -241,6 +273,7 @@ export function AclCenterPage() {
     onSuccess: () => {
       toast.success(t('common.success'))
       setRuleNote('')
+      setRuleExpiresAt('')
       void qc.invalidateQueries({ queryKey: ['target-acl', activeSpaceId, nodeId] })
       void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit'] })
     },
@@ -253,6 +286,12 @@ export function AclCenterPage() {
         effect: editRuleEffect,
         capabilities: editRuleCaps,
         inheritToChildren: editRuleInherit,
+        ...(editingRule?.principalKind === 'team'
+          ? {
+              includeSubteams: editRuleIncludeSubteams,
+              teamRoleScope: editRuleTeamRoleScope,
+            }
+          : {}),
         expiresAt: editRuleExpiresAt ? new Date(editRuleExpiresAt).toISOString() : null,
         note: editRuleNote.trim(),
       }),
@@ -413,6 +452,8 @@ export function AclCenterPage() {
     setEditRuleEffect(r.effect)
     setEditRuleCaps([...r.capabilities])
     setEditRuleInherit(r.inheritToChildren)
+    setEditRuleIncludeSubteams(r.includeSubteams ?? true)
+    setEditRuleTeamRoleScope((r.teamRoleScope as adminAPI.ACLTeamRoleScope) || 'any')
     setEditRuleExpiresAt(toLocalDateTimeInput(r.expiresAt))
     setEditRuleNote(r.note || '')
   }
@@ -476,7 +517,13 @@ export function AclCenterPage() {
           </Button>
         </div>
 
-        <Tabs defaultValue='matrix' className='space-y-4'>
+        <AccessModelBanner active='acl' />
+
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => setActiveTab(v as 'matrix' | 'presets' | 'audit')}
+          className='space-y-4'
+        >
           <TabsList>
             <TabsTrigger value='matrix' data-testid='acl-tab-matrix'>
               {t('acl.matrixTab')}
@@ -641,7 +688,7 @@ export function AclCenterPage() {
                   <form
                     onSubmit={(e) => {
                       e.preventDefault()
-                      if (principalKind !== 'authenticated' && !principalId) return
+                      if (principalKind !== 'all_users' && !principalId) return
                       addRuleMut.mutate()
                     }}
                     className='space-y-3 rounded-lg border bg-muted/20 p-4'
@@ -650,7 +697,7 @@ export function AclCenterPage() {
                       <select
                         value={principalKind}
                         onChange={(e) => {
-                          setPrincipalKind(e.target.value as 'user' | 'team' | 'authenticated')
+                          setPrincipalKind(e.target.value as adminAPI.ACLPrincipalKind)
                           setPrincipalId('')
                           setPrincipalLabel('')
                         }}
@@ -659,9 +706,8 @@ export function AclCenterPage() {
                       >
                         <option value='user'>{t('acl.principalKinds.user')}</option>
                         <option value='team'>{t('acl.principalKinds.team')}</option>
-                        <option value='authenticated'>
-                          {t('acl.principalKinds.authenticated')}
-                        </option>
+                        <option value='role'>{t('acl.principalKinds.role')}</option>
+                        <option value='all_users'>{t('acl.principalKinds.all_users')}</option>
                       </select>
 
                       {principalKind === 'user' && (
@@ -697,7 +743,60 @@ export function AclCenterPage() {
                           }}
                         />
                       )}
+
+                      {principalKind === 'role' && (
+                        <select
+                          value={principalId}
+                          onChange={(e) => setPrincipalId(e.target.value)}
+                          className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
+                          data-testid='console-acl-principal-role'
+                        >
+                          <option value=''>{t('acl.selectRole')}</option>
+                          {(rbacRolesQ.data ?? []).map((role) => (
+                            <option key={role.roleId} value={role.name}>
+                              {role.name}
+                              {role.description ? ` — ${role.description}` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
+
+                    {principalKind === 'team' && (
+                      <div className='grid gap-2.5 rounded-md border bg-background/70 p-2.5 text-xs sm:grid-cols-2'>
+                        <div className='space-y-1'>
+                          <Label className='text-[11px] text-muted-foreground'>
+                            {t('acl.teamRoleScopeLabel')}
+                          </Label>
+                          <select
+                            value={teamRoleScope}
+                            onChange={(e) =>
+                              setTeamRoleScope(e.target.value as adminAPI.ACLTeamRoleScope)
+                            }
+                            className='flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs'
+                            data-testid='console-acl-team-role-scope'
+                          >
+                            <option value='any'>{t('acl.teamRoleScopes.any')}</option>
+                            <option value='manager_and_above'>
+                              {t('acl.teamRoleScopes.manager_and_above')}
+                            </option>
+                            <option value='owner_only'>
+                              {t('acl.teamRoleScopes.owner_only')}
+                            </option>
+                          </select>
+                        </div>
+                        <div className='flex items-center justify-between gap-2 pt-4 sm:pt-5'>
+                          <span className='text-[11px] text-muted-foreground'>
+                            {t('acl.includeSubteamsLabel')}
+                          </span>
+                          <Switch
+                            checked={teamIncludeSubteams}
+                            onCheckedChange={setTeamIncludeSubteams}
+                            data-testid='console-acl-team-include-subteams'
+                          />
+                        </div>
+                      </div>
+                    )}
 
                     <div className='flex gap-2 text-xs'>
                       <Button
@@ -780,12 +879,20 @@ export function AclCenterPage() {
                       </div>
                     )}
 
-                    <div className='flex gap-2'>
+                    <div className='flex flex-wrap gap-2'>
                       <Input
                         value={ruleNote}
                         onChange={(e) => setRuleNote(e.target.value)}
                         placeholder={t('acl.notePlaceholder')}
-                        className='flex-1 text-xs'
+                        className='min-w-[160px] flex-1 text-xs'
+                      />
+                      <Input
+                        type='datetime-local'
+                        value={ruleExpiresAt}
+                        onChange={(e) => setRuleExpiresAt(e.target.value)}
+                        title={t('acl.expiresLabel')}
+                        className='w-[190px] text-xs'
+                        data-testid='console-acl-expires-input'
                       />
                       <Button
                         type='submit'
@@ -827,8 +934,24 @@ export function AclCenterPage() {
                                   r.principalId,
                                   users,
                                   teams,
+                                  {
+                                    name: r.principalName,
+                                    subtitle: r.principalSubtitle,
+                                  },
                                 )}
                               </span>
+                              {r.principalKind === 'team' &&
+                                r.teamRoleScope &&
+                                r.teamRoleScope !== 'any' && (
+                                  <Badge variant='outline' className='text-[10px]'>
+                                    {teamRoleScopeLabel(t, r.teamRoleScope)}
+                                  </Badge>
+                                )}
+                              {r.principalKind === 'team' && r.includeSubteams === false && (
+                                <Badge variant='outline' className='text-[10px]'>
+                                  {t('acl.directMembersOnlyBadge')}
+                                </Badge>
+                              )}
                               {r.presetKey && (
                                 <Badge variant='outline' title={r.presetKey}>
                                   {presetKeyLabel(t, r.presetKey, presets)}
@@ -1274,6 +1397,33 @@ export function AclCenterPage() {
                 <span>{t('acl.inheritToChildren')}</span>
                 <Switch checked={editRuleInherit} onCheckedChange={setEditRuleInherit} />
               </div>
+              {editingRule?.principalKind === 'team' && (
+                <div className='grid gap-2.5 rounded border p-3 text-xs sm:grid-cols-2'>
+                  <div className='space-y-1'>
+                    <Label className='text-xs'>{t('acl.teamRoleScopeLabel')}</Label>
+                    <select
+                      value={editRuleTeamRoleScope}
+                      onChange={(e) =>
+                        setEditRuleTeamRoleScope(e.target.value as adminAPI.ACLTeamRoleScope)
+                      }
+                      className='flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs'
+                    >
+                      <option value='any'>{t('acl.teamRoleScopes.any')}</option>
+                      <option value='manager_and_above'>
+                        {t('acl.teamRoleScopes.manager_and_above')}
+                      </option>
+                      <option value='owner_only'>{t('acl.teamRoleScopes.owner_only')}</option>
+                    </select>
+                  </div>
+                  <div className='flex items-center justify-between gap-2 pt-4'>
+                    <span>{t('acl.includeSubteamsLabel')}</span>
+                    <Switch
+                      checked={editRuleIncludeSubteams}
+                      onCheckedChange={setEditRuleIncludeSubteams}
+                    />
+                  </div>
+                </div>
+              )}
               <div className='space-y-1'>
                 <Label>{t('acl.expiresLabel')}</Label>
                 <Input
@@ -1312,6 +1462,10 @@ export function AclCenterPage() {
                   deleteRuleTarget.rule.principalId,
                   users,
                   teams,
+                  {
+                    name: deleteRuleTarget.rule.principalName,
+                    subtitle: deleteRuleTarget.rule.principalSubtitle,
+                  },
                 )
               : '',
           })}

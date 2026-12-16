@@ -16,6 +16,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
@@ -40,6 +41,9 @@ type StoreInputs struct {
 	Units                  spi.UnitSink
 	Router                 datastore.Router
 	Teams                  store.TeamsMembership
+	RBACRoles              store.RBACUserRoles
+	RuntimeCfg             runtimecfg.Reader
+	SpaceLookup            any
 	Cache                  hotcache.Factory
 	Realtime               realtime.Publisher
 	Broker                 realtime.Broker
@@ -59,7 +63,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		return StoreOutputs{}, errors.New("domains.acl.store requires datastore router")
 	}
 	handle := in.Router.For(store.OwnerID)
-	st, err := store.NewWithBroker(handle, in.Teams, in.Cache, in.Realtime, in.Broker, in.Clock)
+	st, err := store.NewFull(handle, in.Teams, in.RBACRoles, in.RuntimeCfg, in.SpaceLookup, in.Cache, in.Realtime, in.Broker, in.Clock)
 	if err != nil {
 		return StoreOutputs{}, err
 	}
@@ -94,6 +98,10 @@ type HTTPInputs struct {
 	Clock      clock.Source
 	DLP        httpapi.DLPEvaluator
 	Events     domainevents.Dispatcher
+	Teams      httpapi.TeamsDirectory
+	Profiles   httpapi.ProfileCards
+	Accounts   httpapi.AccountsDirectory
+	RuntimeCfg runtimecfg.Reader
 }
 
 func RegisterHTTP(in HTTPInputs) error {
@@ -109,6 +117,10 @@ func RegisterHTTP(in HTTPInputs) error {
 		Clock:      in.Clock,
 		DLP:        in.DLP,
 		Events:     in.Events,
+		Teams:      in.Teams,
+		Profiles:   in.Profiles,
+		Accounts:   in.Accounts,
+		RuntimeCfg: in.RuntimeCfg,
 	}.Register(in.Routes)
 }
 

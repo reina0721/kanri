@@ -13,8 +13,10 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/api"
+	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/access/acl/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/internal/engine"
 	"github.com/reina0721/kanri/backend/kernel/host"
 )
@@ -51,6 +53,69 @@ type TeamsMembership interface {
 	MembershipEpoch(ctx context.Context) (int64, error)
 }
 
+type TeamMembershipEntry = struct {
+	TeamID          string
+	TeamName        string
+	Role            string
+	AncestorTeamIDs []string
+}
+
+type OrgCeilingEntry = struct {
+	TeamID            string
+	TeamName          string
+	DeniedPermissions []string
+}
+
+type AccountOrgContext = struct {
+	DirectTeams      []TeamMembershipEntry
+	EffectiveTeamIDs []string
+	ManagedTeamIDs   []string
+	OrgCeilings      []OrgCeilingEntry
+	ManagerAccountID string
+	AncestorManagers []string
+	PrimaryTeamID    string
+	SubordinateIDs   []string
+}
+
+type TeamOwnerRef = struct {
+	TeamID          string
+	TeamName        string
+	LeadAccountID   string
+	OwnerAccountIDs []string
+}
+
+type teamsOrgContextReader interface {
+	ResolveAccountOrgContext(ctx context.Context, accountID string) (AccountOrgContext, error)
+}
+
+type teamsOwnerResolver interface {
+	ResolveTeamOwners(ctx context.Context, teamID string, includeAncestors bool) ([]TeamOwnerRef, error)
+}
+
+// RBACUserRoles structurally matches rbac.user-roles@1.
+type RBACUserRoles interface {
+	RoleNamesByAccount(ctx context.Context, accountID string) ([]string, error)
+}
+
+type rbacCachedUserRoles interface {
+	EffectiveRolesCached(ctx context.Context, accountID string) ([]string, error)
+	RoleAssignmentEpoch(ctx context.Context) (int64, error)
+}
+
+// SpaceMeta structurally matches spaces.node-lookup@1 SpaceMeta.
+type SpaceMeta = struct {
+	Exists         bool
+	SpaceID        string
+	Slug           string
+	Name           string
+	OwnerAccountID string
+	OwnerTeamID    string
+}
+
+type SpaceMetaLookup interface {
+	LookupSpaceMeta(ctx context.Context, spaceID string) (SpaceMeta, error)
+}
+
 type ruleDoc struct {
 	RuleID            string   `json:"ruleId"`
 	SpaceID           string   `json:"spaceId"`
@@ -59,6 +124,8 @@ type ruleDoc struct {
 	TargetAncestorIDs []string `json:"targetAncestorIds"`
 	PrincipalKind     string   `json:"principalKind"`
 	PrincipalID       string   `json:"principalId,omitempty"`
+	IncludeSubteams   *bool    `json:"includeSubteams,omitempty"`
+	TeamRoleScope     string   `json:"teamRoleScope,omitempty"`
 	Effect            string   `json:"effect"`
 	Capabilities      []string `json:"capabilities"`
 	PresetKey         string   `json:"presetKey,omitempty"`
@@ -124,14 +191,24 @@ func toRule(d ruleDoc) api.Rule {
 	if caps == nil {
 		caps = []string{}
 	}
+	includeSub := true
+	if d.IncludeSubteams != nil {
+		includeSub = *d.IncludeSubteams
+	}
+	roleScope := d.TeamRoleScope
+	if roleScope == "" {
+		roleScope = api.TeamRoleScopeAny
+	}
 	return api.Rule{
 		RuleID:            d.RuleID,
 		SpaceID:           d.SpaceID,
 		TargetKind:        d.TargetKind,
 		TargetID:          d.TargetID,
 		TargetAncestorIDs: anc,
-		PrincipalKind:     d.PrincipalKind,
+		PrincipalKind:     engine.NormalizePrincipalKind(d.PrincipalKind),
 		PrincipalID:       d.PrincipalID,
+		IncludeSubteams:   includeSub,
+		TeamRoleScope:     roleScope,
 		Effect:            d.Effect,
 		Capabilities:      caps,
 		PresetKey:         d.PresetKey,
@@ -239,12 +316,15 @@ func seedBuiltinPresets(ctx context.Context, ds datastore.Store) error {
 }
 
 type Store struct {
-	handle   datastore.Handle
-	teams    TeamsMembership
-	cache    hotcache.Namespace
-	realtime realtime.Publisher
-	broker   realtime.Broker
-	clock    clock.Source
+	handle      datastore.Handle
+	teams       TeamsMembership
+	rbacRoles   RBACUserRoles
+	runtimeCfg  runtimecfg.Reader
+	spaceLookup any
+	cache       hotcache.Namespace
+	realtime    realtime.Publisher
+	broker      realtime.Broker
+	clock       clock.Source
 }
 
 func New(handle datastore.Handle, teams TeamsMembership, factory hotcache.Factory, rt realtime.Publisher, clk clock.Source) (*Store, error) {
@@ -252,7 +332,30 @@ func New(handle datastore.Handle, teams TeamsMembership, factory hotcache.Factor
 }
 
 func NewWithBroker(handle datastore.Handle, teams TeamsMembership, factory hotcache.Factory, rt realtime.Publisher, broker realtime.Broker, clk clock.Source) (*Store, error) {
-	s := &Store{handle: handle, teams: teams, realtime: rt, broker: broker, clock: clk}
+	return NewFull(handle, teams, nil, nil, nil, factory, rt, broker, clk)
+}
+
+func NewFull(
+	handle datastore.Handle,
+	teams TeamsMembership,
+	rbacRoles RBACUserRoles,
+	runtimeCfg runtimecfg.Reader,
+	spaceLookup any,
+	factory hotcache.Factory,
+	rt realtime.Publisher,
+	broker realtime.Broker,
+	clk clock.Source,
+) (*Store, error) {
+	s := &Store{
+		handle:      handle,
+		teams:       teams,
+		rbacRoles:   rbacRoles,
+		runtimeCfg:  runtimeCfg,
+		spaceLookup: spaceLookup,
+		realtime:    rt,
+		broker:      broker,
+		clock:       clk,
+	}
 	if factory != nil {
 		ns, err := factory.Namespace(hotcache.Spec{
 			Name:       "acl-space-snapshots",
@@ -357,19 +460,35 @@ func (s *Store) invalidateSpace(ctx context.Context, spaceID string, newEpoch in
 	})
 }
 
+func (s *Store) combinedExternalEpoch(ctx context.Context) (int64, error) {
+	var teamEp int64
+	if s.teams != nil {
+		te, err := s.teams.MembershipEpoch(ctx)
+		if err != nil {
+			return 0, err
+		}
+		teamEp = te
+	}
+	var rbacEp int64
+	if s.rbacRoles != nil {
+		if cached, ok := s.rbacRoles.(rbacCachedUserRoles); ok {
+			if re, err := cached.RoleAssignmentEpoch(ctx); err == nil {
+				rbacEp = re
+			}
+		}
+	}
+	return teamEp + rbacEp, nil
+}
+
 // SpaceACLEpochs batch-loads ACL epochs for multiple spaces in at most 1 datastore RTT.
 func (s *Store) SpaceACLEpochs(ctx context.Context, spaceIDs []string) (map[string]int64, error) {
 	out := make(map[string]int64, len(spaceIDs))
 	if len(spaceIDs) == 0 {
 		return out, nil
 	}
-	var teamEp int64
-	if s.teams != nil {
-		te, err := s.teams.MembershipEpoch(ctx)
-		if err != nil {
-			return nil, err
-		}
-		teamEp = te
+	extEp, err := s.combinedExternalEpoch(ctx)
+	if err != nil {
+		return nil, err
 	}
 	fresh := hotcache.IsFreshRead(ctx)
 	var missing []string
@@ -382,7 +501,7 @@ func (s *Store) SpaceACLEpochs(ctx context.Context, spaceIDs []string) (map[stri
 		if s.cache != nil && !fresh {
 			if v, ok := s.cache.Get(ctx, "epoch:"+id); ok {
 				if ep, ok := v.(int64); ok {
-					out[id] = ep*1_000_000 + teamEp
+					out[id] = ep*1_000_000 + extEp
 					continue
 				}
 			}
@@ -409,7 +528,7 @@ func (s *Store) SpaceACLEpochs(ctx context.Context, spaceIDs []string) (map[stri
 			if s.cache != nil {
 				hotcache.SetIfEpoch(ctx, s.cache, "epoch:"+id, hotcache.Entry{Value: ep}, cacheEpoch)
 			}
-			out[id] = ep*1_000_000 + teamEp
+			out[id] = ep*1_000_000 + extEp
 		}
 	}
 	return out, nil
@@ -434,15 +553,11 @@ func (s *Store) SpaceACLEpoch(ctx context.Context, spaceID string) (int64, error
 	if err != nil {
 		return 0, err
 	}
-	var teamEp int64
-	if s.teams != nil {
-		te, err := s.teams.MembershipEpoch(ctx)
-		if err != nil {
-			return 0, err
-		}
-		teamEp = te
+	extEp, err := s.combinedExternalEpoch(ctx)
+	if err != nil {
+		return 0, err
 	}
-	return spaceEp*1_000_000 + teamEp, nil
+	return spaceEp*1_000_000 + extEp, nil
 }
 
 func (s *Store) loadSpaceSnapshot(ctx context.Context, spaceID string) (engine.SpaceSnapshot, error) {
@@ -528,15 +643,7 @@ func (s *Store) loadSpaceSnapshotsBatch(ctx context.Context, st datastore.Store,
 }
 
 func (s *Store) resolvePrincipals(ctx context.Context, accountID string) (engine.Principals, error) {
-	var teamIDs []string
-	if s.teams != nil && accountID != "" {
-		_, eff, err := s.teams.ResolveAccountTeams(ctx, accountID)
-		if err != nil {
-			return engine.Principals{}, err
-		}
-		teamIDs = eff
-	}
-	return engine.NewPrincipals(accountID, teamIDs), nil
+	return s.resolvePrincipalsForSpace(ctx, accountID, "")
 }
 
 func (s *Store) Evaluate(ctx context.Context, in api.EvaluateInput) (api.Decision, error) {
@@ -547,7 +654,7 @@ func (s *Store) Evaluate(ctx context.Context, in api.EvaluateInput) (api.Decisio
 	if err != nil {
 		return api.Decision{}, err
 	}
-	princ, err := s.resolvePrincipals(ctx, in.AccountID)
+	princ, err := s.resolvePrincipalsForSpace(ctx, in.AccountID, in.SpaceID)
 	if err != nil {
 		return api.Decision{}, err
 	}
@@ -569,7 +676,7 @@ func (s *Store) EvaluateBatch(ctx context.Context, spaceID, accountID string, su
 	if err != nil {
 		return nil, err
 	}
-	princ, err := s.resolvePrincipals(ctx, accountID)
+	princ, err := s.resolvePrincipalsForSpace(ctx, accountID, spaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -586,7 +693,7 @@ func (s *Store) Explain(ctx context.Context, in api.EvaluateInput) (api.ExplainR
 	if err != nil {
 		return api.ExplainResult{}, err
 	}
-	princ, err := s.resolvePrincipals(ctx, in.AccountID)
+	princ, err := s.resolvePrincipalsForSpace(ctx, in.AccountID, in.SpaceID)
 	if err != nil {
 		return api.ExplainResult{}, err
 	}
@@ -625,6 +732,16 @@ func (s *Store) AccessibleSpaceIDs(ctx context.Context, accountID string) ([]str
 		principalClauses = append(principalClauses, datastore.And(
 			datastore.Eq("principalKind", api.PrincipalTeam),
 			datastore.In("principalId", tids...),
+		))
+	}
+	if princ.EnableRolePrincipals && len(princ.EffectiveRoles) > 0 {
+		rnames := make([]string, 0, len(princ.EffectiveRoles))
+		for rn := range princ.EffectiveRoles {
+			rnames = append(rnames, rn)
+		}
+		principalClauses = append(principalClauses, datastore.And(
+			datastore.Eq("principalKind", api.PrincipalRole),
+			datastore.In("principalId", rnames...),
 		))
 	}
 	now := clock.Now(s.clock).UnixMilli()
@@ -1195,6 +1312,7 @@ func (s *Store) CreateRules(ctx context.Context, inputs []api.CreateRuleInput) (
 	if err != nil {
 		return nil, err
 	}
+	pol := cfgpkg.Load(ctx, s.runtimeCfg)
 	spaceID := inputs[0].SpaceID
 	var created []api.Rule
 	var ep int64
@@ -1202,7 +1320,12 @@ func (s *Store) CreateRules(ctx context.Context, inputs []api.CreateRuleInput) (
 		created = make([]api.Rule, 0, len(inputs))
 		batchDocs := make([]any, 0, len(inputs))
 		for _, in := range inputs {
-			if in.SpaceID != spaceID || !engine.ValidPrincipal(in.PrincipalKind, in.PrincipalID) || !engine.ValidEffect(in.Effect) || !engine.ValidNote(in.Note) {
+			normKind := engine.NormalizePrincipalKind(in.PrincipalKind)
+			if in.SpaceID != spaceID || !engine.ValidPrincipal(normKind, in.PrincipalID) || !engine.ValidEffect(in.Effect) || !engine.ValidNote(in.Note) {
+				return api.ErrInvalidInput
+			}
+			roleScope, scopeOK := engine.NormalizeTeamRoleScope(in.TeamRoleScope)
+			if !scopeOK {
 				return api.ErrInvalidInput
 			}
 			caps, ok := engine.NormalizeCapabilities(in.Capabilities)
@@ -1218,8 +1341,18 @@ func (s *Store) CreateRules(ctx context.Context, inputs []api.CreateRuleInput) (
 				anc = []string{}
 			}
 			principalID := strings.TrimSpace(in.PrincipalID)
-			if in.PrincipalKind == api.PrincipalAllUsers {
+			if normKind == api.PrincipalAllUsers {
 				principalID = ""
+			}
+			var includeSubPtr *bool
+			var persistRoleScope string
+			if normKind == api.PrincipalTeam {
+				val := pol.TeamRuleDefaultIncludeSubteams
+				if in.IncludeSubteams != nil {
+					val = *in.IncludeSubteams
+				}
+				includeSubPtr = &val
+				persistRoleScope = roleScope
 			}
 			doc := ruleDoc{
 				RuleID:            id,
@@ -1227,8 +1360,10 @@ func (s *Store) CreateRules(ctx context.Context, inputs []api.CreateRuleInput) (
 				TargetKind:        in.TargetKind,
 				TargetID:          in.TargetID,
 				TargetAncestorIDs: anc,
-				PrincipalKind:     in.PrincipalKind,
+				PrincipalKind:     normKind,
 				PrincipalID:       principalID,
+				IncludeSubteams:   includeSubPtr,
+				TeamRoleScope:     persistRoleScope,
 				Effect:            in.Effect,
 				Capabilities:      caps,
 				PresetKey:         strings.TrimSpace(in.PresetKey),
@@ -1280,6 +1415,16 @@ func (s *Store) UpdateRule(ctx context.Context, in api.UpdateRuleInput) (api.Rul
 		}
 		if in.InheritToChildren != nil {
 			upd = upd.Set("inheritToChildren", *in.InheritToChildren)
+		}
+		if in.IncludeSubteams != nil {
+			upd = upd.Set("includeSubteams", *in.IncludeSubteams)
+		}
+		if in.TeamRoleScope != nil {
+			scope, ok := engine.NormalizeTeamRoleScope(*in.TeamRoleScope)
+			if !ok {
+				return api.ErrInvalidInput
+			}
+			upd = upd.Set("teamRoleScope", scope)
 		}
 		if in.ClearExpiry {
 			upd = upd.Unset("expiresAt")

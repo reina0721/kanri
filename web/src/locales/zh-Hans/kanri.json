@@ -600,6 +600,16 @@
       "editor": "可在线编辑、上传更新、重命名、移动及还原历史",
       "sync_editor": "拥有在线编辑全部权限，并支持电脑桌面客户端双向同步",
       "manager": "完整管理权限，含对外分享、版本恢复及目录精细授权"
+    },
+    "principalRole": "RBAC 角色",
+    "teamRoleScopeLabel": "部门内职级范围",
+    "includeSubteamsLabel": "包含下级子部门",
+    "directMembersOnly": "仅直属成员",
+    "explainOrgCeilings": "受组织安全天花板 (Org SCP) 拦截限制",
+    "teamRoleScopes": {
+      "any": "全部成员",
+      "manager_and_above": "仅管理层（负责人 / 管理员）",
+      "owner_only": "仅部门负责人"
     }
   },
   "share": {

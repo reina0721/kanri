@@ -396,10 +396,15 @@ export interface ACLPreset {
 export interface ACLRule {
   ruleId: string
   spaceId: string
+  spaceName?: string
   targetKind: 'space' | 'node' | string
   targetId: string
-  principalKind: 'user' | 'team' | 'authenticated' | string
+  principalKind: 'user' | 'team' | 'role' | 'all_users' | string
   principalId?: string
+  principalName?: string
+  principalSubtitle?: string
+  includeSubteams?: boolean
+  teamRoleScope?: 'any' | 'manager_and_above' | 'owner_only' | string
   effect: 'allow' | 'deny'
   capabilities: Capability[]
   presetKey?: string
@@ -440,6 +445,13 @@ export interface NodeACLPolicyResponse {
   }
 }
 
+export interface ACLOrgCeilingHit {
+  teamId: string
+  teamName: string
+  pattern: string
+  capabilities: Capability[]
+}
+
 export interface ACLExplainResponse {
   spaceId: string
   nodeId?: string
@@ -448,9 +460,12 @@ export interface ACLExplainResponse {
   traverseOnly: boolean
   inheritParent: boolean
   inheritanceBrokenAt?: string
+  superAdminOverride?: boolean
+  ownerTeamImplicitManage?: boolean
   matchedAllowRules: ACLRule[]
   matchedDenyRules: ACLRule[]
   blockedAncestorRules: ACLRule[]
+  blockedByOrgCeilings?: ACLOrgCeilingHit[]
 }
 
 export interface AttachmentCandidate {

@@ -600,6 +600,16 @@
       "editor": "可線上編輯、上傳更新、重新命名、移動及還原歷史",
       "sync_editor": "擁有線上編輯全部權限，並支援桌面用戶端雙向同步",
       "manager": "完整管理權限，含對外分享、版本還原及精細權限設定"
+    },
+    "principalRole": "RBAC 角色",
+    "teamRoleScopeLabel": "部門內職級範圍",
+    "includeSubteamsLabel": "包含下級子部門",
+    "directMembersOnly": "僅直屬成員",
+    "explainOrgCeilings": "受組織安全天花板 (Org SCP) 攔截限制",
+    "teamRoleScopes": {
+      "any": "全部成員",
+      "manager_and_above": "僅管理層（負責人 / 管理員）",
+      "owner_only": "僅部門負責人"
     }
   },
   "share": {

@@ -600,6 +600,16 @@
       "editor": "Full online editing, uploads, renaming, moving, and trash recovery",
       "sync_editor": "All editor capabilities plus two-way desktop folder sync",
       "manager": "Full folder control including sharing, version restore, and permission management"
+    },
+    "principalRole": "RBAC Role",
+    "teamRoleScopeLabel": "Department rank scope",
+    "includeSubteamsLabel": "Include sub-departments",
+    "directMembersOnly": "Direct members only",
+    "explainOrgCeilings": "Restricted by Organizational Safety Ceiling (Org SCP)",
+    "teamRoleScopes": {
+      "any": "All members",
+      "manager_and_above": "Managers & above",
+      "owner_only": "Department owners only"
     }
   },
   "share": {

@@ -46,6 +46,7 @@ func (h *Handler) Register(routes transport.Routes) error {
 		{Method: http.MethodDelete, Path: "/api/v1/admin/rbac/roles/{roleId}", Permission: "admin.rbac.roles.write", Handle: h.Guard.RequirePermission("admin.rbac.roles.write", h.deleteRole)},
 		{Method: http.MethodPut, Path: "/api/v1/admin/rbac/roles/{roleId}/permissions", Permission: "admin.rbac.roles.write", Handle: h.Guard.RequirePermission("admin.rbac.roles.write", h.setRolePermissions)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/rbac/roles/{roleId}/assignments", Permission: "admin.rbac.roles.read", Handle: h.Guard.RequirePermission("admin.rbac.roles.read", h.listRoleAssignments)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/rbac/roles/{roleId}/impact", Permission: "admin.rbac.roles.read", Handle: h.Guard.RequirePermission("admin.rbac.roles.read", h.getRoleImpact)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/rbac/team-bindings", Permission: "admin.rbac.roles.read", Handle: h.Guard.RequirePermission("admin.rbac.roles.read", h.listTeamBindings)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/rbac/team-bindings", Permission: "admin.rbac.users.write", Handle: h.Guard.RequirePermission("admin.rbac.users.write", h.createTeamBinding)},
 		{Method: http.MethodPatch, Path: "/api/v1/admin/rbac/team-bindings/{bindingId}", Permission: "admin.rbac.users.write", Handle: h.Guard.RequirePermission("admin.rbac.users.write", h.updateTeamBinding)},
@@ -527,6 +528,64 @@ func toTeamBindingData(rec api.TeamRoleBindingRecord) TeamRoleBindingData {
 		UpdatedAt:       formatMillis(rec.UpdatedAt),
 		Inherited:       rec.Inherited,
 	}
+}
+
+func (h *Handler) getRoleImpact(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	roleID := strings.TrimSpace(r.PathValue("roleId"))
+	if roleID == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "rbac.invalid_input")
+		return
+	}
+	insp, ok := h.Repo.(api.RoleImpactInspector)
+	if !ok {
+		h.Responder.OK(w, r, map[string]any{
+			"roleId":        roleID,
+			"roleName":      "",
+			"assignedUsers": int64(0),
+			"teamBindings":  int64(0),
+			"childRoles":    []string{},
+			"domainImpacts": []any{},
+		})
+		return
+	}
+	imp, err := insp.InspectRoleImpact(r.Context(), roleID)
+	if err != nil {
+		if errors.Is(err, api.ErrAbsent) {
+			h.writeErr(w, r, http.StatusNotFound, "rbac.role_not_found")
+			return
+		}
+		h.writeErr(w, r, http.StatusServiceUnavailable, "rbac.service_unavailable")
+		return
+	}
+	childRoles := imp.ChildRoles
+	if childRoles == nil {
+		childRoles = []string{}
+	}
+	domainImpacts := make([]map[string]any, 0, len(imp.DomainImpacts))
+	for _, d := range imp.DomainImpacts {
+		counts := d.Counts
+		if counts == nil {
+			counts = map[string]int64{}
+		}
+		blocks := d.Blocks
+		if blocks == nil {
+			blocks = []string{}
+		}
+		domainImpacts = append(domainImpacts, map[string]any{
+			"domain": d.Domain,
+			"counts": counts,
+			"blocks": blocks,
+		})
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"roleId":        imp.RoleID,
+		"roleName":      imp.RoleName,
+		"assignedUsers": imp.AssignedUsers,
+		"teamBindings":  imp.TeamBindings,
+		"childRoles":    childRoles,
+		"domainImpacts": domainImpacts,
+	})
 }
 
 func (h *Handler) listRoleAssignments(w http.ResponseWriter, r *http.Request, _ access.Principal) {

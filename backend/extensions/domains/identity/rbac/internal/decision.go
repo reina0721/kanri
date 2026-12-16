@@ -16,6 +16,10 @@ type scopeLookup interface {
 	ResolvePermissionScope(context.Context, access.Principal, string) (api.PermissionScope, error)
 }
 
+type accountPermLookup interface {
+	AllowedAccountPermission(context.Context, string, string) (bool, error)
+}
+
 type Decision struct{ Roles Lookup }
 
 func (d Decision) AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error) {
@@ -23,6 +27,16 @@ func (d Decision) AllowedPermission(ctx context.Context, principal access.Princi
 		return false, nil
 	}
 	return d.Roles.LookupPermission(ctx, principal, permission)
+}
+
+func (d Decision) AllowedAccountPermission(ctx context.Context, accountID, permission string) (bool, error) {
+	if d.Roles == nil || permission == "" || accountID == "" {
+		return false, nil
+	}
+	if al, ok := d.Roles.(accountPermLookup); ok {
+		return al.AllowedAccountPermission(ctx, accountID, permission)
+	}
+	return d.Roles.LookupPermission(ctx, access.Principal{AccountID: accountID}, permission)
 }
 
 func (d Decision) AllowedPermissionDirect(ctx context.Context, principal access.Principal, permission string) (bool, error) {

@@ -2,8 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
@@ -98,6 +103,46 @@ type CacheInvalidator interface {
 	InvalidateAll()
 }
 
+// RoleLifecycleRegistry collects passive role-lifecycle hooks contributed via slot "rbac.role-hooks@1".
+type RoleLifecycleRegistry struct {
+	mu    sync.RWMutex
+	seen  map[string]struct{}
+	hooks []content.RoleLifecycleHook
+}
+
+func NewRoleLifecycleRegistry() *RoleLifecycleRegistry {
+	return &RoleLifecycleRegistry{seen: make(map[string]struct{})}
+}
+
+func (*RoleLifecycleRegistry) RoleLifecycleHookID(h content.RoleLifecycleHook) string {
+	return h.ID
+}
+
+func (reg *RoleLifecycleRegistry) AddRoleLifecycleHook(h content.RoleLifecycleHook) error {
+	id := strings.TrimSpace(h.ID)
+	if id == "" {
+		return errors.New("rbac role lifecycle hook requires id")
+	}
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if _, dup := reg.seen[id]; dup {
+		return nil
+	}
+	reg.seen[id] = struct{}{}
+	h.ID = id
+	reg.hooks = append(reg.hooks, h)
+	return nil
+}
+
+func (reg *RoleLifecycleRegistry) Snapshot() []content.RoleLifecycleHook {
+	if reg == nil {
+		return nil
+	}
+	reg.mu.RLock()
+	defer reg.mu.RUnlock()
+	return slices.Clone(reg.hooks)
+}
+
 type RBAC struct {
 	Observer   telemetry.Observer
 	Router     datastore.Router
@@ -108,6 +153,7 @@ type RBAC struct {
 	RuntimeCfg runtimecfg.Reader
 	Clock      clock.Source
 	Cache      CacheInvalidator
+	RoleHooks  *RoleLifecycleRegistry
 }
 
 func (r *RBAC) store() (datastore.Store, error) {

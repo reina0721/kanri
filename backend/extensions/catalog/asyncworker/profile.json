@@ -36,6 +36,8 @@
     "domains.preview.worker",
     "domains.profiles.public",
     "domains.profiles.setup",
+    "domains.acl.setup",
+    "domains.acl.worker",
     "domains.rbac.setup",
     "domains.rbac.worker",
     "domains.retention.checker",

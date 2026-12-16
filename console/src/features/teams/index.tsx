@@ -46,6 +46,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { AccessModelBanner } from '@/components/access-model-banner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
@@ -467,6 +468,8 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
             <span>{t('teams.createTeam')}</span>
           </Button>
         </div>
+
+        <AccessModelBanner active='teams' />
 
         <div className='grid gap-4 lg:grid-cols-12'>
           <Card className='lg:col-span-5'>

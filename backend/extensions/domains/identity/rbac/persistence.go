@@ -15,6 +15,11 @@ import (
 
 type RoleWriter = store.RoleWriter
 type AccountDirectory = store.AccountDirectory
+type RoleLifecycleRegistry = store.RoleLifecycleRegistry
+
+func NewRoleLifecycleRegistry() *RoleLifecycleRegistry {
+	return store.NewRoleLifecycleRegistry()
+}
 
 type RepositoryInputs struct {
 	Router     datastore.Router
@@ -25,6 +30,7 @@ type RepositoryInputs struct {
 	Clock      clock.Source
 	Observer   telemetry.Observer
 	Cache      store.CacheInvalidator
+	RoleHooks  *RoleLifecycleRegistry
 }
 
 type RepositoryOutputs struct {
@@ -48,6 +54,7 @@ func BindRepository(in RepositoryInputs) (result RepositoryOutputs, err error) {
 		Clock:      in.Clock,
 		Observer:   in.Observer,
 		Cache:      in.Cache,
+		RoleHooks:  in.RoleHooks,
 	}}
 	return RepositoryOutputs{
 		Repository:        mgmt,

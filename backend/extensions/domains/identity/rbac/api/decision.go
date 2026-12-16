@@ -25,10 +25,23 @@ type ScopeResolver interface {
 	ResolvePermissionScope(ctx context.Context, principal access.Principal, permission string) (PermissionScope, error)
 }
 
-// UserRoles is exposed as rbac.user-roles@1 so sibling domains such as site/runtimeconfig
-// and identity/profiles can resolve effective role names without cross-leaf imports.
+// AccountPermissionChecker optionally extends Permission (rbac.path@1) so diagnostic
+// evaluators (such as access/acl Explain) can check another subject's platform permissions.
+type AccountPermissionChecker interface {
+	AllowedAccountPermission(ctx context.Context, accountID, permission string) (bool, error)
+}
+
+// UserRoles is exposed as rbac.user-roles@1 so sibling domains such as site/runtimeconfig,
+// identity/profiles, and access/acl can resolve effective role names without cross-leaf imports.
 type UserRoles interface {
 	RoleNamesByAccount(ctx context.Context, accountID string) ([]string, error)
+}
+
+// CachedUserRoles optionally extends UserRoles (rbac.user-roles@1) for hot-path resource
+// ACL evaluation and cache-epoch invalidation without extra datastore round trips.
+type CachedUserRoles interface {
+	EffectiveRolesCached(ctx context.Context, accountID string) ([]string, error)
+	RoleAssignmentEpoch(ctx context.Context) (int64, error)
 }
 
 // AccountRoleBreakdown separates directly assigned roles from team-inherited roles for batch hydration.

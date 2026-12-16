@@ -75,8 +75,10 @@ export async function updateNodeACLPolicy(
 }
 
 export interface CreateACLRuleInput {
-  principalKind: 'user' | 'team' | 'authenticated'
+  principalKind: 'user' | 'team' | 'role' | 'all_users'
   principalId?: string
+  includeSubteams?: boolean
+  teamRoleScope?: 'any' | 'manager_and_above' | 'owner_only'
   presetKey?: string
   effect?: 'allow' | 'deny'
   capabilities?: Capability[]
@@ -89,6 +91,8 @@ export interface UpdateACLRuleInput {
   effect?: 'allow' | 'deny'
   capabilities?: Capability[]
   inheritToChildren?: boolean
+  includeSubteams?: boolean
+  teamRoleScope?: 'any' | 'manager_and_above' | 'owner_only'
   expiresAt?: string | null
   note?: string
 }

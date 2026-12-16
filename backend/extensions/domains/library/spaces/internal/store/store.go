@@ -460,6 +460,88 @@ func (l *NodeLookupStore) LookupSpace(ctx context.Context, spaceID string) (bool
 	return st.Collection(colSpaces).FindOne(ctx, datastore.Eq("spaceId", spaceID), &doc, datastore.WithOnePrimaryRead())
 }
 
+func (l *NodeLookupStore) LookupSpaceMeta(ctx context.Context, spaceID string) (api.SpaceMeta, error) {
+	spaceID = strings.TrimSpace(spaceID)
+	if spaceID == "" {
+		return api.SpaceMeta{Exists: false}, nil
+	}
+	st, err := l.store()
+	if err != nil {
+		return api.SpaceMeta{}, err
+	}
+	var doc struct {
+		SpaceID        string `ds:"spaceId"`
+		Slug           string `ds:"slug"`
+		Name           string `ds:"name"`
+		OwnerAccountID string `ds:"ownerAccountId"`
+		OwnerTeamID    string `ds:"ownerTeamId"`
+	}
+	found, err := st.Collection(colSpaces).FindOne(
+		ctx,
+		datastore.Eq("spaceId", spaceID),
+		&doc,
+		datastore.WithOnePrimaryRead(),
+		datastore.WithOneProjection("spaceId", "slug", "name", "ownerAccountId", "ownerTeamId"),
+	)
+	if err != nil {
+		return api.SpaceMeta{}, err
+	}
+	if !found {
+		return api.SpaceMeta{Exists: false}, nil
+	}
+	return api.SpaceMeta{
+		Exists:         true,
+		SpaceID:        doc.SpaceID,
+		Slug:           doc.Slug,
+		Name:           doc.Name,
+		OwnerAccountID: doc.OwnerAccountID,
+		OwnerTeamID:    doc.OwnerTeamID,
+	}, nil
+}
+
+func (l *NodeLookupStore) BatchSpaceNames(ctx context.Context, spaceIDs []string) (map[string]string, error) {
+	out := make(map[string]string, len(spaceIDs))
+	uniq := make([]string, 0, len(spaceIDs))
+	seen := make(map[string]struct{}, len(spaceIDs))
+	for _, id := range spaceIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		uniq = append(uniq, id)
+	}
+	if len(uniq) == 0 {
+		return out, nil
+	}
+	st, err := l.store()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[struct {
+		SpaceID string `ds:"spaceId"`
+		Name    string `ds:"name"`
+	}](
+		ctx,
+		st.Collection(colSpaces),
+		datastore.In("spaceId", uniq...),
+		datastore.WithPrimaryRead(),
+		datastore.WithProjection("spaceId", "name"),
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if r.SpaceID != "" {
+			out[r.SpaceID] = r.Name
+		}
+	}
+	return out, nil
+}
+
 func (l *NodeLookupStore) LookupNode(ctx context.Context, spaceID, nodeID string) (api.NodeMeta, error) {
 	st, err := l.store()
 	if err != nil {

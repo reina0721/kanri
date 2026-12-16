@@ -297,6 +297,30 @@ export function TeamRbacTab({ team }: TeamRbacTabProps) {
           </Button>
         </div>
 
+        <div className='flex flex-wrap items-center gap-1.5'>
+          <span className='text-[11px] text-muted-foreground'>{t('teams.scpQuickPresets')}:</span>
+          {(['acl:download', 'acl:share', 'acl:delete', 'acl:*', 'admin.*'] as const).map((pat) => {
+            const active = scpPatterns.includes(pat)
+            return (
+              <Button
+                key={pat}
+                type='button'
+                size='sm'
+                variant={active ? 'destructive' : 'outline'}
+                className='h-6 px-2 font-mono text-[10px]'
+                onClick={() =>
+                  setScpOverride(
+                    active ? scpPatterns.filter((x) => x !== pat) : [...scpPatterns, pat],
+                  )
+                }
+                data-testid={`team-scp-preset-${pat}`}
+              >
+                {active ? `− ${pat}` : `+ ${pat}`}
+              </Button>
+            )
+          })}
+        </div>
+
         <div className='flex gap-2'>
           <Input
             value={scpDraft}

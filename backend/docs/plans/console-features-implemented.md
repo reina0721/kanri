@@ -18,7 +18,7 @@
   - 回收站专属视图：顶部呈现 `RecycleBinBanner`（已删总数、已到期、7 天内到期、保留策略徽标、直达 `/system?namespace=security.login` 配置入口及 Sudo + `PURGE EXPIRED` 一键清空已到期弹窗）；表格切换「删除时间」与「计划清除倒计时」可排序列；切换回收站与在册视图自动隔离勾选集；上下文感知浮动批量栏在回收站模式提供 **批量恢复**（`bulk-restore`）与 **批量彻底删除**（`BulkPurgeDialog`：聚合 `DeleteImpactCard` + Sudo 提权 + `PURGE <N>` 确认词 + `adminBatchPurgeMaxUsers` 动态上限校验）。
   - 在册视图浮动批量栏提供批量分配角色、**批量分配组织/部门**（`BulkTeamsDialog`：`add`/`replace`/`remove` + 角色）、批量封禁/禁言（支持时长选择）/解封/解锁、Sudo 批量强制下线、批量软删除与防公式注入 CSV 导出；所有批量操作出现部分失败时弹出可操作 `BulkOpResultDialog` 明细表并支持「仅选中失败行重试」。
   - 支持单个创建（可选多选组织/部门、CSPRNG 合规随机密码生成器与复制、`mustChangePassword` 勾选默认跟随 `requirePasswordChangeOnAdminCreate`、关闭自动重置草稿）与 `p-limit(5)` 并发 RFC-4180 CSV 批量导入（支持 `mustChangePassword` 列、前置 `requireTeamOnAdminCreate` 校验、失败行导出脱敏密码）。
-  - 员工详情抽屉（`UserDetailSheet`）实时拉取 `GET /api/v1/admin/users/{uid}`，集成资料编辑、管理员重置密码、Sudo 修改账号邮箱、活跃会话单条/全部注销、内嵌 `DeleteImpactCard`（含 `directReports` 直属下级与 `leadTeams` 负责部门风险预警）与资产交接弹窗、**汇报线与主部门编辑 + 下属清单 + 一键交接直属下级**、**直授 RBAC 角色（含作用域/有效期）vs 团队继承角色分离展示 + 一键跳转 RBAC Explain 诊断**、归档纪念保护、软删除/恢复/Sudo 硬删除、两步验证重置、PAT 吊销、组织维护与 ACL 审计。 [员工详情](../../../console/src/features/users/user-detail-sheet.tsx)
+  - 员工详情抽屉（`UserDetailSheet`）实时拉取 `GET /api/v1/admin/users/{uid}`，集成资料编辑、管理员重置密码、Sudo 修改账号邮箱、活跃会话单条/全部注销、内嵌 `DeleteImpactCard`（含 `directReports` 直属下级与 `leadTeams` 负责部门风险预警）与资产交接弹窗、**汇报线与主部门编辑 + 下属清单 + 一键交接直属下级**、**直授 RBAC 角色（含作用域/有效期）vs 团队继承角色分离展示 + 一键跳转 RBAC Explain 诊断**、**内嵌 L3 空间文档实效权限模拟器（含 Org SCP 天花板拦截与直达 `/acl`）**、归档纪念保护、软删除/恢复/Sudo 硬删除、两步验证重置、PAT 吊销、组织维护与 ACL 审计。 [员工详情](../../../console/src/features/users/user-detail-sheet.tsx)
   - 升级版离职安全回收向导（`OffboardDialog`）：前置展示 `DeleteImpactCard`、本地化默认原因、支持可选资产交接步骤、可选终态软删除入回收站步骤与「仅重试失败步骤」。
   - 控制台登录页（`SignInPage`）完整承接 `403 accounts.password_change_required` 强制改密内联表单。
 - [x] **组织架构树、汇报线与团队权限治理（`/teams`）**
@@ -38,17 +38,17 @@
 
 ## 3. 细粒度权限中心、桌面同步、RBAC 与审计日志
 
-- [x] **细粒度权限矩阵、策略模板与权限解释（`/acl`）**
-  - 权限模板工厂展示 7 套只读内置模板（带锁定标识），支持新建、编辑（`PATCH /api/v1/admin/acl/presets/{presetId}`）与删除自定义模板。
-  - 多级目录树懒加载浏览器支持定位任意空间根、子目录或文件，配置节点继承阻断、审批要求、二次验证（Step-Up 2FA）与允许 IP CIDR（`GET/PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/policy`），并支持编辑与删除 ACL 规则。
-  - 权限解释图谱（`ExplainGraph`）可视化展示空间根到目标节点的继承链路、继承阻断屏障、生效能力、命中的显式拒绝/允许规则以及被阻断的上级规则。
+- [x] **细粒度权限矩阵、策略模板、三平面融合治理与权限解释（`/acl`）**
+  - 与 `/teams`、`/rbac` 统一归入连贯导航序列并共享可折叠三平面导览条（`<AccessModelBanner />`：L1 组织 → L2 RBAC → L3 ACL），支持 URL 参数（`tab`/`spaceId`/`nodeId`/`accountId`）跨页深链；权限模板工厂展示 7 套只读内置模板（带锁定标识），支持新建、编辑（`PATCH /api/v1/admin/acl/presets/{presetId}`）与删除自定义模板。
+  - 支持四类主语授权（员工 `user`、部门/团队 `team` 含职级范围 `any`/`manager_and_above`/`owner_only` 与「包含子部门」开关、RBAC 角色 `role`、全体登录员工 `all_users`）与新建/编辑过期时间；规则列表直接展示后端批量水合的真实姓名、部门/角色名与作用域徽标（告别裸 UUID）；多级目录树懒加载浏览器支持配置节点继承阻断、审批要求、二次验证与允许 IP CIDR。
+  - 权限解释图谱（`ExplainGraph`）可视化展示继承链路、继承阻断屏障、生效能力、平台超管覆写与归属部门负责人兜底徽标、被 Org SCP 安全天花板拦截的能力明细（`blockedByOrgCeilings`），以及命中的允许/拒绝/被阻断规则。
 - [x] **员工跨空间权限审计视图（`/acl` Audit 标签页）**
   - 选择任意员工查看其可访问空间与全公司直授 ACL 规则，支持单条即时撤销或经确认后一键清空全部直授规则。
 - [x] **桌面同步终端管控台（`/sync-clients`）**
   - 支持按员工、平台与是否包含已吊销设备筛选，展示所属员工、设备形态/OS/架构/客户端版本、挂载空间与每空间同步游标进度（`Rev #cursor / #head` 及落后计数）、最近 IP 与远程擦除待执行标记。
   - 支持经二次确认执行远程吊销（`DELETE /api/v1/admin/sync/clients/{clientId}`）与远程擦除（`POST /api/v1/admin/sync/clients/{clientId}/remote-wipe`）。
 - [x] **统一后台与工作区 RBAC 分权管理、团队绑定矩阵与权限诊断（`/rbac`）**
-  - URL 查询参数持久化（`tab`、`explainUid`、`explainPerm`），在开启 `security.rbac.requireElevatedBearerForRbacMutations` 时自动浮现 `ElevatedBearerBar` 提权保护条；拆分为四标签页：**角色管理**（后端托管模板一键套用、父角色 DAG 继承勾选、直授+继承权限计数、已分配用户数/绑定团队数统计、可搜索的权限绑定弹窗含父角色只读继承徽标、滑出式角色归属反查抽屉 `RoleAssignmentsSheet`）、**团队角色绑定**（全组织筛选与增删改绑定矩阵，支持子部门传递、团队职级过滤、四类委派作用域与过期时间）、**权限目录** 与 **权限诊断 (Explain)**（按员工与可选权限码透视允许/拒绝结论、直接/团队/继承来源链、Org SCP 拦截、已过期授权与 SoD 互斥冲突）。
+  - URL 查询参数持久化（`tab`、`explainUid`、`explainPerm`），在开启 `security.rbac.requireElevatedBearerForRbacMutations` 时自动浮现 `ElevatedBearerBar` 提权保护条；拆分为四标签页：**角色管理**（后端托管模板一键套用、父角色 DAG 继承勾选、直授+继承权限计数、已分配用户数/绑定团队数统计、可搜索的权限绑定弹窗含父角色只读继承徽标、滑出式角色归属反查抽屉 `RoleAssignmentsSheet` 含直授员工/团队绑定/关联空间 ACL 三页签及删前跨领域影响预警）、**团队角色绑定**（全组织筛选与增删改绑定矩阵，支持子部门传递、团队职级过滤、四类委派作用域与过期时间）、**权限目录** 与 **权限诊断 (Explain)**（按员工与可选权限码透视允许/拒绝结论、直接/团队/继承来源链、Org SCP 拦截、已过期授权与 SoD 互斥冲突）；`/teams` Org SCP 编辑器提供 `acl:download`/`acl:share`/`acl:delete`/`acl:*`/`admin.*` 快捷红线芯片，`/system` 将 `access.acl` 纳入安全配置分组。
 - [x] **合规审计日志、哈希链核验与 SIEM 转发中心（`/audit-logs`）**
   - 受 Sudo 提权会话（`ElevatedBearerBar`）保护；拆分为“审计检索”与“SIEM 实时转发”双标签页。
   - 审计检索支持输入任意主体 ID、扩展安全动作建议、最高 10 万条 `csv`/`json`/`ndjson` 合规导出（校验 `X-Export-Count` 与 `X-Export-SHA256`）、行详情抽屉（完整元数据与 `chainStream`/`chainSeq`/`prevHash`/`entryHash` 链式摘要）以及按时间窗口执行防篡改哈希链完整性核验弹窗。

@@ -77,9 +77,26 @@ type NodeMeta = struct {
 	AncestorIDs []string
 }
 
+// SpaceMeta is an unnamed struct alias exposed via spaces.node-lookup@1 for access/acl
+// governance (owner protection, owner-team implicit management, and space name hydration).
+type SpaceMeta = struct {
+	Exists         bool
+	SpaceID        string
+	Slug           string
+	Name           string
+	OwnerAccountID string
+	OwnerTeamID    string
+}
+
 type NodeLookup interface {
 	LookupSpace(ctx context.Context, spaceID string) (exists bool, err error)
 	LookupNode(ctx context.Context, spaceID, nodeID string) (NodeMeta, error)
+}
+
+// SpaceMetaLookup optionally extends NodeLookup (spaces.node-lookup@1).
+type SpaceMetaLookup interface {
+	LookupSpaceMeta(ctx context.Context, spaceID string) (SpaceMeta, error)
+	BatchSpaceNames(ctx context.Context, spaceIDs []string) (map[string]string, error)
 }
 
 type MaintenanceOps interface {

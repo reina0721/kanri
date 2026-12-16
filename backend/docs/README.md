@@ -21,6 +21,7 @@
   - [ADR: User Feedback Triage Domain, Comment CAS Attachments, and Unified Frontend Drag-and-Drop / Paste Upload](changelog/adr/2026-12-15-user-feedback-and-unified-editor-upload.md)
   - [ADR: User Governance Bulk Lifecycle, Asset Handover, and Security Hardening](changelog/adr/2026-12-16-user-governance-bulk-lifecycle-handover-and-hardening.md)
   - [ADR: Organization Hierarchy Governance, Reporting Lines, and Unified RBAC Authorization](changelog/adr/2026-12-16-org-hierarchy-rbac-unified-authorization.md)
+  - [ADR: Three-Plane Authorization Unification (Teams × RBAC × Fine-Grained ACL)](changelog/adr/2026-12-16-three-plane-authorization-teams-rbac-acl.md)
 - **Upgrade Guides**
   - [Email Two-Factor Enrollment](changelog/upgrades/v1-email-factor-enrollment.md)
 - **Feature Checklists**

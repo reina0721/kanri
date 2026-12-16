@@ -18,6 +18,14 @@ const mockUpdateNodeACLPolicy = vi.fn()
 const mockExplainACL = vi.fn()
 const mockGetNodeBreadcrumbs = vi.fn()
 const mockUpdateACLPreset = vi.fn()
+const mockCreateACLRule = vi.fn()
+const mockListRbacRoles = vi.fn()
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to }: { children: React.ReactNode; to: string }) => (
+    <a href={to}>{children}</a>
+  ),
+}))
 
 vi.mock('@/components/console-header', () => ({
   ConsoleHeader: () => <header data-testid='mock-console-header' />,
@@ -28,6 +36,8 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
   return {
     ...actual,
     listACLPresets: () => mockListACLPresets(),
+    listRbacRoles: () => mockListRbacRoles(),
+    createACLRule: (...args: unknown[]) => mockCreateACLRule(...args),
     adminListSpacesPaged: (...args: unknown[]) => mockAdminListSpacesPaged(...args),
     listAdminUsers: (...args: unknown[]) => mockListAdminUsers(...args),
     listTeamsPaged: (...args: unknown[]) => mockListTeamsPaged(...args),
@@ -140,6 +150,19 @@ describe('AclCenterPage P1-1 & P1-2', () => {
       allowedCidrs: ['10.0.0.0/8'],
     } satisfies AdminAPI.NodeACLPolicy)
     mockGetNodeBreadcrumbs.mockResolvedValue([{ nodeId: 'nd-folder-1', name: 'Confidential Finance' }])
+    mockListRbacRoles.mockResolvedValue([
+      {
+        roleId: 'role-auditor',
+        name: 'compliance_auditor',
+        category: 'governance',
+        color: '#6366f1',
+        description: 'Compliance auditor',
+        permissions: ['admin.audit.read'],
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ])
+    mockCreateACLRule.mockResolvedValue({ rules: [] })
     mockExplainACL.mockResolvedValue({
       spaceId: 'sp-1',
       nodeId: 'nd-folder-1',
@@ -249,5 +272,87 @@ describe('AclCenterPage P1-1 & P1-2', () => {
       allowCapabilities: ['browse', 'create'],
       denyCapabilities: ['delete'],
     })
+  })
+
+  it('supports all_users, RBAC role principals, hydrated names, and Org SCP ceiling explain trace', async () => {
+    mockGetSpaceACL.mockResolvedValue({
+      spaceId: 'sp-1',
+      aclEpoch: 3,
+      rules: [
+        {
+          ruleId: 'r-team-mgr',
+          spaceId: 'sp-1',
+          targetKind: 'space',
+          targetId: 'sp-1',
+          principalKind: 'team',
+          principalId: 'team-eng',
+          principalName: 'Engineering',
+          principalSubtitle: 'department',
+          includeSubteams: false,
+          teamRoleScope: 'manager_and_above',
+          effect: 'allow',
+          capabilities: ['browse', 'preview'],
+          inheritToChildren: true,
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+    })
+    mockExplainACL.mockResolvedValue({
+      spaceId: 'sp-1',
+      accountId: 'acc-1',
+      effective: ['browse', 'preview'],
+      traverseOnly: false,
+      inheritParent: true,
+      ownerTeamImplicitManage: true,
+      matchedAllowRules: [],
+      matchedDenyRules: [],
+      blockedAncestorRules: [],
+      blockedByOrgCeilings: [
+        {
+          teamId: 'team-interns',
+          teamName: 'Interns',
+          pattern: 'acl:download',
+          capabilities: ['download'],
+        },
+      ],
+    } satisfies AdminAPI.ACLExplainResponse)
+
+    const screen = await renderAclPage()
+    await expect.element(screen.getByTestId('access-model-banner')).toBeVisible()
+    await expect.element(screen.getByText('Engineering (Department)')).toBeVisible()
+    await expect.element(screen.getByText('Direct members only')).toBeVisible()
+
+    // Select all_users and submit (verifies P0 authenticated -> all_users fix)
+    await userEvent.selectOptions(screen.getByTestId('console-acl-principal-kind'), 'all_users')
+    await userEvent.click(screen.getByTestId('console-acl-add-submit'))
+    expect(mockCreateACLRule).toHaveBeenCalledWith(
+      'sp-1',
+      null,
+      expect.objectContaining({ principalKind: 'all_users', presetKey: 'online_viewer' }),
+    )
+
+    // Select RBAC role principal and submit
+    await userEvent.selectOptions(screen.getByTestId('console-acl-principal-kind'), 'role')
+    await expect.element(screen.getByTestId('console-acl-principal-role')).toBeVisible()
+    await userEvent.selectOptions(
+      screen.getByTestId('console-acl-principal-role'),
+      'compliance_auditor',
+    )
+    await userEvent.click(screen.getByTestId('console-acl-add-submit'))
+    expect(mockCreateACLRule).toHaveBeenCalledWith(
+      'sp-1',
+      null,
+      expect.objectContaining({
+        principalKind: 'role',
+        principalId: 'compliance_auditor',
+      }),
+    )
+
+    // Explain shows Org SCP ceiling trace + owning department leader governance badge
+    await userEvent.click(screen.getByTestId('console-acl-explain-btn'))
+    await expect.element(screen.getByTestId('acl-explain-org-ceilings')).toBeVisible()
+    await expect.element(screen.getByTestId('acl-explain-org-ceilings')).toHaveTextContent('Interns')
+    await expect.element(screen.getByTestId('acl-explain-owner-team-badge')).toBeVisible()
   })
 })

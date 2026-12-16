@@ -337,7 +337,10 @@
       "noInheritedRoles": "No roles inherited from departments or teams.",
       "explainRbacBtn": "Inspect RBAC Explain",
       "roleScope": "Scope",
-      "roleExpiry": "Expires"
+      "roleExpiry": "Expires",
+      "aclSimTitle": "Resource ACL Quick Simulator (L3)",
+      "aclSimDesc": "Inspect effective space capabilities and Org SCP ceiling restrictions for this employee without leaving the drawer.",
+      "openAclCenterBtn": "Open ACL Center"
     },
     "csv": {
       "title": "Bulk Import Employees (CSV)",
@@ -585,7 +588,7 @@
   },
   "teams": {
     "title": "Departments & Teams",
-    "subtitle": "Hierarchical departments (department) and cross-functional groups (group) for fine-grained ACL grants",
+    "subtitle": "Manage department hierarchy, reporting lines, Org SCP ceilings (RBAC + ACL), and auto-inherited roles.",
     "createTeam": "New Department / Team",
     "name": "Name",
     "slug": "Slug",
@@ -670,7 +673,8 @@
     "deleteImpactMembers": "Members",
     "deleteImpactRbac": "RBAC Bindings",
     "deleteImpactAcl": "ACL Rules",
-    "deleteBlockedHasChildren": "Move or delete all child departments before deleting this team."
+    "deleteBlockedHasChildren": "Move or delete all child departments before deleting this team.",
+    "scpQuickPresets": "Quick presets"
   },
   "spaces": {
     "title": "Knowledge Spaces Governance",
@@ -774,7 +778,7 @@
   },
   "acl": {
     "title": "Fine-Grained ACL Center",
-    "subtitle": "Manage 12-capability presets, space/node access matrices, Explain inspector, and employee ACL audits",
+    "subtitle": "Fine-grained resource access for spaces, folders, and files (12 capabilities), governed by Org SCP ceilings and team/role principals.",
     "presetsTab": "Presets Factory",
     "matrixTab": "Space & Node Matrix",
     "auditTab": "Employee ACL Audit",
@@ -817,7 +821,9 @@
     "principalKinds": {
       "user": "Employee",
       "team": "Department / Group",
-      "authenticated": "All Signed-in Employees"
+      "authenticated": "All Signed-in Employees",
+      "role": "RBAC Role",
+      "all_users": "All Authenticated Users"
     },
     "effects": {
       "allow": "Allow",
@@ -901,7 +907,19 @@
       "verified": "Step-up 2FA verified for this session"
     },
     "deleteRuleConfirmTitle": "Delete ACL Rule",
-    "deleteRuleConfirmDesc": "Delete this {{effect}} rule for {{principal}}? Effective permissions will recalculate immediately."
+    "deleteRuleConfirmDesc": "Delete this {{effect}} rule for {{principal}}? Effective permissions will recalculate immediately.",
+    "selectRole": "Select an RBAC role...",
+    "teamRoleScopeLabel": "Team member rank scope",
+    "includeSubteamsLabel": "Include sub-departments",
+    "directMembersOnlyBadge": "Direct members only",
+    "explainSuperAdminOverride": "Platform super-admin override",
+    "explainOwnerTeamImplicit": "Owning department leader governance",
+    "explainOrgCeilingsTitle": "Stripped by Org SCP Ceilings ({{count}})",
+    "teamRoleScopes": {
+      "any": "All members (owner / manager / member)",
+      "manager_and_above": "Managers & above (owner / manager)",
+      "owner_only": "Department owners only (owner)"
+    }
   },
   "syncClients": {
     "title": "Desktop Sync Client Fleet",
@@ -940,7 +958,7 @@
   },
   "rbac": {
     "title": "Console Roles & RBAC",
-    "subtitle": "Manage administrative roles and API permission codes (independent from Space ACLs)",
+    "subtitle": "Manage system/API roles, team-to-role bindings, delegated scopes, and reusable role principals for space ACL.",
     "rolesTab": "Admin Roles",
     "permsTab": "Permissions Catalog",
     "createRole": "New Role",
@@ -1123,7 +1141,11 @@
     "explainSourceDirect": "Direct",
     "explainSourceTeam": "Team",
     "explainSourceInherit": "Role Inherit",
-    "explainSourceBuiltin": "Built-in"
+    "explainSourceBuiltin": "Built-in",
+    "assignmentsAclTab": "Space ACL ({{count}})",
+    "noAssignedAclRules": "No space or folder ACL rules reference this role.",
+    "openInAcl": "Open in ACL",
+    "deleteRoleImpactSummary": "Impact: {{users}} direct user(s), {{teams}} team binding(s), and {{aclRules}} resource ACL rule(s) will be cleaned up."
   },
   "auditLogs": {
     "title": "Compliance Audit Logs",
@@ -2984,5 +3006,18 @@
       "high": "High",
       "urgent": "Urgent"
     }
+  },
+  "accessModel": {
+    "heading": "Three-Plane Access Architecture",
+    "tagline": "Organization (Who) → System RBAC (Features & APIs) → Resource ACL (Spaces, Folders & Files)",
+    "expand": "Show guide",
+    "collapse": "Hide guide",
+    "current": "Current",
+    "teamsTitle": "Organization & Reporting",
+    "teamsDesc": "Define departments, groups, manager ranks (owner > manager > member), reporting lines, and Org SCP Ceilings.",
+    "rbacTitle": "Roles & System RBAC",
+    "rbacDesc": "Control console/API capabilities via roles, team-to-role bindings, delegated scopes, and SoD policies.",
+    "aclTitle": "Fine-Grained Space ACL",
+    "aclDesc": "Grant 12 atomic file capabilities per space, folder, or file by user, team (with rank & subteam scope), RBAC role, or all users."
   }
 }

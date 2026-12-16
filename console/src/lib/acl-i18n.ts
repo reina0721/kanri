@@ -60,8 +60,14 @@ export function effectLabel(t: TFunction, effect: string): string {
 export function principalKindLabel(t: TFunction, kind: string): string {
   if (kind === 'user') return t('acl.principalKinds.user')
   if (kind === 'team') return t('acl.principalKinds.team')
-  if (kind === 'authenticated') return t('acl.principalKinds.authenticated')
+  if (kind === 'role') return t('acl.principalKinds.role')
+  if (kind === 'all_users' || kind === 'authenticated') return t('acl.principalKinds.all_users')
   return kind
+}
+
+export function teamRoleScopeLabel(t: TFunction, scope?: string): string {
+  const s = scope || 'any'
+  return t(`acl.teamRoleScopes.${s}`, { defaultValue: s })
 }
 
 export function resolvePrincipalDisplay(
@@ -70,11 +76,28 @@ export function resolvePrincipalDisplay(
   principalId: string | undefined,
   users: readonly UserProfile[],
   teams: readonly Team[],
+  hydrated?: { name?: string; subtitle?: string },
 ): string {
-  if (kind === 'authenticated') {
-    return t('acl.principalKinds.authenticated')
+  if (kind === 'all_users' || kind === 'authenticated') {
+    return t('acl.principalKinds.all_users')
   }
   const id = principalId?.trim() || ''
+  if (hydrated?.name) {
+    if (kind === 'team' && hydrated.subtitle) {
+      const kindText =
+        hydrated.subtitle === 'department' || hydrated.subtitle === 'organization'
+          ? t('teams.department')
+          : t('teams.group')
+      return `${hydrated.name} (${kindText})`
+    }
+    if (kind === 'role') {
+      return `${t('acl.principalKinds.role')}: ${hydrated.name}`
+    }
+    return hydrated.subtitle ? `${hydrated.name} (${hydrated.subtitle})` : hydrated.name
+  }
+  if (kind === 'role') {
+    return `${t('acl.principalKinds.role')}: ${id || t('acl.allPrincipals')}`
+  }
   if (kind === 'user') {
     const found = users.find((u) => u.accountId === id)
     if (found) {

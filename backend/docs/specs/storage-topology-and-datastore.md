@@ -113,7 +113,7 @@ Each physical PostgreSQL store owns a connection pool. Its default pgx query mod
 | `domains.retention` | `serverfull`, `asyncworker` | `data` | `datastore` | `36` | `retention_legal_holds`, `retention_worm_policies`, `retention_pinned_blobs` | — |
 | `domains.teams` | `serverfull` | `data` | `datastore` | `40` | `org_teams`, `org_team_members`, `org_team_state`, `org_reporting_lines` | — |
 | `domains.blobs` | `serverfull`, `asyncworker` | `data` | `datastore`, `blob` | `42` | `storage_blobs`, `storage_upload_sessions`, `blob_placements`, `store_inventory_snapshots`, `blob_mobility_leases` | — |
-| `domains.acl` | `serverfull` | `data` | `datastore` | `44` | `acl_rules`, `acl_node_policies`, `acl_presets`, `acl_epochs` | `domains.spaces` |
+| `domains.acl` | `serverfull`, `asyncworker` | `data` | `datastore` | `44` | `acl_rules`, `acl_node_policies`, `acl_presets`, `acl_epochs` | `domains.spaces` |
 | `domains.dlp` | `serverfull` | `data` | `datastore` | `45` | `dlp_stepup_grants`, `dlp_stepup_challenges` | — |
 | `domains.spaces` | `serverfull`, `asyncworker` | `data` | `datastore` | `46` | `kb_spaces`, `kb_nodes`, `kb_node_versions`, `kb_space_revisions`, `kb_shares`, `kb_share_views`, `kb_bookmarks`, `kb_node_links`, `kb_doc_templates`, `kb_space_blueprints`, `kb_space_property_schemas`, `storage_capacity_snapshots`, `kb_daily_node_metrics` | `domains.acl` |
 | `domains.approvals` | `serverfull`, `asyncworker` | `data` | `datastore` | `47` | `kb_approval_requests` | — |

@@ -132,6 +132,17 @@
     {
       "id": "domains.rbac.repository",
       "register": "BindRepository",
+      "accepts": [
+        {
+          "slot": "rbac.role-hooks",
+          "major": 1,
+          "factory": "NewRoleLifecycleRegistry",
+          "method": "AddRoleLifecycleHook",
+          "identity": "RoleLifecycleHookID",
+          "afterContributors": true,
+          "to": "in.RoleHooks"
+        }
+      ],
       "requires": [
         {
           "to": "in.Router",
@@ -257,6 +268,7 @@
             "DELETE /api/v1/admin/rbac/roles/{roleId}",
             "PUT /api/v1/admin/rbac/roles/{roleId}/permissions",
             "GET /api/v1/admin/rbac/roles/{roleId}/assignments",
+            "GET /api/v1/admin/rbac/roles/{roleId}/impact",
             "GET /api/v1/admin/rbac/team-bindings",
             "POST /api/v1/admin/rbac/team-bindings",
             "PATCH /api/v1/admin/rbac/team-bindings/{bindingId}",

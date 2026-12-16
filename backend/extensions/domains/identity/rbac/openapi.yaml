@@ -235,6 +235,51 @@ paths:
       responses:
         "200":
           description: Role permissions updated
+  /api/v1/admin/rbac/roles/{roleId}/impact:
+    get:
+      operationId: getRbacRoleImpact
+      summary: Inspect pre-delete impact of an RBAC role across users, team bindings, child roles, and resource ACL rules
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: roleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Role impact summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      roleId: { type: string }
+                      roleName: { type: string }
+                      assignedUsers: { type: integer }
+                      teamBindings: { type: integer }
+                      childRoles:
+                        type: array
+                        items: { type: string }
+                      domainImpacts:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            domain: { type: string }
+                            counts:
+                              type: object
+                              additionalProperties: { type: integer }
+                            blocks:
+                              type: array
+                              items: { type: string }
   /api/v1/admin/rbac/roles/{roleId}/assignments:
     get:
       operationId: listRbacRoleAssignments

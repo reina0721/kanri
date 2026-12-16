@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
@@ -241,6 +242,13 @@ func (r *RBAC) UpdateRole(ctx context.Context, in api.UpdateRoleInput) (api.Role
 			_ = r.Grants.SetRoles(ctx, aid, nextRoles, in.Now)
 		}
 	}
+	if r.RoleHooks != nil && newName != "" && newName != oldName {
+		for _, hook := range r.RoleHooks.Snapshot() {
+			if hook.OnRoleRenamed != nil {
+				_ = hook.OnRoleRenamed(ctx, oldName, newName, in.Now)
+			}
+		}
+	}
 	if r.Cache != nil {
 		r.Cache.InvalidateAll()
 	}
@@ -328,10 +336,83 @@ func (r *RBAC) DeleteRole(ctx context.Context, roleID string) error {
 			_ = r.Grants.SetRoles(ctx, aid, nextRoles, now)
 		}
 	}
+	if r.RoleHooks != nil && deletedRoleName != "" {
+		now := clock.Now(r.Clock).UnixMilli()
+		for _, hook := range r.RoleHooks.Snapshot() {
+			if hook.OnRoleDeleted != nil {
+				_ = hook.OnRoleDeleted(ctx, deletedRoleName, now)
+			}
+		}
+	}
 	if r.Cache != nil {
 		r.Cache.InvalidateAll()
 	}
 	return nil
+}
+
+// InspectRoleImpact summarizes direct user grants, team bindings, inheriting child roles,
+// and cross-domain references (such as resource ACL rules) for an RBAC role prior to deletion.
+func (r *RBAC) InspectRoleImpact(ctx context.Context, roleID string) (api.RoleImpactRecord, error) {
+	roleID = strings.TrimSpace(roleID)
+	if roleID == "" {
+		return api.RoleImpactRecord{}, api.ErrAbsent
+	}
+	st, err := r.store()
+	if err != nil {
+		return api.RoleImpactRecord{}, err
+	}
+	var role roleDoc
+	found, err := st.Collection(rbacRoles).FindOne(ctx, datastore.Eq("roleUuid", roleID), &role, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return api.RoleImpactRecord{}, err
+	}
+	if !found {
+		return api.RoleImpactRecord{}, api.ErrAbsent
+	}
+	assignedUsers, err := st.Collection(rbacAssignments).Count(ctx, datastore.Eq("roleUuid", roleID))
+	if err != nil {
+		return api.RoleImpactRecord{}, err
+	}
+	teamBindings, err := st.Collection(rbacTeamBindings).Count(ctx, datastore.Eq("roleUuid", roleID))
+	if err != nil {
+		return api.RoleImpactRecord{}, err
+	}
+	allRoles, err := datastore.FindAll[roleDoc](ctx, st.Collection(rbacRoles), datastore.All(), datastore.WithPrimaryRead())
+	if err != nil {
+		return api.RoleImpactRecord{}, err
+	}
+	childRoles := make([]string, 0)
+	for _, other := range allRoles {
+		if other.RoleID != roleID && slices.Contains(other.ParentRoleIDs, roleID) {
+			childRoles = append(childRoles, other.Name)
+		}
+	}
+	slices.Sort(childRoles)
+	impacts := make([]api.RoleDomainImpact, 0)
+	if r.RoleHooks != nil {
+		for _, hook := range r.RoleHooks.Snapshot() {
+			if hook.InspectImpact == nil {
+				continue
+			}
+			imp, hErr := hook.InspectImpact(ctx, role.Name)
+			if hErr != nil {
+				return api.RoleImpactRecord{}, hErr
+			}
+			impacts = append(impacts, api.RoleDomainImpact{
+				Domain: imp.Domain,
+				Counts: imp.Counts,
+				Blocks: imp.Blocks,
+			})
+		}
+	}
+	return api.RoleImpactRecord{
+		RoleID:        role.RoleID,
+		RoleName:      role.Name,
+		AssignedUsers: assignedUsers,
+		TeamBindings:  teamBindings,
+		ChildRoles:    childRoles,
+		DomainImpacts: impacts,
+	}, nil
 }
 
 func (r *RBAC) SetRolePermissions(ctx context.Context, roleID, actorID string, codes []string, now int64) (api.RoleRecord, error) {

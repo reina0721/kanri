@@ -600,6 +600,16 @@
       "editor": "オンライン編集、アップロード、移動、履歴復元を行えます",
       "sync_editor": "編集権限に加え、デスクトップアプリでの双方向同期を行えます",
       "manager": "共有リンク作成、復元、アクセス権限管理を含む全権限を持ちます"
+    },
+    "principalRole": "RBAC ロール",
+    "teamRoleScopeLabel": "部門内の対象役職",
+    "includeSubteamsLabel": "配下サブ部門を含める",
+    "directMembersOnly": "直属メンバーのみ",
+    "explainOrgCeilings": "組織の安全上限 (Org SCP) により制限されています",
+    "teamRoleScopes": {
+      "any": "全メンバー",
+      "manager_and_above": "管理職以上",
+      "owner_only": "部門オーナーのみ"
     }
   },
   "share": {

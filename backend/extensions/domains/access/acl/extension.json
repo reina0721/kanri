@@ -40,6 +40,27 @@
           "fallback": "empty"
         },
         {
+          "to": "in.RBACRoles",
+          "name": "rbac.user-roles",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.SpaceLookup",
+          "name": "spaces.node-lookup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Cache",
           "name": "hotcache.factory",
           "range": "1.0",
@@ -173,6 +194,34 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.Teams",
+          "name": "teams.membership",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Profiles",
+          "name": "profiles.cards",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Accounts",
+          "name": "accounts.directory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -199,7 +248,8 @@
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/effective",
             "GET /api/v1/admin/users/{accountId}/acl-audit",
             "DELETE /api/v1/admin/users/{accountId}/acl-audit",
-            "GET /api/v1/admin/teams/{teamId}/acl-summary"
+            "GET /api/v1/admin/teams/{teamId}/acl-summary",
+            "GET /api/v1/admin/rbac/roles/{roleName}/acl-summary"
           ]
         }
       ]
@@ -263,6 +313,98 @@
           "major": 1,
           "ids": [
             "acl"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.acl.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "access.acl"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.acl.role-lifecycle",
+      "register": "RegisterRoleLifecycle",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "acl.store",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "rbac.role-hooks",
+          "major": 1,
+          "ids": [
+            "acl"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.acl.worker",
+      "register": "RegisterWorker",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Broker",
+          "name": "realtime.broker",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.handlers",
+          "major": 1,
+          "ids": [
+            "acl.expired-rules-cleanup"
+          ]
+        },
+        {
+          "to": "in.Schedules",
+          "slot": "jobs.schedules",
+          "major": 1,
+          "ids": [
+            "acl.expired-rules-cleanup"
           ]
         }
       ]

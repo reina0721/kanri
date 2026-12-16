@@ -337,7 +337,10 @@
       "noInheritedRoles": "부서 또는 팀에서 상속된 역할이 없습니다.",
       "explainRbacBtn": "RBAC 진단 (Explain) 보기",
       "roleScope": "범위",
-      "roleExpiry": "만료"
+      "roleExpiry": "만료",
+      "aclSimTitle": "공간 문서 실효 권한 시뮬레이터 (L3 ACL)",
+      "aclSimDesc": "이 화면에서 바로 임의 공간에 대한 실효 권한과 조직 SCP 상한 차단 여부를 진단합니다.",
+      "openAclCenterBtn": "세밀한 권한 센터 열기"
     },
     "csv": {
       "title": "직원 일괄 가져오기 (CSV)",
@@ -585,7 +588,7 @@
   },
   "teams": {
     "title": "부서 및 팀 관리",
-    "subtitle": "계층형 부서(department) 및 프로젝트 그룹(group)을 관리합니다",
+    "subtitle": "다단계 부서 트리, 관리 직급, 보고선, 조직 안전 상한(RBAC + ACL 통합 차단) 및 자동 상속 역할을 관리합니다.",
     "createTeam": "부서 / 팀 생성",
     "name": "이름",
     "slug": "식별자 (Slug)",
@@ -670,7 +673,8 @@
     "deleteImpactMembers": "구성원",
     "deleteImpactRbac": "RBAC 바인딩",
     "deleteImpactAcl": "ACL 규칙",
-    "deleteBlockedHasChildren": "이 팀을 삭제하기 전에 모든 하위 부서를 이동하거나 삭제하세요."
+    "deleteBlockedHasChildren": "이 팀을 삭제하기 전에 모든 하위 부서를 이동하거나 삭제하세요.",
+    "scpQuickPresets": "빠른 상한 프리셋"
   },
   "spaces": {
     "title": "자료 공간 거버넌스",
@@ -774,7 +778,7 @@
   },
   "acl": {
     "title": "세부 권한 센터",
-    "subtitle": "12개 권한 템플릿, 공간/디렉토리 권한 매트릭스, 실효 권한 테스트 및 직원별 감사",
+    "subtitle": "공간·폴더·파일의 12가지 원자 권한 매트릭스를 관리하며, 사용자·부서(직급/하위부서 지정)·RBAC 역할·전체 구성원 부여와 조직 SCP 상한을 지원합니다.",
     "presetsTab": "권한 템플릿",
     "matrixTab": "공간·디렉토리 권한",
     "auditTab": "직원 권한 감사",
@@ -817,7 +821,9 @@
     "principalKinds": {
       "user": "지정 직원",
       "team": "부서 / 프로젝트 그룹",
-      "authenticated": "로그인한 전체 직원"
+      "authenticated": "로그인한 전체 직원",
+      "role": "RBAC 역할",
+      "all_users": "모든 로그인 사용자"
     },
     "effects": {
       "allow": "허용",
@@ -901,7 +907,19 @@
       "verified": "이 세션의 Step-Up 2FA 인증이 완료되었습니다"
     },
     "deleteRuleConfirmTitle": "ACL 규칙 삭제",
-    "deleteRuleConfirmDesc": "{{principal}}에 대한 {{effect}} 규칙을 삭제하시겠습니까? 유효 권한이 즉시 다시 계산됩니다."
+    "deleteRuleConfirmDesc": "{{principal}}에 대한 {{effect}} 규칙을 삭제하시겠습니까? 유효 권한이 즉시 다시 계산됩니다.",
+    "selectRole": "RBAC 역할 선택…",
+    "teamRoleScopeLabel": "부서 내 직급 범위",
+    "includeSubteamsLabel": "하위 부서 포함",
+    "directMembersOnlyBadge": "직속 멤버만",
+    "explainSuperAdminOverride": "플랫폼 최고 관리자 재정의",
+    "explainOwnerTeamImplicit": "소유 부서 책임자 암묵적 거버넌스",
+    "explainOrgCeilingsTitle": "조직 SCP 상한에 의해 차단됨 ({{count}})",
+    "teamRoleScopes": {
+      "any": "전체 멤버 (소유자 / 관리자 / 멤버)",
+      "manager_and_above": "관리자 이상 (소유자 / 관리자)",
+      "owner_only": "부서 소유자만 (Owner)"
+    }
   },
   "syncClients": {
     "title": "데스크톱 동기화 기기 현황",
@@ -940,7 +958,7 @@
   },
   "rbac": {
     "title": "콘솔 역할 및 RBAC",
-    "subtitle": "관리자 역할과 API 권한 코드를 관리합니다",
+    "subtitle": "시스템/API 역할, 부서-역할 자동 바인딩 및 위임 범위를 관리합니다. 역할은 공간 ACL 주체로도 직접 사용할 수 있습니다.",
     "rolesTab": "관리자 역할",
     "permsTab": "권한 코드",
     "createRole": "역할 생성",
@@ -1123,7 +1141,11 @@
     "explainSourceDirect": "직접",
     "explainSourceTeam": "팀 바인딩",
     "explainSourceInherit": "역할 상속",
-    "explainSourceBuiltin": "기본 제공"
+    "explainSourceBuiltin": "기본 제공",
+    "assignmentsAclTab": "공간 ACL ({{count}})",
+    "noAssignedAclRules": "이 역할을 참조하는 공간 또는 폴더 ACL 규칙이 없습니다.",
+    "openInAcl": "ACL에서 열기",
+    "deleteRoleImpactSummary": "삭제 영향: 직접 할당 {{users}}명, 부서 바인딩 {{teams}}건, 리소스 ACL 규칙 {{aclRules}}건이 함께 정리됩니다."
   },
   "auditLogs": {
     "title": "컴플라이언스 감사 로그",
@@ -2984,5 +3006,18 @@
       "high": "높음",
       "urgent": "긴급"
     }
+  },
+  "accessModel": {
+    "heading": "3-평면 통합 권한 아키텍처",
+    "tagline": "조직·보고선(누구인가) → 시스템 RBAC(어떤 기능/API) → 세밀한 ACL(어떤 공간/폴더/파일)",
+    "expand": "가이드 펼치기",
+    "collapse": "가이드 접기",
+    "current": "현재",
+    "teamsTitle": "조직 구조 및 보고선",
+    "teamsDesc": "부서 트리, 프로젝트 그룹, 부서 직급(소유자 > 관리자 > 멤버), 보고선 및 조직 안전 상한(Org SCP)을 관리합니다.",
+    "rbacTitle": "역할 및 시스템 RBAC",
+    "rbacDesc": "역할, 부서→역할 자동 바인딩, 위임 범위, 직무 분리(SoD)를 통해 콘솔 및 API 기능을 제어합니다.",
+    "aclTitle": "공간·문서 세밀한 권한 (ACL)",
+    "aclDesc": "공간·폴더·파일 단위로 12가지 원자 권한을 사용자·부서(직급/하위부서 제한 가능)·RBAC 역할·전체 구성원에게 부여합니다."
   }
 }

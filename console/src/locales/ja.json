@@ -337,7 +337,10 @@
       "noInheritedRoles": "部署・チームから継承されたロールはありません。",
       "explainRbacBtn": "権限診断 (Explain) を開く",
       "roleScope": "スコープ",
-      "roleExpiry": "有効期限"
+      "roleExpiry": "有効期限",
+      "aclSimTitle": "スペース詳細 ACL シミュレーター (L3)",
+      "aclSimDesc": "この画面のまま任意スペースでの実効ファイル権限と組織 SCP 上限による制限を確認できます。",
+      "openAclCenterBtn": "ACL センターを開く"
     },
     "csv": {
       "title": "従業員 CSV 一括インポート",
@@ -585,7 +588,7 @@
   },
   "teams": {
     "title": "部署・チーム管理",
-    "subtitle": "階層型部署 (department) とプロジェクトグループ (group) を管理します",
+    "subtitle": "多階層部門ツリー、役職、レポートライン、組織 SCP 上限（RBAC・ACL 両対応）、自動継承ロールを管理します。",
     "createTeam": "部署・チーム作成",
     "name": "名前",
     "slug": "スラッグ",
@@ -670,7 +673,8 @@
     "deleteImpactMembers": "メンバー",
     "deleteImpactRbac": "RBAC バインディング",
     "deleteImpactAcl": "ACL ルール",
-    "deleteBlockedHasChildren": "削除する前に配下のすべての子部署を移動または削除してください。"
+    "deleteBlockedHasChildren": "削除する前に配下のすべての子部署を移動または削除してください。",
+    "scpQuickPresets": "クイック上限"
   },
   "spaces": {
     "title": "資料空間ガバナンス",
@@ -774,7 +778,7 @@
   },
   "acl": {
     "title": "詳細権限センター",
-    "subtitle": "12能力テンプレート、空間・ノード権限マトリクス、実効権限検証と社員別監査",
+    "subtitle": "スペース・フォルダ・ファイルの 12 原子権限を管理します。ユーザー・部門（役職/配下指定可）・RBAC ロール・全社付与に対応し、組織 SCP 上限で保護されます。",
     "presetsTab": "権限テンプレート",
     "matrixTab": "空間・ディレクトリ権限",
     "auditTab": "社員別権限監査",
@@ -817,7 +821,9 @@
     "principalKinds": {
       "user": "特定ユーザー",
       "team": "部署 / グループ",
-      "authenticated": "全ログイン社員"
+      "authenticated": "全ログイン社員",
+      "role": "RBAC ロール",
+      "all_users": "認証済み全ユーザー"
     },
     "effects": {
       "allow": "許可",
@@ -901,7 +907,19 @@
       "verified": "このセッションのステップアップ 2FA 認証が完了しました"
     },
     "deleteRuleConfirmTitle": "ACL ルールを削除",
-    "deleteRuleConfirmDesc": "{{principal}} に対する {{effect}} ルールを削除しますか？有効な権限は即座に再計算されます。"
+    "deleteRuleConfirmDesc": "{{principal}} に対する {{effect}} ルールを削除しますか？有効な権限は即座に再計算されます。",
+    "selectRole": "RBAC ロールを選択…",
+    "teamRoleScopeLabel": "部門内の対象役職",
+    "includeSubteamsLabel": "配下サブ部門を含める",
+    "directMembersOnlyBadge": "直属メンバーのみ",
+    "explainSuperAdminOverride": "プラットフォーム特権管理者オーバーライド",
+    "explainOwnerTeamImplicit": "所有部門責任者の暗黙ガバナンス",
+    "explainOrgCeilingsTitle": "組織 SCP 上限により制限 ({{count}})",
+    "teamRoleScopes": {
+      "any": "全メンバー（オーナー / 管理者 / メンバー）",
+      "manager_and_above": "管理職以上（オーナー / 管理者）",
+      "owner_only": "部門オーナーのみ（Owner）"
+    }
   },
   "syncClients": {
     "title": "デスクトップ同期端末フリート",
@@ -940,7 +958,7 @@
   },
   "rbac": {
     "title": "管理ロール・RBAC",
-    "subtitle": "コンソール管理者ロールと API 権限コードを管理します",
+    "subtitle": "システム/API ロール、部門ロールバインド、委任範囲を管理します。ロールはスペース ACL の付与主体としても利用できます。",
     "rolesTab": "ロール一覧",
     "permsTab": "権限コード一覧",
     "createRole": "ロール作成",
@@ -1123,7 +1141,11 @@
     "explainSourceDirect": "直接",
     "explainSourceTeam": "チーム",
     "explainSourceInherit": "ロール継承",
-    "explainSourceBuiltin": "組み込み"
+    "explainSourceBuiltin": "組み込み",
+    "assignmentsAclTab": "スペース ACL ({{count}})",
+    "noAssignedAclRules": "このロールを参照しているスペース/フォルダ ACL ルールはありません。",
+    "openInAcl": "ACL で開く",
+    "deleteRoleImpactSummary": "削除影響: 直接割当 {{users}} 件、部門バインド {{teams}} 件、リソース ACL ルール {{aclRules}} 件が整理されます。"
   },
   "auditLogs": {
     "title": "コンプライアンス監査ログ",
@@ -2984,5 +3006,18 @@
       "high": "高",
       "urgent": "緊急"
     }
+  },
+  "accessModel": {
+    "heading": "3プレーン統合アクセス制御アーキテクチャ",
+    "tagline": "組織・レポートライン（誰か）→ システム RBAC（どの機能/API）→ 詳細 ACL（どのスペース/フォルダ/ファイル）",
+    "expand": "ガイドを表示",
+    "collapse": "ガイドを隠す",
+    "current": "現在",
+    "teamsTitle": "組織構造・レポートライン",
+    "teamsDesc": "部門ツリー、グループ、部門内役職（オーナー > 管理者 > メンバー）、レポートライン、組織 SCP 上限を管理します。",
+    "rbacTitle": "ロール・システム RBAC",
+    "rbacDesc": "ロール、部門→ロール自動バインド、委任スコープ、職務分掌（SoD）で管理機能と API 権限を制御します。",
+    "aclTitle": "スペース・文書詳細 ACL",
+    "aclDesc": "スペース・フォルダ・ファイル単位で 12 の原子操作権限をユーザー・部門（役職/配下指定可）・RBAC ロール・全社へ付与します。"
   }
 }

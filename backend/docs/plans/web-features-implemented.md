@@ -50,9 +50,9 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 - [x] **空间设置、容量明细与空间级 Webhook（`/s/:spaceId/settings`）**
   - 为具备 `manage_acl` 权限的空间管理员提供 4 标签空间治理页：基础属性与水印/默认密级标签配置及归档/取消归档（`SpaceSwitcher` 支持查看已归档空间）；逻辑/回收站/历史/物理去重容量明细；空间级 Webhook 增删改、通配事件勾选、密钥轮换、连通性测试与投递重投；自定义属性模式编辑。
 - [x] **细粒度权限设置抽屉与诊断器**
-  - 右侧滑出式权限抽屉（`AclDrawer`）支持空间、目录与单文件级权限治理，集成员工模糊搜索选择器（`EmployeePicker`，对接 `GET /api/v1/users/directory`）与部门/项目组选择。
+  - 右侧滑出式权限抽屉（`AclDrawer`）支持空间、目录与单文件级权限治理，集成员工模糊搜索选择器（`EmployeePicker`，对接 `GET /api/v1/users/directory`）、部门/项目组选择（支持配置部门内职级范围 `any`/`manager_and_above`/`owner_only` 与「包含子部门」开关）及全体登录员工授权（`all_users`），并展示后端水合主体名与 RBAC 角色规则。
   - 默认提供 7 套内置与自定义权限预设卡片（含能力说明），支持高级展开自由配置 12 项原子能力（允许/显式拒绝）、编辑已有规则、设置过期时间与节点级安全策略（二次验证、审批与允许下载 IP CIDR）。
-  - 独立权限开关（`inheritParent`）由 Radix `Switch` 与 `AlertDialog` 确认守卫保护；“权限诊断”页签可选择任意员工查看其生效权限、缺失权限及本地化命中的上级/直属/拒绝规则来源（`GET .../acl/effective`）。
+  - 独立权限开关（`inheritParent`）由 Radix `Switch` 与 `AlertDialog` 确认守卫保护；“权限诊断”页签可选择任意员工查看其生效权限、缺失权限、受组织安全天花板（Org SCP）裁剪的能力清单及本地化命中的上级/直属/拒绝规则来源（`GET .../acl/effective`）。
 
 ## 搜索定位、个人设置与实时更新
 

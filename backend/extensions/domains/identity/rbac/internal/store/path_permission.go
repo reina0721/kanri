@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
@@ -55,6 +56,7 @@ type Roles struct {
 	Clock      clock.Source
 	Cache      hotcache.Namespace
 	Broker     realtime.Broker
+	epoch      atomic.Int64
 }
 
 func NewRoles(handle datastore.Handle, accounts AccountDirectory, factory hotcache.Factory) (*Roles, error) {
@@ -82,6 +84,7 @@ func NewRolesFull(
 		Clock:      clk,
 		Broker:     broker,
 	}
+	r.epoch.Store(1)
 	if factory != nil {
 		ns, err := factory.Namespace(hotcache.Spec{
 			Name:       "rbac-permissions",
@@ -105,6 +108,7 @@ func (p *Roles) Unit(id string) host.Unit {
 				return nil
 			}
 			unsubRBAC, err := p.Broker.Subscribe(ctx, rbacInvalidationChannel, func(_ context.Context, payload []byte) {
+				p.epoch.Add(1)
 				if p.Cache == nil {
 					return
 				}
@@ -129,6 +133,7 @@ func (p *Roles) Unit(id string) host.Unit {
 			// Subscribe to team membership / reparent / SCP / reporting-line invalidations so
 			// inherited RBAC permissions revoke immediately across all replicas (zero stale window).
 			unsubTeams, err := p.Broker.Subscribe(ctx, teamsInvalidationChannel, func(_ context.Context, payload []byte) {
+				p.epoch.Add(1)
 				if p.Cache == nil {
 					return
 				}
@@ -154,6 +159,7 @@ func (p *Roles) InvalidateAccount(accountID string) {
 	if p == nil || accountID == "" {
 		return
 	}
+	p.epoch.Add(1)
 	if p.Cache != nil {
 		p.Cache.Delete(accountID)
 	}
@@ -168,6 +174,7 @@ func (p *Roles) InvalidateAll() {
 	if p == nil {
 		return
 	}
+	p.epoch.Add(1)
 	if p.Cache != nil {
 		p.Cache.Purge()
 	}
@@ -556,6 +563,40 @@ func (p *Roles) RoleNamesByAccount(ctx context.Context, accountID string) ([]str
 		return nil, err
 	}
 	return slices.Clone(ev.EffectiveRoles), nil
+}
+
+// EffectiveRolesCached resolves effective RBAC role names via the invalidated hot cache
+// for high-frequency data-plane checks (such as resource ACL evaluation).
+func (p *Roles) EffectiveRolesCached(ctx context.Context, accountID string) ([]string, error) {
+	accountID = strings.TrimSpace(accountID)
+	if p == nil || p.Accounts == nil || p.Handle == nil || accountID == "" {
+		return nil, nil
+	}
+	ev, err := p.getCachedEval(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(ev.EffectiveRoles), nil
+}
+
+// RoleAssignmentEpoch returns a monotonically increasing process epoch bumped on every
+// local or cross-node RBAC / team membership invalidation so SpaceACLEpoch stays fresh.
+func (p *Roles) RoleAssignmentEpoch(_ context.Context) (int64, error) {
+	if p == nil {
+		return 0, nil
+	}
+	return p.epoch.Load(), nil
+}
+
+// AllowedAccountPermission evaluates whether an arbitrary target accountID holds permission
+// (including wildcard super_admin and Org SCP ceiling enforcement).
+func (p *Roles) AllowedAccountPermission(ctx context.Context, accountID, permission string) (bool, error) {
+	accountID = strings.TrimSpace(accountID)
+	permission = strings.TrimSpace(permission)
+	if p == nil || p.Accounts == nil || p.Handle == nil || accountID == "" || permission == "" {
+		return false, nil
+	}
+	return p.LookupPermission(ctx, access.Principal{AccountID: accountID}, permission)
 }
 
 // BatchEffectiveRoles hydrates direct vs team-inherited vs effective roles for a page of accounts.

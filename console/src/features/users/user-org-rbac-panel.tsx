@@ -1,12 +1,17 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowRightLeft, ExternalLink, GitBranch, Loader2, Shield, Users } from 'lucide-react'
+import { ArrowRightLeft, ExternalLink, GitBranch, Loader2, SearchCheck, Shield, ShieldBan, ShieldCheck, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
+import { capabilityLabel } from '@/lib/acl-i18n'
 import { parseAdminError } from '@/lib/api-client'
-import { fetchAdminTeamOptions, fetchAdminUserOptions } from '@/lib/entity-pickers'
+import {
+  fetchAdminSpaceOptions,
+  fetchAdminTeamOptions,
+  fetchAdminUserOptions,
+} from '@/lib/entity-pickers'
 import { formatTimestamp } from '@/lib/format-date'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -38,6 +43,24 @@ export function UserOrgRbacPanel({ user, onUpdated }: UserOrgRbacPanelProps) {
   const [transferOpen, setTransferOpen] = useState(false)
   const [transferTargetId, setTransferTargetId] = useState('')
   const [transferTargetLabel, setTransferTargetLabel] = useState('')
+
+  const [simSpaceId, setSimSpaceId] = useState('')
+  const [simSpaceLabel, setSimSpaceLabel] = useState('')
+  const [simResult, setSimResult] = useState<adminAPI.ACLExplainResponse | null>(null)
+  const [simLoading, setSimLoading] = useState(false)
+
+  const handleSimulateSpaceAcl = async () => {
+    if (!simSpaceId) return
+    setSimLoading(true)
+    try {
+      const res = await adminAPI.explainACL(simSpaceId, null, user.accountId)
+      setSimResult(res)
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setSimLoading(false)
+    }
+  }
 
   const reportingQ = useQuery({
     queryKey: ['admin-user-reporting', user.accountId],
@@ -253,6 +276,112 @@ export function UserOrgRbacPanel({ user, onUpdated }: UserOrgRbacPanelProps) {
             </div>
           )}
         </div>
+      </div>
+
+      {/* L3 Resource ACL Quick Simulator */}
+      <div className='space-y-3 rounded-lg border p-4'>
+        <div className='flex flex-wrap items-center justify-between gap-2'>
+          <div>
+            <div className='flex items-center gap-1.5 text-sm font-semibold'>
+              <SearchCheck className='size-4 text-primary' />
+              <span>{t('users.detail.aclSimTitle')}</span>
+            </div>
+            <p className='mt-0.5 text-xs text-muted-foreground'>{t('users.detail.aclSimDesc')}</p>
+          </div>
+          <Button size='sm' variant='outline' className='h-7 gap-1.5 text-xs' asChild>
+            <Link
+              to='/acl'
+              search={{
+                tab: 'audit',
+                accountId: user.accountId,
+                spaceId: simSpaceId || undefined,
+              }}
+            >
+              <ExternalLink className='size-3.5' />
+              <span>{t('users.detail.openAclCenterBtn')}</span>
+            </Link>
+          </Button>
+        </div>
+
+        <div className='flex flex-wrap gap-2'>
+          <RemoteEntityCombobox
+            queryKeyPrefix={`user-acl-sim-space-${user.accountId}`}
+            fetchPage={fetchAdminSpaceOptions}
+            value={simSpaceId}
+            selectedLabel={simSpaceLabel}
+            placeholder={t('acl.selectSpace')}
+            searchPlaceholder={t('combobox.searchSpaces')}
+            className='min-w-[200px] flex-1'
+            onChange={(val, opt) => {
+              setSimSpaceId(val)
+              setSimSpaceLabel(opt?.label ?? '')
+              setSimResult(null)
+            }}
+          />
+          <Button
+            size='sm'
+            disabled={!simSpaceId || simLoading}
+            onClick={() => void handleSimulateSpaceAcl()}
+            data-testid='user-acl-sim-btn'
+          >
+            {simLoading && <Loader2 className='mr-1.5 size-3.5 animate-spin' />}
+            {t('acl.explainRun')}
+          </Button>
+        </div>
+
+        {simResult && (
+          <div className='space-y-2 rounded-md border bg-muted/20 p-3 text-xs'>
+            <div className='flex flex-wrap items-center gap-1.5'>
+              {simResult.superAdminOverride && (
+                <Badge variant='secondary' className='gap-1 text-[10px]'>
+                  <ShieldCheck className='size-3' />
+                  {t('acl.explainSuperAdminOverride')}
+                </Badge>
+              )}
+              {simResult.ownerTeamImplicitManage && (
+                <Badge variant='secondary' className='gap-1 text-[10px]'>
+                  <ShieldCheck className='size-3' />
+                  {t('acl.explainOwnerTeamImplicit')}
+                </Badge>
+              )}
+            </div>
+            <div className='flex flex-wrap gap-1'>
+              {simResult.effective.length === 0 ? (
+                <Badge variant='destructive'>
+                  {simResult.traverseOnly ? t('acl.explainTraverseOnly') : t('acl.explainNoAccess')}
+                </Badge>
+              ) : (
+                simResult.effective.map((c) => (
+                  <Badge
+                    key={c}
+                    variant='secondary'
+                    className='border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-800 dark:text-emerald-300'
+                  >
+                    {capabilityLabel(t, c)}
+                  </Badge>
+                ))
+              )}
+            </div>
+            {(simResult.blockedByOrgCeilings?.length ?? 0) > 0 && (
+              <div className='space-y-1 border-t pt-2 text-destructive'>
+                <div className='flex items-center gap-1 font-medium'>
+                  <ShieldBan className='size-3.5' />
+                  <span>
+                    {t('acl.explainOrgCeilingsTitle', {
+                      count: simResult.blockedByOrgCeilings?.length ?? 0,
+                    })}
+                  </span>
+                </div>
+                {(simResult.blockedByOrgCeilings ?? []).map((hit, idx) => (
+                  <div key={`${hit.teamId}-${idx}`} className='text-[11px]'>
+                    {hit.teamName || hit.teamId} ({hit.pattern}):{' '}
+                    {hit.capabilities.map((c) => capabilityLabel(t, c)).join(', ')}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Transfer Direct Reports Dialog */}

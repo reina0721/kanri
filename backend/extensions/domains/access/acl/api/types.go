@@ -8,11 +8,16 @@ import (
 )
 
 var (
-	ErrNotFound         = errors.New("acl rule or preset not found")
-	ErrPresetKeyTaken   = errors.New("acl preset key already exists")
-	ErrBuiltinProtected = errors.New("built-in preset cannot be deleted")
-	ErrInvalidInput     = errors.New("invalid acl input")
-	ErrForbidden        = errors.New("acl management permission required")
+	ErrNotFound               = errors.New("acl rule or preset not found")
+	ErrPresetKeyTaken         = errors.New("acl preset key already exists")
+	ErrBuiltinProtected       = errors.New("built-in preset cannot be deleted")
+	ErrInvalidInput           = errors.New("invalid acl input")
+	ErrForbidden              = errors.New("acl management permission required")
+	ErrDelegationExceedsActor = errors.New("cannot grant acl capabilities not held by actor")
+	ErrLastManagerProtected   = errors.New("cannot remove or downgrade the last space manager rule")
+	ErrHierarchyProtected     = errors.New("cannot revoke or deny access of space owner or superior")
+	ErrTempRuleExceedsMaxDays = errors.New("temporary acl rule expiry exceeds configured limit")
+	ErrRolePrincipalsDisabled = errors.New("role-targeted acl rules are disabled by runtime policy")
 )
 
 const (
@@ -21,7 +26,12 @@ const (
 
 	PrincipalUser     = "user"
 	PrincipalTeam     = "team"
+	PrincipalRole     = "role"
 	PrincipalAllUsers = "all_users"
+
+	TeamRoleScopeAny             = "any"
+	TeamRoleScopeManagerAndAbove = "manager_and_above"
+	TeamRoleScopeOwnerOnly       = "owner_only"
 
 	EffectAllow = "allow"
 	EffectDeny  = "deny"
@@ -93,6 +103,8 @@ type RuleMatch = struct {
 	TargetID          string
 	PrincipalKind     string
 	PrincipalID       string
+	IncludeSubteams   bool
+	TeamRoleScope     string
 	Effect            string
 	Capabilities      []string
 	PresetKey         string
@@ -100,18 +112,29 @@ type RuleMatch = struct {
 	BlockedByNodeID   string
 }
 
+// OrgCeilingHit records capabilities stripped by an organizational SCP ceiling during Explain.
+type OrgCeilingHit = struct {
+	TeamID       string
+	TeamName     string
+	Pattern      string
+	Capabilities []string
+}
+
 // ExplainResult gives administrators full visibility into why capabilities were granted or denied.
 type ExplainResult = struct {
-	SpaceID              string
-	NodeID               string
-	AccountID            string
-	Effective            []string
-	TraverseOnly         bool
-	InheritParent        bool
-	InheritanceBrokenAt  string
-	MatchedAllowRules    []RuleMatch
-	MatchedDenyRules     []RuleMatch
-	BlockedAncestorRules []RuleMatch
+	SpaceID                 string
+	NodeID                  string
+	AccountID               string
+	Effective               []string
+	TraverseOnly            bool
+	InheritParent           bool
+	InheritanceBrokenAt     string
+	SuperAdminOverride      bool
+	OwnerTeamImplicitManage bool
+	MatchedAllowRules       []RuleMatch
+	MatchedDenyRules        []RuleMatch
+	BlockedAncestorRules    []RuleMatch
+	BlockedByOrgCeilings    []OrgCeilingHit
 }
 
 // Evaluator is exposed as acl.evaluator@1 for library/spaces and sync/desktop.
@@ -161,6 +184,8 @@ type Rule struct {
 	TargetAncestorIDs []string
 	PrincipalKind     string
 	PrincipalID       string
+	IncludeSubteams   bool
+	TeamRoleScope     string
 	Effect            string
 	Capabilities      []string
 	PresetKey         string
@@ -215,6 +240,8 @@ type CreateRuleInput struct {
 	TargetAncestorIDs []string
 	PrincipalKind     string
 	PrincipalID       string
+	IncludeSubteams   *bool
+	TeamRoleScope     string
 	Effect            string
 	Capabilities      []string
 	PresetKey         string
@@ -228,6 +255,8 @@ type CreateRuleInput struct {
 type UpdateRuleInput struct {
 	SpaceID           string
 	RuleID            string
+	IncludeSubteams   *bool
+	TeamRoleScope     *string
 	Effect            *string
 	Capabilities      []string
 	HasCapabilities   bool
@@ -283,4 +312,12 @@ type TeamRuleStore interface {
 	CountRulesForTeam(ctx context.Context, teamID string) (int64, error)
 	PurgeRulesForTeam(ctx context.Context, teamID string, now int64) (int64, error)
 	ListRulesForTeam(ctx context.Context, teamID string) (direct []Rule, inherited []Rule, err error)
+}
+
+type RoleRuleStore interface {
+	CountRulesForRole(ctx context.Context, roleName string) (int64, error)
+	RenameRoleInRules(ctx context.Context, oldName, newName string, now int64) (int64, error)
+	PurgeRulesForRole(ctx context.Context, roleName string, now int64) (int64, error)
+	ListRulesForRole(ctx context.Context, roleName string) ([]Rule, error)
+	PurgeExpiredRules(ctx context.Context, now int64) (int64, error)
 }

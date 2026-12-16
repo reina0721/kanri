@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { Building2, Shield, Users } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { Building2, ExternalLink, FolderKey, Shield, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import * as adminAPI from '@/lib/admin-api'
+import { capabilityLabel, effectLabel } from '@/lib/acl-i18n'
 import { formatTimestamp } from '@/lib/format-date'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -28,7 +30,15 @@ export function RoleAssignmentsSheet({ role, open, onOpenChange }: RoleAssignmen
     enabled: open && Boolean(role),
   })
 
+  const aclSummaryQ = useQuery({
+    queryKey: ['rbac-role-acl-summary', role?.name],
+    queryFn: () => adminAPI.getRoleAclSummary(role!.name),
+    enabled: open && Boolean(role?.name),
+    retry: false,
+  })
+
   const data = assignmentsQ.data
+  const aclRules = aclSummaryQ.data?.rules ?? []
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -45,7 +55,7 @@ export function RoleAssignmentsSheet({ role, open, onOpenChange }: RoleAssignmen
           <p className='py-8 text-center text-xs text-muted-foreground'>{t('common.loading')}</p>
         ) : (
           <Tabs defaultValue='users' className='mt-4 space-y-3'>
-            <TabsList className='grid w-full grid-cols-2'>
+            <TabsList className='grid w-full grid-cols-3'>
               <TabsTrigger value='users'>
                 <Users className='mr-1.5 size-3.5' />
                 {t('rbac.assignmentsUsersTab', { count: data?.usersTotal ?? 0 })}
@@ -53,6 +63,10 @@ export function RoleAssignmentsSheet({ role, open, onOpenChange }: RoleAssignmen
               <TabsTrigger value='teams'>
                 <Building2 className='mr-1.5 size-3.5' />
                 {t('rbac.assignmentsTeamsTab', { count: data?.teamsTotal ?? 0 })}
+              </TabsTrigger>
+              <TabsTrigger value='acl'>
+                <FolderKey className='mr-1.5 size-3.5' />
+                {t('rbac.assignmentsAclTab', { count: aclRules.length })}
               </TabsTrigger>
             </TabsList>
 
@@ -120,6 +134,57 @@ export function RoleAssignmentsSheet({ role, open, onOpenChange }: RoleAssignmen
                         </Badge>
                       )}
                     </div>
+                  </div>
+                ))
+              )}
+            </TabsContent>
+            <TabsContent value='acl' className='max-h-[70vh] space-y-2 overflow-y-auto pr-1'>
+              {aclSummaryQ.isLoading ? (
+                <p className='py-8 text-center text-xs text-muted-foreground'>
+                  {t('common.loading')}
+                </p>
+              ) : aclRules.length === 0 ? (
+                <p className='py-8 text-center text-xs text-muted-foreground'>
+                  {t('rbac.noAssignedAclRules')}
+                </p>
+              ) : (
+                aclRules.map((r) => (
+                  <div
+                    key={r.ruleId}
+                    className='flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-xs'
+                  >
+                    <div className='space-y-1'>
+                      <div className='flex flex-wrap items-center gap-1.5'>
+                        <Badge variant={r.effect === 'deny' ? 'destructive' : 'secondary'}>
+                          {effectLabel(t, r.effect)}
+                        </Badge>
+                        <span className='font-medium'>{r.spaceName || r.spaceId}</span>
+                        {r.targetKind === 'node' && (
+                          <Badge variant='outline' className='font-mono text-[10px]'>
+                            {r.targetId}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className='flex flex-wrap gap-1'>
+                        {r.capabilities.map((c) => (
+                          <span key={c} className='rounded bg-muted px-1.5 py-0.5 text-[10px]'>
+                            {capabilityLabel(t, c)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <Link
+                      to='/acl'
+                      search={{
+                        spaceId: r.spaceId,
+                        nodeId: r.targetKind === 'node' ? r.targetId : undefined,
+                      }}
+                      className='inline-flex shrink-0 items-center gap-1 rounded border px-2 py-1 text-[11px] hover:bg-muted'
+                      onClick={() => onOpenChange(false)}
+                    >
+                      <ExternalLink className='size-3' />
+                      <span>{t('rbac.openInAcl')}</span>
+                    </Link>
                   </div>
                 ))
               )}

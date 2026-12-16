@@ -337,7 +337,10 @@
       "noInheritedRoles": "暂无通过部门或团队继承的角色。",
       "explainRbacBtn": "查看权限诊断 (Explain)",
       "roleScope": "作用域",
-      "roleExpiry": "有效期"
+      "roleExpiry": "有效期",
+      "aclSimTitle": "空间文档实效权限模拟 (L3 ACL)",
+      "aclSimDesc": "无需跳转页面，直接检验该员工在任意资料空间上的实效操作能力及是否命中组织安全天花板。",
+      "openAclCenterBtn": "前往精细权限中心"
     },
     "csv": {
       "title": "批量导入员工 (CSV)",
@@ -585,7 +588,7 @@
   },
   "teams": {
     "title": "组织架构与部门团队",
-    "subtitle": "支持多级部门树（department）与跨部门项目群组（group），用于精细 ACL 批量授权",
+    "subtitle": "管理多级部门树、管理职级、汇报线、组织安全天花板（同时拦截 RBAC 与文档 ACL）及自动继承角色。",
     "createTeam": "新建部门 / 团队",
     "name": "名称",
     "slug": "唯一标识 (Slug)",
@@ -670,7 +673,8 @@
     "deleteImpactMembers": "部门成员",
     "deleteImpactRbac": "RBAC 绑定",
     "deleteImpactAcl": "ACL 规则",
-    "deleteBlockedHasChildren": "请先迁移或删除所有下级子部门后再删除当前节点。"
+    "deleteBlockedHasChildren": "请先迁移或删除所有下级子部门后再删除当前节点。",
+    "scpQuickPresets": "常用红线"
   },
   "spaces": {
     "title": "资料空间治理",
@@ -774,7 +778,7 @@
   },
   "acl": {
     "title": "精细权限治理中心",
-    "subtitle": "管理 12 项原子能力模板、任意空间/目录/单文件权限矩阵与员工跨空间权限审计",
+    "subtitle": "管理具体资料空间、目录与单文件的 12 项原子能力矩阵，支持按员工、部门（含职级/子部门限定）、RBAC 角色与全员授权，并受组织安全天花板兜底约束。",
     "presetsTab": "权限模板工厂",
     "matrixTab": "空间与目录权限矩阵",
     "auditTab": "员工权限全景审计",
@@ -817,7 +821,9 @@
     "principalKinds": {
       "user": "指定员工",
       "team": "部门 / 项目组",
-      "authenticated": "全体已登录员工"
+      "authenticated": "全体已登录员工",
+      "role": "RBAC 角色",
+      "all_users": "所有已登录员工"
     },
     "effects": {
       "allow": "允许",
@@ -901,7 +907,19 @@
       "verified": "当前会话已完成 Step-Up 2FA 验证"
     },
     "deleteRuleConfirmTitle": "删除 ACL 规则",
-    "deleteRuleConfirmDesc": "确定删除针对 {{principal}} 的 {{effect}} 规则吗？有效权限将立即重新计算。"
+    "deleteRuleConfirmDesc": "确定删除针对 {{principal}} 的 {{effect}} 规则吗？有效权限将立即重新计算。",
+    "selectRole": "选择 RBAC 角色…",
+    "teamRoleScopeLabel": "部门内职级范围",
+    "includeSubteamsLabel": "包含下级子部门",
+    "directMembersOnlyBadge": "仅直属成员",
+    "explainSuperAdminOverride": "平台超管覆写生效",
+    "explainOwnerTeamImplicit": "归属部门负责人兜底治理",
+    "explainOrgCeilingsTitle": "被组织安全天花板 (Org SCP) 拦截 ({{count}})",
+    "teamRoleScopes": {
+      "any": "全部成员（负责人 / 管理员 / 成员）",
+      "manager_and_above": "仅管理层（负责人 / 管理员）",
+      "owner_only": "仅部门负责人（Owner）"
+    }
   },
   "syncClients": {
     "title": "桌面同步客户端监控",
@@ -940,7 +958,7 @@
   },
   "rbac": {
     "title": "控制台角色与 RBAC 权限",
-    "subtitle": "管理后台管理员角色及其可访问的 API 权限编码（与资料空间 ACL 完全解耦）",
+    "subtitle": "管理系统功能与 API 角色、部门→角色自动绑定及委派管理范围，角色也可直接作为空间/目录精细权限 (ACL) 的授权主语。",
     "rolesTab": "管理员角色",
     "permsTab": "权限编码目录",
     "createRole": "新建角色",
@@ -1123,7 +1141,11 @@
     "explainSourceDirect": "直接授予",
     "explainSourceTeam": "团队绑定",
     "explainSourceInherit": "角色继承",
-    "explainSourceBuiltin": "内置"
+    "explainSourceBuiltin": "内置",
+    "assignmentsAclTab": "文档空间 ACL ({{count}})",
+    "noAssignedAclRules": "暂无空间或目录的精细权限规则引用此角色。",
+    "openInAcl": "前往 ACL",
+    "deleteRoleImpactSummary": "删除影响：将同步清理 {{users}} 条直授用户、{{teams}} 条部门绑定以及 {{aclRules}} 条空间/目录 ACL 规则。"
   },
   "auditLogs": {
     "title": "合规审计日志",
@@ -2984,5 +3006,18 @@
       "high": "高",
       "urgent": "紧急"
     }
+  },
+  "accessModel": {
+    "heading": "三平面统一权限体系",
+    "tagline": "组织与汇报线（你是谁）→ 角色与 RBAC（能用哪些系统功能）→ 精细权限 ACL（能操作哪份空间/目录/文件）",
+    "expand": "展开导览",
+    "collapse": "收起导览",
+    "current": "当前",
+    "teamsTitle": "组织架构与汇报线",
+    "teamsDesc": "维护部门树、虚拟项目组、部门职级（负责人 > 管理员 > 成员）、汇报线及组织安全天花板（Org SCP）。",
+    "rbacTitle": "角色与系统权限 (RBAC)",
+    "rbacDesc": "控制系统功能与后台 API 权限，支持部门→角色自动绑定、委派管理范围、角色继承与职责分离（SoD）。",
+    "aclTitle": "空间与文档精细权限 (ACL)",
+    "aclDesc": "对具体空间、目录、单文件分配 12 项原子操作能力，支持按员工、部门（可限管理层/直属成员）、RBAC 角色与全员授权，受组织天花板硬约束。"
   }
 }

@@ -36,6 +36,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { AccessModelBanner } from '@/components/access-model-banner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
@@ -97,6 +98,12 @@ export function RbacPage({
 
   // Confirm delete & template overwrite dialogs
   const [deleteRoleTarget, setDeleteRoleTarget] = useState<adminAPI.RbacRole | null>(null)
+  const deleteRoleImpactQ = useQuery({
+    queryKey: ['rbac-role-impact', deleteRoleTarget?.roleId],
+    queryFn: () => adminAPI.getRbacRoleImpact(deleteRoleTarget!.roleId),
+    enabled: Boolean(deleteRoleTarget),
+    retry: false,
+  })
   const [deletePermTarget, setDeletePermTarget] = useState<adminAPI.RbacPermission | null>(null)
   const [templateConfirmTarget, setTemplateConfirmTarget] =
     useState<adminAPI.RbacRoleTemplate | null>(null)
@@ -366,6 +373,8 @@ export function RbacPage({
           <h1 className='text-2xl font-bold tracking-tight'>{t('rbac.title')}</h1>
           <p className='text-sm text-muted-foreground'>{t('rbac.subtitle')}</p>
         </div>
+
+        <AccessModelBanner active='rbac' />
 
         {requireElevatedBearer && <ElevatedBearerBar description={t('rbac.elevatedBearerHint')} />}
 
@@ -931,7 +940,19 @@ export function RbacPage({
           open={Boolean(deleteRoleTarget)}
           onOpenChange={(o) => !o && setDeleteRoleTarget(null)}
           title={t('common.delete')}
-          desc={t('rbac.deleteRoleConfirm', { name: deleteRoleTarget?.name ?? '' })}
+          desc={(() => {
+            const base = t('rbac.deleteRoleConfirm', { name: deleteRoleTarget?.name ?? '' })
+            const imp = deleteRoleImpactQ.data
+            if (!imp) return base
+            const aclRules =
+              imp.domainImpacts.find((d) => d.domain === 'acl')?.counts?.rules ?? 0
+            if (imp.assignedUsers === 0 && imp.teamBindings === 0 && aclRules === 0) return base
+            return `${base} ${t('rbac.deleteRoleImpactSummary', {
+              users: imp.assignedUsers,
+              teams: imp.teamBindings,
+              aclRules,
+            })}`
+          })()}
           confirmText={t('common.delete')}
           cancelBtnText={t('common.cancel')}
           destructive

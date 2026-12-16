@@ -113,9 +113,11 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
   const [savingPolicy, setSavingPolicy] = useState(false)
 
   // Rule builder
-  const [principalKind, setPrincipalKind] = useState<'user' | 'team' | 'authenticated'>('user')
+  const [principalKind, setPrincipalKind] = useState<'user' | 'team' | 'all_users'>('user')
   const [selectedUser, setSelectedUser] = useState<DirectoryUserCard | null>(null)
   const [selectedTeamId, setSelectedTeamId] = useState('')
+  const [teamRoleScope, setTeamRoleScope] = useState<'any' | 'manager_and_above' | 'owner_only'>('any')
+  const [teamIncludeSubteams, setTeamIncludeSubteams] = useState(true)
   const [ruleMode, setRuleMode] = useState<'preset' | 'custom'>('preset')
   const [presetKey, setPresetKey] = useState('online_viewer')
   const presetInitializedRef = useRef(false)
@@ -264,7 +266,7 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
           ? selectedTeamId
           : ''
 
-    if (principalKind !== 'authenticated' && !targetPrincipalId) {
+    if (principalKind !== 'all_users' && !targetPrincipalId) {
       toast.error(
         principalKind === 'team'
           ? t('acl.selectTeamPlaceholder')
@@ -282,7 +284,10 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
       const expiresAt = expiresAtInput ? new Date(expiresAtInput).toISOString() : undefined
       const payload: aclAPI.CreateACLRuleInput = {
         principalKind,
-        principalId: principalKind === 'authenticated' ? undefined : targetPrincipalId,
+        principalId: principalKind === 'all_users' ? undefined : targetPrincipalId,
+        ...(principalKind === 'team'
+          ? { includeSubteams: teamIncludeSubteams, teamRoleScope }
+          : {}),
         inheritToChildren,
         expiresAt,
         note: note.trim() || undefined,
@@ -373,12 +378,20 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
     }
   }
 
-  const renderPrincipalLabel = (pKind: string, pId?: string) => {
-    if (pKind === 'authenticated') {
+  const renderPrincipalLabel = (pKind: string, pId?: string, hydratedName?: string) => {
+    if (pKind === 'all_users' || pKind === 'authenticated') {
       return (
         <span className="inline-flex items-center gap-1.5 font-medium">
           <Users className="size-3.5 text-primary" />
           {t('acl.principalAuthenticated')}
+        </span>
+      )
+    }
+    if (pKind === 'role') {
+      return (
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          <Shield className="size-3.5 text-indigo-600 dark:text-indigo-400" />
+          {hydratedName || pId || t('acl.principalRole', { defaultValue: 'RBAC Role' })}
         </span>
       )
     }
@@ -387,12 +400,12 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
       return (
         <span className="inline-flex items-center gap-1.5 font-medium">
           <Users className="size-3.5 text-amber-600" />
-          {tm ? tm.name : t('acl.principalTeam')}
+          {hydratedName || tm?.name || t('acl.principalTeam')}
         </span>
       )
     }
     const card = pId ? usersById[pId] : undefined
-    const name = card?.nickname || card?.username || t('acl.principalUser')
+    const name = hydratedName || card?.nickname || card?.username || t('acl.principalUser')
     return (
       <span className="inline-flex items-center gap-1.5 font-medium">
         <Avatar className="h-5 w-5">
@@ -613,7 +626,19 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                                       ? t('acl.effectDeny')
                                       : t('acl.effectAllow')}
                                   </span>
-                                  {renderPrincipalLabel(rule.principalKind, rule.principalId)}
+                                  {renderPrincipalLabel(rule.principalKind, rule.principalId, rule.principalName)}
+                                  {rule.principalKind === 'team' && rule.teamRoleScope && rule.teamRoleScope !== 'any' && (
+                                    <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                                      {t(`acl.teamRoleScopes.${rule.teamRoleScope}`, {
+                                        defaultValue: rule.teamRoleScope,
+                                      })}
+                                    </span>
+                                  )}
+                                  {rule.principalKind === 'team' && rule.includeSubteams === false && (
+                                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                      {t('acl.directMembersOnly', { defaultValue: 'Direct members only' })}
+                                    </span>
+                                  )}
                                   {rule.presetKey && (
                                     <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary">
                                       {t(`acl.presets.${rule.presetKey}`, {
@@ -686,7 +711,7 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                         <select
                           value={principalKind}
                           onChange={(e) => {
-                            setPrincipalKind(e.target.value as 'user' | 'team' | 'authenticated')
+                            setPrincipalKind(e.target.value as 'user' | 'team' | 'all_users')
                             setSelectedUser(null)
                             setSelectedTeamId('')
                           }}
@@ -695,7 +720,7 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                         >
                           <option value="user">{t('acl.principalUser')}</option>
                           <option value="team">{t('acl.principalTeam')}</option>
-                          <option value="authenticated">{t('acl.principalAuthenticated')}</option>
+                          <option value="all_users">{t('acl.principalAuthenticated')}</option>
                         </select>
                       </div>
 
@@ -711,22 +736,64 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                       )}
 
                       {principalKind === 'team' && (
-                        <div className="space-y-1">
-                          <Label className="text-xs">{t('acl.principalTeam')}</Label>
-                          <select
-                            value={selectedTeamId}
-                            onChange={(e) => setSelectedTeamId(e.target.value)}
-                            className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                            data-testid="acl-principal-team"
-                          >
-                            <option value="">{t('acl.selectTeamPlaceholder')}</option>
-                            {teams.map((tm) => (
-                              <option key={tm.teamId} value={tm.teamId}>
-                                {tm.name}
+                        <>
+                          <div className="space-y-1">
+                            <Label className="text-xs">{t('acl.principalTeam')}</Label>
+                            <select
+                              value={selectedTeamId}
+                              onChange={(e) => setSelectedTeamId(e.target.value)}
+                              className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                              data-testid="acl-principal-team"
+                            >
+                              <option value="">{t('acl.selectTeamPlaceholder')}</option>
+                              {teams.map((tm) => (
+                                <option key={tm.teamId} value={tm.teamId}>
+                                  {tm.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-xs">
+                              {t('acl.teamRoleScopeLabel', { defaultValue: 'Department rank scope' })}
+                            </Label>
+                            <select
+                              value={teamRoleScope}
+                              onChange={(e) =>
+                                setTeamRoleScope(
+                                  e.target.value as 'any' | 'manager_and_above' | 'owner_only',
+                                )
+                              }
+                              className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                              data-testid="acl-team-role-scope"
+                            >
+                              <option value="any">
+                                {t('acl.teamRoleScopes.any', { defaultValue: 'All members' })}
                               </option>
-                            ))}
-                          </select>
-                        </div>
+                              <option value="manager_and_above">
+                                {t('acl.teamRoleScopes.manager_and_above', {
+                                  defaultValue: 'Managers & above',
+                                })}
+                              </option>
+                              <option value="owner_only">
+                                {t('acl.teamRoleScopes.owner_only', {
+                                  defaultValue: 'Owners only',
+                                })}
+                              </option>
+                            </select>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-5 text-xs">
+                            <span className="text-muted-foreground">
+                              {t('acl.includeSubteamsLabel', {
+                                defaultValue: 'Include sub-departments',
+                              })}
+                            </span>
+                            <Switch
+                              checked={teamIncludeSubteams}
+                              onCheckedChange={setTeamIncludeSubteams}
+                            />
+                          </div>
+                        </>
                       )}
                     </div>
 
@@ -963,6 +1030,25 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                     <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
                       <ShieldOff className="size-4 shrink-0" />
                       <span>{t('acl.explainBrokenAt')}</span>
+                    </div>
+                  )}
+
+                  {(explainResult.blockedByOrgCeilings?.length ?? 0) > 0 && (
+                    <div className="space-y-1 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        <ShieldAlert className="size-4 shrink-0" />
+                        <span>
+                          {t('acl.explainOrgCeilings', {
+                            defaultValue: 'Restricted by Organizational Safety Ceiling (Org SCP)',
+                          })}
+                        </span>
+                      </div>
+                      {(explainResult.blockedByOrgCeilings ?? []).map((hit, idx) => (
+                        <div key={`${hit.teamId}-${idx}`} className="text-[11px]">
+                          {hit.teamName || hit.teamId} ({hit.pattern}):{' '}
+                          {hit.capabilities.map((c) => t(`acl.caps.${c}`)).join(', ')}
+                        </div>
+                      ))}
                     </div>
                   )}
 

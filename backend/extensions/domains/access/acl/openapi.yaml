@@ -319,3 +319,20 @@ paths:
       responses:
         "200":
           description: Direct rules, ancestor-inherited rules, and affected spaceIds for the team
+  /api/v1/admin/rbac/roles/{roleName}/acl-summary:
+    get:
+      operationId: getRoleAclSummary
+      summary: Inspect space and node ACL rules referencing an RBAC role principal
+      tags: [access, acl, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: roleName
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Hydrated ACL rules and affected spaceIds referencing the RBAC role

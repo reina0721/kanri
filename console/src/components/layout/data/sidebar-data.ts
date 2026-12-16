@@ -49,6 +49,15 @@ export function useKanriNavGroups(): NavGroup[] {
       anyOf: ['admin.teams.read', 'admin.teams.write'],
     },
     {
+      item: { title: t('nav.rbac'), url: '/rbac', icon: KeyRound },
+      anyOf: [
+        'admin.rbac.read',
+        'admin.rbac.write',
+        'admin.rbac.roles.read',
+        'admin.rbac.permissions.read',
+      ],
+    },
+    {
       item: { title: t('nav.spaces'), url: '/spaces', icon: FolderKanban },
       anyOf: ['admin.spaces.read', 'admin.spaces.write'],
     },
@@ -90,15 +99,6 @@ export function useKanriNavGroups(): NavGroup[] {
     {
       item: { title: t('nav.webhooks'), url: '/webhooks', icon: Webhook },
       anyOf: ['admin.webhooks.read', 'admin.webhooks.write'],
-    },
-    {
-      item: { title: t('nav.rbac'), url: '/rbac', icon: KeyRound },
-      anyOf: [
-        'admin.rbac.read',
-        'admin.rbac.write',
-        'admin.rbac.roles.read',
-        'admin.rbac.permissions.read',
-      ],
     },
     {
       item: { title: t('nav.auditLogs'), url: '/audit-logs', icon: FileText },
@@ -148,6 +148,7 @@ export const sidebarData = {
         { title: 'Dashboard', url: '/' as const, icon: LayoutDashboard },
         { title: 'Employees', url: '/users' as const, icon: Users },
         { title: 'Teams', url: '/teams' as const, icon: Network },
+        { title: 'RBAC', url: '/rbac' as const, icon: KeyRound },
         { title: 'Spaces', url: '/spaces' as const, icon: FolderKanban },
         { title: 'ACL Center', url: '/acl' as const, icon: ShieldCheck },
         { title: 'Share Links', url: '/shares' as const, icon: Link2 },
@@ -163,7 +164,6 @@ export const sidebarData = {
         { title: 'Identity & SSO', url: '/identity' as const, icon: UserCog },
         { title: 'AI Knowledge Engine', url: '/ai' as const, icon: Sparkles },
         { title: 'Webhooks', url: '/webhooks' as const, icon: Webhook },
-        { title: 'RBAC', url: '/rbac' as const, icon: KeyRound },
         { title: 'Audit Logs', url: '/audit-logs' as const, icon: FileText },
         { title: 'Compliance & Retention', url: '/compliance' as const, icon: Scale },
         { title: 'Storage Topology', url: '/storage' as const, icon: Database },

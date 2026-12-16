@@ -522,6 +522,16 @@
       "unit": "domains.rbac.http"
     },
     {
+      "route": "GET /api/v1/admin/rbac/roles/{roleId}/impact",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "GET /api/v1/admin/rbac/roles/{roleName}/acl-summary",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
       "route": "GET /api/v1/admin/rbac/team-bindings",
       "leaf": "extensions/domains/identity/rbac",
       "unit": "domains.rbac.http"
@@ -2825,7 +2835,7 @@
   "openAPIFiles": [
     {
       "leaf": "extensions/domains/access/acl",
-      "sha256": "a7e17b8cee456aaca71023aa009faca79c186c3c5577a14528b8fcbd25b8afe5"
+      "sha256": "66664d869903e81af9b51ca03ea5bbb0bf3435616cbaeea9de4913b46d30c170"
     },
     {
       "leaf": "extensions/domains/access/dlp",
@@ -2877,7 +2887,7 @@
     },
     {
       "leaf": "extensions/domains/identity/rbac",
-      "sha256": "143751fb176066ab860dcd4e560a4e09676a96fb7fb204164d71e1dfada20318"
+      "sha256": "aecd2a731ec18a9b4ba97829dd4df09a25360067d4415dcd413326698e20b54f"
     },
     {
       "leaf": "extensions/domains/identity/verification",
@@ -3775,6 +3785,7 @@
         "createdBy",
         "effect",
         "expiresAt",
+        "includeSubteams",
         "inheritToChildren",
         "note",
         "presetKey",
@@ -3785,6 +3796,7 @@
         "targetAncestorIds",
         "targetId",
         "targetKind",
+        "teamRoleScope",
         "updatedAt"
       ]
     },

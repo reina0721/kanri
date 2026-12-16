@@ -298,13 +298,22 @@ export interface ACLPreset {
   updatedAt: string
 }
 
+export type ACLPrincipalKind = 'user' | 'team' | 'role' | 'all_users'
+export type ACLTeamRoleScope = 'any' | 'manager_and_above' | 'owner_only'
+
 export interface ACLRule {
   ruleId: string
   spaceId: string
+  spaceName?: string
   targetKind: string
   targetId: string
   principalKind: string
   principalId?: string
+  principalName?: string
+  principalSubtitle?: string
+  principalAvatar?: string
+  includeSubteams?: boolean
+  teamRoleScope?: ACLTeamRoleScope | string
   effect: 'allow' | 'deny'
   capabilities: Capability[]
   presetKey?: string
@@ -322,11 +331,41 @@ export interface ACLRuleMatch {
   targetId: string
   principalKind: string
   principalId?: string
+  principalName?: string
+  principalSubtitle?: string
+  includeSubteams?: boolean
+  teamRoleScope?: ACLTeamRoleScope | string
   effect: 'allow' | 'deny'
   capabilities: Capability[]
   presetKey?: string
   inheritToChildren: boolean
   blockedByNodeId?: string
+}
+
+export interface ACLOrgCeilingHit {
+  teamId: string
+  teamName: string
+  pattern: string
+  capabilities: Capability[]
+}
+
+export interface RoleACLSummary {
+  roleName: string
+  rules: ACLRule[]
+  spaceIds: string[]
+}
+
+export interface RbacRoleImpact {
+  roleId: string
+  roleName: string
+  assignedUsers: number
+  teamBindings: number
+  childRoles: string[]
+  domainImpacts: Array<{
+    domain: string
+    counts: Record<string, number>
+    blocks: string[]
+  }>
 }
 
 export interface NodeACLPolicy {
@@ -368,9 +407,12 @@ export interface ACLExplainResponse {
   traverseOnly: boolean
   inheritParent: boolean
   inheritanceBrokenAt?: string
+  superAdminOverride?: boolean
+  ownerTeamImplicitManage?: boolean
   matchedAllowRules: ACLRuleMatch[]
   matchedDenyRules: ACLRuleMatch[]
   blockedAncestorRules: ACLRuleMatch[]
+  blockedByOrgCeilings?: ACLOrgCeilingHit[]
 }
 
 export interface UserACLAudit {
@@ -2180,6 +2222,8 @@ export const updateACLRule = (
     effect?: 'allow' | 'deny'
     capabilities?: Capability[]
     inheritToChildren?: boolean
+    includeSubteams?: boolean
+    teamRoleScope?: ACLTeamRoleScope
     expiresAt?: string | null
     note?: string
   },
@@ -2213,12 +2257,15 @@ export const createACLRule = (
   spaceId: string,
   nodeId: string | null,
   body: {
-    principalKind: 'user' | 'team' | 'authenticated'
+    principalKind: ACLPrincipalKind
     principalId?: string
+    includeSubteams?: boolean
+    teamRoleScope?: ACLTeamRoleScope
     presetKey?: string
     effect?: 'allow' | 'deny'
     capabilities?: Capability[]
     inheritToChildren?: boolean
+    expiresAt?: string | null
     note?: string
   },
 ) =>
@@ -2228,6 +2275,18 @@ export const createACLRule = (
       ? `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/acl/rules`
       : `/api/v1/spaces/${encodeURIComponent(spaceId)}/acl/rules`,
     data: body,
+  })
+
+export const getRoleAclSummary = (roleName: string) =>
+  apiRequest<RoleACLSummary>({
+    method: 'GET',
+    url: `/api/v1/admin/rbac/roles/${encodeURIComponent(roleName)}/acl-summary`,
+  })
+
+export const getRbacRoleImpact = (roleId: string) =>
+  apiRequest<RbacRoleImpact>({
+    method: 'GET',
+    url: `/api/v1/admin/rbac/roles/${encodeURIComponent(roleId)}/impact`,
   })
 
 export const deleteACLRule = (spaceId: string, ruleId: string) =>

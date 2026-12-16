@@ -150,6 +150,26 @@ type RoleAssignmentsRecord struct {
 	TeamsTotal   int64
 }
 
+type RoleDomainImpact struct {
+	Domain string
+	Counts map[string]int64
+	Blocks []string
+}
+
+type RoleImpactRecord struct {
+	RoleID        string
+	RoleName      string
+	AssignedUsers int64
+	TeamBindings  int64
+	ChildRoles    []string
+	DomainImpacts []RoleDomainImpact
+}
+
+// RoleImpactInspector optionally extends Repository for pre-delete cross-domain impact inspection.
+type RoleImpactInspector interface {
+	InspectRoleImpact(ctx context.Context, roleID string) (RoleImpactRecord, error)
+}
+
 type PermissionSource struct {
 	SourceKind        string // "direct" | "team_direct" | "team_inherited" | "role_inherited"
 	RoleName          string

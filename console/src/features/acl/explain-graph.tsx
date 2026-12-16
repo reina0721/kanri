@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, CheckCircle2, ShieldAlert, ShieldOff } from 'lucide-react'
+import { ArrowRight, CheckCircle2, ShieldAlert, ShieldBan, ShieldCheck, ShieldOff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import * as adminAPI from '@/lib/admin-api'
 import {
   capabilityLabel,
   presetKeyLabel,
   resolvePrincipalDisplay,
+  teamRoleScopeLabel,
 } from '@/lib/acl-i18n'
 import { Badge } from '@/components/ui/badge'
 
@@ -92,7 +93,29 @@ export function ExplainGraph({
 
       {/* Effective Capabilities */}
       <div className='border-t pt-2.5'>
-        <p className='mb-1.5 font-semibold'>{t('acl.explainEffectiveCaps')}</p>
+        <div className='mb-1.5 flex flex-wrap items-center gap-1.5'>
+          <p className='font-semibold'>{t('acl.explainEffectiveCaps')}</p>
+          {explain.superAdminOverride && (
+            <Badge
+              variant='secondary'
+              className='gap-1 border-indigo-500/40 bg-indigo-500/10 text-[10px] text-indigo-700 dark:text-indigo-300'
+              data-testid='acl-explain-superadmin-badge'
+            >
+              <ShieldCheck className='size-3' />
+              {t('acl.explainSuperAdminOverride')}
+            </Badge>
+          )}
+          {explain.ownerTeamImplicitManage && (
+            <Badge
+              variant='secondary'
+              className='gap-1 border-sky-500/40 bg-sky-500/10 text-[10px] text-sky-700 dark:text-sky-300'
+              data-testid='acl-explain-owner-team-badge'
+            >
+              <ShieldCheck className='size-3' />
+              {t('acl.explainOwnerTeamImplicit')}
+            </Badge>
+          )}
+        </div>
         <div className='flex flex-wrap gap-1'>
           {explain.effective.length === 0 ? (
             <Badge variant='destructive'>
@@ -113,6 +136,44 @@ export function ExplainGraph({
         </div>
       </div>
 
+      {/* Blocked by Org SCP Ceilings */}
+      {(explain.blockedByOrgCeilings?.length ?? 0) > 0 && (
+        <div
+          className='space-y-1.5 border-t pt-2.5'
+          data-testid='acl-explain-org-ceilings'
+        >
+          <p className='flex items-center gap-1 font-semibold text-destructive'>
+            <ShieldBan className='size-3.5' />
+            {t('acl.explainOrgCeilingsTitle', {
+              count: explain.blockedByOrgCeilings?.length ?? 0,
+            })}
+          </p>
+          {(explain.blockedByOrgCeilings ?? []).map((hit, idx) => (
+            <div
+              key={`${hit.teamId}-${hit.pattern}-${idx}`}
+              className='space-y-1 rounded-md border border-destructive/35 bg-destructive/10 p-2'
+            >
+              <div className='flex flex-wrap items-center gap-1.5'>
+                <span className='font-medium'>{hit.teamName || hit.teamId}</span>
+                <Badge variant='outline' className='font-mono text-[10px]'>
+                  {hit.pattern}
+                </Badge>
+              </div>
+              <div className='flex flex-wrap gap-1'>
+                {(hit.capabilities ?? []).map((c) => (
+                  <span
+                    key={c}
+                    className='rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium text-destructive'
+                  >
+                    − {capabilityLabel(t, c)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Explicit Deny Rules */}
       {explain.matchedDenyRules?.length > 0 && (
         <div className='space-y-1.5 border-t pt-2.5'>
@@ -127,8 +188,21 @@ export function ExplainGraph({
             >
               <div className='flex flex-wrap items-center gap-1.5'>
                 <span className='font-medium'>
-                  {resolvePrincipalDisplay(t, r.principalKind, r.principalId, users, teams)}
+                  {resolvePrincipalDisplay(t, r.principalKind, r.principalId, users, teams, {
+                    name: r.principalName,
+                    subtitle: r.principalSubtitle,
+                  })}
                 </span>
+                {r.principalKind === 'team' && r.teamRoleScope && r.teamRoleScope !== 'any' && (
+                  <Badge variant='outline' className='text-[10px]'>
+                    {teamRoleScopeLabel(t, r.teamRoleScope)}
+                  </Badge>
+                )}
+                {r.principalKind === 'team' && r.includeSubteams === false && (
+                  <Badge variant='outline' className='text-[10px]'>
+                    {t('acl.directMembersOnlyBadge')}
+                  </Badge>
+                )}
                 <Badge variant='outline' className='text-[10px]'>
                   {r.targetKind}
                 </Badge>
@@ -167,8 +241,21 @@ export function ExplainGraph({
             >
               <div className='flex flex-wrap items-center gap-1.5'>
                 <span className='font-medium'>
-                  {resolvePrincipalDisplay(t, r.principalKind, r.principalId, users, teams)}
+                  {resolvePrincipalDisplay(t, r.principalKind, r.principalId, users, teams, {
+                    name: r.principalName,
+                    subtitle: r.principalSubtitle,
+                  })}
                 </span>
+                {r.principalKind === 'team' && r.teamRoleScope && r.teamRoleScope !== 'any' && (
+                  <Badge variant='outline' className='text-[10px]'>
+                    {teamRoleScopeLabel(t, r.teamRoleScope)}
+                  </Badge>
+                )}
+                {r.principalKind === 'team' && r.includeSubteams === false && (
+                  <Badge variant='outline' className='text-[10px]'>
+                    {t('acl.directMembersOnlyBadge')}
+                  </Badge>
+                )}
                 <Badge variant='outline' className='text-[10px]'>
                   {r.targetKind}
                 </Badge>
@@ -203,8 +290,11 @@ export function ExplainGraph({
               className='rounded-md border border-dashed bg-muted/40 p-2 text-muted-foreground opacity-75'
             >
               <span className='line-through'>
-                {resolvePrincipalDisplay(t, r.principalKind, r.principalId, users, teams)} →{' '}
-                {(r.capabilities ?? []).map((c) => capabilityLabel(t, c)).join(', ')}
+                {resolvePrincipalDisplay(t, r.principalKind, r.principalId, users, teams, {
+                  name: r.principalName,
+                  subtitle: r.principalSubtitle,
+                })}{' '}
+                → {(r.capabilities ?? []).map((c) => capabilityLabel(t, c)).join(', ')}
               </span>
             </div>
           ))}

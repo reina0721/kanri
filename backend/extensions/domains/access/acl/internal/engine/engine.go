@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/gobwas/glob"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/api"
 )
 
@@ -47,12 +48,65 @@ func NormalizeCapabilities(caps []string) ([]string, bool) {
 	return out, true
 }
 
+// NormalizePrincipalKind maps legacy aliases ("authenticated") to canonical principal kinds.
+func NormalizePrincipalKind(raw string) string {
+	k := strings.ToLower(strings.TrimSpace(raw))
+	if k == "authenticated" {
+		return api.PrincipalAllUsers
+	}
+	return k
+}
+
 func ValidPrincipal(kind, id string) bool {
-	switch kind {
-	case api.PrincipalUser, api.PrincipalTeam:
+	switch NormalizePrincipalKind(kind) {
+	case api.PrincipalUser, api.PrincipalTeam, api.PrincipalRole:
 		return strings.TrimSpace(id) != "" && len(id) <= 128
 	case api.PrincipalAllUsers:
 		return true
+	default:
+		return false
+	}
+}
+
+func NormalizeTeamRoleScope(raw string) (string, bool) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	switch s {
+	case "", api.TeamRoleScopeAny:
+		return api.TeamRoleScopeAny, true
+	case api.TeamRoleScopeManagerAndAbove:
+		return api.TeamRoleScopeManagerAndAbove, true
+	case api.TeamRoleScopeOwnerOnly:
+		return api.TeamRoleScopeOwnerOnly, true
+	default:
+		return "", false
+	}
+}
+
+func teamRoleRank(role string) int {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "owner":
+		return 3
+	case "manager", "admin":
+		return 2
+	case "member":
+		return 1
+	default:
+		return 0
+	}
+}
+
+func teamRoleMatchesScope(memberRole, scope string) bool {
+	r := teamRoleRank(memberRole)
+	if r <= 0 {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(scope)) {
+	case "", api.TeamRoleScopeAny:
+		return true
+	case api.TeamRoleScopeManagerAndAbove:
+		return r >= 2
+	case api.TeamRoleScopeOwnerOnly:
+		return r >= 3
 	default:
 		return false
 	}
@@ -147,34 +201,177 @@ func EvaluateNodePolicy(snap SpaceSnapshot, nodeID string, ancestorIDs []string)
 	return out
 }
 
-// Principals identifies the caller's resolved identity set.
+// OrgCeiling holds one organizational node's SCP deny patterns evaluated over ACL capabilities.
+type OrgCeiling struct {
+	TeamID            string
+	TeamName          string
+	DeniedPermissions []string
+}
+
+// Principals identifies the caller's resolved three-plane identity set.
 type Principals struct {
-	AccountID string
-	TeamIDs   map[string]struct{} // direct + inherited ancestor teams
+	AccountID               string
+	TeamIDs                 map[string]struct{} // direct + inherited ancestor teams
+	DirectTeamRoles         map[string]string   // direct teamId -> member role ("owner"|"manager"|"member")
+	EffectiveTeamRoles      map[string]string   // direct + ancestor teamId -> effective matching role
+	EffectiveRoles          map[string]struct{} // effective RBAC role names (direct + team-inherited + role-DAG)
+	OrgCeilings             []OrgCeiling        // active org SCP ceilings along the account's org chain
+	EnableRolePrincipals    bool
+	EnableOrgCeilings       bool
+	OwnerTeamImplicitManage bool // true when account is owner of space's owning team (or ancestor)
 }
 
 func NewPrincipals(accountID string, teamIDs []string) Principals {
 	m := make(map[string]struct{}, len(teamIDs))
+	effRoles := make(map[string]string, len(teamIDs))
 	for _, t := range teamIDs {
 		if t != "" {
 			m[t] = struct{}{}
+			effRoles[t] = "member"
 		}
 	}
-	return Principals{AccountID: accountID, TeamIDs: m}
+	return Principals{
+		AccountID:            accountID,
+		TeamIDs:              m,
+		DirectTeamRoles:      mapsCloneOrEmpty(effRoles),
+		EffectiveTeamRoles:   effRoles,
+		EffectiveRoles:       map[string]struct{}{},
+		EnableRolePrincipals: true,
+		EnableOrgCeilings:    true,
+	}
+}
+
+func mapsCloneOrEmpty(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 func (p Principals) Matches(rule api.Rule) bool {
-	switch rule.PrincipalKind {
+	switch NormalizePrincipalKind(rule.PrincipalKind) {
 	case api.PrincipalAllUsers:
 		return p.AccountID != ""
 	case api.PrincipalUser:
 		return p.AccountID != "" && rule.PrincipalID == p.AccountID
-	case api.PrincipalTeam:
-		_, ok := p.TeamIDs[rule.PrincipalID]
+	case api.PrincipalRole:
+		if !p.EnableRolePrincipals || p.AccountID == "" {
+			return false
+		}
+		_, ok := p.EffectiveRoles[rule.PrincipalID]
 		return ok
+	case api.PrincipalTeam:
+		if p.AccountID == "" || rule.PrincipalID == "" {
+			return false
+		}
+		if len(p.DirectTeamRoles) == 0 && len(p.EffectiveTeamRoles) == 0 {
+			// Legacy callers using plain TeamIDs set without role breakdown.
+			if _, ok := p.TeamIDs[rule.PrincipalID]; !ok {
+				return false
+			}
+			return teamRoleMatchesScope("member", rule.TeamRoleScope)
+		}
+		var memberRole string
+		var ok bool
+		if rule.IncludeSubteams {
+			memberRole, ok = p.EffectiveTeamRoles[rule.PrincipalID]
+		} else {
+			memberRole, ok = p.DirectTeamRoles[rule.PrincipalID]
+		}
+		if !ok {
+			return false
+		}
+		return teamRoleMatchesScope(memberRole, rule.TeamRoleScope)
 	default:
 		return false
 	}
+}
+
+// MatchACLCeilingPattern matches an Org SCP deny pattern against an ACL capability.
+// Supports "acl:<cap>" (e.g. "acl:download", "acl:share"), "acl:*", and global wildcard "*".
+func MatchACLCeilingPattern(pattern, capability string) bool {
+	pat := strings.TrimSpace(pattern)
+	if pat == "" {
+		return false
+	}
+	target := "acl:" + capability
+	if pat == "*" || pat == "acl:*" || pat == target {
+		return true
+	}
+	if !strings.HasPrefix(pat, "acl:") && !strings.ContainsAny(pat, "*?") {
+		return false
+	}
+	g, err := glob.Compile(pat, ':')
+	if err != nil {
+		return false
+	}
+	return g.Match(target)
+}
+
+// CheckDelegationSuperset verifies that non-super-admin actors only grant allow capabilities
+// they themselves effectively hold on the target resource.
+func CheckDelegationSuperset(actorEffective []string, effect string, targetCaps []string) bool {
+	if effect != api.EffectAllow {
+		return true
+	}
+	held := make(map[string]struct{}, len(actorEffective))
+	for _, c := range actorEffective {
+		held[c] = struct{}{}
+	}
+	for _, c := range targetCaps {
+		if _, ok := held[c]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// CountOtherActiveSpaceManagers counts remaining active space-level allow rules granting manage_acl
+// excluding excludeRuleID, used for anti-lockout protection.
+func CountOtherActiveSpaceManagers(snap SpaceSnapshot, excludeRuleID string, nowMillis int64) int {
+	count := 0
+	for _, r := range snap.Rules {
+		if r.RuleID == excludeRuleID {
+			continue
+		}
+		if r.TargetKind != api.TargetSpace || r.Effect != api.EffectAllow || ruleExpired(r, nowMillis) {
+			continue
+		}
+		if slices.Contains(r.Capabilities, api.CapManageACL) {
+			count++
+		}
+	}
+	return count
+}
+
+// IsHierarchyProtectedTarget returns true when targetPrincipal is a protected superior
+// (space owner, caller's reporting-line ancestor manager, or owning department owner)
+// whom a non-super-admin caller cannot revoke or explicitly deny.
+func IsHierarchyProtectedTarget(
+	actorAccountID string,
+	spaceOwnerAccountID string,
+	actorAncestorManagers map[string]struct{},
+	ownerTeamOwnerIDs map[string]struct{},
+	targetPrincipalKind string,
+	targetPrincipalID string,
+) bool {
+	if NormalizePrincipalKind(targetPrincipalKind) != api.PrincipalUser || targetPrincipalID == "" {
+		return false
+	}
+	if targetPrincipalID == actorAccountID {
+		return false
+	}
+	if spaceOwnerAccountID != "" && targetPrincipalID == spaceOwnerAccountID {
+		return true
+	}
+	if _, isMgr := actorAncestorManagers[targetPrincipalID]; isMgr {
+		return true
+	}
+	if _, isDeptOwner := ownerTeamOwnerIDs[targetPrincipalID]; isDeptOwner {
+		return true
+	}
+	return false
 }
 
 type scopeEntry struct {
@@ -200,6 +397,7 @@ func EvaluateNode(snap SpaceSnapshot, p Principals, nodeID string, ancestorIDs [
 	}
 	if superAdmin {
 		res.Effective = api.AllCapabilities()
+		res.SuperAdminOverride = true
 		return res
 	}
 
@@ -251,6 +449,8 @@ func EvaluateNode(snap SpaceSnapshot, p Principals, nodeID string, ancestorIDs [
 			TargetID:          r.TargetID,
 			PrincipalKind:     r.PrincipalKind,
 			PrincipalID:       r.PrincipalID,
+			IncludeSubteams:   r.IncludeSubteams,
+			TeamRoleScope:     r.TeamRoleScope,
 			Effect:            r.Effect,
 			Capabilities:      slices.Clone(r.Capabilities),
 			PresetKey:         r.PresetKey,
@@ -274,6 +474,15 @@ func EvaluateNode(snap SpaceSnapshot, p Principals, nodeID string, ancestorIDs [
 		}
 	}
 
+	// Owning department owner (and ancestor department owners) receive implicit
+	// governance visibility & manage_acl on department-owned spaces when enabled.
+	if p.OwnerTeamImplicitManage {
+		res.OwnerTeamImplicitManage = true
+		for _, c := range []string{api.CapBrowse, api.CapPreview, api.CapHistoryView, api.CapManageACL} {
+			allowSet[c] = struct{}{}
+		}
+	}
+
 	// Explicit Deny Wins over Allow.
 	effective := make([]string, 0, len(allowSet))
 	for _, c := range api.AllCapabilities() {
@@ -283,6 +492,40 @@ func EvaluateNode(snap SpaceSnapshot, p Principals, nodeID string, ancestorIDs [
 			}
 		}
 	}
+
+	// Org SCP Ceilings act as hard guardrails across resource ACL capabilities.
+	if p.EnableOrgCeilings && len(p.OrgCeilings) > 0 && len(effective) > 0 {
+		stripped := make(map[string]struct{})
+		for _, ceil := range p.OrgCeilings {
+			for _, pat := range ceil.DeniedPermissions {
+				var matchedCaps []string
+				for _, c := range effective {
+					if MatchACLCeilingPattern(pat, c) {
+						matchedCaps = append(matchedCaps, c)
+						stripped[c] = struct{}{}
+					}
+				}
+				if len(matchedCaps) > 0 {
+					res.BlockedByOrgCeilings = append(res.BlockedByOrgCeilings, api.OrgCeilingHit{
+						TeamID:       ceil.TeamID,
+						TeamName:     ceil.TeamName,
+						Pattern:      pat,
+						Capabilities: matchedCaps,
+					})
+				}
+			}
+		}
+		if len(stripped) > 0 {
+			filtered := make([]string, 0, len(effective))
+			for _, c := range effective {
+				if _, cut := stripped[c]; !cut {
+					filtered = append(filtered, c)
+				}
+			}
+			effective = filtered
+		}
+	}
+
 	res.Effective = effective
 	return res
 }

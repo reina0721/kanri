@@ -50,6 +50,7 @@
 | [ISS-032](#iss-032-大文件上传超时与上游策略报错失真图片预览无中文字体及多后缀预览缺失) | `P0` | `architecture` / `bug` / `ux` | `backend`, `web`, `deploy` | `fixed` | 大文件上传完成因 30s 写超时、S3 `http.Client.Timeout` 强杀流、本地二次全量扫描复制及上游 4xx/5xx 笼统报错导致失败并提示失真；无 CJK 字体或幽灵秒传与 `application/octet-stream` MIME 污染导致图片及多后缀文件预览失败 |
 | [ISS-033](#iss-033-wordoffice-预览返回-500-及每次访问实时重算导致服务器卡顿) | `P0` | `architecture` / `bug` / `perf` | `backend`, `web`, `console`, `deploy` | `fixed` | `DocxNativeViewer` 复用会触发服务端 PDF 转换的流链接、已归档 `go-pdf/fpdf` 在含非 BMP 字符或复杂图片时崩溃且恢复中间件未记录崩溃位置；每次翻页/缩放/搜索均实时拆页、烧水印、重解析整个表格与光栅化，导致高 CPU 与明显卡顿 |
 | [ISS-034](#iss-034-sso-登录清空团队成员部门职级越权rbac-更新字段错位及组织删除遗留孤儿权限) | `P0` | `security` / `bug` / `ux` | `backend`, `console` | `fixed` | SSO/LDAP 每次登录误调全量覆盖清空同组其他成员；团队 `manager` 可自提为 `owner` 或移除 `owner`；`rbac.UpdateRole` `ds` 字段名错位导致元数据更新静默丢失且改名未同步镜像；删部门遗留孤儿 ACL/RBAC 规则；Console `/teams` 误标组织类型且裸露账号 UUID |
+| [ISS-035](#iss-035-acl-全员授权契约错位422超管诊断失真权限提权自锁及三平面治理断层) | `P0` | `security` / `bug` / `contract` / `ux` | `backend`, `console`, `web` | `fixed` | Console 与 Web 选择「全员」授权时发送 `authenticated` 触发后端 422；ACL Explain 诊断其他超管恒判 `SuperAdmin=false`；`manage_acl` 缺不可超授、反自锁与上下级保护；Org SCP 天花板未拦截 ACL；规则列表裸露 UUID 且缺角色主语、团队职级/子部门开关与动态配置 |
 
 ---
 
@@ -60,6 +61,27 @@
 ---
 
 ## 已完成清单
+
+### ISS-035 ACL 全员授权契约错位（422）、超管诊断失真、权限提权自锁及三平面治理断层
+
+- **状态**：`fixed`（2026-12-16）
+- **级别**：`P0`（核心授权契约失败、资源权限提权/自锁安全漏洞及三平面治理断层）
+- **影响端**：`backend`、`console`、`web`
+- **发现日期**：2026-12-16
+- **复现现象**：
+  - Console `/acl` 与 Web `AclDrawer` 在添加「所有已登录员工」规则时均发送 `principalKind: "authenticated"`，后端 `access/acl` 仅认 `"all_users"` 导致直接报错 `422 acl.invalid_input`。
+  - `acl` `explainTarget` 将 `SuperAdmin` 写死为 `subjectID == p.AccountID && h.isPlatformAdmin(...)`，导致管理员诊断其他超管的文件权限时永远误判为非超管。
+  - 持有 `manage_acl` 的非超管可凭空授予自己未持有的能力（如 `download`/`delete`）、可删除空间最后一条 `manage_acl` 规则导致自锁，或撤销/拒绝空间所有者与上级的权限。
+  - `org_teams.deniedRbacPermissions`（Org SCP 安全天花板）未在 `access/acl` 生效；ACL 规则无法按 RBAC 角色授权、无法对团队规则限定管理职级或关闭子部门继承、列表默认裸露主体 UUID、无 `access.acl` 动态配置与过期规则自动清理，且控制台导航与文案割裂。
+- **修复摘要**：
+  - 统一规范 `principalKind` 为 `all_users`（后端同时兼容归一化旧值 `"authenticated"`），全量修复 Console 与 Web 契约及 i18n；在 `rbac.path@1` 新增 `AllowedAccountPermission` 修复跨主体超管 Explain 失真。
+  - 在 `domains/access/acl` 新增 `access.acl` 10 项动态运行期配置、基于 `gobwas/glob` 的 Org SCP 天花板硬拦截（`acl:<cap>` / `acl:*` 并输出 `blockedByOrgCeilings`）、`PrincipalRole`（联动 `rbac.role-hooks@1` 实现改名重写/删角清理与影响评估）、团队规则 `teamRoleScope` + `includeSubteams`、部门归属空间负责人兜底治理、不可超授/反自锁/上下级保护守卫、零 N+1 主体与空间名水合、`SpaceACLEpoch` 融合 `rbacEpoch` 及 `acl.expired-rules-cleanup` 后台作业。
+  - 重构控制台导航顺序与三平面导览条（`<AccessModelBanner />`），升级 `/acl`、`/teams`（SCP 快捷红线）、`/rbac`（角色关联空间 ACL 页签与删前影响提示）、`/users`（内嵌 L3 空间 ACL 模拟器）及 Web `AclDrawer`，并完成三端五语种对齐。
+- **验收标准**：
+  - [x] `acl` 引擎/存储单测、`rbac`/`teams`/`spaces`/`catalog` 回归、`arch-static`、`surface-check`（566 路由）、`vet`、`doccheck` 全绿。
+  - [x] Console `lint`、`test:i18n`（2,494 键×5 语种）、Playwright 浏览器单测与 `build` 及 Web `api:check` 与 `build` 全绿。
+
+---
 
 ### ISS-034 SSO 登录清空团队成员、部门职级越权、RBAC 更新字段错位及组织删除遗留孤儿权限
 
