@@ -87,7 +87,7 @@ func (s *Accounts) IssueElevatedBearerWithCode(ctx context.Context, principal ac
 		event.Outcome = audit.Failed
 		return ElevatedBearerOutcome{Status: ElevatedBearerFailed, Cause: err}
 	}
-	if record.FactorResetPending || record.UID == nil || record.IsBanned(clock.Now(s.Clock).UnixMilli()) || record.IsMemorialized() || record.IsDeactivating() || record.IsAnonymized() {
+	if record.FactorResetPending || record.UID == nil || record.IsBanned(clock.Now(s.Clock).UnixMilli()) || record.IsMemorialized() || record.IsDeactivating() || record.IsAnonymized() || record.IsSoftDeleted() {
 		return ElevatedBearerOutcome{Status: ElevatedBearerInvalidInput}
 	}
 	if err := s.Passwords.Compare(ctx, record.Password, password); err != nil {

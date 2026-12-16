@@ -56,7 +56,13 @@
     "feedbackRateLimited": "You have reached the hourly feedback submission limit. Please retry later.",
     "attachmentQuarantined": "This attachment was blocked by security scanning.",
     "attachmentInvalid": "Attachment is invalid, unsupported, or exceeds the size limit.",
-    "feedbackClosed": "This feedback ticket is closed and no longer accepts replies."
+    "feedbackClosed": "This feedback ticket is closed and no longer accepts replies.",
+    "accountBanned": "This account has been suspended by an administrator.",
+    "accountLocked": "Too many failed sign-in attempts. Your account is temporarily locked.",
+    "accountDeactivating": "This account is currently scheduled for deactivation.",
+    "accountMemorialized": "This account is under memorial protection and cannot be signed into.",
+    "passwordChangeRequired": "You must change your password before signing in.",
+    "passwordUnchanged": "The new password must be different from your current password."
   },
   "auth": {
     "title": "Sign in to {{brand}}",
@@ -118,7 +124,17 @@
     "available": "Available",
     "usernameLabel": "Username",
     "usernameUnavailable": "This username is already taken.",
-    "createAccountButton": "Create account"
+    "createAccountButton": "Create account",
+    "passwordChangeRequired": {
+      "title": "Password Change Required",
+      "desc": "Please set a new personal password to activate your account.",
+      "newPassword": "New Password",
+      "confirmPassword": "Confirm New Password",
+      "tooShort": "Password must be at least {{min}} characters long.",
+      "mismatch": "Passwords do not match.",
+      "submit": "Update Password & Return to Sign In",
+      "success": "Password updated. Please sign in with your new password."
+    }
   },
   "stepUp": {
     "title": "Additional Security Verification",
@@ -816,7 +832,8 @@
     "logoutAllConfirmDesc": "All active browser and app sessions for your account will be revoked immediately.",
     "logoutAllKeepCurrent": "Keep current session signed in",
     "offlineRevokeConfirmTitle": "Revoke offline cache lease?",
-    "offlineRevokeConfirmDesc": "The mobile app will be instructed to wipe its cached copies on next check-in."
+    "offlineRevokeConfirmDesc": "The mobile app will be instructed to wipe its cached copies on next check-in.",
+    "teamKindOrganization": "Organization"
   },
   "realtime": {
     "contentUpdated": "Space files were updated by a team member.",

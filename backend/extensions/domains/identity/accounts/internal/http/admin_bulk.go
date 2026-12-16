@@ -104,17 +104,41 @@ func (e endpoints) exportUsersCSV(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 	}
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	roleFilter := strings.TrimSpace(r.URL.Query().Get("role"))
+	deptFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("department")))
 	rows, err := ops.ExportUsers(r.Context(), actor, status, query)
 	if err != nil {
 		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
 		return
 	}
+	if roleFilter != "" || deptFilter != "" {
+		filtered := make([]api.AdminUserExportRow, 0, len(rows))
+		for _, row := range rows {
+			if roleFilter != "" {
+				hasRole := false
+				for _, rn := range row.Roles {
+					if rn == roleFilter {
+						hasRole = true
+						break
+					}
+				}
+				if !hasRole {
+					continue
+				}
+			}
+			if deptFilter != "" && !strings.Contains(strings.ToLower(row.Department), deptFilter) {
+				continue
+			}
+			filtered = append(filtered, row)
+		}
+		rows = filtered
+	}
 
 	var buf bytes.Buffer
 	cw := csv.NewWriter(&buf)
 	if err := cw.Write([]string{
-		"uid", "accountId", "username", "email", "status",
-		"mfaEnabled", "authenticatorType", "createdAt", "lastLoginAt",
+		"uid", "accountId", "username", "nickname", "email", "department", "jobTitle", "roles",
+		"status", "restrictionState", "mfaEnabled", "authenticatorType", "createdAt", "deletedAt", "scheduledPurgeAt", "lastLoginAt",
 	}); err != nil {
 		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
 		return
@@ -124,6 +148,14 @@ func (e endpoints) exportUsersCSV(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 		if row.CreatedAt > 0 {
 			createdAt = formatRFC3339Millis(row.CreatedAt)
 		}
+		deletedAt := ""
+		if row.DeletedAt != nil && *row.DeletedAt > 0 {
+			deletedAt = formatRFC3339Millis(*row.DeletedAt)
+		}
+		scheduledPurgeAt := ""
+		if row.ScheduledPurgeAt != nil && *row.ScheduledPurgeAt > 0 {
+			scheduledPurgeAt = formatRFC3339Millis(*row.ScheduledPurgeAt)
+		}
 		lastLoginAt := ""
 		if row.LastLoginAt > 0 {
 			lastLoginAt = formatRFC3339Millis(row.LastLoginAt)
@@ -132,11 +164,18 @@ func (e endpoints) exportUsersCSV(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 			strconv.FormatInt(row.UID, 10),
 			row.AccountID,
 			sanitizeCSVCell(row.Username),
-			row.Email,
+			sanitizeCSVCell(row.Nickname),
+			sanitizeCSVCell(row.Email),
+			sanitizeCSVCell(row.Department),
+			sanitizeCSVCell(row.JobTitle),
+			sanitizeCSVCell(strings.Join(row.Roles, ";")),
 			row.Status,
+			row.RestrictionState,
 			strconv.FormatBool(row.MFAEnabled),
 			row.AuthenticatorType,
 			createdAt,
+			deletedAt,
+			scheduledPurgeAt,
 			lastLoginAt,
 		}); err != nil {
 			e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)

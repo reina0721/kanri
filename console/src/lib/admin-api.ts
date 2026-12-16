@@ -62,6 +62,7 @@ export interface UserProfile {
   scheduledPurgeAt?: string | null
   authenticatorType?: 'none' | 'totp' | 'email' | string
   mfaEnabled?: boolean
+  mustChangePassword?: boolean
   teams?: UserTeamBadge[]
   createdAt?: string
   updatedAt?: string
@@ -913,10 +914,21 @@ export type AdminUserStatusFilter =
   | 'soft_deleted'
   | 'anonymized'
 
+export type AdminUserSortBy =
+  | 'uid'
+  | 'createdAt'
+  | 'username'
+  | 'deletedAt'
+  | 'scheduledPurgeAt'
+
 export async function listAdminUsers(params?: {
   q?: string
   status?: AdminUserStatusFilter
-  sortBy?: 'uid' | 'createdAt'
+  teamId?: string
+  includeSubteams?: boolean
+  role?: string
+  department?: string
+  sortBy?: AdminUserSortBy
   sortOrder?: 'asc' | 'desc'
   createdAfter?: string
   createdBefore?: string
@@ -929,6 +941,10 @@ export async function listAdminUsers(params?: {
     params: {
       q: params?.q || undefined,
       status: params?.status || undefined,
+      teamId: params?.teamId || undefined,
+      includeSubteams: params?.teamId ? (params?.includeSubteams ?? true) : undefined,
+      role: params?.role || undefined,
+      department: params?.department || undefined,
       sortBy: params?.sortBy || undefined,
       sortOrder: params?.sortOrder || undefined,
       createdAfter: params?.createdAfter || undefined,
@@ -954,12 +970,13 @@ export const adminUnlockUser = (uid: number) =>
 
 export async function adminResetUserPassword(
   uid: number,
-  body: { newPassword: string; revokeSessions?: boolean },
-): Promise<{ uid: number; revokedSessions: boolean }> {
+  body: { newPassword: string; revokeSessions?: boolean; mustChangePassword?: boolean },
+): Promise<{ uid: number; revokedSessions: boolean; mustChangePassword: boolean }> {
   const res = await apiRequest<{
     uid: number
     revokedSessions?: boolean
     sessionsRevoked?: boolean
+    mustChangePassword?: boolean
   }>({
     method: 'POST',
     url: `/api/v1/admin/users/${uid}/password-reset`,
@@ -968,8 +985,28 @@ export async function adminResetUserPassword(
   return {
     uid: res.uid,
     revokedSessions: Boolean(res.revokedSessions ?? res.sessionsRevoked),
+    mustChangePassword: Boolean(res.mustChangePassword),
   }
 }
+
+export const adminChangeUserEmail = (
+  uid: number,
+  bearerToken: string,
+  body: { email: string; revokeSessions?: boolean; reason?: string },
+) =>
+  apiRequest<{ accountId: string; uid: number; email: string; sessionsRevoked: boolean }>({
+    method: 'PATCH',
+    url: `/api/v1/admin/users/${uid}/email`,
+    data: body,
+    headers: { Authorization: `Bearer ${bearerToken}` },
+  })
+
+export const completeForcedPasswordChange = (body: { changeToken: string; newPassword: string }) =>
+  apiRequest<{ updated: boolean }>({
+    method: 'POST',
+    url: '/api/v1/auth/password-change-required',
+    data: body,
+  })
 
 interface RawUserSessionDTO extends Partial<UserSessionInfo> {
   maskedIp?: string
@@ -1045,6 +1082,7 @@ export const adminCreateUser = (body: {
   teamRole?: 'member' | 'manager' | 'owner'
   department?: string
   jobTitle?: string
+  mustChangePassword?: boolean
 }) =>
   apiRequest<{
     accountId: string
@@ -1107,6 +1145,152 @@ export const bulkSoftDeleteUsers = (body: { uids: number[]; reason?: string }) =
   apiRequest<BulkUserOpResult>({
     method: 'POST',
     url: '/api/v1/admin/users/bulk-soft-delete',
+    data: body,
+  })
+
+export const bulkRestoreUsers = (uids: number[]) =>
+  apiRequest<BulkUserOpResult>({
+    method: 'POST',
+    url: '/api/v1/admin/users/bulk-restore',
+    data: { uids },
+  })
+
+export const bulkPurgeUsers = (
+  bearerToken: string,
+  body: { uids: number[]; reason?: string; confirmPhrase: string },
+) =>
+  apiRequest<BulkUserOpResult>({
+    method: 'POST',
+    url: '/api/v1/admin/users/bulk-purge',
+    data: body,
+    headers: { Authorization: `Bearer ${bearerToken}` },
+  })
+
+export interface RecycleBinSummary {
+  totalSoftDeleted: number
+  expiredReadyToPurge: number
+  expiringWithin7Days: number
+  retentionDays: number
+  autoPurgeEnabled: boolean
+  allowAdminHardDelete: boolean
+  requireSoftDeleteBeforeHardDelete: boolean
+  batchPurgeMaxUsers: number
+}
+
+export const getRecycleBinSummary = () =>
+  apiRequest<RecycleBinSummary>({
+    method: 'GET',
+    url: '/api/v1/admin/users/recycle-bin/summary',
+  })
+
+export interface PurgeExpiredRecycleBinResult {
+  purgedUids: number[]
+  skippedLegalHoldUids: number[]
+  failed: BulkUserOpFailure[]
+  remainingExpired: number
+}
+
+export const purgeExpiredRecycleBin = (
+  bearerToken: string,
+  body: { reason?: string; confirmPhrase: string },
+) =>
+  apiRequest<PurgeExpiredRecycleBinResult>({
+    method: 'POST',
+    url: '/api/v1/admin/users/recycle-bin/purge-expired',
+    data: body,
+    headers: { Authorization: `Bearer ${bearerToken}` },
+  })
+
+export interface AccountDeleteImpact {
+  accountId: string
+  uid: number
+  email: string
+  username?: string
+  lifecycleState: string
+  isSuperAdmin: boolean
+  isLastSuperAdmin: boolean
+  legalHoldActive: boolean
+  legalHoldReason?: string
+  activeSessions: number
+  domainCounts: Record<string, Record<string, number>>
+  blocks: string[]
+}
+
+export interface BulkDeleteImpactSummary {
+  totalAccounts: number
+  legalHoldCount: number
+  lastSuperAdminCount: number
+  memorializedCount: number
+  activeSessions: number
+  ownedSpaces: number
+  ownedNodes: number
+  activeShares: number
+  teamMemberships: number
+  activePats: number
+  syncClients: number
+  activeLocks: number
+  items: AccountDeleteImpact[]
+}
+
+export const getUserDeleteImpact = (uid: number) =>
+  apiRequest<AccountDeleteImpact>({
+    method: 'GET',
+    url: `/api/v1/admin/users/${uid}/delete-impact`,
+  })
+
+export const getBulkDeleteImpact = (uids: number[]) =>
+  apiRequest<BulkDeleteImpactSummary>({
+    method: 'POST',
+    url: '/api/v1/admin/users/delete-impact',
+    data: { uids },
+  })
+
+export interface BulkUsersTeamsResult {
+  succeededAccountIds: string[]
+  failed: { accountId: string; code: string; message: string }[]
+}
+
+export const bulkMutateUsersTeams = (body: {
+  accountIds: string[]
+  teamIds: string[]
+  mode: 'add' | 'remove' | 'replace'
+  role?: 'member' | 'manager' | 'owner'
+}) =>
+  apiRequest<BulkUsersTeamsResult>({
+    method: 'POST',
+    url: '/api/v1/admin/teams/users/bulk',
+    data: body,
+  })
+
+export const transferSpaceOwner = (
+  spaceId: string,
+  body: { targetAccountId: string; keepPreviousAs?: 'editor' | 'viewer' | 'none' },
+) =>
+  apiRequest<{
+    spaceId: string
+    previousOwnerId: string
+    newOwnerId: string
+    keepPreviousAs: string
+    transferredSpaceName: string
+  }>({
+    method: 'POST',
+    url: `/api/v1/admin/spaces/${encodeURIComponent(spaceId)}/transfer-owner`,
+    data: body,
+  })
+
+export const transferUserSpaceAssets = (
+  accountId: string,
+  body: { targetAccountId: string; keepPreviousAs?: 'editor' | 'viewer' | 'none'; includeNodes?: boolean },
+) =>
+  apiRequest<{
+    fromAccountId: string
+    targetAccountId: string
+    transferredSpaces: number
+    transferredNodes: number
+    spaceIds: string[]
+  }>({
+    method: 'POST',
+    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/transfer-assets`,
     data: body,
   })
 
@@ -1192,7 +1376,16 @@ export const bulkAssignUserRoles = (body: {
 
 export async function exportAdminUsersCsv(
   bearerToken: string,
-  params?: { status?: string; q?: string },
+  params?: {
+    status?: string
+    q?: string
+    teamId?: string
+    includeSubteams?: boolean
+    role?: string
+    department?: string
+    createdAfter?: string
+    createdBefore?: string
+  },
 ): Promise<{ blob: Blob; filename: string; sha256: string; count: number }> {
   try {
     const res = await http.request<Blob>({
@@ -1201,6 +1394,12 @@ export async function exportAdminUsersCsv(
       params: {
         status: params?.status || undefined,
         q: params?.q || undefined,
+        teamId: params?.teamId || undefined,
+        includeSubteams: params?.includeSubteams ? 'true' : undefined,
+        role: params?.role || undefined,
+        department: params?.department || undefined,
+        createdAfter: params?.createdAfter || undefined,
+        createdBefore: params?.createdBefore || undefined,
       },
       responseType: 'blob',
       headers: {

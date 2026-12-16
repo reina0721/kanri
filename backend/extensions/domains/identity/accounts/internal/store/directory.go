@@ -347,3 +347,83 @@ func (d statusDirectoryView) BatchMFAByAccountIDs(ctx context.Context, accountID
 func (d statusDirectoryView) DashboardSecuritySummary(ctx context.Context) (api.SecurityDashboardSummary, error) {
 	return d.store.DashboardSecuritySummary(ctx)
 }
+
+// ExcludedDeletedAccountIDs returns UUIDs of soft-deleted and anonymized accounts so
+// default admin directory listings can exclude them via Nin instead of materializing all active UUIDs.
+func (d statusDirectoryView) ExcludedDeletedAccountIDs(ctx context.Context) ([]string, error) {
+	col, err := d.store.col(ColUserAuths)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[struct {
+		UUID string `ds:"UUID"`
+	}](ctx, col,
+		datastore.In("lifecycleState", "soft_deleted", "anonymized"),
+		datastore.WithProjection("UUID"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.UUID != "" {
+			out = append(out, row.UUID)
+		}
+	}
+	return out, nil
+}
+
+// MatchAccountIDsByRole returns account UUIDs holding the specified role name (optionally including deleted accounts).
+func (d statusDirectoryView) MatchAccountIDsByRole(ctx context.Context, roleName string, includeDeleted bool) ([]string, error) {
+	rn := strings.TrimSpace(roleName)
+	if rn == "" {
+		return nil, nil
+	}
+	col, err := d.store.col(ColUserAuths)
+	if err != nil {
+		return nil, err
+	}
+	clauses := []datastore.Filter{datastore.ArrayContains("roles", rn)}
+	if !includeDeleted {
+		clauses = append(clauses, datastore.Nin("lifecycleState", "soft_deleted", "anonymized"))
+	}
+	rows, err := datastore.FindAll[struct {
+		UUID string `ds:"UUID"`
+	}](ctx, col, datastore.And(clauses...), datastore.WithProjection("UUID"), datastore.WithPrimaryRead())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.UUID != "" {
+			out = append(out, row.UUID)
+		}
+	}
+	return out, nil
+}
+
+// BatchMustChangePasswordByAccountIDs returns whether each account has a pending forced password change.
+func (d statusDirectoryView) BatchMustChangePasswordByAccountIDs(ctx context.Context, accountIDs []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	col, err := d.store.col(ColUserAuths)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[struct {
+		UUID               string `ds:"UUID"`
+		MustChangePassword bool   `ds:"mustChangePassword"`
+	}](ctx, col, datastore.In("UUID", accountIDs...), datastore.WithProjection("UUID", "mustChangePassword"), datastore.WithPrimaryRead())
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.UUID != "" && row.MustChangePassword {
+			out[row.UUID] = true
+		}
+	}
+	return out, nil
+}

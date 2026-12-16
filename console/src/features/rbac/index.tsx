@@ -280,7 +280,7 @@ export function RbacPage() {
   const handleApplyTemplate = async (tpl: RoleTemplate) => {
     setApplyingTpl(tpl.key)
     try {
-      const allPerms = allPermsQ.data ?? perms
+      const allPerms = allPermsQ.data ?? (await allPermsQ.refetch()).data ?? perms
       const availableCodes = new Set(allPerms.map((p) => p.code))
       const validCodes = tpl.permissions.filter((c) => availableCodes.has(c))
       let role = roles.find((r) => r.name === tpl.name)

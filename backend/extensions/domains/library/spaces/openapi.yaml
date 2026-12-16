@@ -1169,6 +1169,51 @@ paths:
       responses:
         "200": { description: Updated import job state }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/spaces/{spaceId}/transfer-owner:
+    post:
+      operationId: adminTransferSpaceOwner
+      tags: [library, spaces, admin]
+      summary: Transfer ownership of a single space and synchronize its space-level ACL owner rule
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetAccountId]
+              properties:
+                targetAccountId: { type: string }
+                keepPreviousAs: { type: string, enum: [editor, viewer, none], default: editor }
+      responses:
+        "200": { description: Ownership transfer receipt }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/admin/users/{accountId}/transfer-assets:
+    post:
+      operationId: adminTransferUserSpaceAssets
+      tags: [library, spaces, admin]
+      summary: Bulk transfer all spaces and owned documents from one user to another before offboarding or purge
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: accountId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetAccountId]
+              properties:
+                targetAccountId: { type: string }
+                keepPreviousAs: { type: string, enum: [editor, viewer, none], default: none }
+                includeNodes: { type: boolean, default: true }
+      responses:
+        "200": { description: Bulk asset handover summary }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
 components:
   schemas:
     SharedNodeAccess:

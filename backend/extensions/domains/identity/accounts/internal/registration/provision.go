@@ -289,17 +289,22 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 	if err != nil {
 		return fail(api.SessionCredentialsFailed, err)
 	}
+	mustChangePassword := loginPolicy.RequirePasswordChangeOnAdminCreate
+	if in.MustChangePassword != nil {
+		mustChangePassword = *in.MustChangePassword
+	}
 	record := api.Credentials{
-		UUID:            accountID,
-		Email:           email,
-		EmailLower:      strings.ToLower(email),
-		Password:        hash,
-		Token:           rawToken,
-		Roles:           roles,
-		Factor:          "none",
-		Created:         now,
-		Edited:          now,
-		PasswordUpdated: now,
+		UUID:               accountID,
+		Email:              email,
+		EmailLower:         strings.ToLower(email),
+		Password:           hash,
+		Token:              rawToken,
+		Roles:              roles,
+		Factor:             "none",
+		Created:            now,
+		Edited:             now,
+		PasswordUpdated:    now,
+		MustChangePassword: mustChangePassword,
 	}
 	event.Object = audit.Ref("account", record.UUID)
 	var uid int64
@@ -367,14 +372,14 @@ func (s *Accounts) AdminCreateUser(ctx context.Context, in api.AdminCreateUserIn
 	}
 	if s.RoleAssigner != nil {
 		if roleErr := s.RoleAssigner.AssignInitialRoles(ctx, record.UUID, roles, now); roleErr != nil {
-			s.compensateAccount(ctx, record.UUID)
+			s.compensateProvisionedAccount(ctx, record.UUID)
 			event.Outcome = writeFailureOutcome(roleErr)
 			return fail(api.RegistrationPersistFailed, roleErr)
 		}
 	}
 	if len(teamIDs) > 0 && s.TeamAssigner != nil {
 		if teamErr := s.TeamAssigner.AssignAccountTeams(ctx, record.UUID, teamIDs, teamRole, in.ActorID, now); teamErr != nil {
-			s.compensateAccount(ctx, record.UUID)
+			s.compensateProvisionedAccount(ctx, record.UUID)
 			event.Outcome = writeFailureOutcome(teamErr)
 			return fail(api.RegistrationPersistFailed, teamErr)
 		}

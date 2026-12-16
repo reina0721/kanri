@@ -240,6 +240,18 @@ type spaceInvalidator interface {
 	InvalidateSpace(spaceID string)
 }
 
+// CountAccountLocks returns the number of active checkout locks currently held by accountID.
+func CountAccountLocks(ctx context.Context, handle datastore.Handle, accountID string) (int64, error) {
+	if accountID == "" || handle == nil {
+		return 0, nil
+	}
+	st, err := handle.Store()
+	if err != nil {
+		return 0, err
+	}
+	return st.Collection(colLocks).Count(ctx, datastore.Eq("holderId", accountID))
+}
+
 // ReleaseAccountLocks releases all checkout locks currently held by accountID and invalidates affected spaces.
 func ReleaseAccountLocks(ctx context.Context, handle datastore.Handle, checker api.Checker, accountID string) error {
 	if accountID == "" || handle == nil {

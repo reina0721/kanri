@@ -83,7 +83,11 @@
     "optional": "任意",
     "required": "必須",
     "copied": "コピーしました",
-    "selectAll": "すべて選択"
+    "selectAll": "すべて選択",
+    "close": "閉じる",
+    "copy": "コピー",
+    "error": "エラー",
+    "retry": "再試行"
   },
   "auth": {
     "signInTitle": "管理者ログイン",
@@ -119,7 +123,16 @@
     "insecureHttpBannerTitle": "平文 HTTP では Secure セッション Cookie を保存できません",
     "insecureHttpBannerDesc": "非ループバックの平文 HTTP で接続していますが、サーバーは Secure Cookie を強制しています。ブラウザがログイン Cookie を拒否するため、HTTPS（推奨）または localhost/SSH トンネルを使用するか、LAN・一時検証向けにバックエンドで --session-cookie-secure false（AUTH_SESSION_COOKIE_SECURE=false）を有効にしてください。",
     "sessionCookieRejected": "サーバー側でのサインインは成功しましたが、ブラウザにセッション Cookie が保存されませんでした。ブラウザの Cookie 設定、リバースプロキシのヘッダー、または --root-domain を確認してください。",
-    "sessionCookieRejectedInsecureHttp": "サーバー側でのサインインは成功しましたが、平文 HTTP のためブラウザが Secure セッション Cookie を拒否しました。HTTPS に切り替えるか、localhost SSH トンネル経由でアクセスするか、バックエンドで --session-cookie-secure false を指定してください。"
+    "sessionCookieRejectedInsecureHttp": "サーバー側でのサインインは成功しましたが、平文 HTTP のためブラウザが Secure セッション Cookie を拒否しました。HTTPS に切り替えるか、localhost SSH トンネル経由でアクセスするか、バックエンドで --session-cookie-secure false を指定してください。",
+    "passwordChangeRequired": {
+      "title": "パスワードの変更が必要です",
+      "desc": "続行する前に、管理者のポリシーに従い新しいパスワードを設定してください。",
+      "newPassword": "新しいパスワード",
+      "confirmPassword": "新しいパスワード（確認）",
+      "mismatch": "パスワードが一致しません。",
+      "submit": "パスワードを更新してサインインへ戻る",
+      "success": "パスワードを更新しました。新しいパスワードでサインインしてください。"
+    }
   },
   "dashboard": {
     "title": "ダッシュボード",
@@ -294,7 +307,17 @@
       "deletedAt": "論理削除日時",
       "scheduledPurgeAt": "完全削除予定",
       "deletionTitle": "アカウントの論理削除・物理削除",
-      "deletionDesc": "論理削除はアカウントをゴミ箱へ移動しセッションを即時切断します（後で復元可能）。物理削除は Sudo 認証が必要で、資格情報と個人データを不可逆的に消去します。"
+      "deletionDesc": "論理削除はアカウントをゴミ箱へ移動しセッションを即時切断します（後で復元可能）。物理削除は Sudo 認証が必要で、資格情報と個人データを不可逆的に消去します。",
+      "changeEmailTitle": "メールアドレス変更（Sudo必須）",
+      "currentEmail": "現在のメール",
+      "revokeSessionsOnEmail": "変更後に全セッションを失効させる",
+      "changeEmailBtn": "メールを更新",
+      "emailChanged": "メールアドレスを更新しました。",
+      "generatePassword": "自動生成",
+      "mustChangeOnNextLogin": "次回サインイン時にパスワード変更を必須にする",
+      "mustChangePasswordBadge": "パスワード変更待ち",
+      "revokeSessionTitle": "このセッションを失効（Sudo）",
+      "sessionRevoked": "セッションを失効しました。"
     },
     "csv": {
       "title": "従業員 CSV 一括インポート",
@@ -316,7 +339,8 @@
       "errPassword": "パスワードが8文字未満",
       "errDuplicateEmail": "CSV 内でメール重複",
       "errDuplicateUsername": "CSV 内でユーザー名重複",
-      "dropHint": ".csv ファイルをこの入力欄に直接ドラッグ＆ドロップすることもできます。"
+      "dropHint": ".csv ファイルをこの入力欄に直接ドラッグ＆ドロップすることもできます。",
+      "errTeamRequired": "現在のポリシーによりチームの指定が必須です"
     },
     "offboardWizard": {
       "title": "退職者オフボーディング · {{name}}",
@@ -328,7 +352,9 @@
         "teams": "すべての部署・プロジェクトグループから除外",
         "sync": "リンク済みデスクトップ同期クライアントをすべて失効",
         "pats": "すべてのパーソナルアクセストークン (PAT) を失効",
-        "acl": "すべてのスペース横断直接 ACL ルールを削除"
+        "acl": "すべてのスペース横断直接 ACL ルールを削除",
+        "transfer": "所有スペース・文書の移管",
+        "softDelete": "アカウントをゴミ箱へソフト削除"
       },
       "banDone": "アカウント停止・セッション失効完了",
       "teamsDone": "{{count}} チームから除外完了",
@@ -338,7 +364,15 @@
       "aclDone": "{{count}} 件の直接 ACL ルールを削除",
       "executeBtn": "オフボーディングを実行",
       "executing": "オフボーディング実行中...",
-      "partialWarning": "一部のステップでエラーが発生しました。上記の詳細を確認してください。"
+      "partialWarning": "一部のステップでエラーが発生しました。上記の詳細を確認してください。",
+      "defaultReason": "従業員退職に伴う権限回収",
+      "transferLabel": "所有スペース・文書の移管先（任意）",
+      "transferPlaceholder": "引き継ぎ先ユーザーを選択...",
+      "transferDone": "{{spaces}} スペース・{{nodes}} 件を移管しました",
+      "softDeleteLabel": "完了後にアカウントをゴミ箱へ移動（ソフト削除）",
+      "softDeleteDesc": "アカウントは保持期間に入り、期限前であれば復元できます。",
+      "softDeleteDone": "アカウントをゴミ箱に移動しました",
+      "retryFailed": "失敗したステップを再試行"
     },
     "mfaCol": "MFA 状態",
     "statusMfaEnabled": "MFA 有効",
@@ -384,7 +418,13 @@
       "exportSelectedDone": "選択した {{count}} 件のアカウントを CSV に出力しました",
       "softDeleteBtn": "一括論理削除",
       "softDeleteConfirmTitle": "選択アカウントを一括論理削除",
-      "softDeleteConfirmDesc": "選択した {{count}} 件のアカウントをゴミ箱へ移動しますか？セッションとトークンは即時失効しますが、後で復元できます。"
+      "softDeleteConfirmDesc": "選択した {{count}} 件のアカウントをゴミ箱へ移動しますか？セッションとトークンは即時失効しますが、後で復元できます。",
+      "muteBtn": "一括ミュート",
+      "muteConfirmTitle": "選択ユーザーを一括ミュート",
+      "muteConfirmDesc": "選択した {{count}} 名のユーザーをミュートしますか？解除または期限切れまで読み取り専用になります。",
+      "unmuteBtn": "一括ミュート解除",
+      "unmuteConfirmTitle": "選択ユーザーのミュート解除",
+      "unmuteConfirmDesc": "選択した {{count}} 名のユーザーの書き込み権限を復元しますか？"
     },
     "export": {
       "dialogTitle": "検証済みユーザー CSV エクスポート",
@@ -427,6 +467,98 @@
       "reasonPlaceholder": "コンプライアンスまたは退職処理の理由...",
       "confirmBtn": "アカウントを永久物理削除",
       "successToast": "アカウントを完全に物理削除しました"
+    },
+    "bulkRestore": {
+      "btn": "一括復元",
+      "confirmTitle": "選択アカウントを一括復元",
+      "confirmDesc": "選択した {{count}} 件のソフト削除済みアカウントを有効状態に復元しますか？"
+    },
+    "bulkPurge": {
+      "btn": "一括完全削除",
+      "title": "{{count}} 件のアカウントを完全削除",
+      "desc": "この操作は元に戻せません。認証情報・セッション・PAT・チーム所属・直接ACLが完全削除されます。下の影響評価を確認してください。",
+      "overLimit": "選択数（{{count}} 名）が一括完全削除の上限（{{max}}）を超えています。選択を減らすか security.login.adminBatchPurgeMaxUsers を調整してください。",
+      "confirmPhraseLabel": "完全削除を確認するため「{{phrase}}」と入力してください",
+      "confirmBtn": "{{count}} 名を完全削除"
+    },
+    "bulkResult": {
+      "summary": "成功 {{succeeded}} 件、失敗 {{failed}} 件。",
+      "succeededBadge": "成功 {{count}}",
+      "failedBadge": "失敗 {{count}}",
+      "code": "エラーコード",
+      "reason": "理由",
+      "selectFailed": "失敗行のみ選択して再試行"
+    },
+    "bulkTeams": {
+      "btn": "チーム一括割当",
+      "title": "{{count}} 名のユーザーにチームを一括割当",
+      "desc": "選択したユーザーの組織・部門の所属を一括で追加・削除・置換します。"
+    },
+    "filters": {
+      "teamPlaceholder": "チーム/部門で絞り込み...",
+      "includeSubteams": "サブチームを含む",
+      "rolePlaceholder": "すべてのロール",
+      "allRoles": "すべてのロール",
+      "datePlaceholder": "登録日時",
+      "dateAll": "全期間",
+      "date7d": "過去 7 日間",
+      "date30d": "過去 30 日間",
+      "date90d": "過去 90 日間",
+      "clearAll": "フィルターをクリア"
+    },
+    "impact": {
+      "title": "削除影響評価",
+      "loading": "ドメイン横断の資産と依存関係を確認中...",
+      "accountsCount": "{{count}} 件のアカウント",
+      "ownedSpaces": "所有スペース",
+      "ownedNodes": "所有ドキュメント",
+      "activeShares": "有効な共有",
+      "teams": "チーム所属",
+      "sessions": "セッション",
+      "pats": "PAT",
+      "syncClients": "同期端末",
+      "locks": "編集ロック",
+      "legalHoldSingle": "法的ホールドにより削除不可: {{reason}}",
+      "legalHoldBulk": "{{count}} 件が法的ホールド中のためスキップされます。",
+      "lastSuperAdmin": "最後の super_admin アカウントは削除できません。",
+      "memorialized": "追悼保護中のアカウントは解除後に完全削除してください。",
+      "handoverRecommended": "スペースまたはドキュメントを所有しています。削除前に所有権を移管してください。"
+    },
+    "pagination": {
+      "page": "ページ"
+    },
+    "recycleBin": {
+      "title": "アカウントごみ箱",
+      "loading": "保持ポリシーを読み込み中...",
+      "empty": "ごみ箱は空です。",
+      "totalBadge": "削除済み {{count}} 件",
+      "expiredBadge": "期限切れ {{count}} 件",
+      "expiringSoonBadge": "7日以内に期限切れ {{count}} 件",
+      "policyAuto": "保持期間: {{days}} 日間（期限切れ自動削除が有効）。",
+      "policyManual": "保持期間: {{days}} 日間（自動削除は無効・手動削除のみ）。",
+      "configurePolicy": "保持ポリシー設定",
+      "purgeExpiredBtn": "期限切れを一括削除 ({{count}})",
+      "purgeExpiredTitle": "期限切れアカウントを一括完全削除",
+      "purgeExpiredDesc": "保持期限を過ぎた {{count}} 件のアカウントを完全削除します。法的ホールド中はスキップされます。",
+      "confirmPhraseLabel": "確認のため「{{phrase}}」と入力してください",
+      "purgeExpiredConfirm": "期限切れを完全削除",
+      "expiredLabel": "期限切れ",
+      "daysLeft": "残り {{days}} 日"
+    },
+    "transfer": {
+      "action": "資産移管",
+      "title": "スペース・文書の所有権移管",
+      "desc": "{{user}} が所有するすべてのスペースとドキュメントを別の有効なユーザーへ移管します。",
+      "targetUser": "新しい所有者",
+      "targetPlaceholder": "移管先ユーザーを検索...",
+      "previousOwnerRole": "移管後の旧所有者の権限",
+      "keepNone": "権限を残さない",
+      "keepEditor": "編集者に降格",
+      "keepViewer": "閲覧者に降格",
+      "includeNodes": "所有するドキュメント/ファイルの帰属も同時に移管する",
+      "includeNodesHint": "ドキュメントの所有者メタデータを更新し孤立資産を防ぎます。",
+      "confirm": "所有権を移管",
+      "success": "{{spaces}} 件のスペースと {{nodes}} 件のドキュメントを移管しました。"
     }
   },
   "teams": {

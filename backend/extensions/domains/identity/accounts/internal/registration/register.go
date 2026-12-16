@@ -52,10 +52,11 @@ type Accounts struct {
 	Invitations  Invitations
 	Profiles     Profiles
 	Proofs       Proof
-	Router       datastore.Router
-	RuntimeCfg   runtimecfg.Reader
-	TeamAssigner TeamAssigner
-	RoleAssigner RoleAssigner
+	Router        datastore.Router
+	RuntimeCfg    runtimecfg.Reader
+	TeamAssigner  TeamAssigner
+	RoleAssigner  RoleAssigner
+	LifecycleExec api.LifecycleExecutor
 }
 
 func writeFailureOutcome(err error) audit.Outcome {

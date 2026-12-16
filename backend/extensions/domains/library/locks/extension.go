@@ -217,10 +217,21 @@ func RegisterCleanup(in CleanupInputs) error {
 	release := func(ctx context.Context, accountID string) error {
 		return store.ReleaseAccountLocks(ctx, handle, in.Checker, accountID)
 	}
+	inspect := func(ctx context.Context, accountID string) (content.AccountImpact, error) {
+		cnt, err := store.CountAccountLocks(ctx, handle, accountID)
+		if err != nil {
+			return content.AccountImpact{}, err
+		}
+		return content.AccountImpact{
+			Domain: "locks",
+			Counts: map[string]int64{"activeLocks": cnt},
+		}, nil
+	}
 	return in.Cleanup.AddCleanupHook(content.CleanupHook{
 		ID:               "locks",
 		OnSoftDelete:     release,
 		AnonymizeAccount: release,
 		PurgeAccount:     release,
+		InspectImpact:    inspect,
 	})
 }

@@ -168,9 +168,17 @@ type BootstrapStatusData struct {
 }
 
 type AdminPasswordResetData struct {
+	AccountID          string `json:"accountId"`
+	UID                int64  `json:"uid"`
+	Reset              bool   `json:"reset"`
+	SessionsRevoked    bool   `json:"sessionsRevoked"`
+	MustChangePassword bool   `json:"mustChangePassword"`
+}
+
+type AdminChangeEmailData struct {
 	AccountID       string `json:"accountId"`
 	UID             int64  `json:"uid"`
-	Reset           bool   `json:"reset"`
+	Email           string `json:"email"`
 	SessionsRevoked bool   `json:"sessionsRevoked"`
 }
 
@@ -189,6 +197,55 @@ type BulkUserFailureData struct {
 type BulkUserOpData struct {
 	SucceededUIDs []int64               `json:"succeededUids"`
 	Failed        []BulkUserFailureData `json:"failed"`
+}
+
+type RecycleBinSummaryData struct {
+	TotalSoftDeleted                  int64 `json:"totalSoftDeleted"`
+	ExpiredReadyToPurge               int64 `json:"expiredReadyToPurge"`
+	ExpiringWithin7Days               int64 `json:"expiringWithin7Days"`
+	RetentionDays                     int   `json:"retentionDays"`
+	AutoPurgeEnabled                  bool  `json:"autoPurgeEnabled"`
+	AllowAdminHardDelete              bool  `json:"allowAdminHardDelete"`
+	RequireSoftDeleteBeforeHardDelete bool  `json:"requireSoftDeleteBeforeHardDelete"`
+	BatchPurgeMaxUsers                int   `json:"batchPurgeMaxUsers"`
+}
+
+type PurgeExpiredRecycleBinData struct {
+	PurgedUIDs           []int64               `json:"purgedUids"`
+	SkippedLegalHoldUIDs []int64               `json:"skippedLegalHoldUids"`
+	Failed               []BulkUserFailureData `json:"failed"`
+	RemainingExpired     int64                 `json:"remainingExpired"`
+}
+
+type AccountDeleteImpactData struct {
+	AccountID        string                      `json:"accountId"`
+	UID              int64                       `json:"uid"`
+	Email            string                      `json:"email"`
+	Username         string                      `json:"username,omitempty"`
+	LifecycleState   string                      `json:"lifecycleState"`
+	IsSuperAdmin     bool                        `json:"isSuperAdmin"`
+	IsLastSuperAdmin bool                        `json:"isLastSuperAdmin"`
+	LegalHoldActive  bool                        `json:"legalHoldActive"`
+	LegalHoldReason  string                      `json:"legalHoldReason,omitempty"`
+	ActiveSessions   int64                       `json:"activeSessions"`
+	DomainCounts     map[string]map[string]int64 `json:"domainCounts"`
+	Blocks           []string                    `json:"blocks"`
+}
+
+type BulkDeleteImpactData struct {
+	TotalAccounts       int                       `json:"totalAccounts"`
+	LegalHoldCount      int                       `json:"legalHoldCount"`
+	LastSuperAdminCount int                       `json:"lastSuperAdminCount"`
+	MemorializedCount   int                       `json:"memorializedCount"`
+	ActiveSessions      int64                     `json:"activeSessions"`
+	OwnedSpaces         int64                     `json:"ownedSpaces"`
+	OwnedNodes          int64                     `json:"ownedNodes"`
+	ActiveShares        int64                     `json:"activeShares"`
+	TeamMemberships     int64                     `json:"teamMemberships"`
+	ActivePATs          int64                     `json:"activePats"`
+	SyncClients         int64                     `json:"syncClients"`
+	ActiveLocks         int64                     `json:"activeLocks"`
+	Items               []AccountDeleteImpactData `json:"items"`
 }
 
 func formatRFC3339Millis(ms int64) string {

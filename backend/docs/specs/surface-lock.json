@@ -657,6 +657,11 @@
       "unit": "domains.accounts.http"
     },
     {
+      "route": "GET /api/v1/admin/users/recycle-bin/summary",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
       "route": "GET /api/v1/admin/users/{accountId}/acl-audit",
       "leaf": "extensions/domains/access/acl",
       "unit": "domains.acl.http"
@@ -675,6 +680,11 @@
       "route": "GET /api/v1/admin/users/{uid}",
       "leaf": "extensions/domains/identity/profiles",
       "unit": "domains.profiles.http"
+    },
+    {
+      "route": "GET /api/v1/admin/users/{uid}/delete-impact",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
     },
     {
       "route": "GET /api/v1/admin/users/{uid}/roles",
@@ -1367,6 +1377,11 @@
       "unit": "domains.teams.http"
     },
     {
+      "route": "PATCH /api/v1/admin/users/{uid}/email",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
+    },
+    {
       "route": "PATCH /api/v1/admin/users/{uid}/profile",
       "leaf": "extensions/domains/identity/profiles",
       "unit": "domains.profiles.http"
@@ -1782,6 +1797,11 @@
       "unit": "domains.spaces.http"
     },
     {
+      "route": "POST /api/v1/admin/spaces/{spaceId}/transfer-owner",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
       "route": "POST /api/v1/admin/storage/bindings/preview",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
@@ -1892,6 +1912,11 @@
       "unit": "domains.teams.http"
     },
     {
+      "route": "POST /api/v1/admin/teams/users/bulk",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
       "route": "POST /api/v1/admin/teams/{teamId}/members/batch",
       "leaf": "extensions/domains/org/teams",
       "unit": "domains.teams.http"
@@ -1900,6 +1925,16 @@
       "route": "POST /api/v1/admin/users",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/admin/users/bulk-purge",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "POST /api/v1/admin/users/bulk-restore",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
     },
     {
       "route": "POST /api/v1/admin/users/bulk-restriction",
@@ -1915,6 +1950,21 @@
       "route": "POST /api/v1/admin/users/bulk-unlock",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.http"
+    },
+    {
+      "route": "POST /api/v1/admin/users/delete-impact",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "POST /api/v1/admin/users/recycle-bin/purge-expired",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "POST /api/v1/admin/users/{accountId}/transfer-assets",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
     },
     {
       "route": "POST /api/v1/admin/users/{uid}/2fa/reset",
@@ -2040,6 +2090,11 @@
       "route": "POST /api/v1/auth/passkey/login/finish",
       "leaf": "extensions/domains/identity/passkeys",
       "unit": "domains.passkeys.http"
+    },
+    {
+      "route": "POST /api/v1/auth/password-change-required",
+      "leaf": "extensions/domains/identity/accounts",
+      "unit": "domains.accounts.http"
     },
     {
       "route": "POST /api/v1/auth/password-reset",
@@ -2728,7 +2783,7 @@
     },
     {
       "leaf": "extensions/domains/identity/accounts",
-      "sha256": "e68494d818844d16f08e5787a4fd9c0e40f70647b68caa7858633d1869075823"
+      "sha256": "fb65189456e0a34f660ad49c04f88cdc0f2da5fb211424d843ffa25808fd6eae"
     },
     {
       "leaf": "extensions/domains/identity/federation",
@@ -2748,7 +2803,7 @@
     },
     {
       "leaf": "extensions/domains/identity/profiles",
-      "sha256": "1f3f407a3aa637f956054cb4b7aef3f181fcafdd31ae2a41f39b2c32ab4ed13f"
+      "sha256": "8f391da1b521beb22b574e22e044624ac746b7fdda7554c54338dfd0abb8a81e"
     },
     {
       "leaf": "extensions/domains/identity/rbac",
@@ -2772,11 +2827,11 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "0ed6b28c23f770e366b8ec022046f391981229e97f6708b07bb61ca7f87c59c8"
+      "sha256": "eefe57edfc24fc5c6b05b96667caa7a75d630dd99b18bb0cb34f11727764faa2"
     },
     {
       "leaf": "extensions/domains/org/teams",
-      "sha256": "023f87e4abfe61a4033d1c0e9f6ebe3292afdcc156a53305e563183b197ce88f"
+      "sha256": "93d72cf80dd7e706d1f3b61c19684b009be3ffa1de05a6203e4f94ed9b9e25b5"
     },
     {
       "leaf": "extensions/domains/preview/renderer",
@@ -4137,7 +4192,10 @@
         "memorialCommentPolicy",
         "memorialReason",
         "memorializedAt",
+        "mustChangePassword",
         "mutedUntil",
+        "passwordChangeExpiresAt",
+        "passwordChangeTokenHash",
         "passwordHashHash",
         "passwordHint",
         "passwordUpdateDateTime",

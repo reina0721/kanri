@@ -53,6 +53,9 @@ const (
 	AccountMemorialized
 	AccountFrozen
 	PasswordResetDisabled
+	EmailTaken
+	PasswordUnchanged
+	PasswordChangeTokenInvalid
 )
 
 type Change struct {

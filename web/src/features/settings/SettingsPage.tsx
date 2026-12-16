@@ -794,9 +794,11 @@ export function SettingsPage() {
                     <div className="min-w-0">
                       <p className="truncate font-medium text-foreground">{team.name}</p>
                       <p className="text-[11px] text-muted-foreground">
-                        {team.kind === 'department'
-                          ? t('settings.teamKindDepartment')
-                          : t('settings.teamKindGroup')}{' '}
+                        {team.kind === 'organization'
+                          ? t('settings.teamKindOrganization')
+                          : team.kind === 'department'
+                            ? t('settings.teamKindDepartment')
+                            : t('settings.teamKindGroup')}{' '}
                         · {t('settings.teamMembersCount', { count: team.memberCount })}
                       </p>
                     </div>

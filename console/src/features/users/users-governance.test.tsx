@@ -4,7 +4,10 @@ import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
 import type * as AdminAPI from '@/lib/admin-api'
 import i18n from '@/lib/i18n'
+import { useAuthStore } from '@/stores/auth-store'
 import { UsersPage } from './index'
+
+const initialAuth = useAuthStore.getInitialState()
 
 const mockListAdminUsers = vi.fn()
 const mockListRbacRoles = vi.fn()
@@ -19,6 +22,12 @@ const mockAdminRevokeSyncClient = vi.fn()
 const mockAdminRemoteWipeSyncClient = vi.fn()
 const mockAdminRevokeAllUserTokens = vi.fn()
 const mockRevokeAllUserDirectACL = vi.fn()
+const mockGetUserDeleteImpact = vi.fn()
+const mockGetBulkDeleteImpact = vi.fn()
+const mockGetRecycleBinSummary = vi.fn()
+const mockBulkRestoreUsers = vi.fn()
+const mockBulkPurgeUsers = vi.fn()
+const mockBulkMutateUsersTeams = vi.fn()
 
 vi.mock('@/components/console-header', () => ({
   ConsoleHeader: () => <header data-testid='mock-console-header' />,
@@ -41,6 +50,12 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
     adminRemoteWipeSyncClient: (...args: unknown[]) => mockAdminRemoteWipeSyncClient(...args),
     adminRevokeAllUserTokens: (...args: unknown[]) => mockAdminRevokeAllUserTokens(...args),
     revokeAllUserDirectACL: (...args: unknown[]) => mockRevokeAllUserDirectACL(...args),
+    getUserDeleteImpact: (...args: unknown[]) => mockGetUserDeleteImpact(...args),
+    getBulkDeleteImpact: (...args: unknown[]) => mockGetBulkDeleteImpact(...args),
+    getRecycleBinSummary: (...args: unknown[]) => mockGetRecycleBinSummary(...args),
+    bulkRestoreUsers: (...args: unknown[]) => mockBulkRestoreUsers(...args),
+    bulkPurgeUsers: (...args: unknown[]) => mockBulkPurgeUsers(...args),
+    bulkMutateUsersTeams: (...args: unknown[]) => mockBulkMutateUsersTeams(...args),
   }
 })
 
@@ -57,6 +72,47 @@ describe('UsersPage P0-2 Governance', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     await i18n.changeLanguage('en')
+    useAuthStore.setState({
+      ...initialAuth,
+      initialized: true,
+      isSuperAdmin: true,
+      bearerToken: 'sudo-gov-token',
+      profile: { accountId: 'admin-1', uid: 1, username: 'admin' },
+    })
+    mockGetUserDeleteImpact.mockResolvedValue({
+      uid: 1002,
+      accountId: 'acc-alice',
+      username: 'alice',
+      lifecycleState: 'active',
+      activeSessions: 1,
+      legalHoldActive: false,
+      isLastSuperAdmin: false,
+      domainCounts: { spaces: { ownedSpaces: 0, ownedNodes: 0, activeShares: 0 } },
+    })
+    mockGetBulkDeleteImpact.mockResolvedValue({
+      totalAccounts: 1,
+      legalHoldCount: 0,
+      lastSuperAdminCount: 0,
+      memorializedCount: 0,
+      activeSessions: 0,
+      ownedSpaces: 1,
+      ownedNodes: 3,
+      activeShares: 2,
+      teamMemberships: 1,
+      activePats: 0,
+      syncClients: 0,
+      activeLocks: 0,
+    })
+    mockGetRecycleBinSummary.mockResolvedValue({
+      totalSoftDeleted: 1,
+      expiredReadyToPurge: 1,
+      expiringWithin7Days: 0,
+      retentionDays: 30,
+      autoPurgeEnabled: false,
+      allowAdminHardDelete: true,
+      requireSoftDeleteBeforeHardDelete: false,
+      batchPurgeMaxUsers: 50,
+    })
     mockListAdminUsers.mockResolvedValue({
       items: [
         {
@@ -185,5 +241,65 @@ describe('UsersPage P0-2 Governance', () => {
     expect(mockAdminRemoteWipeSyncClient).toHaveBeenCalledWith('cli-1')
     expect(mockAdminRevokeAllUserTokens).toHaveBeenCalledWith('acc-alice')
     expect(mockRevokeAllUserDirectACL).toHaveBeenCalledWith('acc-alice')
+  })
+
+  it('supports Recycle Bin summary, bulk restore, and Sudo bulk purge with PURGE N confirmation', async () => {
+    mockListAdminUsers.mockImplementation(async (params?: { status?: string }) => {
+      if (params?.status === 'soft_deleted') {
+        return {
+          items: [
+            {
+              accountId: 'acc-del-1',
+              uid: 2001,
+              email: 'del1@kanri.local',
+              username: 'del1',
+              nickname: 'Deleted One',
+              roles: ['user'],
+              lifecycleState: 'soft_deleted',
+              deletedAt: '2026-01-01T00:00:00Z',
+              scheduledPurgeAt: '2026-01-31T00:00:00Z',
+            } satisfies AdminAPI.UserProfile,
+          ],
+          page: { page: 1, pageSize: 20, total: 1, hasMore: false },
+        }
+      }
+      return {
+        items: [],
+        page: { page: 1, pageSize: 20, total: 0, hasMore: false },
+      }
+    })
+    mockBulkRestoreUsers.mockResolvedValue({ succeededUids: [2001], failed: [] })
+    mockBulkPurgeUsers.mockResolvedValue({
+      succeededUids: [],
+      failed: [{ uid: 2001, code: 'accounts.legal_hold_active', message: 'Under legal hold' }],
+    })
+
+    const screen = await renderUsersPage()
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('users.statusSoftDeleted') }))
+    await expect.element(screen.getByTestId('recycle-bin-banner')).toBeVisible()
+    await expect.element(screen.getByTestId('user-row-del1')).toBeVisible()
+
+    // Select deleted user -> Recycle Bin bulk bar shows Bulk Restore & Bulk Purge
+    await userEvent.click(screen.getByTestId('user-select-del1'))
+    await expect.element(screen.getByTestId('users-bulk-restore-btn')).toBeVisible()
+    await expect.element(screen.getByTestId('users-bulk-purge-btn')).toBeVisible()
+
+    // Trigger Bulk Purge -> requires PURGE 1 phrase, shows impact card, surfaces partial failure dialog
+    await userEvent.click(screen.getByTestId('users-bulk-purge-btn'))
+    await expect.element(screen.getByTestId('users-bulk-purge-dialog')).toBeVisible()
+    await expect.element(screen.getByTestId('delete-impact-card')).toBeVisible()
+    await expect.element(screen.getByTestId('users-bulk-purge-confirm')).toBeDisabled()
+
+    await userEvent.fill(screen.getByTestId('users-bulk-purge-phrase'), 'PURGE 1')
+    await expect.element(screen.getByTestId('users-bulk-purge-confirm')).toBeEnabled()
+    await userEvent.click(screen.getByTestId('users-bulk-purge-confirm'))
+
+    expect(mockBulkPurgeUsers).toHaveBeenCalledWith('sudo-gov-token', {
+      uids: [2001],
+      confirmPhrase: 'PURGE 1',
+      reason: undefined,
+    })
+    await expect.element(screen.getByTestId('bulk-op-result-dialog')).toBeVisible()
+    await expect.element(screen.getByTestId('bulk-result-select-failed-btn')).toBeVisible()
   })
 })

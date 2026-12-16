@@ -67,7 +67,7 @@ func (s *Accounts) ChangeEmail(ctx context.Context, accountID string, in securit
 	if record.IsMemorialized() {
 		return security.Change{Code: security.AccountMemorialized, Disposition: fault.Rejected}
 	}
-	if record.IsDeactivating() || record.IsAnonymized() {
+	if record.IsDeactivating() || record.IsAnonymized() || record.IsSoftDeleted() {
 		return security.Change{Code: security.AccountFrozen, Disposition: fault.Rejected}
 	}
 	if !admission.AllowOrigin(ctx, s.Admission, admission.Credentials) {
@@ -133,7 +133,7 @@ func (s *Accounts) ChangePassword(ctx context.Context, accountID, currentSession
 	if account.IsMemorialized() {
 		return security.Change{Code: security.AccountMemorialized, Disposition: fault.Rejected}
 	}
-	if account.IsDeactivating() || account.IsAnonymized() {
+	if account.IsDeactivating() || account.IsAnonymized() || account.IsSoftDeleted() {
 		return security.Change{Code: security.AccountFrozen, Disposition: fault.Rejected}
 	}
 	if !admission.AllowOrigin(ctx, s.Admission, admission.Credentials) {
@@ -242,6 +242,21 @@ func (s *Accounts) RecoverPassword(ctx context.Context, in security.PasswordReco
 // AdminResetPassword lets an authorized administrator reset an employee password directly,
 // validating against security.login policy and optionally revoking all active sessions.
 func (s *Accounts) AdminResetPassword(ctx context.Context, actor access.Principal, uid int64, newPassword string, revokeSessions *bool) (accountID string, revoked bool, reply security.Change) {
+	accountID, revoked, _, reply = s.AdminResetPasswordWithOptions(ctx, actor, uid, newPassword, revokeSessions, nil)
+	return accountID, revoked, reply
+}
+
+type mustChangePasswordStore interface {
+	SetMustChangePassword(ctx context.Context, accountID string, required bool, now int64) error
+}
+
+type forcedPasswordTokenStore interface {
+	ByPasswordChangeToken(ctx context.Context, rawToken string, now int64) (api.Credentials, error)
+}
+
+// AdminResetPasswordWithOptions resets an employee password with optional session revocation
+// and optional forced-password-change-on-next-login flag.
+func (s *Accounts) AdminResetPasswordWithOptions(ctx context.Context, actor access.Principal, uid int64, newPassword string, revokeSessions, mustChangePassword *bool) (accountID string, revoked bool, mustChange bool, reply security.Change) {
 	event := audit.Event{
 		Action: audit.Define("accounts.admin.password_reset"),
 		Actor:  audit.UUID(actor.AccountID),
@@ -257,39 +272,52 @@ func (s *Accounts) AdminResetPassword(ctx context.Context, actor access.Principa
 		audit.Emit(ctx, s.Audit, event)
 	}()
 	if uid <= 0 || newPassword == "" {
-		return "", false, security.Change{Code: security.InvalidPasswordChange, Disposition: fault.Rejected}
+		return "", false, false, security.Change{Code: security.InvalidPasswordChange, Disposition: fault.Rejected}
 	}
 	if len(newPassword) > MaxPasswordBytes {
-		return "", false, security.Change{Code: security.PasswordTooLong, Disposition: fault.Rejected}
+		return "", false, false, security.Change{Code: security.PasswordTooLong, Disposition: fault.Rejected}
 	}
 	policy := LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
 	if s.RuntimeCfg != nil && !ValidatePasswordPolicy(newPassword, policy) {
-		return "", false, security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected}
+		return "", false, false, security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected}
 	}
 	lookupStore, ok := s.Store.(api.UIDAccountLookup)
 	if !ok {
-		return "", false, security.Change{Code: security.PasswordWriteFailed, Cause: errors.New("uid lookup unavailable")}
+		return "", false, false, security.Change{Code: security.PasswordWriteFailed, Cause: errors.New("uid lookup unavailable")}
 	}
 	account, err := lookupStore.ByUID(ctx, uid)
 	if err != nil {
-		return "", false, storeFailure(security.PasswordSessionUnavailable, err)
+		return "", false, false, storeFailure(security.PasswordSessionUnavailable, err)
 	}
 	if account.IsMemorialized() {
-		return account.UUID, false, security.Change{Code: security.AccountMemorialized, Disposition: fault.Rejected}
+		return account.UUID, false, false, security.Change{Code: security.AccountMemorialized, Disposition: fault.Rejected}
 	}
-	if account.IsAnonymized() {
-		return account.UUID, false, security.Change{Code: security.AccountFrozen, Disposition: fault.Rejected}
+	if account.IsAnonymized() || account.IsSoftDeleted() {
+		return account.UUID, false, false, security.Change{Code: security.AccountFrozen, Disposition: fault.Rejected}
 	}
 	passwords, releaseHash, err := s.Passwords.ReserveHash(ctx)
 	if err != nil {
-		return account.UUID, false, security.Change{Code: security.PasswordHashBusy, Cause: err}
+		return account.UUID, false, false, security.Change{Code: security.PasswordHashBusy, Cause: err}
 	}
 	defer releaseHash()
 	event.Outcome = audit.Unconfirmed
 	now := clock.Now(s.Clock).UnixMilli()
 	if err = s.rotatePassword(ctx, passwords, account, newPassword, now); err != nil {
 		event.Outcome = writeFailureOutcome(err)
-		return account.UUID, false, storeFailure(security.PasswordWriteFailed, err)
+		return account.UUID, false, false, storeFailure(security.PasswordWriteFailed, err)
+	}
+	shouldMustChange := policy.RequirePasswordChangeOnAdminReset
+	if mustChangePassword != nil {
+		shouldMustChange = *mustChangePassword
+	}
+	if shouldMustChange {
+		if mcStore, ok := s.Store.(mustChangePasswordStore); ok {
+			if err := mcStore.SetMustChangePassword(ctx, account.UUID, true, now); err != nil {
+				event.Outcome = writeFailureOutcome(err)
+				return account.UUID, false, false, storeFailure(security.PasswordWriteFailed, err)
+			}
+			mustChange = true
+		}
 	}
 	shouldRevoke := policy.AdminPasswordResetRevokeSessions
 	if revokeSessions != nil {
@@ -298,11 +326,153 @@ func (s *Accounts) AdminResetPassword(ctx context.Context, actor access.Principa
 	if shouldRevoke {
 		if err = s.Store.RevokeAllSessions(ctx, account.UUID, "", now); err != nil {
 			event.Outcome = writeFailureOutcome(err)
-			return account.UUID, false, storeFailure(security.PasswordWriteFailed, err)
+			return account.UUID, false, mustChange, storeFailure(security.PasswordWriteFailed, err)
 		}
 		revoked = true
 	}
-	return account.UUID, revoked, security.Change{Code: security.PasswordChanged}
+	return account.UUID, revoked, mustChange, security.Change{Code: security.PasswordChanged}
+}
+
+// AdminChangeEmail updates an employee's corporate email address after validating format,
+// uniqueness, and active lifecycle state, optionally revoking all sessions.
+func (s *Accounts) AdminChangeEmail(ctx context.Context, actor access.Principal, uid int64, newEmail string, revokeSessions *bool) (accountID, updatedEmail string, revoked bool, reply security.Change) {
+	event := audit.Event{
+		Action: audit.Define("accounts.admin.email_changed"),
+		Actor:  audit.UUID(actor.AccountID),
+		Object: audit.UID(uid),
+	}
+	defer func() {
+		if reply.Disposition == fault.NoFailure && reply.Cause != nil {
+			reply.Disposition = fault.Classify(reply.Cause)
+		}
+		if reply.Committed() || event.Outcome != audit.Unconfirmed {
+			event.Outcome = reply.AuditOutcome()
+		}
+		audit.Emit(ctx, s.Audit, event)
+	}()
+	trimmed := strings.TrimSpace(newEmail)
+	if uid <= 0 || !identifier.Email.MatchString(trimmed) {
+		return "", "", false, security.Change{Code: security.InvalidEmailChange, Disposition: fault.Rejected}
+	}
+	lookupStore, ok := s.Store.(api.UIDAccountLookup)
+	if !ok {
+		return "", "", false, security.Change{Code: security.EmailWriteFailed, Cause: errors.New("uid lookup unavailable")}
+	}
+	account, err := lookupStore.ByUID(ctx, uid)
+	if err != nil {
+		return "", "", false, storeFailure(security.EmailSessionUnavailable, err)
+	}
+	event.Object = audit.Ref("account", account.UUID)
+	if account.IsMemorialized() {
+		return account.UUID, "", false, security.Change{Code: security.AccountMemorialized, Disposition: fault.Rejected}
+	}
+	if account.IsDeactivating() || account.IsAnonymized() || account.IsSoftDeleted() {
+		return account.UUID, "", false, security.Change{Code: security.AccountFrozen, Disposition: fault.Rejected}
+	}
+	if strings.EqualFold(account.Email, trimmed) {
+		return account.UUID, "", false, security.Change{Code: security.EmailUnchanged, Disposition: fault.Rejected}
+	}
+	exists, err := s.Store.EmailExists(ctx, trimmed)
+	if err != nil {
+		return account.UUID, "", false, storeFailure(security.EmailWriteFailed, err)
+	}
+	if exists {
+		return account.UUID, "", false, security.Change{Code: security.EmailTaken, Disposition: fault.Rejected}
+	}
+	now := clock.Now(s.Clock).UnixMilli()
+	event.Outcome = audit.Unconfirmed
+	if err = s.Store.SetEmail(ctx, account, trimmed, now); err != nil {
+		if errors.Is(err, datastore.ErrDuplicateKey) {
+			event.Outcome = audit.Denied
+			return account.UUID, "", false, security.Change{Code: security.EmailTaken, Disposition: fault.Rejected}
+		}
+		event.Outcome = writeFailureOutcome(err)
+		return account.UUID, "", false, storeFailure(security.EmailWriteFailed, err)
+	}
+	shouldRevoke := true
+	if revokeSessions != nil {
+		shouldRevoke = *revokeSessions
+	}
+	if shouldRevoke {
+		if err = s.Store.RevokeAllSessions(ctx, account.UUID, "", now); err != nil {
+			event.Outcome = writeFailureOutcome(err)
+			return account.UUID, trimmed, false, storeFailure(security.EmailWriteFailed, err)
+		}
+		revoked = true
+	}
+	return account.UUID, trimmed, revoked, security.Change{Code: security.EmailChanged}
+}
+
+// CompleteForcedPasswordChange consumes a short-lived pwd_ token issued during login,
+// enforces password policy and non-reuse of the current password, clears mustChangePassword, and revokes old sessions.
+func (s *Accounts) CompleteForcedPasswordChange(ctx context.Context, changeToken, newPassword string) (reply security.Change) {
+	event := audit.Event{Action: audit.Define("accounts.password.forced_change")}
+	defer func() {
+		if reply.Disposition == fault.NoFailure && reply.Cause != nil {
+			reply.Disposition = fault.Classify(reply.Cause)
+		}
+		if reply.Committed() || event.Outcome != audit.Unconfirmed {
+			event.Outcome = reply.AuditOutcome()
+		}
+		audit.Emit(ctx, s.Audit, event)
+	}()
+	tok := strings.TrimSpace(changeToken)
+	if tok == "" || newPassword == "" {
+		return security.Change{Code: security.InvalidPasswordChange, Disposition: fault.Rejected}
+	}
+	if len(newPassword) > MaxPasswordBytes {
+		return security.Change{Code: security.PasswordTooLong, Disposition: fault.Rejected}
+	}
+	policy := LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	if s.RuntimeCfg != nil && !ValidatePasswordPolicy(newPassword, policy) {
+		return security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected}
+	}
+	if !admission.AllowOrigin(ctx, s.Admission, admission.Credentials) {
+		return security.Change{Code: security.PasswordOriginDenied, Disposition: fault.Rejected}
+	}
+	tokStore, ok := s.Store.(forcedPasswordTokenStore)
+	if !ok {
+		return security.Change{Code: security.PasswordWriteFailed, Cause: errors.New("forced password change store unavailable")}
+	}
+	now := clock.Now(s.Clock).UnixMilli()
+	account, err := tokStore.ByPasswordChangeToken(ctx, tok, now)
+	if err != nil {
+		if api.IsMissing(err) {
+			return security.Change{Code: security.PasswordChangeTokenInvalid, Disposition: fault.Rejected}
+		}
+		return storeFailure(security.PasswordWriteFailed, err)
+	}
+	event.Actor = audit.UUID(account.UUID)
+	event.Object = audit.Ref("account", account.UUID)
+	if account.IsMemorialized() {
+		return security.Change{Code: security.AccountMemorialized, Disposition: fault.Rejected}
+	}
+	if account.IsDeactivating() || account.IsAnonymized() || account.IsSoftDeleted() {
+		return security.Change{Code: security.AccountFrozen, Disposition: fault.Rejected}
+	}
+	release, allowed, retryAfter := admission.BeginWithRetry(ctx, s.Admission, admission.Credentials, admission.VerifiedUUID(account.UUID))
+	if !allowed {
+		return security.Change{Code: security.PasswordRateLimited, Disposition: fault.Rejected, RetryAfterSeconds: retryAfter}
+	}
+	defer release()
+	passwords, releaseHash, err := s.Passwords.ReserveHash(ctx)
+	if err != nil {
+		return security.Change{Code: security.PasswordHashBusy, Cause: err}
+	}
+	defer releaseHash()
+	if err := passwords.Compare(ctx, account.Password, newPassword); err == nil {
+		return security.Change{Code: security.PasswordUnchanged, Disposition: fault.Rejected}
+	}
+	event.Outcome = audit.Unconfirmed
+	if err := s.rotatePassword(ctx, passwords, account, newPassword, now); err != nil {
+		event.Outcome = writeFailureOutcome(err)
+		return storeFailure(security.PasswordWriteFailed, err)
+	}
+	if err := s.Store.RevokeAllSessions(ctx, account.UUID, "", now); err != nil {
+		event.Outcome = writeFailureOutcome(err)
+		return storeFailure(security.PasswordWriteFailed, err)
+	}
+	return security.Change{Code: security.PasswordChanged}
 }
 
 func (s *Accounts) rotatePassword(ctx context.Context, passwords *Passwords, account api.Credentials, newPassword string, now int64) error {

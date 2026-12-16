@@ -1163,6 +1163,276 @@ func (s *Store) CleanupAccount(ctx context.Context, accountID string, now int64)
 	return nil
 }
 
+// ListTeamMemberAccountIDs returns deduplicated account IDs belonging to teamID
+// (and optionally all descendant teams via ancestorTeamIds).
+func (s *Store) ListTeamMemberAccountIDs(ctx context.Context, teamID string, includeDescendants bool) ([]string, error) {
+	tid := strings.TrimSpace(teamID)
+	if tid == "" {
+		return nil, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return nil, err
+	}
+	targetTeamIDs := []string{tid}
+	if includeDescendants {
+		descRows, err := datastore.FindAll[struct {
+			TeamID string `ds:"teamId"`
+		}](
+			ctx,
+			st.Collection(colTeams),
+			datastore.ArrayContains("ancestorTeamIds", tid),
+			datastore.WithProjection("teamId"),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range descRows {
+			if r.TeamID != "" && !slices.Contains(targetTeamIDs, r.TeamID) {
+				targetTeamIDs = append(targetTeamIDs, r.TeamID)
+			}
+		}
+	}
+	memberRows, err := datastore.FindAll[struct {
+		AccountID string `ds:"accountId"`
+	}](
+		ctx,
+		st.Collection(colTeamMembers),
+		datastore.In("teamId", targetTeamIDs...),
+		datastore.WithProjection("accountId"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, len(memberRows))
+	out := make([]string, 0, len(memberRows))
+	for _, r := range memberRows {
+		if r.AccountID == "" {
+			continue
+		}
+		if _, dup := seen[r.AccountID]; dup {
+			continue
+		}
+		seen[r.AccountID] = struct{}{}
+		out = append(out, r.AccountID)
+	}
+	return out, nil
+}
+
+// CountAccountTeams returns the number of direct team/department/organization memberships for an account.
+func (s *Store) CountAccountTeams(ctx context.Context, accountID string) (int64, error) {
+	if strings.TrimSpace(accountID) == "" {
+		return 0, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return 0, err
+	}
+	return st.Collection(colTeamMembers).Count(ctx, datastore.Eq("accountId", accountID))
+}
+
+// BulkMutateUsersTeams applies add/remove/replace team membership updates across a bounded list of accounts.
+func (s *Store) BulkMutateUsersTeams(ctx context.Context, in api.BulkUsersTeamsInput) (api.BulkUsersTeamsResult, error) {
+	mode := strings.ToLower(strings.TrimSpace(in.Mode))
+	switch mode {
+	case "add", "remove", "replace":
+	default:
+		return api.BulkUsersTeamsResult{}, api.ErrInvalidInput
+	}
+	role := strings.ToLower(strings.TrimSpace(in.Role))
+	if role == "" {
+		role = api.RoleMember
+	}
+	if !teams.ValidRole(role) {
+		return api.BulkUsersTeamsResult{}, api.ErrInvalidInput
+	}
+	accounts := make([]string, 0, len(in.AccountIDs))
+	for _, raw := range in.AccountIDs {
+		id := strings.TrimSpace(raw)
+		if id != "" && !slices.Contains(accounts, id) {
+			accounts = append(accounts, id)
+		}
+	}
+	if len(accounts) == 0 || len(accounts) > 200 {
+		return api.BulkUsersTeamsResult{}, api.ErrInvalidInput
+	}
+	teamIDs := make([]string, 0, len(in.TeamIDs))
+	for _, raw := range in.TeamIDs {
+		id := strings.TrimSpace(raw)
+		if id != "" && !slices.Contains(teamIDs, id) {
+			teamIDs = append(teamIDs, id)
+		}
+	}
+	if (mode != "replace" && len(teamIDs) == 0) || len(teamIDs) > 50 {
+		return api.BulkUsersTeamsResult{}, api.ErrInvalidInput
+	}
+	if len(teamIDs) > 0 {
+		validated, err := s.ValidateTeamsExist(ctx, teamIDs)
+		if err != nil {
+			return api.BulkUsersTeamsResult{}, err
+		}
+		teamIDs = validated
+	}
+	st, err := s.store()
+	if err != nil {
+		return api.BulkUsersTeamsResult{}, err
+	}
+	res := api.BulkUsersTeamsResult{
+		SucceededAccountIDs: make([]string, 0, len(accounts)),
+		Failed:              []api.BulkUsersTeamsFailure{},
+	}
+	wantSet := make(map[string]struct{}, len(teamIDs))
+	for _, tid := range teamIDs {
+		wantSet[tid] = struct{}{}
+	}
+	txErr := st.WithinTx(ctx, func(txCtx context.Context) error {
+		membersCol := st.Collection(colTeamMembers)
+		teamsCol := st.Collection(colTeams)
+		existing, err := datastore.FindAll[memberDoc](
+			txCtx,
+			membersCol,
+			datastore.In("accountId", accounts...),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return err
+		}
+		existingByAcc := make(map[string]map[string]struct{}, len(accounts))
+		for _, m := range existing {
+			if existingByAcc[m.AccountID] == nil {
+				existingByAcc[m.AccountID] = make(map[string]struct{})
+			}
+			existingByAcc[m.AccountID][m.TeamID] = struct{}{}
+		}
+
+		teamDelta := make(map[string]int64)
+		switch mode {
+		case "add":
+			var toInsert []any
+			for _, accID := range accounts {
+				have := existingByAcc[accID]
+				for _, tid := range teamIDs {
+					if _, ok := have[tid]; ok {
+						continue
+					}
+					toInsert = append(toInsert, memberDoc{
+						TeamID:    tid,
+						AccountID: accID,
+						Role:      role,
+						AddedBy:   in.ActorID,
+						AddedAt:   in.Now,
+					})
+					teamDelta[tid]++
+				}
+			}
+			if len(toInsert) > 0 {
+				if err := datastore.InsertBatch(txCtx, st, colTeamMembers, toInsert); err != nil {
+					return err
+				}
+			}
+		case "remove":
+			hasAny := false
+			for _, m := range existing {
+				if _, match := wantSet[m.TeamID]; match {
+					teamDelta[m.TeamID]--
+					hasAny = true
+				}
+			}
+			if hasAny {
+				if _, err := membersCol.DeleteMany(
+					txCtx,
+					datastore.And(datastore.In("accountId", accounts...), datastore.In("teamId", teamIDs...)),
+				); err != nil {
+					return err
+				}
+			}
+		case "replace":
+			hasDeletes := false
+			for _, m := range existing {
+				if _, keep := wantSet[m.TeamID]; !keep {
+					teamDelta[m.TeamID]--
+					hasDeletes = true
+				}
+			}
+			if hasDeletes {
+				delFilter := datastore.In("accountId", accounts...)
+				if len(teamIDs) > 0 {
+					delFilter = datastore.And(delFilter, datastore.Nin("teamId", teamIDs...))
+				}
+				if _, err := membersCol.DeleteMany(txCtx, delFilter); err != nil {
+					return err
+				}
+			}
+			var toInsert []any
+			for _, accID := range accounts {
+				have := existingByAcc[accID]
+				for _, tid := range teamIDs {
+					if _, ok := have[tid]; ok {
+						continue
+					}
+					toInsert = append(toInsert, memberDoc{
+						TeamID:    tid,
+						AccountID: accID,
+						Role:      role,
+						AddedBy:   in.ActorID,
+						AddedAt:   in.Now,
+					})
+					teamDelta[tid]++
+				}
+			}
+			if len(toInsert) > 0 {
+				if err := datastore.InsertBatch(txCtx, st, colTeamMembers, toInsert); err != nil {
+					return err
+				}
+			}
+		}
+
+		// Group teams by identical non-zero delta so memberCount updates stay bounded by distinct deltas.
+		byDelta := make(map[int64][]string)
+		for tid, delta := range teamDelta {
+			if delta != 0 {
+				byDelta[delta] = append(byDelta[delta], tid)
+			}
+		}
+		for delta, tids := range byDelta {
+			// rtt-guard:bounded distinct non-zero deltas <= min(len(teamIDs), 50)
+			if _, err := teamsCol.UpdateMany(
+				txCtx,
+				datastore.In("teamId", tids...),
+				datastore.NewUpdate().Inc("memberCount", delta).Set("updatedAt", in.Now),
+			); err != nil {
+				return err
+			}
+		}
+		if len(byDelta) > 0 {
+			// Clamp any negative counter defensively in one query.
+			_, _ = teamsCol.UpdateMany(
+				txCtx,
+				datastore.Lt("memberCount", int64(0)),
+				datastore.NewUpdate().Set("memberCount", int64(0)),
+			)
+		}
+		return s.bumpEpoch(txCtx, st)
+	})
+	if txErr != nil {
+		for _, accountID := range accounts {
+			res.Failed = append(res.Failed, api.BulkUsersTeamsFailure{
+				AccountID: accountID,
+				Code:      "teams.unavailable",
+				Message:   "failed to update team memberships",
+			})
+		}
+		return res, nil
+	}
+	for _, accountID := range accounts {
+		s.invalidateCache(accountID)
+		res.SucceededAccountIDs = append(res.SucceededAccountIDs, accountID)
+	}
+	return res, nil
+}
+
 // RemoveAllMembershipsForAccount removes an employee from all teams atomically and returns how many memberships were removed.
 func (s *Store) RemoveAllMembershipsForAccount(ctx context.Context, accountID string, now int64) (int64, error) {
 	accountID = strings.TrimSpace(accountID)

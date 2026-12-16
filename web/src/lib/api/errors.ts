@@ -106,6 +106,48 @@ export function mapApiError(
         status: err.status,
       }
     }
+    if (err.code === 'accounts.account_banned') {
+      return {
+        message: i18next.t('errors.accountBanned', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'accounts.account_locked') {
+      return {
+        message: i18next.t('errors.accountLocked', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'accounts.account_deactivating') {
+      return {
+        message: i18next.t('errors.accountDeactivating', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'accounts.account_memorialized') {
+      return {
+        message: i18next.t('errors.accountMemorialized', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'accounts.password_change_required') {
+      return {
+        message: i18next.t('errors.passwordChangeRequired', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'accounts.password_unchanged') {
+      return {
+        message: i18next.t('errors.passwordUnchanged', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
     if (err.code === 'feedback.disabled') {
       return {
         message: i18next.t('errors.feedbackDisabled', { ns: 'kanri', defaultValue: err.message || defaultMsg }),

@@ -82,6 +82,9 @@ type document struct {
 	CleanupCompletedAt      *int64   `ds:"cleanupCompletedAt,omitempty"`
 	FailedLoginCount        int      `ds:"failedLoginCount,omitempty"`
 	LockedUntil             *int64   `ds:"lockedUntil,omitempty"`
+	MustChangePassword      bool     `ds:"mustChangePassword,omitempty"`
+	PasswordChangeTokenHash string   `ds:"passwordChangeTokenHash,omitempty"`
+	PasswordChangeExpiresAt *int64   `ds:"passwordChangeExpiresAt,omitempty"`
 }
 
 type Store struct {

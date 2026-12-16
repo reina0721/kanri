@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"crypto/subtle"
 	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
 )
 
 func (s *Store) Logout(ctx context.Context, uuid, token, newToken, hint string, now int64) error {
@@ -69,9 +71,84 @@ func (s *Store) SetEmail(ctx context.Context, previous api.Credentials, email st
 func (s *Store) SetPassword(ctx context.Context, previous api.Credentials, password, token, _ string, now int64) error {
 	return s.changeCredentials(ctx, previous,
 		datastore.NewUpdate().
-			Inc("factorRevision", 1).Unset("enrollmentTokenHash").Unset("enrollmentExpiresAt").Set("passwordHashHash", password).
+			Inc("factorRevision", 1).Unset("enrollmentTokenHash").Unset("enrollmentExpiresAt").
+			Unset("mustChangePassword").Unset("passwordChangeTokenHash").Unset("passwordChangeExpiresAt").
+			Set("passwordHashHash", password).
 			Set("token", token).
 			Set("passwordUpdateDateTime", now).
 			Set("editDateTime", now),
 	)
+}
+
+// SetMustChangePassword toggles the forced-password-change flag on an account.
+func (s *Store) SetMustChangePassword(ctx context.Context, accountID string, required bool, now int64) error {
+	if strings.TrimSpace(accountID) == "" {
+		return absentAccount{datastore.ErrNotFound}
+	}
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return err
+	}
+	upd := datastore.NewUpdate().Set("editDateTime", now).Unset("passwordChangeTokenHash").Unset("passwordChangeExpiresAt")
+	if required {
+		upd = upd.Set("mustChangePassword", true)
+	} else {
+		upd = upd.Unset("mustChangePassword")
+	}
+	matched, err := col.UpdateOne(ctx, datastore.Eq("UUID", accountID), upd)
+	if err == nil && matched != 1 {
+		return absentAccount{datastore.ErrNotFound}
+	}
+	return err
+}
+
+// IssuePasswordChangeToken stores a hashed short-lived token scoped exclusively to forced password rotation.
+func (s *Store) IssuePasswordChangeToken(ctx context.Context, accountID, rawToken string, expiresAt int64) error {
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return err
+	}
+	matched, err := col.UpdateOne(ctx,
+		datastore.And(
+			datastore.Eq("UUID", accountID),
+			datastore.Nin("lifecycleState", "soft_deleted", "anonymized", "memorialized", "deactivating"),
+		),
+		datastore.NewUpdate().
+			Set("passwordChangeTokenHash", credentials.HashSessionToken(rawToken)).
+			Set("passwordChangeExpiresAt", expiresAt),
+	)
+	if err == nil && matched != 1 {
+		return absentAccount{datastore.ErrNotFound}
+	}
+	return err
+}
+
+// ByPasswordChangeToken validates a pwd_<accountId>.<secret> token in constant time and returns the account.
+func (s *Store) ByPasswordChangeToken(ctx context.Context, rawToken string, now int64) (api.Credentials, error) {
+	if !strings.HasPrefix(rawToken, "pwd_") {
+		return api.Credentials{}, absentAccount{datastore.ErrNotFound}
+	}
+	rest := strings.TrimPrefix(rawToken, "pwd_")
+	dot := strings.IndexByte(rest, '.')
+	if dot <= 0 || dot >= len(rest)-1 {
+		return api.Credentials{}, absentAccount{datastore.ErrNotFound}
+	}
+	accountID := rest[:dot]
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return api.Credentials{}, err
+	}
+	var doc document
+	found, err := col.FindOne(ctx, datastore.Eq("UUID", accountID), &doc, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return api.Credentials{}, err
+	}
+	if !found || doc.PasswordChangeTokenHash == "" || doc.PasswordChangeExpiresAt == nil || *doc.PasswordChangeExpiresAt <= now {
+		return api.Credentials{}, absentAccount{datastore.ErrNotFound}
+	}
+	want := credentials.HashSessionToken(rawToken)
+	if subtle.ConstantTimeCompare([]byte(doc.PasswordChangeTokenHash), []byte(want)) != 1 {
+		return api.Credentials{}, absentAccount{datastore.ErrNotFound}
+	}
+	return api.Credentials(doc), nil
 }

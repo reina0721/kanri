@@ -62,6 +62,18 @@ func Schemas() []datastore.SchemaSpec {
 					Name: "idx_user_auths_locked_until",
 					Keys: []datastore.IndexKey{{Field: "lockedUntil", KeyType: datastore.ValueNumber}},
 				},
+				{
+					Name:     "idx_user_auths_roles",
+					Keys:     []datastore.IndexKey{{Field: "roles"}},
+					Multikey: true,
+				},
+				{
+					Name: "idx_user_auths_lifecycle_deleted_at",
+					Keys: []datastore.IndexKey{
+						{Field: "lifecycleState"},
+						{Field: "deletedAt", Desc: true, KeyType: datastore.ValueNumber},
+					},
+				},
 			},
 		},
 		{

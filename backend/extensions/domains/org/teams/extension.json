@@ -136,6 +136,7 @@
             "PUT /api/v1/admin/teams/{teamId}/members/{accountId}",
             "DELETE /api/v1/admin/teams/{teamId}/members/{accountId}",
             "POST /api/v1/admin/teams/{teamId}/members/batch",
+            "POST /api/v1/admin/teams/users/bulk",
             "GET /api/v1/admin/users/{accountId}/teams",
             "DELETE /api/v1/admin/users/{accountId}/teams"
           ]

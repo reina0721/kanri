@@ -83,7 +83,11 @@
     "optional": "可选",
     "required": "必填",
     "copied": "已复制",
-    "selectAll": "全选"
+    "selectAll": "全选",
+    "close": "关闭",
+    "copy": "复制",
+    "error": "加载失败",
+    "retry": "重试"
   },
   "auth": {
     "signInTitle": "管理员登录",
@@ -119,7 +123,16 @@
     "insecureHttpBannerTitle": "非回环明文 HTTP 下无法保存安全会话 Cookie",
     "insecureHttpBannerDesc": "当前通过非本机明文 HTTP 访问，但后端强制签发 Secure Cookie，浏览器将拒收登录态。推荐改用 HTTPS 或通过 localhost / SSH 隧道访问；纯内网或临时 HTTP 试跑请在后端显式启用 --session-cookie-secure false（AUTH_SESSION_COOKIE_SECURE=false）。",
     "sessionCookieRejected": "服务端登录已通过，但浏览器未保存会话 Cookie。请检查浏览器 Cookie 策略、反向代理转发头或 --root-domain 配置。",
-    "sessionCookieRejectedInsecureHttp": "服务端登录已通过，但浏览器在非回环明文 HTTP 下拒收了 Secure 会话 Cookie。请改用 HTTPS、通过 localhost SSH 隧道访问，或在纯内网/临时环境下为后端开启 --session-cookie-secure false。"
+    "sessionCookieRejectedInsecureHttp": "服务端登录已通过，但浏览器在非回环明文 HTTP 下拒收了 Secure 会话 Cookie。请改用 HTTPS、通过 localhost SSH 隧道访问，或在纯内网/临时环境下为后端开启 --session-cookie-secure false。",
+    "passwordChangeRequired": {
+      "title": "需要修改初始密码",
+      "desc": "管理员要求您在继续使用前设置一个新的登录密码。",
+      "newPassword": "新密码",
+      "confirmPassword": "确认新密码",
+      "mismatch": "两次输入的密码不一致。",
+      "submit": "更新密码并返回登录",
+      "success": "密码已更新，请使用新密码重新登录。"
+    }
   },
   "dashboard": {
     "title": "总览仪表盘",
@@ -294,7 +307,17 @@
       "deletedAt": "软删除时间",
       "scheduledPurgeAt": "计划清理时间",
       "deletionTitle": "账号软删除与彻底清除",
-      "deletionDesc": "软删除会将账号移入回收站并立即断开其在线会话，后续可恢复；永久硬删除需二次高权限验证，将不可逆地物理清除账号凭据与个人数据。"
+      "deletionDesc": "软删除会将账号移入回收站并立即断开其在线会话，后续可恢复；永久硬删除需二次高权限验证，将不可逆地物理清除账号凭据与个人数据。",
+      "changeEmailTitle": "修改账号邮箱（需高权限解锁）",
+      "currentEmail": "当前邮箱",
+      "revokeSessionsOnEmail": "修改邮箱后强制下线全部活跃会话",
+      "changeEmailBtn": "更新邮箱",
+      "emailChanged": "账号邮箱已更新。",
+      "generatePassword": "随机生成",
+      "mustChangeOnNextLogin": "要求用户下次登录时强制修改密码",
+      "mustChangePasswordBadge": "待改密",
+      "revokeSessionTitle": "注销此会话（需高权限解锁）",
+      "sessionRevoked": "已注销该会话。"
     },
     "csv": {
       "title": "批量导入员工 (CSV)",
@@ -316,7 +339,8 @@
       "errPassword": "密码少于 8 位",
       "errDuplicateEmail": "CSV 内邮箱重复",
       "errDuplicateUsername": "CSV 内用户名重复",
-      "dropHint": "也可以将 .csv 文件直接拖拽到此输入框中导入。"
+      "dropHint": "也可以将 .csv 文件直接拖拽到此输入框中导入。",
+      "errTeamRequired": "当前策略要求必须填写至少一个所属组织/部门"
     },
     "offboardWizard": {
       "title": "员工离职安全回收 · {{name}}",
@@ -328,7 +352,9 @@
         "teams": "从所有部门与项目组中移除",
         "sync": "吊销全部已绑定的桌面同步客户端",
         "pats": "吊销全部个人访问令牌 (PAT)",
-        "acl": "清空全部跨空间直授 ACL 规则"
+        "acl": "清空全部跨空间直授 ACL 规则",
+        "transfer": "交接名下仓库与文档资产",
+        "softDelete": "软删除账号并移入回收站"
       },
       "banDone": "账号已封禁并下线全部会话",
       "teamsDone": "已移出 {{count}} 个部门/组",
@@ -338,7 +364,15 @@
       "aclDone": "已清理 {{count}} 条直授 ACL 规则",
       "executeBtn": "立即执行离职回收",
       "executing": "正在执行离职回收...",
-      "partialWarning": "离职回收已结束，但部分步骤出现错误，请检查上方详情。"
+      "partialWarning": "离职回收已结束，但部分步骤出现错误，请检查上方详情。",
+      "defaultReason": "员工离职权限回收",
+      "transferLabel": "名下仓库与文档资产交接给（可选）",
+      "transferPlaceholder": "搜索并选择交接人...",
+      "transferDone": "已交接 {{spaces}} 个仓库与 {{nodes}} 个文档/文件",
+      "softDeleteLabel": "完成后将账号移入回收站（软删除）",
+      "softDeleteDesc": "账号将进入回收站保留期，到期前仍可一键恢复。",
+      "softDeleteDone": "账号已移入回收站",
+      "retryFailed": "仅重试失败步骤"
     },
     "mfaCol": "MFA 状态",
     "statusMfaEnabled": "已启用 MFA",
@@ -384,7 +418,13 @@
       "exportSelectedDone": "已导出 {{count}} 个已选账号为 CSV",
       "softDeleteBtn": "批量软删除",
       "softDeleteConfirmTitle": "批量软删除已选账号",
-      "softDeleteConfirmDesc": "确定将已选的 {{count}} 个账号移入回收站吗？其在线会话与令牌将立即失效，但后续仍可从回收站恢复。"
+      "softDeleteConfirmDesc": "确定将已选的 {{count}} 个账号移入回收站吗？其在线会话与令牌将立即失效，但后续仍可从回收站恢复。",
+      "muteBtn": "批量禁言",
+      "muteConfirmTitle": "批量禁言所选用户",
+      "muteConfirmDesc": "确认禁言所选的 {{count}} 名用户？禁言期间仅可只读访问。",
+      "unmuteBtn": "批量解禁言",
+      "unmuteConfirmTitle": "批量解除禁言",
+      "unmuteConfirmDesc": "确认恢复所选 {{count}} 名用户的正常发言与编辑权限？"
     },
     "export": {
       "dialogTitle": "导出可信校验用户 CSV",
@@ -427,6 +467,98 @@
       "reasonPlaceholder": "填写合规或离职彻底清理原因...",
       "confirmBtn": "永久物理清除账号",
       "successToast": "账号已彻底物理删除"
+    },
+    "bulkRestore": {
+      "btn": "批量恢复",
+      "confirmTitle": "批量恢复回收站账号",
+      "confirmDesc": "确认将所选的 {{count}} 个已软删除账号恢复为正常状态？"
+    },
+    "bulkPurge": {
+      "btn": "批量彻底删除",
+      "title": "永久彻底删除 {{count}} 个账号",
+      "desc": "此操作不可逆，将彻底清除账号凭据、会话、PAT、组织成员关系与直连权限规则，并保留匿名化审计记录。请先核对下方影响评估。",
+      "overLimit": "已选择 {{count}} 名用户，超过当前批量彻底删除上限（{{max}}）。请减少选择数量或在运行配置中调整 security.login.adminBatchPurgeMaxUsers。",
+      "confirmPhraseLabel": "请输入「{{phrase}}」以确认永久删除",
+      "confirmBtn": "确认永久删除 {{count}} 名用户"
+    },
+    "bulkResult": {
+      "summary": "成功 {{succeeded}} 项，失败 {{failed}} 项。",
+      "succeededBadge": "成功 {{count}}",
+      "failedBadge": "失败 {{count}}",
+      "code": "错误码",
+      "reason": "失败原因",
+      "selectFailed": "仅选中失败行重试"
+    },
+    "bulkTeams": {
+      "btn": "批量分配组织/部门",
+      "title": "为 {{count}} 名用户批量调整组织/部门",
+      "desc": "为所选用户批量新增、移除或全量替换所属组织与部门。"
+    },
+    "filters": {
+      "teamPlaceholder": "按组织/部门筛选...",
+      "includeSubteams": "含子部门",
+      "rolePlaceholder": "全部角色",
+      "allRoles": "全部角色",
+      "datePlaceholder": "注册时间",
+      "dateAll": "不限注册时间",
+      "date7d": "近 7 天注册",
+      "date30d": "近 30 天注册",
+      "date90d": "近 90 天注册",
+      "clearAll": "清空筛选"
+    },
+    "impact": {
+      "title": "删除影响面评估",
+      "loading": "正在扫描跨领域资产与依赖关系...",
+      "accountsCount": "{{count}} 个账号",
+      "ownedSpaces": "名下仓库",
+      "ownedNodes": "名下文档/文件",
+      "activeShares": "有效外链",
+      "teams": "所属组织",
+      "sessions": "活跃会话",
+      "pats": "个人令牌",
+      "syncClients": "同步终端",
+      "locks": "文档锁",
+      "legalHoldSingle": "受法务保全锁定，无法删除：{{reason}}",
+      "legalHoldBulk": "其中 {{count}} 个账号处于法务保全状态，将被自动跳过。",
+      "lastSuperAdmin": "无法删除系统最后一个超级管理员（super_admin）账号。",
+      "memorialized": "处于纪念保护状态的账号需先解除保护后才可彻底删除。",
+      "handoverRecommended": "该用户名下仍有仓库或文档，建议删除前先完成资产交接。"
+    },
+    "pagination": {
+      "page": "页"
+    },
+    "recycleBin": {
+      "title": "账号回收站",
+      "loading": "正在加载回收站保留策略...",
+      "empty": "回收站当前为空。",
+      "totalBadge": "共 {{count}} 个已删",
+      "expiredBadge": "{{count}} 个已到期",
+      "expiringSoonBadge": "{{count}} 个 7 天内到期",
+      "policyAuto": "当前保留期：{{days}} 天，后台到期自动清理已开启。",
+      "policyManual": "当前保留期：{{days}} 天，自动清理未开启（仅手动彻底删除）。",
+      "configurePolicy": "配置保留策略",
+      "purgeExpiredBtn": "一键清空已到期 ({{count}})",
+      "purgeExpiredTitle": "一键彻底清空已到期账号",
+      "purgeExpiredDesc": "将永久彻底删除 {{count}} 个已超过保留期的账号。处于法务保全状态的账号会被自动跳过。",
+      "confirmPhraseLabel": "请输入「{{phrase}}」以确认清空",
+      "purgeExpiredConfirm": "确认清空已到期",
+      "expiredLabel": "已到期",
+      "daysLeft": "剩余 {{days}} 天"
+    },
+    "transfer": {
+      "action": "资产交接",
+      "title": "交接名下仓库与文档",
+      "desc": "将 {{user}} 名下的全部仓库及文档所有权批量交接给另一名在职成员。",
+      "targetUser": "新接收人",
+      "targetPlaceholder": "搜索目标员工...",
+      "previousOwnerRole": "交接后原所有者保留权限",
+      "keepNone": "完全移交（不保留权限）",
+      "keepEditor": "降级为编辑者",
+      "keepViewer": "降级为只读查看者",
+      "includeNodes": "同时转移该用户创建的跨仓库文档/文件归属",
+      "includeNodesHint": "更新节点所有者元数据，避免离职删除后产生孤儿资产。",
+      "confirm": "确认交接",
+      "success": "资产交接完成：共转移 {{spaces}} 个仓库与 {{nodes}} 个文档/文件。"
     }
   },
   "teams": {

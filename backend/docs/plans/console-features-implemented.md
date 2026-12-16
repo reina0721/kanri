@@ -13,15 +13,14 @@
 
 ## 2. 员工账号、组织架构与资料空间治理
 
-- [x] **员工账号全生命周期管理、注册时间、软/硬删除回收站与组织分配（`/users`）**
-  - 支持按状态（默认在册 / 全部含已删除 / 正常 / 禁言 / 封禁 / 锁定 / 回收站软删除 / 纪念保护 / 已启用 MFA / 未启用 MFA）与防抖关键词检索与分页，支持 `UID` 与本地化「注册时间」（`date-fns`）可排序列，展示账号状态、所属组织/部门徽标、归档纪念保护徽标（Memorialized）、MFA 方式（TOTP / 邮箱 / 未启用）、锁定状态、限制原因与角色标签。
-  - 支持员工软删除进回收站（`DELETE /api/v1/admin/users/{uid}`）、回收站一键恢复（`POST /api/v1/admin/users/{uid}/restore`）、Sudo 提权 + 精确用户名二次确认的物理硬删除（`DELETE /api/v1/admin/users/{uid}/purge`，受 Legal Hold 拦截保护）及批量软删除（`POST /api/v1/admin/users/bulk-soft-delete`）。
-  - 员工详情抽屉支持员工账号归档纪念保护与解除（`POST/DELETE /api/v1/admin/users/{uid}/memorialize`）、注册时间与软删除/计划清除元信息展示、安全页单共享 `ElevatedBearerBar` 下的软删除/恢复/硬删除与两步验证重置，以及访问页直接添加/移出组织或部门。
-  - 支持多选复选框与浮动批量运维栏：批量分配/替换/移除角色、批量封禁/解封/禁言/解锁/软删除（带理由二次确认）、Sudo 提权批量强制下线、含注册时间与组织归属的所选行快速导出及 Sudo 提权服务端 CSV 导出（展示 `X-Export-Count` 与 `X-Export-SHA256` 校验摘要）。
-  - 支持单个创建（可选多选组织/部门/项目组 `teamIds`、团队角色 `teamRole` 及 `department`/`jobTitle`，自动遵循 `security.login.requireTeamOnAdminCreate`）与 RFC-4180 CSV 批量导入（`papaparse` 解析，支持 `.csv` 文件拖拽导入、可选 `teams` 名称/Slug/ID 解析与 `department`/`jobTitle` 列、下载模板、校验预览、受 `security.login.adminBatchImportMaxRows` 动态行数限制、执行进度与失败行 CSV 导出）。
-  - 员工详情抽屉涵盖资料编辑、管理员重置密码（默认下线策略读取 `security.login.adminPasswordResetRevokeSessions`）、解除登录锁定、活跃会话列表与强制全部下线、个人访问令牌（PAT）查看与带二次确认的单条/全部吊销、团队归属维护与带二次确认的直授 ACL 规则查看。
-  - 超级管理员核验员工身份后，可在安全页提权并确认重置其两步验证。请求携带幂等标识，服务端撤销会话并记录审计。 [员工详情](../../../console/src/features/users/user-detail-sheet.tsx)
-  - 5 步离职安全回收向导（无 `window.confirm`，完整翻页拉取全部同步终端）：封禁账号并吊销全量会话 → 移出全部部门/项目组 → 吊销桌面同步设备（可选远程擦除）→ 吊销全部 PAT → 清空跨空间直授 ACL 规则。
+- [x] **员工账号全生命周期治理、回收站批量运维、删前影响评估与资产交接（`/users`、`/sign-in`）**
+  - URL 查询参数持久化筛选、排序与分页（`validateSearch`），支持全状态筛选（含 `deactivating` / `anonymized` / 回收站 `soft_deleted`）、组织/部门远程筛选（含「包含子部门」开关）、角色筛选、注册时间区间预设（7/30/90 天）、每页条数切换（20/50/100）、骨架屏加载、错误重试横幅、全量按钮 RBAC 显隐门禁与 Radix `Select`/`Checkbox`/`DropdownMenu` 规范化交互。
+  - 回收站专属视图：顶部呈现 `RecycleBinBanner`（已删总数、已到期、7 天内到期、保留策略徽标、直达 `/system?namespace=security.login` 配置入口及 Sudo + `PURGE EXPIRED` 一键清空已到期弹窗）；表格切换「删除时间」与「计划清除倒计时」可排序列；切换回收站与在册视图自动隔离勾选集；上下文感知浮动批量栏在回收站模式提供 **批量恢复**（`bulk-restore`）与 **批量彻底删除**（`BulkPurgeDialog`：聚合 `DeleteImpactCard` + Sudo 提权 + `PURGE <N>` 确认词 + `adminBatchPurgeMaxUsers` 动态上限校验）。
+  - 在册视图浮动批量栏提供批量分配角色、**批量分配组织/部门**（`BulkTeamsDialog`：`add`/`replace`/`remove` + 角色）、批量封禁/禁言（支持时长选择）/解封/解锁、Sudo 批量强制下线、批量软删除与防公式注入 CSV 导出；所有批量操作出现部分失败时弹出可操作 `BulkOpResultDialog` 明细表并支持「仅选中失败行重试」。
+  - 支持单个创建（可选多选组织/部门、CSPRNG 合规随机密码生成器与复制、`mustChangePassword` 勾选默认跟随 `requirePasswordChangeOnAdminCreate`、关闭自动重置草稿）与 `p-limit(5)` 并发 RFC-4180 CSV 批量导入（支持 `mustChangePassword` 列、前置 `requireTeamOnAdminCreate` 校验、失败行导出脱敏密码）。
+  - 员工详情抽屉（`UserDetailSheet`）实时拉取 `GET /api/v1/admin/users/{uid}`，集成资料编辑、管理员重置密码（CSPRNG 生成器 + 强制下次改密勾选）、**Sudo 修改账号邮箱**（`PATCH /api/v1/admin/users/{uid}/email`）、活跃会话单条/全部注销、内嵌 `DeleteImpactCard` 与 **资产交接弹窗**（`TransferAssetsDialog`：批量移交名下仓库与文档）、归档纪念保护、软删除/恢复/单次确认 Sudo 硬删除、两步验证重置、PAT 吊销、组织维护与 ACL 审计。 [员工详情](../../../console/src/features/users/user-detail-sheet.tsx)
+  - 升级版离职安全回收向导（`OffboardDialog`）：前置展示 `DeleteImpactCard`、本地化默认原因、支持可选资产交接步骤、可选终态软删除入回收站步骤与「仅重试失败步骤」。
+  - 控制台登录页（`SignInPage`）完整承接 `403 accounts.password_change_required` 强制改密内联表单。
 - [x] **组织架构树与团队治理（`/teams`）**
   - 基于 `@dnd-kit/core` 的多级组织（`organization`）、部门（`department`）与项目组（`group`）拖拽调级树，支持拖入顶部区域提升为根节点，前后端均校验防成环。
   - 支持编辑团队名称/Slug/类型/描述/上级、确认删除、内联切换成员角色（`member`/`manager`/`owner`）以及批量添加与批量移除成员（`POST /api/v1/admin/teams/{teamId}/members/batch`）。

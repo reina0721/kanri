@@ -534,7 +534,7 @@ export interface Team {
   slug: string
   name: string
   description?: string
-  kind: 'department' | 'group'
+  kind: 'organization' | 'department' | 'group'
   parentTeamId?: string
   ancestorTeamIds: string[]
   memberCount: number

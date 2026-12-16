@@ -64,6 +64,7 @@ const (
 	MagicLinkDisabled
 	AccountLocked
 	MFAEnrollmentRequired
+	PasswordChangeRequired
 	SessionCreateFailed
 )
 

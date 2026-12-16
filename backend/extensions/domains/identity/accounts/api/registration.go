@@ -28,10 +28,11 @@ type AdminCreateUserInput struct {
 	Roles                     []string `json:"-"`
 	TeamIDs                   []string `json:"-"`
 	TeamRole                  string   `json:"-"`
-	Department                *string  `json:"-"`
-	JobTitle                  *string  `json:"-"`
-	ActorID                   string   `json:"-"`
-	ActorIsSuperAdmin         bool     `json:"-"`
+	Department         *string  `json:"-"`
+	JobTitle           *string  `json:"-"`
+	MustChangePassword *bool    `json:"-"`
+	ActorID            string   `json:"-"`
+	ActorIsSuperAdmin  bool     `json:"-"`
 }
 
 // RegistrationState identifies the decision reached by the registration owner.

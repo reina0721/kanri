@@ -88,7 +88,7 @@ func (s *Store) factorCredential(token string) datastore.Filter {
 func enrollableAccount(now int64) datastore.Filter {
 	return datastore.And(
 		datastore.Ne("factorResetPending", true), datastore.Nin("authenticatorType", "totp", "email"),
-		datastore.Nin("lifecycleState", "deactivating", "memorialized", "anonymized"),
+		datastore.Nin("lifecycleState", "deactivating", "memorialized", "anonymized", "soft_deleted"),
 		datastore.Or(datastore.And(datastore.Eq("bannedUntil", nil), datastore.Ne("restrictionState", "banned")), datastore.And(datastore.Gt("bannedUntil", 0), datastore.Lte("bannedUntil", now))),
 	)
 }

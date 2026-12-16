@@ -100,14 +100,15 @@ type Profile struct {
 	LockedUntil       *int64
 	FailedLoginCount  int
 	LifecycleState    string
-	DeletedAt         *int64
-	DeletedBy         string
-	DeleteReason      string
-	ScheduledPurgeAt  *int64
-	AuthenticatorType string
-	Teams             []TeamBadge
-	CreatedAt         int64
-	UpdatedAt         int64
+	DeletedAt          *int64
+	DeletedBy          string
+	DeleteReason       string
+	ScheduledPurgeAt   *int64
+	AuthenticatorType  string
+	MustChangePassword bool
+	Teams              []TeamBadge
+	CreatedAt          int64
+	UpdatedAt          int64
 }
 
 type Settings struct {
@@ -132,15 +133,19 @@ type ProfilePatch struct {
 }
 
 type AdminUsersQuery struct {
-	Page          int
-	PageSize      int
-	UID           *int64
-	Query         string
-	Status        string
-	SortBy        string
-	SortOrder     string
-	CreatedAfter  *int64
-	CreatedBefore *int64
+	Page            int
+	PageSize        int
+	UID             *int64
+	Query           string
+	Status          string
+	TeamID          string
+	IncludeSubteams bool
+	Role            string
+	Department      string
+	SortBy          string
+	SortOrder       string
+	CreatedAfter    *int64
+	CreatedBefore   *int64
 }
 
 type DirectoryQuery struct {

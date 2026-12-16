@@ -56,7 +56,13 @@
     "feedbackRateLimited": "您已達到每小時回饋提交上限，請稍後再試。",
     "attachmentQuarantined": "該附件已被安全掃描攔截。",
     "attachmentInvalid": "附件無效、格式不受支援或超出大小限制。",
-    "feedbackClosed": "該回饋工單已關閉，無法繼續回覆。"
+    "feedbackClosed": "該回饋工單已關閉，無法繼續回覆。",
+    "accountBanned": "該帳號已被管理員封禁，無法登入或操作。",
+    "accountLocked": "連續登入失敗次數過多，帳號已暫時鎖定，請稍後再試或聯絡管理員解鎖。",
+    "accountDeactivating": "該帳號正在註銷冷靜期中，暫不可使用。",
+    "accountMemorialized": "該帳號處於紀念保護狀態，無法登入。",
+    "passwordChangeRequired": "繼續登入前必須先修改您的密碼。",
+    "passwordUnchanged": "新密碼不能與目前密碼相同。"
   },
   "auth": {
     "title": "登入 {{brand}}",
@@ -118,7 +124,17 @@
     "available": "可用",
     "usernameLabel": "使用者名稱",
     "usernameUnavailable": "該使用者名稱已被使用。",
-    "createAccountButton": "建立帳號"
+    "createAccountButton": "建立帳號",
+    "passwordChangeRequired": {
+      "title": "需要修改初始密碼",
+      "desc": "管理員要求您在繼續使用前設定新的個人登入密碼。",
+      "newPassword": "新密碼",
+      "confirmPassword": "確認新密碼",
+      "tooShort": "密碼長度至少為 {{min}} 個字元。",
+      "mismatch": "兩次輸入的密碼不一致。",
+      "submit": "更新密碼並返回登入",
+      "success": "密碼已更新，請使用新密碼重新登入。"
+    }
   },
   "stepUp": {
     "title": "敏感操作二次驗證",
@@ -816,7 +832,8 @@
     "logoutAllConfirmDesc": "您帳號下的其他使用中工作階段將立即失效，需要重新登入。",
     "logoutAllKeepCurrent": "保留目前工作階段不登出",
     "offlineRevokeConfirmTitle": "確定要撤銷該離線快取授權嗎？",
-    "offlineRevokeConfirmDesc": "行動用戶端將在下次驗證時清除對應的本機離線副本。"
+    "offlineRevokeConfirmDesc": "行動用戶端將在下次驗證時清除對應的本機離線副本。",
+    "teamKindOrganization": "組織"
   },
   "realtime": {
     "contentUpdated": "資料空間已有同事更新內容。",

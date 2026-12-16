@@ -56,7 +56,13 @@
     "feedbackRateLimited": "您已达到每小时反馈提交上限，请稍后再试。",
     "attachmentQuarantined": "该附件已被安全扫描拦截。",
     "attachmentInvalid": "附件无效、格式不受支持或超出大小限制。",
-    "feedbackClosed": "该反馈工单已关闭，无法继续回复。"
+    "feedbackClosed": "该反馈工单已关闭，无法继续回复。",
+    "accountBanned": "该账号已被管理员封禁，无法登录或操作。",
+    "accountLocked": "连续登录失败次数过多，账号已临时锁定，请稍后再试或联系管理员解锁。",
+    "accountDeactivating": "该账号正在注销冷静期中，暂不可使用。",
+    "accountMemorialized": "该账号处于纪念保护状态，无法登录。",
+    "passwordChangeRequired": "继续登录前必须先修改您的密码。",
+    "passwordUnchanged": "新密码不能与当前密码相同。"
   },
   "auth": {
     "title": "登录 {{brand}}",
@@ -118,7 +124,17 @@
     "available": "可用",
     "usernameLabel": "用户名",
     "usernameUnavailable": "该用户名已被占用。",
-    "createAccountButton": "创建账号"
+    "createAccountButton": "创建账号",
+    "passwordChangeRequired": {
+      "title": "需要修改初始密码",
+      "desc": "管理员要求您在继续使用前设置一个新的个人登录密码。",
+      "newPassword": "新密码",
+      "confirmPassword": "确认新密码",
+      "tooShort": "密码长度至少为 {{min}} 个字符。",
+      "mismatch": "两次输入的密码不一致。",
+      "submit": "更新密码并返回登录",
+      "success": "密码已更新，请使用新密码重新登录。"
+    }
   },
   "stepUp": {
     "title": "敏感操作二次验证",
@@ -816,7 +832,8 @@
     "logoutAllConfirmDesc": "您账号下的其他活跃会话将立即失效，需要重新登录。",
     "logoutAllKeepCurrent": "保留当前会话不退出",
     "offlineRevokeConfirmTitle": "确定吊销该离线缓存授权吗？",
-    "offlineRevokeConfirmDesc": "移动客户端将在下次校验时清除对应的本地离线副本。"
+    "offlineRevokeConfirmDesc": "移动客户端将在下次校验时清除对应的本地离线副本。",
+    "teamKindOrganization": "组织"
   },
   "realtime": {
     "contentUpdated": "资料空间已有同事更新了内容。",

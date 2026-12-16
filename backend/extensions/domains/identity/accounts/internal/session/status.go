@@ -97,14 +97,43 @@ func (s *Accounts) LogoutAll(ctx context.Context, principal access.Principal, ke
 	return nil
 }
 
+var (
+	ErrCannotRestrictSelf       = errors.New("cannot restrict own account")
+	ErrCannotRestrictSuperAdmin = errors.New("cannot restrict super_admin account")
+	ErrAccountFrozenForRestrict = errors.New("cannot restrict deleted or memorialized account")
+)
+
 func (s *Accounts) SetRestriction(ctx context.Context, actor access.Principal, uid int64, state string, until *int64, reason string) (api.RestrictedAccount, error) {
 	event := audit.Event{
 		Action:  audit.Define("accounts.admin.restrict"),
 		Actor:   audit.UUID(actor.AccountID),
 		Object:  audit.UID(uid),
-		Outcome: audit.Unconfirmed,
+		Outcome: audit.Denied,
 	}
 	defer func() { audit.Emit(ctx, s.Audit, event) }()
+	if actor.UID > 0 && actor.UID == uid {
+		return api.RestrictedAccount{}, ErrCannotRestrictSelf
+	}
+	if lookupStore, ok := s.Store.(api.UIDAccountLookup); ok {
+		target, lErr := lookupStore.ByUID(ctx, uid)
+		if lErr != nil {
+			if !api.IsMissing(lErr) {
+				event.Outcome = audit.Failed
+			}
+			return api.RestrictedAccount{}, lErr
+		}
+		event.Object = audit.Ref("account", target.UUID)
+		if actor.AccountID != "" && target.UUID == actor.AccountID {
+			return api.RestrictedAccount{}, ErrCannotRestrictSelf
+		}
+		if hasSuperAdminRole(target.Roles) {
+			return api.RestrictedAccount{}, ErrCannotRestrictSuperAdmin
+		}
+		if target.IsSoftDeleted() || target.IsAnonymized() || target.IsMemorialized() {
+			return api.RestrictedAccount{}, ErrAccountFrozenForRestrict
+		}
+	}
+	event.Outcome = audit.Unconfirmed
 	res, err := s.Store.SetRestriction(ctx, uid, state, until, reason, actor.AccountID, clock.Now(s.Clock).UnixMilli())
 	if err != nil {
 		if api.IsMissing(err) {

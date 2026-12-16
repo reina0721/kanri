@@ -435,12 +435,39 @@ func (h *Handler) setUserRoles(w http.ResponseWriter, r *http.Request, p access.
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "rbac.invalid_input")
 		return
 	}
-	err = h.Repo.SetUserRoles(r.Context(), uid, roles, clock.Now(h.Clock).UnixMilli())
+	var actorIsSuperAdmin bool
+	if eff, effErr := h.Repo.GetAccountEffectivePermissions(r.Context(), p.AccountID); effErr == nil && eff.IsSuperAdmin {
+		actorIsSuperAdmin = true
+	}
+	if guarded, ok := h.Repo.(api.GuardedUserRoleAssigner); ok {
+		err = guarded.SetUserRolesGuarded(r.Context(), api.SetUserRolesGuardedInput{
+			ActorAccountID:    p.AccountID,
+			ActorUID:          p.UID,
+			ActorIsSuperAdmin: actorIsSuperAdmin,
+			TargetUID:         uid,
+			Roles:             roles,
+			Now:               clock.Now(h.Clock).UnixMilli(),
+		})
+	} else {
+		err = h.Repo.SetUserRoles(r.Context(), uid, roles, clock.Now(h.Clock).UnixMilli())
+	}
 	event := audit.Event{Action: audit.Define("rbac.user.roles.set"), Actor: audit.UUID(p.AccountID), Object: audit.Ref("user", strconv.FormatInt(uid, 10)), Outcome: audit.Succeeded}
 	switch {
 	case err == nil:
 		audit.Emit(r.Context(), h.Audit, event)
 		h.Responder.OK(w, r, map[string]any{"uid": uid, "roles": roles})
+	case errors.Is(err, api.ErrRoleEscalation):
+		event.Outcome = audit.Denied
+		audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusForbidden, "rbac.role_escalation_forbidden")
+	case errors.Is(err, api.ErrCannotDemoteSelf):
+		event.Outcome = audit.Denied
+		audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusConflict, "rbac.cannot_demote_self")
+	case errors.Is(err, api.ErrLastSuperAdmin):
+		event.Outcome = audit.Denied
+		audit.Emit(r.Context(), h.Audit, event)
+		h.writeErr(w, r, http.StatusConflict, "rbac.last_super_admin")
 	case errors.Is(err, api.ErrAbsent):
 		event.Outcome = audit.Denied
 		audit.Emit(r.Context(), h.Audit, event)
@@ -471,13 +498,18 @@ func (h *Handler) bulkUserRoles(w http.ResponseWriter, r *http.Request, p access
 	if mode == "" {
 		mode = "add"
 	}
+	var actorIsSuperAdmin bool
+	if eff, effErr := h.Repo.GetAccountEffectivePermissions(r.Context(), p.AccountID); effErr == nil && eff.IsSuperAdmin {
+		actorIsSuperAdmin = true
+	}
 	res, err := assigner.BulkSetUserRoles(r.Context(), api.BulkUserRolesInput{
-		ActorAccountID: p.AccountID,
-		ActorUID:       p.UID,
-		UIDs:           in.UIDs,
-		RoleIDs:        in.RoleIDs,
-		Mode:           mode,
-		Now:            clock.Now(h.Clock).UnixMilli(),
+		ActorAccountID:    p.AccountID,
+		ActorUID:          p.UID,
+		ActorIsSuperAdmin: actorIsSuperAdmin,
+		UIDs:              in.UIDs,
+		RoleIDs:           in.RoleIDs,
+		Mode:              mode,
+		Now:               clock.Now(h.Clock).UnixMilli(),
 	})
 	event := audit.Event{
 		Action:  audit.Define("rbac.users.bulk_roles"),

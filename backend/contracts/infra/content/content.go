@@ -118,17 +118,28 @@ type ExportSink interface {
 	AddExportSource(ExportSource) error
 }
 
+// AccountImpact summarizes domain-owned resources or active holds tied to an account
+// before soft deletion, offboarding, or irreversible purge.
+type AccountImpact struct {
+	Domain string           `json:"domain"`
+	Counts map[string]int64 `json:"counts,omitempty"`
+	Blocks []string         `json:"blocks,omitempty"`
+}
+
 // CleanupHook is contributed by domain leaves to slot "accounts.cleanup@1"
-// for account soft-deletion isolation, cooling-off anonymization, and irreversible purge.
+// for account soft-deletion isolation, cooling-off anonymization, irreversible purge,
+// and read-only pre-delete blast-radius inspection.
 type CleanupHook struct {
 	ID               string
 	AnonymizeAccount func(ctx context.Context, accountID string) error
 	// OnSoftDelete runs reversible-safe isolation when an administrator soft-deletes an account
-	// (for example revoking PATs/sync tokens and releasing exclusive document locks). Optional.
+	// (for example revoking PATs/sync tokens/external shares and releasing exclusive document locks). Optional.
 	OnSoftDelete func(ctx context.Context, accountID string) error
 	// PurgeAccount permanently deletes domain-owned private account records during hard delete.
 	// When nil, the lifecycle executor falls back to AnonymizeAccount.
 	PurgeAccount func(ctx context.Context, accountID string) error
+	// InspectImpact reports read-only counts of resources owned by accountID for pre-delete previews. Optional.
+	InspectImpact func(ctx context.Context, accountID string) (AccountImpact, error)
 }
 
 type CleanupSink interface {

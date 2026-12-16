@@ -179,6 +179,16 @@ func RegisterCleanup(in CleanupInputs) error {
 			}
 			return st.PurgeAccountClients(ctx, accountID)
 		},
+		InspectImpact: func(ctx context.Context, accountID string) (content.AccountImpact, error) {
+			clients, err := st.ListClientsForAccount(ctx, accountID, false)
+			if err != nil {
+				return content.AccountImpact{}, err
+			}
+			return content.AccountImpact{
+				Domain: "sync",
+				Counts: map[string]int64{"syncClients": int64(len(clients))},
+			}, nil
+		},
 	})
 }
 

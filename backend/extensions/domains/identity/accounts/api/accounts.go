@@ -84,6 +84,9 @@ type Credentials struct {
 	CleanupCompletedAt               *int64   `json:"-"`
 	FailedLoginCount                 int      `json:"-"`
 	LockedUntil                      *int64   `json:"-"`
+	MustChangePassword               bool     `json:"-"`
+	PasswordChangeTokenHash          string   `json:"-"`
+	PasswordChangeExpiresAt          *int64   `json:"-"`
 }
 
 func (c Credentials) IsLocked(nowMillis int64) bool {

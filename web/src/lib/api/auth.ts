@@ -30,6 +30,16 @@ export async function login(payload: {
   })
 }
 
+export async function completeForcedPasswordChange(payload: {
+  changeToken: string
+  newPassword: string
+}): Promise<{ changed: boolean }> {
+  return apiRequest('/api/v1/auth/password-change-required', {
+    method: 'POST',
+    body: payload,
+  })
+}
+
 export async function logout(): Promise<void> {
   await apiRequest('/api/v1/auth/logout', { method: 'POST' })
 }

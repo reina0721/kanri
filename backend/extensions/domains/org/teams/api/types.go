@@ -107,6 +107,26 @@ type BatchMemberEntry struct {
 	Role      string
 }
 
+type BulkUsersTeamsInput struct {
+	AccountIDs []string
+	TeamIDs    []string
+	Mode       string // "add" | "remove" | "replace"
+	Role       string // "member" | "manager" | "owner"
+	ActorID    string
+	Now        int64
+}
+
+type BulkUsersTeamsFailure struct {
+	AccountID string
+	Code      string
+	Message   string
+}
+
+type BulkUsersTeamsResult struct {
+	SucceededAccountIDs []string
+	Failed              []BulkUsersTeamsFailure
+}
+
 type TeamSearchFilter struct {
 	Kind         string
 	ParentTeamID *string

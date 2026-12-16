@@ -3,6 +3,7 @@
   "rbac.batch_limit_exceeded": "Bulk role assignment exceeds the maximum limit of {max} users per request.",
   "rbac.cannot_demote_self": "You cannot remove the super_admin role from your own account.",
   "rbac.last_super_admin": "At least one super_admin account must remain assigned.",
+  "rbac.role_escalation_forbidden": "Only a super_admin can assign or modify the super_admin role.",
   "rbac.invalid_pagination": "The pagination parameters are invalid.",
   "rbac.invalid_uid": "The user ID is invalid.",
   "rbac.permission_exists": "A permission with this code already exists.",

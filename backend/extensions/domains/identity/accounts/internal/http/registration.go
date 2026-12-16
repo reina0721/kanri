@@ -100,10 +100,11 @@ func (e endpoints) adminCreateUser(w stdhttp.ResponseWriter, r *stdhttp.Request,
 		Roles:             in.Roles,
 		TeamIDs:           in.TeamIDs,
 		TeamRole:          in.TeamRole,
-		Department:        in.Department,
-		JobTitle:          in.JobTitle,
-		ActorID:           p.AccountID,
-		ActorIsSuperAdmin: actorIsSuperAdmin,
+		Department:         in.Department,
+		JobTitle:           in.JobTitle,
+		MustChangePassword: in.MustChangePassword,
+		ActorID:            p.AccountID,
+		ActorIsSuperAdmin:  actorIsSuperAdmin,
 	})
 	switch res.State {
 	case api.AccountRegistered:

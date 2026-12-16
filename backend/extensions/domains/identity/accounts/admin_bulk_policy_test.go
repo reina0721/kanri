@@ -476,11 +476,14 @@ func TestAccountsClosedModeBulkOpsExportAndCompliance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse CSV: %v", err)
 	}
-	wantHeader := []string{"uid", "accountId", "username", "email", "status", "mfaEnabled", "authenticatorType", "createdAt", "lastLoginAt"}
+	wantHeader := []string{
+		"uid", "accountId", "username", "nickname", "email", "department", "jobTitle", "roles",
+		"status", "restrictionState", "mfaEnabled", "authenticatorType", "createdAt", "deletedAt", "scheduledPurgeAt", "lastLoginAt",
+	}
 	if len(csvRows) != 2 || !slices.Equal(csvRows[0], wantHeader) {
 		t.Fatalf("unexpected CSV rows: %+v", csvRows)
 	}
-	if csvRows[1][0] != strconv.Itoa(4) || csvRows[1][2] != "bob_dev" || csvRows[1][3] != "bob@example.test" || csvRows[1][4] != "banned" || csvRows[1][5] != "false" {
+	if csvRows[1][0] != strconv.Itoa(4) || csvRows[1][2] != "bob_dev" || csvRows[1][4] != "bob@example.test" || csvRows[1][8] != "banned" || csvRows[1][10] != "false" {
 		t.Fatalf("unexpected exported row: %+v", csvRows[1])
 	}
 

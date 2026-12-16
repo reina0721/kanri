@@ -424,6 +424,8 @@
             "POST /api/v1/spaces/{spaceId}/unarchive",
             "GET /api/v1/admin/spaces",
             "POST /api/v1/admin/spaces",
+            "POST /api/v1/admin/spaces/{spaceId}/transfer-owner",
+            "POST /api/v1/admin/users/{accountId}/transfer-assets",
             "POST /api/v1/admin/spaces/watermark-preview",
             "GET /api/v1/spaces/{spaceId}/usage",
             "GET /api/v1/admin/storage/usage",
@@ -694,6 +696,13 @@
           "to": "in.Router",
           "name": "datastore.router",
           "range": "1.0"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [

@@ -22,7 +22,7 @@ func (s *Store) BeginFactorReset(ctx context.Context, uid int64, key string, now
 	}
 	apply := func(tx context.Context) error {
 		col := st.Collection(ColUserAuths)
-		where := datastore.And(datastore.Eq("uid", uid), datastore.Nin("lifecycleState", "memorialized", "anonymized", "deactivating"))
+		where := datastore.And(datastore.Eq("uid", uid), datastore.Nin("lifecycleState", "memorialized", "anonymized", "deactivating", "soft_deleted"))
 		if err := col.LockForUpdate(tx, datastore.Eq("uid", uid)); err != nil {
 			return err
 		}

@@ -230,6 +230,42 @@ paths:
       responses:
         "200":
           description: Batch member mutation summary
+  /api/v1/admin/teams/users/bulk:
+    post:
+      operationId: adminBulkMutateUsersTeams
+      tags: [org, admin]
+      summary: Bulk add, remove, or replace organization/department/group memberships across multiple employees
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountIds, mode]
+              properties:
+                accountIds:
+                  type: array
+                  items: { type: string }
+                teamIds:
+                  type: array
+                  items: { type: string }
+                mode:
+                  type: string
+                  enum: [add, remove, replace]
+                role:
+                  type: string
+                  enum: [member, manager, owner]
+                  default: member
+      responses:
+        "200":
+          description: Bulk user-team mutation summary
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/users/{accountId}/teams:
     get:
       operationId: adminListUserTeams

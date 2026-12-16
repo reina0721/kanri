@@ -258,7 +258,7 @@ func (s *Accounts) ExportUsers(ctx context.Context, actor access.Principal, stat
 				ids = append(ids, r.AccountID)
 			}
 		}
-		usernames := make(map[string]string, len(ids))
+		cardMap := make(map[string]ProfileCard, len(ids))
 		// rtt-guard:bounded batched profile lookup (500 accounts per batch) for operator-triggered CSV export
 		for start := 0; start < len(ids); start += profileCardChunkSz {
 			end := min(start+profileCardChunkSz, len(ids))
@@ -267,11 +267,16 @@ func (s *Accounts) ExportUsers(ctx context.Context, actor access.Principal, stat
 				continue
 			}
 			for aid, card := range cards {
-				usernames[aid] = card.Username
+				cardMap[aid] = card
 			}
 		}
 		for i := range rows {
-			rows[i].Username = usernames[rows[i].AccountID]
+			if card, ok := cardMap[rows[i].AccountID]; ok {
+				rows[i].Username = card.Username
+				rows[i].Nickname = card.Nickname
+				rows[i].Department = card.Department
+				rows[i].JobTitle = card.JobTitle
+			}
 		}
 	}
 
@@ -280,6 +285,9 @@ func (s *Accounts) ExportUsers(ctx context.Context, actor access.Principal, stat
 		for _, row := range rows {
 			if strings.Contains(strings.ToLower(row.Email), q) ||
 				strings.Contains(strings.ToLower(row.Username), q) ||
+				strings.Contains(strings.ToLower(row.Nickname), q) ||
+				strings.Contains(strings.ToLower(row.Department), q) ||
+				strings.Contains(strings.ToLower(row.JobTitle), q) ||
 				strings.Contains(strings.ToLower(row.AccountID), q) ||
 				strings.Contains(strconv.FormatInt(row.UID, 10), q) {
 				filtered = append(filtered, row)

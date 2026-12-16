@@ -56,7 +56,13 @@
     "feedbackRateLimited": "시간당 피드백 제출 한도에 도달했습니다. 잠시 후 다시 시도하세요.",
     "attachmentQuarantined": "이 첨부 파일은 보안 검사에 의해 차단되었습니다.",
     "attachmentInvalid": "첨부 파일이 유효하지 않거나 지원되지 않는 형식이거나 크기 제한을 초과했습니다.",
-    "feedbackClosed": "이 피드백 티켓은 종료되어 더 이상 답글을 작성할 수 없습니다."
+    "feedbackClosed": "이 피드백 티켓은 종료되어 더 이상 답글을 작성할 수 없습니다.",
+    "accountBanned": "이 계정은 관리자에 의해 정지되었습니다.",
+    "accountLocked": "로그인 실패 횟수가 많아 계정이 일시 잠겼습니다. 잠시 후 다시 시도하세요.",
+    "accountDeactivating": "이 계정은 현재 비활성화 대기 중입니다.",
+    "accountMemorialized": "이 계정은 기념 보호 상태로 로그인할 수 없습니다.",
+    "passwordChangeRequired": "로그인하기 전에 비밀번호를 변경해야 합니다.",
+    "passwordUnchanged": "새 비밀번호는 현재 비밀번호와 달라야 합니다."
   },
   "auth": {
     "title": "{{brand}} 로그인",
@@ -118,7 +124,17 @@
     "available": "사용 가능",
     "usernameLabel": "사용자 이름",
     "usernameUnavailable": "이 사용자 이름은 이미 사용 중입니다.",
-    "createAccountButton": "계정 만들기"
+    "createAccountButton": "계정 만들기",
+    "passwordChangeRequired": {
+      "title": "비밀번호 변경 필요",
+      "desc": "계정을 계속 사용하기 전에 새 비밀번호를 설정하세요.",
+      "newPassword": "새 비밀번호",
+      "confirmPassword": "새 비밀번호 확인",
+      "tooShort": "비밀번호는 최소 {{min}}자 이상이어야 합니다.",
+      "mismatch": "비밀번호가 일치하지 않습니다.",
+      "submit": "비밀번호 변경 후 로그인으로 돌아가기",
+      "success": "비밀번호가 변경되었습니다. 새 비밀번호로 로그인하세요."
+    }
   },
   "stepUp": {
     "title": "추가 보안 인증",
@@ -816,7 +832,8 @@
     "logoutAllConfirmDesc": "계정의 활성 세션이 즉시 종료되며 다시 로그인해야 합니다.",
     "logoutAllKeepCurrent": "현재 세션 로그인 유지",
     "offlineRevokeConfirmTitle": "오프라인 캐시 권한을 해지할까요?",
-    "offlineRevokeConfirmDesc": "모바일 앱이 다음 확인 시 로컬에 저장된 오프라인 사본을 삭제합니다."
+    "offlineRevokeConfirmDesc": "모바일 앱이 다음 확인 시 로컬에 저장된 오프라인 사본을 삭제합니다.",
+    "teamKindOrganization": "조직"
   },
   "realtime": {
     "contentUpdated": "팀원이 스페이스 자료를 업데이트했습니다.",

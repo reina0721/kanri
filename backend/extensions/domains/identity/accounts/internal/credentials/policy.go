@@ -29,53 +29,63 @@ type LoginSecurityPolicy struct {
 	AllowMagicLinkLogin               bool
 	AllowSelfPasswordReset            bool
 	Require2FAOnElevatedToken         bool
-	AdminBatchImportMaxRows           int
-	AdminBatchOpMaxUsers              int
-	AdminPasswordResetRevokeSessions  bool
-	DefaultUserRoles                  []string
-	DefaultTeamIDs                    []string
-	RequireTeamOnAdminCreate          bool
-	AllowAdminHardDelete              bool
-	RequireSoftDeleteBeforeHardDelete bool
-	SoftDeleteRetentionDays           int
-	SoftDeleteAutoPurgeEnabled        bool
-	SoftDeleteRevokeSyncClients       bool
-	SoftDeleteRemoteWipeSyncClients   bool
-	DeactivationCoolingOffDefaultDays int
-	DeactivationCoolingOffMinDays     int
-	DeactivationCoolingOffMaxDays     int
+	AdminBatchImportMaxRows            int
+	AdminBatchOpMaxUsers               int
+	AdminBatchPurgeMaxUsers            int
+	AdminPasswordResetRevokeSessions   bool
+	DefaultUserRoles                   []string
+	DefaultTeamIDs                     []string
+	RequireTeamOnAdminCreate           bool
+	AllowAdminHardDelete               bool
+	RequireSoftDeleteBeforeHardDelete  bool
+	SoftDeleteRetentionDays            int
+	SoftDeleteAutoPurgeEnabled         bool
+	SoftDeleteRevokeSyncClients        bool
+	SoftDeleteRemoteWipeSyncClients    bool
+	SoftDeleteRevokeUserShares         bool
+	RequirePasswordChangeOnAdminCreate bool
+	RequirePasswordChangeOnAdminReset  bool
+	PasswordMaxAgeDays                 int
+	DeactivationCoolingOffDefaultDays  int
+	DeactivationCoolingOffMinDays      int
+	DeactivationCoolingOffMaxDays      int
 }
 
 type loginSecurityJSON struct {
-	PasswordMinLength                 int      `json:"passwordMinLength"`
-	PasswordRequireUppercase          bool     `json:"passwordRequireUppercase"`
-	PasswordRequireLowercase          bool     `json:"passwordRequireLowercase"`
-	PasswordRequireDigit              bool     `json:"passwordRequireDigit"`
-	PasswordRequireSymbol             bool     `json:"passwordRequireSymbol"`
-	MaxFailedLoginAttempts            int      `json:"maxFailedLoginAttempts"`
-	LockoutDurationMinutes            int      `json:"lockoutDurationMinutes"`
-	SessionTTLHours                   int      `json:"sessionTtlHours"`
-	ElevatedBearerTTLMinutes          int      `json:"elevatedBearerTtlMinutes"`
-	RequireMFAForAdmins               bool     `json:"requireMfaForAdmins"`
-	RequireMFAForAllUsers             bool     `json:"requireMfaForAllUsers"`
-	AllowMagicLinkLogin               bool     `json:"allowMagicLinkLogin"`
-	AllowSelfPasswordReset            bool     `json:"allowSelfPasswordReset"`
-	Require2FAOnElevatedToken         bool     `json:"require2faOnElevatedBearer"`
-	AdminBatchImportMaxRows           int      `json:"adminBatchImportMaxRows"`
-	AdminBatchOpMaxUsers              int      `json:"adminBatchOpMaxUsers"`
-	AdminPasswordResetRevokeSessions  bool     `json:"adminPasswordResetRevokeSessions"`
-	DefaultUserRoles                  []string `json:"defaultUserRoles"`
-	DefaultTeamIDs                    []string `json:"defaultTeamIds"`
-	RequireTeamOnAdminCreate          bool     `json:"requireTeamOnAdminCreate"`
-	AllowAdminHardDelete              bool     `json:"allowAdminHardDelete"`
-	RequireSoftDeleteBeforeHardDelete bool     `json:"requireSoftDeleteBeforeHardDelete"`
-	SoftDeleteRetentionDays           int      `json:"softDeleteRetentionDays"`
-	SoftDeleteAutoPurgeEnabled        bool     `json:"softDeleteAutoPurgeEnabled"`
-	SoftDeleteRevokeSyncClients       bool     `json:"softDeleteRevokeSyncClients"`
-	SoftDeleteRemoteWipeSyncClients   bool     `json:"softDeleteRemoteWipeSyncClients"`
-	DeactivationCoolingOffDefaultDays int      `json:"deactivationCoolingOffDefaultDays"`
-	DeactivationCoolingOffMinDays     int      `json:"deactivationCoolingOffMinDays"`
-	DeactivationCoolingOffMaxDays     int      `json:"deactivationCoolingOffMaxDays"`
+	PasswordMinLength                  int      `json:"passwordMinLength"`
+	PasswordRequireUppercase           bool     `json:"passwordRequireUppercase"`
+	PasswordRequireLowercase           bool     `json:"passwordRequireLowercase"`
+	PasswordRequireDigit               bool     `json:"passwordRequireDigit"`
+	PasswordRequireSymbol              bool     `json:"passwordRequireSymbol"`
+	MaxFailedLoginAttempts             int      `json:"maxFailedLoginAttempts"`
+	LockoutDurationMinutes             int      `json:"lockoutDurationMinutes"`
+	SessionTTLHours                    int      `json:"sessionTtlHours"`
+	ElevatedBearerTTLMinutes           int      `json:"elevatedBearerTtlMinutes"`
+	RequireMFAForAdmins                bool     `json:"requireMfaForAdmins"`
+	RequireMFAForAllUsers              bool     `json:"requireMfaForAllUsers"`
+	AllowMagicLinkLogin                bool     `json:"allowMagicLinkLogin"`
+	AllowSelfPasswordReset             bool     `json:"allowSelfPasswordReset"`
+	Require2FAOnElevatedToken          bool     `json:"require2faOnElevatedBearer"`
+	AdminBatchImportMaxRows            int      `json:"adminBatchImportMaxRows"`
+	AdminBatchOpMaxUsers               int      `json:"adminBatchOpMaxUsers"`
+	AdminBatchPurgeMaxUsers            int      `json:"adminBatchPurgeMaxUsers"`
+	AdminPasswordResetRevokeSessions   bool     `json:"adminPasswordResetRevokeSessions"`
+	DefaultUserRoles                   []string `json:"defaultUserRoles"`
+	DefaultTeamIDs                     []string `json:"defaultTeamIds"`
+	RequireTeamOnAdminCreate           bool     `json:"requireTeamOnAdminCreate"`
+	AllowAdminHardDelete               bool     `json:"allowAdminHardDelete"`
+	RequireSoftDeleteBeforeHardDelete  bool     `json:"requireSoftDeleteBeforeHardDelete"`
+	SoftDeleteRetentionDays            int      `json:"softDeleteRetentionDays"`
+	SoftDeleteAutoPurgeEnabled         bool     `json:"softDeleteAutoPurgeEnabled"`
+	SoftDeleteRevokeSyncClients        bool     `json:"softDeleteRevokeSyncClients"`
+	SoftDeleteRemoteWipeSyncClients    bool     `json:"softDeleteRemoteWipeSyncClients"`
+	SoftDeleteRevokeUserShares         bool     `json:"softDeleteRevokeUserShares"`
+	RequirePasswordChangeOnAdminCreate bool     `json:"requirePasswordChangeOnAdminCreate"`
+	RequirePasswordChangeOnAdminReset  bool     `json:"requirePasswordChangeOnAdminReset"`
+	PasswordMaxAgeDays                 int      `json:"passwordMaxAgeDays"`
+	DeactivationCoolingOffDefaultDays  int      `json:"deactivationCoolingOffDefaultDays"`
+	DeactivationCoolingOffMinDays      int      `json:"deactivationCoolingOffMinDays"`
+	DeactivationCoolingOffMaxDays      int      `json:"deactivationCoolingOffMaxDays"`
 }
 
 // DefaultLoginSecurityPolicy returns balanced defaults for namespace "security.login".
@@ -95,21 +105,26 @@ func DefaultLoginSecurityPolicy() LoginSecurityPolicy {
 		AllowMagicLinkLogin:               true,
 		AllowSelfPasswordReset:            true,
 		Require2FAOnElevatedToken:         false,
-		AdminBatchImportMaxRows:           500,
-		AdminBatchOpMaxUsers:              100,
-		AdminPasswordResetRevokeSessions:  true,
-		DefaultUserRoles:                  []string{"user"},
-		DefaultTeamIDs:                    []string{},
-		RequireTeamOnAdminCreate:          false,
-		AllowAdminHardDelete:              true,
-		RequireSoftDeleteBeforeHardDelete: true,
-		SoftDeleteRetentionDays:           30,
-		SoftDeleteAutoPurgeEnabled:        false,
-		SoftDeleteRevokeSyncClients:       true,
-		SoftDeleteRemoteWipeSyncClients:   false,
-		DeactivationCoolingOffDefaultDays: 14,
-		DeactivationCoolingOffMinDays:     7,
-		DeactivationCoolingOffMaxDays:     30,
+		AdminBatchImportMaxRows:            500,
+		AdminBatchOpMaxUsers:               100,
+		AdminBatchPurgeMaxUsers:            50,
+		AdminPasswordResetRevokeSessions:   true,
+		DefaultUserRoles:                   []string{"user"},
+		DefaultTeamIDs:                     []string{},
+		RequireTeamOnAdminCreate:           false,
+		AllowAdminHardDelete:               true,
+		RequireSoftDeleteBeforeHardDelete:  true,
+		SoftDeleteRetentionDays:            30,
+		SoftDeleteAutoPurgeEnabled:         false,
+		SoftDeleteRevokeSyncClients:        true,
+		SoftDeleteRemoteWipeSyncClients:    false,
+		SoftDeleteRevokeUserShares:         true,
+		RequirePasswordChangeOnAdminCreate: false,
+		RequirePasswordChangeOnAdminReset:  true,
+		PasswordMaxAgeDays:                 0,
+		DeactivationCoolingOffDefaultDays:  14,
+		DeactivationCoolingOffMinDays:      7,
+		DeactivationCoolingOffMaxDays:      30,
 	}
 }
 
@@ -144,55 +159,65 @@ func LoadLoginSecurityPolicy(ctx context.Context, reader runtimecfg.Reader) Logi
 		AllowMagicLinkLogin:               def.AllowMagicLinkLogin,
 		AllowSelfPasswordReset:            def.AllowSelfPasswordReset,
 		Require2FAOnElevatedToken:         def.Require2FAOnElevatedToken,
-		AdminBatchImportMaxRows:           def.AdminBatchImportMaxRows,
-		AdminBatchOpMaxUsers:              def.AdminBatchOpMaxUsers,
-		AdminPasswordResetRevokeSessions:  def.AdminPasswordResetRevokeSessions,
-		DefaultUserRoles:                  slices.Clone(def.DefaultUserRoles),
-		DefaultTeamIDs:                    slices.Clone(def.DefaultTeamIDs),
-		RequireTeamOnAdminCreate:          def.RequireTeamOnAdminCreate,
-		AllowAdminHardDelete:              def.AllowAdminHardDelete,
-		RequireSoftDeleteBeforeHardDelete: def.RequireSoftDeleteBeforeHardDelete,
-		SoftDeleteRetentionDays:           def.SoftDeleteRetentionDays,
-		SoftDeleteAutoPurgeEnabled:        def.SoftDeleteAutoPurgeEnabled,
-		SoftDeleteRevokeSyncClients:       def.SoftDeleteRevokeSyncClients,
-		SoftDeleteRemoteWipeSyncClients:   def.SoftDeleteRemoteWipeSyncClients,
-		DeactivationCoolingOffDefaultDays: def.DeactivationCoolingOffDefaultDays,
-		DeactivationCoolingOffMinDays:     def.DeactivationCoolingOffMinDays,
-		DeactivationCoolingOffMaxDays:     def.DeactivationCoolingOffMaxDays,
+		AdminBatchImportMaxRows:            def.AdminBatchImportMaxRows,
+		AdminBatchOpMaxUsers:               def.AdminBatchOpMaxUsers,
+		AdminBatchPurgeMaxUsers:            def.AdminBatchPurgeMaxUsers,
+		AdminPasswordResetRevokeSessions:   def.AdminPasswordResetRevokeSessions,
+		DefaultUserRoles:                   slices.Clone(def.DefaultUserRoles),
+		DefaultTeamIDs:                     slices.Clone(def.DefaultTeamIDs),
+		RequireTeamOnAdminCreate:           def.RequireTeamOnAdminCreate,
+		AllowAdminHardDelete:               def.AllowAdminHardDelete,
+		RequireSoftDeleteBeforeHardDelete:  def.RequireSoftDeleteBeforeHardDelete,
+		SoftDeleteRetentionDays:            def.SoftDeleteRetentionDays,
+		SoftDeleteAutoPurgeEnabled:         def.SoftDeleteAutoPurgeEnabled,
+		SoftDeleteRevokeSyncClients:        def.SoftDeleteRevokeSyncClients,
+		SoftDeleteRemoteWipeSyncClients:    def.SoftDeleteRemoteWipeSyncClients,
+		SoftDeleteRevokeUserShares:         def.SoftDeleteRevokeUserShares,
+		RequirePasswordChangeOnAdminCreate: def.RequirePasswordChangeOnAdminCreate,
+		RequirePasswordChangeOnAdminReset:  def.RequirePasswordChangeOnAdminReset,
+		PasswordMaxAgeDays:                 def.PasswordMaxAgeDays,
+		DeactivationCoolingOffDefaultDays:  def.DeactivationCoolingOffDefaultDays,
+		DeactivationCoolingOffMinDays:      def.DeactivationCoolingOffMinDays,
+		DeactivationCoolingOffMaxDays:      def.DeactivationCoolingOffMaxDays,
 	})
 	if err != nil {
 		return def
 	}
 	out := LoginSecurityPolicy{
-		PasswordMinLength:                 loaded.PasswordMinLength,
-		PasswordRequireUppercase:          loaded.PasswordRequireUppercase,
-		PasswordRequireLowercase:          loaded.PasswordRequireLowercase,
-		PasswordRequireDigit:              loaded.PasswordRequireDigit,
-		PasswordRequireSymbol:             loaded.PasswordRequireSymbol,
-		MaxFailedLoginAttempts:            loaded.MaxFailedLoginAttempts,
-		LockoutDurationMinutes:            loaded.LockoutDurationMinutes,
-		SessionTTLHours:                   loaded.SessionTTLHours,
-		ElevatedBearerTTLMinutes:          loaded.ElevatedBearerTTLMinutes,
-		RequireMFAForAdmins:               loaded.RequireMFAForAdmins,
-		RequireMFAForAllUsers:             loaded.RequireMFAForAllUsers,
-		AllowMagicLinkLogin:               loaded.AllowMagicLinkLogin,
-		AllowSelfPasswordReset:            loaded.AllowSelfPasswordReset,
-		Require2FAOnElevatedToken:         loaded.Require2FAOnElevatedToken,
-		AdminBatchImportMaxRows:           loaded.AdminBatchImportMaxRows,
-		AdminBatchOpMaxUsers:              loaded.AdminBatchOpMaxUsers,
-		AdminPasswordResetRevokeSessions:  loaded.AdminPasswordResetRevokeSessions,
-		DefaultUserRoles:                  normalizeStringList(loaded.DefaultUserRoles),
-		DefaultTeamIDs:                    normalizeStringList(loaded.DefaultTeamIDs),
-		RequireTeamOnAdminCreate:          loaded.RequireTeamOnAdminCreate,
-		AllowAdminHardDelete:              loaded.AllowAdminHardDelete,
-		RequireSoftDeleteBeforeHardDelete: loaded.RequireSoftDeleteBeforeHardDelete,
-		SoftDeleteRetentionDays:           loaded.SoftDeleteRetentionDays,
-		SoftDeleteAutoPurgeEnabled:        loaded.SoftDeleteAutoPurgeEnabled,
-		SoftDeleteRevokeSyncClients:       loaded.SoftDeleteRevokeSyncClients,
-		SoftDeleteRemoteWipeSyncClients:   loaded.SoftDeleteRemoteWipeSyncClients,
-		DeactivationCoolingOffDefaultDays: loaded.DeactivationCoolingOffDefaultDays,
-		DeactivationCoolingOffMinDays:     loaded.DeactivationCoolingOffMinDays,
-		DeactivationCoolingOffMaxDays:     loaded.DeactivationCoolingOffMaxDays,
+		PasswordMinLength:                  loaded.PasswordMinLength,
+		PasswordRequireUppercase:           loaded.PasswordRequireUppercase,
+		PasswordRequireLowercase:           loaded.PasswordRequireLowercase,
+		PasswordRequireDigit:               loaded.PasswordRequireDigit,
+		PasswordRequireSymbol:              loaded.PasswordRequireSymbol,
+		MaxFailedLoginAttempts:             loaded.MaxFailedLoginAttempts,
+		LockoutDurationMinutes:             loaded.LockoutDurationMinutes,
+		SessionTTLHours:                    loaded.SessionTTLHours,
+		ElevatedBearerTTLMinutes:           loaded.ElevatedBearerTTLMinutes,
+		RequireMFAForAdmins:                loaded.RequireMFAForAdmins,
+		RequireMFAForAllUsers:              loaded.RequireMFAForAllUsers,
+		AllowMagicLinkLogin:                loaded.AllowMagicLinkLogin,
+		AllowSelfPasswordReset:             loaded.AllowSelfPasswordReset,
+		Require2FAOnElevatedToken:          loaded.Require2FAOnElevatedToken,
+		AdminBatchImportMaxRows:            loaded.AdminBatchImportMaxRows,
+		AdminBatchOpMaxUsers:               loaded.AdminBatchOpMaxUsers,
+		AdminBatchPurgeMaxUsers:            loaded.AdminBatchPurgeMaxUsers,
+		AdminPasswordResetRevokeSessions:   loaded.AdminPasswordResetRevokeSessions,
+		DefaultUserRoles:                   normalizeStringList(loaded.DefaultUserRoles),
+		DefaultTeamIDs:                     normalizeStringList(loaded.DefaultTeamIDs),
+		RequireTeamOnAdminCreate:           loaded.RequireTeamOnAdminCreate,
+		AllowAdminHardDelete:               loaded.AllowAdminHardDelete,
+		RequireSoftDeleteBeforeHardDelete:  loaded.RequireSoftDeleteBeforeHardDelete,
+		SoftDeleteRetentionDays:            loaded.SoftDeleteRetentionDays,
+		SoftDeleteAutoPurgeEnabled:         loaded.SoftDeleteAutoPurgeEnabled,
+		SoftDeleteRevokeSyncClients:        loaded.SoftDeleteRevokeSyncClients,
+		SoftDeleteRemoteWipeSyncClients:    loaded.SoftDeleteRemoteWipeSyncClients,
+		SoftDeleteRevokeUserShares:         loaded.SoftDeleteRevokeUserShares,
+		RequirePasswordChangeOnAdminCreate: loaded.RequirePasswordChangeOnAdminCreate,
+		RequirePasswordChangeOnAdminReset:  loaded.RequirePasswordChangeOnAdminReset,
+		PasswordMaxAgeDays:                 loaded.PasswordMaxAgeDays,
+		DeactivationCoolingOffDefaultDays:  loaded.DeactivationCoolingOffDefaultDays,
+		DeactivationCoolingOffMinDays:      loaded.DeactivationCoolingOffMinDays,
+		DeactivationCoolingOffMaxDays:      loaded.DeactivationCoolingOffMaxDays,
 	}
 	if out.PasswordMinLength < 0 {
 		out.PasswordMinLength = def.PasswordMinLength
@@ -211,6 +236,12 @@ func LoadLoginSecurityPolicy(ctx context.Context, reader runtimecfg.Reader) Logi
 	}
 	if out.AdminBatchOpMaxUsers < 1 || out.AdminBatchOpMaxUsers > 500 {
 		out.AdminBatchOpMaxUsers = def.AdminBatchOpMaxUsers
+	}
+	if out.AdminBatchPurgeMaxUsers < 1 || out.AdminBatchPurgeMaxUsers > 200 {
+		out.AdminBatchPurgeMaxUsers = def.AdminBatchPurgeMaxUsers
+	}
+	if out.PasswordMaxAgeDays < 0 || out.PasswordMaxAgeDays > 3650 {
+		out.PasswordMaxAgeDays = def.PasswordMaxAgeDays
 	}
 	if len(out.DefaultUserRoles) == 0 {
 		out.DefaultUserRoles = slices.Clone(def.DefaultUserRoles)
@@ -297,6 +328,7 @@ func LoginSecuritySchema() runtimecfg.SchemaSpec {
 	minElev, maxElev := 1.0, 120.0
 	minImport, maxImport := 10.0, 5000.0
 	minBatchOp, maxBatchOp := 1.0, 500.0
+	minBatchPurge, maxBatchPurge := 1.0, 200.0
 	minRetention, maxRetention := 0.0, 3650.0
 	minCool, maxCool := 1.0, 90.0
 	maxCoolUpper := 365.0
@@ -320,7 +352,11 @@ func LoginSecuritySchema() runtimecfg.SchemaSpec {
 			{Key: "require2faOnElevatedBearer", Type: runtimecfg.TypeBool, Default: def.Require2FAOnElevatedToken, HotReload: true},
 			{Key: "adminBatchImportMaxRows", Type: runtimecfg.TypeInt, Default: def.AdminBatchImportMaxRows, Min: &minImport, Max: &maxImport, HotReload: true},
 			{Key: "adminBatchOpMaxUsers", Type: runtimecfg.TypeInt, Default: def.AdminBatchOpMaxUsers, Min: &minBatchOp, Max: &maxBatchOp, HotReload: true, DescriptionKey: "accounts.cfg_admin_batch_op_max_users"},
+			{Key: "adminBatchPurgeMaxUsers", Type: runtimecfg.TypeInt, Default: def.AdminBatchPurgeMaxUsers, Min: &minBatchPurge, Max: &maxBatchPurge, HotReload: true, DescriptionKey: "accounts.cfg_admin_batch_purge_max_users"},
 			{Key: "adminPasswordResetRevokeSessions", Type: runtimecfg.TypeBool, Default: def.AdminPasswordResetRevokeSessions, HotReload: true},
+			{Key: "requirePasswordChangeOnAdminCreate", Type: runtimecfg.TypeBool, Default: def.RequirePasswordChangeOnAdminCreate, HotReload: true, DescriptionKey: "accounts.cfg_require_password_change_on_admin_create"},
+			{Key: "requirePasswordChangeOnAdminReset", Type: runtimecfg.TypeBool, Default: def.RequirePasswordChangeOnAdminReset, HotReload: true, DescriptionKey: "accounts.cfg_require_password_change_on_admin_reset"},
+			{Key: "passwordMaxAgeDays", Type: runtimecfg.TypeInt, Default: def.PasswordMaxAgeDays, Min: &minRetention, Max: &maxRetention, HotReload: true, DescriptionKey: "accounts.cfg_password_max_age_days"},
 			{Key: "defaultUserRoles", Type: runtimecfg.TypeStringList, Default: def.DefaultUserRoles, HotReload: true, DescriptionKey: "accounts.cfg_default_user_roles"},
 			{Key: "defaultTeamIds", Type: runtimecfg.TypeStringList, Default: def.DefaultTeamIDs, HotReload: true, DescriptionKey: "accounts.cfg_default_team_ids"},
 			{Key: "requireTeamOnAdminCreate", Type: runtimecfg.TypeBool, Default: def.RequireTeamOnAdminCreate, HotReload: true, DescriptionKey: "accounts.cfg_require_team_on_admin_create"},
@@ -330,6 +366,7 @@ func LoginSecuritySchema() runtimecfg.SchemaSpec {
 			{Key: "softDeleteAutoPurgeEnabled", Type: runtimecfg.TypeBool, Default: def.SoftDeleteAutoPurgeEnabled, HotReload: true, DescriptionKey: "accounts.cfg_soft_delete_auto_purge_enabled"},
 			{Key: "softDeleteRevokeSyncClients", Type: runtimecfg.TypeBool, Default: def.SoftDeleteRevokeSyncClients, HotReload: true, DescriptionKey: "accounts.cfg_soft_delete_revoke_sync_clients"},
 			{Key: "softDeleteRemoteWipeSyncClients", Type: runtimecfg.TypeBool, Default: def.SoftDeleteRemoteWipeSyncClients, HotReload: true, DescriptionKey: "accounts.cfg_soft_delete_remote_wipe_sync_clients"},
+			{Key: "softDeleteRevokeUserShares", Type: runtimecfg.TypeBool, Default: def.SoftDeleteRevokeUserShares, HotReload: true, DescriptionKey: "accounts.cfg_soft_delete_revoke_user_shares"},
 			{Key: "deactivationCoolingOffDefaultDays", Type: runtimecfg.TypeInt, Default: def.DeactivationCoolingOffDefaultDays, Min: &minCool, Max: &maxCool, HotReload: true, DescriptionKey: "accounts.cfg_deactivation_cooling_off_default_days"},
 			{Key: "deactivationCoolingOffMinDays", Type: runtimecfg.TypeInt, Default: def.DeactivationCoolingOffMinDays, Min: &minCool, Max: &maxCool, HotReload: true, DescriptionKey: "accounts.cfg_deactivation_cooling_off_min_days"},
 			{Key: "deactivationCoolingOffMaxDays", Type: runtimecfg.TypeInt, Default: def.DeactivationCoolingOffMaxDays, Min: &minCool, Max: &maxCoolUpper, HotReload: true, DescriptionKey: "accounts.cfg_deactivation_cooling_off_max_days"},

@@ -40,6 +40,10 @@ export default function LoginForm() {
   const siteConfig = useSiteConfigStore((s) => s.config)
 
   const [enrollmentToken, setEnrollmentToken] = useState('')
+  const [pwdChangeToken, setPwdChangeToken] = useState('')
+  const [forceNewPassword, setForceNewPassword] = useState('')
+  const [forceConfirmPassword, setForceConfirmPassword] = useState('')
+  const [changingPassword, setChangingPassword] = useState(false)
   const [authTab, setAuthTab] = useState<'password' | 'magic' | 'ldap'>('password')
   const [showFallbackForm, setShowFallbackForm] = useState(false)
   const [identifier, setIdentifier] = useState('')
@@ -188,6 +192,13 @@ export default function LoginForm() {
         setPassword('')
         return
       }
+      if (err instanceof KanriApiError && err.code === 'accounts.password_change_required' && typeof err.params?.changeToken === 'string') {
+        setPwdChangeToken(err.params.changeToken)
+        setPassword('')
+        setForceNewPassword('')
+        setForceConfirmPassword('')
+        return
+      }
       const mapped = mapApiError(err, t('auth.loginFailed'))
       const codeLower = (mapped.code || '').toLowerCase()
       if (codeLower.includes('email_code') || codeLower.includes('verification_code')) {
@@ -222,6 +233,38 @@ export default function LoginForm() {
       toast.error(mapApiError(err).message)
     } finally {
       setMagicSending(false)
+    }
+  }
+
+  const handleForcedPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (forceNewPassword.length < (siteConfig.auth.passwordMinLength || 8)) {
+      toast.error(
+        t('auth.passwordChangeRequired.tooShort', {
+          min: siteConfig.auth.passwordMinLength || 8,
+        }),
+      )
+      return
+    }
+    if (forceNewPassword !== forceConfirmPassword) {
+      toast.error(t('auth.passwordChangeRequired.mismatch'))
+      return
+    }
+    setChangingPassword(true)
+    try {
+      await authAPI.completeForcedPasswordChange({
+        changeToken: pwdChangeToken,
+        newPassword: forceNewPassword,
+      })
+      toast.success(t('auth.passwordChangeRequired.success'))
+      setPwdChangeToken('')
+      setForceNewPassword('')
+      setForceConfirmPassword('')
+      setPassword('')
+    } catch (err) {
+      toast.error(mapApiError(err).message)
+    } finally {
+      setChangingPassword(false)
     }
   }
 
@@ -274,6 +317,70 @@ export default function LoginForm() {
               onComplete={method => { setEnrollmentToken(''); setTwoFactorMethod(method); toast.success(t('factorRecovery.signInAgain')) }} />
             <Button type="button" variant="ghost" onClick={() => setEnrollmentToken('')}>{t('common.cancel')}</Button>
           </section>
+        ) : pwdChangeToken ? (
+          <form
+            onSubmit={(e) => void handleForcedPasswordChange(e)}
+            className="space-y-4"
+            data-testid="web-force-pwd-change-form"
+          >
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+              <p className="font-semibold">{t('auth.passwordChangeRequired.title')}</p>
+              <p className="mt-1 text-muted-foreground">{t('auth.passwordChangeRequired.desc')}</p>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="web-force-new-pwd" className="text-sm font-medium">
+                {t('auth.passwordChangeRequired.newPassword')}
+              </label>
+              <Input
+                id="web-force-new-pwd"
+                type="password"
+                autoComplete="new-password"
+                value={forceNewPassword}
+                onChange={(e) => setForceNewPassword(e.target.value)}
+                minLength={siteConfig.auth.passwordMinLength || 8}
+                required
+                autoFocus
+                data-testid="web-force-new-password"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="web-force-confirm-pwd" className="text-sm font-medium">
+                {t('auth.passwordChangeRequired.confirmPassword')}
+              </label>
+              <Input
+                id="web-force-confirm-pwd"
+                type="password"
+                autoComplete="new-password"
+                value={forceConfirmPassword}
+                onChange={(e) => setForceConfirmPassword(e.target.value)}
+                minLength={siteConfig.auth.passwordMinLength || 8}
+                required
+                data-testid="web-force-confirm-password"
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={changingPassword}
+                data-testid="web-force-pwd-submit"
+              >
+                {changingPassword && <Loader2 className="mr-2 size-4 animate-spin" />}
+                {t('auth.passwordChangeRequired.submit')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setPwdChangeToken('')
+                  setForceNewPassword('')
+                  setForceConfirmPassword('')
+                }}
+              >
+                {t('common.cancel')}
+              </Button>
+            </div>
+          </form>
         ) : (
           <div className="space-y-4">
             {/* Enterprise SSO & Passkey buttons */}

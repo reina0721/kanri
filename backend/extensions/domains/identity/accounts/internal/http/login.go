@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"errors"
 	stdhttp "net/http"
 	"strconv"
 	"strings"
@@ -47,6 +48,18 @@ type AdminSessionController interface {
 
 type AdminPasswordResetter interface {
 	AdminResetPassword(context.Context, access.Principal, int64, string, *bool) (string, bool, security.Change)
+}
+
+type AdminPasswordResetterWithOptions interface {
+	AdminResetPasswordWithOptions(context.Context, access.Principal, int64, string, *bool, *bool) (string, bool, bool, security.Change)
+}
+
+type AdminEmailChanger interface {
+	AdminChangeEmail(context.Context, access.Principal, int64, string, *bool) (string, string, bool, security.Change)
+}
+
+type ForcedPasswordChanger interface {
+	CompleteForcedPasswordChange(context.Context, string, string) security.Change
 }
 
 type Changes interface {
@@ -101,12 +114,14 @@ func Register(routes transport.Routes, s Actions, guard Guard, cookies CookiePol
 		{"PATCH", "/api/v1/me/email", "", guard.RequireSession(e.changeEmail)},
 		{"PATCH", "/api/v1/me/password", "", guard.RequireSession(e.changePassword)},
 		{"POST", "/api/v1/auth/password-reset", "", e.passwordReset()},
+		{"POST", "/api/v1/auth/password-change-required", "", e.forcedPasswordChange()},
 		{"POST", "/api/v1/admin/users", "admin.users.create", guard.RequirePermission("admin.users.create", e.adminCreateUser)},
 		{"POST", "/api/v1/admin/users/bulk-restriction", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.bulkRestriction)},
 		{"POST", "/api/v1/admin/users/bulk-unlock", "admin.users.write", guard.RequirePermission("admin.users.write", e.bulkUnlock)},
 		{"GET", "/api/v1/admin/users/export", "admin.users.read", requireBearerOrPerm("admin.users.read", e.exportUsersCSV)},
 		{"POST", "/api/v1/admin/users/{uid}/unlock", "admin.users.write", guard.RequirePermission("admin.users.write", e.unlockUser)},
 		{"POST", "/api/v1/admin/users/{uid}/password-reset", "admin.users.write", guard.RequirePermission("admin.users.write", e.adminResetPassword)},
+		{"PATCH", "/api/v1/admin/users/{uid}/email", "admin.users.write", requireBearerOrPerm("admin.users.write", e.adminChangeEmail)},
 		{"GET", "/api/v1/admin/users/{uid}/sessions", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminListSessions)},
 		{"POST", "/api/v1/admin/users/{uid}/logout-all", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.adminLogoutAll)},
 		{"PUT", "/api/v1/admin/users/{uid}/restriction", "admin.accounts.moderate", guard.RequirePermission("admin.accounts.moderate", e.setRestriction)},
@@ -203,6 +218,12 @@ func (e endpoints) writeSignInResult(w stdhttp.ResponseWriter, r *stdhttp.Reques
 			params = map[string]any{"enrollmentToken": res.Token, "expiresAt": formatRFC3339Millis(res.ExpiresAt)}
 		}
 		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.mfa_enrollment_required", params)
+	case signin.PasswordChangeRequired:
+		var params map[string]any
+		if res.Token != "" {
+			params = map[string]any{"changeToken": res.Token, "expiresAt": formatRFC3339Millis(res.ExpiresAt)}
+		}
+		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.password_change_required", params)
 	case signin.AccountMissing, signin.PasswordMismatch:
 		e.writeError(w, r, stdhttp.StatusUnauthorized, "accounts.invalid_credentials", nil)
 	case signin.TOTPRequired:
@@ -405,12 +426,19 @@ func (e endpoints) setRestriction(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 		until = &ms
 	}
 	res, err := e.actions.SetRestriction(r.Context(), actor, uid, state, until, in.Reason)
-	if api.IsMissing(err) {
-		e.writeError(w, r, stdhttp.StatusNotFound, "accounts.account_not_found", nil)
-		return
-	}
 	if err != nil {
-		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		switch {
+		case errors.Is(err, session.ErrCannotRestrictSelf):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.cannot_restrict_self", nil)
+		case errors.Is(err, session.ErrCannotRestrictSuperAdmin):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.cannot_restrict_super_admin", nil)
+		case errors.Is(err, session.ErrAccountFrozenForRestrict):
+			e.writeError(w, r, stdhttp.StatusConflict, "accounts.account_deleted", nil)
+		case api.IsMissing(err):
+			e.writeError(w, r, stdhttp.StatusNotFound, "accounts.account_not_found", nil)
+		default:
+			e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		}
 		return
 	}
 	e.responder.OK(w, r, toRestrictionData(res))
@@ -534,11 +562,6 @@ func (e endpoints) adminLogoutAll(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 
 func (e endpoints) adminResetPassword(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
-	resetter, ok := e.actions.Changes.(AdminPasswordResetter)
-	if !ok {
-		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
-		return
-	}
 	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
 	if err != nil || uid <= 0 {
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
@@ -548,13 +571,27 @@ func (e endpoints) adminResetPassword(w stdhttp.ResponseWriter, r *stdhttp.Reque
 	if !e.responder.Decode(w, r, &in) {
 		return
 	}
-	accountID, sessionsRevoked, res := resetter.AdminResetPassword(r.Context(), actor, uid, in.NewPassword, in.RevokeSessions)
+	var (
+		accountID       string
+		sessionsRevoked bool
+		mustChange      bool
+		res             security.Change
+	)
+	if optResetter, ok := e.actions.Changes.(AdminPasswordResetterWithOptions); ok {
+		accountID, sessionsRevoked, mustChange, res = optResetter.AdminResetPasswordWithOptions(r.Context(), actor, uid, in.NewPassword, in.RevokeSessions, in.MustChangePassword)
+	} else if resetter, ok := e.actions.Changes.(AdminPasswordResetter); ok {
+		accountID, sessionsRevoked, res = resetter.AdminResetPassword(r.Context(), actor, uid, in.NewPassword, in.RevokeSessions)
+	} else {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
 	if res.Code == security.PasswordChanged {
 		e.responder.OK(w, r, AdminPasswordResetData{
-			AccountID:       accountID,
-			UID:             uid,
-			Reset:           true,
-			SessionsRevoked: sessionsRevoked,
+			AccountID:          accountID,
+			UID:                uid,
+			Reset:              true,
+			SessionsRevoked:    sessionsRevoked,
+			MustChangePassword: mustChange,
 		})
 		return
 	}
@@ -563,6 +600,60 @@ func (e endpoints) adminResetPassword(w stdhttp.ResponseWriter, r *stdhttp.Reque
 		return
 	}
 	e.writeChangeError(w, r, res)
+}
+
+func (e endpoints) adminChangeEmail(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	changer, ok := e.actions.Changes.(AdminEmailChanger)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
+	if err != nil || uid <= 0 {
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		return
+	}
+	var in AdminChangeEmailRequest
+	if !e.responder.Decode(w, r, &in) {
+		return
+	}
+	accountID, updatedEmail, revoked, res := changer.AdminChangeEmail(r.Context(), actor, uid, in.Email, in.RevokeSessions)
+	if res.Code == security.EmailChanged {
+		e.responder.OK(w, r, AdminChangeEmailData{
+			AccountID:       accountID,
+			UID:             uid,
+			Email:           updatedEmail,
+			SessionsRevoked: revoked,
+		})
+		return
+	}
+	if res.Code == security.EmailSessionUnavailable && api.IsMissing(res.Cause) {
+		e.writeError(w, r, stdhttp.StatusNotFound, "accounts.account_not_found", nil)
+		return
+	}
+	e.writeChangeError(w, r, res)
+}
+
+func (e endpoints) forcedPasswordChange() stdhttp.HandlerFunc {
+	return func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		changer, ok := e.actions.Changes.(ForcedPasswordChanger)
+		if !ok {
+			e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+			return
+		}
+		var in ForcedPasswordChangeRequest
+		if !e.responder.Decode(w, r, &in) {
+			return
+		}
+		res := changer.CompleteForcedPasswordChange(r.Context(), in.ChangeToken, in.NewPassword)
+		if res.Code == security.PasswordChanged {
+			e.responder.OK(w, r, PasswordUpdatedData{Updated: true})
+			return
+		}
+		e.writeChangeError(w, r, res)
+	}
 }
 
 func toRestrictionData(r api.RestrictedAccount) RestrictionData {

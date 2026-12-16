@@ -21,15 +21,16 @@ type BootstrapRequest struct {
 }
 
 type AdminCreateUserRequest struct {
-	Email      string   `json:"email"`
-	Password   string   `json:"password"`
-	Username   string   `json:"username"`
-	Nickname   *string  `json:"nickname,omitempty"`
-	Roles      []string `json:"roles,omitempty"`
-	TeamIDs    []string `json:"teamIds,omitempty"`
-	TeamRole   string   `json:"teamRole,omitempty"`
-	Department *string  `json:"department,omitempty"`
-	JobTitle   *string  `json:"jobTitle,omitempty"`
+	Email              string   `json:"email"`
+	Password           string   `json:"password"`
+	Username           string   `json:"username"`
+	Nickname           *string  `json:"nickname,omitempty"`
+	Roles              []string `json:"roles,omitempty"`
+	TeamIDs            []string `json:"teamIds,omitempty"`
+	TeamRole           string   `json:"teamRole,omitempty"`
+	Department         *string  `json:"department,omitempty"`
+	JobTitle           *string  `json:"jobTitle,omitempty"`
+	MustChangePassword *bool    `json:"mustChangePassword,omitempty"`
 }
 
 type LoginRequest struct {
@@ -118,8 +119,20 @@ type SetRestrictionRequest struct {
 }
 
 type AdminPasswordResetRequest struct {
-	NewPassword    string `json:"newPassword"`
+	NewPassword        string `json:"newPassword"`
+	RevokeSessions     *bool  `json:"revokeSessions,omitempty"`
+	MustChangePassword *bool  `json:"mustChangePassword,omitempty"`
+}
+
+type AdminChangeEmailRequest struct {
+	Email          string `json:"email"`
 	RevokeSessions *bool  `json:"revokeSessions,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+}
+
+type ForcedPasswordChangeRequest struct {
+	ChangeToken string `json:"changeToken"`
+	NewPassword string `json:"newPassword"`
 }
 
 type BulkRestrictionRequest struct {
@@ -145,4 +158,23 @@ type HardDeleteUserRequest struct {
 type BulkSoftDeleteRequest struct {
 	UIDs   []int64 `json:"uids"`
 	Reason string  `json:"reason,omitempty"`
+}
+
+type BulkRestoreRequest struct {
+	UIDs []int64 `json:"uids"`
+}
+
+type BulkPurgeRequest struct {
+	UIDs          []int64 `json:"uids"`
+	Reason        string  `json:"reason,omitempty"`
+	ConfirmPhrase string  `json:"confirmPhrase"`
+}
+
+type PurgeExpiredRecycleBinRequest struct {
+	Reason        string `json:"reason,omitempty"`
+	ConfirmPhrase string `json:"confirmPhrase"`
+}
+
+type BulkDeleteImpactRequest struct {
+	UIDs []int64 `json:"uids"`
 }

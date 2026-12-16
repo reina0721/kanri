@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -53,6 +55,7 @@ var (
 	ErrSoftDeleteRequired      = errors.New("account must be soft-deleted before hard delete")
 	ErrLegalHoldActive         = errors.New("account is protected by an active legal hold")
 	ErrConfirmUsernameMismatch = errors.New("confirmation username does not match target account")
+	ErrConfirmPhraseMismatch   = errors.New("confirmation phrase does not match expected phrase")
 	ErrCleanupFailed           = errors.New("account cleanup hooks failed")
 )
 
@@ -369,6 +372,10 @@ func (s *Accounts) AdminRestore(ctx context.Context, actor access.Principal, uid
 // while enforcing dynamic policy gates, Legal Hold protection, self/last-super-admin guards,
 // and atomic cleanup-before-delete ordering.
 func (s *Accounts) AdminHardDelete(ctx context.Context, actor access.Principal, uid int64, reason, confirmUsername string) (api.HardDeleteResult, error) {
+	return s.hardDeleteAccount(ctx, actor, uid, reason, confirmUsername, true)
+}
+
+func (s *Accounts) hardDeleteAccount(ctx context.Context, actor access.Principal, uid int64, reason, confirmUsername string, requireUsernameMatch bool) (api.HardDeleteResult, error) {
 	trimmedReason := strings.TrimSpace(reason)
 	if uid <= 0 || utf8.RuneCountInString(trimmedReason) > 300 {
 		return api.HardDeleteResult{}, ErrInvalidPolicyInput
@@ -411,17 +418,26 @@ func (s *Accounts) AdminHardDelete(ctx context.Context, actor access.Principal, 
 	if policy.RequireSoftDeleteBeforeHardDelete && !target.IsSoftDeleted() && !target.IsAnonymized() {
 		return api.HardDeleteResult{}, ErrSoftDeleteRequired
 	}
-	if s.ProfileCards != nil {
-		cards, cErr := s.ProfileCards.BatchByAccountIDs(ctx, []string{target.UUID})
-		if cErr != nil {
-			event.Outcome = audit.Failed
-			return api.HardDeleteResult{}, cErr
-		}
-		if card, exists := cards[target.UUID]; exists && card.Username != "" {
-			wantUser := strings.TrimSpace(confirmUsername)
-			if wantUser == "" || !strings.EqualFold(card.Username, wantUser) {
-				return api.HardDeleteResult{}, ErrConfirmUsernameMismatch
+	if requireUsernameMatch {
+		wantUser := strings.TrimSpace(confirmUsername)
+		matched := false
+		if s.ProfileCards != nil {
+			cards, cErr := s.ProfileCards.BatchByAccountIDs(ctx, []string{target.UUID})
+			if cErr != nil {
+				event.Outcome = audit.Failed
+				return api.HardDeleteResult{}, cErr
 			}
+			if card, exists := cards[target.UUID]; exists && strings.TrimSpace(card.Username) != "" {
+				matched = wantUser != "" && strings.EqualFold(strings.TrimSpace(card.Username), wantUser)
+			} else {
+				// Fallback when profile card is absent: require matching email or numeric UID string.
+				matched = wantUser != "" && (strings.EqualFold(target.Email, wantUser) || wantUser == strconv.FormatInt(uid, 10))
+			}
+		} else {
+			matched = wantUser != "" && (strings.EqualFold(target.Email, wantUser) || wantUser == strconv.FormatInt(uid, 10))
+		}
+		if !matched {
+			return api.HardDeleteResult{}, ErrConfirmUsernameMismatch
 		}
 	}
 	if !target.IsSoftDeleted() && !target.IsAnonymized() && isSuperAdminRoles(target.Roles) {
@@ -523,4 +539,332 @@ func (s *Accounts) BulkSoftDelete(ctx context.Context, actor access.Principal, u
 		res.SucceededUIDs = append(res.SucceededUIDs, uid)
 	}
 	return res, nil
+}
+
+func mapHardDeleteError(err error) (string, string) {
+	switch {
+	case errors.Is(err, ErrHardDeleteDisabled):
+		return "accounts.hard_delete_disabled", "permanent hard deletion is disabled by policy"
+	case errors.Is(err, ErrCannotDeleteSelf):
+		return "accounts.cannot_delete_self", "cannot delete your own account"
+	case errors.Is(err, ErrLastSuperAdmin):
+		return "accounts.last_super_admin", "cannot delete the last super_admin account"
+	case errors.Is(err, ErrAccountMemorialized):
+		return "accounts.account_memorialized", "account is in memorial protection state"
+	case errors.Is(err, ErrSoftDeleteRequired):
+		return "accounts.soft_delete_required", "account must be soft-deleted before permanent purge"
+	case errors.Is(err, ErrLegalHoldActive):
+		return "accounts.legal_hold_active", "account is protected by an active legal hold"
+	case api.IsMissing(err):
+		return "accounts.account_not_found", "account not found"
+	default:
+		return "accounts.service_unavailable", "failed to purge account"
+	}
+}
+
+// BulkRestore restores up to policy.AdminBatchOpMaxUsers soft-deleted accounts with per-UID reporting.
+func (s *Accounts) BulkRestore(ctx context.Context, actor access.Principal, uids []int64) (api.BulkUserOpResult, error) {
+	dedup, ok := dedupePositiveUIDs(uids)
+	if !ok {
+		return api.BulkUserOpResult{}, ErrInvalidBulkInput
+	}
+	policy := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	if len(dedup) > policy.AdminBatchOpMaxUsers {
+		return api.BulkUserOpResult{}, BatchLimitError{Max: policy.AdminBatchOpMaxUsers}
+	}
+	res := api.BulkUserOpResult{
+		SucceededUIDs: []int64{},
+		Failed:        []api.BulkUserFailure{},
+	}
+	for _, uid := range dedup {
+		if _, err := s.AdminRestore(ctx, actor, uid); err != nil {
+			code, msg := "accounts.service_unavailable", "failed to restore account"
+			switch {
+			case errors.Is(err, ErrNotSoftDeleted):
+				code, msg = "accounts.not_soft_deleted", "account is not soft-deleted"
+			case api.IsMissing(err):
+				code, msg = "accounts.account_not_found", "account not found"
+			}
+			res.Failed = append(res.Failed, api.BulkUserFailure{UID: uid, Code: code, Message: msg})
+			continue
+		}
+		res.SucceededUIDs = append(res.SucceededUIDs, uid)
+	}
+	outcome := audit.Succeeded
+	if len(res.SucceededUIDs) == 0 && len(res.Failed) > 0 {
+		outcome = audit.Denied
+	}
+	_ = audit.Emit(ctx, s.Audit, audit.Event{
+		Action:  audit.Define("accounts.admin.bulk_restore"),
+		Actor:   audit.UUID(actor.AccountID),
+		Object:  audit.Ref("accounts", "bulk_restore"),
+		Outcome: outcome,
+	})
+	return res, nil
+}
+
+// BulkPurge irreversibly purges up to policy.AdminBatchPurgeMaxUsers accounts after validating
+// the dynamic hard-delete policy and explicit "PURGE <N>" confirmation phrase.
+func (s *Accounts) BulkPurge(ctx context.Context, actor access.Principal, uids []int64, reason, confirmPhrase string) (api.BulkUserOpResult, error) {
+	trimmedReason := strings.TrimSpace(reason)
+	if utf8.RuneCountInString(trimmedReason) > 300 {
+		return api.BulkUserOpResult{}, ErrInvalidBulkInput
+	}
+	dedup, ok := dedupePositiveUIDs(uids)
+	if !ok {
+		return api.BulkUserOpResult{}, ErrInvalidBulkInput
+	}
+	policy := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	if !policy.AllowAdminHardDelete {
+		return api.BulkUserOpResult{}, ErrHardDeleteDisabled
+	}
+	if len(dedup) > policy.AdminBatchPurgeMaxUsers {
+		return api.BulkUserOpResult{}, BatchLimitError{Max: policy.AdminBatchPurgeMaxUsers}
+	}
+	wantPhrase := fmt.Sprintf("PURGE %d", len(dedup))
+	if !strings.EqualFold(strings.TrimSpace(confirmPhrase), wantPhrase) {
+		return api.BulkUserOpResult{}, ErrConfirmPhraseMismatch
+	}
+	res := api.BulkUserOpResult{
+		SucceededUIDs: []int64{},
+		Failed:        []api.BulkUserFailure{},
+	}
+	for _, uid := range dedup {
+		if _, err := s.hardDeleteAccount(ctx, actor, uid, trimmedReason, "", false); err != nil {
+			code, msg := mapHardDeleteError(err)
+			res.Failed = append(res.Failed, api.BulkUserFailure{UID: uid, Code: code, Message: msg})
+			continue
+		}
+		res.SucceededUIDs = append(res.SucceededUIDs, uid)
+	}
+	outcome := audit.Succeeded
+	if len(res.SucceededUIDs) == 0 && len(res.Failed) > 0 {
+		outcome = audit.Denied
+	}
+	_ = audit.Emit(ctx, s.Audit, audit.Event{
+		Action:  audit.Define("accounts.admin.bulk_purge"),
+		Actor:   audit.UUID(actor.AccountID),
+		Object:  audit.Ref("accounts", "bulk_purge"),
+		Outcome: outcome,
+	})
+	return res, nil
+}
+
+// RecycleBinSummary returns current soft-delete inventory counts and active retention policy.
+func (s *Accounts) RecycleBinSummary(ctx context.Context) (api.RecycleBinSummary, error) {
+	policy := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	out := api.RecycleBinSummary{
+		RetentionDays:                     policy.SoftDeleteRetentionDays,
+		AutoPurgeEnabled:                  policy.SoftDeleteAutoPurgeEnabled,
+		AllowAdminHardDelete:              policy.AllowAdminHardDelete,
+		RequireSoftDeleteBeforeHardDelete: policy.RequireSoftDeleteBeforeHardDelete,
+		BatchPurgeMaxUsers:                policy.AdminBatchPurgeMaxUsers,
+	}
+	rbStore, ok := s.Store.(api.RecycleBinStore)
+	if !ok {
+		return out, nil
+	}
+	now := clock.Now(s.Clock).UnixMilli()
+	expiringBefore := now + int64(7*24*time.Hour/time.Millisecond)
+	total, expired, expiringSoon, err := rbStore.RecycleBinCounts(ctx, now, expiringBefore)
+	if err != nil {
+		return api.RecycleBinSummary{}, err
+	}
+	out.TotalSoftDeleted = total
+	out.ExpiredReadyToPurge = expired
+	out.ExpiringWithin7Days = expiringSoon
+	return out, nil
+}
+
+// PurgeExpiredRecycleBin manually purges up to policy.AdminBatchPurgeMaxUsers expired soft-deleted accounts.
+func (s *Accounts) PurgeExpiredRecycleBin(ctx context.Context, actor access.Principal, reason, confirmPhrase string) (api.PurgeExpiredResult, error) {
+	trimmedReason := strings.TrimSpace(reason)
+	if utf8.RuneCountInString(trimmedReason) > 300 {
+		return api.PurgeExpiredResult{}, ErrInvalidBulkInput
+	}
+	policy := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	if !policy.AllowAdminHardDelete {
+		return api.PurgeExpiredResult{}, ErrHardDeleteDisabled
+	}
+	if !strings.EqualFold(strings.TrimSpace(confirmPhrase), "PURGE EXPIRED") {
+		return api.PurgeExpiredResult{}, ErrConfirmPhraseMismatch
+	}
+	lmAdmin, ok := s.Store.(api.LifecycleAdminStore)
+	if !ok {
+		return api.PurgeExpiredResult{}, errors.New("lifecycle admin store unavailable")
+	}
+	now := clock.Now(s.Clock).UnixMilli()
+	due, err := lmAdmin.ListDueSoftDeletePurges(ctx, now, policy.AdminBatchPurgeMaxUsers)
+	if err != nil {
+		return api.PurgeExpiredResult{}, err
+	}
+	res := api.PurgeExpiredResult{
+		PurgedUIDs:           []int64{},
+		SkippedLegalHoldUIDs: []int64{},
+		Failed:               []api.BulkUserFailure{},
+	}
+	if trimmedReason == "" {
+		trimmedReason = "manual expired recycle-bin purge"
+	}
+	for _, acct := range due {
+		if acct.UID == nil || *acct.UID <= 0 {
+			continue
+		}
+		uid := *acct.UID
+		if _, err := s.hardDeleteAccount(ctx, actor, uid, trimmedReason, "", false); err != nil {
+			if errors.Is(err, ErrLegalHoldActive) {
+				res.SkippedLegalHoldUIDs = append(res.SkippedLegalHoldUIDs, uid)
+				continue
+			}
+			code, msg := mapHardDeleteError(err)
+			res.Failed = append(res.Failed, api.BulkUserFailure{UID: uid, Code: code, Message: msg})
+			continue
+		}
+		res.PurgedUIDs = append(res.PurgedUIDs, uid)
+	}
+	if rbStore, ok := s.Store.(api.RecycleBinStore); ok {
+		if _, remaining, _, cErr := rbStore.RecycleBinCounts(ctx, now, now); cErr == nil {
+			res.RemainingExpired = remaining
+		}
+	}
+	outcome := audit.Succeeded
+	if len(res.PurgedUIDs) == 0 && len(res.Failed) > 0 {
+		outcome = audit.Failed
+	}
+	_ = audit.Emit(ctx, s.Audit, audit.Event{
+		Action:  audit.Define("accounts.admin.purge_expired"),
+		Actor:   audit.UUID(actor.AccountID),
+		Object:  audit.Ref("accounts", "recycle_bin_expired"),
+		Outcome: outcome,
+	})
+	return res, nil
+}
+
+// InspectDeleteImpact returns read-only counts of owned resources, active sessions, and legal holds for a user.
+func (s *Accounts) InspectDeleteImpact(ctx context.Context, uid int64) (api.AccountDeleteImpact, error) {
+	if uid <= 0 {
+		return api.AccountDeleteImpact{}, ErrInvalidPolicyInput
+	}
+	uidLookup, ok := s.Store.(api.UIDAccountLookup)
+	if !ok {
+		return api.AccountDeleteImpact{}, errors.New("uid lookup unavailable")
+	}
+	target, err := uidLookup.ByUID(ctx, uid)
+	if err != nil {
+		return api.AccountDeleteImpact{}, err
+	}
+	state := target.LifecycleState
+	if state == "" {
+		state = access.LifecycleActive
+	}
+	out := api.AccountDeleteImpact{
+		AccountID:      target.UUID,
+		UID:            uid,
+		Email:          target.Email,
+		LifecycleState: state,
+		IsSuperAdmin:   isSuperAdminRoles(target.Roles),
+		DomainCounts:   map[string]map[string]int64{},
+		Blocks:         []string{},
+	}
+	if s.ProfileCards != nil {
+		if cards, cErr := s.ProfileCards.BatchByAccountIDs(ctx, []string{target.UUID}); cErr == nil {
+			if card, ok := cards[target.UUID]; ok {
+				out.Username = card.Username
+			}
+		}
+	}
+	if out.IsSuperAdmin && !target.IsSoftDeleted() && !target.IsAnonymized() {
+		if lmAdmin, ok := s.Store.(api.LifecycleAdminStore); ok {
+			if cnt, cErr := lmAdmin.CountActiveSuperAdmins(ctx); cErr == nil && cnt <= 1 {
+				out.IsLastSuperAdmin = true
+				out.Blocks = append(out.Blocks, "last_super_admin")
+			}
+		}
+	}
+	if target.IsMemorialized() {
+		out.Blocks = append(out.Blocks, "memorialized")
+	}
+	if s.Retention != nil {
+		if holdRes, hErr := s.Retention.CheckAllowed(ctx, RetentionCheckInput{
+			OwnerAccountID: target.UUID,
+			Operation:      "purge",
+			ActorIsAdmin:   true,
+		}); hErr == nil && !holdRes.Allowed {
+			out.LegalHoldActive = true
+			out.LegalHoldReason = holdRes.Reason
+			out.Blocks = append(out.Blocks, "legal_hold")
+		}
+	}
+	if rbStore, ok := s.Store.(api.RecycleBinStore); ok {
+		if cnt, sErr := rbStore.CountActiveSessions(ctx, target.UUID, clock.Now(s.Clock).UnixMilli()); sErr == nil {
+			out.ActiveSessions = cnt
+		}
+	}
+	if inspector, ok := s.LifecycleExec.(api.ImpactInspectorExecutor); ok && inspector != nil {
+		if impacts, iErr := inspector.InspectAccountImpact(ctx, target.UUID); iErr == nil {
+			for _, imp := range impacts {
+				if len(imp.Counts) > 0 {
+					out.DomainCounts[imp.Domain] = imp.Counts
+				}
+				for _, b := range imp.Blocks {
+					if b != "" {
+						out.Blocks = append(out.Blocks, b)
+					}
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// InspectBulkDeleteImpact aggregates delete impact across up to policy.AdminBatchPurgeMaxUsers accounts.
+func (s *Accounts) InspectBulkDeleteImpact(ctx context.Context, uids []int64) (api.BulkDeleteImpactSummary, error) {
+	dedup, ok := dedupePositiveUIDs(uids)
+	if !ok {
+		return api.BulkDeleteImpactSummary{}, ErrInvalidBulkInput
+	}
+	policy := credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	limit := max(policy.AdminBatchOpMaxUsers, policy.AdminBatchPurgeMaxUsers)
+	if len(dedup) > limit {
+		return api.BulkDeleteImpactSummary{}, BatchLimitError{Max: limit}
+	}
+	summary := api.BulkDeleteImpactSummary{
+		Items: make([]api.AccountDeleteImpact, 0, len(dedup)),
+	}
+	for _, uid := range dedup {
+		imp, err := s.InspectDeleteImpact(ctx, uid)
+		if err != nil {
+			continue
+		}
+		summary.TotalAccounts++
+		if imp.LegalHoldActive {
+			summary.LegalHoldCount++
+		}
+		if imp.IsLastSuperAdmin {
+			summary.LastSuperAdminCount++
+		}
+		if imp.LifecycleState == access.LifecycleMemorialized {
+			summary.MemorializedCount++
+		}
+		summary.ActiveSessions += imp.ActiveSessions
+		if sp, ok := imp.DomainCounts["spaces"]; ok {
+			summary.OwnedSpaces += sp["ownedSpaces"]
+			summary.OwnedNodes += sp["ownedNodes"]
+			summary.ActiveShares += sp["activeShares"]
+		}
+		if tm, ok := imp.DomainCounts["teams"]; ok {
+			summary.TeamMemberships += tm["teamCount"]
+		}
+		if pt, ok := imp.DomainCounts["pats"]; ok {
+			summary.ActivePATs += pt["activePats"]
+		}
+		if sy, ok := imp.DomainCounts["sync"]; ok {
+			summary.SyncClients += sy["syncClients"]
+		}
+		if lk, ok := imp.DomainCounts["locks"]; ok {
+			summary.ActiveLocks += lk["activeLocks"]
+		}
+		summary.Items = append(summary.Items, imp)
+	}
+	return summary, nil
 }

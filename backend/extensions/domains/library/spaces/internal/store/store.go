@@ -289,6 +289,7 @@ func Schemas() []datastore.SchemaSpec {
 			Indexes: []datastore.IndexSpec{
 				{Name: "spaceId_unique", Keys: []datastore.IndexKey{{Field: "spaceId"}}, Unique: true},
 				{Name: "slug_unique", Keys: []datastore.IndexKey{{Field: "slug"}}, Unique: true},
+				{Name: "idx_spaces_owner", Keys: []datastore.IndexKey{{Field: "ownerAccountId"}, {Field: "archivedAt"}}},
 			},
 		},
 		{
@@ -2488,4 +2489,168 @@ func CleanupAccountPersonalData(ctx context.Context, handle datastore.Handle, ac
 		}
 		return nil
 	})
+}
+
+// RevokeAccountShares revokes all active external/internal share links created by accountID.
+func RevokeAccountShares(ctx context.Context, handle datastore.Handle, accountID string, now int64) (int64, error) {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" || handle == nil {
+		return 0, nil
+	}
+	st, err := handle.Store()
+	if err != nil {
+		return 0, err
+	}
+	return st.Collection(colShares).UpdateMany(
+		ctx,
+		datastore.And(
+			datastore.Eq("createdBy", accountID),
+			datastore.Or(datastore.Eq("revokedAt", nil), datastore.Exists("revokedAt", false)),
+		),
+		datastore.NewUpdate().Set("revokedAt", now),
+	)
+}
+
+// InspectAccountSpacesImpact counts spaces owned, active nodes owned, and active shares created by accountID.
+func InspectAccountSpacesImpact(ctx context.Context, handle datastore.Handle, accountID string, now int64) (ownedSpaces, ownedNodes, activeShares int64, err error) {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" || handle == nil {
+		return 0, 0, 0, nil
+	}
+	st, err := handle.Store()
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	ownedSpaces, err = st.Collection(colSpaces).Count(ctx, datastore.Eq("ownerAccountId", accountID))
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	ownedNodes, err = st.Collection(colNodes).Count(ctx, datastore.And(
+		datastore.Eq("ownerAccountId", accountID),
+		datastore.Eq("active", true),
+	))
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	activeShares, err = st.Collection(colShares).Count(ctx, datastore.And(
+		datastore.Eq("createdBy", accountID),
+		datastore.Or(datastore.Eq("revokedAt", nil), datastore.Exists("revokedAt", false)),
+		datastore.Or(datastore.Eq("expiresAt", nil), datastore.Exists("expiresAt", false), datastore.Gt("expiresAt", now)),
+	))
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	return ownedSpaces, ownedNodes, activeShares, nil
+}
+
+type aclOwnerTransferrer interface {
+	TransferSpaceOwner(ctx context.Context, spaceID, fromAccountID, toAccountID, keepPreviousAs, actorID string, now int64) error
+}
+
+// TransferSpaceOwnership reassigns a single space's ownerAccountId and updates space-level ACL ownership.
+func (s *Store) TransferSpaceOwnership(ctx context.Context, spaceID, targetAccountID, keepPreviousAs, actorID string, now int64) (api.Space, string, error) {
+	spaceID = strings.TrimSpace(spaceID)
+	targetAccountID = strings.TrimSpace(targetAccountID)
+	if spaceID == "" || targetAccountID == "" {
+		return api.Space{}, "", api.ErrInvalidInput
+	}
+	switch strings.ToLower(strings.TrimSpace(keepPreviousAs)) {
+	case "", "editor", "viewer", "none":
+	default:
+		return api.Space{}, "", api.ErrInvalidInput
+	}
+	st, err := s.store()
+	if err != nil {
+		return api.Space{}, "", err
+	}
+	var prevOwner string
+	var updated spaceDoc
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		col := st.Collection(colSpaces)
+		var existing spaceDoc
+		found, err := col.FindOne(txCtx, datastore.Eq("spaceId", spaceID), &existing, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return err
+		}
+		if !found {
+			return api.ErrNotFound
+		}
+		prevOwner = existing.OwnerAccountID
+		found, err = col.FindOneAndUpdate(
+			txCtx,
+			datastore.Eq("spaceId", spaceID),
+			datastore.NewUpdate().Set("ownerAccountId", targetAccountID).Set("updatedAt", now),
+			&updated,
+			datastore.WithReturnAfter(true),
+		)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return api.ErrNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return api.Space{}, "", err
+	}
+	if s.aclLifecycle != nil {
+		if tr, ok := s.aclLifecycle.(aclOwnerTransferrer); ok {
+			if err := tr.TransferSpaceOwner(ctx, spaceID, prevOwner, targetAccountID, keepPreviousAs, actorID, now); err != nil {
+				return api.Space{}, prevOwner, err
+			}
+		} else {
+			if err := s.aclLifecycle.InitSpaceOwner(ctx, spaceID, targetAccountID, now); err != nil {
+				return api.Space{}, prevOwner, err
+			}
+		}
+	}
+	return toSpace(updated, 0, nil), prevOwner, nil
+}
+
+// TransferAccountOwnedAssets transfers all spaces (and optionally active nodes) owned by fromAccountID to targetAccountID.
+func (s *Store) TransferAccountOwnedAssets(ctx context.Context, fromAccountID, targetAccountID, keepPreviousAs string, includeNodes bool, actorID string, now int64) (transferredSpaces, transferredNodes int64, spaceIDs []string, err error) {
+	fromAccountID = strings.TrimSpace(fromAccountID)
+	targetAccountID = strings.TrimSpace(targetAccountID)
+	if fromAccountID == "" || targetAccountID == "" || fromAccountID == targetAccountID {
+		return 0, 0, nil, api.ErrInvalidInput
+	}
+	switch strings.ToLower(strings.TrimSpace(keepPreviousAs)) {
+	case "", "editor", "viewer", "none":
+	default:
+		return 0, 0, nil, api.ErrInvalidInput
+	}
+	st, err := s.store()
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	owned, err := datastore.FindAll[struct {
+		SpaceID string `ds:"spaceId"`
+	}](ctx, st.Collection(colSpaces), datastore.Eq("ownerAccountId", fromAccountID), datastore.WithProjection("spaceId"), datastore.WithPrimaryRead())
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	spaceIDs = make([]string, 0, len(owned))
+	for _, row := range owned {
+		if row.SpaceID == "" {
+			continue
+		}
+		if _, _, err := s.TransferSpaceOwnership(ctx, row.SpaceID, targetAccountID, keepPreviousAs, actorID, now); err != nil {
+			return transferredSpaces, transferredNodes, spaceIDs, err
+		}
+		transferredSpaces++
+		spaceIDs = append(spaceIDs, row.SpaceID)
+	}
+	if includeNodes {
+		n, nErr := st.Collection(colNodes).UpdateMany(
+			ctx,
+			datastore.And(datastore.Eq("ownerAccountId", fromAccountID), datastore.Eq("active", true)),
+			datastore.NewUpdate().Set("ownerAccountId", targetAccountID).Set("updatedAt", now),
+		)
+		if nErr != nil {
+			return transferredSpaces, transferredNodes, spaceIDs, nErr
+		}
+		transferredNodes = n
+	}
+	return transferredSpaces, transferredNodes, spaceIDs, nil
 }

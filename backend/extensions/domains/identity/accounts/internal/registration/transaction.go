@@ -58,6 +58,21 @@ func (s *Accounts) compensateAccount(ctx context.Context, accountID string) {
 	}
 }
 
+type profileCompensator interface {
+	CleanupSeededProfile(ctx context.Context, uuid string) error
+}
+
+func (s *Accounts) compensateProvisionedAccount(ctx context.Context, accountID string) {
+	cleanupCtx := context.WithoutCancel(ctx)
+	if pc, ok := s.Profiles.(profileCompensator); ok {
+		_ = pc.CleanupSeededProfile(cleanupCtx, accountID)
+	}
+	if s.LifecycleExec != nil {
+		_ = s.LifecycleExec.RunHardDeleteHooks(cleanupCtx, accountID)
+	}
+	s.compensateAccount(cleanupCtx, accountID)
+}
+
 func (s *Accounts) compensateInvitation(ctx context.Context, inviteCode, accountID string) {
 	if rel, ok := s.Invitations.(invitationReleaser); ok {
 		_ = rel.Release(context.WithoutCancel(ctx), inviteCode, accountID)

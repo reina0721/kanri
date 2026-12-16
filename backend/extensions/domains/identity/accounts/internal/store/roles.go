@@ -124,6 +124,7 @@ func (s *Store) SetRestriction(ctx context.Context, uid int64, state string, unt
 	if !found {
 		return api.RestrictedAccount{}, absentAccount{datastore.ErrNotFound}
 	}
+	s.invalidateDirectoryEntry(updated.UUID, uid)
 	if state == "banned" {
 		if err := s.RevokeAllSessions(ctx, updated.UUID, "", now); err != nil {
 			// Account is already banned in DB; still evict local & remote session caches fail-closed.
@@ -165,6 +166,7 @@ func (s *Store) ClearRestriction(ctx context.Context, uid int64, actorID string,
 	if !found {
 		return api.RestrictedAccount{}, absentAccount{datastore.ErrNotFound}
 	}
+	s.invalidateDirectoryEntry(updated.UUID, uid)
 	s.invalidateAccountSessions(ctx, updated.UUID)
 	return toRestrictedAccount(updated), nil
 }

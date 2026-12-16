@@ -101,6 +101,20 @@ function buildUrl(
   return base.includes('?') ? `${base}&${qs}` : `${base}?${qs}`
 }
 
+type SessionInvalidatedListener = (err: KanriApiError) => void
+let onSessionInvalidated: SessionInvalidatedListener | null = null
+
+export function registerSessionInvalidatedHandler(listener: SessionInvalidatedListener | null): void {
+  onSessionInvalidated = listener
+}
+
+const SESSION_TERMINATING_CODES = new Set([
+  'auth.account_deleted',
+  'accounts.account_deleted',
+  'accounts.account_banned',
+  'auth.session_revoked',
+])
+
 export async function apiRequestWithMeta<T>(
   path: string,
   options: RequestOptions = {},
@@ -148,7 +162,7 @@ export async function apiRequestWithMeta<T>(
   if (!res.ok) {
     const errBody = (parsed && typeof parsed === 'object' ? parsed : {}) as ApiErrorBody
     const err = errBody.error
-    throw new KanriApiError(
+    const apiErr = new KanriApiError(
       res.status,
       err?.code || `http.${res.status}`,
       err?.message || res.statusText || `Request failed (${res.status})`,
@@ -156,6 +170,19 @@ export async function apiRequestWithMeta<T>(
       err?.details,
       err?.requestId,
     )
+    const isAuthEntryPath =
+      path.startsWith('/api/v1/auth/login') ||
+      path.startsWith('/api/v1/auth/register') ||
+      path.startsWith('/api/v1/auth/password-change-required') ||
+      path.startsWith('/api/v1/auth/session')
+    if (
+      onSessionInvalidated &&
+      !isAuthEntryPath &&
+      (res.status === 401 || SESSION_TERMINATING_CODES.has(apiErr.code))
+    ) {
+      onSessionInvalidated(apiErr)
+    }
+    throw apiErr
   }
 
   if (parsed && typeof parsed === 'object' && 'data' in parsed) {

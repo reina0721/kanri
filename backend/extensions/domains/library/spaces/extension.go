@@ -492,11 +492,14 @@ func RegisterPermissions(in PermissionInputs) error {
 }
 
 type CleanupInputs struct {
-	Router datastore.Router
-	Out    content.CleanupSink
+	Router     datastore.Router
+	RuntimeCfg runtimecfg.Reader
+	Out        content.CleanupSink
 }
 
-// RegisterCleanup removes user-private bookmarks, recent records, and share receipts on account anonymization or purge.
+// RegisterCleanup removes user-private bookmarks, recent records, and share receipts on account
+// anonymization or purge, optionally revokes user-created shares on soft delete, and exposes
+// pre-delete owned space/document/share counts.
 func RegisterCleanup(in CleanupInputs) error {
 	if in.Router == nil || in.Out == nil {
 		return errors.New("domains.spaces.cleanup requires datastore router and cleanup sink")
@@ -505,9 +508,45 @@ func RegisterCleanup(in CleanupInputs) error {
 	cleanup := func(ctx context.Context, accountID string) error {
 		return store.CleanupAccountPersonalData(ctx, handle, accountID)
 	}
+	onSoftDelete := func(ctx context.Context, accountID string) error {
+		revoke := true
+		if in.RuntimeCfg != nil {
+			cfg, _, err := runtimecfg.Load(ctx, in.RuntimeCfg, "security.login", struct {
+				SoftDeleteRevokeUserShares bool `json:"softDeleteRevokeUserShares"`
+			}{SoftDeleteRevokeUserShares: true})
+			if err == nil {
+				revoke = cfg.SoftDeleteRevokeUserShares
+			}
+		}
+		if !revoke {
+			return nil
+		}
+		_, err := store.RevokeAccountShares(ctx, handle, accountID, clock.Now(nil).UnixMilli())
+		return err
+	}
+	purge := func(ctx context.Context, accountID string) error {
+		_, _ = store.RevokeAccountShares(ctx, handle, accountID, clock.Now(nil).UnixMilli())
+		return store.CleanupAccountPersonalData(ctx, handle, accountID)
+	}
+	inspect := func(ctx context.Context, accountID string) (content.AccountImpact, error) {
+		sp, nd, sh, err := store.InspectAccountSpacesImpact(ctx, handle, accountID, clock.Now(nil).UnixMilli())
+		if err != nil {
+			return content.AccountImpact{}, err
+		}
+		return content.AccountImpact{
+			Domain: "spaces",
+			Counts: map[string]int64{
+				"ownedSpaces":  sp,
+				"ownedNodes":   nd,
+				"activeShares": sh,
+			},
+		}, nil
+	}
 	return in.Out.AddCleanupHook(content.CleanupHook{
 		ID:               "spaces",
+		OnSoftDelete:     onSoftDelete,
 		AnonymizeAccount: cleanup,
-		PurgeAccount:     cleanup,
+		PurgeAccount:     purge,
+		InspectImpact:    inspect,
 	})
 }

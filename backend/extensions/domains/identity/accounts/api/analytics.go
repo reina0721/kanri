@@ -144,11 +144,18 @@ type AdminUserExportRow struct {
 	UID               int64
 	AccountID         string
 	Username          string
+	Nickname          string
 	Email             string
+	Department        string
+	JobTitle          string
+	Roles             []string
 	Status            string
+	RestrictionState  string
 	MFAEnabled        bool
 	AuthenticatorType string
 	CreatedAt         int64
+	DeletedAt         *int64
+	ScheduledPurgeAt  *int64
 	LastLoginAt       int64
 }
 

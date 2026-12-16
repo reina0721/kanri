@@ -64,10 +64,30 @@ func NewCleanupHook(st api.Store, invalidator api.CacheInvalidator) content.Clea
 		}
 		return nil
 	}
+	inspect := func(ctx context.Context, accountID string) (content.AccountImpact, error) {
+		if st == nil || accountID == "" {
+			return content.AccountImpact{Domain: "pats", Counts: map[string]int64{"activePats": 0}}, nil
+		}
+		recs, err := st.ListByAccount(ctx, accountID)
+		if err != nil {
+			return content.AccountImpact{}, err
+		}
+		var active int64
+		for _, rec := range recs {
+			if rec.RevokedAt == nil {
+				active++
+			}
+		}
+		return content.AccountImpact{
+			Domain: "pats",
+			Counts: map[string]int64{"activePats": active},
+		}, nil
+	}
 	return content.CleanupHook{
 		ID:               "pats",
 		OnSoftDelete:     revokeAll,
 		AnonymizeAccount: revokeAll,
 		PurgeAccount:     revokeAll,
+		InspectImpact:    inspect,
 	}
 }

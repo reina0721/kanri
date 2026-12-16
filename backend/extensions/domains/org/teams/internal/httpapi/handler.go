@@ -61,6 +61,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPut, Path: "/api/v1/admin/teams/{teamId}/members/{accountId}", Permission: "admin.teams.write", Handle: h.Guard.RequirePermission("admin.teams.write", h.adminUpsertMember)},
 		{Method: http.MethodDelete, Path: "/api/v1/admin/teams/{teamId}/members/{accountId}", Permission: "admin.teams.write", Handle: h.Guard.RequirePermission("admin.teams.write", h.adminRemoveMember)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/teams/{teamId}/members/batch", Permission: "admin.teams.write", Handle: h.Guard.RequirePermission("admin.teams.write", h.adminBatchMembers)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/teams/users/bulk", Permission: "admin.teams.write", Handle: h.Guard.RequirePermission("admin.teams.write", h.adminBulkUsersTeams)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/users/{accountId}/teams", Permission: "admin.teams.read", Handle: h.Guard.RequirePermission("admin.teams.read", h.adminListUserTeams)},
 		{Method: http.MethodDelete, Path: "/api/v1/admin/users/{accountId}/teams", Permission: "admin.teams.write", Handle: h.Guard.RequirePermission("admin.teams.write", h.adminRemoveUserFromAllTeams)},
 	} {
@@ -568,6 +569,62 @@ func (h Handlers) adminBatchMembers(w http.ResponseWriter, r *http.Request, p ac
 		"teamId":  teamID,
 		"added":   added,
 		"removed": removed,
+	})
+}
+
+type bulkUsersTeamsStore interface {
+	BulkMutateUsersTeams(ctx context.Context, in api.BulkUsersTeamsInput) (api.BulkUsersTeamsResult, error)
+}
+
+func (h Handlers) adminBulkUsersTeams(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req struct {
+		AccountIDs []string `json:"accountIds"`
+		TeamIDs    []string `json:"teamIds"`
+		Mode       string   `json:"mode"`
+		Role       string   `json:"role,omitempty"`
+	}
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	bs, ok := h.Store.(bulkUsersTeamsStore)
+	if !ok {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "teams.unavailable")
+		return
+	}
+	res, err := bs.BulkMutateUsersTeams(r.Context(), api.BulkUsersTeamsInput{
+		AccountIDs: req.AccountIDs,
+		TeamIDs:    req.TeamIDs,
+		Mode:       req.Mode,
+		Role:       req.Role,
+		ActorID:    p.AccountID,
+		Now:        clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapStoreErr(w, r, err)
+		return
+	}
+	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
+		Action:  audit.Define("teams.admin.bulk_users"),
+		Actor:   audit.UUID(p.AccountID),
+		Object:  audit.Ref("teams", "bulk_users:"+strings.ToLower(strings.TrimSpace(req.Mode))),
+		Outcome: audit.Succeeded,
+	})
+	failed := make([]map[string]any, 0, len(res.Failed))
+	for _, f := range res.Failed {
+		failed = append(failed, map[string]any{
+			"accountId": f.AccountID,
+			"code":      f.Code,
+			"message":   f.Message,
+		})
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"succeededAccountIds": res.SucceededAccountIDs,
+		"failed":              failed,
 	})
 }
 

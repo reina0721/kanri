@@ -7,9 +7,9 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 ## 核心资料浏览、在线阅读与目录操作
 
 - [x] **登录、自助注册、企业 SSO、Passkeys 与个人工作台**
-  - 登录页（`LoginForm`）动态读取站点品牌、标语与登录方式配置，支持账号密码、企业 OIDC/SAML 单点登录按钮、LDAP 企业目录登录、WebAuthn / Passkey 无密码登录（`@simplewebauthn/browser`）、强制 SSO 策略引导、TOTP 与邮箱双因素验证（2FA）、免密邮箱登录链接（`/auth/magic-link`），并按站点动态配置呈现自助注册（`/register`）与找回密码（`/forgot-password`）入口。
+  - 登录页（`LoginForm`）动态读取站点品牌、标语与登录方式配置，支持账号密码、首次登录/重置后强制改密内联表单（捕获 `403 accounts.password_change_required` 并提交 `/api/v1/auth/password-change-required`）、企业 OIDC/SAML 单点登录按钮、LDAP 企业目录登录、WebAuthn / Passkey 无密码登录（`@simplewebauthn/browser`）、强制 SSO 策略引导、TOTP 与邮箱双因素验证（2FA）、免密邮箱登录链接（`/auth/magic-link`），并按站点动态配置呈现自助注册（`/register`）与找回密码（`/forgot-password`）入口。
   - 敏感操作二次验证弹窗（`StepUpDialog`）与账号安全页（`SettingsPage`）支持 Passkey 生物识别/安全密钥登记、管理、删除与 Passkey Step-Up 验证。
-  - 根路径（`/`）渲染个人工作台（`WorkbenchHomeView`），基于 `GET /api/v1/bootstrap` / `GET /api/v1/me/permissions` 实时感知当前生效权限（`canCreateSpace`、`hasPermission`）：普通用户默认无 `spaces.create` 权限时自动隐藏新建空间入口并展示无空间联系管理员提示，授予权限后即时开放创建；`UserMenu` 按实际后台权限动态呈现控制台入口，前端错误映射覆盖 `spaces.create_forbidden`、`spaces.user_quota_exceeded` 与 `auth.account_deleted`；展示当前员工可访问的资料空间（无权空间不展示）、“我的收藏”、“最近打开/编辑”、“我的分享 / 共享给我”、“标签汇总”快捷入口、空间容量摘要与全空间最近动态流（`/recent`、`/shares`、`/tags`）。
+  - 根路径（`/`）渲染个人工作台（`WorkbenchHomeView`），基于 `GET /api/v1/bootstrap` / `GET /api/v1/me/permissions` 实时感知当前生效权限（`canCreateSpace`、`hasPermission`）：普通用户默认无 `spaces.create` 权限时自动隐藏新建空间入口并展示无空间联系管理员提示，授予权限后即时开放创建；`UserMenu` 按实际后台权限动态呈现控制台入口；前端错误映射完整覆盖 `spaces.create_forbidden`、`spaces.user_quota_exceeded`、`auth.account_deleted`、`accounts.account_{banned,locked,deactivating,memorialized}` 与 `accounts.password_{change_required,unchanged}`，且客户端 HTTP 层在会话中途遇到 `401` 或账号删除/封禁响应时自动清空本地会话与缓存；展示当前员工可访问的资料空间（无权空间不展示）、“我的收藏”、“最近打开/编辑”、“我的分享 / 共享给我”、“标签汇总”快捷入口、空间容量摘要与全空间最近动态流（`/recent`、`/shares`、`/tags`）。
 - [x] **目录树、排序筛选、拖拽整理与缩略图网格**
   - 顶部面包屑导航（`BreadcrumbsBar`，支持拖拽节点直接移入上级路径）、左侧可折叠与可拖拽调宽目录树（`TreePanel`，根节点与子文件夹均支持“加载更多”分页与签出锁徽标）、右侧网格/列表双视图切换（`FolderView`）。
   - 支持列头排序（名称/大小/版本/更新时间，网格视图同步提供排序器）、目录内实时筛选、列表行与网格卡片拖拽移动（含防成环校验）、网格视图懒加载 `GET .../thumbnail` 图片/文档缩略图与失败回退，以及全站可点击 `#tag` 标签筛选跳转。
@@ -63,7 +63,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 接入全量后端 OpenAPI 3.1 → TypeScript 契约类型生成（`pnpm run api:generate` / `api:check`）、TanStack Query（`QueryClientProvider`）、路由与重型查看器/编辑器（`MarkdownEditor`、`PdfCanvasViewer`）`React.lazy` 代码分割与动态五语种按需加载，清理未使用依赖。
   - 实现基于 IndexedDB（含 `localStorage` 回退）的本地草稿自动保存与恢复横幅；修复树索引 `flatPages` 双链自动补全、标题快捷切换重复叠加 `#`、单片续传会话 ID、超百条目录分页查找、登出清空上传队列、未登录主题切换误发远端 PATCH、`<1280px` 移动端 TOC 下拉入口、可下载水印文档打印恢复（`data-print-protected`）以及分享文本预览跨源凭据（`credentials: 'include'`）。
 - [x] **个人中心、通知偏好、Web Push 与账号自助能力**
-  - 个人设置页（`SettingsPage`）支持头像上传与实时预览、账号注册时间本地化展示（`profile.createdAt`）、昵称/个人邮箱修改（双验证码校验）、所属部门/项目组列表查看、5 语种切换、三态主题、时区、强调色、减少动效与默认编辑器布局偏好实时生效，以及按动态密码策略修改密码。
+  - 个人设置页（`SettingsPage`）支持头像上传与实时预览、账号注册时间本地化展示（`profile.createdAt`）、昵称/个人邮箱修改（双验证码校验）、所属组织/部门/项目组列表查看（完整区分 `organization` / `department` / `group`）、5 语种切换、三态主题、时区、强调色、减少动效与默认编辑器布局偏好实时生效，以及按动态密码策略修改密码。
   - 账号安全页支持验证器/邮箱两步验证登记与关闭、个人 DLP 与当前 IP 状态查看、活跃会话受信任设备标记与单条/全设备一键登出（可选保留当前会话）。 [登记组件](../../../web/src/features/auth/FactorEnrollment.tsx)
   - 个人访问令牌（`kr_pat_`）按界面语言展示作用域说明并受后台白名单与有效期上限约束；同步设备页支持桌面/移动同步终端解绑与移动端离线加密缓存租约管理（受 `mobileOfflineCacheEnabled` 控制）；通知偏好页（受 `notificationsEnabled` 控制）支持站内/邮件/推送开关、静音类型、免打扰时段、汇总频率与浏览器 Web Push（`/sw-push.js`）订阅、测试推送及设备管理。
 - [x] **文档评论、版本批注、CAS 附件与 `@提及`（`features/comments`）**

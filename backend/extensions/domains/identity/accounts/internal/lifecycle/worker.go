@@ -161,6 +161,29 @@ func (f *Finalizer) RunHardDeleteHooks(ctx context.Context, accountID string) er
 	return errors.Join(errs...)
 }
 
+// InspectAccountImpact queries every hook that implements optional InspectImpact and collects domain counts.
+func (f *Finalizer) InspectAccountImpact(ctx context.Context, accountID string) ([]content.AccountImpact, error) {
+	if strings.TrimSpace(accountID) == "" {
+		return nil, nil
+	}
+	out := make([]content.AccountImpact, 0, len(f.Hooks))
+	for _, h := range f.Hooks {
+		if h.InspectImpact == nil {
+			continue
+		}
+		imp, err := h.InspectImpact(ctx, accountID)
+		if err != nil {
+			// Best-effort read-only preview: omit failing domain rather than breaking the entire impact panel.
+			continue
+		}
+		if imp.Domain == "" {
+			imp.Domain = h.ID
+		}
+		out = append(out, imp)
+	}
+	return out, nil
+}
+
 func (f *Finalizer) runAnonymizeHooks(ctx context.Context, accountID string) error {
 	var errs []error
 	for _, h := range f.Hooks {

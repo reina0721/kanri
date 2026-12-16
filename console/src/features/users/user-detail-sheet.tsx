@@ -1,16 +1,20 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ArrowRightLeft,
   Building2,
+  Copy,
   Flame,
   KeyRound,
   Landmark,
   Laptop,
   Loader2,
   LogOut,
+  Mail,
   Plus,
   RotateCcw,
   ShieldAlert,
+  Sparkles,
   Trash2,
   Unlock,
   UserCheck,
@@ -38,6 +42,9 @@ import { useAuthStore } from '@/stores/auth-store'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
+import { DeleteImpactCard } from './delete-impact-card'
+import { generateCompliantPassword } from './password-utils'
+import { TransferAssetsDialog } from './transfer-assets-dialog'
 
 interface UserDetailSheetProps {
   user: adminAPI.UserProfile | null
@@ -58,8 +65,11 @@ export function UserDetailSheet({
 
   const canResetFactor = useAuthStore(s => s.isSuperAdmin && s.profile?.uid !== user?.uid)
   const isSelf = useAuthStore((s) => s.profile?.uid === user?.uid)
+  const canWriteUsers = useAuthStore((s) => s.hasPermission('admin.users.write'))
   const canDeleteUsers = useAuthStore((s) => s.hasPermission('admin.users.delete'))
   const canPurgeUsers = useAuthStore((s) => s.hasPermission('admin.users.purge'))
+  const canModerateAccounts = useAuthStore((s) => s.hasPermission('admin.accounts.moderate'))
+  const canWriteSpaces = useAuthStore((s) => s.hasPermission('admin.spaces.write'))
   const bearer = useAuthStore(s => s.bearerToken)
   const [tab, setTab] = useState('profile')
   const [username, setUsername] = useState(user?.username || '')
@@ -70,6 +80,10 @@ export function UserDetailSheet({
 
   const [newPassword, setNewPassword] = useState('')
   const [revokeSessionsOverride, setRevokeSessionsOverride] = useState<boolean | null>(null)
+  const [mustChangePwdOverride, setMustChangePwdOverride] = useState<boolean | null>(null)
+  const [newEmail, setNewEmail] = useState('')
+  const [revokeSessionsOnEmail, setRevokeSessionsOnEmail] = useState(true)
+  const [transferOpen, setTransferOpen] = useState(false)
   const [memorialReason, setMemorialReason] = useState('')
   const [memorialCommentPolicy, setMemorialCommentPolicy] = useState<'disabled' | 'readonly' | 'open'>(
     'readonly',
@@ -97,6 +111,14 @@ export function UserDetailSheet({
     | { kind: 'delete-single-acl'; spaceId: string; ruleId: string }
   >(null)
 
+  const detailUserQ = useQuery({
+    queryKey: ['admin-user-detail', user?.uid],
+    queryFn: () => adminAPI.getAdminUser(user!.uid),
+    enabled: open && Boolean(user),
+    retry: false,
+  })
+  const liveUser = detailUserQ.data ?? user
+
   const loginCfgQ = useQuery({
     queryKey: ['rc-namespace', 'security.login'],
     queryFn: () => adminAPI.getRuntimeConfigNamespace('security.login'),
@@ -109,6 +131,19 @@ export function UserDetailSheet({
       ? loginCfgQ.data.values.adminPasswordResetRevokeSessions
       : true
   const revokeSessionsOnReset = revokeSessionsOverride ?? defaultRevokeSessions
+
+  const defaultMustChangePwd =
+    typeof loginCfgQ.data?.values?.requirePasswordChangeOnAdminReset === 'boolean'
+      ? loginCfgQ.data.values.requirePasswordChangeOnAdminReset
+      : true
+  const mustChangeOnReset = mustChangePwdOverride ?? defaultMustChangePwd
+
+  const impactQ = useQuery({
+    queryKey: ['admin-user-delete-impact', user?.uid],
+    queryFn: () => adminAPI.getUserDeleteImpact(user!.uid),
+    enabled: open && Boolean(user) && tab === 'security' && !isSelf && (canDeleteUsers || canPurgeUsers),
+    retry: false,
+  })
 
   const sessionsQ = useQuery({
     queryKey: ['admin-user-sessions', user?.uid],
@@ -134,6 +169,12 @@ export function UserDetailSheet({
     enabled: open && Boolean(user) && tab === 'access',
   })
 
+  const refreshDetail = () => {
+    void qc.invalidateQueries({ queryKey: ['admin-user-detail', user?.uid] })
+    void qc.invalidateQueries({ queryKey: ['admin-user-delete-impact', user?.uid] })
+    onUpdated()
+  }
+
   const saveProfileMut = useMutation({
     mutationFn: () =>
       adminAPI.adminPatchUserProfile(user!.uid, {
@@ -145,7 +186,7 @@ export function UserDetailSheet({
       }),
     onSuccess: () => {
       toast.success(t('users.detail.profileSaved'))
-      onUpdated()
+      refreshDetail()
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -155,6 +196,7 @@ export function UserDetailSheet({
       adminAPI.adminResetUserPassword(user!.uid, {
         newPassword,
         revokeSessions: revokeSessionsOnReset,
+        mustChangePassword: mustChangeOnReset,
       }),
     onSuccess: (res) => {
       setNewPassword('')
@@ -163,6 +205,31 @@ export function UserDetailSheet({
           ? t('users.detail.passwordResetRevoked')
           : t('users.detail.passwordResetDone'),
       )
+      void qc.invalidateQueries({ queryKey: ['admin-user-sessions', user?.uid] })
+      refreshDetail()
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const changeEmailMut = useMutation({
+    mutationFn: () =>
+      adminAPI.adminChangeUserEmail(user!.uid, bearer, {
+        email: newEmail.trim(),
+        revokeSessions: revokeSessionsOnEmail,
+      }),
+    onSuccess: () => {
+      setNewEmail('')
+      toast.success(t('users.detail.emailChanged'))
+      void qc.invalidateQueries({ queryKey: ['admin-user-sessions', user?.uid] })
+      refreshDetail()
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
+  const revokeSingleSessionMut = useMutation({
+    mutationFn: (sessionId: string) => adminAPI.revokeOrgSession(bearer, sessionId),
+    onSuccess: () => {
+      toast.success(t('users.detail.sessionRevoked'))
       void qc.invalidateQueries({ queryKey: ['admin-user-sessions', user?.uid] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
@@ -348,7 +415,7 @@ export function UserDetailSheet({
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
-  const isLocked = Boolean(user?.lockedUntil && Date.parse(user.lockedUntil) > nowMs)
+  const isLocked = Boolean(liveUser?.lockedUntil && Date.parse(liveUser.lockedUntil) > nowMs)
 
   return (
     <>
@@ -360,16 +427,16 @@ export function UserDetailSheet({
           <SheetHeader className='border-b pb-4'>
             <SheetTitle className='flex items-center gap-2'>
               <UserCheck className='size-5 text-primary' />
-              <span>{user ? user.nickname || user.username : ''}</span>
+              <span>{liveUser ? liveUser.nickname || liveUser.username : ''}</span>
             </SheetTitle>
-            {user && (
+            {liveUser && (
               <SheetDescription className='font-mono text-xs'>
-                UID {user.uid} · @{user.username} · {user.email || '—'}
+                UID {liveUser.uid} · @{liveUser.username} · {liveUser.email || '—'}
               </SheetDescription>
             )}
           </SheetHeader>
 
-          {user && (
+          {liveUser && (
             <Tabs
               value={tab}
               onValueChange={setTab}
@@ -387,54 +454,61 @@ export function UserDetailSheet({
                   <div className='grid grid-cols-2 gap-2 rounded-lg border bg-muted/25 p-3 text-xs'>
                     <div>
                       <span className='text-muted-foreground'>{t('users.detail.accountId')}: </span>
-                      <span className='font-mono break-all'>{user.accountId}</span>
+                      <span className='font-mono break-all'>{liveUser.accountId}</span>
                     </div>
                     <div>
                       <span className='text-muted-foreground'>{t('users.detail.failedLogins')}: </span>
-                      <span className='font-mono'>{user.failedLoginCount ?? 0}</span>
+                      <span className='font-mono'>{liveUser.failedLoginCount ?? 0}</span>
                     </div>
                     <div>
                       <span className='text-muted-foreground'>{t('common.status')}: </span>
                       <Badge variant='outline' className='ml-1 text-[10px]'>
-                        {user.restrictionState || 'active'}
+                        {liveUser.restrictionState || 'active'}
                       </Badge>
                     </div>
                     <div>
                       <span className='text-muted-foreground'>{t('users.detail.lockedUntil')}: </span>
-                      <span>{isLocked ? formatDate(user.lockedUntil) : '—'}</span>
+                      <span>{isLocked ? formatDate(liveUser.lockedUntil) : '—'}</span>
                     </div>
                     <div data-testid='user-detail-created-at'>
                       <span className='text-muted-foreground'>{t('users.registeredAtCol')}: </span>
-                      <span className='font-mono'>{formatDate(user.createdAt)}</span>
+                      <span className='font-mono'>{formatDate(liveUser.createdAt)}</span>
                     </div>
                     <div>
                       <span className='text-muted-foreground'>{t('users.detail.lifecycleState')}: </span>
                       <Badge variant='secondary' className='ml-1 text-[10px]'>
-                        {user.lifecycleState || 'active'}
+                        {liveUser.lifecycleState || 'active'}
                       </Badge>
                     </div>
-                    {user.deletedAt && (
+                    {liveUser.mustChangePassword && (
+                      <div className='col-span-2'>
+                        <Badge variant='outline' className='border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-300'>
+                          {t('users.detail.mustChangePasswordBadge')}
+                        </Badge>
+                      </div>
+                    )}
+                    {liveUser.deletedAt && (
                       <>
                         <div>
                           <span className='text-muted-foreground'>{t('users.detail.deletedAt')}: </span>
-                          <span className='font-mono'>{formatDate(user.deletedAt)}</span>
+                          <span className='font-mono'>{formatDate(liveUser.deletedAt)}</span>
                         </div>
                         <div>
                           <span className='text-muted-foreground'>{t('users.detail.scheduledPurgeAt')}: </span>
-                          <span className='font-mono'>{formatDate(user.scheduledPurgeAt)}</span>
+                          <span className='font-mono'>{formatDate(liveUser.scheduledPurgeAt)}</span>
                         </div>
                       </>
                     )}
-                    {user.deleteReason && (
+                    {liveUser.deleteReason && (
                       <div className='col-span-2'>
                         <span className='text-muted-foreground'>{t('users.softDelete.reasonLabel')}: </span>
-                        <span>{user.deleteReason}</span>
+                        <span>{liveUser.deleteReason}</span>
                       </div>
                     )}
-                    {user.restrictionReason && (
+                    {liveUser.restrictionReason && (
                       <div className='col-span-2'>
                         <span className='text-muted-foreground'>{t('users.restrictionReason')}: </span>
-                        <span>{user.restrictionReason}</span>
+                        <span>{liveUser.restrictionReason}</span>
                       </div>
                     )}
                   </div>
@@ -470,7 +544,7 @@ export function UserDetailSheet({
                     </div>
                     <Button
                       type='submit'
-                      disabled={saveProfileMut.isPending}
+                      disabled={saveProfileMut.isPending || !canWriteUsers}
                       data-testid='user-detail-save-profile'
                     >
                       {saveProfileMut.isPending ? t('common.saving') : t('common.save')}
@@ -479,7 +553,7 @@ export function UserDetailSheet({
                 </TabsContent>
 
                 <TabsContent value='security' className='mt-0 space-y-5'>
-                  {!isSelf && (canResetFactor || canPurgeUsers) && (
+                  {!isSelf && (canResetFactor || canPurgeUsers || canWriteUsers || canModerateAccounts) && (
                     <ElevatedBearerBar description={t('factorRecovery.resetHint')} />
                   )}
                   {canResetFactor && (
@@ -504,7 +578,7 @@ export function UserDetailSheet({
                           {t('users.statusLocked')}
                         </p>
                         <p className='text-muted-foreground'>
-                          {t('users.detail.lockedUntil')}: {formatDate(user.lockedUntil)}
+                          {t('users.detail.lockedUntil')}: {formatDate(liveUser.lockedUntil)}
                         </p>
                       </div>
                       <Button
@@ -536,10 +610,46 @@ export function UserDetailSheet({
                       <span>{t('users.detail.resetPasswordTitle')}</span>
                     </div>
                     <div className='space-y-1.5'>
-                      <Label htmlFor='reset-new-pwd'>{t('users.detail.newPassword')}</Label>
+                      <div className='flex items-center justify-between gap-2'>
+                        <Label htmlFor='reset-new-pwd'>{t('users.detail.newPassword')}</Label>
+                        <div className='flex items-center gap-1'>
+                          <Button
+                            type='button'
+                            size='sm'
+                            variant='ghost'
+                            className='h-6 px-2 text-[11px]'
+                            onClick={() => {
+                              const generated = generateCompliantPassword(
+                                loginCfgQ.data?.values as Record<string, number | boolean>,
+                              )
+                              setNewPassword(generated)
+                            }}
+                            data-testid='user-detail-generate-pwd-btn'
+                          >
+                            <Sparkles className='mr-1 size-3' />
+                            {t('users.detail.generatePassword')}
+                          </Button>
+                          {newPassword && (
+                            <Button
+                              type='button'
+                              size='sm'
+                              variant='ghost'
+                              className='h-6 px-2 text-[11px]'
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(newPassword)
+                                toast.success(t('common.copied'))
+                              }}
+                            >
+                              <Copy className='mr-1 size-3' />
+                              {t('common.copy')}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
                       <Input
                         id='reset-new-pwd'
-                        type='password'
+                        type='text'
+                        autoComplete='new-password'
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         minLength={8}
@@ -556,15 +666,71 @@ export function UserDetailSheet({
                       />
                       <span>{t('users.detail.revokeSessionsOnReset')}</span>
                     </label>
+                    <label className='flex cursor-pointer items-center gap-2 text-xs'>
+                      <input
+                        type='checkbox'
+                        checked={mustChangeOnReset}
+                        onChange={(e) => setMustChangePwdOverride(e.target.checked)}
+                        data-testid='user-detail-must-change-pwd-checkbox'
+                      />
+                      <span>{t('users.detail.mustChangeOnNextLogin')}</span>
+                    </label>
                     <Button
                       type='submit'
                       size='sm'
-                      disabled={resetPwdMut.isPending}
+                      disabled={resetPwdMut.isPending || !canWriteUsers}
                       data-testid='user-detail-reset-password-submit'
                     >
                       {resetPwdMut.isPending ? t('common.saving') : t('users.detail.resetPasswordBtn')}
                     </Button>
                   </form>
+
+                  {canWriteUsers && !isSelf && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        if (!newEmail.trim().includes('@')) {
+                          toast.error(t('users.csv.errEmail'))
+                          return
+                        }
+                        changeEmailMut.mutate()
+                      }}
+                      className='space-y-3 rounded-lg border p-4'
+                      data-testid='user-detail-change-email-form'
+                    >
+                      <div className='flex items-center gap-2 text-sm font-semibold'>
+                        <Mail className='size-4 text-primary' />
+                        <span>{t('users.detail.changeEmailTitle')}</span>
+                      </div>
+                      <p className='text-[11px] text-muted-foreground'>
+                        {t('users.detail.currentEmail')}: <span className='font-mono'>{liveUser?.email || '—'}</span>
+                      </p>
+                      <Input
+                        type='email'
+                        value={newEmail}
+                        onChange={(e) => setNewEmail(e.target.value)}
+                        placeholder='new.email@company.com'
+                        required
+                        data-testid='user-detail-new-email-input'
+                      />
+                      <label className='flex cursor-pointer items-center gap-2 text-xs'>
+                        <input
+                          type='checkbox'
+                          checked={revokeSessionsOnEmail}
+                          onChange={(e) => setRevokeSessionsOnEmail(e.target.checked)}
+                        />
+                        <span>{t('users.detail.revokeSessionsOnEmail')}</span>
+                      </label>
+                      <Button
+                        type='submit'
+                        size='sm'
+                        disabled={changeEmailMut.isPending || !bearer.trim() || !newEmail.trim()}
+                        data-testid='user-detail-change-email-submit'
+                      >
+                        {changeEmailMut.isPending ? t('common.saving') : t('users.detail.changeEmailBtn')}
+                      </Button>
+                    </form>
+                  )}
 
                   <div className='space-y-3 rounded-lg border p-4'>
                     <div className='flex items-center justify-between gap-2'>
@@ -604,9 +770,25 @@ export function UserDetailSheet({
                               <span className='truncate font-medium'>
                                 {sess.deviceType || sess.userAgent || sess.sessionId}
                               </span>
-                              <Badge variant='outline' className='font-mono text-[10px]'>
-                                {sess.ip || '—'}
-                              </Badge>
+                              <div className='flex items-center gap-1.5'>
+                                <Badge variant='outline' className='font-mono text-[10px]'>
+                                  {sess.ip || '—'}
+                                </Badge>
+                                {canModerateAccounts && (
+                                  <Button
+                                    type='button'
+                                    size='sm'
+                                    variant='ghost'
+                                    className='h-6 px-1.5 text-[11px] text-destructive hover:text-destructive'
+                                    disabled={!bearer.trim() || revokeSingleSessionMut.isPending}
+                                    onClick={() => revokeSingleSessionMut.mutate(sess.sessionId)}
+                                    title={t('users.detail.revokeSessionTitle')}
+                                    aria-label={t('users.detail.revokeSessionTitle')}
+                                  >
+                                    <X className='size-3.5' />
+                                  </Button>
+                                )}
+                              </div>
                             </div>
                             <p className='truncate text-[11px] text-muted-foreground'>
                               {sess.userAgent || '—'}
@@ -635,16 +817,16 @@ export function UserDetailSheet({
                         {t('users.detail.memorialTitle')}
                       </span>
                       <Badge
-                        variant={user.lifecycleState === 'memorialized' ? 'secondary' : 'outline'}
+                        variant={liveUser.lifecycleState === 'memorialized' ? 'secondary' : 'outline'}
                         className='text-[10px]'
                       >
-                        {user.lifecycleState || 'active'}
+                        {liveUser.lifecycleState || 'active'}
                       </Badge>
                     </div>
                     <p className='text-xs text-muted-foreground'>
                       {t('users.detail.memorialDesc')}
                     </p>
-                    {user.lifecycleState === 'memorialized' ? (
+                    {liveUser.lifecycleState === 'memorialized' ? (
                       <Button
                         type='button'
                         size='sm'
@@ -702,15 +884,35 @@ export function UserDetailSheet({
                           {t('users.detail.deletionTitle')}
                         </span>
                         <Badge
-                          variant={user.lifecycleState === 'soft_deleted' ? 'destructive' : 'outline'}
+                          variant={liveUser.lifecycleState === 'soft_deleted' ? 'destructive' : 'outline'}
                           className='text-[10px]'
                         >
-                          {user.lifecycleState || 'active'}
+                          {liveUser.lifecycleState || 'active'}
                         </Badge>
                       </div>
                       <p className='text-xs text-muted-foreground'>
                         {t('users.detail.deletionDesc')}
                       </p>
+                      <DeleteImpactCard
+                        loading={impactQ.isLoading}
+                        single={impactQ.data}
+                        onTransferAssets={canWriteSpaces ? () => setTransferOpen(true) : undefined}
+                      />
+                      {canWriteSpaces && (
+                        <div className='flex justify-end'>
+                          <Button
+                            type='button'
+                            size='sm'
+                            variant='outline'
+                            className='h-7 text-xs'
+                            onClick={() => setTransferOpen(true)}
+                            data-testid='user-detail-transfer-assets-btn'
+                          >
+                            <ArrowRightLeft className='mr-1.5 size-3.5' />
+                            {t('users.transfer.action')}
+                          </Button>
+                        </div>
+                      )}
                       <div className='space-y-2'>
                         <Input
                           value={deleteReason}
@@ -719,7 +921,7 @@ export function UserDetailSheet({
                           className='h-8 text-xs'
                         />
                         <div className='flex flex-wrap gap-2'>
-                          {user.lifecycleState === 'soft_deleted' ? (
+                          {liveUser.lifecycleState === 'soft_deleted' ? (
                             canDeleteUsers && (
                               <Button
                                 type='button'
@@ -756,7 +958,7 @@ export function UserDetailSheet({
                               value={purgeConfirmName}
                               onChange={(e) => setPurgeConfirmName(e.target.value)}
                               placeholder={t('users.purge.confirmUsernameLabel', {
-                                username: user.username,
+                                username: liveUser.username,
                               })}
                               className='h-8 text-xs'
                               data-testid='user-detail-purge-confirm-input'
@@ -767,13 +969,18 @@ export function UserDetailSheet({
                               variant='destructive'
                               disabled={
                                 !bearer.trim() ||
+                                purgeMut.isPending ||
                                 purgeConfirmName.trim().toLowerCase() !==
-                                  user.username.toLowerCase()
+                                  liveUser.username.toLowerCase()
                               }
-                              onClick={() => setConfirmAction({ kind: 'purge' })}
+                              onClick={() => purgeMut.mutate()}
                               data-testid='user-detail-purge-btn'
                             >
-                              <Flame className='mr-1.5 size-3.5' />
+                              {purgeMut.isPending ? (
+                                <Loader2 className='mr-1.5 size-3.5 animate-spin' />
+                              ) : (
+                                <Flame className='mr-1.5 size-3.5' />
+                              )}
                               {t('users.purge.confirmBtn')}
                             </Button>
                           </div>
@@ -918,7 +1125,7 @@ export function UserDetailSheet({
                     <div className='flex flex-wrap items-center gap-2 border-t pt-2'>
                       <div className='min-w-[180px] flex-1'>
                         <RemoteEntityCombobox
-                          queryKeyPrefix={`user-detail-add-team-${user.accountId}`}
+                          queryKeyPrefix={`user-detail-add-team-${liveUser.accountId}`}
                           fetchPage={fetchAdminTeamOptions}
                           value={addTeamId}
                           selectedLabel={addTeamLabel}
@@ -1105,6 +1312,13 @@ export function UserDetailSheet({
               ruleId: confirmAction.ruleId,
             })
         }}
+      />
+
+      <TransferAssetsDialog
+        open={transferOpen}
+        user={liveUser ?? null}
+        onOpenChange={setTransferOpen}
+        onCompleted={refreshDetail}
       />
     </>
   )

@@ -114,9 +114,10 @@ type profileDTO struct {
 	DeletedBy         string         `json:"deletedBy,omitempty"`
 	DeleteReason      string         `json:"deleteReason,omitempty"`
 	ScheduledPurgeAt  string         `json:"scheduledPurgeAt,omitempty"`
-	AuthenticatorType string         `json:"authenticatorType,omitempty"`
-	MFAEnabled        *bool          `json:"mfaEnabled,omitempty"`
-	Teams             []teamBadgeDTO `json:"teams,omitempty"`
+	AuthenticatorType  string         `json:"authenticatorType,omitempty"`
+	MFAEnabled         *bool          `json:"mfaEnabled,omitempty"`
+	MustChangePassword bool           `json:"mustChangePassword,omitempty"`
+	Teams              []teamBadgeDTO `json:"teams,omitempty"`
 	CreatedAt         string         `json:"createdAt,omitempty"`
 	UpdatedAt         string         `json:"updatedAt,omitempty"`
 }
@@ -200,6 +201,7 @@ func toProfileDTO(p api.Profile, includePrivate bool) profileDTO {
 		if p.ScheduledPurgeAt != nil {
 			dto.ScheduledPurgeAt = formatMillis(*p.ScheduledPurgeAt)
 		}
+		dto.MustChangePassword = p.MustChangePassword
 		if p.AuthenticatorType != "" {
 			dto.AuthenticatorType = p.AuthenticatorType
 			enabled := p.AuthenticatorType == "totp" || p.AuthenticatorType == "email"
@@ -814,7 +816,7 @@ func (h Handlers) adminGetUser(w http.ResponseWriter, r *http.Request, _ access.
 }
 
 func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, _ access.Principal) {
-	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 20, 100, []string{"uid", "createdAt"}, "uid", "asc")
+	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 20, 100, []string{"uid", "createdAt", "username", "deletedAt", "scheduledPurgeAt"}, "uid", "asc")
 	if len(fieldErrs) > 0 {
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "profiles.invalid_input", nil, fieldErrs...)
 		return
@@ -826,13 +828,21 @@ func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, _ acces
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
 		return
 	}
+	includeSubteams := true
+	if rawSub := strings.TrimSpace(r.URL.Query().Get("includeSubteams")); rawSub != "" {
+		includeSubteams = !strings.EqualFold(rawSub, "false") && rawSub != "0"
+	}
 	q := api.AdminUsersQuery{
-		Page:      pq.Page,
-		PageSize:  pq.PageSize,
-		Query:     strings.TrimSpace(r.URL.Query().Get("q")),
-		Status:    statusFilter,
-		SortBy:    pq.SortBy,
-		SortOrder: pq.SortOrder,
+		Page:            pq.Page,
+		PageSize:        pq.PageSize,
+		Query:           strings.TrimSpace(r.URL.Query().Get("q")),
+		Status:          statusFilter,
+		TeamID:          strings.TrimSpace(r.URL.Query().Get("teamId")),
+		IncludeSubteams: includeSubteams,
+		Role:            strings.TrimSpace(r.URL.Query().Get("role")),
+		Department:      strings.TrimSpace(r.URL.Query().Get("department")),
+		SortBy:          pq.SortBy,
+		SortOrder:       pq.SortOrder,
 	}
 	if rawUID := strings.TrimSpace(r.URL.Query().Get("uid")); rawUID != "" {
 		parsed, err := strconv.ParseInt(rawUID, 10, 64)

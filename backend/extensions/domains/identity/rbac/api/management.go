@@ -73,17 +73,34 @@ var (
 	ErrBuiltinProtected = errors.New("built-in role cannot be modified or deleted")
 	ErrInvalidBulkInput = errors.New("invalid bulk role assignment input")
 	ErrBatchLimit       = errors.New("bulk role assignment exceeds maximum user limit")
+	ErrRoleEscalation   = errors.New("only super_admin can assign or revoke super_admin role")
+	ErrCannotDemoteSelf = errors.New("cannot remove super_admin role from own account")
+	ErrLastSuperAdmin   = errors.New("at least one super_admin account must remain assigned")
 )
 
 const MaxBulkRoleUsers = 100
 
+type SetUserRolesGuardedInput struct {
+	ActorAccountID    string
+	ActorUID          int64
+	ActorIsSuperAdmin bool
+	TargetUID         int64
+	Roles             []string
+	Now               int64
+}
+
+type GuardedUserRoleAssigner interface {
+	SetUserRolesGuarded(ctx context.Context, in SetUserRolesGuardedInput) error
+}
+
 type BulkUserRolesInput struct {
-	ActorAccountID string
-	ActorUID       int64
-	UIDs           []int64
-	RoleIDs        []string
-	Mode           string // "replace" | "add" | "remove"
-	Now            int64
+	ActorAccountID    string
+	ActorUID          int64
+	ActorIsSuperAdmin bool
+	UIDs              []int64
+	RoleIDs           []string
+	Mode              string // "replace" | "add" | "remove"
+	Now               int64
 }
 
 type BulkUserRoleFailure struct {

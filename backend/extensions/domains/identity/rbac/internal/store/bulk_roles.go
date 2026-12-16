@@ -91,10 +91,12 @@ func (r *RBAC) BulkSetUserRoles(ctx context.Context, in api.BulkUserRolesInput) 
 			superAdmins[a.AccountID] = struct{}{}
 		}
 	}
+	actorIsSuperAdmin := in.ActorIsSuperAdmin
 	if in.ActorAccountID != "" {
 		if actorSummary, found, aErr := r.Accounts.ByAccountID(freshCtx, in.ActorAccountID); aErr == nil && found {
 			if actorRoles, rErr := resolveEffectiveRoleNames(freshCtx, st, actorSummary.AccountID, actorSummary.Roles); rErr == nil && slices.Contains(actorRoles, SuperAdminRoleName) {
 				superAdmins[actorSummary.AccountID] = struct{}{}
+				actorIsSuperAdmin = true
 			}
 		}
 	}
@@ -140,6 +142,15 @@ func (r *RBAC) BulkSetUserRoles(ctx context.Context, in api.BulkUserRolesInput) 
 
 		hadSuperAdmin := slices.Contains(curRoles, SuperAdminRoleName)
 		willHaveSuperAdmin := slices.Contains(nextRoles, SuperAdminRoleName)
+
+		if !actorIsSuperAdmin && (hadSuperAdmin || willHaveSuperAdmin) {
+			res.Failed = append(res.Failed, api.BulkUserRoleFailure{
+				UID:     uid,
+				Code:    "rbac.role_escalation_forbidden",
+				Message: "only super_admin can assign or modify super_admin roles",
+			})
+			continue
+		}
 
 		if hadSuperAdmin && !willHaveSuperAdmin {
 			if (in.ActorAccountID != "" && summary.AccountID == in.ActorAccountID) || (in.ActorUID > 0 && uid == in.ActorUID) {

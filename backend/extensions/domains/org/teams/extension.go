@@ -109,9 +109,25 @@ func RegisterCleanup(in CleanupInputs) error {
 	cleanup := func(ctx context.Context, accountID string) error {
 		return in.Store.CleanupAccount(ctx, accountID, clock.Now(nil).UnixMilli())
 	}
+	var inspect func(ctx context.Context, accountID string) (content.AccountImpact, error)
+	if counter, ok := in.Store.(interface {
+		CountAccountTeams(ctx context.Context, accountID string) (int64, error)
+	}); ok {
+		inspect = func(ctx context.Context, accountID string) (content.AccountImpact, error) {
+			cnt, err := counter.CountAccountTeams(ctx, accountID)
+			if err != nil {
+				return content.AccountImpact{}, err
+			}
+			return content.AccountImpact{
+				Domain: "teams",
+				Counts: map[string]int64{"teamCount": cnt},
+			}, nil
+		}
+	}
 	return in.Out.AddCleanupHook(content.CleanupHook{
 		ID:               "teams",
 		AnonymizeAccount: cleanup,
 		PurgeAccount:     cleanup,
+		InspectImpact:    inspect,
 	})
 }

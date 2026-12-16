@@ -62,6 +62,10 @@ export function SignInPage() {
   const [deliveryEmail, setDeliveryEmail] = useState('')
   const [sending, setSending] = useState(false)
   const [enrollment, setEnrollment] = useState('')
+  const [pwdChangeToken, setPwdChangeToken] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
+  const [changingPwd, setChangingPwd] = useState(false)
   const siteConfig = usePublicSiteConfig()
 
   async function sendEmailCode() {
@@ -117,11 +121,49 @@ export function SignInPage() {
         setPassword('')
         return
       }
+      if (
+        parsed.code === 'accounts.password_change_required' &&
+        typeof parsed.params?.changeToken === 'string'
+      ) {
+        setPwdChangeToken(parsed.params.changeToken)
+        setPassword('')
+        setNewPassword('')
+        setConfirmNewPassword('')
+        return
+      }
       if (parsed.code === 'accounts.totp_required') setMethod('totp')
       if (parsed.code === 'accounts.email_code_required') setMethod('email')
       toast.error(parsed.message)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleForcedPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (newPassword.length < 8) {
+      toast.error(t('setup.passwordTooShort'))
+      return
+    }
+    if (newPassword !== confirmNewPassword) {
+      toast.error(t('auth.passwordChangeRequired.mismatch'))
+      return
+    }
+    setChangingPwd(true)
+    try {
+      await adminAPI.completeForcedPasswordChange({
+        changeToken: pwdChangeToken,
+        newPassword,
+      })
+      toast.success(t('auth.passwordChangeRequired.success'))
+      setPwdChangeToken('')
+      setNewPassword('')
+      setConfirmNewPassword('')
+      setPassword('')
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setChangingPwd(false)
     }
   }
 
@@ -165,6 +207,64 @@ export function SignInPage() {
               toast.success(t('factorRecovery.signInAgain'))
             }}
           />
+        ) : pwdChangeToken ? (
+          <form onSubmit={(e) => void handleForcedPasswordChange(e)} data-testid='console-force-pwd-change-form'>
+            <CardContent className='space-y-4'>
+              <div className='rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300'>
+                <p className='font-semibold'>{t('auth.passwordChangeRequired.title')}</p>
+                <p className='mt-1 text-muted-foreground'>{t('auth.passwordChangeRequired.desc')}</p>
+              </div>
+              <div className='space-y-1.5'>
+                <Label htmlFor='force-new-pwd'>{t('auth.passwordChangeRequired.newPassword')}</Label>
+                <Input
+                  id='force-new-pwd'
+                  type='password'
+                  autoComplete='new-password'
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  minLength={8}
+                  required
+                  autoFocus
+                  data-testid='console-force-new-password'
+                />
+              </div>
+              <div className='space-y-1.5'>
+                <Label htmlFor='force-confirm-pwd'>{t('auth.passwordChangeRequired.confirmPassword')}</Label>
+                <Input
+                  id='force-confirm-pwd'
+                  type='password'
+                  autoComplete='new-password'
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  minLength={8}
+                  required
+                  data-testid='console-force-confirm-password'
+                />
+              </div>
+            </CardContent>
+            <CardFooter className='flex flex-col gap-2 pt-4'>
+              <Button
+                type='submit'
+                className='w-full'
+                disabled={changingPwd}
+                data-testid='console-force-pwd-submit'
+              >
+                {changingPwd ? t('common.saving') : t('auth.passwordChangeRequired.submit')}
+              </Button>
+              <Button
+                type='button'
+                variant='ghost'
+                className='w-full text-xs'
+                onClick={() => {
+                  setPwdChangeToken('')
+                  setNewPassword('')
+                  setConfirmNewPassword('')
+                }}
+              >
+                {t('common.cancel')}
+              </Button>
+            </CardFooter>
+          </form>
         ) : (
           <form onSubmit={(e) => void handleSubmit(e)}>
             <CardContent className='space-y-4'>

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, Download, FileSpreadsheet, Loader2, Upload, XCircle } from 'lucide-react'
+import pLimit from 'p-limit'
 import Papa from 'papaparse'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -36,6 +37,7 @@ interface ParsedUserRow {
   teams: string[]
   department: string
   jobTitle: string
+  mustChangePassword?: boolean
   validationError?: string
   status: 'pending' | 'success' | 'failed'
   resultError?: string
@@ -89,6 +91,7 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
     loginCfgQ.data.values.adminBatchImportMaxRows > 0
       ? loginCfgQ.data.values.adminBatchImportMaxRows
       : 500
+  const requireTeam = Boolean(loginCfgQ.data?.values?.requireTeamOnAdminCreate)
 
   const parseCsvText = (csvText: string) => {
     setRawCsv(csvText)
@@ -126,6 +129,13 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
         : []
       const department = (rec.department || '').trim()
       const jobTitle = (rec.jobtitle || rec.job_title || '').trim()
+      const mcpRaw = (rec.mustchangepassword || rec.must_change_password || '').trim().toLowerCase()
+      const mustChangePassword =
+        mcpRaw === 'true' || mcpRaw === '1' || mcpRaw === 'yes'
+          ? true
+          : mcpRaw === 'false' || mcpRaw === '0' || mcpRaw === 'no'
+            ? false
+            : undefined
 
       let validationError: string | undefined
       if (!email || !email.includes('@')) {
@@ -134,6 +144,8 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
         validationError = t('users.csv.errUsername')
       } else if (password.length < 8) {
         validationError = t('users.csv.errPassword')
+      } else if (requireTeam && teams.length === 0) {
+        validationError = t('users.csv.errTeamRequired')
       } else if (seenEmails.has(email.toLowerCase())) {
         validationError = t('users.csv.errDuplicateEmail')
       } else if (seenUsernames.has(username.toLowerCase())) {
@@ -152,6 +164,7 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
         teams,
         department,
         jobTitle,
+        mustChangePassword,
         validationError,
         status: 'pending',
       }
@@ -221,42 +234,55 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
       }
     }
 
-    for (let i = 0; i < updated.length; i++) {
-      if (cancelRef.current) break
-      const row = updated[i]
-      if (row.validationError) {
-        setProcessed(i + 1)
-        continue
-      }
-      try {
-        const resolvedTeamIds = row.teams.map((tok) => {
-          const lower = tok.toLowerCase()
-          const stripped = lower.replace(/^\/+/, '')
-          return teamLookup.get(tok) ?? teamLookup.get(lower) ?? teamLookup.get(stripped) ?? tok
-        })
-        await adminAPI.adminCreateUser({
-          email: row.email,
-          username: row.username,
-          password: row.password,
-          nickname: row.nickname || undefined,
-          roles: row.roles.length > 0 ? row.roles : undefined,
-          teamIds: resolvedTeamIds.length > 0 ? resolvedTeamIds : undefined,
-          department: row.department || undefined,
-          jobTitle: row.jobTitle || undefined,
-        })
-        updated[i] = { ...row, status: 'success', resultError: undefined }
-        succeeded++
-      } catch (err) {
-        updated[i] = { ...row, status: 'failed', resultError: parseAdminError(err).message }
-        failed++
-      }
-      setRows([...updated])
-      setProcessed(i + 1)
-    }
+    const limit = pLimit(5)
+    let doneCount = 0
+
+    await Promise.all(
+      updated.map((row, i) =>
+        limit(async () => {
+          if (cancelRef.current) return
+          if (row.validationError) {
+            doneCount++
+            setProcessed(doneCount)
+            return
+          }
+          try {
+            const resolvedTeamIds = row.teams.map((tok) => {
+              const lower = tok.toLowerCase()
+              const stripped = lower.replace(/^\/+/, '')
+              return teamLookup.get(tok) ?? teamLookup.get(lower) ?? teamLookup.get(stripped) ?? tok
+            })
+            await adminAPI.adminCreateUser({
+              email: row.email,
+              username: row.username,
+              password: row.password,
+              nickname: row.nickname || undefined,
+              roles: row.roles.length > 0 ? row.roles : undefined,
+              teamIds: resolvedTeamIds.length > 0 ? resolvedTeamIds : undefined,
+              department: row.department || undefined,
+              jobTitle: row.jobTitle || undefined,
+              mustChangePassword: row.mustChangePassword,
+            })
+            updated[i] = { ...row, status: 'success', resultError: undefined }
+            succeeded++
+          } catch (err) {
+            updated[i] = { ...row, status: 'failed', resultError: parseAdminError(err).message }
+            failed++
+          }
+          doneCount++
+          setRows([...updated])
+          setProcessed(doneCount)
+        }),
+      ),
+    )
 
     setRunning(false)
     onCompleted()
-    toast.success(t('users.csv.summaryToast', { succeeded, failed }))
+    if (failed > 0) {
+      toast.warning(t('users.csv.summaryToast', { succeeded, failed }))
+    } else {
+      toast.success(t('users.csv.summaryToast', { succeeded, failed }))
+    }
   }
 
   const failedRows = rows.filter((r) => r.status === 'failed')
@@ -266,7 +292,7 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
       failedRows.map((r) => ({
         email: r.email,
         username: r.username,
-        password: r.password,
+        password: '***',
         nickname: r.nickname,
         roles: r.roles.join(';'),
         teams: r.teams.join(';'),
@@ -278,8 +304,18 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
     triggerTextDownload('kanri-users-import-failed.csv', csv)
   }
 
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    if (running) return
+    if (!nextOpen) {
+      setRawCsv('')
+      setRows([])
+      setProcessed(0)
+    }
+    onOpenChange(nextOpen)
+  }
+
   return (
-    <Dialog open={open} onOpenChange={(o) => !running && onOpenChange(o)}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent className='flex max-h-[85vh] flex-col sm:max-w-2xl' data-testid='csv-import-dialog'>
         <DialogHeader>
           <DialogTitle className='flex items-center gap-2'>

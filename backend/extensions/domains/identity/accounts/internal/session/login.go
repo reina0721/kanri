@@ -357,6 +357,25 @@ func (s *Accounts) Login(ctx context.Context, in signin.Input) signin.Result {
 		}
 	}
 
+	passwordExpired := loginPolicy.PasswordMaxAgeDays > 0 && record.PasswordUpdated > 0 &&
+		(now-record.PasswordUpdated) >= int64(loginPolicy.PasswordMaxAgeDays)*int64(24*time.Hour/time.Millisecond)
+	if record.MustChangePassword || passwordExpired {
+		if pwdStore, ok := s.Store.(interface {
+			IssuePasswordChangeToken(context.Context, string, string, int64) error
+		}); ok {
+			secret, err := credentials.NewOpaqueToken()
+			if err != nil {
+				return signin.Result{Decision: signin.SessionCreateFailed, Cause: err}
+			}
+			token := "pwd_" + record.UUID + "." + secret
+			expiresAt := now + loginPolicy.ElevatedTTL().Milliseconds()
+			if err := pwdStore.IssuePasswordChangeToken(ctx, record.UUID, token, expiresAt); err != nil {
+				return signin.Result{Decision: signin.SessionCreateFailed, Cause: err}
+			}
+			return signin.Result{Decision: signin.PasswordChangeRequired, Token: token, ExpiresAt: expiresAt}
+		}
+	}
+
 	if factor == "none" {
 		if loginPolicy.RequireMFAForAllUsers || (loginPolicy.RequireMFAForAdmins && hasAdminRole(record.Roles)) {
 			store, ok := s.Store.(interface {

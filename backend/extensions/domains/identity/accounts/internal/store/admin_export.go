@@ -69,17 +69,22 @@ func (s *Store) ExportAccounts(ctx context.Context, status string, limit int, no
 			datastore.Gt("mutedUntil", now),
 		),
 	)
+	nonDeleted := datastore.Nin("lifecycleState", "anonymized", "soft_deleted")
 	switch normalizedStatus {
+	case "", "non_deleted":
+		clauses = append(clauses, nonDeleted)
+	case "all":
+		// Explicitly include soft_deleted and anonymized accounts.
 	case "banned":
-		clauses = append(clauses, activeBan)
+		clauses = append(clauses, activeBan, nonDeleted)
 	case "muted":
-		clauses = append(clauses, activeMute)
+		clauses = append(clauses, activeMute, nonDeleted)
 	case "locked":
-		clauses = append(clauses, datastore.Gt("lockedUntil", now))
+		clauses = append(clauses, datastore.Gt("lockedUntil", now), nonDeleted)
 	case "mfa_enabled":
-		clauses = append(clauses, datastore.In("authenticatorType", "totp", "email"))
+		clauses = append(clauses, datastore.In("authenticatorType", "totp", "email"), nonDeleted)
 	case "mfa_disabled":
-		clauses = append(clauses, datastore.Nin("authenticatorType", "totp", "email"))
+		clauses = append(clauses, datastore.Nin("authenticatorType", "totp", "email"), nonDeleted)
 	case "soft_deleted":
 		clauses = append(clauses, datastore.Eq("lifecycleState", "soft_deleted"))
 	case "deactivating":
@@ -124,14 +129,22 @@ func (s *Store) ExportAccounts(ctx context.Context, status string, limit int, no
 		if factor == "" {
 			factor = "none"
 		}
+		restr := strings.TrimSpace(doc.RestrictionState)
+		if restr == "" {
+			restr = "active"
+		}
 		rows = append(rows, api.AdminUserExportRow{
 			UID:               uid,
 			AccountID:         doc.UUID,
 			Email:             doc.Email,
+			Roles:             append([]string(nil), doc.Roles...),
 			Status:            effStatus,
+			RestrictionState:  restr,
 			MFAEnabled:        factor == "totp" || factor == "email",
 			AuthenticatorType: factor,
 			CreatedAt:         doc.Created,
+			DeletedAt:         doc.DeletedAt,
+			ScheduledPurgeAt:  doc.ScheduledPurgeAt,
 		})
 		if doc.UUID != "" {
 			accountIDs = append(accountIDs, doc.UUID)

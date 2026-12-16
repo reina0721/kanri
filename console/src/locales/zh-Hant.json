@@ -83,7 +83,11 @@
     "optional": "可選",
     "required": "必填",
     "copied": "已複製",
-    "selectAll": "全選"
+    "selectAll": "全選",
+    "close": "關閉",
+    "copy": "複製",
+    "error": "載入失敗",
+    "retry": "重試"
   },
   "auth": {
     "signInTitle": "管理員登入",
@@ -119,7 +123,16 @@
     "insecureHttpBannerTitle": "非回環明文 HTTP 無法儲存安全工作階段 Cookie",
     "insecureHttpBannerDesc": "目前透過非本機明文 HTTP 存取，但後端強制簽發 Secure Cookie，瀏覽器將拒收登入狀態。建議改用 HTTPS 或透過 localhost / SSH 通道存取；純內網或臨時 HTTP 試用請在後端明確啟用 --session-cookie-secure false（AUTH_SESSION_COOKIE_SECURE=false）。",
     "sessionCookieRejected": "伺服器端登入已成功，但瀏覽器未儲存工作階段 Cookie。請檢查瀏覽器 Cookie 原則、反向代理轉發標頭或 --root-domain 設定。",
-    "sessionCookieRejectedInsecureHttp": "伺服器端登入已成功，但瀏覽器在非回環明文 HTTP 下拒收了 Secure 工作階段 Cookie。請改用 HTTPS、透過 localhost SSH 通道存取，或在純內網/臨時環境為後端啟用 --session-cookie-secure false。"
+    "sessionCookieRejectedInsecureHttp": "伺服器端登入已成功，但瀏覽器在非回環明文 HTTP 下拒收了 Secure 工作階段 Cookie。請改用 HTTPS、透過 localhost SSH 通道存取，或在純內網/臨時環境為後端啟用 --session-cookie-secure false。",
+    "passwordChangeRequired": {
+      "title": "需要修改初始密碼",
+      "desc": "管理員要求您在繼續使用前設定新的登入密碼。",
+      "newPassword": "新密碼",
+      "confirmPassword": "確認新密碼",
+      "mismatch": "兩次輸入的密碼不一致。",
+      "submit": "更新密碼並返回登入",
+      "success": "密碼已更新，請使用新密碼重新登入。"
+    }
   },
   "dashboard": {
     "title": "總覽儀表板",
@@ -294,7 +307,17 @@
       "deletedAt": "軟刪除時間",
       "scheduledPurgeAt": "排程清理時間",
       "deletionTitle": "帳號軟刪除與徹底清除",
-      "deletionDesc": "軟刪除會將帳號移入資源回收筒並立即中斷線上工作階段，後續可還原；永久硬刪除需高權限驗證，將不可逆地物理清除帳號憑證與個人資料。"
+      "deletionDesc": "軟刪除會將帳號移入資源回收筒並立即中斷線上工作階段，後續可還原；永久硬刪除需高權限驗證，將不可逆地物理清除帳號憑證與個人資料。",
+      "changeEmailTitle": "修改帳號信箱（需高權限解鎖）",
+      "currentEmail": "目前信箱",
+      "revokeSessionsOnEmail": "修改信箱後強制登出全部活躍會話",
+      "changeEmailBtn": "更新信箱",
+      "emailChanged": "帳號信箱已更新。",
+      "generatePassword": "隨機產生",
+      "mustChangeOnNextLogin": "要求使用者下次登入時強制修改密碼",
+      "mustChangePasswordBadge": "待改密",
+      "revokeSessionTitle": "註銷此會話（需高權限解鎖）",
+      "sessionRevoked": "已註銷該會話。"
     },
     "csv": {
       "title": "批次匯入員工 (CSV)",
@@ -316,7 +339,8 @@
       "errPassword": "密碼少於 8 字元",
       "errDuplicateEmail": "CSV 內信箱重複",
       "errDuplicateUsername": "CSV 內使用者名稱重複",
-      "dropHint": "也可以將 .csv 檔案直接拖曳至此輸入框匯入。"
+      "dropHint": "也可以將 .csv 檔案直接拖曳至此輸入框匯入。",
+      "errTeamRequired": "目前原則要求必須填寫至少一個所屬組織/部門"
     },
     "offboardWizard": {
       "title": "員工離職安全回收 · {{name}}",
@@ -328,7 +352,9 @@
         "teams": "從所有部門與專案組中移除",
         "sync": "撤銷全部已綁定的桌面同步用戶端",
         "pats": "撤銷全部個人存取權杖 (PAT)",
-        "acl": "清空全部跨空間直授 ACL 規則"
+        "acl": "清空全部跨空間直授 ACL 規則",
+        "transfer": "交接名下空間與文件資產",
+        "softDelete": "軟刪除帳號並移入回收站"
       },
       "banDone": "帳號已封禁並登出全部工作階段",
       "teamsDone": "已移出 {{count}} 個部門/組",
@@ -338,7 +364,15 @@
       "aclDone": "已清理 {{count}} 條直授 ACL 規則",
       "executeBtn": "立即執行離職回收",
       "executing": "正在執行離職回收...",
-      "partialWarning": "離職回收已結束，但部分步驟發生錯誤，請檢查上方詳情。"
+      "partialWarning": "離職回收已結束，但部分步驟發生錯誤，請檢查上方詳情。",
+      "defaultReason": "員工離職權限回收",
+      "transferLabel": "名下空間與文件資產交接給（選填）",
+      "transferPlaceholder": "搜尋並選擇交接人...",
+      "transferDone": "已交接 {{spaces}} 個空間與 {{nodes}} 個文件/檔案",
+      "softDeleteLabel": "完成後將帳號移入回收站（軟刪除）",
+      "softDeleteDesc": "帳號將進入回收站保留期，到期前仍可一鍵還原。",
+      "softDeleteDone": "帳號已移入回收站",
+      "retryFailed": "僅重試失敗步驟"
     },
     "mfaCol": "MFA 狀態",
     "statusMfaEnabled": "已啟用 MFA",
@@ -384,7 +418,13 @@
       "exportSelectedDone": "已匯出 {{count}} 個已選帳號為 CSV",
       "softDeleteBtn": "批次軟刪除",
       "softDeleteConfirmTitle": "批次軟刪除已選帳號",
-      "softDeleteConfirmDesc": "確定將已選的 {{count}} 個帳號移入資源回收筒嗎？其線上工作階段與權杖將立即失效，後續仍可還原。"
+      "softDeleteConfirmDesc": "確定將已選的 {{count}} 個帳號移入資源回收筒嗎？其線上工作階段與權杖將立即失效，後續仍可還原。",
+      "muteBtn": "批次禁言",
+      "muteConfirmTitle": "批次禁言所選使用者",
+      "muteConfirmDesc": "確認禁言所選的 {{count}} 名使用者？禁言期間僅可唯讀存取。",
+      "unmuteBtn": "批次解除禁言",
+      "unmuteConfirmTitle": "批次解除禁言",
+      "unmuteConfirmDesc": "確認恢復所選 {{count}} 名使用者的正常發言與編輯權限？"
     },
     "export": {
       "dialogTitle": "匯出驗證使用者 CSV",
@@ -427,6 +467,98 @@
       "reasonPlaceholder": "填寫合規或離職徹底清理原因...",
       "confirmBtn": "永久物理清除帳號",
       "successToast": "帳號已徹底物理刪除"
+    },
+    "bulkRestore": {
+      "btn": "批次還原",
+      "confirmTitle": "批次還原回收站帳號",
+      "confirmDesc": "確認將所選的 {{count}} 個已軟刪除帳號還原為正常狀態？"
+    },
+    "bulkPurge": {
+      "btn": "批次永久刪除",
+      "title": "永久徹底刪除 {{count}} 個帳號",
+      "desc": "此操作不可逆，將徹底清除帳號憑證、會話、PAT、組織成員關係與直連權限規則，並保留匿名化稽核記錄。請先核對下方影響評估。",
+      "overLimit": "已選擇 {{count}} 名使用者，超過目前批次永久刪除上限（{{max}}）。請減少選擇數量或在執行設定中調整 security.login.adminBatchPurgeMaxUsers。",
+      "confirmPhraseLabel": "請輸入「{{phrase}}」以確認永久刪除",
+      "confirmBtn": "確認永久刪除 {{count}} 名使用者"
+    },
+    "bulkResult": {
+      "summary": "成功 {{succeeded}} 項，失敗 {{failed}} 項。",
+      "succeededBadge": "成功 {{count}}",
+      "failedBadge": "失敗 {{count}}",
+      "code": "錯誤碼",
+      "reason": "失敗原因",
+      "selectFailed": "僅選取失敗列重試"
+    },
+    "bulkTeams": {
+      "btn": "批次指派組織/部門",
+      "title": "為 {{count}} 名使用者批次調整組織/部門",
+      "desc": "為所選使用者批次新增、移除或全量取代所屬組織與部門。"
+    },
+    "filters": {
+      "teamPlaceholder": "按組織/部門篩選...",
+      "includeSubteams": "含子部門",
+      "rolePlaceholder": "全部角色",
+      "allRoles": "全部角色",
+      "datePlaceholder": "註冊時間",
+      "dateAll": "不限註冊時間",
+      "date7d": "近 7 天註冊",
+      "date30d": "近 30 天註冊",
+      "date90d": "近 90 天註冊",
+      "clearAll": "清除篩選"
+    },
+    "impact": {
+      "title": "刪除影響面評估",
+      "loading": "正在掃描跨領域資產與相依關係...",
+      "accountsCount": "{{count}} 個帳號",
+      "ownedSpaces": "名下空間",
+      "ownedNodes": "名下文件/檔案",
+      "activeShares": "有效分享",
+      "teams": "所屬組織",
+      "sessions": "活躍會話",
+      "pats": "個人權杖",
+      "syncClients": "同步裝置",
+      "locks": "文件鎖",
+      "legalHoldSingle": "受法務保全鎖定，無法刪除：{{reason}}",
+      "legalHoldBulk": "其中 {{count}} 個帳號處於法務保全狀態，將被自動略過。",
+      "lastSuperAdmin": "無法刪除系統最後一個超級管理員（super_admin）帳號。",
+      "memorialized": "處於紀念保護狀態的帳號需先解除保護後才可永久刪除。",
+      "handoverRecommended": "該使用者名下仍有空間或文件，建議刪除前先完成資產交接。"
+    },
+    "pagination": {
+      "page": "頁"
+    },
+    "recycleBin": {
+      "title": "帳號回收站",
+      "loading": "正在載入回收站保留原則...",
+      "empty": "回收站目前為空。",
+      "totalBadge": "共 {{count}} 個已刪",
+      "expiredBadge": "{{count}} 個已到期",
+      "expiringSoonBadge": "{{count}} 個 7 天內到期",
+      "policyAuto": "目前保留期：{{days}} 天，背景到期自動清理已開啟。",
+      "policyManual": "目前保留期：{{days}} 天，自動清理未開啟（僅手動永久刪除）。",
+      "configurePolicy": "設定保留原則",
+      "purgeExpiredBtn": "一鍵清空已到期 ({{count}})",
+      "purgeExpiredTitle": "一鍵永久清空已到期帳號",
+      "purgeExpiredDesc": "將永久徹底刪除 {{count}} 個已超過保留期的帳號。處於法務保全狀態的帳號會被自動略過。",
+      "confirmPhraseLabel": "請輸入「{{phrase}}」以確認清空",
+      "purgeExpiredConfirm": "確認清空已到期",
+      "expiredLabel": "已到期",
+      "daysLeft": "剩餘 {{days}} 天"
+    },
+    "transfer": {
+      "action": "資產交接",
+      "title": "交接名下空間與文件",
+      "desc": "將 {{user}} 名下的全部空間及文件所有權批次交接給另一名在職成員。",
+      "targetUser": "新接收人",
+      "targetPlaceholder": "搜尋目標員工...",
+      "previousOwnerRole": "交接後原所有者保留權限",
+      "keepNone": "完全移交（不保留權限）",
+      "keepEditor": "降級為編輯者",
+      "keepViewer": "降級為唯讀檢視者",
+      "includeNodes": "同時轉移該使用者建立的跨空間文件/檔案歸屬",
+      "includeNodesHint": "更新節點所有者中繼資料，避免離職刪除後產生孤兒資產。",
+      "confirm": "確認交接",
+      "success": "資產交接完成：共轉移 {{spaces}} 個空間與 {{nodes}} 個文件/檔案。"
     }
   },
   "teams": {

@@ -35,6 +35,12 @@ type AdminLifecycleOperations interface {
 	AdminRestore(context.Context, access.Principal, int64) (api.SoftDeleteRecord, error)
 	AdminHardDelete(context.Context, access.Principal, int64, string, string) (api.HardDeleteResult, error)
 	BulkSoftDelete(context.Context, access.Principal, []int64, string) (api.BulkUserOpResult, error)
+	BulkRestore(context.Context, access.Principal, []int64) (api.BulkUserOpResult, error)
+	BulkPurge(context.Context, access.Principal, []int64, string, string) (api.BulkUserOpResult, error)
+	RecycleBinSummary(context.Context) (api.RecycleBinSummary, error)
+	PurgeExpiredRecycleBin(context.Context, access.Principal, string, string) (api.PurgeExpiredResult, error)
+	InspectDeleteImpact(context.Context, int64) (api.AccountDeleteImpact, error)
+	InspectBulkDeleteImpact(context.Context, []int64) (api.BulkDeleteImpactSummary, error)
 }
 
 type AnalyticsGovernanceOperations interface {
@@ -101,6 +107,12 @@ func RegisterSecurity(routes transport.Routes, acts SecurityActions, guard Guard
 		{"POST", "/api/v1/admin/users/{uid}/restore", "admin.users.delete", guard.RequirePermission("admin.users.delete", e.restoreUser)},
 		{"DELETE", "/api/v1/admin/users/{uid}/purge", "admin.users.purge", requireBearerOrPerm("admin.users.purge", e.hardDeleteUser)},
 		{"POST", "/api/v1/admin/users/bulk-soft-delete", "admin.users.delete", guard.RequirePermission("admin.users.delete", e.bulkSoftDeleteUsers)},
+		{"POST", "/api/v1/admin/users/bulk-restore", "admin.users.delete", guard.RequirePermission("admin.users.delete", e.bulkRestoreUsers)},
+		{"POST", "/api/v1/admin/users/bulk-purge", "admin.users.purge", requireBearerOrPerm("admin.users.purge", e.bulkPurgeUsers)},
+		{"GET", "/api/v1/admin/users/recycle-bin/summary", "admin.users.read", guard.RequirePermission("admin.users.read", e.recycleBinSummary)},
+		{"POST", "/api/v1/admin/users/recycle-bin/purge-expired", "admin.users.purge", requireBearerOrPerm("admin.users.purge", e.purgeExpiredRecycleBin)},
+		{"GET", "/api/v1/admin/users/{uid}/delete-impact", "admin.users.read", guard.RequirePermission("admin.users.read", e.deleteImpact)},
+		{"POST", "/api/v1/admin/users/delete-impact", "admin.users.read", guard.RequirePermission("admin.users.read", e.bulkDeleteImpact)},
 		{"GET", "/api/v1/admin/analytics/activity", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminActivityAnalytics)},
 		{"GET", "/api/v1/admin/security/posture", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminSecurityPosture)},
 		{"GET", "/api/v1/admin/sessions", "admin.users.read", guard.RequirePermission("admin.users.read", e.adminListOrgSessions)},
@@ -763,4 +775,221 @@ func (e securityEndpoints) bulkSoftDeleteUsers(w stdhttp.ResponseWriter, r *stdh
 		return
 	}
 	e.responder.OK(w, r, toBulkUserOpData(res))
+}
+
+func (e securityEndpoints) bulkRestoreUsers(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ops, ok := e.ops.(AdminLifecycleOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	var in BulkRestoreRequest
+	if !e.responder.Decode(w, r, &in) {
+		return
+	}
+	res, err := ops.BulkRestore(r.Context(), actor, in.UIDs)
+	if err != nil {
+		var limitErr session.BatchLimitError
+		if errors.As(err, &limitErr) {
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.batch_limit_exceeded", map[string]any{"max": limitErr.Max})
+			return
+		}
+		if errors.Is(err, session.ErrInvalidBulkInput) {
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+			return
+		}
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	e.responder.OK(w, r, toBulkUserOpData(res))
+}
+
+func (e securityEndpoints) bulkPurgeUsers(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ops, ok := e.ops.(AdminLifecycleOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	var in BulkPurgeRequest
+	if !e.responder.Decode(w, r, &in) {
+		return
+	}
+	res, err := ops.BulkPurge(r.Context(), actor, in.UIDs, in.Reason, in.ConfirmPhrase)
+	if err != nil {
+		var limitErr session.BatchLimitError
+		if errors.As(err, &limitErr) {
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.batch_limit_exceeded", map[string]any{"max": limitErr.Max})
+			return
+		}
+		switch {
+		case errors.Is(err, session.ErrHardDeleteDisabled):
+			e.writeError(w, r, stdhttp.StatusForbidden, "accounts.hard_delete_disabled", nil)
+		case errors.Is(err, session.ErrConfirmPhraseMismatch):
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.confirm_phrase_mismatch", nil)
+		case errors.Is(err, session.ErrInvalidBulkInput):
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		default:
+			e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		}
+		return
+	}
+	e.responder.OK(w, r, toBulkUserOpData(res))
+}
+
+func (e securityEndpoints) recycleBinSummary(w stdhttp.ResponseWriter, r *stdhttp.Request, _ access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ops, ok := e.ops.(AdminLifecycleOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	sum, err := ops.RecycleBinSummary(r.Context())
+	if err != nil {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	e.responder.OK(w, r, RecycleBinSummaryData{
+		TotalSoftDeleted:                  sum.TotalSoftDeleted,
+		ExpiredReadyToPurge:               sum.ExpiredReadyToPurge,
+		ExpiringWithin7Days:               sum.ExpiringWithin7Days,
+		RetentionDays:                     sum.RetentionDays,
+		AutoPurgeEnabled:                  sum.AutoPurgeEnabled,
+		AllowAdminHardDelete:              sum.AllowAdminHardDelete,
+		RequireSoftDeleteBeforeHardDelete: sum.RequireSoftDeleteBeforeHardDelete,
+		BatchPurgeMaxUsers:                sum.BatchPurgeMaxUsers,
+	})
+}
+
+func (e securityEndpoints) purgeExpiredRecycleBin(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ops, ok := e.ops.(AdminLifecycleOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	var in PurgeExpiredRecycleBinRequest
+	if !e.responder.Decode(w, r, &in) {
+		return
+	}
+	res, err := ops.PurgeExpiredRecycleBin(r.Context(), actor, in.Reason, in.ConfirmPhrase)
+	if err != nil {
+		switch {
+		case errors.Is(err, session.ErrHardDeleteDisabled):
+			e.writeError(w, r, stdhttp.StatusForbidden, "accounts.hard_delete_disabled", nil)
+		case errors.Is(err, session.ErrConfirmPhraseMismatch):
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.confirm_phrase_mismatch", nil)
+		case errors.Is(err, session.ErrInvalidBulkInput):
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		default:
+			e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		}
+		return
+	}
+	failed := make([]BulkUserFailureData, 0, len(res.Failed))
+	for _, f := range res.Failed {
+		failed = append(failed, BulkUserFailureData{UID: f.UID, Code: f.Code, Message: f.Message})
+	}
+	e.responder.OK(w, r, PurgeExpiredRecycleBinData{
+		PurgedUIDs:           res.PurgedUIDs,
+		SkippedLegalHoldUIDs: res.SkippedLegalHoldUIDs,
+		Failed:               failed,
+		RemainingExpired:     res.RemainingExpired,
+	})
+}
+
+func toAccountDeleteImpactData(imp api.AccountDeleteImpact) AccountDeleteImpactData {
+	counts := imp.DomainCounts
+	if counts == nil {
+		counts = map[string]map[string]int64{}
+	}
+	blocks := imp.Blocks
+	if blocks == nil {
+		blocks = []string{}
+	}
+	return AccountDeleteImpactData{
+		AccountID:        imp.AccountID,
+		UID:              imp.UID,
+		Email:            imp.Email,
+		Username:         imp.Username,
+		LifecycleState:   imp.LifecycleState,
+		IsSuperAdmin:     imp.IsSuperAdmin,
+		IsLastSuperAdmin: imp.IsLastSuperAdmin,
+		LegalHoldActive:  imp.LegalHoldActive,
+		LegalHoldReason:  imp.LegalHoldReason,
+		ActiveSessions:   imp.ActiveSessions,
+		DomainCounts:     counts,
+		Blocks:           blocks,
+	}
+}
+
+func (e securityEndpoints) deleteImpact(w stdhttp.ResponseWriter, r *stdhttp.Request, _ access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ops, ok := e.ops.(AdminLifecycleOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
+	if err != nil || uid <= 0 {
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+		return
+	}
+	imp, err := ops.InspectDeleteImpact(r.Context(), uid)
+	if err != nil {
+		if api.IsMissing(err) {
+			e.writeError(w, r, stdhttp.StatusNotFound, "accounts.account_not_found", nil)
+			return
+		}
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	e.responder.OK(w, r, toAccountDeleteImpactData(imp))
+}
+
+func (e securityEndpoints) bulkDeleteImpact(w stdhttp.ResponseWriter, r *stdhttp.Request, _ access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	ops, ok := e.ops.(AdminLifecycleOperations)
+	if !ok {
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	var in BulkDeleteImpactRequest
+	if !e.responder.Decode(w, r, &in) {
+		return
+	}
+	sum, err := ops.InspectBulkDeleteImpact(r.Context(), in.UIDs)
+	if err != nil {
+		var limitErr session.BatchLimitError
+		if errors.As(err, &limitErr) {
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.batch_limit_exceeded", map[string]any{"max": limitErr.Max})
+			return
+		}
+		if errors.Is(err, session.ErrInvalidBulkInput) {
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+			return
+		}
+		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
+		return
+	}
+	items := make([]AccountDeleteImpactData, 0, len(sum.Items))
+	for _, it := range sum.Items {
+		items = append(items, toAccountDeleteImpactData(it))
+	}
+	e.responder.OK(w, r, BulkDeleteImpactData{
+		TotalAccounts:       sum.TotalAccounts,
+		LegalHoldCount:      sum.LegalHoldCount,
+		LastSuperAdminCount: sum.LastSuperAdminCount,
+		MemorializedCount:   sum.MemorializedCount,
+		ActiveSessions:      sum.ActiveSessions,
+		OwnedSpaces:         sum.OwnedSpaces,
+		OwnedNodes:          sum.OwnedNodes,
+		ActiveShares:        sum.ActiveShares,
+		TeamMemberships:     sum.TeamMemberships,
+		ActivePATs:          sum.ActivePATs,
+		SyncClients:         sum.SyncClients,
+		ActiveLocks:         sum.ActiveLocks,
+		Items:               items,
+	})
 }

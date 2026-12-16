@@ -76,6 +76,8 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/admin/spaces/watermark-preview", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.previewWatermark)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminListSpaces)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/spaces", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.createSpaceAdmin)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/spaces/{spaceId}/transfer-owner", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.adminTransferSpaceOwner)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/users/{accountId}/transfer-assets", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.adminTransferUserAssets)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/usage", Handle: h.Guard.RequireSession(h.getSpaceUsage)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/storage/usage", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminGlobalStorageUsage)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/storage/usage/history", Permission: "admin.storage.read", Handle: h.Guard.RequirePermission("admin.storage.read", h.adminStorageUsageHistory)},

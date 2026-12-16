@@ -280,7 +280,8 @@ describe('P1-2 & P2-1: Bulk Users, Feature Flag Targeting, ConfirmDialogs, Sensi
     // 1. Bulk Assign Roles
     await userEvent.click(screen.getByTestId('users-bulk-roles-btn'))
     await expect.element(screen.getByTestId('users-bulk-roles-dialog')).toBeVisible()
-    await userEvent.selectOptions(screen.getByTestId('users-bulk-roles-mode'), 'replace')
+    await userEvent.click(screen.getByTestId('users-bulk-roles-mode'))
+    await userEvent.click(screen.getByRole('option', { name: i18n.t('users.bulk.modes.replace') }))
     await userEvent.click(screen.getByTestId('users-bulk-roles-select'))
     await userEvent.click(screen.getByTestId('users-bulk-roles-select-option-editor'))
     await userEvent.click(screen.getByTestId('users-bulk-roles-submit'))

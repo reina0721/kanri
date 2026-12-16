@@ -4953,6 +4953,39 @@ paths:
                         type: string
         "403":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/spaces/{spaceId}/transfer-owner:
+    post:
+      operationId: adminTransferSpaceOwner
+      tags: [library, spaces, admin]
+      summary: Transfer ownership of a single space and synchronize its space-level ACL owner rule
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetAccountId]
+              properties:
+                targetAccountId:
+                  type: string
+                keepPreviousAs:
+                  type: string
+                  enum: [editor, viewer, none]
+                  default: editor
+      responses:
+        "200":
+          description: Ownership transfer receipt
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/storage/bindings:
     put:
       operationId: applyAdminStorageBindings
@@ -5942,6 +5975,44 @@ paths:
           description: Team created
         "409":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/teams/users/bulk:
+    post:
+      operationId: adminBulkMutateUsersTeams
+      tags: [org, admin]
+      summary: Bulk add, remove, or replace organization/department/group memberships across multiple employees
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountIds, mode]
+              properties:
+                accountIds:
+                  type: array
+                  items:
+                    type: string
+                teamIds:
+                  type: array
+                  items:
+                    type: string
+                mode:
+                  type: string
+                  enum: [add, remove, replace]
+                role:
+                  type: string
+                  enum: [member, manager, owner]
+                  default: member
+      responses:
+        "200":
+          description: Bulk user-team mutation summary
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/teams/{teamId}:
     patch:
       operationId: adminUpdateTeam
@@ -6070,11 +6141,28 @@ paths:
           schema:
             type: string
             enum: [all, active, banned, muted, locked, mfa_enabled, mfa_disabled, memorialized, deactivating, soft_deleted, anonymized]
+        - name: teamId
+          in: query
+          schema:
+            type: string
+        - name: includeSubteams
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: role
+          in: query
+          schema:
+            type: string
+        - name: department
+          in: query
+          schema:
+            type: string
         - name: sortBy
           in: query
           schema:
             type: string
-            enum: [uid, createdAt]
+            enum: [uid, createdAt, username, deletedAt, scheduledPurgeAt]
         - name: sortOrder
           in: query
           schema:
@@ -6181,6 +6269,64 @@ paths:
           $ref: "#/components/responses/Error"
         "422":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/users/bulk-purge:
+    post:
+      operationId: adminBulkPurgeUsers
+      summary: Permanently hard-delete multiple accounts (Bearer-only Sudo, policy cap, explicit PURGE N phrase, Legal Hold & cleanup-before-delete enforced)
+      tags: [identity, admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uids, confirmPhrase]
+              properties:
+                uids:
+                  type: array
+                  items:
+                    type: integer
+                    format: int64
+                reason:
+                  type: string
+                confirmPhrase:
+                  type: string
+                  example: "PURGE 3"
+      responses:
+        "200":
+          description: Per-UID bulk purge summary
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/bulk-restore:
+    post:
+      operationId: adminBulkRestoreUsers
+      summary: Restore multiple soft-deleted employee accounts from the Recycle Bin with per-UID error reporting
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uids]
+              properties:
+                uids:
+                  type: array
+                  items:
+                    type: integer
+                    format: int64
+      responses:
+        "200":
+          description: Per-UID bulk restore summary
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/users/bulk-restriction:
     post:
       operationId: adminBulkRestrictUsers
@@ -6282,6 +6428,32 @@ paths:
           $ref: "#/components/responses/Error"
         "422":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/users/delete-impact:
+    post:
+      operationId: adminInspectBulkDeleteImpact
+      summary: Aggregate pre-delete blast radius across multiple target employee UIDs
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uids]
+              properties:
+                uids:
+                  type: array
+                  items:
+                    type: integer
+                    format: int64
+      responses:
+        "200":
+          description: Aggregated bulk delete impact summary
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/users/export:
     get:
       operationId: adminExportUsersCsv
@@ -6294,8 +6466,16 @@ paths:
           in: query
           schema:
             type: string
-            enum: [active, banned, muted, locked, mfa_enabled, mfa_disabled, deactivating, memorialized, anonymized]
+            enum: [all, active, banned, muted, locked, mfa_enabled, mfa_disabled, deactivating, memorialized, soft_deleted, anonymized]
         - name: q
+          in: query
+          schema:
+            type: string
+        - name: role
+          in: query
+          schema:
+            type: string
+        - name: department
           in: query
           schema:
             type: string
@@ -6317,6 +6497,44 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/users/recycle-bin/purge-expired:
+    post:
+      operationId: adminPurgeExpiredRecycleBin
+      summary: Manually purge up to adminBatchPurgeMaxUsers expired soft-deleted accounts (Bearer-only Sudo, requires PURGE EXPIRED confirmation)
+      tags: [identity, admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmPhrase]
+              properties:
+                reason:
+                  type: string
+                confirmPhrase:
+                  type: string
+                  example: "PURGE EXPIRED"
+      responses:
+        "200":
+          description: Expired recycle-bin purge summary
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/recycle-bin/summary:
+    get:
+      operationId: adminGetRecycleBinSummary
+      summary: Read Recycle Bin inventory counts (total, expired, expiring within 7 days) and active retention/purge policy
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Recycle Bin summary and policy
   /api/v1/admin/users/{accountId}/acl-audit:
     get:
       operationId: adminAuditUserAccess
@@ -6429,6 +6647,42 @@ paths:
       responses:
         "204":
           description: Personal Access Token revoked
+  /api/v1/admin/users/{accountId}/transfer-assets:
+    post:
+      operationId: adminTransferUserSpaceAssets
+      tags: [library, spaces, admin]
+      summary: Bulk transfer all spaces and owned documents from one user to another before offboarding or purge
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetAccountId]
+              properties:
+                targetAccountId:
+                  type: string
+                keepPreviousAs:
+                  type: string
+                  enum: [editor, viewer, none]
+                  default: none
+                includeNodes:
+                  type: boolean
+                  default: true
+      responses:
+        "200":
+          description: Bulk asset handover summary
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/users/{uid}:
     get:
       operationId: adminGetUser
@@ -6521,6 +6775,65 @@ paths:
                   type: string
                   format: uuid
                   description: Reuse this ID when retrying the same reset.
+  /api/v1/admin/users/{uid}/delete-impact:
+    get:
+      operationId: adminInspectUserDeleteImpact
+      summary: Inspect pre-delete blast radius (owned spaces/docs/shares, teams, sessions, PATs, sync clients, locks, legal holds) for one employee
+      tags: [identity, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Account pre-delete impact summary
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/users/{uid}/email:
+    patch:
+      operationId: adminChangeUserEmail
+      summary: Update an employee's corporate email address (Bearer-only elevated session required)
+      tags: [identity, admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+                revokeSessions:
+                  type: boolean
+                  default: true
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Email updated
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/users/{uid}/logout-all:
     post:
       operationId: adminLogoutAllUserSessions
@@ -7161,6 +7474,30 @@ paths:
       responses:
         '200':
           description: Authenticated session established
+  /api/v1/auth/password-change-required:
+    post:
+      operationId: completeForcedPasswordChange
+      summary: Rotate password using a short-lived pwd_ change token returned when login receives 403 accounts.password_change_required
+      tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [changeToken, newPassword]
+              properties:
+                changeToken:
+                  type: string
+                newPassword:
+                  type: string
+      responses:
+        "200":
+          description: Password rotated and mustChangePassword cleared
+        "401":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
   /api/v1/auth/password-reset:
     post:
       operationId: resetForgottenPassword

@@ -56,7 +56,13 @@
     "feedbackRateLimited": "1時間あたりのフィードバック送信上限に達しました。しばらくしてからお試しください。",
     "attachmentQuarantined": "この添付ファイルはセキュリティスキャンによりブロックされました。",
     "attachmentInvalid": "添付ファイルが無効、非対応の形式、またはサイズ上限を超えています。",
-    "feedbackClosed": "このフィードバックはクローズされているため返信できません。"
+    "feedbackClosed": "このフィードバックはクローズされているため返信できません。",
+    "accountBanned": "このアカウントは管理者により停止されています。",
+    "accountLocked": "ログイン失敗回数が上限を超えたため、アカウントが一時的にロックされています。",
+    "accountDeactivating": "このアカウントは現在無効化処理中です。",
+    "accountMemorialized": "このアカウントは追悼保護状態のためサインインできません。",
+    "passwordChangeRequired": "サインインする前にパスワードを変更する必要があります。",
+    "passwordUnchanged": "新しいパスワードは現在のパスワードと異なるものを設定してください。"
   },
   "auth": {
     "title": "{{brand}} にサインイン",
@@ -118,7 +124,17 @@
     "available": "利用可能",
     "usernameLabel": "ユーザー名",
     "usernameUnavailable": "このユーザー名はすでに使用されています。",
-    "createAccountButton": "アカウントを作成"
+    "createAccountButton": "アカウントを作成",
+    "passwordChangeRequired": {
+      "title": "パスワードの変更が必要です",
+      "desc": "アカウントを利用する前に、新しいパスワードを設定してください。",
+      "newPassword": "新しいパスワード",
+      "confirmPassword": "新しいパスワード（確認）",
+      "tooShort": "パスワードは {{min}} 文字以上である必要があります。",
+      "mismatch": "パスワードが一致しません。",
+      "submit": "パスワードを更新してサインインへ戻る",
+      "success": "パスワードを更新しました。新しいパスワードでサインインしてください。"
+    }
   },
   "stepUp": {
     "title": "追加の本人確認",
@@ -816,7 +832,8 @@
     "logoutAllConfirmDesc": "アカウントの有効なセッションが直ちに終了され、再サインインが必要になります。",
     "logoutAllKeepCurrent": "現在のセッションはサインインを維持する",
     "offlineRevokeConfirmTitle": "オフラインキャッシュの許可を取り消しますか？",
-    "offlineRevokeConfirmDesc": "モバイルアプリは次回の確認時にキャッシュされたコピーを削除します。"
+    "offlineRevokeConfirmDesc": "モバイルアプリは次回の確認時にキャッシュされたコピーを削除します。",
+    "teamKindOrganization": "組織"
   },
   "realtime": {
     "contentUpdated": "他のメンバーがファイルを更新しました。",

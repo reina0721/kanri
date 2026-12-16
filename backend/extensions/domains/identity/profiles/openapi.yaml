@@ -208,11 +208,28 @@ paths:
           schema:
             type: string
             enum: [all, active, banned, muted, locked, mfa_enabled, mfa_disabled, memorialized, deactivating, soft_deleted, anonymized]
+        - name: teamId
+          in: query
+          schema:
+            type: string
+        - name: includeSubteams
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: role
+          in: query
+          schema:
+            type: string
+        - name: department
+          in: query
+          schema:
+            type: string
         - name: sortBy
           in: query
           schema:
             type: string
-            enum: [uid, createdAt]
+            enum: [uid, createdAt, username, deletedAt, scheduledPurgeAt]
         - name: sortOrder
           in: query
           schema:

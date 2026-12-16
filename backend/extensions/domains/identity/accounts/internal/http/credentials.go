@@ -84,6 +84,12 @@ func (e endpoints) writeChangeError(w stdhttp.ResponseWriter, r *stdhttp.Request
 		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.password_reset_disabled", nil)
 	case security.EmailUnchanged:
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.email_unchanged", nil)
+	case security.EmailTaken:
+		e.writeError(w, r, stdhttp.StatusConflict, "accounts.email_taken", nil)
+	case security.PasswordUnchanged:
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_unchanged", nil)
+	case security.PasswordChangeTokenInvalid:
+		e.writeError(w, r, stdhttp.StatusUnauthorized, "accounts.password_change_token_invalid", nil)
 	case security.OldEmailMismatch:
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.old_email_mismatch", nil)
 	case security.EmailPasswordMismatch, security.OldPasswordMismatch:

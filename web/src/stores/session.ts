@@ -1,5 +1,5 @@
 import * as authAPI from '@/lib/api/auth'
-import { KanriApiError } from '@/lib/api/client'
+import { KanriApiError, registerSessionInvalidatedHandler } from '@/lib/api/client'
 import * as setupAPI from '@/lib/api/setup'
 import type { UserProfile, UserSettings } from '@/lib/api/types'
 import { create } from 'zustand'
@@ -305,3 +305,33 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
   },
 }))
+
+registerSessionInvalidatedHandler((err) => {
+  const current = useSessionStore.getState()
+  if (!current.profile) return
+  if (
+    err.status === 401 ||
+    err.code === 'auth.account_deleted' ||
+    err.code === 'accounts.account_deleted' ||
+    err.code === 'accounts.account_banned' ||
+    err.code === 'auth.session_revoked'
+  ) {
+    authEpoch += 1
+    pendingBootstrap = null
+    useTreeStore.getState().reset()
+    useDrawersStore.getState().close()
+    useLocksStore.getState().reset()
+    useNotificationsStore.getState().reset()
+    useUserDirectoryStore.getState().reset()
+    useRealtimeStore.getState().reset()
+    useUploadQueueStore.getState().clearAll()
+    queryClient.clear()
+    useSessionStore.setState({
+      profile: null,
+      settings: null,
+      ...EMPTY_PERMS,
+      initialized: true,
+      isLoading: false,
+    })
+  }
+})

@@ -205,6 +205,66 @@ func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now 
 	return nil
 }
 
+// SetUserRolesGuarded enforces privilege-escalation, self-demotion, and last-super_admin
+// invariants before delegating to SetUserRoles.
+func (r *RBAC) SetUserRolesGuarded(ctx context.Context, in api.SetUserRolesGuardedInput) error {
+	if r.Accounts == nil {
+		return errors.New("account directory unavailable")
+	}
+	st, err := r.store()
+	if err != nil {
+		return err
+	}
+	summary, found, err := r.Accounts.ByUID(ctx, in.TargetUID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return api.ErrAbsent
+	}
+	curRoles, err := resolveEffectiveRoleNames(ctx, st, summary.AccountID, summary.Roles)
+	if err != nil {
+		return err
+	}
+	nextRoles := dedupeStrings(in.Roles)
+	if len(nextRoles) == 0 {
+		nextRoles = []string{implicitBaseRoleName}
+	}
+	hadSuperAdmin := slices.Contains(curRoles, SuperAdminRoleName)
+	willHaveSuperAdmin := slices.Contains(nextRoles, SuperAdminRoleName)
+	if !in.ActorIsSuperAdmin && (hadSuperAdmin || willHaveSuperAdmin) {
+		return api.ErrRoleEscalation
+	}
+	if hadSuperAdmin && !willHaveSuperAdmin {
+		if (in.ActorAccountID != "" && summary.AccountID == in.ActorAccountID) || (in.ActorUID > 0 && in.TargetUID == in.ActorUID) {
+			return api.ErrCannotDemoteSelf
+		}
+		saAssignments, err := datastore.FindAll[roleAssignmentDoc](
+			ctx,
+			st.Collection(rbacAssignments),
+			datastore.Eq("roleName", SuperAdminRoleName),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return err
+		}
+		superAdmins := make(map[string]struct{}, len(saAssignments)+2)
+		for _, a := range saAssignments {
+			if a.AccountID != "" {
+				superAdmins[a.AccountID] = struct{}{}
+			}
+		}
+		superAdmins[summary.AccountID] = struct{}{}
+		if in.ActorAccountID != "" && in.ActorIsSuperAdmin {
+			superAdmins[in.ActorAccountID] = struct{}{}
+		}
+		if len(superAdmins) <= 1 {
+			return api.ErrLastSuperAdmin
+		}
+	}
+	return r.SetUserRoles(ctx, in.TargetUID, nextRoles, in.Now)
+}
+
 func (r *RBAC) GetUserRoles(ctx context.Context, uid int64) (api.UserRolesRecord, error) {
 	if r.Accounts == nil {
 		return api.UserRolesRecord{}, errors.New("account directory unavailable")

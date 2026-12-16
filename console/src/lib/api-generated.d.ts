@@ -2272,6 +2272,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/spaces/{spaceId}/transfer-owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transfer ownership of a single space and synchronize its space-level ACL owner rule */
+        post: operations["adminTransferSpaceOwner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/storage/bindings": {
         parameters: {
             query?: never;
@@ -2957,6 +2974,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/teams/users/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk add, remove, or replace organization/department/group memberships across multiple employees */
+        post: operations["adminBulkMutateUsersTeams"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/teams/{teamId}": {
         parameters: {
             query?: never;
@@ -3028,6 +3062,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/bulk-purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Permanently hard-delete multiple accounts (Bearer-only Sudo, policy cap, explicit PURGE N phrase, Legal Hold & cleanup-before-delete enforced) */
+        post: operations["adminBulkPurgeUsers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/bulk-restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore multiple soft-deleted employee accounts from the Recycle Bin with per-UID error reporting */
+        post: operations["adminBulkRestoreUsers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/bulk-restriction": {
         parameters: {
             query?: never;
@@ -3079,6 +3147,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/delete-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Aggregate pre-delete blast radius across multiple target employee UIDs */
+        post: operations["adminInspectBulkDeleteImpact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/export": {
         parameters: {
             query?: never;
@@ -3088,6 +3173,40 @@ export interface paths {
         };
         /** Export filtered employee accounts as UTF-8 CSV with SHA-256 digest header (Bearer-only, capped at 50000 rows) */
         get: operations["adminExportUsersCsv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/recycle-bin/purge-expired": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Manually purge up to adminBatchPurgeMaxUsers expired soft-deleted accounts (Bearer-only Sudo, requires PURGE EXPIRED confirmation) */
+        post: operations["adminPurgeExpiredRecycleBin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/recycle-bin/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Recycle Bin inventory counts (total, expired, expiring within 7 days) and active retention/purge policy */
+        get: operations["adminGetRecycleBinSummary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3167,6 +3286,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{accountId}/transfer-assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bulk transfer all spaces and owned documents from one user to another before offboarding or purge */
+        post: operations["adminTransferUserSpaceAssets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{uid}": {
         parameters: {
             query?: never;
@@ -3200,6 +3336,40 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{uid}/delete-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect pre-delete blast radius (owned spaces/docs/shares, teams, sessions, PATs, sync clients, locks, legal holds) for one employee */
+        get: operations["adminInspectUserDeleteImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{uid}/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update an employee's corporate email address (Bearer-only elevated session required) */
+        patch: operations["adminChangeUserEmail"];
         trace?: never;
     };
     "/api/v1/admin/users/{uid}/logout-all": {
@@ -3796,6 +3966,23 @@ export interface paths {
         put?: never;
         /** Verify WebAuthn assertion and establish interactive user session */
         post: operations["passkeyLoginFinish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password-change-required": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate password using a short-lived pwd_ change token returned when login receives 403 accounts.password_change_required */
+        post: operations["completeForcedPasswordChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12295,6 +12482,39 @@ export interface operations {
             403: components["responses"]["Error"];
         };
     };
+    adminTransferSpaceOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    targetAccountId: string;
+                    /**
+                     * @default editor
+                     * @enum {string}
+                     */
+                    keepPreviousAs?: "editor" | "viewer" | "none";
+                };
+            };
+        };
+        responses: {
+            /** @description Ownership transfer receipt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
     applyAdminStorageBindings: {
         parameters: {
             query?: never;
@@ -13617,6 +13837,40 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
+    adminBulkMutateUsersTeams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    accountIds: string[];
+                    teamIds?: string[];
+                    /** @enum {string} */
+                    mode: "add" | "remove" | "replace";
+                    /**
+                     * @default member
+                     * @enum {string}
+                     */
+                    role?: "member" | "manager" | "owner";
+                };
+            };
+        };
+        responses: {
+            /** @description Bulk user-team mutation summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
     adminDeleteTeam: {
         parameters: {
             query?: never;
@@ -13729,7 +13983,11 @@ export interface operations {
                 uid?: number;
                 q?: string;
                 status?: "all" | "active" | "banned" | "muted" | "locked" | "mfa_enabled" | "mfa_disabled" | "memorialized" | "deactivating" | "soft_deleted" | "anonymized";
-                sortBy?: "uid" | "createdAt";
+                teamId?: string;
+                includeSubteams?: boolean;
+                role?: string;
+                department?: string;
+                sortBy?: "uid" | "createdAt" | "username" | "deletedAt" | "scheduledPurgeAt";
                 sortOrder?: "asc" | "desc";
                 createdAfter?: string;
                 createdBefore?: string;
@@ -13806,6 +14064,60 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adminBulkPurgeUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    uids: number[];
+                    reason?: string;
+                    /** @example PURGE 3 */
+                    confirmPhrase: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Per-UID bulk purge summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adminBulkRestoreUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    uids: number[];
+                };
+            };
+        };
+        responses: {
+            /** @description Per-UID bulk restore summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             422: components["responses"]["Error"];
         };
     };
@@ -13896,11 +14208,38 @@ export interface operations {
             422: components["responses"]["Error"];
         };
     };
+    adminInspectBulkDeleteImpact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    uids: number[];
+                };
+            };
+        };
+        responses: {
+            /** @description Aggregated bulk delete impact summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Error"];
+        };
+    };
     adminExportUsersCsv: {
         parameters: {
             query?: {
-                status?: "active" | "banned" | "muted" | "locked" | "mfa_enabled" | "mfa_disabled" | "deactivating" | "memorialized" | "anonymized";
+                status?: "all" | "active" | "banned" | "muted" | "locked" | "mfa_enabled" | "mfa_disabled" | "deactivating" | "memorialized" | "soft_deleted" | "anonymized";
                 q?: string;
+                role?: string;
+                department?: string;
             };
             header?: never;
             path?: never;
@@ -13921,6 +14260,52 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+        };
+    };
+    adminPurgeExpiredRecycleBin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                    /** @example PURGE EXPIRED */
+                    confirmPhrase: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Expired recycle-bin purge summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adminGetRecycleBinSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recycle Bin summary and policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     adminAuditUserAccess: {
@@ -14064,6 +14449,41 @@ export interface operations {
             };
         };
     };
+    adminTransferUserSpaceAssets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    targetAccountId: string;
+                    /**
+                     * @default none
+                     * @enum {string}
+                     */
+                    keepPreviousAs?: "editor" | "viewer" | "none";
+                    /** @default true */
+                    includeNodes?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Bulk asset handover summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
     adminGetUser: {
         parameters: {
             query?: never;
@@ -14153,6 +14573,60 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    adminInspectUserDeleteImpact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Account pre-delete impact summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    adminChangeUserEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    /** @default true */
+                    revokeSessions?: boolean;
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Email updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     adminLogoutAllUserSessions: {
@@ -15034,6 +15508,33 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    completeForcedPasswordChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    changeToken: string;
+                    newPassword: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Password rotated and mustChangePassword cleared */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     resetForgottenPassword: {

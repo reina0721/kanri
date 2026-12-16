@@ -756,6 +756,108 @@ func (s *Store) InitSpaceOwner(ctx context.Context, spaceID, ownerAccountID stri
 	return nil
 }
 
+// TransferSpaceOwner grants full space-level manager permissions to toAccountID and updates or
+// removes fromAccountID's space-level rule according to keepPreviousAs ("editor" | "viewer" | "none").
+func (s *Store) TransferSpaceOwner(ctx context.Context, spaceID, fromAccountID, toAccountID, keepPreviousAs, actorID string, now int64) error {
+	spaceID = strings.TrimSpace(spaceID)
+	toAccountID = strings.TrimSpace(toAccountID)
+	fromAccountID = strings.TrimSpace(fromAccountID)
+	if spaceID == "" || toAccountID == "" {
+		return api.ErrInvalidInput
+	}
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	ruleID, err := engine.NewID(time.UnixMilli(now))
+	if err != nil {
+		return err
+	}
+	var ep int64
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		rulesCol := st.Collection(colRules)
+		targetFilter := datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.Eq("targetKind", api.TargetSpace),
+			datastore.Eq("targetId", spaceID),
+			datastore.Eq("principalKind", api.PrincipalUser),
+			datastore.Eq("principalId", toAccountID),
+			datastore.Eq("effect", api.EffectAllow),
+		)
+		var existing ruleDoc
+		found, err := rulesCol.FindOne(txCtx, targetFilter, &existing, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return err
+		}
+		if !found {
+			if err := rulesCol.Insert(txCtx, ruleDoc{
+				RuleID:            ruleID,
+				SpaceID:           spaceID,
+				TargetKind:        api.TargetSpace,
+				TargetID:          spaceID,
+				TargetAncestorIDs: []string{},
+				PrincipalKind:     api.PrincipalUser,
+				PrincipalID:       toAccountID,
+				Effect:            api.EffectAllow,
+				Capabilities:      api.AllCapabilities(),
+				PresetKey:         "manager",
+				InheritToChildren: true,
+				Note:              "Space ownership transfer",
+				CreatedBy:         actorID,
+				CreatedAt:         now,
+				UpdatedAt:         now,
+			}); err != nil {
+				return err
+			}
+		} else {
+			if _, err := rulesCol.UpdateOne(txCtx,
+				datastore.Eq("ruleId", existing.RuleID),
+				datastore.NewUpdate().
+					Set("capabilities", api.AllCapabilities()).
+					Set("presetKey", "manager").
+					Set("inheritToChildren", true).
+					Set("updatedAt", now),
+			); err != nil {
+				return err
+			}
+		}
+		if fromAccountID != "" && fromAccountID != toAccountID {
+			prevFilter := datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.Eq("targetKind", api.TargetSpace),
+				datastore.Eq("targetId", spaceID),
+				datastore.Eq("principalKind", api.PrincipalUser),
+				datastore.Eq("principalId", fromAccountID),
+				datastore.Eq("effect", api.EffectAllow),
+			)
+			switch strings.ToLower(strings.TrimSpace(keepPreviousAs)) {
+			case "none":
+				if _, err := rulesCol.DeleteMany(txCtx, prevFilter); err != nil {
+					return err
+				}
+			case "viewer":
+				viewerCaps := []string{api.CapBrowse, api.CapPreview, api.CapDownload, api.CapHistoryView}
+				if _, err := rulesCol.UpdateMany(txCtx, prevFilter, datastore.NewUpdate().Set("capabilities", viewerCaps).Set("presetKey", "viewer").Set("updatedAt", now)); err != nil {
+					return err
+				}
+			case "editor":
+				editorCaps := []string{api.CapBrowse, api.CapPreview, api.CapDownload, api.CapCreate, api.CapEdit, api.CapRenameMove, api.CapHistoryView}
+				if _, err := rulesCol.UpdateMany(txCtx, prevFilter, datastore.NewUpdate().Set("capabilities", editorCaps).Set("presetKey", "editor").Set("updatedAt", now)); err != nil {
+					return err
+				}
+			}
+		}
+		var epErr error
+		ep, epErr = s.bumpSpaceEpoch(txCtx, st, spaceID)
+		return epErr
+	})
+	if err != nil {
+		return err
+	}
+	s.invalidateSpace(ctx, spaceID, ep)
+	return nil
+}
+
 func (s *Store) SyncNodeAncestors(ctx context.Context, spaceID string, nodeAncestors map[string][]string, now int64) error {
 	if len(nodeAncestors) == 0 {
 		return nil

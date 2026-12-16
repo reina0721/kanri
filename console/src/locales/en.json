@@ -83,7 +83,11 @@
     "optional": "Optional",
     "required": "Required",
     "copied": "Copied",
-    "selectAll": "Select all"
+    "selectAll": "Select all",
+    "close": "Close",
+    "copy": "Copy",
+    "error": "Error",
+    "retry": "Retry"
   },
   "auth": {
     "signInTitle": "Admin Sign In",
@@ -119,7 +123,16 @@
     "insecureHttpBannerTitle": "Plain HTTP cannot store Secure session cookies",
     "insecureHttpBannerDesc": "This page is loaded over non-loopback HTTP while the server enforces Secure cookies. Browsers will reject sign-in cookies. Use HTTPS (recommended), connect via localhost/SSH tunnel, or explicitly enable --session-cookie-secure false (AUTH_SESSION_COOKIE_SECURE=false) on the backend for LAN/temporary HTTP use.",
     "sessionCookieRejected": "Sign-in succeeded on the server, but the browser did not store the session cookie. Check browser cookie settings, reverse proxy forwarding headers, or --root-domain.",
-    "sessionCookieRejectedInsecureHttp": "Sign-in succeeded on the server, but the browser rejected the Secure session cookie over plain HTTP. Switch to HTTPS, access via localhost/SSH tunnel, or deploy the backend with --session-cookie-secure false for LAN/temporary HTTP use."
+    "sessionCookieRejectedInsecureHttp": "Sign-in succeeded on the server, but the browser rejected the Secure session cookie over plain HTTP. Switch to HTTPS, access via localhost/SSH tunnel, or deploy the backend with --session-cookie-secure false for LAN/temporary HTTP use.",
+    "passwordChangeRequired": {
+      "title": "Password Change Required",
+      "desc": "An administrator requires you to set a new password before continuing.",
+      "newPassword": "New Password",
+      "confirmPassword": "Confirm New Password",
+      "mismatch": "Passwords do not match.",
+      "submit": "Update Password & Return to Sign In",
+      "success": "Password updated. Please sign in with your new password."
+    }
   },
   "dashboard": {
     "title": "Governance Dashboard",
@@ -294,7 +307,17 @@
       "deletedAt": "Deleted At",
       "scheduledPurgeAt": "Scheduled Purge",
       "deletionTitle": "Account Deletion & Purge",
-      "deletionDesc": "Soft-delete moves the account into the recycle bin and immediately disconnects active sessions. Permanent purge requires Sudo verification and irreversibly erases account credentials and personal data."
+      "deletionDesc": "Soft-delete moves the account into the recycle bin and immediately disconnects active sessions. Permanent purge requires Sudo verification and irreversibly erases account credentials and personal data.",
+      "changeEmailTitle": "Change Account Email (Sudo)",
+      "currentEmail": "Current email",
+      "revokeSessionsOnEmail": "Revoke all active sessions after email change",
+      "changeEmailBtn": "Update Email",
+      "emailChanged": "Account email updated.",
+      "generatePassword": "Generate",
+      "mustChangeOnNextLogin": "Require password change on next sign-in",
+      "mustChangePasswordBadge": "Must Change Password",
+      "revokeSessionTitle": "Revoke this session (Sudo)",
+      "sessionRevoked": "Session revoked."
     },
     "csv": {
       "title": "Bulk Import Employees (CSV)",
@@ -316,7 +339,8 @@
       "errPassword": "Password < 8 chars",
       "errDuplicateEmail": "Duplicate email in CSV",
       "errDuplicateUsername": "Duplicate username in CSV",
-      "dropHint": "You can also drag & drop a .csv file directly into this box."
+      "dropHint": "You can also drag & drop a .csv file directly into this box.",
+      "errTeamRequired": "At least one team is required by current policy"
     },
     "offboardWizard": {
       "title": "Guided Offboarding · {{name}}",
@@ -328,7 +352,9 @@
         "teams": "Remove from all departments & project groups",
         "sync": "Revoke all linked desktop sync devices",
         "pats": "Revoke all Personal Access Tokens (PATs)",
-        "acl": "Purge all cross-space direct ACL rules"
+        "acl": "Purge all cross-space direct ACL rules",
+        "transfer": "Hand over owned spaces & documents",
+        "softDelete": "Soft delete account to Recycle Bin"
       },
       "banDone": "Account banned & sessions revoked",
       "teamsDone": "Removed from {{count}} team(s)",
@@ -338,7 +364,15 @@
       "aclDone": "Removed {{count}} direct ACL rule(s)",
       "executeBtn": "Run Offboarding Sequence",
       "executing": "Running offboarding...",
-      "partialWarning": "Offboarding completed with one or more step errors — inspect details above."
+      "partialWarning": "Offboarding completed with one or more step errors — inspect details above.",
+      "defaultReason": "Employee offboarding",
+      "transferLabel": "Hand over owned spaces & docs to (optional)",
+      "transferPlaceholder": "Select successor account...",
+      "transferDone": "Transferred {{spaces}} space(s) and {{nodes}} node(s)",
+      "softDeleteLabel": "Move account to Recycle Bin (Soft Delete)",
+      "softDeleteDesc": "Account enters soft-deleted retention window and can be restored before expiry.",
+      "softDeleteDone": "Moved account to Recycle Bin",
+      "retryFailed": "Retry Failed Steps"
     },
     "mfaCol": "MFA",
     "statusMfaEnabled": "MFA Enabled",
@@ -384,7 +418,13 @@
       "exportSelectedDone": "Exported {{count}} selected account(s) to CSV",
       "softDeleteBtn": "Soft Delete",
       "softDeleteConfirmTitle": "Bulk Soft Delete Accounts",
-      "softDeleteConfirmDesc": "Move {{count}} selected account(s) into the recycle bin? Active sessions and tokens will be revoked immediately, and accounts can still be restored later."
+      "softDeleteConfirmDesc": "Move {{count}} selected account(s) into the recycle bin? Active sessions and tokens will be revoked immediately, and accounts can still be restored later.",
+      "muteBtn": "Mute",
+      "muteConfirmTitle": "Mute Selected Users",
+      "muteConfirmDesc": "Mute {{count}} selected user(s)? They will remain read-only until unmuted or expired.",
+      "unmuteBtn": "Unmute",
+      "unmuteConfirmTitle": "Unmute Selected Users",
+      "unmuteConfirmDesc": "Restore write access for {{count}} selected user(s)?"
     },
     "export": {
       "dialogTitle": "Export Verified Users CSV",
@@ -427,6 +467,98 @@
       "reasonPlaceholder": "Compliance or offboarding purge reason...",
       "confirmBtn": "Permanently Purge Account",
       "successToast": "Account permanently purged"
+    },
+    "bulkRestore": {
+      "btn": "Bulk Restore",
+      "confirmTitle": "Restore Selected Accounts",
+      "confirmDesc": "Restore {{count}} soft-deleted account(s) back to active status?"
+    },
+    "bulkPurge": {
+      "btn": "Bulk Purge",
+      "title": "Permanently Purge {{count}} Account(s)",
+      "desc": "This irreversibly erases account credentials, sessions, PATs, team memberships, and direct ACL rules. Review the impact below before confirming.",
+      "overLimit": "Selected {{count}} users exceeds the configured batch purge limit of {{max}}. Narrow your selection or update security.login.adminBatchPurgeMaxUsers.",
+      "confirmPhraseLabel": "Type \"{{phrase}}\" to confirm permanent deletion",
+      "confirmBtn": "Permanently Purge {{count}} User(s)"
+    },
+    "bulkResult": {
+      "summary": "{{succeeded}} succeeded, {{failed}} failed.",
+      "succeededBadge": "Succeeded: {{count}}",
+      "failedBadge": "Failed: {{count}}",
+      "code": "Error Code",
+      "reason": "Reason",
+      "selectFailed": "Select Failed Rows to Retry"
+    },
+    "bulkTeams": {
+      "btn": "Assign Teams",
+      "title": "Assign Teams for {{count}} User(s)",
+      "desc": "Add, remove, or replace organization/department memberships for all selected users."
+    },
+    "filters": {
+      "teamPlaceholder": "Filter by team / dept...",
+      "includeSubteams": "Include sub-teams",
+      "rolePlaceholder": "All roles",
+      "allRoles": "All roles",
+      "datePlaceholder": "Registration date",
+      "dateAll": "Any time",
+      "date7d": "Last 7 days",
+      "date30d": "Last 30 days",
+      "date90d": "Last 90 days",
+      "clearAll": "Clear filters"
+    },
+    "impact": {
+      "title": "Pre-Delete Impact Assessment",
+      "loading": "Inspecting cross-domain assets & dependencies...",
+      "accountsCount": "{{count}} account(s)",
+      "ownedSpaces": "Owned Spaces",
+      "ownedNodes": "Owned Docs/Files",
+      "activeShares": "Active Shares",
+      "teams": "Teams",
+      "sessions": "Sessions",
+      "pats": "PATs",
+      "syncClients": "Sync Devices",
+      "locks": "Edit Locks",
+      "legalHoldSingle": "Blocked by active legal hold: {{reason}}",
+      "legalHoldBulk": "{{count}} account(s) blocked by active legal hold and will be skipped.",
+      "lastSuperAdmin": "Cannot delete the last remaining super_admin account.",
+      "memorialized": "Memorialized accounts must be unmemorialized before purging.",
+      "handoverRecommended": "This user still owns spaces or documents. Transfer ownership before deleting."
+    },
+    "pagination": {
+      "page": "page"
+    },
+    "recycleBin": {
+      "title": "Account Recycle Bin",
+      "loading": "Loading retention policy summary...",
+      "empty": "Recycle Bin is empty.",
+      "totalBadge": "{{count}} deleted",
+      "expiredBadge": "{{count}} expired",
+      "expiringSoonBadge": "{{count}} expiring in 7d",
+      "policyAuto": "Retention: {{days}} day(s). Automatic background purge is enabled.",
+      "policyManual": "Retention: {{days}} day(s). Automatic purge is disabled — purge manually when ready.",
+      "configurePolicy": "Retention Policy",
+      "purgeExpiredBtn": "Empty Expired ({{count}})",
+      "purgeExpiredTitle": "Empty Expired Recycle Bin Accounts",
+      "purgeExpiredDesc": "Permanently purge all {{count}} expired account(s) past their scheduled purge date. Accounts under legal hold will be skipped.",
+      "confirmPhraseLabel": "Type \"{{phrase}}\" to confirm",
+      "purgeExpiredConfirm": "Empty Expired Accounts",
+      "expiredLabel": "Expired",
+      "daysLeft": "{{days}}d left"
+    },
+    "transfer": {
+      "action": "Transfer Assets",
+      "title": "Transfer Spaces & Documents",
+      "desc": "Reassign all spaces and documents owned by {{user}} to another active user.",
+      "targetUser": "New Owner",
+      "targetPlaceholder": "Search target user...",
+      "previousOwnerRole": "Previous Owner Access After Handover",
+      "keepNone": "Revoke ownership (no access)",
+      "keepEditor": "Downgrade to Editor",
+      "keepViewer": "Downgrade to Viewer",
+      "includeNodes": "Also reassign owned documents/files across spaces",
+      "includeNodesHint": "Updates node ownership metadata so nothing is left orphaned.",
+      "confirm": "Transfer Ownership",
+      "success": "Transferred {{spaces}} space(s) and {{nodes}} node(s)."
     }
   },
   "teams": {

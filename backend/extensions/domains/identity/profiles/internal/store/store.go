@@ -76,6 +76,22 @@ type accountDeletionMetaDirectory interface {
 	BatchDeletionMetaByAccountIDs(ctx context.Context, accountIDs []string) (map[string]AccountDeletionMeta, error)
 }
 
+type accountExcludedDeletedDirectory interface {
+	ExcludedDeletedAccountIDs(ctx context.Context) ([]string, error)
+}
+
+type accountRoleFilterDirectory interface {
+	MatchAccountIDsByRole(ctx context.Context, roleName string, includeDeleted bool) ([]string, error)
+}
+
+type accountMustChangePasswordDirectory interface {
+	BatchMustChangePasswordByAccountIDs(ctx context.Context, accountIDs []string) (map[string]bool, error)
+}
+
+type teamMembersLister interface {
+	ListTeamMemberAccountIDs(ctx context.Context, teamID string, includeDescendants bool) ([]string, error)
+}
+
 type TeamSummary = struct {
 	TeamID          string
 	Slug            string
@@ -334,6 +350,24 @@ func (s Registration) SeedWithMeta(ctx context.Context, uuid string, uid int64, 
 			}
 		}
 		return nil
+	})
+}
+
+// CleanupSeededProfile removes user-infos and user-settings for a rolled-back registration.
+func (s Registration) CleanupSeededProfile(ctx context.Context, uuid string) error {
+	if strings.TrimSpace(uuid) == "" {
+		return nil
+	}
+	st, err := resolveStore(s.Handle)
+	if err != nil {
+		return err
+	}
+	return st.WithinTx(ctx, func(txCtx context.Context) error {
+		if _, err := st.Collection(colUserInfos).DeleteMany(txCtx, datastore.Eq("UUID", uuid)); err != nil {
+			return err
+		}
+		_, err := st.Collection(colUserSettings).DeleteMany(txCtx, datastore.Eq("UUID", uuid))
+		return err
 	})
 }
 
@@ -917,20 +951,65 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 	if q.CreatedBefore != nil {
 		clauses = append(clauses, datastore.Lte("createDateTime", *q.CreatedBefore))
 	}
+	if dept := strings.TrimSpace(q.Department); dept != "" {
+		clauses = append(clauses, datastore.ContainsFold("department", dept))
+	}
 	statusFilter := strings.ToLower(strings.TrimSpace(q.Status))
 	if s.AccountStatus != nil && statusFilter != "all" {
-		effectiveStatus := statusFilter
-		if effectiveStatus == "" {
-			effectiveStatus = "non_deleted"
+		if statusFilter == "" || statusFilter == "non_deleted" {
+			if exclDir, ok := s.AccountStatus.(accountExcludedDeletedDirectory); ok {
+				deletedIDs, exclErr := exclDir.ExcludedDeletedAccountIDs(ctx)
+				if exclErr != nil {
+					return nil, 0, exclErr
+				}
+				if len(deletedIDs) > 0 {
+					clauses = append(clauses, datastore.Nin("UUID", deletedIDs...))
+				}
+			} else {
+				matchedStatusIDs, matchErr := s.AccountStatus.MatchAccountIDs(ctx, "", "non_deleted", nowMs)
+				if matchErr != nil {
+					return nil, 0, matchErr
+				}
+				if len(matchedStatusIDs) == 0 {
+					return []api.Profile{}, 0, nil
+				}
+				clauses = append(clauses, datastore.In("UUID", matchedStatusIDs...))
+			}
+		} else {
+			matchedStatusIDs, matchErr := s.AccountStatus.MatchAccountIDs(ctx, "", statusFilter, nowMs)
+			if matchErr != nil {
+				return nil, 0, matchErr
+			}
+			if len(matchedStatusIDs) == 0 {
+				return []api.Profile{}, 0, nil
+			}
+			clauses = append(clauses, datastore.In("UUID", matchedStatusIDs...))
 		}
-		matchedStatusIDs, matchErr := s.AccountStatus.MatchAccountIDs(ctx, "", effectiveStatus, nowMs)
-		if matchErr != nil {
-			return nil, 0, matchErr
+	}
+	if roleFilter := strings.TrimSpace(q.Role); roleFilter != "" && s.AccountStatus != nil {
+		if roleDir, ok := s.AccountStatus.(accountRoleFilterDirectory); ok {
+			includeDeleted := statusFilter == "all" || statusFilter == "soft_deleted" || statusFilter == "anonymized"
+			roleIDs, rErr := roleDir.MatchAccountIDsByRole(ctx, roleFilter, includeDeleted)
+			if rErr != nil {
+				return nil, 0, rErr
+			}
+			if len(roleIDs) == 0 {
+				return []api.Profile{}, 0, nil
+			}
+			clauses = append(clauses, datastore.In("UUID", roleIDs...))
 		}
-		if len(matchedStatusIDs) == 0 {
-			return []api.Profile{}, 0, nil
+	}
+	if teamID := strings.TrimSpace(q.TeamID); teamID != "" && s.Teams != nil {
+		if teamLister, ok := s.Teams.(teamMembersLister); ok {
+			memberIDs, tErr := teamLister.ListTeamMemberAccountIDs(ctx, teamID, q.IncludeSubteams)
+			if tErr != nil {
+				return nil, 0, tErr
+			}
+			if len(memberIDs) == 0 {
+				return []api.Profile{}, 0, nil
+			}
+			clauses = append(clauses, datastore.In("UUID", memberIDs...))
 		}
-		clauses = append(clauses, datastore.In("UUID", matchedStatusIDs...))
 	}
 	if kw := strings.TrimSpace(q.Query); kw != "" {
 		orClauses := []datastore.Filter{
@@ -950,17 +1029,83 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 	skip := int64((q.Page - 1) * q.PageSize)
 	sortFields := []datastore.SortKey{datastore.Asc("uid")}
 	desc := strings.EqualFold(strings.TrimSpace(q.SortOrder), "desc")
-	switch strings.TrimSpace(q.SortBy) {
+	sortKey := strings.TrimSpace(q.SortBy)
+	switch sortKey {
 	case "createdAt":
 		if desc {
 			sortFields = []datastore.SortKey{datastore.Desc("createDateTime"), datastore.Desc("uid")}
 		} else {
 			sortFields = []datastore.SortKey{datastore.Asc("createDateTime"), datastore.Asc("uid")}
 		}
+	case "username":
+		if desc {
+			sortFields = []datastore.SortKey{datastore.Desc("usernameLowerCase"), datastore.Desc("uid")}
+		} else {
+			sortFields = []datastore.SortKey{datastore.Asc("usernameLowerCase"), datastore.Asc("uid")}
+		}
 	default:
 		if desc {
 			sortFields = []datastore.SortKey{datastore.Desc("uid")}
 		}
+	}
+	if sortKey == "deletedAt" || sortKey == "scheduledPurgeAt" {
+		const maxSortableRecycleRows = 1000
+		var total int64
+		var allDocs []infoDoc
+		if err := datastore.ExecuteReadBatch(ctx, st, []datastore.ReadOp{
+			datastore.CountOp(colUserInfos, filter, &total),
+			datastore.FindAllOp(colUserInfos, filter, &allDocs,
+				datastore.WithSort(datastore.Asc("uid")),
+				datastore.WithLimit(maxSortableRecycleRows),
+				datastore.WithPrimaryRead(),
+			),
+		}); err != nil {
+			return nil, 0, err
+		}
+		hydrated, err := s.hydrateAdminProfiles(ctx, st, allDocs)
+		if err != nil {
+			return nil, 0, err
+		}
+		valOf := func(p api.Profile) int64 {
+			if sortKey == "scheduledPurgeAt" {
+				if p.ScheduledPurgeAt != nil {
+					return *p.ScheduledPurgeAt
+				}
+				return 0
+			}
+			if p.DeletedAt != nil {
+				return *p.DeletedAt
+			}
+			return 0
+		}
+		slices.SortFunc(hydrated, func(a, b api.Profile) int {
+			va, vb := valOf(a), valOf(b)
+			if va != vb {
+				if desc {
+					if va > vb {
+						return -1
+					}
+					return 1
+				}
+				if va < vb {
+					return -1
+				}
+				return 1
+			}
+			if a.UID < b.UID {
+				return -1
+			}
+			if a.UID > b.UID {
+				return 1
+			}
+			return 0
+		})
+		start := int(skip)
+		if start >= len(hydrated) {
+			return []api.Profile{}, total, nil
+		}
+		end := min(start+q.PageSize, len(hydrated))
+		return hydrated[start:end], total, nil
 	}
 	var total int64
 	var docs []infoDoc
@@ -991,6 +1136,7 @@ func (s *OperationsStore) hydrateAdminProfiles(ctx context.Context, st datastore
 	var statusMap map[string]AccountAdminStatus
 	var mfaMap map[string]string
 	var deletionMap map[string]AccountDeletionMeta
+	var mustChangeMap map[string]bool
 	var teamsMap map[string][]TeamSummary
 	var acctErr, statusErr error
 	if len(ids) > 0 {
@@ -1018,6 +1164,12 @@ func (s *OperationsStore) hydrateAdminProfiles(ctx context.Context, st datastore
 				startRead(func() {
 					// Best-effort deletion metadata hydration for recycle bin and user detail sheet.
 					deletionMap, _ = delDir.BatchDeletionMetaByAccountIDs(ctx, ids)
+				})
+			}
+			if mcDir, ok := s.AccountStatus.(accountMustChangePasswordDirectory); ok {
+				startRead(func() {
+					// Best-effort forced password-change flag hydration.
+					mustChangeMap, _ = mcDir.BatchMustChangePasswordByAccountIDs(ctx, ids)
 				})
 			}
 		}
@@ -1062,6 +1214,9 @@ func (s *OperationsStore) hydrateAdminProfiles(ctx context.Context, st datastore
 		}
 		if factor, ok := mfaMap[doc.UUID]; ok {
 			prof.AuthenticatorType = factor
+		}
+		if mustChangeMap[doc.UUID] {
+			prof.MustChangePassword = true
 		}
 		if tms := teamsMap[doc.UUID]; len(tms) > 0 {
 			badges := make([]api.TeamBadge, 0, len(tms))

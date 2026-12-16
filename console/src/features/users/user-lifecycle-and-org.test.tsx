@@ -157,6 +157,46 @@ describe('users registration time, soft/hard delete, and optional org assignment
           config: request,
         }
       }
+      if (method === 'GET' && url === '/api/v1/admin/users/recycle-bin/summary') {
+        return {
+          data: {
+            data: {
+              totalSoftDeleted: bobSoftDeleted && !bobPurged ? 1 : 0,
+              expiredReadyToPurge: 0,
+              expiringWithin7Days: 0,
+              retentionDays: 30,
+              autoPurgeEnabled: false,
+              allowAdminHardDelete: true,
+              requireSoftDeleteBeforeHardDelete: false,
+              batchPurgeMaxUsers: 50,
+            },
+          },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: request,
+        }
+      }
+      if (method === 'GET' && url === '/api/v1/admin/users/2/delete-impact') {
+        return {
+          data: {
+            data: {
+              uid: 2,
+              accountId: 'bob-2',
+              username: 'bob',
+              lifecycleState: bobSoftDeleted ? 'soft_deleted' : 'active',
+              activeSessions: 1,
+              legalHoldActive: false,
+              isLastSuperAdmin: false,
+              domainCounts: { spaces: { ownedSpaces: 0, ownedNodes: 0, activeShares: 0 } },
+            },
+          },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: request,
+        }
+      }
       if (method === 'DELETE' && url === '/api/v1/admin/users/2/purge') {
         bobPurged = true
         purgeCalls.push({ url, auth: String(request.headers.Authorization || ''), body })

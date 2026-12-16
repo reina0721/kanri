@@ -1,6 +1,10 @@
 package api
 
-import "context"
+import (
+	"context"
+
+	"github.com/reina0721/kanri/backend/contracts/infra/content"
+)
 
 const (
 	RegistrationModeInviteOnly = "invite_only"
@@ -166,4 +170,68 @@ type LifecycleAdminStore interface {
 type LifecycleExecutor interface {
 	RunSoftDeleteHooks(ctx context.Context, accountID string) error
 	RunHardDeleteHooks(ctx context.Context, accountID string) error
+}
+
+// ImpactInspectorExecutor optionally extends LifecycleExecutor with pre-delete impact aggregation.
+type ImpactInspectorExecutor interface {
+	InspectAccountImpact(ctx context.Context, accountID string) ([]content.AccountImpact, error)
+}
+
+// RecycleBinSummary reports current Recycle Bin inventory and active retention/purge policy.
+type RecycleBinSummary struct {
+	TotalSoftDeleted                  int64
+	ExpiredReadyToPurge               int64
+	ExpiringWithin7Days               int64
+	RetentionDays                     int
+	AutoPurgeEnabled                  bool
+	AllowAdminHardDelete              bool
+	RequireSoftDeleteBeforeHardDelete bool
+	BatchPurgeMaxUsers                int
+}
+
+// PurgeExpiredResult reports completion of a bounded manual expired-recycle-bin purge.
+type PurgeExpiredResult struct {
+	PurgedUIDs           []int64
+	SkippedLegalHoldUIDs []int64
+	Failed               []BulkUserFailure
+	RemainingExpired     int64
+}
+
+// AccountDeleteImpact summarizes domain resources and holds affected by deleting/purging an account.
+type AccountDeleteImpact struct {
+	AccountID        string
+	UID              int64
+	Email            string
+	Username         string
+	LifecycleState   string
+	IsSuperAdmin     bool
+	IsLastSuperAdmin bool
+	LegalHoldActive  bool
+	LegalHoldReason  string
+	ActiveSessions   int64
+	DomainCounts     map[string]map[string]int64
+	Blocks           []string
+}
+
+// BulkDeleteImpactSummary aggregates blast radius across multiple target UIDs.
+type BulkDeleteImpactSummary struct {
+	TotalAccounts       int
+	LegalHoldCount      int
+	LastSuperAdminCount int
+	MemorializedCount   int
+	ActiveSessions      int64
+	OwnedSpaces         int64
+	OwnedNodes          int64
+	ActiveShares        int64
+	TeamMemberships     int64
+	ActivePATs          int64
+	SyncClients         int64
+	ActiveLocks         int64
+	Items               []AccountDeleteImpact
+}
+
+// RecycleBinStore optionally extends CredentialStore with recycle-bin aggregate counts and active session counts.
+type RecycleBinStore interface {
+	RecycleBinCounts(ctx context.Context, now, expiringBefore int64) (total, expired, expiringSoon int64, err error)
+	CountActiveSessions(ctx context.Context, accountID string, now int64) (int64, error)
 }

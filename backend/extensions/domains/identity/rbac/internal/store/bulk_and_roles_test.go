@@ -199,14 +199,32 @@ func TestRoleNamesByAccountAndBulkSetUserRolesProtections(t *testing.T) {
 		t.Fatalf("negative control failed: caller demoted self! got %+v", res)
 	}
 
-	// 4. Negative control: delegated non-super_admin tries to remove super_admin from BOTH sa1 and sa2 -> first succeeds, second MUST fail with rbac.last_super_admin!
+	// 4a. Negative control: delegated non-super_admin CANNOT strip super_admin from super_admin accounts!
 	res, err = mgmt.BulkSetUserRoles(ctx, api.BulkUserRolesInput{
-		ActorAccountID: "acc-deleg",
-		ActorUID:       9,
-		UIDs:           []int64{1, 2},
-		RoleIDs:        []string{"role-sa"},
-		Mode:           "remove",
-		Now:            1002,
+		ActorAccountID:    "acc-deleg",
+		ActorUID:          9,
+		ActorIsSuperAdmin: false,
+		UIDs:              []int64{1, 2},
+		RoleIDs:           []string{"role-sa"},
+		Mode:              "remove",
+		Now:               1002,
+	})
+	if err != nil {
+		t.Fatalf("BulkSetUserRoles non-super_admin error: %v", err)
+	}
+	if len(res.SucceededUIDs) != 0 || len(res.Failed) != 2 || res.Failed[0].Code != "rbac.role_escalation_forbidden" || res.Failed[1].Code != "rbac.role_escalation_forbidden" {
+		t.Fatalf("negative control failed: expected role_escalation_forbidden for non-super_admin, got %+v", res)
+	}
+
+	// 4b. Negative control: super_admin caller tries to remove super_admin from BOTH sa1 and sa2 -> first succeeds, second MUST fail with rbac.last_super_admin!
+	res, err = mgmt.BulkSetUserRoles(ctx, api.BulkUserRolesInput{
+		ActorAccountID:    "acc-deleg",
+		ActorUID:          9,
+		ActorIsSuperAdmin: true,
+		UIDs:              []int64{1, 2},
+		RoleIDs:           []string{"role-sa"},
+		Mode:              "remove",
+		Now:               1002,
 	})
 	if err != nil {
 		t.Fatalf("BulkSetUserRoles remove super_admins: %v", err)
@@ -337,5 +355,46 @@ func TestValidateRolesAndAssignInitialRolesWithoutOuterTx(t *testing.T) {
 	slices.Sort(assigned)
 	if !slices.Equal(assigned, []string{"security_auditor", "user"}) {
 		t.Fatalf("expected persisted initial roles [security_auditor user], got %v", assigned)
+	}
+
+	// Single-user SetUserRolesGuarded blocks non-super_admin escalation, self-demotion, and last-super_admin removal.
+	dir := &memDirectory{accounts: map[string]AccountSummary{
+		"acc-sa-1":    {AccountID: "acc-sa-1", UID: 10, Roles: []string{SuperAdminRoleName}},
+		"acc-admin-2": {AccountID: "acc-admin-2", UID: 11, Roles: []string{"security_auditor"}},
+	}}
+	rb.Accounts = dir
+	rb.Grants = dir
+	if err := rb.AssignInitialRoles(ctx, "acc-sa-1", []string{SuperAdminRoleName}, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := rb.SetUserRolesGuarded(ctx, api.SetUserRolesGuardedInput{
+		ActorAccountID:    "acc-admin-2",
+		ActorUID:          11,
+		ActorIsSuperAdmin: false,
+		TargetUID:         11,
+		Roles:             []string{SuperAdminRoleName},
+		Now:               101,
+	}); !errors.Is(err, api.ErrRoleEscalation) {
+		t.Fatalf("expected ErrRoleEscalation for non-super_admin promoting self, got %v", err)
+	}
+	if err := rb.SetUserRolesGuarded(ctx, api.SetUserRolesGuardedInput{
+		ActorAccountID:    "acc-sa-1",
+		ActorUID:          10,
+		ActorIsSuperAdmin: true,
+		TargetUID:         10,
+		Roles:             []string{DefaultUserRoleName},
+		Now:               102,
+	}); !errors.Is(err, api.ErrCannotDemoteSelf) {
+		t.Fatalf("expected ErrCannotDemoteSelf, got %v", err)
+	}
+	if err := rb.SetUserRolesGuarded(ctx, api.SetUserRolesGuardedInput{
+		ActorAccountID:    "acc-other-sa",
+		ActorUID:          99,
+		ActorIsSuperAdmin: true,
+		TargetUID:         10,
+		Roles:             []string{DefaultUserRoleName},
+		Now:               103,
+	}); err != nil {
+		t.Fatalf("expected super_admin demotion to succeed when another super_admin exists, got %v", err)
 	}
 }

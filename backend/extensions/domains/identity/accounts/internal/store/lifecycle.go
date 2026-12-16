@@ -548,25 +548,55 @@ func (s *Store) CountActiveSuperAdmins(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	docs, err := datastore.FindAll[struct {
-		Roles          []string `json:"roles"`
-		LifecycleState string   `json:"lifecycleState"`
-	}](ctx, col,
-		datastore.Nin("lifecycleState", access.LifecycleSoftDeleted, access.LifecycleAnonymized),
-		datastore.WithProjection("roles", "lifecycleState"),
-		datastore.WithPrimaryRead(),
+	return col.Count(ctx,
+		datastore.And(
+			datastore.ArrayContains("roles", "super_admin"),
+			datastore.Nin("lifecycleState", access.LifecycleSoftDeleted, access.LifecycleAnonymized),
+		),
 	)
+}
+
+// RecycleBinCounts computes total soft-deleted, expired (scheduledPurgeAt <= now), and expiring-soon counts.
+func (s *Store) RecycleBinCounts(ctx context.Context, now, expiringBefore int64) (total, expired, expiringSoon int64, err error) {
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	total, err = col.Count(ctx, datastore.Eq("lifecycleState", access.LifecycleSoftDeleted))
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	expired, err = col.Count(ctx, datastore.And(
+		datastore.Eq("lifecycleState", access.LifecycleSoftDeleted),
+		datastore.Gt("scheduledPurgeAt", int64(0)),
+		datastore.Lte("scheduledPurgeAt", now),
+	))
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	expiringSoon, err = col.Count(ctx, datastore.And(
+		datastore.Eq("lifecycleState", access.LifecycleSoftDeleted),
+		datastore.Gt("scheduledPurgeAt", now),
+		datastore.Lte("scheduledPurgeAt", expiringBefore),
+	))
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	return total, expired, expiringSoon, nil
+}
+
+// CountActiveSessions returns the number of non-revoked, unexpired sessions for an account.
+func (s *Store) CountActiveSessions(ctx context.Context, accountID string, now int64) (int64, error) {
+	if strings.TrimSpace(accountID) == "" {
+		return 0, nil
+	}
+	col, err := s.col(ColUserSessions)
 	if err != nil {
 		return 0, err
 	}
-	var count int64
-	for _, d := range docs {
-		for _, rn := range d.Roles {
-			if rn == "super_admin" {
-				count++
-				break
-			}
-		}
-	}
-	return count, nil
+	return col.Count(ctx, datastore.And(
+		datastore.Eq("accountId", accountID),
+		datastore.Eq("revokedAt", nil),
+		datastore.Gt("expiresAt", now),
+	))
 }
