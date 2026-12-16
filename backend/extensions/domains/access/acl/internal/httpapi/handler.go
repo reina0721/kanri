@@ -99,6 +99,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/effective", Handle: h.Guard.RequireSession(h.explainNodeACL)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/users/{accountId}/acl-audit", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminAuditUserACL)},
 		{Method: http.MethodDelete, Path: "/api/v1/admin/users/{accountId}/acl-audit", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.adminRevokeUserACL)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/teams/{teamId}/acl-summary", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminTeamACLSummary)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "acl"
@@ -1091,5 +1092,54 @@ func (h Handlers) adminRevokeUserACL(w http.ResponseWriter, r *http.Request, p a
 	h.Responder.OK(w, r, map[string]any{
 		"accountId":    accountID,
 		"revokedCount": deleted,
+	})
+}
+
+func (h Handlers) adminTeamACLSummary(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+	teamID := strings.TrimSpace(r.PathValue("teamId"))
+	if teamID == "" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "acl.invalid_input")
+		return
+	}
+	ts, ok := h.Store.(api.TeamRuleStore)
+	if !ok {
+		h.Responder.OK(w, r, map[string]any{
+			"teamId":         teamID,
+			"directRules":    []ruleDTO{},
+			"inheritedRules": []ruleDTO{},
+			"spaceIds":       []string{},
+		})
+		return
+	}
+	direct, inherited, err := ts.ListRulesForTeam(r.Context(), teamID)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	spaceSet := make(map[string]struct{})
+	directDTOs := make([]ruleDTO, 0, len(direct))
+	for _, ru := range direct {
+		directDTOs = append(directDTOs, toRuleDTO(ru))
+		if ru.SpaceID != "" {
+			spaceSet[ru.SpaceID] = struct{}{}
+		}
+	}
+	inheritedDTOs := make([]ruleDTO, 0, len(inherited))
+	for _, ru := range inherited {
+		inheritedDTOs = append(inheritedDTOs, toRuleDTO(ru))
+		if ru.SpaceID != "" {
+			spaceSet[ru.SpaceID] = struct{}{}
+		}
+	}
+	spaceIDs := make([]string, 0, len(spaceSet))
+	for id := range spaceSet {
+		spaceIDs = append(spaceIDs, id)
+	}
+	slices.Sort(spaceIDs)
+	h.Responder.OK(w, r, map[string]any{
+		"teamId":         teamID,
+		"directRules":    directDTOs,
+		"inheritedRules": inheritedDTOs,
+		"spaceIds":       spaceIDs,
 	})
 }

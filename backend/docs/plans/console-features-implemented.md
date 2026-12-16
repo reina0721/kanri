@@ -18,12 +18,12 @@
   - 回收站专属视图：顶部呈现 `RecycleBinBanner`（已删总数、已到期、7 天内到期、保留策略徽标、直达 `/system?namespace=security.login` 配置入口及 Sudo + `PURGE EXPIRED` 一键清空已到期弹窗）；表格切换「删除时间」与「计划清除倒计时」可排序列；切换回收站与在册视图自动隔离勾选集；上下文感知浮动批量栏在回收站模式提供 **批量恢复**（`bulk-restore`）与 **批量彻底删除**（`BulkPurgeDialog`：聚合 `DeleteImpactCard` + Sudo 提权 + `PURGE <N>` 确认词 + `adminBatchPurgeMaxUsers` 动态上限校验）。
   - 在册视图浮动批量栏提供批量分配角色、**批量分配组织/部门**（`BulkTeamsDialog`：`add`/`replace`/`remove` + 角色）、批量封禁/禁言（支持时长选择）/解封/解锁、Sudo 批量强制下线、批量软删除与防公式注入 CSV 导出；所有批量操作出现部分失败时弹出可操作 `BulkOpResultDialog` 明细表并支持「仅选中失败行重试」。
   - 支持单个创建（可选多选组织/部门、CSPRNG 合规随机密码生成器与复制、`mustChangePassword` 勾选默认跟随 `requirePasswordChangeOnAdminCreate`、关闭自动重置草稿）与 `p-limit(5)` 并发 RFC-4180 CSV 批量导入（支持 `mustChangePassword` 列、前置 `requireTeamOnAdminCreate` 校验、失败行导出脱敏密码）。
-  - 员工详情抽屉（`UserDetailSheet`）实时拉取 `GET /api/v1/admin/users/{uid}`，集成资料编辑、管理员重置密码（CSPRNG 生成器 + 强制下次改密勾选）、**Sudo 修改账号邮箱**（`PATCH /api/v1/admin/users/{uid}/email`）、活跃会话单条/全部注销、内嵌 `DeleteImpactCard` 与 **资产交接弹窗**（`TransferAssetsDialog`：批量移交名下仓库与文档）、归档纪念保护、软删除/恢复/单次确认 Sudo 硬删除、两步验证重置、PAT 吊销、组织维护与 ACL 审计。 [员工详情](../../../console/src/features/users/user-detail-sheet.tsx)
+  - 员工详情抽屉（`UserDetailSheet`）实时拉取 `GET /api/v1/admin/users/{uid}`，集成资料编辑、管理员重置密码、Sudo 修改账号邮箱、活跃会话单条/全部注销、内嵌 `DeleteImpactCard`（含 `directReports` 直属下级与 `leadTeams` 负责部门风险预警）与资产交接弹窗、**汇报线与主部门编辑 + 下属清单 + 一键交接直属下级**、**直授 RBAC 角色（含作用域/有效期）vs 团队继承角色分离展示 + 一键跳转 RBAC Explain 诊断**、归档纪念保护、软删除/恢复/Sudo 硬删除、两步验证重置、PAT 吊销、组织维护与 ACL 审计。 [员工详情](../../../console/src/features/users/user-detail-sheet.tsx)
   - 升级版离职安全回收向导（`OffboardDialog`）：前置展示 `DeleteImpactCard`、本地化默认原因、支持可选资产交接步骤、可选终态软删除入回收站步骤与「仅重试失败步骤」。
   - 控制台登录页（`SignInPage`）完整承接 `403 accounts.password_change_required` 强制改密内联表单。
-- [x] **组织架构树与团队治理（`/teams`）**
-  - 基于 `@dnd-kit/core` 的多级组织（`organization`）、部门（`department`）与项目组（`group`）拖拽调级树，支持拖入顶部区域提升为根节点，前后端均校验防成环。
-  - 支持编辑团队名称/Slug/类型/描述/上级、确认删除、内联切换成员角色（`member`/`manager`/`owner`）以及批量添加与批量移除成员（`POST /api/v1/admin/teams/{teamId}/members/batch`）。
+- [x] **组织架构树、汇报线与团队权限治理（`/teams`）**
+  - URL 查询参数持久化（`teamId`、`tab`），基于 `@dnd-kit/core` 的可搜索、可折叠/展开多级组织（`organization`）、部门（`department`）与项目组（`group`）拖拽调级树，支持展示部门负责人王冠与 Org SCP 天花板徽标，修复详情头部组织类型徽标误标。
+  - 右侧升级为四标签页治理面板：**成员列表**（水合员工姓名/用户名/邮箱/UID、按姓名邮箱搜索、「包含子部门成员」切换、Radix `Select`/`Checkbox` 批量与行内角色管理）、**RBAC 角色绑定**（直绑与上级继承角色列表、防提权保护警示横幅、新增/解除团队绑定与 Org SCP 显式拒绝模式编辑器）、**汇报线与负责人**（指定/清除部门负责人）及 **ACL 空间授权**（只读汇总直接/继承规则并直达 `/acl`）；删除确认弹窗前置拉取 `delete-impact` 展示子部门/成员/RBAC 绑定/ACL 规则影响面并阻断含子部门误删。
 - [x] **资料空间、蓝图、全局模板与结构化属性治理（`/spaces`）**
   - 拆分为“空间列表 / 空间蓝图 / 全局文档模板”多标签页；空间列表展示归属部门、创建者、修订号、文件/目录计数、容量配额进度条与安全策略标签，管理端建库直连 `POST /api/v1/admin/spaces`。
   - 新建与编辑空间支持选择空间蓝图与默认文档密级标签（`defaultSensitivityLabelId`）、配置下载流强制水印（`watermarkOnDownload`）、回收站保留天数、单文件上限、配额与预警阈值、防泄密水印模板预览以及归档/取消归档；空间列表采用远程搜索分页，行内提供结构化属性模式编辑抽屉。
@@ -47,9 +47,8 @@
 - [x] **桌面同步终端管控台（`/sync-clients`）**
   - 支持按员工、平台与是否包含已吊销设备筛选，展示所属员工、设备形态/OS/架构/客户端版本、挂载空间与每空间同步游标进度（`Rev #cursor / #head` 及落后计数）、最近 IP 与远程擦除待执行标记。
   - 支持经二次确认执行远程吊销（`DELETE /api/v1/admin/sync/clients/{clientId}`）与远程擦除（`POST /api/v1/admin/sync/clients/{clientId}/remote-wipe`）。
-- [x] **统一后台与工作区 RBAC 分权管理（`/rbac`）**
-  - 覆盖全部后端 `admin.*`（含 `admin.feedback.{read,write}`、`admin.users.delete`、`admin.users.purge`、任务、集群与数据维护权限组）与工作区能力组（`workspace`，含 `spaces.create`）的 5 语种说明与分组绑定（新增 `collaboration` 分组）；内置 `super_admin` 角色前后端双重保护不可编辑删除，内置 `user` 角色防删除/防改名但开放权限与说明编辑以便动态授予或回收普通员工建库权。
-  - 提供一键套用二级管理员与工作区角色模板（组织与员工、空间与 ACL、空间创建者 `space_creator`、安全审计、存储与运维）以及角色元信息编辑（`PATCH /api/v1/admin/rbac/roles/{roleId}`）。
+- [x] **统一后台与工作区 RBAC 分权管理、团队绑定矩阵与权限诊断（`/rbac`）**
+  - URL 查询参数持久化（`tab`、`explainUid`、`explainPerm`），在开启 `security.rbac.requireElevatedBearerForRbacMutations` 时自动浮现 `ElevatedBearerBar` 提权保护条；拆分为四标签页：**角色管理**（后端托管模板一键套用、父角色 DAG 继承勾选、直授+继承权限计数、已分配用户数/绑定团队数统计、可搜索的权限绑定弹窗含父角色只读继承徽标、滑出式角色归属反查抽屉 `RoleAssignmentsSheet`）、**团队角色绑定**（全组织筛选与增删改绑定矩阵，支持子部门传递、团队职级过滤、四类委派作用域与过期时间）、**权限目录** 与 **权限诊断 (Explain)**（按员工与可选权限码透视允许/拒绝结论、直接/团队/继承来源链、Org SCP 拦截、已过期授权与 SoD 互斥冲突）。
 - [x] **合规审计日志、哈希链核验与 SIEM 转发中心（`/audit-logs`）**
   - 受 Sudo 提权会话（`ElevatedBearerBar`）保护；拆分为“审计检索”与“SIEM 实时转发”双标签页。
   - 审计检索支持输入任意主体 ID、扩展安全动作建议、最高 10 万条 `csv`/`json`/`ndjson` 合规导出（校验 `X-Export-Count` 与 `X-Export-SHA256`）、行详情抽屉（完整元数据与 `chainStream`/`chainSeq`/`prevHash`/`entryHash` 链式摘要）以及按时间窗口执行防篡改哈希链完整性核验弹窗。

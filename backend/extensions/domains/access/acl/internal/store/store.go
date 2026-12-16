@@ -1636,6 +1636,134 @@ func (s *Store) RevokeDirectRulesForAccount(ctx context.Context, accountID strin
 	return deleted, nil
 }
 
+func (s *Store) CountRulesForTeam(ctx context.Context, teamID string) (int64, error) {
+	teamID = strings.TrimSpace(teamID)
+	if teamID == "" {
+		return 0, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return 0, err
+	}
+	return st.Collection(colRules).Count(ctx, datastore.And(
+		datastore.Eq("principalKind", api.PrincipalTeam),
+		datastore.Eq("principalId", teamID),
+	))
+}
+
+func (s *Store) PurgeRulesForTeam(ctx context.Context, teamID string, _ int64) (int64, error) {
+	teamID = strings.TrimSpace(teamID)
+	if teamID == "" {
+		return 0, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return 0, err
+	}
+	var deleted int64
+	var epochs map[string]int64
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		filter := datastore.And(
+			datastore.Eq("principalKind", api.PrincipalTeam),
+			datastore.Eq("principalId", teamID),
+		)
+		rows, findErr := datastore.FindAll[struct {
+			SpaceID string `json:"spaceId"`
+		}](txCtx, st.Collection(colRules), filter, datastore.WithPrimaryRead(), datastore.WithProjection("spaceId"))
+		if findErr != nil {
+			return findErr
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		spaces := make(map[string]struct{}, len(rows))
+		for _, r := range rows {
+			if r.SpaceID != "" {
+				spaces[r.SpaceID] = struct{}{}
+			}
+		}
+		cnt, err := st.Collection(colRules).DeleteMany(txCtx, filter)
+		if err != nil {
+			return err
+		}
+		deleted = cnt
+		epochs = make(map[string]int64, len(spaces))
+		for spaceID := range spaces {
+			ep, err := s.bumpSpaceEpoch(txCtx, st, spaceID)
+			if err != nil {
+				return err
+			}
+			epochs[spaceID] = ep
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	for spaceID, ep := range epochs {
+		s.invalidateSpace(ctx, spaceID, ep)
+	}
+	return deleted, nil
+}
+
+func (s *Store) ListRulesForTeam(ctx context.Context, teamID string) ([]api.Rule, []api.Rule, error) {
+	teamID = strings.TrimSpace(teamID)
+	if teamID == "" {
+		return nil, nil, nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return nil, nil, err
+	}
+	allIDs := []string{teamID}
+	if s.teams != nil {
+		if summ, ok := s.teams.(interface {
+			BatchTeamSummaries(ctx context.Context, teamIDs []string) (map[string]struct {
+				TeamID          string
+				Slug            string
+				Name            string
+				Kind            string
+				ParentTeamID    string
+				AncestorTeamIDs []string
+				MemberCount     int64
+			}, error)
+		}); ok {
+			if m, tErr := summ.BatchTeamSummaries(ctx, []string{teamID}); tErr == nil {
+				if ts, exists := m[teamID]; exists {
+					for _, anc := range ts.AncestorTeamIDs {
+						if anc != "" && anc != teamID {
+							allIDs = append(allIDs, anc)
+						}
+					}
+				}
+			}
+		}
+	}
+	docs, err := datastore.FindAll[ruleDoc](
+		ctx,
+		st.Collection(colRules),
+		datastore.And(
+			datastore.Eq("principalKind", api.PrincipalTeam),
+			datastore.In("principalId", allIDs...),
+		),
+		datastore.WithSort(datastore.Desc("updatedAt")),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	var direct, inherited []api.Rule
+	for _, d := range docs {
+		r := toRule(d)
+		if d.PrincipalID == teamID {
+			direct = append(direct, r)
+		} else {
+			inherited = append(inherited, r)
+		}
+	}
+	return direct, inherited, nil
+}
+
 // ListSpaceManagers returns deduplicated account IDs explicitly granted manage_acl
 // on the space via active user-scoped allow rules.
 func (s *Store) ListSpaceManagers(ctx context.Context, spaceID string) ([]string, error) {

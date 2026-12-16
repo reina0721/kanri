@@ -278,3 +278,9 @@ type Store interface {
 	ListDirectRulesForAccount(ctx context.Context, accountID string) ([]Rule, error)
 	RevokeDirectRulesForAccount(ctx context.Context, accountID string, now int64) (int64, error)
 }
+
+type TeamRuleStore interface {
+	CountRulesForTeam(ctx context.Context, teamID string) (int64, error)
+	PurgeRulesForTeam(ctx context.Context, teamID string, now int64) (int64, error)
+	ListRulesForTeam(ctx context.Context, teamID string) (direct []Rule, inherited []Rule, err error)
+}

@@ -48,6 +48,10 @@ const (
 	MyRolePendingReview = "pending_my_review"
 	MyRoleSubmitted     = "submitted"
 	MyRoleAll           = "all"
+
+	ApproverModeExplicit        = "explicit"
+	ApproverModeDirectManager   = "direct_manager"
+	ApproverModeDepartmentOwner = "department_owner"
 )
 
 type ApprovalRecord struct {
@@ -66,15 +70,18 @@ type DelegationRecord struct {
 
 type StageSpec struct {
 	Name                 string
+	ApproverMode         string
 	ReviewerAccountIDs   []string
 	RequiredApprovals    int
 	SLAHours             int
 	EscalationAccountIDs []string
+	EscalateToSuperior   bool
 }
 
 type ApprovalStage struct {
 	Index                int
 	Name                 string
+	ApproverMode         string
 	Status               string
 	ReviewerAccountIDs   []string
 	RequiredApprovals    int
@@ -83,6 +90,7 @@ type ApprovalStage struct {
 	SLAHours             int
 	DueAt                int64
 	EscalationAccountIDs []string
+	EscalateToSuperior   bool
 	EscalatedAt          *int64
 	EscalatedTo          []string
 	CompletedAt          *int64

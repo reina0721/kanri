@@ -4,11 +4,16 @@ import (
 	"context"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
 )
 
 type Lookup interface {
 	LookupPermission(context.Context, access.Principal, string) (bool, error)
 	LookupPermissionDirect(context.Context, access.Principal, string) (bool, error)
+}
+
+type scopeLookup interface {
+	ResolvePermissionScope(context.Context, access.Principal, string) (api.PermissionScope, error)
 }
 
 type Decision struct{ Roles Lookup }
@@ -25,4 +30,18 @@ func (d Decision) AllowedPermissionDirect(ctx context.Context, principal access.
 		return false, nil
 	}
 	return d.Roles.LookupPermissionDirect(ctx, principal, permission)
+}
+
+func (d Decision) ResolvePermissionScope(ctx context.Context, principal access.Principal, permission string) (api.PermissionScope, error) {
+	if d.Roles == nil || permission == "" || principal.AccountID == "" {
+		return api.PermissionScope{}, nil
+	}
+	if sr, ok := d.Roles.(scopeLookup); ok {
+		return sr.ResolvePermissionScope(ctx, principal, permission)
+	}
+	allowed, err := d.Roles.LookupPermission(ctx, principal, permission)
+	if err != nil {
+		return api.PermissionScope{}, err
+	}
+	return api.PermissionScope{Global: allowed}, nil
 }

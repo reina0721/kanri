@@ -42,7 +42,11 @@ func (r *RBAC) BulkSetUserRoles(ctx context.Context, in api.BulkUserRolesInput) 
 		seenUID[uid] = struct{}{}
 		uids = append(uids, uid)
 	}
-	if len(uids) > api.MaxBulkRoleUsers {
+	maxUsers := r.policy(ctx).MaxBulkRoleUsers
+	if maxUsers <= 0 {
+		maxUsers = api.MaxBulkRoleUsers
+	}
+	if len(uids) > maxUsers {
 		return api.BulkUserRolesResult{}, api.ErrBatchLimit
 	}
 

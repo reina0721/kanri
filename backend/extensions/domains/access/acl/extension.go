@@ -138,3 +138,37 @@ func RegisterCleanup(in CleanupInputs) error {
 		},
 	})
 }
+
+type TeamCleanupInputs struct {
+	Store api.Store
+	Out   content.TeamCleanupSink
+}
+
+func RegisterTeamCleanup(in TeamCleanupInputs) error {
+	if in.Store == nil || in.Out == nil {
+		return errors.New("domains.acl.team-cleanup requires acl store and team cleanup sink")
+	}
+	ts, ok := in.Store.(api.TeamRuleStore)
+	if !ok {
+		return nil
+	}
+	return in.Out.AddTeamCleanupHook(content.TeamCleanupHook{
+		ID: "acl",
+		InspectImpact: func(ctx context.Context, teamID string) (content.TeamImpact, error) {
+			cnt, err := ts.CountRulesForTeam(ctx, teamID)
+			if err != nil {
+				return content.TeamImpact{}, err
+			}
+			return content.TeamImpact{
+				Domain: "acl",
+				Counts: map[string]int64{
+					"rules": cnt,
+				},
+			}, nil
+		},
+		PurgeTeam: func(ctx context.Context, teamID string, now int64) error {
+			_, err := ts.PurgeRulesForTeam(ctx, teamID, now)
+			return err
+		},
+	})
+}

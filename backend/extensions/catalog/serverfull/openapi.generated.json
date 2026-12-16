@@ -3660,6 +3660,80 @@ paths:
       responses:
         "200":
           description: Generated VAPID keypair metadata
+  /api/v1/admin/org/reporting-lines/{accountId}:
+    get:
+      operationId: adminGetReportingLine
+      tags: [org, admin]
+      summary: Get an employee's direct manager, ancestor reporting chain, primary team, and direct reports
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Employee reporting line
+    put:
+      operationId: adminSetReportingLine
+      tags: [org, admin]
+      summary: Set an employee's direct manager and/or primary department with cycle and depth guards
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                managerAccountId:
+                  type: string
+                primaryTeamId:
+                  type: string
+      responses:
+        "200":
+          description: Reporting line updated
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/org/reporting-lines/{accountId}/transfer-reports:
+    post:
+      operationId: adminTransferDirectReports
+      tags: [org, admin]
+      summary: Atomically transfer all direct reports of one manager to a successor manager
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                toManagerAccountId:
+                  type: string
+      responses:
+        "200":
+          description: Direct reports transferred
+        "409":
+          $ref: "#/components/responses/Error"
   /api/v1/admin/preview/failed:
     get:
       operationId: listAdminPreviewFailed
@@ -3909,7 +3983,7 @@ paths:
             default: 20
       responses:
         "200":
-          description: Paginated permission list. Built-in descriptions follow Accept-Language. The query matches permission codes, stored descriptions, and localized built-in descriptions.
+          description: Paginated permission list. Built-in descriptions follow Accept-Language.
     post:
       operationId: createRbacPermission
       summary: Register a new logical RBAC permission code
@@ -3917,6 +3991,22 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                category:
+                  type: string
+                color:
+                  type: string
+                description:
+                  type: string
       responses:
         "201":
           description: Permission created
@@ -3941,7 +4031,7 @@ paths:
   /api/v1/admin/rbac/roles:
     get:
       operationId: listRbacRoles
-      summary: List RBAC roles with safe filtering and offset pagination
+      summary: List RBAC roles with inheritance, assignment counts, filtering, and offset pagination
       tags: [identity, rbac, admin]
       security:
         - sessionCookie: []
@@ -3976,21 +4066,41 @@ paths:
             default: 20
       responses:
         "200":
-          description: Paginated role list. Built-in descriptions follow Accept-Language. The query matches role names, stored descriptions, and localized built-in descriptions.
+          description: Paginated role list including parentRoleIds, effectivePermissions, assignedUserCount, and assignedTeamCount.
     post:
       operationId: createRbacRole
-      summary: Create a new RBAC role
+      summary: Create a new RBAC role with optional parent role inheritance
       tags: [identity, rbac, admin]
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                category:
+                  type: string
+                color:
+                  type: string
+                description:
+                  type: string
+                parentRoleIds:
+                  type: array
+                  items:
+                    type: string
       responses:
         "201":
           description: Role created
   /api/v1/admin/rbac/roles/{roleId}:
     patch:
       operationId: updateRbacRole
-      summary: Update metadata of a non-built-in RBAC role
+      summary: Update metadata and parent role inheritance of a non-built-in RBAC role
       tags: [identity, rbac, admin]
       security:
         - sessionCookie: []
@@ -4002,11 +4112,30 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                category:
+                  type: string
+                color:
+                  type: string
+                description:
+                  type: string
+                parentRoleIds:
+                  type: array
+                  items:
+                    type: string
       responses:
         "200":
           description: Role updated
         "409":
-          description: Built-in role is protected or name already exists
+          description: Built-in role is protected, name already exists, or role inheritance forms a cycle
     delete:
       operationId: deleteRbacRole
       summary: Delete an RBAC role by UUIDv7
@@ -4024,6 +4153,39 @@ paths:
       responses:
         "204":
           description: Role deleted
+        "409":
+          description: Role is built-in or inherited by child roles
+  /api/v1/admin/rbac/roles/{roleId}/assignments:
+    get:
+      operationId: listRbacRoleAssignments
+      summary: Reverse-lookup direct user assignments and team-role bindings referencing a role
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: roleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Users and team bindings assigned to the specified role
   /api/v1/admin/rbac/roles/{roleId}/permissions:
     put:
       operationId: setRbacRolePermissions
@@ -4039,13 +4201,175 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permissions]
+              properties:
+                permissions:
+                  type: array
+                  items:
+                    type: string
       responses:
         "200":
           description: Role permissions updated
+  /api/v1/admin/rbac/team-bindings:
+    get:
+      operationId: listRbacTeamBindings
+      summary: List RBAC team-to-role bindings with optional teamId/roleId filter and pagination
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: query
+          schema:
+            type: string
+        - name: roleId
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Paginated team-role bindings
+    post:
+      operationId: createRbacTeamBinding
+      summary: Bind an RBAC role to a department or team with optional subtree propagation, member-role filter, scope, and expiry
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [teamId]
+              properties:
+                teamId:
+                  type: string
+                roleId:
+                  type: string
+                roleName:
+                  type: string
+                includeSubteams:
+                  type: boolean
+                  default: true
+                memberRoles:
+                  type: array
+                  items:
+                    type: string
+                    enum: [owner, manager, member]
+                scopeKind:
+                  type: string
+                  enum: [global, team, managed_teams, subordinates]
+                  default: global
+                scopeTeamId:
+                  type: string
+                expiresAt:
+                  type: string
+                  format: date-time
+                note:
+                  type: string
+      responses:
+        "201":
+          description: Team-role binding created
+        "403":
+          description: Role escalation, delegation superset, or super_admin team binding policy denied
+        "409":
+          description: Duplicate binding or SoD conflict
+  /api/v1/admin/rbac/team-bindings/{bindingId}:
+    patch:
+      operationId: updateRbacTeamBinding
+      summary: Update properties of an existing team-role binding
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: bindingId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                includeSubteams:
+                  type: boolean
+                memberRoles:
+                  type: array
+                  items:
+                    type: string
+                    enum: [owner, manager, member]
+                scopeKind:
+                  type: string
+                  enum: [global, team, managed_teams, subordinates]
+                scopeTeamId:
+                  type: string
+                expiresAt:
+                  type: string
+                  format: date-time
+                clearExpiry:
+                  type: boolean
+                note:
+                  type: string
+      responses:
+        "200":
+          description: Team-role binding updated
+    delete:
+      operationId: deleteRbacTeamBinding
+      summary: Remove a team-role binding by bindingId
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: bindingId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Team-role binding deleted
+  /api/v1/admin/rbac/templates:
+    get:
+      operationId: listRbacRoleTemplates
+      summary: List built-in RBAC role templates for one-click role creation
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Built-in RBAC role templates
   /api/v1/admin/rbac/users/bulk-roles:
     post:
       operationId: bulkAssignUserRbacRoles
-      summary: Bulk add, remove, or replace RBAC roles across up to 100 users while protecting caller and last super_admin
+      summary: Bulk add, remove, or replace RBAC roles across multiple users (bounded by security.rbac.maxBulkRoleUsers)
       tags: [identity, rbac, admin]
       security:
         - sessionCookie: []
@@ -5970,6 +6294,31 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slug, name]
+              properties:
+                slug:
+                  type: string
+                name:
+                  type: string
+                description:
+                  type: string
+                kind:
+                  type: string
+                  enum: [organization, department, group]
+                parentTeamId:
+                  type: string
+                leadAccountId:
+                  type: string
+                deniedRbacPermissions:
+                  type: array
+                  items:
+                    type: string
       responses:
         "201":
           description: Team created
@@ -6017,7 +6366,7 @@ paths:
     patch:
       operationId: adminUpdateTeam
       tags: [org, admin]
-      summary: Update a team's metadata or parent department
+      summary: Update a team's metadata, parent department, primary lead, or RBAC permission ceiling
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -6027,6 +6376,32 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slug:
+                  type: string
+                name:
+                  type: string
+                description:
+                  type: string
+                kind:
+                  type: string
+                  enum: [organization, department, group]
+                parentTeamId:
+                  type: string
+                  nullable: true
+                leadAccountId:
+                  type: string
+                  nullable: true
+                deniedRbacPermissions:
+                  type: array
+                  items:
+                    type: string
       responses:
         "200":
           description: Team updated
@@ -6035,7 +6410,7 @@ paths:
     delete:
       operationId: adminDeleteTeam
       tags: [org, admin]
-      summary: Delete a leaf team without child teams
+      summary: Delete a leaf team and cascade cleanup orphan RBAC bindings and ACL rules
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -6049,6 +6424,42 @@ paths:
         "204":
           description: Team deleted
         "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/teams/{teamId}/acl-summary:
+    get:
+      operationId: getTeamAclSummary
+      summary: Inspect direct and ancestor-inherited space/node ACL rules referencing a team or department
+      tags: [access, acl, org, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Direct rules, ancestor-inherited rules, and affected spaceIds for the team
+  /api/v1/admin/teams/{teamId}/delete-impact:
+    get:
+      operationId: adminGetTeamDeleteImpact
+      tags: [org, admin]
+      summary: Inspect blast-radius impact (child teams, members, RBAC role bindings, ACL rules) before deleting a team
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Team deletion impact summary
+        "404":
           $ref: "#/components/responses/Error"
   /api/v1/admin/teams/{teamId}/members/batch:
     post:
@@ -6110,6 +6521,23 @@ paths:
       responses:
         "204":
           description: Team member removed
+  /api/v1/admin/teams/{teamId}/roles:
+    get:
+      operationId: getTeamEffectiveRbacRoles
+      summary: Inspect direct and ancestor-inherited RBAC role bindings for a department or team
+      tags: [identity, rbac, org, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Direct and inherited team-role bindings and anti-escalation protection flag
   /api/v1/admin/users:
     get:
       operationId: adminListUsers
@@ -6974,6 +7402,29 @@ paths:
           $ref: "#/components/responses/Error"
         "423":
           $ref: "#/components/responses/Error"
+  /api/v1/admin/users/{uid}/rbac-effective:
+    get:
+      operationId: explainUserRbacEffective
+      summary: Explain an employee's effective RBAC roles, team bindings, role inheritance, Org SCP denials, expired grants, and SoD conflicts
+      tags: [identity, rbac, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: uid
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: permission
+          in: query
+          description: Optional permission code to trace allow/deny decision and exact provenance
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Detailed RBAC provenance and decision explanation
   /api/v1/admin/users/{uid}/restore:
     post:
       operationId: adminRestoreUser
@@ -7039,7 +7490,7 @@ paths:
   /api/v1/admin/users/{uid}/roles:
     get:
       operationId: getUserRbacRoles
-      summary: Get assigned RBAC roles for a user by UID
+      summary: Get direct, team-inherited, and effective RBAC roles for a user by UID
       tags: [identity, rbac, admin]
       security:
         - sessionCookie: []
@@ -7053,10 +7504,10 @@ paths:
             format: int64
       responses:
         "200":
-          description: User role summary
+          description: User role summary including direct assignments, inheritedRoles, and effectiveRoles
     put:
       operationId: setUserRbacRoles
-      summary: Replace RBAC roles assigned to a user by UID
+      summary: Replace direct RBAC roles (optionally with scopeKind, scopeTeamId, expiresAt, note) assigned to a user by UID
       tags: [identity, rbac, admin]
       security:
         - sessionCookie: []
@@ -7068,9 +7519,42 @@ paths:
           schema:
             type: integer
             format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                roles:
+                  type: array
+                  items:
+                    type: string
+                assignments:
+                  type: array
+                  items:
+                    type: object
+                    required: [roleName]
+                    properties:
+                      roleName:
+                        type: string
+                      scopeKind:
+                        type: string
+                        enum: [global, team, managed_teams, subordinates]
+                      scopeTeamId:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+                      note:
+                        type: string
       responses:
         "200":
           description: User roles updated
+        "403":
+          description: Role escalation or delegation superset denied
+        "409":
+          description: Self-demotion, last super_admin, or SoD conflict
   /api/v1/admin/users/{uid}/sessions:
     get:
       operationId: adminListUserSessions
@@ -8466,6 +8950,19 @@ paths:
       responses:
         "200":
           description: Recent node recorded
+  /api/v1/me/reporting-line:
+    get:
+      operationId: getMyReportingLine
+      tags: [org, teams]
+      summary: Get the authenticated user's reporting line, direct manager, primary team, and direct reports
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Employee reporting line
+        "401":
+          $ref: "#/components/responses/Error"
   /api/v1/me/reviews-due:
     get:
       operationId: listMyDueReviews
@@ -12493,6 +12990,12 @@ paths:
           in: query
           schema:
             type: string
+        - name: scoped
+          in: query
+          description: When true, filter results to teams within the caller's delegated RBAC scope
+          schema:
+            type: boolean
+            default: false
         - name: page
           in: query
           schema:
@@ -12534,7 +13037,7 @@ paths:
     get:
       operationId: listTeamMembers
       tags: [org, teams]
-      summary: List members of a team
+      summary: List hydrated members of a team (optionally including descendant teams)
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -12546,9 +13049,15 @@ paths:
             type: string
         - name: q
           in: query
-          description: Optional case-insensitive substring search against member accountId or role
+          description: Optional case-insensitive substring search against name, username, email, UID, accountId, or role
           schema:
             type: string
+        - name: includeSubteams
+          in: query
+          description: Include members from descendant teams
+          schema:
+            type: boolean
+            default: false
         - name: page
           in: query
           schema:
@@ -12564,13 +13073,13 @@ paths:
             default: 50
       responses:
         "200":
-          description: Paginated team members
+          description: Paginated hydrated team members
         "404":
           $ref: "#/components/responses/Error"
     post:
       operationId: teamManagerUpsertMember
       tags: [org, teams]
-      summary: Add or update a team member as a team owner or manager
+      summary: Add or update a subordinate team member as a team owner or manager (enforces rank dominance and RBAC guard)
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -12589,7 +13098,7 @@ paths:
     delete:
       operationId: teamManagerRemoveMember
       tags: [org, teams]
-      summary: Remove a member from a team as a team owner or manager
+      summary: Remove a subordinate member from a team as a team owner or manager
       security:
         - sessionCookie: []
         - bearerAuth: []

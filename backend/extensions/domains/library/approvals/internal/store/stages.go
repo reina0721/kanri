@@ -39,6 +39,42 @@ type teamManagersFinder interface {
 	ResolveAccountManagers(ctx context.Context, accountID string) ([]string, error)
 }
 
+type TeamMembershipEntry = struct {
+	TeamID          string
+	TeamName        string
+	Role            string
+	AncestorTeamIDs []string
+}
+
+type OrgCeilingEntry = struct {
+	TeamID            string
+	TeamName          string
+	DeniedPermissions []string
+}
+
+type AccountOrgContext = struct {
+	DirectTeams      []TeamMembershipEntry
+	EffectiveTeamIDs []string
+	ManagedTeamIDs   []string
+	OrgCeilings      []OrgCeilingEntry
+	ManagerAccountID string
+	AncestorManagers []string
+	PrimaryTeamID    string
+	SubordinateIDs   []string
+}
+
+type TeamOwnerRef = struct {
+	TeamID          string
+	TeamName        string
+	LeadAccountID   string
+	OwnerAccountIDs []string
+}
+
+type orgContextReader interface {
+	ResolveAccountOrgContext(ctx context.Context, accountID string) (AccountOrgContext, error)
+	ResolveTeamOwners(ctx context.Context, teamID string, includeAncestors bool) ([]TeamOwnerRef, error)
+}
+
 type delegationRecordDoc struct {
 	FromAccountID string `ds:"fromAccountId"`
 	ToAccountID   string `ds:"toAccountId"`
@@ -50,6 +86,7 @@ type delegationRecordDoc struct {
 type approvalStageDoc struct {
 	Index                int                   `ds:"index"`
 	Name                 string                `ds:"name"`
+	ApproverMode         string                `ds:"approverMode,omitempty"`
 	Status               string                `ds:"status"`
 	ReviewerAccountIDs   []string              `ds:"reviewerAccountIds,omitempty"`
 	RequiredApprovals    int                   `ds:"requiredApprovals"`
@@ -58,6 +95,7 @@ type approvalStageDoc struct {
 	SLAHours             int                   `ds:"slaHours,omitempty"`
 	DueAt                int64                 `ds:"dueAt,omitempty"`
 	EscalationAccountIDs []string              `ds:"escalationAccountIds,omitempty"`
+	EscalateToSuperior   bool                  `ds:"escalateToSuperior,omitempty"`
 	EscalatedAt          *int64                `ds:"escalatedAt,omitempty"`
 	EscalatedTo          []string              `ds:"escalatedTo,omitempty"`
 	CompletedAt          *int64                `ds:"completedAt,omitempty"`
@@ -168,9 +206,14 @@ func toApprovalStages(docs []approvalStageDoc) []api.ApprovalStage {
 		if req <= 0 {
 			req = 1
 		}
+		mode := d.ApproverMode
+		if mode == "" {
+			mode = api.ApproverModeExplicit
+		}
 		out = append(out, api.ApprovalStage{
 			Index:                i,
 			Name:                 d.Name,
+			ApproverMode:         mode,
 			Status:               d.Status,
 			ReviewerAccountIDs:   revs,
 			RequiredApprovals:    req,
@@ -179,12 +222,100 @@ func toApprovalStages(docs []approvalStageDoc) []api.ApprovalStage {
 			SLAHours:             d.SLAHours,
 			DueAt:                d.DueAt,
 			EscalationAccountIDs: escTargets,
+			EscalateToSuperior:   d.EscalateToSuperior,
 			EscalatedAt:          d.EscalatedAt,
 			EscalatedTo:          escTo,
 			CompletedAt:          d.CompletedAt,
 		})
 	}
 	return out
+}
+
+func normalizeApproverMode(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", api.ApproverModeExplicit:
+		return api.ApproverModeExplicit, true
+	case api.ApproverModeDirectManager:
+		return api.ApproverModeDirectManager, true
+	case api.ApproverModeDepartmentOwner:
+		return api.ApproverModeDepartmentOwner, true
+	default:
+		return "", false
+	}
+}
+
+func (s *Store) resolveOrgStageReviewers(ctx context.Context, submitterID, mode string, allowSelf bool) []string {
+	if s == nil || s.teams == nil || submitterID == "" || mode == api.ApproverModeExplicit {
+		return nil
+	}
+	reader, ok := s.teams.(orgContextReader)
+	if !ok {
+		return nil
+	}
+	orgCtx, err := reader.ResolveAccountOrgContext(ctx, submitterID)
+	if err != nil {
+		return nil
+	}
+	var candidates []string
+	switch mode {
+	case api.ApproverModeDirectManager:
+		if orgCtx.ManagerAccountID != "" && (allowSelf || orgCtx.ManagerAccountID != submitterID) {
+			candidates = append(candidates, orgCtx.ManagerAccountID)
+		} else {
+			for _, anc := range orgCtx.AncestorManagers {
+				if anc != "" && (allowSelf || anc != submitterID) {
+					candidates = append(candidates, anc)
+					break
+				}
+			}
+		}
+	case api.ApproverModeDepartmentOwner:
+		teamID := orgCtx.PrimaryTeamID
+		if teamID == "" && len(orgCtx.DirectTeams) > 0 {
+			teamID = orgCtx.DirectTeams[0].TeamID
+		}
+		if teamID != "" {
+			if refs, rErr := reader.ResolveTeamOwners(ctx, teamID, true); rErr == nil {
+				// Walk from primary team up ancestors until at least one eligible non-self owner/lead is found.
+				for _, ref := range refs {
+					var tier []string
+					if ref.LeadAccountID != "" && (allowSelf || ref.LeadAccountID != submitterID) {
+						tier = append(tier, ref.LeadAccountID)
+					}
+					for _, oid := range ref.OwnerAccountIDs {
+						if oid != "" && (allowSelf || oid != submitterID) && !slices.Contains(tier, oid) {
+							tier = append(tier, oid)
+						}
+					}
+					if len(tier) > 0 {
+						candidates = append(candidates, tier...)
+						break
+					}
+				}
+			}
+		}
+	}
+	return dedupeIDs(candidates)
+}
+
+func (s *Store) buildSubmitStagesForActor(ctx context.Context, in api.SubmitInput, cfg cfgpkg.Settings) ([]approvalStageDoc, error) {
+	if len(in.Stages) > 0 {
+		resolved := make([]api.StageSpec, len(in.Stages))
+		for i, sp := range in.Stages {
+			mode, ok := normalizeApproverMode(sp.ApproverMode)
+			if !ok {
+				return nil, api.ErrInvalidInput
+			}
+			sp.ApproverMode = mode
+			if mode != api.ApproverModeExplicit {
+				orgRevs := s.resolveOrgStageReviewers(ctx, in.Actor.AccountID, mode, cfg.AllowSelfApproval)
+				sp.ReviewerAccountIDs = dedupeIDs(append(orgRevs, sp.ReviewerAccountIDs...))
+			}
+			resolved[i] = sp
+		}
+		in.Stages = resolved
+	}
+	return buildSubmitStages(in, cfg)
 }
 
 func buildSubmitStages(in api.SubmitInput, cfg cfgpkg.Settings) ([]approvalStageDoc, error) {
@@ -242,15 +373,21 @@ func buildSubmitStages(in api.SubmitInput, cfg cfgpkg.Settings) ([]approvalStage
 			status = api.StageActive
 			dueAt = in.Now + int64(sla)*3600*1000
 		}
+		mode, ok := normalizeApproverMode(sp.ApproverMode)
+		if !ok {
+			return nil, api.ErrInvalidInput
+		}
 		out = append(out, approvalStageDoc{
 			Index:                i,
 			Name:                 name,
+			ApproverMode:         mode,
 			Status:               status,
 			ReviewerAccountIDs:   revs,
 			RequiredApprovals:    req,
 			SLAHours:             sla,
 			DueAt:                dueAt,
 			EscalationAccountIDs: dedupeIDs(sp.EscalationAccountIDs),
+			EscalateToSuperior:   sp.EscalateToSuperior,
 		})
 	}
 	return out, nil
@@ -1049,11 +1186,24 @@ func (s *Store) resolveEscalationTargets(ctx context.Context, doc requestDoc, cu
 	if len(cur.EscalationAccountIDs) > 0 {
 		raw = append(raw, cur.EscalationAccountIDs...)
 	} else {
-		if cfg.EscalationTargetMode == cfgpkg.EscalationModeTeamManager && s.teams != nil {
-			if finder, ok := s.teams.(teamManagersFinder); ok {
+		if (cur.EscalateToSuperior || cfg.EscalationTargetMode == cfgpkg.EscalationModeTeamManager) && s.teams != nil {
+			if reader, ok := s.teams.(orgContextReader); ok {
 				for _, rev := range cur.ReviewerAccountIDs {
-					if mgrs, err := finder.ResolveAccountManagers(ctx, rev); err == nil {
-						raw = append(raw, mgrs...)
+					if oc, err := reader.ResolveAccountOrgContext(ctx, rev); err == nil {
+						if oc.ManagerAccountID != "" {
+							raw = append(raw, oc.ManagerAccountID)
+						} else if len(oc.AncestorManagers) > 0 {
+							raw = append(raw, oc.AncestorManagers[0])
+						}
+					}
+				}
+			}
+			if len(raw) == 0 {
+				if finder, ok := s.teams.(teamManagersFinder); ok {
+					for _, rev := range cur.ReviewerAccountIDs {
+						if mgrs, err := finder.ResolveAccountManagers(ctx, rev); err == nil {
+							raw = append(raw, mgrs...)
+						}
 					}
 				}
 			}

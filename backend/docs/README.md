@@ -19,6 +19,8 @@
   - [ADR: Enterprise Identity Federation, Passkeys, Content DLP/Antivirus, ACL-Isolated RAG AI, Cloud-Native Delivery, and Desktop Client Evolution](changelog/adr/2026-12-12-enterprise-identity-dlp-rag-delivery-and-desktop-evolution.md)
   - [ADR: User Registration Timestamp, Admin Soft/Hard Deletion, Optional Organization Provisioning, and Unified Workspace RBAC](changelog/adr/2026-12-15-user-lifecycle-org-provisioning-and-workspace-rbac.md)
   - [ADR: User Feedback Triage Domain, Comment CAS Attachments, and Unified Frontend Drag-and-Drop / Paste Upload](changelog/adr/2026-12-15-user-feedback-and-unified-editor-upload.md)
+  - [ADR: User Governance Bulk Lifecycle, Asset Handover, and Security Hardening](changelog/adr/2026-12-16-user-governance-bulk-lifecycle-handover-and-hardening.md)
+  - [ADR: Organization Hierarchy Governance, Reporting Lines, and Unified RBAC Authorization](changelog/adr/2026-12-16-org-hierarchy-rbac-unified-authorization.md)
 - **Upgrade Guides**
   - [Email Two-Factor Enrollment](changelog/upgrades/v1-email-factor-enrollment.md)
 - **Feature Checklists**

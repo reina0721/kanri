@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/store"
@@ -18,6 +20,9 @@ type RepositoryInputs struct {
 	Router     datastore.Router
 	RoleWriter RoleWriter
 	Accounts   AccountDirectory
+	Teams      store.TeamsMembership
+	RuntimeCfg runtimecfg.Reader
+	Clock      clock.Source
 	Observer   telemetry.Observer
 	Cache      store.CacheInvalidator
 }
@@ -26,6 +31,7 @@ type RepositoryOutputs struct {
 	Repository        Repository
 	RoleAssigner      api.RoleAssigner
 	PermissionHolders api.PermissionHolders
+	TeamGuard         api.TeamGuard
 }
 
 func BindRepository(in RepositoryInputs) (result RepositoryOutputs, err error) {
@@ -33,17 +39,21 @@ func BindRepository(in RepositoryInputs) (result RepositoryOutputs, err error) {
 		return RepositoryOutputs{}, errors.New("domains.rbac.repository requires datastore router")
 	}
 	mgmt := store.Management{RBAC: &store.RBAC{
-		Router:   in.Router,
-		Handle:   in.Router.For(store.OwnerID),
-		Grants:   in.RoleWriter,
-		Accounts: in.Accounts,
-		Observer: in.Observer,
-		Cache:    in.Cache,
+		Router:     in.Router,
+		Handle:     in.Router.For(store.OwnerID),
+		Grants:     in.RoleWriter,
+		Accounts:   in.Accounts,
+		Teams:      in.Teams,
+		RuntimeCfg: in.RuntimeCfg,
+		Clock:      in.Clock,
+		Observer:   in.Observer,
+		Cache:      in.Cache,
 	}}
 	return RepositoryOutputs{
 		Repository:        mgmt,
 		RoleAssigner:      mgmt,
 		PermissionHolders: mgmt,
+		TeamGuard:         mgmt,
 	}, nil
 }
 

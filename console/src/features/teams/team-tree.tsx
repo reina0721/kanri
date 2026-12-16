@@ -11,20 +11,34 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
-import { Building2, GripVertical, Landmark, Pencil, Trash2, Users } from 'lucide-react'
+import {
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  Crown,
+  GripVertical,
+  Landmark,
+  Pencil,
+  ShieldBan,
+  Trash2,
+  Users,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type * as adminAPI from '@/lib/admin-api'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
-interface OrderedTeamNode {
+export interface OrderedTeamNode {
   team: adminAPI.Team
   depth: number
+  hasChildren: boolean
 }
 
 interface TeamTreeProps {
   nodes: OrderedTeamNode[]
+  collapsedIds: Set<string>
+  onToggleCollapse: (teamId: string) => void
   selectedTeamId: string | null
   onSelect: (teamId: string) => void
   onEdit: (team: adminAPI.Team) => void
@@ -34,6 +48,8 @@ interface TeamTreeProps {
 
 interface DraggableTeamRowProps {
   node: OrderedTeamNode
+  collapsed: boolean
+  onToggleCollapse: () => void
   selected: boolean
   isDraggingAny: boolean
   onSelect: () => void
@@ -43,6 +59,8 @@ interface DraggableTeamRowProps {
 
 function DraggableTeamRow({
   node,
+  collapsed,
+  onToggleCollapse,
   selected,
   isDraggingAny,
   onSelect,
@@ -50,7 +68,7 @@ function DraggableTeamRow({
   onDelete,
 }: DraggableTeamRowProps) {
   const { t } = useTranslation()
-  const { team, depth } = node
+  const { team, depth, hasChildren } = node
 
   const {
     attributes,
@@ -73,23 +91,40 @@ function DraggableTeamRow({
     setDropRef(el)
   }
 
+  const scpCount = team.deniedRbacPermissions?.length ?? 0
+
   return (
     <div
       ref={setRefs}
       style={{
-        paddingLeft: `${depth * 18 + 8}px`,
+        paddingLeft: `${depth * 18 + 6}px`,
         transform: isDragging ? CSS.Translate.toString(transform) : undefined,
       }}
       onClick={onSelect}
       className={cn(
-        'flex cursor-pointer items-center justify-between gap-2 rounded-md py-2 pr-2 text-sm transition-colors',
+        'flex cursor-pointer items-center justify-between gap-2 rounded-md py-1.5 pr-2 text-sm transition-colors',
         selected ? 'bg-primary/10 font-medium text-primary' : 'hover:bg-muted',
         isDragging && 'opacity-40',
         isDraggingAny && isOver && 'bg-primary/15 ring-2 ring-primary/60',
       )}
       data-testid={`team-item-${team.slug}`}
     >
-      <div className='flex min-w-0 items-center gap-1.5'>
+      <div className='flex min-w-0 items-center gap-1'>
+        {hasChildren ? (
+          <button
+            type='button'
+            className='rounded p-0.5 text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground'
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleCollapse()
+            }}
+            aria-label={collapsed ? t('teams.expandAll') : t('teams.collapseAll')}
+          >
+            {collapsed ? <ChevronRight className='size-3.5' /> : <ChevronDown className='size-3.5' />}
+          </button>
+        ) : (
+          <span className='inline-block w-4 shrink-0' />
+        )}
         <button
           type='button'
           className='cursor-grab touch-none rounded p-0.5 text-muted-foreground/60 hover:text-foreground active:cursor-grabbing'
@@ -108,16 +143,32 @@ function DraggableTeamRow({
           <Users className='size-4 shrink-0' />
         )}
         <span className='truncate'>{team.name}</span>
-        <Badge variant='outline' className='text-[10px]'>
+        <Badge variant='outline' className='shrink-0 text-[10px]'>
           {team.kind === 'organization'
             ? t('teams.organization')
             : team.kind === 'department'
               ? t('teams.department')
               : t('teams.group')}
         </Badge>
+        {team.leadAccountId && (
+          <Crown
+            className='size-3.5 shrink-0 text-amber-500'
+            aria-label={t('teams.leadLabel')}
+          />
+        )}
+        {scpCount > 0 && (
+          <Badge
+            variant='destructive'
+            className='h-4 shrink-0 gap-0.5 px-1 text-[9px] font-normal'
+            title={t('teams.scpTitle')}
+          >
+            <ShieldBan className='size-2.5' />
+            {t('teams.scpBadge', { count: scpCount })}
+          </Badge>
+        )}
       </div>
       <div className='flex shrink-0 items-center gap-0.5'>
-        <span className='mr-1 text-xs text-muted-foreground'>{team.memberCount}</span>
+        <span className='mr-1 text-xs tabular-nums text-muted-foreground'>{team.memberCount}</span>
         <Button
           size='icon'
           variant='ghost'
@@ -174,6 +225,8 @@ function RootDropZone({ visible }: { visible: boolean }) {
 
 export function TeamTree({
   nodes,
+  collapsedIds,
+  onToggleCollapse,
   selectedTeamId,
   onSelect,
   onEdit,
@@ -218,6 +271,8 @@ export function TeamTree({
           <DraggableTeamRow
             key={node.team.teamId}
             node={node}
+            collapsed={collapsedIds.has(node.team.teamId)}
+            onToggleCollapse={() => onToggleCollapse(node.team.teamId)}
             selected={selectedTeamId === node.team.teamId}
             isDraggingAny={activeTeam !== null}
             onSelect={() => onSelect(node.team.teamId)}

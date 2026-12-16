@@ -1565,6 +1565,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/org/reporting-lines/{accountId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get an employee's direct manager, ancestor reporting chain, primary team, and direct reports */
+        get: operations["adminGetReportingLine"];
+        /** Set an employee's direct manager and/or primary department with cycle and depth guards */
+        put: operations["adminSetReportingLine"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/org/reporting-lines/{accountId}/transfer-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically transfer all direct reports of one manager to a successor manager */
+        post: operations["adminTransferDirectReports"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/preview/failed": {
         parameters: {
             query?: never;
@@ -1777,10 +1812,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List RBAC roles with safe filtering and offset pagination */
+        /** List RBAC roles with inheritance, assignment counts, filtering, and offset pagination */
         get: operations["listRbacRoles"];
         put?: never;
-        /** Create a new RBAC role */
+        /** Create a new RBAC role with optional parent role inheritance */
         post: operations["createRbacRole"];
         delete?: never;
         options?: never;
@@ -1802,8 +1837,25 @@ export interface paths {
         delete: operations["deleteRbacRole"];
         options?: never;
         head?: never;
-        /** Update metadata of a non-built-in RBAC role */
+        /** Update metadata and parent role inheritance of a non-built-in RBAC role */
         patch: operations["updateRbacRole"];
+        trace?: never;
+    };
+    "/api/v1/admin/rbac/roles/{roleId}/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reverse-lookup direct user assignments and team-role bindings referencing a role */
+        get: operations["listRbacRoleAssignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/rbac/roles/{roleId}/permissions": {
@@ -1823,6 +1875,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/rbac/team-bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List RBAC team-to-role bindings with optional teamId/roleId filter and pagination */
+        get: operations["listRbacTeamBindings"];
+        put?: never;
+        /** Bind an RBAC role to a department or team with optional subtree propagation, member-role filter, scope, and expiry */
+        post: operations["createRbacTeamBinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/rbac/team-bindings/{bindingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a team-role binding by bindingId */
+        delete: operations["deleteRbacTeamBinding"];
+        options?: never;
+        head?: never;
+        /** Update properties of an existing team-role binding */
+        patch: operations["updateRbacTeamBinding"];
+        trace?: never;
+    };
+    "/api/v1/admin/rbac/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List built-in RBAC role templates for one-click role creation */
+        get: operations["listRbacRoleTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/rbac/users/bulk-roles": {
         parameters: {
             query?: never;
@@ -1832,7 +1937,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Bulk add, remove, or replace RBAC roles across up to 100 users while protecting caller and last super_admin */
+        /** Bulk add, remove, or replace RBAC roles across multiple users (bounded by security.rbac.maxBulkRoleUsers) */
         post: operations["bulkAssignUserRbacRoles"];
         delete?: never;
         options?: never;
@@ -3001,12 +3106,46 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a leaf team without child teams */
+        /** Delete a leaf team and cascade cleanup orphan RBAC bindings and ACL rules */
         delete: operations["adminDeleteTeam"];
         options?: never;
         head?: never;
-        /** Update a team's metadata or parent department */
+        /** Update a team's metadata, parent department, primary lead, or RBAC permission ceiling */
         patch: operations["adminUpdateTeam"];
+        trace?: never;
+    };
+    "/api/v1/admin/teams/{teamId}/acl-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect direct and ancestor-inherited space/node ACL rules referencing a team or department */
+        get: operations["getTeamAclSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/teams/{teamId}/delete-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect blast-radius impact (child teams, members, RBAC role bindings, ACL rules) before deleting a team */
+        get: operations["adminGetTeamDeleteImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/teams/{teamId}/members/batch": {
@@ -3039,6 +3178,23 @@ export interface paths {
         post?: never;
         /** Remove a team member as an administrator */
         delete: operations["adminRemoveTeamMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/teams/{teamId}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect direct and ancestor-inherited RBAC role bindings for a department or team */
+        get: operations["getTeamEffectiveRbacRoles"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3458,6 +3614,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{uid}/rbac-effective": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Explain an employee's effective RBAC roles, team bindings, role inheritance, Org SCP denials, expired grants, and SoD conflicts */
+        get: operations["explainUserRbacEffective"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{uid}/restore": {
         parameters: {
             query?: never;
@@ -3500,9 +3673,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get assigned RBAC roles for a user by UID */
+        /** Get direct, team-inherited, and effective RBAC roles for a user by UID */
         get: operations["getUserRbacRoles"];
-        /** Replace RBAC roles assigned to a user by UID */
+        /** Replace direct RBAC roles (optionally with scopeKind, scopeTeamId, expiresAt, note) assigned to a user by UID */
         put: operations["setUserRbacRoles"];
         post?: never;
         delete?: never;
@@ -4882,6 +5055,23 @@ export interface paths {
         put?: never;
         /** Record a node view or edit in the authenticated user's recent history */
         post: operations["recordMyRecentNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/reporting-line": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the authenticated user's reporting line, direct manager, primary team, and direct reports */
+        get: operations["getMyReportingLine"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7787,10 +7977,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List members of a team */
+        /** List hydrated members of a team (optionally including descendant teams) */
         get: operations["listTeamMembers"];
         put?: never;
-        /** Add or update a team member as a team owner or manager */
+        /** Add or update a subordinate team member as a team owner or manager (enforces rank dominance and RBAC guard) */
         post: operations["teamManagerUpsertMember"];
         delete?: never;
         options?: never;
@@ -7808,7 +7998,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a member from a team as a team owner or manager */
+        /** Remove a subordinate member from a team as a team owner or manager */
         delete: operations["teamManagerRemoveMember"];
         options?: never;
         head?: never;
@@ -11127,6 +11317,81 @@ export interface operations {
             };
         };
     };
+    adminGetReportingLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Employee reporting line */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminSetReportingLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    managerAccountId?: string;
+                    primaryTeamId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Reporting line updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    adminTransferDirectReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    toManagerAccountId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Direct reports transferred */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Error"];
+        };
+    };
     listAdminPreviewFailed: {
         parameters: {
             query?: {
@@ -11400,7 +11665,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Paginated permission list. Built-in descriptions follow Accept-Language. The query matches permission codes, stored descriptions, and localized built-in descriptions. */
+            /** @description Paginated permission list. Built-in descriptions follow Accept-Language. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11416,7 +11681,16 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    category?: string;
+                    color?: string;
+                    description?: string;
+                };
+            };
+        };
         responses: {
             /** @description Permission created */
             201: {
@@ -11464,7 +11738,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Paginated role list. Built-in descriptions follow Accept-Language. The query matches role names, stored descriptions, and localized built-in descriptions. */
+            /** @description Paginated role list including parentRoleIds, effectivePermissions, assignedUserCount, and assignedTeamCount. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11480,7 +11754,17 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    category?: string;
+                    color?: string;
+                    description?: string;
+                    parentRoleIds?: string[];
+                };
+            };
+        };
         responses: {
             /** @description Role created */
             201: {
@@ -11509,6 +11793,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Role is built-in or inherited by child roles */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     updateRbacRole: {
@@ -11520,7 +11811,17 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    category?: string;
+                    color?: string;
+                    description?: string;
+                    parentRoleIds?: string[];
+                };
+            };
+        };
         responses: {
             /** @description Role updated */
             200: {
@@ -11529,8 +11830,31 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Built-in role is protected or name already exists */
+            /** @description Built-in role is protected, name already exists, or role inheritance forms a cycle */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listRbacRoleAssignments: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                roleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Users and team bindings assigned to the specified role */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11547,9 +11871,162 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    permissions: string[];
+                };
+            };
+        };
         responses: {
             /** @description Role permissions updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listRbacTeamBindings: {
+        parameters: {
+            query?: {
+                teamId?: string;
+                roleId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated team-role bindings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createRbacTeamBinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    teamId: string;
+                    roleId?: string;
+                    roleName?: string;
+                    /** @default true */
+                    includeSubteams?: boolean;
+                    memberRoles?: ("owner" | "manager" | "member")[];
+                    /**
+                     * @default global
+                     * @enum {string}
+                     */
+                    scopeKind?: "global" | "team" | "managed_teams" | "subordinates";
+                    scopeTeamId?: string;
+                    /** Format: date-time */
+                    expiresAt?: string;
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Team-role binding created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Role escalation, delegation superset, or super_admin team binding policy denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Duplicate binding or SoD conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteRbacTeamBinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bindingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Team-role binding deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateRbacTeamBinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bindingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    includeSubteams?: boolean;
+                    memberRoles?: ("owner" | "manager" | "member")[];
+                    /** @enum {string} */
+                    scopeKind?: "global" | "team" | "managed_teams" | "subordinates";
+                    scopeTeamId?: string;
+                    /** Format: date-time */
+                    expiresAt?: string;
+                    clearExpiry?: boolean;
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Team-role binding updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listRbacRoleTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Built-in RBAC role templates */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13825,7 +14302,20 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    slug: string;
+                    name: string;
+                    description?: string;
+                    /** @enum {string} */
+                    kind?: "organization" | "department" | "group";
+                    parentTeamId?: string;
+                    leadAccountId?: string;
+                    deniedRbacPermissions?: string[];
+                };
+            };
+        };
         responses: {
             /** @description Team created */
             201: {
@@ -13901,7 +14391,20 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    slug?: string;
+                    name?: string;
+                    description?: string;
+                    /** @enum {string} */
+                    kind?: "organization" | "department" | "group";
+                    parentTeamId?: string | null;
+                    leadAccountId?: string | null;
+                    deniedRbacPermissions?: string[];
+                };
+            };
+        };
         responses: {
             /** @description Team updated */
             200: {
@@ -13911,6 +14414,47 @@ export interface operations {
                 content?: never;
             };
             409: components["responses"]["Error"];
+        };
+    };
+    getTeamAclSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Direct rules, ancestor-inherited rules, and affected spaceIds for the team */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminGetTeamDeleteImpact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Team deletion impact summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
         };
     };
     adminBatchMutateTeamMembers: {
@@ -13968,6 +14512,26 @@ export interface operations {
         responses: {
             /** @description Team member removed */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTeamEffectiveRbacRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Direct and inherited team-role bindings and anti-escalation protection flag */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14767,6 +15331,29 @@ export interface operations {
             423: components["responses"]["Error"];
         };
     };
+    explainUserRbacEffective: {
+        parameters: {
+            query?: {
+                /** @description Optional permission code to trace allow/deny decision and exact provenance */
+                permission?: string;
+            };
+            header?: never;
+            path: {
+                uid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Detailed RBAC provenance and decision explanation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     adminRestoreUser: {
         parameters: {
             query?: never;
@@ -14842,7 +15429,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description User role summary */
+            /** @description User role summary including direct assignments, inheritedRoles, and effectiveRoles */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14860,10 +15447,39 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    roles?: string[];
+                    assignments?: {
+                        roleName: string;
+                        /** @enum {string} */
+                        scopeKind?: "global" | "team" | "managed_teams" | "subordinates";
+                        scopeTeamId?: string;
+                        /** Format: date-time */
+                        expiresAt?: string;
+                        note?: string;
+                    }[];
+                };
+            };
+        };
         responses: {
             /** @description User roles updated */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Role escalation or delegation superset denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Self-demotion, last super_admin, or SoD conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16796,6 +17412,25 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    getMyReportingLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Employee reporting line */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
         };
     };
     listMyDueReviews: {
@@ -21446,6 +22081,8 @@ export interface operations {
                 q?: string;
                 kind?: "organization" | "department" | "group";
                 parentTeamId?: string;
+                /** @description When true, filter results to teams within the caller's delegated RBAC scope */
+                scoped?: boolean;
                 page?: number;
                 pageSize?: number;
             };
@@ -21489,8 +22126,10 @@ export interface operations {
     listTeamMembers: {
         parameters: {
             query?: {
-                /** @description Optional case-insensitive substring search against member accountId or role */
+                /** @description Optional case-insensitive substring search against name, username, email, UID, accountId, or role */
                 q?: string;
+                /** @description Include members from descendant teams */
+                includeSubteams?: boolean;
                 page?: number;
                 pageSize?: number;
             };
@@ -21502,7 +22141,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Paginated team members */
+            /** @description Paginated hydrated team members */
             200: {
                 headers: {
                     [name: string]: unknown;

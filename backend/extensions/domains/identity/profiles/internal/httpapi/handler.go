@@ -53,10 +53,61 @@ type Handlers struct {
 	BlobRouter objectstore.Router
 	RuntimeCfg runtimecfg.Reader
 	Guard      Guard
+	PermCheck  PlatformPermCheck
 	Responder  transport.Responder
 	Audit      audit.Recorder
 	Admission  admission.Policy
 	Clock      clock.Source
+}
+
+type PermissionScope = struct {
+	Global            bool
+	AllowedTeamIDs    []string
+	AllowedAccountIDs []string
+}
+
+type PlatformPermCheck interface {
+	AllowedPermission(ctx context.Context, principal access.Principal, permission string) (bool, error)
+}
+
+type permissionScopeResolver interface {
+	ResolvePermissionScope(ctx context.Context, principal access.Principal, permission string) (PermissionScope, error)
+}
+
+func (h Handlers) resolveScope(ctx context.Context, p access.Principal, perm string) PermissionScope {
+	if h.PermCheck == nil {
+		return PermissionScope{Global: true}
+	}
+	sr, ok := h.PermCheck.(permissionScopeResolver)
+	if !ok {
+		return PermissionScope{Global: true}
+	}
+	sc, err := sr.ResolvePermissionScope(ctx, p, perm)
+	if err != nil {
+		return PermissionScope{Global: false}
+	}
+	return sc
+}
+
+func profileInScope(prof api.Profile, sc PermissionScope) bool {
+	if sc.Global {
+		return true
+	}
+	for _, id := range sc.AllowedAccountIDs {
+		if id == prof.AccountID {
+			return true
+		}
+	}
+	if len(sc.AllowedTeamIDs) > 0 {
+		for _, tm := range prof.Teams {
+			for _, tid := range sc.AllowedTeamIDs {
+				if tm.TeamID == tid {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -95,9 +146,13 @@ type teamBadgeDTO struct {
 type profileDTO struct {
 	AccountID         string         `json:"accountId"`
 	UID               int64          `json:"uid"`
-	Email             string         `json:"email,omitempty"`
-	Roles             []string       `json:"roles,omitempty"`
-	Username          string         `json:"username"`
+	Email              string         `json:"email,omitempty"`
+	Roles              []string       `json:"roles,omitempty"`
+	InheritedRoles     []string       `json:"inheritedRoles,omitempty"`
+	EffectiveRoles     []string       `json:"effectiveRoles,omitempty"`
+	ManagerAccountID   string         `json:"managerAccountId,omitempty"`
+	PrimaryTeamID      string         `json:"primaryTeamId,omitempty"`
+	Username           string         `json:"username"`
 	Nickname          string         `json:"nickname,omitempty"`
 	Avatar            string         `json:"avatar,omitempty"`
 	JobTitle          string         `json:"jobTitle,omitempty"`
@@ -180,6 +235,10 @@ func toProfileDTO(p api.Profile, includePrivate bool) profileDTO {
 	if includePrivate {
 		dto.Email = p.Email
 		dto.Roles = p.Roles
+		dto.InheritedRoles = p.InheritedRoles
+		dto.EffectiveRoles = p.EffectiveRoles
+		dto.ManagerAccountID = p.ManagerAccountID
+		dto.PrimaryTeamID = p.PrimaryTeamID
 		dto.RestrictionState = p.RestrictionState
 		if p.MutedUntil != nil {
 			dto.MutedUntil = formatMillis(*p.MutedUntil)
@@ -792,7 +851,7 @@ type adminUserReader interface {
 	AdminGetUser(ctx context.Context, uid int64) (api.Profile, error)
 }
 
-func (h Handlers) adminGetUser(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+func (h Handlers) adminGetUser(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	uid, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("uid")), 10, 64)
 	if err != nil || uid <= 0 {
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
@@ -812,10 +871,14 @@ func (h Handlers) adminGetUser(w http.ResponseWriter, r *http.Request, _ access.
 		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
 		return
 	}
+	if sc := h.resolveScope(r.Context(), p, "admin.users.read"); !profileInScope(prof, sc) {
+		h.writeErr(w, r, http.StatusForbidden, "profiles.forbidden")
+		return
+	}
 	h.Responder.OK(w, r, toProfileDTO(prof, true))
 }
 
-func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	pq, fieldErrs := transport.ParseOffsetPage(r.URL.Query(), 20, 100, []string{"uid", "createdAt", "username", "deletedAt", "scheduledPurgeAt"}, "uid", "asc")
 	if len(fieldErrs) > 0 {
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "profiles.invalid_input", nil, fieldErrs...)
@@ -870,6 +933,11 @@ func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, _ acces
 		ms := ts.UTC().UnixMilli()
 		q.CreatedBefore = &ms
 	}
+	if sc := h.resolveScope(r.Context(), p, "admin.users.read"); !sc.Global {
+		q.ScopeRestricted = true
+		q.AllowedTeamIDs = sc.AllowedTeamIDs
+		q.AllowedAccountIDs = sc.AllowedAccountIDs
+	}
 	items, total, err := h.Store.AdminListUsers(r.Context(), q)
 	if err != nil {
 		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
@@ -904,6 +972,15 @@ func (h Handlers) adminPatchProfile(w http.ResponseWriter, r *http.Request, p ac
 	if !valid {
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
 		return
+	}
+	if sc := h.resolveScope(r.Context(), p, "admin.users.write"); !sc.Global {
+		if reader, ok := h.Store.(adminUserReader); ok {
+			target, lookupErr := reader.AdminGetUser(r.Context(), uid)
+			if lookupErr == nil && !profileInScope(target, sc) {
+				h.writeErr(w, r, http.StatusForbidden, "profiles.forbidden")
+				return
+			}
+		}
 	}
 	updated, err := h.Store.AdminUpdateProfile(r.Context(), uid, patch)
 	if err != nil {

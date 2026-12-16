@@ -32,9 +32,14 @@ function resolveLaunchOptions() {
 const testConfig = defineConfig({
   optimizeDeps: {
     include: [
+      '@dnd-kit/core',
+      '@dnd-kit/utilities',
       '@radix-ui/react-popover',
       '@radix-ui/react-checkbox',
       '@radix-ui/react-select',
+      '@radix-ui/react-switch',
+      '@radix-ui/react-tabs',
+      '@radix-ui/react-dialog',
       '@radix-ui/react-dropdown-menu',
       'cmdk',
     ],

@@ -49,15 +49,27 @@ func toRoleData(accepted []string, r api.RoleRecord) RoleData {
 	if perms == nil {
 		perms = []string{}
 	}
+	effPerms := r.EffectivePermissions
+	if effPerms == nil {
+		effPerms = perms
+	}
+	parents := r.ParentRoleIDs
+	if parents == nil {
+		parents = []string{}
+	}
 	return RoleData{
-		RoleID:      r.RoleID,
-		Name:        r.Name,
-		Category:    r.Category,
-		Color:       r.Color,
-		Description: r.Description,
-		Permissions: perms,
-		CreatedAt:   formatMillis(r.CreatedAt),
-		UpdatedAt:   formatMillis(r.EditedAt),
+		RoleID:               r.RoleID,
+		Name:                 r.Name,
+		Category:             r.Category,
+		Color:                r.Color,
+		Description:          r.Description,
+		Permissions:          perms,
+		EffectivePermissions: effPerms,
+		ParentRoleIDs:        parents,
+		AssignedUserCount:    r.AssignedUserCount,
+		AssignedTeamCount:    r.AssignedTeamCount,
+		CreatedAt:            formatMillis(r.CreatedAt),
+		UpdatedAt:            formatMillis(r.EditedAt),
 	}
 }
 

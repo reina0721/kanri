@@ -86,6 +86,10 @@ type Profile struct {
 	UID               int64
 	Email             string
 	Roles             []string
+	InheritedRoles    []string
+	EffectiveRoles    []string
+	ManagerAccountID  string
+	PrimaryTeamID     string
 	Username          string
 	Nickname          string
 	Avatar            string
@@ -144,8 +148,11 @@ type AdminUsersQuery struct {
 	Department      string
 	SortBy          string
 	SortOrder       string
-	CreatedAfter    *int64
-	CreatedBefore   *int64
+	CreatedAfter      *int64
+	CreatedBefore     *int64
+	AllowedTeamIDs    []string
+	AllowedAccountIDs []string
+	ScopeRestricted   bool
 }
 
 type DirectoryQuery struct {

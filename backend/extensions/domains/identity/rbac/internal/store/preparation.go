@@ -85,7 +85,7 @@ func DescriptorWithPermissions(registry *PermissionRegistry) storage.DomainDescr
 		Group:       "identity",
 		DefaultRole: storage.RoleData,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
-		Collections: []string{rbacPaths, rbacRoles, rbacAssignments},
+		Collections: []string{rbacPaths, rbacRoles, rbacAssignments, rbacTeamBindings},
 		Order:       10,
 	}.WithSchemas(Schemas(), func(ctx context.Context, ds datastore.Store) error {
 		if err := ensureBootstrapRoles(ctx, ds); err != nil {

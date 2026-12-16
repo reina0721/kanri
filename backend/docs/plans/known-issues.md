@@ -49,6 +49,7 @@
 | [ISS-031](#iss-031-s3-对象存储强制浏览器跨域直传无同源中继导致-web-端无法上传任何文件) | `P0` | `architecture` / `bug` / `ux` | `backend`, `web`, `console` | `fixed` | 使用 S3 兼容对象存储（RustFS/MinIO/SeaweedFS/R2 等）时，新建在线文档正常，但 Web 端上传任何文件均触发跨域 CORS 预检拦截并报错 `Failed to fetch`；缺失同源流式中继通道、分片 `UploadPart` 代理、动态传输模式策略及 `publicBaseUrl` 接线 |
 | [ISS-032](#iss-032-大文件上传超时与上游策略报错失真图片预览无中文字体及多后缀预览缺失) | `P0` | `architecture` / `bug` / `ux` | `backend`, `web`, `deploy` | `fixed` | 大文件上传完成因 30s 写超时、S3 `http.Client.Timeout` 强杀流、本地二次全量扫描复制及上游 4xx/5xx 笼统报错导致失败并提示失真；无 CJK 字体或幽灵秒传与 `application/octet-stream` MIME 污染导致图片及多后缀文件预览失败 |
 | [ISS-033](#iss-033-wordoffice-预览返回-500-及每次访问实时重算导致服务器卡顿) | `P0` | `architecture` / `bug` / `perf` | `backend`, `web`, `console`, `deploy` | `fixed` | `DocxNativeViewer` 复用会触发服务端 PDF 转换的流链接、已归档 `go-pdf/fpdf` 在含非 BMP 字符或复杂图片时崩溃且恢复中间件未记录崩溃位置；每次翻页/缩放/搜索均实时拆页、烧水印、重解析整个表格与光栅化，导致高 CPU 与明显卡顿 |
+| [ISS-034](#iss-034-sso-登录清空团队成员部门职级越权rbac-更新字段错位及组织删除遗留孤儿权限) | `P0` | `security` / `bug` / `ux` | `backend`, `console` | `fixed` | SSO/LDAP 每次登录误调全量覆盖清空同组其他成员；团队 `manager` 可自提为 `owner` 或移除 `owner`；`rbac.UpdateRole` `ds` 字段名错位导致元数据更新静默丢失且改名未同步镜像；删部门遗留孤儿 ACL/RBAC 规则；Console `/teams` 误标组织类型且裸露账号 UUID |
 
 ---
 
@@ -59,6 +60,27 @@
 ---
 
 ## 已完成清单
+
+### ISS-034 SSO 登录清空团队成员、部门职级越权、RBAC 更新字段错位及组织删除遗留孤儿权限
+
+- **状态**：`fixed`（2026-12-16）
+- **级别**：`P0`（身份同步数据破坏与权限治理安全漏洞）
+- **影响端**：`backend`、`console`
+- **发现日期**：2026-12-16
+- **复现现象**：
+  - `federation` 在每次 OIDC/SAML/LDAP 登录成功时调用 `SyncExternalMembers(ctx, tid, []string{acc.AccountID}, ...)`，导致同部门/同项目组其他已存在成员被静默清空，且传入非法节点类型 `kind: "team"`。
+  - `org/teams` 成员变更接口缺少职级支配校验，团队 `manager` 可将自己或他人提权为 `owner` 甚至移除 `owner`，而上级部门 `owner` 无法管理下级子部门。
+  - `rbac.UpdateRole` 更新了不存在的字段 `"category"`/`"color"`/`"description"`（实际 `ds` 标签为 `"roleType"`/`"roleColor"`/`"roleDescription"`），导致分类、颜色与说明修改静默失效；角色改名未同步 `user_auths.roles` 镜像。
+  - 删除部门后未清理引用该部门的 `acl_rules` 与 `rbac_team_role_bindings`；Console `/teams` 详情头部将 `organization` 误标为 `group`，既有成员直接显示原始 UUID 且仅支持按账号 ID/角色检索。
+- **修复摘要**：
+  - 新增增量幂等方法 `EnsureExternalMember` 与 SCIM 汇报线同步 `SyncReportingManager`，修复 `federation` 登录同步同组成员清空缺陷及 `kind: "group"` 枚举错误。
+  - 在 `org/teams` 落地严格职级支配（`owner > manager > member`）、自上而下祖先管理继承、最后 Owner 保护、部门负责人与 `org_reporting_lines` 汇报线 DAG、Org SCP 权限天花板以及被动 `teams.cleanup@1` 级联清理与删前影响评估（`delete-impact`），并在 `acl` 与 `rbac` 接入清理钩子与 `rbac.team-guard@1` 防提权护栏。
+  - 修复 `rbac.UpdateRole` 持久化字段标签与角色改名跨集合同步，构建基于 `gobwas/glob` 的统一 RBAC 评估引擎（团队角色绑定、角色继承 DAG、四类作用域、Org SCP 显式拒绝优先、SoD 互斥校验、过期清理后台作业与 RBAC Explain 溯源诊断），并全量升级 Console `/teams`、`/rbac`、`/users` 交互与五语词库。
+- **验收标准**：
+  - [x] `TestSSOLoginPreservesPeerMembersAndUsesValidKind` 锁定连续 SSO 登录保留同组成员及 `kind: "group"`。
+  - [x] `org/teams`、`identity/rbac`、`access/acl`、`identity/profiles`、`library/approvals` 全部负向单测、`arch-static`、`surface-check`、`vet` 与 Console 90 项浏览器测试全绿。
+
+---
 
 ### ISS-033 Word/Office 预览返回 500 及每次访问实时重算导致服务器卡顿
 

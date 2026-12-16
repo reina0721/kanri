@@ -29,6 +29,8 @@ export function DeleteImpactCard({ loading, single, bulk, onTransferAssets }: De
   const ownedNodes = single ? (single.domainCounts?.spaces?.ownedNodes ?? 0) : (bulk?.ownedNodes ?? 0)
   const activeShares = single ? (single.domainCounts?.spaces?.activeShares ?? 0) : (bulk?.activeShares ?? 0)
   const teams = single ? (single.domainCounts?.teams?.teamCount ?? 0) : (bulk?.teamMemberships ?? 0)
+  const directReports = single ? (single.domainCounts?.teams?.directReportsCount ?? 0) : 0
+  const leadTeams = single ? (single.domainCounts?.teams?.leadTeamsCount ?? 0) : 0
   const sessions = single ? single.activeSessions : (bulk?.activeSessions ?? 0)
   const pats = single ? (single.domainCounts?.pats?.activePats ?? 0) : (bulk?.activePats ?? 0)
   const syncClients = single ? (single.domainCounts?.sync?.syncClients ?? 0) : (bulk?.syncClients ?? 0)
@@ -45,6 +47,22 @@ export function DeleteImpactCard({ loading, single, bulk, onTransferAssets }: De
     { key: 'nodes', label: t('users.impact.ownedNodes'), value: ownedNodes, warn: ownedNodes > 0 },
     { key: 'shares', label: t('users.impact.activeShares'), value: activeShares, warn: activeShares > 0 },
     { key: 'teams', label: t('users.impact.teams'), value: teams, warn: false },
+    ...(single
+      ? [
+          {
+            key: 'directReports',
+            label: t('users.impact.directReports'),
+            value: directReports,
+            warn: directReports > 0,
+          },
+          {
+            key: 'leadTeams',
+            label: t('users.impact.leadTeams'),
+            value: leadTeams,
+            warn: leadTeams > 0,
+          },
+        ]
+      : []),
     { key: 'sessions', label: t('users.impact.sessions'), value: sessions, warn: false },
     { key: 'pats', label: t('users.impact.pats'), value: pats, warn: false },
     { key: 'sync', label: t('users.impact.syncClients'), value: syncClients, warn: false },

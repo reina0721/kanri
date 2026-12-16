@@ -10,7 +10,35 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/engine"
 )
+
+func toRoleDefs(docs []roleDoc) []engine.RoleDef {
+	defs := make([]engine.RoleDef, 0, len(docs))
+	for _, d := range docs {
+		rid := d.RoleID
+		if rid == "" {
+			rid = d.Name
+		}
+		defs = append(defs, engine.RoleDef{
+			RoleID:        rid,
+			Name:          d.Name,
+			Permissions:   d.Permissions,
+			ParentRoleIDs: d.ParentRoleIDs,
+		})
+	}
+	return defs
+}
+
+func mapDAGErr(err error) error {
+	if errors.Is(err, engine.ErrRoleCycle) {
+		return api.ErrRoleCycle
+	}
+	if errors.Is(err, engine.ErrRoleDepth) {
+		return api.ErrRoleDepth
+	}
+	return err
+}
 
 func (r *RBAC) CreateRole(ctx context.Context, rec api.RoleRecord) (api.RoleRecord, error) {
 	st, err := r.store()
@@ -24,17 +52,36 @@ func (r *RBAC) CreateRole(ctx context.Context, rec api.RoleRecord) (api.RoleReco
 	if perms == nil {
 		perms = []string{}
 	}
+	parents := dedupeStrings(rec.ParentRoleIDs)
+	if parents == nil {
+		parents = []string{}
+	}
+	if len(parents) > 0 {
+		allRoles, err := datastore.FindAll[roleDoc](ctx, st.Collection(rbacRoles), datastore.All(), datastore.WithPrimaryRead())
+		if err != nil {
+			return api.RoleRecord{}, err
+		}
+		for _, rd := range allRoles {
+			if rd.Name == SuperAdminRoleName && slices.Contains(parents, rd.RoleID) {
+				return api.RoleRecord{}, api.ErrBuiltinProtected
+			}
+		}
+		if err := engine.ValidateRoleDAG(toRoleDefs(allRoles), rec.RoleID, parents, r.policy(ctx).MaxRoleInheritanceDepth); err != nil {
+			return api.RoleRecord{}, mapDAGErr(err)
+		}
+	}
 	doc := roleDoc{
-		RoleID:      rec.RoleID,
-		Name:        rec.Name,
-		Category:    rec.Category,
-		Color:       rec.Color,
-		Description: rec.Description,
-		Permissions: perms,
-		Creator:     rec.CreatorID,
-		Editor:      rec.EditorID,
-		Created:     rec.CreatedAt,
-		Edited:      rec.EditedAt,
+		RoleID:        rec.RoleID,
+		Name:          rec.Name,
+		Category:      rec.Category,
+		Color:         rec.Color,
+		Description:   rec.Description,
+		Permissions:   perms,
+		ParentRoleIDs: parents,
+		Creator:       rec.CreatorID,
+		Editor:        rec.EditorID,
+		Created:       rec.CreatedAt,
+		Edited:        rec.EditedAt,
 	}
 	if err := st.Collection(rbacRoles).Insert(ctx, doc); err != nil {
 		if errors.Is(err, datastore.ErrDuplicateKey) {
@@ -46,6 +93,7 @@ func (r *RBAC) CreateRole(ctx context.Context, rec api.RoleRecord) (api.RoleReco
 		r.Cache.InvalidateAll()
 	}
 	rec.Permissions = perms
+	rec.ParentRoleIDs = parents
 	return rec, nil
 }
 
@@ -54,7 +102,12 @@ func (r *RBAC) UpdateRole(ctx context.Context, in api.UpdateRoleInput) (api.Role
 	if err != nil {
 		return api.RoleRecord{}, err
 	}
-	var updated roleDoc
+	var (
+		updated          roleDoc
+		oldName, newName string
+		affectedAccounts []string
+	)
+	pol := r.policy(ctx)
 	err = st.WithinTx(ctx, func(tx context.Context) error {
 		col := st.Collection(rbacRoles)
 		var existing roleDoc
@@ -68,10 +121,10 @@ func (r *RBAC) UpdateRole(ctx context.Context, in api.UpdateRoleInput) (api.Role
 		if existing.Name == SuperAdminRoleName {
 			return api.ErrBuiltinProtected
 		}
+		oldName = existing.Name
 		upd := datastore.NewUpdate().
 			Set("lastEditorUuid", in.ActorID).
 			Set("editDateTime", in.Now)
-		var newName string
 		if in.Name != nil {
 			newName = strings.TrimSpace(*in.Name)
 			if newName == "" || newName == SuperAdminRoleName {
@@ -86,13 +139,46 @@ func (r *RBAC) UpdateRole(ctx context.Context, in api.UpdateRoleInput) (api.Role
 			upd = upd.Set("roleName", newName)
 		}
 		if in.Category != nil {
-			upd = upd.Set("category", strings.TrimSpace(*in.Category))
+			upd = upd.Set("roleType", strings.TrimSpace(*in.Category))
 		}
 		if in.Color != nil {
-			upd = upd.Set("color", strings.TrimSpace(*in.Color))
+			upd = upd.Set("roleColor", strings.TrimSpace(*in.Color))
 		}
 		if in.Description != nil {
-			upd = upd.Set("description", strings.TrimSpace(*in.Description))
+			upd = upd.Set("roleDescription", strings.TrimSpace(*in.Description))
+		}
+		if in.HasParentRoleIDs {
+			cleanParents := dedupeStrings(in.ParentRoleIDs)
+			if cleanParents == nil {
+				cleanParents = []string{}
+			}
+			allRoles, err := datastore.FindAll[roleDoc](tx, col, datastore.All(), datastore.WithPrimaryRead())
+			if err != nil {
+				return err
+			}
+			for _, rd := range allRoles {
+				if rd.Name == SuperAdminRoleName && slices.Contains(cleanParents, rd.RoleID) {
+					return api.ErrBuiltinProtected
+				}
+			}
+			if err := engine.ValidateRoleDAG(toRoleDefs(allRoles), in.RoleID, cleanParents, pol.MaxRoleInheritanceDepth); err != nil {
+				return mapDAGErr(err)
+			}
+			// Enforce delegation superset: non-super_admin cannot inherit permissions they do not hold.
+			if pol.EnforceDelegationSuperset && !in.ActorIsSuperAdmin && in.ActorID != "" && len(cleanParents) > 0 {
+				actorPerms, aErr := r.evalAccountSnapshot(tx, in.ActorID, in.Now)
+				if aErr == nil && !actorPerms.IsSuperAdmin {
+					expanded := engine.ExpandRolePermissions(toRoleDefs(allRoles), pol.MaxRoleInheritanceDepth)
+					for _, pid := range cleanParents {
+						for _, perm := range expanded[pid] {
+							if !engine.MatchAnyPermission(actorPerms.EffectivePerms, perm) {
+								return api.ErrDelegationSuperset
+							}
+						}
+					}
+				}
+			}
+			upd = upd.Set("parentRoleIds", cleanParents)
 		}
 		found, err = col.FindOneAndUpdate(tx, datastore.Eq("roleUuid", in.RoleID), upd, &updated, datastore.WithReturnAfter(true))
 		if err != nil {
@@ -104,11 +190,29 @@ func (r *RBAC) UpdateRole(ctx context.Context, in api.UpdateRoleInput) (api.Role
 		if !found {
 			return api.ErrAbsent
 		}
-		if newName != "" && newName != existing.Name {
+		if newName != "" && newName != oldName {
+			if assignDocs, findErr := datastore.FindAll[roleAssignmentDoc](tx, st.Collection(rbacAssignments), datastore.Eq("roleUuid", in.RoleID), datastore.WithPrimaryRead(), datastore.WithProjection("accountId")); findErr == nil {
+				seen := make(map[string]struct{}, len(assignDocs))
+				for _, a := range assignDocs {
+					if a.AccountID != "" {
+						if _, dup := seen[a.AccountID]; !dup {
+							seen[a.AccountID] = struct{}{}
+							affectedAccounts = append(affectedAccounts, a.AccountID)
+						}
+					}
+				}
+			}
 			if _, err := st.Collection(rbacAssignments).UpdateMany(
 				tx,
 				datastore.Eq("roleUuid", in.RoleID),
 				datastore.NewUpdate().Set("roleName", newName).Set("editDateTime", in.Now),
+			); err != nil {
+				return err
+			}
+			if _, err := st.Collection(rbacTeamBindings).UpdateMany(
+				tx,
+				datastore.Eq("roleUuid", in.RoleID),
+				datastore.NewUpdate().Set("roleName", newName).Set("updatedAt", in.Now),
 			); err != nil {
 				return err
 			}
@@ -117,6 +221,25 @@ func (r *RBAC) UpdateRole(ctx context.Context, in api.UpdateRoleInput) (api.Role
 	})
 	if err != nil {
 		return api.RoleRecord{}, err
+	}
+	// Sync user_auths.roles mirror on role rename so admin user listing & role filter stay consistent.
+	if r.Grants != nil && r.Accounts != nil && newName != "" && newName != oldName {
+		for _, aid := range affectedAccounts {
+			summary, found, lookupErr := r.Accounts.ByAccountID(hotcache.WithFreshReads(ctx), aid)
+			if lookupErr != nil || !found || !slices.Contains(summary.Roles, oldName) {
+				continue
+			}
+			nextRoles := make([]string, 0, len(summary.Roles))
+			for _, rn := range summary.Roles {
+				if rn == oldName {
+					nextRoles = append(nextRoles, newName)
+				} else {
+					nextRoles = append(nextRoles, rn)
+				}
+			}
+			nextRoles = dedupeStrings(nextRoles)
+			_ = r.Grants.SetRoles(ctx, aid, nextRoles, in.Now)
+		}
 	}
 	if r.Cache != nil {
 		r.Cache.InvalidateAll()
@@ -146,6 +269,16 @@ func (r *RBAC) DeleteRole(ctx context.Context, roleID string) error {
 		if existing.Name == SuperAdminRoleName || existing.Name == DefaultUserRoleName {
 			return api.ErrBuiltinProtected
 		}
+		// Prevent deleting a role that is still inherited by child roles.
+		allRoles, err := datastore.FindAll[roleDoc](tx, col, datastore.All(), datastore.WithPrimaryRead())
+		if err != nil {
+			return err
+		}
+		for _, other := range allRoles {
+			if other.RoleID != roleID && slices.Contains(other.ParentRoleIDs, roleID) {
+				return api.ErrRoleInherited
+			}
+		}
 		deletedRoleName = existing.Name
 		if assignDocs, findErr := datastore.FindAll[roleAssignmentDoc](tx, st.Collection(rbacAssignments), datastore.Eq("roleUuid", roleID), datastore.WithPrimaryRead(), datastore.WithProjection("accountId")); findErr == nil {
 			seen := make(map[string]struct{}, len(assignDocs))
@@ -165,7 +298,10 @@ func (r *RBAC) DeleteRole(ctx context.Context, roleID string) error {
 		if deleted == 0 {
 			return api.ErrAbsent
 		}
-		_, err = st.Collection(rbacAssignments).DeleteMany(tx, datastore.Eq("roleUuid", roleID))
+		if _, err := st.Collection(rbacAssignments).DeleteMany(tx, datastore.Eq("roleUuid", roleID)); err != nil {
+			return err
+		}
+		_, err = st.Collection(rbacTeamBindings).DeleteMany(tx, datastore.Eq("roleUuid", roleID))
 		return err
 	})
 	if err != nil {
@@ -189,7 +325,6 @@ func (r *RBAC) DeleteRole(ctx context.Context, roleID string) error {
 			if !slices.Contains(nextRoles, implicitBaseRoleName) {
 				nextRoles = append(nextRoles, implicitBaseRoleName)
 			}
-			// Best-effort mirror scrub; primary assignment rows are already deleted.
 			_ = r.Grants.SetRoles(ctx, aid, nextRoles, now)
 		}
 	}
@@ -207,6 +342,7 @@ func (r *RBAC) SetRolePermissions(ctx context.Context, roleID, actorID string, c
 	if codes == nil {
 		codes = []string{}
 	}
+	pol := r.policy(ctx)
 	var updated roleDoc
 	err = st.WithinTx(ctx, func(tx context.Context) error {
 		col := st.Collection(rbacRoles)
@@ -220,6 +356,21 @@ func (r *RBAC) SetRolePermissions(ctx context.Context, roleID, actorID string, c
 		}
 		if existing.Name == SuperAdminRoleName {
 			return api.ErrBuiltinProtected
+		}
+		// Enforce delegation superset: non-super_admin cannot add permissions they themselves do not hold.
+		if pol.EnforceDelegationSuperset && actorID != "" && r.Accounts != nil {
+			if _, actorFound, lookupErr := r.Accounts.ByAccountID(tx, actorID); lookupErr == nil && actorFound {
+				if actorEval, aErr := r.evalAccountSnapshot(tx, actorID, now); aErr == nil && !actorEval.IsSuperAdmin {
+					for _, c := range codes {
+						if slices.Contains(existing.Permissions, c) {
+							continue
+						}
+						if !engine.MatchAnyPermission(actorEval.EffectivePerms, c) {
+							return api.ErrDelegationSuperset
+						}
+					}
+				}
+			}
 		}
 		if err := lockPermissionCodes(tx, st.Collection(rbacPaths), codes); err != nil {
 			return err

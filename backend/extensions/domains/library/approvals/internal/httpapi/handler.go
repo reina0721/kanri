@@ -180,6 +180,7 @@ func toDTO(req api.Request) map[string]any {
 		stages = append(stages, map[string]any{
 			"index":                st.Index,
 			"name":                 st.Name,
+			"approverMode":         st.ApproverMode,
 			"status":               st.Status,
 			"reviewerAccountIds":   st.ReviewerAccountIDs,
 			"requiredApprovals":    st.RequiredApprovals,
@@ -188,6 +189,7 @@ func toDTO(req api.Request) map[string]any {
 			"slaHours":             st.SLAHours,
 			"dueAt":                fmtTime(st.DueAt),
 			"escalationAccountIds": st.EscalationAccountIDs,
+			"escalateToSuperior":   st.EscalateToSuperior,
 			"escalatedAt":          fmtOptTime(st.EscalatedAt),
 			"escalatedTo":          st.EscalatedTo,
 			"completedAt":          fmtOptTime(st.CompletedAt),
@@ -269,10 +271,12 @@ func parseBoolQuery(raw string) (bool, bool) {
 
 type stageRequest struct {
 	Name                 string   `json:"name,omitempty"`
+	ApproverMode         string   `json:"approverMode,omitempty"`
 	ReviewerAccountIDs   []string `json:"reviewerAccountIds,omitempty"`
 	RequiredApprovals    int      `json:"requiredApprovals,omitempty"`
 	SLAHours             int      `json:"slaHours,omitempty"`
 	EscalationAccountIDs []string `json:"escalationAccountIds,omitempty"`
+	EscalateToSuperior   bool     `json:"escalateToSuperior,omitempty"`
 }
 
 type submitRequest struct {
@@ -344,10 +348,12 @@ func (h Handlers) submit(w http.ResponseWriter, r *http.Request, p access.Princi
 	for _, st := range req.Stages {
 		stages = append(stages, api.StageSpec{
 			Name:                 st.Name,
+			ApproverMode:         st.ApproverMode,
 			ReviewerAccountIDs:   st.ReviewerAccountIDs,
 			RequiredApprovals:    st.RequiredApprovals,
 			SLAHours:             st.SLAHours,
 			EscalationAccountIDs: st.EscalationAccountIDs,
+			EscalateToSuperior:   st.EscalateToSuperior,
 		})
 	}
 	created, err := h.Store.Submit(r.Context(), api.SubmitInput{

@@ -74,17 +74,46 @@ func (h Handlers) scimServiceProviderConfig(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+type scimEnterpriseUserExt struct {
+	Department string `json:"department"`
+	Manager    *struct {
+		Value string `json:"value"`
+	} `json:"manager"`
+}
+
 type scimUserPayload struct {
-	UserName    string `json:"userName"`
-	DisplayName string `json:"displayName"`
-	Active      *bool  `json:"active"`
-	Emails      []struct {
+	UserName       string                 `json:"userName"`
+	DisplayName    string                 `json:"displayName"`
+	Active         *bool                  `json:"active"`
+	EnterpriseUser *scimEnterpriseUserExt `json:"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"`
+	Emails         []struct {
 		Value   string `json:"value"`
 		Primary bool   `json:"primary"`
 	} `json:"emails"`
 	Name struct {
 		Formatted string `json:"formatted"`
 	} `json:"name"`
+}
+
+func (h Handlers) syncSCIMManager(ctx context.Context, accountID, managerRef, actorID string, now int64) {
+	if h.Teams == nil || strings.TrimSpace(accountID) == "" {
+		return
+	}
+	syncer, ok := h.Teams.(interface {
+		SyncReportingManager(ctx context.Context, accountID, managerAccountID, source, actorID string, now int64) error
+	})
+	if !ok {
+		return
+	}
+	mgrID := strings.TrimSpace(managerRef)
+	if mgrID != "" && strings.Contains(mgrID, "@") && h.Accounts != nil {
+		if mgrAcc, found, err := h.Accounts.LookupAccountByEmail(ctx, strings.ToLower(mgrID)); err == nil && found {
+			mgrID = mgrAcc.AccountID
+		} else {
+			return
+		}
+	}
+	_ = syncer.SyncReportingManager(ctx, accountID, mgrID, "scim", actorID, now)
 }
 
 func (p scimUserPayload) resolveEmail() string {
@@ -175,6 +204,9 @@ func (h Handlers) scimCreateUser(w http.ResponseWriter, r *http.Request) {
 		_ = h.offboardAccountAtomic(r.Context(), acc.AccountID, "scim_created_inactive", "scim:"+tok.TokenID)
 		acc.Banned = true
 	}
+	if payload.EnterpriseUser != nil && payload.EnterpriseUser.Manager != nil {
+		h.syncSCIMManager(r.Context(), acc.AccountID, payload.EnterpriseUser.Manager.Value, "scim:"+tok.TokenID, h.now().UnixMilli())
+	}
 	_ = h.Store.AppendSyncLog(r.Context(), api.SyncLog{
 		Source: "scim", Action: "user.provision", Target: email, Status: "ok", Message: "provisioned account " + acc.AccountID, CreatedAt: h.now().UnixMilli(),
 	})
@@ -229,6 +261,9 @@ func (h Handlers) scimPutUser(w http.ResponseWriter, r *http.Request) {
 			acc.Banned = false
 		}
 	}
+	if payload.EnterpriseUser != nil && payload.EnterpriseUser.Manager != nil {
+		h.syncSCIMManager(r.Context(), acc.AccountID, payload.EnterpriseUser.Manager.Value, "scim:"+tok.TokenID, h.now().UnixMilli())
+	}
 	writeSCIM(w, http.StatusOK, scimUserResource(acc))
 }
 
@@ -265,6 +300,23 @@ func (h Handlers) scimPatchUser(w http.ResponseWriter, r *http.Request) {
 			if m, ok := op.Value.(map[string]any); ok {
 				if b, ok := m["active"].(bool); ok {
 					activeVal = &b
+				}
+				if ext, ok := m["urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"].(map[string]any); ok {
+					if mgr, ok := ext["manager"].(map[string]any); ok {
+						if val, ok := mgr["value"].(string); ok {
+							h.syncSCIMManager(r.Context(), acc.AccountID, val, "scim:"+tok.TokenID, h.now().UnixMilli())
+						}
+					}
+				}
+			}
+		} else if strings.HasSuffix(path, "manager") || strings.HasSuffix(path, "manager.value") {
+			if strings.EqualFold(strings.TrimSpace(op.Op), "remove") {
+				h.syncSCIMManager(r.Context(), acc.AccountID, "", "scim:"+tok.TokenID, h.now().UnixMilli())
+			} else if val, ok := op.Value.(string); ok {
+				h.syncSCIMManager(r.Context(), acc.AccountID, val, "scim:"+tok.TokenID, h.now().UnixMilli())
+			} else if m, ok := op.Value.(map[string]any); ok {
+				if val, ok := m["value"].(string); ok {
+					h.syncSCIMManager(r.Context(), acc.AccountID, val, "scim:"+tok.TokenID, h.now().UnixMilli())
 				}
 			}
 		}

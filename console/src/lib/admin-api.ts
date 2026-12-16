@@ -43,6 +43,10 @@ export interface UserProfile {
   uid: number
   email?: string
   roles?: string[]
+  inheritedRoles?: string[]
+  effectiveRoles?: string[]
+  managerAccountId?: string
+  primaryTeamId?: string
   username: string
   nickname?: string
   avatar?: string
@@ -107,6 +111,8 @@ export interface Team {
   kind: TeamKind
   parentTeamId?: string
   ancestorTeamIds: string[]
+  leadAccountId?: string
+  deniedRbacPermissions?: string[]
   memberCount: number
   memberRole?: string
   createdAt: string
@@ -117,8 +123,57 @@ export interface TeamMember {
   teamId: string
   accountId: string
   role: string
+  uid?: number
+  username?: string
+  nickname?: string
+  avatar?: string
+  email?: string
+  jobTitle?: string
+  department?: string
+  sourceTeamId?: string
+  sourceTeamName?: string
   addedBy?: string
   addedAt: string
+}
+
+export interface TeamDeleteImpact {
+  teamId: string
+  teamName: string
+  childTeamCount: number
+  memberCount: number
+  rbacBindingsCount: number
+  aclRuleCount: number
+  domainCounts?: Record<string, number>
+  canDelete: boolean
+  blocks: string[]
+}
+
+export interface TeamACLSummary {
+  teamId: string
+  directRules: ACLRule[]
+  inheritedRules: ACLRule[]
+  spaceIds: string[]
+}
+
+export interface ReportingLine {
+  accountId: string
+  managerAccountId?: string
+  ancestorManagerIds: string[]
+  primaryTeamId?: string
+  updatedBy?: string
+  updatedAt?: string
+}
+
+export interface SubordinateItem {
+  accountId: string
+  managerAccountId?: string
+  primaryTeamId?: string
+  uid?: number
+  username?: string
+  nickname?: string
+  email?: string
+  jobTitle?: string
+  department?: string
 }
 
 export interface Space {
@@ -351,6 +406,8 @@ export interface SyncClient {
   remoteWipeRequestedAt?: number | null
 }
 
+export type RbacScopeKind = 'global' | 'team' | 'managed_teams' | 'subordinates'
+
 export interface RbacRole {
   roleId: string
   name: string
@@ -358,8 +415,170 @@ export interface RbacRole {
   color?: string
   description?: string
   permissions: string[]
+  effectivePermissions?: string[]
+  parentRoleIds?: string[]
+  assignedUserCount?: number
+  assignedTeamCount?: number
   createdAt: string
   updatedAt: string
+}
+
+export interface RbacRoleTemplate {
+  key: string
+  name: string
+  category: string
+  permissions: string[]
+}
+
+export interface UserRoleAssignmentInput {
+  roleName: string
+  scopeKind?: RbacScopeKind
+  scopeTeamId?: string
+  expiresAt?: string | null
+  note?: string
+}
+
+export interface UserRoleAssignment {
+  roleId: string
+  roleName: string
+  scopeKind: RbacScopeKind
+  scopeTeamId?: string
+  expiresAt?: string | null
+  note?: string
+  grantedBy?: string
+  updatedAt?: string
+}
+
+export interface UserRolesDetail {
+  accountId: string
+  uid: number
+  email?: string
+  roleNames: string[]
+  inheritedRoles?: string[]
+  effectiveRoles?: string[]
+  assignments?: UserRoleAssignment[]
+  roles: RbacRole[]
+}
+
+export interface TeamRoleBinding {
+  bindingId: string
+  teamId: string
+  teamName?: string
+  roleId: string
+  roleName: string
+  includeSubteams: boolean
+  memberRoles: string[]
+  scopeKind: RbacScopeKind
+  scopeTeamId?: string
+  expiresAt?: string | null
+  note?: string
+  createdBy?: string
+  createdAt: string
+  updatedAt: string
+  inherited?: boolean
+}
+
+export interface TeamEffectiveRoles {
+  teamId: string
+  teamName?: string
+  directBindings: TeamRoleBinding[]
+  inheritedBindings: TeamRoleBinding[]
+  roleBoundProtected: boolean
+}
+
+export interface RoleUserAssignee {
+  accountId: string
+  uid: number
+  email: string
+  scopeKind: RbacScopeKind
+  scopeTeamId?: string
+  expiresAt?: string | null
+  note?: string
+  updatedAt?: string
+}
+
+export interface RoleAssignments {
+  roleId: string
+  roleName: string
+  users: RoleUserAssignee[]
+  usersTotal: number
+  teamBindings: TeamRoleBinding[]
+  teamsTotal: number
+}
+
+export interface RbacPermissionSource {
+  sourceKind: 'direct' | 'team' | 'role_inherit' | 'builtin' | string
+  roleName: string
+  viaRoleName?: string
+  teamId?: string
+  teamName?: string
+  bindingId?: string
+  scopeKind?: RbacScopeKind | string
+  scopeTeamId?: string
+  expiresAt?: string | null
+}
+
+export interface RbacExplainResult {
+  accountId: string
+  uid: number
+  email?: string
+  isSuperAdmin: boolean
+  directRoles: Array<{
+    roleId: string
+    roleName: string
+    scopeKind: RbacScopeKind | string
+    scopeTeamId?: string
+    expiresAt?: string | null
+    note?: string
+  }>
+  inheritedTeamRoles: Array<{
+    bindingId: string
+    teamId: string
+    teamName?: string
+    roleId: string
+    roleName: string
+    includeSubteams: boolean
+    memberRoles: string[]
+    scopeKind: RbacScopeKind | string
+    scopeTeamId?: string
+    expiresAt?: string | null
+    note?: string
+  }>
+  inheritedRoleChain: Array<{
+    childRoleName: string
+    parentRoleName: string
+  }>
+  effectiveRoleNames: string[]
+  effectivePermissions: Array<{
+    code: string
+    sources: RbacPermissionSource[]
+  }>
+  deniedByOrgCeiling: Array<{
+    teamId: string
+    teamName?: string
+    pattern: string
+    permission: string
+  }>
+  expiredGrants: Array<{
+    kind: string
+    roleName: string
+    teamId?: string
+    teamName?: string
+    expiredAt?: string
+  }>
+  sodConflicts: Array<{
+    roleA: string
+    roleB: string
+  }>
+  targetPermission?: string
+  targetAllowed?: boolean
+  targetSources?: RbacPermissionSource[]
+  targetDeniedBy?: Array<{
+    teamId: string
+    teamName?: string
+    pattern: string
+    permission: string
+  }>
 }
 
 export interface RbacPermission {
@@ -1321,16 +1540,28 @@ export const clearUserRestriction = (uid: number) =>
   })
 
 export const getUserRoles = (uid: number) =>
-  apiRequest<{ accountId: string; uid: number; roleNames: string[]; roles: RbacRole[] }>({
+  apiRequest<UserRolesDetail>({
     method: 'GET',
     url: `/api/v1/admin/users/${uid}/roles`,
   })
 
-export const setUserRoles = (uid: number, roles: string[]) =>
+export const setUserRoles = (
+  uid: number,
+  roles: string[],
+  options?: { assignments?: UserRoleAssignmentInput[]; bearerToken?: string },
+) =>
   apiRequest<unknown>({
     method: 'PUT',
     url: `/api/v1/admin/users/${uid}/roles`,
-    data: { roles },
+    bearerToken: options?.bearerToken || undefined,
+    data: options?.assignments ? { assignments: options.assignments } : { roles },
+  })
+
+export const explainUserRbac = (uid: number, permission?: string) =>
+  apiRequest<RbacExplainResult>({
+    method: 'GET',
+    url: `/api/v1/admin/users/${uid}/rbac-effective`,
+    params: { permission: permission?.trim() || undefined },
   })
 
 interface BulkUserOpFailure {
@@ -1455,6 +1686,8 @@ export const createTeam = (body: {
   description?: string
   kind: TeamKind
   parentTeamId?: string
+  leadAccountId?: string
+  deniedRbacPermissions?: string[]
 }) =>
   apiRequest<Team>({
     method: 'POST',
@@ -1464,12 +1697,67 @@ export const createTeam = (body: {
 
 export const updateTeam = (
   teamId: string,
-  body: { slug?: string; name?: string; description?: string; kind?: TeamKind; parentTeamId?: string },
+  body: {
+    slug?: string
+    name?: string
+    description?: string
+    kind?: TeamKind
+    parentTeamId?: string
+    leadAccountId?: string
+    deniedRbacPermissions?: string[]
+  },
 ) =>
   apiRequest<Team>({
     method: 'PATCH',
     url: `/api/v1/admin/teams/${encodeURIComponent(teamId)}`,
     data: body,
+  })
+
+export const getTeamDeleteImpact = (teamId: string) =>
+  apiRequest<TeamDeleteImpact>({
+    method: 'GET',
+    url: `/api/v1/admin/teams/${encodeURIComponent(teamId)}/delete-impact`,
+  })
+
+export const getTeamACLSummary = (teamId: string) =>
+  apiRequest<TeamACLSummary>({
+    method: 'GET',
+    url: `/api/v1/admin/teams/${encodeURIComponent(teamId)}/acl-summary`,
+  })
+
+export const getUserReportingLine = (accountId: string) =>
+  apiRequest<ReportingLine>({
+    method: 'GET',
+    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/reporting-line`,
+  })
+
+export const setUserReportingLine = (
+  accountId: string,
+  body: { managerAccountId?: string; primaryTeamId?: string },
+) =>
+  apiRequest<ReportingLine>({
+    method: 'PUT',
+    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/reporting-line`,
+    data: body,
+  })
+
+export const listUserSubordinates = async (
+  accountId: string,
+  directOnly = false,
+): Promise<SubordinateItem[]> => {
+  const data = await apiRequest<SubordinateItem[] | { items?: SubordinateItem[] }>({
+    method: 'GET',
+    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/subordinates`,
+    params: directOnly ? { directOnly: 'true' } : undefined,
+  })
+  return unwrapList(data)
+}
+
+export const transferDirectReports = (accountId: string, toManagerAccountId: string) =>
+  apiRequest<{ fromManagerAccountId: string; toManagerAccountId: string; transferredCount: number }>({
+    method: 'POST',
+    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/transfer-reports`,
+    data: { toManagerAccountId },
   })
 
 export const batchMutateTeamMembers = (
@@ -1510,13 +1798,14 @@ export const deleteTeam = (teamId: string) =>
 
 export async function listTeamMembersPaged(
   teamId: string,
-  params?: { q?: string; page?: number; pageSize?: number },
+  params?: { q?: string; includeSubteams?: boolean; page?: number; pageSize?: number },
 ): Promise<{ items: TeamMember[]; page?: PageMeta }> {
   const res = await apiRequestWithMeta<TeamMember[] | { items?: TeamMember[] }>({
     method: 'GET',
     url: `/api/v1/teams/${encodeURIComponent(teamId)}/members`,
     params: {
       q: params?.q || undefined,
+      includeSubteams: params?.includeSubteams ? 'true' : undefined,
       page: params?.page ?? 1,
       pageSize: params?.pageSize ?? 20,
     },
@@ -2059,34 +2348,143 @@ export async function listRbacRolesPaged(params?: {
   return { items: unwrapList(res.data), page: res.page }
 }
 
-export const createRbacRole = (body: { name: string; category?: string; color?: string; description?: string }) =>
+export const createRbacRole = (
+  body: {
+    name: string
+    category?: string
+    color?: string
+    description?: string
+    parentRoleIds?: string[]
+  },
+  bearerToken?: string,
+) =>
   apiRequest<RbacRole>({
     method: 'POST',
     url: '/api/v1/admin/rbac/roles',
+    bearerToken: bearerToken || undefined,
     data: body,
   })
 
 export const updateRbacRole = (
   roleId: string,
-  body: { name?: string; category?: string; color?: string; description?: string },
+  body: {
+    name?: string
+    category?: string
+    color?: string
+    description?: string
+    parentRoleIds?: string[]
+  },
+  bearerToken?: string,
 ) =>
   apiRequest<RbacRole>({
     method: 'PATCH',
     url: `/api/v1/admin/rbac/roles/${encodeURIComponent(roleId)}`,
+    bearerToken: bearerToken || undefined,
     data: body,
   })
 
-export const deleteRbacRole = (roleId: string) =>
+export const deleteRbacRole = (roleId: string, bearerToken?: string) =>
   apiRequest<void>({
     method: 'DELETE',
     url: `/api/v1/admin/rbac/roles/${encodeURIComponent(roleId)}`,
+    bearerToken: bearerToken || undefined,
   })
 
-export const setRolePermissions = (roleId: string, permissions: string[]) =>
+export const setRolePermissions = (roleId: string, permissions: string[], bearerToken?: string) =>
   apiRequest<RbacRole>({
     method: 'PUT',
     url: `/api/v1/admin/rbac/roles/${encodeURIComponent(roleId)}/permissions`,
+    bearerToken: bearerToken || undefined,
     data: { permissions },
+  })
+
+export const listRbacTemplates = () =>
+  apiRequest<RbacRoleTemplate[]>({
+    method: 'GET',
+    url: '/api/v1/admin/rbac/templates',
+  })
+
+export const listRbacRoleAssignments = (
+  roleId: string,
+  params?: { page?: number; pageSize?: number },
+) =>
+  apiRequest<RoleAssignments>({
+    method: 'GET',
+    url: `/api/v1/admin/rbac/roles/${encodeURIComponent(roleId)}/assignments`,
+    params: { page: params?.page ?? 1, pageSize: params?.pageSize ?? 20 },
+  })
+
+export async function listRbacTeamBindingsPaged(params?: {
+  teamId?: string
+  roleId?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: TeamRoleBinding[]; page?: PageMeta }> {
+  const res = await apiRequestWithMeta<TeamRoleBinding[] | { items?: TeamRoleBinding[] }>({
+    method: 'GET',
+    url: '/api/v1/admin/rbac/team-bindings',
+    params: {
+      teamId: params?.teamId || undefined,
+      roleId: params?.roleId || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 50,
+    },
+  })
+  return { items: unwrapList(res.data), page: res.page }
+}
+
+export const createRbacTeamBinding = (
+  body: {
+    teamId: string
+    roleId?: string
+    roleName?: string
+    includeSubteams?: boolean
+    memberRoles?: string[]
+    scopeKind?: RbacScopeKind
+    scopeTeamId?: string
+    expiresAt?: string | null
+    note?: string
+  },
+  bearerToken?: string,
+) =>
+  apiRequest<TeamRoleBinding>({
+    method: 'POST',
+    url: '/api/v1/admin/rbac/team-bindings',
+    bearerToken: bearerToken || undefined,
+    data: body,
+  })
+
+export const updateRbacTeamBinding = (
+  bindingId: string,
+  body: {
+    includeSubteams?: boolean
+    memberRoles?: string[]
+    scopeKind?: RbacScopeKind
+    scopeTeamId?: string
+    expiresAt?: string | null
+    clearExpiry?: boolean
+    note?: string
+  },
+  bearerToken?: string,
+) =>
+  apiRequest<TeamRoleBinding>({
+    method: 'PATCH',
+    url: `/api/v1/admin/rbac/team-bindings/${encodeURIComponent(bindingId)}`,
+    bearerToken: bearerToken || undefined,
+    data: body,
+  })
+
+export const deleteRbacTeamBinding = (bindingId: string, bearerToken?: string) =>
+  apiRequest<void>({
+    method: 'DELETE',
+    url: `/api/v1/admin/rbac/team-bindings/${encodeURIComponent(bindingId)}`,
+    bearerToken: bearerToken || undefined,
+  })
+
+export const getTeamEffectiveRoles = (teamId: string) =>
+  apiRequest<TeamEffectiveRoles>({
+    method: 'GET',
+    url: `/api/v1/admin/teams/${encodeURIComponent(teamId)}/roles`,
   })
 
 export async function listRbacPermissionsPaged(params?: {
@@ -2108,17 +2506,22 @@ export async function listRbacPermissionsPaged(params?: {
   return { items: unwrapList(res.data), page: res.page }
 }
 
-export const createRbacPermission = (body: { code: string; category?: string; description?: string }) =>
+export const createRbacPermission = (
+  body: { code: string; category?: string; description?: string },
+  bearerToken?: string,
+) =>
   apiRequest<RbacPermission>({
     method: 'POST',
     url: '/api/v1/admin/rbac/permissions',
+    bearerToken: bearerToken || undefined,
     data: body,
   })
 
-export const deleteRbacPermission = (permissionId: string) =>
+export const deleteRbacPermission = (permissionId: string, bearerToken?: string) =>
   apiRequest<void>({
     method: 'DELETE',
     url: `/api/v1/admin/rbac/permissions/${encodeURIComponent(permissionId)}`,
+    bearerToken: bearerToken || undefined,
   })
 
 // --- Audit Logs (Bearer-only compliance endpoints) ---

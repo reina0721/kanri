@@ -45,6 +45,7 @@ import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 import { DeleteImpactCard } from './delete-impact-card'
 import { generateCompliantPassword } from './password-utils'
 import { TransferAssetsDialog } from './transfer-assets-dialog'
+import { UserOrgRbacPanel } from './user-org-rbac-panel'
 
 interface UserDetailSheetProps {
   user: adminAPI.UserProfile | null
@@ -1075,6 +1076,8 @@ export function UserDetailSheet({
                 </TabsContent>
 
                 <TabsContent value='access' className='mt-0 space-y-5'>
+                  <UserOrgRbacPanel user={liveUser} onUpdated={refreshDetail} />
+
                   <div className='space-y-2 rounded-lg border p-4'>
                     <div className='flex items-center justify-between gap-2'>
                       <div className='flex items-center gap-2 text-sm font-semibold'>

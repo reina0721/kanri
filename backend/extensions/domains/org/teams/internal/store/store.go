@@ -19,13 +19,14 @@ import (
 )
 
 const (
-	OwnerID                   = "domains.teams"
-	colTeams                  = "org_teams"
-	colTeamMembers            = "org_team_members"
-	colTeamState              = "org_team_state"
-	epochDocID                = "membership_epoch"
-	cacheTTL                  = 30 * time.Second
-	membershipInvalidChannel  = "teams:membership-invalidated"
+	OwnerID                  = "domains.teams"
+	colTeams                 = "org_teams"
+	colTeamMembers           = "org_team_members"
+	colTeamState             = "org_team_state"
+	colReportingLines        = "org_reporting_lines"
+	epochDocID               = "membership_epoch"
+	cacheTTL                 = 30 * time.Second
+	membershipInvalidChannel = "teams:membership-invalidated"
 )
 
 type membershipInvalidMsg struct {
@@ -34,19 +35,30 @@ type membershipInvalidMsg struct {
 }
 
 type teamDoc struct {
-	TeamID          string   `ds:"teamId"`
-	Slug            string   `ds:"slug"`
-	Name            string   `ds:"name"`
-	Description     string   `ds:"description,omitempty"`
-	Kind            string   `ds:"kind"`
-	ParentTeamID    string   `ds:"parentTeamId"`
-	AncestorTeamIDs []string `ds:"ancestorTeamIds"`
-	MemberCount     int64    `ds:"memberCount"`
-	ExternalID      string   `ds:"externalId,omitempty"`
-	Source          string   `ds:"source,omitempty"`
-	CreatedBy       string   `ds:"createdBy"`
-	CreatedAt       int64    `ds:"createdAt"`
-	UpdatedAt       int64    `ds:"updatedAt"`
+	TeamID                string   `ds:"teamId"`
+	Slug                  string   `ds:"slug"`
+	Name                  string   `ds:"name"`
+	Description           string   `ds:"description,omitempty"`
+	Kind                  string   `ds:"kind"`
+	ParentTeamID          string   `ds:"parentTeamId"`
+	AncestorTeamIDs       []string `ds:"ancestorTeamIds"`
+	LeadAccountID         string   `ds:"leadAccountId,omitempty"`
+	DeniedRBACPermissions []string `ds:"deniedRbacPermissions,omitempty"`
+	MemberCount           int64    `ds:"memberCount"`
+	ExternalID            string   `ds:"externalId,omitempty"`
+	Source                string   `ds:"source,omitempty"`
+	CreatedBy             string   `ds:"createdBy"`
+	CreatedAt             int64    `ds:"createdAt"`
+	UpdatedAt             int64    `ds:"updatedAt"`
+}
+
+type reportingLineDoc struct {
+	AccountID          string   `ds:"accountId"`
+	ManagerAccountID   string   `ds:"managerAccountId,omitempty"`
+	AncestorManagerIDs []string `ds:"ancestorManagerIds"`
+	PrimaryTeamID      string   `ds:"primaryTeamId,omitempty"`
+	UpdatedBy          string   `ds:"updatedBy,omitempty"`
+	UpdatedAt          int64    `ds:"updatedAt"`
 }
 
 type memberDoc struct {
@@ -72,18 +84,24 @@ func toTeam(d teamDoc) api.Team {
 	if anc == nil {
 		anc = []string{}
 	}
+	denied := d.DeniedRBACPermissions
+	if denied == nil {
+		denied = []string{}
+	}
 	return api.Team{
-		TeamID:          d.TeamID,
-		Slug:            d.Slug,
-		Name:            d.Name,
-		Description:     d.Description,
-		Kind:            d.Kind,
-		ParentTeamID:    d.ParentTeamID,
-		AncestorTeamIDs: anc,
-		MemberCount:     d.MemberCount,
-		CreatedBy:       d.CreatedBy,
-		CreatedAt:       d.CreatedAt,
-		UpdatedAt:       d.UpdatedAt,
+		TeamID:                d.TeamID,
+		Slug:                  d.Slug,
+		Name:                  d.Name,
+		Description:           d.Description,
+		Kind:                  d.Kind,
+		ParentTeamID:          d.ParentTeamID,
+		AncestorTeamIDs:       anc,
+		LeadAccountID:         d.LeadAccountID,
+		DeniedRBACPermissions: denied,
+		MemberCount:           d.MemberCount,
+		CreatedBy:             d.CreatedBy,
+		CreatedAt:             d.CreatedAt,
+		UpdatedAt:             d.UpdatedAt,
 	}
 }
 
@@ -97,6 +115,7 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "slug_unique", Keys: []datastore.IndexKey{{Field: "slug"}}, Unique: true},
 				{Name: "parent_name", Keys: []datastore.IndexKey{{Field: "parentTeamId"}, {Field: "name"}}},
 				{Name: "ancestor_team_ids", Keys: []datastore.IndexKey{{Field: "ancestorTeamIds"}}, Multikey: true},
+				{Name: "lead_account_id", Keys: []datastore.IndexKey{{Field: "leadAccountId"}}},
 			},
 		},
 		{
@@ -104,6 +123,15 @@ func Schemas() []datastore.SchemaSpec {
 			Indexes: []datastore.IndexSpec{
 				{Name: "team_account_unique", Keys: []datastore.IndexKey{{Field: "teamId"}, {Field: "accountId"}}, Unique: true},
 				{Name: "account_team", Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "teamId"}}},
+			},
+		},
+		{
+			Collection: colReportingLines,
+			Indexes: []datastore.IndexSpec{
+				{Name: "reporting_account_unique", Keys: []datastore.IndexKey{{Field: "accountId"}}, Unique: true},
+				{Name: "reporting_manager_idx", Keys: []datastore.IndexKey{{Field: "managerAccountId"}}},
+				{Name: "reporting_ancestors_multikey", Keys: []datastore.IndexKey{{Field: "ancestorManagerIds"}}, Multikey: true},
+				{Name: "reporting_primary_team_idx", Keys: []datastore.IndexKey{{Field: "primaryTeamId"}}},
 			},
 		},
 		{
@@ -119,7 +147,7 @@ func Descriptor() storage.DomainDescriptor {
 		Group:       "org",
 		DefaultRole: storage.RoleData,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
-		Collections: []string{colTeams, colTeamMembers, colTeamState},
+		Collections: []string{colTeams, colTeamMembers, colReportingLines, colTeamState},
 		Order:       40,
 	}.WithSchemas(Schemas(), nil)
 }
@@ -274,6 +302,11 @@ func (s *Store) CreateTeam(ctx context.Context, in api.CreateTeamInput) (api.Tea
 	if !teams.ValidSlug(slug) || !teams.ValidName(name) || !teams.ValidDescription(desc) || !teams.ValidKind(kind) {
 		return api.Team{}, api.ErrInvalidInput
 	}
+	deniedPerms, ok := teams.NormalizeDeniedPermissions(in.DeniedRBACPermissions)
+	if !ok {
+		return api.Team{}, api.ErrInvalidInput
+	}
+	leadAccountID := strings.TrimSpace(in.LeadAccountID)
 	id, err := teams.NewID(time.UnixMilli(in.Now))
 	if err != nil {
 		return api.Team{}, err
@@ -299,24 +332,44 @@ func (s *Store) CreateTeam(ctx context.Context, in api.CreateTeamInput) (api.Tea
 			ancestors = append(ancestors, parent.AncestorTeamIDs...)
 			ancestors = append(ancestors, parent.TeamID)
 		}
+		if in.MaxDepth > 0 && len(ancestors)+1 > in.MaxDepth {
+			return api.ErrHierarchyDepth
+		}
+		memberCount := int64(0)
+		if leadAccountID != "" {
+			memberCount = 1
+		}
 		doc := teamDoc{
-			TeamID:          id,
-			Slug:            slug,
-			Name:            name,
-			Description:     desc,
-			Kind:            kind,
-			ParentTeamID:    parentID,
-			AncestorTeamIDs: ancestors,
-			MemberCount:     0,
-			CreatedBy:       in.ActorID,
-			CreatedAt:       in.Now,
-			UpdatedAt:       in.Now,
+			TeamID:                id,
+			Slug:                  slug,
+			Name:                  name,
+			Description:           desc,
+			Kind:                  kind,
+			ParentTeamID:          parentID,
+			AncestorTeamIDs:       ancestors,
+			LeadAccountID:         leadAccountID,
+			DeniedRBACPermissions: deniedPerms,
+			MemberCount:           memberCount,
+			CreatedBy:             in.ActorID,
+			CreatedAt:             in.Now,
+			UpdatedAt:             in.Now,
 		}
 		if err := teamsCol.Insert(txCtx, doc); err != nil {
 			if errors.Is(err, datastore.ErrDuplicateKey) {
 				return api.ErrSlugTaken
 			}
 			return err
+		}
+		if leadAccountID != "" {
+			if err := st.Collection(colTeamMembers).Insert(txCtx, memberDoc{
+				TeamID:    id,
+				AccountID: leadAccountID,
+				Role:      api.RoleOwner,
+				AddedBy:   in.ActorID,
+				AddedAt:   in.Now,
+			}); err != nil {
+				return err
+			}
 		}
 		if err := s.bumpEpoch(txCtx, st); err != nil {
 			return err
@@ -457,8 +510,29 @@ func (s *Store) UpdateTeam(ctx context.Context, in api.UpdateTeamInput) (api.Tea
 			}
 			upd = upd.Set("kind", *in.Kind)
 		}
+		var newLeadID string
+		setLead := false
+		if in.ClearLead {
+			upd = upd.Set("leadAccountId", "")
+		} else if in.LeadAccountID != nil {
+			newLeadID = strings.TrimSpace(*in.LeadAccountID)
+			upd = upd.Set("leadAccountId", newLeadID)
+			if newLeadID != "" {
+				setLead = true
+			}
+		}
+		ceilingChanged := false
+		if in.HasDeniedRBACPermissions {
+			normDenied, ok := teams.NormalizeDeniedPermissions(in.DeniedRBACPermissions)
+			if !ok {
+				return api.ErrInvalidInput
+			}
+			upd = upd.Set("deniedRbacPermissions", normDenied)
+			ceilingChanged = true
+		}
 		reparent := in.ClearParent || in.ParentTeamID != nil
 		var newAncestors []string
+		var descendants []teamDoc
 		if reparent {
 			newParentID := ""
 			if !in.ClearParent && in.ParentTeamID != nil {
@@ -483,6 +557,29 @@ func (s *Store) UpdateTeam(ctx context.Context, in api.UpdateTeamInput) (api.Tea
 				newAncestors = append(newAncestors, parent.AncestorTeamIDs...)
 				newAncestors = append(newAncestors, parent.TeamID)
 			}
+			descendants, err = datastore.FindAll[teamDoc](
+				txCtx,
+				teamsCol,
+				datastore.ArrayContains("ancestorTeamIds", current.TeamID),
+				datastore.WithPrimaryRead(),
+			)
+			if err != nil {
+				return err
+			}
+			if in.MaxDepth > 0 {
+				if len(newAncestors)+1 > in.MaxDepth {
+					return api.ErrHierarchyDepth
+				}
+				for _, d := range descendants {
+					idx := slices.Index(d.AncestorTeamIDs, current.TeamID)
+					if idx < 0 {
+						continue
+					}
+					if len(newAncestors)+(len(d.AncestorTeamIDs)-idx)+1 > in.MaxDepth {
+						return api.ErrHierarchyDepth
+					}
+				}
+			}
 			upd = upd.Set("parentTeamId", newParentID).Set("ancestorTeamIds", newAncestors)
 		}
 		found, err = teamsCol.FindOneAndUpdate(
@@ -501,17 +598,30 @@ func (s *Store) UpdateTeam(ctx context.Context, in api.UpdateTeamInput) (api.Tea
 		if !found {
 			return api.ErrNotFound
 		}
+		if setLead {
+			membersCol := st.Collection(colTeamMembers)
+			mFilter := datastore.And(datastore.Eq("teamId", in.TeamID), datastore.Eq("accountId", newLeadID))
+			matched, mErr := membersCol.UpdateOne(txCtx, mFilter, datastore.NewUpdate().Set("role", api.RoleOwner))
+			if mErr != nil {
+				return mErr
+			}
+			if matched == 0 {
+				if mErr := membersCol.Insert(txCtx, memberDoc{
+					TeamID:    in.TeamID,
+					AccountID: newLeadID,
+					Role:      api.RoleOwner,
+					AddedAt:   in.Now,
+				}); mErr != nil {
+					return mErr
+				}
+				if _, mErr := teamsCol.UpdateOne(txCtx, datastore.Eq("teamId", in.TeamID), datastore.NewUpdate().Inc("memberCount", int64(1))); mErr != nil {
+					return mErr
+				}
+				updated.MemberCount++
+			}
+		}
 		if reparent {
 			// Cascade ancestor chain updates to all descendant teams.
-			descendants, err := datastore.FindAll[teamDoc](
-				txCtx,
-				teamsCol,
-				datastore.ArrayContains("ancestorTeamIds", current.TeamID),
-				datastore.WithPrimaryRead(),
-			)
-			if err != nil {
-				return err
-			}
 			for _, d := range descendants {
 				idx := slices.Index(d.AncestorTeamIDs, current.TeamID)
 				if idx < 0 {
@@ -529,6 +639,8 @@ func (s *Store) UpdateTeam(ctx context.Context, in api.UpdateTeamInput) (api.Tea
 					return err
 				}
 			}
+		}
+		if reparent || ceilingChanged || setLead || in.ClearLead {
 			if err := s.bumpEpoch(txCtx, st); err != nil {
 				return err
 			}
@@ -1125,6 +1237,7 @@ func (s *Store) CleanupAccount(ctx context.Context, accountID string, now int64)
 	if err != nil {
 		return err
 	}
+	changed := false
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		membersCol := st.Collection(colTeamMembers)
 		rows, err := datastore.FindAll[struct {
@@ -1145,21 +1258,42 @@ func (s *Store) CleanupAccount(ctx context.Context, accountID string, now int64)
 				teamIDs = append(teamIDs, row.TeamID)
 			}
 		}
-		if len(teamIDs) == 0 {
-			return nil
+		if len(teamIDs) > 0 {
+			if _, err := membersCol.DeleteMany(txCtx, datastore.Eq("accountId", accountID)); err != nil {
+				return err
+			}
+			for _, tid := range teamIDs {
+				_ = s.decrementMemberCount(txCtx, st, tid, now)
+			}
+			changed = true
 		}
-		if _, err := membersCol.DeleteMany(txCtx, datastore.Eq("accountId", accountID)); err != nil {
-			return err
+		// Clear leadAccountId on any teams led by this account.
+		if matched, lErr := st.Collection(colTeams).UpdateMany(
+			txCtx,
+			datastore.Eq("leadAccountId", accountID),
+			datastore.NewUpdate().Set("leadAccountId", "").Set("updatedAt", now),
+		); lErr == nil && matched > 0 {
+			changed = true
 		}
-		for _, tid := range teamIDs {
-			_ = s.decrementMemberCount(txCtx, st, tid, now)
+		// Reassign direct reports to the departing manager's manager (or clear) and remove own reporting record.
+		rlChanged, rlErr := s.cleanupAccountReportingLineTx(txCtx, st, accountID, now)
+		if rlErr != nil {
+			return rlErr
 		}
-		return s.bumpEpoch(txCtx, st)
+		if rlChanged {
+			changed = true
+		}
+		if changed {
+			return s.bumpEpoch(txCtx, st)
+		}
+		return nil
 	})
 	if err != nil {
 		return err
 	}
-	s.invalidateCache(accountID)
+	if changed {
+		s.invalidateCache("")
+	}
 	return nil
 }
 

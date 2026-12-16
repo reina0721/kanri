@@ -531,7 +531,7 @@ func (h Handlers) provisionAndIssueSession(ctx context.Context, cfg cfgpkg.Setti
 			if g == "" {
 				continue
 			}
-			kind := "team"
+			kind := "group"
 			if g == dept {
 				kind = "department"
 			}
@@ -543,7 +543,11 @@ func (h Handlers) provisionAndIssueSession(ctx context.Context, cfg cfgpkg.Setti
 				ActorID:    acc.AccountID,
 				Now:        nowMs,
 			}); terr == nil && tid != "" {
-				_ = h.Teams.SyncExternalMembers(ctx, tid, []string{acc.AccountID}, acc.AccountID, nowMs)
+				if ens, ok := h.Teams.(interface {
+					EnsureExternalMember(ctx context.Context, teamID, accountID, role, source, actorID string, now int64) error
+				}); ok {
+					_ = ens.EnsureExternalMember(ctx, tid, acc.AccountID, "member", p.Kind, acc.AccountID, nowMs)
+				}
 			}
 		}
 	}

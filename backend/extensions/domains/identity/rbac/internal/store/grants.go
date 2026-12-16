@@ -5,10 +5,10 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/engine"
 )
 
 const implicitBaseRoleName = DefaultUserRoleName
@@ -90,7 +90,7 @@ func lockAndFetchRoles(ctx context.Context, col datastore.Collection, roleNames 
 	return docs, nil
 }
 
-func replaceRoleAssignments(ctx context.Context, st datastore.Store, accountID string, roles []roleDoc, now int64) ([]roleAssignmentDoc, error) {
+func replaceRoleAssignments(ctx context.Context, st datastore.Store, accountID string, roles []roleDoc, metaByName map[string]api.UserRoleAssignmentInput, grantedBy string, now int64) ([]roleAssignmentDoc, error) {
 	assignCol := st.Collection(rbacAssignments)
 	prev, err := datastore.FindAll[roleAssignmentDoc](ctx, assignCol, datastore.Eq("accountId", accountID), datastore.WithPrimaryRead())
 	if err != nil {
@@ -102,12 +102,25 @@ func replaceRoleAssignments(ctx context.Context, st datastore.Store, accountID s
 	if len(roles) > 0 {
 		batch := make([]any, 0, len(roles))
 		for _, role := range roles {
-			batch = append(batch, roleAssignmentDoc{
+			doc := roleAssignmentDoc{
 				AccountID: accountID,
 				RoleUUID:  role.RoleID,
 				RoleName:  role.Name,
+				ScopeKind: engine.ScopeGlobal,
+				GrantedBy: grantedBy,
 				UpdatedAt: now,
-			})
+			}
+			if m, ok := metaByName[role.Name]; ok {
+				sk := engine.NormalizeScopeKind(m.ScopeKind)
+				if sk == "" {
+					sk = engine.ScopeGlobal
+				}
+				doc.ScopeKind = sk
+				doc.ScopeTeamID = strings.TrimSpace(m.ScopeTeamID)
+				doc.ExpiresAt = m.ExpiresAt
+				doc.Note = strings.TrimSpace(m.Note)
+			}
+			batch = append(batch, doc)
 		}
 		if err := datastore.InsertBatch(ctx, st, rbacAssignments, batch); err != nil {
 			return prev, err
@@ -133,7 +146,7 @@ func restoreRoleAssignments(ctx context.Context, st datastore.Store, accountID s
 	})
 }
 
-func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now int64) error {
+func (r *RBAC) setUserRolesInternal(ctx context.Context, uid int64, roles []string, metaByName map[string]api.UserRoleAssignmentInput, grantedBy string, now int64) error {
 	if r.Accounts == nil {
 		return errors.New("account directory unavailable")
 	}
@@ -159,7 +172,7 @@ func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now 
 		if err != nil {
 			return nil, err
 		}
-		return replaceRoleAssignments(tx, st, summary.AccountID, roleDocs, now)
+		return replaceRoleAssignments(tx, st, summary.AccountID, roleDocs, metaByName, grantedBy, now)
 	}
 
 	if r.Router != nil && r.Grants != nil {
@@ -205,8 +218,12 @@ func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now 
 	return nil
 }
 
-// SetUserRolesGuarded enforces privilege-escalation, self-demotion, and last-super_admin
-// invariants before delegating to SetUserRoles.
+func (r *RBAC) SetUserRoles(ctx context.Context, uid int64, roles []string, now int64) error {
+	return r.setUserRolesInternal(ctx, uid, roles, nil, "", now)
+}
+
+// SetUserRolesGuarded enforces privilege-escalation, self-demotion, last-super_admin,
+// delegation superset, scope validation, and SoD invariants before committing assignments.
 func (r *RBAC) SetUserRolesGuarded(ctx context.Context, in api.SetUserRolesGuardedInput) error {
 	if r.Accounts == nil {
 		return errors.New("account directory unavailable")
@@ -226,7 +243,37 @@ func (r *RBAC) SetUserRolesGuarded(ctx context.Context, in api.SetUserRolesGuard
 	if err != nil {
 		return err
 	}
-	nextRoles := dedupeStrings(in.Roles)
+
+	metaByName := make(map[string]api.UserRoleAssignmentInput, len(in.Assignments))
+	requested := append([]string(nil), in.Roles...)
+	for _, a := range in.Assignments {
+		rn := strings.TrimSpace(a.RoleName)
+		if rn == "" {
+			continue
+		}
+		sk := engine.NormalizeScopeKind(a.ScopeKind)
+		if sk == "" {
+			return api.ErrInvalidScope
+		}
+		if sk == engine.ScopeTeam && strings.TrimSpace(a.ScopeTeamID) == "" {
+			return api.ErrInvalidScope
+		}
+		if sk == engine.ScopeTeam && r.Teams != nil {
+			if sums, tErr := r.Teams.BatchTeamSummaries(ctx, []string{strings.TrimSpace(a.ScopeTeamID)}); tErr == nil {
+				if _, ok := sums[strings.TrimSpace(a.ScopeTeamID)]; !ok {
+					return api.ErrTeamNotFound
+				}
+			}
+		}
+		a.RoleName = rn
+		a.ScopeKind = sk
+		metaByName[rn] = a
+		if !slices.Contains(requested, rn) {
+			requested = append(requested, rn)
+		}
+	}
+
+	nextRoles := dedupeStrings(requested)
 	if len(nextRoles) == 0 {
 		nextRoles = []string{implicitBaseRoleName}
 	}
@@ -262,7 +309,51 @@ func (r *RBAC) SetUserRolesGuarded(ctx context.Context, in api.SetUserRolesGuard
 			return api.ErrLastSuperAdmin
 		}
 	}
-	return r.SetUserRoles(ctx, in.TargetUID, nextRoles, in.Now)
+
+	pol := r.policy(ctx)
+	// Delegation superset check: non-super_admin cannot grant roles carrying permissions they do not possess.
+	if pol.EnforceDelegationSuperset && !in.ActorIsSuperAdmin && in.ActorAccountID != "" {
+		actorEval, aErr := r.evalAccountSnapshot(ctx, in.ActorAccountID, in.Now)
+		if aErr == nil && !actorEval.IsSuperAdmin {
+			allRoles, rErr := datastore.FindAll[roleDoc](ctx, st.Collection(rbacRoles), datastore.All(), datastore.WithPrimaryRead())
+			if rErr == nil {
+				expanded := engine.ExpandRolePermissions(toRoleDefs(allRoles), pol.MaxRoleInheritanceDepth)
+				byName := make(map[string]roleDoc, len(allRoles))
+				for _, rd := range allRoles {
+					byName[rd.Name] = rd
+				}
+				for _, rn := range nextRoles {
+					if slices.Contains(curRoles, rn) {
+						continue
+					}
+					if rd, ok := byName[rn]; ok {
+						for _, perm := range expanded[rd.RoleID] {
+							if !engine.MatchAnyPermission(actorEval.EffectivePerms, perm) {
+								return api.ErrDelegationSuperset
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Separation of Duties (SoD) enforcement when mode == "block".
+	if pol.SoDEnforcementMode == "block" && len(pol.MutuallyExclusiveRolePairs) > 0 {
+		combined := append([]string(nil), nextRoles...)
+		if ev, eErr := r.evalAccountSnapshot(ctx, summary.AccountID, in.Now); eErr == nil {
+			for _, ir := range ev.InheritedTeamRoles {
+				if !slices.Contains(combined, ir.RoleName) {
+					combined = append(combined, ir.RoleName)
+				}
+			}
+		}
+		if len(engine.CheckSoDConflicts(combined, pol.MutuallyExclusiveRolePairs)) > 0 {
+			return api.ErrSoDConflict
+		}
+	}
+
+	return r.setUserRolesInternal(ctx, in.TargetUID, nextRoles, metaByName, in.ActorAccountID, in.Now)
 }
 
 func (r *RBAC) GetUserRoles(ctx context.Context, uid int64) (api.UserRolesRecord, error) {
@@ -280,21 +371,66 @@ func (r *RBAC) GetUserRoles(ctx context.Context, uid int64) (api.UserRolesRecord
 	if !found {
 		return api.UserRolesRecord{}, api.ErrAbsent
 	}
-	roleNames, err := resolveEffectiveRoleNames(ctx, st, summary.AccountID, summary.Roles)
+	assignDocs, err := datastore.FindAll[roleAssignmentDoc](
+		ctx,
+		st.Collection(rbacAssignments),
+		datastore.Eq("accountId", summary.AccountID),
+		datastore.WithPrimaryRead(),
+	)
 	if err != nil {
 		return api.UserRolesRecord{}, err
 	}
-	out := api.UserRolesRecord{
-		AccountID: summary.AccountID,
-		UID:       summary.UID,
-		Email:     summary.Email,
-		RoleNames: roleNames,
-		Roles:     []api.RoleRecord{},
+	roleNames := make([]string, 0, len(assignDocs))
+	assignments := make([]api.UserRoleAssignmentRecord, 0, len(assignDocs))
+	for _, a := range assignDocs {
+		if a.RoleName != "" {
+			roleNames = append(roleNames, a.RoleName)
+		}
+		sk := engine.NormalizeScopeKind(a.ScopeKind)
+		if sk == "" {
+			sk = engine.ScopeGlobal
+		}
+		assignments = append(assignments, api.UserRoleAssignmentRecord{
+			AccountID:   a.AccountID,
+			RoleID:      a.RoleUUID,
+			RoleName:    a.RoleName,
+			ScopeKind:   sk,
+			ScopeTeamID: a.ScopeTeamID,
+			ExpiresAt:   a.ExpiresAt,
+			Note:        a.Note,
+			GrantedBy:   a.GrantedBy,
+			UpdatedAt:   a.UpdatedAt,
+		})
 	}
 	if len(roleNames) == 0 {
+		roleNames = append([]string{}, summary.Roles...)
+	}
+
+	evalOut, _, _, err := runEngineForAccount(ctx, st, r.Accounts, r.Teams, r.policy(ctx), summary.AccountID, r.nowMillis())
+	if err != nil {
+		return api.UserRolesRecord{}, err
+	}
+	inheritedRoles := make([]string, 0, len(evalOut.InheritedTeamRoles))
+	for _, tr := range evalOut.InheritedTeamRoles {
+		if !slices.Contains(inheritedRoles, tr.RoleName) {
+			inheritedRoles = append(inheritedRoles, tr.RoleName)
+		}
+	}
+
+	out := api.UserRolesRecord{
+		AccountID:      summary.AccountID,
+		UID:            summary.UID,
+		Email:          summary.Email,
+		RoleNames:      roleNames,
+		InheritedRoles: inheritedRoles,
+		EffectiveRoles: evalOut.EffectiveRoleNames,
+		Assignments:    assignments,
+		Roles:          []api.RoleRecord{},
+	}
+	if len(evalOut.EffectiveRoleNames) == 0 {
 		return out, nil
 	}
-	docs, err := datastore.FindAll[roleDoc](ctx, st.Collection(rbacRoles), datastore.In("roleName", roleNames...), datastore.WithPrimaryRead())
+	docs, err := datastore.FindAll[roleDoc](ctx, st.Collection(rbacRoles), datastore.In("roleName", evalOut.EffectiveRoleNames...), datastore.WithPrimaryRead())
 	if err != nil {
 		return api.UserRolesRecord{}, err
 	}
@@ -312,64 +448,32 @@ func (r *RBAC) GetAccountEffectivePermissions(ctx context.Context, accountID str
 	if err != nil {
 		return api.EffectivePermissionsRecord{}, err
 	}
-	var roleNames []string
-	var roleErr error
-	var reads sync.WaitGroup
-	readAssignments := func() {
-		roleNames, roleErr = assignedRoleNames(ctx, st, accountID)
-	}
-	if st.InTx(ctx) {
-		readAssignments()
-	} else {
-		reads.Go(readAssignments)
-	}
 	summary, found, err := r.Accounts.ByAccountID(ctx, accountID)
-	reads.Wait()
 	if err != nil {
 		return api.EffectivePermissionsRecord{}, err
 	}
 	if !found {
 		return api.EffectivePermissionsRecord{}, api.ErrAbsent
 	}
-	if summary.AccountID != accountID {
-		roleNames, roleErr = assignedRoleNames(ctx, st, summary.AccountID)
-	}
-	if roleErr != nil {
-		return api.EffectivePermissionsRecord{}, roleErr
-	}
-	if roleNames == nil {
-		roleNames = append([]string{}, summary.Roles...)
-	}
-	out := api.EffectivePermissionsRecord{
-		AccountID:    summary.AccountID,
-		RoleNames:    roleNames,
-		Permissions:  []string{},
-		IsSuperAdmin: slices.Contains(roleNames, SuperAdminRoleName),
-	}
-	if len(roleNames) == 0 {
-		return out, nil
-	}
-	docs, err := datastore.FindAll[roleDoc](ctx, st.Collection(rbacRoles), datastore.In("roleName", roleNames...), datastore.WithPrimaryRead())
+	evalOut, _, _, err := runEngineForAccount(ctx, st, r.Accounts, r.Teams, r.policy(ctx), summary.AccountID, r.nowMillis())
 	if err != nil {
 		return api.EffectivePermissionsRecord{}, err
 	}
-	seen := make(map[string]struct{})
-	for _, d := range docs {
-		if d.Name == SuperAdminRoleName {
-			out.IsSuperAdmin = true
-		}
-		for _, code := range d.Permissions {
-			if code == "*" {
-				out.IsSuperAdmin = true
-			}
-			if _, ok := seen[code]; !ok {
-				seen[code] = struct{}{}
-				out.Permissions = append(out.Permissions, code)
-			}
-		}
+	return api.EffectivePermissionsRecord{
+		AccountID:    summary.AccountID,
+		RoleNames:    evalOut.EffectiveRoleNames,
+		Permissions:  evalOut.EffectivePerms,
+		IsSuperAdmin: evalOut.IsSuperAdmin,
+	}, nil
+}
+
+func (r *RBAC) evalAccountSnapshot(ctx context.Context, accountID string, now int64) (engine.EvalOutput, error) {
+	st, err := r.store()
+	if err != nil {
+		return engine.EvalOutput{}, err
 	}
-	slices.Sort(out.Permissions)
-	return out, nil
+	out, _, _, err := runEngineForAccount(ctx, st, r.Accounts, r.Teams, r.policy(ctx), accountID, now)
+	return out, err
 }
 
 func resolveEffectiveRoleNames(ctx context.Context, st datastore.Store, accountID string, fallback []string) ([]string, error) {
@@ -448,7 +552,7 @@ func (r *RBAC) AssignInitialRoles(ctx context.Context, accountID string, roleNam
 		if err != nil {
 			return err
 		}
-		_, err = replaceRoleAssignments(tx, st, accountID, roleDocs, now)
+		_, err = replaceRoleAssignments(tx, st, accountID, roleDocs, nil, "", now)
 		return err
 	})
 	if err == nil && r.Cache != nil {
@@ -476,8 +580,8 @@ func (r *RBAC) CleanupAccount(ctx context.Context, accountID string) error {
 	return nil
 }
 
-// AccountIDsWithPermission returns up to limit deduplicated, sorted account IDs assigned a role
-// that grants the given permission code (or wildcard "*" / super_admin).
+// AccountIDsWithPermission returns up to limit deduplicated, sorted account IDs holding a role
+// (directly, via team-role bindings, or via role DAG inheritance) that satisfies permission.
 func (r *RBAC) AccountIDsWithPermission(ctx context.Context, permission string, limit int) ([]string, error) {
 	perm := strings.TrimSpace(permission)
 	if perm == "" {
@@ -493,50 +597,91 @@ func (r *RBAC) AccountIDsWithPermission(ctx context.Context, permission string, 
 	if err != nil {
 		return nil, err
 	}
+	now := r.nowMillis()
+	pol := r.policy(ctx)
 	roles, err := datastore.FindAll[roleDoc](ctx, st.Collection(rbacRoles), datastore.All())
 	if err != nil {
 		return nil, err
 	}
-	roleNames := make([]string, 0, len(roles))
+	expanded := engine.ExpandRolePermissions(toRoleDefs(roles), pol.MaxRoleInheritanceDepth)
+	matchingRoleNames := make([]string, 0, len(roles))
+	matchingRoleIDs := make([]string, 0, len(roles))
 	hasSuperAdmin := false
 	for _, role := range roles {
 		if role.Name == SuperAdminRoleName {
 			hasSuperAdmin = true
-			roleNames = append(roleNames, role.Name)
+			matchingRoleNames = append(matchingRoleNames, role.Name)
+			matchingRoleIDs = append(matchingRoleIDs, role.RoleID)
 			continue
 		}
-		if slices.Contains(role.Permissions, "*") || slices.Contains(role.Permissions, perm) {
-			roleNames = append(roleNames, role.Name)
+		if engine.MatchAnyPermission(expanded[role.RoleID], perm) {
+			matchingRoleNames = append(matchingRoleNames, role.Name)
+			matchingRoleIDs = append(matchingRoleIDs, role.RoleID)
 		}
 	}
 	if !hasSuperAdmin {
-		roleNames = append(roleNames, SuperAdminRoleName)
+		matchingRoleNames = append(matchingRoleNames, SuperAdminRoleName)
 	}
-	roleNames = dedupeStrings(roleNames)
-	if len(roleNames) == 0 {
+	matchingRoleNames = dedupeStrings(matchingRoleNames)
+	matchingRoleIDs = dedupeStrings(matchingRoleIDs)
+	if len(matchingRoleNames) == 0 {
 		return nil, nil
 	}
-	assignments, err := datastore.FindAll[roleAssignmentDoc](
-		ctx,
-		st.Collection(rbacAssignments),
-		datastore.In("roleName", roleNames...),
-	)
-	if err != nil {
-		return nil, err
-	}
-	seen := make(map[string]struct{}, min(len(assignments), limit))
-	out := make([]string, 0, min(len(assignments), limit))
-	for _, a := range assignments {
-		id := strings.TrimSpace(a.AccountID)
+
+	seen := make(map[string]struct{}, limit)
+	out := make([]string, 0, limit)
+	addAccount := func(id string) {
+		id = strings.TrimSpace(id)
 		if id == "" {
-			continue
+			return
 		}
 		if _, dup := seen[id]; dup {
-			continue
+			return
 		}
 		seen[id] = struct{}{}
 		out = append(out, id)
 	}
+
+	assignments, err := datastore.FindAll[roleAssignmentDoc](
+		ctx,
+		st.Collection(rbacAssignments),
+		datastore.In("roleName", matchingRoleNames...),
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range assignments {
+		if a.ExpiresAt != nil && *a.ExpiresAt > 0 && *a.ExpiresAt <= now {
+			continue
+		}
+		addAccount(a.AccountID)
+	}
+
+	// Include active team-to-role bindings when Teams org reader is wired.
+	if r.Teams != nil && len(matchingRoleIDs) > 0 {
+		if orgReader, ok := r.Teams.(teamsOrgContextReader); ok {
+			bindings, bErr := datastore.FindAll[teamRoleBindingDoc](
+				ctx,
+				st.Collection(rbacTeamBindings),
+				datastore.In("roleUuid", matchingRoleIDs...),
+			)
+			if bErr == nil {
+				for _, b := range bindings {
+					if b.ExpiresAt != nil && *b.ExpiresAt > 0 && *b.ExpiresAt <= now {
+						continue
+					}
+					memberIDs, mErr := orgReader.ListTeamMemberAccountIDsByRoles(ctx, b.TeamID, b.IncludeSubteams, b.MemberRoles)
+					if mErr != nil {
+						continue
+					}
+					for _, mid := range memberIDs {
+						addAccount(mid)
+					}
+				}
+			}
+		}
+	}
+
 	slices.Sort(out)
 	if len(out) > limit {
 		out = out[:limit]

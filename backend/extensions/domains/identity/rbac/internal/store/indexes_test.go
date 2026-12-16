@@ -511,7 +511,7 @@ func TestRBACPrepareSeedsSuperAdminAndEnforcesInvariants(t *testing.T) {
 		t.Fatalf("second Prepare failed: %v", err)
 	}
 	reports, err := desc.Inspect(ctx, rbacSt)
-	if err != nil || len(reports) != 3 {
+	if err != nil || len(reports) != 4 {
 		t.Fatalf("Inspect failed: reports=%+v err=%v", reports, err)
 	}
 	for _, rep := range reports {

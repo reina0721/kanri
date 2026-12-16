@@ -112,6 +112,37 @@ type accountTeamsBatchReader interface {
 	BatchAccountTeams(ctx context.Context, accountIDs []string) (map[string][]TeamSummary, error)
 }
 
+type ReportingLine = struct {
+	AccountID          string
+	ManagerAccountID   string
+	AncestorManagerIDs []string
+	PrimaryTeamID      string
+	UpdatedBy          string
+	UpdatedAt          int64
+}
+
+type reportingLinesBatchReader interface {
+	BatchReportingLines(ctx context.Context, accountIDs []string) (map[string]ReportingLine, error)
+}
+
+type teamMultiMembersLister interface {
+	ListMembersAcrossTeams(ctx context.Context, teamIDs []string) ([]string, error)
+}
+
+type AccountRoleBreakdown = struct {
+	DirectRoles    []string
+	InheritedRoles []string
+	EffectiveRoles []string
+}
+
+type RBACUserRoles interface {
+	RoleNamesByAccount(ctx context.Context, accountID string) ([]string, error)
+}
+
+type batchUserRolesReader interface {
+	BatchEffectiveRoles(ctx context.Context, accountIDs []string) (map[string]AccountRoleBreakdown, error)
+}
+
 type infoDoc struct {
 	UUID              string       `json:"UUID"`
 	UID               int64        `json:"uid"`
@@ -665,6 +696,7 @@ type OperationsStore struct {
 	Accounts      AccountsDirectory
 	AccountStatus AccountStatusDirectory
 	Teams         TeamsMembership
+	UserRoles     RBACUserRoles
 	Invalidator   api.CardInvalidator
 	Clock         clock.Source
 }
@@ -999,6 +1031,43 @@ func (s *OperationsStore) AdminListUsers(ctx context.Context, q api.AdminUsersQu
 			clauses = append(clauses, datastore.In("UUID", roleIDs...))
 		}
 	}
+	if q.ScopeRestricted {
+		allowedSet := make(map[string]struct{}, len(q.AllowedAccountIDs))
+		for _, id := range q.AllowedAccountIDs {
+			if id != "" {
+				allowedSet[id] = struct{}{}
+			}
+		}
+		if len(q.AllowedTeamIDs) > 0 && s.Teams != nil {
+			if multi, ok := s.Teams.(teamMultiMembersLister); ok {
+				if ids, mErr := multi.ListMembersAcrossTeams(ctx, q.AllowedTeamIDs); mErr == nil {
+					for _, id := range ids {
+						if id != "" {
+							allowedSet[id] = struct{}{}
+						}
+					}
+				}
+			} else if teamLister, ok := s.Teams.(teamMembersLister); ok {
+				for _, tid := range q.AllowedTeamIDs {
+					if ids, mErr := teamLister.ListTeamMemberAccountIDs(ctx, tid, false); mErr == nil {
+						for _, id := range ids {
+							if id != "" {
+								allowedSet[id] = struct{}{}
+							}
+						}
+					}
+				}
+			}
+		}
+		if len(allowedSet) == 0 {
+			return []api.Profile{}, 0, nil
+		}
+		allowedList := make([]string, 0, len(allowedSet))
+		for id := range allowedSet {
+			allowedList = append(allowedList, id)
+		}
+		clauses = append(clauses, datastore.In("UUID", allowedList...))
+	}
 	if teamID := strings.TrimSpace(q.TeamID); teamID != "" && s.Teams != nil {
 		if teamLister, ok := s.Teams.(teamMembersLister); ok {
 			memberIDs, tErr := teamLister.ListTeamMemberAccountIDs(ctx, teamID, q.IncludeSubteams)
@@ -1138,6 +1207,8 @@ func (s *OperationsStore) hydrateAdminProfiles(ctx context.Context, st datastore
 	var deletionMap map[string]AccountDeletionMeta
 	var mustChangeMap map[string]bool
 	var teamsMap map[string][]TeamSummary
+	var reportMap map[string]ReportingLine
+	var rolesMap map[string]AccountRoleBreakdown
 	var acctErr, statusErr error
 	if len(ids) > 0 {
 		var wg sync.WaitGroup
@@ -1178,6 +1249,18 @@ func (s *OperationsStore) hydrateAdminProfiles(ctx context.Context, st datastore
 				startRead(func() {
 					// Best-effort team/org badge hydration for admin users table.
 					teamsMap, _ = batchTeams.BatchAccountTeams(ctx, ids)
+				})
+			}
+			if batchRep, ok := s.Teams.(reportingLinesBatchReader); ok {
+				startRead(func() {
+					reportMap, _ = batchRep.BatchReportingLines(ctx, ids)
+				})
+			}
+		}
+		if s.UserRoles != nil {
+			if batchRoles, ok := s.UserRoles.(batchUserRolesReader); ok {
+				startRead(func() {
+					rolesMap, _ = batchRoles.BatchEffectiveRoles(ctx, ids)
 				})
 			}
 		}
@@ -1229,6 +1312,16 @@ func (s *OperationsStore) hydrateAdminProfiles(ctx context.Context, st datastore
 				})
 			}
 			prof.Teams = badges
+		}
+		if rl, ok := reportMap[doc.UUID]; ok {
+			prof.ManagerAccountID = rl.ManagerAccountID
+			prof.PrimaryTeamID = rl.PrimaryTeamID
+		}
+		if rb, ok := rolesMap[doc.UUID]; ok {
+			prof.InheritedRoles = rb.InheritedRoles
+			prof.EffectiveRoles = rb.EffectiveRoles
+		} else {
+			prof.EffectiveRoles = prof.Roles
 		}
 		items = append(items, prof)
 	}

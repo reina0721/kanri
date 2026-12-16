@@ -533,7 +533,7 @@ func (s *Store) Submit(ctx context.Context, in api.SubmitInput) (api.Request, er
 	if title == "" {
 		title = targetName
 	}
-	stages, err := buildSubmitStages(in, cfg)
+	stages, err := s.buildSubmitStagesForActor(ctx, in, cfg)
 	if err != nil {
 		return api.Request{}, err
 	}

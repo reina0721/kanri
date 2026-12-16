@@ -18,6 +18,10 @@ paths:
         - name: parentTeamId
           in: query
           schema: { type: string }
+        - name: scoped
+          in: query
+          description: When true, filter results to teams within the caller's delegated RBAC scope
+          schema: { type: boolean, default: false }
         - name: page
           in: query
           schema: { type: integer, minimum: 1, default: 1 }
@@ -42,6 +46,19 @@ paths:
           description: User's team memberships
         "401":
           $ref: "#/components/responses/Error"
+  /api/v1/me/reporting-line:
+    get:
+      operationId: getMyReportingLine
+      tags: [org, teams]
+      summary: Get the authenticated user's reporting line, direct manager, primary team, and direct reports
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Employee reporting line
+        "401":
+          $ref: "#/components/responses/Error"
   /api/v1/teams/{teamId}:
     get:
       operationId: getTeam
@@ -64,7 +81,7 @@ paths:
     get:
       operationId: listTeamMembers
       tags: [org, teams]
-      summary: List members of a team
+      summary: List hydrated members of a team (optionally including descendant teams)
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -75,8 +92,12 @@ paths:
           schema: { type: string }
         - name: q
           in: query
-          description: Optional case-insensitive substring search against member accountId or role
+          description: Optional case-insensitive substring search against name, username, email, UID, accountId, or role
           schema: { type: string }
+        - name: includeSubteams
+          in: query
+          description: Include members from descendant teams
+          schema: { type: boolean, default: false }
         - name: page
           in: query
           schema: { type: integer, minimum: 1, default: 1 }
@@ -85,13 +106,13 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
       responses:
         "200":
-          description: Paginated team members
+          description: Paginated hydrated team members
         "404":
           $ref: "#/components/responses/Error"
     post:
       operationId: teamManagerUpsertMember
       tags: [org, teams]
-      summary: Add or update a team member as a team owner or manager
+      summary: Add or update a subordinate team member as a team owner or manager (enforces rank dominance and RBAC guard)
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -109,7 +130,7 @@ paths:
     delete:
       operationId: teamManagerRemoveMember
       tags: [org, teams]
-      summary: Remove a member from a team as a team owner or manager
+      summary: Remove a subordinate member from a team as a team owner or manager
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -135,6 +156,23 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slug, name]
+              properties:
+                slug: { type: string }
+                name: { type: string }
+                description: { type: string }
+                kind: { type: string, enum: [organization, department, group] }
+                parentTeamId: { type: string }
+                leadAccountId: { type: string }
+                deniedRbacPermissions:
+                  type: array
+                  items: { type: string }
       responses:
         "201":
           description: Team created
@@ -144,7 +182,7 @@ paths:
     patch:
       operationId: adminUpdateTeam
       tags: [org, admin]
-      summary: Update a team's metadata or parent department
+      summary: Update a team's metadata, parent department, primary lead, or RBAC permission ceiling
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -153,6 +191,22 @@ paths:
           in: path
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slug: { type: string }
+                name: { type: string }
+                description: { type: string }
+                kind: { type: string, enum: [organization, department, group] }
+                parentTeamId: { type: string, nullable: true }
+                leadAccountId: { type: string, nullable: true }
+                deniedRbacPermissions:
+                  type: array
+                  items: { type: string }
       responses:
         "200":
           description: Team updated
@@ -161,7 +215,7 @@ paths:
     delete:
       operationId: adminDeleteTeam
       tags: [org, admin]
-      summary: Delete a leaf team without child teams
+      summary: Delete a leaf team and cascade cleanup orphan RBAC bindings and ACL rules
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -174,6 +228,24 @@ paths:
         "204":
           description: Team deleted
         "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/teams/{teamId}/delete-impact:
+    get:
+      operationId: adminGetTeamDeleteImpact
+      tags: [org, admin]
+      summary: Inspect blast-radius impact (child teams, members, RBAC role bindings, ACL rules) before deleting a team
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Team deletion impact summary
+        "404":
           $ref: "#/components/responses/Error"
   /api/v1/admin/teams/{teamId}/members/{accountId}:
     put:
@@ -297,3 +369,71 @@ paths:
       responses:
         "200":
           description: Employee removed from all teams
+  /api/v1/admin/org/reporting-lines/{accountId}:
+    get:
+      operationId: adminGetReportingLine
+      tags: [org, admin]
+      summary: Get an employee's direct manager, ancestor reporting chain, primary team, and direct reports
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Employee reporting line
+    put:
+      operationId: adminSetReportingLine
+      tags: [org, admin]
+      summary: Set an employee's direct manager and/or primary department with cycle and depth guards
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                managerAccountId: { type: string }
+                primaryTeamId: { type: string }
+      responses:
+        "200":
+          description: Reporting line updated
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/org/reporting-lines/{accountId}/transfer-reports:
+    post:
+      operationId: adminTransferDirectReports
+      tags: [org, admin]
+      summary: Atomically transfer all direct reports of one manager to a successor manager
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                toManagerAccountId: { type: string }
+      responses:
+        "200":
+          description: Direct reports transferred
+        "409":
+          $ref: "#/components/responses/Error"

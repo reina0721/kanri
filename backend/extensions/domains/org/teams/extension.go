@@ -1,5 +1,5 @@
 // Package teams owns company departments, project groups, hierarchical team
-// trees, and cached account-to-team membership resolution.
+// trees, reporting lines, and cached account-to-team membership resolution.
 package teams
 
 import (
@@ -14,14 +14,26 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/org/teams/api"
+	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/org/teams/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/domains/org/teams/internal/httpapi"
 	tmaint "github.com/reina0721/kanri/backend/extensions/domains/org/teams/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/domains/org/teams/internal/store"
 )
+
+type TeamCleanupRegistry = httpapi.TeamCleanupRegistry
+
+func NewTeamCleanupRegistry() *TeamCleanupRegistry {
+	return httpapi.NewTeamCleanupRegistry()
+}
+
+func TeamCleanupHookID(h content.TeamCleanupHook) string {
+	return h.ID
+}
 
 type SetupInputs struct {
 	Descriptors storage.DescriptorSink
@@ -32,6 +44,17 @@ func RegisterSetup(in SetupInputs) error {
 		return errors.New("domains.teams.setup requires storage descriptor receiver")
 	}
 	return in.Descriptors.AddDescriptor(store.Descriptor())
+}
+
+type SchemaInputs struct {
+	Schemas runtimecfg.SchemaSink
+}
+
+func RegisterSchema(in SchemaInputs) error {
+	if in.Schemas == nil {
+		return errors.New("domains.teams.schema requires runtimecfg schema sink")
+	}
+	return in.Schemas.AddSchema(cfgpkg.Schema())
 }
 
 type StoreInputs struct {
@@ -68,23 +91,35 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 }
 
 type HTTPInputs struct {
-	Routes    transport.Routes
-	Store     api.Store
-	Guard     httpapi.Guard
-	Responder transport.Responder
-	Audit     audit.Recorder
-	Admission admission.Policy
-	Clock     clock.Source
+	Routes       transport.Routes
+	Store        api.Store
+	Guard        httpapi.Guard
+	Responder    transport.Responder
+	Audit        audit.Recorder
+	Admission    admission.Policy
+	Clock        clock.Source
+	RuntimeCfg   runtimecfg.Reader
+	Profiles     httpapi.ProfileCards
+	Accounts     httpapi.AccountsDirectory
+	RBACGuard    httpapi.RBACTeamGuard
+	PermCheck    httpapi.PlatformPermCheck
+	CleanupHooks *TeamCleanupRegistry
 }
 
 func RegisterHTTP(in HTTPInputs) error {
 	return httpapi.Handlers{
-		Store:     in.Store,
-		Guard:     in.Guard,
-		Responder: in.Responder,
-		Audit:     in.Audit,
-		Admission: in.Admission,
-		Clock:     in.Clock,
+		Store:        in.Store,
+		Guard:        in.Guard,
+		Responder:    in.Responder,
+		Audit:        in.Audit,
+		Admission:    in.Admission,
+		Clock:        in.Clock,
+		RuntimeCfg:   in.RuntimeCfg,
+		Profiles:     in.Profiles,
+		Accounts:     in.Accounts,
+		RBACGuard:    in.RBACGuard,
+		PermCheck:    in.PermCheck,
+		CleanupHooks: in.CleanupHooks,
 	}.Register(in.Routes)
 }
 
@@ -112,15 +147,23 @@ func RegisterCleanup(in CleanupInputs) error {
 	var inspect func(ctx context.Context, accountID string) (content.AccountImpact, error)
 	if counter, ok := in.Store.(interface {
 		CountAccountTeams(ctx context.Context, accountID string) (int64, error)
+		CountDirectReports(ctx context.Context, accountID string) (int64, error)
+		CountLeadTeams(ctx context.Context, accountID string) (int64, error)
 	}); ok {
 		inspect = func(ctx context.Context, accountID string) (content.AccountImpact, error) {
 			cnt, err := counter.CountAccountTeams(ctx, accountID)
 			if err != nil {
 				return content.AccountImpact{}, err
 			}
+			reports, _ := counter.CountDirectReports(ctx, accountID)
+			leads, _ := counter.CountLeadTeams(ctx, accountID)
 			return content.AccountImpact{
 				Domain: "teams",
-				Counts: map[string]int64{"teamCount": cnt},
+				Counts: map[string]int64{
+					"teamCount":          cnt,
+					"directReportsCount": reports,
+					"leadTeamsCount":     leads,
+				},
 			}, nil
 		}
 	}

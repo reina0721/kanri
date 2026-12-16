@@ -58,7 +58,7 @@ const NS_GROUP_ORDER = [
 function namespaceGroupKey(ns: string): string {
   const prefix = ns.split('.')[0] || 'other'
   if (prefix === 'pats') return 'security'
-  if (prefix === 'accounts' || prefix === 'invitations') return 'identity'
+  if (prefix === 'accounts' || prefix === 'invitations' || prefix === 'org') return 'identity'
   if ((NS_GROUP_ORDER as readonly string[]).includes(prefix)) return prefix
   return 'other'
 }

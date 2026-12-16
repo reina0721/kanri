@@ -16,6 +16,7 @@ import { UsersPage } from '@/features/users'
 const mockListAdminUsers = vi.fn()
 const mockListRbacRoles = vi.fn()
 const mockListRbacRolesPaged = vi.fn()
+const mockListRbacTemplates = vi.fn()
 const mockListRbacPermissionsPaged = vi.fn()
 const mockSetRolePermissions = vi.fn()
 const mockCreateRbacRole = vi.fn()
@@ -69,6 +70,7 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
     listAdminUsers: (...args: unknown[]) => mockListAdminUsers(...args),
     listRbacRoles: (...args: unknown[]) => mockListRbacRoles(...args),
     listRbacRolesPaged: (...args: unknown[]) => mockListRbacRolesPaged(...args),
+    listRbacTemplates: () => mockListRbacTemplates(),
     listRbacPermissionsPaged: (...args: unknown[]) => mockListRbacPermissionsPaged(...args),
     setRolePermissions: (...args: unknown[]) => mockSetRolePermissions(...args),
     createRbacRole: (...args: unknown[]) => mockCreateRbacRole(...args),
@@ -167,6 +169,21 @@ describe('P1-2 & P2-1: Bulk Users, Feature Flag Targeting, ConfirmDialogs, Sensi
         roleId: 'role-2',
         name: 'intern',
         permissions: [],
+      },
+    ])
+
+    mockListRbacTemplates.mockResolvedValue([
+      {
+        key: 'space_acl_admin',
+        name: 'space_acl_admin',
+        category: 'governance',
+        permissions: [
+          'admin.users.read',
+          'admin.spaces.read',
+          'admin.spaces.write',
+          'admin.spaces.override-acl',
+          'admin.acl.presets.write',
+        ],
       },
     ])
 

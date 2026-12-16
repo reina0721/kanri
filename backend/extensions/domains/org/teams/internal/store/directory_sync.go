@@ -47,7 +47,7 @@ func (s *Store) UpsertExternalTeam(ctx context.Context, in api.ExternalTeamInput
 		return "", api.ErrInvalidInput
 	}
 	kind := strings.TrimSpace(in.Kind)
-	if kind != api.KindDepartment && kind != api.KindGroup {
+	if kind != api.KindOrganization && kind != api.KindDepartment && kind != api.KindGroup {
 		kind = api.KindDepartment
 	}
 
@@ -95,7 +95,7 @@ func (s *Store) SyncExternalMembers(ctx context.Context, teamID string, accountI
 			_, _ = s.UpsertMember(ctx, teamID, trimmed, api.RoleMember, actorID, now)
 		}
 	}
-	// Reconcile removed members on the synced team.
+	// Reconcile removed members on the synced team (full group sync only).
 	existing, _, err := s.ListMembers(ctx, teamID, 1, 500)
 	if err != nil {
 		return nil
@@ -106,6 +106,37 @@ func (s *Store) SyncExternalMembers(ctx context.Context, teamID string, accountI
 		}
 	}
 	return nil
+}
+
+// EnsureExternalMember idempotently adds accountID to teamID without touching peer members
+// (preserves existing role if already a member; safe for single-user interactive SSO/LDAP login).
+func (s *Store) EnsureExternalMember(ctx context.Context, teamID, accountID, actorID string, now int64) error {
+	teamID = strings.TrimSpace(teamID)
+	accountID = strings.TrimSpace(accountID)
+	if teamID == "" || accountID == "" {
+		return api.ErrInvalidInput
+	}
+	if _, exists, err := s.GetMemberRole(ctx, teamID, accountID); err == nil && exists {
+		return nil
+	}
+	_, err := s.UpsertMember(ctx, teamID, accountID, api.RoleMember, actorID, now)
+	return err
+}
+
+// SyncReportingManager updates an employee's direct manager from external directory sync (SCIM/LDAP),
+// preserving existing primaryTeamId and enforcing cycle protection.
+func (s *Store) SyncReportingManager(ctx context.Context, accountID, managerAccountID, actorID string, now int64) error {
+	accountID = strings.TrimSpace(accountID)
+	managerAccountID = strings.TrimSpace(managerAccountID)
+	if accountID == "" {
+		return api.ErrInvalidInput
+	}
+	cur, err := s.GetReportingLine(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	_, err = s.SetReportingLine(ctx, accountID, managerAccountID, cur.PrimaryTeamID, actorID, 12, now)
+	return err
 }
 
 func (s *Store) RemoveAccountFromSource(ctx context.Context, accountID, source string, now int64) error {

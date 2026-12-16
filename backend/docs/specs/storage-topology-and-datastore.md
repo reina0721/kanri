@@ -104,14 +104,14 @@ Each physical PostgreSQL store owns a connection pool. Its default pgx query mod
 | `system.auditstore` | `serverfull` | `audit` | `datastore` | `8` | `audit-facts`, `audit-chain-heads`, `audit-chain-checkpoints` | — |
 | `system.maintenance` | `serverfull`, `datamaintain` | `config` | `datastore` | `9` | `maintenance-checkpoints`, `maintenance-reports`, `maintenance-backups` | — |
 | `platform.domainevents` | `serverfull`, `asyncworker` | `jobs` | `datastore` | `9` | `domain_outbox_events` | — |
-| `domains.rbac` | `serverfull` | `data` | `datastore` | `10` | `rbac-api-lists`, `rbac-roles`, `rbac_role_assignments` | — |
+| `domains.rbac` | `serverfull`, `asyncworker` | `data` | `datastore` | `10` | `rbac-api-lists`, `rbac-roles`, `rbac_role_assignments`, `rbac_team_role_bindings` | — |
 | `domains.accounts` | `serverfull` | `data` | `datastore` | `20` | `user-auths`, `user_sessions`, `sequence-values`, `registration-policies`, `entrance-quiz-bank`, `entrance-quiz-passes`, `factor-reset-receipts`, `user_daily_activity`, `security_daily_metrics` | `domains.profiles`, `domains.invitations`, `domains.verification` |
 | `domains.profiles` | `serverfull` | `data` | `datastore`, `blob` | `21` | `user-infos`, `user-settings` | `domains.accounts` |
 | `domains.invitations` | `serverfull` | `data` | `datastore` | `22` | `user-invitation-codes` | `domains.accounts` |
 | `domains.pats` | `serverfull` | `data` | `datastore` | `23` | `personal-access-tokens` | — |
 | `domains.verification` | `serverfull` | `data` | `datastore` | `30` | `general-email-verification-codes`, `general-2fa-email-verification-codes`, `user-totp-authenticators`, `magic-login-tokens`, `verification-delivery-statements` | `domains.accounts` |
 | `domains.retention` | `serverfull`, `asyncworker` | `data` | `datastore` | `36` | `retention_legal_holds`, `retention_worm_policies`, `retention_pinned_blobs` | — |
-| `domains.teams` | `serverfull` | `data` | `datastore` | `40` | `org_teams`, `org_team_members`, `org_team_state` | — |
+| `domains.teams` | `serverfull` | `data` | `datastore` | `40` | `org_teams`, `org_team_members`, `org_team_state`, `org_reporting_lines` | — |
 | `domains.blobs` | `serverfull`, `asyncworker` | `data` | `datastore`, `blob` | `42` | `storage_blobs`, `storage_upload_sessions`, `blob_placements`, `store_inventory_snapshots`, `blob_mobility_leases` | — |
 | `domains.acl` | `serverfull` | `data` | `datastore` | `44` | `acl_rules`, `acl_node_policies`, `acl_presets`, `acl_epochs` | `domains.spaces` |
 | `domains.dlp` | `serverfull` | `data` | `datastore` | `45` | `dlp_stepup_grants`, `dlp_stepup_challenges` | — |

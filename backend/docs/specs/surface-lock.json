@@ -77,6 +77,11 @@
       "unit": "domains.rbac.http"
     },
     {
+      "route": "DELETE /api/v1/admin/rbac/team-bindings/{bindingId}",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
       "route": "DELETE /api/v1/admin/retention/worm-policies/{policyId}",
       "leaf": "extensions/domains/access/retention",
       "unit": "domains.retention.http"
@@ -487,6 +492,11 @@
       "unit": "domains.notifications.http"
     },
     {
+      "route": "GET /api/v1/admin/org/reporting-lines/{accountId}",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
       "route": "GET /api/v1/admin/preview/failed",
       "leaf": "extensions/domains/preview/renderer",
       "unit": "domains.preview.http"
@@ -503,6 +513,21 @@
     },
     {
       "route": "GET /api/v1/admin/rbac/roles",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "GET /api/v1/admin/rbac/roles/{roleId}/assignments",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "GET /api/v1/admin/rbac/team-bindings",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "GET /api/v1/admin/rbac/templates",
       "leaf": "extensions/domains/identity/rbac",
       "unit": "domains.rbac.http"
     },
@@ -647,6 +672,21 @@
       "unit": "domains.setup.admin-http"
     },
     {
+      "route": "GET /api/v1/admin/teams/{teamId}/acl-summary",
+      "leaf": "extensions/domains/access/acl",
+      "unit": "domains.acl.http"
+    },
+    {
+      "route": "GET /api/v1/admin/teams/{teamId}/delete-impact",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
+      "route": "GET /api/v1/admin/teams/{teamId}/roles",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
       "route": "GET /api/v1/admin/users",
       "leaf": "extensions/domains/identity/profiles",
       "unit": "domains.profiles.http"
@@ -685,6 +725,11 @@
       "route": "GET /api/v1/admin/users/{uid}/delete-impact",
       "leaf": "extensions/domains/identity/accounts",
       "unit": "domains.accounts.security-http"
+    },
+    {
+      "route": "GET /api/v1/admin/users/{uid}/rbac-effective",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
     },
     {
       "route": "GET /api/v1/admin/users/{uid}/roles",
@@ -850,6 +895,11 @@
       "route": "GET /api/v1/me/recent",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/me/reporting-line",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
     },
     {
       "route": "GET /api/v1/me/reviews-due",
@@ -1362,6 +1412,11 @@
       "unit": "domains.rbac.http"
     },
     {
+      "route": "PATCH /api/v1/admin/rbac/team-bindings/{bindingId}",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
       "route": "PATCH /api/v1/admin/retention/worm-policies/{policyId}",
       "leaf": "extensions/domains/access/retention",
       "unit": "domains.retention.http"
@@ -1682,6 +1737,11 @@
       "unit": "domains.notifications.http"
     },
     {
+      "route": "POST /api/v1/admin/org/reporting-lines/{accountId}/transfer-reports",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
       "route": "POST /api/v1/admin/preview/libreoffice/probe",
       "leaf": "extensions/domains/preview/renderer",
       "unit": "domains.preview.http"
@@ -1728,6 +1788,11 @@
     },
     {
       "route": "POST /api/v1/admin/rbac/roles",
+      "leaf": "extensions/domains/identity/rbac",
+      "unit": "domains.rbac.http"
+    },
+    {
+      "route": "POST /api/v1/admin/rbac/team-bindings",
       "leaf": "extensions/domains/identity/rbac",
       "unit": "domains.rbac.http"
     },
@@ -2642,6 +2707,11 @@
       "unit": "domains.federation.http"
     },
     {
+      "route": "PUT /api/v1/admin/org/reporting-lines/{accountId}",
+      "leaf": "extensions/domains/org/teams",
+      "unit": "domains.teams.http"
+    },
+    {
       "route": "PUT /api/v1/admin/rbac/roles/{roleId}/permissions",
       "leaf": "extensions/domains/identity/rbac",
       "unit": "domains.rbac.http"
@@ -2755,7 +2825,7 @@
   "openAPIFiles": [
     {
       "leaf": "extensions/domains/access/acl",
-      "sha256": "eafd34b48a69c5659c3aea9c87e974a958f75a0d74a6104a54edf1f778b9a437"
+      "sha256": "a7e17b8cee456aaca71023aa009faca79c186c3c5577a14528b8fcbd25b8afe5"
     },
     {
       "leaf": "extensions/domains/access/dlp",
@@ -2807,7 +2877,7 @@
     },
     {
       "leaf": "extensions/domains/identity/rbac",
-      "sha256": "8f82f6715c7e70c368aa0b4048d13205773572fea941c45ddb307904800f9109"
+      "sha256": "143751fb176066ab860dcd4e560a4e09676a96fb7fb204164d71e1dfada20318"
     },
     {
       "leaf": "extensions/domains/identity/verification",
@@ -2831,7 +2901,7 @@
     },
     {
       "leaf": "extensions/domains/org/teams",
-      "sha256": "93d72cf80dd7e706d1f3b61c19684b009be3ffa1de05a6203e4f94ed9b9e25b5"
+      "sha256": "36dbe9633920ab5f106f362907ef2f50f11593144db6114a61a15a31d6d2b801"
     },
     {
       "leaf": "extensions/domains/preview/renderer",
@@ -4638,8 +4708,13 @@
       "fields": [
         "accountId",
         "editDateTime",
+        "expiresAt",
+        "grantedBy",
+        "note",
         "roleName",
-        "roleUuid"
+        "roleUuid",
+        "scopeKind",
+        "scopeTeamId"
       ]
     },
     {
@@ -4652,11 +4727,41 @@
         "creatorUuid",
         "editDateTime",
         "lastEditorUuid",
+        "parentRoleIds",
         "roleColor",
         "roleDescription",
         "roleName",
         "roleType",
         "roleUuid"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/rbac",
+      "pkg": "extensions/domains/identity/rbac/internal/store",
+      "struct": "teamRoleBindingDoc",
+      "fields": [
+        "bindingId",
+        "createdAt",
+        "createdBy",
+        "expiresAt",
+        "includeSubteams",
+        "memberRoles",
+        "note",
+        "roleName",
+        "roleUuid",
+        "scopeKind",
+        "scopeTeamId",
+        "teamId",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/rbac",
+      "pkg": "extensions/domains/identity/rbac/internal/store",
+      "struct": "teamsInvalidationMsg",
+      "fields": [
+        "accountId",
+        "purgeAll"
       ]
     },
     {
@@ -4792,9 +4897,11 @@
       "struct": "approvalStageDoc",
       "fields": [
         "approvals",
+        "approverMode",
         "completedAt",
         "delegations",
         "dueAt",
+        "escalateToSuperior",
         "escalatedAt",
         "escalatedTo",
         "escalationAccountIds",
@@ -5379,14 +5486,29 @@
     {
       "leaf": "extensions/domains/org/teams",
       "pkg": "extensions/domains/org/teams/internal/store",
+      "struct": "reportingLineDoc",
+      "fields": [
+        "accountId",
+        "ancestorManagerIds",
+        "managerAccountId",
+        "primaryTeamId",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/org/teams",
+      "pkg": "extensions/domains/org/teams/internal/store",
       "struct": "teamDoc",
       "fields": [
         "ancestorTeamIds",
         "createdAt",
         "createdBy",
+        "deniedRbacPermissions",
         "description",
         "externalId",
         "kind",
+        "leadAccountId",
         "memberCount",
         "name",
         "parentTeamId",

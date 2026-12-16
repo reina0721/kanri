@@ -104,6 +104,7 @@ type OperationsInputs struct {
 	Accounts      store.AccountsDirectory
 	AccountStatus store.AccountStatusDirectory
 	Teams         store.TeamsMembership
+	UserRoles     store.RBACUserRoles
 	Cards         api.CardInvalidator
 	Clock         clock.Source
 }
@@ -122,6 +123,7 @@ func BindOperations(in OperationsInputs) (out OperationsOutputs, err error) {
 		Accounts:      in.Accounts,
 		AccountStatus: in.AccountStatus,
 		Teams:         in.Teams,
+		UserRoles:     in.UserRoles,
 		Invalidator:   in.Cards,
 		Clock:         in.Clock,
 	}
@@ -136,6 +138,7 @@ type HTTPInputs struct {
 	BlobRouter objectstore.Router
 	RuntimeCfg runtimecfg.Reader
 	Decisions  httpapi.Guard
+	PermCheck  httpapi.PlatformPermCheck
 	Responder  transport.Responder
 	Audit      audit.Recorder
 	Admission  admission.Policy
@@ -150,6 +153,7 @@ func BindRoutes(in HTTPInputs) (out api.MeProvider, err error) {
 		BlobRouter: in.BlobRouter,
 		RuntimeCfg: in.RuntimeCfg,
 		Guard:      in.Decisions,
+		PermCheck:  in.PermCheck,
 		Responder:  in.Responder,
 		Audit:      in.Audit,
 		Admission:  in.Admission,

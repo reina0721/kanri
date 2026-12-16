@@ -34,6 +34,20 @@
       ]
     },
     {
+      "id": "domains.rbac.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "security.rbac"
+          ]
+        }
+      ]
+    },
+    {
       "id": "domains.rbac.effective-paths",
       "register": "OpenPath",
       "unitSink": "in.Units",
@@ -47,6 +61,27 @@
           "to": "in.Accounts",
           "name": "accounts.directory",
           "range": "1.0"
+        },
+        {
+          "to": "in.Teams",
+          "name": "teams.membership",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
         },
         {
           "to": "in.Cache",
@@ -114,6 +149,27 @@
           "range": "1.0"
         },
         {
+          "to": "in.Teams",
+          "name": "teams.membership",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
           "to": "in.Observer",
           "name": "telemetry.observe",
           "range": "1.0",
@@ -142,6 +198,11 @@
         {
           "from": "result.PermissionHolders",
           "name": "rbac.permission-holders",
+          "version": "1.0.0"
+        },
+        {
+          "from": "result.TeamGuard",
+          "name": "rbac.team-guard",
           "version": "1.0.0"
         }
       ]
@@ -189,13 +250,21 @@
             "GET /api/v1/admin/rbac/permissions",
             "POST /api/v1/admin/rbac/permissions",
             "DELETE /api/v1/admin/rbac/permissions/{permissionId}",
+            "GET /api/v1/admin/rbac/templates",
             "GET /api/v1/admin/rbac/roles",
             "POST /api/v1/admin/rbac/roles",
             "PATCH /api/v1/admin/rbac/roles/{roleId}",
             "DELETE /api/v1/admin/rbac/roles/{roleId}",
             "PUT /api/v1/admin/rbac/roles/{roleId}/permissions",
+            "GET /api/v1/admin/rbac/roles/{roleId}/assignments",
+            "GET /api/v1/admin/rbac/team-bindings",
+            "POST /api/v1/admin/rbac/team-bindings",
+            "PATCH /api/v1/admin/rbac/team-bindings/{bindingId}",
+            "DELETE /api/v1/admin/rbac/team-bindings/{bindingId}",
+            "GET /api/v1/admin/teams/{teamId}/roles",
             "GET /api/v1/admin/users/{uid}/roles",
             "PUT /api/v1/admin/users/{uid}/roles",
+            "GET /api/v1/admin/users/{uid}/rbac-effective",
             "POST /api/v1/admin/rbac/users/bulk-roles",
             "GET /api/v1/me/permissions"
           ]
@@ -283,6 +352,91 @@
           "major": 1,
           "ids": [
             "rbac"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.rbac.team-cleanup",
+      "register": "RegisterTeamCleanup",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cache",
+          "name": "rbac.effective-paths",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "teams.cleanup",
+          "major": 1,
+          "ids": [
+            "rbac"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.rbac.worker",
+      "register": "RegisterWorker",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Cache",
+          "name": "rbac.effective-paths",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.handlers",
+          "major": 1,
+          "ids": [
+            "rbac.expired-grants-cleanup"
+          ]
+        },
+        {
+          "to": "in.Schedules",
+          "slot": "jobs.schedules",
+          "major": 1,
+          "ids": [
+            "rbac.expired-grants-cleanup"
           ]
         }
       ]

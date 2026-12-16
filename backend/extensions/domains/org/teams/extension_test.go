@@ -541,7 +541,7 @@ func TestTeamsDescriptorStoreAndOnSwitchPurge(t *testing.T) {
 	if desc.OwnerID != "domains.teams" || desc.Group != "org" || desc.DefaultRole != storage.RoleData || desc.Order != 40 {
 		t.Fatalf("unexpected descriptor metadata: %+v", desc)
 	}
-	if !slices.Equal(desc.Collections, []string{"org_teams", "org_team_members", "org_team_state"}) {
+	if !slices.Equal(desc.Collections, []string{"org_teams", "org_team_members", "org_reporting_lines", "org_team_state"}) {
 		t.Fatalf("unexpected collections: %v", desc.Collections)
 	}
 

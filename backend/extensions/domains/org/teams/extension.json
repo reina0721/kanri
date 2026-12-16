@@ -23,6 +23,20 @@
       ]
     },
     {
+      "id": "domains.teams.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "org.teams"
+          ]
+        }
+      ]
+    },
+    {
       "id": "domains.teams.store",
       "register": "BindStore",
       "unitSink": "in.Units",
@@ -80,6 +94,17 @@
     {
       "id": "domains.teams.http",
       "register": "RegisterHTTP",
+      "accepts": [
+        {
+          "slot": "teams.cleanup",
+          "major": 1,
+          "factory": "NewTeamCleanupRegistry",
+          "method": "AddTeamCleanupHook",
+          "identity": "TeamCleanupHookID",
+          "afterContributors": true,
+          "to": "in.CleanupHooks"
+        }
+      ],
       "requires": [
         {
           "to": "in.Store",
@@ -116,6 +141,41 @@
           "range": "1.0",
           "optional": true,
           "fallback": "local"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Profiles",
+          "name": "profiles.cards",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Accounts",
+          "name": "accounts.directory",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RBACGuard",
+          "name": "rbac.team-guard",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -126,6 +186,7 @@
           "ids": [
             "GET /api/v1/teams",
             "GET /api/v1/me/teams",
+            "GET /api/v1/me/reporting-line",
             "GET /api/v1/teams/{teamId}",
             "GET /api/v1/teams/{teamId}/members",
             "POST /api/v1/teams/{teamId}/members",
@@ -133,12 +194,16 @@
             "POST /api/v1/admin/teams",
             "PATCH /api/v1/admin/teams/{teamId}",
             "DELETE /api/v1/admin/teams/{teamId}",
+            "GET /api/v1/admin/teams/{teamId}/delete-impact",
             "PUT /api/v1/admin/teams/{teamId}/members/{accountId}",
             "DELETE /api/v1/admin/teams/{teamId}/members/{accountId}",
             "POST /api/v1/admin/teams/{teamId}/members/batch",
             "POST /api/v1/admin/teams/users/bulk",
             "GET /api/v1/admin/users/{accountId}/teams",
-            "DELETE /api/v1/admin/users/{accountId}/teams"
+            "DELETE /api/v1/admin/users/{accountId}/teams",
+            "GET /api/v1/admin/org/reporting-lines/{accountId}",
+            "PUT /api/v1/admin/org/reporting-lines/{accountId}",
+            "POST /api/v1/admin/org/reporting-lines/{accountId}/transfer-reports"
           ]
         }
       ]

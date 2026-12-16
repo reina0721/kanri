@@ -1,6 +1,21 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, UserPlus, Users } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  ExternalLink,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Shield,
+  Trash2,
+  UserPlus,
+  Users,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
@@ -10,31 +25,64 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
 import { RemoteEntityCombobox, RemoteMultiSelect } from '@/components/remote-entity-combobox'
-import { TeamTree } from './team-tree'
+import { TeamRbacTab } from './team-rbac-tab'
+import { TeamTree, type OrderedTeamNode } from './team-tree'
 
 const MEMBER_ROLES = ['member', 'manager', 'owner'] as const
 
-export function TeamsPage() {
+type TeamTab = 'members' | 'rbac' | 'reporting' | 'acl'
+
+export interface TeamsPageProps {
+  initialTeamId?: string
+  initialTab?: TeamTab
+  onUrlStateChange?: (patch: { teamId?: string; tab?: TeamTab }) => void
+}
+
+function formatMemberPrimaryName(m: adminAPI.TeamMember, fallbackLabel?: string): string {
+  if (m.nickname && m.username) return `${m.nickname} (@${m.username})`
+  if (m.nickname) return m.nickname
+  if (m.username) return `@${m.username}`
+  if (m.email) return m.email
+  return fallbackLabel || m.accountId
+}
+
+export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: TeamsPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
-  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null)
+  const [selectedTeamId, setSelectedTeamIdState] = useState<string | null>(initialTeamId ?? null)
+  const [activeTab, setActiveTabState] = useState<TeamTab>(initialTab ?? 'members')
+  const [treeSearch, setTreeSearch] = useState('')
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set())
+
   const [memberSearch, setMemberSearch] = useState('')
   const debouncedMemberSearch = useDebouncedValue(memberSearch.trim(), 300)
+  const [includeSubteams, setIncludeSubteams] = useState(false)
   const [memberPage, setMemberPage] = useState(1)
   const memberPageSize = 20
 
@@ -46,6 +94,12 @@ export function TeamsPage() {
   const [kind, setKind] = useState<adminAPI.TeamKind>('department')
   const [parentTeamId, setParentTeamId] = useState('')
   const [parentTeamLabel, setParentTeamLabel] = useState('')
+  const [leadAccountId, setLeadAccountId] = useState('')
+  const [leadAccountLabel, setLeadAccountLabel] = useState('')
+
+  // Quick lead edit inside Reporting tab
+  const [reportingLeadId, setReportingLeadId] = useState('')
+  const [reportingLeadLabel, setReportingLeadLabel] = useState('')
 
   const [addAccountId, setAddAccountId] = useState('')
   const [addAccountLabel, setAddAccountLabel] = useState('')
@@ -61,6 +115,16 @@ export function TeamsPage() {
   const [removeMemberTarget, setRemoveMemberTarget] = useState<adminAPI.TeamMember | null>(null)
   const [removingSingle, setRemovingSingle] = useState(false)
   const [confirmBatchRemove, setConfirmBatchRemove] = useState(false)
+
+  const setSelectedTeamId = (id: string | null) => {
+    setSelectedTeamIdState(id)
+    onUrlStateChange?.({ teamId: id || undefined })
+  }
+
+  const setActiveTab = (tab: TeamTab) => {
+    setActiveTabState(tab)
+    onUrlStateChange?.({ tab })
+  }
 
   const teamsQ = useQuery({
     queryKey: ['admin-teams'],
@@ -82,14 +146,34 @@ export function TeamsPage() {
   })
 
   const membersQ = useQuery({
-    queryKey: ['team-members', selectedTeamId, debouncedMemberSearch, memberPage, memberPageSize],
+    queryKey: [
+      'team-members',
+      selectedTeamId,
+      debouncedMemberSearch,
+      includeSubteams,
+      memberPage,
+      memberPageSize,
+    ],
     queryFn: () =>
       adminAPI.listTeamMembersPaged(selectedTeamId!, {
         q: debouncedMemberSearch || undefined,
+        includeSubteams,
         page: memberPage,
         pageSize: memberPageSize,
       }),
-    enabled: Boolean(selectedTeamId),
+    enabled: Boolean(selectedTeamId) && (activeTab === 'members' || activeTab === 'reporting'),
+  })
+
+  const aclSummaryQ = useQuery({
+    queryKey: ['team-acl-summary', selectedTeamId],
+    queryFn: () => adminAPI.getTeamACLSummary(selectedTeamId!),
+    enabled: Boolean(selectedTeamId) && activeTab === 'acl',
+  })
+
+  const deleteImpactQ = useQuery({
+    queryKey: ['team-delete-impact', deleteTeamTarget?.teamId],
+    queryFn: () => adminAPI.getTeamDeleteImpact(deleteTeamTarget!.teamId),
+    enabled: Boolean(deleteTeamTarget),
   })
 
   const saveTeamMut = useMutation({
@@ -102,6 +186,7 @@ export function TeamsPage() {
           description: description.trim(),
           kind,
           parentTeamId,
+          leadAccountId,
         })
       }
       return adminAPI.createTeam({
@@ -110,6 +195,7 @@ export function TeamsPage() {
         description: description.trim() || undefined,
         kind,
         parentTeamId: parentTeamId || undefined,
+        leadAccountId: leadAccountId || undefined,
       })
     },
     onSuccess: (saved) => {
@@ -124,6 +210,16 @@ export function TeamsPage() {
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
+  const saveLeadMut = useMutation({
+    mutationFn: (nextLeadId: string) =>
+      adminAPI.updateTeam(selectedTeamId!, { leadAccountId: nextLeadId }),
+    onSuccess: () => {
+      toast.success(t('common.success'))
+      void qc.invalidateQueries({ queryKey: ['admin-teams'] })
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
   const deleteTeamMut = useMutation({
     mutationFn: (teamId: string) => adminAPI.deleteTeam(teamId),
     onSuccess: (_, deletedId) => {
@@ -134,6 +230,7 @@ export function TeamsPage() {
       void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
       void qc.invalidateQueries({ queryKey: ['admin-storage-usage-depts'] })
       void qc.invalidateQueries({ queryKey: ['admin-user-teams'] })
+      void qc.invalidateQueries({ queryKey: ['rbac-team-bindings'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -164,7 +261,7 @@ export function TeamsPage() {
   const memberPageMeta = membersQ.data?.page
   const selectedTeam = teams.find((tm) => tm.teamId === selectedTeamId) ?? null
 
-  const orderedTeams = useMemo(() => {
+  const visibleTreeNodes = useMemo<OrderedTeamNode[]>(() => {
     const byParent = new Map<string, adminAPI.Team[]>()
     for (const tm of teams) {
       const key = tm.parentTeamId || ''
@@ -172,21 +269,47 @@ export function TeamsPage() {
       arr.push(tm)
       byParent.set(key, arr)
     }
-    const out: Array<{ team: adminAPI.Team; depth: number }> = []
+
+    const q = treeSearch.trim().toLowerCase()
+    const matchingIds = new Set<string>()
+    if (q) {
+      for (const tm of teams) {
+        if (
+          tm.name.toLowerCase().includes(q) ||
+          tm.slug.toLowerCase().includes(q) ||
+          (tm.description || '').toLowerCase().includes(q)
+        ) {
+          matchingIds.add(tm.teamId)
+          for (const anc of tm.ancestorTeamIds ?? []) {
+            matchingIds.add(anc)
+          }
+        }
+      }
+    }
+
+    const out: OrderedTeamNode[] = []
     const walk = (parentId: string, depth: number) => {
       for (const child of byParent.get(parentId) ?? []) {
-        out.push({ team: child, depth })
-        walk(child.teamId, depth + 1)
+        if (q && !matchingIds.has(child.teamId)) continue
+        const children = byParent.get(child.teamId) ?? []
+        const hasChildren = q
+          ? children.some((c) => matchingIds.has(c.teamId))
+          : children.length > 0
+        out.push({ team: child, depth, hasChildren })
+        if (q || !collapsedIds.has(child.teamId)) {
+          walk(child.teamId, depth + 1)
+        }
       }
     }
     walk('', 0)
     for (const tm of teams) {
+      if (q && !matchingIds.has(tm.teamId)) continue
       if (!out.some((x) => x.team.teamId === tm.teamId)) {
-        out.push({ team: tm, depth: 0 })
+        out.push({ team: tm, depth: 0, hasChildren: (byParent.get(tm.teamId)?.length ?? 0) > 0 })
       }
     }
     return out
-  }, [teams])
+  }, [teams, treeSearch, collapsedIds])
 
   const fetchEligibleParentTeamOptions = useCallback(
     async (params: { q: string; page: number; pageSize: number }) => {
@@ -217,6 +340,8 @@ export function TeamsPage() {
     setKind('department')
     setParentTeamId('')
     setParentTeamLabel('')
+    setLeadAccountId('')
+    setLeadAccountLabel('')
     setFormOpen(true)
   }
 
@@ -228,6 +353,8 @@ export function TeamsPage() {
     setKind(tm.kind)
     setParentTeamId(tm.parentTeamId || '')
     setParentTeamLabel(tm.parentTeamId ? teamsById[tm.parentTeamId]?.name || tm.parentTeamId : '')
+    setLeadAccountId(tm.leadAccountId || '')
+    setLeadAccountLabel(tm.leadAccountId ? userLabelsById[tm.leadAccountId] || tm.leadAccountId : '')
     setFormOpen(true)
   }
 
@@ -298,6 +425,34 @@ export function TeamsPage() {
     }
   }
 
+  const toggleCollapse = (teamId: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(teamId)) next.delete(teamId)
+      else next.add(teamId)
+      return next
+    })
+  }
+
+  const collapseAll = () => {
+    const parentIds = new Set<string>()
+    for (const tm of teams) {
+      if (tm.parentTeamId) parentIds.add(tm.parentTeamId)
+    }
+    setCollapsedIds(parentIds)
+  }
+
+  const kindLabel = (k: adminAPI.TeamKind) =>
+    k === 'organization'
+      ? t('teams.organization')
+      : k === 'department'
+        ? t('teams.department')
+        : t('teams.group')
+
+  const leadMember = selectedTeam?.leadAccountId
+    ? members.find((m) => m.accountId === selectedTeam.leadAccountId)
+    : undefined
+
   return (
     <>
       <ConsoleHeader />
@@ -315,24 +470,65 @@ export function TeamsPage() {
 
         <div className='grid gap-4 lg:grid-cols-12'>
           <Card className='lg:col-span-5'>
-            <CardHeader>
-              <CardTitle className='text-base'>{t('teams.title')}</CardTitle>
-              <CardDescription>{t('teams.treeCardDesc')}</CardDescription>
+            <CardHeader className='space-y-2 pb-3'>
+              <div className='flex items-center justify-between gap-2'>
+                <div>
+                  <CardTitle className='text-base'>{t('teams.title')}</CardTitle>
+                  <CardDescription className='text-xs'>{t('teams.treeCardDesc')}</CardDescription>
+                </div>
+                {teams.length > 0 && (
+                  <div className='flex items-center gap-1'>
+                    <Button
+                      size='sm'
+                      variant='ghost'
+                      className='h-7 px-2 text-[11px]'
+                      onClick={() => setCollapsedIds(new Set())}
+                    >
+                      {t('teams.expandAll')}
+                    </Button>
+                    <Button
+                      size='sm'
+                      variant='ghost'
+                      className='h-7 px-2 text-[11px]'
+                      onClick={collapseAll}
+                    >
+                      {t('teams.collapseAll')}
+                    </Button>
+                  </div>
+                )}
+              </div>
+              <div className='relative'>
+                <Search className='pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground' />
+                <Input
+                  value={treeSearch}
+                  onChange={(e) => setTreeSearch(e.target.value)}
+                  placeholder={t('teams.searchTreePlaceholder')}
+                  className='h-8 pl-8 text-xs'
+                  data-testid='teams-tree-search'
+                />
+              </div>
             </CardHeader>
             <CardContent>
-              {orderedTeams.length === 0 ? (
+              {visibleTreeNodes.length === 0 ? (
                 <p className='py-8 text-center text-sm text-muted-foreground'>
-                  {t('common.empty')}
+                  {teamsQ.isLoading ? t('common.loading') : t('common.empty')}
                 </p>
               ) : (
                 <TeamTree
-                  nodes={orderedTeams}
+                  nodes={visibleTreeNodes}
+                  collapsedIds={collapsedIds}
+                  onToggleCollapse={toggleCollapse}
                   selectedTeamId={selectedTeamId}
                   onSelect={(id) => {
                     setSelectedTeamId(id)
                     setSelectedMemberIds([])
                     setMemberSearch('')
                     setMemberPage(1)
+                    const tm = teamsById[id]
+                    setReportingLeadId(tm?.leadAccountId || '')
+                    setReportingLeadLabel(
+                      tm?.leadAccountId ? userLabelsById[tm.leadAccountId] || tm.leadAccountId : '',
+                    )
                   }}
                   onEdit={openEdit}
                   onDelete={setDeleteTeamTarget}
@@ -343,46 +539,56 @@ export function TeamsPage() {
           </Card>
 
           <Card className='lg:col-span-7'>
-            <CardHeader>
+            <CardHeader className='pb-3'>
               <div className='flex flex-wrap items-center justify-between gap-2'>
                 <div>
                   <CardTitle className='text-base'>
-                    {selectedTeam ? `${selectedTeam.name} · ${t('teams.members')}` : t('teams.members')}
+                    {selectedTeam ? selectedTeam.name : t('teams.members')}
                   </CardTitle>
                   {selectedTeam && (
                     <CardDescription className='mt-0.5 flex flex-wrap items-center gap-2 text-xs'>
                       <span className='font-mono'>/{selectedTeam.slug}</span>
-                      <Badge variant='outline' className='text-[10px]'>
-                        {selectedTeam.kind === 'department'
-                          ? t('teams.department')
-                          : t('teams.group')}
+                      <Badge
+                        variant='outline'
+                        className='text-[10px]'
+                        data-testid='team-detail-kind-badge'
+                      >
+                        {kindLabel(selectedTeam.kind)}
                       </Badge>
+                      {selectedTeam.leadAccountId && (
+                        <Badge variant='secondary' className='gap-1 text-[10px]'>
+                          <Crown className='size-3 text-amber-500' />
+                          <span>
+                            {leadMember
+                              ? formatMemberPrimaryName(leadMember)
+                              : selectedTeam.leadAccountId}
+                          </span>
+                        </Badge>
+                      )}
                       {selectedTeam.description && <span>{selectedTeam.description}</span>}
                     </CardDescription>
                   )}
                 </div>
                 {selectedTeam && (
                   <div className='flex items-center gap-1.5'>
-                    <Button
-                      size='sm'
-                      variant='outline'
-                      onClick={() => openEdit(selectedTeam)}
-                    >
+                    <Button size='sm' variant='outline' onClick={() => openEdit(selectedTeam)}>
                       <Pencil className='mr-1.5 size-3.5' />
                       {t('common.edit')}
                     </Button>
-                    <Button
-                      size='sm'
-                      variant='outline'
-                      onClick={() => {
-                        setBatchAddIds([])
-                        setBatchAddOpen(true)
-                      }}
-                      data-testid='team-batch-add-btn'
-                    >
-                      <Users className='mr-1.5 size-3.5' />
-                      {t('teams.batchAddBtn')}
-                    </Button>
+                    {activeTab === 'members' && (
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        onClick={() => {
+                          setBatchAddIds([])
+                          setBatchAddOpen(true)
+                        }}
+                        data-testid='team-batch-add-btn'
+                      >
+                        <Users className='mr-1.5 size-3.5' />
+                        {t('teams.batchAddBtn')}
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
@@ -393,319 +599,570 @@ export function TeamsPage() {
                   {t('teams.selectTeamHint')}
                 </p>
               ) : (
-                <>
-                  <form
-                    onSubmit={(e) => void handleAddMember(e)}
-                    className='flex flex-wrap items-center gap-2'
-                  >
-                    <RemoteEntityCombobox
-                      queryKeyPrefix='teams-add-member-users'
-                      fetchPage={fetchAdminUserOptions}
-                      value={addAccountId}
-                      selectedLabel={addAccountLabel}
-                      placeholder={t('teams.selectUser')}
-                      searchPlaceholder={t('combobox.searchUsers')}
-                      className='min-w-[200px] flex-1'
-                      testId='team-add-member-select'
-                      onChange={(val, opt) => {
-                        setAddAccountId(val)
-                        setAddAccountLabel(opt?.label ?? '')
-                        if (val && opt?.label) {
-                          setUserLabelsById((prev) => ({ ...prev, [val]: opt.label }))
-                        }
-                      }}
-                    />
-                    <select
-                      value={addRole}
-                      onChange={(e) => setAddRole(e.target.value)}
-                      className='h-9 rounded-md border border-input bg-background px-2.5 text-sm'
-                      aria-label={t('teams.memberRole')}
+                <Tabs
+                  value={activeTab}
+                  onValueChange={(v) => setActiveTab(v as TeamTab)}
+                  className='space-y-4'
+                >
+                  <TabsList className='grid w-full grid-cols-4'>
+                    <TabsTrigger value='members' data-testid='team-tab-members'>
+                      {t('teams.tabMembers')}
+                    </TabsTrigger>
+                    <TabsTrigger value='rbac' data-testid='team-tab-rbac'>
+                      {t('teams.tabRbac')}
+                    </TabsTrigger>
+                    <TabsTrigger value='reporting' data-testid='team-tab-reporting'>
+                      {t('teams.tabReporting')}
+                    </TabsTrigger>
+                    <TabsTrigger value='acl' data-testid='team-tab-acl'>
+                      {t('teams.tabAcl')}
+                    </TabsTrigger>
+                  </TabsList>
+
+                  {/* TAB 1: MEMBERS */}
+                  <TabsContent value='members' className='space-y-4'>
+                    <form
+                      onSubmit={(e) => void handleAddMember(e)}
+                      className='flex flex-wrap items-center gap-2'
                     >
-                      {MEMBER_ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {t(`teams.memberRoles.${r}`)}
-                        </option>
-                      ))}
-                    </select>
-                    <Button
-                      type='submit'
-                      size='sm'
-                      disabled={!addAccountId}
-                      className='gap-1.5'
-                      data-testid='team-add-member-btn'
-                    >
-                      <UserPlus className='size-4' />
-                      <span>{t('teams.addMember')}</span>
-                    </Button>
-                  </form>
-
-                  <Input
-                    value={memberSearch}
-                    onChange={(e) => {
-                      setMemberSearch(e.target.value)
-                      setMemberPage(1)
-                    }}
-                    placeholder={t('teams.membersSearchPlaceholder')}
-                    className='h-8 text-xs'
-                    data-testid='team-members-search'
-                  />
-
-                  {selectedMemberIds.length > 0 && (
-                    <div className='flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs'>
-                      <span>
-                        {t('teams.selectedMembersCount', { count: selectedMemberIds.length })}
-                      </span>
-                      <Button
-                        size='sm'
-                        variant='destructive'
-                        onClick={() => setConfirmBatchRemove(true)}
-                        data-testid='team-batch-remove-btn'
-                      >
-                        <Trash2 className='mr-1.5 size-3.5' />
-                        {t('teams.batchRemoveBtn')}
-                      </Button>
-                    </div>
-                  )}
-
-                  <div className='space-y-2'>
-                    {members.length === 0 ? (
-                      <p className='py-6 text-center text-xs text-muted-foreground'>
-                        {membersQ.isLoading ? t('common.loading') : t('common.empty')}
-                      </p>
-                    ) : (
-                      members.map((m) => {
-                        const displayLabel = userLabelsById[m.accountId]
-                        const checked = selectedMemberIds.includes(m.accountId)
-                        return (
-                          <div
-                            key={m.accountId}
-                            className='flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm'
-                          >
-                            <div className='flex items-center gap-2.5'>
-                              <input
-                                type='checkbox'
-                                checked={checked}
-                                onChange={() =>
-                                  setSelectedMemberIds((prev) =>
-                                    prev.includes(m.accountId)
-                                      ? prev.filter((id) => id !== m.accountId)
-                                      : [...prev, m.accountId],
-                                  )
-                                }
-                              />
-                              <div>
-                                <p className='font-medium'>{displayLabel || m.accountId}</p>
-                                <p className='font-mono text-xs text-muted-foreground'>
-                                  {m.accountId}
-                                </p>
-                              </div>
-                            </div>
-                            <div className='flex items-center gap-2'>
-                              <select
-                                value={m.role || 'member'}
-                                onChange={(e) => void handleRoleChange(m.accountId, e.target.value)}
-                                className='h-8 rounded-md border border-input bg-background px-2 text-xs'
-                                aria-label={t('teams.memberRole')}
-                              >
-                                {MEMBER_ROLES.map((r) => (
-                                  <option key={r} value={r}>
-                                    {t(`teams.memberRoles.${r}`)}
-                                  </option>
-                                ))}
-                              </select>
-                              <Button
-                                size='sm'
-                                variant='ghost'
-                                className='text-destructive'
-                                onClick={() => setRemoveMemberTarget(m)}
-                                data-testid={`team-remove-member-${m.accountId}`}
-                              >
-                                {t('teams.removeMember')}
-                              </Button>
-                            </div>
-                          </div>
-                        )
-                      })
-                    )}
-                  </div>
-
-                  {memberPageMeta && memberPageMeta.total > memberPageSize && (
-                    <div
-                      className='flex items-center justify-between text-xs text-muted-foreground'
-                      data-testid='team-members-pagination'
-                    >
-                      <span>
-                        {t('common.paginationSummary', {
-                          page: memberPageMeta.page,
-                          total: memberPageMeta.total,
-                        })}
-                      </span>
-                      <div className='flex items-center gap-2'>
-                        <Button
-                          type='button'
-                          size='sm'
-                          variant='outline'
-                          disabled={memberPage <= 1}
-                          onClick={() => setMemberPage((p) => Math.max(1, p - 1))}
-                        >
-                          <ChevronLeft className='mr-1 size-3.5' />
-                          {t('common.prevPage')}
-                        </Button>
-                        <Button
-                          type='button'
-                          size='sm'
-                          variant='outline'
-                          disabled={
-                            !memberPageMeta.hasMore &&
-                            memberPage * memberPageSize >= memberPageMeta.total
+                      <RemoteEntityCombobox
+                        queryKeyPrefix='teams-add-member-users'
+                        fetchPage={fetchAdminUserOptions}
+                        value={addAccountId}
+                        selectedLabel={addAccountLabel}
+                        placeholder={t('teams.selectUser')}
+                        searchPlaceholder={t('combobox.searchUsers')}
+                        className='min-w-[200px] flex-1'
+                        testId='team-add-member-select'
+                        onChange={(val, opt) => {
+                          setAddAccountId(val)
+                          setAddAccountLabel(opt?.label ?? '')
+                          if (val && opt?.label) {
+                            setUserLabelsById((prev) => ({ ...prev, [val]: opt.label }))
                           }
-                          onClick={() => setMemberPage((p) => p + 1)}
+                        }}
+                      />
+                      <Select value={addRole} onValueChange={setAddRole}>
+                        <SelectTrigger className='h-9 w-[130px]' aria-label={t('teams.memberRole')}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {MEMBER_ROLES.map((r) => (
+                            <SelectItem key={r} value={r}>
+                              {t(`teams.memberRoles.${r}`)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Button
+                        type='submit'
+                        size='sm'
+                        disabled={!addAccountId}
+                        className='gap-1.5'
+                        data-testid='team-add-member-btn'
+                      >
+                        <UserPlus className='size-4' />
+                        <span>{t('teams.addMember')}</span>
+                      </Button>
+                    </form>
+
+                    <div className='flex flex-wrap items-center justify-between gap-2'>
+                      <Input
+                        value={memberSearch}
+                        onChange={(e) => {
+                          setMemberSearch(e.target.value)
+                          setMemberPage(1)
+                        }}
+                        placeholder={t('teams.membersSearchPlaceholder')}
+                        className='h-8 max-w-sm text-xs'
+                        data-testid='team-members-search'
+                      />
+                      <label className='flex items-center gap-2 text-xs text-muted-foreground'>
+                        <Switch
+                          checked={includeSubteams}
+                          onCheckedChange={(checked) => {
+                            setIncludeSubteams(checked)
+                            setMemberPage(1)
+                            setSelectedMemberIds([])
+                          }}
+                          data-testid='team-members-include-subteams'
+                        />
+                        <span>{t('teams.includeSubteams')}</span>
+                      </label>
+                    </div>
+
+                    {selectedMemberIds.length > 0 && (
+                      <div className='flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs'>
+                        <span>
+                          {t('teams.selectedMembersCount', { count: selectedMemberIds.length })}
+                        </span>
+                        <Button
+                          size='sm'
+                          variant='destructive'
+                          onClick={() => setConfirmBatchRemove(true)}
+                          data-testid='team-batch-remove-btn'
                         >
-                          {t('common.nextPage')}
-                          <ChevronRight className='ml-1 size-3.5' />
+                          <Trash2 className='mr-1.5 size-3.5' />
+                          {t('teams.batchRemoveBtn')}
                         </Button>
                       </div>
+                    )}
+
+                    <div className='space-y-2'>
+                      {members.length === 0 ? (
+                        <p className='py-6 text-center text-xs text-muted-foreground'>
+                          {membersQ.isLoading ? t('common.loading') : t('common.empty')}
+                        </p>
+                      ) : (
+                        members.map((m) => {
+                          const primaryName = formatMemberPrimaryName(
+                            m,
+                            userLabelsById[m.accountId],
+                          )
+                          const isDirect = !m.sourceTeamId || m.sourceTeamId === selectedTeam.teamId
+                          const checked = selectedMemberIds.includes(m.accountId)
+                          return (
+                            <div
+                              key={`${m.sourceTeamId || m.teamId}:${m.accountId}`}
+                              className='flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm'
+                              data-testid={`team-member-row-${m.accountId}`}
+                            >
+                              <div className='flex items-center gap-2.5'>
+                                {isDirect && (
+                                  <Checkbox
+                                    checked={checked}
+                                    onCheckedChange={() =>
+                                      setSelectedMemberIds((prev) =>
+                                        prev.includes(m.accountId)
+                                          ? prev.filter((id) => id !== m.accountId)
+                                          : [...prev, m.accountId],
+                                      )
+                                    }
+                                    aria-label={primaryName}
+                                  />
+                                )}
+                                <div>
+                                  <div className='flex flex-wrap items-center gap-1.5'>
+                                    <span className='font-medium'>{primaryName}</span>
+                                    {m.uid ? (
+                                      <Badge variant='outline' className='font-mono text-[10px]'>
+                                        #{m.uid}
+                                      </Badge>
+                                    ) : null}
+                                    {!isDirect && (
+                                      <Badge variant='secondary' className='text-[10px]'>
+                                        {t('teams.fromTeam', {
+                                          team: m.sourceTeamName || m.sourceTeamId || '',
+                                        })}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <p className='text-xs text-muted-foreground'>
+                                    {m.email ? m.email : <span className='font-mono'>{m.accountId}</span>}
+                                    {m.jobTitle ? ` · ${m.jobTitle}` : ''}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className='flex items-center gap-2'>
+                                {isDirect ? (
+                                  <>
+                                    <Select
+                                      value={m.role || 'member'}
+                                      onValueChange={(nextRole) =>
+                                        void handleRoleChange(m.accountId, nextRole)
+                                      }
+                                    >
+                                      <SelectTrigger
+                                        className='h-8 w-[115px] text-xs'
+                                        aria-label={t('teams.memberRole')}
+                                      >
+                                        <SelectValue />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        {MEMBER_ROLES.map((r) => (
+                                          <SelectItem key={r} value={r}>
+                                            {t(`teams.memberRoles.${r}`)}
+                                          </SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
+                                    <Button
+                                      size='sm'
+                                      variant='ghost'
+                                      className='h-8 text-xs text-destructive hover:text-destructive'
+                                      onClick={() => setRemoveMemberTarget(m)}
+                                      data-testid={`team-remove-member-${m.accountId}`}
+                                    >
+                                      {t('teams.removeMember')}
+                                    </Button>
+                                  </>
+                                ) : (
+                                  <Badge variant='outline' className='text-xs'>
+                                    {t(`teams.memberRoles.${m.role || 'member'}`)}
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+                          )
+                        })
+                      )}
                     </div>
-                  )}
-                </>
+
+                    {memberPageMeta && memberPageMeta.total > memberPageSize && (
+                      <div className='flex items-center justify-between border-t pt-3 text-xs text-muted-foreground'>
+                        <span>
+                          {t('common.paginationSummary', {
+                            page: memberPageMeta.page,
+                            totalPages: Math.max(
+                              1,
+                              Math.ceil(memberPageMeta.total / memberPageMeta.pageSize),
+                            ),
+                            total: memberPageMeta.total,
+                          })}
+                        </span>
+                        <div className='flex items-center gap-1'>
+                          <Button
+                            size='icon'
+                            variant='outline'
+                            className='h-7 w-7'
+                            disabled={memberPage <= 1}
+                            onClick={() => setMemberPage((p) => Math.max(1, p - 1))}
+                          >
+                            <ChevronLeft className='size-3.5' />
+                          </Button>
+                          <Button
+                            size='icon'
+                            variant='outline'
+                            className='h-7 w-7'
+                            disabled={!memberPageMeta.hasMore}
+                            onClick={() => setMemberPage((p) => p + 1)}
+                          >
+                            <ChevronRight className='size-3.5' />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </TabsContent>
+
+                  {/* TAB 2: RBAC ROLES & SCP */}
+                  <TabsContent value='rbac'>
+                    <TeamRbacTab key={selectedTeam.teamId} team={selectedTeam} />
+                  </TabsContent>
+
+                  {/* TAB 3: REPORTING & LEAD */}
+                  <TabsContent value='reporting' className='space-y-4'>
+                    <div>
+                      <h3 className='text-sm font-semibold'>{t('teams.reportingTitle')}</h3>
+                      <p className='text-xs text-muted-foreground'>{t('teams.reportingDesc')}</p>
+                    </div>
+                    <div className='space-y-3 rounded-lg border p-3.5'>
+                      <div className='flex items-center justify-between gap-2 text-xs'>
+                        <span className='font-medium'>{t('teams.teamLeadTitle')}</span>
+                        <Badge variant='secondary' className='gap-1'>
+                          <Crown className='size-3 text-amber-500' />
+                          <span>
+                            {selectedTeam.leadAccountId
+                              ? leadMember
+                                ? formatMemberPrimaryName(leadMember)
+                                : selectedTeam.leadAccountId
+                              : t('teams.noLeadAssigned')}
+                          </span>
+                        </Badge>
+                      </div>
+                      <div className='flex flex-wrap items-center gap-2'>
+                        <RemoteEntityCombobox
+                          queryKeyPrefix='team-reporting-lead'
+                          fetchPage={fetchAdminUserOptions}
+                          value={reportingLeadId || selectedTeam.leadAccountId || ''}
+                          selectedLabel={
+                            reportingLeadLabel ||
+                            (leadMember ? formatMemberPrimaryName(leadMember) : selectedTeam.leadAccountId || '')
+                          }
+                          placeholder={t('teams.leadPlaceholder')}
+                          searchPlaceholder={t('combobox.searchUsers')}
+                          className='min-w-[200px] flex-1'
+                          onChange={(val, opt) => {
+                            setReportingLeadId(val)
+                            setReportingLeadLabel(opt?.label ?? '')
+                          }}
+                        />
+                        <Button
+                          size='sm'
+                          disabled={saveLeadMut.isPending}
+                          onClick={() => saveLeadMut.mutate(reportingLeadId)}
+                          data-testid='team-save-lead-btn'
+                        >
+                          {t('teams.setLeadBtn')}
+                        </Button>
+                        {selectedTeam.leadAccountId && (
+                          <Button
+                            size='sm'
+                            variant='outline'
+                            disabled={saveLeadMut.isPending}
+                            onClick={() => {
+                              setReportingLeadId('')
+                              setReportingLeadLabel('')
+                              saveLeadMut.mutate('')
+                            }}
+                          >
+                            {t('teams.clearLead')}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </TabsContent>
+
+                  {/* TAB 4: ACL ACCESS SUMMARY */}
+                  <TabsContent value='acl' className='space-y-4'>
+                    <div className='flex flex-wrap items-center justify-between gap-2'>
+                      <div>
+                        <h3 className='text-sm font-semibold'>{t('teams.aclSummaryTitle')}</h3>
+                        <p className='text-xs text-muted-foreground'>{t('teams.aclSummaryDesc')}</p>
+                      </div>
+                      <Button size='sm' variant='outline' className='h-8 gap-1.5 text-xs' asChild>
+                        <Link to='/acl'>
+                          <ExternalLink className='size-3.5' />
+                          <span>{t('teams.aclOpenPage')}</span>
+                        </Link>
+                      </Button>
+                    </div>
+
+                    {aclSummaryQ.isLoading ? (
+                      <p className='py-6 text-center text-xs text-muted-foreground'>
+                        {t('common.loading')}
+                      </p>
+                    ) : !aclSummaryQ.data ||
+                      (aclSummaryQ.data.directRules.length === 0 &&
+                        aclSummaryQ.data.inheritedRules.length === 0) ? (
+                      <p className='rounded-md border border-dashed py-8 text-center text-xs text-muted-foreground'>
+                        {t('teams.aclNoRules')}
+                      </p>
+                    ) : (
+                      <div className='space-y-4'>
+                        <div className='space-y-2'>
+                          <h4 className='text-xs font-semibold text-muted-foreground'>
+                            {t('teams.aclDirectRules', {
+                              count: aclSummaryQ.data.directRules.length,
+                            })}
+                          </h4>
+                          {aclSummaryQ.data.directRules.map((r) => (
+                            <div
+                              key={r.ruleId}
+                              className='flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs'
+                            >
+                              <div className='flex flex-wrap items-center gap-1.5'>
+                                <Badge
+                                  variant={r.effect === 'deny' ? 'destructive' : 'default'}
+                                  className='text-[10px]'
+                                >
+                                  {r.effect.toUpperCase()}
+                                </Badge>
+                                <span className='font-mono'>{r.spaceId}</span>
+                                <span className='text-muted-foreground'>
+                                  ({r.targetKind}:{r.targetId})
+                                </span>
+                              </div>
+                              <div className='flex flex-wrap gap-1'>
+                                {(r.capabilities ?? []).map((cap) => (
+                                  <Badge key={cap} variant='secondary' className='text-[10px]'>
+                                    {cap}
+                                  </Badge>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {aclSummaryQ.data.inheritedRules.length > 0 && (
+                          <div className='space-y-2'>
+                            <h4 className='text-xs font-semibold text-muted-foreground'>
+                              {t('teams.aclInheritedRules', {
+                                count: aclSummaryQ.data.inheritedRules.length,
+                              })}
+                            </h4>
+                            {aclSummaryQ.data.inheritedRules.map((r) => (
+                              <div
+                                key={r.ruleId}
+                                className='flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs'
+                              >
+                                <div className='flex flex-wrap items-center gap-1.5'>
+                                  <Badge
+                                    variant={r.effect === 'deny' ? 'destructive' : 'outline'}
+                                    className='text-[10px]'
+                                  >
+                                    {r.effect.toUpperCase()}
+                                  </Badge>
+                                  <span className='font-mono'>{r.spaceId}</span>
+                                  <Badge variant='outline' className='text-[10px]'>
+                                    {t('teams.fromTeam', {
+                                      team:
+                                        (r.principalId && teamsById[r.principalId]?.name) ||
+                                        r.principalId ||
+                                        '',
+                                    })}
+                                  </Badge>
+                                </div>
+                                <div className='flex flex-wrap gap-1'>
+                                  {(r.capabilities ?? []).map((cap) => (
+                                    <Badge key={cap} variant='secondary' className='text-[10px]'>
+                                      {cap}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </TabsContent>
+                </Tabs>
               )}
             </CardContent>
           </Card>
         </div>
 
+        {/* Create / Edit Team Dialog */}
         <Dialog open={formOpen} onOpenChange={setFormOpen}>
-          <DialogContent className='sm:max-w-md'>
+          <DialogContent>
             <DialogHeader>
               <DialogTitle>
-                {editingTeam ? `${t('common.edit')} · ${editingTeam.name}` : t('teams.createTeam')}
+                {editingTeam ? t('common.edit') : t('teams.createTeam')}
               </DialogTitle>
             </DialogHeader>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                saveTeamMut.mutate()
-              }}
-              className='space-y-3'
-            >
-              <div className='space-y-1'>
+            <div className='space-y-4'>
+              <div className='space-y-1.5'>
                 <Label>{t('teams.name')}</Label>
                 <Input
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value)
+                    if (!editingTeam) {
+                      setSlug(
+                        e.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, '-')
+                          .replace(/^-|-$/g, ''),
+                      )
+                    }
+                  }}
                   required
-                  data-testid='create-team-name'
+                  data-testid='team-form-name'
                 />
               </div>
-              <div className='space-y-1'>
+              <div className='space-y-1.5'>
                 <Label>{t('teams.slug')}</Label>
                 <Input
                   value={slug}
                   onChange={(e) => setSlug(e.target.value)}
+                  className='font-mono'
                   required
-                  placeholder='eng-backend'
-                  data-testid='create-team-slug'
+                  data-testid='team-form-slug'
                 />
               </div>
-              <div className='space-y-1'>
+              <div className='space-y-1.5'>
                 <Label>{t('teams.kind')}</Label>
-                <select
-                  value={kind}
-                  onChange={(e) => setKind(e.target.value as adminAPI.TeamKind)}
-                  className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
-                  data-testid='create-team-kind'
-                >
-                  <option value='organization'>{t('teams.kindOrganization')}</option>
-                  <option value='department'>{t('teams.kindDepartment')}</option>
-                  <option value='group'>{t('teams.kindGroup')}</option>
-                </select>
+                <Select value={kind} onValueChange={(v) => setKind(v as adminAPI.TeamKind)}>
+                  <SelectTrigger data-testid='team-form-kind'>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value='organization'>{t('teams.kindOrganization')}</SelectItem>
+                    <SelectItem value='department'>{t('teams.kindDepartment')}</SelectItem>
+                    <SelectItem value='group'>{t('teams.kindGroup')}</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-              <div className='space-y-1'>
+              <div className='space-y-1.5'>
                 <Label>{t('teams.parentTeam')}</Label>
                 <RemoteEntityCombobox
-                  queryKeyPrefix={`teams-parent-${editingTeam?.teamId ?? 'new'}`}
+                  queryKeyPrefix='teams-parent-select'
                   fetchPage={fetchEligibleParentTeamOptions}
                   value={parentTeamId}
                   selectedLabel={parentTeamLabel}
                   placeholder={t('teams.rootTeam')}
                   searchPlaceholder={t('combobox.searchTeams')}
-                  testId='create-team-parent'
+                  clearable
                   onChange={(val, opt) => {
                     setParentTeamId(val)
                     setParentTeamLabel(opt?.label ?? '')
                   }}
                 />
               </div>
-              <div className='space-y-1'>
-                <Label>{t('spaces.description')}</Label>
+              <div className='space-y-1.5'>
+                <Label>{t('teams.leadLabel')}</Label>
+                <RemoteEntityCombobox
+                  queryKeyPrefix='teams-lead-select'
+                  fetchPage={fetchAdminUserOptions}
+                  value={leadAccountId}
+                  selectedLabel={leadAccountLabel}
+                  placeholder={t('teams.leadPlaceholder')}
+                  searchPlaceholder={t('combobox.searchUsers')}
+                  clearable
+                  onChange={(val, opt) => {
+                    setLeadAccountId(val)
+                    setLeadAccountLabel(opt?.label ?? '')
+                    if (val && opt?.label) {
+                      setUserLabelsById((prev) => ({ ...prev, [val]: opt.label }))
+                    }
+                  }}
+                />
+              </div>
+              <div className='space-y-1.5'>
+                <Label>{t('rbac.description')}</Label>
                 <Textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   rows={2}
                 />
               </div>
-              <DialogFooter>
-                <Button type='button' variant='outline' onClick={() => setFormOpen(false)}>
-                  {t('common.cancel')}
-                </Button>
-                <Button
-                  type='submit'
-                  disabled={saveTeamMut.isPending}
-                  data-testid='create-team-submit'
-                >
-                  {saveTeamMut.isPending
-                    ? t('common.saving')
-                    : editingTeam
-                      ? t('common.save')
-                      : t('common.create')}
-                </Button>
-              </DialogFooter>
-            </form>
+            </div>
+            <DialogFooter>
+              <Button variant='outline' onClick={() => setFormOpen(false)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                disabled={!name.trim() || !slug.trim() || saveTeamMut.isPending}
+                onClick={() => saveTeamMut.mutate()}
+                data-testid='team-form-save'
+              >
+                {t('common.save')}
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
 
+        {/* Batch Add Members Dialog */}
         <Dialog open={batchAddOpen} onOpenChange={setBatchAddOpen}>
-          <DialogContent className='sm:max-w-lg'>
+          <DialogContent>
             <DialogHeader>
               <DialogTitle>
-                {t('teams.batchAddTitle', { team: selectedTeam?.name || '' })}
+                {t('teams.batchAddTitle', { team: selectedTeam?.name ?? '' })}
               </DialogTitle>
             </DialogHeader>
-            <div className='space-y-3'>
-              <div className='space-y-1'>
-                <Label className='text-xs'>{t('teams.memberRole')}</Label>
-                <select
-                  value={batchAddRole}
-                  onChange={(e) => setBatchAddRole(e.target.value)}
-                  className='h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm'
-                >
-                  {MEMBER_ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {t(`teams.memberRoles.${r}`)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className='space-y-1'>
-                <Label className='text-xs'>{t('teams.selectUser')}</Label>
-                <RemoteMultiSelect
-                  queryKeyPrefix='teams-batch-add-users'
-                  fetchPage={fetchAdminUserOptions}
-                  values={batchAddIds}
-                  selectedLabels={userLabelsById}
-                  placeholder={t('teams.selectUser')}
-                  searchPlaceholder={t('combobox.searchUsers')}
-                  testId='team-batch-add-users'
-                  onChange={(nextVals, opts) => {
-                    setBatchAddIds(nextVals)
-                    if (opts.length > 0) {
-                      setUserLabelsById((prev) => {
-                        const copy = { ...prev }
-                        for (const o of opts) copy[o.value] = o.label
-                        return copy
-                      })
-                    }
-                  }}
-                />
+            <div className='space-y-4'>
+              <RemoteMultiSelect
+                queryKeyPrefix='teams-batch-add-users'
+                fetchPage={fetchAdminUserOptions}
+                values={batchAddIds}
+                onChange={setBatchAddIds}
+                placeholder={t('teams.selectUser')}
+                searchPlaceholder={t('combobox.searchUsers')}
+              />
+              <div className='space-y-1.5'>
+                <Label>{t('teams.memberRole')}</Label>
+                <Select value={batchAddRole} onValueChange={setBatchAddRole}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {MEMBER_ROLES.map((r) => (
+                      <SelectItem key={r} value={r}>
+                        {t(`teams.memberRoles.${r}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
             <DialogFooter>
@@ -719,7 +1176,6 @@ export function TeamsPage() {
                     add: batchAddIds.map((accountId) => ({ accountId, role: batchAddRole })),
                   })
                 }
-                data-testid='team-batch-add-confirm'
               >
                 {t('teams.batchAddConfirm', { count: batchAddIds.length })}
               </Button>
@@ -727,30 +1183,102 @@ export function TeamsPage() {
           </DialogContent>
         </Dialog>
 
-        <ConfirmDialog
-          open={deleteTeamTarget !== null}
-          onOpenChange={(o) => !o && setDeleteTeamTarget(null)}
-          destructive
-          title={t('teams.deleteConfirmTitle')}
-          desc={t('teams.deleteConfirmDesc', { name: deleteTeamTarget?.name || '' })}
-          confirmText={t('common.delete')}
-          cancelBtnText={t('common.cancel')}
-          isLoading={deleteTeamMut.isPending}
-          handleConfirm={() => deleteTeamTarget && deleteTeamMut.mutate(deleteTeamTarget.teamId)}
-        />
+        {/* Delete Team Impact Dialog */}
+        <Dialog
+          open={Boolean(deleteTeamTarget)}
+          onOpenChange={(open) => !open && setDeleteTeamTarget(null)}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t('teams.deleteConfirmTitle')}</DialogTitle>
+              <DialogDescription>
+                {t('teams.deleteConfirmDesc', { name: deleteTeamTarget?.name ?? '' })}
+              </DialogDescription>
+            </DialogHeader>
+            <div className='space-y-3 py-1 text-xs'>
+              {deleteImpactQ.isLoading ? (
+                <div className='flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2.5 text-muted-foreground'>
+                  <Loader2 className='size-3.5 animate-spin' />
+                  <span>{t('teams.deleteImpactLoading')}</span>
+                </div>
+              ) : deleteImpactQ.data ? (
+                <>
+                  <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
+                    <div className='rounded border bg-muted/30 p-2'>
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('teams.deleteImpactChildren')}
+                      </div>
+                      <div className='font-mono text-sm font-semibold'>
+                        {deleteImpactQ.data.childTeamCount}
+                      </div>
+                    </div>
+                    <div className='rounded border bg-muted/30 p-2'>
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('teams.deleteImpactMembers')}
+                      </div>
+                      <div className='font-mono text-sm font-semibold'>
+                        {deleteImpactQ.data.memberCount}
+                      </div>
+                    </div>
+                    <div className='rounded border bg-muted/30 p-2'>
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('teams.deleteImpactRbac')}
+                      </div>
+                      <div className='font-mono text-sm font-semibold'>
+                        {deleteImpactQ.data.rbacBindingsCount}
+                      </div>
+                    </div>
+                    <div className='rounded border bg-muted/30 p-2'>
+                      <div className='text-[11px] text-muted-foreground'>
+                        {t('teams.deleteImpactAcl')}
+                      </div>
+                      <div className='font-mono text-sm font-semibold'>
+                        {deleteImpactQ.data.aclRuleCount}
+                      </div>
+                    </div>
+                  </div>
+                  {!deleteImpactQ.data.canDelete && (
+                    <div className='flex items-center gap-2 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive'>
+                      <AlertTriangle className='size-4 shrink-0' />
+                      <span>{t('teams.deleteBlockedHasChildren')}</span>
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </div>
+            <DialogFooter>
+              <Button variant='outline' onClick={() => setDeleteTeamTarget(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                variant='destructive'
+                disabled={
+                  deleteTeamMut.isPending ||
+                  deleteImpactQ.isLoading ||
+                  (deleteImpactQ.data ? !deleteImpactQ.data.canDelete : false)
+                }
+                onClick={() => deleteTeamTarget && deleteTeamMut.mutate(deleteTeamTarget.teamId)}
+                data-testid='team-delete-confirm-btn'
+              >
+                <Shield className='mr-1.5 size-3.5' />
+                {t('common.delete')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <ConfirmDialog
-          open={removeMemberTarget !== null}
-          onOpenChange={(o) => !o && setRemoveMemberTarget(null)}
-          destructive
+          open={Boolean(removeMemberTarget)}
+          onOpenChange={(open) => !open && setRemoveMemberTarget(null)}
           title={t('teams.removeMemberConfirmTitle')}
           desc={t('teams.removeMemberConfirmDesc', {
             name: removeMemberTarget
-              ? userLabelsById[removeMemberTarget.accountId] || removeMemberTarget.accountId
+              ? formatMemberPrimaryName(removeMemberTarget, userLabelsById[removeMemberTarget.accountId])
               : '',
           })}
-          confirmText={t('teams.removeMember')}
+          confirmText={t('common.confirm')}
           cancelBtnText={t('common.cancel')}
+          destructive
           isLoading={removingSingle}
           handleConfirm={() => void handleConfirmRemoveMember()}
         />
@@ -758,11 +1286,11 @@ export function TeamsPage() {
         <ConfirmDialog
           open={confirmBatchRemove}
           onOpenChange={setConfirmBatchRemove}
-          destructive
           title={t('teams.batchRemoveBtn')}
           desc={t('teams.batchRemoveConfirmDesc', { count: selectedMemberIds.length })}
           confirmText={t('common.confirm')}
           cancelBtnText={t('common.cancel')}
+          destructive
           isLoading={batchMut.isPending}
           handleConfirm={() => batchMut.mutate({ remove: selectedMemberIds })}
         />

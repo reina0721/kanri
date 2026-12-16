@@ -28,6 +28,17 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "account_role_unique", Keys: []datastore.IndexKey{{Field: "accountId"}, {Field: "roleUuid"}}, Unique: true},
 				{Name: "accountId_idx", Keys: []datastore.IndexKey{{Field: "accountId"}}},
 				{Name: "roleUuid_idx", Keys: []datastore.IndexKey{{Field: "roleUuid"}}},
+				{Name: "assignments_expiresAt_idx", Keys: []datastore.IndexKey{{Field: "expiresAt"}}},
+			},
+		},
+		{
+			Collection: rbacTeamBindings,
+			Indexes: []datastore.IndexSpec{
+				{Name: "bindingId_unique", Keys: []datastore.IndexKey{{Field: "bindingId"}}, Unique: true},
+				{Name: "team_role_scope_unique", Keys: []datastore.IndexKey{{Field: "teamId"}, {Field: "roleUuid"}, {Field: "scopeTeamId"}}, Unique: true},
+				{Name: "teamId_idx", Keys: []datastore.IndexKey{{Field: "teamId"}}},
+				{Name: "binding_roleUuid_idx", Keys: []datastore.IndexKey{{Field: "roleUuid"}}},
+				{Name: "binding_expiresAt_idx", Keys: []datastore.IndexKey{{Field: "expiresAt"}}},
 			},
 		},
 	}

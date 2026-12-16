@@ -198,7 +198,8 @@
             "GET /api/v1/spaces/{spaceId}/acl/effective",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/acl/effective",
             "GET /api/v1/admin/users/{accountId}/acl-audit",
-            "DELETE /api/v1/admin/users/{accountId}/acl-audit"
+            "DELETE /api/v1/admin/users/{accountId}/acl-audit",
+            "GET /api/v1/admin/teams/{teamId}/acl-summary"
           ]
         }
       ]
@@ -238,6 +239,27 @@
         {
           "to": "in.Out",
           "slot": "accounts.cleanup",
+          "major": 1,
+          "ids": [
+            "acl"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.acl.team-cleanup",
+      "register": "RegisterTeamCleanup",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "acl.store",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "teams.cleanup",
           "major": 1,
           "ids": [
             "acl"

@@ -40,17 +40,22 @@ func toRoleRecord(d roleDoc) api.RoleRecord {
 	if perms == nil {
 		perms = []string{}
 	}
+	parents := d.ParentRoleIDs
+	if parents == nil {
+		parents = []string{}
+	}
 	return api.RoleRecord{
-		RoleID:      d.RoleID,
-		Name:        d.Name,
-		Category:    d.Category,
-		Color:       d.Color,
-		Description: d.Description,
-		Permissions: perms,
-		CreatorID:   d.Creator,
-		EditorID:    d.Editor,
-		CreatedAt:   d.Created,
-		EditedAt:    d.Edited,
+		RoleID:        d.RoleID,
+		Name:          d.Name,
+		Category:      d.Category,
+		Color:         d.Color,
+		Description:   d.Description,
+		Permissions:   perms,
+		ParentRoleIDs: parents,
+		CreatorID:     d.Creator,
+		EditorID:      d.Editor,
+		CreatedAt:     d.Created,
+		EditedAt:      d.Edited,
 	}
 }
 

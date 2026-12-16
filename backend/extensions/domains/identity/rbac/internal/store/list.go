@@ -7,6 +7,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/api"
+	"github.com/reina0721/kanri/backend/extensions/domains/identity/rbac/internal/engine"
 )
 
 func safeSearchFilter(q api.SearchQuery, idField, codeField, categoryField, descField string) datastore.Filter {
@@ -112,9 +113,67 @@ func (r *RBAC) ListRoles(ctx context.Context, q api.SearchQuery) ([]api.RoleReco
 	if err != nil {
 		return nil, 0, err
 	}
+
+	// Expand inherited permissions across all roles (roles table is small) and hydrate user/team assignment counts in 2 bounded queries.
+	allRoles, _ := datastore.FindAll[roleDoc](ctx, col, datastore.All())
+	roleDefs := make([]engine.RoleDef, 0, len(allRoles))
+	for _, rd := range allRoles {
+		roleDefs = append(roleDefs, engine.RoleDef{
+			RoleID:        rd.RoleID,
+			Name:          rd.Name,
+			Permissions:   rd.Permissions,
+			ParentRoleIDs: rd.ParentRoleIDs,
+		})
+	}
+	expandedPerms := engine.ExpandRolePermissions(roleDefs, r.policy(ctx).MaxRoleInheritanceDepth)
+
+	roleIDs := make([]string, 0, len(docs))
+	for _, d := range docs {
+		roleIDs = append(roleIDs, d.RoleID)
+	}
+	userCounts := make(map[string]int64, len(roleIDs))
+	teamCounts := make(map[string]int64, len(roleIDs))
+	now := r.nowMillis()
+	if len(roleIDs) > 0 {
+		if aDocs, aErr := datastore.FindAll[roleAssignmentDoc](
+			ctx,
+			st.Collection(rbacAssignments),
+			datastore.In("roleUuid", roleIDs...),
+			datastore.WithProjection("roleUuid", "expiresAt"),
+		); aErr == nil {
+			for _, a := range aDocs {
+				if a.ExpiresAt != nil && *a.ExpiresAt > 0 && *a.ExpiresAt <= now {
+					continue
+				}
+				userCounts[a.RoleUUID]++
+			}
+		}
+		if bDocs, bErr := datastore.FindAll[teamRoleBindingDoc](
+			ctx,
+			st.Collection(rbacTeamBindings),
+			datastore.In("roleUuid", roleIDs...),
+			datastore.WithProjection("roleUuid", "expiresAt"),
+		); bErr == nil {
+			for _, b := range bDocs {
+				if b.ExpiresAt != nil && *b.ExpiresAt > 0 && *b.ExpiresAt <= now {
+					continue
+				}
+				teamCounts[b.RoleUUID]++
+			}
+		}
+	}
+
 	out := make([]api.RoleRecord, 0, len(docs))
 	for _, d := range docs {
-		out = append(out, toRoleRecord(d))
+		rec := toRoleRecord(d)
+		rec.AssignedUserCount = userCounts[d.RoleID]
+		rec.AssignedTeamCount = teamCounts[d.RoleID]
+		if eff, ok := expandedPerms[d.RoleID]; ok {
+			rec.EffectivePermissions = eff
+		} else {
+			rec.EffectivePermissions = rec.Permissions
+		}
+		out = append(out, rec)
 	}
 	return out, total, nil
 }

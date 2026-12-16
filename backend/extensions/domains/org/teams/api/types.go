@@ -7,14 +7,18 @@ import (
 )
 
 var (
-	ErrNotFound         = errors.New("team not found")
-	ErrParentNotFound   = errors.New("parent team not found")
-	ErrSlugTaken        = errors.New("team slug already exists")
-	ErrHierarchyCycle   = errors.New("team hierarchy cycle detected")
-	ErrHasChildTeams    = errors.New("team still has child teams")
-	ErrMemberNotFound   = errors.New("team member not found")
-	ErrInvalidInput     = errors.New("invalid team input")
-	ErrPermissionDenied = errors.New("team management denied")
+	ErrNotFound           = errors.New("team not found")
+	ErrParentNotFound     = errors.New("parent team not found")
+	ErrSlugTaken          = errors.New("team slug already exists")
+	ErrHierarchyCycle     = errors.New("team hierarchy cycle detected")
+	ErrHierarchyDepth     = errors.New("team hierarchy exceeds maximum depth")
+	ErrHasChildTeams      = errors.New("team still has child teams")
+	ErrMemberNotFound     = errors.New("team member not found")
+	ErrInvalidInput       = errors.New("invalid team input")
+	ErrPermissionDenied   = errors.New("team management denied")
+	ErrReportingCycle     = errors.New("reporting line cycle detected")
+	ErrReportingDepth     = errors.New("reporting line exceeds maximum depth")
+	ErrLastOwnerProtected = errors.New("cannot remove or demote last team owner")
 )
 
 const (
@@ -59,18 +63,68 @@ type MemberAssigner interface {
 	AssignAccountTeams(ctx context.Context, accountID string, teamIDs []string, role, actorID string, now int64) error
 }
 
-type Team struct {
+// TeamMembershipEntry is an unnamed struct alias exposed via teams.membership@1
+// so rbac and other sibling leaves resolve direct team roles and ancestor chains without cross-leaf imports.
+type TeamMembershipEntry = struct {
 	TeamID          string
-	Slug            string
-	Name            string
-	Description     string
-	Kind            string
-	ParentTeamID    string
+	TeamName        string
+	Role            string
 	AncestorTeamIDs []string
-	MemberCount     int64
-	CreatedBy       string
-	CreatedAt       int64
-	UpdatedAt       int64
+}
+
+// OrgCeilingEntry identifies one org node's RBAC permission ceiling (SCP explicit deny patterns).
+type OrgCeilingEntry = struct {
+	TeamID            string
+	TeamName          string
+	DeniedPermissions []string
+}
+
+// AccountOrgContext is an unnamed struct alias returned by the optional OrgContextReader
+// extension on teams.membership@1.
+type AccountOrgContext = struct {
+	DirectTeams       []TeamMembershipEntry
+	EffectiveTeamIDs  []string
+	ManagedTeamIDs    []string // teams (plus descendants when inherited) where account holds owner/manager
+	OrgCeilings       []OrgCeilingEntry
+	ManagerAccountID  string
+	AncestorManagers  []string
+	PrimaryTeamID     string
+	SubordinateIDs    []string // direct + indirect subordinates (populated when requested)
+}
+
+// TeamOwnerRef is an unnamed struct alias returned by ResolveTeamOwners for org-aware approval routing.
+type TeamOwnerRef = struct {
+	TeamID          string
+	TeamName        string
+	LeadAccountID   string
+	OwnerAccountIDs []string
+}
+
+// ReportingLine captures one employee's direct manager, precomputed manager chain, and primary department.
+// Unnamed struct alias so sibling leaves (e.g. identity/profiles) can hydrate reporting info without imports.
+type ReportingLine = struct {
+	AccountID          string
+	ManagerAccountID   string
+	AncestorManagerIDs []string
+	PrimaryTeamID      string
+	UpdatedBy          string
+	UpdatedAt          int64
+}
+
+type Team struct {
+	TeamID                string
+	Slug                  string
+	Name                  string
+	Description           string
+	Kind                  string
+	ParentTeamID          string
+	AncestorTeamIDs       []string
+	LeadAccountID         string
+	DeniedRBACPermissions []string
+	MemberCount           int64
+	CreatedBy             string
+	CreatedAt             int64
+	UpdatedAt             int64
 }
 
 type Member struct {
@@ -82,24 +136,32 @@ type Member struct {
 }
 
 type CreateTeamInput struct {
-	Slug         string
-	Name         string
-	Description  string
-	Kind         string
-	ParentTeamID string
-	ActorID      string
-	Now          int64
+	Slug                  string
+	Name                  string
+	Description           string
+	Kind                  string
+	ParentTeamID          string
+	LeadAccountID         string
+	DeniedRBACPermissions []string
+	MaxDepth              int
+	ActorID               string
+	Now                   int64
 }
 
 type UpdateTeamInput struct {
-	TeamID           string
-	Slug             *string
-	Name             *string
-	Description      *string
-	Kind             *string
-	ParentTeamID     *string
-	ClearParent      bool
-	Now              int64
+	TeamID                   string
+	Slug                     *string
+	Name                     *string
+	Description              *string
+	Kind                     *string
+	ParentTeamID             *string
+	ClearParent              bool
+	LeadAccountID            *string
+	ClearLead                bool
+	DeniedRBACPermissions    []string
+	HasDeniedRBACPermissions bool
+	MaxDepth                 int
+	Now                      int64
 }
 
 type BatchMemberEntry struct {
@@ -158,6 +220,13 @@ type DirectorySync interface {
 	UpsertExternalTeam(ctx context.Context, in ExternalTeamInput) (teamID string, err error)
 	SyncExternalMembers(ctx context.Context, teamID string, accountIDs []string, actorID string, now int64) error
 	RemoveAccountFromSource(ctx context.Context, accountID, source string, now int64) error
+}
+
+// ExternalMemberEnsurer optionally extends DirectorySync for idempotent single-user additive
+// membership synchronization during interactive SSO / LDAP sign-in without removing peer members.
+type ExternalMemberEnsurer interface {
+	EnsureExternalMember(ctx context.Context, teamID, accountID, actorID string, now int64) error
+	SyncReportingManager(ctx context.Context, accountID, managerAccountID, actorID string, now int64) error
 }
 
 type Store interface {

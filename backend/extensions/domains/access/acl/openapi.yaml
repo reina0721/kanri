@@ -302,3 +302,20 @@ paths:
       responses:
         "200":
           description: Count of revoked direct rules
+  /api/v1/admin/teams/{teamId}/acl-summary:
+    get:
+      operationId: getTeamAclSummary
+      summary: Inspect direct and ancestor-inherited space/node ACL rules referencing a team or department
+      tags: [access, acl, org, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Direct rules, ancestor-inherited rules, and affected spaceIds for the team
