@@ -10,6 +10,7 @@ import {
   Folder,
   Pencil,
   Plus,
+  Shield,
   ShieldCheck,
   SlidersHorizontal,
   Tag,
@@ -48,6 +49,7 @@ import { Main } from '@/components/layout/main'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 import { BlueprintsTab } from './blueprints-tab'
 import { PropertySchemaSheet } from './property-schema-sheet'
+import { SpaceAccessDrawer } from './space-access-drawer'
 import { GlobalTemplatesTab } from './templates-tab'
 
 function formatBytes(bytes?: number): string {
@@ -75,6 +77,7 @@ export function SpacesPage() {
   const [description, setDescription] = useState('')
   const [ownerTeamId, setOwnerTeamId] = useState('')
   const [ownerTeamLabel, setOwnerTeamLabel] = useState('')
+  const [ownerTeamMemberPreset, setOwnerTeamMemberPreset] = useState('')
   const [teamLabelsById, setTeamLabelsById] = useState<Record<string, string>>({})
   const [blueprintId, setBlueprintId] = useState('')
   const [defaultSensitivityLabelId, setDefaultSensitivityLabelId] = useState('')
@@ -87,6 +90,7 @@ export function SpacesPage() {
   const [quotaWarningPercent, setQuotaWarningPercent] = useState('80')
 
   const [schemaSpace, setSchemaSpace] = useState<adminAPI.Space | null>(null)
+  const [accessSpace, setAccessSpace] = useState<adminAPI.Space | null>(null)
   const [archiveTarget, setArchiveTarget] = useState<adminAPI.Space | null>(null)
   const [unarchiveTarget, setUnarchiveTarget] = useState<adminAPI.Space | null>(null)
 
@@ -172,6 +176,7 @@ export function SpacesPage() {
     setDescription('')
     setOwnerTeamId('')
     setOwnerTeamLabel('')
+    setOwnerTeamMemberPreset('')
     setBlueprintId('')
     setDefaultSensitivityLabelId('')
     setWatermarkEnabled(false)
@@ -190,7 +195,10 @@ export function SpacesPage() {
     setSlug(sp.slug)
     setDescription(sp.description || '')
     setOwnerTeamId(sp.ownerTeamId || '')
-    setOwnerTeamLabel(sp.ownerTeamId ? teamLabelsById[sp.ownerTeamId] || sp.ownerTeamId : '')
+    setOwnerTeamLabel(
+      sp.ownerTeamId ? sp.ownerTeamName || teamLabelsById[sp.ownerTeamId] || sp.ownerTeamId : '',
+    )
+    setOwnerTeamMemberPreset('')
     setBlueprintId('')
     setDefaultSensitivityLabelId(sp.defaultSensitivityLabelId || '')
     setWatermarkEnabled(sp.watermarkEnabled)
@@ -259,6 +267,8 @@ export function SpacesPage() {
         slug: slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-'),
         description: description.trim() || undefined,
         ownerTeamId: ownerTeamId || undefined,
+        ownerTeamMemberPreset:
+          ownerTeamId && ownerTeamMemberPreset ? ownerTeamMemberPreset : undefined,
         blueprintId: blueprintId || undefined,
         defaultSensitivityLabelId: defaultSensitivityLabelId || undefined,
         watermarkEnabled,
@@ -378,7 +388,7 @@ export function SpacesPage() {
               />
             </div>
 
-            <div className='rounded-lg border bg-card'>
+            <div className='overflow-x-auto rounded-lg border bg-card'>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -400,8 +410,13 @@ export function SpacesPage() {
                   ) : (
                     filteredSpaces.map((sp) => {
                       const ownerTeamName = sp.ownerTeamId
-                        ? teamLabelsById[sp.ownerTeamId] || sp.ownerTeamId
+                        ? sp.ownerTeamName || teamLabelsById[sp.ownerTeamId] || sp.ownerTeamId
                         : ''
+                      const creatorDisplay = sp.ownerAccountName
+                        ? sp.ownerAccountUsername && sp.ownerAccountName !== sp.ownerAccountUsername
+                          ? `${sp.ownerAccountName} (@${sp.ownerAccountUsername})`
+                          : sp.ownerAccountName
+                        : sp.ownerAccountId
                       const defaultLabel = sp.defaultSensitivityLabelId
                         ? allLabelsById[sp.defaultSensitivityLabelId]
                         : undefined
@@ -435,8 +450,11 @@ export function SpacesPage() {
                                 {t('spaces.noOwnerTeam')}
                               </span>
                             )}
-                            <div className='text-[11px] text-muted-foreground'>
-                              {t('spaces.creatorLabel')}: {sp.ownerAccountId}
+                            <div
+                              className='text-[11px] text-muted-foreground'
+                              title={sp.ownerAccountId}
+                            >
+                              {t('spaces.creatorLabel')}: {creatorDisplay}
                             </div>
                           </TableCell>
                           <TableCell className='space-y-1 text-xs'>
@@ -526,6 +544,16 @@ export function SpacesPage() {
                           </TableCell>
                           <TableCell className='text-right'>
                             <div className='flex flex-wrap justify-end gap-1'>
+                              <Button
+                                size='sm'
+                                variant='secondary'
+                                className='h-7 gap-1 text-xs'
+                                onClick={() => setAccessSpace(sp)}
+                                data-testid={`space-access-${sp.slug}`}
+                              >
+                                <Shield className='size-3.5 text-primary' />
+                                <span>{t('spaces.access.openBtn')}</span>
+                              </Button>
                               <Button
                                 size='sm'
                                 variant='outline'
@@ -704,24 +732,54 @@ export function SpacesPage() {
               </div>
 
               {!editing && (
-                <div className='space-y-1'>
-                  <Label>{t('spaces.ownerTeamLabel')}</Label>
-                  <RemoteEntityCombobox
-                    queryKeyPrefix='spaces-owner-team'
-                    fetchPage={fetchAdminTeamOptions}
-                    value={ownerTeamId}
-                    selectedLabel={ownerTeamLabel}
-                    placeholder={t('spaces.noOwnerTeam')}
-                    searchPlaceholder={t('combobox.searchTeams')}
-                    testId='space-form-owner-team'
-                    onChange={(val, opt) => {
-                      setOwnerTeamId(val)
-                      setOwnerTeamLabel(opt?.label ?? '')
-                      if (val && opt?.label) {
-                        setTeamLabelsById((prev) => ({ ...prev, [val]: opt.label }))
-                      }
-                    }}
-                  />
+                <div className='space-y-3'>
+                  <div className='space-y-1'>
+                    <Label>{t('spaces.ownerTeamLabel')}</Label>
+                    <RemoteEntityCombobox
+                      queryKeyPrefix='spaces-owner-team'
+                      fetchPage={fetchAdminTeamOptions}
+                      value={ownerTeamId}
+                      selectedLabel={ownerTeamLabel}
+                      placeholder={t('spaces.noOwnerTeam')}
+                      searchPlaceholder={t('combobox.searchTeams')}
+                      testId='space-form-owner-team'
+                      onChange={(val, opt) => {
+                        setOwnerTeamId(val)
+                        setOwnerTeamLabel(opt?.label ?? '')
+                        if (val && opt?.label) {
+                          setTeamLabelsById((prev) => ({ ...prev, [val]: opt.label }))
+                        }
+                      }}
+                    />
+                    <p className='text-[11px] text-muted-foreground'>
+                      {t('spaces.ownerTeamOptionalHint')}
+                    </p>
+                  </div>
+
+                  {ownerTeamId && (
+                    <div className='space-y-1 rounded-md border bg-muted/20 p-3'>
+                      <Label className='text-xs'>{t('spaces.ownerTeamMemberPresetLabel')}</Label>
+                      <select
+                        value={ownerTeamMemberPreset}
+                        onChange={(e) => setOwnerTeamMemberPreset(e.target.value)}
+                        className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs'
+                        data-testid='space-form-owner-team-preset'
+                      >
+                        <option value=''>{t('spaces.ownerTeamPresetDefault')}</option>
+                        <option value='editor'>{t('acl.presets.editor.name')}</option>
+                        <option value='sync_editor'>{t('acl.presets.sync_editor.name')}</option>
+                        <option value='contributor_append'>
+                          {t('acl.presets.contributor_append.name')}
+                        </option>
+                        <option value='reader'>{t('acl.presets.reader.name')}</option>
+                        <option value='viewer'>{t('acl.presets.viewer.name')}</option>
+                        <option value='none'>{t('spaces.ownerTeamPresetNone')}</option>
+                      </select>
+                      <p className='text-[11px] text-muted-foreground'>
+                        {t('spaces.ownerTeamMemberPresetHint')}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -872,6 +930,8 @@ export function SpacesPage() {
             </form>
           </DialogContent>
         </Dialog>
+
+        <SpaceAccessDrawer space={accessSpace} onClose={() => setAccessSpace(null)} />
 
         <PropertySchemaSheet
           space={schemaSpace}

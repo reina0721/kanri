@@ -34,8 +34,10 @@ export function WorkbenchHomeView() {
 
   const spaces = useSpacesStore((s) => s.spaces)
   const loadingSpaces = useSpacesStore((s) => s.loading)
+  const createPolicy = useSpacesStore((s) => s.createPolicy)
   const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
-  const canCreateSpace = useSessionStore((s) => s.canCreateSpace())
+  const sessionCanCreate = useSessionStore((s) => s.canCreateSpace())
+  const canCreateSpace = sessionCanCreate || Boolean(createPolicy?.canCreateSpace)
   const favorites = useFavoritesStore((s) => s.items)
   const resolveIds = useUserDirectoryStore((s) => s.resolveIds)
   const usersById = useUserDirectoryStore((s) => s.usersById)

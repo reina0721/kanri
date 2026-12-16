@@ -110,7 +110,10 @@ export interface Space {
   watermarkTemplate?: string
   defaultSensitivityLabelId?: string
   ownerAccountId: string
+  ownerAccountName?: string
+  ownerAccountUsername?: string
   ownerTeamId?: string
+  ownerTeamName?: string
   quotaBytes?: number
   quotaWarningPercent?: number
   logicalUsedBytes?: number

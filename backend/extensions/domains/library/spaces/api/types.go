@@ -520,7 +520,8 @@ type CreateSpaceInput struct {
 	WatermarkTemplate         string
 	DefaultSensitivityLabelID string
 	OwnerTeamID               string
-	QuotaBytes          int64
+	OwnerTeamMemberPreset     string
+	QuotaBytes                int64
 	QuotaWarningPercent int
 	BlueprintID         string
 	BypassUserQuota     bool

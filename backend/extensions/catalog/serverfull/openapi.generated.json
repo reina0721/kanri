@@ -9982,16 +9982,27 @@ paths:
       operationId: createSpace
       tags: [library, spaces]
       summary: Create a new knowledge space and grant initial manager permissions to its creator
-      description: Requires the spaces.create workspace permission or admin.spaces.write. Enabling watermarking without supplying watermarkTemplate selects the default template. An explicit empty template renders the viewer name.
+      description: Requires spaces.create, admin.spaces.write, or department owner status when library.spaces.allowTeamOwnersCreateSpaces is enabled (subject to Org SCP ceilings). Non-admin creators may assign ownerTeamId only to a team they manage or leave it empty for an independent space. Optionally accepts ownerTeamMemberPreset to override default department member ACL seeding ("none" skips seeding).
       x-permission: spaces.create
       security: [{sessionCookie: []}, {bearerAuth: []}]
       responses:
         "201":
-          description: Space created
+          description: Space created (with hydrated ownerTeamName
+          ownerAccountName:
+          ownerAccountUsername):
         "403":
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/create-policy:
+    get:
+      operationId: getSpaceCreatePolicy
+      tags: [library, spaces]
+      summary: Resolve caller's workspace space-creation eligibility, managed departments, and default department ACL seeding settings
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      responses:
+        "200":
+          description: Effective space creation policy and caller's managed teams
   /api/v1/spaces/{spaceId}:
     get:
       operationId: getSpace

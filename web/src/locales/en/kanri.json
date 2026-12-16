@@ -200,7 +200,12 @@
     "watermarkBadge": "Watermark protected",
     "blueprintLabel": "Start from Blueprint (optional)",
     "blueprintBlank": "Blank space",
-    "blueprintSeedCounts": "Includes {{folders}} starter folders and {{docs}} starter documents"
+    "blueprintSeedCounts": "Includes {{folders}} starter folders and {{docs}} starter documents",
+    "ownerTeamLabel": "Space ownership (optional)",
+    "ownerTeamIndependent": "Independent / Cross-department space (no owning department)",
+    "ownerTeamMemberPresetLabel": "Initial access for owning department members",
+    "ownerTeamPresetDefault": "Follow runtime policy default (Online Editor)",
+    "ownerTeamPresetNone": "Do not auto-seed member rules"
   },
   "tree": {
     "newFolder": "New Folder",
@@ -585,22 +590,25 @@
     },
     "presets": {
       "hidden": "Hidden (No Access)",
-      "online_viewer": "Online Viewer (No Download)",
+      "viewer": "Online Viewer (Recommended)",
+      "online_viewer": "Force No-Download (Explicit Deny)",
       "reader": "Reader (Preview & Download)",
       "contributor_append": "Contributor (Upload Only)",
       "editor": "Online Editor",
       "sync_editor": "Desktop Sync Editor",
-      "manager": "Folder Manager"
+      "manager": "Space / Folder Manager"
     },
     "presetDescriptions": {
       "hidden": "Completely invisible in tree, search, and links",
-      "online_viewer": "Browse and preview online with watermark; downloading is blocked",
-      "reader": "Browse, preview online, and download original files",
+      "viewer": "Pure allow browse & online preview (no download or edits); safe to combine with manager rules",
+      "online_viewer": "Browse and preview online while explicitly denying downloads (overrides manager download if applied to all users)",
+      "reader": "Browse, preview online, and download original files without editing",
       "contributor_append": "Upload new files and create folders without overwriting or deleting existing files",
       "editor": "Full online editing, uploads, renaming, moving, and trash recovery",
       "sync_editor": "All editor capabilities plus two-way desktop folder sync",
-      "manager": "Full folder control including sharing, version restore, and permission management"
+      "manager": "Full space/folder control including sharing, version restore, and permission management"
     },
+    "broadDenyConflictWarning": "Heads up: This includes an Explicit Deny capability. Applying it to All Employees or a broad department will also block that capability (e.g. download) for managers. Prefer \"Online Viewer (Recommended)\" for read-only org baselines.",
     "principalRole": "RBAC Role",
     "teamRoleScopeLabel": "Department rank scope",
     "includeSubteamsLabel": "Include sub-departments",
@@ -608,8 +616,8 @@
     "explainOrgCeilings": "Restricted by Organizational Safety Ceiling (Org SCP)",
     "teamRoleScopes": {
       "any": "All members",
-      "manager_and_above": "Managers & above",
-      "owner_only": "Department owners only"
+      "manager_and_above": "Team Managers & above",
+      "owner_only": "Team Owners only"
     }
   },
   "share": {

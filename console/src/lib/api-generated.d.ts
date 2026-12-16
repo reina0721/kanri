@@ -5848,9 +5848,26 @@ export interface paths {
         put?: never;
         /**
          * Create a new knowledge space and grant initial manager permissions to its creator
-         * @description Requires the spaces.create workspace permission or admin.spaces.write. Enabling watermarking without supplying watermarkTemplate selects the default template. An explicit empty template renders the viewer name.
+         * @description Requires spaces.create, admin.spaces.write, or department owner status when library.spaces.allowTeamOwnersCreateSpaces is enabled (subject to Org SCP ceilings). Non-admin creators may assign ownerTeamId only to a team they manage or leave it empty for an independent space. Optionally accepts ownerTeamMemberPreset to override default department member ACL seeding ("none" skips seeding).
          */
         post: operations["createSpace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/create-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve caller's workspace space-creation eligibility, managed departments, and default department ACL seeding settings */
+        get: operations["getSpaceCreatePolicy"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -18685,7 +18702,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Space created */
+            /** @description Space created (with hydrated ownerTeamName */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -18694,6 +18711,24 @@ export interface operations {
             };
             403: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    getSpaceCreatePolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Effective space creation policy and caller's managed teams */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getSpace: {

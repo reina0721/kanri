@@ -70,6 +70,30 @@ func (m *memDirectory) SetRoles(_ context.Context, accountID string, roles []str
 	m.accounts[accountID] = s
 	return nil
 }
+func (m *memDirectory) BatchActiveAccountIDsByRoles(_ context.Context, roleNames []string) (map[string][]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string][]string, len(roleNames))
+	for _, s := range m.accounts {
+		for _, rn := range roleNames {
+			if slices.Contains(s.Roles, rn) {
+				out[rn] = append(out[rn], s.AccountID)
+			}
+		}
+	}
+	return out, nil
+}
+func (m *memDirectory) ListActiveByRole(_ context.Context, roleName string) ([]AccountSummary, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []AccountSummary
+	for _, s := range m.accounts {
+		if slices.Contains(s.Roles, roleName) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
 
 type captureBroker struct {
 	mu       sync.Mutex

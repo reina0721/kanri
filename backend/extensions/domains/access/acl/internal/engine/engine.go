@@ -586,6 +586,16 @@ func BuiltinPresets(now int64) []api.Preset {
 			UpdatedAt:        now,
 		},
 		{
+			PresetID:          "00000000-0000-7000-8100-000000000008",
+			Key:               "viewer",
+			Name:              "viewer",
+			Description:       "preset.viewer",
+			Builtin:           true,
+			AllowCapabilities: []string{api.CapBrowse, api.CapPreview},
+			CreatedAt:         now,
+			UpdatedAt:         now,
+		},
+		{
 			PresetID:          "00000000-0000-7000-8100-000000000002",
 			Key:               "online_viewer",
 			Name:              "online_viewer",

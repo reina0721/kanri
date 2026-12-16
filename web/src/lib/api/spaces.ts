@@ -16,6 +16,19 @@ export async function listSpaces(params?: {
   return { items: unwrapList(res.data), page: res.page }
 }
 
+export interface SpaceCreatePolicy {
+  canCreateSpace: boolean
+  isAdminWriter: boolean
+  allowTeamOwnersCreateSpaces: boolean
+  autoProvisionDepartmentSpaceRules: boolean
+  defaultDepartmentMemberPreset: string
+  managedTeams: Array<{ teamId: string; name: string; kind: string }>
+}
+
+export async function getSpaceCreatePolicy(signal?: AbortSignal): Promise<SpaceCreatePolicy> {
+  return apiRequest<SpaceCreatePolicy>('/api/v1/spaces/create-policy', { signal })
+}
+
 export async function getSpace(spaceId: string): Promise<Space> {
   return apiRequest<Space>(`/api/v1/spaces/${encodeURIComponent(spaceId)}`)
 }
@@ -31,6 +44,8 @@ export async function createSpace(payload: {
   watermarkOnDownload?: boolean
   watermarkTemplate?: string
   defaultSensitivityLabelId?: string
+  ownerTeamId?: string
+  ownerTeamMemberPreset?: string
   blueprintId?: string
 }): Promise<Space> {
   return apiRequest<Space>('/api/v1/spaces', {

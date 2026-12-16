@@ -467,8 +467,20 @@ func TestACLDescriptorPresetSeedingLifecycleAndOnSwitch(t *testing.T) {
 
 	ctx := t.Context()
 	presets, err := out.Store.ListPresets(ctx)
-	if err != nil || len(presets) != 7 {
-		t.Fatalf("expected 7 idempotently seeded builtin presets, got %d (err=%v)", len(presets), err)
+	if err != nil || len(presets) != 8 {
+		t.Fatalf("expected 8 idempotently seeded builtin presets, got %d (err=%v)", len(presets), err)
+	}
+	var foundViewer bool
+	for _, p := range presets {
+		if p.Key == "viewer" {
+			foundViewer = true
+			if len(p.DenyCapabilities) != 0 || !slices.Contains(p.AllowCapabilities, api.CapPreview) {
+				t.Fatalf("expected pure-allow viewer preset, got %+v", p)
+			}
+		}
+	}
+	if !foundViewer {
+		t.Fatalf("expected built-in viewer preset in seeded list")
 	}
 
 	// InitSpaceOwner idempotency + AccessibleSpaceIDs using ArrayContains("capabilities", "browse").

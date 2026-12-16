@@ -25,6 +25,7 @@ type Settings struct {
 	ImportMaxDepth                int
 	RecentMaxPerUser              int
 	MaxSpacesPerUser              int
+	AllowTeamOwnersCreateSpaces   bool
 }
 
 type rawSettings struct {
@@ -44,6 +45,7 @@ type rawSettings struct {
 	ImportMaxDepth                int   `json:"importMaxDepth"`
 	RecentMaxPerUser              int   `json:"recentMaxPerUser"`
 	MaxSpacesPerUser              int   `json:"maxSpacesPerUser"`
+	AllowTeamOwnersCreateSpaces   bool  `json:"allowTeamOwnersCreateSpaces"`
 }
 
 func Defaults() Settings {
@@ -64,6 +66,7 @@ func Defaults() Settings {
 		ImportMaxDepth:                20,
 		RecentMaxPerUser:              100,
 		MaxSpacesPerUser:              0,
+		AllowTeamOwnersCreateSpaces:   true,
 	}
 }
 
@@ -86,6 +89,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		ImportMaxDepth:                d.ImportMaxDepth,
 		RecentMaxPerUser:              d.RecentMaxPerUser,
 		MaxSpacesPerUser:              d.MaxSpacesPerUser,
+		AllowTeamOwnersCreateSpaces:   d.AllowTeamOwnersCreateSpaces,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, rawDef)
 	out := Settings{
@@ -105,6 +109,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		ImportMaxDepth:                loaded.ImportMaxDepth,
 		RecentMaxPerUser:              loaded.RecentMaxPerUser,
 		MaxSpacesPerUser:              loaded.MaxSpacesPerUser,
+		AllowTeamOwnersCreateSpaces:   loaded.AllowTeamOwnersCreateSpaces,
 	}
 	if out.BatchMaxItems < 1 || out.BatchMaxItems > 2000 {
 		out.BatchMaxItems = d.BatchMaxItems
@@ -181,6 +186,7 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "importMaxDepth", Type: runtimecfg.TypeInt, Default: 20, Min: &minImportDepth, Max: &maxImportDepth, HotReload: true},
 			{Key: "recentMaxPerUser", Type: runtimecfg.TypeInt, Default: 100, Min: &minRecent, Max: &maxRecent, HotReload: true},
 			{Key: "maxSpacesPerUser", Type: runtimecfg.TypeInt, Default: 0, Min: &minMaxSpaces, Max: &maxMaxSpaces, HotReload: true, DescriptionKey: "library.spaces.maxSpacesPerUser"},
+			{Key: "allowTeamOwnersCreateSpaces", Type: runtimecfg.TypeBool, Default: true, HotReload: true, DescriptionKey: "library.spaces.allowTeamOwnersCreateSpaces"},
 		},
 	}
 }

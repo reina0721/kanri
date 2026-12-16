@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/api"
@@ -72,13 +73,20 @@ func (s *Store) resolvePrincipalsForSpace(ctx context.Context, accountID, spaceI
 				p.TeamIDs[dt.TeamID] = struct{}{}
 				p.DirectTeamRoles[dt.TeamID] = higherTeamRole(p.DirectTeamRoles[dt.TeamID], r)
 				p.EffectiveTeamRoles[dt.TeamID] = higherTeamRole(p.EffectiveTeamRoles[dt.TeamID], r)
-				// Membership in a child team inherits access from rules targeting ancestor teams
-				// with includeSubteams=true; child-team role does NOT elevate rank on an ancestor team
-				// (so a sub-team owner matches ancestor "any" rules, not ancestor "owner_only" rules).
+				// Membership in a child team matches ancestor-team rules with includeSubteams=true.
+				// Under default "preserve_member_role", the member's rank in their subteam is preserved
+				// (matching L2 RBAC TeamRoleBinding semantics so targeting a parent department with
+				// includeSubteams=true + owner_only matches sub-department owners while includeSubteams=false
+				// strictly matches direct owners only). Under "flatten_to_member", subteam rank is flattened
+				// to "member" on ancestor teams.
+				ancRole := r
+				if pol.SubteamRoleInheritanceMode == cfgpkg.SubteamRoleFlattenToMember {
+					ancRole = "member"
+				}
 				for _, ancID := range dt.AncestorTeamIDs {
 					if ancID != "" {
 						p.TeamIDs[ancID] = struct{}{}
-						p.EffectiveTeamRoles[ancID] = higherTeamRole(p.EffectiveTeamRoles[ancID], "member")
+						p.EffectiveTeamRoles[ancID] = higherTeamRole(p.EffectiveTeamRoles[ancID], ancRole)
 					}
 				}
 			}
@@ -376,4 +384,172 @@ func (s *Store) PurgeExpiredRules(ctx context.Context, now int64) (int64, error)
 		s.invalidateSpace(ctx, spaceID, ep)
 	}
 	return deleted, nil
+}
+
+// InitDepartmentSpaceRules idempotently seeds initial department-owner (manager) and optional
+// department-member allow rules on a newly created department-owned space, controlled by
+// access.acl runtime configuration and optional per-request memberPresetOverride ("none" skips).
+func (s *Store) InitDepartmentSpaceRules(ctx context.Context, spaceID, ownerTeamID, memberPresetOverride, actorAccountID string, now int64) error {
+	spaceID = strings.TrimSpace(spaceID)
+	ownerTeamID = strings.TrimSpace(ownerTeamID)
+	if spaceID == "" || ownerTeamID == "" {
+		return nil
+	}
+	override := strings.ToLower(strings.TrimSpace(memberPresetOverride))
+	if override == "none" {
+		return nil
+	}
+	pol := cfgpkg.Load(ctx, s.runtimeCfg)
+	if override == "" && !pol.AutoProvisionDepartmentSpaceRules {
+		return nil
+	}
+	memberPresetKey := override
+	if memberPresetKey == "" {
+		memberPresetKey = pol.DefaultDepartmentMemberPreset
+	}
+	if memberPresetKey == "none" {
+		memberPresetKey = ""
+	}
+
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	var memberCaps []string
+	var resolvedMemberPreset string
+	if memberPresetKey != "" {
+		// Look up preset from DB first, falling back to built-in definitions.
+		var pDoc presetDoc
+		found, pErr := st.Collection(colPresets).FindOne(ctx, datastore.Eq("key", memberPresetKey), &pDoc, datastore.WithOnePrimaryRead())
+		if pErr == nil && found && len(pDoc.AllowCapabilities) > 0 {
+			memberCaps = slices.Clone(pDoc.AllowCapabilities)
+			resolvedMemberPreset = pDoc.Key
+		} else {
+			for _, bp := range engine.BuiltinPresets(now) {
+				if bp.Key == memberPresetKey && len(bp.AllowCapabilities) > 0 {
+					memberCaps = slices.Clone(bp.AllowCapabilities)
+					resolvedMemberPreset = bp.Key
+					break
+				}
+			}
+		}
+	}
+
+	ownerRuleID, err := engine.NewID(time.UnixMilli(now))
+	if err != nil {
+		return err
+	}
+	memberRuleID, err := engine.NewID(time.UnixMilli(now + 1))
+	if err != nil {
+		return err
+	}
+	includeSub := pol.TeamRuleDefaultIncludeSubteams
+	var ep int64
+	var insertedAny bool
+	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		rulesCol := st.Collection(colRules)
+		// 1. Owning department owners -> full space manager.
+		var existingOwner ruleDoc
+		foundOwner, err := rulesCol.FindOne(
+			txCtx,
+			datastore.And(
+				datastore.Eq("spaceId", spaceID),
+				datastore.Eq("targetKind", api.TargetSpace),
+				datastore.Eq("targetId", spaceID),
+				datastore.Eq("principalKind", api.PrincipalTeam),
+				datastore.Eq("principalId", ownerTeamID),
+				datastore.Eq("teamRoleScope", api.TeamRoleScopeOwnerOnly),
+				datastore.Eq("effect", api.EffectAllow),
+			),
+			&existingOwner,
+			datastore.WithOnePrimaryRead(),
+		)
+		if err != nil {
+			return err
+		}
+		if !foundOwner {
+			if err := rulesCol.Insert(txCtx, ruleDoc{
+				RuleID:            ownerRuleID,
+				SpaceID:           spaceID,
+				TargetKind:        api.TargetSpace,
+				TargetID:          spaceID,
+				TargetAncestorIDs: []string{},
+				PrincipalKind:     api.PrincipalTeam,
+				PrincipalID:       ownerTeamID,
+				IncludeSubteams:   &includeSub,
+				TeamRoleScope:     api.TeamRoleScopeOwnerOnly,
+				Effect:            api.EffectAllow,
+				Capabilities:      api.AllCapabilities(),
+				PresetKey:         "manager",
+				InheritToChildren: true,
+				Note:              "Owning department owners initial governance",
+				CreatedBy:         actorAccountID,
+				CreatedAt:         now,
+				UpdatedAt:         now,
+			}); err != nil {
+				return err
+			}
+			insertedAny = true
+		}
+
+		// 2. Owning department members -> configured allow preset (e.g. editor/reader/viewer).
+		if len(memberCaps) > 0 {
+			var existingMember ruleDoc
+			foundMember, err := rulesCol.FindOne(
+				txCtx,
+				datastore.And(
+					datastore.Eq("spaceId", spaceID),
+					datastore.Eq("targetKind", api.TargetSpace),
+					datastore.Eq("targetId", spaceID),
+					datastore.Eq("principalKind", api.PrincipalTeam),
+					datastore.Eq("principalId", ownerTeamID),
+					datastore.Eq("teamRoleScope", api.TeamRoleScopeAny),
+					datastore.Eq("effect", api.EffectAllow),
+				),
+				&existingMember,
+				datastore.WithOnePrimaryRead(),
+			)
+			if err != nil {
+				return err
+			}
+			if !foundMember {
+				if err := rulesCol.Insert(txCtx, ruleDoc{
+					RuleID:            memberRuleID,
+					SpaceID:           spaceID,
+					TargetKind:        api.TargetSpace,
+					TargetID:          spaceID,
+					TargetAncestorIDs: []string{},
+					PrincipalKind:     api.PrincipalTeam,
+					PrincipalID:       ownerTeamID,
+					IncludeSubteams:   &includeSub,
+					TeamRoleScope:     api.TeamRoleScopeAny,
+					Effect:            api.EffectAllow,
+					Capabilities:      memberCaps,
+					PresetKey:         resolvedMemberPreset,
+					InheritToChildren: true,
+					Note:              "Owning department members initial access",
+					CreatedBy:         actorAccountID,
+					CreatedAt:         now,
+					UpdatedAt:         now,
+				}); err != nil {
+					return err
+				}
+				insertedAny = true
+			}
+		}
+
+		if insertedAny {
+			var epErr error
+			ep, epErr = s.bumpSpaceEpoch(txCtx, st, spaceID)
+			return epErr
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if insertedAny {
+		s.invalidateSpace(ctx, spaceID, ep)
+	}
+	return nil
 }

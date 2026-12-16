@@ -128,10 +128,17 @@ func (r *RBAC) ListRoles(ctx context.Context, q api.SearchQuery) ([]api.RoleReco
 	expandedPerms := engine.ExpandRolePermissions(roleDefs, r.policy(ctx).MaxRoleInheritanceDepth)
 
 	roleIDs := make([]string, 0, len(docs))
+	roleNames := make([]string, 0, len(docs))
+	roleIDByName := make(map[string]string, len(docs))
 	for _, d := range docs {
 		roleIDs = append(roleIDs, d.RoleID)
+		if d.Name != "" {
+			roleNames = append(roleNames, d.Name)
+			roleIDByName[d.Name] = d.RoleID
+		}
 	}
-	userCounts := make(map[string]int64, len(roleIDs))
+	activeUsersByRole := make(map[string]map[string]struct{}, len(roleIDs))
+	expiredUsersByRole := make(map[string]map[string]struct{}, len(roleIDs))
 	teamCounts := make(map[string]int64, len(roleIDs))
 	now := r.nowMillis()
 	if len(roleIDs) > 0 {
@@ -139,13 +146,45 @@ func (r *RBAC) ListRoles(ctx context.Context, q api.SearchQuery) ([]api.RoleReco
 			ctx,
 			st.Collection(rbacAssignments),
 			datastore.In("roleUuid", roleIDs...),
-			datastore.WithProjection("roleUuid", "expiresAt"),
+			datastore.WithProjection("roleUuid", "accountId", "expiresAt"),
 		); aErr == nil {
 			for _, a := range aDocs {
-				if a.ExpiresAt != nil && *a.ExpiresAt > 0 && *a.ExpiresAt <= now {
+				if a.AccountID == "" {
 					continue
 				}
-				userCounts[a.RoleUUID]++
+				if a.ExpiresAt != nil && *a.ExpiresAt > 0 && *a.ExpiresAt <= now {
+					if expiredUsersByRole[a.RoleUUID] == nil {
+						expiredUsersByRole[a.RoleUUID] = make(map[string]struct{})
+					}
+					expiredUsersByRole[a.RoleUUID][a.AccountID] = struct{}{}
+					continue
+				}
+				if activeUsersByRole[a.RoleUUID] == nil {
+					activeUsersByRole[a.RoleUUID] = make(map[string]struct{})
+				}
+				activeUsersByRole[a.RoleUUID][a.AccountID] = struct{}{}
+			}
+		}
+		if holderReader, ok := r.Accounts.(accountRoleHoldersReader); ok && len(roleNames) > 0 {
+			if byRoleName, hErr := holderReader.BatchActiveAccountIDsByRoles(ctx, roleNames); hErr == nil {
+				for rn, accIDs := range byRoleName {
+					rid := roleIDByName[rn]
+					if rid == "" {
+						continue
+					}
+					for _, accID := range accIDs {
+						if accID == "" {
+							continue
+						}
+						if _, exp := expiredUsersByRole[rid][accID]; exp {
+							continue
+						}
+						if activeUsersByRole[rid] == nil {
+							activeUsersByRole[rid] = make(map[string]struct{})
+						}
+						activeUsersByRole[rid][accID] = struct{}{}
+					}
+				}
 			}
 		}
 		if bDocs, bErr := datastore.FindAll[teamRoleBindingDoc](
@@ -166,7 +205,7 @@ func (r *RBAC) ListRoles(ctx context.Context, q api.SearchQuery) ([]api.RoleReco
 	out := make([]api.RoleRecord, 0, len(docs))
 	for _, d := range docs {
 		rec := toRoleRecord(d)
-		rec.AssignedUserCount = userCounts[d.RoleID]
+		rec.AssignedUserCount = int64(len(activeUsersByRole[d.RoleID]))
 		rec.AssignedTeamCount = teamCounts[d.RoleID]
 		if eff, ok := expandedPerms[d.RoleID]; ok {
 			rec.EffectivePermissions = eff

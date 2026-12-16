@@ -200,7 +200,12 @@
     "watermarkBadge": "已啟用防外洩浮水印",
     "blueprintLabel": "從藍圖初始化（選填）",
     "blueprintBlank": "空白空間",
-    "blueprintSeedCounts": "包含 {{folders}} 個初始資料夾與 {{docs}} 份初始文件"
+    "blueprintSeedCounts": "包含 {{folders}} 個初始資料夾與 {{docs}} 份初始文件",
+    "ownerTeamLabel": "空間歸屬部門（選填）",
+    "ownerTeamIndependent": "獨立 / 跨部門空間（不歸屬任何部門）",
+    "ownerTeamMemberPresetLabel": "自動為本部門成員設定的初始權限",
+    "ownerTeamPresetDefault": "跟隨系統預設（線上協作編輯）",
+    "ownerTeamPresetNone": "不自動產生成員規則"
   },
   "tree": {
     "newFolder": "新增資料夾",
@@ -585,22 +590,25 @@
     },
     "presets": {
       "hidden": "完全不可見",
-      "online_viewer": "僅線上檢視（禁止下載）",
+      "viewer": "僅線上檢視（推薦）",
+      "online_viewer": "強制禁止下載（明確拒絕）",
       "reader": "瀏覽與下載",
       "contributor_append": "僅可上傳新資料",
       "editor": "線上協作編輯",
       "sync_editor": "桌面同步編輯",
-      "manager": "目錄管理員"
+      "manager": "空間 / 目錄管理員"
     },
     "presetDescriptions": {
       "hidden": "在目錄樹、搜尋結果與連結中完全隱藏",
-      "online_viewer": "可瀏覽與帶浮水印線上預覽，嚴格禁止下載原檔",
-      "reader": "可瀏覽目錄、線上預覽並下載原檔",
+      "viewer": "純允許瀏覽與線上預覽，禁止下載與增刪改；套用於全員時不與管理員下載權衝突",
+      "online_viewer": "允許線上預覽並明確拒絕下載；注意：套用於全員時會同時攔掉管理員下載權",
+      "reader": "可瀏覽目錄、線上預覽並下載原檔，不可增刪改",
       "contributor_append": "可新增資料夾與上傳新檔，但不可覆寫或刪除既有檔案",
       "editor": "可線上編輯、上傳更新、重新命名、移動及還原歷史",
       "sync_editor": "擁有線上編輯全部權限，並支援桌面用戶端雙向同步",
-      "manager": "完整管理權限，含對外分享、版本還原及精細權限設定"
+      "manager": "完整管理權限，含對外分享、版本還原及空間/目錄精細權限設定"
     },
+    "broadDenyConflictWarning": "注意：目前選擇包含「明確拒絕 (Deny)」能力，套用於「所有已登入員工」或寬範圍部門時會同時攔掉管理員對應能力（例如下載）。如需一般員工僅線上檢視而不影響管理員，請改選「僅線上檢視（推薦）」。",
     "principalRole": "RBAC 角色",
     "teamRoleScopeLabel": "部門內職級範圍",
     "includeSubteamsLabel": "包含下級子部門",
@@ -608,8 +616,8 @@
     "explainOrgCeilings": "受組織安全天花板 (Org SCP) 攔截限制",
     "teamRoleScopes": {
       "any": "全部成員",
-      "manager_and_above": "僅管理層（負責人 / 管理員）",
-      "owner_only": "僅部門負責人"
+      "manager_and_above": "部門管理員及以上（擁有者 / 管理員）",
+      "owner_only": "僅部門擁有者"
     }
   },
   "share": {

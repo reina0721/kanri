@@ -200,7 +200,12 @@
     "watermarkBadge": "已启用防泄密水印",
     "blueprintLabel": "从蓝图初始化（可选）",
     "blueprintBlank": "空白空间",
-    "blueprintSeedCounts": "包含 {{folders}} 个初始目录和 {{docs}} 篇初始文档"
+    "blueprintSeedCounts": "包含 {{folders}} 个初始目录和 {{docs}} 篇初始文档",
+    "ownerTeamLabel": "空间归属部门（可选）",
+    "ownerTeamIndependent": "独立 / 跨部门空间（不归属任何部门）",
+    "ownerTeamMemberPresetLabel": "自动为本部门成员配置的初始权限",
+    "ownerTeamPresetDefault": "跟随系统默认（在线协作编辑）",
+    "ownerTeamPresetNone": "不自动生成成员规则"
   },
   "tree": {
     "newFolder": "新建文件夹",
@@ -585,22 +590,25 @@
     },
     "presets": {
       "hidden": "完全不可见",
-      "online_viewer": "仅在线查看（禁止下载）",
+      "viewer": "仅在线查看（推荐）",
+      "online_viewer": "强制禁止下载（显式拒绝）",
       "reader": "浏览与下载",
       "contributor_append": "仅可上传新资料",
       "editor": "在线协作编辑",
       "sync_editor": "桌面同步编辑",
-      "manager": "目录管理员"
+      "manager": "空间 / 目录管理员"
     },
     "presetDescriptions": {
       "hidden": "在目录树、搜索结果和链接中彻底隐藏",
-      "online_viewer": "可浏览目录和带水印在线预览，严格禁止下载原文件",
-      "reader": "可浏览目录、在线预览并下载原文件",
+      "viewer": "纯允许浏览与在线预览，禁止下载和增删改；套用于全员时不会与管理员下载权冲突",
+      "online_viewer": "允许在线预览并显式拒绝下载；注意：套给全员时会同时拦掉管理员下载权",
+      "reader": "可浏览目录、在线预览并下载原文件，不可增删改",
       "contributor_append": "可新建目录和上传新文件，但不能覆盖或删除已有文件",
       "editor": "可在线编辑、上传更新、重命名、移动及还原历史",
       "sync_editor": "拥有在线编辑全部权限，并支持电脑桌面客户端双向同步",
-      "manager": "完整管理权限，含对外分享、版本恢复及目录精细授权"
+      "manager": "完整管理权限，含对外分享、版本恢复及空间/目录精细授权"
     },
+    "broadDenyConflictWarning": "注意：当前选择包含「显式拒绝 (Deny)」能力，套用于「所有已登录员工」或宽范围部门时会同时拦掉管理员对应能力（例如下载）。如需普通员工仅在线看而不影响管理员，请改选「仅在线查看（推荐）」。",
     "principalRole": "RBAC 角色",
     "teamRoleScopeLabel": "部门内职级范围",
     "includeSubteamsLabel": "包含下级子部门",
@@ -608,8 +616,8 @@
     "explainOrgCeilings": "受组织安全天花板 (Org SCP) 拦截限制",
     "teamRoleScopes": {
       "any": "全部成员",
-      "manager_and_above": "仅管理层（负责人 / 管理员）",
-      "owner_only": "仅部门负责人"
+      "manager_and_above": "部门管理员及以上（所有者 / 管理员）",
+      "owner_only": "仅部门所有者"
     }
   },
   "share": {

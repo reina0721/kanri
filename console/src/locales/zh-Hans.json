@@ -602,7 +602,7 @@
     "addMember": "添加成员",
     "selectUser": "选择员工",
     "removeMember": "移出",
-    "selectTeamHint": "请在左侧选择一个部门或团队查看并管理成员",
+    "selectTeamHint": "选择一个部门或团队查看并管理成员",
     "organization": "组织",
     "department": "部门",
     "group": "群组",
@@ -615,8 +615,8 @@
     "memberRole": "成员角色",
     "memberRoles": {
       "member": "普通成员",
-      "manager": "负责人",
-      "owner": "所有者"
+      "manager": "部门管理员",
+      "owner": "部门所有者"
     },
     "batchAddBtn": "批量添加成员",
     "batchAddTitle": "批量添加成员 · {{team}}",
@@ -633,9 +633,9 @@
     "searchTreePlaceholder": "搜索部门或团队...",
     "expandAll": "全部展开",
     "collapseAll": "全部折叠",
-    "leadLabel": "部门负责人 (Lead)",
-    "leadPlaceholder": "选择部门负责人（可选）",
-    "clearLead": "清除负责人",
+    "leadLabel": "审批主管 (汇报线)",
+    "leadPlaceholder": "选择审批主管（可选，独立于部门所有者职级）",
+    "clearLead": "清除审批主管",
     "scpTitle": "组织权限安全天花板 (Org SCP 显式拒绝)",
     "scpDesc": "配置该节点及其所有子部门成员（非 super_admin）强制禁止的 RBAC 权限通配符（如 admin.users.purge、admin.storage.*）。",
     "scpBadge": "天花板 {{count}}",
@@ -646,7 +646,7 @@
     "scpSaved": "组织权限安全天花板已更新",
     "tabMembers": "成员列表",
     "tabRbac": "RBAC 角色绑定",
-    "tabReporting": "汇报线与负责人",
+    "tabReporting": "汇报线与审批主管",
     "tabAcl": "ACL 空间授权",
     "includeSubteams": "包含子部门成员",
     "fromTeam": "来自 {{team}}",
@@ -657,11 +657,11 @@
     "bindRoleBtn": "绑定 RBAC 角色",
     "noDirectBindings": "当前部门尚未直接绑定任何 RBAC 角色。",
     "noInheritedBindings": "无来自上级部门继承的 RBAC 角色绑定。",
-    "reportingTitle": "部门负责人与汇报结构",
-    "reportingDesc": "设置审批流自动路由所用的部门负责人，并查看成员直属汇报关系。",
-    "teamLeadTitle": "当前部门负责人",
-    "noLeadAssigned": "尚未指定负责人",
-    "setLeadBtn": "保存负责人",
+    "reportingTitle": "审批主管与汇报结构",
+    "reportingDesc": "指定审批流自动路由所用的审批主管（与成员列表中的「部门所有者」职级相互独立），并查看成员汇报关系。",
+    "teamLeadTitle": "当前审批主管",
+    "noLeadAssigned": "尚未指定审批主管",
+    "setLeadBtn": "保存审批主管",
     "aclSummaryTitle": "关联的空间与目录 ACL 规则",
     "aclSummaryDesc": "只读汇总引用当前团队或其上级部门的空间/目录访问控制规则。",
     "aclDirectRules": "直接授权规则 ({{count}})",
@@ -774,7 +774,29 @@
       "dropFileHint": "可将 .md / .txt 文件直接拖入正文框加载内容。"
     },
     "defaultSensitivityLabel": "默认密级标签",
-    "noSensitivityLabel": "无（不设置默认标签）"
+    "noSensitivityLabel": "无（不设置默认标签）",
+    "ownerTeamOptionalHint": "留空表示跨部门或独立共治空间（组织节点不强制绑定空间）；指定部门后该部门及上级所有者自动拥有兜底治理权。",
+    "ownerTeamMemberPresetLabel": "新建时自动为本部门成员配置的初始权限",
+    "ownerTeamPresetDefault": "跟随系统动态配置（默认：在线协作编辑）",
+    "ownerTeamPresetNone": "不自动生成成员规则（稍后手动配置）",
+    "ownerTeamMemberPresetHint": "同时会自动为该部门所有者生成空间管理员规则；未来新加入该部门的成员将自动继承此权限。",
+    "access": {
+      "openBtn": "成员与权限",
+      "title": "成员与访问权限 · {{name}}",
+      "subtitle": "一站式管理该空间的管理员、协作部门、RBAC 角色与全员只读规则，无需跨页跳转。",
+      "openAdvancedAcl": "高级目录树 ACL",
+      "deptOwnedHint": "部门归属空间（归属：{{team}}）· 该部门及上级部门所有者自动拥有兜底治理权，成员权限由下方规则控制。",
+      "sharedCoGovernedHint": "跨部门 / 独立共治空间 · 未绑定单一归属部门，谁来管理、谁只能看完全由下方成员与权限规则决定。",
+      "addTitle": "添加成员 / 部门 / 角色访问权限",
+      "subjectType": "授权对象类型",
+      "permissionLevel": "权限等级",
+      "advancedOptions": "更多选项（自定义原子权限 / 有效期 / 备注）",
+      "grantBtn": "添加权限",
+      "currentRulesTitle": "当前已生效的空间访问规则 ({{count}})",
+      "defaultDenyHint": "默认拒绝：未授权人员不可见",
+      "emptyRules": "暂无空间访问规则，请从上方添加管理员或只读成员。",
+      "quickExplainTitle": "5 秒权限测算（验证任意员工最终权限）"
+    }
   },
   "acl": {
     "title": "精细权限治理中心",
@@ -850,13 +872,17 @@
         "name": "完全不可见",
         "desc": "显式拒绝全部 12 项权限，对目标完全隐藏"
       },
+      "viewer": {
+        "name": "仅在线查看（推荐）",
+        "desc": "纯允许浏览与在线预览，禁止下载和增删改；套用于全员时不会与管理员下载权冲突"
+      },
       "online_viewer": {
-        "name": "仅在线查看（禁止下载）",
-        "desc": "仅可浏览目录并带水印在线预览，明确禁止下载与桌面同步"
+        "name": "强制禁止下载（显式拒绝）",
+        "desc": "允许浏览预览并显式拒绝下载；注意：显式拒绝优先级最高，套给全员时会同时拦掉管理员下载权"
       },
       "reader": {
         "name": "浏览与下载",
-        "desc": "可浏览、在线预览、下载原文件并查看历史版本"
+        "desc": "可浏览、在线预览、下载原文件并查看历史版本，不可增删改"
       },
       "contributor_append": {
         "name": "仅可上传新资料",
@@ -871,14 +897,29 @@
         "desc": "在在线协作编辑基础上，允许删除及桌面客户端双向同步推送"
       },
       "manager": {
-        "name": "目录管理员",
+        "name": "空间 / 目录管理员",
         "desc": "拥有全部 12 项原子权限，含对外分享与精细权限分配"
       }
     },
     "treeNavigator": "多级目录树导航",
     "emptyFolder": "空目录",
     "nodePolicyTitle": "节点继承与零信任策略",
-    "selectNodePolicyHint": "在左侧目录树中选择任意目录或文件，即可配置权限继承阻断、下载审批、二次验证 (2FA) 或允许访问的 IP CIDR 网段。",
+    "selectNodePolicyHint": "在目录树中选择任意子目录或文件，即可配置权限继承阻断、下载审批、二次验证 (2FA) 或允许访问的 IP CIDR 网段。",
+    "rootActiveRulesBadge": "根目录规则 {{count}} 条",
+    "rootPolicyOverviewHint": "当前已选中空间根目录：下方规则默认自动向下继承至全部子目录与文件。如需针对某个机密子目录单独「断开继承」、开启 2FA、下载审批或 IP 网段限制，请在目录树中点击该子目录。",
+    "broadDenyConflictWarning": "注意：当前选择包含「显式拒绝 (Deny)」能力，按“显式拒绝优先”规则，将其套用于「所有已登录员工」或宽范围部门时会同时拦截管理员的对应能力（例如下载）。如需普通员工仅在线看而不影响管理员，请改选「仅在线查看（推荐）」。",
+    "teamScopePreview": {
+      "withSubteams": {
+        "any": "生效范围：匹配「{{team}}」及其所有下级子部门的全部成员。",
+        "manager_and_above": "生效范围：匹配「{{team}}」及其所有下级子部门的「部门所有者」与「部门管理员」。",
+        "owner_only": "生效范围：匹配「{{team}}」及其所有下级子部门的「部门所有者」。"
+      },
+      "directOnly": {
+        "any": "生效范围：仅匹配直接隶属于「{{team}}」的成员（不含下级子部门）。",
+        "manager_and_above": "生效范围：仅匹配「{{team}}」直属的「部门所有者」与「部门管理员」（不含下级子部门）。",
+        "owner_only": "生效范围：仅匹配「{{team}}」直属的「部门所有者」（不含下级子部门）。"
+      }
+    },
     "policyApprovalRequired": "下载/访问需审批",
     "policyStepUp2FA": "要求二次验证 (2FA)",
     "policyAllowedCidrs": "允许访问的 IP CIDR 网段（逗号分隔）",
@@ -916,9 +957,9 @@
     "explainOwnerTeamImplicit": "归属部门负责人兜底治理",
     "explainOrgCeilingsTitle": "被组织安全天花板 (Org SCP) 拦截 ({{count}})",
     "teamRoleScopes": {
-      "any": "全部成员（负责人 / 管理员 / 成员）",
-      "manager_and_above": "仅管理层（负责人 / 管理员）",
-      "owner_only": "仅部门负责人（Owner）"
+      "any": "全部成员（所有者 / 管理员 / 成员）",
+      "manager_and_above": "部门管理员及以上（所有者 / 管理员）",
+      "owner_only": "仅部门所有者（Owner）"
     }
   },
   "syncClients": {

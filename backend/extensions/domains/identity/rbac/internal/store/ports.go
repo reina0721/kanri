@@ -45,6 +45,13 @@ type AccountDirectory interface {
 	BatchByUIDs(ctx context.Context, uids []int64) (map[int64]AccountSummary, error)
 }
 
+// Optional extension implemented by accounts.directory@1 to reconcile bootstrapped/registered
+// accounts whose baseline roles live on user_auths before any explicit RBAC assignment write.
+type accountRoleHoldersReader interface {
+	BatchActiveAccountIDsByRoles(ctx context.Context, roleNames []string) (map[string][]string, error)
+	ListActiveByRole(ctx context.Context, roleName string) ([]AccountSummary, error)
+}
+
 // Structural cross-leaf ports matching teams.membership@1 (zero cross-leaf Go imports).
 
 type TeamSummary = struct {

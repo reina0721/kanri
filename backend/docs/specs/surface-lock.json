@@ -1057,6 +1057,11 @@
       "unit": "domains.spaces.http"
     },
     {
+      "route": "GET /api/v1/spaces/create-policy",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
       "route": "GET /api/v1/spaces/{spaceId}",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
@@ -2907,7 +2912,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "eefe57edfc24fc5c6b05b96667caa7a75d630dd99b18bb0cb34f11727764faa2"
+      "sha256": "c5606b1b190bfa276346f9de31afe57086d902ea02e3beb2f175f32bb60f9c14"
     },
     {
       "leaf": "extensions/domains/org/teams",

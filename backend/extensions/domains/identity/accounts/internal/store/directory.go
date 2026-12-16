@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
@@ -163,6 +165,87 @@ func (d directoryView) BatchByUIDs(ctx context.Context, uids []int64) (map[int64
 	}
 	for _, row := range rows {
 		out[row.UID] = row.toSummary()
+	}
+	return out, nil
+}
+
+// BatchActiveAccountIDsByRoles returns non-deleted, non-anonymized account IDs holding each requested role.
+func (d directoryView) BatchActiveAccountIDsByRoles(ctx context.Context, roleNames []string) (map[string][]string, error) {
+	out := make(map[string][]string, len(roleNames))
+	want := make(map[string]struct{}, len(roleNames))
+	clauses := make([]datastore.Filter, 0, len(roleNames))
+	for _, raw := range roleNames {
+		rn := strings.TrimSpace(raw)
+		if rn == "" {
+			continue
+		}
+		if _, dup := want[rn]; dup {
+			continue
+		}
+		want[rn] = struct{}{}
+		clauses = append(clauses, datastore.ArrayContains("roles", rn))
+	}
+	if len(clauses) == 0 {
+		return out, nil
+	}
+	col, err := d.store.col(ColUserAuths)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[summaryDoc](
+		ctx,
+		col,
+		datastore.And(
+			datastore.Or(clauses...),
+			datastore.Nin("lifecycleState", access.LifecycleSoftDeleted, access.LifecycleAnonymized),
+		),
+		datastore.WithProjection("UUID", "roles"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.UUID == "" {
+			continue
+		}
+		for _, rn := range row.Roles {
+			if _, ok := want[rn]; ok && !slices.Contains(out[rn], row.UUID) {
+				out[rn] = append(out[rn], row.UUID)
+			}
+		}
+	}
+	return out, nil
+}
+
+// ListActiveByRole returns all non-deleted, non-anonymized accounts holding roleName in user_auths.roles.
+func (d directoryView) ListActiveByRole(ctx context.Context, roleName string) ([]api.AccountSummary, error) {
+	rn := strings.TrimSpace(roleName)
+	if rn == "" {
+		return []api.AccountSummary{}, nil
+	}
+	col, err := d.store.col(ColUserAuths)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[summaryDoc](
+		ctx,
+		col,
+		datastore.And(
+			datastore.ArrayContains("roles", rn),
+			datastore.Nin("lifecycleState", access.LifecycleSoftDeleted, access.LifecycleAnonymized),
+		),
+		datastore.WithProjection("UUID", "uid", "email", "roles", "userCreateDateTime"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.AccountSummary, 0, len(rows))
+	for _, row := range rows {
+		if row.UUID != "" {
+			out = append(out, row.toSummary())
+		}
 	}
 	return out, nil
 }

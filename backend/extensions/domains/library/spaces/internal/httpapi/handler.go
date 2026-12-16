@@ -6,6 +6,7 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,8 +17,10 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
+	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/locales"
 )
 
@@ -51,6 +54,48 @@ type AccountDirectory = spaces.AccountDirectory
 type ProfileCard = spaces.ProfileCard
 type ProfileCards = spaces.ProfileCards
 
+type TeamSummary = struct {
+	TeamID          string
+	Slug            string
+	Name            string
+	Kind            string
+	ParentTeamID    string
+	AncestorTeamIDs []string
+	MemberCount     int64
+}
+
+type TeamMembershipEntry = struct {
+	TeamID          string
+	TeamName        string
+	Role            string
+	AncestorTeamIDs []string
+}
+
+type OrgCeilingEntry = struct {
+	TeamID            string
+	TeamName          string
+	DeniedPermissions []string
+}
+
+type AccountOrgContext = struct {
+	DirectTeams      []TeamMembershipEntry
+	EffectiveTeamIDs []string
+	ManagedTeamIDs   []string
+	OrgCeilings      []OrgCeilingEntry
+	ManagerAccountID string
+	AncestorManagers []string
+	PrimaryTeamID    string
+	SubordinateIDs   []string
+}
+
+type TeamsMembership interface {
+	BatchTeamSummaries(ctx context.Context, teamIDs []string) (map[string]TeamSummary, error)
+}
+
+type teamsOrgContextReader interface {
+	ResolveAccountOrgContext(ctx context.Context, accountID string) (AccountOrgContext, error)
+}
+
 type Handlers struct {
 	Store           api.Store
 	PermCheck       PlatformPermCheck
@@ -63,11 +108,14 @@ type Handlers struct {
 	CookieTransport transport.CookieTransport
 	Accounts        AccountDirectory
 	ProfileCards    ProfileCards
+	Teams           TeamsMembership
+	RuntimeCfg      runtimecfg.Reader
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
 	for _, rt := range []transport.Route{
 		{Method: http.MethodGet, Path: "/api/v1/spaces", Handle: h.Guard.RequireSession(h.listSpaces)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/create-policy", Handle: h.Guard.RequireSession(h.getCreatePolicy)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces", Permission: "spaces.create", Handle: h.Guard.RequireActiveSession(h.createSpaceFromWorkspace)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireSession(h.getSpace)},
 		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireActiveSession(h.updateSpace)},
@@ -352,8 +400,11 @@ type spaceDTO struct {
 	WatermarkTemplate         string   `json:"watermarkTemplate,omitempty"`
 	DefaultSensitivityLabelID string   `json:"defaultSensitivityLabelId,omitempty"`
 	OwnerAccountID            string   `json:"ownerAccountId"`
-	OwnerTeamID         string   `json:"ownerTeamId,omitempty"`
-	QuotaBytes          int64    `json:"quotaBytes,omitempty"`
+	OwnerAccountName          string   `json:"ownerAccountName,omitempty"`
+	OwnerAccountUsername      string   `json:"ownerAccountUsername,omitempty"`
+	OwnerTeamID               string   `json:"ownerTeamId,omitempty"`
+	OwnerTeamName             string   `json:"ownerTeamName,omitempty"`
+	QuotaBytes                int64    `json:"quotaBytes,omitempty"`
 	QuotaWarningPercent int      `json:"quotaWarningPercent,omitempty"`
 	LogicalUsedBytes    int64    `json:"logicalUsedBytes"`
 	TrashUsedBytes      int64    `json:"trashUsedBytes"`
@@ -506,10 +557,7 @@ func (h Handlers) listSpaces(w http.ResponseWriter, r *http.Request, p access.Pr
 		h.mapErr(w, r, err)
 		return
 	}
-	out := make([]spaceDTO, 0, len(items))
-	for _, it := range items {
-		out = append(out, toSpaceDTO(it))
-	}
+	out := h.hydrateSpaceDTOs(r.Context(), items)
 	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
 }
 
@@ -535,11 +583,148 @@ func (h Handlers) adminListSpaces(w http.ResponseWriter, r *http.Request, _ acce
 		h.mapErr(w, r, err)
 		return
 	}
+	out := h.hydrateSpaceDTOs(r.Context(), items)
+	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+}
+
+func (h Handlers) hydrateSpaceDTOs(ctx context.Context, items []api.Space) []spaceDTO {
 	out := make([]spaceDTO, 0, len(items))
+	if len(items) == 0 {
+		return out
+	}
+	accIDs := make([]string, 0, len(items))
+	seenAcc := make(map[string]struct{}, len(items))
+	teamIDs := make([]string, 0, len(items))
+	seenTeam := make(map[string]struct{}, len(items))
 	for _, it := range items {
 		out = append(out, toSpaceDTO(it))
+		if it.OwnerAccountID != "" {
+			if _, ok := seenAcc[it.OwnerAccountID]; !ok {
+				seenAcc[it.OwnerAccountID] = struct{}{}
+				accIDs = append(accIDs, it.OwnerAccountID)
+			}
+		}
+		if it.OwnerTeamID != "" {
+			if _, ok := seenTeam[it.OwnerTeamID]; !ok {
+				seenTeam[it.OwnerTeamID] = struct{}{}
+				teamIDs = append(teamIDs, it.OwnerTeamID)
+			}
+		}
 	}
-	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
+	var cards map[string]ProfileCard
+	if h.ProfileCards != nil && len(accIDs) > 0 {
+		cards, _ = h.ProfileCards.BatchByAccountIDs(ctx, accIDs)
+	}
+	var accs map[string]AccountSummary
+	if h.Accounts != nil && len(accIDs) > 0 {
+		type batchAccountDir interface {
+			BatchByAccountIDs(ctx context.Context, accountIDs []string) (map[string]AccountSummary, error)
+		}
+		if batchDir, ok := h.Accounts.(batchAccountDir); ok {
+			accs, _ = batchDir.BatchByAccountIDs(ctx, accIDs)
+		} else {
+			accs = make(map[string]AccountSummary, len(accIDs))
+			for _, aid := range accIDs {
+				if sum, found, err := h.Accounts.ByAccountID(ctx, aid); err == nil && found {
+					accs[aid] = sum
+				}
+			}
+		}
+	}
+	var teamMap map[string]TeamSummary
+	if h.Teams != nil && len(teamIDs) > 0 {
+		teamMap, _ = h.Teams.BatchTeamSummaries(ctx, teamIDs)
+	}
+	for i := range out {
+		if out[i].OwnerTeamID != "" {
+			if tm, ok := teamMap[out[i].OwnerTeamID]; ok && tm.Name != "" {
+				out[i].OwnerTeamName = tm.Name
+			}
+		}
+		if out[i].OwnerAccountID != "" {
+			card, hasCard := cards[out[i].OwnerAccountID]
+			acc, hasAcc := accs[out[i].OwnerAccountID]
+			if hasCard {
+				if card.Nickname != "" {
+					out[i].OwnerAccountName = card.Nickname
+				} else if card.Username != "" {
+					out[i].OwnerAccountName = card.Username
+				}
+				out[i].OwnerAccountUsername = card.Username
+			}
+			if out[i].OwnerAccountName == "" && hasAcc && acc.Email != "" {
+				out[i].OwnerAccountName = acc.Email
+			}
+		}
+	}
+	return out
+}
+
+func (h Handlers) hydrateSingleSpaceDTO(ctx context.Context, item api.Space) spaceDTO {
+	res := h.hydrateSpaceDTOs(ctx, []api.Space{item})
+	if len(res) == 0 {
+		return toSpaceDTO(item)
+	}
+	return res[0]
+}
+
+type managedTeamOptionDTO struct {
+	TeamID string `json:"teamId"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+}
+
+type spaceCreatePolicyDTO struct {
+	CanCreateSpace                    bool                   `json:"canCreateSpace"`
+	IsAdminWriter                     bool                   `json:"isAdminWriter"`
+	AllowTeamOwnersCreateSpaces       bool                   `json:"allowTeamOwnersCreateSpaces"`
+	AutoProvisionDepartmentSpaceRules bool                   `json:"autoProvisionDepartmentSpaceRules"`
+	DefaultDepartmentMemberPreset     string                 `json:"defaultDepartmentMemberPreset"`
+	ManagedTeams                      []managedTeamOptionDTO `json:"managedTeams"`
+}
+
+func (h Handlers) getCreatePolicy(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	ctx := r.Context()
+	allowed, isAdminWriter, err := h.checkSpaceCreatePermission(ctx, p)
+	if err != nil {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
+		return
+	}
+	spaceCfg := cfgpkg.Load(ctx, h.RuntimeCfg)
+	aclCfg := struct {
+		AutoProvisionDepartmentSpaceRules bool   `json:"autoProvisionDepartmentSpaceRules"`
+		DefaultDepartmentMemberPreset     string `json:"defaultDepartmentMemberPreset"`
+	}{
+		AutoProvisionDepartmentSpaceRules: true,
+		DefaultDepartmentMemberPreset:     "editor",
+	}
+	if h.RuntimeCfg != nil {
+		if loaded, _, lErr := runtimecfg.Load(ctx, h.RuntimeCfg, "access.acl", aclCfg); lErr == nil {
+			aclCfg = loaded
+		}
+	}
+	managed := []managedTeamOptionDTO{}
+	if h.Teams != nil && p.AccountID != "" {
+		if orgReader, ok := h.Teams.(teamsOrgContextReader); ok {
+			if orgCtx, oErr := orgReader.ResolveAccountOrgContext(ctx, p.AccountID); oErr == nil && len(orgCtx.ManagedTeamIDs) > 0 {
+				if sums, sErr := h.Teams.BatchTeamSummaries(ctx, orgCtx.ManagedTeamIDs); sErr == nil {
+					for _, tid := range orgCtx.ManagedTeamIDs {
+						if sm, ok := sums[tid]; ok && sm.Name != "" {
+							managed = append(managed, managedTeamOptionDTO{TeamID: sm.TeamID, Name: sm.Name, Kind: sm.Kind})
+						}
+					}
+				}
+			}
+		}
+	}
+	h.Responder.OK(w, r, spaceCreatePolicyDTO{
+		CanCreateSpace:                    allowed,
+		IsAdminWriter:                     isAdminWriter,
+		AllowTeamOwnersCreateSpaces:       spaceCfg.AllowTeamOwnersCreateSpaces,
+		AutoProvisionDepartmentSpaceRules: aclCfg.AutoProvisionDepartmentSpaceRules,
+		DefaultDepartmentMemberPreset:     aclCfg.DefaultDepartmentMemberPreset,
+		ManagedTeams:                      managed,
+	})
 }
 
 type createSpaceRequest struct {
@@ -554,13 +739,14 @@ type createSpaceRequest struct {
 	WatermarkTemplate         *string `json:"watermarkTemplate,omitempty"`
 	DefaultSensitivityLabelID string  `json:"defaultSensitivityLabelId,omitempty"`
 	OwnerTeamID               string  `json:"ownerTeamId,omitempty"`
+	OwnerTeamMemberPreset     string  `json:"ownerTeamMemberPreset,omitempty"`
 	QuotaBytes                int64   `json:"quotaBytes,omitempty"`
 	QuotaWarningPercent       int     `json:"quotaWarningPercent,omitempty"`
 	BlueprintID               string  `json:"blueprintId,omitempty"`
 }
 
 func (h Handlers) createSpaceFromWorkspace(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	allowed, bypassQuota, err := h.checkSpaceCreatePermission(r.Context(), p)
+	allowed, isAdminWriter, err := h.checkSpaceCreatePermission(r.Context(), p)
 	if err != nil {
 		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
 		return
@@ -570,27 +756,77 @@ func (h Handlers) createSpaceFromWorkspace(w http.ResponseWriter, r *http.Reques
 		h.writeErr(w, r, http.StatusForbidden, "spaces.create_forbidden", nil)
 		return
 	}
-	h.createSpaceWithMode(w, r, p, bypassQuota)
+	h.createSpaceWithMode(w, r, p, isAdminWriter)
 }
 
 func (h Handlers) createSpaceAdmin(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	h.createSpaceWithMode(w, r, p, true)
 }
 
-func (h Handlers) checkSpaceCreatePermission(ctx context.Context, p access.Principal) (allowed bool, isAdminWriter bool, err error) {
-	if h.PermCheck == nil {
-		return false, false, nil
+func orgCeilingBlocksSpaceCreate(ceilings []OrgCeilingEntry) bool {
+	for _, c := range ceilings {
+		for _, pat := range c.DeniedPermissions {
+			p := strings.TrimSpace(pat)
+			if p == "*" || p == "spaces.create" || p == "spaces.*" {
+				return true
+			}
+		}
 	}
-	if ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.write"); err != nil {
-		return false, false, err
-	} else if ok {
-		return true, true, nil
-	}
-	ok, err := h.PermCheck.AllowedPermission(ctx, p, "spaces.create")
-	return ok, false, err
+	return false
 }
 
-func (h Handlers) createSpaceWithMode(w http.ResponseWriter, r *http.Request, p access.Principal, bypassUserQuota bool) {
+func (h Handlers) checkSpaceCreatePermission(ctx context.Context, p access.Principal) (allowed bool, isAdminWriter bool, err error) {
+	if h.PermCheck != nil {
+		if ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.write"); err != nil {
+			return false, false, err
+		} else if ok {
+			return true, true, nil
+		}
+		if ok, err := h.PermCheck.AllowedPermission(ctx, p, "spaces.create"); err != nil {
+			return false, false, err
+		} else if ok {
+			return true, false, nil
+		}
+	}
+	// Dynamic runtime policy: allow department owners (role == "owner") to self-create spaces
+	// in the workspace without requiring manual RBAC team bindings, while still honoring Org SCP ceilings.
+	if h.Teams != nil && p.AccountID != "" && cfgpkg.Load(ctx, h.RuntimeCfg).AllowTeamOwnersCreateSpaces {
+		if orgReader, ok := h.Teams.(teamsOrgContextReader); ok {
+			if orgCtx, oErr := orgReader.ResolveAccountOrgContext(ctx, p.AccountID); oErr == nil {
+				if orgCeilingBlocksSpaceCreate(orgCtx.OrgCeilings) {
+					return false, false, nil
+				}
+				for _, dt := range orgCtx.DirectTeams {
+					if strings.EqualFold(strings.TrimSpace(dt.Role), "owner") {
+						return true, false, nil
+					}
+				}
+			}
+		}
+	}
+	return false, false, nil
+}
+
+func (h Handlers) canAssignOwnerTeam(ctx context.Context, p access.Principal, isAdminWriter bool, ownerTeamID string) bool {
+	tid := strings.TrimSpace(ownerTeamID)
+	if tid == "" || isAdminWriter {
+		return true
+	}
+	if h.Teams == nil || p.AccountID == "" {
+		return false
+	}
+	orgReader, ok := h.Teams.(teamsOrgContextReader)
+	if !ok {
+		return false
+	}
+	orgCtx, err := orgReader.ResolveAccountOrgContext(ctx, p.AccountID)
+	if err != nil {
+		return false
+	}
+	return slices.Contains(orgCtx.ManagedTeamIDs, tid)
+}
+
+func (h Handlers) createSpaceWithMode(w http.ResponseWriter, r *http.Request, p access.Principal, isAdminWriter bool) {
 	release, ok := h.admitWrite(w, r, p.AccountID)
 	if !ok {
 		return
@@ -598,6 +834,11 @@ func (h Handlers) createSpaceWithMode(w http.ResponseWriter, r *http.Request, p 
 	defer release()
 	var req createSpaceRequest
 	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	if !h.canAssignOwnerTeam(r.Context(), p, isAdminWriter, req.OwnerTeamID) {
+		_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditSpaceCreate, Actor: audit.UUID(p.AccountID), Outcome: audit.Denied})
+		h.writeErr(w, r, http.StatusForbidden, "spaces.owner_team_forbidden", nil)
 		return
 	}
 	template := ""
@@ -618,10 +859,11 @@ func (h Handlers) createSpaceWithMode(w http.ResponseWriter, r *http.Request, p 
 		WatermarkTemplate:         template,
 		DefaultSensitivityLabelID: req.DefaultSensitivityLabelID,
 		OwnerTeamID:               req.OwnerTeamID,
+		OwnerTeamMemberPreset:     req.OwnerTeamMemberPreset,
 		QuotaBytes:                req.QuotaBytes,
 		QuotaWarningPercent:       req.QuotaWarningPercent,
 		BlueprintID:               req.BlueprintID,
-		BypassUserQuota:           bypassUserQuota,
+		BypassUserQuota:           isAdminWriter,
 		Actor:                     h.actorForWatermarkReq(r.Context(), r, p),
 		Now:                       clock.Now(h.Clock).UnixMilli(),
 	})
@@ -630,7 +872,7 @@ func (h Handlers) createSpaceWithMode(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 	_ = audit.Emit(r.Context(), h.Audit, audit.Event{Action: auditSpaceCreate, Actor: audit.UUID(p.AccountID), Object: audit.Ref("space", created.SpaceID), Outcome: audit.Succeeded})
-	h.Responder.Created(w, r, toSpaceDTO(created))
+	h.Responder.Created(w, r, h.hydrateSingleSpaceDTO(r.Context(), created))
 }
 
 func (h Handlers) getSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -639,7 +881,7 @@ func (h Handlers) getSpace(w http.ResponseWriter, r *http.Request, p access.Prin
 		h.mapErr(w, r, err)
 		return
 	}
-	h.Responder.OK(w, r, toSpaceDTO(sp))
+	h.Responder.OK(w, r, h.hydrateSingleSpaceDTO(r.Context(), sp))
 }
 
 type updateSpaceRequest struct {
@@ -675,6 +917,18 @@ func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.P
 		}
 		defSens = &val
 	}
+	if req.OwnerTeamID != nil && strings.TrimSpace(*req.OwnerTeamID) != "" {
+		isAdminWriter := false
+		if h.PermCheck != nil {
+			if ok, permErr := h.PermCheck.AllowedPermission(r.Context(), p, "admin.spaces.write"); permErr == nil && ok {
+				isAdminWriter = true
+			}
+		}
+		if !h.canAssignOwnerTeam(r.Context(), p, isAdminWriter, *req.OwnerTeamID) {
+			h.writeErr(w, r, http.StatusForbidden, "spaces.owner_team_forbidden", nil)
+			return
+		}
+	}
 	updated, err := h.Store.UpdateSpace(r.Context(), api.UpdateSpaceInput{
 		SpaceID:                   strings.TrimSpace(r.PathValue("spaceId")),
 		Name:                      req.Name,
@@ -696,7 +950,7 @@ func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.P
 		h.mapErr(w, r, err)
 		return
 	}
-	h.Responder.OK(w, r, toSpaceDTO(updated))
+	h.Responder.OK(w, r, h.hydrateSingleSpaceDTO(r.Context(), updated))
 }
 
 func (h Handlers) archiveSpace(w http.ResponseWriter, r *http.Request, p access.Principal) {

@@ -3,6 +3,7 @@ import type { ACLPreset, Space, Team, UserProfile } from '@/lib/admin-api'
 
 const BUILTIN_PRESET_KEYS = new Set([
   'hidden',
+  'viewer',
   'online_viewer',
   'reader',
   'contributor_append',
@@ -120,4 +121,54 @@ export function resolvePrincipalDisplay(
 export function resolveSpaceDisplay(spaceId: string, spaces: readonly Space[]): string {
   const found = spaces.find((s) => s.spaceId === spaceId)
   return found ? `${found.name} (${found.slug})` : spaceId
+}
+
+export function describeTeamScopeSummary(
+  t: TFunction,
+  teamLabel: string,
+  includeSubteams: boolean,
+  roleScope: string,
+): string {
+  const target = teamLabel || t('acl.selectTeam')
+  const scopeKey =
+    roleScope === 'owner_only'
+      ? 'owner_only'
+      : roleScope === 'manager_and_above'
+        ? 'manager_and_above'
+        : 'any'
+  return t(
+    includeSubteams
+      ? `acl.teamScopePreview.withSubteams.${scopeKey}`
+      : `acl.teamScopePreview.directOnly.${scopeKey}`,
+    { team: target },
+  )
+}
+
+export function hasBroadExplicitDenyConflict(params: {
+  principalKind: string
+  ruleMode: 'preset' | 'custom'
+  presetKey: string
+  effect: 'allow' | 'deny'
+  presets: readonly ACLPreset[]
+  existingRules: readonly { effect: string; capabilities: readonly string[] }[]
+}): boolean {
+  const isBroad = params.principalKind === 'all_users' || params.principalKind === 'team'
+  if (!isBroad) return false
+  let hasDeny = false
+  if (params.ruleMode === 'custom') {
+    hasDeny = params.effect === 'deny'
+  } else {
+    const matched = params.presets.find((p) => p.key === params.presetKey)
+    if (matched) {
+      hasDeny = (matched.denyCapabilities?.length ?? 0) > 0
+    } else if (params.presetKey === 'online_viewer' || params.presetKey === 'hidden') {
+      hasDeny = true
+    }
+  }
+  if (!hasDeny) return false
+  return params.existingRules.some(
+    (r) =>
+      r.effect === 'allow' &&
+      (r.capabilities.includes('manage_acl') || r.capabilities.includes('download')),
+  )
 }

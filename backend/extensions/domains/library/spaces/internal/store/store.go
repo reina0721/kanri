@@ -1091,6 +1091,19 @@ func (s *Store) batchACLEpochs(ctx context.Context, spaceIDs []string) map[strin
 
 // --- Space CRUD ---
 
+func (s *Store) ownerTeamImplicitManageEnabled(ctx context.Context) bool {
+	if s.runtimeCfg == nil {
+		return true
+	}
+	cfg, _, err := runtimecfg.Load(ctx, s.runtimeCfg, "access.acl", struct {
+		OwnerTeamManagerImplicitManage bool `json:"ownerTeamManagerImplicitManage"`
+	}{OwnerTeamManagerImplicitManage: true})
+	if err != nil {
+		return true
+	}
+	return cfg.OwnerTeamManagerImplicitManage
+}
+
 func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived bool, page, pageSize int) ([]api.Space, int64, error) {
 	if !actor.ScopeAllowed("spaces:read") {
 		return nil, 0, api.ErrForbidden
@@ -1104,10 +1117,27 @@ func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived
 		if err != nil {
 			return nil, 0, err
 		}
-		if len(ids) == 0 {
-			return []api.Space{}, 0, nil
+		var ownedTeamIDs []string
+		if s.teams != nil && s.ownerTeamImplicitManageEnabled(ctx) {
+			if orgReader, ok := s.teams.(teamsOrgContextReader); ok {
+				if orgCtx, oErr := orgReader.ResolveAccountOrgContext(ctx, actor.AccountID); oErr == nil && len(orgCtx.ManagedTeamIDs) > 0 {
+					ownedTeamIDs = orgCtx.ManagedTeamIDs
+				}
+			}
 		}
-		filters = append(filters, datastore.In("spaceId", ids...))
+		switch {
+		case len(ids) == 0 && len(ownedTeamIDs) == 0:
+			return []api.Space{}, 0, nil
+		case len(ids) > 0 && len(ownedTeamIDs) > 0:
+			filters = append(filters, datastore.Or(
+				datastore.In("spaceId", ids...),
+				datastore.In("ownerTeamId", ownedTeamIDs...),
+			))
+		case len(ids) > 0:
+			filters = append(filters, datastore.In("spaceId", ids...))
+		default:
+			filters = append(filters, datastore.In("ownerTeamId", ownedTeamIDs...))
+		}
 	}
 	st, err := s.store()
 	if err != nil {
@@ -1323,7 +1353,15 @@ func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.S
 			return nil
 		},
 		func(hookCtx context.Context) error {
-			return s.aclLifecycle.InitSpaceOwner(hookCtx, spaceID, in.Actor.AccountID, in.Now)
+			if err := s.aclLifecycle.InitSpaceOwner(hookCtx, spaceID, in.Actor.AccountID, in.Now); err != nil {
+				return err
+			}
+			if doc.OwnerTeamID != "" {
+				if deptInit, ok := s.aclLifecycle.(aclDepartmentSpaceInitializer); ok {
+					return deptInit.InitDepartmentSpaceRules(hookCtx, spaceID, doc.OwnerTeamID, in.OwnerTeamMemberPreset, in.Actor.AccountID, in.Now)
+				}
+			}
+			return nil
 		},
 		func(compCtx context.Context, st datastore.Store) error {
 			_, err := st.Collection(colSpaces).DeleteOne(compCtx, datastore.Eq("spaceId", spaceID))

@@ -21,12 +21,22 @@ export const Route = createFileRoute('/_authenticated/acl/')({
   },
   component: function AclRoute() {
     const search = Route.useSearch()
+    const navigate = Route.useNavigate()
     return (
       <AclCenterPage
         initialTab={search.tab}
         initialSpaceId={search.spaceId}
         initialNodeId={search.nodeId}
         initialAccountId={search.accountId}
+        onUrlStateChange={(patch) => {
+          void navigate({
+            search: (prev) => ({
+              ...prev,
+              ...patch,
+            }),
+            replace: true,
+          })
+        }}
       />
     )
   },

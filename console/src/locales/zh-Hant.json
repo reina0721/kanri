@@ -602,7 +602,7 @@
     "addMember": "加入成員",
     "selectUser": "選擇員工",
     "removeMember": "移除",
-    "selectTeamHint": "請在左側選擇部門或團隊以管理成員",
+    "selectTeamHint": "選擇一個部門或團隊以檢視並管理成員",
     "organization": "組織",
     "department": "部門",
     "group": "群組",
@@ -615,8 +615,8 @@
     "memberRole": "成員角色",
     "memberRoles": {
       "member": "一般成員",
-      "manager": "負責人",
-      "owner": "擁有者"
+      "manager": "部門管理員",
+      "owner": "部門擁有者"
     },
     "batchAddBtn": "批次新增成員",
     "batchAddTitle": "批次新增成員 · {{team}}",
@@ -633,9 +633,9 @@
     "searchTreePlaceholder": "搜尋部門或團隊...",
     "expandAll": "全部展開",
     "collapseAll": "全部折疊",
-    "leadLabel": "部門負責人 (Lead)",
-    "leadPlaceholder": "選擇部門負責人（選填）",
-    "clearLead": "清除負責人",
+    "leadLabel": "審批主管 (彙報線)",
+    "leadPlaceholder": "選擇審批主管（選填，獨立於部門擁有者職級）",
+    "clearLead": "清除審批主管",
     "scpTitle": "組織權限安全天花板 (Org SCP 明確拒絕)",
     "scpDesc": "設定此節點及其子部門成員（非 super_admin）強制禁止的 RBAC 權限模式（如 admin.users.purge、admin.storage.*）。",
     "scpBadge": "天花板 {{count}}",
@@ -646,7 +646,7 @@
     "scpSaved": "組織權限安全天花板已更新",
     "tabMembers": "成員清單",
     "tabRbac": "RBAC 角色綁定",
-    "tabReporting": "彙報線與負責人",
+    "tabReporting": "彙報線與審批主管",
     "tabAcl": "ACL 空間授權",
     "includeSubteams": "包含子部門成員",
     "fromTeam": "來自 {{team}}",
@@ -657,11 +657,11 @@
     "bindRoleBtn": "綁定 RBAC 角色",
     "noDirectBindings": "目前部門尚未直接綁定任何 RBAC 角色。",
     "noInheritedBindings": "無來自上級部門繼承的 RBAC 角色綁定。",
-    "reportingTitle": "部門負責人與彙報結構",
-    "reportingDesc": "指派審批流程路由所用的部門負責人，並檢視成員彙報關係。",
-    "teamLeadTitle": "目前部門負責人",
-    "noLeadAssigned": "尚未指定負責人",
-    "setLeadBtn": "儲存負責人",
+    "reportingTitle": "審批主管與彙報結構",
+    "reportingDesc": "指派審批流程路由所用的審批主管（與成員清單中的「部門擁有者」職級相互獨立），並檢視成員彙報關係。",
+    "teamLeadTitle": "目前審批主管",
+    "noLeadAssigned": "尚未指定審批主管",
+    "setLeadBtn": "儲存審批主管",
     "aclSummaryTitle": "關聯的空間與目錄 ACL 規則",
     "aclSummaryDesc": "唯讀彙總引用此團隊或其上級部門的空間/目錄存取控制規則。",
     "aclDirectRules": "直接授權規則 ({{count}})",
@@ -774,7 +774,29 @@
       "dropFileHint": "可將 .md / .txt 檔案直接拖入內文框載入內容。"
     },
     "defaultSensitivityLabel": "預設機密標籤",
-    "noSensitivityLabel": "無（不設定預設標籤）"
+    "noSensitivityLabel": "無（不設定預設標籤）",
+    "ownerTeamOptionalHint": "留空代表跨部門或獨立共治空間（組織節點不強制綁定空間）；指定部門後該部門及上級擁有者自動獲得兜底治理權。",
+    "ownerTeamMemberPresetLabel": "建立時自動為本部門成員設定的初始權限",
+    "ownerTeamPresetDefault": "跟隨系統動態設定（預設：線上協作編輯）",
+    "ownerTeamPresetNone": "不自動產生成員規則（稍後手動設定）",
+    "ownerTeamMemberPresetHint": "同時會自動為該部門擁有者建立空間管理員規則；未來新加入該部門的成員將自動繼承此權限。",
+    "access": {
+      "openBtn": "成員與權限",
+      "title": "成員與存取權限 · {{name}}",
+      "subtitle": "一站式管理該空間的管理員、協作部門、RBAC 角色與全員唯讀規則，無須跨頁跳轉。",
+      "openAdvancedAcl": "進階目錄樹 ACL",
+      "deptOwnedHint": "部門歸屬空間（歸屬：{{team}}）· 該部門及上級部門擁有者自動擁有兜底治理權，成員權限由下方規則控制。",
+      "sharedCoGovernedHint": "跨部門 / 獨立共治空間 · 未綁定單一歸屬部門，誰能管理、誰僅能檢視完全由下方成員與權限規則決定。",
+      "addTitle": "新增成員 / 部門 / 角色存取權限",
+      "subjectType": "授權對象類型",
+      "permissionLevel": "權限等級",
+      "advancedOptions": "更多選項（自訂原子權限 / 有效期 / 備註）",
+      "grantBtn": "新增權限",
+      "currentRulesTitle": "目前已生效的空間存取規則 ({{count}})",
+      "defaultDenyHint": "預設拒絕：未授權人員不可見",
+      "emptyRules": "尚無空間存取規則，請從上方新增管理員或唯讀成員。",
+      "quickExplainTitle": "5 秒權限測算（驗證任意員工最終權限）"
+    }
   },
   "acl": {
     "title": "精細權限治理中心",
@@ -850,13 +872,17 @@
         "name": "完全不可見",
         "desc": "明確拒絕全部 12 項權限，對目標完全隱藏"
       },
+      "viewer": {
+        "name": "僅線上檢視（推薦）",
+        "desc": "純允許瀏覽與線上預覽，禁止下載與增刪改；套用於全員時不與管理員下載權衝突"
+      },
       "online_viewer": {
-        "name": "僅線上檢視（禁止下載）",
-        "desc": "僅可瀏覽與浮水印線上預覽，禁止下載與同步"
+        "name": "強制禁止下載（明確拒絕）",
+        "desc": "允許瀏覽預覽並明確拒絕下載；注意：套用於全員時會同時攔掉管理員下載權"
       },
       "reader": {
         "name": "瀏覽與下載",
-        "desc": "可瀏覽、預覽、下載原檔並檢視歷史版本"
+        "desc": "可瀏覽、預覽、下載原檔並檢視歷史版本，不可增刪改"
       },
       "contributor_append": {
         "name": "僅可上傳新資料",
@@ -871,14 +897,29 @@
         "desc": "包含線上編輯與刪除、桌面雙向同步推送"
       },
       "manager": {
-        "name": "目錄管理員",
+        "name": "空間 / 目錄管理員",
         "desc": "擁有全部 12 項原子權限，含分享與精細權限分配"
       }
     },
     "treeNavigator": "多級目錄樹導覽",
     "emptyFolder": "空目錄",
     "nodePolicyTitle": "節點繼承與零信任原則",
-    "selectNodePolicyHint": "在左側目錄樹中選擇任意目錄或檔案，即可設定權限繼承阻斷、下載審批、二次驗證 (2FA) 或允許存取的 IP CIDR 網段。",
+    "selectNodePolicyHint": "在目錄樹中選擇任意子目錄或檔案，即可設定權限繼承阻斷、下載審批、二次驗證 (2FA) 或允許存取的 IP CIDR 網段。",
+    "rootActiveRulesBadge": "根目錄規則 {{count}} 條",
+    "rootPolicyOverviewHint": "目前已選取空間根目錄：下方規則預設自動向下繼承至全部子目錄與檔案。如需針對特定機密子目錄單獨「斷開繼承」、啟用 2FA、下載審批或 IP 網段限制，請在目錄樹中點選該子目錄。",
+    "broadDenyConflictWarning": "注意：目前選擇包含「明確拒絕 (Deny)」能力，套用於「所有已登入員工」或寬範圍部門時會同時攔截管理員對應能力（例如下載）。如需一般員工僅線上檢視而不影響管理員，請改選「僅線上檢視（推薦）」。",
+    "teamScopePreview": {
+      "withSubteams": {
+        "any": "生效範圍：比對「{{team}}」及其所有下級子部門的全部成員。",
+        "manager_and_above": "生效範圍：比對「{{team}}」及其所有下級子部門的「部門擁有者」與「部門管理員」。",
+        "owner_only": "生效範圍：比對「{{team}}」及其所有下級子部門的「部門擁有者」。"
+      },
+      "directOnly": {
+        "any": "生效範圍：僅比對直接隸屬於「{{team}}」的成員（不含下級子部門）。",
+        "manager_and_above": "生效範圍：僅比對「{{team}}」直屬的「部門擁有者」與「部門管理員」（不含下級子部門）。",
+        "owner_only": "生效範圍：僅比對「{{team}}」直屬的「部門擁有者」（不含下級子部門）。"
+      }
+    },
     "policyApprovalRequired": "下載/存取需審批",
     "policyStepUp2FA": "要求二次驗證 (2FA)",
     "policyAllowedCidrs": "允許存取的 IP CIDR 網段（逗號分隔）",
@@ -916,9 +957,9 @@
     "explainOwnerTeamImplicit": "歸屬部門負責人兜底治理",
     "explainOrgCeilingsTitle": "遭組織安全天花板 (Org SCP) 攔截 ({{count}})",
     "teamRoleScopes": {
-      "any": "全部成員（負責人 / 管理員 / 成員）",
-      "manager_and_above": "僅管理層（負責人 / 管理員）",
-      "owner_only": "僅部門負責人（Owner）"
+      "any": "全部成員（擁有者 / 管理員 / 成員）",
+      "manager_and_above": "部門管理員及以上（擁有者 / 管理員）",
+      "owner_only": "僅部門擁有者（Owner）"
     }
   },
   "syncClients": {

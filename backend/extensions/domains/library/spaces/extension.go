@@ -180,6 +180,8 @@ type HTTPInputs struct {
 	CookieTransport transport.CookieTransport
 	Accounts        httpapi.AccountDirectory
 	ProfileCards    httpapi.ProfileCards
+	Teams           httpapi.TeamsMembership
+	RuntimeCfg      runtimecfg.Reader
 }
 
 func RegisterHTTP(in HTTPInputs) error {
@@ -195,6 +197,8 @@ func RegisterHTTP(in HTTPInputs) error {
 		CookieTransport: in.CookieTransport,
 		Accounts:        in.Accounts,
 		ProfileCards:    in.ProfileCards,
+		Teams:           in.Teams,
+		RuntimeCfg:      in.RuntimeCfg,
 	}.Register(in.Routes)
 }
 

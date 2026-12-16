@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -164,5 +165,166 @@ func TestRoleLifecycleExpiryAndThreePlaneEvaluation(t *testing.T) {
 	swept, err := st.PurgeExpiredRules(ctx, 1000)
 	if err != nil || swept != 1 {
 		t.Fatalf("expected 1 swept expired rule, got %d err=%v", swept, err)
+	}
+}
+
+type stubRuntimeCfg struct {
+	raw map[string]json.RawMessage
+}
+
+func (s *stubRuntimeCfg) GetRaw(_ context.Context, ns string) ([]byte, int64, bool, error) {
+	v, ok := s.raw[ns]
+	return []byte(v), 1, ok, nil
+}
+
+func TestSubteamRoleInheritanceViewerPresetAndDeptAutoProvision(t *testing.T) {
+	ctx := t.Context()
+	ds := memstore.New("data")
+	router := memstore.NewRouter(ds, nil)
+	if err := store.Descriptor().Prepare(ctx, ds); err != nil {
+		t.Fatalf("prepare descriptor: %v", err)
+	}
+
+	teams := stubThreePlaneTeams{
+		ctxByAcc: map[string]store.AccountOrgContext{
+			"u-allen": {
+				DirectTeams: []store.TeamMembershipEntry{
+					{TeamID: "t-audit", TeamName: "Audit", Role: "owner", AncestorTeamIDs: []string{"t-func", "t-root"}},
+					{TeamID: "t-tech", TeamName: "Tech", Role: "member", AncestorTeamIDs: []string{"t-func", "t-root"}},
+				},
+				EffectiveTeamIDs: []string{"t-audit", "t-tech", "t-func", "t-root"},
+			},
+			"u-sales": {
+				DirectTeams: []store.TeamMembershipEntry{
+					{TeamID: "t-biz-1", TeamName: "Biz-1", Role: "member", AncestorTeamIDs: []string{"t-biz", "t-root"}},
+				},
+				EffectiveTeamIDs: []string{"t-biz-1", "t-biz", "t-root"},
+			},
+		},
+	}
+	rcfg := &stubRuntimeCfg{raw: map[string]json.RawMessage{}}
+
+	st, err := store.NewFull(router.For(store.OwnerID), teams, nil, rcfg, nil, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+
+	// Simulate "公司管理制度" (sp-policy):
+	// Rule 1: t-func (includeSubteams=true, owner_only) -> manager (all 12 caps)
+	// Rule 2: all_users -> viewer (pure Allow: browse + preview, NO deny download!)
+	includeSub := true
+	_, err = st.CreateRules(ctx, []api.CreateRuleInput{
+		{
+			SpaceID:           "sp-policy",
+			TargetKind:        api.TargetSpace,
+			TargetID:          "sp-policy",
+			PrincipalKind:     api.PrincipalTeam,
+			PrincipalID:       "t-func",
+			IncludeSubteams:   &includeSub,
+			TeamRoleScope:     api.TeamRoleScopeOwnerOnly,
+			Effect:            api.EffectAllow,
+			Capabilities:      api.AllCapabilities(),
+			PresetKey:         "manager",
+			InheritToChildren: true,
+			ActorID:           "u-sa",
+			Now:               1000,
+		},
+		{
+			SpaceID:           "sp-policy",
+			TargetKind:        api.TargetSpace,
+			TargetID:          "sp-policy",
+			PrincipalKind:     api.PrincipalAllUsers,
+			Effect:            api.EffectAllow,
+			Capabilities:      []string{api.CapBrowse, api.CapPreview},
+			PresetKey:         "viewer",
+			InheritToChildren: true,
+			ActorID:           "u-sa",
+			Now:               1000,
+		},
+	})
+	if err != nil {
+		t.Fatalf("create policy rules: %v", err)
+	}
+
+	// 1. Default preserve_member_role: Allen (owner of child t-audit) matches t-func owner_only AND keeps download!
+	decAllen, err := st.Evaluate(ctx, api.EvaluateInput{SpaceID: "sp-policy", AccountID: "u-allen"})
+	if err != nil {
+		t.Fatalf("eval allen: %v", err)
+	}
+	if !slices.Contains(decAllen.Capabilities, api.CapManageACL) || !slices.Contains(decAllen.Capabilities, api.CapDownload) {
+		t.Fatalf("expected Allen to get full manager + download, got %v", decAllen.Capabilities)
+	}
+
+	// 2. Regular sales member gets ONLY browse + preview (zero write/download/delete).
+	decSales, err := st.Evaluate(ctx, api.EvaluateInput{SpaceID: "sp-policy", AccountID: "u-sales"})
+	if err != nil {
+		t.Fatalf("eval sales: %v", err)
+	}
+	if !slices.Equal(decSales.Capabilities, []string{api.CapBrowse, api.CapPreview}) {
+		t.Fatalf("expected sales to get only [browse preview], got %v", decSales.Capabilities)
+	}
+
+	// 3. Hot-toggle subteamRoleInheritanceMode to flatten_to_member: Allen no longer matches t-func owner_only.
+	rcfg.raw["access.acl"] = json.RawMessage(`{"subteamRoleInheritanceMode":"flatten_to_member"}`)
+	decAllenFlat, err := st.Evaluate(ctx, api.EvaluateInput{SpaceID: "sp-policy", AccountID: "u-allen"})
+	if err != nil {
+		t.Fatalf("eval allen flattened: %v", err)
+	}
+	if slices.Contains(decAllenFlat.Capabilities, api.CapManageACL) {
+		t.Fatalf("expected Allen NOT to match parent owner_only under flatten_to_member, got %v", decAllenFlat.Capabilities)
+	}
+
+	// 4. Restore default and test includeSubteams=false does NOT match subteam owner.
+	delete(rcfg.raw, "access.acl")
+	directOnly := false
+	_, err = st.CreateRules(ctx, []api.CreateRuleInput{{
+		SpaceID:           "sp-direct",
+		TargetKind:        api.TargetSpace,
+		TargetID:          "sp-direct",
+		PrincipalKind:     api.PrincipalTeam,
+		PrincipalID:       "t-func",
+		IncludeSubteams:   &directOnly,
+		TeamRoleScope:     api.TeamRoleScopeOwnerOnly,
+		Effect:            api.EffectAllow,
+		Capabilities:      api.AllCapabilities(),
+		InheritToChildren: true,
+		ActorID:           "u-sa",
+		Now:               1000,
+	}})
+	if err != nil {
+		t.Fatalf("create direct rule: %v", err)
+	}
+	decDirect, err := st.Evaluate(ctx, api.EvaluateInput{SpaceID: "sp-direct", AccountID: "u-allen"})
+	if err != nil {
+		t.Fatalf("eval direct: %v", err)
+	}
+	if len(decDirect.Capabilities) != 0 {
+		t.Fatalf("expected includeSubteams=false NOT to match subteam owner, got %v", decDirect.Capabilities)
+	}
+
+	// 5. InitDepartmentSpaceRules seeds owner(manager) + member(editor) and respects "none" skip.
+	if err := st.InitDepartmentSpaceRules(ctx, "sp-tech", "t-tech", "", "u-sa", 2000); err != nil {
+		t.Fatalf("InitDepartmentSpaceRules: %v", err)
+	}
+	rules, _, err := st.ListTargetRules(ctx, "sp-tech", api.TargetSpace, "sp-tech")
+	if err != nil || len(rules) != 2 {
+		t.Fatalf("expected 2 auto-provisioned rules on sp-tech, got %d err=%v", len(rules), err)
+	}
+	// Allen (member of t-tech) gets editor capabilities (browse/edit, no delete/manage_acl).
+	decAllenTech, err := st.Evaluate(ctx, api.EvaluateInput{SpaceID: "sp-tech", AccountID: "u-allen"})
+	if err != nil {
+		t.Fatalf("eval allen on sp-tech: %v", err)
+	}
+	if !slices.Contains(decAllenTech.Capabilities, api.CapEdit) || slices.Contains(decAllenTech.Capabilities, api.CapManageACL) {
+		t.Fatalf("expected Allen member of t-tech to get editor without manage_acl, got %v", decAllenTech.Capabilities)
+	}
+
+	// Explicit "none" skips auto-provisioning.
+	if err := st.InitDepartmentSpaceRules(ctx, "sp-skip", "t-tech", "none", "u-sa", 2000); err != nil {
+		t.Fatalf("InitDepartmentSpaceRules none: %v", err)
+	}
+	skipRules, _, err := st.ListTargetRules(ctx, "sp-skip", api.TargetSpace, "sp-skip")
+	if err != nil || len(skipRules) != 0 {
+		t.Fatalf("expected 0 rules when override=none, got %d err=%v", len(skipRules), err)
 	}
 }

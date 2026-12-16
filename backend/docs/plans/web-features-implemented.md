@@ -9,7 +9,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 - [x] **登录、自助注册、企业 SSO、Passkeys 与个人工作台**
   - 登录页（`LoginForm`）动态读取站点品牌、标语与登录方式配置，支持账号密码、首次登录/重置后强制改密内联表单（捕获 `403 accounts.password_change_required` 并提交 `/api/v1/auth/password-change-required`）、企业 OIDC/SAML 单点登录按钮、LDAP 企业目录登录、WebAuthn / Passkey 无密码登录（`@simplewebauthn/browser`）、强制 SSO 策略引导、TOTP 与邮箱双因素验证（2FA）、免密邮箱登录链接（`/auth/magic-link`），并按站点动态配置呈现自助注册（`/register`）与找回密码（`/forgot-password`）入口。
   - 敏感操作二次验证弹窗（`StepUpDialog`）与账号安全页（`SettingsPage`）支持 Passkey 生物识别/安全密钥登记、管理、删除与 Passkey Step-Up 验证。
-  - 根路径（`/`）渲染个人工作台（`WorkbenchHomeView`），基于 `GET /api/v1/bootstrap` / `GET /api/v1/me/permissions` 实时感知当前生效权限（`canCreateSpace`、`hasPermission`）：普通用户默认无 `spaces.create` 权限时自动隐藏新建空间入口并展示无空间联系管理员提示，授予权限后即时开放创建；`UserMenu` 按实际后台权限动态呈现控制台入口；前端错误映射完整覆盖 `spaces.create_forbidden`、`spaces.user_quota_exceeded`、`auth.account_deleted`、`accounts.account_{banned,locked,deactivating,memorialized}` 与 `accounts.password_{change_required,unchanged}`，且客户端 HTTP 层在会话中途遇到 `401` 或账号删除/封禁响应时自动清空本地会话与缓存；展示当前员工可访问的资料空间（无权空间不展示）、“我的收藏”、“最近打开/编辑”、“我的分享 / 共享给我”、“标签汇总”快捷入口、空间容量摘要与全空间最近动态流（`/recent`、`/shares`、`/tags`）。
+  - 根路径（`/`）渲染个人工作台（`WorkbenchHomeView`），基于 `GET /api/v1/bootstrap`、`GET /api/v1/me/permissions` 与 `GET /api/v1/spaces/create-policy` 实时感知当前生效建库策略（`canCreateSpace`、可归属管辖部门清单 `managedTeams` 与平台管理员标志）：普通成员无建库权限时自动隐藏新建空间入口并展示联系管理员提示；部门所有者与具备 `spaces.create` 权限者在工作区新建空间弹窗（`SpaceSwitcher`）中可自主选择独立/跨部门空间或任一所管辖部门及本部门成员初始默认权限预设（`ownerTeamMemberPreset`）；`UserMenu` 按实际后台权限动态呈现控制台入口；前端错误映射完整覆盖 `spaces.create_forbidden`、`spaces.owner_team_forbidden`、`spaces.user_quota_exceeded`、`auth.account_deleted`、`accounts.account_{banned,locked,deactivating,memorialized}` 与 `accounts.password_{change_required,unchanged}`，且客户端 HTTP 层在会话中途遇到 `401` 或账号删除/封禁响应时自动清空本地会话与缓存；展示当前员工可访问的资料空间（含作为归属部门所有者/管理员隐式可见的部门空间，无权空间不展示）、“我的收藏”、“最近打开/编辑”、“我的分享 / 共享给我”、“标签汇总”快捷入口、空间容量摘要与全空间最近动态流（`/recent`、`/shares`、`/tags`）。
 - [x] **目录树、排序筛选、拖拽整理与缩略图网格**
   - 顶部面包屑导航（`BreadcrumbsBar`，支持拖拽节点直接移入上级路径）、左侧可折叠与可拖拽调宽目录树（`TreePanel`，根节点与子文件夹均支持“加载更多”分页与签出锁徽标）、右侧网格/列表双视图切换（`FolderView`）。
   - 支持列头排序（名称/大小/版本/更新时间，网格视图同步提供排序器）、目录内实时筛选、列表行与网格卡片拖拽移动（含防成环校验）、网格视图懒加载 `GET .../thumbnail` 图片/文档缩略图与失败回退，以及全站可点击 `#tag` 标签筛选跳转。
@@ -51,7 +51,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 为具备 `manage_acl` 权限的空间管理员提供 4 标签空间治理页：基础属性与水印/默认密级标签配置及归档/取消归档（`SpaceSwitcher` 支持查看已归档空间）；逻辑/回收站/历史/物理去重容量明细；空间级 Webhook 增删改、通配事件勾选、密钥轮换、连通性测试与投递重投；自定义属性模式编辑。
 - [x] **细粒度权限设置抽屉与诊断器**
   - 右侧滑出式权限抽屉（`AclDrawer`）支持空间、目录与单文件级权限治理，集成员工模糊搜索选择器（`EmployeePicker`，对接 `GET /api/v1/users/directory`）、部门/项目组选择（支持配置部门内职级范围 `any`/`manager_and_above`/`owner_only` 与「包含子部门」开关）及全体登录员工授权（`all_users`），并展示后端水合主体名与 RBAC 角色规则。
-  - 默认提供 7 套内置与自定义权限预设卡片（含能力说明），支持高级展开自由配置 12 项原子能力（允许/显式拒绝）、编辑已有规则、设置过期时间与节点级安全策略（二次验证、审批与允许下载 IP CIDR）。
+  - 默认提供 8 套内置与自定义权限预设卡片（默认推荐纯 Allow「仅在线查看（推荐）」`viewer`，并在对全体员工或部门叠加显式拒绝规则如 `online_viewer` 时实时弹出高风险冲突警告条），支持高级展开自由配置 12 项原子能力（允许/显式拒绝）、编辑已有规则、设置过期时间与节点级安全策略（二次验证、审批与允许下载 IP CIDR），五语种术语与控制台完全对齐。
   - 独立权限开关（`inheritParent`）由 Radix `Switch` 与 `AlertDialog` 确认守卫保护；“权限诊断”页签可选择任意员工查看其生效权限、缺失权限、受组织安全天花板（Org SCP）裁剪的能力清单及本地化命中的上级/直属/拒绝规则来源（`GET .../acl/effective`）。
 
 ## 搜索定位、个人设置与实时更新

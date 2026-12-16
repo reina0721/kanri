@@ -14,6 +14,10 @@ const mockListGlobalDocTemplates = vi.fn()
 const mockCreateGlobalDocTemplate = vi.fn()
 const mockGetSpacePropertySchema = vi.fn()
 const mockPutSpacePropertySchema = vi.fn()
+const mockGetSpaceACL = vi.fn()
+const mockListACLPresets = vi.fn()
+const mockCreateACLRule = vi.fn()
+const mockExplainACL = vi.fn()
 
 vi.mock('@/components/console-header', () => ({ ConsoleHeader: () => null }))
 
@@ -37,6 +41,10 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
     createGlobalDocTemplate: (...args: unknown[]) => mockCreateGlobalDocTemplate(...args),
     getSpacePropertySchema: (...args: unknown[]) => mockGetSpacePropertySchema(...args),
     putSpacePropertySchema: (...args: unknown[]) => mockPutSpacePropertySchema(...args),
+    getSpaceACL: (...args: unknown[]) => mockGetSpaceACL(...args),
+    listACLPresets: () => mockListACLPresets(),
+    createACLRule: (...args: unknown[]) => mockCreateACLRule(...args),
+    explainACL: (...args: unknown[]) => mockExplainACL(...args),
   }
 })
 
@@ -65,6 +73,10 @@ describe('SpacesPage Blueprints, Global Templates & Property Schema', () => {
           watermarkEnabled: true,
           watermarkOnDownload: true,
           ownerAccountId: 'acc-1',
+          ownerAccountName: 'Xiaolin',
+          ownerAccountUsername: 'xiaolin',
+          ownerTeamId: 'team-biz',
+          ownerTeamName: 'Sales Dept',
           createdAt: '2026-12-01T00:00:00Z',
           updatedAt: '2026-12-01T00:00:00Z',
           effectiveCapabilities: [],
@@ -104,6 +116,71 @@ describe('SpacesPage Blueprints, Global Templates & Property Schema', () => {
       spaceId: 'sp-1',
       fields: [],
     } satisfies AdminAPI.SpacePropertySchema)
+    mockGetSpaceACL.mockResolvedValue({
+      spaceId: 'sp-1',
+      aclEpoch: 1,
+      rules: [
+        {
+          ruleId: 'r-mgr',
+          spaceId: 'sp-1',
+          targetKind: 'space',
+          targetId: 'sp-1',
+          principalKind: 'user',
+          principalId: 'acc-1',
+          principalName: 'Xiaolin',
+          effect: 'allow',
+          capabilities: ['browse', 'preview', 'download', 'manage_acl'],
+          presetKey: 'manager',
+          inheritToChildren: true,
+          createdAt: '2026-12-01T00:00:00Z',
+          updatedAt: '2026-12-01T00:00:00Z',
+        } satisfies AdminAPI.ACLRule,
+      ],
+    })
+    mockListACLPresets.mockResolvedValue([
+      {
+        presetId: 'p-viewer',
+        key: 'viewer',
+        name: 'viewer',
+        builtin: true,
+        allowCapabilities: ['browse', 'preview'],
+        denyCapabilities: [],
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+      {
+        presetId: 'p-online',
+        key: 'online_viewer',
+        name: 'online_viewer',
+        builtin: true,
+        allowCapabilities: ['browse', 'preview'],
+        denyCapabilities: ['download'],
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+      {
+        presetId: 'p-mgr',
+        key: 'manager',
+        name: 'manager',
+        builtin: true,
+        allowCapabilities: ['browse', 'preview', 'download', 'manage_acl'],
+        denyCapabilities: [],
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+      },
+    ] satisfies AdminAPI.ACLPreset[])
+    mockCreateACLRule.mockResolvedValue([])
+    mockExplainACL.mockResolvedValue({
+      spaceId: 'sp-1',
+      accountId: 'acc-1',
+      effective: ['browse', 'preview', 'download', 'manage_acl'],
+      traverseOnly: false,
+      inheritParent: true,
+      ownerTeamImplicitManage: true,
+      matchedAllowRules: [],
+      matchedDenyRules: [],
+      blockedAncestorRules: [],
+    } satisfies AdminAPI.ACLExplainResponse)
   })
 
   it('creates space from blueprint with download watermark, saves property schema, and creates blueprints & templates', async () => {
@@ -170,5 +247,39 @@ describe('SpacesPage Blueprints, Global Templates & Property Schema', () => {
     expect(mockCreateGlobalDocTemplate).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Postmortem', category: 'SRE' }),
     )
+  })
+
+  it('hydrates owner team & creator names without raw UUIDs and manages space access via SpaceAccessDrawer', async () => {
+    const screen = await renderSpaces()
+    const row = screen.getByTestId('space-row-handbook')
+    await expect.element(row).toHaveTextContent('Sales Dept')
+    await expect.element(row).toHaveTextContent('Xiaolin (@xiaolin)')
+
+    // Open SpaceAccessDrawer
+    await userEvent.click(screen.getByTestId('space-access-handbook'))
+    await expect.element(screen.getByTestId('space-access-drawer')).toBeVisible()
+    await expect.element(screen.getByTestId('space-access-rule-r-mgr')).toBeVisible()
+
+    // Selecting all_users + online_viewer (which carries Deny download) triggers conflict warning!
+    await userEvent.selectOptions(screen.getByTestId('space-access-principal-kind'), 'all_users')
+    await userEvent.selectOptions(screen.getByTestId('space-access-preset-select'), 'online_viewer')
+    await expect.element(screen.getByTestId('space-access-deny-conflict-warning')).toBeVisible()
+
+    // Switching back to safe pure-allow viewer removes warning and grants cleanly
+    await userEvent.selectOptions(screen.getByTestId('space-access-preset-select'), 'viewer')
+    await userEvent.click(screen.getByTestId('space-access-add-submit'))
+    expect(mockCreateACLRule).toHaveBeenCalledWith(
+      'sp-1',
+      null,
+      expect.objectContaining({
+        principalKind: 'all_users',
+        presetKey: 'viewer',
+      }),
+    )
+
+    // Inline 5-second Explain works inside the drawer
+    await userEvent.click(screen.getByTestId('space-access-explain-toggle'))
+    await userEvent.click(screen.getByTestId('space-access-explain-run'))
+    await expect.element(screen.getByTestId('space-access-explain-result')).toBeVisible()
   })
 })

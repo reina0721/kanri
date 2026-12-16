@@ -119,7 +119,7 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
   const [teamRoleScope, setTeamRoleScope] = useState<'any' | 'manager_and_above' | 'owner_only'>('any')
   const [teamIncludeSubteams, setTeamIncludeSubteams] = useState(true)
   const [ruleMode, setRuleMode] = useState<'preset' | 'custom'>('preset')
-  const [presetKey, setPresetKey] = useState('online_viewer')
+  const [presetKey, setPresetKey] = useState('viewer')
   const presetInitializedRef = useRef(false)
   const [effect, setEffect] = useState<'allow' | 'deny'>('allow')
   const [selectedCaps, setSelectedCaps] = useState<Capability[]>(['browse', 'preview'])
@@ -176,8 +176,12 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
       setPresets(presetList)
       if (!presetInitializedRef.current && presetList.length > 0) {
         presetInitializedRef.current = true
-        if (!presetList.some((p) => p.key === 'online_viewer')) {
-          setPresetKey(presetList[0]!.key)
+        if (!presetList.some((p) => p.key === 'viewer')) {
+          const fallback =
+            presetList.find((p) => p.key === 'reader') ??
+            presetList.find((p) => p.key === 'online_viewer') ??
+            presetList[0]
+          if (fallback) setPresetKey(fallback.key)
         }
       }
       setTeams(teamList)
@@ -896,6 +900,28 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                         </div>
                       </div>
                     )}
+
+                    {(principalKind === 'all_users' || principalKind === 'team') &&
+                      ((ruleMode === 'custom' && effect === 'deny') ||
+                        (ruleMode === 'preset' &&
+                          ((presets.find((p) => p.key === presetKey)?.denyCapabilities?.length ?? 0) >
+                            0 ||
+                            presetKey === 'online_viewer' ||
+                            presetKey === 'hidden'))) &&
+                      rules.some(
+                        (r) =>
+                          r.effect === 'allow' &&
+                          (r.capabilities.includes('manage_acl') ||
+                            r.capabilities.includes('download')),
+                      ) && (
+                        <div
+                          className="flex items-start gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2.5 text-[11px] text-amber-900 dark:text-amber-200"
+                          data-testid="web-acl-deny-conflict-warning"
+                        >
+                          <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                          <span>{t('acl.broadDenyConflictWarning')}</span>
+                        </div>
+                      )}
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 items-center">
                       <label className="flex cursor-pointer items-center gap-2 text-xs">

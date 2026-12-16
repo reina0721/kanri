@@ -441,3 +441,86 @@ func TestTeamRoleBindingsOrgSCPScopedRBACGuardAndExplain(t *testing.T) {
 		t.Fatalf("expected 0 bindings after purge, got %d", cntAfter)
 	}
 }
+
+func TestRoleUserCountAndAssignmentsReconcileWithAccountBaselineRoles(t *testing.T) {
+	ctx := t.Context()
+	st := memstore.New("data")
+	router := memstore.NewRouter(st, nil)
+	nowTime := time.UnixMilli(1_700_000_000_000)
+	now := nowTime.UnixMilli()
+
+	if err := Descriptor().Prepare(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	// Bootstrapped super_admin (UID 1) + registered user (UID 2) only exist in user_auths.roles;
+	// UID 3 has an explicit rbac_role_assignments row for "user" AND an expired row for "temp_role".
+	dir := &memDirectory{
+		accounts: map[string]AccountSummary{
+			"acc-boot-sa": {AccountID: "acc-boot-sa", UID: 1, Email: "xiaolin@iqwq.com", Roles: []string{SuperAdminRoleName, DefaultUserRoleName}, CreatedAt: now - 5000},
+			"acc-reg":     {AccountID: "acc-reg", UID: 2, Email: "allen@example.com", Roles: []string{DefaultUserRoleName}, CreatedAt: now - 3000},
+			"acc-exp":     {AccountID: "acc-exp", UID: 3, Email: "exp@example.com", Roles: []string{DefaultUserRoleName, "temp_role"}, CreatedAt: now - 2000},
+		},
+	}
+	rb := &RBAC{Router: router, Handle: router.For(OwnerID), Grants: dir, Accounts: dir, Clock: fixedClock{now: nowTime}}
+	mgmt := Management{RBAC: rb}
+
+	tempRole, err := mgmt.CreateRole(ctx, api.RoleRecord{RoleID: "r-temp", Name: "temp_role", CreatorID: "acc-boot-sa", CreatedAt: now, EditedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := now - 1000
+	if err := st.Collection(rbacAssignments).Insert(ctx, roleAssignmentDoc{
+		AccountID: "acc-exp", RoleUUID: tempRole.RoleID, RoleName: tempRole.Name, ScopeKind: "global", ExpiresAt: &past, UpdatedAt: now - 1500,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Duplicate explicit assignment for acc-reg on DefaultUserRoleName should NOT double count.
+	roles, _, err := mgmt.ListRoles(ctx, api.SearchQuery{Page: 1, PageSize: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := make(map[string]api.RoleRecord, len(roles))
+	for _, r := range roles {
+		byName[r.Name] = r
+	}
+	if err := st.Collection(rbacAssignments).Insert(ctx, roleAssignmentDoc{
+		AccountID: "acc-reg", RoleUUID: byName[DefaultUserRoleName].RoleID, RoleName: DefaultUserRoleName, ScopeKind: "global", UpdatedAt: now - 500,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	roles, _, err = mgmt.ListRoles(ctx, api.SearchQuery{Page: 1, PageSize: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName = make(map[string]api.RoleRecord, len(roles))
+	for _, r := range roles {
+		byName[r.Name] = r
+	}
+	if byName[SuperAdminRoleName].AssignedUserCount != 1 {
+		t.Fatalf("expected super_admin AssignedUserCount=1, got %d", byName[SuperAdminRoleName].AssignedUserCount)
+	}
+	if byName[DefaultUserRoleName].AssignedUserCount != 3 {
+		t.Fatalf("expected user AssignedUserCount=3 (deduped), got %d", byName[DefaultUserRoleName].AssignedUserCount)
+	}
+	if byName["temp_role"].AssignedUserCount != 0 {
+		t.Fatalf("expected expired temp_role AssignedUserCount=0, got %d", byName["temp_role"].AssignedUserCount)
+	}
+
+	// Reverse-lookup for super_admin must include bootstrapped xiaolin!
+	saAssign, err := mgmt.ListRoleAssignments(ctx, byName[SuperAdminRoleName].RoleID, 1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saAssign.UsersTotal != 1 || len(saAssign.Users) != 1 || saAssign.Users[0].AccountID != "acc-boot-sa" {
+		t.Fatalf("expected acc-boot-sa in super_admin ListRoleAssignments, got %+v", saAssign)
+	}
+	// Reverse-lookup for user must include all 3 active users without duplicates!
+	uAssign, err := mgmt.ListRoleAssignments(ctx, byName[DefaultUserRoleName].RoleID, 1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uAssign.UsersTotal != 3 || len(uAssign.Users) != 3 {
+		t.Fatalf("expected 3 users in user ListRoleAssignments, got total=%d len=%d", uAssign.UsersTotal, len(uAssign.Users))
+	}
+}

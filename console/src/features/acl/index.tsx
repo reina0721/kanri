@@ -1,12 +1,25 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { KeyRound, Lock, Pencil, Plus, SearchCheck, Shield, ShieldCheck, Trash2 } from 'lucide-react'
+import {
+  AlertTriangle,
+  Building2,
+  KeyRound,
+  Lock,
+  Pencil,
+  Plus,
+  SearchCheck,
+  Shield,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import {
   capabilityLabel,
+  describeTeamScopeSummary,
   effectLabel,
+  hasBroadExplicitDenyConflict,
   presetDescription,
   presetKeyLabel,
   presetLabel,
@@ -55,6 +68,11 @@ interface AclCenterPageProps {
   initialSpaceId?: string
   initialNodeId?: string
   initialAccountId?: string
+  onUrlStateChange?: (patch: {
+    tab?: 'matrix' | 'presets' | 'audit'
+    spaceId?: string
+    nodeId?: string
+  }) => void
 }
 
 export function AclCenterPage({
@@ -62,11 +80,18 @@ export function AclCenterPage({
   initialSpaceId,
   initialNodeId,
   initialAccountId,
+  onUrlStateChange,
 }: AclCenterPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
-  const [activeTab, setActiveTab] = useState<'matrix' | 'presets' | 'audit'>(initialTab || 'matrix')
+  const [activeTab, setActiveTabState] = useState<'matrix' | 'presets' | 'audit'>(
+    initialTab || 'matrix',
+  )
+  const setActiveTab = (next: 'matrix' | 'presets' | 'audit') => {
+    setActiveTabState(next)
+    onUrlStateChange?.({ tab: next })
+  }
 
   // Preset create / edit dialog
   const [presetOpen, setPresetOpen] = useState(false)
@@ -88,7 +113,7 @@ export function AclCenterPage({
   const [teamIncludeSubteams, setTeamIncludeSubteams] = useState(true)
   const [teamRoleScope, setTeamRoleScope] = useState<adminAPI.ACLTeamRoleScope>('any')
   const [ruleMode, setRuleMode] = useState<'preset' | 'custom'>('preset')
-  const [rulePresetKey, setRulePresetKey] = useState('online_viewer')
+  const [rulePresetKey, setRulePresetKey] = useState('viewer')
   const [ruleEffect, setRuleEffect] = useState<'allow' | 'deny'>('allow')
   const [ruleCaps, setRuleCaps] = useState<adminAPI.Capability[]>(['browse', 'preview'])
   const [ruleExpiresAt, setRuleExpiresAt] = useState('')
@@ -267,7 +292,7 @@ export function AclCenterPage({
         expiresAt: ruleExpiresAt ? new Date(ruleExpiresAt).toISOString() : undefined,
         note: ruleNote.trim() || undefined,
         ...(ruleMode === 'preset'
-          ? { presetKey: rulePresetKey }
+          ? { presetKey: effectiveRulePresetKey }
           : { effect: ruleEffect, capabilities: ruleCaps }),
       }),
     onSuccess: () => {
@@ -458,12 +483,45 @@ export function AclCenterPage({
     setEditRuleNote(r.note || '')
   }
 
-  const presets = presetsQ.data ?? []
+  const presets = useMemo(() => presetsQ.data ?? [], [presetsQ.data])
   const spaces = initialSpaces
   const users = useMemo(() => Object.values(knownUsers), [knownUsers])
   const teams = useMemo(() => Object.values(knownTeams), [knownTeams])
-  const rules = targetAclQ.data?.rules ?? []
+  const rules = useMemo(() => targetAclQ.data?.rules ?? [], [targetAclQ.data?.rules])
   const inheritParent = targetAclQ.data?.inheritParent ?? true
+
+  const [prevNavTarget, setPrevNavTarget] = useState(
+    `${initialSpaceId ?? ''}:${initialNodeId ?? ''}`,
+  )
+  const navTarget = `${initialSpaceId ?? ''}:${initialNodeId ?? ''}`
+  if (navTarget !== prevNavTarget) {
+    setPrevNavTarget(navTarget)
+    if (initialSpaceId && initialSpaceId !== spaceId) {
+      setSpaceId(initialSpaceId)
+      setNodeId(initialNodeId || '')
+      setExplainRes(null)
+    }
+  }
+
+  const effectiveRulePresetKey =
+    presets.length === 0 || presets.some((p) => p.key === rulePresetKey)
+      ? rulePresetKey
+      : (presets.find((p) => p.key === 'viewer')?.key ??
+        presets.find((p) => p.key === 'reader')?.key ??
+        presets[0].key)
+
+  const broadDenyConflict = useMemo(
+    () =>
+      hasBroadExplicitDenyConflict({
+        principalKind,
+        ruleMode,
+        presetKey: effectiveRulePresetKey,
+        effect: ruleEffect,
+        presets,
+        existingRules: rules,
+      }),
+    [principalKind, ruleMode, effectiveRulePresetKey, ruleEffect, presets, rules],
+  )
 
   const rememberUserOption = (accountId: string, label?: string, email?: string) => {
     if (!accountId || !label) return
@@ -556,6 +614,7 @@ export function AclCenterPage({
                         setSelectedSpaceLabel(opt?.label ?? '')
                         setNodeId('')
                         setExplainRes(null)
+                        onUrlStateChange?.({ spaceId: nextId || undefined, nodeId: undefined })
                       }}
                     />
                   </div>
@@ -569,6 +628,7 @@ export function AclCenterPage({
                       onSelectNode={(nextId) => {
                         setNodeId(nextId)
                         setExplainRes(null)
+                        onUrlStateChange?.({ nodeId: nextId || undefined })
                       }}
                     />
                   </div>
@@ -669,8 +729,33 @@ export function AclCenterPage({
                       )}
                     </div>
                   ) : (
-                    <div className='flex h-full items-center justify-center rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground'>
-                      {t('acl.selectNodePolicyHint')}
+                    <div
+                      className='flex h-full flex-col justify-between gap-3 rounded-lg border bg-muted/15 p-4 text-xs'
+                      data-testid='acl-root-summary-card'
+                    >
+                      <div className='space-y-2'>
+                        <div className='flex flex-wrap items-center justify-between gap-2'>
+                          <div className='flex items-center gap-2 text-sm font-semibold text-foreground'>
+                            <Building2 className='size-4 text-primary' />
+                            <span>
+                              {activeSpaceName || t('acl.spaceRoot')} · {t('acl.spaceRoot')}
+                            </span>
+                          </div>
+                          <Badge variant='secondary' className='text-[10px]'>
+                            {t('acl.rootActiveRulesBadge', { count: rules.length })}
+                          </Badge>
+                        </div>
+                        <p className='leading-relaxed text-muted-foreground'>
+                          {activeSpace?.ownerTeamId
+                            ? t('spaces.access.deptOwnedHint', {
+                                team: activeSpace.ownerTeamName || activeSpace.ownerTeamId,
+                              })
+                            : t('spaces.access.sharedCoGovernedHint')}
+                        </p>
+                      </div>
+                      <p className='rounded-md border border-dashed bg-background/70 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground'>
+                        {t('acl.rootPolicyOverviewHint')}
+                      </p>
                     </div>
                   )}
                 </div>
@@ -763,38 +848,51 @@ export function AclCenterPage({
                     </div>
 
                     {principalKind === 'team' && (
-                      <div className='grid gap-2.5 rounded-md border bg-background/70 p-2.5 text-xs sm:grid-cols-2'>
-                        <div className='space-y-1'>
-                          <Label className='text-[11px] text-muted-foreground'>
-                            {t('acl.teamRoleScopeLabel')}
-                          </Label>
-                          <select
-                            value={teamRoleScope}
-                            onChange={(e) =>
-                              setTeamRoleScope(e.target.value as adminAPI.ACLTeamRoleScope)
-                            }
-                            className='flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs'
-                            data-testid='console-acl-team-role-scope'
-                          >
-                            <option value='any'>{t('acl.teamRoleScopes.any')}</option>
-                            <option value='manager_and_above'>
-                              {t('acl.teamRoleScopes.manager_and_above')}
-                            </option>
-                            <option value='owner_only'>
-                              {t('acl.teamRoleScopes.owner_only')}
-                            </option>
-                          </select>
+                      <div className='space-y-2 rounded-md border bg-background/70 p-2.5 text-xs'>
+                        <div className='grid gap-2.5 sm:grid-cols-2'>
+                          <div className='space-y-1'>
+                            <Label className='text-[11px] text-muted-foreground'>
+                              {t('acl.teamRoleScopeLabel')}
+                            </Label>
+                            <select
+                              value={teamRoleScope}
+                              onChange={(e) =>
+                                setTeamRoleScope(e.target.value as adminAPI.ACLTeamRoleScope)
+                              }
+                              className='flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs'
+                              data-testid='console-acl-team-role-scope'
+                            >
+                              <option value='any'>{t('acl.teamRoleScopes.any')}</option>
+                              <option value='manager_and_above'>
+                                {t('acl.teamRoleScopes.manager_and_above')}
+                              </option>
+                              <option value='owner_only'>
+                                {t('acl.teamRoleScopes.owner_only')}
+                              </option>
+                            </select>
+                          </div>
+                          <div className='flex items-center justify-between gap-2 pt-4 sm:pt-5'>
+                            <span className='text-[11px] text-muted-foreground'>
+                              {t('acl.includeSubteamsLabel')}
+                            </span>
+                            <Switch
+                              checked={teamIncludeSubteams}
+                              onCheckedChange={setTeamIncludeSubteams}
+                              data-testid='console-acl-team-include-subteams'
+                            />
+                          </div>
                         </div>
-                        <div className='flex items-center justify-between gap-2 pt-4 sm:pt-5'>
-                          <span className='text-[11px] text-muted-foreground'>
-                            {t('acl.includeSubteamsLabel')}
-                          </span>
-                          <Switch
-                            checked={teamIncludeSubteams}
-                            onCheckedChange={setTeamIncludeSubteams}
-                            data-testid='console-acl-team-include-subteams'
-                          />
-                        </div>
+                        <p
+                          className='text-[11px] text-muted-foreground'
+                          data-testid='console-acl-team-scope-preview'
+                        >
+                          {describeTeamScopeSummary(
+                            t,
+                            principalLabel,
+                            teamIncludeSubteams,
+                            teamRoleScope,
+                          )}
+                        </p>
                       </div>
                     )}
 
@@ -819,7 +917,7 @@ export function AclCenterPage({
 
                     {ruleMode === 'preset' ? (
                       <select
-                        value={rulePresetKey}
+                        value={effectiveRulePresetKey}
                         onChange={(e) => setRulePresetKey(e.target.value)}
                         className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
                         data-testid='console-acl-preset-select'
@@ -879,30 +977,57 @@ export function AclCenterPage({
                       </div>
                     )}
 
-                    <div className='flex flex-wrap gap-2'>
-                      <Input
-                        value={ruleNote}
-                        onChange={(e) => setRuleNote(e.target.value)}
-                        placeholder={t('acl.notePlaceholder')}
-                        className='min-w-[160px] flex-1 text-xs'
-                      />
-                      <Input
-                        type='datetime-local'
-                        value={ruleExpiresAt}
-                        onChange={(e) => setRuleExpiresAt(e.target.value)}
-                        title={t('acl.expiresLabel')}
-                        className='w-[190px] text-xs'
-                        data-testid='console-acl-expires-input'
-                      />
-                      <Button
-                        type='submit'
-                        size='sm'
-                        disabled={addRuleMut.isPending}
-                        data-testid='console-acl-add-submit'
+                    {broadDenyConflict && (
+                      <div
+                        className='flex items-start gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2.5 text-[11px] text-amber-900 dark:text-amber-200'
+                        data-testid='console-acl-deny-conflict-warning'
                       >
-                        <Plus className='mr-1 size-4' />
-                        {t('common.create')}
-                      </Button>
+                        <AlertTriangle className='mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400' />
+                        <span>{t('acl.broadDenyConflictWarning')}</span>
+                      </div>
+                    )}
+
+                    <div className='grid gap-2.5 sm:grid-cols-12 sm:items-end'>
+                      <div className='space-y-1 sm:col-span-6'>
+                        <Label className='text-[11px] text-muted-foreground'>
+                          {t('acl.noteLabel')}
+                        </Label>
+                        <Input
+                          value={ruleNote}
+                          onChange={(e) => setRuleNote(e.target.value)}
+                          placeholder={t('acl.notePlaceholder')}
+                          className='h-9 text-xs'
+                        />
+                      </div>
+                      <div className='space-y-1 sm:col-span-4'>
+                        <Label
+                          htmlFor='console-acl-expires-input'
+                          className='text-[11px] text-muted-foreground'
+                        >
+                          {t('acl.expiresLabel')}
+                        </Label>
+                        <Input
+                          id='console-acl-expires-input'
+                          type='datetime-local'
+                          value={ruleExpiresAt}
+                          onChange={(e) => setRuleExpiresAt(e.target.value)}
+                          title={t('acl.expiresLabel')}
+                          className='h-9 text-xs'
+                          data-testid='console-acl-expires-input'
+                        />
+                      </div>
+                      <div className='sm:col-span-2'>
+                        <Button
+                          type='submit'
+                          size='sm'
+                          className='h-9 w-full'
+                          disabled={addRuleMut.isPending}
+                          data-testid='console-acl-add-submit'
+                        >
+                          <Plus className='mr-1 size-4' />
+                          {t('common.create')}
+                        </Button>
+                      </div>
                     </div>
                   </form>
 

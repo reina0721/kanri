@@ -476,34 +476,42 @@ func (r *RBAC) ListRoleAssignments(ctx context.Context, roleID string, page, pag
 	}
 	assignCol := st.Collection(rbacAssignments)
 	uFilter := datastore.Eq("roleUuid", role.RoleID)
-	uTotal, err := assignCol.Count(ctx, uFilter)
-	if err != nil {
-		return api.RoleAssignmentsRecord{}, err
-	}
 	aDocs, err := datastore.FindAll[roleAssignmentDoc](
 		ctx,
 		assignCol,
 		uFilter,
 		datastore.WithSort(datastore.Desc("editDateTime")),
-		datastore.WithSkip(int64((page-1)*pageSize)),
-		datastore.WithLimit(int64(pageSize)),
 		datastore.WithPrimaryRead(),
 	)
 	if err != nil {
 		return api.RoleAssignmentsRecord{}, err
 	}
+	now := r.nowMillis()
+	activeDocs := make([]roleAssignmentDoc, 0, len(aDocs))
+	seenAcc := make(map[string]struct{}, len(aDocs))
+	expiredAcc := make(map[string]struct{})
 	accIDs := make([]string, 0, len(aDocs))
 	for _, a := range aDocs {
-		if a.AccountID != "" {
-			accIDs = append(accIDs, a.AccountID)
+		if a.AccountID == "" {
+			continue
 		}
+		if a.ExpiresAt != nil && *a.ExpiresAt > 0 && *a.ExpiresAt <= now {
+			expiredAcc[a.AccountID] = struct{}{}
+			continue
+		}
+		if _, dup := seenAcc[a.AccountID]; dup {
+			continue
+		}
+		seenAcc[a.AccountID] = struct{}{}
+		activeDocs = append(activeDocs, a)
+		accIDs = append(accIDs, a.AccountID)
 	}
 	var summaries map[string]AccountSummary
 	if r.Accounts != nil && len(accIDs) > 0 {
 		summaries, _ = r.Accounts.BatchByAccountIDs(ctx, accIDs)
 	}
-	users := make([]api.RoleUserAssignee, 0, len(aDocs))
-	for _, a := range aDocs {
+	allUsers := make([]api.RoleUserAssignee, 0, len(activeDocs))
+	for _, a := range activeDocs {
 		sk := engine.NormalizeScopeKind(a.ScopeKind)
 		if sk == "" {
 			sk = engine.ScopeGlobal
@@ -520,8 +528,56 @@ func (r *RBAC) ListRoleAssignments(ctx context.Context, roleID string, page, pag
 			item.UID = sum.UID
 			item.Email = sum.Email
 		}
-		users = append(users, item)
+		allUsers = append(allUsers, item)
 	}
+	if holderReader, ok := r.Accounts.(accountRoleHoldersReader); ok && role.Name != "" {
+		if holders, hErr := holderReader.ListActiveByRole(ctx, role.Name); hErr == nil {
+			for _, sum := range holders {
+				if sum.AccountID == "" {
+					continue
+				}
+				if _, already := seenAcc[sum.AccountID]; already {
+					continue
+				}
+				if _, exp := expiredAcc[sum.AccountID]; exp {
+					continue
+				}
+				seenAcc[sum.AccountID] = struct{}{}
+				allUsers = append(allUsers, api.RoleUserAssignee{
+					AccountID: sum.AccountID,
+					UID:       sum.UID,
+					Email:     sum.Email,
+					ScopeKind: engine.ScopeGlobal,
+					UpdatedAt: sum.CreatedAt,
+				})
+			}
+		}
+	}
+	slices.SortFunc(allUsers, func(a, b api.RoleUserAssignee) int {
+		if a.UpdatedAt != b.UpdatedAt {
+			if a.UpdatedAt > b.UpdatedAt {
+				return -1
+			}
+			return 1
+		}
+		if a.UID != b.UID {
+			if a.UID < b.UID {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.AccountID, b.AccountID)
+	})
+	uTotal := int64(len(allUsers))
+	start := (page - 1) * pageSize
+	if start > len(allUsers) {
+		start = len(allUsers)
+	}
+	end := start + pageSize
+	if end > len(allUsers) {
+		end = len(allUsers)
+	}
+	users := allUsers[start:end]
 
 	bCol := st.Collection(rbacTeamBindings)
 	bFilter := datastore.Eq("roleUuid", role.RoleID)

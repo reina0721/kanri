@@ -53,7 +53,9 @@ export function SpaceSwitcher() {
   const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
   const upsertSpace = useSpacesStore((s) => s.upsertSpace)
   const openAcl = useDrawersStore((s) => s.openAcl)
-  const canCreateSpace = useSessionStore((s) => s.canCreateSpace())
+  const createPolicy = useSpacesStore((s) => s.createPolicy)
+  const sessionCanCreate = useSessionStore((s) => s.canCreateSpace())
+  const canCreateSpace = sessionCanCreate || Boolean(createPolicy?.canCreateSpace)
   const navigate = useNavigate()
 
   const activeSpace = spaces.find((s) => s.spaceId === activeSpaceId) ?? spaces[0] ?? null
@@ -63,10 +65,13 @@ export function SpaceSwitcher() {
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
+  const [ownerTeamId, setOwnerTeamId] = useState('')
+  const [ownerTeamMemberPreset, setOwnerTeamMemberPreset] = useState('')
   const [watermarkEnabled, setWatermarkEnabled] = useState(false)
   const [blueprints, setBlueprints] = useState<SpaceBlueprint[]>([])
   const [blueprintId, setBlueprintId] = useState('')
   const [creating, setCreating] = useState(false)
+  const managedTeams = createPolicy?.managedTeams ?? []
 
   useEffect(() => {
     if (!createOpen) return
@@ -96,6 +101,9 @@ export function SpaceSwitcher() {
         name: name.trim(),
         slug: slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-'),
         description: description.trim() || undefined,
+        ownerTeamId: ownerTeamId || undefined,
+        ownerTeamMemberPreset:
+          ownerTeamId && ownerTeamMemberPreset ? ownerTeamMemberPreset : undefined,
         watermarkEnabled,
         blueprintId: blueprintId || undefined,
       })
@@ -105,6 +113,8 @@ export function SpaceSwitcher() {
       setName('')
       setSlug('')
       setDescription('')
+      setOwnerTeamId('')
+      setOwnerTeamMemberPreset('')
       setWatermarkEnabled(false)
       setBlueprintId('')
       toast.success(t('space.created'))
@@ -283,6 +293,51 @@ export function SpaceSwitcher() {
                 rows={2}
               />
             </div>
+            {managedTeams.length > 0 && (
+              <div className="space-y-2.5 rounded-lg border bg-muted/20 p-3">
+                <div className="space-y-1">
+                  <Label htmlFor="space-owner-team" className="text-xs">
+                    {t('space.ownerTeamLabel')}
+                  </Label>
+                  <select
+                    id="space-owner-team"
+                    value={ownerTeamId}
+                    onChange={(e) => setOwnerTeamId(e.target.value)}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                    data-testid="space-owner-team-select"
+                  >
+                    <option value="">{t('space.ownerTeamIndependent')}</option>
+                    {managedTeams.map((tm) => (
+                      <option key={tm.teamId} value={tm.teamId}>
+                        {tm.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {ownerTeamId && (
+                  <div className="space-y-1">
+                    <Label htmlFor="space-owner-preset" className="text-xs">
+                      {t('space.ownerTeamMemberPresetLabel')}
+                    </Label>
+                    <select
+                      id="space-owner-preset"
+                      value={ownerTeamMemberPreset}
+                      onChange={(e) => setOwnerTeamMemberPreset(e.target.value)}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+                      data-testid="space-owner-team-preset-select"
+                    >
+                      <option value="">{t('space.ownerTeamPresetDefault')}</option>
+                      <option value="editor">{t('acl.presets.editor')}</option>
+                      <option value="sync_editor">{t('acl.presets.sync_editor')}</option>
+                      <option value="contributor_append">{t('acl.presets.contributor_append')}</option>
+                      <option value="reader">{t('acl.presets.reader')}</option>
+                      <option value="viewer">{t('acl.presets.viewer')}</option>
+                      <option value="none">{t('space.ownerTeamPresetNone')}</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
             {blueprints.length > 0 && (
               <div className="space-y-1.5">
                 <Label htmlFor="space-blueprint" className="flex items-center gap-1.5">

@@ -200,7 +200,12 @@
     "watermarkBadge": "워터마크 보호 중",
     "blueprintLabel": "블루프린트로 시작 (선택)",
     "blueprintBlank": "빈 공간",
-    "blueprintSeedCounts": "기본 폴더 {{folders}}개 및 시작 문서 {{docs}}개 포함"
+    "blueprintSeedCounts": "기본 폴더 {{folders}}개 및 시작 문서 {{docs}}개 포함",
+    "ownerTeamLabel": "공간 소속 부서 (선택)",
+    "ownerTeamIndependent": "독립 / 부서 공동 관리 공간 (소속 부서 없음)",
+    "ownerTeamMemberPresetLabel": "소속 부서 구성원 기본 권한",
+    "ownerTeamPresetDefault": "시스템 기본 정책 따름 (온라인 편집자)",
+    "ownerTeamPresetNone": "구성원 규칙 자동 생성 안 함"
   },
   "tree": {
     "newFolder": "새 폴더",
@@ -585,22 +590,25 @@
     },
     "presets": {
       "hidden": "완전 숨김",
-      "online_viewer": "보기 전용 (다운로드 불가)",
+      "viewer": "온라인 보기 전용 (권장)",
+      "online_viewer": "다운로드 강제 금지 (명시적 거부)",
       "reader": "열람 및 다운로드",
       "contributor_append": "업로드 전용",
       "editor": "온라인 편집자",
       "sync_editor": "데스크톱 동기화 편집자",
-      "manager": "폴더 관리자"
+      "manager": "공간 / 폴더 관리자"
     },
     "presetDescriptions": {
       "hidden": "트리, 검색 결과 및 링크에서 완전히 숨겨집니다",
-      "online_viewer": "워터마크가 적용된 온라인 미리보기만 허용하고 다운로드를 차단합니다",
-      "reader": "온라인 미리보기 및 원본 파일 다운로드를 허용합니다",
+      "viewer": "탐색과 온라인 미리보기만 허용(다운로드·편집 불가). 전체 직원에게 적용해도 관리자 다운로드와 충돌하지 않습니다",
+      "online_viewer": "온라인 미리보기를 허용하고 다운로드를 명시적으로 거부합니다 (전체 직원 적용 시 관리자 다운로드도 차단)",
+      "reader": "온라인 미리보기 및 원본 파일 다운로드를 허용합니다 (편집 불가)",
       "contributor_append": "기존 파일을 덮어쓰거나 삭제하지 않고 새 파일 업로드만 허용합니다",
       "editor": "온라인 편집, 업로드, 이름 변경, 이동 및 기록 복원을 할 수 있습니다",
       "sync_editor": "편집 권한과 더불어 데스크톱 앱 양방향 동기화를 지원합니다",
       "manager": "공유 링크 생성, 버전 복원 및 세부 권한 관리를 포함한 전체 권한입니다"
     },
+    "broadDenyConflictWarning": "주의: 이 선택에는 '명시적 거부(Deny)' 권한이 포함됩니다. 전체 직원이나 상위 부서에 적용하면 관리자의 해당 권한(예: 다운로드)도 함께 차단됩니다. 전사 읽기 전용에는 '온라인 보기 전용 (권장)'을 사용하세요.",
     "principalRole": "RBAC 역할",
     "teamRoleScopeLabel": "부서 내 직급 범위",
     "includeSubteamsLabel": "하위 부서 포함",

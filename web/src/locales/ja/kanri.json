@@ -200,7 +200,12 @@
     "watermarkBadge": "透かし保護中",
     "blueprintLabel": "ブループリントから作成（任意）",
     "blueprintBlank": "空のスペース",
-    "blueprintSeedCounts": "初期フォルダ {{folders}} 件・初期ドキュメント {{docs}} 件を含む"
+    "blueprintSeedCounts": "初期フォルダ {{folders}} 件・初期ドキュメント {{docs}} 件を含む",
+    "ownerTeamLabel": "スペース所属部門（任意）",
+    "ownerTeamIndependent": "独立 / 部門横断スペース（所属部門なし）",
+    "ownerTeamMemberPresetLabel": "所属部門メンバーへの初期権限",
+    "ownerTeamPresetDefault": "システム既定に従う（オンライン編集者）",
+    "ownerTeamPresetNone": "メンバー用ルールを自動作成しない"
   },
   "tree": {
     "newFolder": "新規フォルダー",
@@ -585,22 +590,25 @@
     },
     "presets": {
       "hidden": "完全非表示",
-      "online_viewer": "閲覧専用（ダウンロード不可）",
+      "viewer": "オンライン閲覧のみ（推奨）",
+      "online_viewer": "ダウンロード強制禁止（明示拒否）",
       "reader": "閲覧・ダウンロード",
       "contributor_append": "アップロード専用",
       "editor": "オンライン編集者",
       "sync_editor": "デスクトップ同期編集者",
-      "manager": "フォルダー管理者"
+      "manager": "スペース / フォルダー管理者"
     },
     "presetDescriptions": {
       "hidden": "ツリー・検索・リンクから完全に非表示にします",
-      "online_viewer": "透かし付きオンライン閲覧のみ許可しダウンロードを禁止します",
-      "reader": "オンライン閲覧および原本ダウンロードを許可します",
+      "viewer": "閲覧とオンラインプレビューのみ許可（DL・編集不可）。全社員へ付与しても管理者DLと競合しません",
+      "online_viewer": "オンライン閲覧を許可しつつダウンロードを明示拒否（全社員付与時は管理者DLも遮断されます）",
+      "reader": "オンライン閲覧および原本ダウンロードを許可します（編集不可）",
       "contributor_append": "既存ファイルを上書き・削除せず新規作成とアップロードのみ許可します",
       "editor": "オンライン編集、アップロード、移動、履歴復元を行えます",
       "sync_editor": "編集権限に加え、デスクトップアプリでの双方向同期を行えます",
       "manager": "共有リンク作成、復元、アクセス権限管理を含む全権限を持ちます"
     },
+    "broadDenyConflictWarning": "注意: この選択には「明示的拒否 (Deny)」が含まれます。全社員や上位部門へ適用すると管理者の該当権限（ダウンロード等）も同時に遮断されます。全社閲覧用には「オンライン閲覧のみ（推奨）」をご使用ください。",
     "principalRole": "RBAC ロール",
     "teamRoleScopeLabel": "部門内の対象役職",
     "includeSubteamsLabel": "配下サブ部門を含める",

@@ -71,8 +71,40 @@ type TeamSummary = struct {
 	MemberCount     int64
 }
 
+type TeamMembershipEntry = struct {
+	TeamID          string
+	TeamName        string
+	Role            string
+	AncestorTeamIDs []string
+}
+
+type OrgCeilingEntry = struct {
+	TeamID            string
+	TeamName          string
+	DeniedPermissions []string
+}
+
+type AccountOrgContext = struct {
+	DirectTeams      []TeamMembershipEntry
+	EffectiveTeamIDs []string
+	ManagedTeamIDs   []string
+	OrgCeilings      []OrgCeilingEntry
+	ManagerAccountID string
+	AncestorManagers []string
+	PrimaryTeamID    string
+	SubordinateIDs   []string
+}
+
 type TeamsMembership interface {
 	BatchTeamSummaries(ctx context.Context, teamIDs []string) (map[string]TeamSummary, error)
+}
+
+type teamsOrgContextReader interface {
+	ResolveAccountOrgContext(ctx context.Context, accountID string) (AccountOrgContext, error)
+}
+
+type aclDepartmentSpaceInitializer interface {
+	InitDepartmentSpaceRules(ctx context.Context, spaceID, ownerTeamID, memberPresetOverride, actorAccountID string, now int64) error
 }
 
 type LockCheckResult = struct {

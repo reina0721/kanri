@@ -1,4 +1,5 @@
 import * as spacesAPI from '@/lib/api/spaces'
+import type { SpaceCreatePolicy } from '@/lib/api/spaces'
 import type { Space } from '@/lib/api/types'
 import { create } from 'zustand'
 
@@ -8,6 +9,7 @@ interface SpacesState {
   showArchived: boolean
   loading: boolean
   error: string | null
+  createPolicy: SpaceCreatePolicy | null
   loadSpaces: (includeArchived?: boolean) => Promise<Space[]>
   setShowArchived: (showArchived: boolean) => Promise<Space[]>
   setActiveSpaceId: (spaceId: string | null) => void
@@ -21,21 +23,28 @@ export const useSpacesStore = create<SpacesState>((set, get) => ({
   showArchived: false,
   loading: false,
   error: null,
+  createPolicy: null,
 
   loadSpaces: async (includeArchived?: boolean) => {
     const useArchived = includeArchived ?? get().showArchived
     set({ loading: true, error: null })
     try {
-      const { items } = await spacesAPI.listSpaces({
-        page: 1,
-        pageSize: 100,
-        includeArchived: useArchived,
-      })
+      const [{ items }, policy] = await Promise.all([
+        spacesAPI.listSpaces({
+          page: 1,
+          pageSize: 100,
+          includeArchived: useArchived,
+        }),
+        typeof spacesAPI.getSpaceCreatePolicy === 'function'
+          ? spacesAPI.getSpaceCreatePolicy().catch(() => null)
+          : Promise.resolve(null),
+      ])
       const current = get().activeSpaceId
       const validCurrent = items.some((s) => s.spaceId === current) ? current : null
       set({
         spaces: items,
         activeSpaceId: validCurrent ?? items[0]?.spaceId ?? null,
+        createPolicy: policy ?? get().createPolicy,
         loading: false,
       })
       return items
@@ -63,5 +72,12 @@ export const useSpacesStore = create<SpacesState>((set, get) => ({
     }),
 
   reset: () =>
-    set({ spaces: [], activeSpaceId: null, showArchived: false, loading: false, error: null }),
+    set({
+      spaces: [],
+      activeSpaceId: null,
+      showArchived: false,
+      loading: false,
+      error: null,
+      createPolicy: null,
+    }),
 }))

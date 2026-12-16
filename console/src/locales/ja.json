@@ -774,7 +774,29 @@
       "dropFileHint": ".md / .txt ファイルをここにドロップして本文を読み込めます。"
     },
     "defaultSensitivityLabel": "既定の秘密度ラベル",
-    "noSensitivityLabel": "なし（既定ラベルなし）"
+    "noSensitivityLabel": "なし（既定ラベルなし）",
+    "ownerTeamOptionalHint": "未指定にすると独立・部門横断の共同管理スペースになります。所属部門を指定すると、その部門および上位部門のオーナーへ暗黙的管理権が付与されます。",
+    "ownerTeamMemberPresetLabel": "作成時に所属部門メンバーへ自動付与する既定権限",
+    "ownerTeamPresetDefault": "システム動的設定に従う（既定: オンライン編集者）",
+    "ownerTeamPresetNone": "メンバー用ルールを自動作成しない（手動設定）",
+    "ownerTeamMemberPresetHint": "同時に部門オーナー用のスペース管理者ルールも作成され、今後追加される新メンバーにも自動適用されます。",
+    "access": {
+      "openBtn": "メンバーと権限",
+      "title": "メンバーとアクセス権限 · {{name}}",
+      "subtitle": "このスペースの管理者・協力部門・RBAC ロール・全社閲覧ルールを一画面で管理します。",
+      "openAdvancedAcl": "詳細フォルダ ACL",
+      "deptOwnedHint": "部門所有スペース（所属: {{team}}）· 所属部門および上位部門のオーナーが暗黙的管理権を保持します。",
+      "sharedCoGovernedHint": "独立 / 部門横断共同管理スペース · アクセスと管理権限はすべて下記のルールで制御されます。",
+      "addTitle": "ユーザー / 部門 / ロールへ権限を付与",
+      "subjectType": "対象種別",
+      "permissionLevel": "権限レベル",
+      "advancedOptions": "詳細オプション（個別権限 / 有効期限 / 備考）",
+      "grantBtn": "権限を追加",
+      "currentRulesTitle": "有効なスペースアクセスルール ({{count}})",
+      "defaultDenyHint": "既定拒否: 権限がないユーザーには非表示",
+      "emptyRules": "スペースのアクセスルールはまだありません。",
+      "quickExplainTitle": "クイック権限シミュレーション（任意社員の実効権限を確認）"
+    }
   },
   "acl": {
     "title": "詳細権限センター",
@@ -850,13 +872,17 @@
         "name": "完全非表示",
         "desc": "全 12 権限を明示拒否し対象を非表示にします"
       },
+      "viewer": {
+        "name": "オンライン閲覧のみ（推奨）",
+        "desc": "閲覧とオンラインプレビューのみ許可（ダウンロード・編集不可）。全社付与しても管理者のダウンロード権と競合しません"
+      },
       "online_viewer": {
-        "name": "オンライン閲覧のみ（DL禁止）",
-        "desc": "透かし付きオンライン閲覧のみ許可しダウンロードを拒否"
+        "name": "ダウンロード強制禁止（明示拒否）",
+        "desc": "閲覧を許可しつつダウンロードを明示拒否します。全社員へ適用すると管理者のダウンロードも遮断される点に注意してください"
       },
       "reader": {
         "name": "閲覧とダウンロード",
-        "desc": "閲覧・プレビュー・ダウンロード・履歴閲覧を許可"
+        "desc": "閲覧・プレビュー・ダウンロード・履歴閲覧を許可（編集不可）"
       },
       "contributor_append": {
         "name": "新規アップロード専用",
@@ -871,14 +897,29 @@
         "desc": "編集権限に加え削除とデスクトップ同期プッシュを許可"
       },
       "manager": {
-        "name": "フォルダ管理者",
+        "name": "スペース / フォルダ管理者",
         "desc": "共有・権限管理を含む全 12 原子権限を付与"
       }
     },
     "treeNavigator": "フォルダ・ファイルツリー",
     "emptyFolder": "空のフォルダ",
     "nodePolicyTitle": "ノード継承・セキュリティポリシー",
-    "selectNodePolicyHint": "左のツリーからフォルダまたはファイルを選択すると、継承遮断・承認必須・Step-Up 2FA・許可CIDRを設定できます。",
+    "selectNodePolicyHint": "ツリーからサブフォルダまたはファイルを選択すると、継承遮断・承認必須・Step-Up 2FA・許可CIDRを設定できます。",
+    "rootActiveRulesBadge": "ルート規則 {{count}} 件",
+    "rootPolicyOverviewHint": "スペースルートが選択されています。下記のルールは配下すべてへ自動継承されます。機密フォルダのみ継承遮断・2FA・承認・IP制限を適用する場合はツリーから対象フォルダを選択してください。",
+    "broadDenyConflictWarning": "注意: この選択には「明示的拒否 (Deny)」が含まれます。全社員や上位部門へ適用すると管理者の該当権限（ダウンロード等）も同時に遮断されます。全社閲覧用には「オンライン閲覧のみ（推奨）」をご使用ください。",
+    "teamScopePreview": {
+      "withSubteams": {
+        "any": "適用範囲: 「{{team}}」および配下すべてのサブ部門の全メンバー。",
+        "manager_and_above": "適用範囲: 「{{team}}」および配下すべてのサブ部門の部門オーナー・部門管理者。",
+        "owner_only": "適用範囲: 「{{team}}」および配下すべてのサブ部門の部門オーナー。"
+      },
+      "directOnly": {
+        "any": "適用範囲: 「{{team}}」の直属メンバーのみ（配下サブ部門を除く）。",
+        "manager_and_above": "適用範囲: 「{{team}}」の直属オーナーおよび管理者のみ（配下サブ部門を除く）。",
+        "owner_only": "適用範囲: 「{{team}}」の直属オーナーのみ（配下サブ部門を除く）。"
+      }
+    },
     "policyApprovalRequired": "承認を必須化",
     "policyStepUp2FA": "Step-Up 2FA を要求",
     "policyAllowedCidrs": "許可 IP CIDR（カンマ区切り）",

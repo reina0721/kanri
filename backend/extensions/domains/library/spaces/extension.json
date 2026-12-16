@@ -408,6 +408,20 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.Teams",
+          "name": "teams.membership",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -417,6 +431,7 @@
           "major": 1,
           "ids": [
             "GET /api/v1/spaces",
+            "GET /api/v1/spaces/create-policy",
             "POST /api/v1/spaces",
             "GET /api/v1/spaces/{spaceId}",
             "PATCH /api/v1/spaces/{spaceId}",

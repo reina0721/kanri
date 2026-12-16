@@ -602,7 +602,7 @@
     "addMember": "Add Member",
     "selectUser": "Select Employee",
     "removeMember": "Remove",
-    "selectTeamHint": "Select a department or team on the left to manage its members",
+    "selectTeamHint": "Select a department or team to manage its members",
     "organization": "Organization",
     "department": "Department",
     "group": "Group",
@@ -615,8 +615,8 @@
     "memberRole": "Member Role",
     "memberRoles": {
       "member": "Member",
-      "manager": "Manager",
-      "owner": "Owner"
+      "manager": "Team Manager",
+      "owner": "Team Owner"
     },
     "batchAddBtn": "Batch Add",
     "batchAddTitle": "Batch Add Members · {{team}}",
@@ -633,9 +633,9 @@
     "searchTreePlaceholder": "Filter departments & groups...",
     "expandAll": "Expand all",
     "collapseAll": "Collapse all",
-    "leadLabel": "Department Lead",
-    "leadPlaceholder": "Select department lead (optional)",
-    "clearLead": "Clear lead",
+    "leadLabel": "Approval Lead (Reporting Line)",
+    "leadPlaceholder": "Select approval lead (optional, independent of Team Owner rank)",
+    "clearLead": "Clear approval lead",
     "scpTitle": "Organization Safety Ceiling (SCP Deny)",
     "scpDesc": "Glob patterns explicitly denied for all non-super_admin members in this node and its subtrees (e.g. admin.users.purge, admin.storage.*).",
     "scpBadge": "SCP {{count}}",
@@ -646,7 +646,7 @@
     "scpSaved": "Organization safety ceiling updated",
     "tabMembers": "Members",
     "tabRbac": "RBAC Roles",
-    "tabReporting": "Reporting & Lead",
+    "tabReporting": "Reporting & Approval Lead",
     "tabAcl": "ACL Access",
     "includeSubteams": "Include sub-departments",
     "fromTeam": "via {{team}}",
@@ -657,11 +657,11 @@
     "bindRoleBtn": "Bind RBAC Role",
     "noDirectBindings": "No RBAC roles bound directly to this team.",
     "noInheritedBindings": "No inherited RBAC role bindings from parent departments.",
-    "reportingTitle": "Department Lead & Reporting Structure",
-    "reportingDesc": "Designate the primary lead for approval routing and inspect reporting lines across this team.",
-    "teamLeadTitle": "Current Lead",
-    "noLeadAssigned": "No lead assigned",
-    "setLeadBtn": "Save Lead",
+    "reportingTitle": "Approval Lead & Reporting Structure",
+    "reportingDesc": "Designate the primary lead for approval routing (independent of the Team Owner rank in Members) and inspect reporting lines.",
+    "teamLeadTitle": "Current Approval Lead",
+    "noLeadAssigned": "No approval lead assigned",
+    "setLeadBtn": "Save Approval Lead",
     "aclSummaryTitle": "Space & Folder ACL Grants",
     "aclSummaryDesc": "Read-only overview of space/node ACL rules referencing this team or its ancestor departments.",
     "aclDirectRules": "Direct Team Rules ({{count}})",
@@ -774,7 +774,29 @@
       "dropFileHint": "Drop a .md or .txt file here to load its content."
     },
     "defaultSensitivityLabel": "Default Sensitivity Label",
-    "noSensitivityLabel": "None (no default label)"
+    "noSensitivityLabel": "None (no default label)",
+    "ownerTeamOptionalHint": "Leave empty for an independent or cross-department co-governed space. Assigning a department grants its owners (and ancestor owners) implicit governance.",
+    "ownerTeamMemberPresetLabel": "Initial access preset for owning department members",
+    "ownerTeamPresetDefault": "Follow runtime policy default (Online Editor)",
+    "ownerTeamPresetNone": "Do not auto-seed member rules (configure manually)",
+    "ownerTeamMemberPresetHint": "Owning department owners also receive Space Manager access automatically; future hires added to this department inherit this preset.",
+    "access": {
+      "openBtn": "Members & Access",
+      "title": "Members & Access · {{name}}",
+      "subtitle": "Manage space managers, collaborating departments, RBAC roles, and org-wide read-only access in one place.",
+      "openAdvancedAcl": "Advanced Folder ACL",
+      "deptOwnedHint": "Department-owned space ({{team}}) · Owners of this department and its ancestors hold implicit governance; member rules appear below.",
+      "sharedCoGovernedHint": "Independent / Cross-department co-governed space · Access and administration are fully controlled by the rules below.",
+      "addTitle": "Grant Access to People, Departments, or Roles",
+      "subjectType": "Principal Type",
+      "permissionLevel": "Permission Level",
+      "advancedOptions": "More options (Custom atomic capabilities / Expiry / Note)",
+      "grantBtn": "Grant Access",
+      "currentRulesTitle": "Active Space Access Rules ({{count}})",
+      "defaultDenyHint": "Default deny: unlisted users cannot see this space",
+      "emptyRules": "No space access rules yet. Grant access above.",
+      "quickExplainTitle": "Quick Access Check (Verify any employee's effective permissions)"
+    }
   },
   "acl": {
     "title": "Fine-Grained ACL Center",
@@ -850,13 +872,17 @@
         "name": "Hidden (No Access)",
         "desc": "Explicitly denies all 12 capabilities and hides the target"
       },
+      "viewer": {
+        "name": "Online Viewer (Recommended)",
+        "desc": "Pure allow browse & online preview (no download or edits); safe to combine with manager rules"
+      },
       "online_viewer": {
-        "name": "Online Viewer (No Download)",
-        "desc": "Allows browsing and watermarked online preview while explicitly denying downloads"
+        "name": "Force No-Download (Explicit Deny)",
+        "desc": "Allows preview while explicitly denying download; warning: explicit deny overrides manager download when applied to all employees"
       },
       "reader": {
         "name": "Reader (Preview & Download)",
-        "desc": "Browse, preview, download originals, and inspect version history"
+        "desc": "Browse, preview, download originals, and inspect version history without editing"
       },
       "contributor_append": {
         "name": "Contributor (Upload Only)",
@@ -871,14 +897,29 @@
         "desc": "Online editor capabilities plus delete and desktop two-way sync push"
       },
       "manager": {
-        "name": "Folder Manager",
+        "name": "Space / Folder Manager",
         "desc": "All 12 atomic capabilities including sharing and fine-grained ACL governance"
       }
     },
     "treeNavigator": "Folder & File Tree Navigator",
     "emptyFolder": "Empty folder",
     "nodePolicyTitle": "Node Security & Inheritance Policy",
-    "selectNodePolicyHint": "Select any folder or file in the tree on the left to configure inheritance break, approval requirements, Step-Up 2FA, or IP CIDR restrictions.",
+    "selectNodePolicyHint": "Select any subfolder or file in the tree to configure inheritance break, approval requirements, Step-Up 2FA, or IP CIDR restrictions.",
+    "rootActiveRulesBadge": "{{count}} root rule(s)",
+    "rootPolicyOverviewHint": "Space root is selected: rules below automatically inherit down to all subfolders and files. To break inheritance or enable 2FA, approval, or IP CIDR restrictions on a confidential folder, select that folder in the tree.",
+    "broadDenyConflictWarning": "Heads up: This selection includes an Explicit Deny capability. Because Explicit Deny always wins, applying it to All Employees or a broad department will also block that capability (e.g. download) for managers. Prefer \"Online Viewer (Recommended)\" for read-only org baselines.",
+    "teamScopePreview": {
+      "withSubteams": {
+        "any": "Matches all members of \"{{team}}\" and all of its sub-departments.",
+        "manager_and_above": "Matches Team Owners and Team Managers in \"{{team}}\" and all of its sub-departments.",
+        "owner_only": "Matches Team Owners in \"{{team}}\" and all of its sub-departments."
+      },
+      "directOnly": {
+        "any": "Matches only direct members of \"{{team}}\" (excludes sub-departments).",
+        "manager_and_above": "Matches only direct Team Owners and Team Managers of \"{{team}}\" (excludes sub-departments).",
+        "owner_only": "Matches only direct Team Owners of \"{{team}}\" (excludes sub-departments)."
+      }
+    },
     "policyApprovalRequired": "Require Approval",
     "policyStepUp2FA": "Require Step-Up 2FA",
     "policyAllowedCidrs": "Allowed IP CIDRs (comma-separated)",
@@ -917,8 +958,8 @@
     "explainOrgCeilingsTitle": "Stripped by Org SCP Ceilings ({{count}})",
     "teamRoleScopes": {
       "any": "All members (owner / manager / member)",
-      "manager_and_above": "Managers & above (owner / manager)",
-      "owner_only": "Department owners only (owner)"
+      "manager_and_above": "Team Managers & above (owner / manager)",
+      "owner_only": "Team Owners only (owner)"
     }
   },
   "syncClients": {

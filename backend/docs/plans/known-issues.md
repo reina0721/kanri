@@ -51,6 +51,7 @@
 | [ISS-033](#iss-033-wordoffice-预览返回-500-及每次访问实时重算导致服务器卡顿) | `P0` | `architecture` / `bug` / `perf` | `backend`, `web`, `console`, `deploy` | `fixed` | `DocxNativeViewer` 复用会触发服务端 PDF 转换的流链接、已归档 `go-pdf/fpdf` 在含非 BMP 字符或复杂图片时崩溃且恢复中间件未记录崩溃位置；每次翻页/缩放/搜索均实时拆页、烧水印、重解析整个表格与光栅化，导致高 CPU 与明显卡顿 |
 | [ISS-034](#iss-034-sso-登录清空团队成员部门职级越权rbac-更新字段错位及组织删除遗留孤儿权限) | `P0` | `security` / `bug` / `ux` | `backend`, `console` | `fixed` | SSO/LDAP 每次登录误调全量覆盖清空同组其他成员；团队 `manager` 可自提为 `owner` 或移除 `owner`；`rbac.UpdateRole` `ds` 字段名错位导致元数据更新静默丢失且改名未同步镜像；删部门遗留孤儿 ACL/RBAC 规则；Console `/teams` 误标组织类型且裸露账号 UUID |
 | [ISS-035](#iss-035-acl-全员授权契约错位422超管诊断失真权限提权自锁及三平面治理断层) | `P0` | `security` / `bug` / `contract` / `ux` | `backend`, `console`, `web` | `fixed` | Console 与 Web 选择「全员」授权时发送 `authenticated` 触发后端 422；ACL Explain 诊断其他超管恒判 `SuperAdmin=false`；`manage_acl` 缺不可超授、反自锁与上下级保护；Org SCP 天花板未拦截 ACL；规则列表裸露 UUID 且缺角色主语、团队职级/子部门开关与动态配置 |
+| [ISS-036](#iss-036-空间列表裸露创建人-uuid子部门职级继承失真rbac-计数失实显式拒绝陷阱及后台布局遮挡) | `P1` | `architecture` / `bug` / `security` / `ux` | `backend`, `console`, `web` | `fixed` | 空间列表裸露创建人 UUID 且缺部门归属自治建库与隐式可见；ACL 祖先团队递归把子部门 `owner` 抹平为 `member` 导致共治失效；`online_viewer` 含显式拒绝误杀共治管理层；RBAC 角色用户计数漏算基线角色；控制台顶栏穿透、三平面导览第 3 卡截断及缺少 OpenCloud 风格空间权限抽屉 |
 
 ---
 
@@ -61,6 +62,28 @@
 ---
 
 ## 已完成清单
+
+### ISS-036 空间列表裸露创建人 UUID、子部门职级继承失真、RBAC 计数失实、显式拒绝陷阱及后台布局遮挡
+
+- **状态**：`fixed`（2026-12-16）
+- **级别**：`P1`（多部门共治核心权限语义断层、归属零信任护栏缺失、数据计数失真与多处高可见 UI/UX 缺陷）
+- **影响端**：`backend`、`console`、`web`
+- **发现日期**：2026-12-16
+- **复现现象**：
+  - 真实线上巡检发现 Console `/spaces` 列表「创建人」列直接显示裸账号 UUID（`01a2614b-...`）且右列在窄屏被裁切；部门归属空间无法由部门所有者在工作区自主创建，亦未纳入 `ListSpaces` 隐式可见集合，且 `ownerTeamId` 缺少非管理员零信任归属校验。
+  - `access/acl` 在递归计算祖先团队成员职级时将子部门 `owner` / `manager` 强行降级为祖先节点的 `member`，导致对父部门（「职能部」「业务部」）配置 `owner_only` + `includeSubteams=true` 无法命中下属子部门所有者，多部门共治空间配置极难成立；同时缺少纯 Allow「仅在线查看」预设，管理员给全员或部门套用含显式拒绝（`Deny: [download, ...]`）的 `online_viewer` 时因显式拒绝优先反而误杀管理员与共治所有者。
+  - `rbac.ListRoles` 与 `ListRoleAssignments` 仅统计 `rbac_role_assignments`，遗漏 `user_auths.roles` 中的基线角色（如 `user` 与直赋 `super_admin`），导致角色卡片显示「0 名用户」与实际员工归属矛盾。
+  - Console 顶栏透明吸顶与页面滚动内容重叠、`<AccessModelBanner />` 第 3 张卡片右侧裁切且默认占高过多、`/acl` 有效期选择器缺少标签、选中空间根目录时左侧节点策略区呈死灰占位、URL 深链不随切换更新，且缺少类似 OpenCloud 的空间行内「成员与权限」一站式抽屉。
+- **修复摘要**：
+  - **后端单真源与零信任底座**：在 `accounts` 新增 `BatchActiveAccountIDsByRoles`/`ListActiveByRole`，在 `rbac` 对账合并活跃 `rbac_role_assignments` 与 `user_auths.roles` 基线角色；在 `access/acl` 新增纯 Allow `viewer` 预设（共 8 套内置预设）及 3 项热配参数（`subteamRoleInheritanceMode` 默认 `preserve_member_role`、`autoProvisionDepartmentSpaceRules`、`defaultDepartmentMemberPreset`），统一子部门职级向上继承语义并支持新建部门空间自动播种本部门成员 ACL；在 `library/spaces` 新增 `allowTeamOwnersCreateSpaces` 热配开关、`GET /api/v1/spaces/create-policy`、零信任 `canAssignOwnerTeam` 校验（`403 spaces.owner_team_forbidden`）、`ListSpaces` 隐式合并 `ownerTeamId ∈ ManagedTeamIDs` 以及零 N+1 批量水合 `ownerTeamName`/`ownerAccountName`/`ownerAccountUsername`。
+  - **Console OpenCloud 风格体验与全量 UI 修复**：在 `/spaces` 新增一站式 `SpaceAccessDrawer`（归属横幅、默认 `viewer` 快捷授权、团队作用域实时预览、广域显式拒绝冲突预警条、折叠高级项与内嵌 5 秒 Explain 权限诊断器）及水合创建人/归属部门列；修复顶栏实色毛玻璃背景、`<AccessModelBanner />` 防溢截紧凑单行默认态、`/acl` URL 双向同步/根目录治理摘要卡/有效期显式标签/冲突预警，并统一三端五语种权限术语。
+  - **Web 工作区齐平**：接入 `GET /api/v1/spaces/create-policy`，部门所有者可在工作区自主新建独立或所管辖部门空间并选择本部门初始成员预设；`AclDrawer` 默认选中 `viewer` 并提供同款广域显式拒绝冲突警示条。
+- **验收标准**：
+  - [x] `accounts`/`rbac`/`org/teams`/`acl`/`spaces` 全量单测（含新增对账、子部门继承、`viewer` 预设、部门自动播种、隐式可见、零信任 `ownerTeamId` 护栏与 DTO 水合测试）全绿。
+  - [x] `extcatalog generate`/`openapi`、`arch-static`、`surface-check`（567 路由）、`vet`、`doccheck` 全绿。
+  - [x] Console `api:check`、`lint`、`test:i18n`（2,526 键×5 语种 100%）、Playwright 浏览器单测与 `build`，以及 Web `api:check`、Vitest 单元/语种对账测试与 `build` 全绿。
+
+---
 
 ### ISS-035 ACL 全员授权契约错位（422）、超管诊断失真、权限提权自锁及三平面治理断层
 
