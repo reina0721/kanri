@@ -30,12 +30,14 @@ function opBadge(op: PushOp) {
   switch (op.op) {
     case 'create_file':
     case 'create_folder':
+    case 'mkdir':
       return {
         symbol: '+',
         cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
         icon: <FilePlus2 className="size-3.5 text-emerald-600" />,
       }
     case 'update_file':
+    case 'upsert_file':
       return {
         symbol: '~',
         cls: 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300',
@@ -52,6 +54,12 @@ function opBadge(op: PushOp) {
         symbol: '-',
         cls: 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300',
         icon: <FileMinus2 className="size-3.5 text-red-600" />,
+      }
+    default:
+      return {
+        symbol: '~',
+        cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+        icon: <FilePenLine className="size-3.5 text-slate-500" />,
       }
   }
 }

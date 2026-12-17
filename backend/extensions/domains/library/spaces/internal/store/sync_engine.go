@@ -723,6 +723,18 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 		return out, api.ErrBlobMissing
 	}
 	if len(plan.DeniedOps) > 0 && policy == api.ConflictAbort {
+		allInputErrs := true
+		for _, d := range plan.DeniedOps {
+			switch d.Reason {
+			case "unsupported_op", "invalid_windows_name", "invalid_blob_hash", "invalid_old_path", "file_size_exceeded":
+				// validation / wire-contract error, not an ACL permission failure
+			default:
+				allInputErrs = false
+			}
+		}
+		if allInputErrs {
+			return out, api.ErrInvalidInput
+		}
 		return out, api.ErrForbidden
 	}
 	if len(plan.Conflicts) > 0 && policy == api.ConflictAbort {

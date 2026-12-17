@@ -21,6 +21,7 @@ type OSIntegrationStatus struct {
 	NavPaneRegistered      bool   `json:"navPaneRegistered"`
 	AutoStartRegistered    bool   `json:"autoStartRegistered"`
 	PreconfiguredServerURL string `json:"preconfiguredServerUrl,omitempty"`
+	WorkspaceRoot          string `json:"workspaceRoot,omitempty"`
 }
 
 // PostInstallOptions controls the OS registration steps performed by --post-install or Settings -> Repair.

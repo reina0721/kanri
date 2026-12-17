@@ -14,9 +14,11 @@ import (
 )
 
 const (
-	cfHydrationPolicyProgressive = 1
-	cfHydrationPolicyFull        = 2
-	cfPopulationPolicyFull       = 2
+	cfHydrationPolicyProgressive = 1 // CF_HYDRATION_POLICY_PROGRESSIVE
+	cfHydrationPolicyFull        = 2 // CF_HYDRATION_POLICY_FULL
+	cfHydrationPolicyAlwaysFull  = 3 // CF_HYDRATION_POLICY_ALWAYS_FULL
+	cfPopulationPolicyFull       = 2 // CF_POPULATION_POLICY_FULL (requires FETCH_PLACEHOLDERS!)
+	cfPopulationPolicyAlwaysFull = 3 // CF_POPULATION_POLICY_ALWAYS_FULL (local directory always browsable)
 
 	cfCallbackTypeFetchData       = 0
 	cfCallbackTypeCancelFetchData = 2
@@ -229,14 +231,14 @@ func (c *cfapiRegistrar) RegisterRootWithHydration(syncRootID, displayName, loca
 		SyncRootIdentityLen: uint32(len(idBytes)),
 		ProviderId:          kanriCFProviderGUID,
 	}
-	hyd := uint16(cfHydrationPolicyFull)
+	hyd := uint16(cfHydrationPolicyAlwaysFull)
 	if onDemand {
 		hyd = cfHydrationPolicyProgressive
 	}
 	pol := cfSyncPolicies{
 		StructSize:        uint32(unsafe.Sizeof(cfSyncPolicies{})),
 		HydrationPrimary:  hyd,
-		PopulationPrimary: cfPopulationPolicyFull,
+		PopulationPrimary: cfPopulationPolicyAlwaysFull,
 		InSync:            0,
 	}
 	hr, _, _ := c.procRegister.Call(
@@ -246,7 +248,7 @@ func (c *cfapiRegistrar) RegisterRootWithHydration(syncRootID, displayName, loca
 		0,
 	)
 	if int32(hr) < 0 {
-		return nil
+		return fmt.Errorf("CfRegisterSyncRoot failed (HRESULT 0x%08x)", uint32(hr))
 	}
 	return nil
 }
@@ -293,7 +295,7 @@ func (c *cfapiRegistrar) ConnectSyncRoot(localPath string, fetch FetchDataCallba
 		delete(cfConnByID, ctxID)
 		delete(cfConnPaths, clean)
 		cfConnMu.Unlock()
-		return nil
+		return fmt.Errorf("CfConnectSyncRoot failed (HRESULT 0x%08x)", uint32(hr))
 	}
 	cfConnMu.Lock()
 	entry.connKey = connKey

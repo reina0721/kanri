@@ -25,6 +25,7 @@ export default function App() {
   const { t } = useTranslation('desktop')
   const snapshot = useDesktopStore((s) => s.snapshot)
   const loading = useDesktopStore((s) => s.loading)
+  const error = useDesktopStore((s) => s.error)
   const activeTab = useDesktopStore((s) => s.activeTab)
   const setActiveTab = useDesktopStore((s) => s.setActiveTab)
   const setSnapshot = useDesktopStore((s) => s.setSnapshot)
@@ -56,14 +57,31 @@ export default function App() {
     if (!snapshot) return
     setSyncingAll(true)
     try {
+      let totalPulled = 0
+      let totalPushed = 0
+      let totalPending = 0
+      let latestSnap = snapshot
       for (const sp of snapshot.spaces) {
         if (!sp.paused) {
-          await desktopBridge.pullSpace(sp.spaceId)
+          const res = await desktopBridge.syncSpace(sp.spaceId)
+          totalPulled += res.result.pulled + res.result.removed
+          totalPushed += res.result.pushed
+          totalPending += res.result.pendingLocal
+          latestSnap = res.snapshot
         }
       }
-      const fresh = await desktopBridge.getSnapshot()
-      setSnapshot(fresh)
-      toast.success(t('spaces.pulledToast'))
+      setSnapshot(latestSnap)
+      if (totalPushed > 0) {
+        toast.success(t('spaces.syncBidirectionalToast', { pulled: totalPulled, pushed: totalPushed }))
+      } else if (totalPending > 0 && totalPulled > 0) {
+        toast.info(t('spaces.syncPulledPendingToast', { pulled: totalPulled, pending: totalPending }))
+      } else if (totalPending > 0) {
+        toast.info(t('spaces.syncPendingOnlyToast', { pending: totalPending }))
+      } else if (totalPulled > 0) {
+        toast.success(t('spaces.pulledToast'))
+      } else {
+        toast.success(t('spaces.syncUpToDateToast'))
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('spaces.pullFailed'))
     } finally {
@@ -75,6 +93,22 @@ export default function App() {
     return (
       <div className="flex h-screen items-center justify-center">
         <Loader2 className="size-6 animate-spin text-blue-600" />
+      </div>
+    )
+  }
+
+  if (!snapshot && error) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-3 bg-slate-50 p-6 text-center text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+        <AlertTriangle className="size-6 text-red-500" />
+        <p className="max-w-xs break-words text-xs text-red-600 dark:text-red-400">{error}</p>
+        <button
+          type="button"
+          onClick={() => void hydrate()}
+          className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+        >
+          {t('common.retry')}
+        </button>
       </div>
     )
   }

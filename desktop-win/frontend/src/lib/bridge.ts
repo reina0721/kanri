@@ -15,6 +15,7 @@ import type {
   SpacePendingSummary,
   StatusSnapshot,
   SyncBatch,
+  SyncSpaceResponse,
   UpdateCheckResult,
   UserPrefs,
 } from '../types'
@@ -88,9 +89,14 @@ export const desktopBridge = {
   resolveRemoteWipe: (deleteFiles: boolean) =>
     call<StatusSnapshot>('auth/wipe-confirm', { deleteFiles }),
 
-  listAvailableSpaces: () => call<AvailableSpace[]>('spaces/available'),
-  listSpaceFolders: (spaceId: string, parentId = '') =>
-    call<FolderTreeNode[]>('spaces/folders', { spaceId, parentId }),
+  listAvailableSpaces: async () => {
+    const res = await call<AvailableSpace[] | null>('spaces/available')
+    return Array.isArray(res) ? res : []
+  },
+  listSpaceFolders: async (spaceId: string, parentId = '') => {
+    const res = await call<FolderTreeNode[] | null>('spaces/folders', { spaceId, parentId })
+    return Array.isArray(res) ? res : []
+  },
   pickLocalFolder: () => call<{ path: string }>('pick-folder', {}),
   mountSpace: (req: {
     spaceId: string
@@ -114,6 +120,7 @@ export const desktopBridge = {
   dehydrateSpace: (spaceId: string) =>
     call<HydrationActionResult>('spaces/dehydrate', { spaceId }),
   pullSpace: (spaceId: string) => call<StatusSnapshot>('spaces/pull', { spaceId }),
+  syncSpace: (spaceId: string) => call<SyncSpaceResponse>('spaces/sync', { spaceId }),
   scanSpace: (spaceId: string) => call<SpacePendingSummary>('spaces/scan', { spaceId }),
   planPush: (spaceId: string, operations: PushOp[]) =>
     call<{ planId: string; conflicts: unknown[]; deniedOps: unknown[] }>('spaces/plan', {
@@ -130,8 +137,10 @@ export const desktopBridge = {
   revertLocalNode: (spaceId: string, relPath: string) =>
     call<StatusSnapshot>('spaces/revert-local', { spaceId, relPath }),
 
-  listBatches: (spaceId: string, page = 1, pageSize = 20) =>
-    call<SyncBatch[]>('spaces/batches', { spaceId, page, pageSize }),
+  listBatches: async (spaceId: string, page = 1, pageSize = 20) => {
+    const res = await call<SyncBatch[] | null>('spaces/batches', { spaceId, page, pageSize })
+    return Array.isArray(res) ? res : []
+  },
   rollbackBatch: (spaceId: string, batchId: string) =>
     call<StatusSnapshot>('spaces/rollback', { spaceId, batchId }),
 
@@ -148,7 +157,10 @@ export const desktopBridge = {
     call<HelloStatus>('security/hello/unlock', { title: title ?? '', message: message ?? '' }),
   lockHello: () => call<HelloStatus>('security/hello/lock', {}),
 
-  listProfiles: () => call<ProfileSummary[]>('profiles'),
+  listProfiles: async () => {
+    const res = await call<ProfileSummary[] | null>('profiles')
+    return Array.isArray(res) ? res : []
+  },
   createProfile: (label: string) => call<ProfileMutationResponse>('profiles/create', { label }),
   switchProfile: (profileId: string) =>
     call<ProfileMutationResponse>('profiles/switch', { profileId }),

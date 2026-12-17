@@ -64,15 +64,15 @@
   - **Console**: `console/src/features/sync-clients/index.tsx` displays the live global Desktop Sync Policy summary card from `GET /api/v1/site/config` with a direct link to `/system?namespace=sync.clients`.
 
 - [x] **Installers, Windows Background Service, Signed Auto-Update & 5-Locale UI**
-  - **Daemon & Packaging**: `desktop-win/cmd/kanri-syncd/` (`golang.org/x/sys/windows/svc` + `svc/mgr`), `desktop-win/cmd/kanri-pack/` (pure-Go packaging/signing CLI), `desktop-win/packaging/nsis/installer.nsi` (silent `/S`), `desktop-win/packaging/wix/KanriDesktop.wxs` (WiX v4 GPO `/qn` MSI + service), `desktop-win/packaging/msix/AppxManifest.xml` (Win11 sparse package), and CI jobs in `.github/workflows/backend.yml` & `.github/workflows/release.yml`.
+  - **Daemon & Packaging**: `desktop-win/cmd/kanri-syncd/` (`golang.org/x/sys/windows/svc` + read-only `SC_MANAGER_CONNECT` status query + Win32 `ShellExecuteExW("runas")` UAC elevation for non-admin desktop controls), `desktop-win/cmd/kanri-pack/` (pure-Go packaging/signing CLI), `desktop-win/packaging/nsis/installer.nsi` (silent `/S`), `desktop-win/packaging/wix/KanriDesktop.wxs` (WiX v4 GPO `/qn` MSI + service), `desktop-win/packaging/msix/AppxManifest.xml` (Win11 sparse package), and CI jobs in `.github/workflows/backend.yml` & `.github/workflows/release.yml`.
   - **Auto-Updater & i18n**: `desktop-win/internal/updater/updater.go` (Ed25519 signature verification + `minio/selfupdate`), 5-locale catalogs (`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`) with automatic Windows locale detection (`GetUserDefaultLocaleName`) and `i18next-cli` parity checks.
   - **Dynamic Console Config**: `sync.clients.desktopMinAppVersion`, `sync.clients.desktopUpdateChannel`, `sync.clients.desktopUpdateFeedUrl`, `sync.clients.allowWindowsServiceMode`.
 
 ## P3 — Files On-Demand Hydration, Multi-Account Profiles & Windows Hello Unlock
 
-- [x] **On-Demand Cloud Files Hydration (Files On-Demand)**
-  - **Desktop**: `desktop-win/internal/winint/cfapi_ondemand_windows.go` dynamically binds `cldapi.dll` (`CfRegisterSyncRoot` progressive hydration, `CfConnectSyncRoot` with `CF_CALLBACK_TYPE_FETCH_DATA` via `syscall.NewCallback`, `CfExecute` `TRANSFER_DATA`, `CfCreatePlaceholders`, `CfHydratePlaceholder`, `CfDehydratePlaceholder`, and `CfDisconnectSyncRoot`).
-  - **Engine & UI**: `desktop-win/internal/engine/hydration_hello.go` and `SpacesDashboard.tsx` expose per-space `full` / `on_demand` mode selection, explicit **Keep Offline** (hydrate) and **Free Up Space** (dehydrate) batch actions, and strict server policy enforcement.
+- [x] **On-Demand Cloud Files Hydration (Files On-Demand) & Pure-NTFS Full Local Mode**
+  - **Desktop**: `full` mode keeps mounted folders as pure native NTFS directories (no Cloud Filter reparse point, with automatic startup self-healing of legacy `0x9000101a` reparse points and `FILE_ATTRIBUTE_OFFLINE` bits). `on_demand` mode dynamically binds `cldapi.dll` (`CfRegisterSyncRoot` with `CF_POPULATION_POLICY_ALWAYS_FULL = 3`, `CfConnectSyncRoot` with `CF_CALLBACK_TYPE_FETCH_DATA`, `CfExecute` `TRANSFER_DATA`, `CfCreatePlaceholders`, `CfHydratePlaceholder`, `CfDehydratePlaceholder`, and `CfDisconnectSyncRoot`), reconnects on app start, and hydrates before unregistering when switching back to `full`.
+  - **Engine & UI**: `desktop-win/internal/engine/hydration_hello.go`, `Engine.SyncSpace` (`/api/desktop/spaces/sync` bidirectional pull + scan + auto-push), and `SpacesDashboard.tsx` provide auto-suggested `%USERPROFILE%\Kanri\<SpaceName>` mount paths, transactional mount rollback on pull errors, per-space `full` / `on_demand` mode selection, explicit **Keep Offline** / **Free Up Space** actions (shown only in `on_demand` mode), and strict server policy enforcement.
   - **Dynamic Console Config**: `sync.clients.allowOnDemandHydration`, `sync.clients.defaultHydrationMode`.
 
 - [x] **Multi-Account Concurrent Profiles**

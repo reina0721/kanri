@@ -94,7 +94,7 @@ export interface SpaceView {
 }
 
 export interface PushOp {
-  op: 'create_file' | 'update_file' | 'create_folder' | 'move' | 'delete'
+  op: 'create_file' | 'update_file' | 'create_folder' | 'mkdir' | 'upsert_file' | 'move' | 'delete'
   path: string
   oldPath?: string
   nodeId?: string
@@ -185,6 +185,23 @@ export interface HydrationActionResult {
   message?: string
 }
 
+export interface SyncSpaceResult {
+  spaceId: string
+  syncMode: string
+  pulled: number
+  removed: number
+  pendingLocal: number
+  pushed: number
+  conflicts: number
+  denied: number
+  headRevision: number
+}
+
+export interface SyncSpaceResponse {
+  result: SyncSpaceResult
+  snapshot: StatusSnapshot
+}
+
 export interface AuthFlowStatus {
   state: 'idle' | 'waiting' | 'exchanging' | 'failed'
   sessionId?: string
@@ -211,6 +228,7 @@ export interface OSIntegrationStatus {
   navPaneRegistered: boolean
   autoStartRegistered: boolean
   preconfiguredServerUrl?: string
+  workspaceRoot?: string
 }
 
 export interface ProfileSummary {

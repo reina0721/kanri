@@ -4,6 +4,7 @@ package winint
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -94,8 +95,8 @@ func (c *cfapiRegistrar) RegisterRoot(syncRootID, displayName, localPath string)
 	}
 	pol := cfSyncPolicies{
 		StructSize:        uint32(unsafe.Sizeof(cfSyncPolicies{})),
-		HydrationPrimary:  2, // CF_HYDRATION_POLICY_FULL
-		PopulationPrimary: 2, // CF_POPULATION_POLICY_ALWAYS_FULL
+		HydrationPrimary:  3, // CF_HYDRATION_POLICY_ALWAYS_FULL
+		PopulationPrimary: 3, // CF_POPULATION_POLICY_ALWAYS_FULL
 		InSync:            0, // CF_INSYNC_POLICY_NONE
 	}
 	hr, _, _ := c.procRegister.Call(
@@ -115,11 +116,24 @@ func (c *cfapiRegistrar) UnregisterRoot(localPath string) error {
 	if !c.Available() || c.procUnregister.Find() != nil {
 		return nil
 	}
-	pathPtr, err := windows.UTF16PtrFromString(filepath.Clean(localPath))
+	clean := filepath.Clean(localPath)
+	pathPtr, err := windows.UTF16PtrFromString(clean)
 	if err != nil {
 		return err
 	}
 	_, _, _ = c.procUnregister.Call(uintptr(unsafe.Pointer(pathPtr)))
+	// Clear any residual cloud/offline attributes left by prior broken registrations so
+	// Windows Explorer immediately opens the directory as a normal NTFS folder.
+	if attrs, aErr := windows.GetFileAttributes(pathPtr); aErr == nil && attrs != windows.INVALID_FILE_ATTRIBUTES {
+		const cloudBits = uint32(windows.FILE_ATTRIBUTE_OFFLINE) | 0x00040000 | 0x00400000
+		if attrs&cloudBits != 0 {
+			cleaned := attrs &^ cloudBits
+			if cleaned == 0 {
+				cleaned = windows.FILE_ATTRIBUTE_NORMAL
+			}
+			_ = windows.SetFileAttributes(pathPtr, cleaned)
+		}
+	}
 	return nil
 }
 
@@ -377,30 +391,135 @@ func DetectSystemLocale() string {
 
 // --- Windows Service Control Manager (SCM) Integration for kanri-syncd ---
 
+func isProcessElevated() bool {
+	return windows.GetCurrentProcessToken().IsElevated()
+}
+
+type shellExecuteInfoW struct {
+	cbSize         uint32
+	fMask          uint32
+	hwnd           uintptr
+	lpVerb         *uint16
+	lpFile         *uint16
+	lpParameters   *uint16
+	lpDirectory    *uint16
+	nShow          int32
+	hInstApp       uintptr
+	lpIDList       uintptr
+	lpClass        *uint16
+	hkeyClass      uintptr
+	dwHotKey       uint32
+	hIconOrMonitor uintptr
+	hProcess       windows.Handle
+}
+
+var procShellExecuteExW = shell32DLL.NewProc("ShellExecuteExW")
+
+func runElevatedExecutable(exePath string, args ...string) error {
+	if procShellExecuteExW.Find() != nil {
+		return fmt.Errorf("Windows ShellExecuteExW unavailable")
+	}
+	verbPtr, err := windows.UTF16PtrFromString("runas")
+	if err != nil {
+		return err
+	}
+	filePtr, err := windows.UTF16PtrFromString(exePath)
+	if err != nil {
+		return err
+	}
+	var quoted []string
+	for _, a := range args {
+		quoted = append(quoted, syscall.EscapeArg(a))
+	}
+	paramsPtr, err := windows.UTF16PtrFromString(strings.Join(quoted, " "))
+	if err != nil {
+		return err
+	}
+	dirPtr, _ := windows.UTF16PtrFromString(filepath.Dir(exePath))
+
+	const seeMaskNoCloseProcess = 0x00000040
+	const swHide = 0
+	sei := shellExecuteInfoW{
+		cbSize:       uint32(unsafe.Sizeof(shellExecuteInfoW{})),
+		fMask:        seeMaskNoCloseProcess,
+		hwnd:         getHelloParentHWND(),
+		lpVerb:       verbPtr,
+		lpFile:       filePtr,
+		lpParameters: paramsPtr,
+		lpDirectory:  dirPtr,
+		nShow:        swHide,
+	}
+	r, _, callErr := procShellExecuteExW.Call(uintptr(unsafe.Pointer(&sei)))
+	if r == 0 {
+		if callErr == windows.ERROR_CANCELLED {
+			return fmt.Errorf("administrator authorization was cancelled")
+		}
+		return callErr
+	}
+	if sei.hProcess != 0 {
+		defer windows.CloseHandle(sei.hProcess)
+		_, _ = windows.WaitForSingleObject(sei.hProcess, 60_000)
+		var exitCode uint32
+		if err := windows.GetExitCodeProcess(sei.hProcess, &exitCode); err == nil && exitCode != 0 {
+			return fmt.Errorf("elevated service command exited with code %d", exitCode)
+		}
+	}
+	return nil
+}
+
+func resolveSyncdExePath(override string) string {
+	if strings.TrimSpace(override) != "" {
+		return filepath.Clean(override)
+	}
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		return filepath.Join(filepath.Dir(exe), "kanri-syncd.exe")
+	}
+	return "kanri-syncd.exe"
+}
+
 func QueryServiceStatus() ServiceStatus {
-	m, err := mgr.Connect()
+	// Use minimal read-only SCM rights (SC_MANAGER_CONNECT + SERVICE_QUERY_STATUS) so
+	// standard non-elevated desktop processes accurately read service state without "unknown".
+	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
 		return ServiceStatus{Supported: true, Installed: false, State: "unknown"}
 	}
-	defer m.Disconnect()
-	s, err := m.OpenService(WindowsServiceName)
+	defer windows.CloseServiceHandle(scm)
+
+	namePtr, err := windows.UTF16PtrFromString(WindowsServiceName)
 	if err != nil {
-		return ServiceStatus{Supported: true, Installed: false, State: "not_installed"}
+		return ServiceStatus{Supported: true, Installed: false, State: "unknown"}
 	}
-	defer s.Close()
-	st, err := s.Query()
+	h, err := windows.OpenService(scm, namePtr, windows.SERVICE_QUERY_STATUS)
 	if err != nil {
+		if err == windows.ERROR_SERVICE_DOES_NOT_EXIST {
+			return ServiceStatus{Supported: true, Installed: false, State: "not_installed"}
+		}
+		return ServiceStatus{Supported: true, Installed: false, State: "unknown"}
+	}
+	defer windows.CloseServiceHandle(h)
+
+	var st windows.SERVICE_STATUS
+	if err := windows.QueryServiceStatus(h, &st); err != nil {
 		return ServiceStatus{Supported: true, Installed: true, State: "unknown"}
 	}
 	return ServiceStatus{
 		Supported: true,
 		Installed: true,
-		Running:   st.State == svc.Running,
-		State:     serviceStateName(st.State),
+		Running:   svc.State(st.CurrentState) == svc.Running,
+		State:     serviceStateName(svc.State(st.CurrentState)),
 	}
 }
 
 func InstallService(daemonExePath, dataDir string) error {
+	daemonExePath = resolveSyncdExePath(daemonExePath)
+	if !isProcessElevated() {
+		args := []string{"--install"}
+		if strings.TrimSpace(dataDir) != "" {
+			args = append(args, "--data-dir", dataDir)
+		}
+		return runElevatedExecutable(daemonExePath, args...)
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return err
@@ -427,6 +546,9 @@ func InstallService(daemonExePath, dataDir string) error {
 }
 
 func UninstallService() error {
+	if !isProcessElevated() {
+		return runElevatedExecutable(resolveSyncdExePath(""), "--uninstall")
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return err
@@ -442,6 +564,9 @@ func UninstallService() error {
 }
 
 func StartService() error {
+	if !isProcessElevated() {
+		return runElevatedExecutable(resolveSyncdExePath(""), "--start")
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return err
@@ -456,6 +581,9 @@ func StartService() error {
 }
 
 func StopService() error {
+	if !isProcessElevated() {
+		return runElevatedExecutable(resolveSyncdExePath(""), "--stop")
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return err

@@ -917,11 +917,26 @@ type pushOpDTO struct {
 	MIMEType      string `json:"mimeType,omitempty"`
 }
 
+func normalizePushOpName(raw string) string {
+	switch strings.TrimSpace(raw) {
+	case "create_folder", "mkdir":
+		return "mkdir"
+	case "create_file", "update_file", "upsert_file":
+		return "upsert_file"
+	case "move":
+		return "move"
+	case "delete":
+		return "delete"
+	default:
+		return strings.TrimSpace(raw)
+	}
+}
+
 func toPushOps(in []pushOpDTO) []api.SyncPushOp {
 	out := make([]api.SyncPushOp, len(in))
 	for i, op := range in {
 		out[i] = api.SyncPushOp{
-			Op:            strings.TrimSpace(op.Op),
+			Op:            normalizePushOpName(op.Op),
 			Path:          strings.TrimSpace(op.Path),
 			OldPath:       strings.TrimSpace(op.OldPath),
 			NodeID:        strings.TrimSpace(op.NodeID),

@@ -240,7 +240,7 @@ func Run(opts RunOptions) error {
 				spaces, _ := profileEng.DB().ListMountedSpaces(rootCtx)
 				for _, sp := range spaces {
 					if !sp.Paused {
-						_, _ = profileEng.PullSpace(rootCtx, sp.SpaceID)
+						_, _ = profileEng.SyncSpace(rootCtx, sp.SpaceID)
 					}
 				}
 			}

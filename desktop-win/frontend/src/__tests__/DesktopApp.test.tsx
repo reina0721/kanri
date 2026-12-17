@@ -34,6 +34,7 @@ vi.mock('../lib/bridge', () => ({
     hydrateSpace: vi.fn(),
     dehydrateSpace: vi.fn(),
     pullSpace: vi.fn(),
+    syncSpace: vi.fn(),
     scanSpace: vi.fn(),
     planPush: vi.fn(),
     commitPush: vi.fn(),
@@ -410,13 +411,15 @@ describe('Kanri Desktop React 19 UI', () => {
     render(<App />)
 
     // 1. Files On-Demand mode switch + Free Up Space (dehydrate)
+    // In Full local mode, dehydrate button should be hidden to keep the UI clean.
     const hydrationSelect = await screen.findByTestId('hydration-mode-sp-1')
+    expect(screen.queryByTestId('dehydrate-space-sp-1')).not.toBeInTheDocument()
     await user.selectOptions(hydrationSelect, 'on_demand')
     await waitFor(() => {
       expect(desktopBridge.setSpaceHydrationMode).toHaveBeenCalledWith('sp-1', 'on_demand')
     })
 
-    await user.click(screen.getByTestId('dehydrate-space-sp-1'))
+    await user.click(await screen.findByTestId('dehydrate-space-sp-1'))
     await waitFor(() => {
       expect(desktopBridge.dehydrateSpace).toHaveBeenCalledWith('sp-1')
     })
@@ -434,5 +437,38 @@ describe('Kanri Desktop React 19 UI', () => {
       expect(desktopBridge.createProfile).toHaveBeenCalled()
     })
     expect(await screen.findByTestId('onboarding-profile-select')).toBeInTheDocument()
+  })
+
+  it('transitions into signed-in dashboard even if snapshot JSON contains null slices', async () => {
+    const nullSliceSnapshot = {
+      trayState: 'synced',
+      signedIn: true,
+      account: {
+        serverUrl: 'http://198.13.52.209:5173',
+        clientId: 'cli_null_slice_test',
+        deviceName: 'DESKTOP-TEST',
+        accountId: 'acc-rin',
+        uid: 30,
+        username: 'rin',
+        nickname: 'rin',
+        email: 'rin@example.com',
+        siteName: 'Gates - 资料库',
+      },
+      policy: { ...basePolicy, ignoredFilenamePatterns: null },
+      prefs: basePrefs,
+      spaces: null,
+      pendingBySpace: null,
+      activeTransfers: null,
+      offlineCount: 0,
+      recentEvents: null,
+      appVersion: '0.1.0-rc.19',
+    } as unknown as StatusSnapshot
+
+    vi.mocked(desktopBridge.getSnapshot).mockResolvedValue(nullSliceSnapshot)
+
+    render(<App />)
+
+    expect(await screen.findByTestId('mount-space-btn')).toBeInTheDocument()
+    expect(screen.getByTestId('nav-spaces')).toBeInTheDocument()
   })
 })

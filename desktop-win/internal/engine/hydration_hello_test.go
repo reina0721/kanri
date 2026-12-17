@@ -14,6 +14,7 @@ import (
 
 type fakeOnDemandCFAPI struct {
 	registeredOnDemand map[string]bool
+	unregistered       []string
 	connected          map[string]winint.FetchDataCallback
 	placeholders       []string
 	hydrated           []string
@@ -27,9 +28,13 @@ func newFakeOnDemandCFAPI() *fakeOnDemandCFAPI {
 	}
 }
 
-func (f *fakeOnDemandCFAPI) Available() bool                                       { return true }
-func (f *fakeOnDemandCFAPI) RegisterRoot(_, _, _ string) error                     { return nil }
-func (f *fakeOnDemandCFAPI) UnregisterRoot(_ string) error                         { return nil }
+func (f *fakeOnDemandCFAPI) Available() bool                   { return true }
+func (f *fakeOnDemandCFAPI) RegisterRoot(_, _, _ string) error { return nil }
+func (f *fakeOnDemandCFAPI) UnregisterRoot(p string) error {
+	f.unregistered = append(f.unregistered, p)
+	delete(f.registeredOnDemand, p)
+	return nil
+}
 func (f *fakeOnDemandCFAPI) SetInSync(_ string, _ bool) error                      { return nil }
 func (f *fakeOnDemandCFAPI) SupportsOnDemand() bool                                { return true }
 func (f *fakeOnDemandCFAPI) RegisterRootWithHydration(_, _, p string, od bool) error {
@@ -125,5 +130,19 @@ func TestHydrationPolicyEnforcementAndDehydrateHydrate(t *testing.T) {
 	hRes, err := eng.HydrateSpace(ctx, "sp-1")
 	if err != nil || hRes.Processed != 1 || len(fakeCF.hydrated) != 1 {
 		t.Fatalf("expected 1 hydrated file, got res=%+v err=%v", hRes, err)
+	}
+
+	// Switching back to Full mode must hydrate, disconnect, and unregister CFAPI so folder returns to pure NTFS.
+	if err := eng.SetSpaceHydrationMode(ctx, "sp-1", config.HydrationModeFull); err != nil {
+		t.Fatalf("SetSpaceHydrationMode back to full: %v", err)
+	}
+	if fakeCF.connected[localSpaceDir] != nil {
+		t.Fatalf("expected sync root disconnected in full mode")
+	}
+	if len(fakeCF.unregistered) == 0 {
+		t.Fatalf("expected UnregisterRoot called when switching back to full mode")
+	}
+	if _, stillReg := fakeCF.registeredOnDemand[localSpaceDir]; stillReg {
+		t.Fatalf("expected full mode never to remain registered as CFAPI sync root")
 	}
 }

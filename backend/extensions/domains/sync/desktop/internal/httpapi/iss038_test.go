@@ -242,3 +242,21 @@ func TestAdminListClientsHydratesAccountAndSpaceNames(t *testing.T) {
 		t.Fatalf("unexpected spaceNames hydration: %+v", it.SpaceNames)
 	}
 }
+
+func TestToPushOpsNormalizesLegacyAliases(t *testing.T) {
+	ops := toPushOps([]pushOpDTO{
+		{Op: "create_folder", Path: "docs"},
+		{Op: "create_file", Path: "docs/a.txt"},
+		{Op: "update_file", Path: "docs/b.txt"},
+		{Op: "mkdir", Path: "sub"},
+		{Op: "upsert_file", Path: "sub/c.txt"},
+		{Op: "move", Path: "sub/d.txt", OldPath: "sub/c.txt"},
+		{Op: "delete", Path: "sub/d.txt"},
+	})
+	want := []string{"mkdir", "upsert_file", "upsert_file", "mkdir", "upsert_file", "move", "delete"}
+	for i, w := range want {
+		if ops[i].Op != w {
+			t.Fatalf("ops[%d].Op = %q, want %q", i, ops[i].Op, w)
+		}
+	}
+}

@@ -54,6 +54,8 @@
 | [ISS-036](#iss-036-空间列表裸露创建人-uuid子部门职级继承失真rbac-计数失实显式拒绝陷阱及后台布局遮挡) | `P1` | `architecture` / `bug` / `security` / `ux` | `backend`, `console`, `web` | `fixed` | 空间列表裸露创建人 UUID 且缺部门归属自治建库与隐式可见；ACL 祖先团队递归把子部门 `owner` 抹平为 `member` 导致共治失效；`online_viewer` 含显式拒绝误杀共治管理层；RBAC 角色用户计数漏算基线角色；控制台顶栏穿透、三平面导览第 3 卡截断及缺少 OpenCloud 风格空间权限抽屉 |
 | [ISS-037](#iss-037-部门跨部门空间归属与开放范围耦合导致无主空间超管建库缺部门选择目录树-404-分裂及离职交接失配) | `P1` | `architecture` / `bug` / `security` / `ux` | `backend`, `console`, `web` | `fixed` | 部门空间开放给全员或跨部门共治时缺乏多归属部门底座，管理员离职易致无主空间且离职清理遗漏主管字段、汇报线与 SCIM 退组；超管因不属任何部门无法在工作区选择归属部门建库；`ListSpaces` 与 `ListTree`/搜索等 7 处端点可见集合分裂致点击 404；控制台团队 ACL 页裸露 UUID、系统配置缺中文说明、RBAC 4 项权限未汉化及 Web 侧栏图标裁切 |
 | [ISS-038](#iss-038-windows-桌面端授权绑定死锁跨端契约漂移及现代化一键安装架构缺失) | `P0` | `architecture` / `bug` / `contract` / `ux` | `backend`, `desktop-win`, `console`, `web` | `fixed` | Windows 桌面端因 Wails v3 AssetServer 缓冲 SSE、后台登录吞错、`ResolveEffective` 误清策略与 `type="url"` 校验导致授权绑定全功能卡死；跨端存在 426 版本闸口/0 字节上传/`fallbackGrant`/实时票据复用/分享缺 `files:preview`/列表裸 UUID 等多处漂移；缺少含 PE 图标清单、注册表与资源管理器绑定的现代化一键安装包 |
+| [ISS-039](#iss-039-windows-桌面端-nil-切片致登录页锁死cfapi-全量模式锁目录服务提权报错及同步语义不清) | `P0` | `architecture` / `bug` / `ux` | `desktop-win` | `fixed` | Go `Snapshot()` 0 空间输出 `"spaces": null` 导致 React `setSnapshot` 抛 `TypeError` 卡死登录页；`full` 模式误绑 `CF_POPULATION_POLICY_FULL(2)` 且未连接致挂载非空空间失败、目录报「云文件提供程序未运行」；普通用户查询 Windows 服务显示 `unknown` 且安装报 `Access is denied.`；「同步」按钮仅拉取不扫描/推送本地改动 |
+| [ISS-040](#iss-040-桌面端与后端同步操作枚举漂移致推送误报-403增量拉取漏同步及-0-字节上传缺-content-length) | `P0` | `contract` / `bug` | `desktop-win`, `backend` | `fixed` | 桌面端发送 `create_file`/`update_file`/`create_folder` 而后端只认 `upsert_file`/`mkdir`，导致所有新建/修改文件推送落入 `unsupported_op` 并被后端误映为 `403 desktop.forbidden`；增量拉取 `PullSpace` 漏处理后端 `mkdir`/`add`/`modify`/`restore`；0 字节文件 PUT 未用 `http.NoBody` 触发 `chunked`；`ListSpaces` 缺分页截断 |
 
 ---
 
@@ -64,6 +66,47 @@
 ---
 
 ## 已完成清单
+
+### ISS-040 桌面端与后端同步操作枚举漂移致推送误报 403、增量拉取漏同步及 0 字节上传缺 Content-Length
+
+- **状态**：`fixed`（2026-12-17）
+- **级别**：`P0`（桌面端核心双向推送与增量拉取契约断层）
+- **影响端**：`desktop-win`、`backend`
+- **发现日期**：2026-12-17
+- **复现现象**：
+  - 空间拥有者在本地新建文件（如 `VPN使用教程/xxx.txt`）后点击「推送选中的 1 项改动」，报错 `kanri api (403 desktop.forbidden): 您没有权限执行该同步操作`。
+  - 全链路 20+ 接口过筛子发现：桌面端扫描器发送 `"create_file"` / `"update_file"` / `"create_folder"`，而后端 `PlanSyncPush` 仅接受 `"upsert_file"` / `"mkdir"` / `"move"` / `"delete"`，将前者落入 `deniedOps`（`reason: "unsupported_op"`），随后 `CommitSyncPush` 统一映射为 `403 desktop.forbidden`；反之增量拉取 `PullSpace` 漏处理后端 `/sync/changes` 实际发出的 `"mkdir"` / `"add"` / `"modify"` / `"restore"`；上传 0 字节空文件时未传 `http.NoBody` 触发 Go `net/http` 分块编码；`ListSpaces` 未翻页截断于 20 个空间。
+- **修复摘要**：
+  - **桌面端双向枚举统一与 0 字节修复**：`desktop-win/internal/engine/engine.go` 新增 `toWirePushOps` 将内部 UI diff 枚举规范映射为后端 OpenAPI 枚举（`mkdir`/`upsert_file`/`move`/`delete`）；`CommitSpacePush` 遇到 `plan.DeniedOps` 立刻回写状态并透出真实 `path: reason` 错误；`PullSpace` 全面覆盖 `"mkdir"` / `"add"` / `"modify"` / `"restore"` / `"upsert_file"` / `"move"` / `"delete"`；`transfer.putFileWithGrant` 在 `sizeBytes == 0` 时传 `http.NoBody` 显式发出 `Content-Length: 0`；`api.Client.ListSpaces` 支持 `pageSize=100` 自动翻页；前端 `PendingDiffView.tsx` 兼容全量 wire op 徽标。
+  - **后端别名兜底与错误分类修正**：`sync/desktop` `toPushOps` 兼容旧别名映射，`spaces` `CommitSyncPush` 将纯输入校验类 `deniedOps` 映射为 `ErrInvalidInput`（422）而非 `ErrForbidden`（403）。
+- **验收标准**：
+  - [x] `desktop-win` 契约单测严格校验 `PlanPush`/`CommitPush` 仅接受 `mkdir`/`upsert_file`/`move`/`delete`，增量 `PullSpace` 覆盖 `mkdir`/`add`/`modify`，0 字节上传验证 `Content-Length: 0` 且无 `chunked`。
+  - [x] `backend` `sync/desktop` 与 `spaces/internal/store` 单测及 `doccheck`（78 篇受控文档 0 问题）全绿。
+
+---
+
+### ISS-039 Windows 桌面端 nil 切片致登录页锁死、CFAPI 全量模式锁目录、服务提权报错及同步语义不清
+
+- **状态**：`fixed`（2026-12-17）
+- **级别**：`P0`（桌面端登录跳转阻断、本地同步目录不可访问及全量挂载失败）
+- **影响端**：`desktop-win`
+- **发现日期**：2026-12-17
+- **复现现象**：
+  - 浏览器授权成功后底层引擎已写入 `signedIn: true`，但因 0 挂载空间时 Go `Snapshot()` 序列化出 `"spaces": null, "activeTransfers": null`，前端 `desktopStore.setSnapshot` 取 `snap.spaces[0]` 抛 `TypeError` 且被轮询吞掉，界面永久停在「正在等待浏览器授权回调」。
+  - 首次挂载含数据的空间选择「全量本地保留」报错失败，且挂载目录在资源管理器双击弹出「无法访问，云文件提供程序未运行（`ERROR_CLOUD_FILE_PROVIDER_NOT_RUNNING`）」：根因是 `winint_windows.go` / `cfapi_ondemand_windows.go` 将 `PopulationPrimary` 误写为 `2`（`CF_POPULATION_POLICY_FULL` 而非 `3 = ALWAYS_FULL`），且 `full` 模式仍调用 `CfRegisterSyncRoot` 打上 `0x9000101a` 重解析点却不连接提供程序。
+  - 设置页「Windows 后台同步服务（`kanri-syncd`）」因非管理员调用 `SC_MANAGER_ALL_ACCESS` 恒显示 `unknown`，点击「安装服务」直接弹英文 `Access is denied.`。
+  - 刷新/同步按钮仅调用 `pullSpace`（单向拉取云端），未扫描或推送本地改动，且挂载弹窗默认路径空白未与侧边栏 `%USERPROFILE%\Kanri` 联动。
+- **修复摘要**：
+  - **Go/React 零 `null` 切片契约**：`Engine.Snapshot()`、`ListAvailableSpaces`、`ListSpaceBatches`、`ScanSpacePending`、`PlanSpacePush` 全部初始化非 `nil` 切片；前端 `desktopStore.normalizeSnapshot` 与 `bridge.ts` 增加数组防御归一化，`App.tsx` 首屏失败展示显式错误与重试按钮。
+  - **CFAPI 架构修正与自愈**：修正 `CF_POPULATION_POLICY_ALWAYS_FULL = 3` 与 `CF_HYDRATION_POLICY_ALWAYS_FULL = 3`；明确「全量本地保留（`full`）」使用 100% 纯净原生 NTFS 文件夹（绝不注册 CFAPI，并在 `Engine.Start` / `MountSpace` / 切回 `full` 时自动调用 `UnregisterRoot` 清除历史残留重解析点与 `FILE_ATTRIBUTE_OFFLINE` 属性）；`MountSpace` 初始拉取失败自动事务回滚 `mounted_spaces`；`on_demand` 切回 `full` 先实体化文件再卸载重解析点。
+  - **Windows 服务只读查询与原生 UAC 提权**：`QueryServiceStatus()` 改用最小权限 `SC_MANAGER_CONNECT` + `SERVICE_QUERY_STATUS`，非管理员准确显示 `not_installed`/`stopped`/`running`；安装/启停/卸载在非管理员进程自动调用 Win32 `ShellExecuteExW("runas")` 唤起 UAC 提权；设置页将服务卡片归入可折叠「高级：无人值守系统服务」并附中文说明（明确日常个人 PC 由开机自启托盘自动同步）。
+  - **双向同步语义与挂载 UX 升级**：新增 `Engine.SyncSpace` 与 `/api/desktop/spaces/sync`（拉取云端 → 扫描本地 → 自动模式推送 / 手动模式提示待提交数），挂载弹窗自动预填 `%USERPROFILE%\Kanri\<空间名>` 并附模式说明，全量模式隐藏无关的「释放本地空间」按钮，五语种 100% 对齐。
+- **验收标准**：
+  - [x] `TestSnapshotJSONNeverEmitsNullSlices`、`TestHydrationPolicyEnforcementAndDehydrateHydrate`、`TestSyncSpaceBidirectionalManualAndAutoAndMountRollback` 与 `desktop-win` 全量 Go 单测全绿。
+  - [x] `desktop-win/frontend` `eslint`、`i18next-cli`（5 语种 100%）、Vitest 5/5（含 `spaces: null` 回归测试）与 `vite build` 全绿。
+  - [x] 真机验证：`D:\workspace\kanri\tech` 残留 `0x9000101a` 重解析点自动清除可直接打开；真实线上空间全量挂载拉取 9.2MB `.docx` 及本地新建文件双向推送全链路通过；非管理员查询服务返回 `not_installed` 而非 `unknown`。
+
+---
 
 ### ISS-038 Windows 桌面端授权绑定死锁、跨端契约漂移及现代化一键安装架构缺失
 

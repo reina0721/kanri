@@ -545,7 +545,12 @@ func (m *Manager) putFileWithGrant(ctx context.Context, spaceID, relPath, localP
 			method = http.MethodPut
 		}
 		targetURL := m.client.ResolveURL(grant.URL)
-		req, err := http.NewRequestWithContext(ctx, method, targetURL, tr)
+		var body io.Reader = tr
+		if sizeBytes == 0 {
+			// Pass http.NoBody so Go net/http emits explicit Content-Length: 0 rather than Transfer-Encoding: chunked.
+			body = http.NoBody
+		}
+		req, err := http.NewRequestWithContext(ctx, method, targetURL, body)
 		if err != nil {
 			return struct{}{}, backoff.Permanent(err)
 		}

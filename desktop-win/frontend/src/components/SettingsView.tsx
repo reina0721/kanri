@@ -525,52 +525,69 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
       </section>
 
       {pol.effectiveServiceModeAllowed && serviceStatus?.supported && (
-        <section className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between">
+        <details className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 select-none">
             <div className="flex items-center gap-1.5 font-semibold">
               <Server className="size-3.5 text-blue-600" />
-              <span>{t('settings.serviceHeading')}</span>
+              <span>{t('settings.advancedServiceSummary')}</span>
             </div>
-            <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] dark:bg-slate-800">
-              {serviceStatus.state}
+            <span className="shrink-0 rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium dark:bg-slate-800">
+              {serviceStatus.state === 'not_installed'
+                ? t('settings.serviceStateNotInstalled')
+                : serviceStatus.state === 'running'
+                  ? t('settings.serviceStateRunning')
+                  : serviceStatus.state === 'stopped'
+                    ? t('settings.serviceStateStopped')
+                    : serviceStatus.state === 'starting'
+                      ? t('settings.serviceStateStarting')
+                      : serviceStatus.state === 'stopping'
+                        ? t('settings.serviceStateStopping')
+                        : serviceStatus.state === 'paused'
+                          ? t('settings.serviceStatePaused')
+                          : t('settings.serviceStateUnknown')}
             </span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {!serviceStatus.installed ? (
-              <button
-                type="button"
-                disabled={svcBusy}
-                onClick={() => void handleServiceAction('install')}
-                className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700"
-              >
-                {t('settings.installServiceBtn')}
-              </button>
-            ) : (
-              <>
+          </summary>
+          <div className="mt-2.5 space-y-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+            <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+              {t('settings.serviceHint')}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {!serviceStatus.installed ? (
                 <button
                   type="button"
                   disabled={svcBusy}
-                  onClick={() =>
-                    void handleServiceAction(serviceStatus.running ? 'stop' : 'start')
-                  }
-                  className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700"
+                  onClick={() => void handleServiceAction('install')}
+                  className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700"
                 >
-                  {serviceStatus.running
-                    ? t('settings.stopServiceBtn')
-                    : t('settings.startServiceBtn')}
+                  {t('settings.installServiceBtn')}
                 </button>
-                <button
-                  type="button"
-                  disabled={svcBusy}
-                  onClick={() => void handleServiceAction('uninstall')}
-                  className="rounded-md border border-red-200 px-2.5 py-1 text-[11px] text-red-600 hover:bg-red-50 dark:border-red-900"
-                >
-                  {t('settings.uninstallServiceBtn')}
-                </button>
-              </>
-            )}
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={svcBusy}
+                    onClick={() =>
+                      void handleServiceAction(serviceStatus.running ? 'stop' : 'start')
+                    }
+                    className="rounded-md border border-slate-300 px-2.5 py-1 text-[11px] font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700"
+                  >
+                    {serviceStatus.running
+                      ? t('settings.stopServiceBtn')
+                      : t('settings.startServiceBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={svcBusy}
+                    onClick={() => void handleServiceAction('uninstall')}
+                    className="rounded-md border border-red-200 px-2.5 py-1 text-[11px] text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-900"
+                  >
+                    {t('settings.uninstallServiceBtn')}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-        </section>
+        </details>
       )}
 
       <section className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">

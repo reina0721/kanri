@@ -85,3 +85,47 @@ func TestPutBytesWithGrantReadsJSONRelayETagAndRejectsMissing(t *testing.T) {
 		t.Fatalf("expected error when both ETag header and JSON body etag are missing")
 	}
 }
+
+func TestUploadZeroByteFileSendsExplicitContentLengthZero(t *testing.T) {
+	var gotContentLength int64 = -1
+	var gotChunked bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/put-zero":
+			gotContentLength = r.ContentLength
+			for _, te := range r.TransferEncoding {
+				if te == "chunked" {
+					gotChunked = true
+				}
+			}
+			w.WriteHeader(http.StatusOK)
+		case "/api/v1/storage/uploads/up-zero/complete":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","sizeBytes":0,"mimeType":"text/plain"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	tmpFile := filepath.Join(t.TempDir(), "empty.txt")
+	if err := os.WriteFile(tmpFile, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	c := api.NewClient(srv.URL, "pat", "cid")
+	mgr := NewManager(c, nil, nil, nil)
+	err := mgr.UploadBlob(context.Background(), "sp1", "empty.txt", tmpFile, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "text/plain", 0, &api.PlanUploadGrant{
+		SHA256:   "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+		UploadID: "up-zero",
+		Mode:     "single",
+		URL:      srv.URL + "/put-zero",
+		Method:   http.MethodPut,
+	})
+	if err != nil {
+		t.Fatalf("UploadBlob(0-byte) failed: %v", err)
+	}
+	if gotContentLength != 0 || gotChunked {
+		t.Fatalf("expected explicit Content-Length: 0 without chunked encoding, got ContentLength=%d chunked=%v", gotContentLength, gotChunked)
+	}
+}

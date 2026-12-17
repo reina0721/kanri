@@ -291,6 +291,7 @@ func (e *Engine) Start(ctx context.Context) error {
 
 	if e.apiClient.Token() != "" {
 		_ = e.RefreshServerPolicy(runCtx)
+		e.reconcileAllCFAPIRoots(runCtx)
 		e.startMountedWatchers(runCtx)
 		e.refreshRealtimeSubscriptions(runCtx)
 	}
@@ -1173,6 +1174,9 @@ func (e *Engine) ListAvailableSpaces(ctx context.Context) ([]api.Space, error) {
 		e.checkRevokedError(ctx, err)
 		return nil, err
 	}
+	if spaces == nil {
+		spaces = make([]api.Space, 0)
+	}
 	return spaces, nil
 }
 
@@ -1265,7 +1269,14 @@ func (e *Engine) MountSpace(ctx context.Context, req MountSpaceRequest) (state.M
 
 	// Perform initial baseline pull before starting fsnotify so initial downloads don't churn events.
 	if _, err := e.PullSpace(ctx, sp.SpaceID); err != nil {
-		return sp, err
+		// Roll back partial mount state so failed mounts never leave orphaned spaces or CFAPI locks.
+		if reg, ok := e.onDemandRegistrar(); ok {
+			_ = reg.DisconnectSyncRoot(sp.LocalPath)
+		}
+		_ = e.cfapi.UnregisterRoot(sp.LocalPath)
+		_ = e.db.DeleteMountedSpace(ctx, sp.SpaceID)
+		e.emitSnapshot()
+		return state.MountedSpace{}, err
 	}
 
 	e.mu.RLock()
@@ -1359,6 +1370,86 @@ type PullResult struct {
 	ACLEpoch      int64  `json:"aclEpoch"`
 }
 
+// SyncSpaceResult summarizes a full bidirectional sync cycle (Pull cloud -> Scan local -> Auto-push if auto mode).
+type SyncSpaceResult struct {
+	SpaceID      string `json:"spaceId"`
+	SyncMode     string `json:"syncMode"`
+	Pulled       int    `json:"pulled"`
+	Removed      int    `json:"removed"`
+	PendingLocal int    `json:"pendingLocal"`
+	Pushed       int    `json:"pushed"`
+	Conflicts    int    `json:"conflicts"`
+	Denied       int    `json:"denied"`
+	HeadRevision int64  `json:"headRevision"`
+}
+
+// SyncSpace runs an explicit bidirectional sync pass for one mounted space:
+// 1) Pull latest cloud changes (clone/update local workspace),
+// 2) Scan local filesystem for additions/edits/moves/deletions,
+// 3) In auto sync mode (when no conflicts/denied ops), upload and commit local changes automatically;
+//    in manual sync mode, surface pending counts so the user can review and push in the Changes tab.
+func (e *Engine) SyncSpace(ctx context.Context, spaceID string) (SyncSpaceResult, error) {
+	sp, err := e.db.GetMountedSpace(ctx, spaceID)
+	if err != nil {
+		return SyncSpaceResult{}, err
+	}
+	eff := e.cfg.Effective()
+	mode := sp.SyncMode
+	if mode == "" {
+		mode = eff.EffectiveSyncMode
+	}
+
+	pullRes, err := e.PullSpace(ctx, spaceID)
+	if err != nil {
+		return SyncSpaceResult{}, err
+	}
+
+	out := SyncSpaceResult{
+		SpaceID:      spaceID,
+		SyncMode:     mode,
+		Pulled:       pullRes.Downloaded,
+		Removed:      pullRes.Removed,
+		HeadRevision: pullRes.HeadRevision,
+	}
+
+	diff, err := e.ScanSpacePending(ctx, spaceID)
+	if err != nil {
+		return out, err
+	}
+	out.PendingLocal = len(diff.Ops)
+	out.Conflicts = len(diff.Conflicts)
+	out.Denied = len(diff.DeniedOps)
+
+	if len(diff.Ops) > 0 && mode == config.SyncModeAuto && eff.AllowAutoSync {
+		plan, pErr := e.PlanSpacePush(ctx, spaceID, diff.Ops)
+		if pErr != nil {
+			return out, pErr
+		}
+		out.Conflicts = len(plan.Conflicts)
+		out.Denied = len(plan.DeniedOps)
+		if len(plan.Conflicts) == 0 && len(plan.DeniedOps) == 0 {
+			commitRes, cErr := e.CommitSpacePush(ctx, CommitPushRequest{
+				SpaceID:        spaceID,
+				PlanID:         plan.PlanID,
+				Operations:     diff.Ops,
+				Summary:        "Sync local changes",
+				ConflictPolicy: "abort",
+			})
+			if cErr != nil {
+				return out, cErr
+			}
+			out.Pushed = len(diff.Ops)
+			out.PendingLocal = 0
+			if commitRes.RevisionNo > 0 {
+				out.HeadRevision = commitRes.RevisionNo
+			}
+		}
+	}
+
+	e.emitSnapshot()
+	return out, nil
+}
+
 func (e *Engine) PullSpace(ctx context.Context, spaceID string) (PullResult, error) {
 	mu := e.spaceMutex(spaceID)
 	mu.Lock()
@@ -1416,37 +1507,47 @@ func (e *Engine) PullSpace(ctx context.Context, spaceID string) (PullResult, err
 		HeadRevision: changes.HeadRevision,
 		ACLEpoch:     changes.ACLEpoch,
 	}
+	useOnDemandCF := sp.HydrationMode == config.HydrationModeOnDemand && e.cfg.Effective().AllowOnDemandHydration
+	ensureLocalFolder := func(nodeID, relPath string, versionNo int64) {
+		osPath, pErr := winpath.ToOSPath(sp.LocalPath, relPath)
+		if pErr != nil {
+			return
+		}
+		e.suppressor.Suppress(spaceID, relPath, 4*time.Second)
+		if mkErr := os.MkdirAll(osPath, 0o755); mkErr == nil {
+			id := winint.GetFileIdentity(osPath)
+			_ = e.db.UpsertSyncedNode(ctx, state.SyncedNode{
+				SpaceID:      spaceID,
+				NodeID:       nodeID,
+				RelPath:      relPath,
+				Kind:         "folder",
+				VersionNo:    versionNo,
+				VolumeSerial: id.VolumeSerial,
+				FileIndexHi:  id.FileIndexHi,
+				FileIndexLo:  id.FileIndexLo,
+			})
+			if useOnDemandCF {
+				_ = e.cfapi.SetInSync(osPath, true)
+			}
+		}
+	}
 	for _, ch := range changes.Changes {
 		relPath, inSubtree := stripSubtreePrefix(ch.Path, sp.Prefix)
 		if !inSubtree && ch.Op != "move" {
 			continue
 		}
 		switch ch.Op {
-		case "create_folder":
+		case "mkdir", "create_folder":
 			if !inSubtree || relPath == "" {
 				continue
 			}
-			osPath, pErr := winpath.ToOSPath(sp.LocalPath, relPath)
-			if pErr != nil {
+			ensureLocalFolder(ch.NodeID, relPath, ch.VersionNo)
+		case "add", "modify", "upsert", "upsert_file", "create_file", "update_file", "restore":
+			if !inSubtree || relPath == "" {
 				continue
 			}
-			e.suppressor.Suppress(spaceID, relPath, 4*time.Second)
-			if mkErr := os.MkdirAll(osPath, 0o755); mkErr == nil {
-				id := winint.GetFileIdentity(osPath)
-				_ = e.db.UpsertSyncedNode(ctx, state.SyncedNode{
-					SpaceID:      spaceID,
-					NodeID:       ch.NodeID,
-					RelPath:      relPath,
-					Kind:         "folder",
-					VersionNo:    ch.VersionNo,
-					VolumeSerial: id.VolumeSerial,
-					FileIndexHi:  id.FileIndexHi,
-					FileIndexLo:  id.FileIndexLo,
-				})
-				_ = e.cfapi.SetInSync(osPath, true)
-			}
-		case "create_file", "update_file":
-			if !inSubtree || relPath == "" {
+			if ch.Kind == "folder" {
+				ensureLocalFolder(ch.NodeID, relPath, ch.VersionNo)
 				continue
 			}
 			if dlErr := e.downloadAndRecordNode(ctx, sp, ch.NodeID, relPath, ch.VersionNo, ch.BlobHash, ch.SizeBytes); dlErr != nil {
@@ -1559,15 +1660,21 @@ func (e *Engine) reconcileManifestLocked(ctx context.Context, sp state.MountedSp
 
 	// 1. Create folders first
 	newNodes := make([]state.SyncedNode, 0, len(allItems))
+	useOnDemandCF := sp.HydrationMode == config.HydrationModeOnDemand && e.cfg.Effective().AllowOnDemandHydration
 	for _, f := range folders {
 		osPath, pErr := winpath.ToOSPath(sp.LocalPath, f.Path)
 		if pErr != nil {
 			continue
 		}
 		e.suppressor.Suppress(sp.SpaceID, f.Path, 4*time.Second)
-		_ = os.MkdirAll(osPath, 0o755)
+		if mkErr := os.MkdirAll(osPath, 0o755); mkErr != nil {
+			_ = e.db.UpdateSpaceCursor(ctx, sp.SpaceID, sp.HeadRevision, sp.ACLEpoch, mkErr.Error())
+			return PullResult{}, mkErr
+		}
 		id := winint.GetFileIdentity(osPath)
-		_ = e.cfapi.SetInSync(osPath, true)
+		if useOnDemandCF {
+			_ = e.cfapi.SetInSync(osPath, true)
+		}
 		newNodes = append(newNodes, state.SyncedNode{
 			SpaceID:      sp.SpaceID,
 			NodeID:       f.NodeID,
@@ -1626,7 +1733,9 @@ func (e *Engine) reconcileManifestLocked(ctx context.Context, sp state.MountedSp
 				mtimeNs = st.ModTime().UnixNano()
 			}
 			id := winint.GetFileIdentity(osPath)
-			_ = e.cfapi.SetInSync(osPath, true)
+			if useOnDemandCF {
+				_ = e.cfapi.SetInSync(osPath, true)
+			}
 			mu.Lock()
 			newNodes = append(newNodes, state.SyncedNode{
 				SpaceID:      sp.SpaceID,
@@ -1756,14 +1865,26 @@ func (e *Engine) ScanSpacePending(ctx context.Context, spaceID string) (SpacePen
 		SpaceID:       spaceID,
 		Ops:           diff.Ops,
 		InvalidPaths:  diff.InvalidPaths,
+		Conflicts:     make([]api.SyncConflict, 0),
+		DeniedOps:     make([]api.SyncDenied, 0),
 		AddedCount:    diff.AddedCount,
 		ModifiedCount: diff.ModifiedCount,
 		MovedCount:    diff.MovedCount,
 		DeletedCount:  diff.DeletedCount,
 	}
+	if summary.Ops == nil {
+		summary.Ops = make([]api.PushOp, 0)
+	}
+	if summary.InvalidPaths == nil {
+		summary.InvalidPaths = make([]winpath.Issue, 0)
+	}
 	if prev != nil {
-		summary.Conflicts = prev.Conflicts
-		summary.DeniedOps = prev.DeniedOps
+		if prev.Conflicts != nil {
+			summary.Conflicts = prev.Conflicts
+		}
+		if prev.DeniedOps != nil {
+			summary.DeniedOps = prev.DeniedOps
+		}
 		summary.LastPlanID = prev.LastPlanID
 	}
 	if len(summary.Ops) == 0 && len(summary.InvalidPaths) == 0 && len(summary.Conflicts) == 0 && len(summary.DeniedOps) == 0 {
@@ -1789,11 +1910,16 @@ func (e *Engine) PlanSpacePush(ctx context.Context, spaceID string, selectedOps 
 		selectedOps = diff.Ops
 	}
 	if len(selectedOps) == 0 {
-		return api.PlanPushResponse{SpaceID: spaceID}, nil
+		return api.PlanPushResponse{
+			SpaceID:       spaceID,
+			MissingHashes: make([]string, 0),
+			Conflicts:     make([]api.SyncConflict, 0),
+			DeniedOps:     make([]api.SyncDenied, 0),
+		}, nil
 	}
 
-	// Prefix paths back into full space coordinates when mounted on a subtree prefix.
-	wireOps := applySubtreePrefix(selectedOps, sp.Prefix)
+	// Normalize op enums (create_file/update_file -> upsert_file, create_folder -> mkdir) and apply subtree prefix.
+	wireOps := toWirePushOps(selectedOps, sp.Prefix)
 
 	plan, err := e.apiClient.PlanPush(ctx, spaceID, api.PlanPushRequest{
 		ClientID:     e.apiClient.ClientID(),
@@ -1803,6 +1929,15 @@ func (e *Engine) PlanSpacePush(ctx context.Context, spaceID string, selectedOps 
 	if err != nil {
 		e.checkRevokedError(ctx, err)
 		return api.PlanPushResponse{}, err
+	}
+	if plan.MissingHashes == nil {
+		plan.MissingHashes = make([]string, 0)
+	}
+	if plan.Conflicts == nil {
+		plan.Conflicts = make([]api.SyncConflict, 0)
+	}
+	if plan.DeniedOps == nil {
+		plan.DeniedOps = make([]api.SyncDenied, 0)
 	}
 
 	e.mu.Lock()
@@ -1847,7 +1982,7 @@ func (e *Engine) CommitSpacePush(ctx context.Context, req CommitPushRequest) (ap
 	defer e.setSpaceSyncing(req.SpaceID, false)
 
 	// Re-plan if no planId provided so we discover missingHashes & grants cleanly.
-	wireOps := applySubtreePrefix(ops, sp.Prefix)
+	wireOps := toWirePushOps(ops, sp.Prefix)
 	plan, err := e.apiClient.PlanPush(ctx, req.SpaceID, api.PlanPushRequest{
 		ClientID:     e.apiClient.ClientID(),
 		BaseRevision: sp.HeadRevision,
@@ -1862,20 +1997,36 @@ func (e *Engine) CommitSpacePush(ctx context.Context, req CommitPushRequest) (ap
 	if policy == "" {
 		policy = "abort"
 	}
-	if policy == "abort" && len(plan.Conflicts) > 0 {
+	if policy == "abort" && (len(plan.Conflicts) > 0 || len(plan.DeniedOps) > 0) {
 		e.mu.Lock()
 		if cur := e.pendingBySpace[req.SpaceID]; cur != nil {
 			cur.Conflicts = plan.Conflicts
 			cur.DeniedOps = plan.DeniedOps
 			cur.LastPlanID = plan.PlanID
+		} else {
+			e.pendingBySpace[req.SpaceID] = &SpacePendingSummary{
+				SpaceID:    req.SpaceID,
+				Ops:        ops,
+				Conflicts:  plan.Conflicts,
+				DeniedOps:  plan.DeniedOps,
+				LastPlanID: plan.PlanID,
+			}
 		}
 		e.mu.Unlock()
 		e.emitSnapshot()
+		if len(plan.Conflicts) > 0 {
+			return api.CommitPushResponse{
+				SpaceID:   req.SpaceID,
+				Conflicts: plan.Conflicts,
+				DeniedOps: plan.DeniedOps,
+			}, errors.New("sync conflicts require user resolution")
+		}
+		first := plan.DeniedOps[0]
 		return api.CommitPushResponse{
 			SpaceID:   req.SpaceID,
 			Conflicts: plan.Conflicts,
 			DeniedOps: plan.DeniedOps,
-		}, errors.New("sync conflicts require user resolution")
+		}, fmt.Errorf("sync denied (%s: %s)", first.Path, first.Reason)
 	}
 
 	// Upload every missing blob with bounded concurrency & resumable checkpoints.
@@ -2004,6 +2155,9 @@ func (e *Engine) ListSpaceBatches(ctx context.Context, spaceID string, page, pag
 	if err != nil {
 		e.checkRevokedError(ctx, err)
 		return nil, err
+	}
+	if res.Items == nil {
+		return make([]api.SyncBatch, 0), nil
 	}
 	return res.Items, nil
 }
@@ -2263,15 +2417,21 @@ func (e *Engine) RepairOSIntegration() (winint.OSIntegrationStatus, error) {
 
 func (e *Engine) Snapshot(ctx context.Context) StatusSnapshot {
 	eff := e.cfg.Effective()
+	if eff.IgnoredFilenamePatterns == nil {
+		eff.IgnoredFilenamePatterns = make([]string, 0)
+	}
 	prefs := e.cfg.Prefs()
 	snap := StatusSnapshot{
-		TrayState:      TrayStateSignedOut,
-		Policy:         eff,
-		Prefs:          prefs,
-		PendingBySpace: make(map[string]*SpacePendingSummary),
-		OSIntegration:  winint.InspectOSIntegration(""),
-		Hello:          e.HelloStatus(),
-		AppVersion:     AppVersion,
+		TrayState:       TrayStateSignedOut,
+		Policy:          eff,
+		Prefs:           prefs,
+		Spaces:          make([]SpaceView, 0),
+		PendingBySpace:  make(map[string]*SpacePendingSummary),
+		ActiveTransfers: make([]transfer.ProgressEvent, 0),
+		RecentEvents:    make([]state.SyncEvent, 0),
+		OSIntegration:   winint.InspectOSIntegration(""),
+		Hello:           e.HelloStatus(),
+		AppVersion:      AppVersion,
 	}
 
 	acc, err := e.db.GetAccount(ctx)
@@ -2299,6 +2459,18 @@ func (e *Engine) Snapshot(ctx context.Context) StatusSnapshot {
 		}
 		if p := e.pendingBySpace[sp.SpaceID]; p != nil {
 			cp := *p
+			if cp.Ops == nil {
+				cp.Ops = make([]api.PushOp, 0)
+			}
+			if cp.InvalidPaths == nil {
+				cp.InvalidPaths = make([]winpath.Issue, 0)
+			}
+			if cp.Conflicts == nil {
+				cp.Conflicts = make([]api.SyncConflict, 0)
+			}
+			if cp.DeniedOps == nil {
+				cp.DeniedOps = make([]api.SyncDenied, 0)
+			}
 			snap.PendingBySpace[sp.SpaceID] = &cp
 			sv.PendingCount = len(p.Ops)
 			sv.InvalidCount = len(p.InvalidPaths)
@@ -2319,6 +2491,9 @@ func (e *Engine) Snapshot(ctx context.Context) StatusSnapshot {
 	}
 	if e.remoteWipe != nil && e.remoteWipe.Active {
 		cp := *e.remoteWipe
+		if cp.LocalFolders == nil {
+			cp.LocalFolders = make([]string, 0)
+		}
 		snap.RemoteWipe = &cp
 		hasAttention = true
 	}
@@ -2349,7 +2524,9 @@ func (e *Engine) Snapshot(ctx context.Context) StatusSnapshot {
 	}
 
 	snap.OfflineCount, _ = e.db.CountOffline(ctx)
-	snap.RecentEvents, _ = e.db.ListEvents(ctx, 50)
+	if events, evErr := e.db.ListEvents(ctx, 50); evErr == nil && events != nil {
+		snap.RecentEvents = events
+	}
 	return snap
 }
 
@@ -2382,16 +2559,31 @@ func stripSubtreePrefix(spacePath, prefix string) (string, bool) {
 	return "", false
 }
 
-func applySubtreePrefix(ops []api.PushOp, prefix string) []api.PushOp {
-	pref := winpath.NormalizeRelPath(prefix)
-	if pref == "" {
-		return ops
+func normalizeWirePushOp(op string) string {
+	switch strings.TrimSpace(op) {
+	case "create_folder", "mkdir":
+		return "mkdir"
+	case "create_file", "update_file", "upsert_file":
+		return "upsert_file"
+	case "move":
+		return "move"
+	case "delete":
+		return "delete"
+	default:
+		return strings.TrimSpace(op)
 	}
+}
+
+func toWirePushOps(ops []api.PushOp, prefix string) []api.PushOp {
+	pref := winpath.NormalizeRelPath(prefix)
 	out := make([]api.PushOp, len(ops))
 	for i, op := range ops {
-		op.Path = pref + "/" + winpath.NormalizeRelPath(op.Path)
-		if op.OldPath != "" {
-			op.OldPath = pref + "/" + winpath.NormalizeRelPath(op.OldPath)
+		op.Op = normalizeWirePushOp(op.Op)
+		if pref != "" {
+			op.Path = pref + "/" + winpath.NormalizeRelPath(op.Path)
+			if op.OldPath != "" {
+				op.OldPath = pref + "/" + winpath.NormalizeRelPath(op.OldPath)
+			}
 		}
 		out[i] = op
 	}

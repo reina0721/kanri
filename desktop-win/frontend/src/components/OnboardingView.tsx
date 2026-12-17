@@ -51,9 +51,15 @@ export function OnboardingView() {
   useEffect(() => {
     if (!isWaitingAuth || snapshot?.signedIn) return
     const timer = window.setInterval(() => {
-      void desktopBridge
-        .getSnapshot()
-        .then((nextSnap) => {
+      void (async () => {
+        let nextSnap
+        try {
+          nextSnap = await desktopBridge.getSnapshot()
+        } catch {
+          // transient network/IPC poll failure; retry next tick
+          return
+        }
+        try {
           setSnapshot(nextSnap)
           if (nextSnap.signedIn) {
             setPendingFlow(null)
@@ -62,10 +68,10 @@ export function OnboardingView() {
           } else if (nextSnap.authFlow?.state === 'failed') {
             setPendingFlow(null)
           }
-        })
-        .catch(() => {
-          // transient poll failure; retry next tick
-        })
+        } catch (err) {
+          console.error('[KanriDesktop] failed to apply polled snapshot:', err)
+        }
+      })()
     }, 1200)
     return () => window.clearInterval(timer)
   }, [isWaitingAuth, snapshot?.signedIn, setSnapshot, refreshProfiles, t])

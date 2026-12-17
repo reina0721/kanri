@@ -108,6 +108,7 @@ func InspectOSIntegration(exePath string) OSIntegrationStatus {
 		ExecutablePath:         cleanExe,
 		InstallScope:           "portable",
 		PreconfiguredServerURL: PreconfiguredServerURL(),
+		WorkspaceRoot:          DefaultWorkspaceRoot(),
 	}
 	if k, err := registry.OpenKey(registry.CURRENT_USER, appRegPath, registry.QUERY_VALUE); err == nil {
 		if dir, _, err := k.GetStringValue("InstallDir"); err == nil && strings.TrimSpace(dir) != "" {

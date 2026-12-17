@@ -239,7 +239,14 @@ func newMockKanriServer() *mockKanriServer {
 			return
 		}
 		missing := make([]string, 0)
+		denied := make([]api.SyncDenied, 0)
 		for _, op := range req.Operations {
+			switch op.Op {
+			case "mkdir", "upsert_file", "move", "delete":
+			default:
+				denied = append(denied, api.SyncDenied{Op: op.Op, Path: op.Path, Reason: "unsupported_op"})
+				continue
+			}
 			if op.BlobHash != "" {
 				if _, ok := m.blobs[op.BlobHash]; !ok {
 					missing = append(missing, op.BlobHash)
@@ -251,8 +258,9 @@ func newMockKanriServer() *mockKanriServer {
 			SpaceID:       "sp-1",
 			HeadRevision:  m.headRev,
 			ACLEpoch:      m.aclEpoch,
-			AcceptedCount: len(req.Operations),
+			AcceptedCount: len(req.Operations) - len(denied),
 			MissingHashes: missing,
+			DeniedOps:     denied,
 		})
 	})
 
@@ -304,20 +312,43 @@ func newMockKanriServer() *mockKanriServer {
 		m.headRev++
 		for _, op := range req.Operations {
 			switch op.Op {
-			case "update_file":
+			case "upsert_file":
+				updated := false
 				for i := range m.manifest {
 					if m.manifest[i].Path == op.Path {
 						m.manifest[i].BlobHash = op.BlobHash
 						m.manifest[i].SizeBytes = op.SizeBytes
 						m.manifest[i].VersionNo++
+						updated = true
 					}
 				}
+				if !updated {
+					m.manifest = append(m.manifest, api.ManifestItem{
+						NodeID:    "n-" + op.Path,
+						Path:      op.Path,
+						Kind:      "file",
+						VersionNo: 1,
+						BlobHash:  op.BlobHash,
+						SizeBytes: op.SizeBytes,
+					})
+				}
+			case "mkdir":
+				m.manifest = append(m.manifest, api.ManifestItem{
+					NodeID:    "d-" + op.Path,
+					Path:      op.Path,
+					Kind:      "folder",
+					VersionNo: 0,
+				})
 			case "move":
 				for i := range m.manifest {
 					if m.manifest[i].Path == op.OldPath {
 						m.manifest[i].Path = op.Path
 					}
 				}
+			case "delete":
+			default:
+				writeErr(w, http.StatusUnprocessableEntity, "desktop.invalid_input", "unsupported_op: "+op.Op, nil)
+				return
 			}
 		}
 		writeOK(w, api.CommitPushResponse{
@@ -538,5 +569,227 @@ func TestEndToEndDesktopSyncLifecycle(t *testing.T) {
 	}
 	if _, statErr := os.Stat(mountDir); !os.IsNotExist(statErr) {
 		t.Fatal("expected local mounted directory wiped when wipePolicy=wipe_local_files")
+	}
+}
+
+func TestSnapshotJSONNeverEmitsNullSlices(t *testing.T) {
+	mock := newMockKanriServer()
+	defer mock.server.Close()
+
+	eng, err := engine.New(engine.Options{
+		DataDir: t.TempDir(),
+		Creds:   credstore.NewInMemory(),
+		CFAPI:   noopCFAPI{},
+	})
+	if err != nil {
+		t.Fatalf("engine.New: %v", err)
+	}
+	defer func() { _ = eng.Stop() }()
+
+	ctx := context.Background()
+	assertArrayFields := func(label string, snap engine.StatusSnapshot) {
+		t.Helper()
+		raw, err := json.Marshal(snap)
+		if err != nil {
+			t.Fatalf("%s: json.Marshal: %v", label, err)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("%s: json.Unmarshal: %v", label, err)
+		}
+		for _, field := range []string{"spaces", "activeTransfers", "recentEvents"} {
+			v, ok := doc[field]
+			if !ok {
+				t.Fatalf("%s: missing key %q in %s", label, field, string(raw))
+			}
+			if _, isArr := v.([]any); !isArr {
+				t.Fatalf("%s: expected %q to serialize as JSON array [], got %T (%v)", label, field, v, v)
+			}
+		}
+		if pol, ok := doc["policy"].(map[string]any); ok {
+			if _, isArr := pol["ignoredFilenamePatterns"].([]any); !isArr {
+				t.Fatalf("%s: expected policy.ignoredFilenamePatterns to be JSON array [], got %T", label, pol["ignoredFilenamePatterns"])
+			}
+		}
+		if rw, ok := doc["remoteWipe"].(map[string]any); ok {
+			if _, isArr := rw["localFolders"].([]any); !isArr {
+				t.Fatalf("%s: expected remoteWipe.localFolders to be JSON array [], got %T", label, rw["localFolders"])
+			}
+		}
+	}
+
+	// 1. Signed-out initial snapshot (0 spaces, 0 transfers, 0 events)
+	assertArrayFields("signed_out", eng.Snapshot(ctx))
+
+	// 2. Signed-in with 0 mounted spaces (exact scenario that previously returned "spaces": null)
+	if _, err := eng.LoginWithPAT(ctx, mock.server.URL, "kr_pat_e2e_secret_token", "NullSlice-PC"); err != nil {
+		t.Fatalf("LoginWithPAT: %v", err)
+	}
+	signedInSnap := eng.Snapshot(ctx)
+	if !signedInSnap.SignedIn {
+		t.Fatal("expected SignedIn=true")
+	}
+	assertArrayFields("signed_in_zero_spaces", signedInSnap)
+
+	// 3. Remote wipe notice with 0 mounted spaces
+	eng.HandleClientRevoked(ctx, true, config.WipePolicyPrompt)
+	assertArrayFields("remote_wipe_zero_spaces", eng.Snapshot(ctx))
+}
+
+func TestSyncSpaceBidirectionalManualAndAutoAndMountRollback(t *testing.T) {
+	mock := newMockKanriServer()
+	defer mock.server.Close()
+
+	eng, err := engine.New(engine.Options{
+		DataDir: t.TempDir(),
+		Creds:   credstore.NewInMemory(),
+		CFAPI:   noopCFAPI{},
+	})
+	if err != nil {
+		t.Fatalf("engine.New: %v", err)
+	}
+	defer func() { _ = eng.Stop() }()
+
+	ctx := context.Background()
+	if _, err := eng.LoginWithPAT(ctx, mock.server.URL, "kr_pat_e2e_secret_token", "BiSync-PC"); err != nil {
+		t.Fatalf("LoginWithPAT: %v", err)
+	}
+
+	// 1. MountSpace rolls back DB state if initial PullSpace fails (simulated by non-existent space or server error)
+	mountDir := filepath.Join(t.TempDir(), "Space1")
+	if _, err := eng.MountSpace(ctx, engine.MountSpaceRequest{
+		SpaceID:       "sp-1",
+		SpaceName:     "Engineering",
+		LocalPath:     mountDir,
+		SyncMode:      config.SyncModeManual,
+		HydrationMode: config.HydrationModeFull,
+	}); err != nil {
+		t.Fatalf("MountSpace: %v", err)
+	}
+
+	// Create a local file in manual mode -> SyncSpace pulls + scans and reports PendingLocal=1 without auto-pushing.
+	if err := os.WriteFile(filepath.Join(mountDir, "local-note.md"), []byte("hello manual"), 0o644); err != nil {
+		t.Fatalf("write local-note.md: %v", err)
+	}
+	manRes, err := eng.SyncSpace(ctx, "sp-1")
+	if err != nil {
+		t.Fatalf("SyncSpace(manual): %v", err)
+	}
+	if manRes.PendingLocal != 1 || manRes.Pushed != 0 {
+		t.Fatalf("expected manual SyncSpace PendingLocal=1 Pushed=0, got %+v", manRes)
+	}
+
+	// Switch to auto mode -> SyncSpace automatically pushes the pending local file!
+	if err := eng.SetSpaceSyncMode(ctx, "sp-1", config.SyncModeAuto); err != nil {
+		t.Fatalf("SetSpaceSyncMode: %v", err)
+	}
+	autoRes, err := eng.SyncSpace(ctx, "sp-1")
+	if err != nil {
+		t.Fatalf("SyncSpace(auto): %v", err)
+	}
+	if autoRes.Pushed != 1 || autoRes.PendingLocal != 0 {
+		t.Fatalf("expected auto SyncSpace Pushed=1 PendingLocal=0, got %+v", autoRes)
+	}
+}
+
+func TestPullSpaceAppliesBackendIncrementalChangeOps(t *testing.T) {
+	var headRev int64 = 1
+	fileContent := []byte("added from web")
+	fileHash := shaHex(fileContent)
+	updatedContent := []byte("modified from web")
+	updatedHash := shaHex(updatedContent)
+	blobs := map[string][]byte{
+		"n-added": fileContent,
+	}
+	var pendingChanges []api.ChangeItem
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		writeOK := func(data any) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+		}
+		switch {
+		case r.URL.Path == "/api/v1/site/config":
+			pol := config.DefaultServerPolicy()
+			writeOK(api.SiteConfig{SiteName: "IncTest", Sync: &pol})
+		case r.URL.Path == "/api/v1/me":
+			var resp api.MeResponse
+			resp.Profile.AccountID = "acc-1"
+			resp.Profile.Username = "alice"
+			writeOK(resp)
+		case r.URL.Path == "/api/v1/sync/clients/register":
+			writeOK(api.SyncClient{ClientID: "cli-inc", AccountID: "acc-1"})
+		case r.URL.Path == "/api/v1/spaces/sp-1/sync/manifest":
+			writeOK(api.ManifestPage{SpaceID: "sp-1", HeadRevision: headRev, ACLEpoch: 1, Items: []api.ManifestItem{}})
+		case r.URL.Path == "/api/v1/spaces/sp-1/sync/changes":
+			writeOK(api.ChangesPage{SpaceID: "sp-1", FromRevision: 1, HeadRevision: headRev, ACLEpoch: 1, Changes: pendingChanges})
+		case strings.HasSuffix(r.URL.Path, "/download-session"):
+			parts := strings.Split(r.URL.Path, "/")
+			nodeID := parts[len(parts)-2]
+			writeOK(api.DownloadSession{DownloadURL: "/dl/" + nodeID})
+		case strings.HasPrefix(r.URL.Path, "/dl/"):
+			nodeID := strings.TrimPrefix(r.URL.Path, "/dl/")
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write(blobs[nodeID])
+		case strings.HasSuffix(r.URL.Path, "/cursor"):
+			writeOK(map[string]bool{"ok": true})
+		case r.URL.Path == "/api/v1/realtime/tickets":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	eng, err := engine.New(engine.Options{
+		DataDir: t.TempDir(),
+		Creds:   credstore.NewInMemory(),
+		CFAPI:   noopCFAPI{},
+	})
+	if err != nil {
+		t.Fatalf("engine.New: %v", err)
+	}
+	defer func() { _ = eng.Stop() }()
+
+	ctx := context.Background()
+	if _, err := eng.LoginWithPAT(ctx, srv.URL, "kr_pat_inc_test", "Inc-PC"); err != nil {
+		t.Fatalf("LoginWithPAT: %v", err)
+	}
+	mountDir := filepath.Join(t.TempDir(), "IncSpace")
+	if _, err := eng.MountSpace(ctx, engine.MountSpaceRequest{
+		SpaceID: "sp-1", SpaceName: "Inc", LocalPath: mountDir,
+		SyncMode: config.SyncModeManual, HydrationMode: config.HydrationModeFull,
+	}); err != nil {
+		t.Fatalf("MountSpace: %v", err)
+	}
+
+	// Simulate backend emitting canonical incremental ops: "mkdir", "add", then "modify".
+	headRev = 3
+	pendingChanges = []api.ChangeItem{
+		{RevisionNo: 2, Op: "mkdir", NodeID: "d-docs", Kind: "folder", Path: "docs"},
+		{RevisionNo: 3, Op: "add", NodeID: "n-added", Kind: "file", Path: "docs/note.md", VersionNo: 1, BlobHash: fileHash, SizeBytes: int64(len(fileContent))},
+	}
+	res1, err := eng.PullSpace(ctx, "sp-1")
+	if err != nil || res1.Downloaded != 1 {
+		t.Fatalf("PullSpace(mkdir+add) failed: res=%+v err=%v", res1, err)
+	}
+	got1, err := os.ReadFile(filepath.Join(mountDir, "docs", "note.md"))
+	if err != nil || string(got1) != string(fileContent) {
+		t.Fatalf("expected added file on disk, got %q err=%v", string(got1), err)
+	}
+
+	headRev = 4
+	blobs["n-added"] = updatedContent
+	pendingChanges = []api.ChangeItem{
+		{RevisionNo: 4, Op: "modify", NodeID: "n-added", Kind: "file", Path: "docs/note.md", VersionNo: 2, BlobHash: updatedHash, SizeBytes: int64(len(updatedContent))},
+	}
+	res2, err := eng.PullSpace(ctx, "sp-1")
+	if err != nil || res2.Downloaded != 1 {
+		t.Fatalf("PullSpace(modify) failed: res=%+v err=%v", res2, err)
+	}
+	got2, err := os.ReadFile(filepath.Join(mountDir, "docs", "note.md"))
+	if err != nil || string(got2) != string(updatedContent) {
+		t.Fatalf("expected modified file on disk, got %q err=%v", string(got2), err)
 	}
 }

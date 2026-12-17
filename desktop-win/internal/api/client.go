@@ -673,21 +673,42 @@ func (c *Client) GetMe(ctx context.Context) (MeResponse, error) {
 }
 
 func (c *Client) ListSpaces(ctx context.Context) ([]Space, error) {
-	var raw json.RawMessage
-	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/spaces", nil, nil, &raw, true); err != nil {
-		return nil, err
+	all := make([]Space, 0)
+	seen := make(map[string]struct{})
+	const pageSize = 100
+	for page := 1; page <= 20; page++ {
+		q := url.Values{}
+		q.Set("page", strconv.Itoa(page))
+		q.Set("pageSize", strconv.Itoa(pageSize))
+		var raw json.RawMessage
+		if err := c.doJSON(ctx, http.MethodGet, "/api/v1/spaces", q, nil, &raw, true); err != nil {
+			return nil, err
+		}
+		var wrapped struct {
+			Items []Space `json:"items"`
+		}
+		var pageItems []Space
+		if err := json.Unmarshal(raw, &wrapped); err == nil && wrapped.Items != nil {
+			pageItems = wrapped.Items
+		} else {
+			if err := json.Unmarshal(raw, &pageItems); err != nil {
+				return nil, err
+			}
+		}
+		added := 0
+		for _, sp := range pageItems {
+			if _, ok := seen[sp.SpaceID]; ok {
+				continue
+			}
+			seen[sp.SpaceID] = struct{}{}
+			all = append(all, sp)
+			added++
+		}
+		if len(pageItems) < pageSize || added == 0 {
+			break
+		}
 	}
-	var wrapped struct {
-		Items []Space `json:"items"`
-	}
-	if err := json.Unmarshal(raw, &wrapped); err == nil && wrapped.Items != nil {
-		return wrapped.Items, nil
-	}
-	var list []Space
-	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil, err
-	}
-	return list, nil
+	return all, nil
 }
 
 func (c *Client) ListSpaceTree(ctx context.Context, spaceID, parentID string) ([]TreeNode, error) {

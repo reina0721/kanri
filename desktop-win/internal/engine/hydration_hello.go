@@ -35,23 +35,48 @@ func (e *Engine) onDemandRegistrar() (winint.OnDemandRegistrar, bool) {
 
 func (e *Engine) registerAndConnectSpaceCFAPI(sp state.MountedSpace) {
 	eff := e.cfg.Effective()
-	if !eff.EffectiveExplorerIntegration {
-		return
-	}
-	useOnDemand := sp.HydrationMode == config.HydrationModeOnDemand && eff.AllowOnDemandHydration
-	if reg, ok := e.onDemandRegistrar(); ok {
-		_ = reg.RegisterRootWithHydration("kanri-"+sp.SpaceID, sp.SpaceName, sp.LocalPath, useOnDemand)
-		if useOnDemand {
-			spaceID := sp.SpaceID
-			_ = reg.ConnectSyncRoot(sp.LocalPath, func(fileIdentity string, offset, length int64) ([]byte, error) {
-				return e.fetchOnDemandRange(spaceID, fileIdentity, offset, length)
-			})
-		} else {
+	useOnDemand := eff.EffectiveExplorerIntegration &&
+		sp.HydrationMode == config.HydrationModeOnDemand &&
+		eff.AllowOnDemandHydration
+
+	// Full local mode MUST stay a pure native NTFS directory (zero Cloud Filter reparse point),
+	// so users can always open/edit files even when Kanri Desktop is closed or restarting.
+	if !useOnDemand {
+		if reg, ok := e.onDemandRegistrar(); ok {
 			_ = reg.DisconnectSyncRoot(sp.LocalPath)
 		}
+		_ = e.cfapi.UnregisterRoot(sp.LocalPath)
 		return
 	}
-	_ = e.cfapi.RegisterRoot("kanri-"+sp.SpaceID, sp.SpaceName, sp.LocalPath)
+
+	reg, ok := e.onDemandRegistrar()
+	if !ok {
+		return
+	}
+	if err := reg.RegisterRootWithHydration("kanri-"+sp.SpaceID, sp.SpaceName, sp.LocalPath, true); err != nil {
+		_ = e.cfapi.UnregisterRoot(sp.LocalPath)
+		return
+	}
+	spaceID := sp.SpaceID
+	if err := reg.ConnectSyncRoot(sp.LocalPath, func(fileIdentity string, offset, length int64) ([]byte, error) {
+		return e.fetchOnDemandRange(spaceID, fileIdentity, offset, length)
+	}); err != nil {
+		// Never leave an unconnected CFAPI root that would lock Explorer out with
+		// ERROR_CLOUD_FILE_PROVIDER_NOT_RUNNING.
+		_ = e.cfapi.UnregisterRoot(sp.LocalPath)
+	}
+}
+
+// reconcileAllCFAPIRoots runs on Engine.Start to reconnect active on-demand sync roots
+// and self-heal any full-mode folders that still carry legacy Cloud Filter reparse points.
+func (e *Engine) reconcileAllCFAPIRoots(ctx context.Context) {
+	spaces, err := e.db.ListMountedSpaces(ctx)
+	if err != nil {
+		return
+	}
+	for _, sp := range spaces {
+		e.registerAndConnectSpaceCFAPI(sp)
+	}
 }
 
 func (e *Engine) disconnectAllCFAPIRoots(ctx context.Context) {
@@ -112,6 +137,12 @@ func (e *Engine) SetSpaceHydrationMode(ctx context.Context, spaceID, mode string
 	eff := e.cfg.Effective()
 	if mode == config.HydrationModeOnDemand && !eff.AllowOnDemandHydration {
 		return errors.New("on-demand cloud files hydration is disabled by administrator policy")
+	}
+	prevSp, _ := e.db.GetMountedSpace(ctx, spaceID)
+	// When returning from On-Demand back to Full local mode, materialize placeholders first
+	// while the cloud provider is still connected, then disconnect & unregister CFAPI cleanly.
+	if mode == config.HydrationModeFull && prevSp.HydrationMode == config.HydrationModeOnDemand {
+		_, _ = e.HydrateSpace(ctx, spaceID)
 	}
 	if err := e.db.SetSpaceHydrationMode(ctx, spaceID, mode); err != nil {
 		return err

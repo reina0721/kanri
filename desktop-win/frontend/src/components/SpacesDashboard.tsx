@@ -33,7 +33,15 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
   const [loadingAvail, setLoadingAvail] = useState(false)
   const [chosenSpaceId, setChosenSpaceId] = useState('')
   const [localPath, setLocalPath] = useState('')
+  const [localPathTouched, setLocalPathTouched] = useState(false)
   const [syncMode, setSyncMode] = useState<'manual' | 'auto'>(snapshot.policy.effectiveSyncMode)
+
+  const suggestLocalPath = (spaceName: string) => {
+    const root = snapshot.osIntegration?.workspaceRoot?.trim()
+    if (!root || !spaceName.trim()) return ''
+    const safeName = spaceName.replace(/[<>:"/\\|?*]/g, '_').trim() || 'Space'
+    return `${root.replace(/[\\/]$/, '')}\\${safeName}`
+  }
   const [hydrationMode, setHydrationMode] = useState<'full' | 'on_demand'>(
     snapshot.policy.effectiveHydrationMode,
   )
@@ -59,11 +67,13 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
     setMountOpen(true)
     setLoadingAvail(true)
     setFolderError(null)
+    setLocalPathTouched(false)
     try {
       const list = await desktopBridge.listAvailableSpaces()
       setAvailable(list)
       if (list[0]) {
         setChosenSpaceId(list[0].spaceId)
+        setLocalPath(suggestLocalPath(list[0].name))
         if (snapshot.policy.allowSelectiveSubtreePull) {
           await loadFoldersForSpace(list[0].spaceId)
         }
@@ -79,6 +89,10 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
     setChosenSpaceId(spId)
     setRootNodeId('')
     setPrefix('')
+    if (!localPathTouched) {
+      const sp = available.find((s) => s.spaceId === spId)
+      if (sp) setLocalPath(suggestLocalPath(sp.name))
+    }
     if (snapshot.policy.allowSelectiveSubtreePull && spId) {
       await loadFoldersForSpace(spId)
     }
@@ -87,7 +101,10 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
   const handlePickFolder = async () => {
     try {
       const res = await desktopBridge.pickLocalFolder()
-      if (res.path) setLocalPath(res.path)
+      if (res.path) {
+        setLocalPath(res.path)
+        setLocalPathTouched(true)
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('spaces.pickFolderFailed'))
     }
@@ -121,11 +138,22 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
     }
   }
 
-  const handlePull = async (spaceId: string) => {
+  const handleSyncSpace = async (spaceId: string) => {
     try {
-      const snap = await desktopBridge.pullSpace(spaceId)
+      const { result, snapshot: snap } = await desktopBridge.syncSpace(spaceId)
       setSnapshot(snap)
-      toast.success(t('spaces.pulledToast'))
+      const pulled = result.pulled + result.removed
+      if (result.pushed > 0) {
+        toast.success(t('spaces.syncBidirectionalToast', { pulled, pushed: result.pushed }))
+      } else if (result.pendingLocal > 0 && pulled > 0) {
+        toast.info(t('spaces.syncPulledPendingToast', { pulled, pending: result.pendingLocal }))
+      } else if (result.pendingLocal > 0) {
+        toast.info(t('spaces.syncPendingOnlyToast', { pending: result.pendingLocal }))
+      } else if (pulled > 0) {
+        toast.success(t('spaces.pulledToast'))
+      } else {
+        toast.success(t('spaces.syncUpToDateToast'))
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('spaces.pullFailed'))
     }
@@ -283,7 +311,7 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
                     )}
                     <button
                       type="button"
-                      onClick={() => void handlePull(sp.spaceId)}
+                      onClick={() => void handleSyncSpace(sp.spaceId)}
                       title={t('spaces.syncNow')}
                       className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
@@ -343,29 +371,33 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
                         <option value="on_demand">{t('spaces.hydrationOnDemand')}</option>
                       )}
                     </select>
-                    <button
-                      type="button"
-                      disabled={hydrationBusySpace === sp.spaceId}
-                      onClick={() => void handleHydrateSpace(sp.spaceId)}
-                      title={t('spaces.keepOfflineBtn')}
-                      data-testid={`hydrate-space-${sp.spaceId}`}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                    >
-                      <CloudDownload className="size-3" />
-                      {t('spaces.keepOfflineBtn')}
-                    </button>
-                    {snapshot.policy.allowOnDemandHydration && (
-                      <button
-                        type="button"
-                        disabled={hydrationBusySpace === sp.spaceId}
-                        onClick={() => void handleDehydrateSpace(sp.spaceId)}
-                        title={t('spaces.freeUpSpaceBtn')}
-                        data-testid={`dehydrate-space-${sp.spaceId}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                      >
-                        <Cloud className="size-3" />
-                        {t('spaces.freeUpSpaceBtn')}
-                      </button>
+                    {sp.hydrationMode === 'on_demand' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={hydrationBusySpace === sp.spaceId}
+                          onClick={() => void handleHydrateSpace(sp.spaceId)}
+                          title={t('spaces.keepOfflineBtn')}
+                          data-testid={`hydrate-space-${sp.spaceId}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          <CloudDownload className="size-3" />
+                          {t('spaces.keepOfflineBtn')}
+                        </button>
+                        {snapshot.policy.allowOnDemandHydration && (
+                          <button
+                            type="button"
+                            disabled={hydrationBusySpace === sp.spaceId}
+                            onClick={() => void handleDehydrateSpace(sp.spaceId)}
+                            title={t('spaces.freeUpSpaceBtn')}
+                            data-testid={`dehydrate-space-${sp.spaceId}`}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                          >
+                            <Cloud className="size-3" />
+                            {t('spaces.freeUpSpaceBtn')}
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
 
@@ -475,7 +507,10 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
                     <input
                       type="text"
                       value={localPath}
-                      onChange={(e) => setLocalPath(e.target.value)}
+                      onChange={(e) => {
+                        setLocalPath(e.target.value)
+                        setLocalPathTouched(true)
+                      }}
                       placeholder="C:\Users\...\Kanri\Space"
                       className="flex-1 rounded-lg border border-slate-300 bg-transparent px-2.5 py-1.5 font-mono text-xs dark:border-slate-700"
                       required
@@ -503,6 +538,7 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
                       <option value="auto">{t('spaces.modeAuto')}</option>
                     )}
                   </select>
+                  <p className="text-[10px] text-slate-500">{t('spaces.syncModeHint')}</p>
                 </div>
 
                 <div className="space-y-1">
@@ -518,6 +554,7 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
                       <option value="on_demand">{t('spaces.hydrationOnDemand')}</option>
                     )}
                   </select>
+                  <p className="text-[10px] text-slate-500">{t('spaces.hydrationHint')}</p>
                 </div>
               </>
             )}

@@ -36,6 +36,36 @@ export function applyDesktopTheme(theme: 'system' | 'light' | 'dark' | undefined
   document.documentElement.classList.toggle('dark', isDark)
 }
 
+export function normalizeSnapshot(snap: StatusSnapshot): StatusSnapshot {
+  const spaces = Array.isArray(snap.spaces) ? snap.spaces : []
+  const activeTransfers = Array.isArray(snap.activeTransfers) ? snap.activeTransfers : []
+  const recentEvents = Array.isArray(snap.recentEvents) ? snap.recentEvents : []
+  const pendingBySpace =
+    snap.pendingBySpace && typeof snap.pendingBySpace === 'object' ? snap.pendingBySpace : {}
+  const remoteWipe = snap.remoteWipe
+    ? {
+        ...snap.remoteWipe,
+        localFolders: Array.isArray(snap.remoteWipe.localFolders)
+          ? snap.remoteWipe.localFolders
+          : [],
+      }
+    : undefined
+  return {
+    ...snap,
+    spaces,
+    activeTransfers,
+    recentEvents,
+    pendingBySpace,
+    policy: {
+      ...snap.policy,
+      ignoredFilenamePatterns: Array.isArray(snap.policy?.ignoredFilenamePatterns)
+        ? snap.policy.ignoredFilenamePatterns
+        : [],
+    },
+    remoteWipe,
+  }
+}
+
 export const useDesktopStore = create<DesktopStoreState>((set, get) => ({
   snapshot: null,
   profiles: [],
@@ -50,17 +80,18 @@ export const useDesktopStore = create<DesktopStoreState>((set, get) => ({
   setSelectedSpaceId: (selectedSpaceId) => set({ selectedSpaceId }),
   setProfiles: (profiles) => set({ profiles }),
 
-  setSnapshot: (snap) => {
+  setSnapshot: (rawSnap) => {
+    const snap = normalizeSnapshot(rawSnap)
     const prevSelected = get().selectedSpaceId
     const nextSelected =
       prevSelected && snap.spaces.some((s) => s.spaceId === prevSelected)
         ? prevSelected
         : (snap.spaces[0]?.spaceId ?? '')
-    if (snap.prefs.language) {
+    if (snap.prefs?.language) {
       const target = mapLocaleTag(snap.prefs.language)
       if (i18next.language !== target) void i18next.changeLanguage(target)
     }
-    applyDesktopTheme(snap.prefs.theme)
+    applyDesktopTheme(snap.prefs?.theme)
     set({ snapshot: snap, loading: false, error: null, selectedSpaceId: nextSelected })
   },
 

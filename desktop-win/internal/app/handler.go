@@ -334,6 +334,23 @@ func (h *APIHandler) registerRoutes() {
 		}
 		writeJSON(w, http.StatusOK, h.activeEngine().Snapshot(r.Context()))
 	})
+	h.mux.HandleFunc("/api/desktop/spaces/sync", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			SpaceID string `json:"spaceId"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		res, err := h.activeEngine().SyncSpace(r.Context(), req.SpaceID)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"result":   res,
+			"snapshot": h.activeEngine().Snapshot(r.Context()),
+		})
+	})
 	h.mux.HandleFunc("/api/desktop/spaces/scan", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			SpaceID string `json:"spaceId"`
